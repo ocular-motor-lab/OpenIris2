@@ -40,7 +40,7 @@ class GlintBlobStage : public Stage {
                                                "Largest bright region accepted as a glint.")};
     max_count_ = Param<int>{s.declare_int("pipeline.glints.max_count", 2, 0, kMaxGlints, "",
                                           "How many glints to keep (the closest to the pupil).")};
-    search_ = Param<double>{s.declare_double("pipeline.glints.search_radius", 2.5, 0.5, 10, "pupil radii",
+    search_ = Param<double>{s.declare_double("pipeline.glints.search_radius", 1.5, 0.5, 10, "pupil radii",
                                              "Search within this many pupil radii of the pupil.")};
   }
 

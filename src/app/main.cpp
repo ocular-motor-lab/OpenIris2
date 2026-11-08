@@ -480,6 +480,12 @@ class App {
       // +0.5: pixel centers are at integer coordinates (spec 9.1).
       return ImVec2(p0.x + static_cast<float>((x - roi.x + 0.5) * scale), p0.y + static_cast<float>((y - roi.y + 0.5) * scale));
     };
+    // Glints: yellow circles.
+    for (int g = 0; g < eye.glints.count; ++g) {
+      const auto& gl = eye.glints.items[static_cast<std::size_t>(g)];
+      const float r = std::max(3.0f, static_cast<float>(gl.size * scale * 0.5 + 2.0));
+      dl->AddCircle(to_screen(gl.x, gl.y), r, IM_COL32(255, 220, 40, 255), 0, 1.5f);
+    }
     const oi::PupilMeasure& m = eye.pupil;
     if (!m.good()) return;
     const ImU32 green = IM_COL32(60, 255, 120, 255);
