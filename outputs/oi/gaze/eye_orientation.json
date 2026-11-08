@@ -1,0 +1,36 @@
+{
+  "id": "oi/gaze/eye_orientation",
+  "name": "Eye orientation",
+  "kind": "measure",
+  "status": "draft",
+  "user": "Where the eye points, as angles.",
+  "developer": "Calibrated eye orientation in the head frame (SPEC 9.2, 9.3): unit quaternion, plus Fick angles. Torsion sign as seen by the subject: positive = clockwise for the subject. DRAFT: depends on the calibration design.",
+  "fields": [
+    {
+      "id": "quaternion",
+      "name": "Eye orientation",
+      "type": "quaternion"
+    },
+    {
+      "id": "horizontal",
+      "name": "Horizontal",
+      "type": "number",
+      "units": "deg",
+      "help": "Fick H."
+    },
+    {
+      "id": "vertical",
+      "name": "Vertical",
+      "type": "number",
+      "units": "deg",
+      "help": "Fick V."
+    },
+    {
+      "id": "torsion",
+      "name": "Torsion",
+      "type": "number",
+      "units": "deg",
+      "help": "Fick T."
+    }
+  ]
+}

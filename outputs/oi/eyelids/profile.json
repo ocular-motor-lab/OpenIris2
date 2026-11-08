@@ -1,0 +1,30 @@
+{
+  "id": "oi/eyelids/profile",
+  "name": "Eyelid shape",
+  "kind": "measure",
+  "status": "proposed",
+  "user": "The shape of both eyelids across the eye.",
+  "developer": "Lid y position at M fixed columns relative to the pupil center, NaN where not seen (SPEC 10.5, optional extension).",
+  "fields": [
+    {
+      "id": "upper",
+      "name": "Upper lid shape",
+      "type": "profile",
+      "units": "px",
+      "length": {
+        "setting": "columns",
+        "default": 16
+      }
+    },
+    {
+      "id": "lower",
+      "name": "Lower lid shape",
+      "type": "profile",
+      "units": "px",
+      "length": {
+        "setting": "columns",
+        "default": 16
+      }
+    }
+  ]
+}

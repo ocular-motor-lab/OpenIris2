@@ -183,8 +183,8 @@ The core families and their facets (the field types are the geometry types of
 | `oi/head` | `orientation`, `position` |
 | `oi/gaze` | `eye_orientation` (quaternion, Fick angles), `direction` (vector), `screen_point` (point) |
 
-**[open]** the exact fields of each facet; the measures of [SPEC 10](SPEC.md#10-measures) are the
-starting point.
+The proposed definition of every core facet is in [outputs/oi/](outputs/README.md), one file per
+facet; the gaze facets are drafts until calibration is designed.
 
 ### 3.7 Geometry types
 
@@ -199,6 +199,9 @@ recorder can store it, without code from the stage.
 | `radial` (N angles) | pupil or iris contour | N radii around a center, NaN where unseen, in the shapes file | a contour with gaps |
 | `profile` (N columns) | eyelid shape | N heights at fixed columns, NaN where unseen, in the shapes file | a curve with gaps |
 | `polygon` (up to N points) | a contour from an ML segmenter | points and a count, in the shapes file | a closed line |
+
+Plain field types complete the list: `number`, `label`, `vector3`, `quaternion`, and `list` (up to
+a maximum number of items, such as glints). The full table is in [outputs/README.md](outputs/README.md).
 
 Small, fixed things go in the samples file as columns; shapes go in the shapes file
 ([SPEC 15.1](SPEC.md#151-session-folder)), so the samples file stays readable. A plugin's own
@@ -486,7 +489,8 @@ OpenIris 2 stage.
 3. **Column names with several views per eye** (for example `left_cam0_pupil_x`).
 4. **Auxiliary sensor contract** (IMU, DAQ): streams at their own rates, and how stages or
    analysis plugins can use them.
-5. **The exact fields of each core facet** ([3.6](#36-core-outputs)).
+5. **Review the proposed core facets** in [outputs/oi/](outputs/README.md); whether face box and
+   landmarks become core.
 6. **Variable counts:** glints are a variable number of items per frame, recorded as numbered
    columns up to a declared maximum. Is that enough for every case (for example a list of blobs
    from an ML detector)?

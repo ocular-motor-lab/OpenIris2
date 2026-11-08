@@ -1,0 +1,23 @@
+{
+  "id": "oi/gaze/screen_point",
+  "name": "Gaze on the screen",
+  "kind": "measure",
+  "status": "draft",
+  "user": "Where on the screen the eye is looking.",
+  "developer": "Intersection of the gaze with the screen plane, in screen coordinates. DRAFT: may move to a separate screen-calibration output.",
+  "fields": [
+    {
+      "id": "point",
+      "name": "Gaze on the screen",
+      "type": "point",
+      "units": "mm"
+    },
+    {
+      "id": "point_px",
+      "name": "Gaze on the screen (pixels)",
+      "type": "point",
+      "units": "px",
+      "help": "In screen pixels, from the screen geometry."
+    }
+  ]
+}

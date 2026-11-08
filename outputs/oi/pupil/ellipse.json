@@ -1,0 +1,17 @@
+{
+  "id": "oi/pupil/ellipse",
+  "name": "Pupil ellipse",
+  "kind": "measure",
+  "status": "proposed",
+  "user": "An ellipse fitted to the pupil, for analyses that expect one.",
+  "developer": "Ellipse in image coordinates. Axes are full lengths, not half-axes. The angle is from +x toward +y. Produced by an explicit ellipse-fit stage, never derived automatically (PLUGINS-SPEC 3.5).",
+  "fields": [
+    {
+      "id": "ellipse",
+      "name": "Pupil ellipse",
+      "type": "ellipse",
+      "units": "px",
+      "help": "Center, major and minor axes (full lengths) in px, angle in deg."
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "oi/head/orientation",
+  "name": "Head orientation",
+  "kind": "measure",
+  "status": "proposed",
+  "user": "Which way the head is turned and tilted.",
+  "developer": "Head orientation in the reference frame of SPEC 9.2, right-handed, as a unit quaternion (w, x, y, z), plus yaw, pitch and roll for plotting. From an IMU, a head tracker or a face stage.",
+  "fields": [
+    {
+      "id": "quaternion",
+      "name": "Head orientation",
+      "type": "quaternion"
+    },
+    {
+      "id": "yaw",
+      "name": "Yaw",
+      "type": "number",
+      "units": "deg"
+    },
+    {
+      "id": "pitch",
+      "name": "Pitch",
+      "type": "number",
+      "units": "deg"
+    },
+    {
+      "id": "roll",
+      "name": "Roll",
+      "type": "number",
+      "units": "deg"
+    }
+  ]
+}

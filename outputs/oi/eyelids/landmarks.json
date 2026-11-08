@@ -1,0 +1,36 @@
+{
+  "id": "oi/eyelids/landmarks",
+  "name": "Eye landmarks",
+  "kind": "measure",
+  "status": "proposed",
+  "user": "The corners of the eye and the highest and lowest points of the lids.",
+  "developer": "Landmarks of the palpebral fissure, image coordinates (SPEC 10.5, optional extension).",
+  "fields": [
+    {
+      "id": "inner_corner",
+      "name": "Inner corner",
+      "type": "point",
+      "units": "px",
+      "help": "Medial canthus."
+    },
+    {
+      "id": "outer_corner",
+      "name": "Outer corner",
+      "type": "point",
+      "units": "px",
+      "help": "Lateral canthus."
+    },
+    {
+      "id": "upper_extreme",
+      "name": "Highest point of the upper lid",
+      "type": "point",
+      "units": "px"
+    },
+    {
+      "id": "lower_extreme",
+      "name": "Lowest point of the lower lid",
+      "type": "point",
+      "units": "px"
+    }
+  ]
+}

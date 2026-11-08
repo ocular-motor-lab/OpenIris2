@@ -1,0 +1,16 @@
+{
+  "id": "oi/iris/ellipse",
+  "name": "Iris ellipse",
+  "kind": "measure",
+  "status": "proposed",
+  "user": "The outline of the iris as an ellipse.",
+  "developer": "The iris is a rigid flat circle seen at an angle, so an ellipse is the right model (SPEC 10.4). Full-length axes; angle from +x toward +y. The fit uses only the visible edge; quality says how much was visible.",
+  "fields": [
+    {
+      "id": "ellipse",
+      "name": "Iris ellipse",
+      "type": "ellipse",
+      "units": "px"
+    }
+  ]
+}
