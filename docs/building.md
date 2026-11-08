@@ -1,8 +1,12 @@
 # Building OpenIris 2
 
 You need a C++20 compiler (Visual Studio 2022, Clang 15+, GCC 12+) and CMake 3.24 or later. The
-small dependencies (Dear ImGui, ImPlot, GLFW, zstd, nlohmann/json, Catch2) are downloaded by CMake
-the first time you configure.
+small dependencies (Dear ImGui, ImPlot, GLFW, zstd, nlohmann/json, Asio, Catch2, liblsl) are
+downloaded by CMake the first time you configure; they're listed with their hashes in
+`cmake/deps.txt`.
+
+To build without internet (or when GitHub's downloads are failing), fetch the archives once with
+`scripts/fetch-deps.sh`: it saves them to `.deps-cache`, which CMake then uses.
 
 OpenCV is optional: with it, OpenIris 2 can play video files. Without it, everything else works.
 

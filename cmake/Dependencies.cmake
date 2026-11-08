@@ -5,18 +5,34 @@
 include(FetchContent)
 set(FETCHCONTENT_QUIET ON)
 
+# The archives, with their hashes, are listed once in cmake/deps.txt.
+set(OPENIRIS_DEPS_CACHE "${CMAKE_SOURCE_DIR}/.deps-cache" CACHE PATH
+    "Folder of pre-downloaded dependency archives (scripts/fetch-deps.sh)")
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/deps.txt" _oi_deps REGEX "^[^#].*\\|")
+foreach(_line IN LISTS _oi_deps)
+  string(REPLACE "|" ";" _parts "${_line}")
+  list(GET _parts 0 _name)
+  list(GET _parts 1 _url)
+  list(GET _parts 2 _hash)
+  if(EXISTS "${OPENIRIS_DEPS_CACHE}/${_name}.tar.gz")
+    set(_url "${OPENIRIS_DEPS_CACHE}/${_name}.tar.gz")
+  endif()
+  set(OI_URL_${_name} "${_url}")
+  set(OI_HASH_${_name} "SHA256=${_hash}")
+endforeach()
+
 # JSON: sidecars, settings profiles, command parameters.
 FetchContent_Declare(nlohmann_json
-  URL https://github.com/nlohmann/json/archive/refs/tags/v3.11.3.tar.gz
-  URL_HASH SHA256=0d8ef5af7f9794e3263480193c491549b2ba6cc74bb018906202ada498a79406
+  URL ${OI_URL_nlohmann_json}
+  URL_HASH ${OI_HASH_nlohmann_json}
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 set(JSON_BuildTests OFF CACHE INTERNAL "")
 FetchContent_MakeAvailable(nlohmann_json)
 
 # zstd: fast lossless compression of each recorded frame.
 FetchContent_Declare(zstd
-  URL https://github.com/facebook/zstd/archive/refs/tags/v1.5.6.tar.gz
-  URL_HASH SHA256=30f35f71c1203369dc979ecde0400ffea93c27391bfd2ac5a9715d2173d92ff7
+  URL ${OI_URL_zstd}
+  URL_HASH ${OI_HASH_zstd}
   SOURCE_SUBDIR build/cmake
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 set(ZSTD_BUILD_PROGRAMS OFF CACHE INTERNAL "")
@@ -31,8 +47,8 @@ target_include_directories(openiris_zstd INTERFACE "${zstd_SOURCE_DIR}/lib")
 
 # Asio (standalone, header-only): networking for the remote API.
 FetchContent_Declare(asio
-  URL https://github.com/chriskohlhoff/asio/archive/refs/tags/asio-1-30-2.tar.gz
-  URL_HASH SHA256=755bd7f85a4b269c67ae0ea254907c078d408cce8e1a352ad2ed664d233780e8
+  URL ${OI_URL_asio}
+  URL_HASH ${OI_HASH_asio}
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(asio)  # no CMakeLists.txt in the archive: just downloads it
 add_library(openiris_asio INTERFACE)
@@ -46,8 +62,8 @@ endif()
 if(OPENIRIS_WITH_LSL)
   # liblsl: Lab Streaming Layer, to synchronize with EEG and other devices.
   FetchContent_Declare(liblsl
-    URL https://github.com/sccn/liblsl/archive/refs/tags/v1.16.2.tar.gz
-    URL_HASH SHA256=923aa4c81c0fef651c325e3c27aa5b96771540ca2a0933d1b327db27c6dac839
+    URL ${OI_URL_liblsl}
+    URL_HASH ${OI_HASH_liblsl}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   # Static. liblsl bundles its own (older) Asio, so it's only linked into openiris2-lsl, which
   # doesn't use ours: in one program, the two collided.
@@ -67,8 +83,8 @@ endif()
 if(OPENIRIS_BUILD_APP)
   # GLFW: windows and input for the user interface.
   FetchContent_Declare(glfw
-    URL https://github.com/glfw/glfw/archive/refs/tags/3.4.tar.gz
-    URL_HASH SHA256=c038d34200234d071fae9345bc455e4a8f2f544ab60150765d7704e08f3dac01
+    URL ${OI_URL_glfw}
+    URL_HASH ${OI_HASH_glfw}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   set(GLFW_BUILD_DOCS OFF CACHE INTERNAL "")
   set(GLFW_BUILD_TESTS OFF CACHE INTERNAL "")
@@ -79,12 +95,12 @@ if(OPENIRIS_BUILD_APP)
 
   # Dear ImGui and ImPlot: the user interface. Neither ships a CMake build, so we compile them.
   FetchContent_Declare(imgui
-    URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.5.tar.gz
-    URL_HASH SHA256=2aa2d169c569368439e5d5667e0796d09ca5cc6432965ce082e516937d7db254
+    URL ${OI_URL_imgui}
+    URL_HASH ${OI_HASH_imgui}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_Declare(implot
-    URL https://github.com/epezent/implot/archive/refs/tags/v0.16.tar.gz
-    URL_HASH SHA256=961df327d8a756304d1b0a67316eebdb1111d13d559f0d3415114ec0eb30abd1
+    URL ${OI_URL_implot}
+    URL_HASH ${OI_HASH_implot}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(imgui implot)
 
@@ -110,8 +126,8 @@ endif()
 
 if(OPENIRIS_BUILD_TESTS)
   FetchContent_Declare(Catch2
-    URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.7.1.tar.gz
-    URL_HASH SHA256=c991b247a1a0d7bb9c39aa35faf0fe9e19764213f28ffba3109388e62ee0269c
+    URL ${OI_URL_Catch2}
+    URL_HASH ${OI_HASH_Catch2}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(Catch2)
 endif()
