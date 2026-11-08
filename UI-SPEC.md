@@ -114,13 +114,22 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     red dot; outputs nothing uses are dim; an input nothing before it produces is amber, and so is
     its box. Hovering a box lights its lines; clicking it goes to its card (cameras: Hardware,
     analysis: Analysis).
+  - **Two lanes.** *Every frame* on top; *during calibration* below: the procedures plugins offer
+    (fit the eye model, set the torsion reference, a 9-point gaze calibration), started and
+    stopped in the Calibrate tab. A procedure reads tracking outputs and writes models; it sits
+    before the plugin that uses its model, so its model line goes up and to the right. Lines that
+    carry the last value rather than this frame's (models) are dashed; a model input shows its
+    state ("fitted 10:42", "default", amber "none yet"). A calibration plugin's every-frame part
+    produces calibrated data (`oi/gaze/*`), which the steps after it read. Until the calibration
+    core exists, `--mock-calibration` draws placeholder plugins to show this.
+  - **Analysis plugins are steps like any other**: they get cards and are added with Add a step
+    (there's no Analysis tab).
   - **Add a step** is its own card at the end, apart from the steps in use: *Can be added* (name,
     step, what it does, Add) and *Needs something first*, greyed, with the reason ("Needs Eye
     regions, which no step before it produces. Add Face (MediaPipe) first."). A step in use whose
     input is missing says so in its card. Another plugin for a step in use is chosen in its
     "Done by".
 - **Calibration:** empty until calibration exists; then the calibration plugin and its settings.
-- **Analysis:** which analysis plugins run (`analysis.set`) and their settings.
 - **Recording:** what a recording saves, where, and how it's compressed.
 - **System:** engine, profiles folder, remote control, interface.
 
@@ -390,6 +399,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
+| 2026-11-08 | Calibration is plugins too: procedures (started and stopped) read tracking outputs and write **models**; the plugin's every-frame part writes **calibrated data**; any stage may read a model (torsion: the eye model and a reference image), always as last fitted. The diagram shows procedures in a second lane, *during calibration*, with dashed model lines going up. Analysis plugins are ordinary steps (no Analysis tab). |
 | 2026-11-08 | The Tracking tab opens with a **data flow diagram** of the plugins in use, drawn from their declared inputs and outputs: a view to read and click, not an editor (connections follow from the IDs). Recorded outputs are marked, missing inputs warned. **Adding a step** is a separate card that lists what can be added and, greyed, what can't yet and why. |
 | 2026-11-08 | The Tracking tab shows the pipeline as **steps** (cards: what it does, the plugin doing it, its settings) instead of slots, IDs and separate settings sections, which weren't understandable. |
 | 2026-11-08 | The top bar gets **participant** and **session** boxes; recording folders are `participant_session_time`. Settings and Tools merge into one **☰ menu** at the right end, to keep the bar compact. |

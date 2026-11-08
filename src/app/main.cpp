@@ -131,8 +131,9 @@ std::string humanize(std::string s) {
 
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
 /// The Settings window's tabs (UI-SPEC 4), following the data from camera to file.
-enum class Tab { Profile, Hardware, Tracking, Calibration, Analysis, Recording, System };
-constexpr const char* kTabNames[] = {"Profile", "Hardware", "Tracking", "Calibration", "Analysis", "Recording", "System"};
+// Analysis plugins are steps like any other: in Tracking.
+enum class Tab { Profile, Hardware, Tracking, Calibration, Recording, System };
+constexpr const char* kTabNames[] = {"Profile", "Hardware", "Tracking", "Calibration", "Recording", "System"};
 
 struct Section {
   const char* prefix;
@@ -148,9 +149,9 @@ const Section kSections[] = {
     {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Tracking},
     {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Tracking},
     {"pipeline.", "Pipeline", "", true, Tab::Tracking},
-    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Analysis},
-    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Analysis},
-    {"analysis.", "Analysis", "", true, Tab::Analysis},
+    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Tracking},
+    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Tracking},
+    {"analysis.", "Analysis", "", true, Tab::Tracking},
     {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Hardware},
     {"eyes.", "Eyes", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras.", false, Tab::Hardware},
     {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true, Tab::Hardware},
@@ -485,6 +486,7 @@ class App {
   }
   /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use.
   void force_preview(const std::string& kind) { forced_preview_ = kind; }
+  void mock_calibration() { mock_calibration_ = true; }
   void show_advanced() { open_settings(static_cast<int>(Tab::Hardware)); }
   void show_profiles() { open_settings(0); }
   void show_settings(int tab) { open_settings(tab); }
@@ -1740,9 +1742,9 @@ class App {
   /// Plugins: each plugin's settings. It can be moved out of the main window.
   void draw_settings_window() {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    // Wide enough for every tab's name.
-    ImGui::SetNextWindowSize(ImVec2(700, vp->WorkSize.y * 0.75f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - 720, vp->WorkPos.y + 90), ImGuiCond_FirstUseEver);
+    // Wide enough for every tab's name and a few columns of the Tracking diagram.
+    ImGui::SetNextWindowSize(ImVec2(std::min(880.0f, vp->WorkSize.x - 40), vp->WorkSize.y * 0.75f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + std::max(20.0f, vp->WorkSize.x - 900), vp->WorkPos.y + 90), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(620, 300), ImVec2(FLT_MAX, FLT_MAX));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
@@ -1796,16 +1798,6 @@ class App {
       case Tab::Calibration:
         ui::caption("Calibration comes with the 3D eye model: the calibration plugin and its settings will be here.");
         return;
-      case Tab::Analysis:
-        locked_note();
-        ui::card_title("Analysis plugins");
-        ui::caption("They run on the samples, live and offline. Each one's settings follow.");
-        ImGui::BeginDisabled(!can_change);
-        draw_analysis_choice();
-        ImGui::EndDisabled();
-        ImGui::Spacing();
-        draw_settings_list(Tab::Analysis);
-        return;
       case Tab::Recording:
       case Tab::System:
         draw_settings_list(tab);
@@ -1846,19 +1838,25 @@ class App {
   // from which plugins are in use: nobody draws them by hand.
 
   /// What the core hands to plugins itself: no plugin has to produce it.
-  static bool core_input(const std::string& id) { return id == "frame" || id == "image" || id == "samples"; }
+  static bool core_input(const std::string& id) {
+    return id == "frame" || id == "image" || id == "samples" || id == "targets";  // targets: from the Calibrate tab
+  }
 
   /// What a recording keeps today (recording.cpp's columns, and events in the events file), until
-  /// a profile's `record` list chooses (PLUGINS-SPEC 3.8).
+  /// a profile's `record` list chooses (PLUGINS-SPEC 3.8). Models are always kept.
   static bool recorded(const std::string& id) {
     static const char* const kColumns[] = {"oi/pupil/center",    "oi/pupil/size",       "oi/glints/points",
                                            "oi/iris/center",     "oi/eyelids/opening",  "oi/head/orientation",
-                                           "oi/head/position",   "views"};
+                                           "oi/head/position",   "views",               "oi/torsion/angle",
+                                           "oi/gaze/direction",  "oi/gaze/eye_orientation"};
     for (const char* c : kColumns) {
       if (id == c) return true;
     }
-    return id.rfind("event/", 0) == 0;
+    return id.rfind("event/", 0) == 0 || is_model(id);
   }
+
+  /// A model (PLUGINS-SPEC 8.2): slow, fitted now and then, read as last fitted.
+  static bool is_model(const std::string& id) { return id.rfind("oi/model/", 0) == 0; }
 
   /// A name people read for an output ID.
   std::string output_name(const std::string& id) {
@@ -1866,7 +1864,10 @@ class App {
     if (id == "image") return "Eye image";
     if (id == "samples") return "Timestamps";
     if (id == "views") return "Eye regions";
+    if (id == "targets") return "Target positions";
+    if (id == "oi/model/torsion_reference") return "Torsion reference";
     if (const oi::Json* d = output_definition(id)) return d->value("name", id);
+    if (is_model(id)) return humanize(id.substr(9)) + " model";
     if (id.rfind("event/", 0) == 0) return humanize(id.substr(6));
     return humanize(id);
   }
@@ -1875,14 +1876,17 @@ class App {
     std::string id;
     bool required = true;
   };
-  enum class FlowKind { Camera, FrameSet, Eye, Analysis };
+  enum class FlowKind { Camera, FrameSet, Eye, Calibrated, Analysis };
   struct FlowNode {
     std::string id;  // plugin ID; "camera" for the cameras
     std::string name;
     FlowKind kind = FlowKind::Eye;
     std::string slot;  // eye steps
-    int order = 0;     // when it runs: cameras, frame-set stages, eye slots, analysis
+    int order = 0;     // when it runs: cameras, frame-set stages, eye slots, calibrated data, analysis
+    int lane = 0;      // 0: every frame; 1: during calibration (a procedure)
+    bool placeholder = false;  // --mock-calibration: not a real plugin
     std::vector<FlowPort> inputs, outputs;
+    std::map<std::string, std::string> model_state;  // model input → "fitted 10:42", "default", "none yet"
     int column = 0;
     ImVec2 pos, size;
   };
@@ -1909,7 +1913,69 @@ class App {
     return 2 + static_cast<int>(std::size(kSteps));
   }
 
-  /// The plugins in use, in the order they run, with the cameras first.
+  /// Placeholder calibration plugins (--mock-calibration, UI-SPEC 4), to see how calibration
+  /// reads in the diagram before the calibration core exists. Not real plugins.
+  void add_placeholders(std::vector<FlowNode>& nodes) {
+    auto node = [&](const char* id, const char* name, FlowKind kind, int order, int lane,
+                    std::vector<FlowPort> in, std::vector<FlowPort> out) {
+      FlowNode n;
+      n.id = id;
+      n.name = name;
+      n.kind = kind;
+      n.order = order;
+      n.lane = lane;
+      n.placeholder = true;
+      n.inputs = std::move(in);
+      n.outputs = std::move(out);
+      nodes.push_back(std::move(n));
+      return static_cast<int>(nodes.size()) - 1;
+    };
+    // The 3D eye model, fitted from pupil outlines while the eye looks around.
+    node("eyemodel.fit", "Eye model fit", FlowKind::Calibrated, 0, 1,
+         {{"oi/pupil/contour", true}, {"oi/glints/points", false}}, {{"oi/model/eye", true}});
+    // Torsion: every frame against a reference image it captures itself, unwrapped with the eye model.
+    const int torsion = node("torsion.iris", "Torsion (iris pattern)", FlowKind::Eye, slot_order("torsion"), 0,
+                             {{"image", true}, {"oi/model/eye", true}, {"oi/model/torsion_reference", true}},
+                             {{"oi/torsion/angle", true}});
+    node("torsion.iris.reference", "Set torsion reference", FlowKind::Eye, 0, 1,
+                               {{"image", true}, {"oi/model/eye", true}}, {{"oi/model/torsion_reference", true}});
+    // Gaze: fitted from targets, applied every frame.
+    const int gaze = node("gaze.poly", "Gaze (9 points)", FlowKind::Calibrated, 60, 0,
+                          {{"oi/pupil/center", true}, {"oi/glints/points", false}, {"oi/model/gaze", true}},
+                          {{"oi/gaze/direction", true}, {"oi/gaze/screen_point", true}});
+    node("gaze.poly.fit", "9-point gaze calibration", FlowKind::Calibrated, 0, 1,
+                         {{"oi/pupil/center", true}, {"oi/glints/points", false}, {"targets", true}},
+                         {{"oi/model/gaze", true}});
+    // A step working on calibrated data, as most analysis will.
+    node("fixations.gaze", "Fixations (gaze)", FlowKind::Analysis, 101, 0, {{"oi/gaze/direction", true}},
+         {{"event/fixation_start", true}, {"event/fixation_end", true}});
+    nodes[static_cast<std::size_t>(torsion)].model_state = {{"oi/model/eye", "fitted 10:42"},
+                                                            {"oi/model/torsion_reference", "none yet"}};
+    for (auto& n : nodes) {
+      if (n.id == "torsion.iris.reference") n.model_state = {{"oi/model/eye", "fitted 10:42"}};
+    }
+    nodes[static_cast<std::size_t>(gaze)].model_state = {{"oi/model/gaze", "default"}};
+  }
+
+  /// Whether `from` feeds `to` through `id`. Backward lines (a model, or anything from a step that
+  /// runs later, such as an analysis prediction) carry the last value.
+  static bool feeds(const FlowNode& from, const FlowNode& to, const std::string& id) {
+    if (&from == &to) return false;
+    bool out = false, in = false;
+    for (const auto& o : from.outputs) out = out || o.id == id;
+    for (const auto& i : to.inputs) in = in || i.id == id;
+    if (!out || !in) return false;
+    if (from.kind == FlowKind::Camera) return core_input(id);
+    return true;
+  }
+  /// A line that carries the last value rather than this frame's: models, and outputs of steps
+  /// that run after the one reading them.
+  static bool backward(const FlowNode& from, const FlowNode& to, const std::string& id) {
+    if (is_model(id)) return true;
+    return from.lane == 0 && to.lane == 0 && from.order >= to.order && from.kind != FlowKind::Camera;
+  }
+
+  /// The plugins in use, in the order they run, with the cameras first, placed in columns.
   std::vector<FlowNode> flow_nodes() {
     std::vector<FlowNode> nodes;
     FlowNode cam;
@@ -1931,6 +1997,7 @@ class App {
     for (const auto& a : tracker_.analysis_config()) {
       if (a.is_string()) nodes.push_back(flow_node(a.get<std::string>(), FlowKind::Analysis, 100));
     }
+    if (mock_calibration_) add_placeholders(nodes);
     // The cameras produce what the plugins read of them.
     for (const char* id : {"frame", "image", "samples"}) {
       bool read = false;
@@ -1940,27 +2007,39 @@ class App {
       if (read) nodes[0].outputs.push_back({id, true});
     }
     if (nodes[0].outputs.empty()) nodes[0].outputs.push_back({"image", true});
-    // Columns: one after the furthest step each reads from.
-    for (std::size_t k = 1; k < nodes.size(); ++k) {
-      int col = 1;
-      for (const auto& in : nodes[k].inputs) {
-        for (std::size_t j = 0; j < k; ++j) {
-          if (nodes[j].order >= nodes[k].order && j != 0) continue;
-          for (const auto& o : nodes[j].outputs) {
-            if (o.id == in.id) col = std::max(col, nodes[j].column + 1);
+
+    // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
+    // later) don't count; a model from a procedure does, so the procedure sits before the plugin
+    // that uses its model and every line from the bottom lane goes up and to the right.
+    const std::size_t count = nodes.size();
+    for (int pass = 0; pass < 32; ++pass) {
+      bool changed = false;
+      for (std::size_t k = 1; k < count; ++k) {
+        int c = std::max(1, nodes[k].column);
+        for (std::size_t j = 0; j < count; ++j) {
+          for (const auto& in : nodes[k].inputs) {
+            if (!feeds(nodes[j], nodes[k], in.id)) continue;
+            if (backward(nodes[j], nodes[k], in.id) && !(is_model(in.id) && nodes[j].lane == 1)) continue;
+            c = std::max(c, nodes[j].column + 1);
           }
         }
+        if (c != nodes[k].column) {
+          nodes[k].column = c;
+          changed = true;
+        }
       }
-      nodes[k].column = col;
+      if (!changed) break;
     }
     return nodes;
   }
 
-  /// Whether something running before `order` produces `id`.
-  static bool produced_before(const std::vector<FlowNode>& nodes, const std::string& id, int order) {
+  /// Whether something produces `id` for a box that runs at `order` in `lane`: a step before it,
+  /// any step for a procedure (it collects what's tracked), any plugin for a model.
+  static bool produced_before(const std::vector<FlowNode>& nodes, const std::string& id, int order, int lane = 0) {
     if (core_input(id)) return true;
     for (const auto& n : nodes) {
-      if (n.kind == FlowKind::Camera || n.order >= order) continue;
+      if (n.kind == FlowKind::Camera) continue;
+      if (!(n.order < order || lane == 1 || is_model(id))) continue;
       for (const auto& o : n.outputs) {
         if (o.id == id) return true;
       }
@@ -1970,16 +2049,45 @@ class App {
 
   /// The required inputs nothing before it produces.
   static std::vector<std::string> missing_inputs(const std::vector<FlowNode>& nodes, const std::vector<FlowPort>& inputs,
-                                                 int order) {
+                                                 int order, int lane = 0) {
     std::vector<std::string> missing;
     for (const auto& i : inputs) {
-      if (i.required && !produced_before(nodes, i.id, order)) missing.push_back(i.id);
+      if (i.required && !produced_before(nodes, i.id, order, lane)) missing.push_back(i.id);
     }
     return missing;
   }
 
-  /// The diagram: each plugin a box, a line from each output to whatever reads it. Recorded
-  /// outputs have a red dot; inputs nothing produces are amber. Clicking a box goes to its card.
+  static void dashed_line(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float thickness) {
+    const float len = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+    const int dashes = std::max(1, static_cast<int>(len / 8));
+    for (int i = 0; i < dashes; i += 2) {
+      const float t0 = static_cast<float>(i) / dashes, t1 = std::min(1.0f, static_cast<float>(i + 1) / dashes);
+      dl->AddLine(ImVec2(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0),
+                  ImVec2(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1), col, thickness);
+    }
+  }
+  static void dashed_bezier(ImDrawList* dl, ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, ImU32 col, float thickness) {
+    constexpr int kSteps = 40;
+    auto at = [&](float t) {
+      const float u = 1 - t;
+      return ImVec2(u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+                    u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y);
+    };
+    for (int i = 0; i < kSteps; i += 2) {
+      dl->AddLine(at(static_cast<float>(i) / kSteps), at(static_cast<float>(i + 1) / kSteps), col, thickness);
+    }
+  }
+  static void dashed_rect(ImDrawList* dl, ImVec2 p0, ImVec2 p1, ImU32 col) {
+    dashed_line(dl, p0, ImVec2(p1.x, p0.y), col, 1.2f);
+    dashed_line(dl, ImVec2(p1.x, p0.y), p1, col, 1.2f);
+    dashed_line(dl, p1, ImVec2(p0.x, p1.y), col, 1.2f);
+    dashed_line(dl, ImVec2(p0.x, p1.y), p0, col, 1.2f);
+  }
+
+  /// The diagram: each plugin a box, a line from each output to whatever reads it. Two lanes:
+  /// every frame on top, procedures (during calibration) below, under the plugin they belong to.
+  /// Lines that carry the last value (models, predictions) are dashed. Recorded outputs have a
+  /// red dot; inputs nothing produces are amber. Clicking a box goes to its card.
   void draw_flow_diagram(std::vector<FlowNode>& nodes) {
     ImFont* small = ui::fonts().small;
     ImFont* body = ui::fonts().body;
@@ -1987,33 +2095,43 @@ class App {
     const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
     const float body_px = body->FontSize * ImGui::GetIO().FontGlobalScale;
     const float row = small_px + 5;
-    const float gap_x = 34, gap_y = 12, pad = 8;
+    const float gap_x = 26, gap_y = 12, pad = 8;
     int columns = 1;
-    for (const auto& n : nodes) columns = std::max(columns, n.column + 1);
-    const float avail = ImGui::GetContentRegionAvail().x;
-    const float width = std::clamp((avail - gap_x * (columns - 1) - 2) / columns, 128.0f, 210.0f);
-
-    // Sizes and places.
-    std::vector<float> column_y(static_cast<std::size_t>(columns), 0.0f);
-    float height = 0;
-    for (auto& n : nodes) {
-      const float title_h = body->CalcTextSizeA(body_px, FLT_MAX, width - 2 * pad, n.name.c_str()).y;
-      const float rows = static_cast<float>(n.inputs.size() + n.outputs.size());
-      n.size = ImVec2(width, pad + title_h + 4 + rows * row + pad);
-      float& y = column_y[static_cast<std::size_t>(n.column)];
-      n.pos = ImVec2(n.column * (width + gap_x), y);
-      y += n.size.y + gap_y;
-      height = std::max(height, y);
+    bool procedures = false;
+    for (const auto& n : nodes) {
+      columns = std::max(columns, n.column + 1);
+      procedures = procedures || n.lane == 1;
     }
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float width = std::clamp((avail - gap_x * (columns - 1) - 2) / columns, 120.0f, 210.0f);
+    const float lane_label = procedures ? small_px + 8 : 0;
+    auto title_h = [&](const FlowNode& n) {
+      return body->CalcTextSizeA(body_px, FLT_MAX, width - 2 * pad, n.name.c_str()).y;
+    };
+
+    // Sizes and places: the top lane, then the procedures under it.
+    float lane_h[2] = {0, 0};
+    for (int lane = 0; lane < 2; ++lane) {
+      std::vector<float> column_y(static_cast<std::size_t>(columns), 0.0f);
+      for (auto& n : nodes) {
+        if (n.lane != lane) continue;
+        const float rows = static_cast<float>(n.inputs.size() + n.outputs.size());
+        n.size = ImVec2(width, pad + title_h(n) + 4 + rows * row + pad);
+        float& y = column_y[static_cast<std::size_t>(n.column)];
+        n.pos = ImVec2(n.column * (width + gap_x), y);
+        y += n.size.y + gap_y;
+        lane_h[lane] = std::max(lane_h[lane], y);
+      }
+    }
+    const float bottom_y = lane_label + lane_h[0] + 26 + lane_label;
+    for (auto& n : nodes) n.pos.y += n.lane == 0 ? lane_label : bottom_y;
+    const float height = procedures ? bottom_y + lane_h[1] : lane_h[0];
     const float total_w = columns * width + (columns - 1) * gap_x;
 
     ImGui::BeginChild("##flow", ImVec2(0, height + ImGui::GetStyle().ScrollbarSize), ImGuiChildFlags_None,
                       ImGuiWindowFlags_HorizontalScrollbar);
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    auto title_h = [&](const FlowNode& n) {
-      return body->CalcTextSizeA(body_px, FLT_MAX, width - 2 * pad, n.name.c_str()).y;
-    };
     auto input_at = [&](const FlowNode& n, std::size_t i) {
       return ImVec2(origin.x + n.pos.x, origin.y + n.pos.y + pad + title_h(n) + 4 + (i + 0.5f) * row);
     };
@@ -2022,41 +2140,71 @@ class App {
                     origin.y + n.pos.y + pad + title_h(n) + 4 + (n.inputs.size() + i + 0.5f) * row);
     };
 
+    // Lane labels.
+    if (procedures) {
+      dl->AddText(small, small_px, origin, col::kTextFaint, "EVERY FRAME");
+      const float y = origin.y + bottom_y - lane_label - 13;
+      dashed_line(dl, ImVec2(origin.x, y), ImVec2(origin.x + total_w, y), col::kBorder, 1.0f);
+      dl->AddText(small, small_px, ImVec2(origin.x, origin.y + bottom_y - lane_label), col::kTextFaint,
+                  "DURING CALIBRATION  (started and stopped in the Calibrate tab)");
+    }
+
     // Which box the mouse is over, to light up its lines.
     int hovered = -1;
     for (std::size_t k = 0; k < nodes.size(); ++k) {
       ImGui::SetCursorScreenPos(ImVec2(origin.x + nodes[k].pos.x, origin.y + nodes[k].pos.y));
       ImGui::PushID(static_cast<int>(k));
-      if (ImGui::InvisibleButton("##node", nodes[k].size)) {
+      if (ImGui::InvisibleButton("##node", nodes[k].size) && !nodes[k].placeholder) {
         switch (nodes[k].kind) {
           case FlowKind::Camera: settings_tab_request_ = static_cast<int>(Tab::Hardware); break;
-          case FlowKind::Analysis: settings_tab_request_ = static_cast<int>(Tab::Analysis); break;
           default: scroll_to_step_ = nodes[k].id; break;
         }
       }
       if (ImGui::IsItemHovered()) {
         hovered = static_cast<int>(k);
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        const char* where = nodes[k].kind == FlowKind::Camera     ? "Click: Hardware settings."
-                            : nodes[k].kind == FlowKind::Analysis ? "Click: Analysis settings."
-                                                                  : "Click: go to its settings below.";
-        ui::tooltip("%s\n%s", nodes[k].kind == FlowKind::Camera ? "camera" : nodes[k].id.c_str(), where);
+        const FlowNode& n = nodes[k];
+        if (n.placeholder) {
+          ui::tooltip("%s\nA placeholder (--mock-calibration): no such plugin yet.%s", n.id.c_str(),
+                      n.lane == 1 ? "\nRuns only during a calibration, from the Calibrate tab." : "");
+        } else {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          const char* where = n.kind == FlowKind::Camera ? "Click: Hardware settings." : "Click: go to its settings below.";
+          ui::tooltip("%s\n%s", n.kind == FlowKind::Camera ? "camera" : n.id.c_str(), where);
+        }
       }
       ImGui::PopID();
     }
 
     // Lines, under the boxes.
     for (std::size_t k = 1; k < nodes.size(); ++k) {
-      for (std::size_t i = 0; i < nodes[k].inputs.size(); ++i) {
-        for (std::size_t j = 0; j < k; ++j) {
-          if (j != 0 && nodes[j].order >= nodes[k].order) continue;
-          for (std::size_t o = 0; o < nodes[j].outputs.size(); ++o) {
-            if (nodes[j].outputs[o].id != nodes[k].inputs[i].id) continue;
-            const ImVec2 a = output_at(nodes[j], o), b = input_at(nodes[k], i);
-            const bool lit = hovered == static_cast<int>(k) || hovered == static_cast<int>(j);
+      const FlowNode& to = nodes[k];
+      for (std::size_t i = 0; i < to.inputs.size(); ++i) {
+        for (std::size_t j = 0; j < nodes.size(); ++j) {
+          const FlowNode& from = nodes[j];
+          const std::string& id = to.inputs[i].id;
+          if (!feeds(from, to, id)) continue;
+          if (to.lane == 0 && from.lane == 0 && !backward(from, to, id) && from.order >= to.order &&
+              from.kind != FlowKind::Camera) {
+            continue;
+          }
+          const bool lit = hovered == static_cast<int>(k) || hovered == static_cast<int>(j);
+          const ImU32 c = lit ? col::kAccent : col::rgb(0x8B94A3, 110);
+          const float th = lit ? 2.0f : 1.3f;
+          const bool back = backward(from, to, id);
+          std::size_t o = 0;
+          while (o < from.outputs.size() && from.outputs[o].id != id) ++o;
+          const ImVec2 a = output_at(from, o), b = input_at(to, i);
+          if (b.x > a.x + 4) {
             const float dx = std::max(20.0f, (b.x - a.x) * 0.5f);
-            dl->AddBezierCubic(a, ImVec2(a.x + dx, a.y), ImVec2(b.x - dx, b.y), b,
-                               lit ? col::kAccent : col::rgb(0x8B94A3, 110), lit ? 2.0f : 1.3f);
+            if (back) dashed_bezier(dl, a, ImVec2(a.x + dx, a.y), ImVec2(b.x - dx, b.y), b, c, th);
+            else dl->AddBezierCubic(a, ImVec2(a.x + dx, a.y), ImVec2(b.x - dx, b.y), b, c, th);
+          } else {
+            // Going back to the left: out to the right, under the lane, and in from the left.
+            const float under = origin.y + lane_label + lane_h[0] + 6;
+            const ImVec2 a1(a.x + 14, a.y), b1(b.x - 14, b.y);
+            dashed_bezier(dl, a, ImVec2(a.x + 30, a.y), ImVec2(a1.x + 10, under), ImVec2(a1.x - 20, under), c, th);
+            dashed_line(dl, ImVec2(a1.x - 20, under), ImVec2(b1.x + 20, under), c, th);
+            dashed_bezier(dl, ImVec2(b1.x + 20, under), ImVec2(b1.x - 10, under), ImVec2(b.x - 30, b.y), b, c, th);
           }
         }
       }
@@ -2066,27 +2214,35 @@ class App {
     for (std::size_t k = 0; k < nodes.size(); ++k) {
       const FlowNode& n = nodes[k];
       const ImVec2 p0(origin.x + n.pos.x, origin.y + n.pos.y), p1(p0.x + n.size.x, p0.y + n.size.y);
-      const auto missing = missing_inputs(nodes, n.inputs, n.order);
-      dl->AddRectFilled(p0, p1, col::kField, 6);
-      dl->AddRect(p0, p1, hovered == static_cast<int>(k) ? col::kAccent : !missing.empty() ? col::kWarn : col::kBorder, 6,
-                  0, hovered == static_cast<int>(k) || !missing.empty() ? 1.5f : 1.0f);
-      dl->AddText(body, body_px, ImVec2(p0.x + pad, p0.y + pad), col::kText, n.name.c_str(), nullptr,
-                  width - 2 * pad);
+      const auto missing = missing_inputs(nodes, n.inputs, n.order, n.lane);
+      const bool hot = hovered == static_cast<int>(k);
+      dl->AddRectFilled(p0, p1, n.lane == 1 ? col::kCard : col::kField, 6);
+      const ImU32 border = hot ? col::kAccent : !missing.empty() ? col::kWarn : n.lane == 1 ? col::kTextFaint : col::kBorder;
+      if (n.lane == 1) dashed_rect(dl, p0, p1, border);
+      else dl->AddRect(p0, p1, border, 6, 0, hot || !missing.empty() ? 1.5f : 1.0f);
+      dl->AddText(body, body_px, ImVec2(p0.x + pad, p0.y + pad), n.placeholder ? col::kTextDim : col::kText,
+                  n.name.c_str(), nullptr, width - 2 * pad);
       dl->PushClipRect(p0, p1, true);
       for (std::size_t i = 0; i < n.inputs.size(); ++i) {
         const ImVec2 at = input_at(n, i);
-        const bool lacking = !produced_before(nodes, n.inputs[i].id, n.order);
-        const ImU32 c = lacking && n.inputs[i].required ? col::kWarn : lacking ? col::kTextFaint : col::kTextDim;
-        std::string label = output_name(n.inputs[i].id);
-        if (lacking) label += n.inputs[i].required ? " (missing)" : " (optional)";
+        const std::string& id = n.inputs[i].id;
+        const bool lacking = !produced_before(nodes, id, n.order, n.lane) && id != "targets";
+        std::string label = output_name(id);
+        ImU32 c = lacking && n.inputs[i].required ? col::kWarn : lacking ? col::kTextFaint : col::kTextDim;
+        if (lacking) {
+          label += n.inputs[i].required ? " (missing)" : " (optional)";
+        } else if (auto s = n.model_state.find(id); s != n.model_state.end()) {
+          label += " · " + s->second;
+          if (s->second.rfind("none", 0) == 0) c = col::kWarn;
+        }
         dl->AddText(small, small_px, ImVec2(at.x + 9, at.y - small_px * 0.5f), c, label.c_str());
       }
       for (std::size_t o = 0; o < n.outputs.size(); ++o) {
         const ImVec2 at = output_at(n, o);
         const std::string& id = n.outputs[o].id;
         bool used = recorded(id);
-        for (std::size_t j = k + 1; j < nodes.size() && !used; ++j) {
-          for (const auto& in : nodes[j].inputs) used = used || in.id == id;
+        for (std::size_t j = 0; j < nodes.size() && !used; ++j) {
+          if (j != k) used = feeds(n, nodes[j], id);
         }
         const std::string label = output_name(id);
         const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, label.c_str()).x;
@@ -2097,7 +2253,8 @@ class App {
       dl->PopClipRect();
       // Ports on the edges.
       for (std::size_t i = 0; i < n.inputs.size(); ++i) {
-        const bool lacking = n.inputs[i].required && !produced_before(nodes, n.inputs[i].id, n.order);
+        const bool lacking = n.inputs[i].required && n.inputs[i].id != "targets" &&
+                             !produced_before(nodes, n.inputs[i].id, n.order, n.lane);
         dl->AddCircleFilled(input_at(n, i), 3.5f, lacking ? col::kWarn : col::kTextDim);
       }
       for (std::size_t o = 0; o < n.outputs.size(); ++o) dl->AddCircleFilled(output_at(n, o), 3.5f, col::kTextDim);
@@ -2118,8 +2275,8 @@ class App {
     };
     ImGui::PushFont(small);
     key(col::kRecord, "recorded");
-    key(col::kWarn, "missing: nothing before it produces it");
-    ImGui::TextColored(col::vec(col::kTextFaint), "dim: not used");
+    key(col::kWarn, "missing: nothing produces it");
+    ImGui::TextColored(col::vec(col::kTextFaint), "dim: not used    dashed: the last value (models, predictions)");
     ImGui::PopFont();
     ui::caption("Click a box for its settings.");
   }
@@ -2236,6 +2393,39 @@ class App {
       ImGui::PopID();
       ImGui::Spacing();
     }
+    // Steps on the samples (analysis plugins): steps like the others.
+    oi::Json running = oi::Json::array();
+    for (const auto& a : tracker_.analysis_config()) {
+      if (a.is_string()) running.push_back(a);
+    }
+    for (const auto& a : running) {
+      const std::string id = a.get<std::string>();
+      const oi::Json* entry = catalog_entry(id);
+      ++number;
+      ImGui::PushID(id.c_str());
+      scroll_here(id);
+      ui::begin_card("step");
+      ImGui::PushFont(ui::fonts().title);
+      ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
+      ImGui::PopFont();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
+      ImGui::PopTextWrapPos();
+      missing_note(id);
+      ImGui::BeginDisabled(!can_change);
+      if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
+        oi::Json rest = oi::Json::array();
+        for (const auto& other : running) {
+          if (other != a) rest.push_back(other);
+        }
+        run("analysis.set", {{"plugins", rest}});
+      }
+      ImGui::EndDisabled();
+      draw_step_settings(entry, shown, "analysis." + id + ".");
+      ui::end_card();
+      ImGui::PopID();
+      ImGui::Spacing();
+    }
     if (number == 0) ui::caption("No steps: the pipeline is empty. Add one below.");
     ImGui::Spacing();
     draw_add_step(nodes, frameset, can_change);
@@ -2272,6 +2462,12 @@ class App {
         }
       }
     }
+    const oi::Json running = tracker_.analysis_config();
+    for (const auto& a : oi::AnalysisRegistry::instance().plugins()) {
+      bool used = false;
+      for (const auto& r : running) used = used || (r.is_string() && r.get<std::string>() == a.name);
+      if (!used) out.push_back(flow_node(a.name, FlowKind::Analysis, 100));
+    }
     return out;
   }
 
@@ -2291,12 +2487,17 @@ class App {
         for (const auto& f : frameset) list.push_back(f);
         list.push_back(c.id);
         run("pipeline.frameset", {{"stages", list}});
+      } else if (c.kind == FlowKind::Analysis) {
+        oi::Json list = tracker_.analysis_config();
+        list.push_back(c.id);
+        run("analysis.set", {{"plugins", list}});
       } else {
         run("pipeline.set", {{"slot", c.slot}, {"stage", c.id}});
       }
     };
     auto what_for = [&](const FlowNode& c) -> std::string {
       if (c.kind == FlowKind::FrameSet) return "Whole frame";
+      if (c.kind == FlowKind::Analysis) return "On the samples";
       for (const auto& s : kSteps) {
         if (c.slot == s.slot) return s.title;
       }
@@ -2678,40 +2879,6 @@ class App {
   }
 
   /// Which analysis plugins run (only while idle).
-  void draw_analysis_choice() {
-    if (ImGui::BeginTable("##analysis", 2, ImGuiTableFlags_SizingStretchProp)) {
-      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.35f);
-      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
-      // Analysis plugins: each on or off.
-      const oi::Json running = tracker_.analysis_config();
-      bool first = true;
-      for (const auto& a : oi::AnalysisRegistry::instance().plugins()) {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        if (first) ImGui::TextColored(col::vec(col::kTextDim), "Running");
-        first = false;
-        ImGui::TableNextColumn();
-        bool on = false;
-        for (const auto& r : running) {
-          if (r.is_string() && r.get<std::string>() == a.name) on = true;
-        }
-        ImGui::PushID(a.name.c_str());
-        if (ImGui::Checkbox(a.name.c_str(), &on)) {
-          oi::Json list = oi::Json::array();
-          for (const auto& r : running) {
-            if (r.is_string() && r.get<std::string>() != a.name) list.push_back(r);
-          }
-          if (on) list.push_back(a.name);
-          run("analysis.set", {{"plugins", list}});
-        }
-        if (ImGui::IsItemHovered() && !a.description.empty()) ui::tooltip("%s", a.description.c_str());
-        ImGui::PopID();
-      }
-      ImGui::EndTable();
-    }
-  }
-
   /// The face found on a camera (UI-SPEC 5.2): outline, search square, eye squares, score.
   template <class ToScreen>
   void draw_face_overlay(ImDrawList* dl, const oi::Sample& sample, int camera, const ToScreen& to_screen) {
@@ -3780,6 +3947,7 @@ class App {
   bool remember_profile_ = false;  // off in smoke and screenshot runs
   std::string remembered_profile_;
   int settings_tab_request_ = -1;
+  bool mock_calibration_ = false;  // --mock-calibration: placeholder calibration plugins in the diagram
   std::string scroll_to_step_;  // a step card to scroll to (clicked in the diagram)
   int settings_last_tab_ = -1;
   std::string selected_profile_;
@@ -3843,6 +4011,7 @@ int main(int argc, char** argv) {
   bool advanced = false;
   bool profiles_window = false;
   int settings_tab = -1;
+  bool mock_calibration = false;
   bool help_window = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -3856,6 +4025,7 @@ int main(int argc, char** argv) {
     else if (a == "--profiles") profiles_window = true;
     else if (a == "--settings" && i + 1 < argc) settings_tab = std::atoi(argv[++i]);
     else if (a == "--help-window") help_window = true;
+    else if (a == "--mock-calibration") mock_calibration = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
   }
   glfwSetErrorCallback(glfw_error);
@@ -3920,6 +4090,7 @@ int main(int argc, char** argv) {
     // The profile used last time; not in smoke runs, which mustn't change what the user sees.
     if (smoke <= 0 && profile.empty()) app.restore_last_profile();
     if (!preview.empty()) app.force_preview(preview);
+    if (mock_calibration) app.mock_calibration();
     if (advanced) app.show_advanced();
     if (profiles_window) app.show_profiles();
     if (settings_tab >= 0) app.show_settings(settings_tab);
