@@ -103,10 +103,8 @@ These settle most design arguments.
 | Version | Contents |
 |---|---|
 | **v1** | **No camera hardware.** Frame sources are **synthetic eyes** (known ground truth) and **sample videos played in a loop**. Includes the core (frame pool, live and recording paths, state machine, settings, command registry), a simple pupil pipeline, **recordings**, offline processing, and the **user interface**. Runs on **Windows, Linux and macOS**. |
-| **v2** (proposed) | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. |
-| **v3** (proposed) | Calibration (3D eye model), glints, torsion, DPI, analysis plugins. |
-
-**[open]** Confirm the order of v2 and v3.
+| **v2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. |
+| **v3** | Calibration (3D eye model), glints, torsion, DPI, analysis plugins. |
 
 v1 deliberately proves the architecture before any SDK gets in the way. Synthetic eyes and videos
 are enough to build and test everything except camera drivers.
@@ -773,10 +771,8 @@ already say what they are ([8](#8-data-model)), so this needs no special case:
 
 ## 23. Open questions
 
-1. **Version order:** confirm v2 (cameras, remote API, latency test) and v3 (calibration, glints,
-   torsion, DPI, analysis plugins). See [5](#5-versions).
-2. **Reference PC** for the performance targets. See [6](#6-performance-targets).
-3. **Optional eyelid representation:** lid profile, landmarks, or neither. See
+1. **Reference PC** for the performance targets. See [6](#6-performance-targets).
+2. **Optional eyelid representation:** lid profile, landmarks, or neither. See
    [10.5](#105-eyelids).
-4. **Shapes file format.** See [15.1](#151-session-folder).
-5. **License,** with IPIRA. See [19](#19-technology).
+3. **Shapes file format.** See [15.1](#151-session-folder).
+4. **License,** with IPIRA. See [19](#19-technology).
