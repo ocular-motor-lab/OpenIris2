@@ -1,0 +1,193 @@
+# Plugins
+
+Every plugin in this build of OpenIris 2: what it does, what it reads (inputs), what it produces
+(outputs), and its settings.
+
+> **Written by hand** from the code on 2026-11-08. The same information comes from the code itself
+> through the `plugins.describe` command (and the app's Help), which is always current; this page
+> will later be generated from it.
+
+Output IDs (`oi/pupil/center`…) refer to the [output definitions](../outputs/README.md). Settings
+marked **per eye** have a value for each eye and appear in Adjust; the others are under Advanced
+settings.
+
+## Overview
+
+The order a frame goes through:
+
+```
+source ─► frame-set stages ─► eye stages, per eye, in slot order ─► analysis (both eyes)
+          face.mediapipe      pupil.centroid.approx → glints.blob    saccades.velocity
+          (webcam profiles)   → pupil.centroid                       blinks.status
+```
+
+| Plugin | Kind | Reads | Produces |
+|---|---|---|---|
+| [`face.mediapipe`](#facemediapipe) | frame-set stage | the whole frame | head pose, face, iris, eyelids, eye regions |
+| [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage, slot *pupil approx* | eye image | approximate pupil center |
+| [`glints.blob`](#glintsblob) | eye stage, slot *glints* | eye image, approximate pupil | glints |
+| [`pupil.centroid`](#pupilcentroid) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, contour |
+| [`saccades.velocity`](#saccadesvelocity) | analysis | pupil center, timestamps | saccade events |
+| [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events |
+| [Sources](#sources) | frame sources | cameras, files | frames, eye regions |
+
+---
+
+## Frame-set stages
+
+Run once per frame, on the whole image, before the eyes are processed.
+
+### face.mediapipe
+
+**For users:** finds the face in a camera that sees it (a webcam), and from it the eyes, the irises,
+the eyelids and how the head is turned. In visible light the pupil is rarely visible, so the iris
+stands in for it. Needs a build with OpenCV's DNN module.
+
+**For developers:** MediaPipe's face detection, face landmark and iris landmark networks, run with
+OpenCV DNN. Head pose from the landmarks and the camera's field of view. Each eye's image is a
+rotated square cut from the frame and resampled.
+
+| | |
+|---|---|
+| **Reads** | the whole frame of the eye camera |
+| **Produces** | face: detection score, outline, search region · head: yaw, pitch, roll, position (`oi/head/orientation`, `oi/head/position`) · per eye: iris center and radius (`oi/iris/…`), eyelid outline and blink status (`oi/eyelids/…`), the eye's region for the eye stages · per eye: **pupil center and size, copied from the iris** |
+| **Settings** | see below |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.face.mediapipe.min_score` | 0.5 | 0.05–0.99 | How sure the networks must be that they see a face. |
+| `pipeline.face.mediapipe.field_of_view` | 65 deg | 10–170 | The camera's horizontal field of view, for the head position. |
+| `pipeline.face.mediapipe.blink_ratio` | 0.15 | 0–1 | Below this eye opening (fraction of the eye's width), the eye counts as closed. |
+| `pipeline.face.mediapipe.eye_image_size` | 128 px | 32–512 | Size of the eye images shown (display only; the iris network works on 64 × 64). |
+| `pipeline.face.mediapipe.smoothing` | on | | Smooth where the eye images are taken from, so they stay still (not the measures). |
+
+> **Differs from the contracts:** writing the iris into the pupil's fields gives the pupil two
+> meanings and two possible producers. Under [PLUGINS-SPEC 3.5](../PLUGINS-SPEC.md#35-small-outputs-facets)
+> it would publish only `oi/iris/…`.
+
+---
+
+## Eye stages
+
+Run per eye, on the eye's image, in slot order: pupil approx → eyelids/mask → glints → pupil → iris
+→ torsion → extras. Empty slots are skipped.
+
+### pupil.centroid.approx
+
+**For users:** a quick first look for the pupil, so the later steps know where to search.
+
+**For developers:** centroid of dark pixels on a coarse grid.
+
+| | |
+|---|---|
+| **Reads** | eye image |
+| **Produces** | approximate pupil center and diameter (`oi/pupil_approx/center`) |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.pupil_approx.step` | 4 px | 1–16 | Grid step of the quick first search. |
+
+It also uses the pupil threshold (`pipeline.pupil.threshold`, below).
+
+### glints.blob
+
+**For users:** finds the bright reflections of the lights near the pupil.
+
+**For developers:** bright connected regions within a search radius of the approximate pupil,
+filtered by area, with sub-pixel centers; keeps the ones closest to the pupil.
+
+| | |
+|---|---|
+| **Reads** | eye image · approximate pupil center and diameter, to limit the search (`oi/pupil_approx/center`) |
+| **Produces** | glints: position and size (`oi/glints/points`) |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.glints.threshold` (**per eye**) | 230 gray level | 1–255 | Pixels at least this bright can be glints. |
+| `pipeline.glints.min_area` | 2 px² | 1–1000 | Smallest bright region accepted as a glint. |
+| `pipeline.glints.max_area` | 300 px² | 1–10 000 | Largest bright region accepted as a glint. |
+| `pipeline.glints.max_count` | 2 | 0–max | How many glints to keep (the closest to the pupil). |
+| `pipeline.glints.search_radius` | 1.5 pupil radii | 0.5–10 | Search within this many pupil radii of the pupil. |
+
+### pupil.centroid
+
+**For users:** finds the pupil: its center, its size and its outline, with gaps where an eyelid or
+a reflection hides it.
+
+**For developers:** soft-threshold area centroid (sub-pixel), then rays from the center to find the
+edge at N angles; an edge-weighted second pass. Pixels brighter than `glint_level` are treated as
+glints and their part of the edge as unseen.
+
+| | |
+|---|---|
+| **Reads** | eye image · approximate pupil center (**required**: `oi/pupil_approx/center`) |
+| **Produces** | pupil center (`oi/pupil/center`), area and diameter (`oi/pupil/size`), radial contour (`oi/pupil/contour`) |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.pupil.threshold` (**per eye**) | 60 gray level | 0–255 | Pixels darker than this are pupil. |
+| `pipeline.pupil.softness` (**per eye**) | 8 gray levels | 0–50 | Width of the soft edge around the threshold, for sub-pixel accuracy. |
+| `pipeline.pupil.min_area` (**per eye**) | 50 px² | 1–100 000 | Smallest area accepted as a pupil. |
+| `pipeline.pupil.max_radius` (**per eye**) | 80 px | 5–400 | Largest pupil radius searched. |
+| `pipeline.pupil.angles` | 32 | 4–max | Number of angles of the radial shape. |
+| `pipeline.pupil.glint_level` | 230 gray level | 0–256 | Pixels this bright are glints: the pupil edge behind them is unseen. |
+
+> **Could use the glints:** it runs after `glints.blob` but finds glint pixels with its own
+> brightness level instead of reading `oi/glints/points`.
+
+---
+
+## Analysis
+
+Run on samples (both eyes), live or offline, in the order the profile lists them.
+
+### saccades.velocity
+
+**For users:** detects saccades from how fast the eye moves, live, so a stimulus program can react
+to them.
+
+**For developers:** causal velocity threshold on the pupil center; onset walked back to where speed
+rose above the recent baseline. In pixels until calibration exists.
+
+| | |
+|---|---|
+| **Reads** | pupil center per eye (`oi/pupil/center`), hardware timestamps |
+| **Produces** | events: saccade start and end, with amplitude and peak speed |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `analysis.saccades.threshold` | 300 px/s | 10–100 000 | Speed above which the eye is in a saccade. |
+| `analysis.saccades.min_duration` | 0.006 s | 0–0.1 | Shorter movements above the threshold are discarded as noise. |
+| `analysis.saccades.window` | 0.003 s | 0.0005–0.05 | Time over which speed is measured. |
+
+### blinks.status
+
+**For users:** detects blinks from the pupil disappearing for a short while.
+
+**For developers:** causal; a blink is a run of samples whose pupil status isn't good, between a
+minimum and a maximum duration.
+
+| | |
+|---|---|
+| **Reads** | pupil status per eye |
+| **Produces** | events: blink start and end |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `analysis.blinks.min_duration` | 0.02 s | 0–2 | The pupil must be lost this long to count as a blink. |
+| `analysis.blinks.max_duration` | 1.0 s | 0.05–10 | Longer losses aren't reported as blinks. |
+
+---
+
+## Sources
+
+Frame sources produce the frames, which camera shows each eye, and their capabilities. Chosen in
+Setup or with a remote command.
+
+| Source | Command | Produces | Capabilities |
+|---|---|---|---|
+| Synthetic eyes | `source.synthetic` | two cameras with exact ground truth | — |
+| Sample videos | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
+| Video files | `source.video` | one camera per file | seekable |
+| Recorded session | `source.recording` | the recording's cameras | seekable |
+| Webcam | `source.webcam` | one camera (both eyes, or a face with `face.mediapipe`) | — |

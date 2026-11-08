@@ -1,3 +1,4 @@
+#include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 
 #include <algorithm>
@@ -1507,6 +1508,10 @@ void Tracker::register_commands() {
                    set_source_spec(spec);
                    return Json{{"source", "recording"}};
                  }});
+  commands_.add({"plugins.describe",
+                 "Every plugin in this build: what it reads and produces, its descriptions and settings. "
+                 "{\"id\": plugin} for one.",
+                 StateSet::all(), [](const Json& p) { return Json{{"plugins", describe_plugins(p.value("id", ""))}}; }});
   commands_.add({"analysis.list", "Analysis plugins available, and the ones running.", StateSet::all(), [this](const Json&) {
                    Json available = Json::array();
                    for (const auto& a : AnalysisRegistry::instance().plugins()) {

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "openiris/plugin_catalog.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
 
@@ -468,6 +469,26 @@ PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye) const {
 }
 
 void register_builtin_stages() {
+  auto& c = PluginContracts::instance();
+  c.add("pupil.centroid.approx",
+        {"Pupil, first pass",
+         "A quick first look for the pupil, so the later steps know where to search.",
+         "Centroid of pixels darker than the pupil threshold on a coarse grid (pipeline.pupil_approx.step).",
+         {{"image", true, "The eye's image."}},
+         {{"oi/pupil_approx/center", "Rough center and diameter, for the stages after it."}}});
+  c.add("pupil.centroid",
+        {"Pupil (centroid)",
+         "Finds the pupil: its center, its size and its outline, with gaps where an eyelid or a reflection "
+         "hides it. The standard choice for infrared eye trackers.",
+         "Soft-threshold area centroid (sub-pixel), then rays from the center find the edge at N angles; an "
+         "edge-weighted second pass refines the center. Pixels brighter than glint_level count as glints, and "
+         "the edge behind them as unseen (SPEC 10.2).",
+         {{"image", true, "The eye's image."},
+          {"oi/pupil_approx/center", true, "Where to start looking."}},
+         {{"oi/pupil/center", "Area centroid."},
+          {"oi/pupil/size", "Area and equivalent diameter."},
+          {"oi/pupil/contour", "Radial shape, NaN where unseen."}}});
+
   static bool done = false;
   if (done) return;
   done = true;

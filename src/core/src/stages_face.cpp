@@ -1,5 +1,6 @@
 // The face.mediapipe frame-set stage: face, eyes, irises and head pose from a camera that sees the
 // face (openiris/face.hpp). Only in builds with OpenCV's dnn and calib3d modules.
+#include "openiris/plugin_catalog.hpp"
 #include "openiris/face.hpp"
 
 #include <algorithm>
@@ -627,6 +628,23 @@ class FaceMediaPipeStage : public FrameSetStage {
 }  // namespace
 
 void register_face_stages() {
+  PluginContracts::instance().add(
+      "face.mediapipe",
+      {"Face and eyes (MediaPipe)",
+       "Finds the face in a camera that sees it, such as a webcam, and from it the eyes, the irises, the eyelids "
+       "and how the head is turned. In visible light the pupil is rarely visible, so the iris stands in for it.",
+       "MediaPipe's face detection, face landmark and iris landmark networks, run with OpenCV DNN. Head pose from "
+       "the landmarks and the camera's field of view. Each eye's image is a rotated square cut from the frame. "
+       "Writes the iris center into the pupil's measures (differs from PLUGINS-SPEC 3.5).",
+       {{"frame", true, "The whole frame of the camera that sees the face."}},
+       {{"views", "Each eye's region, for the eye stages."},
+        {"oi/head/orientation", "Yaw, pitch, roll."},
+        {"oi/head/position", "From the face's size and the field of view."},
+        {"face", "Detection score and outline (not yet a defined output)."},
+        {"oi/iris/center", "With the iris radius."},
+        {"oi/eyelids/opening", "Eyelid outline and blink status."},
+        {"oi/pupil/center", "Copied from the iris."},
+        {"oi/pupil/size", "From the iris radius."}}});
   FrameSetStageRegistry::instance().add({"face.mediapipe",
                                          "Face, eyes, irises and head pose from a camera that sees the face "
                                          "(MediaPipe's networks). The iris stands in for the pupil.",

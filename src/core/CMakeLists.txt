@@ -5,6 +5,7 @@ add_library(openiris_core STATIC
   src/frameset.cpp
   src/latency.cpp
   src/pipeline.cpp
+  src/plugin_catalog.cpp
   src/profiles.cpp
   src/recording.cpp
   src/settings.cpp

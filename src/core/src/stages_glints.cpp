@@ -12,6 +12,7 @@
 #include <numbers>
 #include <vector>
 
+#include "openiris/plugin_catalog.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
 
@@ -174,6 +175,15 @@ class GlintBlobStage : public Stage {
 }  // namespace
 
 void register_glint_stages() {
+  PluginContracts::instance().add(
+      "glints.blob",
+      {"Glints (bright spots)",
+       "Finds the bright reflections of the lights on the eye, near the pupil.",
+       "Bright connected regions within a search radius of the approximate pupil, filtered by area, with "
+       "sub-pixel centers; keeps the ones closest to the pupil.",
+       {{"image", true, "The eye's image."},
+        {"oi/pupil_approx/center", false, "Limits the search to around the pupil; the whole image otherwise."}},
+       {{"oi/glints/points", "Position and size of each glint."}}});
   StageRegistry::instance().add({"glints.blob", Slot::Glints, "Bright blobs near the pupil, sub-pixel centers.",
                                  [] { return std::make_unique<GlintBlobStage>(); }});
 }

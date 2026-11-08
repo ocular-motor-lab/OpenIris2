@@ -1,3 +1,4 @@
+#include "openiris/plugin_catalog.hpp"
 #include "openiris/analysis.hpp"
 
 #include <array>
@@ -184,6 +185,21 @@ class BlinkDetector : public AnalysisPlugin {
 }  // namespace
 
 void register_builtin_analysis() {
+  auto& c = PluginContracts::instance();
+  c.add("saccades.velocity",
+        {"Saccades (velocity)",
+         "Detects saccades from how fast the eye moves, live, so a stimulus program can react to them.",
+         "Causal velocity threshold on the pupil center; the onset is walked back to where speed rose above the "
+         "recent baseline. In pixels until calibration exists.",
+         {{"oi/pupil/center", true, "Per eye."}, {"samples", true, "Hardware timestamps."}},
+         {{"event/saccade_start", "Live."}, {"event/saccade_end", "With amplitude and peak speed."}}});
+  c.add("blinks.status",
+        {"Blinks (pupil lost)",
+         "Detects blinks from the pupil disappearing for a short while.",
+         "Causal: a blink is a run of samples whose pupil status isn't good, between a minimum and a maximum "
+         "duration.",
+         {{"oi/pupil/center", true, "Its status, per eye."}},
+         {{"event/blink_start", ""}, {"event/blink_end", ""}}});
   static bool done = false;
   if (done) return;
   done = true;

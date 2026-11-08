@@ -7,6 +7,7 @@ add_executable(openiris_tests
   test_shm.cpp
   test_shm_c.c
   test_state_commands.cpp
+  test_plugin_catalog.cpp
   test_pupil.cpp
   test_profiles.cpp
   test_recording.cpp
@@ -14,6 +15,8 @@ add_executable(openiris_tests
   test_tracker.cpp
   test_video.cpp)
 target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris_asio openiris_warnings Catch2::Catch2WithMain)
+
+target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
