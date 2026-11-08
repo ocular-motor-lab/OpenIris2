@@ -85,6 +85,22 @@ int Settings::declare(ParamDesc desc) {
   return static_cast<int>(values_.size() - 1);
 }
 
+std::array<int, 2> Settings::declare_per_eye(ParamDesc desc) {
+  std::array<int, 2> out{};
+  if (desc.label.empty()) {
+    auto dot = desc.path.rfind('.');
+    desc.label = dot == std::string::npos ? desc.path : desc.path.substr(dot + 1);
+  }
+  for (int eye = 0; eye < 2; ++eye) {
+    ParamDesc d = desc;
+    d.base = desc.path;
+    d.eye = eye;
+    d.path = desc.path + (eye == 0 ? ".left" : ".right");
+    out[static_cast<std::size_t>(eye)] = declare(std::move(d));
+  }
+  return out;
+}
+
 int Settings::declare_double(std::string path, double def, double min, double max, std::string units,
                              std::string help, bool dynamic) {
   ParamDesc d;
@@ -181,6 +197,22 @@ std::string Settings::validate(const ParamDesc& d, Value& v) const {
 }
 
 std::string Settings::set(const std::string& path, const Value& value, ChangeOrigin origin) {
+  // The base path of a per-eye setting changes both eyes.
+  std::vector<std::string> eyes;
+  {
+    std::lock_guard lock(mutex_);
+    bool exact = false;
+    for (const auto& d : *descs_) {
+      if (d.path == path) exact = true;
+      if (d.base == path) eyes.push_back(d.path);
+    }
+    if (exact) eyes.clear();
+  }
+  for (const auto& e : eyes) {
+    if (std::string err = set(e, value, origin); !err.empty()) return err;
+  }
+  if (!eyes.empty()) return {};
+
   std::string message;
   {
     std::lock_guard lock(mutex_);

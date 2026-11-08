@@ -6,6 +6,7 @@
 // next frame boundary, with no locks on the hot path and nothing half-applied.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -23,6 +24,10 @@ enum class ParamType : std::uint8_t { Bool, Int, Double, Choice, Text };
 
 using Value = std::variant<bool, std::int64_t, double, std::string>;
 
+/// Where the UI shows a setting (UI-SPEC 8.2): subject parameters are the few that change from
+/// subject to subject, shown per eye in the Adjust tab; everything else is advanced.
+enum class ParamRole : std::uint8_t { Advanced, Subject };
+
 struct ParamDesc {
   std::string path;   ///< e.g. "pipeline.pupil.threshold"
   std::string label;  ///< Short name for the UI. Defaults to the last part of the path.
@@ -36,12 +41,27 @@ struct ParamDesc {
   std::vector<std::string> choices;  ///< For Choice: the allowed values (stored as Text).
   /// Optional extra check: returns an error message, or empty if the value is fine.
   std::function<std::string(const Value&)> check;
+  ParamRole role = ParamRole::Advanced;
+  /// What the UI draws on the eye image while the value changes (UI-SPEC 8.2): "threshold-below",
+  /// "threshold-above", "edge-band", "size-area", "size-radius", or empty.
+  std::string preview;
+  /// Per-eye settings (UI-SPEC 8.1): declared once as `base`, stored as base + ".left" and
+  /// base + ".right". `eye` is 0 (left) or 1 (right); -1 for ordinary settings.
+  std::string base;
+  int eye = -1;
 };
 
 /// A typed handle to a declared setting, resolved once; reading through it is an index lookup.
 template <class T>
 struct Param {
   int index = -1;
+};
+
+/// A per-eye setting: one index per eye (0 left, 1 right).
+template <class T>
+struct EyeParam {
+  std::array<int, 2> index{-1, -1};
+  [[nodiscard]] Param<T> operator[](int eye) const { return Param<T>{index[static_cast<std::size_t>(eye)]}; }
 };
 
 class SettingsSnapshot {
@@ -82,6 +102,13 @@ class Settings {
   /// Declares a setting and returns its index. Declaring the same path again returns the
   /// existing index (the type must match).
   int declare(ParamDesc desc);
+  /// Declares a per-eye setting: desc.path + ".left" and + ".right", with the same default.
+  /// Setting desc.path itself sets both eyes (UI-SPEC 8.1).
+  std::array<int, 2> declare_per_eye(ParamDesc desc);
+  template <class T>
+  EyeParam<T> declare_per_eye_param(ParamDesc desc) {
+    return EyeParam<T>{declare_per_eye(std::move(desc))};
+  }
   int declare_double(std::string path, double def, double min, double max, std::string units,
                      std::string help, bool dynamic = true);
   int declare_int(std::string path, std::int64_t def, std::int64_t min, std::int64_t max,
@@ -97,7 +124,8 @@ class Settings {
   }
   [[nodiscard]] int index_of(const std::string& path) const;  ///< -1 if not declared.
 
-  /// Changes a setting. Returns an empty string on success, or why the value was rejected.
+  /// Changes a setting. Returns an empty string on success, or why the value was rejected. The
+  /// path of a per-eye setting without ".left" or ".right" changes both eyes.
   std::string set(const std::string& path, const Value& value, ChangeOrigin origin = ChangeOrigin::Code);
   /// Same, converting from JSON (numbers, booleans, strings).
   std::string set_json(const std::string& path, const nlohmann::json& value, ChangeOrigin origin);

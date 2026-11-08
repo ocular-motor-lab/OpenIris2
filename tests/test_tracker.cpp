@@ -467,3 +467,48 @@ TEST_CASE("one camera seeing both eyes: split and custom layouts, kept in record
   REQUIRE(m[1].region.width == 160);
   remove_folder(data);
 }
+
+TEST_CASE("each eye is tracked with its own subject parameters") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  // A threshold no pupil can pass, for the right eye only.
+  REQUIRE(t.settings().set("pipeline.pupil.threshold.right", 0.0).empty());
+  std::atomic<int> left_good{0};
+  std::atomic<int> right_good{0};
+  std::atomic<int> n{0};
+  t.on_sample([&](const Sample& s) {
+    ++n;
+    if (s.eyes[0].pupil.good()) ++left_good;
+    if (s.eyes[1].pupil.good()) ++right_good;
+  });
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return n.load() > 200; }, 10.0));
+  t.commands().invoke("tracking.stop");
+  REQUIRE(left_good.load() > n.load() * 9 / 10);
+  REQUIRE(right_good.load() == 0);
+}
+
+TEST_CASE("eye regions change while tracking") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.latest_sample().has_value(); }, 5.0));
+  // A small region far from the synthetic pupil: the left pupil is lost at once.
+  REQUIRE(t.settings().set("eyes.layout", std::string("custom")).empty());
+  REQUIRE(t.settings().set("eyes.left.camera", std::int64_t{0}).empty());
+  REQUIRE(t.settings().set("eyes.right.camera", std::int64_t{1}).empty());
+  REQUIRE(t.settings().set("eyes.left.width", std::int64_t{20}).empty());
+  REQUIRE(t.settings().set("eyes.left.height", std::int64_t{20}).empty());
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && !s->eyes[0].pupil.good() && s->eyes[1].pupil.good();
+  }, 5.0));
+  // Back to the whole frame: found again.
+  REQUIRE(t.settings().set("eyes.left.width", std::int64_t{0}).empty());
+  REQUIRE(t.settings().set("eyes.left.height", std::int64_t{0}).empty());
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && s->eyes[0].pupil.good();
+  }, 5.0));
+  t.commands().invoke("tracking.stop");
+}

@@ -32,8 +32,17 @@ class GlintBlobStage : public Stage {
   [[nodiscard]] std::string name() const override { return "glints.blob"; }
 
   void declare_settings(Settings& s, const std::string&) override {
-    threshold_ = Param<double>{s.declare_double("pipeline.glints.threshold", 230, 1, 255, "gray level",
-                                                "Pixels at least this bright can be glints.")};
+    ParamDesc t;
+    t.path = "pipeline.glints.threshold";
+    t.type = ParamType::Double;
+    t.default_value = 230.0;
+    t.min = 1;
+    t.max = 255;
+    t.units = "gray level";
+    t.help = "Pixels at least this bright can be glints.";
+    t.role = ParamRole::Subject;  // per eye (UI-SPEC 5.3)
+    t.preview = "threshold-above";
+    threshold_ = s.declare_per_eye_param<double>(std::move(t));
     min_area_ = Param<double>{s.declare_double("pipeline.glints.min_area", 2, 1, 1000, "px²",
                                                "Smallest bright region accepted as a glint.")};
     max_area_ = Param<double>{s.declare_double("pipeline.glints.max_area", 300, 1, 10000, "px²",
@@ -46,7 +55,7 @@ class GlintBlobStage : public Stage {
 
   void process(const EyeImage& image, const SettingsSnapshot& s, EyeResult& r) override {
     GlintsMeasure out;
-    const double threshold = s.get(threshold_);
+    const double threshold = s.get(threshold_[index(image.eye)]);
     const double min_area = s.get(min_area_);
     const double max_area = s.get(max_area_);
     const int max_count = s.get(max_count_);
@@ -152,7 +161,7 @@ class GlintBlobStage : public Stage {
   }
 
  private:
-  Param<double> threshold_;
+  EyeParam<double> threshold_;
   Param<double> min_area_;
   Param<double> max_area_;
   Param<int> max_count_;

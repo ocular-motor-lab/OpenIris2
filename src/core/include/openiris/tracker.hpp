@@ -107,6 +107,19 @@ class Tracker {
   /// Saves the current source, pipeline and settings as a user profile.
   std::string save_profile(const std::string& name, const std::string& description = {});
   [[nodiscard]] std::string current_profile() const;
+
+  // What the UI shows (UI-SPEC 8.3), from the current profile.
+  /// The subject parameters for the Adjust tab: base paths of per-eye settings (or plain paths),
+  /// in declaration order: those the stages mark as subject parameters, plus the profile's
+  /// "adjust.add", minus its "adjust.hide".
+  [[nodiscard]] std::vector<std::string> adjust_parameters() const;
+  /// The Monitor panels, in order ("monitor.panels"; default: horizontal and vertical).
+  [[nodiscard]] std::vector<std::string> monitor_panels() const;
+  /// Changes the panels for this session; saved with the profile.
+  void set_monitor_panels(std::vector<std::string> panels);
+  /// The value the profile gives a setting (a per-eye path also matches the profile's base
+  /// path), or null if the profile doesn't set it: what "reset" goes back to.
+  [[nodiscard]] Json profile_value(const std::string& path) const;
   /// Which stage fills each slot, e.g. {"pupil": "pupil.centroid"}.
   [[nodiscard]] Json pipeline_config() const;
   /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).
@@ -180,6 +193,9 @@ class Tracker {
   std::vector<AnalysisPluginPtr> analysis_;  // run on the live thread, after the listeners
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
   std::string current_profile_;
+  Json profile_adjust_ = Json::object();   // {"add": [...], "hide": [...]}
+  std::vector<std::string> monitor_panels_{"horizontal", "vertical"};
+  Json profile_settings_ = Json::object();
   mutable std::mutex profile_mutex_;
   Pacing pacing_ = Pacing::RealTime;
   std::unique_ptr<FramePool> pool_;

@@ -87,15 +87,15 @@ Tracker::Tracker() {
   settings_.declare_choice("eyes.layout", "source", {"source", "split", "custom"},
                            "Where each eye is. source: as the source says (usually one camera per eye). split: one "
                            "camera sees both eyes, the subject's right eye in the left half of the image. custom: the "
-                           "regions below.",
-                           false);
+                           "regions below.");
   for (const char* eye : {"left", "right"}) {
     const std::string p = std::string("eyes.") + eye + ".";
-    settings_.declare_int(p + "camera", eye[0] == 'l' ? 0 : 1, -1, kMaxCameras - 1, "", "Camera showing this eye (-1: not tracked).", false);
-    settings_.declare_int(p + "x", 0, 0, 100000, "px", "Region of the eye: left edge (full-sensor coordinates).", false);
-    settings_.declare_int(p + "y", 0, 0, 100000, "px", "Region of the eye: top edge.", false);
-    settings_.declare_int(p + "width", 0, 0, 100000, "px", "Region width (0: the whole frame).", false);
-    settings_.declare_int(p + "height", 0, 0, 100000, "px", "Region height (0: the whole frame).", false);
+    // Dynamic: the regions are dragged in the Cameras view while tracking (UI-SPEC 5.2).
+    settings_.declare_int(p + "camera", eye[0] == 'l' ? 0 : 1, -1, kMaxCameras - 1, "", "Camera showing this eye (-1: not tracked).");
+    settings_.declare_int(p + "x", 0, 0, 100000, "px", "Region of the eye: left edge (full-sensor coordinates).");
+    settings_.declare_int(p + "y", 0, 0, 100000, "px", "Region of the eye: top edge.");
+    settings_.declare_int(p + "width", 0, 0, 100000, "px", "Region width (0: the whole frame).");
+    settings_.declare_int(p + "height", 0, 0, 100000, "px", "Region height (0: the whole frame).");
   }
   settings_.declare_text("recording.folder", default_data_folder(), "Where sessions are saved.");
   settings_.declare_text("profiles.folder", (fs::path(default_data_folder()) / "profiles").string(),
@@ -537,7 +537,10 @@ void Tracker::pairing_loop() {
   } exit_marker{this};
   set_phase(kSlot, Phase::PopIngest);
   const int n = static_cast<int>(source_->cameras().size());
-  const auto mapping = eye_mapping();
+  // The eye regions can change while tracking (dragged in the UI): re-read them when the
+  // settings change. Checking the version is cheap.
+  auto mapping = eye_mapping();
+  std::uint64_t mapping_version = settings_.snapshot()->version();
   std::array<std::deque<FrameRef>, kMaxCameras> pending;
   std::uint64_t sequence = 0;
   double rate_t0 = now();
@@ -572,6 +575,10 @@ void Tracker::pairing_loop() {
         }
         if (!aligned) continue;
 
+        if (const std::uint64_t v = settings_.snapshot()->version(); v != mapping_version) {
+          mapping_version = v;
+          mapping = eye_mapping();
+        }
         FrameSet set;
         set.sequence = sequence++;
         set.camera_count = n;
@@ -1049,6 +1056,12 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
+    profile_adjust_ = profile.value("adjust", Json::object());
+    profile_settings_ = values;
+    monitor_panels_ = {"horizontal", "vertical"};
+    if (profile.contains("monitor") && profile["monitor"].contains("panels")) {
+      monitor_panels_ = profile["monitor"]["panels"].get<std::vector<std::string>>();
+    }
   }
   add_event("core", "profile loaded: " + name);
   return problems;
@@ -1077,8 +1090,11 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
                {"source", source_spec_},
                {"pipeline", pipeline_config_},
                {"analysis", analysis_config_},
-               {"settings", values}};
+               {"settings", values},
+               {"monitor", {{"panels", monitor_panels_}}}};
+    if (!profile_adjust_.empty()) profile["adjust"] = profile_adjust_;
     current_profile_ = name;
+    profile_settings_ = values;
   }
   const fs::path file = folder / file_name;
   std::ofstream out(file);
@@ -1091,6 +1107,52 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
 std::string Tracker::current_profile() const {
   std::lock_guard lock(profile_mutex_);
   return current_profile_;
+}
+
+std::vector<std::string> Tracker::adjust_parameters() const {
+  Json adjust;
+  {
+    std::lock_guard lock(profile_mutex_);
+    adjust = profile_adjust_;
+  }
+  auto listed = [&](const char* key, const std::string& path) {
+    if (!adjust.contains(key) || !adjust[key].is_array()) return false;
+    for (const auto& p : adjust[key]) {
+      if (p.is_string() && p.get<std::string>() == path) return true;
+    }
+    return false;
+  };
+  std::vector<std::string> out;
+  for (const auto& d : settings_.descriptors()) {
+    const std::string path = d.base.empty() ? d.path : d.base;
+    if (std::find(out.begin(), out.end(), path) != out.end()) continue;
+    const bool wanted = (d.role == ParamRole::Subject || listed("add", path)) && !listed("hide", path);
+    if (wanted) out.push_back(path);
+  }
+  return out;
+}
+
+std::vector<std::string> Tracker::monitor_panels() const {
+  std::lock_guard lock(profile_mutex_);
+  return monitor_panels_;
+}
+
+void Tracker::set_monitor_panels(std::vector<std::string> panels) {
+  std::lock_guard lock(profile_mutex_);
+  monitor_panels_ = std::move(panels);
+}
+
+Json Tracker::profile_value(const std::string& path) const {
+  std::lock_guard lock(profile_mutex_);
+  if (profile_settings_.contains(path)) return profile_settings_[path];
+  for (const char* suffix : {".left", ".right"}) {
+    const std::string s = suffix;
+    if (path.size() > s.size() && path.compare(path.size() - s.size(), s.size(), s) == 0) {
+      const std::string base = path.substr(0, path.size() - s.size());
+      if (profile_settings_.contains(base)) return profile_settings_[base];
+    }
+  }
+  return nullptr;
 }
 
 Json Tracker::pipeline_config() const {

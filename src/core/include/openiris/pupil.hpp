@@ -17,13 +17,14 @@ struct PupilParams {
 };
 
 struct PupilHandles {
-  Param<double> threshold;
-  Param<double> softness;
-  Param<double> min_area;
-  Param<double> max_radius;
+  // Subject parameters, one value per eye (UI-SPEC 5.3).
+  EyeParam<double> threshold;
+  EyeParam<double> softness;
+  EyeParam<double> min_area;
+  EyeParam<double> max_radius;
   Param<int> angles;
   Param<double> glint_level;
-  [[nodiscard]] PupilParams read(const SettingsSnapshot& s) const;
+  [[nodiscard]] PupilParams read(const SettingsSnapshot& s, Eye eye) const;
 };
 
 /// The region of a frame an eye image covers (its region clipped to the frame's ROI).

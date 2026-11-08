@@ -262,6 +262,15 @@ TEST_CASE("legacy: OpenIris's text protocol works over TCP and UDP") {
     const std::size_t n = sock.read_some(asio::buffer(buf));
     return std::string(buf.data(), n);
   };
+  // TCP may deliver a long reply in pieces: read until it's complete JSON.
+  auto ask_json = [&](const std::string& command) {
+    std::string reply = ask(command);
+    while (!Json::accept(reply)) {
+      std::array<char, 65536> buf{};
+      reply.append(buf.data(), sock.read_some(asio::buffer(buf)));
+    }
+    return Json::parse(reply);
+  };
 
   REQUIRE(ask("TESEMPTY") == "D");
   ask("SETSESSIONNAME|legacy_test", false);
@@ -270,10 +279,10 @@ TEST_CASE("legacy: OpenIris's text protocol works over TCP and UDP") {
   REQUIRE(t.latest_sample());
   const std::string frame = ask("RECORDEVENT|old script was here");
   REQUIRE(std::stoull(frame) > 0);
-  const Json data = Json::parse(ask("GETDATA"));
+  const Json data = ask_json("GETDATA");
   REQUIRE(data["Left"]["Pupil"]["Center"]["X"].is_number());
   REQUIRE(data["Right"]["FrameNumber"].get<std::uint64_t>() > 0);
-  const Json next = Json::parse(ask("WAITFORDATA"));
+  const Json next = ask_json("WAITFORDATA");
   REQUIRE(next["Left"]["FrameNumber"].get<std::uint64_t>() >= data["Left"]["FrameNumber"].get<std::uint64_t>());
   REQUIRE(t.settings().to_json()["recording.session_name"] == "legacy_test");
 

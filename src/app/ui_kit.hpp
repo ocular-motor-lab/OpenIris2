@@ -59,7 +59,7 @@ void apply_theme(float scale);
 
 // ---- Widgets ----
 
-enum class Icon { None, Play, Pause, Stop, Record, StepBack, StepForward, Folder, Eye };
+enum class Icon { None, Play, Pause, Stop, Record, StepBack, StepForward, Folder, Eye, Up, Down, Close, Plus };
 enum class Tone { Primary, Danger, Neutral, Ghost };
 
 /// A button with a drawn icon and an optional label. `height` 0: the normal control height.
@@ -83,6 +83,8 @@ void card_title(const char* text);
 void tooltip(const char* fmt, ...) IM_FMTARGS(1);
 /// A selectable row with a title and a description, for choosing among options.
 bool option_row(const char* id, const char* title, const char* description, bool selected, bool enabled = true);
+/// A row of joined buttons, one selected (tabs, views). Returns true when the choice changed.
+bool segmented(const char* id, const char* const* labels, int count, int* current, float height = 0);
 /// Pulse 0..1 for blinking indicators.
 float pulse();
 

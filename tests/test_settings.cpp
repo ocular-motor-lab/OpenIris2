@@ -85,3 +85,35 @@ TEST_CASE("settings round-trip through JSON") {
   REQUIRE(problems.empty());
   REQUIRE(t.to_json() == j);
 }
+
+TEST_CASE("per-eye settings: two values, the base path sets both") {
+  Settings s;
+  ParamDesc d;
+  d.path = "p.threshold";
+  d.type = ParamType::Double;
+  d.default_value = 60.0;
+  d.min = 0;
+  d.max = 255;
+  d.role = ParamRole::Subject;
+  d.preview = "threshold-below";
+  const auto h = s.declare_per_eye_param<double>(d);
+  REQUIRE(s.index_of("p.threshold") == -1);
+  REQUIRE(s.index_of("p.threshold.left") == h.index[0]);
+  REQUIRE(s.index_of("p.threshold.right") == h.index[1]);
+  const auto descs = s.descriptors();
+  REQUIRE(descs[static_cast<std::size_t>(h.index[1])].base == "p.threshold");
+  REQUIRE(descs[static_cast<std::size_t>(h.index[1])].eye == 1);
+  REQUIRE(descs[static_cast<std::size_t>(h.index[1])].role == ParamRole::Subject);
+
+  REQUIRE(s.set("p.threshold.right", 70.0).empty());
+  REQUIRE(s.snapshot()->get(h[0]) == 60.0);
+  REQUIRE(s.snapshot()->get(h[1]) == 70.0);
+  REQUIRE(s.set("p.threshold", 40.0).empty());  // both eyes
+  REQUIRE(s.snapshot()->get(h[0]) == 40.0);
+  REQUIRE(s.snapshot()->get(h[1]) == 40.0);
+  REQUIRE_FALSE(s.set("p.threshold", 400.0).empty());  // still validated
+  REQUIRE_FALSE(s.set("p.nothing", 1.0).empty());
+  // Profiles and JSON: both forms load.
+  REQUIRE(s.load_json(nlohmann::json{{"p.threshold", 30}, {"p.threshold.left", 20}}, ChangeOrigin::Profile).empty());
+  REQUIRE(s.to_json()["p.threshold.right"] == 30.0);
+}

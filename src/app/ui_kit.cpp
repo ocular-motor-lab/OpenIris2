@@ -143,6 +143,45 @@ void apply_theme(float scale) {
   pc[ImPlotCol_Crosshairs] = vec(kTextDim);
 }
 
+bool segmented(const char* id, const char* const* labels, int count, int* current, float height) {
+  using namespace color;
+  if (height <= 0) height = ImGui::GetFrameHeight();
+  const float pad = 16.0f;
+  float total = 0;
+  for (int i = 0; i < count; ++i) total += ImGui::CalcTextSize(labels[i]).x + 2 * pad;
+  const ImVec2 a = ImGui::GetCursorScreenPos();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float rounding = ImGui::GetStyle().FrameRounding;
+  dl->AddRectFilled(a, ImVec2(a.x + total + 4, a.y + height), kField, rounding);
+  bool changed = false;
+  float x = a.x + 2;
+  ImGui::PushID(id);
+  for (int i = 0; i < count; ++i) {
+    const ImVec2 ts = ImGui::CalcTextSize(labels[i]);
+    const float w = ts.x + 2 * pad;
+    ImGui::SetCursorScreenPos(ImVec2(x, a.y));
+    ImGui::PushID(i);
+    if (ImGui::InvisibleButton("##seg", ImVec2(w, height))) {
+      if (*current != i) changed = true;
+      *current = i;
+    }
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::PopID();
+    const bool selected = *current == i;
+    if (selected) {
+      dl->AddRectFilled(ImVec2(x, a.y + 2), ImVec2(x + w, a.y + height - 2), kAccent, rounding - 1);
+    } else if (hovered) {
+      dl->AddRectFilled(ImVec2(x, a.y + 2), ImVec2(x + w, a.y + height - 2), kFieldHover, rounding - 1);
+    }
+    dl->AddText(ImVec2(x + pad, a.y + (height - ts.y) * 0.5f), selected ? rgb(0xFFFFFF) : kTextDim, labels[i]);
+    x += w;
+  }
+  ImGui::PopID();
+  ImGui::SetCursorScreenPos(a);
+  ImGui::Dummy(ImVec2(total + 4, height));
+  return changed;
+}
+
 float pulse() { return 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 5.0f); }
 
 void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
@@ -183,6 +222,20 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
       dl->AddRectFilled(a, ImVec2(c.x + h, c.y + h * 0.75f), col, 2.0f);
       break;
     }
+    case Icon::Up:
+      dl->AddTriangleFilled(ImVec2(c.x, c.y - h * 0.6f), ImVec2(c.x + h * 0.8f, c.y + h * 0.4f), ImVec2(c.x - h * 0.8f, c.y + h * 0.4f), col);
+      break;
+    case Icon::Down:
+      dl->AddTriangleFilled(ImVec2(c.x - h * 0.8f, c.y - h * 0.4f), ImVec2(c.x + h * 0.8f, c.y - h * 0.4f), ImVec2(c.x, c.y + h * 0.6f), col);
+      break;
+    case Icon::Close:
+      dl->AddLine(ImVec2(c.x - h * 0.7f, c.y - h * 0.7f), ImVec2(c.x + h * 0.7f, c.y + h * 0.7f), col, 1.6f);
+      dl->AddLine(ImVec2(c.x - h * 0.7f, c.y + h * 0.7f), ImVec2(c.x + h * 0.7f, c.y - h * 0.7f), col, 1.6f);
+      break;
+    case Icon::Plus:
+      dl->AddLine(ImVec2(c.x - h * 0.8f, c.y), ImVec2(c.x + h * 0.8f, c.y), col, 1.8f);
+      dl->AddLine(ImVec2(c.x, c.y - h * 0.8f), ImVec2(c.x, c.y + h * 0.8f), col, 1.8f);
+      break;
     case Icon::Eye: {
       // Almond outline with a pupil.
       const int n = 16;
@@ -206,7 +259,7 @@ bool icon_button(const char* id, Icon icon, const char* label, Tone tone, bool e
   if (height <= 0) height = ImGui::GetFrameHeight();
   const bool has_label = label && label[0];
   const ImVec2 ts = has_label ? ImGui::CalcTextSize(label) : ImVec2(0, 0);
-  const float icon_size = icon == Icon::None ? 0.0f : std::round(height * 0.36f);
+  const float icon_size = icon == Icon::None ? 0.0f : std::round(height * (label && label[0] ? 0.36f : 0.46f));
   const float pad = std::round(height * 0.4f);
   float w = has_label ? pad + icon_size + (icon_size > 0 ? height * 0.25f : 0) + ts.x + pad : height;
   if (w < min_width) w = min_width;
@@ -282,12 +335,12 @@ void dot_text(ImU32 dot, const char* fmt, ...) {
   va_start(args, fmt);
   std::vsnprintf(buf, sizeof buf, fmt, args);
   va_end(args);
+  // Text first, so the dot follows the line's text baseline (aligned next to framed controls).
   const float h = ImGui::GetTextLineHeight();
-  const ImVec2 a = ImGui::GetCursorScreenPos();
-  ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x + h * 0.25f, a.y + h * 0.55f), h * 0.22f, dot);
-  ImGui::Dummy(ImVec2(h * 0.5f, h));
-  ImGui::SameLine(0, 6);
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + h * 0.5f + 6);
   ImGui::TextUnformatted(buf);
+  const ImVec2 a = ImGui::GetItemRectMin();
+  ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 6 - h * 0.25f, a.y + h * 0.55f), h * 0.22f, dot);
 }
 
 void caption(const char* fmt, ...) {

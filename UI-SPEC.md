@@ -1,6 +1,7 @@
 # OpenIris 2: user interface specification
 
-**Status:** draft, decisions from 2026-11-08. Items marked **[open]** still need a decision.
+**Status:** decisions from 2026-11-08, implemented on the `v1-core` branch (calibration not yet).
+Items marked **[open]** still need a decision.
 
 This document details the user interface of OpenIris 2. It extends section
 [18 of the main specification](SPEC.md#18-user-interface), which gives the technology (Dear ImGui
@@ -190,8 +191,9 @@ For running the experiment. The traces are large; the cameras are small.
 - **One measure per panel, each on its own axis.** Horizontal and vertical position are separate
   panels, never two lines sharing one axis, so each gets a sensible scale. Both eyes share a panel
   (left blue, right orange), each can be hidden.
-- **You choose the panels:** add, remove and reorder them (*+ Add panel*, drag to reorder). The
-  layout is saved in the profile, so a torsion profile opens with a torsion panel.
+- **You choose the panels:** add them (*+ Add panel*), and move or remove each from its header
+  (up, down, remove). The layout is saved in the profile, so a torsion profile opens with a
+  torsion panel.
 - **Default panels** for the current built-in profiles: **Horizontal** and **Vertical**.
 - **The panels available come from the measures being produced** ([SPEC 10](SPEC.md#10-measures)):
   only what the current pipeline and source provide is offered. Over the versions:

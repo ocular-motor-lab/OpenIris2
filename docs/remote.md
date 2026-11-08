@@ -36,7 +36,7 @@ ones:
 | `tracking.start`, `tracking.stop` | `pacing`: `"real_time"` or `"as_fast_as_possible"` |
 | `recording.start`, `recording.stop` | `name` |
 | `event.add` | `message`, `source` |
-| `settings.get`, `settings.set` | `path`, `value` |
+| `settings.get`, `settings.set` | `path`, `value`. Subject parameters are per eye: `pipeline.pupil.threshold.left` and `.right`; the path without the eye sets both |
 | `source.synthetic`, `source.video`, `source.recording` | `files` / `folder`, `loop` |
 | `source.samples` | the sample videos as live cameras, looping: `files` (optional, found automatically), `frame_rate` (optional) |
 | `source.webcam` | `index`, `width`, `height`, `fps` (all optional) |

@@ -388,14 +388,29 @@ namespace {
 
 void declare_pupil_settings(Settings& s, PupilHandles& h) {
   // Both pupil stages share these: one threshold for the user to tune.
-  h.threshold = Param<double>{s.declare_double("pipeline.pupil.threshold", 60, 0, 255, "gray level",
-                                               "Pixels darker than this are pupil.")};
-  h.softness = Param<double>{s.declare_double("pipeline.pupil.softness", 8, 0, 50, "gray levels",
-                                              "Width of the soft edge around the threshold, for sub-pixel accuracy.")};
-  h.min_area = Param<double>{s.declare_double("pipeline.pupil.min_area", 50, 1, 100000, "px²",
-                                              "Smallest area accepted as a pupil.")};
-  h.max_radius = Param<double>{s.declare_double("pipeline.pupil.max_radius", 80, 5, 400, "px",
-                                                "Largest pupil radius searched.")};
+  // The subject parameters are per eye (UI-SPEC 5.3).
+  auto subject = [&](const char* path, double def, double min, double max, const char* units, const char* help,
+                     const char* preview) {
+    ParamDesc d;
+    d.path = path;
+    d.type = ParamType::Double;
+    d.default_value = def;
+    d.min = min;
+    d.max = max;
+    d.units = units;
+    d.help = help;
+    d.role = ParamRole::Subject;
+    d.preview = preview;
+    return s.declare_per_eye_param<double>(std::move(d));
+  };
+  h.threshold = subject("pipeline.pupil.threshold", 60, 0, 255, "gray level", "Pixels darker than this are pupil.",
+                        "threshold-below");
+  h.softness = subject("pipeline.pupil.softness", 8, 0, 50, "gray levels",
+                       "Width of the soft edge around the threshold, for sub-pixel accuracy.", "edge-band");
+  h.min_area = subject("pipeline.pupil.min_area", 50, 1, 100000, "px²", "Smallest area accepted as a pupil.",
+                       "size-area");
+  h.max_radius = subject("pipeline.pupil.max_radius", 80, 5, 400, "px", "Largest pupil radius searched.",
+                         "size-radius");
   h.angles = Param<int>{s.declare_int("pipeline.pupil.angles", 32, 4, kMaxRadialAngles, "",
                                       "Number of angles of the radial shape.")};
   h.glint_level = Param<double>{s.declare_double("pipeline.pupil.glint_level", 230, 0, 256, "gray level",
@@ -412,7 +427,7 @@ class PupilApproxStage : public Stage {
                                      "Grid step of the quick first search.")};
   }
   void process(const EyeImage& image, const SettingsSnapshot& s, EyeResult& r) override {
-    PupilParams p = h_.read(s);
+    PupilParams p = h_.read(s, image.eye);
     p.coarse_step = s.get(step_);
     r.pupil_approx = approximate_pupil(image, p);
   }
@@ -429,8 +444,9 @@ class PupilCentroidStage : public Stage {
   void declare_settings(Settings& s, const std::string&) override { declare_pupil_settings(s, h_); }
   void process(const EyeImage& image, const SettingsSnapshot& s, EyeResult& r) override {
     PupilMeasure approx = r.pupil_approx;
-    if (approx.status == Status::NotMeasured) approx = approximate_pupil(image, h_.read(s));
-    r.pupil = refine_pupil(image, approx, h_.read(s));
+    const PupilParams p = h_.read(s, image.eye);
+    if (approx.status == Status::NotMeasured) approx = approximate_pupil(image, p);
+    r.pupil = refine_pupil(image, approx, p);
   }
 
  private:
@@ -439,12 +455,13 @@ class PupilCentroidStage : public Stage {
 
 }  // namespace
 
-PupilParams PupilHandles::read(const SettingsSnapshot& s) const {
+PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye) const {
+  const int e = index(eye);
   PupilParams p;
-  p.threshold = s.get(threshold);
-  p.softness = s.get(softness);
-  p.min_area = s.get(min_area);
-  p.max_radius = s.get(max_radius);
+  p.threshold = s.get(threshold[e]);
+  p.softness = s.get(softness[e]);
+  p.min_area = s.get(min_area[e]);
+  p.max_radius = s.get(max_radius[e]);
   p.angles = s.get(angles);
   p.glint_level = s.get(glint_level);
   return p;

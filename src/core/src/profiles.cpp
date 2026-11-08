@@ -71,6 +71,21 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
   if (p.contains("pipeline") && !p["pipeline"].is_object()) problems.emplace_back("\"pipeline\" must be an object");
   if (p.contains("settings") && !p["settings"].is_object()) problems.emplace_back("\"settings\" must be an object");
   if (p.contains("analysis") && !p["analysis"].is_array()) problems.emplace_back("\"analysis\" must be a list");
+  auto string_list = [](const nlohmann::json& j) {
+    return j.is_array() && std::all_of(j.begin(), j.end(), [](const auto& x) { return x.is_string(); });
+  };
+  if (p.contains("adjust")) {
+    const auto& a = p["adjust"];
+    if (!a.is_object() || (a.contains("add") && !string_list(a["add"])) || (a.contains("hide") && !string_list(a["hide"]))) {
+      problems.emplace_back("\"adjust\" must be {\"add\": [paths], \"hide\": [paths]}");
+    }
+  }
+  if (p.contains("monitor")) {
+    const auto& m = p["monitor"];
+    if (!m.is_object() || (m.contains("panels") && !string_list(m["panels"]))) {
+      problems.emplace_back("\"monitor\" must be {\"panels\": [names]}");
+    }
+  }
   return problems;
 }
 
