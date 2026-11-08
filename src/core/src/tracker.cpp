@@ -2,6 +2,7 @@
 #include "openiris/tracker.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -60,7 +61,7 @@ const char* Tracker::phase_name(Phase p) {
     case Phase::Idle: return "idle";
     case Phase::Acquire: return "acquiring a frame";
     case Phase::Grab: return "grabbing";
-    case Phase::PushIngest: return "pushing to pairing";
+    case Phase::PushIngest: return "pushing to sync";
     case Phase::KeepInStep: return "waiting for the other camera";
     case Phase::PoolWait: return "pool exhausted";
     case Phase::PopIngest: return "waiting for frames";
@@ -426,6 +427,20 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     const auto cams = source_->cameras();
     if (cams.empty()) throw std::runtime_error("the source has no cameras");
     if (static_cast<int>(cams.size()) > kMaxCameras) throw std::runtime_error("too many cameras");
+    // Every camera is part of one synchronized group (spec 7.3): the sync thread waits for a frame
+    // from each, so they must run at the same rate. Otherwise most frames of the faster cameras
+    // would be thrown away as unmatched: refuse instead. (Rates a camera doesn't report, 0, aren't
+    // checked; 1% covers rounding in what drivers report.)
+    for (std::size_t c = 1; c < cams.size(); ++c) {
+      const double a = cams[0].frame_rate;
+      const double b = cams[c].frame_rate;
+      if (a > 0 && b > 0 && std::abs(a - b) > 0.01 * std::max(a, b)) {
+        char msg[256];
+        std::snprintf(msg, sizeof msg, "all cameras must run at the same frame rate: %s runs at %.4g Hz, %s at %.4g Hz",
+                      cams[0].name.c_str(), a, cams[c].name.c_str(), b);
+        throw std::runtime_error(msg);
+      }
+    }
 
     // Pool: enough frames for engine.pool_seconds of all cameras, within 1 GB.
     int max_w = 1;
@@ -498,7 +513,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     analysis_thread_ = std::thread([this] { analysis_loop(); });
     helper_thread_ = std::thread([this] { helper_loop(); });
     live_thread_ = std::thread([this] { live_loop(); });
-    pairing_thread_ = std::thread([this] { pairing_loop(); });
+    sync_thread_ = std::thread([this] { sync_loop(); });
     for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
       camera_threads_.emplace_back([this, c] { camera_loop(c); });
     }
@@ -535,7 +550,7 @@ void Tracker::join_threads() {
     if (t.joinable()) t.join();
   }
   camera_threads_.clear();
-  if (pairing_thread_.joinable()) pairing_thread_.join();
+  if (sync_thread_.joinable()) sync_thread_.join();
   if (live_mailbox_) live_mailbox_->close();
   if (live_queue_) live_queue_->close();
   if (live_thread_.joinable()) live_thread_.join();
@@ -686,7 +701,7 @@ void Tracker::camera_loop(int camera) {
       set_phase(camera, Phase::Grab);
       if (!source_->grab(camera, *f.writable())) {
         // The source ended (a file without looping), or we're stopping. When the last camera
-        // ends on its own, close the ingest queue: pairing and the live path then finish
+        // ends on its own, close the ingest queue: sync and the live path then finish
         // everything in flight and report the run finished.
         if (running_ && cameras_active_.fetch_sub(1) == 1) ingest_->close();
         return;
@@ -705,8 +720,8 @@ void Tracker::camera_loop(int camera) {
   }
 }
 
-void Tracker::pairing_loop() {
-  configure_current_thread("oi-pairing", realtime_priority(ThreadPriority::High));
+void Tracker::sync_loop() {
+  configure_current_thread("oi-sync", realtime_priority(ThreadPriority::High));
   constexpr int kSlot = kMaxCameras;
   struct Exit {
     Tracker* t;
@@ -719,7 +734,7 @@ void Tracker::pairing_loop() {
   auto mapping = eye_mapping();
   std::uint64_t mapping_version = settings_.snapshot()->version();
   // Frames waiting for their partners, at most 64 per camera (trimmed below): fixed rings, so
-  // pairing never allocates.
+  // sync never allocates.
   std::array<Ring<FrameRef>, kMaxCameras> pending{Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65)};
   std::uint64_t sequence = 0;
   double rate_t0 = now();
@@ -816,7 +831,7 @@ void Tracker::pairing_loop() {
       }
     }
   } catch (const std::exception& e) {
-    fail(std::string("pairing: ") + e.what());
+    fail(std::string("sync: ") + e.what());
   }
 }
 
@@ -1147,7 +1162,7 @@ Json Tracker::stats_json() const {
          Json t = Json::object();
          const int n = source_ ? static_cast<int>(source_->cameras().size()) : 0;
          for (int c = 0; c < n; ++c) t["camera" + std::to_string(c)] = phase_name(static_cast<Phase>(phases_[static_cast<std::size_t>(c)].load()));
-         t["pairing"] = phase_name(static_cast<Phase>(phases_[kMaxCameras].load()));
+         t["sync"] = phase_name(static_cast<Phase>(phases_[kMaxCameras].load()));
          t["live"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 1].load()));
          t["helper"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 2].load()));
          t["analysis"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 3].load()));

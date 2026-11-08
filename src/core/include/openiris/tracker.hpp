@@ -1,8 +1,8 @@
-// The engine (spec 7): frame source → frame pool → pairing → live path and recording path.
+// The engine (spec 7): frame source → frame pool → sync → live path and recording path.
 //
 // Threads (spec 7.3):
 //   one per camera   grab frames into the pool                       highest priority
-//   pairing          group frames by frame number into FrameSets     high
+//   sync             group all cameras' frames by frame number        high
 //   live             run both eyes' pipelines (in parallel), publish  highest
 //   analysis         analysis plugins, on a copy of every sample     high
 //   recorder         write frames and data (see recording.hpp)        high / normal
@@ -198,7 +198,7 @@ class Tracker {
   void build_pipelines();
   void build_analysis();
   void camera_loop(int camera);
-  void pairing_loop();
+  void sync_loop();
   void live_loop();
   void helper_loop();
   void analysis_loop();
@@ -236,7 +236,7 @@ class Tracker {
 
   // Threads and queues.
   std::vector<std::thread> camera_threads_;
-  std::thread pairing_thread_;
+  std::thread sync_thread_;
   std::thread live_thread_;
   std::thread helper_thread_;
   std::thread analysis_thread_;
@@ -258,7 +258,7 @@ class Tracker {
   static const char* phase_name(Phase p);
 
  private:
-  // Threads: camera 0..3, pairing, live, helper, analysis.
+  // Threads: camera 0..3, sync, live, helper, analysis.
   static constexpr int kPhaseSlots = kMaxCameras + 4;
   std::array<std::atomic<int>, kPhaseSlots> phases_{};
   [[nodiscard]] ThreadPriority realtime_priority(ThreadPriority p) const {

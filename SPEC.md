@@ -182,13 +182,21 @@ skip.
 | Thread | Job | Priority |
 |---|---|---|
 | One per camera | Get frames from the SDK into the pool | Highest, pinned to a core (where the OS allows it) |
-| Pairing | Group frames that belong to the same moment into a FrameSet (by frame number or timestamp) | High |
+| Sync | Group the frames of all synchronized cameras that belong to the same moment into a FrameSet (by frame number or timestamp) | High |
 | Live processing | Run the pipeline on the newest FrameSet, eyes in parallel, and publish the sample | Highest, pinned to cores |
 | Recording | Write raw frames, then samples, events and auxiliary data | High, never blocks the cameras |
 | Consumers | UI, traces, calibration, analysis plugins, LSL, remote clients, each with its own queue | Normal (causal analysis plugins feeding live events: high) |
 
 Rules:
 
+- **Synchronized cameras share one frame rate.** The cameras tracked together (eye cameras, a face
+  camera) form one synchronized group, ideally on a shared hardware trigger: the sync thread waits
+  for a frame from each, and a FrameSet holds one frame per camera. Tracking refuses to start if
+  their reported rates differ by more than 1%, rather than throwing away most frames of the faster
+  cameras as unmatched. Cameras at other rates (a scene camera, a retina camera) will run **free**:
+  outside the group, recorded with their own timestamps and matched to the samples by time through
+  the shared clock, like auxiliary sensors, and given to a stage as its latest frame when one asks.
+  Until free cameras exist, every camera of a source is in the group.
 - **Nothing slow sits on the live path.** The sample is published first. Recording, the UI and
   calibration read it afterwards. On the live thread after the pipeline there are only the live
   listeners (shared memory, the UDP push: microseconds each, never waiting) and hand-offs: a copy
@@ -197,7 +205,7 @@ Rules:
   the sample (counted, `analysis_dropped`) instead of making the live thread wait; offline it waits,
   so every sample is analysed.
 - **No allocation while running.** Frames come from the pool; every queue and history (ingest,
-  pairing, live, recording, analysis, traces, latency windows) is a ring allocated when tracking
+  sync, live, recording, analysis, traces, latency windows) is a ring allocated when tracking
   starts. Plugins that make images (masks, eye crops) allocate their buffers when the pipeline is
   built.
 - **Parallelize within a frame, not across frames.** The live path makes each frame as fast as

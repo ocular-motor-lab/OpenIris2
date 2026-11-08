@@ -702,3 +702,50 @@ TEST_CASE("pipeline stages are chosen per slot, only while idle") {
   REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", ""}}), CommandError);
   t.commands().invoke("tracking.stop");
 }
+
+namespace {
+// Two cameras that report the given rates; never delivers a frame.
+class TwoRateSource : public FrameSource {
+ public:
+  TwoRateSource(double a, double b) : a_(a), b_(b) {}
+  [[nodiscard]] std::string name() const override { return "two rates"; }
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    return {{"camera A", FrameRole::Eye, 64, 48, a_}, {"camera B", FrameRole::Eye, 64, 48, b_}};
+  }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
+    return {EyeRegion{0, Rect{0, 0, 64, 48}, {}}, EyeRegion{1, Rect{0, 0, 64, 48}, {}}};
+  }
+  bool grab(int, Frame&) override {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return !stopped_;
+  }
+  void start(Pacing p) override {
+    pacing_ = p;
+    stopped_ = false;
+  }
+  void stop() override { stopped_ = true; }
+
+ private:
+  double a_, b_;
+  std::atomic<bool> stopped_{false};
+};
+}  // namespace
+
+TEST_CASE("all cameras must run at the same frame rate: start refuses otherwise, and says why") {
+  Tracker t;
+  t.use_source(std::make_unique<TwoRateSource>(500.0, 30.0));
+  try {
+    t.start();
+    FAIL("started with cameras at 500 and 30 Hz");
+  } catch (const CommandError& e) {
+    const std::string m = e.what();
+    REQUIRE(m.find("same frame rate") != std::string::npos);
+    REQUIRE(m.find("camera B") != std::string::npos);
+  }
+  REQUIRE(t.state() == State::Idle);
+  // Rates that differ only by what drivers round (within 1%) are the same rate.
+  t.use_source(std::make_unique<TwoRateSource>(500.0, 499.9));
+  t.start();
+  REQUIRE((t.state() == State::Tracking));
+  t.stop();
+}
