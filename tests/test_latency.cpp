@@ -44,15 +44,18 @@ TEST_CASE("the simulated loop's measured latency matches its true latency, and a
     sim.display_rate = 144;
     sim.added_delay = added;
     double truth = 0;
-    const auto r = run_latency_simulation(t, sim, 4.0, &truth);
-    INFO("added " << added * 1000 << " ms: truth " << truth * 1000 << " ms, median " << r.median * 1000
+    double truth_mean = 0;
+    const auto r = run_latency_simulation(t, sim, 4.0, &truth, &truth_mean);
+    INFO("added " << added * 1000 << " ms: truth " << truth * 1000 << " ms (mean " << truth_mean * 1000 << "), median " << r.median * 1000
                   << " ms (sd " << r.sd * 1000 << "), alignment " << r.alignment * 1000 << " ms, velocity "
                   << r.velocity_median * 1000 << " ms, updates " << r.updates);
     REQUIRE(r.updates > 50);
     REQUIRE(truth > 0);
     // The camera samples at 1 kHz, so each measured update is within about 1 ms of the display.
     REQUIRE(std::abs(r.median - truth) < 0.002);
-    REQUIRE(std::abs(r.alignment - truth) < 0.002);
+    // The alignment is a least-squares fit, so it follows the mean latency (which differs from the
+    // median when some frames miss the render deadline, e.g. on a loaded machine).
+    REQUIRE(std::abs(r.alignment - truth_mean) < 0.002);
     if (added == 0.0) {
       base_truth = truth;
       base_measured = r.median;

@@ -83,7 +83,8 @@ class LatencySimulationSource : public FrameSource {
 
   /// The true latency of the simulated loop: the lag between what the display showed for the
   /// first pupil and the same position shown for the second, from the display's own history.
-  [[nodiscard]] double true_latency() const;
+  /// Median (and mean) over frames shown after `skip` seconds (the start isn't steady).
+  [[nodiscard]] double true_latency(double skip = 0.5, double* mean = nullptr) const;
   /// The display's history as a trace (ground truth), for comparison.
   [[nodiscard]] LatencyTrace display_trace() const;
 
@@ -93,8 +94,9 @@ class LatencySimulationSource : public FrameSource {
 };
 
 /// Runs the simulated latency test for `seconds` on a tracker (idle), and analyzes the tracked
-/// traces. `truth` receives the simulation's true latency.
+/// traces after the first 0.5 s. `truth` receives the simulation's true median latency,
+/// `truth_mean` its mean: under load the loop's latency varies, and the alignment tracks the mean.
 LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& sim, double seconds,
-                                     double* truth = nullptr);
+                                     double* truth = nullptr, double* truth_mean = nullptr);
 
 }  // namespace oi

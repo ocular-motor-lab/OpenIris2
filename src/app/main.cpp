@@ -28,6 +28,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/remote.hpp"
+#include "openiris/shm.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
 
@@ -105,6 +106,14 @@ class App {
     } else {
       remote_status_ = "Remote control off";
     }
+    if (std::get<bool>(tracker_.settings().snapshot()->value(tracker_.settings().index_of("remote.shm")))) {
+      try {
+        shm_ = std::make_unique<oi::ShmWriter>(tracker_);
+        remote_status_ += "   shared memory: " + shm_->name();
+      } catch (const std::exception& e) {
+        remote_status_ += std::string("   shared memory unavailable: ") + e.what();
+      }
+    }
     bool legacy = false;
     const auto legacy_cfg = oi::legacy_config(tracker_.settings(), &legacy);
     if (legacy) {
@@ -170,6 +179,7 @@ class App {
 
   void shutdown() {
     if (latency_thread_.joinable()) latency_thread_.join();
+    shm_.reset();
     legacy_.reset();
     remote_.reset();
     tracker_.stop();
@@ -575,6 +585,7 @@ class App {
   oi::Tracker tracker_;
   std::unique_ptr<oi::RemoteServer> remote_;
   std::unique_ptr<oi::LegacyServer> legacy_;
+  std::unique_ptr<oi::ShmWriter> shm_;
   std::thread latency_thread_;
   std::mutex latency_mutex_;
   std::atomic<bool> latency_running_{false};

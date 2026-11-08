@@ -18,9 +18,12 @@ Commands are the same as in the user interface: oi.commands() lists them.
 """
 
 import json
+import math
 import socket
+import struct
+import sys
 import threading
-import queue
+import time
 
 
 class OpenIrisError(Exception):
@@ -129,3 +132,84 @@ class SampleStream:
         for _ in range(n):
             data, _ = self._sock.recvfrom(65536)
             yield json.loads(data)
+
+
+class SharedMemorySamples:
+    """Samples from shared memory: for stimulus programs on the same computer as OpenIris 2.
+
+    Microseconds from the tracker's live thread to you, without the network. The tracker writes
+    each sample into a ring buffer; latest() returns the newest one.
+
+        with SharedMemorySamples() as shm:
+            s = shm.latest()
+            print(s["frame"], s["left"]["x"])
+    """
+
+    _HEADER = struct.Struct("<8sIIIIQQ24x")             # 64 bytes, see openiris/shm.hpp
+    _RECORD = struct.Struct("<QqdddBBxxffffBBxxffff")   # 80 bytes
+    _STATUS = ["not_measured", "good", "no_pupil", "blink", "out_of_roi", "skipped", "failed"]
+
+    def __init__(self, name="openiris2_samples"):
+        from multiprocessing import shared_memory
+        try:
+            self._shm = shared_memory.SharedMemory(name=name, track=False)  # Python 3.13+
+        except TypeError:
+            self._shm = shared_memory.SharedMemory(name=name)
+            # Older Pythons would delete the tracker's shared memory when this process exits.
+            try:
+                from multiprocessing import resource_tracker
+                resource_tracker.unregister(self._shm._name, "shared_memory")
+            except Exception:
+                pass
+        magic, version, record_size, capacity, _, _, _ = self._HEADER.unpack_from(self._shm.buf, 0)
+        if magic != b"OISHM001" or record_size != self._RECORD.size:
+            raise RuntimeError(f"{name} isn't an OpenIris 2 sample channel")
+        self.capacity = capacity
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        self._shm.close()
+
+    def count(self):
+        return struct.unpack_from("<Q", self._shm.buf, 24)[0]  # write_count, see ShmHeader
+
+    def get(self, i):
+        """Record i (counting from the first ever written), or None if overwritten or not yet written."""
+        for _ in range(8):
+            before = self.count()
+            if i >= before or before - i >= self.capacity:
+                return None
+            raw = bytes(self._shm.buf[64 + (i % self.capacity) * 80: 64 + (i % self.capacity + 1) * 80])
+            if self.count() - i < self.capacity:
+                return self._decode(raw)
+        return None
+
+    def latest(self, timeout=1.0):
+        """The newest sample. Waits up to timeout for the first one."""
+        end = time.monotonic() + timeout
+        while True:
+            n = self.count()
+            if n > 0:
+                s = self.get(n - 1)
+                if s is not None:
+                    return s
+            if time.monotonic() > end:
+                raise TimeoutError("no samples in shared memory")
+            time.sleep(0.0002)
+
+    def _decode(self, raw):
+        v = self._RECORD.unpack(raw)
+        def eye(o):
+            tracked, status, x, y, d, q = v[o], v[o + 1], v[o + 2], v[o + 3], v[o + 4], v[o + 5]
+            if not tracked:
+                return None
+            nan_none = lambda f: None if math.isnan(f) else f
+            return {"status": self._STATUS[status] if status < len(self._STATUS) else "failed",
+                    "x": nan_none(x), "y": nan_none(y), "d": nan_none(d), "q": nan_none(q)}
+        return {"frame": v[0], "pos": v[1], "t": v[2], "host_t": v[3], "latency_ms": v[4] * 1000.0,
+                "left": eye(5), "right": eye(11)}

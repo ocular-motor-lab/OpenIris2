@@ -335,12 +335,13 @@ void LatencySimulationSource::detach() {
   }
 }
 
-double LatencySimulationSource::true_latency() const {
+double LatencySimulationSource::true_latency(double skip, double* mean) const {
   std::lock_guard lock(state_->mutex);
   std::vector<double> t;
   for (const auto& s : state_->history) {
-    if (s.truth > 0) t.push_back(s.truth);
+    if (s.truth > 0 && s.show_time > state_->t0 + skip) t.push_back(s.truth);
   }
+  if (mean) *mean = t.empty() ? 0.0 : std::accumulate(t.begin(), t.end(), 0.0) / static_cast<double>(t.size());
   return median_of(t);
 }
 
@@ -355,7 +356,8 @@ LatencyTrace LatencySimulationSource::display_trace() const {
   return tr;
 }
 
-LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& sim, double seconds, double* truth) {
+LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& sim, double seconds, double* truth,
+                                     double* truth_mean) {
   auto source = std::make_unique<LatencySimulationSource>(sim);
   LatencySimulationSource* src = source.get();
   tracker.use_source(std::move(source));
@@ -365,6 +367,7 @@ LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& 
   LatencyTrace trace;
   const int id = tracker.on_sample([&](const Sample& s) {
     if (!s.eye(Eye::Left).pupil.good() || !s.eye(Eye::Right).pupil.good()) return;
+    if (s.hw_timestamp < 0.5) return;  // the start isn't steady: the second pupil hasn't moved yet
     std::lock_guard lock(m);
     trace.t.push_back(s.hw_timestamp);
     trace.y1.push_back(s.eye(Eye::Left).pupil.cy);
@@ -375,7 +378,7 @@ LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& 
   tracker.stop();
   tracker.remove_sample_listener(id);
   src->detach();
-  if (truth) *truth = src->true_latency();
+  if (truth) *truth = src->true_latency(0.5, truth_mean);
   std::lock_guard lock(m);
   return analyze_latency(trace);
 }

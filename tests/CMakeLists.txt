@@ -2,6 +2,8 @@ add_executable(openiris_tests
   test_frame.cpp
   test_latency.cpp
   test_settings.cpp
+  test_shm.cpp
+  test_shm_c.c
   test_state_commands.cpp
   test_pupil.cpp
   test_profiles.cpp

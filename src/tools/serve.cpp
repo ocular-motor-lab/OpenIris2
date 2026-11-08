@@ -14,6 +14,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/remote.hpp"
+#include "openiris/shm.hpp"
 #include "openiris/tracker.hpp"
 
 namespace {
@@ -45,8 +46,9 @@ int main(int argc, char** argv) {
     oi::LegacyConfig legacy_config;
     legacy_config.bind = config.bind;
     oi::LegacyServer legacy(tracker, legacy_config);
-    std::printf("OpenIris 2 listening on %s:%u (JSON-RPC), OpenIris protocol on TCP %u and UDP %u\n", config.bind.c_str(),
-                server.port(), legacy.tcp_port(), legacy.udp_port());
+    oi::ShmWriter shm(tracker);
+    std::printf("OpenIris 2 listening on %s:%u (JSON-RPC), OpenIris protocol on TCP %u and UDP %u, shared memory %s\n", config.bind.c_str(),
+                server.port(), legacy.tcp_port(), legacy.udp_port(), shm.name().c_str());
     std::fflush(stdout);
     const double end = seconds > 0 ? oi::now() + seconds : 1e300;
     while (!g_stop && oi::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(50));

@@ -487,6 +487,8 @@ std::uint16_t LegacyServer::tcp_port() const { return impl_->tcp_port(); }
 std::uint16_t LegacyServer::udp_port() const { return impl_->udp_port(); }
 
 void declare_remote_settings(Settings& settings) {
+  settings.declare_bool("remote.shm", true,
+                        "Publish samples in shared memory (openiris2_samples) for programs on this computer.", false);
   settings.declare_bool("remote.legacy", true,
                         "Accept OpenIris's text protocol (STARTRECORDING, GETDATA…) on TCP 9002 and UDP 9003, so "
                         "existing scripts keep working. Same address as remote.bind.",

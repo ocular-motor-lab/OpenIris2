@@ -30,8 +30,9 @@ int main(int argc, char** argv) {
               sim.camera_rate, sim.display_rate, sim.display_delay * 1e3, sim.added_delay * 1e3, seconds);
   oi::Tracker tracker;
   double truth = 0;
-  const auto r = oi::run_latency_simulation(tracker, sim, seconds, &truth);
-  std::printf("\ntrue latency (from the display's history)  %7.2f ms\n", truth * 1e3);
+  double truth_mean = 0;
+  const auto r = oi::run_latency_simulation(tracker, sim, seconds, &truth, &truth_mean);
+  std::printf("\ntrue latency (from the display's history)  %7.2f ms median, %.2f mean\n", truth * 1e3, truth_mean * 1e3);
   std::printf("matching each display update               %7.2f ms median, %.2f mean, %.2f sd, %.2f p95 (%zu updates)\n",
               r.median * 1e3, r.mean * 1e3, r.sd * 1e3, r.p95 * 1e3, r.updates);
   std::printf("alignment of the traces                    %7.2f ms\n", r.alignment * 1e3);
