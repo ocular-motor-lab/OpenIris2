@@ -96,6 +96,7 @@ class SyntheticEyeSource : public FrameSource {
   void start(Pacing pacing) override;
   void stop() override { stopping_ = true; }
   bool grab(int camera, Frame& frame) override;
+  bool grab_full_frame(int camera, Frame& frame) override;
 
   [[nodiscard]] SyntheticParams params() const {
     std::lock_guard lock(params_mutex_);
@@ -109,7 +110,7 @@ class SyntheticEyeSource : public FrameSource {
   mutable std::mutex params_mutex_;
   std::array<std::uint64_t, 2> seen_version_{0, 0};
   Settings* settings_ = nullptr;
-  double t0_ = 0.0;
+  std::atomic<double> t0_{0.0};  // read by grab_full_frame() from other threads
   std::array<std::uint64_t, 2> next_{0, 0};
   // Frame timing, re-anchored when the period changes (exposure, frame rate) so that the next
   // frame comes one new period after the last one, not at frame_number × new period.

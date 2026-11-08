@@ -73,6 +73,11 @@ class FrameSource {
   [[nodiscard]] virtual bool paused() const { return false; }
   virtual void set_looping(bool looping) {}
 
+  /// Optional (cameras with a movable ROI): one frame of the whole sensor, taken now, without
+  /// changing the ROI the camera streams. Used to center the ROI on the eye (UI-SPEC 5.2). A real
+  /// camera may reconfigure briefly to take it. Returns false if the source can't.
+  virtual bool grab_full_frame(int camera, Frame& frame) { return false; }
+
  protected:
   Pacing pacing_ = Pacing::RealTime;
 };

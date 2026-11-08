@@ -120,6 +120,9 @@ class Tracker {
   /// The value the profile gives a setting (a per-eye path also matches the profile's base
   /// path), or null if the profile doesn't set it: what "reset" goes back to.
   [[nodiscard]] Json profile_value(const std::string& path) const;
+
+  /// Moves a camera's hardware ROI so the eye is in its middle (command camera.center_roi).
+  Json center_roi(int camera);
   /// Which stage fills each slot, e.g. {"pupil": "pupil.centroid"}.
   [[nodiscard]] Json pipeline_config() const;
   /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).

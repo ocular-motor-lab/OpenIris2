@@ -11,6 +11,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/synthetic.hpp"
+#include "openiris/pupil.hpp"
 #include "openiris/video_source.hpp"
 
 namespace oi {
@@ -1109,6 +1110,80 @@ std::string Tracker::current_profile() const {
   return current_profile_;
 }
 
+Json Tracker::center_roi(int camera) {
+  std::shared_lock source_lock(source_mutex_);
+  if (!source_) throw CommandError("no source");
+  const auto cams = source_->cameras();
+  if (camera < 0 || camera >= static_cast<int>(cams.size())) throw CommandError("no camera " + std::to_string(camera));
+  const std::string prefix = "source." + source_->name() + ".camera" + std::to_string(camera) + ".roi.";
+  if (settings_.index_of(prefix + "x") < 0) throw CommandError("this camera's ROI can't move");
+  const auto snap = settings_.snapshot();
+  auto num = [&](const std::string& path) {
+    const int i = settings_.index_of(path);
+    if (i < 0) return 0.0;
+    const Value& v = snap->value(i);
+    return v.index() == 1 ? static_cast<double>(std::get<std::int64_t>(v)) : std::get<double>(v);
+  };
+  // The eye this camera shows (the first, if it shows both).
+  Eye eye = Eye::Left;
+  const auto mapping = eye_mapping();
+  for (Eye e : kEyes) {
+    if (mapping[static_cast<std::size_t>(index(e))].camera == camera) {
+      eye = e;
+      break;
+    }
+  }
+  const std::string suffix = eye == Eye::Left ? ".left" : ".right";
+
+  // Where the eye is, in sensor coordinates: from a full-sensor frame if the source can take one
+  // (found with the pupil's quick first pass and this eye's own parameters), else the last sample.
+  double cx = kNaN;
+  double cy = kNaN;
+  std::string how;
+  {
+    FramePool pool(1, cams[static_cast<std::size_t>(camera)].width, cams[static_cast<std::size_t>(camera)].height);
+    FrameRef f = pool.acquire();
+    if (f && source_->grab_full_frame(camera, *f.writable())) {
+      PupilParams pp;
+      pp.threshold = num("pipeline.pupil.threshold" + suffix);
+      pp.softness = num("pipeline.pupil.softness" + suffix);
+      pp.min_area = num("pipeline.pupil.min_area" + suffix);
+      pp.max_radius = num("pipeline.pupil.max_radius" + suffix);
+      if (pp.max_radius <= 0) pp = PupilParams{};
+      const EyeImage image{f.get(), eye, f->info().roi};
+      const PupilMeasure m = approximate_pupil(image, pp);
+      if (m.good()) {
+        cx = m.cx;
+        cy = m.cy;
+        how = "full-sensor frame";
+      }
+    }
+  }
+  if (std::isnan(cx)) {
+    const auto s = latest_sample();
+    if (s && s->eyes[static_cast<std::size_t>(index(eye))].pupil.good()) {
+      cx = s->eyes[static_cast<std::size_t>(index(eye))].pupil.cx;
+      cy = s->eyes[static_cast<std::size_t>(index(eye))].pupil.cy;
+      how = "last sample";
+    }
+  }
+  if (std::isnan(cx)) throw CommandError("can't find the eye: no pupil found on camera " + std::to_string(camera));
+
+  const int sw = cams[static_cast<std::size_t>(camera)].width;
+  const int sh = cams[static_cast<std::size_t>(camera)].height;
+  int w = static_cast<int>(num(prefix + "width"));
+  int h = static_cast<int>(num(prefix + "height"));
+  if (w <= 0 || w > sw) w = sw;
+  if (h <= 0 || h > sh) h = sh;
+  const int x = std::clamp(static_cast<int>(std::lround(cx - w / 2.0)), 0, sw - w);
+  const int y = std::clamp(static_cast<int>(std::lround(cy - h / 2.0)), 0, sh - h);
+  source_lock.unlock();
+  for (const auto& [k, v] : {std::pair<const char*, int>{"x", x}, {"y", y}, {"width", w}, {"height", h}}) {
+    if (auto err = settings_.set(prefix + k, static_cast<std::int64_t>(v), ChangeOrigin::Code); !err.empty()) throw CommandError(err);
+  }
+  return Json{{"x", x}, {"y", y}, {"width", w}, {"height", h}, {"from", how}};
+}
+
 std::vector<std::string> Tracker::adjust_parameters() const {
   Json adjust;
   {
@@ -1239,6 +1314,10 @@ void Tracker::register_commands() {
                    stop();
                    return Json::object();
                  }});
+  commands_.add({"camera.center_roi",
+                 "Move a camera's hardware ROI so the eye is in its middle: {\"camera\": N}. Uses a full-sensor "
+                 "frame if the source can take one, else the last tracked pupil.",
+                 StateSet::all(), [this](const Json& p) { return center_roi(p.value("camera", 0)); }});
   commands_.add({"recording.start", "Start recording: {\"name\": session name}.", StateSet{State::Tracking},
                  [this](const Json& p) { return Json{{"folder", start_recording(p.value("name", std::string()))}}; }});
   commands_.add({"recording.stop", "Stop recording.", StateSet{State::Recording}, [this](const Json&) {

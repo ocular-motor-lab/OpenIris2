@@ -436,10 +436,9 @@ class App {
     double value = 0;
   };
   /// A region being dragged in the Cameras view.
-  /// A rectangle being dragged in the Cameras view: an eye region or a camera ROI.
+  /// An eye region being dragged in the Cameras view.
   struct Drag {
-    int eye = -1;      // the eye whose region moves, or -1
-    bool roi = false;  // or a camera ROI
+    int eye = -1;  // the eye whose region moves, or -1
     int mode = 0;      // 0 move, 1-4 corners (top-left, top-right, bottom-left, bottom-right)
     ImVec2 mouse0;
     oi::Rect rect0;
@@ -1456,26 +1455,6 @@ class App {
   void draw_cameras_view(const std::vector<oi::FrameRef>& frames) {
     const auto mapping = tracker_.eye_mapping();
     const auto cams = tracker_.source() ? tracker_.source()->cameras() : std::vector<oi::CameraInfo>{};
-    bool any_roi = false;
-    for (std::size_t c = 0; c < frames.size(); ++c) {
-      const std::string p = camera_prefix(static_cast<int>(c));
-      if (!p.empty() && tracker_.settings().index_of(p + "roi.x") >= 0) any_roi = true;
-    }
-    // What dragging moves.
-    if (any_roi) {
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextColored(col::vec(col::kTextDim), "Drag");
-      ImGui::SameLine();
-      const char* targets[] = {"Eye regions", "Camera ROI"};
-      ui::segmented("dragtarget", targets, 2, &drag_target_);
-      if (ImGui::IsItemHovered()) {
-        ui::tooltip("Eye regions: where each eye is, for tracking. Camera ROI: the part of the sensor the camera "
-                    "sends (smaller is faster).");
-      }
-      ImGui::SameLine(0, 24);
-    } else {
-      drag_target_ = 0;
-    }
     // Eye assignment.
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(col::vec(col::kTextDim), "Eye layout");
@@ -1518,7 +1497,7 @@ class App {
     const std::size_t n = frames.size();
     const float gap = 16;
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float controls_h = ImGui::GetTextLineHeightWithSpacing() * 2 + 2 * ImGui::GetFrameHeightWithSpacing() + 34;
+    const float controls_h = ImGui::GetTextLineHeightWithSpacing() * 2 + 5 * ImGui::GetFrameHeightWithSpacing() + 40;
     const float cell_w = (avail.x - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
     const float cell_h = std::max(120.0f, avail.y - controls_h);
     if (textures_.size() < n) textures_.resize(n);
@@ -1567,28 +1546,13 @@ class App {
         }
         return mouse.x > a.x && mouse.x < b.x && mouse.y > a.y && mouse.y < b.y ? 0 : -1;
       };
-      // The camera ROI.
-      if (has_roi) {
-        const bool roi_mode = drag_target_ == 1;
-        handles(q0, q1, roi_mode ? IM_COL32(255, 255, 255, 230) : IM_COL32(255, 255, 255, 60), roi_mode ? 2.0f : 1.0f);
-        if (roi_mode) chip(ImVec2(q0.x + 8, q1.y - 30), "Camera ROI", 0);
-        if (roi_mode && activated && drag_.eye < 0 && !drag_.roi) {
-          const int mode = hit(q0, q1);
-          if (mode >= 0) {
-            drag_ = {};
-            drag_.roi = true;
-            drag_.mode = mode;
-            drag_.mouse0 = mouse;
-            drag_.rect0 = roi;
-            drag_.scale = scale;
-            drag_.camera = static_cast<int>(c);
-            drag_.bounds = sensor;
-            drag_.prefix = prefix + "roi.";
-            begin_drag_edit();
-          }
-        }
+      // The camera ROI: an outline on the sensor. It's moved with the buttons below, not dragged:
+      // what's outside it can't be seen (UI-SPEC 5.2).
+      if (has_roi && (roi.width != sensor_w || roi.height != sensor_h)) {
+        dl->AddRect(q0, q1, IM_COL32(255, 255, 255, 140), 2, 0, 1.0f);
+        chip(ImVec2(q0.x + 6, q1.y - 28), "Camera ROI", 0);
       }
-      // The eye regions.
+      // The eye regions: drag to move, a corner to resize.
       for (oi::Eye eye : oi::kEyes) {
         const int e = oi::index(eye);
         const auto& m = mapping[static_cast<std::size_t>(e)];
@@ -1596,14 +1560,9 @@ class App {
         const oi::Rect r = visible_region(f, m.region);
         const ImVec2 a = to_screen(r.x, r.y);
         const ImVec2 b = to_screen(r.x + r.width, r.y + r.height);
-        const bool eye_mode = drag_target_ == 0;
-        if (eye_mode) {
-          handles(a, b, eye_color(eye), drag_.eye == e ? 3.0f : 2.0f);
-        } else {
-          dl->AddRect(a, b, eye_color(eye), 3, 0, 1.0f);
-        }
+        handles(a, b, eye_color(eye), drag_.eye == e ? 3.0f : 2.0f);
         chip(ImVec2(a.x + 8, a.y + 8), eye_name(eye), eye_color(eye));
-        if (eye_mode && activated && drag_.eye < 0 && !drag_.roi) {
+        if (activated && drag_.eye < 0) {
           const int mode = hit(a, b);
           if (mode >= 0) {
             make_custom(mapping, frames);
@@ -1620,7 +1579,7 @@ class App {
           }
         }
       }
-      if (active && (drag_.eye >= 0 || drag_.roi) && drag_.camera == static_cast<int>(c)) update_drag();
+      if (active && drag_.eye >= 0 && drag_.camera == static_cast<int>(c)) update_drag();
 
       // Information and controls.
       ImGui::SetCursorScreenPos(ImVec2(cell0.x, p0.y + sz.y + 8));
@@ -1628,15 +1587,7 @@ class App {
       ImGui::SameLine();
       ImGui::TextColored(col::vec(col::kTextDim), "frame %d × %d of %d × %d, %.0f Hz", roi.width, roi.height, sensor_w,
                          sensor_h, c < cams.size() ? cams[c].frame_rate : 0.0);
-      if (has_roi && (roi.width != sensor_w || roi.height != sensor_h)) {
-        ImGui::SameLine();
-        if (ui::icon_button("fullsensor", Icon::None, "Full sensor", Tone::Ghost, true, ImGui::GetTextLineHeight() + 6)) {
-          set_setting(prefix + "roi.x", std::int64_t{0});
-          set_setting(prefix + "roi.y", std::int64_t{0});
-          set_setting(prefix + "roi.width", std::int64_t{0});
-          set_setting(prefix + "roi.height", std::int64_t{0});
-        }
-      }
+      if (has_roi) draw_roi_controls(static_cast<int>(c), prefix + "roi.", roi, sensor, cell_w);
       if (!prefix.empty()) {
         const auto descs = tracker_.settings().descriptors();
         const auto snap = tracker_.settings().snapshot();
@@ -1655,14 +1606,93 @@ class App {
       ImGui::PopID();
       ImGui::EndGroup();
     }
-    if ((drag_.eye >= 0 || drag_.roi) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    if (drag_.eye >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
       for (const char* part : {"x", "y", "width", "height"}) tracker_.settings().end_edit(drag_.prefix + part);
       drag_ = {};
     }
     ImGui::Spacing();
-    ui::caption(drag_target_ == 0 ? "Drag an eye region to move it, a corner to resize it."
-                                  : "Drag the camera ROI to move it, a corner to resize it. Frames get smaller, and the "
-                                    "camera can go faster.");
+    ui::caption("Drag an eye region to move it, a corner to resize it. Move a camera's ROI with its arrows, or Center eye.");
+  }
+
+  /// A camera's hardware ROI (UI-SPEC 5.2): arrows to move it, Center eye, Full sensor, and its size.
+  void draw_roi_controls(int camera, const std::string& p, const oi::Rect& roi, const oi::Rect& sensor, float width) {
+    auto set_roi = [&](int x, int y, int w, int h) {
+      w = std::clamp(w, 16, sensor.width);
+      h = std::clamp(h, 16, sensor.height);
+      set_setting(p + "x", static_cast<std::int64_t>(std::clamp(x, 0, sensor.width - w)));
+      set_setting(p + "y", static_cast<std::int64_t>(std::clamp(y, 0, sensor.height - h)));
+      set_setting(p + "width", static_cast<std::int64_t>(w));
+      set_setting(p + "height", static_cast<std::int64_t>(h));
+    };
+    const float bs = ImGui::GetFrameHeight();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(col::vec(col::kTextDim), "ROI");
+    ImGui::SameLine(0, 12);
+    // Arrows: the image follows live, so you see where the ROI goes.
+    const int step = roi_step_;
+    const struct {
+      const char* id;
+      Icon icon;
+      int dx, dy;
+      const char* help;
+    } arrows[] = {{"left", Icon::Left, -step, 0, "Move the ROI left"},
+                  {"up", Icon::Up, 0, -step, "Move the ROI up"},
+                  {"down", Icon::Down, 0, step, "Move the ROI down"},
+                  {"right", Icon::Right, step, 0, "Move the ROI right"}};
+    for (const auto& a : arrows) {
+      if (ui::icon_button(a.id, a.icon, nullptr, Tone::Neutral, true, bs)) set_roi(roi.x + a.dx, roi.y + a.dy, roi.width, roi.height);
+      if (ImGui::IsItemHovered()) ui::tooltip("%s by %d px", a.help, step);
+      ImGui::SameLine(0, 4);
+    }
+    ImGui::SameLine(0, 8);
+    ImGui::SetNextItemWidth(80);
+    char cur[16];
+    std::snprintf(cur, sizeof cur, "%d px", step);
+    if (ImGui::BeginCombo("##step", cur)) {
+      for (int s : {2, 8, 32}) {
+        char l[16];
+        std::snprintf(l, sizeof l, "%d px", s);
+        if (ImGui::Selectable(l, s == step)) roi_step_ = s;
+      }
+      ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("How far each arrow moves the ROI.");
+    ImGui::SameLine(0, 12);
+    if (ui::icon_button("center", Icon::Eye, "Center eye", Tone::Primary, true)) {
+      run("camera.center_roi", {{"camera", camera}});
+    }
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("Move the ROI so the eye is in its middle. The camera looks at its whole sensor for a moment to "
+                  "find the eye, if it can.");
+    }
+    const bool full = roi.width == sensor.width && roi.height == sensor.height;
+    ImGui::SameLine(0, 8);
+    if (ui::icon_button("full", Icon::None, "Full sensor", Tone::Ghost, !full)) set_roi(0, 0, sensor.width, sensor.height);
+    // Size.
+    if (ImGui::BeginTable("##roisize", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(width, 0))) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.3f);
+      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+      for (int k = 0; k < 2; ++k) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(col::vec(col::kTextDim), k == 0 ? "ROI width" : "ROI height");
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        int v = k == 0 ? roi.width : roi.height;
+        ImGui::PushID(k);
+        // Resizing keeps the ROI's center where it is.
+        if (ImGui::SliderInt("##size", &v, 16, k == 0 ? sensor.width : sensor.height, "%d px")) {
+          if (k == 0) {
+            set_roi(roi.x + (roi.width - v) / 2, roi.y, v, roi.height);
+          } else {
+            set_roi(roi.x, roi.y + (roi.height - v) / 2, roi.width, v);
+          }
+        }
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
   }
 
   void begin_drag_edit() {
@@ -2274,7 +2304,7 @@ class App {
   Preview preview_;
   std::string forced_preview_;
   Drag drag_;
-  int drag_target_ = 0;  // Cameras view: 0 eye regions, 1 camera ROI
+  int roi_step_ = 8;  // Cameras view: how far the ROI arrows move it, px
   int webcam_index_ = 0;
   bool show_details_ = false;
   bool show_advanced_ = false;

@@ -587,3 +587,33 @@ TEST_CASE("synthetic cameras: changing the exposure while tracking doesn't stall
   REQUIRE(gap < 0.1 * time_scale());
   REQUIRE(t.stats().unpaired == 0);
 }
+
+TEST_CASE("camera.center_roi: the hardware ROI moves to put the eye in its middle") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  auto& set = t.settings();
+  set.set("source.synthetic.motion", 0.0);  // a still eye, near the sensor's center
+  // A small ROI in the corner: the eye is outside it.
+  REQUIRE(set.set("source.synthetic.camera0.roi.width", std::int64_t{120}).empty());
+  REQUIRE(set.set("source.synthetic.camera0.roi.height", std::int64_t{100}).empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.latest_sample().has_value(); }, 5.0));
+  REQUIRE_FALSE(t.latest_sample()->eyes[0].pupil.good());
+
+  // Works without the eye being tracked: the source looks at its whole sensor.
+  const Json r = t.commands().invoke("camera.center_roi", {{"camera", 0}});
+  REQUIRE(r["from"] == "full-sensor frame");
+  REQUIRE(r["width"] == 120);
+  SyntheticParams still;
+  still.motion = 0.0;
+  const auto truth = synthetic_truth(Eye::Left, 0, still);
+  REQUIRE(std::abs(r["x"].get<int>() + 60 - truth.cx) < 6);
+  REQUIRE(std::abs(r["y"].get<int>() + 50 - truth.cy) < 6);
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && s->eyes[0].pupil.good();
+  }, 5.0));
+  t.commands().invoke("tracking.stop");
+  // A camera that doesn't exist, or can't move its ROI, is refused clearly.
+  REQUIRE_THROWS_AS(t.commands().invoke("camera.center_roi", {{"camera", 5}}), CommandError);
+}

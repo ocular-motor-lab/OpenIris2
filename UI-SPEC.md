@@ -125,11 +125,17 @@ Every camera, whole sensor, arranged as the profile says. The frame appears wher
 region of interest (ROI) is on the sensor; the rest of the sensor is dark. Used for:
 
 - **Assigning eyes to cameras:** which camera shows each eye, and the eye's region, drawn as a
-  rectangle that you drag and resize. A switch says what dragging moves: *Eye regions* or
-  *Camera ROI*.
-- **Camera settings:** the hardware ROI (dragged on the sensor; smaller frames let the camera go
-  faster; *Full sensor* restores it), exposure and gain, under each camera, with the frame size
-  and the rate the camera reaches. The synthetic cameras simulate all three (brightness scales
+  rectangle that you drag and resize.
+- **Camera settings:** the hardware ROI, exposure and gain, under each camera, with the frame size
+  and the rate the camera reaches. The ROI is **not dragged**: what lies outside it can't be seen,
+  so dragging it would be blind. Instead:
+  - **arrow buttons** move it by a chosen step (2, 8 or 32 px), watching the live image;
+  - **Center eye** moves it so the eye is in its middle (command `camera.center_roi`). How the eye
+    is found is up to the camera source: one that can takes a single full-sensor frame
+    (`FrameSource::grab_full_frame`) and the core finds the eye in it with the pupil's quick
+    first pass and that eye's subject parameters; otherwise the last tracked pupil is used;
+  - **width and height** sliders resize it around its center; **Full sensor** restores it.
+  Smaller frames let the camera go faster. The synthetic cameras simulate all three (brightness scales
   with exposure × gain and saturates; gain amplifies noise; the frame period is never shorter
   than the longest exposure), so this works before real cameras exist. Every camera source names
   these settings the same way: `source.<name>.camera<N>.roi.x|y|width|height`, `.exposure` (ms),
@@ -321,6 +327,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | No keyboard shortcuts for tabs and views. |
 | 2026-11-08 | Calibration, once designed, is a third tab: Adjust · Calibrate · Monitor. |
 | 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain; the synthetic cameras simulate them. |
+| 2026-11-08 | The hardware ROI isn't dragged (what's outside it is invisible): arrow buttons with a step, size sliders, Full sensor, and a generic **Center eye**. Each camera source decides how to find the eye; one that can uses a full-sensor frame. |
 | 2026-11-08 | Occasional procedures go in a **Tools** menu, each in its own window: the latency test now, camera calibration later. |
 | 2026-11-08 | With a calibration, Monitor shows calibrated data only; raw pixels only when there's no calibration. |
 

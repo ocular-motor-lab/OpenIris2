@@ -193,6 +193,28 @@ void render_synthetic_eye(Frame& frame, const SyntheticTruth& s, double noise, s
   }
 }
 
+bool SyntheticEyeSource::grab_full_frame(int camera, Frame& frame) {
+  if (camera < 0 || camera > 1) return false;
+  SyntheticParams p;
+  {
+    std::lock_guard lock(params_mutex_);
+    p = params_;
+  }
+  // The eye as it is now (or at the start, if not running).
+  const double t = std::max(0.0, now() - t0_.load());
+  const Rect sensor{0, 0, p.width, p.height};
+  const auto& cam = p.cameras[static_cast<std::size_t>(camera)];
+  frame.resize(p.width, p.height);
+  render_synthetic_eye(frame, synthetic_truth(camera == 0 ? Eye::Left : Eye::Right, t, p), p.noise, 1, sensor,
+                       cam.exposure_ms, cam.gain_db);
+  auto& info = frame.mutable_info();
+  info.camera = camera;
+  info.role = FrameRole::Eye;
+  info.roi = sensor;
+  info.source_position = -1;
+  return true;
+}
+
 Rect synthetic_roi(const SyntheticParams& p, int camera) {
   const Rect& r = p.cameras[static_cast<std::size_t>(camera)].roi;
   if (r.width <= 0 || r.height <= 0) return Rect{0, 0, p.width, p.height};
@@ -343,9 +365,10 @@ bool SyntheticEyeSource::grab(int camera, Frame& frame) {
     // Like a real camera with an SDK buffer: frames are produced on time; a late grab gets the
     // buffered frame. Only when the buffer (50 ms) overflows are frames lost, and the number jumps.
     constexpr double kBuffer = 0.05;
-    const double late = now() - (t0_ + frame_time(k));
+    const double t0 = t0_.load();
+    const double late = now() - (t0 + frame_time(k));
     if (late > kBuffer) k += static_cast<std::uint64_t>((late - kBuffer) / period) + 1;
-    sleep_until(t0_ + frame_time(k));
+    sleep_until(t0 + frame_time(k));
     if (stopping_) return false;
   }
   const std::uint64_t n = k++;

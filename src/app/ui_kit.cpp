@@ -228,6 +228,12 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
     case Icon::Down:
       dl->AddTriangleFilled(ImVec2(c.x - h * 0.8f, c.y - h * 0.4f), ImVec2(c.x + h * 0.8f, c.y - h * 0.4f), ImVec2(c.x, c.y + h * 0.6f), col);
       break;
+    case Icon::Left:
+      dl->AddTriangleFilled(ImVec2(c.x - h * 0.6f, c.y), ImVec2(c.x + h * 0.4f, c.y - h * 0.8f), ImVec2(c.x + h * 0.4f, c.y + h * 0.8f), col);
+      break;
+    case Icon::Right:
+      dl->AddTriangleFilled(ImVec2(c.x + h * 0.6f, c.y), ImVec2(c.x - h * 0.4f, c.y + h * 0.8f), ImVec2(c.x - h * 0.4f, c.y - h * 0.8f), col);
+      break;
     case Icon::Close:
       dl->AddLine(ImVec2(c.x - h * 0.7f, c.y - h * 0.7f), ImVec2(c.x + h * 0.7f, c.y + h * 0.7f), col, 1.6f);
       dl->AddLine(ImVec2(c.x - h * 0.7f, c.y + h * 0.7f), ImVec2(c.x + h * 0.7f, c.y - h * 0.7f), col, 1.6f);
