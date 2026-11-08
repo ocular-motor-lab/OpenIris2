@@ -72,6 +72,7 @@ void register_builtin_stages();
 class Pipeline {
  public:
   explicit Pipeline(Eye eye) : eye_(eye) {}
+  [[nodiscard]] Eye eye() const { return eye_; }
 
   /// Puts a stage in its slot (replacing any) or appends it to the extras.
   void set(StagePtr stage);

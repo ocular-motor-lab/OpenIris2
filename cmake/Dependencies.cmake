@@ -1,4 +1,4 @@
-# Third-party dependencies, fetched at configure time so a fresh checkout builds on Windows,
+# Third-party dependencies, fetched at configure time (source archives, pinned by SHA-256) so a fresh checkout builds on Windows,
 # Linux and macOS without a package manager. OpenCV is the exception: it's large, so it's found on
 # the system (Homebrew, vcpkg, apt, or a local build passed with -DOpenCV_DIR=...) and is optional.
 
@@ -7,14 +7,16 @@ set(FETCHCONTENT_QUIET ON)
 
 # JSON: sidecars, settings profiles, command parameters.
 FetchContent_Declare(nlohmann_json
-  URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+  URL https://github.com/nlohmann/json/archive/refs/tags/v3.11.3.tar.gz
+  URL_HASH SHA256=0d8ef5af7f9794e3263480193c491549b2ba6cc74bb018906202ada498a79406
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 set(JSON_BuildTests OFF CACHE INTERNAL "")
 FetchContent_MakeAvailable(nlohmann_json)
 
 # zstd: fast lossless compression of each recorded frame.
 FetchContent_Declare(zstd
-  URL https://github.com/facebook/zstd/releases/download/v1.5.6/zstd-1.5.6.tar.gz
+  URL https://github.com/facebook/zstd/archive/refs/tags/v1.5.6.tar.gz
+  URL_HASH SHA256=30f35f71c1203369dc979ecde0400ffea93c27391bfd2ac5a9715d2173d92ff7
   SOURCE_SUBDIR build/cmake
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 set(ZSTD_BUILD_PROGRAMS OFF CACHE INTERNAL "")
@@ -30,7 +32,8 @@ target_include_directories(openiris_zstd INTERFACE "${zstd_SOURCE_DIR}/lib")
 if(OPENIRIS_BUILD_APP)
   # GLFW: windows and input for the user interface.
   FetchContent_Declare(glfw
-    URL https://github.com/glfw/glfw/releases/download/3.4/glfw-3.4.zip
+    URL https://github.com/glfw/glfw/archive/refs/tags/3.4.tar.gz
+    URL_HASH SHA256=c038d34200234d071fae9345bc455e4a8f2f544ab60150765d7704e08f3dac01
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   set(GLFW_BUILD_DOCS OFF CACHE INTERNAL "")
   set(GLFW_BUILD_TESTS OFF CACHE INTERNAL "")
@@ -42,9 +45,11 @@ if(OPENIRIS_BUILD_APP)
   # Dear ImGui and ImPlot: the user interface. Neither ships a CMake build, so we compile them.
   FetchContent_Declare(imgui
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.5.tar.gz
+    URL_HASH SHA256=2aa2d169c569368439e5d5667e0796d09ca5cc6432965ce082e516937d7db254
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_Declare(implot
     URL https://github.com/epezent/implot/archive/refs/tags/v0.16.tar.gz
+    URL_HASH SHA256=961df327d8a756304d1b0a67316eebdb1111d13d559f0d3415114ec0eb30abd1
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(imgui implot)
 
@@ -71,6 +76,7 @@ endif()
 if(OPENIRIS_BUILD_TESTS)
   FetchContent_Declare(Catch2
     URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.7.1.tar.gz
+    URL_HASH SHA256=c991b247a1a0d7bb9c39aa35faf0fe9e19764213f28ffba3109388e62ee0269c
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(Catch2)
 endif()
