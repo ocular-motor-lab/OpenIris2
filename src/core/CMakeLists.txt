@@ -2,6 +2,7 @@ add_library(openiris_core STATIC
   src/commands.cpp
   src/frame.cpp
   src/frameset.cpp
+  src/latency.cpp
   src/pipeline.cpp
   src/profiles.cpp
   src/recording.cpp
