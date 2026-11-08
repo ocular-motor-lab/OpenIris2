@@ -56,18 +56,19 @@ class OividWriter {
   ~OividWriter();
   void write(const Frame& frame);
   void close();
-  [[nodiscard]] std::uint64_t frames() const { return frames_; }
-  [[nodiscard]] std::uint64_t raw_bytes() const { return raw_bytes_; }
-  [[nodiscard]] std::uint64_t stored_bytes() const { return stored_bytes_; }
+  // Read from other threads (statistics) while the recording thread writes.
+  [[nodiscard]] std::uint64_t frames() const { return frames_.load(std::memory_order_relaxed); }
+  [[nodiscard]] std::uint64_t raw_bytes() const { return raw_bytes_.load(std::memory_order_relaxed); }
+  [[nodiscard]] std::uint64_t stored_bytes() const { return stored_bytes_.load(std::memory_order_relaxed); }
 
  private:
   std::ofstream out_;
   int level_;
   void* cctx_ = nullptr;
   std::vector<std::uint8_t> buffer_;
-  std::uint64_t frames_ = 0;
-  std::uint64_t raw_bytes_ = 0;
-  std::uint64_t stored_bytes_ = 0;
+  std::atomic<std::uint64_t> frames_{0};
+  std::atomic<std::uint64_t> raw_bytes_{0};
+  std::atomic<std::uint64_t> stored_bytes_{0};
 };
 
 class OividReader {

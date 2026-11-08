@@ -47,3 +47,29 @@ jobs:
           bench=build/src/tools/openiris2-bench
           [ -f build/src/tools/Release/openiris2-bench.exe ] && bench=build/src/tools/Release/openiris2-bench.exe
           "$bench" --seconds 5 --rate 500 || true
+
+  sanitizers:
+    name: ${{ matrix.sanitizer }} (Linux)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [thread, address]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Configure
+        run: |
+          if [ "${{ matrix.sanitizer }}" = "thread" ]; then flags="-fsanitize=thread"; else flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined"; fi
+          cmake -S . -B build -G Ninja -DOPENIRIS_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_FLAGS="$flags -fno-omit-frame-pointer" -DCMAKE_C_FLAGS="$flags" \
+            -DCMAKE_EXE_LINKER_FLAGS="$flags"
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        env:
+          OI_TEST_TIME_SCALE: "15"
+          TSAN_OPTIONS: "halt_on_error=1"
+          ASAN_OPTIONS: "detect_leaks=1"
+        run: ctest --test-dir build --output-on-failure --timeout 900

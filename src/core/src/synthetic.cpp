@@ -178,6 +178,7 @@ void render_synthetic_eye(Frame& frame, const SyntheticTruth& s, double noise, s
 SyntheticEyeSource::SyntheticEyeSource(SyntheticParams params) : params_(params) {}
 
 std::vector<CameraInfo> SyntheticEyeSource::cameras() const {
+  std::lock_guard lock(params_mutex_);
   return {
       {"synthetic left", FrameRole::Eye, params_.width, params_.height, params_.frame_rate},
       {"synthetic right", FrameRole::Eye, params_.width, params_.height, params_.frame_rate},

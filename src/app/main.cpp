@@ -89,6 +89,13 @@ class App {
 
   void draw() {
     stats_ = tracker_.stats();
+    // A non-looping run (offline processing) ended: stop, which closes its session.
+    if (stats_.finished && (stats_.state == oi::State::Tracking || stats_.state == oi::State::Recording)) {
+      const std::string folder = stats_.recording_folder;
+      run("tracking.stop");
+      notice_ = folder.empty() ? "Finished: every frame processed." : "Finished. Session saved in " + folder;
+      if (!folder.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", folder.c_str());
+    }
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float left_w = 360.0f;
     const float status_h = 150.0f;
@@ -161,6 +168,7 @@ class App {
     ImGui::Text("State: %s", oi::to_string(state));
     if (!stats_.error.empty()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", stats_.error.c_str());
     if (!error_.empty()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", error_.c_str());
+    if (!notice_.empty()) ImGui::TextWrapped("%s", notice_.c_str());
 
     if (ImGui::CollapsingHeader("Source", ImGuiTreeNodeFlags_DefaultOpen)) {
       ImGui::Text("Current: %s", stats_.source.c_str());
@@ -174,12 +182,19 @@ class App {
       if (video_left_[0]) files.emplace_back(video_left_);
       if (video_right_[0]) files.emplace_back(video_right_);
       button("Use videos", "source.video", {{"files", files}});
+      ImGui::SameLine();
+      if (button("Process videos", "processing.run", {{"files", files}, {"name", "processed"}})) notice_ = "Processing…";
       ImGui::EndDisabled();
       if (!oi::video_files_supported()) ImGui::TextDisabled("(this build can't read videos: no OpenCV)");
       ImGui::Spacing();
       ImGui::TextDisabled("Recorded session (folder)");
       ImGui::InputText("Folder", recording_folder_, sizeof recording_folder_);
       button("Use recording", "source.recording", {{"folder", std::string(recording_folder_)}});
+      ImGui::SameLine();
+      if (button("Process recording", "processing.run", {{"folder", std::string(recording_folder_)}, {"name", "processed"}})) {
+        notice_ = "Processing…";
+      }
+      ImGui::TextDisabled("Process: track from start to end as fast as possible into a new session.");
     }
 
     if (ImGui::CollapsingHeader("Tracking", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -460,6 +475,7 @@ class App {
   oi::TrackerStats stats_;
   std::vector<CameraTexture> textures_;
   std::string error_;
+  std::string notice_;
   std::string last_recording_;
   char video_left_[512] = {};
   char video_right_[512] = {};

@@ -76,13 +76,16 @@ class SyntheticEyeSource : public FrameSource {
   void stop() override { stopping_ = true; }
   bool grab(int camera, Frame& frame) override;
 
-  [[nodiscard]] const SyntheticParams& params() const { return params_; }
+  [[nodiscard]] SyntheticParams params() const {
+    std::lock_guard lock(params_mutex_);
+    return params_;
+  }
 
  private:
   void refresh_params();
 
   SyntheticParams params_;
-  std::mutex params_mutex_;
+  mutable std::mutex params_mutex_;
   std::array<std::uint64_t, 2> seen_version_{0, 0};
   Settings* settings_ = nullptr;
   double t0_ = 0.0;

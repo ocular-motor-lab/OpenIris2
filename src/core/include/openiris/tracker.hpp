@@ -124,12 +124,16 @@ class Tracker {
   void fail(const std::string& message);
   void join_threads();
 
+  // Serializes start, stop, recording and source changes: commands may come from any thread.
+  // Recursive: processing.run changes the source and starts within one command.
+  std::recursive_mutex lifecycle_mutex_;
   Settings settings_;
   StateMachine states_;
   CommandRegistry commands_{states_};
   FrameSourcePtr source_;
   Pacing pacing_ = Pacing::RealTime;
   std::unique_ptr<FramePool> pool_;
+  mutable std::mutex pool_mutex_;  // guards replacing pool_ against stats() on other threads
   std::array<std::unique_ptr<Pipeline>, kEyeCount> pipelines_;
 
   // Threads and queues.

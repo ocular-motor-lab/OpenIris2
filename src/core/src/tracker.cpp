@@ -105,6 +105,7 @@ void Tracker::build_pipelines() {
 }
 
 void Tracker::use_source(FrameSourcePtr source) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
   const State s = states_.state();
   if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the source");
   if (!source) throw CommandError("no source");
@@ -129,6 +130,7 @@ void Tracker::fail(const std::string& message) {
 }
 
 void Tracker::start(Pacing pacing, const std::string& record_name) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
   if (!states_.transition(State::Starting)) {
     throw CommandError(std::string("can't start tracking while ") + to_string(states_.state()));
   }
@@ -160,7 +162,10 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       latencies_.clear();
       process_times_.clear();
     }
-    pool_ = std::make_unique<FramePool>(count, max_w, max_h);
+    {
+      std::lock_guard lock(pool_mutex_);
+      pool_ = std::make_unique<FramePool>(count, max_w, max_h);
+    }
 
     build_pipelines();  // fresh stage state for this run
     for (auto& g : grabbed_) g = 0;
@@ -242,6 +247,7 @@ void Tracker::join_threads() {
 }
 
 void Tracker::stop() {
+  std::lock_guard lifecycle(lifecycle_mutex_);
   const State s = states_.state();
   if (s == State::Idle) return;
   if (s == State::Recording) stop_recording();
@@ -252,6 +258,7 @@ void Tracker::stop() {
 }
 
 std::string Tracker::start_recording(const std::string& name_arg) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
   if (states_.state() != State::Tracking) throw CommandError("start tracking before recording");
   const std::string folder = create_recorder(name_arg);
   states_.transition(State::Recording);
@@ -283,6 +290,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
 }
 
 void Tracker::stop_recording() {
+  std::lock_guard lifecycle(lifecycle_mutex_);
   std::shared_ptr<Recorder> recorder;
   {
     std::lock_guard lock(recorder_mutex_);
@@ -618,9 +626,12 @@ TrackerStats Tracker::stats() const {
   st.unpaired = unpaired_.load();
   st.live_processed = live_processed_.load();
   st.live_skipped = live_skipped_.load();
-  if (pool_) {
-    st.pool_in_use = pool_->in_use();
-    st.pool_capacity = pool_->capacity();
+  {
+    std::lock_guard lock(pool_mutex_);
+    if (pool_) {
+      st.pool_in_use = pool_->in_use();
+      st.pool_capacity = pool_->capacity();
+    }
   }
   if (source_ && source_->capabilities().seekable) {
     st.seekable = true;

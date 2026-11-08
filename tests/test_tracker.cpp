@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -26,8 +27,14 @@ fs::path temp_folder(const std::string& name) {
   return p;
 }
 
+// OI_TEST_TIME_SCALE stretches time limits, for slow builds (sanitizers) and slow machines.
+double time_scale() {
+  const char* s = std::getenv("OI_TEST_TIME_SCALE");
+  return s ? std::max(1.0, std::atof(s)) : 1.0;
+}
+
 bool wait_for(const std::function<bool()>& done, double seconds) {
-  const double end = now() + seconds;
+  const double end = now() + seconds * time_scale();
   while (now() < end) {
     if (done()) return true;
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -214,7 +221,7 @@ TEST_CASE("processing a recording tracks every frame set into a new session and 
   Tracker t;
   t.settings().set("recording.folder", data.string());
   const std::string out = t.commands().invoke("processing.run", {{"folder", folder}, {"name", "proc"}}).at("folder").get<std::string>();
-  REQUIRE(t.wait_until_finished(30.0));
+  REQUIRE(t.wait_until_finished(30.0 * time_scale()));
   REQUIRE(t.stats().finished);
   t.commands().invoke("tracking.stop");
   REQUIRE(t.state() == State::Idle);
@@ -241,7 +248,78 @@ TEST_CASE("a non-looping source in real time also finishes") {
   Tracker t;
   t.commands().invoke("source.recording", {{"folder", folder}, {"loop", false}});
   t.commands().invoke("tracking.start");
-  REQUIRE(t.wait_until_finished(10.0));
+  REQUIRE(t.wait_until_finished(10.0 * time_scale()));
+  t.commands().invoke("tracking.stop");
+  fs::remove_all(data);
+}
+
+TEST_CASE("random commands from several threads never crash, hang or leak") {
+  const fs::path data = temp_folder("fuzz");
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 1000.0);
+    t.settings().set("recording.folder", data.string());
+    t.settings().set("recording.raw_video", false);
+    std::atomic<bool> stop{false};
+    std::atomic<int> ran{0};
+    auto worker = [&](unsigned seed) {
+      std::mt19937 rng(seed);
+      const std::vector<std::pair<std::string, Json>> commands = {
+          {"tracking.start", Json::object()},
+          {"tracking.stop", Json::object()},
+          {"recording.start", {{"name", "fuzz"}}},
+          {"recording.stop", Json::object()},
+          {"settings.set", {{"path", "pipeline.pupil.threshold"}, {"value", 55}}},
+          {"settings.set", {{"path", "pipeline.pupil.threshold"}, {"value", 65}}},
+          {"settings.set", {{"path", "source.synthetic.noise"}, {"value", 4.0}}},
+          {"event.add", {{"message", "fuzz"}}},
+          {"status", Json::object()},
+          {"playback.pause", Json::object()},
+      };
+      while (!stop) {
+        const auto& [name, params] = commands[rng() % commands.size()];
+        try {
+          t.commands().invoke(name, params);
+        } catch (const CommandError&) {
+          // Refusals in the wrong state are expected.
+        }
+        ran.fetch_add(1);
+        std::this_thread::sleep_for(std::chrono::microseconds(rng() % 3000));
+      }
+    };
+    std::vector<std::thread> threads;
+    for (unsigned i = 0; i < 3; ++i) threads.emplace_back(worker, 100 + i);
+    std::this_thread::sleep_for(std::chrono::seconds(3));
+    stop = true;
+    for (auto& th : threads) th.join();
+    INFO("commands run: " << ran.load());
+    REQUIRE(ran.load() > 500);
+    t.stop();
+    REQUIRE(t.state() == State::Idle);
+    REQUIRE(t.stats().pool_in_use <= 2);
+  }
+  fs::remove_all(data);
+}
+
+TEST_CASE("a recording can be read while it's still being written") {
+  const fs::path data = temp_folder("live-read");
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.settings().set("recording.folder", data.string());
+  t.commands().invoke("tracking.start");
+  const std::string folder = t.commands().invoke("recording.start", {{"name", "lr"}}).at("folder").get<std::string>();
+  REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 200; }, 5.0));
+  // Read while the writer keeps going: everything up to the last complete frame is valid.
+  {
+    OividReader r(fs::path(folder) / "lr_cam0.oivid");
+    REQUIRE(r.size() > 0);
+    FramePool pool(1, 320, 240);
+    FrameRef f = pool.acquire();
+    r.read(r.size() - 1, *f.writable());
+    REQUIRE(f->width() == 320);
+    std::ifstream side(fs::path(folder) / "lr_samples.json");
+    REQUIRE(nlohmann::json::parse(side).contains("columns"));  // the first sidecar is already there
+  }
   t.commands().invoke("tracking.stop");
   fs::remove_all(data);
 }
