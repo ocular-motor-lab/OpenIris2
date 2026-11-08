@@ -106,9 +106,8 @@ For fitting the subject and checking the rig. Two views:
 │  Pupil size        [ |====|] │  Pupil size        [ |===| ] │
 │  Glint threshold   [=====| ] │  Glint threshold   [=====| ] │
 │  [Copy to left eye]          │  [Copy to right eye]         │
-├──────────────────────────────┴──────────────────────────────┤
-│  ▸ Advanced settings                                         │
-└──────────────────────────────────────────────────────────────┘
+└──────────────────────────────┴──────────────────────────────┘
+   (Advanced settings: a button in the header opens a separate window)
 ```
 
 - **One panel per eye, as if looking at the subject:** the right eye on the left of the screen, the
@@ -166,10 +165,11 @@ the Adjust tab shows a red **Recording** banner as a reminder.
 
 ### 5.5 Advanced settings
 
-At the bottom of Adjust, a collapsed **Advanced settings** section holds the full, searchable list
-of settings (algorithm internals, analysis plugins, engine, recording, remote control), grouped by
-section, as built today. Settings that can change only while idle appear there disabled, with the
-reason. The same list is in Setup.
+An **Advanced settings** button in the Adjust header opens the full, searchable list of settings
+(algorithm internals, analysis plugins, engine, recording, remote control), grouped by section, in
+a **window of its own** that can be moved and resized, so the eyes stay in view while changing
+them. Settings that can change only while idle appear there disabled, with the reason. The same
+list is in Setup.
 
 ## 6. Monitor
 
@@ -302,7 +302,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Subject parameters are **independent per eye**, with a *copy to the other eye* button. For the current stages: pupil threshold, pupil softness, pupil size range, glint threshold. |
 | 2026-11-08 | Pipeline stages declare which parameters are subject parameters; profiles can add or hide some. |
 | 2026-11-08 | Subject parameters can be changed while recording; changes are logged; a banner reminds you that you're recording. |
-| 2026-11-08 | The full settings list lives in a collapsed *Advanced settings* section of Adjust (and in Setup). |
+| 2026-11-08 | The full settings list opens in a separate, movable *Advanced settings* window from Adjust (and is in Setup), not a drawer: the eyes must stay visible. |
 | 2026-11-08 | Monitor shows trace panels, events on them, and camera thumbnails. |
 | 2026-11-08 | One measure per trace panel, each on its own axis (horizontal and vertical separate). Panels are chosen from the measures available (torsion, head, velocity…), plugins can add panels, and the layout is saved in the profile. Default: Horizontal and Vertical. |
 | 2026-11-08 | No data-quality indicator: it depends too much on the pipeline, and the traces already show lost tracking. |

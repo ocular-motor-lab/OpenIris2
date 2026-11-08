@@ -355,6 +355,7 @@ class App {
     ImGui::PopStyleVar(2);
 
     if (show_details_) draw_details_window();
+    if (show_advanced_ && !idle()) draw_advanced_window();
     draw_toasts(ImVec2(origin.x + size.x, origin.y + size.y - status_h));
   }
 
@@ -392,6 +393,7 @@ class App {
   void select_view(int view) { view_request_ = view; }
   /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use.
   void force_preview(const std::string& kind) { forced_preview_ = kind; }
+  void show_advanced() { show_advanced_ = true; }
   [[nodiscard]] std::string last_error() {
     std::lock_guard lock(error_mutex_);
     return error_;
@@ -1185,6 +1187,14 @@ class App {
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3);
         ui::pill("Recording: changes are logged", col::kRecord, true);
       }
+      const float bw = 190;
+      ImGui::SameLine(ImGui::GetWindowWidth() - bw - ImGui::GetStyle().WindowPadding.x);
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (34 - ImGui::GetFrameHeight()) * 0.5f);
+      if (ui::icon_button("advanced", Icon::None, show_advanced_ ? "Hide advanced settings" : "Advanced settings…",
+                          show_advanced_ ? Tone::Primary : Tone::Neutral, true, 0, bw)) {
+        show_advanced_ = !show_advanced_;
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Every setting, in a window you can move next to the eyes.");
     } else {
       draw_monitor_header();
     }
@@ -1321,18 +1331,22 @@ class App {
       preview_ = {oi::index(oi::Eye::Right), forced_preview_, number(path)};
     }
 
-    // Advanced settings (UI-SPEC 5.5), collapsed by default.
-    ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Header, col::kPanel);
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, col::kFieldHover);
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, col::kFieldActive);
-    const bool open = ImGui::CollapsingHeader("Advanced settings");
-    ImGui::PopStyleColor(3);
-    if (open) {
-      ImGui::Indent(8);
+  }
+
+  /// Advanced settings (UI-SPEC 5.5): a window of its own, so the eyes stay in view.
+  void draw_advanced_window() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(460, vp->WorkSize.y * 0.7f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - 480, vp->WorkPos.y + 120), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(360, 240), ImVec2(FLT_MAX, FLT_MAX));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    if (ImGui::Begin("Advanced settings", &show_advanced_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
       draw_settings_list();
-      ImGui::Unindent(8);
     }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
   }
 
   void copy_subject_parameters(oi::Eye from, oi::Eye to) {
@@ -2126,6 +2140,7 @@ class App {
   Drag drag_;
   int webcam_index_ = 0;
   bool show_details_ = false;
+  bool show_advanced_ = false;
   bool show_left_ = true;
   bool show_right_ = true;
   double trace_window_ = 5;
@@ -2168,6 +2183,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --idle        with --smoke: don't start tracking (to see Setup)
 //   --view N      while tracking: 0 Adjust · Eyes, 1 Adjust · Cameras, 2 Monitor
 //   --preview K   in Eyes, show a parameter's preview on the right eye (threshold-below…)
+//   --advanced    open the Advanced settings window
 //   --screenshot  with --smoke: save the last frame drawn
 int main(int argc, char** argv) {
   double smoke = 0;
@@ -2177,6 +2193,7 @@ int main(int argc, char** argv) {
   std::string profile;
   int view = -1;
   std::string preview;
+  bool advanced = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--smoke" && i + 1 < argc) smoke = std::atof(argv[++i]);
@@ -2185,6 +2202,7 @@ int main(int argc, char** argv) {
     else if (a == "--profile" && i + 1 < argc) profile = argv[++i];
     else if (a == "--view" && i + 1 < argc) view = std::atoi(argv[++i]);
     else if (a == "--preview" && i + 1 < argc) preview = argv[++i];
+    else if (a == "--advanced") advanced = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
   }
   glfwSetErrorCallback(glfw_error);
@@ -2244,6 +2262,7 @@ int main(int argc, char** argv) {
     glfwSetDropCallback(window, glfw_drop);
     if (!profile.empty()) app.load_profile(profile);
     if (!preview.empty()) app.force_preview(preview);
+    if (advanced) app.show_advanced();
     const double t_start = oi::now();
     bool started = false;
     while (!glfwWindowShouldClose(window)) {
