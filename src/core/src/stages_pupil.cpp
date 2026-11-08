@@ -66,9 +66,18 @@ void radial_shape(const EyeImage& image, const Rect& region, double cx, double c
     float radius = std::numeric_limits<float>::quiet_NaN();
     double prev_r = 0;
     double prev_v = center_v;
+    // The centroid may sit under a glint (an illuminator near the camera axis puts it at the
+    // pupil's center): pass through it until the ray is in dark pupil.
+    bool in_pupil = center_v < p.threshold;
     for (double r = kStep; center_ok && r <= p.max_radius; r += kStep) {
       double v;
       if (!sample(image, region, cx + r * dx, cy + r * dy, v)) break;  // left the image: unseen
+      if (!in_pupil) {
+        if (v < p.threshold) in_pupil = true;
+        prev_r = r;
+        prev_v = v;
+        continue;
+      }
       if (v >= p.glint_level) break;                                   // hidden by a glint: unseen
       if (v >= p.threshold) {
         // A glint's halo also crosses the threshold. If a glint-bright pixel follows within a

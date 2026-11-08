@@ -128,7 +128,7 @@ void Tracker::fail(const std::string& message) {
   if (live_queue_) live_queue_->close();
 }
 
-void Tracker::start(Pacing pacing) {
+void Tracker::start(Pacing pacing, const std::string& record_name) {
   if (!states_.transition(State::Starting)) {
     throw CommandError(std::string("can't start tracking while ") + to_string(states_.state()));
   }
@@ -171,6 +171,8 @@ void Tracker::start(Pacing pacing) {
     live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
     live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
     helper_quit_ = false;
+    finished_ = false;
+    cameras_active_ = static_cast<int>(cams.size());
     helper_job_ = std::make_unique<Signal>();
     helper_done_ = std::make_unique<Signal>();
     // Spinning only buys latency in real time; offline it would just take cores from processing.
@@ -179,6 +181,10 @@ void Tracker::start(Pacing pacing) {
                         : 0.0;
     running_ = true;
 
+    // Recording from the very first frame (offline processing): create the recorder before any
+    // frame flows.
+    std::string record_folder;
+    if (!record_name.empty()) record_folder = create_recorder(record_name);
     request_fine_timer();
     fine_timer_ = true;
     source_->start(pacing);
@@ -190,9 +196,22 @@ void Tracker::start(Pacing pacing) {
     }
     states_.transition(State::Tracking);
     add_event("core", "tracking started (" + source_->name() + ")");
+    if (!record_folder.empty()) {
+      states_.transition(State::Recording);
+      add_event("core", "recording started: " + record_folder);
+    }
   } catch (const std::exception& e) {
     fail(e.what());
     join_threads();
+    {
+      std::shared_ptr<Recorder> rec;
+      {
+        std::lock_guard lock(recorder_mutex_);
+        rec.swap(recorder_);
+      }
+      if (rec) rec->close();
+      settings_.set_logging(false);
+    }
     states_.transition(State::Stopping);
     states_.transition(State::Idle);
     throw CommandError(std::string("can't start tracking: ") + e.what());
@@ -234,6 +253,13 @@ void Tracker::stop() {
 
 std::string Tracker::start_recording(const std::string& name_arg) {
   if (states_.state() != State::Tracking) throw CommandError("start tracking before recording");
+  const std::string folder = create_recorder(name_arg);
+  states_.transition(State::Recording);
+  add_event("core", "recording started: " + folder);
+  return folder;
+}
+
+std::string Tracker::create_recorder(const std::string& name_arg) {
   const auto snap = settings_.snapshot();
   auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
   auto flag = [&](const char* path) { return std::get<bool>(snap->value(settings_.index_of(path))); };
@@ -253,8 +279,6 @@ std::string Tracker::start_recording(const std::string& name_arg) {
     recorder_ = recorder;
   }
   settings_.set_logging(true);
-  states_.transition(State::Recording);
-  add_event("core", "recording started: " + cfg.folder.string());
   return cfg.folder.string();
 }
 
@@ -315,7 +339,13 @@ void Tracker::camera_loop(int camera) {
         }
         continue;
       }
-      if (!source_->grab(camera, *f.writable())) break;
+      if (!source_->grab(camera, *f.writable())) {
+        // The source ended (a file without looping), or we're stopping. When the last camera
+        // ends on its own, close the ingest queue: pairing and the live path then finish
+        // everything in flight and report the run finished.
+        if (running_ && cameras_active_.fetch_sub(1) == 1) ingest_->close();
+        return;
+      }
       const auto n = f->info().frame_number;
       if (have_last && n > last_number + 1) gaps_[static_cast<std::size_t>(camera)].fetch_add(n - last_number - 1);
       if (have_last && n <= last_number) have_last = false;  // seek or loop: numbering restarts
@@ -410,6 +440,18 @@ void Tracker::pairing_loop() {
       }
       (void)rate_t0;
     }
+    // Ingest closed: either stopping, or the source ended. Let the live path drain and finish.
+    if (running_) {
+      if (pacing_ == Pacing::RealTime) {
+        // The mailbox holds at most the newest set; close after it's taken.
+        while (running_ && live_processed_.load() + live_skipped_.load() < framesets_.load()) {
+          std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        live_mailbox_->close();
+      } else {
+        live_queue_->close();
+      }
+    }
   } catch (const std::exception& e) {
     fail(std::string("pairing: ") + e.what());
   }
@@ -484,6 +526,10 @@ void Tracker::live_loop() {
       live_processed_.fetch_add(1, std::memory_order_relaxed);
       publish(std::move(s));
     }
+    if (running_) {
+      finished_ = true;
+      add_event("core", "source ended: all frames processed");
+    }
   } catch (const std::exception& e) {
     fail(std::string("live: ") + e.what());
   }
@@ -515,6 +561,17 @@ void Tracker::publish(Sample&& s) {
   while (!history_.empty() && history_.front().times.arrival < s.times.arrival - kHistorySeconds) history_.pop_front();
   while (history_.size() > 20000) history_.pop_front();
   latest_ = std::move(s);
+}
+
+bool Tracker::wait_until_finished(double timeout_seconds) const {
+  const double end = now() + timeout_seconds;
+  while (now() < end) {
+    if (finished_.load()) return true;
+    const State s = states_.state();
+    if (s == State::Idle || s == State::Error) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  return finished_.load();
 }
 
 std::optional<Sample> Tracker::latest_sample() const {
@@ -555,6 +612,7 @@ TrackerStats Tracker::stats() const {
     st.grabbed.push_back(grabbed_[static_cast<std::size_t>(c)].load());
     st.camera_gaps.push_back(gaps_[static_cast<std::size_t>(c)].load());
   }
+  st.finished = finished_.load();
   st.pool_exhausted = pool_exhausted_.load();
   st.framesets = framesets_.load();
   st.unpaired = unpaired_.load();
@@ -605,6 +663,7 @@ Json Tracker::stats_json() const {
   const TrackerStats s = stats();
   return {
       {"state", to_string(s.state)},
+      {"finished", s.finished},
       {"error", s.error},
       {"source", s.source},
       {"grabbed", s.grabbed},
@@ -722,6 +781,28 @@ void Tracker::register_commands() {
                    Json j = Json::parse(in);
                    auto problems = settings_.load_json(j.contains("values") ? j["values"] : j, ChangeOrigin::Profile);
                    return Json{{"problems", problems}};
+                 }});
+  commands_.add({"processing.run",
+                 "Track a file from start to end as fast as possible into a new session, without raw video: "
+                 "{\"folder\": recording} or {\"files\": [videos]}, optional \"name\". Long: returns when started; "
+                 "\"finished\" in status says when it's done.",
+                 idle, [this](const Json& p) {
+                   if (p.contains("folder")) {
+                     use_source(make_recording_source(p.at("folder").get<std::string>(), false));
+                   } else {
+                     use_source(make_video_source(p.at("files").get<std::vector<std::string>>(), false));
+                   }
+                   if (states_.state() == State::Error) states_.transition(State::Idle);
+                   const std::string raw_before = settings_.to_json().at("recording.raw_video").dump();
+                   settings_.set("recording.raw_video", false);
+                   start(Pacing::AsFastAsPossible, p.value("name", std::string("processed")));
+                   std::string folder;
+                   {
+                     std::lock_guard lock(recorder_mutex_);
+                     if (recorder_) folder = recorder_->folder().string();
+                   }
+                   settings_.set_json("recording.raw_video", Json::parse(raw_before), ChangeOrigin::Code);
+                   return Json{{"folder", folder}};
                  }});
   commands_.add({"status", "Engine statistics.", StateSet::all(), [this](const Json&) { return stats_json(); }});
 }

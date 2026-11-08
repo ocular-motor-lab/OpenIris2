@@ -189,3 +189,20 @@ TEST_CASE("accuracy holds over a long sequence with glint, noise and saccades") 
   CHECK(bad == 0);
   CHECK(worst < 0.3);
 }
+
+TEST_CASE("a glint at the pupil's center doesn't hide the edge") {
+  SyntheticParams p;
+  p.noise = 1;
+  p.motion = 0;
+  Rendered r;
+  render(r, p, 0.0);
+  SyntheticTruth t = r.truth;
+  t.glint = true;
+  t.glint_x = t.centroid_x;  // right where the rays start
+  t.glint_y = t.centroid_y;
+  render_synthetic_eye(*r.frame.writable(), t, 1.0, 7);
+  const auto m = measure(r);
+  REQUIRE(m.good());
+  REQUIRE(m.quality > 0.9);
+  REQUIRE(std::hypot(m.cx - t.centroid_x, m.cy - t.centroid_y) < 0.2);
+}

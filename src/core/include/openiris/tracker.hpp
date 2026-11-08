@@ -44,6 +44,7 @@ struct LatencyStats {
 
 struct TrackerStats {
   State state = State::Idle;
+  bool finished = false;                   ///< A non-looping source ended and every frame was processed.
   std::string source;
   std::vector<std::uint64_t> grabbed;      ///< Frames per camera.
   std::vector<std::uint64_t> camera_gaps;  ///< Missing frame numbers per camera (camera drops).
@@ -84,13 +85,19 @@ class Tracker {
   void use_source(FrameSourcePtr source);
   [[nodiscard]] FrameSource* source() { return source_.get(); }
 
-  void start(Pacing pacing = Pacing::RealTime);
+  /// Starts tracking. With a record name, recording starts with the very first frame (used for
+  /// offline processing, where frames flow immediately).
+  void start(Pacing pacing = Pacing::RealTime, const std::string& record_name = {});
   void stop();
   /// Starts recording into <recording.folder>/<name>_<date-time>/. Returns the folder.
   std::string start_recording(const std::string& name = {});
   void stop_recording();
 
   void add_event(const std::string& source, const std::string& message);
+
+  /// Waits until a non-looping source has ended and every frame was processed. False on timeout
+  /// or if tracking stopped first.
+  bool wait_until_finished(double timeout_seconds) const;
 
   [[nodiscard]] std::optional<Sample> latest_sample() const;
   /// Published samples with arrival time after `since` (kept for about 10 s).
@@ -106,6 +113,7 @@ class Tracker {
 
  private:
   void register_commands();
+  std::string create_recorder(const std::string& name);
   void build_pipelines();
   void camera_loop(int camera);
   void pairing_loop();
@@ -133,6 +141,8 @@ class Tracker {
   std::unique_ptr<Mailbox<FrameSet>> live_mailbox_;      // real time
   std::unique_ptr<BoundedQueue<FrameSet>> live_queue_;   // offline
   std::atomic<bool> running_{false};
+  std::atomic<bool> finished_{false};
+  std::atomic<int> cameras_active_{0};
   bool fine_timer_ = false;
 
   // Helper thread for the second eye.

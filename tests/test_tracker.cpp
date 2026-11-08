@@ -195,3 +195,53 @@ TEST_CASE("the live helper hands every frame set back (no lost wakeups)") {
   REQUIRE(done);
   t.stop();
 }
+
+TEST_CASE("processing a recording tracks every frame set into a new session and finishes") {
+  const fs::path data = temp_folder("process");
+  std::string folder;
+  std::uint64_t recorded = 0;
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 500.0);
+    t.settings().set("recording.folder", data.string());
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "orig"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 400; }, 5.0));
+    t.commands().invoke("tracking.stop");
+    std::ifstream in(fs::path(folder) / "orig_samples.json");
+    recorded = nlohmann::json::parse(in)["summary"]["framesets_recorded"].get<std::uint64_t>();
+  }
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  const std::string out = t.commands().invoke("processing.run", {{"folder", folder}, {"name", "proc"}}).at("folder").get<std::string>();
+  REQUIRE(t.wait_until_finished(30.0));
+  REQUIRE(t.stats().finished);
+  t.commands().invoke("tracking.stop");
+  REQUIRE(t.state() == State::Idle);
+  // One sample per recorded frame set, and no raw video in the processed session.
+  REQUIRE(count_lines(fs::path(out) / "proc_samples.tsv") == 1 + recorded);
+  REQUIRE_FALSE(fs::exists(fs::path(out) / "proc_cam0.oivid"));
+  // The setting that processing changed is restored.
+  REQUIRE(t.settings().to_json()["recording.raw_video"] == true);
+  fs::remove_all(data);
+}
+
+TEST_CASE("a non-looping source in real time also finishes") {
+  const fs::path data = temp_folder("rtfinish");
+  std::string folder;
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 1000.0);
+    t.settings().set("recording.folder", data.string());
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "f"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 200; }, 5.0));
+    t.commands().invoke("tracking.stop");
+  }
+  Tracker t;
+  t.commands().invoke("source.recording", {{"folder", folder}, {"loop", false}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(t.wait_until_finished(10.0));
+  t.commands().invoke("tracking.stop");
+  fs::remove_all(data);
+}
