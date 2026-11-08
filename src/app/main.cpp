@@ -1495,7 +1495,7 @@ class App {
 
     // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it.
     const std::size_t n = frames.size();
-    const float gap = 16;
+    const float gap = 28;  // more than two grab margins, so neighbors don't overlap
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float controls_h = ImGui::GetTextLineHeightWithSpacing() * 2 + 5 * ImGui::GetFrameHeightWithSpacing() + 40;
     const float cell_w = (avail.x - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
@@ -1519,10 +1519,14 @@ class App {
       const ImVec2 sz(static_cast<float>(sensor_w) * scale, static_cast<float>(sensor_h) * scale);
       const ImVec2 cell0 = ImGui::GetCursorScreenPos();
       const ImVec2 p0(cell0.x + (cell_w - sz.x) * 0.5f, cell0.y);
-      ImGui::SetCursorScreenPos(p0);
-      ImGui::InvisibleButton("##frame", sz);
+      // The clickable area reaches a little past the image, so corner handles on its edge can be
+      // grabbed anywhere on the handle, not just on the half inside the image.
+      const float margin = 12.0f;
+      ImGui::SetCursorScreenPos(ImVec2(p0.x - margin, p0.y - margin));
+      ImGui::InvisibleButton("##frame", ImVec2(sz.x + 2 * margin, sz.y + 2 * margin));
       const bool active = ImGui::IsItemActive();
       const bool activated = ImGui::IsItemActivated();
+      const bool hovered = ImGui::IsItemHovered();
       ImDrawList* dl = ImGui::GetWindowDrawList();
       auto to_screen = [&](double x, double y) {
         return ImVec2(p0.x + static_cast<float>(x * scale), p0.y + static_cast<float>(y * scale));
@@ -1539,13 +1543,15 @@ class App {
         const ImVec2 corners[4] = {a, ImVec2(b.x, a.y), ImVec2(a.x, b.y), b};
         for (const auto& k : corners) dl->AddRectFilled(ImVec2(k.x - 5, k.y - 5), ImVec2(k.x + 5, k.y + 5), color, 2);
       };
+      // Corners first (12 px around each), then inside.
       auto hit = [&](ImVec2 a, ImVec2 b) {
         const ImVec2 corners[4] = {a, ImVec2(b.x, a.y), ImVec2(a.x, b.y), b};
         for (int i = 0; i < 4; ++i) {
-          if (std::abs(mouse.x - corners[i].x) < 10 && std::abs(mouse.y - corners[i].y) < 10) return i + 1;
+          if (std::abs(mouse.x - corners[i].x) <= 12 && std::abs(mouse.y - corners[i].y) <= 12) return i + 1;
         }
         return mouse.x > a.x && mouse.x < b.x && mouse.y > a.y && mouse.y < b.y ? 0 : -1;
       };
+      int hover_mode = -1;
       // The camera ROI: an outline on the sensor. It's moved with the buttons below, not dragged:
       // what's outside it can't be seen (UI-SPEC 5.2).
       if (has_roi && (roi.width != sensor_w || roi.height != sensor_h)) {
@@ -1562,6 +1568,7 @@ class App {
         const ImVec2 b = to_screen(r.x + r.width, r.y + r.height);
         handles(a, b, eye_color(eye), drag_.eye == e ? 3.0f : 2.0f);
         chip(ImVec2(a.x + 8, a.y + 8), eye_name(eye), eye_color(eye));
+        if (hovered && drag_.eye < 0 && hover_mode < 0) hover_mode = hit(a, b);
         if (activated && drag_.eye < 0) {
           const int mode = hit(a, b);
           if (mode >= 0) {
@@ -1580,6 +1587,11 @@ class App {
         }
       }
       if (active && drag_.eye >= 0 && drag_.camera == static_cast<int>(c)) update_drag();
+      // The cursor says what a drag will do.
+      const int mode = drag_.eye >= 0 && drag_.camera == static_cast<int>(c) ? drag_.mode : hover_mode;
+      if (mode == 0) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+      if (mode == 1 || mode == 4) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
+      if (mode == 2 || mode == 3) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNESW);
 
       // Information and controls.
       ImGui::SetCursorScreenPos(ImVec2(cell0.x, p0.y + sz.y + 8));
