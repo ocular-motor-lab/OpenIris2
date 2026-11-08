@@ -9,6 +9,7 @@ them; settings `remote.*` turn them on and off and choose the address.
 | UDP push | Live samples to another computer | off until a client asks |
 | Shared memory | Live samples on this computer, microseconds | `openiris2_samples` |
 | OpenIris text protocol | Existing OpenIris scripts | TCP `9002`, UDP `9003` |
+| Lab Streaming Layer | Synchronizing with EEG and other devices | run `openiris2-lsl` |
 
 Everything listens on `127.0.0.1` by default: anyone who can connect controls the tracker, so
 listening on the network (`remote.bind` = `0.0.0.0`) is an explicit choice.
@@ -100,3 +101,23 @@ command per line (TCP) or per datagram (UDP), as `COMMAND` or `COMMAND|data`, an
 | `TESEMPTY` | `D` |
 
 Unknown commands are ignored, as in OpenIris.
+
+## Lab Streaming Layer
+
+`openiris2-lsl` publishes a running OpenIris 2's data as two LSL streams:
+
+| Stream | Type | Channels |
+|---|---|---|
+| `OpenIris2` | `Gaze` | 9: frame, then x, y, diameter, quality for the left and right eyes (px; NaN when not measured) |
+| `OpenIris2-Events` | `Markers` | 1 string: events (`source: message`) |
+
+Timestamps are on LSL's clock, from each sample's arrival time, so LSL can align them with other
+streams. It's a separate program that reads the shared-memory channel and subscribes to events
+over JSON-RPC: liblsl carries its own copy of the networking library OpenIris 2 uses, and the two
+can't share one program. LSL is for logging and synchronization; for gaze-contingent control, use
+shared memory or UDP.
+
+```bash
+build/src/tools/openiris2-lsl              # Ctrl-C to stop
+build/src/tools/openiris2-lsl --rate 1000  # declare the nominal rate
+```
