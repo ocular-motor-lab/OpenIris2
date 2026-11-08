@@ -16,6 +16,8 @@ user interface. From v2, already started: the remote API (JSON-RPC over TCP, sam
 Python client) and the latency test, validated on a simulated loop. Real cameras (Spinnaker,
 webcams) come next.
 
+![OpenIris 2 tracking two synthetic eyes at 1000 Hz](docs/images/ui-synthetic.png)
+
 ## Status
 
 | | Implemented | Not yet |
