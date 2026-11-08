@@ -84,6 +84,8 @@ notice says so and the default setup is used.
 Adjust, and Tools → Profiles). It can be moved out of the main window. Each step's tab holds both
 the choice of plugin for that step and its settings; a plugin's section is titled with the plugin
 it belongs to (for example *Pupil · pupil.centroid*). Plugin choices change only while idle.
+Only the settings of what's in use appear: a plugin that isn't selected (another source, an empty
+pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
 
 - **Profile:** the built-in and user profiles with their descriptions; **Load**, **Save** (into the
   loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
@@ -353,6 +355,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Profiles and Advanced settings merge into one **Settings** window with tabs: **Profile** (load, save, save as, rename, delete; editing = load, change, Save), **OpenIris** (the plugins in use: source, pipeline stages, analysis; then OpenIris's own settings), **Plugins** (each plugin's settings, titled by plugin). |
 | 2026-11-08 | The Settings tabs follow the data: **Profile · Hardware · Tracking · Calibration · Analysis · Recording · System**. Each step's tab has the plugin choice for that step and its settings (replacing the OpenIris / Plugins split, which wasn't intuitive). |
 | 2026-11-08 | Webcams: the Eyes view shows the head-following eye images with iris and eyelids; the Cameras view draws the face, its search square and the eye squares; Monitor has a Head panel (yaw, pitch, roll). Settings that aren't per eye appear once below both eyes. |
+| 2026-11-08 | Only the settings of what's in use are shown: the current source and its cameras, the pipeline stages in use, the analysis plugins that run. Others keep their values but stay out of sight. |
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is a top-bar button, reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |

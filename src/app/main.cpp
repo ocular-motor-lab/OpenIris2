@@ -1221,6 +1221,52 @@ class App {
 
   // ---- The full settings list (Setup, and Advanced in Adjust) ----
 
+  /// Whether a setting belongs to something in use. Settings stay declared after their source or
+  /// stage is replaced (they keep their values), but the interface shows only those in use: the
+  /// current source's cameras and settings, the stages in the pipeline, the analysis plugins that
+  /// run.
+  bool in_use(const std::string& path) {
+    auto starts = [&](const std::string& p) { return path.rfind(p, 0) == 0; };
+    const int n_cameras = tracker_.source() ? static_cast<int>(tracker_.source()->cameras().size()) : 0;
+    auto camera_ok = [&](const std::string& rest) {
+      // "camera<N>." or "<N>.": the camera must exist.
+      std::size_t i = rest.rfind("camera", 0) == 0 ? 6 : 0;
+      std::size_t j = i;
+      while (j < rest.size() && std::isdigit(static_cast<unsigned char>(rest[j]))) ++j;
+      if (j == i || j >= rest.size() || rest[j] != '.') return true;
+      return std::stoi(rest.substr(i, j - i)) < n_cameras;
+    };
+    if (starts("cameras.")) return camera_ok(path.substr(8));
+    if (starts("source.")) {
+      const std::string own = "source." + stats_.source + ".";
+      if (!starts(own)) return false;
+      return camera_ok(path.substr(own.size()));
+    }
+    if (starts("pipeline.")) {
+      const oi::Json cfg = tracker_.pipeline_config();
+      for (const auto& [slot, stage] : cfg.items()) {
+        if (stage.is_string() && starts("pipeline." + slot + ".")) return true;
+        if (stage.is_array()) {
+          for (const auto& st : stage) {
+            if (st.is_string() && starts("pipeline." + st.get<std::string>() + ".")) return true;
+          }
+        }
+      }
+      // The pupil stages share pipeline.pupil.*: in use with either of them.
+      if (starts("pipeline.pupil.") && (cfg.contains("pupil") || cfg.contains("pupil_approx"))) return true;
+      return false;
+    }
+    if (starts("analysis.")) {
+      const std::string rest = path.substr(9);
+      const std::string key = rest.substr(0, rest.find('.'));
+      for (const auto& r : tracker_.analysis_config()) {
+        if (r.is_string() && r.get<std::string>().rfind(key + ".", 0) == 0) return true;
+      }
+      return false;
+    }
+    return true;
+  }
+
   /// The settings of one tab, or of all of them (no tab).
   void draw_settings_list(std::optional<Tab> tab = std::nullopt) {
     ImGui::SetNextItemWidth(-FLT_MIN);
@@ -1241,6 +1287,7 @@ class App {
       }
       const Section& s = section_of(d.path);
       if (tab && s.tab != *tab) continue;
+      if (!in_use(d.path)) continue;
       by_section[static_cast<int>(&s - kSections)].push_back(i);
     }
     if (by_section.empty()) ui::caption("No setting matches \"%s\".", settings_filter_);
@@ -1580,6 +1627,7 @@ class App {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.38f);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.62f);
         for (const auto& path : tracker_.adjust_parameters()) {
+          if (!in_use(path)) continue;
           // Per-eye settings: this eye's value. Others (added by a profile): shared by both eyes.
           int idx = tracker_.settings().index_of(path + eye_suffix(eye));
           const bool shared = idx < 0;
@@ -1610,7 +1658,7 @@ class App {
       const auto snap = tracker_.settings().snapshot();
       std::vector<int> shared;
       for (const auto& path : tracker_.adjust_parameters()) {
-        if (tracker_.settings().index_of(path + ".left") >= 0) continue;
+        if (!in_use(path) || tracker_.settings().index_of(path + ".left") >= 0) continue;
         const int idx = tracker_.settings().index_of(path);
         if (idx >= 0 && idx < snap->size()) shared.push_back(idx);
       }
