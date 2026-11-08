@@ -73,6 +73,14 @@ struct TrackerStats {
   std::string error;
 };
 
+/// What a camera can see (UI-SPEC 5.2, setting cameras.<N>.sees): "left eye", "right eye",
+/// "both eyes", "scene", "retina", "nothing", and any view a plugin registers (at startup,
+/// before sources are created).
+std::vector<std::string> camera_views();
+void register_camera_view(const std::string& name);
+/// What a source's camera sees by default: as the source maps the eyes, else its frame role.
+std::string camera_view_of(const FrameSource& source, int camera);
+
 class Tracker {
  public:
   Tracker();
@@ -123,6 +131,8 @@ class Tracker {
 
   /// Moves a camera's hardware ROI so the eye is in its middle (command camera.center_roi).
   Json center_roi(int camera);
+  /// What a camera sees when the settings don't say otherwise: as the source maps the eyes.
+  [[nodiscard]] std::string default_camera_view(int camera) const;
   /// Which stage fills each slot, e.g. {"pupil": "pupil.centroid"}.
   [[nodiscard]] Json pipeline_config() const;
   /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).

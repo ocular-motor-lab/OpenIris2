@@ -85,15 +85,14 @@ Tracker::Tracker() {
                            "How long the live threads spin before sleeping while waiting for a frame. Spinning keeps a core busy "
                            "but avoids wake-up delays of up to milliseconds (0 saves power).",
                            false);
-  settings_.declare_choice("eyes.layout", "source", {"source", "split", "custom"},
-                           "Where each eye is. source: as the source says (usually one camera per eye). split: one "
-                           "camera sees both eyes, the subject's right eye in the left half of the image. custom: the "
-                           "regions below.");
+  // Which camera shows each eye comes from what each camera sees (cameras.<N>.sees, declared with
+  // the source). Here: where each eye is in its camera's image. Dynamic: the regions are dragged in
+  // the Cameras view while tracking (UI-SPEC 5.2).
   for (const char* eye : {"left", "right"}) {
     const std::string p = std::string("eyes.") + eye + ".";
-    // Dynamic: the regions are dragged in the Cameras view while tracking (UI-SPEC 5.2).
-    settings_.declare_int(p + "camera", eye[0] == 'l' ? 0 : 1, -1, kMaxCameras - 1, "", "Camera showing this eye (-1: not tracked).");
-    settings_.declare_int(p + "x", 0, 0, 100000, "px", "Region of the eye: left edge (full-sensor coordinates).");
+    settings_.declare_int(p + "x", 0, 0, 100000, "px",
+                          "Region of the eye: left edge (full-sensor coordinates). All 0: as the source says, or half "
+                          "the image when one camera sees both eyes.");
     settings_.declare_int(p + "y", 0, 0, 100000, "px", "Region of the eye: top edge.");
     settings_.declare_int(p + "width", 0, 0, 100000, "px", "Region width (0: the whole frame).");
     settings_.declare_int(p + "height", 0, 0, 100000, "px", "Region height (0: the whole frame).");
@@ -174,29 +173,80 @@ void Tracker::build_analysis() {
 
 std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
   const auto snap = settings_.snapshot();
-  auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
-  auto num = [&](const std::string& path) { return static_cast<int>(std::get<std::int64_t>(snap->value(settings_.index_of(path)))); };
-  const std::string layout = text("eyes.layout");
-  if (layout == "split") {
-    // One camera, both eyes. The camera faces the subject: the subject's right eye is on the left
-    // of the image.
-    const auto cams = source_->cameras();
-    const int w = cams.empty() ? 0 : cams[0].width;
-    const int h = cams.empty() ? 0 : cams[0].height;
-    return {EyeRegion{0, Rect{w / 2, 0, w - w / 2, h}}, EyeRegion{0, Rect{0, 0, w / 2, h}}};
+  auto num = [&](const std::string& path) {
+    const int i = settings_.index_of(path);
+    return i < 0 ? 0 : static_cast<int>(std::get<std::int64_t>(snap->value(i)));
+  };
+  const auto cams = source_->cameras();
+  const auto from_source = source_->eye_mapping();
+  // Which camera shows each eye: from what each camera sees (the first camera wins if two say so).
+  std::array<EyeRegion, kEyeCount> m{};
+  for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
+    const int i = settings_.index_of("cameras." + std::to_string(c) + ".sees");
+    const std::string sees = i < 0 ? default_camera_view(c) : std::get<std::string>(snap->value(i));
+    if ((sees == "left eye" || sees == "both eyes") && m[0].camera < 0) m[0].camera = c;
+    if ((sees == "right eye" || sees == "both eyes") && m[1].camera < 0) m[1].camera = c;
   }
-  if (layout == "custom") {
-    std::array<EyeRegion, kEyeCount> m{};
-    for (Eye e : kEyes) {
-      const std::string p = std::string("eyes.") + to_string(e) + ".";
-      auto& r = m[static_cast<std::size_t>(index(e))];
-      r.camera = num(p + "camera");
-      r.region = Rect{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
-      if (r.camera >= static_cast<int>(source_->cameras().size())) r.camera = -1;
+  // Where in the image: the region set, else the source's, else half the image when the camera
+  // shows both eyes (it faces the subject: the subject's right eye is on the left), else all of it.
+  for (Eye e : kEyes) {
+    auto& r = m[static_cast<std::size_t>(index(e))];
+    if (r.camera < 0) continue;
+    const std::string p = std::string("eyes.") + to_string(e) + ".";
+    const Rect set{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
+    const auto& src = from_source[static_cast<std::size_t>(index(e))];
+    if (set.width > 0 && set.height > 0) {
+      r.region = set;
+    } else if (src.camera == r.camera &&
+               (m[0].camera != m[1].camera || from_source[0].camera == from_source[1].camera)) {
+      // The source's region, when its layout matches (a recording's regions, for example).
+      r.region = src.region;
+    } else if (m[0].camera == m[1].camera) {
+      const int w = cams[static_cast<std::size_t>(r.camera)].width;
+      const int h = cams[static_cast<std::size_t>(r.camera)].height;
+      r.region = e == Eye::Left ? Rect{w / 2, 0, w - w / 2, h} : Rect{0, 0, w / 2, h};
     }
-    return m;
   }
-  return source_->eye_mapping();
+  return m;
+}
+
+std::string Tracker::default_camera_view(int camera) const { return camera_view_of(*source_, camera); }
+
+std::string camera_view_of(const FrameSource& source, int camera) {
+  const auto m = source.eye_mapping();
+  const bool left = m[0].camera == camera;
+  const bool right = m[1].camera == camera;
+  if (left && right) return "both eyes";
+  if (left) return "left eye";
+  if (right) return "right eye";
+  const auto cams = source.cameras();
+  if (camera < static_cast<int>(cams.size())) {
+    if (cams[static_cast<std::size_t>(camera)].role == FrameRole::Scene) return "scene";
+    if (cams[static_cast<std::size_t>(camera)].role == FrameRole::Retina) return "retina";
+  }
+  return "nothing";
+}
+
+namespace {
+std::mutex& views_mutex() {
+  static std::mutex m;
+  return m;
+}
+std::vector<std::string>& views_list() {
+  static std::vector<std::string> v{"left eye", "right eye", "both eyes", "scene", "retina", "nothing"};
+  return v;
+}
+}  // namespace
+
+std::vector<std::string> camera_views() {
+  std::lock_guard lock(views_mutex());
+  return views_list();
+}
+
+void register_camera_view(const std::string& name) {
+  std::lock_guard lock(views_mutex());
+  auto& v = views_list();
+  if (std::find(v.begin(), v.end(), name) == v.end()) v.insert(v.end() - 1, name);  // before "nothing"
 }
 
 Json Tracker::analysis_config() const {
@@ -235,6 +285,18 @@ void Tracker::use_source(FrameSourcePtr source) {
   if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the source");
   if (!source) throw CommandError("no source");
   source->declare_settings(settings_);
+  {
+    // What each camera sees (UI-SPEC 5.2): starts as the new source says.
+    const auto cams = source->cameras();
+    for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
+      const std::string path = "cameras." + std::to_string(c) + ".sees";
+      const std::string def = camera_view_of(*source, c);
+      settings_.declare_choice(path, def, camera_views(),
+                               "What this camera sees. Eyes are tracked; other views (scene, retina…) are recorded, and "
+                               "plugins can add views of their own.");
+      settings_.set(path, def, ChangeOrigin::Code);
+    }
+  }
   {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();

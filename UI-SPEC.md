@@ -124,8 +124,11 @@ For fitting the subject and checking the rig. Two views:
 Every camera, whole sensor, arranged as the profile says. The frame appears where the camera's
 region of interest (ROI) is on the sensor; the rest of the sensor is dark. Used for:
 
-- **Assigning eyes to cameras:** which camera shows each eye, and the eye's region, drawn as a
-  rectangle that you drag and resize.
+- **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
+  eyes, scene, retina, nothing, or a view a plugin adds (setting `cameras.<N>.sees`; it starts as
+  the source says). Which camera tracks which eye follows from it. Each eye's region is a
+  rectangle drawn on its camera that you drag and resize; with no region set it's what the source
+  says, or half the image when one camera sees both eyes.
 - **Camera settings:** the hardware ROI, exposure and gain, under each camera, with the frame size
   and the rate the camera reaches. The ROI is **not dragged**: what lies outside it can't be seen,
   so dragging it would be blind. Instead:
@@ -327,6 +330,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | No keyboard shortcuts for tabs and views. |
 | 2026-11-08 | Calibration, once designed, is a third tab: Adjust · Calibrate · Monitor. |
 | 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain; the synthetic cameras simulate them. |
+| 2026-11-08 | Each camera says what it **sees** (left eye, right eye, both eyes, scene, retina, nothing, or a plugin's view), instead of each eye naming its camera: more general. |
 | 2026-11-08 | The hardware ROI isn't dragged (what's outside it is invisible): arrow buttons with a step, size sliders, Full sensor, and a generic **Center eye**. Each camera source decides how to find the eye; one that can uses a full-sensor frame. |
 | 2026-11-08 | Occasional procedures go in a **Tools** menu, each in its own window: the latency test now, camera calibration later. |
 | 2026-11-08 | With a calibration, Monitor shows calibrated data only; raw pixels only when there's no calibration. |

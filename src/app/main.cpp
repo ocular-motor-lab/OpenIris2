@@ -136,7 +136,8 @@ const Section kSections[] = {
     {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity."},
     {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils."},
     {"analysis.", "Analysis", ""},
-    {"eyes.", "Eyes", "Which camera and region shows each eye. Easiest in Adjust · Cameras."},
+    {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras."},
+    {"eyes.", "Eyes", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras."},
     {"source.synthetic.", "Synthetic eyes", "The simulated cameras."},
     {"source.samples.", "Sample videos", "Recorded eyes played as live cameras."},
     {"source.", "Source", ""},
@@ -1455,44 +1456,6 @@ class App {
   void draw_cameras_view(const std::vector<oi::FrameRef>& frames) {
     const auto mapping = tracker_.eye_mapping();
     const auto cams = tracker_.source() ? tracker_.source()->cameras() : std::vector<oi::CameraInfo>{};
-    // Eye assignment.
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(col::vec(col::kTextDim), "Eye layout");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(130);
-    const std::string layout = std::get<std::string>(value_of("eyes.layout"));
-    if (ImGui::BeginCombo("##layout", layout.c_str())) {
-      for (const char* c : {"source", "split", "custom"}) {
-        if (ImGui::Selectable(c, layout == c)) set_setting("eyes.layout", std::string(c));
-      }
-      ImGui::EndCombo();
-    }
-    if (ImGui::IsItemHovered()) {
-      ui::tooltip("source: as the source says (usually one camera per eye). split: one camera sees both eyes. "
-                  "custom: the regions you draw. Dragging a region switches to custom.");
-    }
-    for (oi::Eye eye : {oi::Eye::Right, oi::Eye::Left}) {
-      ImGui::SameLine(0, 18);
-      ui::dot_text(eye_color(eye), "%s", eye_name(eye));
-      ImGui::SameLine();
-      ImGui::SetNextItemWidth(120);
-      const int cam = mapping[static_cast<std::size_t>(oi::index(eye))].camera;
-      const std::string current = cam < 0 ? "not tracked" : "camera " + std::to_string(cam);
-      ImGui::PushID(oi::index(eye));
-      if (ImGui::BeginCombo("##cam", current.c_str())) {
-        for (int c = -1; c < static_cast<int>(cams.size()); ++c) {
-          const std::string l = c < 0 ? "not tracked" : "camera " + std::to_string(c);
-          if (ImGui::Selectable(l.c_str(), c == cam)) {
-            make_custom(mapping, frames);
-            set_setting(std::string("eyes.") + oi::to_string(eye) + ".camera", static_cast<std::int64_t>(c));
-          }
-        }
-        ImGui::EndCombo();
-      }
-      ImGui::PopID();
-    }
-    ImGui::Spacing();
-
     // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it.
     const std::size_t n = frames.size();
     const float gap = 28;  // more than two grab margins, so neighbors don't overlap
@@ -1593,10 +1556,30 @@ class App {
       if (mode == 1 || mode == 4) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
       if (mode == 2 || mode == 3) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNESW);
 
-      // Information and controls.
+      // Information and controls: first, what this camera sees (UI-SPEC 5.2).
       ImGui::SetCursorScreenPos(ImVec2(cell0.x, p0.y + sz.y + 8));
+      ImGui::AlignTextToFramePadding();
       ImGui::Text("Camera %zu", c);
+      ImGui::SameLine(0, 10);
+      ImGui::TextColored(col::vec(col::kTextDim), "sees");
       ImGui::SameLine();
+      {
+        const std::string path = "cameras." + std::to_string(c) + ".sees";
+        const oi::Value v = value_of(path);
+        const std::string sees = std::holds_alternative<std::string>(v) ? std::get<std::string>(v) : std::string();
+        ImGui::SetNextItemWidth(130);
+        if (ImGui::BeginCombo("##sees", sees.c_str())) {
+          for (const auto& view : oi::camera_views()) {
+            if (ImGui::Selectable(view.c_str(), view == sees)) set_setting(path, view);
+          }
+          ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip("What this camera sees. Eyes are tracked; other views (scene, retina…) are recorded. Plugins can "
+                      "add views.");
+        }
+      }
+      ImGui::SameLine(0, 14);
       ImGui::TextColored(col::vec(col::kTextDim), "frame %d × %d of %d × %d, %.0f Hz", roi.width, roi.height, sensor_w,
                          sensor_h, c < cams.size() ? cams[c].frame_rate : 0.0);
       if (has_roi) draw_roi_controls(static_cast<int>(c), prefix + "roi.", roi, sensor, cell_w);
@@ -1711,23 +1694,20 @@ class App {
     for (const char* part : {"x", "y", "width", "height"}) tracker_.settings().begin_edit(drag_.prefix + part);
   }
 
-  /// Switches the eye layout to custom, keeping the current regions, so dragging starts from them.
+  /// Writes each eye's current region into its settings, so dragging starts from what's shown
+  /// (a region of all zeros means "as the source says" or "half the image").
   void make_custom(const std::array<oi::EyeRegion, oi::kEyeCount>& mapping, const std::vector<oi::FrameRef>& frames) {
-    if (std::get<std::string>(value_of("eyes.layout")) == "custom") return;
     for (oi::Eye eye : oi::kEyes) {
       const auto& m = mapping[static_cast<std::size_t>(oi::index(eye))];
+      if (m.camera < 0 || m.camera >= static_cast<int>(frames.size()) || !frames[static_cast<std::size_t>(m.camera)]) continue;
       const std::string p = std::string("eyes.") + oi::to_string(eye) + ".";
-      set_setting(p + "camera", static_cast<std::int64_t>(m.camera));
-      oi::Rect r = m.region;
-      if (m.camera >= 0 && m.camera < static_cast<int>(frames.size()) && frames[static_cast<std::size_t>(m.camera)]) {
-        r = visible_region(*frames[static_cast<std::size_t>(m.camera)], m.region);
-      }
+      if (number(p + "width") > 0 && number(p + "height") > 0) continue;
+      const oi::Rect r = visible_region(*frames[static_cast<std::size_t>(m.camera)], m.region);
       set_setting(p + "x", static_cast<std::int64_t>(r.x));
       set_setting(p + "y", static_cast<std::int64_t>(r.y));
       set_setting(p + "width", static_cast<std::int64_t>(r.width));
       set_setting(p + "height", static_cast<std::int64_t>(r.height));
     }
-    set_setting("eyes.layout", std::string("custom"));
   }
 
   void update_drag() {

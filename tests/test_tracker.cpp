@@ -423,20 +423,30 @@ TEST_CASE("a camera that doesn't exist is refused with a clear error, and nothin
   REQUIRE(t.source()->name() == "synthetic");
 }
 
-TEST_CASE("one camera seeing both eyes: split and custom layouts, kept in recordings") {
+TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kept in recordings") {
   const fs::path data = temp_folder("layout");
   std::string folder;
   {
     // The latency simulation is one camera showing two "pupils" side by side: a good stand-in.
     Tracker t;
     Watchdog dog(t, 60);
+    // A camera set to see both eyes, with no regions: halves, facing the subject (the subject's
+    // left eye is in the right half of the image).
+    REQUIRE(t.settings().set("cameras.0.sees", std::string("both eyes")).empty());
+    REQUIRE(t.settings().set("cameras.1.sees", std::string("nothing")).empty());
+    auto h = t.eye_mapping();
+    REQUIRE(h[0].camera == 0);
+    REQUIRE(h[1].camera == 0);
+    REQUIRE(h[0].region.x == 160);
+    REQUIRE(h[1].region.x == 0);
+    // A source that maps both eyes itself keeps its regions.
     t.use_source(std::make_unique<LatencySimulationSource>());
-    t.settings().set("eyes.layout", std::string("split"));
+    REQUIRE(t.settings().to_json()["cameras.0.sees"] == "both eyes");
     const auto m = t.eye_mapping();
     REQUIRE(m[0].camera == 0);
     REQUIRE(m[1].camera == 0);
-    REQUIRE(m[0].region.x == 160);  // the subject's left eye: the right half of the image
-    REQUIRE(m[1].region.x == 0);
+    REQUIRE(m[0].region.x == 0);  // as the latency source says: left "eye" in the left half
+    REQUIRE(m[1].region.x == 160);
     t.settings().set("recording.folder", data.string());
     t.start();
     folder = t.start_recording("split");
@@ -445,14 +455,12 @@ TEST_CASE("one camera seeing both eyes: split and custom layouts, kept in record
       return s && s->eye(Eye::Left).pupil.good() && s->eye(Eye::Right).pupil.good();
     }, 5.0));
     const auto s = t.latest_sample();
-    REQUIRE(s->eye(Eye::Left).pupil.cx > 160);   // found in its own half, full-sensor coordinates
-    REQUIRE(s->eye(Eye::Right).pupil.cx < 160);
+    REQUIRE(s->eye(Eye::Left).pupil.cx < 160);  // found in its own half, full-sensor coordinates
+    REQUIRE(s->eye(Eye::Right).pupil.cx > 160);
     t.stop();
 
-    // Custom: only the right eye, in a region.
-    t.settings().set("eyes.layout", std::string("custom"));
-    t.settings().set("eyes.left.camera", std::int64_t{-1});
-    t.settings().set("eyes.right.camera", std::int64_t{0});
+    // Only the right eye, in a region.
+    REQUIRE(t.settings().set("cameras.0.sees", std::string("right eye")).empty());
     t.settings().set("eyes.right.width", std::int64_t{160});
     t.settings().set("eyes.right.height", std::int64_t{240});
     const auto c = t.eye_mapping();
@@ -463,7 +471,7 @@ TEST_CASE("one camera seeing both eyes: split and custom layouts, kept in record
   Tracker t;
   t.commands().invoke("source.recording", {{"folder", folder}});
   const auto m = t.source()->eye_mapping();
-  REQUIRE(m[0].region.x == 160);
+  REQUIRE(m[0].region.x == 0);
   REQUIRE(m[1].region.width == 160);
   remove_folder(data);
 }
@@ -494,9 +502,6 @@ TEST_CASE("eye regions change while tracking") {
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.latest_sample().has_value(); }, 5.0));
   // A small region far from the synthetic pupil: the left pupil is lost at once.
-  REQUIRE(t.settings().set("eyes.layout", std::string("custom")).empty());
-  REQUIRE(t.settings().set("eyes.left.camera", std::int64_t{0}).empty());
-  REQUIRE(t.settings().set("eyes.right.camera", std::int64_t{1}).empty());
   REQUIRE(t.settings().set("eyes.left.width", std::int64_t{20}).empty());
   REQUIRE(t.settings().set("eyes.left.height", std::int64_t{20}).empty());
   REQUIRE(wait_for([&] {
@@ -616,4 +621,31 @@ TEST_CASE("camera.center_roi: the hardware ROI moves to put the eye in its middl
   t.commands().invoke("tracking.stop");
   // A camera that doesn't exist, or can't move its ROI, is refused clearly.
   REQUIRE_THROWS_AS(t.commands().invoke("camera.center_roi", {{"camera", 5}}), CommandError);
+}
+
+TEST_CASE("what each camera sees decides which eye it tracks") {
+  Tracker t;
+  // From the source: one eye per camera.
+  REQUIRE(t.settings().to_json()["cameras.0.sees"] == "left eye");
+  REQUIRE(t.settings().to_json()["cameras.1.sees"] == "right eye");
+  auto m = t.eye_mapping();
+  REQUIRE(m[0].camera == 0);
+  REQUIRE(m[1].camera == 1);
+  // Swapped.
+  REQUIRE(t.settings().set("cameras.0.sees", std::string("right eye")).empty());
+  REQUIRE(t.settings().set("cameras.1.sees", std::string("left eye")).empty());
+  m = t.eye_mapping();
+  REQUIRE(m[0].camera == 1);
+  REQUIRE(m[1].camera == 0);
+  // A scene camera tracks no eye.
+  REQUIRE(t.settings().set("cameras.1.sees", std::string("scene")).empty());
+  m = t.eye_mapping();
+  REQUIRE_FALSE(m[0].tracked());
+  REQUIRE(m[1].camera == 0);
+  REQUIRE_FALSE(t.settings().set("cameras.1.sees", std::string("a toaster")).empty());
+  // Plugins can add views.
+  register_camera_view("face");
+  const auto views = camera_views();
+  REQUIRE(std::find(views.begin(), views.end(), "face") != views.end());
+  REQUIRE(views.back() == "nothing");
 }
