@@ -12,6 +12,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <atomic>
 #include <deque>
 #include <functional>
@@ -162,6 +163,7 @@ class Tracker {
     float x[kEyeCount]{};
     float y[kEyeCount]{};
     float d[kEyeCount]{};
+    float head[3]{NAN, NAN, NAN};  ///< yaw, pitch, roll (deg), when the head is tracked
   };
   /// Trace points with arrival time after `since` (kept for about 10 s), at most `max_points`
   /// (evenly thinned).

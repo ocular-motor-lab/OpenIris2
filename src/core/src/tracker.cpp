@@ -931,6 +931,11 @@ void Tracker::publish(Sample&& s) {
     p.y[e] = static_cast<float>(pupil.cy);
     p.d[e] = static_cast<float>(pupil.diameter);
   }
+  if (s.head.good()) {
+    p.head[0] = static_cast<float>(s.head.yaw);
+    p.head[1] = static_cast<float>(s.head.pitch);
+    p.head[2] = static_cast<float>(s.head.roll);
+  }
   std::lock_guard lock(data_mutex_);
   latencies_.push_back(s.times.latency());
   if (latencies_.size() > kLatencyWindow) latencies_.pop_front();
