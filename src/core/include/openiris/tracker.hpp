@@ -133,6 +133,7 @@ class Tracker {
   std::unique_ptr<Mailbox<FrameSet>> live_mailbox_;      // real time
   std::unique_ptr<BoundedQueue<FrameSet>> live_queue_;   // offline
   std::atomic<bool> running_{false};
+  bool fine_timer_ = false;
 
   // Helper thread for the second eye.
   std::unique_ptr<Signal> helper_job_;

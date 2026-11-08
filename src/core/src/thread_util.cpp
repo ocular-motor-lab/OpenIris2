@@ -4,6 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <timeapi.h>
 #elif defined(__APPLE__)
 #include <pthread.h>
 #include <sys/qos.h>
@@ -32,6 +33,18 @@ void configure_current_thread(const std::string& name, ThreadPriority priority) 
 #else
   pthread_setname_np(pthread_self(), name.substr(0, 15).c_str());
   (void)priority;  // SCHED_FIFO needs privileges; left to a later version.
+#endif
+}
+
+void request_fine_timer() {
+#if defined(_WIN32)
+  timeBeginPeriod(1);
+#endif
+}
+
+void release_fine_timer() {
+#if defined(_WIN32)
+  timeEndPeriod(1);
 #endif
 }
 

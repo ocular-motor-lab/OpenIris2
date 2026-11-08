@@ -36,6 +36,7 @@ if(OPENIRIS_BUILD_APP)
   set(GLFW_BUILD_TESTS OFF CACHE INTERNAL "")
   set(GLFW_BUILD_EXAMPLES OFF CACHE INTERNAL "")
   set(GLFW_INSTALL OFF CACHE INTERNAL "")
+  set(GLFW_BUILD_WAYLAND OFF CACHE INTERNAL "")  # X11 on Linux: fewer system packages needed
   FetchContent_MakeAvailable(glfw)
 
   # Dear ImGui and ImPlot: the user interface. Neither ships a CMake build, so we compile them.

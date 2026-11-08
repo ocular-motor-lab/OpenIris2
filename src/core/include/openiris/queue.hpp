@@ -11,11 +11,19 @@
 #include <optional>
 #include <string>
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+
 namespace oi {
 
 /// A hint to the CPU that this is a spin-wait loop.
 inline void cpu_relax() {
-#if defined(__aarch64__) || defined(_M_ARM64)
+#if defined(_MSC_VER) && defined(_M_ARM64)
+  __yield();
+#elif defined(_MSC_VER)
+  _mm_pause();
+#elif defined(__aarch64__)
   __asm__ __volatile__("yield");
 #elif defined(__x86_64__) || defined(__i386__)
   __builtin_ia32_pause();
@@ -209,5 +217,10 @@ enum class ThreadPriority { Normal, High, Highest };
 /// Names the current thread and raises its priority where the operating system allows it
 /// (spec 7.3: Windows thread priority, Linux names, macOS quality-of-service classes).
 void configure_current_thread(const std::string& name, ThreadPriority priority);
+
+/// Asks the operating system for 1 ms timer resolution while tracking (Windows defaults to
+/// 15.6 ms). Calls must be balanced with release_fine_timer().
+void request_fine_timer();
+void release_fine_timer();
 
 }  // namespace oi

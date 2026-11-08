@@ -26,3 +26,7 @@ if(OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
   target_include_directories(openiris_core PRIVATE ${OpenCV_INCLUDE_DIRS})
   target_link_libraries(openiris_core PRIVATE ${OpenCV_LIBS})
 endif()
+
+if(WIN32)
+  target_link_libraries(openiris_core PRIVATE winmm)
+endif()

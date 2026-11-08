@@ -18,6 +18,10 @@
 #include <imgui_impl_opengl3.h>
 #include <implot.h>
 
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F  // OpenGL 1.2; missing from Windows' gl.h
+#endif
+
 #include "openiris/clock.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"

@@ -179,6 +179,8 @@ void Tracker::start(Pacing pacing) {
                         : 0.0;
     running_ = true;
 
+    request_fine_timer();
+    fine_timer_ = true;
     source_->start(pacing);
     helper_thread_ = std::thread([this] { helper_loop(); });
     live_thread_ = std::thread([this] { live_loop(); });
@@ -214,6 +216,10 @@ void Tracker::join_threads() {
   if (helper_thread_.joinable()) helper_thread_.join();
   if (ingest_) ingest_->clear();
   if (live_queue_) live_queue_->clear();
+  if (fine_timer_) {
+    release_fine_timer();
+    fine_timer_ = false;
+  }
 }
 
 void Tracker::stop() {
