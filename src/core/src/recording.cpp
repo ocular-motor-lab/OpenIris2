@@ -664,6 +664,9 @@ class RecordingSource : public FrameSource {
       if (stopping_) return false;
     }
     std::lock_guard lock(c.mutex);
+    // Read again: a pause (and seek) may have come while this thread slept. With the value from
+    // before the sleep, a paused source would move on one frame.
+    const bool hold = paused_.load();
     if (c.seek_generation != seek_generation_.load()) {
       c.seek_generation = seek_generation_.load();
       c.position = seek_target_.load();
@@ -686,7 +689,7 @@ class RecordingSource : public FrameSource {
     info.source_position = pos;
     info.frame_number = c.emitted++;
     info.host_timestamp = now();
-    if (!is_paused) c.position = pos + 1;
+    if (!hold) c.position = pos + 1;
     if (camera == 0) position_.store(pos);
     return true;
   }

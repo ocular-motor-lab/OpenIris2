@@ -85,6 +85,8 @@ class VideoSource : public FrameSource {
     }
 
     std::lock_guard lock(c.mutex);
+    // Read again: a pause may have come while this thread slept (see the recording source).
+    const bool hold = paused_.load();
     // Apply a seek requested since the last frame.
     const std::int64_t seek_to = seek_target_.load();
     if (seek_to >= 0 && c.seek_generation != seek_generation_.load()) {
@@ -93,7 +95,7 @@ class VideoSource : public FrameSource {
       c.position = seek_to;
       c.have_current = false;
     }
-    if (!is_paused || !c.have_current) {
+    if (!hold || !c.have_current) {
       if (c.position >= count_ || !c.capture.read(c.bgr)) {
         if (!loop_) return false;
         c.capture.set(cv::CAP_PROP_POS_FRAMES, 0);
