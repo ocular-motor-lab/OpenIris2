@@ -61,6 +61,7 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
   }
   if (p.contains("pipeline") && !p["pipeline"].is_object()) problems.emplace_back("\"pipeline\" must be an object");
   if (p.contains("settings") && !p["settings"].is_object()) problems.emplace_back("\"settings\" must be an object");
+  if (p.contains("analysis") && !p["analysis"].is_array()) problems.emplace_back("\"analysis\" must be a list");
   return problems;
 }
 

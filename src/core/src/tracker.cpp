@@ -55,6 +55,7 @@ double percentile(std::vector<double>& v, double p) {
 
 Tracker::Tracker() {
   register_builtin_stages();
+  register_builtin_analysis();
 
   settings_.declare_double("engine.pool_seconds", 1.0, 0.1, 10.0, "s",
                            "Frames kept in memory, in seconds of all cameras: absorbs disk hiccups while recording.",
@@ -84,6 +85,7 @@ Tracker::Tracker() {
   states_.on_change([this](State, State to) { add_event("state", to_string(to)); });
 
   build_pipelines();
+  build_analysis();
   use_source(std::make_unique<SyntheticEyeSource>());
   register_commands();
 }
@@ -116,6 +118,53 @@ void Tracker::build_pipelines() {
     }
     p->declare_settings(settings_);
     pipelines_[static_cast<std::size_t>(index(e))] = std::move(p);
+  }
+}
+
+void Tracker::build_analysis() {
+  Json config;
+  {
+    std::lock_guard lock(profile_mutex_);
+    config = analysis_config_;
+  }
+  std::vector<AnalysisPluginPtr> plugins;
+  for (const auto& name : config) {
+    auto p = AnalysisRegistry::instance().create(name.get<std::string>());
+    if (!p) throw CommandError("unknown analysis plugin \"" + name.get<std::string>() + "\"");
+    if (!p->causal()) throw CommandError("\"" + p->name() + "\" needs future samples: it can only run offline");
+    p->declare_settings(settings_, "analysis." + p->name() + ".");
+    plugins.push_back(std::move(p));
+  }
+  analysis_ = std::move(plugins);
+}
+
+Json Tracker::analysis_config() const {
+  std::lock_guard lock(profile_mutex_);
+  return analysis_config_;
+}
+
+void Tracker::set_analysis(const Json& names) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  const State s = states_.state();
+  if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the analysis");
+  if (!names.is_array()) throw CommandError("analysis must be a list of plugin names");
+  for (const auto& n : names) {
+    if (!n.is_string() || !AnalysisRegistry::instance().create(n.get<std::string>())) {
+      throw CommandError("unknown analysis plugin " + n.dump());
+    }
+  }
+  Json old;
+  {
+    std::lock_guard lock(profile_mutex_);
+    old = analysis_config_;
+    analysis_config_ = names;
+  }
+  try {
+    build_analysis();
+  } catch (...) {
+    std::lock_guard lock(profile_mutex_);
+    analysis_config_ = old;
+    throw;
   }
 }
 
@@ -183,6 +232,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     }
 
     build_pipelines();  // fresh stage state for this run
+    for (auto& a : analysis_) a->reset();
     for (auto& g : grabbed_) g = 0;
     for (auto& g : gaps_) g = 0;
     pool_exhausted_ = framesets_ = unpaired_ = live_processed_ = live_skipped_ = 0;
@@ -303,7 +353,8 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
 
   Json extra = {{"pacing", pacing_ == Pacing::RealTime ? "real_time" : "as_fast_as_possible"},
                 {"profile", current_profile()},
-                {"pipeline", pipeline_config()}};
+                {"pipeline", pipeline_config()},
+                {"analysis", analysis_config()}};
   auto recorder = std::make_shared<Recorder>(cfg, *source_, settings_.to_json(), extra);
   {
     std::lock_guard lock(recorder_mutex_);
@@ -578,6 +629,16 @@ void Tracker::publish(Sample&& s) {
     std::shared_lock lock(listeners_mutex_);
     for (const auto& [id, cb] : callbacks_) cb(s);
   }
+  // Analysis plugins (spec 12.5), outside the listeners' lock: their events go through add_event,
+  // which calls event listeners under that lock.
+  if (!analysis_.empty()) {
+    const auto settings = settings_.snapshot();
+    for (auto& a : analysis_) {
+      analysis_events_.clear();
+      a->process(s, *settings, analysis_events_);
+      for (const auto& e : analysis_events_) add_event(a->name(), e.type + " " + e.data.dump());
+    }
+  }
 
   std::shared_ptr<Recorder> rec;
   {
@@ -845,6 +906,7 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   }
   use_source(std::move(source));
   set_source_spec(spec);
+  if (profile.contains("analysis")) set_analysis(profile["analysis"]);
   // Layers (spec 13.2): defaults, then the profile.
   settings_.reset_to_defaults(is_machine_setting);
   Json values = profile.value("settings", Json::object());
@@ -883,6 +945,7 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
                {"description", description},
                {"source", source_spec_},
                {"pipeline", pipeline_config_},
+               {"analysis", analysis_config_},
                {"settings", values}};
     current_profile_ = name;
   }
@@ -925,6 +988,17 @@ void Tracker::register_commands() {
                    use_source(make_source(spec));
                    set_source_spec(spec);
                    return Json{{"source", "recording"}};
+                 }});
+  commands_.add({"analysis.list", "Analysis plugins available, and the ones running.", StateSet::all(), [this](const Json&) {
+                   Json available = Json::array();
+                   for (const auto& a : AnalysisRegistry::instance().plugins()) {
+                     available.push_back({{"name", a.name}, {"description", a.description}});
+                   }
+                   return Json{{"available", available}, {"running", analysis_config()}};
+                 }});
+  commands_.add({"analysis.set", "Choose the analysis plugins: {\"plugins\": [names]}.", idle, [this](const Json& p) {
+                   set_analysis(p.at("plugins"));
+                   return Json{{"running", analysis_config()}};
                  }});
   commands_.add({"profile.list", "Built-in and user profiles.", StateSet::all(), [this](const Json&) {
                    Json out = Json::array();

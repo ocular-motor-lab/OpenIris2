@@ -1,0 +1,67 @@
+// Analysis plugins (spec 12.5): event detection and derived signals, on samples rather than
+// images. A plugin is causal (uses only past samples, so it can run live) or needs future samples
+// (offline only). Live events are pushed immediately through the same channels as other events
+// (remote clients, recording), so stimulus programs can react to, say, a saccade's onset.
+//
+// v1/v2 measures are in image pixels (calibration arrives in v3), so thresholds are in px and px/s.
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "openiris/sample.hpp"
+#include "openiris/settings.hpp"
+
+namespace oi {
+
+struct AnalysisEvent {
+  double time = kNaN;              ///< When it happened (sample arrival time, host clock).
+  std::uint64_t frame_number = 0;  ///< The sample it was detected on.
+  std::string type;                ///< e.g. "saccade_start"
+  nlohmann::json data;             ///< e.g. {"eye": "left", "amplitude_px": 12.3}
+};
+
+class AnalysisPlugin {
+ public:
+  virtual ~AnalysisPlugin() = default;
+  [[nodiscard]] virtual std::string name() const = 0;
+  /// True if it only needs past samples (can run live).
+  [[nodiscard]] virtual bool causal() const { return true; }
+  virtual void declare_settings(Settings& settings, const std::string& prefix) {}
+  /// Forget everything (a new run, or after a seek).
+  virtual void reset() {}
+  /// Called for every sample, in order. Appends any events detected.
+  virtual void process(const Sample& s, const SettingsSnapshot& settings, std::vector<AnalysisEvent>& out) = 0;
+};
+
+using AnalysisPluginPtr = std::unique_ptr<AnalysisPlugin>;
+
+struct AnalysisInfo {
+  std::string name;
+  std::string description;
+  std::function<AnalysisPluginPtr()> create;
+};
+
+class AnalysisRegistry {
+ public:
+  static AnalysisRegistry& instance();
+  void add(AnalysisInfo info);
+  [[nodiscard]] const std::vector<AnalysisInfo>& plugins() const { return plugins_; }
+  [[nodiscard]] AnalysisPluginPtr create(const std::string& name) const;
+
+ private:
+  std::vector<AnalysisInfo> plugins_;
+};
+
+/// Registers the built-in analysis plugins: "saccades.velocity" and "blinks.status".
+void register_builtin_analysis();
+
+/// Runs plugins over recorded samples (offline): returns every event, in order.
+std::vector<AnalysisEvent> run_analysis(const std::vector<Sample>& samples, std::vector<AnalysisPluginPtr>& plugins,
+                                        Settings& settings);
+
+}  // namespace oi

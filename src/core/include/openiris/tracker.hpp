@@ -24,6 +24,7 @@
 #include <thread>
 #include <vector>
 
+#include "openiris/analysis.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/pipeline.hpp"
@@ -108,6 +109,9 @@ class Tracker {
   [[nodiscard]] std::string current_profile() const;
   /// Which stage fills each slot, e.g. {"pupil": "pupil.centroid"}.
   [[nodiscard]] Json pipeline_config() const;
+  /// The analysis plugins that run on live samples, e.g. ["saccades.velocity"].
+  [[nodiscard]] Json analysis_config() const;
+  void set_analysis(const Json& names);  ///< Only while idle.
 
   /// Waits until a non-looping source has ended and every frame was processed. False on timeout
   /// or if tracking stopped first.
@@ -147,6 +151,7 @@ class Tracker {
   [[nodiscard]] FrameSourcePtr make_source(const Json& spec) const;
   std::string create_recorder(const std::string& name);
   void build_pipelines();
+  void build_analysis();
   void camera_loop(int camera);
   void pairing_loop();
   void live_loop();
@@ -165,6 +170,9 @@ class Tracker {
   FrameSourcePtr source_;
   Json source_spec_ = Json{{"type", "synthetic"}};  // how the source was chosen, for profiles
   Json pipeline_config_ = Json{{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}};
+  Json analysis_config_ = Json::array({"saccades.velocity", "blinks.status"});
+  std::vector<AnalysisPluginPtr> analysis_;  // run on the live thread, after the listeners
+  std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
   std::string current_profile_;
   mutable std::mutex profile_mutex_;
   Pacing pacing_ = Pacing::RealTime;
