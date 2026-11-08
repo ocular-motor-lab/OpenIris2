@@ -200,7 +200,8 @@ recorder can store it, without code from the stage.
 | `profile` (N columns) | eyelid shape | N heights at fixed columns, NaN where unseen, in the shapes file | a curve with gaps |
 | `polygon` (up to N points) | a contour from an ML segmenter | points and a count, in the shapes file | a closed line |
 
-Plain field types complete the list: `number`, `label`, `vector3`, `quaternion`, and `list` (up to
+Plain field types complete the list: `number`, `label`, `vector3`, `quaternion`, `euler` (three
+angles named by their axes, in a declared sequence such as Fick `ZYX`), and `list` (up to
 a maximum number of items, such as glints). The full table is in [outputs/README.md](outputs/README.md).
 
 Small, fixed things go in the samples file as columns; shapes go in the shapes file
@@ -477,6 +478,7 @@ OpenIris 2 stage.
 | 2026-11-08 | Outputs are small facets with their own IDs (`oi/pupil/center`, `/size`, `/contour`, `/ellipse`), not one output per thing. Different stages may provide different facets of the same thing; each facet has one producer and its own status. Derived facets (an ellipse from a contour) come only from explicit stages. |
 | 2026-11-08 | Core outputs, defined by OpenIris 2 with standard columns and built-in support: pupil, glints, eyelids, iris, torsion, head, gaze. |
 | 2026-11-08 | Geometry types for fields (point, ellipse, radial, profile, polygon), each with a fixed recorded form and a built-in drawing. |
+| 2026-11-08 | Orientations are a quaternion plus an `euler` field: three angles named by the axis they rotate about (z, y, x), in a sequence written in the standard notation (Fick `ZYX` by default, Helmholtz `YZX`…), chosen by the profile and stated in the sidecar. |
 | 2026-11-08 | Two levels of description, for users and for developers, shown by a describe command, generated reference pages and the app. |
 | 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary, but keep OpenIris 2's own small engine, for latency and simplicity. |
 

@@ -28,9 +28,9 @@ interface and calibration ([PLUGINS-SPEC 3.6](../PLUGINS-SPEC.md#36-core-outputs
 | [`oi/iris/ellipse`](oi/iris/ellipse.json) | Iris ellipse | ellipse |
 | [`oi/iris/contour`](oi/iris/contour.json) | Iris contour | contour (radial, 32 angles) |
 | [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates) |
-| [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion; yaw, pitch, roll |
+| [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion; Euler angles (yaw, pitch, roll) |
 | [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
-| [`oi/gaze/eye_orientation`](oi/gaze/eye_orientation.json) | Eye orientation | quaternion; Fick angles *(draft)* |
+| [`oi/gaze/eye_orientation`](oi/gaze/eye_orientation.json) | Eye orientation | quaternion; Euler angles (Fick by default) *(draft)* |
 | [`oi/gaze/direction`](oi/gaze/direction.json) | Gaze direction | direction (unit vector) *(draft)* |
 | [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm and px *(draft)* |
 
@@ -72,14 +72,40 @@ listed in the files.
 | `point` | x, y | `_x`, `_y` columns |
 | `vector3` | x, y, z | `_x`, `_y`, `_z` columns |
 | `quaternion` | w, x, y, z (unit) | `_w`, `_x`, `_y`, `_z` columns |
+| `euler` | three angles, about the z, y and x axes, applied in the order of the `sequence` | `_z`, `_y`, `_x` columns |
 | `ellipse` | center, major and minor axes (full lengths), angle | 5 columns |
 | `radial` | origin and N radii at equally spaced angles, NaN where unseen | the shapes file |
 | `profile` | N heights at fixed columns, NaN where unseen | the shapes file |
 | `polygon` | up to N points and a count | the shapes file |
 | `list` | up to `max` items, each with the `item` fields | numbered columns (`glint1_x`…), NaN when unused |
 
-Sizes that depend on a setting (`length` for radial and profile, `max` for lists) name the setting
-and its default: `{"setting": "angles", "default": 32}`. They're fixed for a whole session.
+### Euler angles
+
+An `euler` field holds three angles, **each named by the axis it rotates about**: `z`, `y`, `x` in
+the frame of SPEC 9.2 (x forward, y left, z up). Never by its place in the order: "the first
+angle" means horizontal in one convention and vertical in another.
+
+- **`sequence`** says the order, in the standard notation (SciPy, MATLAB): three axis letters,
+  uppercase for intrinsic rotations (each about the axes after the previous one, like a gimbal),
+  lowercase for extrinsic (about the fixed axes).
+
+  | Convention | `sequence` | Order |
+  |---|---|---|
+  | Fick (default for eyes) | `ZYX` | horizontal (z), then vertical (y), then torsion (x) |
+  | Helmholtz | `YZX` | vertical (y), then horizontal (z), then torsion (x) |
+  | Yaw, pitch, roll (default for heads) | `ZYX` | yaw (z), then pitch (y), then roll (x) |
+
+  The column `_z` is the horizontal angle in both Fick and Helmholtz; only its value differs, at
+  large eccentric positions.
+- A profile can choose the sequence (the setting named in the file); the recording's sidecar
+  states it. The quaternion is always there too, so readers can convert to any other sequence.
+- **`signs`:** `subject` (positive = rightward, upward and clockwise as seen by the subject, SPEC
+  9.3) or `right_hand` (the right-hand rule about each axis). They differ for z and y: a
+  right-handed rotation about z (up) turns the eye to the subject's left.
+- **`axis_names`** give the display names, such as Horizontal, Vertical, Torsion, or Yaw, Pitch, Roll.
+
+Sizes and choices that depend on a setting (`length` for radial and profile, `max` for lists,
+`sequence` for Euler angles) name the setting and its default: `{"setting": "angles", "default": 32}`. They're fixed for a whole session.
 
 ### Columns
 

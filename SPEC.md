@@ -283,8 +283,11 @@ research (Haslwanter 1995), shared with robotics (ROS).
 
 - **Quaternions** are the primary representation of eye and head orientation: **(w, x, y, z)**,
   **w first**, in the named frame. They're unambiguous and have no gimbal lock.
-- **Fick angles** H, V, T in degrees are provided as well, because they're what labs analyze.
-  **Positive = rightward, upward and clockwise, from the subject's point of view.**
+- **Euler angles** in degrees are provided as well, because they're what labs analyze: **Fick by
+  default** (sequence `ZYX`: horizontal, vertical, torsion), or another sequence chosen by the
+  profile (Helmholtz `YZX`…), stated in the sidecar. Each angle is named by the axis it rotates
+  about (z, y, x), never by its place in the order. **Positive = rightward, upward and clockwise,
+  from the subject's point of view.** See [outputs/README.md](outputs/README.md#euler-angles).
 - **Gaze direction** is a unit vector in the head frame. There's no separate "up" vector: it follows
   from the quaternion.
 - **Transforms** between frames are 4×4 matrices in calibration files, named by direction, for

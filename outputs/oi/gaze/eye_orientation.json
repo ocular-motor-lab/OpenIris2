@@ -4,7 +4,7 @@
   "kind": "measure",
   "status": "draft",
   "user": "Where the eye points, as angles.",
-  "developer": "Calibrated eye orientation in the head frame (SPEC 9.2, 9.3): unit quaternion, plus Fick angles. Torsion sign as seen by the subject: positive = clockwise for the subject. DRAFT: depends on the calibration design.",
+  "developer": "Calibrated eye orientation in the head frame (SPEC 9.2, 9.3), as a unit quaternion (w, x, y, z) and as Euler angles. Euler angles default to Fick (sequence ZYX: horizontal, then vertical, then torsion); a profile can choose Helmholtz (YZX) or another. Signs as seen by the subject: positive = rightward, upward, clockwise (SPEC 9.3). DRAFT: depends on the calibration design.",
   "fields": [
     {
       "id": "quaternion",
@@ -12,25 +12,20 @@
       "type": "quaternion"
     },
     {
-      "id": "horizontal",
-      "name": "Horizontal",
-      "type": "number",
+      "id": "euler",
+      "name": "Eye angles",
+      "type": "euler",
       "units": "deg",
-      "help": "Fick H."
-    },
-    {
-      "id": "vertical",
-      "name": "Vertical",
-      "type": "number",
-      "units": "deg",
-      "help": "Fick V."
-    },
-    {
-      "id": "torsion",
-      "name": "Torsion",
-      "type": "number",
-      "units": "deg",
-      "help": "Fick T."
+      "sequence": {
+        "setting": "euler_sequence",
+        "default": "ZYX"
+      },
+      "signs": "subject",
+      "axis_names": {
+        "z": "Horizontal",
+        "y": "Vertical",
+        "x": "Torsion"
+      }
     }
   ]
 }
