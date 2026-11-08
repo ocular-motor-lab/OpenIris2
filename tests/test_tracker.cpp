@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <set>
 #include <thread>
 
 #include <nlohmann/json.hpp>
@@ -387,5 +388,24 @@ TEST_CASE("a recording can be read while it's still being written") {
     REQUIRE(nlohmann::json::parse(side).contains("columns"));  // the first sidecar is already there
   }
   t.commands().invoke("tracking.stop");
+  remove_folder(data);
+}
+
+TEST_CASE("recordings started within the same second never share a folder") {
+  const fs::path data = temp_folder("unique");
+  {
+    Tracker t;
+    Watchdog dog(t, 60);
+    t.settings().set("recording.folder", data.string());
+    t.settings().set("recording.raw_video", false);
+    t.start();
+    std::set<std::string> folders;
+    for (int i = 0; i < 4; ++i) {
+      folders.insert(t.start_recording("same"));
+      t.stop_recording();
+    }
+    t.stop();
+    REQUIRE(folders.size() == 4);
+  }
   remove_folder(data);
 }

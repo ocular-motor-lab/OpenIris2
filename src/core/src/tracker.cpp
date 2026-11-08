@@ -291,7 +291,11 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   RecorderConfig cfg;
   cfg.name = name_arg.empty() ? text("recording.session_name") : name_arg;
   if (cfg.name.empty()) cfg.name = "session";
-  cfg.folder = fs::path(text("recording.folder")) / (cfg.name + "_" + timestamp_for_folder());
+  // Never reuse a folder: two recordings started within the same second would otherwise share one
+  // and the second would overwrite the first's files.
+  const fs::path base = fs::path(text("recording.folder")) / (cfg.name + "_" + timestamp_for_folder());
+  cfg.folder = base;
+  for (int n = 2; fs::exists(cfg.folder); ++n) cfg.folder = fs::path(base.string() + "-" + std::to_string(n));
   cfg.raw_video = flag("recording.raw_video");
   cfg.shapes = flag("recording.shapes");
   cfg.compression_level = static_cast<int>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.compression_level"))));
