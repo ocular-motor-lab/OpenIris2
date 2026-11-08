@@ -230,7 +230,7 @@ can run in one process (for example in tests, or batch processing next to a live
 
 | Type | Contents |
 |---|---|
-| **Frame** | Pixels (read-only, from the pool), camera ID, **role**, frame number, hardware timestamp, host arrival timestamp, ROI |
+| **Frame** | Pixels (read-only, from the pool) in a **pixel format** ([8.1](#81-pixels-and-color)), camera ID, **role**, frame number, hardware timestamp, host arrival timestamp, ROI |
 | **FrameSet** | The frames that belong to the same moment, plus a **mapping from eyes to regions of those frames** |
 | **Sample** | Per-eye measures ([10](#10-measures)), calibrated eye orientation and gaze, head data, status and quality, per-stage timestamps, settings version, derived signals from analysis plugins. Measures come from the pipeline or **directly from the source** (see [22.1](#221-fpgas-and-smart-cameras)). |
 | **Event** | A timestamped message from the stimulus program, the UI, a plugin, an analysis plugin (saccade, blink…) or the core (for example a settings edit) |
@@ -247,6 +247,39 @@ The eye mapping replaces OpenIris's "one camera = one eye" model. It supports:
 - two cameras, one per eye;
 - two cameras on one eye (3D);
 - the latency test, where one camera sees two "pupils" on a screen.
+
+### 8.1 Pixels and color
+
+OpenIris 2 handles **color as well as monochrome** cameras: webcams, color machine-vision cameras,
+scene cameras, color videos (including for pose tools such as DeepLabCut). Infrared eye cameras,
+the common case, stay monochrome and pay nothing for this.
+
+- **Every frame has a pixel format.** At first:
+  - **`gray8`:** 8-bit monochrome. The default, and what infrared cameras give.
+  - **`yuv420`:** 8-bit color as planar YUV 4:2:0 (I420): a full-resolution **luminance (Y)
+    plane** plus two quarter-size color planes (U, V). 1.5 bytes per pixel.
+- **Luminance is always there, for free.** Every format has a full-resolution 8-bit luminance
+  plane, and that is what a frame's pixels are by default. A stage that works in gray (pupil,
+  glints, most eye stages) reads it the same way from any camera, with no conversion and no copy.
+- **Color is there when wanted.** A stage that needs color (a neural network trained on color
+  images) declares it, reads the color planes, and converts only the region it uses (an eye or a
+  face, not the whole frame). On a monochrome camera such a stage either works from luminance or
+  the profile is refused when it loads, as the stage declares ([12.3](#123-rules)).
+- **Why YUV 4:2:0:** it's what color cameras and webcams deliver (directly, or by decoding MJPEG),
+  so it usually costs no conversion; it's half the size of RGB, which matters for recording; its Y
+  plane is the gray image; and it's the native input of the standard video codecs (FFV1, H.264),
+  so recordings convert to standard files without a color conversion.
+- **Sources convert anything else once, on capture,** to a supported format (packed RGB or BGR,
+  YUYV, MJPEG). Formats that are worth keeping as they are can be added later without changing
+  stages, as long as they offer a luminance plane: **`gray16`** (cameras with more than 8 bits)
+  and **`bayer8`** (raw color sensors, converted to color only on demand) are the likely next ones.
+  **[open]** whether and when.
+- **The pool** sizes frames by format ([7.2](#72-frame-pool)); a color frame is still one block
+  from the pool, read-only once captured.
+- **Recordings keep the format** ([15.4](#154-video)): a color camera records in color, and the
+  sidecar and frame files say which format each camera used. A profile may choose to record a
+  color camera in gray to save space.
+- **The interface** shows color frames in color.
 
 ## 9. Coordinate conventions
 
@@ -653,6 +686,8 @@ recover them.
   1000 Hz on one core, can be read from any frame, and survives a crash up to the last complete
   frame. Its layout is documented in [docs/file-formats.md](docs/file-formats.md). Conversion to
   FFV1/MKV comes later.
+- **Frames are recorded in their pixel format** ([8.1](#81-pixels-and-color)): `gray8` as one
+  plane, `yuv420` as its three planes, which map directly to the codecs' `gray` and `yuv420p`.
 
 ### 15.5 Checks and warnings
 
@@ -810,7 +845,7 @@ already say what they are ([8](#8-data-model)), so this needs no special case:
   - a calibration type that maps eye orientation to scene-camera coordinates (gaze on the world);
   - optional scene processing as plugins (markers, objects).
 - Head-mounted rigs usually carry an IMU, which is already an auxiliary sensor.
-- Scene video is often large and color. Its compression is chosen separately from the eye videos
+- Scene video is often large and color ([8.1](#81-pixels-and-color)). Its compression is chosen separately from the eye videos
   (for example H.264/HEVC), since lossless isn't usually needed there.
 
 ### 22.4 Retinal images
@@ -841,3 +876,4 @@ registering each image against a reference. The design keeps this possible:
    [10.5](#105-eyelids).
 3. **Shapes file format.** See [15.1](#151-session-folder).
 4. **License,** with IPIRA. See [19](#19-technology).
+5. **More pixel formats** (`gray16`, `bayer8`): whether and when. See [8.1](#81-pixels-and-color).

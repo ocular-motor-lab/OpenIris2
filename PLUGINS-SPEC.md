@@ -350,9 +350,10 @@ frame set ──► frame-set stages ──► views ──► view slots: pupil
 
 | Item | Example: pupil stage | Example: webcam face stage |
 |---|---|---|
-| Name, scope, slot | `pupil.centroid`, one view, pupil | `face.landmarks`, frame set, — |
+| Name, scope, slot | `pupil.centroid`, one view, pupil | `face.mediapipe`, frame set, — |
+| Pixels | luminance (any camera) | color, or luminance on a monochrome camera ([SPEC 8.1](SPEC.md#81-pixels-and-color)) |
 | Requires / can use | requires `oi/pupil_approx/center`; can use `oi/glints/points`, `mask` | requires a frame with role `eye` or `face` |
-| Outputs | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour` (32 angles); debug image `pupil.threshold` | `oi/face/landmarks`, `oi/head/orientation`; the two **views** (resampled eye images with transforms) |
+| Outputs | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour` (32 angles); debug image `pupil.threshold` | `oi/face/landmarks`, `oi/head/orientation`; the two **views** (each eye's region as four corners, [4.1](#41-views)) |
 | Settings | threshold, softness, min area, max radius (subject, per eye) | detection confidence, eye image size |
 | Overlay | the pupil contour, unseen angles, the center | the face box, landmarks |
 | Traces | horizontal, vertical, pupil size | head yaw, pitch, roll |
@@ -611,6 +612,7 @@ OpenIris 2 stage.
 | 2026-11-08 | Models are small and separate (eye, kappa, gaze, reference, display), each with a version and a source (default, fitted, typed in, loaded). |
 | 2026-11-08 | Calibration targets go through a presenter, local or remote (either side may lead), separate from the protocol that picks them. |
 | 2026-11-08 | Recording, streams and remote clients are consumers: each chooses outputs from the same catalog by ID (wildcards allowed). Core outputs are always recorded; timing, events, settings changes, models and calibration samples are always kept; recording an image turns it on; recording chooses what is kept, not what is computed. |
+| 2026-11-08 | Stages declare which pixels they read: luminance (works on any camera) or color (SPEC 8.1). |
 | 2026-11-08 | Orientations are a quaternion plus an `euler` field: three angles named by the axis they rotate about (z, y, x), in a sequence written in the standard notation (Fick `ZYX` by default, Helmholtz `YZX`…), chosen by the profile and stated in the sidecar. |
 | 2026-11-08 | Two levels of description, for users and for developers, shown by a describe command, generated reference pages and the app. |
 | 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary, but keep OpenIris 2's own small engine, for latency and simplicity. |
