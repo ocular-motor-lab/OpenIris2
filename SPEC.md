@@ -119,10 +119,28 @@ are enough to build and test everything except camera drivers.
 | Live latency, frame arrival → sample pushed | **< 2 ms, worst case (99.9th percentile)**, at 1000 Hz with the simple pipeline. Set by the hardest use case: **retinal stabilization**. |
 | Platforms | Windows, Linux and macOS (Apple Silicon), from v1 |
 
-**[open]** The reference PC on which these targets are measured.
-
 In v1 the targets are tested with synthetic eyes and videos fed at the target rate. They're
 verified with real cameras in v2.
+
+### 6.1 Reference machine
+
+The targets are measured on a defined machine for every release. Cloud CI machines are shared and
+noisy: CI checks that the timing tests run, but doesn't judge the targets.
+
+**For now (v1):** a MacBook Pro 14" (Mac14,9), Apple M2 Pro, 10 cores (6 performance + 4
+efficiency), 16 GB RAM, 512 GB internal SSD, macOS 27. Measured plugged in to power.
+
+Notes:
+
+- macOS doesn't let programs pin threads to specific cores on Apple Silicon. OpenIris 2 uses
+  real-time (time-constraint) thread policies there instead, so latency results on macOS may differ
+  from Windows and Linux.
+- What matters most in a reference machine: single-core speed (it drives live latency), about 8 or
+  more cores (camera, live, recording and UI threads each get their own), NVMe storage with enough
+  sustained write speed for raw video, and from v2 on, a separate USB3 controller per camera.
+
+**[open]** A Windows and Linux reference machine (a current mid-range desktop, dual-booting both
+systems), needed by v2 when real cameras arrive.
 
 ## 7. Architecture
 
@@ -157,7 +175,7 @@ skip.
 
 | Thread | Job | Priority |
 |---|---|---|
-| One per camera | Get frames from the SDK into the pool | Highest, pinned to a core |
+| One per camera | Get frames from the SDK into the pool | Highest, pinned to a core (where the OS allows it) |
 | Pairing | Group frames that belong to the same moment into a FrameSet (by frame number or timestamp) | High |
 | Live processing | Run the pipeline on the newest FrameSet, eyes in parallel, and publish the sample | Highest, pinned to cores |
 | Recording | Write raw frames, then samples, events and auxiliary data | High, never blocks the cameras |
@@ -771,7 +789,8 @@ already say what they are ([8](#8-data-model)), so this needs no special case:
 
 ## 23. Open questions
 
-1. **Reference PC** for the performance targets. See [6](#6-performance-targets).
+1. **Windows and Linux reference machine,** needed by v2. See
+   [6.1](#61-reference-machine).
 2. **Optional eyelid representation:** lid profile, landmarks, or neither. See
    [10.5](#105-eyelids).
 3. **Shapes file format.** See [15.1](#151-session-folder).
