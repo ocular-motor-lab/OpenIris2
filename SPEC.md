@@ -109,6 +109,11 @@ These settle most design arguments.
 v1 deliberately proves the architecture before any SDK gets in the way. Synthetic eyes and videos
 are enough to build and test everything except camera drivers.
 
+**Implemented ahead of schedule** (on the `v1-core` branch): from v2, the remote API (JSON-RPC,
+UDP push, shared memory), the OpenIris text protocol, Python, MATLAB and C clients, the LSL bridge,
+a webcam source (not yet tested with a real camera) and the latency test's analyses on a simulated
+loop; from v3, glint detection and analysis plugins (saccades, blinks).
+
 ## 6. Performance targets
 
 | | Target |
@@ -561,9 +566,9 @@ Plugins register their own commands (move camera, LED on). Settings are commands
 | Channel | Use |
 |---|---|
 | **JSON-RPC 2.0** over TCP (one message per line) and WebSocket | Commands, replies, and notifications pushed from the server (state changes, settings changes, errors) |
-| **Shared memory** | Live samples and events on the same computer, with small MATLAB, Python and C clients. Microseconds of latency. |
+| **Shared memory** | Live samples on the same computer: a named ring of fixed 80-byte records, written by the live thread; readers check a counter before and after copying, so they never block the writer or accept a torn record. Python and C readers. Microseconds of latency. |
 | **UDP push** | Live samples and events over the network, one packet per sample |
-| **LSL** | Logging and sync with other devices. Not for gaze-contingent control. |
+| **LSL** | Logging and sync with other devices. Not for gaze-contingent control. A separate program, `openiris2-lsl`, reads the shared-memory channel and publishes it: liblsl bundles its own copy of the networking library, and the two copies crashed in one program. |
 | **Legacy adapter** | Translates OpenIris's text protocol (`STARTRECORDING`…) so existing scripts keep working |
 
 The stimulus program sometimes runs on the same computer as OpenIris 2 and sometimes on another
