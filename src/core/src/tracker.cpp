@@ -467,7 +467,9 @@ void Tracker::add_event(const std::string& source, const std::string& message) {
 }
 
 void Tracker::camera_loop(int camera) {
-  configure_current_thread("oi-camera-" + std::to_string(camera), ThreadPriority::Highest);
+  // Raised priorities only in real time: offline, nothing paces the cameras and they work flat out,
+  // which at raised priority could crowd out every other thread (Windows runs priorities strictly).
+  configure_current_thread("oi-camera-" + std::to_string(camera), realtime_priority(ThreadPriority::Highest));
   struct Exit {
     Tracker* t;
     int slot;
@@ -524,7 +526,7 @@ void Tracker::camera_loop(int camera) {
 }
 
 void Tracker::pairing_loop() {
-  configure_current_thread("oi-pairing", ThreadPriority::High);
+  configure_current_thread("oi-pairing", realtime_priority(ThreadPriority::High));
   constexpr int kSlot = kMaxCameras;
   struct Exit {
     Tracker* t;
@@ -645,7 +647,7 @@ void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& 
 }
 
 void Tracker::helper_loop() {
-  configure_current_thread("oi-live-helper", ThreadPriority::Highest);
+  configure_current_thread("oi-live-helper", realtime_priority(ThreadPriority::Highest));
   constexpr int kSlot = kMaxCameras + 2;
   struct Exit {
     Tracker* t;
@@ -671,7 +673,7 @@ void Tracker::helper_loop() {
 }
 
 void Tracker::live_loop() {
-  configure_current_thread("oi-live", ThreadPriority::Highest);
+  configure_current_thread("oi-live", realtime_priority(ThreadPriority::Highest));
   constexpr int kSlot = kMaxCameras + 1;
   struct Exit {
     Tracker* t;

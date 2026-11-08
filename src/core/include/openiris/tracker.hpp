@@ -210,6 +210,9 @@ class Tracker {
   // Threads: camera 0..3, pairing, live, helper.
   static constexpr int kPhaseSlots = kMaxCameras + 3;
   std::array<std::atomic<int>, kPhaseSlots> phases_{};
+  [[nodiscard]] ThreadPriority realtime_priority(ThreadPriority p) const {
+    return pacing_ == Pacing::RealTime ? p : ThreadPriority::Normal;
+  }
   void set_phase(int slot, Phase p) { phases_[static_cast<std::size_t>(slot)].store(static_cast<int>(p), std::memory_order_relaxed); }
 
   // Helper thread for the second eye.
