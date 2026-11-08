@@ -114,8 +114,17 @@ class Tracker {
   bool wait_until_finished(double timeout_seconds) const;
 
   [[nodiscard]] std::optional<Sample> latest_sample() const;
-  /// Published samples with arrival time after `since` (kept for about 10 s).
-  [[nodiscard]] std::vector<Sample> samples_since(double since) const;
+  /// A compact point of the live traces: what the UI plots. Full samples are 2 KB each (pupil
+  /// shapes); copying seconds of them for a plot held the lock the live path needs.
+  struct TracePoint {
+    double t = kNaN;  ///< arrival time (host clock)
+    float x[kEyeCount]{};
+    float y[kEyeCount]{};
+    float d[kEyeCount]{};
+  };
+  /// Trace points with arrival time after `since` (kept for about 10 s), at most `max_points`
+  /// (evenly thinned).
+  [[nodiscard]] std::vector<TracePoint> trace_since(double since, std::size_t max_points = 4000) const;
   /// The newest frames, for display.
   [[nodiscard]] std::vector<FrameRef> latest_frames() const;
   [[nodiscard]] std::vector<Event> recent_events() const;
@@ -198,7 +207,7 @@ class Tracker {
   // Published data.
   mutable std::mutex data_mutex_;
   std::optional<Sample> latest_;
-  std::deque<Sample> history_;
+  std::deque<TracePoint> history_;
   std::deque<double> latencies_;
   std::deque<double> process_times_;
   std::vector<FrameRef> latest_frames_;

@@ -509,19 +509,16 @@ class App {
   void draw_traces() {
     const double t_now = oi::now();
     const double window = 5.0;
-    const auto samples = tracker_.samples_since(t_now - window);
-    // Thin out to at most ~2000 points per trace: the screen can't show more.
-    const std::size_t stride = std::max<std::size_t>(1, samples.size() / 2000);
+    const auto points = tracker_.trace_since(t_now - window, 2000);  // the screen can't show more
     std::vector<double> t, lx, ly, rx, ry, ld, rd;
-    for (std::size_t i = 0; i < samples.size(); i += stride) {
-      const auto& s = samples[i];
-      t.push_back(s.times.arrival - t_now);
-      lx.push_back(s.eyes[0].pupil.cx);
-      ly.push_back(s.eyes[0].pupil.cy);
-      rx.push_back(s.eyes[1].pupil.cx);
-      ry.push_back(s.eyes[1].pupil.cy);
-      ld.push_back(s.eyes[0].pupil.diameter);
-      rd.push_back(s.eyes[1].pupil.diameter);
+    for (const auto& p : points) {
+      t.push_back(p.t - t_now);
+      lx.push_back(p.x[0]);
+      ly.push_back(p.y[0]);
+      rx.push_back(p.x[1]);
+      ry.push_back(p.y[1]);
+      ld.push_back(p.d[0]);
+      rd.push_back(p.d[1]);
     }
     const int n = static_cast<int>(t.size());
     const ImVec2 avail = ImGui::GetContentRegionAvail();

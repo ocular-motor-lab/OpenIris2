@@ -586,13 +586,21 @@ void Tracker::publish(Sample&& s) {
   }
   if (rec) rec->push(s);
 
+  TracePoint p;
+  p.t = s.times.arrival;
+  for (int e = 0; e < kEyeCount; ++e) {
+    const auto& pupil = s.eyes[static_cast<std::size_t>(e)].pupil;
+    p.x[e] = static_cast<float>(pupil.cx);
+    p.y[e] = static_cast<float>(pupil.cy);
+    p.d[e] = static_cast<float>(pupil.diameter);
+  }
   std::lock_guard lock(data_mutex_);
   latencies_.push_back(s.times.latency());
   if (latencies_.size() > kLatencyWindow) latencies_.pop_front();
   process_times_.push_back(s.times.process_end - s.times.process_start);
   if (process_times_.size() > kLatencyWindow) process_times_.pop_front();
-  history_.push_back(s);
-  while (!history_.empty() && history_.front().times.arrival < s.times.arrival - kHistorySeconds) history_.pop_front();
+  history_.push_back(p);
+  while (!history_.empty() && history_.front().t < p.t - kHistorySeconds) history_.pop_front();
   while (history_.size() > 20000) history_.pop_front();
   latest_ = std::move(s);
 }
@@ -613,11 +621,18 @@ std::optional<Sample> Tracker::latest_sample() const {
   return latest_;
 }
 
-std::vector<Sample> Tracker::samples_since(double since) const {
+std::vector<Tracker::TracePoint> Tracker::trace_since(double since, std::size_t max_points) const {
   std::lock_guard lock(data_mutex_);
-  std::vector<Sample> out;
-  for (auto it = history_.rbegin(); it != history_.rend() && it->times.arrival > since; ++it) out.push_back(*it);
-  std::reverse(out.begin(), out.end());
+  // Find the first point after `since`, then copy evenly thinned points: short work under the lock.
+  auto first = std::lower_bound(history_.begin(), history_.end(), since,
+                                [](const TracePoint& p, double t) { return p.t <= t; });
+  const auto n = static_cast<std::size_t>(history_.end() - first);
+  const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
+  std::vector<TracePoint> out;
+  out.reserve(n / stride + 1);
+  for (auto it = first; it < history_.end(); it += static_cast<std::ptrdiff_t>(std::min(stride, static_cast<std::size_t>(history_.end() - it)))) {
+    out.push_back(*it);
+  }
   return out;
 }
 
@@ -684,25 +699,27 @@ TrackerStats Tracker::stats() const {
     st.position = source_->position();
     st.frame_count = source_->frame_count();
   }
+  std::vector<double> lat;
+  std::vector<double> pt;
   {
-    std::lock_guard lock(data_mutex_);
-    std::vector<double> lat(latencies_.begin(), latencies_.end());
-    st.latency.count = lat.size();
-    if (!lat.empty()) {
-      st.latency.max = *std::max_element(lat.begin(), lat.end());
-      st.latency.median = percentile(lat, 0.5);
-      st.latency.p99 = percentile(lat, 0.99);
-      st.latency.p999 = percentile(lat, 0.999);
-    }
-    std::vector<double> pt(process_times_.begin(), process_times_.end());
-    st.process_time_median = percentile(pt, 0.5);
+    std::lock_guard lock(data_mutex_);  // copy only; compute after releasing it
+    lat.assign(latencies_.begin(), latencies_.end());
+    pt.assign(process_times_.begin(), process_times_.end());
     if (!history_.empty()) {
-      const double t_end = history_.back().times.arrival;
+      const double t_end = history_.back().t;
       std::size_t k = 0;
-      for (auto it = history_.rbegin(); it != history_.rend() && it->times.arrival > t_end - 1.0; ++it) ++k;
+      for (auto it = history_.rbegin(); it != history_.rend() && it->t > t_end - 1.0; ++it) ++k;
       st.live_rate = static_cast<double>(k);
     }
   }
+  st.latency.count = lat.size();
+  if (!lat.empty()) {
+    st.latency.max = *std::max_element(lat.begin(), lat.end());
+    st.latency.median = percentile(lat, 0.5);
+    st.latency.p99 = percentile(lat, 0.99);
+    st.latency.p999 = percentile(lat, 0.999);
+  }
+  st.process_time_median = percentile(pt, 0.5);
   if (!source_ || source_->cameras().empty()) return st;
   {
     std::lock_guard lock(recorder_mutex_);
