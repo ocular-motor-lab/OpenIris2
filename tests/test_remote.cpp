@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <optional>
+#include <random>
 #include <thread>
 
 #include <asio.hpp>
@@ -281,4 +282,49 @@ TEST_CASE("legacy: OpenIris's text protocol works over TCP and UDP") {
   ask("UNKNOWNCOMMAND", false);  // ignored, as in OpenIris
   REQUIRE(ask("TESEMPTY") == "D");
   t.stop();
+}
+
+TEST_CASE("remote: garbage, broken JSON, huge lines and connection storms don't hurt the server") {
+  Tracker t;
+  RemoteServer server(t, any_port());
+  asio::io_context io;
+  std::mt19937 rng(42);
+  // Random bytes, broken JSON, wrong types, from many short-lived connections.
+  const std::vector<std::string> nasty = {
+      "{", "}", "[]", "null", "42", "\"string\"", R"({"jsonrpc":"2.0"})", R"({"jsonrpc":"2.0","method":5,"id":1})",
+      R"({"jsonrpc":"2.0","method":"settings.set","id":2,"params":"not an object"})",
+      R"({"jsonrpc":"2.0","method":"settings.set","id":3,"params":{"path":5,"value":[1,2]}})",
+      R"({"jsonrpc":"2.0","method":"tracking.start","id":4,"params":{"pacing":17}})",
+      R"({"jsonrpc":"2.0","method":"playback.seek","id":5,"params":{"position":"far"}})",
+      std::string(100, '\0'), "\xff\xfe\xfd garbage \x01\x02"};
+  for (int round = 0; round < 50; ++round) {
+    tcp::socket s(io);
+    s.connect(tcp::endpoint(asio::ip::make_address("127.0.0.1"), server.port()));
+    std::string junk;
+    for (int i = 0; i < 20; ++i) {
+      if (rng() % 3 == 0) {
+        for (int b = 0; b < 200; ++b) junk += static_cast<char>(rng() % 256);
+      } else {
+        junk += nasty[rng() % nasty.size()];
+      }
+      junk += '\n';
+    }
+    asio::error_code ec;
+    asio::write(s, asio::buffer(junk), ec);
+    s.close(ec);  // drop without reading the replies
+  }
+  // A line longer than the limit (1 MB) closes that connection, not the server.
+  {
+    tcp::socket s(io);
+    s.connect(tcp::endpoint(asio::ip::make_address("127.0.0.1"), server.port()));
+    std::string huge(1 << 21, 'x');
+    asio::error_code ec;
+    asio::write(s, asio::buffer(huge), ec);
+    s.close(ec);
+  }
+  // The server still answers normally, and the tracker survived whatever was started.
+  Client c(server.port());
+  REQUIRE(c.call("status").contains("result"));
+  t.stop();
+  REQUIRE(t.state() == State::Idle);
 }

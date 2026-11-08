@@ -180,6 +180,7 @@ void Tracker::use_source(FrameSourcePtr source) {
     latest_.reset();
     history_.clear();
   }
+  std::unique_lock lock(source_mutex_);
   source_ = std::move(source);
 }
 
@@ -228,6 +229,10 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     }
     {
       std::lock_guard lock(pool_mutex_);
+      // Frames of the old pool may still be held elsewhere (the UI draws the latest frames):
+      // retire it until they're all back instead of freeing their memory under them.
+      std::erase_if(retired_pools_, [](const auto& p) { return p->in_use() == 0; });
+      if (pool_ && pool_->in_use() > 0) retired_pools_.push_back(std::move(pool_));
       pool_ = std::make_unique<FramePool>(count, max_w, max_h);
     }
 
@@ -732,6 +737,7 @@ void Tracker::remove_event_listener(int id) {
 }
 
 TrackerStats Tracker::stats() const {
+  std::shared_lock source_lock(source_mutex_);
   TrackerStats st;
   st.state = states_.state();
   st.error = st.state == State::Error ? states_.last_error() : std::string();

@@ -168,6 +168,10 @@ class Tracker {
   StateMachine states_;
   CommandRegistry commands_{states_};
   FrameSourcePtr source_;
+  mutable std::shared_mutex source_mutex_;  // use_source() replaces source_ while stats() may read it
+  // Pools replaced by start() while some of their frames were still held (e.g. by the UI): kept
+  // until every frame is back, so a FrameRef never outlives its memory.
+  std::vector<std::unique_ptr<FramePool>> retired_pools_;
   Json source_spec_ = Json{{"type", "synthetic"}};  // how the source was chosen, for profiles
   Json pipeline_config_ = Json{{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}};
   Json analysis_config_ = Json::array({"saccades.velocity", "blinks.status"});
