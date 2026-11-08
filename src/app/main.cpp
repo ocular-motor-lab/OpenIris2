@@ -105,6 +105,17 @@ class App {
     } else {
       remote_status_ = "Remote control off";
     }
+    bool legacy = false;
+    const auto legacy_cfg = oi::legacy_config(tracker_.settings(), &legacy);
+    if (legacy) {
+      try {
+        legacy_ = std::make_unique<oi::LegacyServer>(tracker_, legacy_cfg);
+        remote_status_ += "   OpenIris protocol: TCP " + std::to_string(legacy_->tcp_port()) + ", UDP " +
+                          std::to_string(legacy_->udp_port());
+      } catch (const std::exception& e) {
+        remote_status_ += std::string("   OpenIris protocol unavailable: ") + e.what();
+      }
+    }
   }
 
   void draw() {
@@ -159,6 +170,7 @@ class App {
 
   void shutdown() {
     if (latency_thread_.joinable()) latency_thread_.join();
+    legacy_.reset();
     remote_.reset();
     tracker_.stop();
     for (auto& t : textures_) {
@@ -562,6 +574,7 @@ class App {
 
   oi::Tracker tracker_;
   std::unique_ptr<oi::RemoteServer> remote_;
+  std::unique_ptr<oi::LegacyServer> legacy_;
   std::thread latency_thread_;
   std::mutex latency_mutex_;
   std::atomic<bool> latency_running_{false};
