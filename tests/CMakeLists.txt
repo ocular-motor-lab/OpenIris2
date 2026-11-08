@@ -10,7 +10,8 @@ add_executable(openiris_tests
   test_profiles.cpp
   test_recording.cpp
   test_remote.cpp
-  test_tracker.cpp)
+  test_tracker.cpp
+  test_video.cpp)
 target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris_asio openiris_warnings Catch2::Catch2WithMain)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
