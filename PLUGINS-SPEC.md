@@ -4,74 +4,86 @@
 
 This document details what a plugin promises and what it can count on. It extends sections
 [10 to 12 of the main specification](SPEC.md#10-measures) (measures, pipelines, plugins) and
-replaces them where they differ; the differences are listed in [9](#9-changes-to-the-main-specification).
+replaces them where they differ; the differences are listed in [10](#10-changes-to-the-main-specification).
 The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect to the
 [user interface specification](UI-SPEC.md).
 
 ## Contents
 
 1. [Goals](#1-goals)
-2. [Plugin types](#2-plugin-types)
-3. [Outputs: measures and images](#3-outputs-measures-and-images)
-4. [Requirements and checks](#4-requirements-and-checks)
-5. [Pipeline stages](#5-pipeline-stages)
-6. [Analysis plugins](#6-analysis-plugins)
-7. [Frame sources](#7-frame-sources)
-8. [What every plugin can declare](#8-what-every-plugin-can-declare)
-9. [Changes to the main specification](#9-changes-to-the-main-specification)
-10. [Decisions](#10-decisions)
-11. [Open questions](#11-open-questions)
+2. [One rule: inputs and outputs](#2-one-rule-inputs-and-outputs)
+3. [Outputs: measures, images, models](#3-outputs-measures-images-models)
+4. [Views and scopes](#4-views-and-scopes)
+5. [Requirements and checks](#5-requirements-and-checks)
+6. [Stages](#6-stages)
+7. [Analysis plugins](#7-analysis-plugins)
+8. [Frame sources](#8-frame-sources)
+9. [What every plugin can declare](#9-what-every-plugin-can-declare)
+10. [Changes to the main specification](#10-changes-to-the-main-specification)
+11. [Decisions](#11-decisions)
+12. [Open questions](#12-open-questions)
 
 ---
 
 ## 1. Goals
 
+- **Simple cases stay simple.** One camera per eye and a pupil tracker must look and feel like
+  that, to users and to plugin authors. Complex setups (a webcam that finds the face first,
+  several cameras per eye) add pieces; they don't make the simple pieces harder.
 - **Extending OpenIris 2 shouldn't mean editing the core.** A new stage (iris, torsion, DPI, an ML
-  pupil detector) brings its own outputs, settings, overlay and traces.
+  pupil detector, face detection) brings its own outputs, settings, overlay and traces.
 - **Plugins depend on what, not on who.** Torsion needs an iris, from whichever stage provides it.
 - **No work done twice, and nothing paid for that isn't used.** Images computed once are shared;
   debug images and overlays cost nothing unless someone looks at them.
 - **Mistakes show up when a profile loads,** with a clear message, never in the middle of a
   recording.
 
-## 2. Plugin types
+## 2. One rule: inputs and outputs
 
-| Type | Works on | Produces | Contract |
-|---|---|---|---|
-| **Frame source** | cameras, files | frames, the eye mapping, capabilities | [7](#7-frame-sources) |
-| **Pipeline stage** | one eye's image, per frame | measures and images | [5](#5-pipeline-stages) |
-| **Analysis** | samples (both eyes) | events and measures | [6](#6-analysis-plugins) |
-| **Calibration** | measures | eye model, gaze | **[open]**, designed with calibration |
-| **Auxiliary sensor** | its own device | timestamped streams (head orientation, triggers) | **[open]** |
+**Every plugin declares its inputs and its outputs.** That is the whole contract between plugins;
+the types below differ only in what they typically take and give.
+
+| Type | Typical inputs | Typical outputs |
+|---|---|---|
+| **Frame source** | cameras, files | frames, **views** ([4](#4-views-and-scopes)), capabilities; measures for smart cameras |
+| **Stage** | a view, all views of an eye, or the frame set ([4](#4-views-and-scopes)) | measures, images, views |
+| **Analysis** | samples (both eyes) | events, measures |
+| **Calibration** | measures, over a calibration period | **models** (calibration, eye model), and from them calibrated measures (gaze) |
+| **Auxiliary sensor** | its own device | timestamped streams (head orientation, triggers) **[open]** |
 
 All plugins are compiled into the application and register themselves with one line
 ([SPEC 12.4](SPEC.md#124-building-and-loading)).
 
-## 3. Outputs: measures and images
+**No loops.** Per-frame outputs flow **forward only** within a frame: whatever needs an output
+comes after what produces it. Feedback (a 3D eye model that helps find the pupil, a torsion
+reference image, a calibration) goes through **models**, which are fitted from past frames and
+apply from the next frame on ([3.3](#33-models)). The pupil of frame 1000 can use an eye model
+fitted from frames before it; it never waits for itself.
 
-Everything a plugin produces for others is an **output**, declared once with a name. There are two
-kinds.
+## 3. Outputs: measures, images, models
+
+Everything a plugin produces for others is an **output**, declared once with a name. There are
+three kinds.
 
 ### 3.1 Measures
 
 - **Numbers that are kept:** recorded, sent to remote clients, plotted, required by other plugins.
 - A measure is a **named list of fields**, each a number with a name and units (for example `p4`:
   `x` px, `y` px, `intensity`), plus **fixed-length arrays** (for example the pupil's 32 radii).
-  Each field becomes a column in the recording
-  ([SPEC 15.3](SPEC.md#153-data-files)), per eye.
+  Each field becomes a column in the recording ([SPEC 15.3](SPEC.md#153-data-files)).
 - Every measure has a **status** (`good`, `no_pupil`, `blink`, `held`… see
   [SPEC 10.7](SPEC.md#107-status-and-quality)) and, when the plugin can tell, a **quality** (0–1).
 - **Every measure is available on every frame.** A stage that doesn't update a measure on some
-  frames (because it runs at a lower rate, see [5.3](#53-rates-are-internal)) repeats its last
+  frames (because it runs at a lower rate, see [6.3](#63-rates-are-internal)) repeats its last
   value with the status **`held`** and the frame number it came from, so analysis can tell a
   repeated value from a new one.
 
 ### 3.2 Images
 
 - **Images produced by a stage for later stages in the same frame:** a blurred image, a mask,
-  thresholded pixels, edges. The first stage computes it, every later one reads the same image, so
-  nothing is computed twice.
-- They live **for one frame and one eye**, then they're dropped.
+  thresholded pixels, edges, an eye image cut out of a face. The first stage computes it, every
+  later one reads the same image, so nothing is computed twice.
+- They live **for one frame**, then they're dropped.
 - An image output is produced **on every frame or not at all**. A stage that skips frames can
   publish measures but not images, so no stage ever reads an image that doesn't match the frame.
 - **Recordable:** a profile can ask to record an image output (for example the mask) as its own
@@ -81,69 +93,137 @@ kinds.
   someone is watching it in the Debug tab or recording it; the stage asks whether it's wanted and
   skips the work otherwise. **No cost when nobody looks.**
 
-### 3.3 Names
+### 3.3 Models
 
-- **Names describe the output, not the plugin:** `pupil`, `glints`, `iris`, `p4`, `mask`,
-  `velocity`. Two stages that provide `pupil` are interchangeable; torsion requires `iris`, not a
-  particular iris stage.
+- **Slow state, fitted from many frames:** a calibration, a 3D eye model, the torsion reference
+  image, a subject's face model.
+- Fitted **now and then**: during an explicit step (a calibration) or in the background while
+  tracking.
+- A new model **applies from the next frame on**, the same way as a settings change
+  ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)): each frame reads the models in effect
+  when it started. Models are versioned, every sample says which versions produced it, and a
+  change is logged.
+- **Any plugin can read the current model,** including plugins that come before its producer in
+  the frame. This is how feedback works without loops.
+- Models are **saved with the session** (and can be saved in a profile), so a session can be
+  re-processed or re-calibrated offline with the same or a new model.
+
+### 3.4 Names
+
+- **Names describe the output, not the plugin:** `pupil`, `glints`, `iris`, `p4`, `mask`, `face`,
+  `head_pose`, `velocity`, `eye_model`. Two stages that provide `pupil` are interchangeable;
+  torsion requires `iris`, not a particular iris stage.
 - **A name means one fixed list of fields.** Changing the fields of a published output means
   giving it a new name, so a consumer never gets fields it doesn't expect.
 - **Any plugin can publish** a new output, and later plugins can require it. The outputs OpenIris 2
   ships with (the measures of [SPEC 10.1](SPEC.md#101-core-measures)) follow the same rules.
-- In one profile, **only one plugin may provide a given name**. Two providers of `pupil` (other
-  than the approximate and refined slots, which are different names) fail when the profile loads.
+- Within one scope ([4](#4-views-and-scopes)), **only one plugin may provide a given name**; a
+  second provider fails when the profile loads.
 - Recordings name, in the sidecar, the plugin and version that produced each output.
 
-## 4. Requirements and checks
+## 4. Views and scopes
+
+### 4.1 Views
+
+What the eye pipeline processes is a **view: one eye as seen by one camera.**
+
+| Setup | Views |
+|---|---|
+| One camera per eye (the usual) | 2: left eye in camera 0, right eye in camera 1 |
+| One camera seeing both eyes (webcam, wide camera) | 2, both from camera 0 |
+| Two cameras per eye (3D) | 4: each eye in each camera |
+| Latency test | 2 "pupils" on a screen, one camera |
+
+- A view's image is normally **a rectangle of the camera frame** (no copy).
+- A stage may instead provide **a resampled eye image** (for example rotated level with the eyes
+  and scaled to a fixed size, from a face's landmarks) **with its transform**. Measures found in it
+  are mapped back to camera coordinates by the core, and the transform is recorded per frame.
+- **Who defines the views:** the frame source (its fixed eye mapping), the profile's settings
+  (`eyes.layout`), or a **frame-set stage** that finds the eyes on every frame (face detection).
+  The last one wins.
+- Raw measures exist **per view**, in that camera's image coordinates. With one camera per eye
+  there is one view per eye, and the columns are simply the eye's columns
+  ([SPEC 15.3](SPEC.md#153-data-files)). **[open]** column names with several views per eye.
+
+### 4.2 Scopes
+
+**One kind of stage, which says how much it wants to see:** its scope is its input.
+
+| Scope | Called | Examples |
+|---|---|---|
+| **One view** (default) | once per view, by the core | pupil, glints, iris, torsion: every simple stage |
+| **All views of an eye** | once per eye, with all its views | finding the pupil jointly in several cameras using their known 3D geometry |
+| **Frame set** | once per frame set, before the views | face detection and landmarks, finding the eyes in a wide image, head pose, scene camera, retinal registration |
+
+```
+frame set ──► frame-set stages ──► views ──► view slots: pupil approx → eyelids/mask → glints
+              (profile order;                → pupil → iris → torsion → extras
+               may define views)              (each slot: a one-view or an all-views stage)
+                                                          │
+                                                          ▼
+                                             calibration (models → gaze), analysis (both eyes)
+```
+
+- **One-view stages are written once and work everywhere.** In a four-camera rig a one-view pupil
+  stage simply runs four times; its author never thinks about cameras.
+- **Joint processing is opt-in, per slot.** The pupil slot holds `pupil.centroid` (one view) in a
+  desktop profile, or a joint `pupil.multiview` (all views of an eye) in a 3D rig profile. What
+  comes after reads the same `pupil` outputs either way. A joint stage writes the per-view
+  outputs, plus any combined ones (a 3D pupil center).
+- **Frame-set stages** run first, **in the order the profile lists them**, each requirement
+  checked against the ones before it.
+- **Both eyes together** (vergence, binocular filters) is analysis ([7](#7-analysis-plugins)) or
+  calibration, not a stage.
+
+## 5. Requirements and checks
 
 - Each plugin declares the outputs it **requires** (and optionally the ones it **can use** if
-  present) and the source **capabilities** it needs ([SPEC 12.2](SPEC.md#122-capabilities)).
-- Requirements name outputs and capabilities, **never another plugin**.
-- When a profile loads, OpenIris 2 checks that every requirement is met by something **earlier**
-  (an earlier slot, or an analysis plugin listed before), with a clear message, for example:
-  *"torsion.iris_pattern needs `iris`: no stage before it provides one."*
+  present), the models it reads, and the source **capabilities** it needs
+  ([SPEC 12.2](SPEC.md#122-capabilities)).
+- Requirements name outputs, models and capabilities, **never another plugin**.
+- When a profile loads, OpenIris 2 checks that every per-frame requirement is met by something
+  **earlier** (an earlier frame-set stage, an earlier slot, an analysis plugin listed before),
+  with a clear message, for example: *"torsion.iris_pattern needs `iris`: no stage before it
+  provides one."* A model requirement is met if some plugin in the profile produces that model, or
+  the profile or session provides one.
 - The interface offers only the plugins whose requirements are met, and shows why the others
   aren't. The remote API applies the same check.
 
-## 5. Pipeline stages
+## 6. Stages
 
-### 5.1 What a stage is
+### 6.1 What a stage is
 
-- A stage processes **one eye**: one instance per eye, so it may keep state across frames (on the
-  live path, each eye's frames arrive in order).
-- It sits in one **slot** of the fixed sequence
-  ([SPEC 11.1](SPEC.md#111-slots)): pupil (approx) → eyelids/mask → glints → pupil → iris → torsion
-  → extras. The slot order is what makes outputs of earlier stages available to later ones.
-- Per frame it receives the eye's image, the settings snapshot for that frame and the outputs of
-  earlier stages; it writes its own outputs.
+- A stage has a **scope** ([4.2](#42-scopes)): one view (default), all views of an eye, or the
+  frame set. One-view and all-views stages sit in a **slot** of the fixed sequence
+  ([SPEC 11.1](SPEC.md#111-slots)); frame-set stages run before them, in profile order.
+- One instance per view (or per eye, or one for the frame set), so it may keep state across
+  frames: on the live path, frames arrive in order.
+- Per frame it receives its input (the view's image, the eye's views, or the frame set), the
+  settings snapshot and models for that frame, and the outputs of earlier stages; it writes its
+  own outputs.
 - **`reset()`** forgets any state: called when tracking starts, after a seek, and when a recording
   is re-processed.
 
-### 5.2 A stage declares
+### 6.2 A stage declares
 
-| Item | Example (pupil stage) |
-|---|---|
-| Name, slot, description | `pupil.centroid`, pupil, "Area centroid and radial shape" |
-| Requires / can use | requires `pupil_approx`; can use `glints`, `mask` |
-| Outputs | measure `pupil` (x, y, area, diameter, 32 radii); debug image `pupil.threshold` |
-| Settings | threshold, softness, min area, max radius… with roles and previews ([8](#8-what-every-plugin-can-declare)) |
-| Overlay | the pupil contour, unseen angles, the center |
-| Traces | horizontal, vertical, pupil size |
+| Item | Example: pupil stage | Example: webcam face stage |
+|---|---|---|
+| Name, scope, slot | `pupil.centroid`, one view, pupil | `face.landmarks`, frame set, — |
+| Requires / can use | requires `pupil_approx`; can use `glints`, `mask` | requires a frame with role `eye` or `face` |
+| Outputs | measure `pupil` (x, y, area, diameter, 32 radii); debug image `pupil.threshold` | measures `face`, `head_pose`; the two **views** (resampled eye images with transforms) |
+| Settings | threshold, softness, min area, max radius (subject, per eye) | detection confidence, eye image size |
+| Overlay | the pupil contour, unseen angles, the center | the face box, landmarks |
+| Traces | horizontal, vertical, pupil size | head yaw, pitch, roll |
 
-### 5.3 Rates are internal
+### 6.3 Rates are internal
 
 The core doesn't schedule stages at different rates. A stage that is too slow for every frame (a
-torsion or ML stage, for example) decides by itself when to work, and on the other frames repeats
-its measures with the status `held` ([3.1](#31-measures)). Offline, a stage can choose to work on
-every frame. Every measure is therefore available on every frame, and the core stays simple.
+torsion or ML stage, face detection on a large frame) decides by itself when to work, and on the
+other frames repeats its measures with the status `held` ([3.1](#31-measures)). Offline, a stage
+can choose to work on every frame. Every measure is therefore available on every frame, and the
+core stays simple.
 
-### 5.4 Binocular work
-
-A stage sees one eye. Anything that combines the two eyes (vergence, the latency test's two pupils,
-binocular filtering) is an **analysis plugin** ([6](#6-analysis-plugins)) or part of the
-calibration.
-
-## 6. Analysis plugins
+## 7. Analysis plugins
 
 - Work on **samples** (both eyes, all measures), never on images.
 - Produce **events** (saccade start and end, blinks…) and **measures** (velocity, filtered
@@ -155,17 +235,17 @@ calibration.
   of one listed after it. No hidden ordering.
 - `reset()` as for stages; re-runnable offline on any recording with different settings.
 
-## 7. Frame sources
+## 8. Frame sources
 
-Unchanged from [SPEC 12](SPEC.md#12-plugins) and the current code: cameras, which camera and
-region shows each eye, capabilities, and for seekable sources pause, seek and step. A source may
-also **provide measures directly** (a smart camera, an FPGA, see
-[SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)): it then declares them as outputs like a stage,
-and the stages that would compute them are left out.
+Unchanged from [SPEC 12](SPEC.md#12-plugins) and the current code, described as outputs: frames,
+the **views** (which camera and region shows each eye, see [4.1](#41-views)), capabilities, and
+for seekable sources pause, seek and step. A source may also **output measures directly** (a
+smart camera, an FPGA, see [SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)): it declares them
+like a stage, and the stages that would compute them are left out.
 
-## 8. What every plugin can declare
+## 9. What every plugin can declare
 
-Besides its outputs and requirements, each plugin can declare:
+Besides its inputs and outputs, each plugin can declare:
 
 - **Settings,** each with type, default, range, units and help ([SPEC 13.3](SPEC.md#133-declared-settings)),
   plus:
@@ -185,17 +265,20 @@ Besides its outputs and requirements, each plugin can declare:
   things the declared pieces can't show (a torsion polar plot, calibration targets). Everything
   else in the interface is drawn by OpenIris 2 from the declarations.
 
-## 9. Changes to the main specification
+## 10. Changes to the main specification
 
 | SPEC | Was | Now |
 |---|---|---|
-| [10.1](SPEC.md#101-core-measures) | Only core measures can be required; plugin outputs are extension columns nothing may depend on | Any plugin can publish outputs, required by name ([3.3](#33-names)) |
+| [8](SPEC.md#8-data-model) | A FrameSet maps each eye to a region of a frame | Views: one eye in one camera, possibly several per eye, possibly resampled, possibly defined per frame by a stage ([4.1](#41-views)) |
+| [10.1](SPEC.md#101-core-measures) | Only core measures can be required; plugin outputs are extension columns nothing may depend on | Any plugin can publish outputs, required by name ([3.4](#34-names)) |
+| [11.1](SPEC.md#111-slots) | A pipeline processes the image of one eye | Stages have a scope: one view, all views of an eye, or the frame set ([4.2](#42-scopes)) |
 | [11.2](SPEC.md#112-sharing-work) | Intermediate images cached when a slot first asks | Images are stage outputs, produced every frame, passed to later stages ([3.2](#32-images)) |
-| [11.3](SPEC.md#113-rates-and-state) | Each slot can have its own rate, managed by the core | Rates are internal to the stage; measures are held between updates ([5.3](#53-rates-are-internal)) |
-| [11.4](SPEC.md#114-overlays-and-timing) | Each slot draws its own overlay | Overlays are drawing commands made only when the interface draws ([8](#8-what-every-plugin-can-declare)) |
-| [12.4](SPEC.md#124-building-and-loading) | Each plugin can declare its own UI panel | Declarations first; one optional panel ([8](#8-what-every-plugin-can-declare)) |
+| [11.3](SPEC.md#113-rates-and-state) | Each slot can have its own rate, managed by the core | Rates are internal to the stage; measures are held between updates ([6.3](#63-rates-are-internal)) |
+| [11.4](SPEC.md#114-overlays-and-timing) | Each slot draws its own overlay | Overlays are drawing commands made only when the interface draws ([9](#9-what-every-plugin-can-declare)) |
+| [12.1](SPEC.md#121-types) | Plugin types with "provides" and "requires" | One rule: every plugin declares inputs and outputs; models carry feedback ([2](#2-one-rule-inputs-and-outputs)) |
+| [12.4](SPEC.md#124-building-and-loading) | Each plugin can declare its own UI panel | Declarations first; one optional panel ([9](#9-what-every-plugin-can-declare)) |
 
-## 10. Decisions
+## 11. Decisions
 
 | Date | Decision |
 |---|---|
@@ -208,14 +291,22 @@ Besides its outputs and requirements, each plugin can declare:
 | 2026-11-08 | Analysis plugins run in profile order, checked when the profile loads. |
 | 2026-11-08 | Stage rates are internal to the stage; every measure is available every frame, marked `held` when repeated. |
 | 2026-11-08 | Image outputs are produced every frame or not at all. |
+| 2026-11-08 | Stages are not necessarily per eye: work on the whole frame set (face detection, the webcam case) comes first, as frame-set stages in profile order, and can define the views. |
+| 2026-11-08 | The unit of eye processing is a view (one eye in one camera); several cameras per eye give several views. One kind of stage declares its scope: one view (default), all views of an eye (joint, opt-in per slot), or the frame set. |
+| 2026-11-08 | Every plugin, sources and calibration included, declares inputs and outputs. Per-frame outputs flow forward only; feedback goes through models fitted from past frames, applied from the next frame on. |
+| 2026-11-08 | A view's image is a rectangle of the frame, or a resampled eye image with its transform; measures are mapped back to camera coordinates and the transform is recorded. |
 
-## 11. Open questions
+## 12. Open questions
 
-1. **Calibration plugin contract,** with the calibration design.
-2. **Auxiliary sensor contract** (IMU, DAQ): streams at their own rates, and how stages or
+1. **Calibration plugin contract,** with the calibration design: what fits a model, when, and how
+   calibrated measures are produced from it.
+2. **Combining an eye's views** when no joint stage does it (two cameras per eye, each with a
+   one-view pupil stage): is that always the calibration's job (eye model, triangulation)?
+3. **Column names with several views per eye** (for example `left_cam0_pupil_x`).
+4. **Auxiliary sensor contract** (IMU, DAQ): streams at their own rates, and how stages or
    analysis plugins can use them.
-3. **Fixed-length arrays and variable counts:** glints are a variable number of items per frame;
-   their recorded form is numbered columns up to a declared maximum. Is that enough for every case
-   (for example a list of blobs from an ML detector)?
-4. **The Debug tab** in [UI-SPEC](UI-SPEC.md): image outputs, debug images and plugin panels; to
+5. **Variable counts:** glints are a variable number of items per frame, recorded as numbered
+   columns up to a declared maximum. Is that enough for every case (for example a list of blobs
+   from an ML detector)?
+6. **The Debug tab** in [UI-SPEC](UI-SPEC.md): image outputs, debug images and plugin panels; to
    be added there.
