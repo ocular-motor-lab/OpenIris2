@@ -1,6 +1,7 @@
 // The v1 pupil stages: an approximate centroid on a coarse grid, then a refined centroid with a
 // soft threshold, and the radial shape (spec 10.2).
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -94,6 +95,28 @@ void radial_shape(const EyeImage& image, const Rect& region, double cx, double c
   }
 }
 
+// Real pupil edges are smooth: a radius far from its neighbors' median was stopped by something
+// else (a glint's halo, an eyelash), so its edge counts as unseen.
+void reject_outlier_radii(float* radii, int n) {
+  if (n < 8) return;
+  std::array<float, kMaxRadialAngles> out{};
+  for (int i = 0; i < n; ++i) {
+    out[static_cast<std::size_t>(i)] = radii[i];
+    if (std::isnan(radii[i])) continue;
+    std::array<float, 4> nb{};
+    int k = 0;
+    for (int d : {-2, -1, 1, 2}) {
+      const float r = radii[(i + d + n) % n];
+      if (!std::isnan(r)) nb[static_cast<std::size_t>(k++)] = r;
+    }
+    if (k < 2) continue;
+    std::sort(nb.begin(), nb.begin() + k);
+    const float med = (k % 2) ? nb[static_cast<std::size_t>(k / 2)] : 0.5f * (nb[static_cast<std::size_t>(k / 2 - 1)] + nb[static_cast<std::size_t>(k / 2)]);
+    if (std::abs(radii[i] - med) > std::max(3.0f, 0.2f * med)) out[static_cast<std::size_t>(i)] = std::numeric_limits<float>::quiet_NaN();
+  }
+  for (int i = 0; i < n; ++i) radii[i] = out[static_cast<std::size_t>(i)];
+}
+
 // See refine_pupil. Returns false if the levels can't be estimated (keeps the first pass).
 bool edge_weighted_centroid(const EyeImage& image, const Rect& region, const PupilMeasure& m, const PupilParams& p,
                             double& out_cx, double& out_cy, double& out_area) {
@@ -109,17 +132,31 @@ bool edge_weighted_centroid(const EyeImage& image, const Rect& region, const Pup
     }
   }
   if (valid < n / 2) return false;
+  // Radii with the unseen ones (NaN) filled by interpolating their nearest seen neighbors.
+  std::array<double, kMaxRadialAngles> filled{};
+  for (int i = 0; i < n; ++i) {
+    const float r = m.radii[static_cast<std::size_t>(i)];
+    if (!std::isnan(r)) {
+      filled[static_cast<std::size_t>(i)] = r;
+      continue;
+    }
+    int a = i;
+    int b = i;
+    int da = 0;
+    int db = 0;
+    do { a = (a + n - 1) % n; ++da; } while (std::isnan(m.radii[static_cast<std::size_t>(a)]) && da < n);
+    do { b = (b + 1) % n; ++db; } while (std::isnan(m.radii[static_cast<std::size_t>(b)]) && db < n);
+    const double ra = m.radii[static_cast<std::size_t>(a)];
+    const double rb = m.radii[static_cast<std::size_t>(b)];
+    filled[static_cast<std::size_t>(i)] = ra + (rb - ra) * da / static_cast<double>(da + db);
+  }
   auto r_at = [&](double theta) {
     double fi = theta / (2.0 * std::numbers::pi) * n;
     if (fi < 0) fi += n;
     const int i0 = static_cast<int>(fi) % n;
     const int i1 = (i0 + 1) % n;
     const double f = fi - std::floor(fi);
-    const float a = m.radii[static_cast<std::size_t>(i0)];
-    const float b = m.radii[static_cast<std::size_t>(i1)];
-    const double ra = std::isnan(a) ? req : a;
-    const double rb = std::isnan(b) ? req : b;
-    return ra + (rb - ra) * f;
+    return filled[static_cast<std::size_t>(i0)] + (filled[static_cast<std::size_t>(i1)] - filled[static_cast<std::size_t>(i0)]) * f;
   };
 
   constexpr double kInner = 1.5;  // pixels deeper than this inside the edge are pupil
@@ -165,8 +202,12 @@ bool edge_weighted_centroid(const EyeImage& image, const Rect& region, const Pup
         w = 1.0;  // inside: pupil, even under a glint
       } else if (rho < rb + kOuter) {
         const double v = image.at(x, y);
-        w = v >= p.glint_level ? (rho < rb ? 1.0 : 0.0)
-                               : std::clamp((iris_level - v) / (iris_level - pupil_level), 0.0, 1.0);
+        if (v >= p.glint_level || v > iris_level + 25) {
+          // A glint or its halo (brighter than the iris): it covers the pupil inside the edge.
+          w = rho < rb ? 1.0 : 0.0;
+        } else {
+          w = std::clamp((iris_level - v) / (iris_level - pupil_level), 0.0, 1.0);
+        }
       } else {
         continue;
       }
@@ -273,6 +314,7 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
   const int n = std::clamp(p.angles, 0, kMaxRadialAngles);
   m.angles = n;
   radial_shape(image, region, m.cx, m.cy, p, n, m.radii.data());
+  reject_outlier_radii(m.radii.data(), n);
 
   // Second pass: an area centroid whose weights are proportional to how much of each edge pixel
   // is pupil. Inside the shape every pixel counts fully (also where a glint covers the pupil);
@@ -290,6 +332,7 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
       m.diameter = 2.0 * std::sqrt(second_area / std::numbers::pi);
       // The radial shape's origin is the final centroid (spec 10.2).
       radial_shape(image, region, m.cx, m.cy, p, n, m.radii.data());
+      reject_outlier_radii(m.radii.data(), n);
     }
   }
 

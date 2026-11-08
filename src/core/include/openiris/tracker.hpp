@@ -135,8 +135,9 @@ class Tracker {
   std::atomic<bool> running_{false};
 
   // Helper thread for the second eye.
-  std::atomic<std::uint64_t> helper_job_{0};
-  std::atomic<std::uint64_t> helper_done_{0};
+  std::unique_ptr<Signal> helper_job_;
+  std::unique_ptr<Signal> helper_done_;
+  double spin_seconds_ = 0.002;
   std::atomic<bool> helper_quit_{false};
   const FrameSet* helper_set_ = nullptr;
   const SettingsSnapshot* helper_settings_ = nullptr;

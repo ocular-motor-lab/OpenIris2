@@ -10,9 +10,6 @@
 #include <sstream>
 
 #include "openiris/clock.hpp"
-#if defined(__x86_64__) || defined(_M_X64)
-#include <immintrin.h>
-#endif
 #include "openiris/synthetic.hpp"
 #include "openiris/video_source.hpp"
 
@@ -47,14 +44,6 @@ std::string timestamp_for_folder() {
   return s.str();
 }
 
-inline void spin_pause() {
-#if defined(__aarch64__)
-  __asm__ __volatile__("yield");
-#elif defined(__x86_64__) || defined(_M_X64)
-  _mm_pause();
-#endif
-}
-
 double percentile(std::vector<double>& v, double p) {
   if (v.empty()) return kNaN;
   const auto k = static_cast<std::size_t>(std::min<double>(static_cast<double>(v.size() - 1), p * static_cast<double>(v.size() - 1) + 0.5));
@@ -69,6 +58,10 @@ Tracker::Tracker() {
 
   settings_.declare_double("engine.pool_seconds", 1.0, 0.1, 10.0, "s",
                            "Frames kept in memory, in seconds of all cameras: absorbs disk hiccups while recording.",
+                           false);
+  settings_.declare_double("engine.live_spin", 2.0, 0.0, 20.0, "ms",
+                           "How long the live threads spin before sleeping while waiting for a frame. Spinning keeps a core busy "
+                           "but avoids wake-up delays of up to milliseconds (0 saves power).",
                            false);
   settings_.declare_text("recording.folder", default_data_folder(), "Where sessions are saved.");
   settings_.declare_text("recording.session_name", "session", "Name of the next session (a date and time is added).");
@@ -178,8 +171,12 @@ void Tracker::start(Pacing pacing) {
     live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
     live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
     helper_quit_ = false;
-    helper_job_ = 0;
-    helper_done_ = 0;
+    helper_job_ = std::make_unique<Signal>();
+    helper_done_ = std::make_unique<Signal>();
+    // Spinning only buys latency in real time; offline it would just take cores from processing.
+    spin_seconds_ = pacing == Pacing::RealTime
+                        ? std::get<double>(snap->value(settings_.index_of("engine.live_spin"))) / 1000.0
+                        : 0.0;
     running_ = true;
 
     source_->start(pacing);
@@ -213,8 +210,7 @@ void Tracker::join_threads() {
   if (live_queue_) live_queue_->close();
   if (live_thread_.joinable()) live_thread_.join();
   helper_quit_ = true;
-  helper_job_.fetch_add(1);
-  helper_job_.notify_all();
+  if (helper_job_) helper_job_->increment();
   if (helper_thread_.joinable()) helper_thread_.join();
   if (ingest_) ingest_->clear();
   if (live_queue_) live_queue_->clear();
@@ -290,8 +286,19 @@ void Tracker::camera_loop(int camera) {
   configure_current_thread("oi-camera-" + std::to_string(camera), ThreadPriority::Highest);
   std::uint64_t last_number = 0;
   bool have_last = false;
+  const int cameras = static_cast<int>(source_->cameras().size());
   try {
     while (running_) {
+      // Offline, nothing paces the cameras: keep each within a few frames of the slowest, or one
+      // can starve the other of pool frames and its extra frames would be dropped unpaired.
+      if (pacing_ == Pacing::AsFastAsPossible && cameras > 1) {
+        while (running_) {
+          std::uint64_t slowest = ~0ull;
+          for (int c = 0; c < cameras; ++c) slowest = std::min(slowest, grabbed_[static_cast<std::size_t>(c)].load());
+          if (grabbed_[static_cast<std::size_t>(camera)].load() < slowest + 16) break;
+          std::this_thread::sleep_for(std::chrono::microseconds(50));
+        }
+      }
       FrameRef f = pool_->acquire();
       if (!f) {
         // No free frame: in real time the camera's frame is lost (counted); offline we wait.
@@ -421,11 +428,8 @@ void Tracker::helper_loop() {
   configure_current_thread("oi-live-helper", ThreadPriority::Highest);
   std::uint64_t seen = 0;
   while (true) {
-    // Spin briefly before sleeping: a new job usually arrives within a frame period, and waking
-    // from the kernel costs tens of microseconds of latency.
-    for (int i = 0; i < 20000 && helper_job_.load(std::memory_order_acquire) == seen; ++i) spin_pause();
-    helper_job_.wait(seen);
-    seen = helper_job_.load();
+    helper_job_->wait_at_least(seen + 1, spin_seconds_);
+    seen = helper_job_->value();
     if (helper_quit_) return;
     try {
       process_eye(*helper_set_, Eye::Right, *helper_settings_, helper_result_);
@@ -435,10 +439,7 @@ void Tracker::helper_loop() {
       helper_result_.pupil.status = Status::Failed;
       fail(std::string("right eye pipeline: ") + e.what());
     }
-    helper_done_.store(seen);
-    // notify_all, not notify_one: libc++ shares wait slots between atomics, so notify_one can wake
-    // the wrong thread and lose the wakeup.
-    helper_done_.notify_all();
+    helper_done_->set(seen);
   }
 }
 
@@ -446,7 +447,7 @@ void Tracker::live_loop() {
   configure_current_thread("oi-live", ThreadPriority::Highest);
   try {
     while (true) {
-      std::optional<FrameSet> set = pacing_ == Pacing::RealTime ? live_mailbox_->take() : live_queue_->pop();
+      std::optional<FrameSet> set = pacing_ == Pacing::RealTime ? live_mailbox_->take(spin_seconds_) : live_queue_->pop();
       if (!set) break;
       Sample s;
       s.times.arrival = set->arrival_time();
@@ -465,11 +466,9 @@ void Tracker::live_loop() {
         // Right eye on the helper thread, left eye here, in parallel.
         helper_set_ = &*set;
         helper_settings_ = settings.get();
-        const std::uint64_t job = helper_job_.fetch_add(1) + 1;
-        helper_job_.notify_all();
+        const std::uint64_t job = helper_job_->increment();
         process_eye(*set, Eye::Left, *settings, s.eyes[0]);
-        for (int i = 0; i < 20000 && helper_done_.load(std::memory_order_acquire) < job; ++i) spin_pause();
-        while (helper_done_.load() < job) helper_done_.wait(helper_done_.load());
+        helper_done_->wait_at_least(job, spin_seconds_);
         s.eyes[1] = helper_result_;
       } else {
         process_eye(*set, Eye::Left, *settings, s.eyes[0]);

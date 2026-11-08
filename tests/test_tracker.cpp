@@ -72,6 +72,7 @@ TEST_CASE("offline pacing processes every frame set") {
   t.commands().invoke("tracking.stop");
   const auto st = t.stats();
   REQUIRE(st.live_skipped == 0);
+  REQUIRE(st.unpaired == 0);  // offline, no frame is lost waiting for its partner
   REQUIRE(st.camera_gaps.size() == 2);
   REQUIRE(st.camera_gaps[0] == 0);
   REQUIRE(st.live_processed == st.framesets);
@@ -166,4 +167,31 @@ TEST_CASE("pausing a recording keeps re-processing the same frame") {
   REQUIRE(t.stats().live_processed > before + 3);  // but processed again and again
   t.commands().invoke("tracking.stop");
   fs::remove_all(data);
+}
+
+TEST_CASE("starting and stopping many times never hangs or leaks frames") {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  for (int i = 0; i < 40; ++i) {
+    t.start(i % 2 == 0 ? Pacing::RealTime : Pacing::AsFastAsPossible);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5 + (i % 7) * 3));
+    t.stop();
+    REQUIRE(t.state() == State::Idle);
+  }
+  const auto st = t.stats();
+  // After stopping, only the frames kept for display are out of the pool.
+  REQUIRE(st.pool_in_use <= 2);
+}
+
+TEST_CASE("the live helper hands every frame set back (no lost wakeups)") {
+  Tracker t;
+  std::atomic<std::uint64_t> both{0};
+  t.on_sample([&](const Sample& s) {
+    if (s.eye(Eye::Left).tracked && s.eye(Eye::Right).tracked) both.fetch_add(1);
+  });
+  t.start(Pacing::AsFastAsPossible);
+  const bool done = wait_for([&] { return both.load() >= 10000; }, 60.0);
+  INFO("frame sets with both eyes: " << both.load() << ", state " << to_string(t.state()));
+  REQUIRE(done);
+  t.stop();
 }

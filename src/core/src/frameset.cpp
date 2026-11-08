@@ -26,7 +26,7 @@ double now() {
 }
 
 void sleep_until(double t) {
-  constexpr double kSpin = 0.0015;  // last 1.5 ms: spin, yielding
+  constexpr double kSpin = 0.0002;  // last 0.2 ms: spin, yielding
   double remaining = t - now();
   if (remaining > kSpin) {
     std::this_thread::sleep_for(std::chrono::duration<double>(remaining - kSpin));

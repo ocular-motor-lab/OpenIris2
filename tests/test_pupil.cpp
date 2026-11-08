@@ -142,3 +142,26 @@ TEST_CASE("an eye region restricts the search and uses full-sensor coordinates")
   REQUIRE(std::abs(m.cx - r.truth.centroid_x) < 0.05);
   REQUIRE(std::abs(m.cy - r.truth.centroid_y) < 0.05);
 }
+
+TEST_CASE("a ray stopped short by something else is marked unseen") {
+  SyntheticParams p;
+  p.noise = 0;
+  p.glint = false;
+  p.motion = 0;
+  Rendered r;
+  render(r, p, 0.0);
+  // A bright speck inside the pupil, beside ray 8 (90°) but not on it: like a glint's halo.
+  Frame& f = *r.frame.writable();
+  const int sx = static_cast<int>(std::round(r.truth.cx)) + 2;
+  const int sy = static_cast<int>(std::round(r.truth.cy + 0.5 * r.truth.radius));
+  for (int y = sy - 1; y <= sy + 1; ++y)
+    for (int x = sx - 1; x <= sx + 1; ++x) f.mutable_row(y)[x] = 150;
+  PupilParams pp;
+  pp.angles = 32;
+  const auto m = measure(r, pp);
+  REQUIRE(m.good());
+  for (int i = 0; i < m.angles; ++i) {
+    const float rad = m.radii[static_cast<std::size_t>(i)];
+    if (!std::isnan(rad)) REQUIRE(rad > 0.75 * r.truth.radius);  // no short radius survives
+  }
+}

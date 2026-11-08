@@ -254,9 +254,11 @@ bool SyntheticEyeSource::grab(int camera, Frame& frame) {
   const double period = 1.0 / p.frame_rate;
   auto& k = next_[static_cast<std::size_t>(camera)];
   if (pacing_ == Pacing::RealTime) {
-    // Like a real camera: if we fell behind, frames were missed and the number jumps.
+    // Like a real camera with an SDK buffer: frames are produced on time; a late grab gets the
+    // buffered frame. Only when the buffer (50 ms) overflows are frames lost, and the number jumps.
+    constexpr double kBuffer = 0.05;
     const double late = now() - (t0_ + static_cast<double>(k) * period);
-    if (late > period) k += static_cast<std::uint64_t>(late / period);
+    if (late > kBuffer) k += static_cast<std::uint64_t>((late - kBuffer) / period) + 1;
     sleep_until(t0_ + static_cast<double>(k) * period);
     if (stopping_) return false;
   }

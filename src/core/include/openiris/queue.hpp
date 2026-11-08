@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -11,6 +12,65 @@
 #include <string>
 
 namespace oi {
+
+/// A hint to the CPU that this is a spin-wait loop.
+inline void cpu_relax() {
+#if defined(__aarch64__) || defined(_M_ARM64)
+  __asm__ __volatile__("yield");
+#elif defined(__x86_64__) || defined(__i386__)
+  __builtin_ia32_pause();
+#endif
+}
+
+/// Spins while `still_waiting()` and less than `seconds` have passed. Waking a sleeping thread
+/// costs tens of microseconds to milliseconds (an idle core must wake up), so the live path spins
+/// briefly before it sleeps (spec 7.3).
+template <class F>
+void spin_while(F still_waiting, double seconds) {
+  if (seconds <= 0) return;
+  const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+  int n = 0;
+  while (still_waiting()) {
+    cpu_relax();
+    if ((++n & 63) == 0 && std::chrono::steady_clock::now() > end) return;
+  }
+}
+
+/// A counter that only increases, with waiting. Plain mutex and condition variable underneath:
+/// std::atomic::wait lost wakeups in libc++ (two threads deadlocked).
+class Signal {
+ public:
+  std::uint64_t increment() {
+    std::uint64_t v;
+    {
+      std::lock_guard lock(mutex_);
+      v = value_.load(std::memory_order_relaxed) + 1;
+      value_.store(v, std::memory_order_release);
+    }
+    cv_.notify_all();
+    return v;
+  }
+  void set(std::uint64_t v) {
+    {
+      std::lock_guard lock(mutex_);
+      value_.store(v, std::memory_order_release);
+    }
+    cv_.notify_all();
+  }
+  [[nodiscard]] std::uint64_t value() const { return value_.load(std::memory_order_acquire); }
+  /// Waits until value() >= target, spinning up to `spin_seconds` first.
+  void wait_at_least(std::uint64_t target, double spin_seconds) {
+    spin_while([&] { return value() < target; }, spin_seconds);
+    if (value() >= target) return;
+    std::unique_lock lock(mutex_);
+    cv_.wait(lock, [&] { return value_.load(std::memory_order_acquire) >= target; });
+  }
+
+ private:
+  std::atomic<std::uint64_t> value_{0};
+  std::mutex mutex_;
+  std::condition_variable cv_;
+};
 
 /// A bounded first-in first-out queue. Used where nothing may be lost (the recording path):
 /// producers can block, or try and count a failure.
@@ -103,33 +163,43 @@ class Mailbox {
  public:
   /// Stores a value. Returns true if it replaced one that was never taken (a live skip).
   bool put(T value) {
-    std::lock_guard lock(mutex_);
-    const bool replaced = item_.has_value();
-    item_ = std::move(value);
+    bool replaced;
+    {
+      std::lock_guard lock(mutex_);
+      replaced = item_.has_value();
+      item_ = std::move(value);
+      ready_.store(true, std::memory_order_release);
+    }
     cv_.notify_one();
     return replaced;
   }
 
-  /// Waits for a value. Returns nothing once closed.
-  std::optional<T> take() {
+  /// Waits for a value, spinning up to `spin_seconds` before sleeping. Returns nothing once closed.
+  std::optional<T> take(double spin_seconds = 0) {
+    spin_while([&] { return !ready_.load(std::memory_order_acquire); }, spin_seconds);
     std::unique_lock lock(mutex_);
     cv_.wait(lock, [&] { return closed_ || item_.has_value(); });
     if (!item_) return std::nullopt;
     std::optional<T> out = std::move(item_);
     item_.reset();
+    ready_.store(false, std::memory_order_release);
     return out;
   }
 
   void close() {
-    std::lock_guard lock(mutex_);
-    closed_ = true;
-    item_.reset();
+    {
+      std::lock_guard lock(mutex_);
+      closed_ = true;
+      item_.reset();
+      ready_.store(true, std::memory_order_release);  // releases spinners
+    }
     cv_.notify_all();
   }
 
  private:
   std::mutex mutex_;
   std::condition_variable cv_;
+  std::atomic<bool> ready_{false};
   std::optional<T> item_;
   bool closed_ = false;
 };

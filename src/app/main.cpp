@@ -1,0 +1,570 @@
+// OpenIris 2: the user interface (spec 18). Dear ImGui + ImPlot, in the same process as the core.
+//
+// Every action goes through the command registry, so everything done here can later be done
+// remotely. The UI redraws at the display's rate and never blocks the live path: it reads the
+// latest frames and samples the engine publishes.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+#include <GLFW/glfw3.h>
+#include <imgui.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_opengl3.h>
+#include <implot.h>
+
+#include "openiris/clock.hpp"
+#include "openiris/tracker.hpp"
+#include "openiris/video_source.hpp"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// ---- Camera textures ----
+
+struct CameraTexture {
+  GLuint id = 0;
+  int width = 0;
+  int height = 0;
+  std::uint64_t frame_number = ~0ull;
+  std::int64_t position = -2;
+  std::vector<std::uint8_t> rgba;
+
+  void update(const oi::Frame& f) {
+    if (f.info().frame_number == frame_number && f.info().source_position == position && id) return;
+    frame_number = f.info().frame_number;
+    position = f.info().source_position;
+    if (!id) {
+      glGenTextures(1, &id);
+      glBindTexture(GL_TEXTURE_2D, id);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    // Gray to RGBA on the CPU: portable to every OpenGL version.
+    rgba.resize(static_cast<std::size_t>(f.width()) * static_cast<std::size_t>(f.height()) * 4);
+    for (int y = 0; y < f.height(); ++y) {
+      const std::uint8_t* src = f.row(y);
+      std::uint8_t* dst = rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(f.width()) * 4;
+      for (int x = 0; x < f.width(); ++x) {
+        dst[4 * x] = dst[4 * x + 1] = dst[4 * x + 2] = src[x];
+        dst[4 * x + 3] = 255;
+      }
+    }
+    glBindTexture(GL_TEXTURE_2D, id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    if (f.width() != width || f.height() != height) {
+      width = f.width();
+      height = f.height();
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    } else {
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    }
+  }
+};
+
+// ---- The app ----
+
+class App {
+ public:
+  App() {
+    // Sample videos from the OpenIris repository, if they're next to this one.
+    const char* home = std::getenv("HOME");
+    const fs::path samples = fs::path(home ? home : ".") / "Documents/GitHub/OpenIris/sample-videos";
+    std::snprintf(video_left_, sizeof video_left_, "%s", (samples / "JorgeLeft.mp4").string().c_str());
+    std::snprintf(video_right_, sizeof video_right_, "%s", (samples / "JorgeRight.mp4").string().c_str());
+    std::snprintf(session_, sizeof session_, "session");
+  }
+
+  void draw() {
+    stats_ = tracker_.stats();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float left_w = 360.0f;
+    const float status_h = 150.0f;
+    const ImVec2 origin = vp->WorkPos;
+    const ImVec2 size = vp->WorkSize;
+    const ImGuiWindowFlags fixed = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse;
+
+    ImGui::SetNextWindowPos(origin);
+    ImGui::SetNextWindowSize(ImVec2(left_w, size.y));
+    ImGui::Begin("OpenIris 2", nullptr, fixed);
+    draw_controls();
+    ImGui::Separator();
+    draw_settings();
+    ImGui::End();
+
+    const float main_w = size.x - left_w;
+    const float cams_h = (size.y - status_h) * 0.58f;
+    ImGui::SetNextWindowPos(ImVec2(origin.x + left_w, origin.y));
+    ImGui::SetNextWindowSize(ImVec2(main_w, cams_h));
+    ImGui::Begin("Cameras", nullptr, fixed);
+    draw_cameras();
+    ImGui::End();
+
+    ImGui::SetNextWindowPos(ImVec2(origin.x + left_w, origin.y + cams_h));
+    ImGui::SetNextWindowSize(ImVec2(main_w, size.y - status_h - cams_h));
+    ImGui::Begin("Traces", nullptr, fixed);
+    draw_traces();
+    ImGui::End();
+
+    ImGui::SetNextWindowPos(ImVec2(origin.x + left_w, origin.y + size.y - status_h));
+    ImGui::SetNextWindowSize(ImVec2(main_w, status_h));
+    ImGui::Begin("Status", nullptr, fixed);
+    draw_status();
+    ImGui::End();
+  }
+
+  /// For --smoke: issue a command directly.
+  void command(const std::string& name, const oi::Json& params = oi::Json::object()) { run(name, params); }
+  [[nodiscard]] const std::string& last_error() const { return error_; }
+  [[nodiscard]] oi::Json status() const { return tracker_.stats_json(); }
+
+  void shutdown() {
+    tracker_.stop();
+    for (auto& t : textures_) {
+      if (t.id) glDeleteTextures(1, &t.id);
+    }
+  }
+
+ private:
+  void run(const std::string& name, const oi::Json& params = oi::Json::object()) {
+    try {
+      tracker_.commands().invoke(name, params);
+      error_.clear();
+    } catch (const std::exception& e) {
+      error_ = e.what();
+    }
+  }
+
+  bool button(const char* label, const std::string& command, const oi::Json& params = oi::Json::object()) {
+    const bool ok = tracker_.commands().available(command);
+    ImGui::BeginDisabled(!ok);
+    const bool pressed = ImGui::Button(label);
+    ImGui::EndDisabled();
+    if (pressed) run(command, params);
+    return pressed;
+  }
+
+  void draw_controls() {
+    const oi::State state = stats_.state;
+    ImGui::Text("State: %s", oi::to_string(state));
+    if (!stats_.error.empty()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", stats_.error.c_str());
+    if (!error_.empty()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", error_.c_str());
+
+    if (ImGui::CollapsingHeader("Source", ImGuiTreeNodeFlags_DefaultOpen)) {
+      ImGui::Text("Current: %s", stats_.source.c_str());
+      button("Synthetic eyes", "source.synthetic");
+      ImGui::Spacing();
+      ImGui::TextDisabled("Video files (one per camera)");
+      ImGui::InputText("Left", video_left_, sizeof video_left_);
+      ImGui::InputText("Right", video_right_, sizeof video_right_);
+      ImGui::BeginDisabled(!oi::video_files_supported());
+      std::vector<std::string> files;
+      if (video_left_[0]) files.emplace_back(video_left_);
+      if (video_right_[0]) files.emplace_back(video_right_);
+      button("Use videos", "source.video", {{"files", files}});
+      ImGui::EndDisabled();
+      if (!oi::video_files_supported()) ImGui::TextDisabled("(this build can't read videos: no OpenCV)");
+      ImGui::Spacing();
+      ImGui::TextDisabled("Recorded session (folder)");
+      ImGui::InputText("Folder", recording_folder_, sizeof recording_folder_);
+      button("Use recording", "source.recording", {{"folder", std::string(recording_folder_)}});
+    }
+
+    if (ImGui::CollapsingHeader("Tracking", ImGuiTreeNodeFlags_DefaultOpen)) {
+      button("Start", "tracking.start");
+      ImGui::SameLine();
+      button("Stop", "tracking.stop");
+      ImGui::InputText("Session", session_, sizeof session_);
+      if (button("Record", "recording.start", {{"name", std::string(session_)}})) {
+        // Remember the folder so it can be played back afterwards.
+      }
+      ImGui::SameLine();
+      if (button("Stop recording", "recording.stop")) {
+        if (!last_recording_.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", last_recording_.c_str());
+      }
+      if (stats_.recording) {
+        last_recording_ = stats_.recording_folder;
+        ImGui::TextColored(ImVec4(1, 0.3f, 0.3f, 1), "Recording");
+        ImGui::TextWrapped("%s", stats_.recording_folder.c_str());
+      }
+      if (ImGui::InputText("Event", event_, sizeof event_, ImGuiInputTextFlags_EnterReturnsTrue) && event_[0]) {
+        run("event.add", {{"message", std::string(event_)}, {"source", "ui"}});
+        event_[0] = 0;
+      }
+    }
+
+    if (stats_.seekable && (state == oi::State::Tracking || state == oi::State::Recording)) {
+      if (ImGui::CollapsingHeader("Playback", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (stats_.paused) {
+          button("Play", "playback.play");
+        } else {
+          button("Pause", "playback.pause");
+        }
+        ImGui::SameLine();
+        button("<", "playback.step", {{"frames", -1}});
+        ImGui::SameLine();
+        button(">", "playback.step", {{"frames", 1}});
+        int pos = static_cast<int>(stats_.position);
+        const int max_pos = static_cast<int>(std::max<std::int64_t>(0, stats_.frame_count - 1));
+        if (ImGui::SliderInt("Frame", &pos, 0, max_pos)) run("playback.seek", {{"position", pos}});
+        ImGui::TextDisabled("While paused, the frame is re-processed when a setting changes.");
+      }
+    }
+  }
+
+  void draw_settings() {
+    if (!ImGui::CollapsingHeader("Settings", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    const auto descs = tracker_.settings().descriptors();
+    const auto snap = tracker_.settings().snapshot();
+    const bool idle = stats_.state == oi::State::Idle || stats_.state == oi::State::Error;
+
+    // Group by the first two parts of the path: "pipeline.pupil", "source.synthetic"…
+    std::map<std::string, std::vector<int>> groups;
+    for (int i = 0; i < static_cast<int>(descs.size()); ++i) {
+      const std::string& p = descs[static_cast<std::size_t>(i)].path;
+      const auto dot1 = p.find('.');
+      const auto dot2 = p.find('.', dot1 + 1);
+      groups[p.substr(0, dot2 == std::string::npos ? dot1 : dot2)].push_back(i);
+    }
+    for (const auto& [group, items] : groups) {
+      if (!ImGui::TreeNodeEx(group.c_str(), group.rfind("pipeline", 0) == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0)) continue;
+      for (int i : items) {
+        const oi::ParamDesc& d = descs[static_cast<std::size_t>(i)];
+        if (i >= snap->size()) continue;
+        ImGui::PushID(d.path.c_str());
+        ImGui::BeginDisabled(!d.dynamic && !idle);
+        const oi::Value& v = snap->value(i);
+        auto& settings = tracker_.settings();
+        bool changed = false;
+        oi::Value nv = v;
+        ImGui::SetNextItemWidth(170);
+        switch (d.type) {
+          case oi::ParamType::Double: {
+            double x = std::get<double>(v);
+            if (d.min < d.max) {
+              changed = ImGui::SliderScalar(d.label.c_str(), ImGuiDataType_Double, &x, &d.min, &d.max, "%.2f");
+            } else {
+              changed = ImGui::InputDouble(d.label.c_str(), &x);
+            }
+            nv = x;
+            break;
+          }
+          case oi::ParamType::Int: {
+            int x = static_cast<int>(std::get<std::int64_t>(v));
+            if (d.min < d.max) {
+              changed = ImGui::SliderInt(d.label.c_str(), &x, static_cast<int>(d.min), static_cast<int>(d.max));
+            } else {
+              changed = ImGui::InputInt(d.label.c_str(), &x);
+            }
+            nv = static_cast<std::int64_t>(x);
+            break;
+          }
+          case oi::ParamType::Bool: {
+            bool x = std::get<bool>(v);
+            changed = ImGui::Checkbox(d.label.c_str(), &x);
+            nv = x;
+            break;
+          }
+          case oi::ParamType::Choice: {
+            const std::string& cur = std::get<std::string>(v);
+            if (ImGui::BeginCombo(d.label.c_str(), cur.c_str())) {
+              for (const auto& c : d.choices) {
+                if (ImGui::Selectable(c.c_str(), c == cur)) {
+                  nv = c;
+                  changed = true;
+                }
+              }
+              ImGui::EndCombo();
+            }
+            break;
+          }
+          case oi::ParamType::Text: {
+            char buf[512];
+            std::snprintf(buf, sizeof buf, "%s", std::get<std::string>(v).c_str());
+            if (ImGui::InputText(d.label.c_str(), buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue)) {
+              nv = std::string(buf);
+              changed = true;
+            }
+            break;
+          }
+        }
+        // Interactive edits (spec 13.4): values apply live, only start and end are logged.
+        if (ImGui::IsItemActivated()) settings.begin_edit(d.path);
+        if (changed) {
+          const std::string err = settings.set(d.path, nv, oi::ChangeOrigin::Ui);
+          if (!err.empty()) error_ = err;
+        }
+        if (ImGui::IsItemDeactivated()) settings.end_edit(d.path);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && (!d.help.empty() || !d.units.empty())) {
+          ImGui::SetTooltip("%s\n%s%s%s%s", d.path.c_str(), d.help.c_str(), d.units.empty() ? "" : "\nUnits: ",
+                            d.units.c_str(), d.dynamic ? "" : "\nChanges only while not tracking.");
+        }
+        ImGui::PopID();
+      }
+      ImGui::TreePop();
+    }
+  }
+
+  void draw_cameras() {
+    const auto frames = tracker_.latest_frames();
+    const auto sample = tracker_.latest_sample();
+    if (frames.empty()) {
+      ImGui::TextDisabled("Start tracking to see the cameras.");
+      return;
+    }
+    if (textures_.size() < frames.size()) textures_.resize(frames.size());
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float cell_w = avail.x / static_cast<float>(frames.size()) - 8.0f;
+    for (std::size_t c = 0; c < frames.size(); ++c) {
+      if (!frames[c]) continue;
+      const oi::Frame& f = *frames[c];
+      textures_[c].update(f);
+      if (c > 0) ImGui::SameLine();
+      const float scale = std::min(cell_w / static_cast<float>(f.width()), (avail.y - 24) / static_cast<float>(f.height()));
+      const ImVec2 sz(static_cast<float>(f.width()) * scale, static_cast<float>(f.height()) * scale);
+      ImGui::BeginGroup();
+      const ImVec2 p0 = ImGui::GetCursorScreenPos();
+      ImGui::Image(static_cast<ImTextureID>(static_cast<intptr_t>(textures_[c].id)), sz);
+      // Overlay: the eye whose camera this is.
+      if (sample) {
+        for (const auto& eye : sample->eyes) {
+          if (!eye.tracked || eye.camera != static_cast<int>(c)) continue;
+          draw_overlay(p0, scale, f.info().roi, eye);
+        }
+      }
+      ImGui::Text("camera %zu  frame %llu", c, static_cast<unsigned long long>(f.info().frame_number));
+      ImGui::EndGroup();
+    }
+  }
+
+  static void draw_overlay(ImVec2 p0, float scale, const oi::Rect& roi, const oi::EyeResult& eye) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    auto to_screen = [&](double x, double y) {
+      // +0.5: pixel centers are at integer coordinates (spec 9.1).
+      return ImVec2(p0.x + static_cast<float>((x - roi.x + 0.5) * scale), p0.y + static_cast<float>((y - roi.y + 0.5) * scale));
+    };
+    const oi::PupilMeasure& m = eye.pupil;
+    if (!m.good()) return;
+    const ImU32 green = IM_COL32(60, 255, 120, 255);
+    const ImU32 red = IM_COL32(255, 80, 80, 255);
+    // Radial shape: draw the contour, leaving gaps where the edge wasn't seen.
+    for (int i = 0; i < m.angles; ++i) {
+      const int j = (i + 1) % m.angles;
+      const float ri = m.radii[static_cast<std::size_t>(i)];
+      const float rj = m.radii[static_cast<std::size_t>(j)];
+      if (std::isnan(ri) || std::isnan(rj)) continue;
+      const double ti = m.angle(i);
+      const double tj = m.angle(j);
+      dl->AddLine(to_screen(m.cx + ri * std::cos(ti), m.cy + ri * std::sin(ti)),
+                  to_screen(m.cx + rj * std::cos(tj), m.cy + rj * std::sin(tj)), green, 1.5f);
+    }
+    for (int i = 0; i < m.angles; ++i) {
+      if (!std::isnan(m.radii[static_cast<std::size_t>(i)])) continue;
+      const double t = m.angle(i);
+      const double r = m.diameter / 2.0;
+      dl->AddCircleFilled(to_screen(m.cx + r * std::cos(t), m.cy + r * std::sin(t)), 2.5f, red);
+    }
+    const ImVec2 c = to_screen(m.cx, m.cy);
+    dl->AddLine(ImVec2(c.x - 6, c.y), ImVec2(c.x + 6, c.y), green, 1.5f);
+    dl->AddLine(ImVec2(c.x, c.y - 6), ImVec2(c.x, c.y + 6), green, 1.5f);
+  }
+
+  void draw_traces() {
+    const double t_now = oi::now();
+    const double window = 5.0;
+    const auto samples = tracker_.samples_since(t_now - window);
+    // Thin out to at most ~2000 points per trace: the screen can't show more.
+    const std::size_t stride = std::max<std::size_t>(1, samples.size() / 2000);
+    std::vector<double> t, lx, ly, rx, ry, ld, rd;
+    for (std::size_t i = 0; i < samples.size(); i += stride) {
+      const auto& s = samples[i];
+      t.push_back(s.times.arrival - t_now);
+      lx.push_back(s.eyes[0].pupil.cx);
+      ly.push_back(s.eyes[0].pupil.cy);
+      rx.push_back(s.eyes[1].pupil.cx);
+      ry.push_back(s.eyes[1].pupil.cy);
+      ld.push_back(s.eyes[0].pupil.diameter);
+      rd.push_back(s.eyes[1].pupil.diameter);
+    }
+    const int n = static_cast<int>(t.size());
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const ImVec2 plot(avail.x, (avail.y - 8) / 2);
+    if (ImPlot::BeginPlot("##position", plot, ImPlotFlags_NoTitle)) {
+      ImPlot::SetupAxes("s", "pupil position (px)", 0, ImPlotAxisFlags_AutoFit);
+      ImPlot::SetupAxisLimits(ImAxis_X1, -window, 0, ImPlotCond_Always);
+      ImPlot::PlotLine("left x", t.data(), lx.data(), n);
+      ImPlot::PlotLine("left y", t.data(), ly.data(), n);
+      ImPlot::PlotLine("right x", t.data(), rx.data(), n);
+      ImPlot::PlotLine("right y", t.data(), ry.data(), n);
+      ImPlot::EndPlot();
+    }
+    if (ImPlot::BeginPlot("##size", plot, ImPlotFlags_NoTitle)) {
+      ImPlot::SetupAxes("s", "pupil diameter (px)", 0, ImPlotAxisFlags_AutoFit);
+      ImPlot::SetupAxisLimits(ImAxis_X1, -window, 0, ImPlotCond_Always);
+      ImPlot::PlotLine("left", t.data(), ld.data(), n);
+      ImPlot::PlotLine("right", t.data(), rd.data(), n);
+      ImPlot::EndPlot();
+    }
+  }
+
+  void draw_status() {
+    const auto& s = stats_;
+    if (ImGui::BeginTable("status", 2, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableNextColumn();
+      std::uint64_t grabbed = 0;
+      std::uint64_t gaps = 0;
+      for (auto g : s.grabbed) grabbed += g;
+      for (auto g : s.camera_gaps) gaps += g;
+      ImGui::Text("Live %.0f Hz   frames %llu   camera gaps %llu   unpaired %llu", s.live_rate,
+                  static_cast<unsigned long long>(grabbed), static_cast<unsigned long long>(gaps),
+                  static_cast<unsigned long long>(s.unpaired));
+      ImGui::Text("Live skipped %llu   pool %zu / %zu   pool exhausted %llu",
+                  static_cast<unsigned long long>(s.live_skipped), s.pool_in_use, s.pool_capacity,
+                  static_cast<unsigned long long>(s.pool_exhausted));
+      ImGui::Text("Latency  median %.3f ms   p99 %.3f ms   p99.9 %.3f ms   max %.3f ms", s.latency.median * 1e3,
+                  s.latency.p99 * 1e3, s.latency.p999 * 1e3, s.latency.max * 1e3);
+      ImGui::Text("Pipeline %.3f ms (median, both eyes)", s.process_time_median * 1e3);
+      if (s.recording) {
+        const double ratio = s.recorder.stored_bytes ? static_cast<double>(s.recorder.raw_bytes) / static_cast<double>(s.recorder.stored_bytes) : 0;
+        ImGui::Text("Recorded %llu   dropped %llu   queue %zu (peak %zu of %zu)   compression %.2fx",
+                    static_cast<unsigned long long>(s.recorder.framesets_written),
+                    static_cast<unsigned long long>(s.recorder.framesets_dropped), s.recorder.queue_depth,
+                    s.recorder.queue_peak, s.recorder.queue_capacity, ratio);
+      }
+      ImGui::TableNextColumn();
+      ImGui::TextDisabled("Events");
+      const auto events = tracker_.recent_events();
+      ImGui::BeginChild("events", ImVec2(0, 0));
+      for (auto it = events.rbegin(); it != events.rend() && it - events.rbegin() < 40; ++it) {
+        ImGui::Text("%8.3f  %-8s %s", it->time, it->source.c_str(), it->message.c_str());
+      }
+      ImGui::EndChild();
+      ImGui::EndTable();
+    }
+  }
+
+  oi::Tracker tracker_;
+  oi::TrackerStats stats_;
+  std::vector<CameraTexture> textures_;
+  std::string error_;
+  std::string last_recording_;
+  char video_left_[512] = {};
+  char video_right_[512] = {};
+  char recording_folder_[512] = {};
+  char session_[128] = {};
+  char event_[256] = {};
+};
+
+void glfw_error(int code, const char* message) { std::fprintf(stderr, "GLFW error %d: %s\n", code, message); }
+
+// Saves the framebuffer as a binary PPM (convertible with any image tool).
+void save_screenshot(const std::string& path, int w, int h) {
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+  FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) return;
+  std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+  for (int y = h - 1; y >= 0; --y) std::fwrite(px.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 3, 1, static_cast<std::size_t>(w) * 3, f);
+  std::fclose(f);
+}
+
+}  // namespace
+
+// Usage: openiris2 [--smoke SECONDS] [--videos] [--screenshot FILE.ppm]
+//   --smoke       start tracking automatically, quit after SECONDS, print the status (for tests)
+//   --videos      with --smoke: use the sample videos instead of synthetic eyes
+int main(int argc, char** argv) {
+  double smoke = 0;
+  bool videos = false;
+  std::string screenshot;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--smoke" && i + 1 < argc) smoke = std::atof(argv[++i]);
+    else if (a == "--videos") videos = true;
+    else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
+  }
+  glfwSetErrorCallback(glfw_error);
+  if (!glfwInit()) return 1;
+#if defined(__APPLE__)
+  const char* glsl = "#version 150";
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+#else
+  const char* glsl = "#version 130";
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+#endif
+  GLFWwindow* window = glfwCreateWindow(1400, 900, "OpenIris 2", nullptr, nullptr);
+  if (!window) return 1;
+  glfwMakeContextCurrent(window);
+  glfwSwapInterval(1);
+
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImPlot::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  ImGui::StyleColorsDark();
+  ImGui_ImplGlfw_InitForOpenGL(window, true);
+  ImGui_ImplOpenGL3_Init(glsl);
+
+  int exit_code = 0;
+  {
+    App app;
+    const double t_start = oi::now();
+    bool started = false;
+    while (!glfwWindowShouldClose(window)) {
+      if (smoke > 0) {
+        const double t = oi::now() - t_start;
+        if (!started && t > 0.3) {
+          started = true;
+          if (videos) app.command("source.video", {{"files", {std::string(std::getenv("HOME")) + "/Documents/GitHub/OpenIris/sample-videos/JorgeLeft.mp4",
+                                                                std::string(std::getenv("HOME")) + "/Documents/GitHub/OpenIris/sample-videos/JorgeRight.mp4"}}});
+          app.command("tracking.start");
+          if (!app.last_error().empty()) {
+            std::fprintf(stderr, "smoke: %s\n", app.last_error().c_str());
+            exit_code = 1;
+          }
+        }
+        if (t > smoke) glfwSetWindowShouldClose(window, 1);
+      }
+      glfwPollEvents();
+      ImGui_ImplOpenGL3_NewFrame();
+      ImGui_ImplGlfw_NewFrame();
+      ImGui::NewFrame();
+      app.draw();
+      ImGui::Render();
+      int w = 0;
+      int h = 0;
+      glfwGetFramebufferSize(window, &w, &h);
+      glViewport(0, 0, w, h);
+      glClearColor(0.08f, 0.08f, 0.09f, 1.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+      if (!screenshot.empty() && glfwWindowShouldClose(window)) save_screenshot(screenshot, w, h);
+      glfwSwapBuffers(window);
+    }
+    if (smoke > 0) std::printf("%s\n", app.status().dump(2).c_str());
+    app.shutdown();
+  }
+
+  ImGui_ImplOpenGL3_Shutdown();
+  ImGui_ImplGlfw_Shutdown();
+  ImPlot::DestroyContext();
+  ImGui::DestroyContext();
+  glfwDestroyWindow(window);
+  glfwTerminate();
+  return exit_code;
+}
