@@ -227,7 +227,12 @@ TEST_CASE("remote: the Python client works end to end") {
   RemoteServer server(t, any_port());
   const std::string cmd = std::string("\"") + OPENIRIS_TEST_PYTHON + "\" \"" + OPENIRIS_PYTHON_CLIENT_DIR +
                           "/test_client.py\" " + std::to_string(server.port());
+#if defined(_WIN32)
+  // cmd.exe strips the outer quotes of a command line that starts with one: add another pair.
+  const int rc = std::system(("\"" + cmd + "\"").c_str());
+#else
   const int rc = std::system(cmd.c_str());
+#endif
   REQUIRE(rc == 0);
 }
 #endif
