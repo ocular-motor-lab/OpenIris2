@@ -10,6 +10,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 
 #if defined(_MSC_VER)
 #include <intrin.h>
@@ -36,11 +37,28 @@ inline void cpu_relax() {
 template <class F>
 void spin_while(F still_waiting, double seconds) {
   if (seconds <= 0) return;
-  const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+  const auto start = std::chrono::steady_clock::now();
+  const auto end = start + std::chrono::duration<double>(seconds);
+  auto next_yield = start + std::chrono::microseconds(100);
   int n = 0;
   while (still_waiting()) {
     cpu_relax();
-    if ((++n & 63) == 0 && std::chrono::steady_clock::now() > end) return;
+    if ((++n & 63) == 0) {
+      const auto t = std::chrono::steady_clock::now();
+      if (t > end) return;
+#if defined(_WIN32)
+      // Windows runs higher priorities strictly first: every 100 µs, let another ready thread on
+      // this core run, or spinning threads could starve normal ones (seen on Windows CI). Not on
+      // macOS, where yielding raised the 99.9th-percentile latency several-fold and
+      // quality-of-service classes don't starve threads anyway.
+      if (t > next_yield) {
+        std::this_thread::yield();
+        next_yield = t + std::chrono::microseconds(100);
+      }
+#else
+      (void)next_yield;
+#endif
+    }
   }
 }
 

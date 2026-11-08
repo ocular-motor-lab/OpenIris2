@@ -53,6 +53,18 @@ ctest --test-dir build --output-on-failure      # the tests
 `openiris2 --smoke 5 --screenshot out.ppm` starts tracking synthetic eyes, quits after 5 s, prints
 the engine's statistics and saves a screenshot: a quick check that the whole application works.
 
+## Real-time tips
+
+For the lowest, steadiest latency on a lab machine:
+
+- Exclude the data folder from indexing (Spotlight on macOS, Windows Search): indexers wake up on
+  every recorded file and compete for the CPU. While measuring on the reference machine, background
+  indexing at about 180% CPU raised the 99.9th-percentile latency from about 0.25 ms to 1–3 ms.
+- Keep the machine on power, with sleep and screen savers off.
+- Close other heavy applications. The live threads spin briefly while waiting for frames
+  (`engine.live_spin`), which needs a few free cores; with fewer than 6 cores OpenIris 2 doesn't
+  spin.
+
 ## Sanitizers
 
 The tests also run under ThreadSanitizer (data races) and AddressSanitizer + UBSan (memory errors,

@@ -194,7 +194,9 @@ Rules:
 - **Spinning before sleeping:** while waiting for a frame, the live threads spin for a short time
   (setting `engine.live_spin`, 2 ms by default) before sleeping. Waking a sleeping thread can take
   milliseconds when its core has gone idle; v1 measurements showed 99.9th-percentile latency drop
-  from 8.8 ms to under 0.5 ms with spinning. Offline processing doesn't spin.
+  from 8.8 ms to under 0.5 ms with spinning. Offline processing doesn't spin, nor do machines with
+  fewer than 6 cores, and spin loops yield the core regularly: on Windows CI (4 cores), spinning
+  high-priority threads starved the others and stopping hung.
 
 ### 7.4 State machine
 

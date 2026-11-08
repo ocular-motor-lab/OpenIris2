@@ -13,6 +13,7 @@ jobs:
   build:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -42,11 +43,13 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: Test
+        timeout-minutes: 25
         # Timing-sensitive tests use generous limits: CI machines are shared and noisy. The real
         # performance targets are measured on the reference machine with openiris2-bench.
         run: ctest --test-dir build -C Release --output-on-failure --timeout 180
 
       - name: Benchmark (informational)
+        timeout-minutes: 3
         shell: bash
         run: |
           bench=build/src/tools/openiris2-bench
@@ -56,6 +59,7 @@ jobs:
   sanitizers:
     name: ${{ matrix.sanitizer }} (Linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

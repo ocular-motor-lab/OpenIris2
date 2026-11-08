@@ -196,7 +196,10 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     helper_job_ = std::make_unique<Signal>();
     helper_done_ = std::make_unique<Signal>();
     // Spinning only buys latency in real time; offline it would just take cores from processing.
-    spin_seconds_ = pacing == Pacing::RealTime
+    // With fewer than 6 cores, the spinning threads (live, helper) would compete with the cameras,
+    // recording and UI for too few cores: don't spin there.
+    const unsigned cores = std::thread::hardware_concurrency();
+    spin_seconds_ = pacing == Pacing::RealTime && (cores == 0 || cores >= 6)
                         ? std::get<double>(snap->value(settings_.index_of("engine.live_spin"))) / 1000.0
                         : 0.0;
     running_ = true;

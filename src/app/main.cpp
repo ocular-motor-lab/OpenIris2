@@ -8,7 +8,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <atomic>
 #include <map>
+#include <mutex>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -23,6 +26,7 @@
 #endif
 
 #include "openiris/clock.hpp"
+#include "openiris/latency.hpp"
 #include "openiris/remote.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
@@ -154,6 +158,7 @@ class App {
   [[nodiscard]] oi::Json status() const { return tracker_.stats_json(); }
 
   void shutdown() {
+    if (latency_thread_.joinable()) latency_thread_.join();
     remote_.reset();
     tracker_.stop();
     for (auto& t : textures_) {
@@ -261,6 +266,45 @@ class App {
         run("event.add", {{"message", std::string(event_)}, {"source", "ui"}});
         event_[0] = 0;
       }
+    }
+
+    if (ImGui::CollapsingHeader("Latency test")) {
+      ImGui::TextWrapped("Closed-loop latency after Anderson, Cooper & Otero-Millan (2026). In v1 on a simulated "
+                         "camera and display whose true latency is known.");
+      ImGui::SetNextItemWidth(120);
+      ImGui::InputDouble("Display Hz", &latency_display_hz_, 0, 0, "%.0f");
+      ImGui::SetNextItemWidth(120);
+      ImGui::InputDouble("Added delay (ms)", &latency_added_ms_, 0, 0, "%.1f");
+      const bool idle = state == oi::State::Idle || state == oi::State::Error;
+      ImGui::BeginDisabled(!idle || latency_running_);
+      if (ImGui::Button("Run (6 s)")) {
+        if (latency_thread_.joinable()) latency_thread_.join();
+        latency_running_ = true;
+        latency_result_ = "Running…";
+        latency_thread_ = std::thread([this, hz = latency_display_hz_, added = latency_added_ms_] {
+          oi::LatencySimulation sim;
+          sim.display_rate = std::max(10.0, hz);
+          sim.added_delay = std::max(0.0, added) / 1000.0;
+          char buf[512];
+          try {
+            double truth = 0;
+            const auto r = oi::run_latency_simulation(tracker_, sim, 6.0, &truth);
+            std::snprintf(buf, sizeof buf,
+                          "True latency %.2f ms\nMatching updates: median %.2f ms, sd %.2f, p95 %.2f (%zu updates)\n"
+                          "Alignment %.2f ms, velocity-based %.2f ms",
+                          truth * 1e3, r.median * 1e3, r.sd * 1e3, r.p95 * 1e3, r.updates, r.alignment * 1e3,
+                          r.velocity_median * 1e3);
+          } catch (const std::exception& e) {
+            std::snprintf(buf, sizeof buf, "Latency test failed: %s", e.what());
+          }
+          std::lock_guard lock(latency_mutex_);
+          latency_result_ = buf;
+          latency_running_ = false;
+        });
+      }
+      ImGui::EndDisabled();
+      std::lock_guard lock(latency_mutex_);
+      if (!latency_result_.empty()) ImGui::TextWrapped("%s", latency_result_.c_str());
     }
 
     if (stats_.seekable && (state == oi::State::Tracking || state == oi::State::Recording)) {
@@ -518,6 +562,12 @@ class App {
 
   oi::Tracker tracker_;
   std::unique_ptr<oi::RemoteServer> remote_;
+  std::thread latency_thread_;
+  std::mutex latency_mutex_;
+  std::atomic<bool> latency_running_{false};
+  std::string latency_result_;
+  double latency_display_hz_ = 144;
+  double latency_added_ms_ = 0;
   std::string remote_status_;
   oi::TrackerStats stats_;
   std::vector<CameraTexture> textures_;

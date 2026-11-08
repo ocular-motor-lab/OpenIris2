@@ -18,9 +18,10 @@ void configure_current_thread(const std::string& name, ThreadPriority priority) 
 #if defined(_WIN32)
   std::wstring wide(name.begin(), name.end());
   SetThreadDescription(GetCurrentThread(), wide.c_str());
+  // Windows runs higher priorities strictly first: "highest" threads that spin could starve
+  // everything else on a machine with few cores. Above normal is enough to beat ordinary work.
   int p = THREAD_PRIORITY_NORMAL;
-  if (priority == ThreadPriority::High) p = THREAD_PRIORITY_ABOVE_NORMAL;
-  if (priority == ThreadPriority::Highest) p = THREAD_PRIORITY_HIGHEST;
+  if (priority == ThreadPriority::Highest) p = THREAD_PRIORITY_ABOVE_NORMAL;
   SetThreadPriority(GetCurrentThread(), p);
 #elif defined(__APPLE__)
   pthread_setname_np(name.c_str());
