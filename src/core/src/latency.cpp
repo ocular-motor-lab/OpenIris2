@@ -264,6 +264,9 @@ bool LatencySimulationSource::grab(int camera, Frame& frame) {
   State& s = *state_;
   if (s.stopping || camera != 0) return false;
   const double period = 1.0 / s.sim.camera_rate;
+  // Like a real camera: if we fell more than 50 ms behind, frames were lost; don't build a backlog.
+  const double late = now() - (s.t0 + static_cast<double>(s.next) * period);
+  if (late > 0.05) s.next += static_cast<std::uint64_t>(late / period);
   const std::uint64_t n = s.next++;
   const double t_cam = s.t0 + static_cast<double>(n) * period;
   sleep_until(t_cam + 0.0001);  // the exposure ends just after this instant
@@ -296,12 +299,24 @@ bool LatencySimulationSource::grab(int camera, Frame& frame) {
   disc(w / 4.0, y1);
   disc(3 * w / 4.0, y2);
   if (s.sim.noise > 0) {
-    static thread_local std::mt19937 rng(7);
-    std::normal_distribution<float> normal(0.0f, static_cast<float>(s.sim.noise));
+    // Noise from a precomputed table at a varying offset: one random draw per pixel was too slow
+    // for 1000 Hz on small machines.
+    static const std::vector<float> table = [] {
+      std::vector<float> t(1u << 18);
+      std::mt19937 rng(7);
+      std::normal_distribution<float> normal(0.0f, 1.0f);
+      for (auto& x : t) x = normal(rng);
+      return t;
+    }();
+    const std::size_t mask = table.size() - 1;
+    std::size_t off = static_cast<std::size_t>(n * 2654435761ULL) & mask;
+    const float sigma = static_cast<float>(s.sim.noise);
     for (int y = 0; y < h; ++y) {
+      std::uint8_t* row = frame.mutable_row(y);
       for (int x = 0; x < w; ++x) {
-        const float v = frame.mutable_row(y)[x] + normal(rng);
-        frame.mutable_row(y)[x] = static_cast<std::uint8_t>(std::clamp(v, 0.0f, 255.0f));
+        const float v = row[x] + sigma * table[off];
+        off = (off + 1) & mask;
+        row[x] = static_cast<std::uint8_t>(std::clamp(v, 0.0f, 255.0f));
       }
     }
   }
