@@ -95,7 +95,12 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
   videos and folders can also be dropped on the window; *Process* runs a video or recording from
   start to end, [SPEC 16](SPEC.md#16-offline-processing)), what each camera sees, the eye regions,
   and the camera controls (easiest in Adjust · Cameras).
-- **Tracking:** the stage in each pipeline slot (`pipeline.set`) and each stage's settings.
+- **Tracking:** the **steps an image goes through**, top to bottom, one card each: *Find the pupil
+  roughly*, *Find the glints*, *Measure the pupil*… (whole-frame steps such as a webcam's face
+  tracking come first). A card says what the step does, which plugin does it (chosen by its plain
+  name; plugin IDs only on hover; *Remove this step* in the same list), and that plugin's settings
+  inside the card. Per-eye subject parameters are only named there ("Per eye, in Adjust · Eyes").
+  Steps not in use are hidden; **+ Add a step** adds one.
 - **Calibration:** empty until calibration exists; then the calibration plugin and its settings.
 - **Analysis:** which analysis plugins run (`analysis.set`) and their settings.
 - **Recording:** what a recording saves, where, and how it's compressed.
@@ -366,6 +371,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Only the settings of what's in use are shown: the current source and its cameras, the pipeline stages in use, the analysis plugins that run. Others keep their values but stay out of sight. |
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
+| 2026-11-08 | The Tracking tab shows the pipeline as **steps** (cards: what it does, the plugin doing it, its settings) instead of slots, IDs and separate settings sections, which weren't understandable. |
 | 2026-11-08 | The top bar gets **participant** and **session** boxes; recording folders are `participant_session_time`. Settings and Tools merge into one **☰ menu** at the right end, to keep the bar compact. |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
 | 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |

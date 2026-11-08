@@ -1776,14 +1776,7 @@ class App {
         return;
       case Tab::Tracking:
         locked_note();
-        ui::card_title("Pipeline");
-        ui::caption("One stage per slot. Each stage's settings follow.");
-        draw_frameset_stages();
-        ImGui::BeginDisabled(!can_change);
-        draw_pipeline_choice();
-        ImGui::EndDisabled();
-        ImGui::Spacing();
-        draw_settings_list(Tab::Tracking);
+        draw_tracking_steps(can_change);
         return;
       case Tab::Calibration:
         ui::caption("Calibration comes with the 3D eye model: the calibration plugin and its settings will be here.");
@@ -1802,6 +1795,188 @@ class App {
       case Tab::System:
         draw_settings_list(tab);
         return;
+    }
+  }
+
+  /// The plugin catalog (describe_plugins), read once.
+  const oi::Json& catalog() {
+    if (plugin_catalog_.is_null()) plugin_catalog_ = oi::describe_plugins();
+    return plugin_catalog_;
+  }
+  const oi::Json* catalog_entry(const std::string& id) {
+    for (const auto& p : catalog()) {
+      if (p.value("id", "") == id) return &p;
+    }
+    return nullptr;
+  }
+
+  /// A pipeline step, as people think of it (UI-SPEC 4): what it does, not its slot's name.
+  struct Step {
+    const char* slot;
+    const char* title;
+    const char* description;
+  };
+  static constexpr Step kSteps[] = {
+      {"pupil_approx", "Find the pupil roughly", "A quick, coarse search that tells the next steps where to look."},
+      {"eyelids", "Find the eyelids", "Where the lids are, so the next steps ignore what they cover."},
+      {"glints", "Find the glints", "Corneal reflections of the lights: bright spots near the pupil."},
+      {"pupil", "Measure the pupil", "The pupil's center and shape, with sub-pixel accuracy."},
+      {"iris", "Measure the iris", "The iris's center and edge."},
+      {"torsion", "Measure torsion", "How far the eye is rotated around its line of sight."},
+      {"extras", "Extra measures", "Anything else measured on the eye image."},
+  };
+
+  /// Tracking tab (UI-SPEC 4): the steps an image goes through, top to bottom. Each step is a card:
+  /// what it does, the plugin doing it (chosen by name), and that plugin's settings. Empty steps
+  /// are added with "+ Add a step".
+  void draw_tracking_steps(bool can_change) {
+    const oi::Json cfg = tracker_.pipeline_config();
+    std::vector<std::string> shown;  // settings already in an earlier card (the pupil stages share theirs)
+    int number = 0;
+    auto circled = [](int n) {
+      static const char* digits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
+      return n >= 1 && n <= 9 ? digits[n - 1] : "·";
+    };
+
+    // Whole-frame steps first (a webcam's face tracking): set by the profile.
+    if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
+      for (const auto& st : cfg["frameset"]) {
+        if (!st.is_string()) continue;
+        const std::string id = st.get<std::string>();
+        const oi::Json* entry = catalog_entry(id);
+        ++number;
+        ImGui::PushID(id.c_str());
+        ui::begin_card("step");
+        ImGui::PushFont(ui::fonts().title);
+        ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
+        ImGui::PopFont();
+        ImGui::PushTextWrapPos(0);
+        ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
+        ImGui::PopTextWrapPos();
+        ui::caption("Works on the whole frame, before the eye steps. Set by the profile.");
+        draw_step_settings(entry, shown, "pipeline." + id + ".");
+        ui::end_card();
+        ImGui::PopID();
+        ImGui::Spacing();
+      }
+    }
+
+    // The eye steps in use.
+    std::vector<const Step*> missing;
+    for (const auto& step : kSteps) {
+      const bool used = cfg.contains(step.slot) && cfg[step.slot].is_string();
+      bool available = false;
+      for (const auto& st : oi::StageRegistry::instance().stages()) {
+        if (oi::to_string(st.slot) == std::string(step.slot)) available = true;
+      }
+      if (!used) {
+        if (available) missing.push_back(&step);
+        continue;
+      }
+      const std::string id = cfg[step.slot].get<std::string>();
+      const oi::Json* entry = catalog_entry(id);
+      ++number;
+      ImGui::PushID(step.slot);
+      ui::begin_card("step");
+      ImGui::PushFont(ui::fonts().title);
+      ImGui::Text("%s  %s", circled(number), step.title);
+      ImGui::PopFont();
+      ui::caption("%s", step.description);
+      ImGui::Spacing();
+      // Which plugin does it.
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Done by");
+      ImGui::SameLine(0, 12);
+      ImGui::SetNextItemWidth(260);
+      ImGui::BeginDisabled(!can_change);
+      if (ImGui::BeginCombo("##by", entry ? entry->value("name", id).c_str() : id.c_str())) {
+        for (const auto& st : oi::StageRegistry::instance().stages()) {
+          if (oi::to_string(st.slot) != std::string(step.slot)) continue;
+          const oi::Json* e = catalog_entry(st.name);
+          if (ImGui::Selectable(e ? e->value("name", st.name).c_str() : st.name.c_str(), st.name == id)) {
+            run("pipeline.set", {{"slot", step.slot}, {"stage", st.name}});
+          }
+          if (ImGui::IsItemHovered()) ui::tooltip("%s\n%s", e ? e->value("user", "").c_str() : st.description.c_str(), st.name.c_str());
+        }
+        ImGui::Separator();
+        if (ImGui::Selectable("Remove this step")) run("pipeline.set", {{"slot", step.slot}, {"stage", ""}});
+        ImGui::EndCombo();
+      }
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && entry) {
+        ui::tooltip("%s\n%s", entry->value("user", "").c_str(), id.c_str());
+      }
+      draw_step_settings(entry, shown, std::string("pipeline.") + step.slot + ".");
+      ui::end_card();
+      ImGui::PopID();
+      ImGui::Spacing();
+    }
+    if (number == 0) ui::caption("No steps: the pipeline is empty. Add one below.");
+
+    // Steps not in use.
+    if (!missing.empty()) {
+      ImGui::BeginDisabled(!can_change);
+      if (ui::icon_button("addstep", Icon::Plus, "Add a step", Tone::Ghost)) ImGui::OpenPopup("##addstep");
+      ImGui::EndDisabled();
+      if (ImGui::BeginPopup("##addstep")) {
+        for (const Step* step : missing) {
+          if (ImGui::Selectable(step->title)) {
+            for (const auto& st : oi::StageRegistry::instance().stages()) {
+              if (oi::to_string(st.slot) == std::string(step->slot)) {
+                run("pipeline.set", {{"slot", step->slot}, {"stage", st.name}});
+                break;
+              }
+            }
+          }
+          if (ImGui::IsItemHovered()) ui::tooltip("%s", step->description);
+        }
+        ImGui::EndPopup();
+      }
+    }
+  }
+
+  /// A step's settings, inside its card. Per-eye subject parameters are set in Adjust, so they're
+  /// only named here.
+  void draw_step_settings(const oi::Json* entry, std::vector<std::string>& shown, const std::string& own_prefix) {
+    if (!entry || !entry->contains("settings")) return;
+    // A setting named after another step in use belongs in that step's card (the pupil stages
+    // share pipeline.pupil.*: it goes to "Measure the pupil").
+    const oi::Json cfg = tracker_.pipeline_config();
+    auto belongs_elsewhere = [&](const std::string& path) {
+      if (path.rfind(own_prefix, 0) == 0) return false;
+      for (const auto& [slot, stage] : cfg.items()) {
+        if (stage.is_string() && path.rfind("pipeline." + slot + ".", 0) == 0) return true;
+      }
+      return false;
+    };
+    const auto descs = tracker_.settings().descriptors();
+    const auto snap = tracker_.settings().snapshot();
+    std::vector<std::string> per_eye;
+    bool any = false;
+    for (const auto& st : (*entry)["settings"]) {
+      const std::string path = st.value("path", "");
+      if (std::find(shown.begin(), shown.end(), path) != shown.end() || belongs_elsewhere(path)) continue;
+      shown.push_back(path);
+      if (st.value("per_eye", false)) {
+        per_eye.push_back(humanize(path.substr(path.rfind('.') + 1)));
+        continue;
+      }
+      const int idx = tracker_.settings().index_of(path);
+      if (idx < 0 || idx >= snap->size()) continue;
+      if (!any) {
+        ImGui::Spacing();
+        if (!ImGui::BeginTable("##stepsettings", 2, ImGuiTableFlags_SizingStretchProp)) return;
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+        any = true;
+      }
+      draw_setting_row(descs[static_cast<std::size_t>(idx)], snap->value(idx), humanize(path.substr(path.rfind('.') + 1)));
+    }
+    if (any) ImGui::EndTable();
+    if (!per_eye.empty()) {
+      std::string list;
+      for (const auto& n : per_eye) list += (list.empty() ? "" : ", ") + n;
+      ui::caption("Per eye, in Adjust · Eyes: %s.", list.c_str());
     }
   }
 
@@ -1843,8 +2018,8 @@ class App {
   /// Help (Tools → Plugins help…): every plugin in this build, what it does, what it reads and
   /// produces, and its settings (PLUGINS-SPEC 10). Outputs open their definition.
   void draw_help_window() {
-    if (plugin_catalog_.is_null()) {
-      plugin_catalog_ = oi::describe_plugins();
+    if (output_definitions_.is_null()) {
+      catalog();
       output_definitions_ = oi::Json::parse(std::string(reinterpret_cast<const char*>(output_definitions_json),
                                                         output_definitions_json_size),
                                             nullptr, false);
