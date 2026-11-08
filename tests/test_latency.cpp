@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <cstdlib>
 
 #include "openiris/latency.hpp"
 #include "openiris/tracker.hpp"
@@ -36,6 +37,10 @@ TEST_CASE("latency analyses recover a known lag on clean staircase traces") {
 }
 
 TEST_CASE("the simulated loop's measured latency matches its true latency, and added delays add up") {
+  // A real-time accuracy test: under sanitizers (5–15x slower) a 1000 Hz loop can't run.
+  if (const char* scale = std::getenv("OI_TEST_TIME_SCALE"); scale && std::atof(scale) > 1.0) {
+    SKIP("real-time test, skipped in slow (sanitizer) builds");
+  }
   Tracker t;
   double base_truth = 0;
   double base_measured = 0;
