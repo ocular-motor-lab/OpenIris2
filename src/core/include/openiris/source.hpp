@@ -57,6 +57,12 @@ class FrameSource {
   /// Declares the source's own settings (under "source.<name>.").
   virtual void declare_settings(Settings& settings) {}
 
+  /// Takes the hardware (opens the camera). Called by the engine when tracking starts, before it
+  /// asks for the frame sizes, and never before: choosing a source (a profile, the source list)
+  /// must not touch the device (UI-SPEC 4). Throws with a clear message if the device can't be
+  /// opened. close() gives it back when tracking stops. Sources without hardware need neither.
+  virtual void open() {}
+  virtual void close() {}
   virtual void start(Pacing pacing) { pacing_ = pacing; }
   /// Makes blocked grab() calls return false soon.
   virtual void stop() {}

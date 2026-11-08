@@ -420,6 +420,8 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
   }
   try {
     pacing_ = pacing;
+    // Take the hardware now, not when the source was chosen (a webcam opens here).
+    source_->open();
     const auto cams = source_->cameras();
     if (cams.empty()) throw std::runtime_error("the source has no cameras");
     if (static_cast<int>(cams.size()) > kMaxCameras) throw std::runtime_error("too many cameras");
@@ -504,6 +506,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
   } catch (const std::exception& e) {
     fail(e.what());
     join_threads();
+    source_->close();
     {
       std::shared_ptr<Recorder> rec;
       {
@@ -549,6 +552,7 @@ void Tracker::stop() {
   if (s == State::Recording) stop_recording();
   states_.transition(State::Stopping);
   join_threads();
+  source_->close();  // give the hardware back
   states_.transition(State::Idle);
   add_event("core", "tracking stopped");
 }

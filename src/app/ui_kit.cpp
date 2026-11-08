@@ -196,6 +196,12 @@ bool segmented(const char* id, const char* const* labels, int count, int* curren
   return changed;
 }
 
+void spinner(ImDrawList* dl, ImVec2 center, float radius, ImU32 col) {
+  const float t = static_cast<float>(ImGui::GetTime()) * 5.0f;
+  dl->PathArcTo(center, radius, t, t + 4.4f, 32);
+  dl->PathStroke(col, 0, radius * 0.18f);
+}
+
 float pulse() { return 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 5.0f); }
 
 void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {

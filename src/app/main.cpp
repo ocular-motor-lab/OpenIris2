@@ -643,9 +643,17 @@ class App {
     return name;
   }
 
+  /// Starts tracking in the background (UI-SPEC 4): opening a camera can take seconds (and macOS
+  /// may ask for access the first time); the window shows "Starting…" with a spinner meanwhile.
+  void start_tracking() {
+    if (busy_) return;
+    const bool camera = stats_.source == "webcam";
+    in_background(camera ? "Starting the camera…" : "Starting…", [this] { run("tracking.start"); });
+  }
+
   void toggle_tracking() {
     if (can_start()) {
-      run("tracking.start");
+      start_tracking();
     } else if (can("tracking.stop")) {
       run("tracking.stop");
     }
@@ -730,7 +738,7 @@ class App {
     } else {
       if (ui::icon_button("start", Icon::Play, state == oi::State::Starting ? "Starting…" : "Start", Tone::Primary,
                           can_start(), big, 130)) {
-        run("tracking.start");
+        start_tracking();
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Start tracking with the current source and settings (Space or Enter)");
     }
@@ -877,7 +885,7 @@ class App {
     ImGui::Spacing();
     ImGui::Spacing();
     if (ui::icon_button("bigstart", Icon::Play, "Start", Tone::Primary, can_start(), 44, ImGui::GetContentRegionAvail().x)) {
-      run("tracking.start");
+      start_tracking();
     }
     ImGui::Spacing();
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
@@ -1546,7 +1554,9 @@ class App {
     ImGui::BeginChild("##view", ImVec2(0, body_h), ImGuiChildFlags_None, view_ == View::Eyes ? 0 : ImGuiWindowFlags_NoScrollbar);
     const auto frames = tracker_.latest_frames();
     if (frames.empty() || !running()) {
-      empty_state(busy_ ? busy_text().c_str() : "Starting the cameras…");
+      // Waiting for the first frames (a camera opening): a spinner and what's happening.
+      const std::string text = busy_ ? busy_text() : std::string(stats_.source == "webcam" ? "Starting the camera…" : "Starting…");
+      empty_state(text.c_str(), true);
     } else if (view_ == View::Eyes) {
       draw_eyes_view(frames);
     } else if (view_ == View::Cameras) {
@@ -1564,8 +1574,12 @@ class App {
     }
   }
 
-  static void empty_state(const char* title) {
+  static void empty_state(const char* title, bool waiting = false) {
     const ImVec2 avail = ImGui::GetContentRegionAvail();
+    if (waiting) {
+      const ImVec2 p = ImGui::GetCursorScreenPos();
+      ui::spinner(ImGui::GetWindowDrawList(), ImVec2(p.x + avail.x * 0.5f, p.y + avail.y * 0.45f - 40), 18, col::kAccent);
+    }
     ImGui::PushFont(ui::fonts().large);
     const ImVec2 ts = ImGui::CalcTextSize(title);
     ImGui::SetCursorPos(ImVec2((avail.x - ts.x) * 0.5f, avail.y * 0.45f));

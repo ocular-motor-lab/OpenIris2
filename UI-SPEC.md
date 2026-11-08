@@ -75,6 +75,13 @@ A typical session has three moments, with different needs:
 Shown only while idle. **Only the profile**: the start screen has a profile list, the selected
 profile's description, the source it uses, a big **Start**, and **Settings…**.
 
+**Hardware is taken only at Start.** Choosing a profile or a source never opens a camera: a
+camera source opens its device when tracking starts and gives it back when it stops
+(`FrameSource::open()` / `close()`). Starting runs in the background; until the first frames
+arrive the window shows a spinner and "Starting the camera…" (opening a camera can take seconds,
+and macOS asks for access the first time). If the camera can't be opened, a notice says why and
+the app goes back to idle.
+
 The app remembers the last profile loaded and loads it again when it starts (in its preferences,
 `~/Library/Application Support/OpenIris2/preferences.json` on macOS, `%APPDATA%\OpenIris2` on
 Windows, `~/.config/OpenIris2` on Linux). If it can't be loaded (deleted, a camera unplugged), a
@@ -371,6 +378,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Only the settings of what's in use are shown: the current source and its cameras, the pipeline stages in use, the analysis plugins that run. Others keep their values but stay out of sight. |
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
+| 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
 | 2026-11-08 | The Tracking tab shows the pipeline as **steps** (cards: what it does, the plugin doing it, its settings) instead of slots, IDs and separate settings sections, which weren't understandable. |
 | 2026-11-08 | The top bar gets **participant** and **session** boxes; recording folders are `participant_session_time`. Settings and Tools merge into one **☰ menu** at the right end, to keep the bar compact. |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |

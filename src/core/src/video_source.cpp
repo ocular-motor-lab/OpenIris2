@@ -331,7 +331,20 @@ class SampleLoopSource : public FrameSource {
 
 class WebcamSource : public FrameSource {
  public:
-  WebcamSource(int index, int width, int height, double fps) : index_(index) {
+  // Only remembers what to ask for: the camera is opened when tracking starts (open()).
+  WebcamSource(int index, int width, int height, double fps)
+      : index_(index), want_width_(width), want_height_(height), want_fps_(fps) {
+    width_ = width > 0 ? width : 1280;
+    height_ = height > 0 ? height : 720;
+    rate_ = fps > 0 ? fps : 30.0;
+  }
+
+  void open() override {
+    if (capture_.isOpened()) return;
+    const int index = index_;
+    const int width = want_width_;
+    const int height = want_height_;
+    const double fps = want_fps_;
 #if defined(__APPLE__)
     // macOS's own camera API (OpenCV would also try depth-camera drivers first).
     const bool opened = capture_.open(index, cv::CAP_AVFOUNDATION);
@@ -354,6 +367,9 @@ class WebcamSource : public FrameSource {
     rate_ = capture_.get(cv::CAP_PROP_FPS);
     if (rate_ <= 0 || rate_ > 10000) rate_ = 30.0;
   }
+
+  void close() override { capture_.release(); }
+
   [[nodiscard]] std::string name() const override { return "webcam"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_}};
@@ -391,6 +407,9 @@ class WebcamSource : public FrameSource {
   }
 
  private:
+  int want_width_ = 0;
+  int want_height_ = 0;
+  double want_fps_ = 0;
   int index_;
   cv::VideoCapture capture_;
   cv::Mat bgr_, gray_;

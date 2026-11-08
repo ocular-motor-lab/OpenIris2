@@ -90,6 +90,8 @@ bool reset_button(const char* id, bool show, const char* help);
 float reset_button_width();
 /// A row of joined buttons, one selected (tabs, views). Returns true when the choice changed.
 bool segmented(const char* id, const char* const* labels, int count, int* current, float height = 0);
+/// A spinning arc: something is starting or loading.
+void spinner(ImDrawList* dl, ImVec2 center, float radius, ImU32 col);
 /// Pulse 0..1 for blinking indicators.
 float pulse();
 

@@ -441,15 +441,23 @@ TEST_CASE("a recording's folder is participant_session_time, and the participant
   remove_folder(data);
 }
 
-TEST_CASE("a camera that doesn't exist is refused with a clear error, and nothing changes") {
-#if defined(__APPLE__)
-  // On macOS, even probing a camera makes the system ask the user for camera access.
-  if (video_files_supported()) SKIP("would trigger macOS's camera permission prompt");
-#endif
+TEST_CASE("choosing a camera doesn't open it; starting does, and a missing one fails clearly") {
+  if (!video_files_supported()) SKIP("built without OpenCV");
   Tracker t;
-  // Index 99: no such camera on any test machine (opening real cameras needs a person to allow it).
-  REQUIRE_THROWS_AS(t.commands().invoke("source.webcam", {{"index", 99}}), CommandError);
-  REQUIRE(t.source()->name() == "synthetic");
+  // Index 99: no such camera. Choosing it touches no device (UI-SPEC 4), so it succeeds, also on
+  // macOS without asking for camera access.
+  t.commands().invoke("source.webcam", {{"index", 99}});
+  REQUIRE(t.source()->name() == "webcam");
+  REQUIRE(t.state() == State::Idle);
+#if defined(__APPLE__)
+  // Starting would open the camera, and macOS would ask the user for camera access.
+  SKIP("starting would trigger macOS's camera permission prompt");
+#endif
+  REQUIRE_THROWS_AS(t.commands().invoke("tracking.start"), CommandError);
+  REQUIRE(t.state() == State::Idle);
+  t.commands().invoke("source.synthetic");  // still usable afterwards
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("tracking.stop");
 }
 
 TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kept in recordings") {
