@@ -1167,6 +1167,60 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   return file.string();
 }
 
+void Tracker::delete_profile(const std::string& name) {
+  for (const auto& p : built_in_profiles()) {
+    if (p["name"] == name) throw CommandError("\"" + name + "\" is a built-in profile: it can't be deleted");
+  }
+  for (const auto& info : profiles()) {
+    if (info.built_in || info.name != name) continue;
+    std::error_code ec;
+    fs::remove(info.file, ec);
+    if (ec) throw CommandError("can't delete " + info.file.string() + ": " + ec.message());
+    {
+      std::lock_guard lock(profile_mutex_);
+      if (current_profile_ == name) current_profile_.clear();
+    }
+    add_event("core", "profile deleted: " + name);
+    return;
+  }
+  throw CommandError("no profile named \"" + name + "\"");
+}
+
+void Tracker::rename_profile(const std::string& name, const std::string& new_name) {
+  for (const auto& p : built_in_profiles()) {
+    if (p["name"] == name) throw CommandError("\"" + name + "\" is a built-in profile: save a copy under a new name instead");
+    if (p["name"] == new_name) throw CommandError("\"" + new_name + "\" is a built-in profile: choose another name");
+  }
+  const std::string file_name = profile_file_name(new_name);
+  if (file_name.empty()) throw CommandError("a profile name can't be empty or contain / \\ or :");
+  for (const auto& info : profiles()) {
+    if (!info.built_in && info.name == new_name) throw CommandError("a profile named \"" + new_name + "\" already exists");
+  }
+  for (const auto& info : profiles()) {
+    if (info.built_in || info.name != name) continue;
+    std::ifstream in(info.file);
+    Json profile = Json::parse(in, nullptr, false);
+    in.close();
+    if (profile.is_discarded()) throw CommandError("can't read " + info.file.string());
+    profile["name"] = new_name;
+    const fs::path file = info.file.parent_path() / file_name;
+    {
+      std::ofstream out(file);
+      if (!out) throw CommandError("can't write " + file.string());
+      out << profile.dump(2) << '\n';
+    }
+    std::error_code ec;
+    fs::remove(info.file, ec);
+    {
+      std::lock_guard lock(profile_mutex_);
+      if (current_profile_ == name) current_profile_ = new_name;
+    }
+    add_event("core", "profile renamed: " + name + " to " + new_name);
+    return;
+  }
+  throw CommandError("no profile named \"" + name + "\"");
+}
+
 std::string Tracker::current_profile() const {
   std::lock_guard lock(profile_mutex_);
   return current_profile_;
@@ -1363,6 +1417,15 @@ void Tracker::register_commands() {
   commands_.add({"profile.save", "Save the current setup as a user profile: {\"name\": ..., \"description\": ...}.",
                  StateSet::all(), [this](const Json& p) {
                    return Json{{"file", save_profile(p.at("name").get<std::string>(), p.value("description", std::string()))}};
+                 }});
+  commands_.add({"profile.delete", "Delete a user profile: {\"name\": ...}.", StateSet::all(), [this](const Json& p) {
+                   delete_profile(p.at("name").get<std::string>());
+                   return Json::object();
+                 }});
+  commands_.add({"profile.rename", "Rename a user profile: {\"name\": ..., \"new_name\": ...}.", StateSet::all(),
+                 [this](const Json& p) {
+                   rename_profile(p.at("name").get<std::string>(), p.at("new_name").get<std::string>());
+                   return Json::object();
                  }});
   commands_.add({"tracking.start", "Start tracking: {\"pacing\": \"real_time\" | \"as_fast_as_possible\"}.",
                  StateSet{State::Idle}, [this](const Json& p) {

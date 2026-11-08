@@ -119,6 +119,12 @@ if(OPENIRIS_BUILD_APP)
   target_include_directories(openiris_imgui PUBLIC
     ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${implot_SOURCE_DIR})
   target_link_libraries(openiris_imgui PUBLIC glfw OpenGL::GL)
+  # Archives keep their files' old timestamps, so after switching to another version the build tool
+  # would think the old objects are current. The hashes in the flags force a rebuild, of everything
+  # that includes their headers too (PUBLIC).
+  string(REPLACE "SHA256=" "" _imgui_hash "${OI_HASH_imgui}")
+  string(REPLACE "SHA256=" "" _implot_hash "${OI_HASH_implot}")
+  target_compile_definitions(openiris_imgui PUBLIC OI_IMGUI_ARCHIVE=${_imgui_hash} OI_IMPLOT_ARCHIVE=${_implot_hash})
   if(APPLE)
     target_compile_definitions(openiris_imgui PUBLIC GL_SILENCE_DEPRECATION)
   endif()

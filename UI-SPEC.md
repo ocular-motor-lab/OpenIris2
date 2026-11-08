@@ -72,18 +72,18 @@ A typical session has three moments, with different needs:
 
 ## 4. Setup
 
-Shown only while idle.
+Shown only while idle. **Only the profile**: the start screen has a profile list, the selected
+profile's description, the source it uses, and a big **Start**. Two buttons open windows:
 
-- **Profile:** the list of built-in and user profiles, the description of the selected one, and
-  *Save current setup as…*.
-- **Source:** synthetic eyes, sample videos, video files, a recording, a camera. Each with a
-  one-line description, a mark on the one in use, and the fields it needs (files, folder, camera).
-  Videos and folders can be dropped on the window.
-- **Processing:** *Process* a video or recording from start to end, as fast as possible
-  ([SPEC 16](SPEC.md#16-offline-processing)).
-- **All settings:** the full, searchable list (also reachable from Adjust, see
-  [5.5](#55-advanced-settings)), including the settings that can change only while idle.
-- A big **Start** button. Start is also in the top bar.
+- **Manage profiles…** (also in Tools): the built-in and user profiles with their descriptions;
+  **Load**, **Save current as…**, **Rename…**, **Delete…** (commands `profile.load`,
+  `profile.save`, `profile.rename`, `profile.delete`). Built-in profiles are read-only: save a
+  copy under a new name.
+- **Advanced…**: the Advanced window ([5.5](#55-advanced-settings)). While idle it has two tabs:
+  **Source** (synthetic eyes, sample videos, video files, a recording, a camera; videos and
+  folders can also be dropped on the window; *Process* a video or recording from start to end,
+  [SPEC 16](SPEC.md#16-offline-processing)) and **Settings** (the full, searchable list,
+  including what can change only while idle).
 
 ## 5. Adjust
 
@@ -182,7 +182,7 @@ the Adjust tab shows a red **Recording** banner as a reminder.
 
 ### 5.5 Advanced settings
 
-An **Advanced settings** button in the Adjust header opens the full, searchable list of settings
+An **Advanced settings** button in the Adjust header (or **Advanced…** on the start screen) opens the full, searchable list of settings
 (algorithm internals, analysis plugins, engine, recording, remote control), grouped by section, in
 a **window of its own** that can be moved and resized, so the eyes stay in view while changing
 them. Settings that can change only while idle appear there disabled, with the reason. The same
@@ -330,6 +330,8 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | No keyboard shortcuts for tabs and views. |
 | 2026-11-08 | Calibration, once designed, is a third tab: Adjust · Calibrate · Monitor. |
 | 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain; the synthetic cameras simulate them. |
+| 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |
+| 2026-11-08 | Floating windows (Advanced settings, Profiles, Details, Latency test) can be moved **out of the main window**, onto another screen (Dear ImGui's docking build, multi-viewports). |
 | 2026-11-08 | Each camera says what it **sees** (left eye, right eye, both eyes, scene, retina, nothing, or a plugin's view), instead of each eye naming its camera: more general. |
 | 2026-11-08 | The hardware ROI isn't dragged (what's outside it is invisible): arrow buttons with a step, size sliders, Full sensor, and a generic **Center eye**. Each camera source decides how to find the eye; one that can uses a full-sensor frame. |
 | 2026-11-08 | Occasional procedures go in a **Tools** menu, each in its own window: the latency test now, camera calibration later. |

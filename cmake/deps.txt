@@ -7,6 +7,6 @@ zstd|https://github.com/facebook/zstd/archive/refs/tags/v1.5.6.tar.gz|30f35f71c1
 asio|https://github.com/chriskohlhoff/asio/archive/refs/tags/asio-1-30-2.tar.gz|755bd7f85a4b269c67ae0ea254907c078d408cce8e1a352ad2ed664d233780e8
 liblsl|https://github.com/sccn/liblsl/archive/refs/tags/v1.16.2.tar.gz|923aa4c81c0fef651c325e3c27aa5b96771540ca2a0933d1b327db27c6dac839
 glfw|https://github.com/glfw/glfw/archive/refs/tags/3.4.tar.gz|c038d34200234d071fae9345bc455e4a8f2f544ab60150765d7704e08f3dac01
-imgui|https://github.com/ocornut/imgui/archive/refs/tags/v1.91.5.tar.gz|2aa2d169c569368439e5d5667e0796d09ca5cc6432965ce082e516937d7db254
+imgui|https://github.com/ocornut/imgui/archive/refs/tags/v1.91.5-docking.tar.gz|f66c5d1b28fed044bd8dffa3882b4d1b29b2dbd1167fabe3d9d2219081e81cd8
 implot|https://github.com/epezent/implot/archive/refs/tags/v0.16.tar.gz|961df327d8a756304d1b0a67316eebdb1111d13d559f0d3415114ec0eb30abd1
 Catch2|https://github.com/catchorg/Catch2/archive/refs/tags/v3.7.1.tar.gz|c991b247a1a0d7bb9c39aa35faf0fe9e19764213f28ffba3109388e62ee0269c

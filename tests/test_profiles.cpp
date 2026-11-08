@@ -161,3 +161,28 @@ TEST_CASE("a profile with a malformed adjust or monitor section is refused") {
   REQUIRE_FALSE(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":1,"name":"x","adjust":{"add":3}})")).empty());
   REQUIRE_FALSE(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":1,"name":"x","monitor":{"panels":[1]}})")).empty());
 }
+
+TEST_CASE("user profiles can be renamed and deleted; built-in ones can't") {
+  const fs::path folder = temp_folder("manage");
+  Tracker t;
+  t.settings().set("profiles.folder", folder.string());
+  t.save_profile("First", "");
+  t.rename_profile("First", "Second");
+  auto has = [&](const std::string& name) {
+    const auto list = t.profiles();
+    return std::any_of(list.begin(), list.end(), [&](const auto& p) { return p.name == name && !p.built_in; });
+  };
+  REQUIRE_FALSE(has("First"));
+  REQUIRE(has("Second"));
+  REQUIRE(t.current_profile() == "Second");
+  REQUIRE(t.load_profile("Second").empty());
+  t.save_profile("Third", "");
+  REQUIRE_THROWS_AS(t.rename_profile("Second", "Third"), CommandError);  // taken
+  REQUIRE_THROWS_AS(t.rename_profile("Second", built_in_profiles()[0]["name"].get<std::string>()), CommandError);
+  REQUIRE_THROWS_AS(t.delete_profile(built_in_profiles()[0]["name"].get<std::string>()), CommandError);
+  t.commands().invoke("profile.delete", {{"name", "Second"}});
+  REQUIRE_FALSE(has("Second"));
+  REQUIRE(has("Third"));
+  REQUIRE_THROWS_AS(t.delete_profile("Second"), CommandError);
+  remove_folder(folder);
+}

@@ -114,6 +114,10 @@ class Tracker {
   std::vector<std::string> load_profile(const std::string& name);
   /// Saves the current source, pipeline and settings as a user profile.
   std::string save_profile(const std::string& name, const std::string& description = {});
+  /// Deletes a user profile (built-in ones can't be).
+  void delete_profile(const std::string& name);
+  /// Renames a user profile (and its file).
+  void rename_profile(const std::string& name, const std::string& new_name);
   [[nodiscard]] std::string current_profile() const;
 
   // What the UI shows (UI-SPEC 8.3), from the current profile.

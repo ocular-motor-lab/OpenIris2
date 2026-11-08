@@ -356,7 +356,8 @@ class App {
     ImGui::PopStyleVar(2);
 
     if (show_details_) draw_details_window();
-    if (show_advanced_ && !idle()) draw_advanced_window();
+    if (show_advanced_) draw_advanced_window();
+    if (show_profiles_) draw_profiles_window();
     if (show_latency_) draw_latency_window();
     draw_toasts(ImVec2(origin.x + size.x, origin.y + size.y - status_h));
   }
@@ -396,6 +397,7 @@ class App {
   /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use.
   void force_preview(const std::string& kind) { forced_preview_ = kind; }
   void show_advanced() { show_advanced_ = true; }
+  void show_profiles() { show_profiles_ = true; }
   [[nodiscard]] std::string last_error() {
     std::lock_guard lock(error_mutex_);
     return error_;
@@ -725,36 +727,24 @@ class App {
 
   // ---- Setup (UI-SPEC 4) ----
 
+  /// The start screen (UI-SPEC 4): only the profile, then Start. Everything else (source, all
+  /// settings) is in the Advanced window; profiles are managed in their own window.
   void draw_setup() {
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float left_w = std::clamp(avail.x * 0.36f, 380.0f, 480.0f);
-    ImGui::BeginChild("##setup_left", ImVec2(left_w, 0));
-    draw_profile_card();
-    ImGui::Spacing();
-    draw_source_card();
-    ImGui::EndChild();
-    ImGui::SameLine(0, 16);
-    ImGui::BeginChild("##setup_right", ImVec2(0, 0));
-    ui::begin_card("allsettings", ImGui::GetContentRegionAvail().y);
-    ui::card_title("All settings");
-    ui::caption("Everything, including what can change only before tracking starts. While tracking, the subject "
-                "parameters are in Adjust, and this list is under Advanced settings.");
-    ImGui::Spacing();
-    draw_settings_list();
-    ui::end_card();
-    ImGui::EndChild();
-  }
-
-  void draw_profile_card() {
+    const float w = std::min(520.0f, avail.x - 40);
+    ImGui::SetCursorPos(ImVec2((avail.x - w) * 0.5f + ImGui::GetStyle().WindowPadding.x, avail.y * 0.22f));
+    ImGui::BeginChild("##start", ImVec2(w, 0), ImGuiChildFlags_AutoResizeY);
     ui::begin_card("profile");
-    ui::card_title("Profile");
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::TextUnformatted("Choose a profile");
+    ImGui::PopFont();
     ui::caption("A ready-made setup: source, pipeline, settings and Monitor panels.");
     ImGui::Spacing();
     const auto list = tracker_.profiles();
     const std::string current = tracker_.current_profile();
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::BeginDisabled(busy_);
-    if (ImGui::BeginCombo("##profiles", current.empty() ? "Choose a profile…" : current.c_str())) {
+    if (ImGui::BeginCombo("##profiles", current.empty() ? "Default setup (synthetic eyes)" : current.c_str())) {
       bool any_user = false;
       for (int pass = 0; pass < 2; ++pass) {
         for (const auto& p : list) {
@@ -776,21 +766,126 @@ class App {
       if (p.name == current && !p.description.empty()) ui::caption("%s", p.description.c_str());
     }
     ImGui::Spacing();
-    if (ui::icon_button("saveprof", Icon::None, "Save current setup as…", Tone::Neutral)) ImGui::OpenPopup("Save profile");
-    if (ImGui::BeginPopup("Save profile")) {
-      ImGui::TextUnformatted("Profile name");
-      ImGui::SetNextItemWidth(240);
-      if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-      const bool enter = ImGui::InputText("##pname", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
-      if (ui::icon_button("dosave", Icon::None, "Save", Tone::Primary, profile_name_[0] != 0) || (enter && profile_name_[0])) {
-        if (run("profile.save", {{"name", std::string(profile_name_)}})) notify(std::string("Profile saved: ") + profile_name_);
-        ImGui::CloseCurrentPopup();
+    ui::dot_text(busy_ ? col::kWarn : col::kTextFaint, "%s", busy_ ? busy_text().c_str() : ("Source: " + source_title(stats_.source)).c_str());
+    ImGui::Spacing();
+    ImGui::Spacing();
+    if (ui::icon_button("bigstart", Icon::Play, "Start", Tone::Primary, can_start(), 44, ImGui::GetContentRegionAvail().x)) {
+      run("tracking.start");
+    }
+    ImGui::Spacing();
+    const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    if (ui::icon_button("manage", Icon::None, "Manage profiles…", Tone::Neutral, true, 0, half)) show_profiles_ = true;
+    ImGui::SameLine();
+    if (ui::icon_button("advanced_idle", Icon::None, "Advanced…", Tone::Neutral, true, 0, half)) show_advanced_ = true;
+    if (ImGui::IsItemHovered()) ui::tooltip("Source, and every setting.");
+    ui::end_card();
+    ImGui::EndChild();
+  }
+
+  /// Profiles (UI-SPEC 4): load, save the current setup, rename, delete. Built-in profiles are
+  /// read-only.
+  void draw_profiles_window() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(560, 440), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + 100), ImGuiCond_FirstUseEver,
+                            ImVec2(0.5f, 0));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    if (ImGui::Begin("Profiles", &show_profiles_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+      const auto list = tracker_.profiles();
+      const std::string current = tracker_.current_profile();
+      if (selected_profile_.empty()) selected_profile_ = current;
+      const float buttons_h = ImGui::GetFrameHeightWithSpacing() * 2 + 12;
+      ImGui::BeginChild("##list", ImVec2(0, ImGui::GetContentRegionAvail().y - buttons_h), ImGuiChildFlags_FrameStyle);
+      for (int pass = 0; pass < 2; ++pass) {
+        ImGui::SeparatorText(pass == 0 ? "Built in" : "Yours");
+        bool any = false;
+        for (const auto& p : list) {
+          if (p.built_in != (pass == 0)) continue;
+          any = true;
+          std::string label = p.name + (p.name == current ? "   (loaded)" : "");
+          if (ImGui::Selectable(label.c_str(), p.name == selected_profile_)) selected_profile_ = p.name;
+          if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0) && idle()) {
+            in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+          }
+          if (!p.description.empty()) {
+            ImGui::Indent(12);
+            ui::caption("%s", p.description.c_str());
+            ImGui::Unindent(12);
+          }
+        }
+        if (!any) ui::caption(pass == 0 ? "None." : "None yet: save the current setup to make one.");
+      }
+      ImGui::EndChild();
+
+      bool built_in = false;
+      bool exists = false;
+      for (const auto& p : list) {
+        if (p.name == selected_profile_) {
+          exists = true;
+          built_in = p.built_in;
+        }
+      }
+      ImGui::Spacing();
+      if (ui::icon_button("load", Icon::Play, "Load", Tone::Primary, exists && idle() && !busy_, 0, 110)) {
+        in_background("Loading " + selected_profile_ + "…", [this, name = selected_profile_] { load_profile_ui(name); });
+      }
+      if (!idle() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("Stop tracking to load a profile.");
+      ImGui::SameLine();
+      if (ui::icon_button("saveas", Icon::None, "Save current as…", Tone::Neutral)) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s", current.empty() || built_in ? "My profile" : current.c_str());
+        ImGui::OpenPopup("Save as");
       }
       ImGui::SameLine();
-      if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
-      ImGui::EndPopup();
+      if (ui::icon_button("rename", Icon::None, "Rename…", Tone::Neutral, exists && !built_in)) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s", selected_profile_.c_str());
+        ImGui::OpenPopup("Rename");
+      }
+      ImGui::SameLine();
+      if (ui::icon_button("delete", Icon::None, "Delete…", Tone::Ghost, exists && !built_in)) ImGui::OpenPopup("Delete");
+      if (built_in && exists) ui::caption("Built-in profiles can't be changed: save a copy under a new name.");
+
+      auto name_popup = [&](const char* id, const char* action, const std::function<void(const std::string&)>& done) {
+        if (!ImGui::BeginPopup(id)) return;
+        ImGui::TextUnformatted("Profile name");
+        ImGui::SetNextItemWidth(260);
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
+        if (ui::icon_button("ok", Icon::None, action, Tone::Primary, profile_name_[0] != 0) || (enter && profile_name_[0])) {
+          done(profile_name_);
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+      };
+      name_popup("Save as", "Save", [&](const std::string& name) {
+        if (run("profile.save", {{"name", name}})) {
+          notify("Profile saved: " + name);
+          selected_profile_ = name;
+        }
+      });
+      name_popup("Rename", "Rename", [&](const std::string& name) {
+        if (run("profile.rename", {{"name", selected_profile_}, {"new_name", name}})) {
+          notify("Profile renamed: " + name);
+          selected_profile_ = name;
+        }
+      });
+      if (ImGui::BeginPopup("Delete")) {
+        ImGui::Text("Delete \"%s\"? Its file is removed.", selected_profile_.c_str());
+        if (ui::icon_button("yes", Icon::None, "Delete", Tone::Danger)) {
+          if (run("profile.delete", {{"name", selected_profile_}})) notify("Profile deleted: " + selected_profile_);
+          selected_profile_.clear();
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+      }
     }
-    ui::end_card();
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
   }
 
   void draw_source_card() {
@@ -910,6 +1005,7 @@ class App {
     ImGui::SetCursorPosY((h - ImGui::GetFrameHeight()) * 0.5f);
     if (ui::icon_button("tools", Icon::None, "Tools", Tone::Ghost, true, 0, 80)) ImGui::OpenPopup("##toolsmenu");
     if (ImGui::BeginPopup("##toolsmenu")) {
+      if (ImGui::MenuItem("Profiles…", nullptr, show_profiles_)) show_profiles_ = true;
       if (ImGui::MenuItem("Latency test…", nullptr, show_latency_)) show_latency_ = true;
       if (ImGui::IsItemHovered()) ui::tooltip("Closed-loop latency of the whole system (Anderson, Cooper & Otero-Millan, 2026).");
       ImGui::MenuItem("Camera calibration", "later", false, false);
@@ -1378,7 +1474,24 @@ class App {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
     if (ImGui::Begin("Advanced settings", &show_advanced_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
-      draw_settings_list();
+      // While idle, the source is chosen here too (UI-SPEC 4).
+      if (idle() && ImGui::BeginTabBar("##adv")) {
+        if (ImGui::BeginTabItem("Source")) {
+          ImGui::BeginChild("##src");
+          draw_source_card();
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Settings")) {
+          ImGui::BeginChild("##set");
+          draw_settings_list();
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+      } else {
+        draw_settings_list();
+      }
     }
     ImGui::End();
     ImGui::PopStyleVar();
@@ -2300,6 +2413,8 @@ class App {
   int webcam_index_ = 0;
   bool show_details_ = false;
   bool show_advanced_ = false;
+  bool show_profiles_ = false;
+  std::string selected_profile_;
   bool show_latency_ = false;
   bool show_left_ = true;
   bool show_right_ = true;
@@ -2344,6 +2459,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --view N      while tracking: 0 Adjust · Eyes, 1 Adjust · Cameras, 2 Monitor
 //   --preview K   in Eyes, show a parameter's preview on the right eye (threshold-below…)
 //   --advanced    open the Advanced settings window
+//   --profiles    open the Profiles window
 //   --screenshot  with --smoke: save the last frame drawn
 int main(int argc, char** argv) {
   double smoke = 0;
@@ -2354,6 +2470,7 @@ int main(int argc, char** argv) {
   int view = -1;
   std::string preview;
   bool advanced = false;
+  bool profiles_window = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--smoke" && i + 1 < argc) smoke = std::atof(argv[++i]);
@@ -2363,6 +2480,7 @@ int main(int argc, char** argv) {
     else if (a == "--view" && i + 1 < argc) view = std::atoi(argv[++i]);
     else if (a == "--preview" && i + 1 < argc) preview = argv[++i];
     else if (a == "--advanced") advanced = true;
+    else if (a == "--profiles") profiles_window = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
   }
   glfwSetErrorCallback(glfw_error);
@@ -2389,6 +2507,9 @@ int main(int argc, char** argv) {
   ImPlot::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
+  // Floating windows (Advanced settings, Profiles, Details, Tools) can be moved out of the main
+  // window, onto another screen (UI-SPEC 9).
+  io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 
   // Sharp text on every screen. macOS: windows are in points and the framebuffer in pixels, so
   // glyphs are rendered at the pixel ratio and shown at 1/ratio. Windows and Linux: the window is
@@ -2423,6 +2544,7 @@ int main(int argc, char** argv) {
     if (!profile.empty()) app.load_profile(profile);
     if (!preview.empty()) app.force_preview(preview);
     if (advanced) app.show_advanced();
+    if (profiles_window) app.show_profiles();
     const double t_start = oi::now();
     bool started = false;
     while (!glfwWindowShouldClose(window)) {
@@ -2454,6 +2576,12 @@ int main(int argc, char** argv) {
       glClearColor(bg.x, bg.y, bg.z, 1.0f);
       glClear(GL_COLOR_BUFFER_BIT);
       ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+      if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+        GLFWwindow* main_context = glfwGetCurrentContext();
+        ImGui::UpdatePlatformWindows();
+        ImGui::RenderPlatformWindowsDefault();
+        glfwMakeContextCurrent(main_context);
+      }
       if (!screenshot.empty() && glfwWindowShouldClose(window)) save_screenshot(screenshot, w, h);
       glfwSwapBuffers(window);
     }
