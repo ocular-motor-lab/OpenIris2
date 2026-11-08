@@ -206,3 +206,52 @@ TEST_CASE("a glint at the pupil's center doesn't hide the edge") {
   REQUIRE(m.quality > 0.9);
   REQUIRE(std::hypot(m.cx - t.centroid_x, m.cy - t.centroid_y) < 0.2);
 }
+
+namespace {
+GlintsMeasure measure_glints(const Rendered& r, int max_count = 2) {
+  Settings s;
+  auto stage = StageRegistry::instance().create("glints.blob");
+  REQUIRE(stage);
+  stage->declare_settings(s, "pipeline.glints.");
+  s.set("pipeline.glints.max_count", std::int64_t{max_count});
+  EyeImage img{r.frame.get(), Eye::Left, {}};
+  EyeResult res;
+  res.pupil_approx = approximate_pupil(img, PupilParams{});
+  stage->process(img, *s.snapshot(), res);
+  return res.glints;
+}
+}  // namespace
+
+TEST_CASE("glints are found where the synthetic glint is, to a fraction of a pixel") {
+  register_builtin_stages();
+  SyntheticParams p;
+  p.glint = true;
+  Rendered r;
+  for (double noise : {0.0, 2.0}) {
+    p.noise = noise;
+    double worst = 0;
+    for (double t = 0; t < 5.0; t += 0.0731) {
+      render(r, p, t);
+      const auto g = measure_glints(r);
+      REQUIRE(g.count == 1);
+      worst = std::max(worst, std::hypot(g.items[0].x - r.truth.glint_x, g.items[0].y - r.truth.glint_y));
+      REQUIRE(g.items[0].size > 1.0);
+    }
+    INFO("noise " << noise << ": worst glint error " << worst << " px");
+    // A saturated glint is only a few pixels across and its edges depend on what's behind it
+    // (pupil or iris), which limits any centroid to about 0.2 px.
+    REQUIRE(worst < (noise == 0 ? 0.25 : 0.3));
+  }
+}
+
+TEST_CASE("no glint, no glints; and max_count 0 keeps none") {
+  register_builtin_stages();
+  SyntheticParams p;
+  p.glint = false;
+  Rendered r;
+  render(r, p, 1.0);
+  REQUIRE(measure_glints(r).count == 0);
+  p.glint = true;
+  render(r, p, 1.0);
+  REQUIRE(measure_glints(r, 0).count == 0);
+}

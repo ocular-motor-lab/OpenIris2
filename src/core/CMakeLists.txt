@@ -7,6 +7,7 @@ add_library(openiris_core STATIC
   src/profiles.cpp
   src/recording.cpp
   src/settings.cpp
+  src/stages_glints.cpp
   src/stages_pupil.cpp
   src/state.cpp
   src/synthetic.cpp

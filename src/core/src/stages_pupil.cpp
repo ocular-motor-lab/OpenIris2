@@ -459,6 +459,7 @@ void register_builtin_stages() {
          [] { return std::make_unique<PupilApproxStage>(); }});
   r.add({"pupil.centroid", Slot::Pupil, "Soft-threshold area centroid and radial shape.",
          [] { return std::make_unique<PupilCentroidStage>(); }});
+  register_glint_stages();
 }
 
 }  // namespace oi

@@ -164,7 +164,7 @@ class Tracker {
   CommandRegistry commands_{states_};
   FrameSourcePtr source_;
   Json source_spec_ = Json{{"type", "synthetic"}};  // how the source was chosen, for profiles
-  Json pipeline_config_ = Json{{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}};
+  Json pipeline_config_ = Json{{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}};
   std::string current_profile_;
   mutable std::mutex profile_mutex_;
   Pacing pacing_ = Pacing::RealTime;

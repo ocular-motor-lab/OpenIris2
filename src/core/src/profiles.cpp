@@ -11,7 +11,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"name", "Synthetic eyes, 1000 Hz"},
           {"description", "Two synthetic cameras with exact ground truth, at the headline rate."},
           {"source", {{"type", "synthetic"}}},
-          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
           {"settings", {{"source.synthetic.frame_rate", 1000.0}, {"source.synthetic.noise", 2.0}}},
       },
       {
@@ -19,7 +19,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"name", "Synthetic eyes, 250 Hz, noisy"},
           {"description", "A lower rate with strong sensor noise and large eye movements: a harder case."},
           {"source", {{"type", "synthetic"}}},
-          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
           {"settings",
            {{"source.synthetic.frame_rate", 250.0}, {"source.synthetic.noise", 8.0}, {"source.synthetic.motion", 2.0}}},
       },

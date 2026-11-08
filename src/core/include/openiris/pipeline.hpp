@@ -68,6 +68,7 @@ class StageRegistry {
 
 /// Registers the built-in stages (called once by the engine).
 void register_builtin_stages();
+void register_glint_stages();
 
 class Pipeline {
  public:

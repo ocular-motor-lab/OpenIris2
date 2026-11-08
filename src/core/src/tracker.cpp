@@ -826,7 +826,7 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   // Build what can fail first, so a bad profile leaves the current setup untouched.
   const Json spec = profile.value("source", Json{{"type", "synthetic"}});
   FrameSourcePtr source = make_source(spec);
-  Json pipeline = profile.value("pipeline", Json{{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}});
+  Json pipeline = profile.value("pipeline", Json{{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}});
   for (const auto& [slot, stage] : pipeline.items()) {
     if (!StageRegistry::instance().create(stage.get<std::string>())) throw CommandError("unknown stage \"" + stage.get<std::string>() + "\"");
   }

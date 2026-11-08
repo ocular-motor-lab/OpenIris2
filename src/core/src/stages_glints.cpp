@@ -1,0 +1,172 @@
+// Glint detection (spec 10.3), slot 3: bright reflections near the pupil.
+//
+// 1. Search a window around the approximate pupil (or the whole eye region without one).
+// 2. Find connected regions of pixels at least as bright as the glint threshold.
+// 3. Keep regions of plausible size, measure each one's center weighted by brightness above the
+//    local background (sub-pixel), and its size (equivalent diameter of the bright region).
+// 4. Keep the ones closest to the pupil, up to the maximum count.
+//
+// Labels (source, purkinje) stay unknown here: assigning them needs the illuminator geometry.
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <vector>
+
+#include "openiris/pipeline.hpp"
+#include "openiris/pupil.hpp"
+
+namespace oi {
+
+namespace {
+
+struct Blob {
+  double x = 0;
+  double y = 0;
+  double size = 0;
+  double distance = 0;
+};
+
+class GlintBlobStage : public Stage {
+ public:
+  [[nodiscard]] Slot slot() const override { return Slot::Glints; }
+  [[nodiscard]] std::string name() const override { return "glints.blob"; }
+
+  void declare_settings(Settings& s, const std::string&) override {
+    threshold_ = Param<double>{s.declare_double("pipeline.glints.threshold", 230, 1, 255, "gray level",
+                                                "Pixels at least this bright can be glints.")};
+    min_area_ = Param<double>{s.declare_double("pipeline.glints.min_area", 2, 1, 1000, "px²",
+                                               "Smallest bright region accepted as a glint.")};
+    max_area_ = Param<double>{s.declare_double("pipeline.glints.max_area", 300, 1, 10000, "px²",
+                                               "Largest bright region accepted as a glint.")};
+    max_count_ = Param<int>{s.declare_int("pipeline.glints.max_count", 2, 0, kMaxGlints, "",
+                                          "How many glints to keep (the closest to the pupil).")};
+    search_ = Param<double>{s.declare_double("pipeline.glints.search_radius", 2.5, 0.5, 10, "pupil radii",
+                                             "Search within this many pupil radii of the pupil.")};
+  }
+
+  void process(const EyeImage& image, const SettingsSnapshot& s, EyeResult& r) override {
+    GlintsMeasure out;
+    const double threshold = s.get(threshold_);
+    const double min_area = s.get(min_area_);
+    const double max_area = s.get(max_area_);
+    const int max_count = s.get(max_count_);
+    const Rect region = eye_region(image);
+
+    // Search window.
+    Rect w = region;
+    double cx = region.x + region.width / 2.0;
+    double cy = region.y + region.height / 2.0;
+    if (r.pupil_approx.good()) {
+      cx = r.pupil_approx.cx;
+      cy = r.pupil_approx.cy;
+      const double radius = std::max(5.0, r.pupil_approx.diameter / 2.0) * s.get(search_);
+      const int x0 = std::max(region.x, static_cast<int>(cx - radius));
+      const int y0 = std::max(region.y, static_cast<int>(cy - radius));
+      const int x1 = std::min(region.x + region.width, static_cast<int>(cx + radius) + 1);
+      const int y1 = std::min(region.y + region.height, static_cast<int>(cy + radius) + 1);
+      w = Rect{x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
+    }
+    if (w.empty() || max_count == 0) {
+      out.status = Status::Good;
+      r.glints = out;
+      return;
+    }
+
+    // Connected bright regions (4-connected), by flood fill over the window.
+    const auto W = static_cast<std::size_t>(w.width);
+    const auto H = static_cast<std::size_t>(w.height);
+    labels_.assign(W * H, 0);
+    std::vector<Blob> blobs;
+    int next_label = 0;
+    for (int y = 0; y < w.height; ++y) {
+      for (int x = 0; x < w.width; ++x) {
+        const std::size_t i = static_cast<std::size_t>(y) * W + static_cast<std::size_t>(x);
+        if (labels_[i] || image.at(w.x + x, w.y + y) < threshold) continue;
+        ++next_label;
+        stack_.clear();
+        stack_.push_back({x, y});
+        labels_[i] = next_label;
+        int area = 0;
+        int min_x = x, max_x = x, min_y = y, max_y = y;
+        while (!stack_.empty()) {
+          const auto [px, py] = stack_.back();
+          stack_.pop_back();
+          ++area;
+          min_x = std::min(min_x, px);
+          max_x = std::max(max_x, px);
+          min_y = std::min(min_y, py);
+          max_y = std::max(max_y, py);
+          constexpr int dx[4] = {1, -1, 0, 0};
+          constexpr int dy[4] = {0, 0, 1, -1};
+          for (int k = 0; k < 4; ++k) {
+            const int nx = px + dx[k];
+            const int ny = py + dy[k];
+            if (nx < 0 || ny < 0 || nx >= w.width || ny >= w.height) continue;
+            const std::size_t j = static_cast<std::size_t>(ny) * W + static_cast<std::size_t>(nx);
+            if (labels_[j] || image.at(w.x + nx, w.y + ny) < threshold) continue;
+            labels_[j] = next_label;
+            stack_.push_back({nx, ny});
+          }
+        }
+        if (area < min_area || area > max_area) continue;
+
+        // Sub-pixel center: brightness above a level just below the threshold, over the region
+        // plus a margin. Only the glint's bright core counts: where the glint fades into its
+        // surroundings, the background shows through, and a glint straddling the pupil's edge
+        // (dark on one side, iris on the other) would be pulled toward the brighter side.
+        const int margin = 2;
+        const int bx0 = std::max(0, min_x - margin);
+        const int by0 = std::max(0, min_y - margin);
+        const int bx1 = std::min(w.width - 1, max_x + margin);
+        const int by1 = std::min(w.height - 1, max_y + margin);
+        const double floor_level = threshold - 30.0;
+        double sw = 0, sx = 0, sy = 0;
+        for (int yy = by0; yy <= by1; ++yy) {
+          for (int xx = bx0; xx <= bx1; ++xx) {
+            const double v = image.at(w.x + xx, w.y + yy) - floor_level;
+            if (v <= 0) continue;
+            sw += v;
+            sx += v * (w.x + xx);
+            sy += v * (w.y + yy);
+          }
+        }
+        if (sw <= 0) continue;
+        Blob b;
+        b.x = sx / sw;
+        b.y = sy / sw;
+        b.size = 2.0 * std::sqrt(area / std::numbers::pi);
+        b.distance = std::hypot(b.x - cx, b.y - cy);
+        blobs.push_back(b);
+      }
+    }
+    std::sort(blobs.begin(), blobs.end(), [](const Blob& a, const Blob& b) { return a.distance < b.distance; });
+    out.count = std::min(static_cast<int>(blobs.size()), max_count);
+    for (int k = 0; k < out.count; ++k) {
+      auto& g = out.items[static_cast<std::size_t>(k)];
+      g.x = blobs[static_cast<std::size_t>(k)].x;
+      g.y = blobs[static_cast<std::size_t>(k)].y;
+      g.size = blobs[static_cast<std::size_t>(k)].size;
+    }
+    out.status = Status::Good;
+    r.glints = out;
+  }
+
+ private:
+  Param<double> threshold_;
+  Param<double> min_area_;
+  Param<double> max_area_;
+  Param<int> max_count_;
+  Param<double> search_;
+  // Reused between frames (one stage per eye): no allocation per frame once warmed up.
+  std::vector<int> labels_;
+  std::vector<std::pair<int, int>> stack_;
+};
+
+}  // namespace
+
+void register_glint_stages() {
+  StageRegistry::instance().add({"glints.blob", Slot::Glints, "Bright blobs near the pupil, sub-pixel centers.",
+                                 [] { return std::make_unique<GlintBlobStage>(); }});
+}
+
+}  // namespace oi
