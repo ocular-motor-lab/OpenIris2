@@ -1,0 +1,170 @@
+// The engine (spec 7): frame source → frame pool → pairing → live path and recording path.
+//
+// Threads (spec 7.3):
+//   one per camera   grab frames into the pool                       highest priority
+//   pairing          group frames by frame number into FrameSets     high
+//   live             run both eyes' pipelines (in parallel), publish  highest
+//   recorder         write frames and data (see recording.hpp)        high / normal
+//
+// The live path takes the newest FrameSet (a stale one is skipped and counted); the recording
+// path gets every FrameSet. Everything else (UI, traces, recording of samples) reads the published
+// sample afterwards. All actions are commands (spec 14.1).
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "openiris/commands.hpp"
+#include "openiris/frame.hpp"
+#include "openiris/pipeline.hpp"
+#include "openiris/queue.hpp"
+#include "openiris/recording.hpp"
+#include "openiris/sample.hpp"
+#include "openiris/settings.hpp"
+#include "openiris/source.hpp"
+#include "openiris/state.hpp"
+
+namespace oi {
+
+struct LatencyStats {
+  std::size_t count = 0;
+  double median = kNaN;  ///< seconds
+  double p99 = kNaN;
+  double p999 = kNaN;
+  double max = kNaN;
+};
+
+struct TrackerStats {
+  State state = State::Idle;
+  std::string source;
+  std::vector<std::uint64_t> grabbed;      ///< Frames per camera.
+  std::vector<std::uint64_t> camera_gaps;  ///< Missing frame numbers per camera (camera drops).
+  std::uint64_t pool_exhausted = 0;        ///< Grabs skipped because no frame was free.
+  std::uint64_t framesets = 0;
+  std::uint64_t unpaired = 0;              ///< Frames without a partner from the other camera.
+  std::uint64_t live_processed = 0;
+  std::uint64_t live_skipped = 0;          ///< Replaced before the live path got to them.
+  double frameset_rate = 0.0;              ///< Hz, last second.
+  double live_rate = 0.0;                  ///< Hz, last second.
+  LatencyStats latency;                    ///< Arrival → published, last 10 000 samples.
+  double process_time_median = kNaN;       ///< Pipeline time per FrameSet, seconds.
+  std::size_t pool_in_use = 0;
+  std::size_t pool_capacity = 0;
+  bool recording = false;
+  std::string recording_folder;
+  RecorderStats recorder;
+  bool seekable = false;
+  bool paused = false;
+  std::int64_t position = 0;
+  std::int64_t frame_count = 0;
+  std::string error;
+};
+
+class Tracker {
+ public:
+  Tracker();
+  ~Tracker();
+  Tracker(const Tracker&) = delete;
+  Tracker& operator=(const Tracker&) = delete;
+
+  Settings& settings() { return settings_; }
+  StateMachine& states() { return states_; }
+  CommandRegistry& commands() { return commands_; }
+  [[nodiscard]] State state() const { return states_.state(); }
+
+  /// Replaces the frame source (only while idle). Declares its settings.
+  void use_source(FrameSourcePtr source);
+  [[nodiscard]] FrameSource* source() { return source_.get(); }
+
+  void start(Pacing pacing = Pacing::RealTime);
+  void stop();
+  /// Starts recording into <recording.folder>/<name>_<date-time>/. Returns the folder.
+  std::string start_recording(const std::string& name = {});
+  void stop_recording();
+
+  void add_event(const std::string& source, const std::string& message);
+
+  [[nodiscard]] std::optional<Sample> latest_sample() const;
+  /// Published samples with arrival time after `since` (kept for about 10 s).
+  [[nodiscard]] std::vector<Sample> samples_since(double since) const;
+  /// The newest frames, for display.
+  [[nodiscard]] std::vector<FrameRef> latest_frames() const;
+  [[nodiscard]] std::vector<Event> recent_events() const;
+  [[nodiscard]] TrackerStats stats() const;
+  [[nodiscard]] Json stats_json() const;
+
+  /// Called on the live thread for every published sample (tests, benchmarks). Keep it fast.
+  void on_sample(std::function<void(const Sample&)> callback);
+
+ private:
+  void register_commands();
+  void build_pipelines();
+  void camera_loop(int camera);
+  void pairing_loop();
+  void live_loop();
+  void helper_loop();
+  void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, EyeResult& out);
+  void publish(Sample&& sample);
+  void fail(const std::string& message);
+  void join_threads();
+
+  Settings settings_;
+  StateMachine states_;
+  CommandRegistry commands_{states_};
+  FrameSourcePtr source_;
+  Pacing pacing_ = Pacing::RealTime;
+  std::unique_ptr<FramePool> pool_;
+  std::array<std::unique_ptr<Pipeline>, kEyeCount> pipelines_;
+
+  // Threads and queues.
+  std::vector<std::thread> camera_threads_;
+  std::thread pairing_thread_;
+  std::thread live_thread_;
+  std::thread helper_thread_;
+  std::unique_ptr<BoundedQueue<FrameRef>> ingest_;
+  std::unique_ptr<Mailbox<FrameSet>> live_mailbox_;      // real time
+  std::unique_ptr<BoundedQueue<FrameSet>> live_queue_;   // offline
+  std::atomic<bool> running_{false};
+
+  // Helper thread for the second eye.
+  std::atomic<std::uint64_t> helper_job_{0};
+  std::atomic<std::uint64_t> helper_done_{0};
+  std::atomic<bool> helper_quit_{false};
+  const FrameSet* helper_set_ = nullptr;
+  const SettingsSnapshot* helper_settings_ = nullptr;
+  EyeResult helper_result_;
+
+  // Counters.
+  std::array<std::atomic<std::uint64_t>, kMaxCameras> grabbed_{};
+  std::array<std::atomic<std::uint64_t>, kMaxCameras> gaps_{};
+  std::atomic<std::uint64_t> pool_exhausted_{0};
+  std::atomic<std::uint64_t> framesets_{0};
+  std::atomic<std::uint64_t> unpaired_{0};
+  std::atomic<std::uint64_t> live_processed_{0};
+  std::atomic<std::uint64_t> live_skipped_{0};
+  std::atomic<std::uint64_t> last_frame_number_{0};
+
+  // Published data.
+  mutable std::mutex data_mutex_;
+  std::optional<Sample> latest_;
+  std::deque<Sample> history_;
+  std::deque<double> latencies_;
+  std::deque<double> process_times_;
+  std::vector<FrameRef> latest_frames_;
+  std::deque<Event> events_;
+  std::vector<std::function<void(const Sample&)>> callbacks_;
+
+  // Recording.
+  mutable std::mutex recorder_mutex_;
+  std::shared_ptr<Recorder> recorder_;
+};
+
+}  // namespace oi

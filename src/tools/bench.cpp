@@ -1,0 +1,126 @@
+// openiris2-bench: measures the performance targets (spec 6) with synthetic eyes.
+//
+//   openiris2-bench [--seconds 10] [--rate 1000] [--record FOLDER] [--noise 2] [--width 320] [--height 240]
+//
+// Prints frames, drops, live skips, latency percentiles (arrival → published) and the pupil
+// error against the synthetic ground truth.
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "openiris/clock.hpp"
+#include "openiris/synthetic.hpp"
+#include "openiris/tracker.hpp"
+
+int main(int argc, char** argv) {
+  double seconds = 10;
+  double rate = 1000;
+  double noise = 2;
+  int width = 320;
+  int height = 240;
+  std::string record;
+  for (int i = 1; i < argc; ++i) {
+    auto next = [&]() -> const char* {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "missing value for %s\n", argv[i]);
+        std::exit(2);
+      }
+      return argv[++i];
+    };
+    if (!std::strcmp(argv[i], "--seconds")) seconds = std::atof(next());
+    else if (!std::strcmp(argv[i], "--rate")) rate = std::atof(next());
+    else if (!std::strcmp(argv[i], "--noise")) noise = std::atof(next());
+    else if (!std::strcmp(argv[i], "--width")) width = std::atoi(next());
+    else if (!std::strcmp(argv[i], "--height")) height = std::atoi(next());
+    else if (!std::strcmp(argv[i], "--record")) record = next();
+    else {
+      std::fprintf(stderr, "usage: %s [--seconds S] [--rate HZ] [--noise SD] [--width W] [--height H] [--record FOLDER]\n", argv[0]);
+      return 2;
+    }
+  }
+
+  oi::SyntheticParams params;
+  params.frame_rate = rate;
+  params.noise = noise;
+  params.width = width;
+  params.height = height;
+
+  oi::Tracker tracker;
+  tracker.use_source(std::make_unique<oi::SyntheticEyeSource>(params));
+  tracker.settings().set("source.synthetic.frame_rate", rate);
+  tracker.settings().set("source.synthetic.noise", noise);
+  if (!record.empty()) tracker.settings().set("recording.folder", record);
+
+  // Pupil error against the ground truth, accumulated on the live thread.
+  std::mutex m;
+  double sum_err = 0;
+  double max_err = 0;
+  std::size_t n_err = 0;
+  std::size_t not_good = 0;
+  tracker.on_sample([&](const oi::Sample& s) {
+    std::lock_guard lock(m);
+    for (oi::Eye e : oi::kEyes) {
+      const auto& r = s.eye(e);
+      if (!r.tracked) continue;
+      if (!r.pupil.good()) {
+        ++not_good;
+        continue;
+      }
+      const auto truth = oi::synthetic_truth(e, r.hw_timestamp, params);
+      const double err = std::hypot(r.pupil.cx - truth.centroid_x, r.pupil.cy - truth.centroid_y);
+      sum_err += err;
+      max_err = std::max(max_err, err);
+      ++n_err;
+    }
+  });
+
+  std::printf("OpenIris 2 benchmark: 2 synthetic cameras, %dx%d, %.0f Hz, %.0f s%s\n", width, height, rate, seconds,
+              record.empty() ? "" : ", recording");
+  tracker.start(oi::Pacing::RealTime);
+  if (!record.empty()) {
+    const std::string folder = tracker.start_recording("bench");
+    std::printf("recording to %s\n", folder.c_str());
+  }
+  // Skip the first half second: startup isn't steady state.
+  std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+  const oi::TrackerStats st = tracker.stats();
+  tracker.stop();
+
+  std::uint64_t grabbed = 0;
+  std::uint64_t gaps = 0;
+  for (auto g : st.grabbed) grabbed += g;
+  for (auto g : st.camera_gaps) gaps += g;
+  std::printf("\nframes grabbed      %llu (both cameras)\n", static_cast<unsigned long long>(grabbed));
+  std::printf("camera gaps         %llu\n", static_cast<unsigned long long>(gaps));
+  std::printf("pool exhausted      %llu\n", static_cast<unsigned long long>(st.pool_exhausted));
+  std::printf("frame sets          %llu  (unpaired frames %llu)\n", static_cast<unsigned long long>(st.framesets),
+              static_cast<unsigned long long>(st.unpaired));
+  std::printf("live processed      %llu  skipped %llu (%.2f%%)\n", static_cast<unsigned long long>(st.live_processed),
+              static_cast<unsigned long long>(st.live_skipped),
+              st.framesets ? 100.0 * static_cast<double>(st.live_skipped) / static_cast<double>(st.framesets) : 0.0);
+  std::printf("live rate           %.0f Hz\n", st.live_rate);
+  std::printf("pipeline time       %.3f ms median (both eyes, in parallel)\n", st.process_time_median * 1000);
+  std::printf("latency             median %.3f ms, p99 %.3f ms, p99.9 %.3f ms, max %.3f ms  (last %zu samples)\n",
+              st.latency.median * 1000, st.latency.p99 * 1000, st.latency.p999 * 1000, st.latency.max * 1000,
+              st.latency.count);
+  if (st.recording) {
+    std::printf("recorded            %llu frame sets, dropped by recording %llu, queue peak %zu of %zu\n",
+                static_cast<unsigned long long>(st.recorder.framesets_written),
+                static_cast<unsigned long long>(st.recorder.framesets_dropped), st.recorder.queue_peak,
+                st.recorder.queue_capacity);
+  }
+  {
+    std::lock_guard lock(m);
+    std::printf("pupil error         mean %.3f px, max %.3f px over %zu eye samples (%zu not good)\n",
+                n_err ? sum_err / static_cast<double>(n_err) : 0.0, max_err, n_err, not_good);
+  }
+  const bool target = st.latency.p999 < 0.002;
+  std::printf("\ntarget (< 2 ms at p99.9): %s\n", target ? "met" : "NOT met");
+  return 0;
+}

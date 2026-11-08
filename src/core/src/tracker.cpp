@@ -1,0 +1,724 @@
+#include "openiris/tracker.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+
+#include "openiris/clock.hpp"
+#if defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+#endif
+#include "openiris/synthetic.hpp"
+#include "openiris/video_source.hpp"
+
+namespace oi {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr double kHistorySeconds = 10.0;
+constexpr std::size_t kLatencyWindow = 10000;
+constexpr std::size_t kEventMemory = 500;
+
+std::string default_data_folder() {
+  const char* home = std::getenv("HOME");
+#if defined(_WIN32)
+  if (!home) home = std::getenv("USERPROFILE");
+#endif
+  return (fs::path(home ? home : ".") / "Documents" / "OpenIris2").string();
+}
+
+std::string timestamp_for_folder() {
+  const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+  std::tm tm{};
+#if defined(_WIN32)
+  localtime_s(&tm, &t);
+#else
+  localtime_r(&t, &tm);
+#endif
+  std::ostringstream s;
+  s << std::put_time(&tm, "%Y%m%d-%H%M%S");
+  return s.str();
+}
+
+inline void spin_pause() {
+#if defined(__aarch64__)
+  __asm__ __volatile__("yield");
+#elif defined(__x86_64__) || defined(_M_X64)
+  _mm_pause();
+#endif
+}
+
+double percentile(std::vector<double>& v, double p) {
+  if (v.empty()) return kNaN;
+  const auto k = static_cast<std::size_t>(std::min<double>(static_cast<double>(v.size() - 1), p * static_cast<double>(v.size() - 1) + 0.5));
+  std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(k), v.end());
+  return v[k];
+}
+
+}  // namespace
+
+Tracker::Tracker() {
+  register_builtin_stages();
+
+  settings_.declare_double("engine.pool_seconds", 1.0, 0.1, 10.0, "s",
+                           "Frames kept in memory, in seconds of all cameras: absorbs disk hiccups while recording.",
+                           false);
+  settings_.declare_text("recording.folder", default_data_folder(), "Where sessions are saved.");
+  settings_.declare_text("recording.session_name", "session", "Name of the next session (a date and time is added).");
+  settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
+  settings_.declare_bool("recording.shapes", true, "Record the pupil radial shapes.");
+  settings_.declare_int("recording.compression_level", 1, 1, 19, "", "zstd level for raw frames (1 is fastest).");
+
+  settings_.set_static_gate([this] {
+    const State s = states_.state();
+    return s == State::Idle || s == State::Error;
+  });
+  settings_.set_event_sink([this](const std::string& m) { add_event("settings", m); });
+  commands_.set_logger([this](const std::string& name, const Json& params) {
+    if (name.rfind("settings.", 0) == 0 || name == "status" || name.rfind("playback.", 0) == 0) return;
+    add_event("command", params.empty() ? name : name + " " + params.dump());
+  });
+
+  build_pipelines();
+  use_source(std::make_unique<SyntheticEyeSource>());
+  register_commands();
+}
+
+Tracker::~Tracker() {
+  stop();
+  {
+    std::lock_guard lock(data_mutex_);
+    latest_frames_.clear();
+    latest_.reset();
+    history_.clear();
+  }
+}
+
+void Tracker::build_pipelines() {
+  for (Eye e : kEyes) {
+    auto p = std::make_unique<Pipeline>(e);
+    p->set(StageRegistry::instance().create("pupil.centroid.approx"));
+    p->set(StageRegistry::instance().create("pupil.centroid"));
+    p->declare_settings(settings_);
+    pipelines_[static_cast<std::size_t>(index(e))] = std::move(p);
+  }
+}
+
+void Tracker::use_source(FrameSourcePtr source) {
+  const State s = states_.state();
+  if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the source");
+  if (!source) throw CommandError("no source");
+  source->declare_settings(settings_);
+  {
+    std::lock_guard lock(data_mutex_);
+    latest_frames_.clear();
+    latest_.reset();
+    history_.clear();
+  }
+  source_ = std::move(source);
+}
+
+void Tracker::fail(const std::string& message) {
+  states_.fail(message);
+  add_event("core", "error: " + message);
+  running_ = false;
+  if (source_) source_->stop();
+  if (ingest_) ingest_->close();
+  if (live_mailbox_) live_mailbox_->close();
+  if (live_queue_) live_queue_->close();
+}
+
+void Tracker::start(Pacing pacing) {
+  if (!states_.transition(State::Starting)) {
+    throw CommandError(std::string("can't start tracking while ") + to_string(states_.state()));
+  }
+  try {
+    pacing_ = pacing;
+    const auto cams = source_->cameras();
+    if (cams.empty()) throw std::runtime_error("the source has no cameras");
+    if (static_cast<int>(cams.size()) > kMaxCameras) throw std::runtime_error("too many cameras");
+
+    // Pool: enough frames for engine.pool_seconds of all cameras, within 1 GB.
+    int max_w = 1;
+    int max_h = 1;
+    double rate = 0;
+    for (const auto& c : cams) {
+      max_w = std::max(max_w, c.width);
+      max_h = std::max(max_h, c.height);
+      rate += c.frame_rate;
+    }
+    const auto snap = settings_.snapshot();
+    const double seconds = std::get<double>(snap->value(settings_.index_of("engine.pool_seconds")));
+    const std::size_t frame_bytes = static_cast<std::size_t>(max_w) * static_cast<std::size_t>(max_h);
+    std::size_t count = std::max<std::size_t>(64, static_cast<std::size_t>(rate * seconds));
+    count = std::min<std::size_t>(count, std::max<std::size_t>(64, (std::size_t{1} << 30) / frame_bytes));
+    {
+      std::lock_guard lock(data_mutex_);
+      latest_frames_.clear();
+      latest_.reset();
+      history_.clear();
+      latencies_.clear();
+      process_times_.clear();
+    }
+    pool_ = std::make_unique<FramePool>(count, max_w, max_h);
+
+    build_pipelines();  // fresh stage state for this run
+    for (auto& g : grabbed_) g = 0;
+    for (auto& g : gaps_) g = 0;
+    pool_exhausted_ = framesets_ = unpaired_ = live_processed_ = live_skipped_ = 0;
+
+    ingest_ = std::make_unique<BoundedQueue<FrameRef>>(count);
+    live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
+    live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
+    helper_quit_ = false;
+    helper_job_ = 0;
+    helper_done_ = 0;
+    running_ = true;
+
+    source_->start(pacing);
+    helper_thread_ = std::thread([this] { helper_loop(); });
+    live_thread_ = std::thread([this] { live_loop(); });
+    pairing_thread_ = std::thread([this] { pairing_loop(); });
+    for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
+      camera_threads_.emplace_back([this, c] { camera_loop(c); });
+    }
+    states_.transition(State::Tracking);
+    add_event("core", "tracking started (" + source_->name() + ")");
+  } catch (const std::exception& e) {
+    fail(e.what());
+    join_threads();
+    states_.transition(State::Stopping);
+    states_.transition(State::Idle);
+    throw CommandError(std::string("can't start tracking: ") + e.what());
+  }
+}
+
+void Tracker::join_threads() {
+  running_ = false;
+  if (source_) source_->stop();
+  if (ingest_) ingest_->close();
+  for (auto& t : camera_threads_) {
+    if (t.joinable()) t.join();
+  }
+  camera_threads_.clear();
+  if (pairing_thread_.joinable()) pairing_thread_.join();
+  if (live_mailbox_) live_mailbox_->close();
+  if (live_queue_) live_queue_->close();
+  if (live_thread_.joinable()) live_thread_.join();
+  helper_quit_ = true;
+  helper_job_.fetch_add(1);
+  helper_job_.notify_all();
+  if (helper_thread_.joinable()) helper_thread_.join();
+  if (ingest_) ingest_->clear();
+  if (live_queue_) live_queue_->clear();
+}
+
+void Tracker::stop() {
+  const State s = states_.state();
+  if (s == State::Idle) return;
+  if (s == State::Recording) stop_recording();
+  states_.transition(State::Stopping);
+  join_threads();
+  states_.transition(State::Idle);
+  add_event("core", "tracking stopped");
+}
+
+std::string Tracker::start_recording(const std::string& name_arg) {
+  if (states_.state() != State::Tracking) throw CommandError("start tracking before recording");
+  const auto snap = settings_.snapshot();
+  auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
+  auto flag = [&](const char* path) { return std::get<bool>(snap->value(settings_.index_of(path))); };
+  RecorderConfig cfg;
+  cfg.name = name_arg.empty() ? text("recording.session_name") : name_arg;
+  if (cfg.name.empty()) cfg.name = "session";
+  cfg.folder = fs::path(text("recording.folder")) / (cfg.name + "_" + timestamp_for_folder());
+  cfg.raw_video = flag("recording.raw_video");
+  cfg.shapes = flag("recording.shapes");
+  cfg.compression_level = static_cast<int>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.compression_level"))));
+  cfg.queue_frames = pool_ ? pool_->capacity() : 4000;
+
+  Json extra = {{"pacing", pacing_ == Pacing::RealTime ? "real_time" : "as_fast_as_possible"}};
+  auto recorder = std::make_shared<Recorder>(cfg, *source_, settings_.to_json(), extra);
+  {
+    std::lock_guard lock(recorder_mutex_);
+    recorder_ = recorder;
+  }
+  settings_.set_logging(true);
+  states_.transition(State::Recording);
+  add_event("core", "recording started: " + cfg.folder.string());
+  return cfg.folder.string();
+}
+
+void Tracker::stop_recording() {
+  std::shared_ptr<Recorder> recorder;
+  {
+    std::lock_guard lock(recorder_mutex_);
+    recorder = recorder_;
+  }
+  if (!recorder) return;
+  add_event("core", "recording stopped");
+  {
+    std::lock_guard lock(recorder_mutex_);
+    recorder_.reset();
+  }
+  settings_.set_logging(false);
+  if (states_.state() == State::Recording) states_.transition(State::Tracking);
+  recorder->close();  // flushes the queues; the threads above no longer push to it
+}
+
+void Tracker::add_event(const std::string& source, const std::string& message) {
+  Event e{now(), last_frame_number_.load(), source, message};
+  std::shared_ptr<Recorder> rec;
+  {
+    std::lock_guard lock(recorder_mutex_);
+    rec = recorder_;
+  }
+  if (rec) rec->push(e);
+  std::lock_guard lock(data_mutex_);
+  events_.push_back(std::move(e));
+  while (events_.size() > kEventMemory) events_.pop_front();
+}
+
+void Tracker::camera_loop(int camera) {
+  configure_current_thread("oi-camera-" + std::to_string(camera), ThreadPriority::Highest);
+  std::uint64_t last_number = 0;
+  bool have_last = false;
+  try {
+    while (running_) {
+      FrameRef f = pool_->acquire();
+      if (!f) {
+        // No free frame: in real time the camera's frame is lost (counted); offline we wait.
+        pool_exhausted_.fetch_add(1, std::memory_order_relaxed);
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+        if (pacing_ == Pacing::RealTime) {
+          // Let the source advance past the frame we couldn't take.
+        }
+        continue;
+      }
+      if (!source_->grab(camera, *f.writable())) break;
+      const auto n = f->info().frame_number;
+      if (have_last && n > last_number + 1) gaps_[static_cast<std::size_t>(camera)].fetch_add(n - last_number - 1);
+      if (have_last && n <= last_number) have_last = false;  // seek or loop: numbering restarts
+      last_number = n;
+      have_last = true;
+      grabbed_[static_cast<std::size_t>(camera)].fetch_add(1, std::memory_order_relaxed);
+      if (!ingest_->push(std::move(f))) break;
+    }
+  } catch (const std::exception& e) {
+    fail(std::string("camera ") + std::to_string(camera) + ": " + e.what());
+  }
+}
+
+void Tracker::pairing_loop() {
+  configure_current_thread("oi-pairing", ThreadPriority::High);
+  const int n = static_cast<int>(source_->cameras().size());
+  const auto mapping = source_->eye_mapping();
+  std::array<std::deque<FrameRef>, kMaxCameras> pending;
+  std::uint64_t sequence = 0;
+  double rate_t0 = now();
+  try {
+    while (auto item = ingest_->pop()) {
+      FrameRef f = std::move(*item);
+      const int cam = f->info().camera;
+      if (cam < 0 || cam >= n) continue;
+      pending[static_cast<std::size_t>(cam)].push_back(std::move(f));
+
+      // Emit every complete set: all cameras' oldest frames share a frame number.
+      while (true) {
+        bool all = true;
+        std::uint64_t target = 0;
+        for (int c = 0; c < n; ++c) {
+          auto& q = pending[static_cast<std::size_t>(c)];
+          if (q.empty()) {
+            all = false;
+            break;
+          }
+          target = std::max(target, q.front()->info().frame_number);
+        }
+        if (!all) break;
+        bool aligned = true;
+        for (int c = 0; c < n; ++c) {
+          auto& q = pending[static_cast<std::size_t>(c)];
+          while (!q.empty() && q.front()->info().frame_number < target) {
+            q.pop_front();  // its partner was dropped by the other camera
+            unpaired_.fetch_add(1, std::memory_order_relaxed);
+          }
+          if (q.empty() || q.front()->info().frame_number != target) aligned = false;
+        }
+        if (!aligned) continue;
+
+        FrameSet set;
+        set.sequence = sequence++;
+        set.camera_count = n;
+        set.eyes = mapping;
+        for (int c = 0; c < n; ++c) {
+          auto& q = pending[static_cast<std::size_t>(c)];
+          set.frames[static_cast<std::size_t>(c)] = std::move(q.front());
+          q.pop_front();
+        }
+        framesets_.fetch_add(1, std::memory_order_relaxed);
+        last_frame_number_.store(set.frame_number(), std::memory_order_relaxed);
+
+        // Recording path: every set.
+        {
+          std::shared_ptr<Recorder> rec;
+          {
+            std::lock_guard lock(recorder_mutex_);
+            rec = recorder_;
+          }
+          if (rec) rec->push(set);
+        }
+        // For display.
+        {
+          std::lock_guard lock(data_mutex_);
+          latest_frames_.assign(set.frames.begin(), set.frames.begin() + n);
+        }
+        // Live path: newest set (real time) or every set (offline).
+        if (pacing_ == Pacing::RealTime) {
+          if (live_mailbox_->put(std::move(set))) live_skipped_.fetch_add(1, std::memory_order_relaxed);
+        } else {
+          if (!live_queue_->push(std::move(set))) return;
+        }
+      }
+      // A stalled camera mustn't make the others pile up.
+      for (int c = 0; c < n; ++c) {
+        auto& q = pending[static_cast<std::size_t>(c)];
+        while (q.size() > 64) {
+          q.pop_front();
+          unpaired_.fetch_add(1, std::memory_order_relaxed);
+        }
+      }
+      (void)rate_t0;
+    }
+  } catch (const std::exception& e) {
+    fail(std::string("pairing: ") + e.what());
+  }
+}
+
+void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, EyeResult& r) {
+  r = EyeResult{};
+  r.eye = eye;
+  const EyeRegion& reg = set.eye(eye);
+  if (!reg.tracked() || reg.camera >= set.camera_count) return;
+  const FrameRef& f = set.frame(reg.camera);
+  if (!f) return;
+  r.tracked = true;
+  r.camera = reg.camera;
+  r.frame_number = f->info().frame_number;
+  r.hw_timestamp = f->info().hw_timestamp;
+  EyeImage image{f.get(), eye, reg.region};
+  pipelines_[static_cast<std::size_t>(index(eye))]->process(image, s, r);
+}
+
+void Tracker::helper_loop() {
+  configure_current_thread("oi-live-helper", ThreadPriority::Highest);
+  std::uint64_t seen = 0;
+  while (true) {
+    // Spin briefly before sleeping: a new job usually arrives within a frame period, and waking
+    // from the kernel costs tens of microseconds of latency.
+    for (int i = 0; i < 20000 && helper_job_.load(std::memory_order_acquire) == seen; ++i) spin_pause();
+    helper_job_.wait(seen);
+    seen = helper_job_.load();
+    if (helper_quit_) return;
+    try {
+      process_eye(*helper_set_, Eye::Right, *helper_settings_, helper_result_);
+    } catch (const std::exception& e) {
+      helper_result_ = EyeResult{};
+      helper_result_.eye = Eye::Right;
+      helper_result_.pupil.status = Status::Failed;
+      fail(std::string("right eye pipeline: ") + e.what());
+    }
+    helper_done_.store(seen);
+    // notify_all, not notify_one: libc++ shares wait slots between atomics, so notify_one can wake
+    // the wrong thread and lose the wakeup.
+    helper_done_.notify_all();
+  }
+}
+
+void Tracker::live_loop() {
+  configure_current_thread("oi-live", ThreadPriority::Highest);
+  try {
+    while (true) {
+      std::optional<FrameSet> set = pacing_ == Pacing::RealTime ? live_mailbox_->take() : live_queue_->pop();
+      if (!set) break;
+      Sample s;
+      s.times.arrival = set->arrival_time();
+      s.times.process_start = now();
+      const auto settings = settings_.snapshot();
+      s.settings_version = settings->version();
+      s.sequence = set->sequence;
+      s.frame_number = set->frame_number();
+      if (set->camera_count > 0 && set->frames[0]) {
+        s.hw_timestamp = set->frames[0]->info().hw_timestamp;
+        s.source_position = set->frames[0]->info().source_position;
+      }
+
+      const bool both = set->eye(Eye::Left).tracked() && set->eye(Eye::Right).tracked();
+      if (both) {
+        // Right eye on the helper thread, left eye here, in parallel.
+        helper_set_ = &*set;
+        helper_settings_ = settings.get();
+        const std::uint64_t job = helper_job_.fetch_add(1) + 1;
+        helper_job_.notify_all();
+        process_eye(*set, Eye::Left, *settings, s.eyes[0]);
+        for (int i = 0; i < 20000 && helper_done_.load(std::memory_order_acquire) < job; ++i) spin_pause();
+        while (helper_done_.load() < job) helper_done_.wait(helper_done_.load());
+        s.eyes[1] = helper_result_;
+      } else {
+        process_eye(*set, Eye::Left, *settings, s.eyes[0]);
+        process_eye(*set, Eye::Right, *settings, s.eyes[1]);
+      }
+      s.times.process_end = now();
+      live_processed_.fetch_add(1, std::memory_order_relaxed);
+      publish(std::move(s));
+    }
+  } catch (const std::exception& e) {
+    fail(std::string("live: ") + e.what());
+  }
+}
+
+void Tracker::publish(Sample&& s) {
+  s.times.published = now();
+  // Callbacks first: they're the live consumers (tests, later the push channels).
+  std::vector<std::function<void(const Sample&)>> callbacks;
+  {
+    std::lock_guard lock(data_mutex_);
+    callbacks = callbacks_;
+  }
+  for (auto& cb : callbacks) cb(s);
+
+  std::shared_ptr<Recorder> rec;
+  {
+    std::lock_guard lock(recorder_mutex_);
+    rec = recorder_;
+  }
+  if (rec) rec->push(s);
+
+  std::lock_guard lock(data_mutex_);
+  latencies_.push_back(s.times.latency());
+  if (latencies_.size() > kLatencyWindow) latencies_.pop_front();
+  process_times_.push_back(s.times.process_end - s.times.process_start);
+  if (process_times_.size() > kLatencyWindow) process_times_.pop_front();
+  history_.push_back(s);
+  while (!history_.empty() && history_.front().times.arrival < s.times.arrival - kHistorySeconds) history_.pop_front();
+  while (history_.size() > 20000) history_.pop_front();
+  latest_ = std::move(s);
+}
+
+std::optional<Sample> Tracker::latest_sample() const {
+  std::lock_guard lock(data_mutex_);
+  return latest_;
+}
+
+std::vector<Sample> Tracker::samples_since(double since) const {
+  std::lock_guard lock(data_mutex_);
+  std::vector<Sample> out;
+  for (auto it = history_.rbegin(); it != history_.rend() && it->times.arrival > since; ++it) out.push_back(*it);
+  std::reverse(out.begin(), out.end());
+  return out;
+}
+
+std::vector<FrameRef> Tracker::latest_frames() const {
+  std::lock_guard lock(data_mutex_);
+  return latest_frames_;
+}
+
+std::vector<Event> Tracker::recent_events() const {
+  std::lock_guard lock(data_mutex_);
+  return {events_.begin(), events_.end()};
+}
+
+void Tracker::on_sample(std::function<void(const Sample&)> callback) {
+  std::lock_guard lock(data_mutex_);
+  callbacks_.push_back(std::move(callback));
+}
+
+TrackerStats Tracker::stats() const {
+  TrackerStats st;
+  st.state = states_.state();
+  st.error = st.state == State::Error ? states_.last_error() : std::string();
+  st.source = source_ ? source_->name() : "";
+  const int n = source_ ? static_cast<int>(source_->cameras().size()) : 0;
+  for (int c = 0; c < n; ++c) {
+    st.grabbed.push_back(grabbed_[static_cast<std::size_t>(c)].load());
+    st.camera_gaps.push_back(gaps_[static_cast<std::size_t>(c)].load());
+  }
+  st.pool_exhausted = pool_exhausted_.load();
+  st.framesets = framesets_.load();
+  st.unpaired = unpaired_.load();
+  st.live_processed = live_processed_.load();
+  st.live_skipped = live_skipped_.load();
+  if (pool_) {
+    st.pool_in_use = pool_->in_use();
+    st.pool_capacity = pool_->capacity();
+  }
+  if (source_ && source_->capabilities().seekable) {
+    st.seekable = true;
+    st.paused = source_->paused();
+    st.position = source_->position();
+    st.frame_count = source_->frame_count();
+  }
+  {
+    std::lock_guard lock(data_mutex_);
+    std::vector<double> lat(latencies_.begin(), latencies_.end());
+    st.latency.count = lat.size();
+    if (!lat.empty()) {
+      st.latency.max = *std::max_element(lat.begin(), lat.end());
+      st.latency.median = percentile(lat, 0.5);
+      st.latency.p99 = percentile(lat, 0.99);
+      st.latency.p999 = percentile(lat, 0.999);
+    }
+    std::vector<double> pt(process_times_.begin(), process_times_.end());
+    st.process_time_median = percentile(pt, 0.5);
+    if (!history_.empty()) {
+      const double t_end = history_.back().times.arrival;
+      std::size_t k = 0;
+      for (auto it = history_.rbegin(); it != history_.rend() && it->times.arrival > t_end - 1.0; ++it) ++k;
+      st.live_rate = static_cast<double>(k);
+    }
+  }
+  if (!source_ || source_->cameras().empty()) return st;
+  {
+    std::lock_guard lock(recorder_mutex_);
+    if (recorder_) {
+      st.recording = true;
+      st.recording_folder = recorder_->folder().string();
+      st.recorder = recorder_->stats();
+    }
+  }
+  return st;
+}
+
+Json Tracker::stats_json() const {
+  const TrackerStats s = stats();
+  return {
+      {"state", to_string(s.state)},
+      {"error", s.error},
+      {"source", s.source},
+      {"grabbed", s.grabbed},
+      {"camera_gaps", s.camera_gaps},
+      {"pool_exhausted", s.pool_exhausted},
+      {"framesets", s.framesets},
+      {"unpaired", s.unpaired},
+      {"live_processed", s.live_processed},
+      {"live_skipped", s.live_skipped},
+      {"live_rate_hz", s.live_rate},
+      {"latency_ms",
+       {{"median", s.latency.median * 1000},
+        {"p99", s.latency.p99 * 1000},
+        {"p999", s.latency.p999 * 1000},
+        {"max", s.latency.max * 1000},
+        {"count", s.latency.count}}},
+      {"process_ms_median", s.process_time_median * 1000},
+      {"pool", {{"in_use", s.pool_in_use}, {"capacity", s.pool_capacity}}},
+      {"recording", s.recording},
+      {"recording_folder", s.recording_folder},
+      {"recorder",
+       {{"written", s.recorder.framesets_written},
+        {"dropped", s.recorder.framesets_dropped},
+        {"queue_peak", s.recorder.queue_peak},
+        {"samples", s.recorder.samples_written}}},
+  };
+}
+
+void Tracker::register_commands() {
+  const StateSet idle{State::Idle, State::Error};
+  const StateSet running{State::Tracking, State::Recording};
+
+  commands_.add({"source.synthetic", "Use synthetic eyes (known ground truth).", idle, [this](const Json&) {
+                   use_source(std::make_unique<SyntheticEyeSource>());
+                   return Json{{"source", "synthetic"}};
+                 }});
+  commands_.add({"source.video", "Use video files: {\"files\": [left, right]}.", idle, [this](const Json& p) {
+                   std::vector<std::string> files = p.at("files").get<std::vector<std::string>>();
+                   use_source(make_video_source(files, p.value("loop", true)));
+                   return Json{{"source", "video"}};
+                 }});
+  commands_.add({"source.recording", "Play a recorded session: {\"folder\": path}.", idle, [this](const Json& p) {
+                   use_source(make_recording_source(p.at("folder").get<std::string>(), p.value("loop", true)));
+                   return Json{{"source", "recording"}};
+                 }});
+  commands_.add({"tracking.start", "Start tracking: {\"pacing\": \"real_time\" | \"as_fast_as_possible\"}.",
+                 StateSet{State::Idle}, [this](const Json& p) {
+                   const std::string pacing = p.value("pacing", "real_time");
+                   start(pacing == "as_fast_as_possible" ? Pacing::AsFastAsPossible : Pacing::RealTime);
+                   return Json::object();
+                 }});
+  commands_.add({"tracking.stop", "Stop tracking.",
+                 StateSet{State::Starting, State::Tracking, State::Recording, State::Calibrating, State::Error},
+                 [this](const Json&) {
+                   stop();
+                   return Json::object();
+                 }});
+  commands_.add({"recording.start", "Start recording: {\"name\": session name}.", StateSet{State::Tracking},
+                 [this](const Json& p) { return Json{{"folder", start_recording(p.value("name", std::string()))}}; }});
+  commands_.add({"recording.stop", "Stop recording.", StateSet{State::Recording}, [this](const Json&) {
+                   stop_recording();
+                   return Json::object();
+                 }});
+
+  auto seekable = [this]() -> FrameSource& {
+    if (!source_ || !source_->capabilities().seekable) throw CommandError("the source can't seek");
+    return *source_;
+  };
+  commands_.add({"playback.pause", "Pause playback (the current frame keeps being processed).", running,
+                 [seekable](const Json&) {
+                   seekable().set_paused(true);
+                   return Json::object();
+                 }});
+  commands_.add({"playback.play", "Resume playback.", running, [seekable](const Json&) {
+                   seekable().set_paused(false);
+                   return Json::object();
+                 }});
+  commands_.add({"playback.seek", "Seek: {\"position\": frame}.", running, [seekable](const Json& p) {
+                   seekable().seek(p.at("position").get<std::int64_t>());
+                   return Json::object();
+                 }});
+  commands_.add({"playback.step", "Step: {\"frames\": n} (negative goes back).", running, [seekable](const Json& p) {
+                   auto& s = seekable();
+                   s.set_paused(true);
+                   s.seek(s.position() + p.value("frames", 1));
+                   return Json::object();
+                 }});
+  commands_.add({"event.add", "Add an event to the log: {\"message\": text}.", StateSet::all(), [this](const Json& p) {
+                   add_event(p.value("source", std::string("remote")), p.at("message").get<std::string>());
+                   return Json::object();
+                 }});
+  commands_.add({"settings.set", "Change a setting: {\"path\": ..., \"value\": ...}.", StateSet::all(),
+                 [this](const Json& p) {
+                   const std::string err =
+                       settings_.set_json(p.at("path").get<std::string>(), p.at("value"), ChangeOrigin::Remote);
+                   if (!err.empty()) throw CommandError(err);
+                   return Json::object();
+                 }});
+  commands_.add({"settings.get", "Read settings: {\"path\": ...} or all.", StateSet::all(), [this](const Json& p) {
+                   Json all = settings_.to_json();
+                   if (p.contains("path")) return all.at(p.at("path").get<std::string>());
+                   return all;
+                 }});
+  commands_.add({"settings.save", "Save all settings to a JSON file: {\"file\": path}.", StateSet::all(),
+                 [this](const Json& p) {
+                   std::ofstream out(p.at("file").get<std::string>());
+                   if (!out) throw CommandError("can't write the file");
+                   out << Json{{"openiris2_settings", 1}, {"values", settings_.to_json()}}.dump(2) << '\n';
+                   return Json::object();
+                 }});
+  commands_.add({"settings.load", "Load settings from a JSON file: {\"file\": path}.", StateSet::all(),
+                 [this](const Json& p) {
+                   std::ifstream in(p.at("file").get<std::string>());
+                   if (!in) throw CommandError("can't read the file");
+                   Json j = Json::parse(in);
+                   auto problems = settings_.load_json(j.contains("values") ? j["values"] : j, ChangeOrigin::Profile);
+                   return Json{{"problems", problems}};
+                 }});
+  commands_.add({"status", "Engine statistics.", StateSet::all(), [this](const Json&) { return stats_json(); }});
+}
+
+}  // namespace oi

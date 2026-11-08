@@ -1,0 +1,38 @@
+// The v1 pupil algorithms, exposed for tests and reuse by other stages.
+#pragma once
+
+#include "openiris/measures.hpp"
+#include "openiris/pipeline.hpp"
+
+namespace oi {
+
+struct PupilParams {
+  double threshold = 60;  ///< Gray level; darker is pupil.
+  double softness = 8;    ///< Half-width of the soft threshold.
+  double min_area = 50;   ///< px²
+  double max_radius = 80; ///< px
+  int angles = 32;        ///< Radial shape angles.
+  double glint_level = 230;
+  int coarse_step = 4;    ///< Grid step of the approximate search.
+};
+
+struct PupilHandles {
+  Param<double> threshold;
+  Param<double> softness;
+  Param<double> min_area;
+  Param<double> max_radius;
+  Param<int> angles;
+  Param<double> glint_level;
+  [[nodiscard]] PupilParams read(const SettingsSnapshot& s) const;
+};
+
+/// The region of a frame an eye image covers (its region clipped to the frame's ROI).
+Rect eye_region(const EyeImage& image);
+
+/// Dark-pixel centroid on a coarse grid.
+PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
+
+/// Soft-threshold centroid around an approximate position, and the radial shape.
+PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, const PupilParams& p);
+
+}  // namespace oi

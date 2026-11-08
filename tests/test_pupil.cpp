@@ -1,0 +1,144 @@
+// Pupil accuracy against the synthetic ground truth (spec 20).
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <numbers>
+
+#include "openiris/pupil.hpp"
+#include "openiris/synthetic.hpp"
+
+using namespace oi;
+
+namespace {
+
+struct Rendered {
+  FramePool pool{1, 320, 240};
+  FrameRef frame;
+  SyntheticTruth truth;
+};
+
+void render(Rendered& r, const SyntheticParams& p, double t, Eye eye = Eye::Left) {
+  r.frame.reset();  // the pool has one frame: give it back first
+  r.frame = r.pool.acquire();
+  r.frame.writable()->resize(p.width, p.height);
+  r.frame.writable()->mutable_info().roi = Rect{0, 0, p.width, p.height};
+  r.truth = synthetic_truth(eye, t, p);
+  render_synthetic_eye(*r.frame.writable(), r.truth, p.noise, static_cast<std::uint64_t>(t * 1000));
+}
+
+PupilMeasure measure(const Rendered& r, PupilParams pp = {}) {
+  EyeImage img{r.frame.get(), Eye::Left, {}};
+  return refine_pupil(img, approximate_pupil(img, pp), pp);
+}
+
+}  // namespace
+
+TEST_CASE("the centroid matches the truth on a noise-free irregular pupil") {
+  SyntheticParams p;
+  p.noise = 0;
+  p.glint = false;
+  Rendered r;
+  double max_err = 0;
+  for (double t = 0; t < 3.0; t += 0.137) {
+    render(r, p, t);
+    const auto m = measure(r);
+    REQUIRE(m.good());
+    max_err = std::max(max_err, std::hypot(m.cx - r.truth.centroid_x, m.cy - r.truth.centroid_y));
+    REQUIRE(std::abs(m.area - r.truth.area()) / r.truth.area() < 0.02);
+  }
+  INFO("max centroid error " << max_err << " px");
+  REQUIRE(max_err < 0.05);
+}
+
+TEST_CASE("the centroid stays accurate with sensor noise") {
+  SyntheticParams p;
+  p.noise = 3;
+  p.glint = false;
+  Rendered r;
+  double sum = 0;
+  int n = 0;
+  for (double t = 0; t < 3.0; t += 0.05) {
+    render(r, p, t);
+    const auto m = measure(r);
+    REQUIRE(m.good());
+    sum += std::hypot(m.cx - r.truth.centroid_x, m.cy - r.truth.centroid_y);
+    ++n;
+  }
+  INFO("mean centroid error " << sum / n << " px");
+  REQUIRE(sum / n < 0.15);
+}
+
+TEST_CASE("the radial shape follows the true edge") {
+  SyntheticParams p;
+  p.noise = 0;
+  p.glint = false;
+  Rendered r;
+  render(r, p, 1.234);
+  PupilParams pp;
+  pp.angles = 64;
+  const auto m = measure(r, pp);
+  REQUIRE(m.angles == 64);
+  double max_err = 0;
+  for (int i = 0; i < m.angles; ++i) {
+    REQUIRE_FALSE(std::isnan(m.radii[static_cast<std::size_t>(i)]));
+    // The ray starts at the measured centroid, which equals the true center here.
+    max_err = std::max(max_err, std::abs(m.radii[static_cast<std::size_t>(i)] - r.truth.radius_at(m.angle(i))));
+  }
+  INFO("max radius error " << max_err << " px");
+  REQUIRE(max_err < 0.35);
+  REQUIRE(m.quality == 1.0);
+}
+
+TEST_CASE("radii hidden by a glint are NaN, and quality drops") {
+  SyntheticParams p;
+  p.noise = 0;
+  p.glint = true;
+  p.pupil_radius = 28;
+  Rendered r;
+  // Put the glint right on the lower-right edge of the pupil.
+  render(r, p, 0.0);
+  SyntheticTruth t = r.truth;
+  const double edge = t.radius_at(std::atan2(1.0, 1.0));
+  t.glint_x = t.cx + edge * std::cos(std::numbers::pi / 4);
+  t.glint_y = t.cy + edge * std::sin(std::numbers::pi / 4);
+  render_synthetic_eye(*r.frame.writable(), t, 0, 1);
+  PupilParams pp;
+  pp.angles = 32;
+  const auto m = measure(r, pp);
+  REQUIRE(m.good());
+  int nan = 0;
+  for (int i = 0; i < m.angles; ++i) nan += std::isnan(m.radii[static_cast<std::size_t>(i)]) ? 1 : 0;
+  REQUIRE(nan >= 1);
+  REQUIRE(std::isnan(m.radii[4]));  // 45° = 4 of 32
+  REQUIRE(m.quality < 1.0);
+}
+
+TEST_CASE("no pupil is reported as no_pupil") {
+  FramePool pool(1, 64, 64);
+  FrameRef f = pool.acquire();
+  f.writable()->resize(64, 64);
+  f.writable()->mutable_info().roi = Rect{0, 0, 64, 64};
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x) f.writable()->mutable_row(y)[x] = 200;
+  EyeImage img{f.get(), Eye::Left, {}};
+  PupilParams pp;
+  const auto approx = approximate_pupil(img, pp);
+  REQUIRE(approx.status == Status::NoPupil);
+  REQUIRE(refine_pupil(img, approx, pp).status == Status::NoPupil);
+}
+
+TEST_CASE("an eye region restricts the search and uses full-sensor coordinates") {
+  SyntheticParams p;
+  p.noise = 0;
+  p.glint = false;
+  p.motion = 0;
+  Rendered r;
+  render(r, p, 0.0);
+  // A region around the pupil: the result is still in full-sensor coordinates.
+  EyeImage img{r.frame.get(), Eye::Left, Rect{100, 60, 120, 120}};
+  PupilParams pp;
+  const auto m = refine_pupil(img, approximate_pupil(img, pp), pp);
+  REQUIRE(m.good());
+  REQUIRE(std::abs(m.cx - r.truth.centroid_x) < 0.05);
+  REQUIRE(std::abs(m.cy - r.truth.centroid_y) < 0.05);
+}

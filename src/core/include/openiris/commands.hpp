@@ -1,0 +1,53 @@
+// The command registry (spec 14.1). Every action is declared once, with the states in which it's
+// allowed. The UI, keyboard shortcuts and (from v2) remote clients all dispatch through it.
+#pragma once
+
+#include <functional>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "openiris/state.hpp"
+
+namespace oi {
+
+using Json = nlohmann::json;
+
+/// Thrown by commands, and by the registry when a command isn't allowed now.
+class CommandError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+struct CommandDesc {
+  std::string name;  ///< e.g. "tracking.start"
+  std::string help;
+  StateSet allowed = StateSet::all();
+  std::function<Json(const Json& params)> run;
+};
+
+class CommandRegistry {
+ public:
+  using Logger = std::function<void(const std::string& name, const Json& params)>;
+
+  explicit CommandRegistry(const StateMachine& states) : states_(states) {}
+
+  void add(CommandDesc desc);
+  /// Runs a command. Throws CommandError if it's unknown, not allowed in the current state, or
+  /// fails.
+  Json invoke(const std::string& name, const Json& params = Json::object());
+  [[nodiscard]] bool available(const std::string& name) const;
+  [[nodiscard]] std::vector<CommandDesc> list() const;
+  void set_logger(Logger logger);
+
+ private:
+  const StateMachine& states_;
+  mutable std::mutex mutex_;
+  std::vector<CommandDesc> commands_;
+  Logger logger_;
+};
+
+}  // namespace oi

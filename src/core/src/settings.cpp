@@ -1,0 +1,313 @@
+#include "openiris/settings.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <sstream>
+#include <stdexcept>
+
+#include <nlohmann/json.hpp>
+
+namespace oi {
+
+namespace {
+
+ParamType type_of(const Value& v) {
+  switch (v.index()) {
+    case 0: return ParamType::Bool;
+    case 1: return ParamType::Int;
+    case 2: return ParamType::Double;
+    default: return ParamType::Text;
+  }
+}
+
+const char* origin_name(ChangeOrigin o) {
+  switch (o) {
+    case ChangeOrigin::Ui: return "ui";
+    case ChangeOrigin::Remote: return "remote";
+    case ChangeOrigin::Profile: return "profile";
+    case ChangeOrigin::Code: return "code";
+  }
+  return "code";
+}
+
+}  // namespace
+
+std::string to_display_string(const Value& v) {
+  std::ostringstream s;
+  std::visit(
+      [&](const auto& x) {
+        using T = std::decay_t<decltype(x)>;
+        if constexpr (std::is_same_v<T, bool>) {
+          s << (x ? "true" : "false");
+        } else {
+          s << x;
+        }
+      },
+      v);
+  return s.str();
+}
+
+const Value& SettingsSnapshot::value(int index) const {
+  if (index < 0 || index >= static_cast<int>(values_.size())) {
+    throw std::out_of_range("SettingsSnapshot: setting not declared");
+  }
+  return values_[static_cast<std::size_t>(index)];
+}
+
+const ParamDesc& SettingsSnapshot::desc(int index) const { return descs_->at(static_cast<std::size_t>(index)); }
+
+Settings::Settings() : descs_(std::make_shared<std::vector<ParamDesc>>()) { publish_locked(); }
+Settings::~Settings() = default;
+
+int Settings::declare(ParamDesc desc) {
+  if (desc.label.empty()) {
+    auto dot = desc.path.rfind('.');
+    desc.label = dot == std::string::npos ? desc.path : desc.path.substr(dot + 1);
+  }
+  std::lock_guard lock(mutex_);
+  for (std::size_t i = 0; i < descs_->size(); ++i) {
+    if ((*descs_)[i].path == desc.path) {
+      if ((*descs_)[i].type != desc.type) {
+        throw std::invalid_argument("Settings: " + desc.path + " declared again with another type");
+      }
+      return static_cast<int>(i);
+    }
+  }
+  Value v = desc.default_value;
+  if (std::string err = validate(desc, v); !err.empty()) {
+    throw std::invalid_argument("Settings: default of " + desc.path + " is invalid: " + err);
+  }
+  auto descs = std::make_shared<std::vector<ParamDesc>>(*descs_);
+  descs->push_back(std::move(desc));
+  descs_ = std::move(descs);
+  values_.push_back(std::move(v));
+  publish_locked();
+  return static_cast<int>(values_.size() - 1);
+}
+
+int Settings::declare_double(std::string path, double def, double min, double max, std::string units,
+                             std::string help, bool dynamic) {
+  ParamDesc d;
+  d.path = std::move(path);
+  d.type = ParamType::Double;
+  d.default_value = def;
+  d.min = min;
+  d.max = max;
+  d.units = std::move(units);
+  d.help = std::move(help);
+  d.dynamic = dynamic;
+  return declare(std::move(d));
+}
+
+int Settings::declare_int(std::string path, std::int64_t def, std::int64_t min, std::int64_t max,
+                          std::string units, std::string help, bool dynamic) {
+  ParamDesc d;
+  d.path = std::move(path);
+  d.type = ParamType::Int;
+  d.default_value = def;
+  d.min = static_cast<double>(min);
+  d.max = static_cast<double>(max);
+  d.units = std::move(units);
+  d.help = std::move(help);
+  d.dynamic = dynamic;
+  return declare(std::move(d));
+}
+
+int Settings::declare_bool(std::string path, bool def, std::string help, bool dynamic) {
+  ParamDesc d;
+  d.path = std::move(path);
+  d.type = ParamType::Bool;
+  d.default_value = def;
+  d.help = std::move(help);
+  d.dynamic = dynamic;
+  return declare(std::move(d));
+}
+
+int Settings::declare_choice(std::string path, std::string def, std::vector<std::string> choices,
+                             std::string help, bool dynamic) {
+  ParamDesc d;
+  d.path = std::move(path);
+  d.type = ParamType::Choice;
+  d.default_value = std::move(def);
+  d.choices = std::move(choices);
+  d.help = std::move(help);
+  d.dynamic = dynamic;
+  return declare(std::move(d));
+}
+
+int Settings::declare_text(std::string path, std::string def, std::string help, bool dynamic) {
+  ParamDesc d;
+  d.path = std::move(path);
+  d.type = ParamType::Text;
+  d.default_value = std::move(def);
+  d.help = std::move(help);
+  d.dynamic = dynamic;
+  return declare(std::move(d));
+}
+
+int Settings::index_of(const std::string& path) const {
+  std::lock_guard lock(mutex_);
+  for (std::size_t i = 0; i < descs_->size(); ++i) {
+    if ((*descs_)[i].path == path) return static_cast<int>(i);
+  }
+  return -1;
+}
+
+std::string Settings::validate(const ParamDesc& d, Value& v) const {
+  // Accept ints for doubles and whole doubles for ints: JSON and sliders don't care.
+  if (d.type == ParamType::Double && v.index() == 1) v = static_cast<double>(std::get<std::int64_t>(v));
+  if (d.type == ParamType::Int && v.index() == 2) {
+    double x = std::get<double>(v);
+    if (x != std::floor(x)) return "must be a whole number";
+    v = static_cast<std::int64_t>(x);
+  }
+  ParamType expected = d.type == ParamType::Choice ? ParamType::Text : d.type;
+  if (type_of(v) != expected) return "wrong type";
+  if ((d.type == ParamType::Int || d.type == ParamType::Double) && d.min < d.max) {
+    double x = d.type == ParamType::Int ? static_cast<double>(std::get<std::int64_t>(v)) : std::get<double>(v);
+    if (std::isnan(x)) return "must be a number";
+    if (x < d.min || x > d.max) {
+      std::ostringstream s;
+      s << "must be between " << d.min << " and " << d.max;
+      return s.str();
+    }
+  }
+  if (d.type == ParamType::Choice) {
+    const auto& s = std::get<std::string>(v);
+    if (std::find(d.choices.begin(), d.choices.end(), s) == d.choices.end()) return "not one of the allowed values";
+  }
+  if (d.check) return d.check(v);
+  return {};
+}
+
+std::string Settings::set(const std::string& path, const Value& value, ChangeOrigin origin) {
+  std::string message;
+  {
+    std::lock_guard lock(mutex_);
+    std::size_t i = 0;
+    for (; i < descs_->size(); ++i) {
+      if ((*descs_)[i].path == path) break;
+    }
+    if (i == descs_->size()) return "unknown setting " + path;
+    const ParamDesc& d = (*descs_)[i];
+    Value v = value;
+    if (std::string err = validate(d, v); !err.empty()) return path + " " + err;
+    if (!d.dynamic && static_gate_ && !static_gate_()) return path + " can only change while not tracking";
+    if (values_[i] == v) return {};
+    values_[i] = std::move(v);
+    publish_locked();
+    bool interactive = std::find(editing_.begin(), editing_.end(), path) != editing_.end();
+    if (origin == ChangeOrigin::Remote || (logging_ && !interactive)) {
+      message = std::string("setting ") + path + " = " + to_display_string(values_[i]) + " (" + origin_name(origin) + ")";
+    }
+  }
+  if (!message.empty()) log(message);
+  return {};
+}
+
+std::string Settings::set_json(const std::string& path, const nlohmann::json& j, ChangeOrigin origin) {
+  Value v;
+  if (j.is_boolean()) {
+    v = j.get<bool>();
+  } else if (j.is_number_integer()) {
+    v = j.get<std::int64_t>();
+  } else if (j.is_number()) {
+    v = j.get<double>();
+  } else if (j.is_string()) {
+    v = j.get<std::string>();
+  } else {
+    return path + ": unsupported value";
+  }
+  return set(path, v, origin);
+}
+
+void Settings::begin_edit(const std::string& path) {
+  bool log_it = false;
+  {
+    std::lock_guard lock(mutex_);
+    if (std::find(editing_.begin(), editing_.end(), path) == editing_.end()) editing_.push_back(path);
+    log_it = logging_;
+  }
+  if (log_it) log("edit started " + path);
+}
+
+void Settings::end_edit(const std::string& path) {
+  std::string message;
+  {
+    std::lock_guard lock(mutex_);
+    editing_.erase(std::remove(editing_.begin(), editing_.end(), path), editing_.end());
+    if (logging_) {
+      for (std::size_t i = 0; i < descs_->size(); ++i) {
+        if ((*descs_)[i].path == path) message = "edit finished " + path + " = " + to_display_string(values_[i]);
+      }
+    }
+  }
+  if (!message.empty()) log(message);
+}
+
+SettingsSnapshotPtr Settings::snapshot() const {
+  std::lock_guard lock(mutex_);
+  return snapshot_;
+}
+
+std::vector<ParamDesc> Settings::descriptors() const {
+  std::lock_guard lock(mutex_);
+  return *descs_;
+}
+
+void Settings::set_event_sink(EventSink sink) {
+  std::lock_guard lock(mutex_);
+  sink_ = std::move(sink);
+}
+
+void Settings::set_static_gate(StaticGate gate) {
+  std::lock_guard lock(mutex_);
+  static_gate_ = std::move(gate);
+}
+
+void Settings::set_logging(bool on) {
+  std::lock_guard lock(mutex_);
+  logging_ = on;
+}
+
+nlohmann::json Settings::value_to_json(const Value& v) {
+  return std::visit([](const auto& x) { return nlohmann::json(x); }, v);
+}
+
+nlohmann::json Settings::to_json() const {
+  std::lock_guard lock(mutex_);
+  nlohmann::json j = nlohmann::json::object();
+  for (std::size_t i = 0; i < descs_->size(); ++i) j[(*descs_)[i].path] = value_to_json(values_[i]);
+  return j;
+}
+
+std::vector<std::string> Settings::load_json(const nlohmann::json& values, ChangeOrigin origin) {
+  std::vector<std::string> problems;
+  if (!values.is_object()) {
+    problems.emplace_back("settings must be a JSON object");
+    return problems;
+  }
+  for (const auto& [path, v] : values.items()) {
+    if (std::string err = set_json(path, v, origin); !err.empty()) problems.push_back(err);
+  }
+  return problems;
+}
+
+void Settings::publish_locked() {
+  auto snap = std::make_shared<SettingsSnapshot>();
+  snap->version_ = ++version_;
+  snap->descs_ = descs_;
+  snap->values_ = values_;
+  snapshot_ = std::move(snap);
+}
+
+void Settings::log(const std::string& message) {
+  EventSink sink;
+  {
+    std::lock_guard lock(mutex_);
+    sink = sink_;
+  }
+  if (sink) sink(message);
+}
+
+}  // namespace oi

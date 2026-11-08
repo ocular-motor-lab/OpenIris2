@@ -1,0 +1,57 @@
+#include "openiris/commands.hpp"
+
+#include <algorithm>
+
+namespace oi {
+
+void CommandRegistry::add(CommandDesc desc) {
+  std::lock_guard lock(mutex_);
+  auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == desc.name; });
+  if (it != commands_.end()) {
+    *it = std::move(desc);
+  } else {
+    commands_.push_back(std::move(desc));
+  }
+}
+
+Json CommandRegistry::invoke(const std::string& name, const Json& params) {
+  CommandDesc command;
+  Logger logger;
+  {
+    std::lock_guard lock(mutex_);
+    auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == name; });
+    if (it == commands_.end()) throw CommandError("unknown command " + name);
+    command = *it;
+    logger = logger_;
+  }
+  State s = states_.state();
+  if (!command.allowed.contains(s)) {
+    throw CommandError(name + " isn't allowed while " + to_string(s) + " (allowed: " + command.allowed.describe() + ")");
+  }
+  if (logger) logger(name, params);
+  try {
+    return command.run(params);
+  } catch (const CommandError&) {
+    throw;
+  } catch (const std::exception& e) {
+    throw CommandError(name + " failed: " + e.what());
+  }
+}
+
+bool CommandRegistry::available(const std::string& name) const {
+  std::lock_guard lock(mutex_);
+  auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == name; });
+  return it != commands_.end() && it->allowed.contains(states_.state());
+}
+
+std::vector<CommandDesc> CommandRegistry::list() const {
+  std::lock_guard lock(mutex_);
+  return commands_;
+}
+
+void CommandRegistry::set_logger(Logger logger) {
+  std::lock_guard lock(mutex_);
+  logger_ = std::move(logger);
+}
+
+}  // namespace oi

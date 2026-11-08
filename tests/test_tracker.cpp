@@ -1,0 +1,169 @@
+// The whole engine with synthetic eyes: live path, recording, playback of a recording.
+#include <catch2/catch_test_macros.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <thread>
+
+#include <nlohmann/json.hpp>
+
+#include "openiris/clock.hpp"
+#include "openiris/synthetic.hpp"
+#include "openiris/tracker.hpp"
+
+using namespace oi;
+namespace fs = std::filesystem;
+
+namespace {
+
+fs::path temp_folder(const std::string& name) {
+  static std::mt19937_64 rng(std::random_device{}());
+  fs::path p = fs::temp_directory_path() / ("openiris2-test-" + name + "-" + std::to_string(rng()));
+  fs::create_directories(p);
+  return p;
+}
+
+bool wait_for(const std::function<bool()>& done, double seconds) {
+  const double end = now() + seconds;
+  while (now() < end) {
+    if (done()) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return done();
+}
+
+std::size_t count_lines(const fs::path& p) {
+  std::ifstream in(p);
+  std::size_t n = 0;
+  std::string line;
+  while (std::getline(in, line)) ++n;
+  return n;
+}
+
+}  // namespace
+
+TEST_CASE("the tracker starts, tracks synthetic eyes in real time, and stops") {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(t.state() == State::Tracking);
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 200; }, 5.0));
+  auto s = t.latest_sample();
+  REQUIRE(s);
+  REQUIRE(s->eye(Eye::Left).pupil.good());
+  REQUIRE(s->eye(Eye::Right).pupil.good());
+  const auto st = t.stats();
+  REQUIRE(st.pool_exhausted == 0);
+  // Generous: CI machines are shared and noisy. The benchmark measures the real target.
+  REQUIRE(st.latency.median < 0.002);
+  t.commands().invoke("tracking.stop");
+  REQUIRE(t.state() == State::Idle);
+}
+
+TEST_CASE("offline pacing processes every frame set") {
+  Tracker t;
+  std::atomic<std::uint64_t> samples{0};
+  t.on_sample([&](const Sample&) { samples.fetch_add(1); });
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_for([&] { return samples.load() >= 2000; }, 10.0));
+  t.commands().invoke("tracking.stop");
+  const auto st = t.stats();
+  REQUIRE(st.live_skipped == 0);
+  REQUIRE(st.camera_gaps.size() == 2);
+  REQUIRE(st.camera_gaps[0] == 0);
+  REQUIRE(st.live_processed == st.framesets);
+}
+
+TEST_CASE("commands refuse actions in the wrong state") {
+  Tracker t;
+  REQUIRE_THROWS_AS(t.commands().invoke("recording.start"), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("playback.pause"), CommandError);
+  t.commands().invoke("tracking.start");
+  REQUIRE_THROWS_AS(t.commands().invoke("source.synthetic"), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("playback.pause"), CommandError);  // synthetic can't seek
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("a recording keeps every frame set and plays back as a seekable source") {
+  const fs::path data = temp_folder("session");
+  std::string folder;
+  std::uint64_t written = 0;
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 500.0);
+    t.settings().set("recording.folder", data.string());
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "test"}}).at("folder").get<std::string>();
+    t.commands().invoke("event.add", {{"message", "stimulus on"}});
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 300; }, 5.0));
+    t.commands().invoke("recording.stop");
+    t.commands().invoke("tracking.stop");
+  }
+
+  // The sidecar's summary is written when the recording closes.
+  std::ifstream in(fs::path(folder) / "test_samples.json");
+  auto side = nlohmann::json::parse(in);
+  REQUIRE(side["summary"]["framesets_dropped_by_recording"] == 0);
+  written = side["summary"]["framesets_recorded"].get<std::uint64_t>();
+  REQUIRE(written > 300);
+  REQUIRE(side["columns"].size() == sample_columns().size());
+  REQUIRE(side["conventions"].contains("quaternion_order"));
+
+  // frames.tsv: a header and one line per camera per recorded frame set.
+  REQUIRE(count_lines(fs::path(folder) / "test_frames.tsv") == 1 + 2 * written);
+  // events.tsv contains the event.
+  {
+    std::ifstream ev(fs::path(folder) / "test_events.tsv");
+    std::stringstream ss;
+    ss << ev.rdbuf();
+    REQUIRE(ss.str().find("stimulus on") != std::string::npos);
+  }
+
+  // Play it back as fast as possible, without looping: every recorded frame set is tracked.
+  Tracker t;
+  t.commands().invoke("source.recording", {{"folder", folder}, {"loop", false}});
+  REQUIRE(t.source()->capabilities().seekable);
+  REQUIRE(t.source()->frame_count() == static_cast<std::int64_t>(written));
+  std::atomic<std::uint64_t> good{0};
+  t.on_sample([&](const Sample& s) {
+    if (s.eye(Eye::Left).pupil.good() && s.eye(Eye::Right).pupil.good()) good.fetch_add(1);
+  });
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_for([&] { return t.stats().live_processed >= written; }, 10.0));
+  t.commands().invoke("tracking.stop");
+  REQUIRE(good.load() == written);
+  fs::remove_all(data);
+}
+
+TEST_CASE("pausing a recording keeps re-processing the same frame") {
+  const fs::path data = temp_folder("pause");
+  std::string folder;
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 200.0);
+    t.settings().set("recording.folder", data.string());
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "p"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 100; }, 5.0));
+    t.commands().invoke("tracking.stop");
+  }
+  Tracker t;
+  t.commands().invoke("source.recording", {{"folder", folder}});
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  t.commands().invoke("playback.seek", {{"position", 50}});
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && s->source_position == 50;
+  }, 3.0));
+  const auto before = t.stats().live_processed;
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  auto s = t.latest_sample();
+  REQUIRE(s->source_position == 50);               // still the same frame
+  REQUIRE(t.stats().live_processed > before + 3);  // but processed again and again
+  t.commands().invoke("tracking.stop");
+  fs::remove_all(data);
+}
