@@ -22,7 +22,9 @@ cmake --build build
 build/src/app/openiris2
 ```
 
-Then press **Start** to track synthetic eyes, or choose video files or a recording first. See
+Then pick a profile and press **Start** to track synthetic eyes, or choose video files or a
+recording first. **Process** tracks a video or recording from start to end as fast as possible
+(about 26× real time for the sample videos). See
 [Building](docs/building.md) for each platform, and [File formats](docs/file-formats.md) for what
 a recording contains.
 

@@ -40,13 +40,32 @@ For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=
 ## Running
 
 ```bash
-build/src/app/openiris2                       # the user interface
-build/src/tools/openiris2-bench --seconds 10  # performance targets with synthetic eyes
-ctest --test-dir build --output-on-failure    # the tests
+build/src/app/openiris2                         # the user interface
+build/src/tools/openiris2-bench --seconds 10    # performance targets with synthetic eyes
+build/src/tools/openiris2-process SESSION_DIR   # track a recording again, as fast as possible
+build/src/tools/openiris2-process left.mp4 right.mp4 --output DIR
+ctest --test-dir build --output-on-failure      # the tests
 ```
+
+`openiris2-bench --record DIR` also records, to check that recording keeps up at full rate.
+`openiris2-process` accepts `--settings FILE.json` (from `settings.save` or a profile's values).
 
 `openiris2 --smoke 5 --screenshot out.ppm` starts tracking synthetic eyes, quits after 5 s, prints
 the engine's statistics and saves a screenshot: a quick check that the whole application works.
+
+## Sanitizers
+
+The tests also run under ThreadSanitizer (data races) and AddressSanitizer + UBSan (memory errors,
+undefined behavior), in CI on Linux. Locally:
+
+```bash
+cmake -S . -B build-tsan -G Ninja -DOPENIRIS_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_CXX_FLAGS=-fsanitize=thread -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+cmake --build build-tsan
+OI_TEST_TIME_SCALE=15 ctest --test-dir build-tsan --output-on-failure
+```
+
+`OI_TEST_TIME_SCALE` stretches the tests' time limits for slow builds and slow machines.
 
 ## A minimal OpenCV from source
 
