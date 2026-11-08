@@ -704,6 +704,9 @@ display. No extra hardware is needed. It needs a real camera, so it arrives in v
 
 ## 18. User interface
 
+The interface is detailed in its own document, [UI-SPEC.md](UI-SPEC.md): Setup while idle, then
+Adjust and Monitor tabs while tracking, per-eye subject parameters, and configurable trace panels.
+
 - **Dear ImGui + ImPlot**, in the same process as the core. Part of v1.
 - Camera views with overlays drawn by each slot. Live traces at full rate. Settings forms built from
   the declarations. Calibration views. Status: frame rates, drops, buffer levels, latency.
