@@ -210,6 +210,48 @@ Small, fixed things go in the samples file as columns; shapes go in the shapes f
 overlay ([10](#10-what-every-plugin-can-declare)) is then needed only for anything beyond its
 outputs.
 
+### 3.8 Consumers: recording, streams, remote clients
+
+Anything that takes outputs without producing outputs for other plugins is a **consumer**: the
+recording, a Lab Streaming Layer (LSL) outlet, a remote client's sample stream, the interface's
+Monitor panels. **Consumers choose what they take from the same catalog of outputs, by the same
+IDs**, the way a plugin declares its inputs ([2](#2-one-rule-inputs-and-outputs)). There is one
+list of things that exist, and each consumer picks from it.
+
+**The recording is a consumer.** The profile's `record` section lists output IDs, with wildcards:
+
+```json
+"record": {
+  "outputs": ["oi/pupil/*", "oi/glints/*", "oi/head/*", "oi/eyelids/opening"],
+  "images":  ["oi/pupil/mask"],
+  "cameras": true
+}
+```
+
+- **Where each kind goes:** small measure fields become columns of the samples file; geometry
+  (contours, outlines) goes to the shapes file ([3.7](#37-geometry-types)); events go to the
+  events file; image outputs go to their own video files, next to the camera videos; models go to
+  the session's models file, with their versions ([3.3](#33-models)).
+- **Default:** every measure the profile's plugins produce, and every camera. Images only when
+  listed.
+- **Core outputs are always columns** ([3.6](#36-core-outputs)), `NaN` when nothing produces them,
+  so files from different setups have the same core columns. Listing a non-core output that no
+  plugin in the profile produces is an error when the profile loads, as for a plugin's input
+  ([5](#5-requirements-and-checks)).
+- **Recording an image turns it on.** A debug-only image ([3.2](#32-images)) is computed while it's
+  recorded, as while someone watches it.
+- **Always kept,** whatever the list: frame timing, events and commands, settings changes, the
+  models in effect and the tagged samples of any calibration ([8.1](#81-collect-fit-apply)). Camera
+  videos can be turned off (long sessions, high rates), with a warning that the session then can't
+  be re-tracked offline.
+- **Recording chooses what is kept, not what is computed.** The profile's plugins run whether or
+  not their outputs are recorded; an output nobody consumes is computed and dropped. (Only
+  debug-only images are skipped when nobody wants them.)
+
+**Streams and remote clients** choose the same way: an LSL outlet or a remote subscription names
+the output IDs it sends, each with its own list. The interface can show the catalog as a
+checklist for each consumer.
+
 ## 4. Views and scopes
 
 ### 4.1 Views
@@ -541,6 +583,7 @@ OpenIris 2 stage.
 | [11.4](SPEC.md#114-overlays-and-timing) | Each slot draws its own overlay | Overlays are drawing commands made only when the interface draws ([10](#10-what-every-plugin-can-declare)) |
 | [12.1](SPEC.md#121-types) | Plugin types with "provides" and "requires" | One rule: every plugin declares inputs and outputs; models carry feedback ([2](#2-one-rule-inputs-and-outputs)) |
 | [12.4](SPEC.md#124-building-and-loading) | Each plugin can declare its own UI panel | Declarations first; one optional panel ([10](#10-what-every-plugin-can-declare)) |
+| [15.3](SPEC.md#153-data-files) | Core columns always present; extension columns declared by plugins, all recorded | The recording is a consumer: the profile lists the outputs to record by ID; core columns always present ([3.8](#38-consumers-recording-streams-remote-clients)) |
 
 ## 14. Decisions
 
@@ -567,6 +610,7 @@ OpenIris 2 stage.
 | 2026-11-08 | Calibration (draft): collect tagged samples, fit models in one or more steps, apply on every frame. References (zero) are one-target fits; blended calibrations are several steps on one collection. |
 | 2026-11-08 | Models are small and separate (eye, kappa, gaze, reference, display), each with a version and a source (default, fitted, typed in, loaded). |
 | 2026-11-08 | Calibration targets go through a presenter, local or remote (either side may lead), separate from the protocol that picks them. |
+| 2026-11-08 | Recording, streams and remote clients are consumers: each chooses outputs from the same catalog by ID (wildcards allowed). Core outputs are always recorded; timing, events, settings changes, models and calibration samples are always kept; recording an image turns it on; recording chooses what is kept, not what is computed. |
 | 2026-11-08 | Orientations are a quaternion plus an `euler` field: three angles named by the axis they rotate about (z, y, x), in a sequence written in the standard notation (Fick `ZYX` by default, Helmholtz `YZX`…), chosen by the profile and stated in the sidecar. |
 | 2026-11-08 | Two levels of description, for users and for developers, shown by a describe command, generated reference pages and the app. |
 | 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary, but keep OpenIris 2's own small engine, for latency and simplicity. |
