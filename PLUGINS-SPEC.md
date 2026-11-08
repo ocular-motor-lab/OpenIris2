@@ -110,13 +110,22 @@ three kinds.
 - Models are **saved with the session** (and can be saved in a profile), so a session can be
   re-processed or re-calibrated offline with the same or a new model.
 
-### 3.4 Names
+### 3.4 IDs and names
 
-- **Names describe the output, not the plugin:** `pupil`, `glints`, `iris`, `p4`, `mask`, `face`,
-  `head_pose`, `velocity`, `eye_model`. Two stages that provide `pupil` are interchangeable;
-  torsion requires `iris`, not a particular iris stage.
-- **A name means one fixed list of fields.** Changing the fields of a published output means
-  giving it a new name, so a consumer never gets fields it doesn't expect.
+- **Every output has a unique ID and a display name.** The **ID** is what code, profiles,
+  recordings and the remote API use; it never changes. The **display name** is what people see in
+  the app and the documentation; it can be reworded freely. The same holds for an output's fields,
+  for settings and for plugins.
+- **IDs are namespaced by type library,** as in ROS (`geometry_msgs/msg/Pose`): `oi/pupil`,
+  `oi/glints`, `oi/iris`, `oi/head_pose` ship with OpenIris 2; `dpi/p4` belongs to a DPI library
+  of definitions. The prefix names **where the definition lives, not who produces it**: any
+  plugin may produce `dpi/p4`.
+- **IDs describe the output, not the plugin.** Two stages that provide `oi/pupil` are
+  interchangeable; torsion requires `oi/iris`, not a particular iris stage.
+- **An ID means one fixed list of fields.** Changing the fields of a published output means giving
+  it a new ID, so a consumer never gets fields it doesn't expect. Each definition also has a
+  **hash** of its fields, recorded with every session and compared when plugins load, which
+  catches a definition changed without a new ID (as ROS 2 does).
 - **Any plugin can publish** a new output, and later plugins can require it. The outputs OpenIris 2
   ships with (the measures of [SPEC 10.1](SPEC.md#101-core-measures)) follow the same rules.
 - Within one scope ([4](#4-views-and-scopes)), **only one plugin may provide a given name**; a
@@ -272,27 +281,28 @@ Besides its inputs and outputs, each plugin can declare:
 ### 10.1 Output definitions
 
 - **Each output is defined once, in its own small JSON file,** independent of any plugin (for
-  example `outputs/pupil.json`): its name, its descriptions, its fields with units and help, array
+  example `outputs/oi/pupil.json`): its ID, display name, descriptions, its fields with units and help, array
   sizes. Producers and consumers both refer to it, as with ROS's message files
   ([11](#11-prior-art)).
 - JSON, like profiles and recording sidecars: one format, already read by C++, Python and MATLAB.
 - **The build generates the C++ structs** from these files, so a plugin can't write a field that
   isn't defined, and recording sidecars take their column descriptions from the same files.
 - A plugin that publishes a new output adds its definition file. Changing a definition's fields
-  means a new name ([3.4](#34-names)).
+  means a new ID ([3.4](#34-ids-and-names)).
 
 ```json
 {
-  "name": "pupil",
+  "id": "oi/pupil",
+  "name": "Pupil",
   "kind": "measure",
   "user": "The pupil: where its center is and how big it is.",
   "developer": "Area centroid of the pupil region and its radial shape (SPEC 10.2).",
   "fields": [
-    {"name": "x", "units": "px", "help": "Center, horizontal (image coordinates)"},
-    {"name": "y", "units": "px", "help": "Center, vertical"},
-    {"name": "area", "units": "px²"},
-    {"name": "diameter", "units": "px", "help": "Diameter of a circle with the same area"},
-    {"name": "radii", "units": "px", "length": "angles", "help": "Radius at equally spaced angles; NaN where not seen"}
+    {"id": "x", "name": "Horizontal position", "units": "px", "help": "Center, image coordinates"},
+    {"id": "y", "name": "Vertical position", "units": "px"},
+    {"id": "area", "name": "Area", "units": "px²"},
+    {"id": "diameter", "name": "Pupil diameter", "units": "px", "help": "Diameter of a circle with the same area"},
+    {"id": "radii", "name": "Shape", "units": "px", "length": "angles", "help": "Radius at equally spaced angles; NaN where not seen"}
   ]
 }
 ```
@@ -330,6 +340,7 @@ and it borrows from mature frameworks:
 | A plugin declares inputs and outputs | a calculator's `GetContract()` | an element's pads | a node's topics |
 | Checked when a profile loads | graph validation | caps negotiation | — |
 | Output definitions in their own files | — | — | message files (`.msg`) |
+| Output IDs namespaced by type library | — | — | `package/msg/Type`, plus a type hash |
 | Models | side packets | properties | parameters |
 | Feedback through models | back edges | — | — |
 | Views (per eye, per camera) | loop calculators | — | — |
@@ -364,7 +375,7 @@ OpenIris 2 stage.
 | SPEC | Was | Now |
 |---|---|---|
 | [8](SPEC.md#8-data-model) | A FrameSet maps each eye to a region of a frame | Views: one eye in one camera, possibly several per eye, possibly resampled, possibly defined per frame by a stage ([4.1](#41-views)) |
-| [10.1](SPEC.md#101-core-measures) | Only core measures can be required; plugin outputs are extension columns nothing may depend on | Any plugin can publish outputs, required by name ([3.4](#34-names)) |
+| [10.1](SPEC.md#101-core-measures) | Only core measures can be required; plugin outputs are extension columns nothing may depend on | Any plugin can publish outputs, required by ID ([3.4](#34-ids-and-names)) |
 | [11.1](SPEC.md#111-slots) | A pipeline processes the image of one eye | Stages have a scope: one view, all views of an eye, or the frame set ([4.2](#42-scopes)) |
 | [11.2](SPEC.md#112-sharing-work) | Intermediate images cached when a slot first asks | Images are stage outputs, produced every frame, passed to later stages ([3.2](#32-images)) |
 | [11.3](SPEC.md#113-rates-and-state) | Each slot can have its own rate, managed by the core | Rates are internal to the stage; measures are held between updates ([6.3](#63-rates-are-internal)) |
@@ -390,6 +401,7 @@ OpenIris 2 stage.
 | 2026-11-08 | Every plugin, sources and calibration included, declares inputs and outputs. Per-frame outputs flow forward only; feedback goes through models fitted from past frames, applied from the next frame on. |
 | 2026-11-08 | A view's image is a rectangle of the frame, or a resampled eye image with its transform; measures are mapped back to camera coordinates and the transform is recorded. |
 | 2026-11-08 | Outputs are defined once in their own JSON files, independent of plugins (as in ROS); the build generates C++ structs and column descriptions from them. |
+| 2026-11-08 | Outputs, their fields, settings and plugins have a unique ID (stable, used by code, profiles, recordings) and a display name (for people). Output IDs are namespaced by type library (`oi/pupil`, `dpi/p4`), not by producer, and carry a hash of their fields. |
 | 2026-11-08 | Two levels of description, for users and for developers, shown by a describe command, generated reference pages and the app. |
 | 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary, but keep OpenIris 2's own small engine, for latency and simplicity. |
 
