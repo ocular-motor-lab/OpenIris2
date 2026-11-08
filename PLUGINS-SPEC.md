@@ -116,21 +116,94 @@ three kinds.
   recordings and the remote API use; it never changes. The **display name** is what people see in
   the app and the documentation; it can be reworded freely. The same holds for an output's fields,
   for settings and for plugins.
-- **IDs are namespaced by type library,** as in ROS (`geometry_msgs/msg/Pose`): `oi/pupil`,
-  `oi/glints`, `oi/iris`, `oi/head_pose` ship with OpenIris 2; `dpi/p4` belongs to a DPI library
+- **IDs are namespaced by type library,** as in ROS (`geometry_msgs/msg/Pose`): `oi/pupil/center`,
+  `oi/glints/points`, `oi/iris/ellipse`, `oi/head/orientation` ship with OpenIris 2; `dpi/p4` belongs to a DPI library
   of definitions. The prefix names **where the definition lives, not who produces it**: any
   plugin may produce `dpi/p4`.
-- **IDs describe the output, not the plugin.** Two stages that provide `oi/pupil` are
-  interchangeable; torsion requires `oi/iris`, not a particular iris stage.
+- **IDs describe the output, not the plugin.** Two stages that provide `oi/pupil/center` are
+  interchangeable; torsion requires `oi/iris/ellipse`, not a particular iris stage.
 - **An ID means one fixed list of fields.** Changing the fields of a published output means giving
   it a new ID, so a consumer never gets fields it doesn't expect. Each definition also has a
   **hash** of its fields, recorded with every session and compared when plugins load, which
   catches a definition changed without a new ID (as ROS 2 does).
-- **Any plugin can publish** a new output, and later plugins can require it. The outputs OpenIris 2
-  ships with (the measures of [SPEC 10.1](SPEC.md#101-core-measures)) follow the same rules.
-- Within one scope ([4](#4-views-and-scopes)), **only one plugin may provide a given name**; a
+- **Any plugin can publish** a new output, and later plugins can require it. The core outputs
+  ([3.6](#36-core-outputs)) follow the same rules.
+- Within one scope ([4](#4-views-and-scopes)), **only one plugin may provide a given output**; a
   second provider fails when the profile loads.
 - Recordings name, in the sidecar, the plugin and version that produced each output.
+
+### 3.5 Small outputs: facets
+
+**Outputs are small and specific.** The pupil isn't one output with many fields but several:
+`oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour`, `oi/pupil/ellipse`. Each is a **facet** of
+the pupil, with its own ID.
+
+- **Consumers require exactly what they use.** Calibration requires `oi/pupil/center`; a legacy
+  analysis requires `oi/pupil/ellipse`; nothing depends on parts it doesn't read.
+- **Producers provide what they compute.** A fast centroid stage provides center, size and
+  contour; an ML segmenter might provide only contour; an ellipse fitter provides ellipse. No
+  stage fills fields it doesn't compute with NaNs.
+- **Small outputs rarely change,** so "a changed definition gets a new ID" costs little: a center
+  is a point, forever. Something new is a new facet (`oi/pupil/center_3d`), and nothing else
+  changes.
+- **Different stages may provide different facets of the same thing,** on the same frame (center
+  from a centroid stage, contour from an ML segmenter). Each facet still has exactly one producer
+  per scope, and the recording and the overlay say which stage produced each facet.
+- **Each facet has its own status** (and quality): a frame can have a good center and a missing
+  contour.
+- **Derived facets come from explicit stages.** If a consumer requires a facet nobody produces
+  (an ellipse, when only a contour exists), the profile must include a stage that makes it (an
+  "ellipse fit" in the extras slot, with its own settings); the load check suggests one. Turning
+  one facet into another always involves choices (which points, which fit), so nothing is
+  derived behind the user's back.
+
+### 3.6 Core outputs
+
+Some outputs are **core**: defined and maintained by OpenIris 2 itself, in the `oi/` library,
+with stronger promises than other published outputs.
+
+| | Core outputs (`oi/…`) | Other published outputs (`dpi/p4`…) |
+|---|---|---|
+| Defined by | OpenIris 2; changed only with a new version and a migration | their library's authors |
+| Recording | standard columns, always present (NaN when not measured), the same in every session | extension columns, present when produced |
+| Interface | built in: overlays, Adjust, Monitor panels | from the plugin's declarations |
+| Calibration and analysis | can rely on them | only plugins that require them |
+| Old OpenIris data | converters map to them | — |
+
+The core families and their facets (the field types are the geometry types of
+[3.7](#37-geometry-types)):
+
+| Family | Facets |
+|---|---|
+| `oi/pupil` | `center` (point), `size` (area, equivalent diameter), `contour` (radial), `ellipse` (ellipse) |
+| `oi/glints` | `points` (a list of points, each with a size and optional labels: illuminator, Purkinje image) |
+| `oi/eyelids` | `opening` (upper and lower lid at the pupil's column, opening), `profile` (profile), `landmarks` (points: eye corners, lid extremes) |
+| `oi/iris` | `center` (point), `ellipse` (ellipse), `contour` (radial) |
+| `oi/torsion` | `angle` (raw, image coordinates) |
+| `oi/head` | `orientation`, `position` |
+| `oi/gaze` | `eye_orientation` (quaternion, Fick angles), `direction` (vector), `screen_point` (point) |
+
+**[open]** the exact fields of each facet; the measures of [SPEC 10](SPEC.md#10-measures) are the
+starting point.
+
+### 3.7 Geometry types
+
+Fields can have a **geometry type** instead of being plain numbers. Each type comes with a fixed
+recorded form and a built-in drawing, so the interface can draw any output made of them, and the
+recorder can store it, without code from the stage.
+
+| Type | Examples | Recorded as | Drawn as |
+|---|---|---|---|
+| `point` | pupil center, a glint, an eye corner | `_x`, `_y` columns | a cross or a dot |
+| `ellipse` | iris, a pupil ellipse | center, full axes, angle (5 columns) | an ellipse |
+| `radial` (N angles) | pupil or iris contour | N radii around a center, NaN where unseen, in the shapes file | a contour with gaps |
+| `profile` (N columns) | eyelid shape | N heights at fixed columns, NaN where unseen, in the shapes file | a curve with gaps |
+| `polygon` (up to N points) | a contour from an ML segmenter | points and a count, in the shapes file | a closed line |
+
+Small, fixed things go in the samples file as columns; shapes go in the shapes file
+([SPEC 15.1](SPEC.md#151-session-folder)), so the samples file stays readable. A plugin's own
+overlay ([9](#9-what-every-plugin-can-declare)) is then needed only for anything beyond its
+outputs.
 
 ## 4. Views and scopes
 
@@ -179,7 +252,7 @@ frame set ──► frame-set stages ──► views ──► view slots: pupil
   stage simply runs four times; its author never thinks about cameras.
 - **Joint processing is opt-in, per slot.** The pupil slot holds `pupil.centroid` (one view) in a
   desktop profile, or a joint `pupil.multiview` (all views of an eye) in a 3D rig profile. What
-  comes after reads the same `pupil` outputs either way. A joint stage writes the per-view
+  comes after reads the same `oi/pupil/…` outputs either way. A joint stage writes the per-view
   outputs, plus any combined ones (a 3D pupil center).
 - **Frame-set stages** run first, **in the order the profile lists them**, each requirement
   checked against the ones before it.
@@ -194,7 +267,7 @@ frame set ──► frame-set stages ──► views ──► view slots: pupil
 - Requirements name outputs, models and capabilities, **never another plugin**.
 - When a profile loads, OpenIris 2 checks that every per-frame requirement is met by something
   **earlier** (an earlier frame-set stage, an earlier slot, an analysis plugin listed before),
-  with a clear message, for example: *"torsion.iris_pattern needs `iris`: no stage before it
+  with a clear message, for example: *"torsion.iris_pattern needs `oi/iris/ellipse`: no stage before it
   provides one."* A model requirement is met if some plugin in the profile produces that model, or
   the profile or session provides one.
 - The interface offers only the plugins whose requirements are met, and shows why the others
@@ -220,8 +293,8 @@ frame set ──► frame-set stages ──► views ──► view slots: pupil
 | Item | Example: pupil stage | Example: webcam face stage |
 |---|---|---|
 | Name, scope, slot | `pupil.centroid`, one view, pupil | `face.landmarks`, frame set, — |
-| Requires / can use | requires `pupil_approx`; can use `glints`, `mask` | requires a frame with role `eye` or `face` |
-| Outputs | measure `pupil` (x, y, area, diameter, 32 radii); debug image `pupil.threshold` | measures `face`, `head_pose`; the two **views** (resampled eye images with transforms) |
+| Requires / can use | requires `oi/pupil_approx/center`; can use `oi/glints/points`, `mask` | requires a frame with role `eye` or `face` |
+| Outputs | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour` (32 angles); debug image `pupil.threshold` | `oi/face/landmarks`, `oi/head/orientation`; the two **views** (resampled eye images with transforms) |
 | Settings | threshold, softness, min area, max radius (subject, per eye) | detection confidence, eye image size |
 | Overlay | the pupil contour, unseen angles, the center | the face box, landmarks |
 | Traces | horizontal, vertical, pupil size | head yaw, pitch, roll |
@@ -281,7 +354,7 @@ Besides its inputs and outputs, each plugin can declare:
 ### 10.1 Output definitions
 
 - **Each output is defined once, in its own small JSON file,** independent of any plugin (for
-  example `outputs/oi/pupil.json`): its ID, display name, descriptions, its fields with units and help, array
+  example `outputs/oi/pupil/center.json`): its ID, display name, descriptions, its fields with units and help, array
   sizes. Producers and consumers both refer to it, as with ROS's message files
   ([11](#11-prior-art)).
 - JSON, like profiles and recording sidecars: one format, already read by C++, Python and MATLAB.
@@ -292,17 +365,13 @@ Besides its inputs and outputs, each plugin can declare:
 
 ```json
 {
-  "id": "oi/pupil",
-  "name": "Pupil",
+  "id": "oi/pupil/center",
+  "name": "Pupil center",
   "kind": "measure",
-  "user": "The pupil: where its center is and how big it is.",
-  "developer": "Area centroid of the pupil region and its radial shape (SPEC 10.2).",
+  "user": "Where the center of the pupil is in the image.",
+  "developer": "Area centroid of the pupil region, image coordinates (SPEC 9.1, 10.2).",
   "fields": [
-    {"id": "x", "name": "Horizontal position", "units": "px", "help": "Center, image coordinates"},
-    {"id": "y", "name": "Vertical position", "units": "px"},
-    {"id": "area", "name": "Area", "units": "px²"},
-    {"id": "diameter", "name": "Pupil diameter", "units": "px", "help": "Diameter of a circle with the same area"},
-    {"id": "radii", "name": "Shape", "units": "px", "length": "angles", "help": "Radius at equally spaced angles; NaN where not seen"}
+    {"id": "center", "name": "Pupil center", "type": "point", "units": "px"}
   ]
 }
 ```
@@ -402,6 +471,9 @@ OpenIris 2 stage.
 | 2026-11-08 | A view's image is a rectangle of the frame, or a resampled eye image with its transform; measures are mapped back to camera coordinates and the transform is recorded. |
 | 2026-11-08 | Outputs are defined once in their own JSON files, independent of plugins (as in ROS); the build generates C++ structs and column descriptions from them. |
 | 2026-11-08 | Outputs, their fields, settings and plugins have a unique ID (stable, used by code, profiles, recordings) and a display name (for people). Output IDs are namespaced by type library (`oi/pupil`, `dpi/p4`), not by producer, and carry a hash of their fields. |
+| 2026-11-08 | Outputs are small facets with their own IDs (`oi/pupil/center`, `/size`, `/contour`, `/ellipse`), not one output per thing. Different stages may provide different facets of the same thing; each facet has one producer and its own status. Derived facets (an ellipse from a contour) come only from explicit stages. |
+| 2026-11-08 | Core outputs, defined by OpenIris 2 with standard columns and built-in support: pupil, glints, eyelids, iris, torsion, head, gaze. |
+| 2026-11-08 | Geometry types for fields (point, ellipse, radial, profile, polygon), each with a fixed recorded form and a built-in drawing. |
 | 2026-11-08 | Two levels of description, for users and for developers, shown by a describe command, generated reference pages and the app. |
 | 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary, but keep OpenIris 2's own small engine, for latency and simplicity. |
 
@@ -414,8 +486,9 @@ OpenIris 2 stage.
 3. **Column names with several views per eye** (for example `left_cam0_pupil_x`).
 4. **Auxiliary sensor contract** (IMU, DAQ): streams at their own rates, and how stages or
    analysis plugins can use them.
-5. **Variable counts:** glints are a variable number of items per frame, recorded as numbered
+5. **The exact fields of each core facet** ([3.6](#36-core-outputs)).
+6. **Variable counts:** glints are a variable number of items per frame, recorded as numbered
    columns up to a declared maximum. Is that enough for every case (for example a list of blobs
    from an ML detector)?
-6. **The Debug tab** in [UI-SPEC](UI-SPEC.md): image outputs, debug images and plugin panels; to
+7. **The Debug tab** in [UI-SPEC](UI-SPEC.md): image outputs, debug images and plugin panels; to
    be added there.
