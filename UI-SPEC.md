@@ -107,7 +107,18 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
   tracking come first). A card says what the step does, which plugin does it (chosen by its plain
   name; plugin IDs only on hover; *Remove this step* in the same list), and that plugin's settings
   inside the card. Per-eye subject parameters are only named there ("Per eye, in Adjust · Eyes").
-  Steps not in use are hidden; **+ Add a step** adds one.
+  Steps not in use are hidden.
+  - **Data flow diagram** at the top: each plugin in use is a box (cameras, whole-frame steps, eye
+    steps, analysis), in columns by what each reads; a line runs from each output to whatever
+    reads it, matched by output ID, so nobody wires it by hand. Outputs a recording keeps have a
+    red dot; outputs nothing uses are dim; an input nothing before it produces is amber, and so is
+    its box. Hovering a box lights its lines; clicking it goes to its card (cameras: Hardware,
+    analysis: Analysis).
+  - **Add a step** is its own card at the end, apart from the steps in use: *Can be added* (name,
+    step, what it does, Add) and *Needs something first*, greyed, with the reason ("Needs Eye
+    regions, which no step before it produces. Add Face (MediaPipe) first."). A step in use whose
+    input is missing says so in its card. Another plugin for a step in use is chosen in its
+    "Done by".
 - **Calibration:** empty until calibration exists; then the calibration plugin and its settings.
 - **Analysis:** which analysis plugins run (`analysis.set`) and their settings.
 - **Recording:** what a recording saves, where, and how it's compressed.
@@ -379,6 +390,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
+| 2026-11-08 | The Tracking tab opens with a **data flow diagram** of the plugins in use, drawn from their declared inputs and outputs: a view to read and click, not an editor (connections follow from the IDs). Recorded outputs are marked, missing inputs warned. **Adding a step** is a separate card that lists what can be added and, greyed, what can't yet and why. |
 | 2026-11-08 | The Tracking tab shows the pipeline as **steps** (cards: what it does, the plugin doing it, its settings) instead of slots, IDs and separate settings sections, which weren't understandable. |
 | 2026-11-08 | The top bar gets **participant** and **session** boxes; recording folders are `participant_session_time`. Settings and Tools merge into one **☰ menu** at the right end, to keep the bar compact. |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
