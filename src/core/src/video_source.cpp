@@ -1,5 +1,7 @@
 #include "openiris/video_source.hpp"
 
+#include <cstdlib>
+#include <filesystem>
 #include <stdexcept>
 
 #ifdef OPENIRIS_HAVE_OPENCV
@@ -9,11 +11,13 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <thread>
 
 #include <opencv2/imgproc.hpp>
 #include <opencv2/videoio.hpp>
 
 #include "openiris/clock.hpp"
+#include "openiris/settings.hpp"
 
 namespace oi {
 
@@ -164,6 +168,164 @@ class VideoSource : public FrameSource {
   std::atomic<std::uint64_t> seek_generation_{0};
 };
 
+/// Sample videos decoded into memory and looped forever, like a live camera.
+class SampleLoopSource : public FrameSource {
+ public:
+  SampleLoopSource(const std::vector<std::string>& files, double frame_rate) : requested_rate_(frame_rate) {
+    if (files.empty() || files.size() > 2) throw std::invalid_argument("sample videos: give one or two files");
+    // Cap memory: very long videos keep only their first part.
+    constexpr std::size_t kMaxBytes = std::size_t{1} << 30;
+    const std::size_t per_camera = kMaxBytes / files.size();
+    // Each file is decoded on its own thread: loading takes half as long.
+    cams_.resize(files.size());
+    std::vector<std::string> errors(files.size());
+    std::vector<double> rates(files.size(), 0.0);
+    std::vector<std::thread> loaders;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+      loaders.emplace_back([&, i] {
+        try {
+          rates[i] = load(files[i], per_camera, cams_[i]);
+        } catch (const std::exception& e) {
+          errors[i] = e.what();
+        }
+      });
+    }
+    for (auto& t : loaders) t.join();
+    for (const auto& e : errors) {
+      if (!e.empty()) throw std::runtime_error(e);
+    }
+    file_rate_ = rates[0];
+    if (file_rate_ <= 0.0 || file_rate_ > 10000.0) file_rate_ = 30.0;
+    // Both cameras loop together: use the shorter length.
+    std::size_t n = cams_[0].frames.size();
+    for (const auto& c : cams_) n = std::min(n, c.frames.size());
+    for (auto& c : cams_) c.frames.resize(n);
+    length_ = n;
+    rate_ = requested_rate_ > 0 ? requested_rate_ : file_rate_;
+  }
+
+  [[nodiscard]] std::string name() const override { return "samples"; }
+
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    std::vector<CameraInfo> out;
+    for (const auto& c : cams_) out.push_back({c.file, FrameRole::Eye, c.width, c.height, rate_});
+    return out;
+  }
+
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
+    if (cams_.size() == 1) return {EyeRegion{0, {}}, EyeRegion{}};
+    return {EyeRegion{0, {}}, EyeRegion{1, {}}};
+  }
+
+  void declare_settings(Settings& settings) override {
+    settings_ = &settings;
+    settings.declare_double("source.samples.frame_rate", requested_rate_, 0, 5000, "Hz",
+                            "Frame rate the sample videos play at, as if from a camera this fast. "
+                            "0 plays them at their own rate.",
+                            false);
+  }
+
+  void start(Pacing pacing) override {
+    FrameSource::start(pacing);
+    if (settings_) {
+      const int i = settings_->index_of("source.samples.frame_rate");
+      if (i >= 0) {
+        const double r = std::get<double>(settings_->snapshot()->value(i));
+        rate_ = r > 0 ? r : file_rate_;
+      }
+    }
+    stopping_ = false;
+    t0_ = now() + 0.01;
+    for (auto& c : cams_) c.emitted = 0;
+  }
+
+  void stop() override { stopping_ = true; }
+
+  bool grab(int camera, Frame& frame) override {
+    if (stopping_ || camera < 0 || camera >= static_cast<int>(cams_.size())) return false;
+    Cam& c = cams_[static_cast<std::size_t>(camera)];
+    const std::uint64_t n = c.emitted;
+    // Frame n is due at t0 + n / rate: both cameras stay in step and never drift.
+    const double due = t0_ + static_cast<double>(n) / rate_;
+    if (pacing_ == Pacing::RealTime) {
+      sleep_until(due);
+      if (stopping_) return false;
+    }
+    const std::size_t index = static_cast<std::size_t>(n % length_);
+    frame.resize(c.width, c.height);
+    const auto& px = c.frames[index];
+    for (int y = 0; y < c.height; ++y) {
+      std::memcpy(frame.mutable_row(y), px.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(c.width),
+                  static_cast<std::size_t>(c.width));
+    }
+    auto& info = frame.mutable_info();
+    info.camera = camera;
+    info.role = FrameRole::Eye;
+    info.frame_number = n;
+    info.hw_timestamp = static_cast<double>(n) / rate_;
+    info.host_timestamp = pacing_ == Pacing::RealTime ? now() : due;
+    info.roi = Rect{0, 0, c.width, c.height};
+    info.source_position = static_cast<std::int64_t>(index);
+    c.emitted = n + 1;
+    return true;
+  }
+
+ private:
+  struct Cam {
+    std::string file;
+    int width = 0;
+    int height = 0;
+    std::vector<std::vector<std::uint8_t>> frames;
+    std::uint64_t emitted = 0;  // touched only by this camera's thread
+  };
+
+  /// Decodes a file into `cam`, up to `max_bytes` of pixels. Returns its frame rate.
+  static double load(const std::string& file, std::size_t max_bytes, Cam& cam) {
+    cv::VideoCapture cap;
+    if (!cap.open(file)) throw std::runtime_error("can't open video " + file);
+    cam.file = file;
+    const double rate = cap.get(cv::CAP_PROP_FPS);
+    cv::Mat bgr;
+    cv::Mat gray;
+    std::size_t bytes = 0;
+    while (cap.read(bgr)) {
+      if (bgr.channels() == 3) {
+        cv::cvtColor(bgr, gray, cv::COLOR_BGR2GRAY);
+      } else if (bgr.channels() == 4) {
+        cv::cvtColor(bgr, gray, cv::COLOR_BGRA2GRAY);
+      } else {
+        gray = bgr;
+      }
+      if (cam.width == 0) {
+        cam.width = gray.cols;
+        cam.height = gray.rows;
+      }
+      if (gray.cols != cam.width || gray.rows != cam.height) break;
+      const std::size_t n = static_cast<std::size_t>(gray.cols) * static_cast<std::size_t>(gray.rows);
+      if (bytes + n > max_bytes) break;
+      std::vector<std::uint8_t> px(n);
+      for (int y = 0; y < gray.rows; ++y) {
+        std::memcpy(px.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(gray.cols), gray.ptr(y),
+                    static_cast<std::size_t>(gray.cols));
+      }
+      cam.frames.push_back(std::move(px));
+      bytes += n;
+    }
+    if (cam.frames.empty()) throw std::runtime_error("no frames in video " + file);
+    return rate;
+  }
+
+
+  std::vector<Cam> cams_;
+  std::size_t length_ = 0;
+  double requested_rate_ = 0.0;
+  double file_rate_ = 30.0;
+  double rate_ = 30.0;
+  double t0_ = 0.0;
+  Settings* settings_ = nullptr;
+  std::atomic<bool> stopping_{false};
+};
+
 class WebcamSource : public FrameSource {
  public:
   WebcamSource(int index, int width, int height, double fps) : index_(index) {
@@ -233,6 +395,10 @@ FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loo
   return std::make_unique<VideoSource>(files, loop);
 }
 
+FrameSourcePtr make_sample_loop_source(const std::vector<std::string>& files, double frame_rate) {
+  return std::make_unique<SampleLoopSource>(files, frame_rate);
+}
+
 }  // namespace oi
 
 #else  // no OpenCV
@@ -245,6 +411,10 @@ FrameSourcePtr make_video_source(const std::vector<std::string>&, bool) {
   throw std::runtime_error("this build of OpenIris 2 can't read video files (built without OpenCV)");
 }
 
+FrameSourcePtr make_sample_loop_source(const std::vector<std::string>&, double) {
+  throw std::runtime_error("this build of OpenIris 2 can't read video files (built without OpenCV)");
+}
+
 FrameSourcePtr make_webcam_source(int, int, int, double) {
   throw std::runtime_error("this build of OpenIris 2 can't use webcams (built without OpenCV)");
 }
@@ -252,3 +422,34 @@ FrameSourcePtr make_webcam_source(int, int, int, double) {
 }  // namespace oi
 
 #endif
+
+namespace oi {
+
+std::vector<std::string> find_sample_videos() {
+  namespace fs = std::filesystem;
+  std::vector<fs::path> folders;
+  for (const char* name : {"OPENIRIS_SAMPLE_VIDEOS", "OI_SAMPLE_VIDEOS"}) {
+    if (const char* env = std::getenv(name); env && *env) folders.emplace_back(env);
+  }
+  std::error_code ec;
+  const fs::path cwd = fs::current_path(ec);
+  if (!ec) {
+    folders.push_back(cwd / "sample-videos");
+    folders.push_back(cwd.parent_path() / "OpenIris" / "sample-videos");
+    folders.push_back(cwd.parent_path().parent_path() / "OpenIris" / "sample-videos");
+  }
+  const char* home = std::getenv("HOME");
+  if (!home) home = std::getenv("USERPROFILE");
+  if (home) {
+    folders.push_back(fs::path(home) / "Documents" / "GitHub" / "OpenIris" / "sample-videos");
+    folders.push_back(fs::path(home) / "OpenIris" / "sample-videos");
+  }
+  for (const auto& f : folders) {
+    const fs::path left = f / "JorgeLeft.mp4";
+    const fs::path right = f / "JorgeRight.mp4";
+    if (fs::is_regular_file(left, ec) && fs::is_regular_file(right, ec)) return {left.string(), right.string()};
+  }
+  return {};
+}
+
+}  // namespace oi

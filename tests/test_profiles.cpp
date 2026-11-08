@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/profiles.hpp"
+#include "openiris/video_source.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -35,6 +36,8 @@ TEST_CASE("every built-in profile is valid and loads") {
   for (const auto& p : built_in_profiles()) {
     INFO(p["name"].get<std::string>());
     REQUIRE(validate_profile(p).empty());
+    // The sample videos are on the developer's machine, not on CI.
+    if (p["source"].value("type", "") == "samples" && (!video_files_supported() || find_sample_videos().empty())) continue;
     const auto problems = t.load_profile(p["name"]);
     REQUIRE(problems.empty());
     REQUIRE(t.current_profile() == p["name"].get<std::string>());

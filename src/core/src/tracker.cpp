@@ -950,6 +950,14 @@ FrameSourcePtr Tracker::make_source(const Json& spec) const {
   const std::string type = spec.value("type", "synthetic");
   if (type == "synthetic") return std::make_unique<SyntheticEyeSource>();
   if (type == "video") return make_video_source(spec.at("files").get<std::vector<std::string>>(), spec.value("loop", true));
+  if (type == "samples") {
+    // Without files: the sample videos, wherever they are.
+    auto files = spec.contains("files") ? spec.at("files").get<std::vector<std::string>>() : find_sample_videos();
+    if (files.empty()) {
+      throw CommandError("sample videos not found: set OPENIRIS_SAMPLE_VIDEOS to the OpenIris sample-videos folder");
+    }
+    return make_sample_loop_source(files, spec.value("frame_rate", 0.0));
+  }
   if (type == "recording") return make_recording_source(spec.at("folder").get<std::string>(), spec.value("loop", true));
   if (type == "webcam") {
     return make_webcam_source(spec.value("index", 0), spec.value("width", 0), spec.value("height", 0), spec.value("fps", 0.0));
@@ -1105,6 +1113,16 @@ void Tracker::register_commands() {
                    use_source(make_source(spec));
                    set_source_spec(spec);
                    return Json{{"source", "video"}};
+                 }});
+  commands_.add({"source.samples",
+                 "Use the sample videos as live cameras, looping: {\"files\": [left, right]} (optional, found "
+                 "automatically), {\"frame_rate\": Hz} (optional, 0 = the files' rate).",
+                 idle, [this](const Json& p) {
+                   Json spec = {{"type", "samples"}, {"frame_rate", p.value("frame_rate", 0.0)}};
+                   if (p.contains("files")) spec["files"] = p.at("files");
+                   use_source(make_source(spec));
+                   set_source_spec(spec);
+                   return Json{{"source", "samples"}};
                  }});
   commands_.add({"source.webcam", "Use a webcam: {\"index\": 0, \"width\", \"height\", \"fps\"} (optional).", idle,
                  [this](const Json& p) {

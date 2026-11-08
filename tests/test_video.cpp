@@ -98,3 +98,63 @@ TEST_CASE("video: pause holds the frame and keeps re-processing it; seek jumps")
   REQUIRE(wait_for([&] { return t.latest_sample()->source_position > 1010; }, 3.0));
   t.stop();
 }
+
+TEST_CASE("sample videos: found, loaded into memory, and looped like a live camera") {
+  if (!have_videos()) SKIP("needs OpenCV and the sample videos");
+  REQUIRE(find_sample_videos().size() == 2);
+  // Played fast, so the loop wraps many times within the test.
+  auto src = make_sample_loop_source(files(), 2000.0);
+  REQUIRE(src->cameras().size() == 2);
+  REQUIRE_FALSE(src->capabilities().seekable);
+  src->start(Pacing::AsFastAsPossible);
+  FramePool pool(2, 2048, 2048);
+  const FrameRef fa = pool.acquire();
+  const FrameRef fb = pool.acquire();
+  Frame& a = *fa.writable();
+  Frame& b = *fb.writable();
+  std::int64_t length = 0;
+  std::int64_t last_position = -1;
+  for (std::uint64_t n = 0; n < 9000; ++n) {
+    REQUIRE(src->grab(0, a));
+    REQUIRE(src->grab(1, b));
+    // Continuous numbering and timestamps across the wrap, cameras in step.
+    REQUIRE(a.info().frame_number == n);
+    REQUIRE(b.info().frame_number == n);
+    REQUIRE(a.info().source_position == b.info().source_position);
+    REQUIRE(a.info().hw_timestamp == static_cast<double>(n) / 2000.0);
+    if (a.info().source_position < last_position && length == 0) length = static_cast<std::int64_t>(n);
+    last_position = a.info().source_position;
+  }
+  REQUIRE(length > 100);  // it wrapped: the loop restarted at the first frame
+}
+
+TEST_CASE("sample videos: tracked live in real time, past the end of the loop") {
+  if (!have_videos()) SKIP("needs OpenCV and the sample videos");
+  Tracker t;
+  t.commands().invoke("source.samples", {{"frame_rate", 1000.0}});
+  REQUIRE(t.source()->name() == "samples");
+  std::atomic<int> tracked{0};
+  std::atomic<int> samples{0};
+  std::atomic<std::uint64_t> last{0};
+  t.on_sample([&](const Sample& s) {
+    ++samples;
+    if (s.eyes[0].tracked && s.eyes[0].pupil.good()) ++tracked;
+    last = s.eyes[0].frame_number;
+  });
+  t.commands().invoke("tracking.start");
+  // About 4000 frames per loop at 1000 Hz: 5 s goes past the end.
+  REQUIRE(wait_for([&] { return last.load() > 4500; }, 15.0));
+  t.commands().invoke("tracking.stop");
+  const auto stats = t.stats();
+  REQUIRE(stats.unpaired == 0);
+  // Under load the live path may skip samples (by design); most of those it publishes are tracked.
+  REQUIRE(samples.load() > 1000);
+  REQUIRE(tracked.load() > samples.load() * 9 / 10);
+}
+
+TEST_CASE("sample videos: a built-in profile uses them") {
+  if (!have_videos()) SKIP("needs OpenCV and the sample videos");
+  Tracker t;
+  REQUIRE(t.load_profile("Sample eye videos").empty());
+  REQUIRE(t.source()->name() == "samples");
+}

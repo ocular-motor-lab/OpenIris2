@@ -25,6 +25,15 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
+          {"name", "Sample eye videos"},
+          {"description",
+           "Real eyes: the sample videos from the OpenIris repository, looping like live cameras (100 Hz)."},
+          {"source", {{"type", "samples"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"settings", nlohmann::json::object()},
+      },
+      {
+          {"openiris2_profile", 1},
           {"name", "Latency test"},
           {"description",
            "Pupil only, no filtering (spec 17.2). In v1 with synthetic eyes; with a camera from v2."},
@@ -55,7 +64,7 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
       if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) problems.emplace_back("video source needs \"files\"");
     } else if (type == "recording") {
       if (!s.contains("folder") || !s["folder"].is_string()) problems.emplace_back("recording source needs \"folder\"");
-    } else if (type != "synthetic" && type != "webcam") {
+    } else if (type != "synthetic" && type != "webcam" && type != "samples") {
       problems.push_back("unknown source type \"" + type + "\"");
     }
   }

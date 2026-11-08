@@ -38,6 +38,8 @@ ones:
 | `event.add` | `message`, `source` |
 | `settings.get`, `settings.set` | `path`, `value` |
 | `source.synthetic`, `source.video`, `source.recording` | `files` / `folder`, `loop` |
+| `source.samples` | the sample videos as live cameras, looping: `files` (optional, found automatically), `frame_rate` (optional) |
+| `source.webcam` | `index`, `width`, `height`, `fps` (all optional) |
 | `playback.pause`, `playback.play`, `playback.seek`, `playback.step` | `position` / `frames` |
 | `processing.run` | `files` or `folder`, `name` |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |

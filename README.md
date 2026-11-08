@@ -10,23 +10,23 @@ targets Windows, Linux and macOS.
 
 **Status:** v1 in progress, on the `v1-core` branch. See the [specification](SPEC.md).
 
-v1 runs without camera hardware: synthetic eyes with exact ground truth, video files, and its own
-recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
+v1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
+looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
 user interface. From v2, already started: the remote API (JSON-RPC over TCP, samples over UDP, a
 Python client) and the latency test, validated on a simulated loop. Real cameras (Spinnaker,
 webcams) come next.
 
-![OpenIris 2 tracking two synthetic eyes at 1000 Hz](docs/images/ui-synthetic.png)
+![OpenIris 2 tracking the sample videos of two real eyes](docs/images/ui-sample-videos.png)
 
 ## Status
 
 | | Implemented | Not yet |
 |---|---|---|
-| **v1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, video files, recordings and playback (pause, seek, re-process), offline processing, pupil pipeline (centroid, radial shape), declared settings, profiles, command registry, user interface, benchmark | Raw video conversion to FFV1/MKV (needs FFmpeg) |
+| **v1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, sample videos looping as live cameras, video files, recordings and playback (pause, seek, re-process), offline processing, pupil pipeline (centroid, radial shape), declared settings, profiles, command registry, user interface, benchmark | Raw video conversion to FFV1/MKV (needs FFmpeg) |
 | **v2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, latency test analyses (validated on a simulated loop) | Spinnaker and webcam sources, the latency test on a real camera |
 | **v3** | Glint detection, analysis plugins (saccade and blink detection, live and offline) | Calibration and the 3D eye model, iris, eyelids, torsion, DPI |
 
-Reliability: 64 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan, CI on Windows,
+Reliability: 73 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan, CI on Windows,
 Linux and macOS.
 
 ## Quick start
@@ -37,8 +37,10 @@ cmake --build build
 build/src/app/openiris2
 ```
 
-Then pick a profile and press **Start** to track synthetic eyes, or choose video files or a
-recording first. **Process** tracks a video or recording from start to end as fast as possible
+Then press **Start** to track synthetic eyes. In **Setup**, choose **Sample videos** to track real
+eyes (the sample videos from the [OpenIris](https://github.com/ocular-motor-lab/OpenIris)
+repository, found next to this one or through `OPENIRIS_SAMPLE_VIDEOS`), or video files or a
+recording; you can also drop them on the window. Enter starts and stops, R records. **Process** tracks a video or recording from start to end as fast as possible
 (about 26× real time for the sample videos). See
 [Building](docs/building.md) for each platform, and [File formats](docs/file-formats.md) for what
 a recording contains.

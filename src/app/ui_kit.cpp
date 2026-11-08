@@ -1,0 +1,376 @@
+#include "ui_kit.hpp"
+
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+
+#include <implot.h>
+
+#include "cousine_regular.h"
+#include "roboto_medium.h"
+
+namespace ui {
+
+Fonts& fonts() {
+  static Fonts f;
+  return f;
+}
+
+void load_fonts(float raster, float scale) {
+  ImGuiIO& io = ImGui::GetIO();
+  io.Fonts->Clear();
+  // Latin, plus punctuation such as … – · that labels use.
+  static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2000, 0x206F, 0x2190, 0x21FF, 0};
+  auto add = [&](const unsigned char* data, unsigned size, float px) {
+    ImFontConfig cfg;
+    cfg.FontDataOwnedByAtlas = false;  // the data is static
+    cfg.OversampleH = 2;
+    cfg.OversampleV = 2;
+    cfg.PixelSnapH = false;
+    return io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data), static_cast<int>(size), px * raster * scale,
+                                          &cfg, ranges);
+  };
+  Fonts& f = fonts();
+  f.body = add(roboto_medium_ttf, roboto_medium_ttf_size, 15.0f);
+  f.small = add(roboto_medium_ttf, roboto_medium_ttf_size, 13.0f);
+  f.title = add(roboto_medium_ttf, roboto_medium_ttf_size, 18.0f);
+  f.large = add(roboto_medium_ttf, roboto_medium_ttf_size, 24.0f);
+  f.mono = add(cousine_regular_ttf, cousine_regular_ttf_size, 13.5f);
+  io.FontDefault = f.body;
+  io.FontGlobalScale = 1.0f / raster;
+}
+
+void apply_theme(float scale) {
+  using namespace color;
+  ImGuiStyle& s = ImGui::GetStyle();
+  s = ImGuiStyle();
+  s.WindowPadding = ImVec2(14, 12);
+  s.FramePadding = ImVec2(10, 6);
+  s.CellPadding = ImVec2(8, 5);
+  s.ItemSpacing = ImVec2(10, 8);
+  s.ItemInnerSpacing = ImVec2(8, 6);
+  s.IndentSpacing = 16;
+  s.ScrollbarSize = 10;
+  s.GrabMinSize = 12;
+  s.WindowBorderSize = 0;
+  s.ChildBorderSize = 0;
+  s.PopupBorderSize = 1;
+  s.FrameBorderSize = 0;
+  s.TabBorderSize = 0;
+  s.WindowRounding = 10;
+  s.ChildRounding = 10;
+  s.FrameRounding = 6;
+  s.PopupRounding = 8;
+  s.ScrollbarRounding = 8;
+  s.GrabRounding = 6;
+  s.TabRounding = 6;
+  s.SeparatorTextBorderSize = 1;
+  s.WindowTitleAlign = ImVec2(0.0f, 0.5f);
+  s.SelectableTextAlign = ImVec2(0.0f, 0.5f);
+
+  ImVec4* c = s.Colors;
+  c[ImGuiCol_Text] = vec(kText);
+  c[ImGuiCol_TextDisabled] = vec(kTextFaint);
+  c[ImGuiCol_WindowBg] = vec(kPanel);
+  c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_PopupBg] = vec(kCard);
+  c[ImGuiCol_Border] = vec(kBorder);
+  c[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_FrameBg] = vec(kField);
+  c[ImGuiCol_FrameBgHovered] = vec(kFieldHover);
+  c[ImGuiCol_FrameBgActive] = vec(kFieldActive);
+  c[ImGuiCol_TitleBg] = vec(kPanel);
+  c[ImGuiCol_TitleBgActive] = vec(kCard);
+  c[ImGuiCol_TitleBgCollapsed] = vec(kPanel);
+  c[ImGuiCol_MenuBarBg] = vec(kPanel);
+  c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_ScrollbarGrab] = vec(kField);
+  c[ImGuiCol_ScrollbarGrabHovered] = vec(kFieldHover);
+  c[ImGuiCol_ScrollbarGrabActive] = vec(kFieldActive);
+  c[ImGuiCol_CheckMark] = vec(kAccent);
+  c[ImGuiCol_SliderGrab] = vec(kAccent);
+  c[ImGuiCol_SliderGrabActive] = vec(kAccentHover);
+  c[ImGuiCol_Button] = vec(kField);
+  c[ImGuiCol_ButtonHovered] = vec(kFieldHover);
+  c[ImGuiCol_ButtonActive] = vec(kFieldActive);
+  c[ImGuiCol_Header] = vec(rgb(0x4C8DFF, 50));
+  c[ImGuiCol_HeaderHovered] = vec(rgb(0x4C8DFF, 35));
+  c[ImGuiCol_HeaderActive] = vec(rgb(0x4C8DFF, 70));
+  c[ImGuiCol_Separator] = vec(kBorder);
+  c[ImGuiCol_SeparatorHovered] = vec(kAccent);
+  c[ImGuiCol_SeparatorActive] = vec(kAccent);
+  c[ImGuiCol_ResizeGrip] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_ResizeGripHovered] = vec(kAccent);
+  c[ImGuiCol_ResizeGripActive] = vec(kAccent);
+  c[ImGuiCol_Tab] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_TabHovered] = vec(kFieldHover);
+  c[ImGuiCol_TabSelected] = vec(kField);
+  c[ImGuiCol_TabSelectedOverline] = vec(kAccent);
+  c[ImGuiCol_TabDimmed] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_TabDimmedSelected] = vec(kField);
+  c[ImGuiCol_TableHeaderBg] = vec(kCard);
+  c[ImGuiCol_TableBorderStrong] = vec(kBorder);
+  c[ImGuiCol_TableBorderLight] = vec(kBorder);
+  c[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_TableRowBgAlt] = ImVec4(1, 1, 1, 0.02f);
+  c[ImGuiCol_TextSelectedBg] = vec(rgb(0x4C8DFF, 90));
+  c[ImGuiCol_NavHighlight] = vec(kAccent);
+  c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.5f);
+  s.ScaleAllSizes(scale);
+
+  ImPlotStyle& p = ImPlot::GetStyle();
+  p.LineWeight = 1.6f;
+  p.PlotPadding = ImVec2(8, 8);
+  p.LabelPadding = ImVec2(6, 4);
+  p.LegendPadding = ImVec2(8, 4);
+  p.LegendInnerPadding = ImVec2(6, 3);
+  p.LegendSpacing = ImVec2(10, 0);
+  p.PlotBorderSize = 0;
+  p.MinorAlpha = 0.5f;
+  ImVec4* pc = p.Colors;
+  pc[ImPlotCol_FrameBg] = ImVec4(0, 0, 0, 0);
+  pc[ImPlotCol_PlotBg] = vec(kCard);
+  pc[ImPlotCol_PlotBorder] = ImVec4(0, 0, 0, 0);
+  pc[ImPlotCol_LegendBg] = vec(rgb(0x1F232A, 220));
+  pc[ImPlotCol_LegendBorder] = ImVec4(0, 0, 0, 0);
+  pc[ImPlotCol_LegendText] = vec(kTextDim);
+  pc[ImPlotCol_TitleText] = vec(kText);
+  pc[ImPlotCol_InlayText] = vec(kTextDim);
+  pc[ImPlotCol_AxisText] = vec(kTextDim);
+  pc[ImPlotCol_AxisGrid] = vec(rgb(0xFFFFFF, 14));
+  pc[ImPlotCol_AxisTick] = vec(rgb(0xFFFFFF, 30));
+  pc[ImPlotCol_Selection] = vec(kAccent);
+  pc[ImPlotCol_Crosshairs] = vec(kTextDim);
+}
+
+float pulse() { return 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 5.0f); }
+
+void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
+  const float h = s * 0.5f;
+  switch (icon) {
+    case Icon::None:
+      break;
+    case Icon::Play:
+      dl->AddTriangleFilled(ImVec2(c.x - h * 0.75f, c.y - h), ImVec2(c.x - h * 0.75f, c.y + h), ImVec2(c.x + h, c.y), col);
+      break;
+    case Icon::Pause: {
+      const float w = s * 0.3f;
+      dl->AddRectFilled(ImVec2(c.x - h * 0.85f, c.y - h), ImVec2(c.x - h * 0.85f + w, c.y + h), col, 1.5f);
+      dl->AddRectFilled(ImVec2(c.x + h * 0.85f - w, c.y - h), ImVec2(c.x + h * 0.85f, c.y + h), col, 1.5f);
+      break;
+    }
+    case Icon::Stop:
+      dl->AddRectFilled(ImVec2(c.x - h * 0.85f, c.y - h * 0.85f), ImVec2(c.x + h * 0.85f, c.y + h * 0.85f), col, 2.5f);
+      break;
+    case Icon::Record:
+      dl->AddCircleFilled(c, h * 0.9f, col);
+      break;
+    case Icon::StepBack: {
+      const float bar = s * 0.16f;
+      dl->AddRectFilled(ImVec2(c.x - h, c.y - h), ImVec2(c.x - h + bar, c.y + h), col, 1.0f);
+      dl->AddTriangleFilled(ImVec2(c.x + h, c.y - h), ImVec2(c.x + h, c.y + h), ImVec2(c.x - h + bar * 1.6f, c.y), col);
+      break;
+    }
+    case Icon::StepForward: {
+      const float bar = s * 0.16f;
+      dl->AddRectFilled(ImVec2(c.x + h - bar, c.y - h), ImVec2(c.x + h, c.y + h), col, 1.0f);
+      dl->AddTriangleFilled(ImVec2(c.x - h, c.y - h), ImVec2(c.x - h, c.y + h), ImVec2(c.x + h - bar * 1.6f, c.y), col);
+      break;
+    }
+    case Icon::Folder: {
+      const ImVec2 a(c.x - h, c.y - h * 0.55f);
+      dl->AddRectFilled(ImVec2(a.x, a.y - h * 0.25f), ImVec2(c.x - h * 0.1f, a.y + h * 0.2f), col, 2.0f);
+      dl->AddRectFilled(a, ImVec2(c.x + h, c.y + h * 0.75f), col, 2.0f);
+      break;
+    }
+    case Icon::Eye: {
+      // Almond outline with a pupil.
+      const int n = 16;
+      ImVec2 pts[2 * n];
+      for (int i = 0; i < n; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(n - 1);
+        const float x = c.x - h + t * s;
+        const float y = h * 0.6f * std::sin(t * 3.14159f);
+        pts[i] = ImVec2(x, c.y - y);
+        pts[2 * n - 1 - i] = ImVec2(x, c.y + y);
+      }
+      dl->AddPolyline(pts, 2 * n, col, ImDrawFlags_Closed, 1.5f);
+      dl->AddCircleFilled(c, h * 0.32f, col);
+      break;
+    }
+  }
+}
+
+bool icon_button(const char* id, Icon icon, const char* label, Tone tone, bool enabled, float height, float min_width) {
+  using namespace color;
+  if (height <= 0) height = ImGui::GetFrameHeight();
+  const bool has_label = label && label[0];
+  const ImVec2 ts = has_label ? ImGui::CalcTextSize(label) : ImVec2(0, 0);
+  const float icon_size = icon == Icon::None ? 0.0f : std::round(height * 0.36f);
+  const float pad = std::round(height * 0.4f);
+  float w = has_label ? pad + icon_size + (icon_size > 0 ? height * 0.25f : 0) + ts.x + pad : height;
+  if (w < min_width) w = min_width;
+
+  ImGui::PushID(id);
+  ImGui::BeginDisabled(!enabled);
+  const bool pressed = ImGui::InvisibleButton("##b", ImVec2(w, height));
+  ImGui::EndDisabled();
+  const bool hovered = ImGui::IsItemHovered();
+  const bool held = ImGui::IsItemActive();
+  ImGui::PopID();
+
+  ImU32 bg = kField;
+  ImU32 fg = kText;
+  switch (tone) {
+    case Tone::Primary:
+      bg = held ? kAccentActive : hovered ? kAccentHover : kAccent;
+      fg = rgb(0xFFFFFF);
+      break;
+    case Tone::Danger:
+      bg = held ? kBad : hovered ? kRecordHover : kRecord;
+      fg = rgb(0xFFFFFF);
+      break;
+    case Tone::Neutral:
+      bg = held ? kFieldActive : hovered ? kFieldHover : kField;
+      break;
+    case Tone::Ghost:
+      bg = held ? kFieldActive : hovered ? kFieldHover : rgb(0, 0);
+      break;
+  }
+  if (!enabled) {
+    bg = tone == Tone::Ghost ? rgb(0, 0) : kField;
+    fg = kTextFaint;
+  }
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec2 a = ImGui::GetItemRectMin();
+  const ImVec2 b = ImGui::GetItemRectMax();
+  dl->AddRectFilled(a, b, bg, ImGui::GetStyle().FrameRounding);
+  const float content = icon_size + (has_label ? (icon_size > 0 ? height * 0.25f : 0) + ts.x : 0);
+  float x = has_label ? a.x + (w - content) * 0.5f : a.x + w * 0.5f - icon_size * 0.5f;
+  const float cy = (a.y + b.y) * 0.5f;
+  if (icon != Icon::None) {
+    draw_icon(dl, icon, ImVec2(x + icon_size * 0.5f, cy), icon_size, fg);
+    x += icon_size + height * 0.25f;
+  }
+  if (has_label) dl->AddText(ImVec2(x, cy - ts.y * 0.5f), fg, label);
+  return pressed && enabled;
+}
+
+void pill(const char* text, ImU32 dot, bool pulsing) {
+  using namespace color;
+  const ImVec2 ts = ImGui::CalcTextSize(text);
+  const float h = ImGui::GetFrameHeight();
+  const float r = h * 0.16f;
+  const ImVec2 size(h * 0.45f + r * 2 + 8 + ts.x + h * 0.45f, h);
+  const ImVec2 a = ImGui::GetCursorScreenPos();
+  ImGui::Dummy(size);
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec4 d = vec(dot);
+  dl->AddRectFilled(a, ImVec2(a.x + size.x, a.y + size.y), ImGui::ColorConvertFloat4ToU32(ImVec4(d.x, d.y, d.z, 0.14f)),
+                    h * 0.5f);
+  const ImVec2 dc(a.x + h * 0.45f + r, a.y + h * 0.5f);
+  if (pulsing) {
+    dl->AddCircleFilled(dc, r * (1.6f + pulse() * 0.8f), ImGui::ColorConvertFloat4ToU32(ImVec4(d.x, d.y, d.z, 0.25f)));
+  }
+  dl->AddCircleFilled(dc, r, dot);
+  dl->AddText(ImVec2(dc.x + r + 8, a.y + (h - ts.y) * 0.5f), kText, text);
+}
+
+void dot_text(ImU32 dot, const char* fmt, ...) {
+  char buf[256];
+  va_list args;
+  va_start(args, fmt);
+  std::vsnprintf(buf, sizeof buf, fmt, args);
+  va_end(args);
+  const float h = ImGui::GetTextLineHeight();
+  const ImVec2 a = ImGui::GetCursorScreenPos();
+  ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x + h * 0.25f, a.y + h * 0.55f), h * 0.22f, dot);
+  ImGui::Dummy(ImVec2(h * 0.5f, h));
+  ImGui::SameLine(0, 6);
+  ImGui::TextUnformatted(buf);
+}
+
+void caption(const char* fmt, ...) {
+  char buf[1024];
+  va_list args;
+  va_start(args, fmt);
+  std::vsnprintf(buf, sizeof buf, fmt, args);
+  va_end(args);
+  ImGui::PushFont(fonts().small);
+  ImGui::PushStyleColor(ImGuiCol_Text, color::kTextDim);
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextUnformatted(buf);
+  ImGui::PopTextWrapPos();
+  ImGui::PopStyleColor();
+  ImGui::PopFont();
+}
+
+void begin_card(const char* id, float height) {
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, color::kCard);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 12));
+  ImGui::BeginChild(id, ImVec2(0, height),
+                    ImGuiChildFlags_AlwaysUseWindowPadding | (height <= 0 ? ImGuiChildFlags_AutoResizeY : 0));
+}
+
+void end_card() {
+  ImGui::EndChild();
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor();
+}
+
+void card_title(const char* text) {
+  ImGui::PushFont(fonts().title);
+  ImGui::TextUnformatted(text);
+  ImGui::PopFont();
+}
+
+void tooltip(const char* fmt, ...) {
+  char buf[1024];
+  va_list args;
+  va_start(args, fmt);
+  std::vsnprintf(buf, sizeof buf, fmt, args);
+  va_end(args);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 8));
+  if (ImGui::BeginTooltip()) {
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.0f);
+    ImGui::TextUnformatted(buf);
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+  }
+  ImGui::PopStyleVar();
+}
+
+bool option_row(const char* id, const char* title, const char* description, bool selected, bool enabled) {
+  using namespace color;
+  ImFont* small = fonts().small;
+  const float title_h = ImGui::GetTextLineHeight();
+  const float desc_h = small->FontSize * ImGui::GetIO().FontGlobalScale;
+  const float h = title_h + desc_h + 16;
+  ImGui::PushID(id);
+  ImGui::BeginDisabled(!enabled);
+  const bool pressed = ImGui::InvisibleButton("##opt", ImVec2(ImGui::GetContentRegionAvail().x, h));
+  ImGui::EndDisabled();
+  const bool hovered = ImGui::IsItemHovered();
+  ImGui::PopID();
+  const ImVec2 a = ImGui::GetItemRectMin();
+  const ImVec2 b = ImGui::GetItemRectMax();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float rounding = ImGui::GetStyle().FrameRounding;
+  if (selected) {
+    dl->AddRectFilled(a, b, rgb(0x4C8DFF, 38), rounding);
+    dl->AddRect(a, b, rgb(0x4C8DFF, 160), rounding, 0, 1.2f);
+  } else if (hovered && enabled) {
+    dl->AddRectFilled(a, b, kFieldHover, rounding);
+  }
+  // Radio mark.
+  const float r = 6.0f;
+  const ImVec2 rc(a.x + 14 + r, (a.y + b.y) * 0.5f);
+  dl->AddCircle(rc, r, selected ? kAccent : kTextFaint, 0, 1.5f);
+  if (selected) dl->AddCircleFilled(rc, r * 0.5f, kAccent);
+  const float tx = rc.x + r + 12;
+  dl->AddText(ImVec2(tx, a.y + 8), enabled ? kText : kTextFaint, title);
+  dl->AddText(small, desc_h, ImVec2(tx, a.y + 8 + title_h + 1), enabled ? kTextDim : kTextFaint, description);
+  return pressed && enabled;
+}
+
+}  // namespace ui

@@ -19,6 +19,17 @@ FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loo
 /// A webcam or other camera OpenCV can open (spec 5, v2), by index, showing the left eye (or one
 /// camera seeing both eyes, with an eye mapping set later). Frames are timestamped on arrival:
 /// webcams don't provide hardware timestamps. Not yet tested with a real camera.
+/// Sample videos as live cameras (spec 16, v1): the files are decoded once into memory and played
+/// in an endless loop at `frame_rate` (0: the files' own rate), with continuous frame numbers and
+/// timestamps, like a camera that never stops. Not seekable. Memory is capped: very long videos
+/// play only their first part. Its setting: source.samples.frame_rate.
+FrameSourcePtr make_sample_loop_source(const std::vector<std::string>& files, double frame_rate = 0);
+
+/// Where the sample videos are: $OPENIRIS_SAMPLE_VIDEOS, then a "sample-videos" folder next to the
+/// working directory or in an OpenIris checkout beside it, then ~/Documents/GitHub/OpenIris.
+/// Returns the left and right files, or nothing if they aren't found.
+std::vector<std::string> find_sample_videos();
+
 FrameSourcePtr make_webcam_source(int index, int width = 0, int height = 0, double fps = 0);
 
 }  // namespace oi
