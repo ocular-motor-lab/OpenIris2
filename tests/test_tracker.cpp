@@ -512,3 +512,78 @@ TEST_CASE("eye regions change while tracking") {
   }, 5.0));
   t.commands().invoke("tracking.stop");
 }
+
+TEST_CASE("synthetic cameras: hardware ROI, exposure and gain") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  auto& set = t.settings();
+  REQUIRE(t.source()->capabilities().movable_roi);
+  REQUIRE(t.source()->capabilities().exposure_control);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.latest_sample().has_value(); }, 5.0));
+  auto mean = [](const Frame& f) {
+    double sum = 0;
+    for (int y = 0; y < f.height(); ++y) {
+      for (int x = 0; x < f.width(); ++x) sum += f.at(x, y);
+    }
+    return sum / (f.width() * f.height());
+  };
+  const double base = mean(*t.latest_frames()[0]);
+
+  // A smaller ROI: smaller frames that say where they are on the sensor, still tracked.
+  REQUIRE(set.set("source.synthetic.camera0.roi.x", std::int64_t{40}).empty());
+  REQUIRE(set.set("source.synthetic.camera0.roi.y", std::int64_t{20}).empty());
+  REQUIRE(set.set("source.synthetic.camera0.roi.width", std::int64_t{240}).empty());
+  REQUIRE(set.set("source.synthetic.camera0.roi.height", std::int64_t{200}).empty());
+  REQUIRE(wait_for([&] {
+    const auto f = t.latest_frames();
+    return !f.empty() && f[0] && f[0]->width() == 240 && f[0]->info().roi.x == 40 && f[0]->info().roi.y == 20;
+  }, 5.0));
+  REQUIRE(t.latest_frames()[1]->width() == 320);  // the other camera is unchanged
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && s->eyes[0].pupil.good();
+  }, 5.0));
+
+  // Gain makes the image brighter.
+  REQUIRE(set.set("source.synthetic.camera0.roi.width", std::int64_t{0}).empty());
+  REQUIRE(set.set("source.synthetic.camera0.gain", 3.0).empty());  // ×1.41
+  REQUIRE(wait_for([&] { return mean(*t.latest_frames()[0]) > base * 1.2; }, 5.0));
+
+  // A long exposure caps the frame rate (both cameras, triggered together).
+  REQUIRE(set.set("source.synthetic.camera1.exposure", 4.0).empty());  // 4 ms: at most 250 Hz
+  REQUIRE(wait_for([&] { return std::abs(t.source()->cameras()[0].frame_rate - 250.0) < 1.0; }, 2.0));
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("synthetic cameras: changing the exposure while tracking doesn't stall the cameras") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  std::mutex m;
+  std::vector<double> arrivals;
+  t.on_sample([&](const Sample& s) {
+    std::lock_guard lock(m);
+    arrivals.push_back(s.times.arrival);
+  });
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 2000; }, 10.0));  // frame numbers in the thousands
+  const double change = now();
+  REQUIRE(t.settings().set("source.synthetic.camera0.exposure", 2.0).empty());  // 1000 Hz → 500 Hz
+  std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(600 * time_scale())));
+  t.commands().invoke("tracking.stop");
+  // Samples kept coming after the change: no gap anywhere near the old frame_number × period jump.
+  double gap = 0;
+  int after = 0;
+  {
+    std::lock_guard lock(m);
+    for (std::size_t i = 1; i < arrivals.size(); ++i) {
+      if (arrivals[i] < change) continue;
+      ++after;
+      gap = std::max(gap, arrivals[i] - arrivals[i - 1]);
+    }
+  }
+  INFO("largest gap " << gap * 1e3 << " ms, " << after << " samples after the change");
+  REQUIRE(after > 100);
+  REQUIRE(gap < 0.1 * time_scale());
+  REQUIRE(t.stats().unpaired == 0);
+}

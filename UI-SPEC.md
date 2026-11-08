@@ -121,11 +121,19 @@ For fitting the subject and checking the rig. Two views:
 
 ### 5.2 Cameras view
 
-Every camera, whole frame, arranged as the profile says. Used for:
+Every camera, whole sensor, arranged as the profile says. The frame appears where the camera's
+region of interest (ROI) is on the sensor; the rest of the sensor is dark. Used for:
 
 - **Assigning eyes to cameras:** which camera shows each eye, and the eye's region, drawn as a
-  rectangle on the full frame that you drag and resize.
-- **Camera settings** (from v2, with real cameras): exposure, gain, frame rate, sensor region.
+  rectangle that you drag and resize. A switch says what dragging moves: *Eye regions* or
+  *Camera ROI*.
+- **Camera settings:** the hardware ROI (dragged on the sensor; smaller frames let the camera go
+  faster; *Full sensor* restores it), exposure and gain, under each camera, with the frame size
+  and the rate the camera reaches. The synthetic cameras simulate all three (brightness scales
+  with exposure × gain and saturates; gain amplifies noise; the frame period is never shorter
+  than the longest exposure), so this works before real cameras exist. Every camera source names
+  these settings the same way: `source.<name>.camera<N>.roi.x|y|width|height`, `.exposure` (ms),
+  `.gain` (dB).
 - **Cameras that don't show an eye:** scene cameras, retina cameras, face cameras
   ([SPEC 22](SPEC.md#22-doors-kept-open)), shown with their own overlays, if any.
 - **Checking the rig:** illumination, head position, framing, all at once.
@@ -231,7 +239,10 @@ For running the experiment. The traces are large; the cameras are small.
 ## 7. Always visible
 
 - **Top bar:** the state (Idle, Tracking, Recording, Error); **Start/Stop**; **Record/Stop
-  recording** with the elapsed time; the session name; the live rate and latency. While tracking,
+  recording** with the elapsed time; the session name; a **Tools** menu; the live rate and
+  latency.
+- **Tools** holds occasional procedures, each in its own window: the **latency test**
+  ([SPEC 17.2](SPEC.md#172-built-in-latency-test)) now, **camera calibration** later. While tracking,
   the profile and source are shown as plain text (not controls).
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
   each with a colored dot; *Details* opens the engine statistics and the event log.
@@ -309,6 +320,8 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | No event marking by hand in the interface; events come from programs through the remote API. |
 | 2026-11-08 | No keyboard shortcuts for tabs and views. |
 | 2026-11-08 | Calibration, once designed, is a third tab: Adjust · Calibrate · Monitor. |
+| 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain; the synthetic cameras simulate them. |
+| 2026-11-08 | Occasional procedures go in a **Tools** menu, each in its own window: the latency test now, camera calibration later. |
 | 2026-11-08 | With a calibration, Monitor shows calibrated data only; raw pixels only when there's no calibration. |
 
 ## 11. Open questions
