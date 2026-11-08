@@ -18,6 +18,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/video_source.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
@@ -408,4 +409,15 @@ TEST_CASE("recordings started within the same second never share a folder") {
     REQUIRE(folders.size() == 4);
   }
   remove_folder(data);
+}
+
+TEST_CASE("a camera that doesn't exist is refused with a clear error, and nothing changes") {
+#if defined(__APPLE__)
+  // On macOS, even probing a camera makes the system ask the user for camera access.
+  if (video_files_supported()) SKIP("would trigger macOS's camera permission prompt");
+#endif
+  Tracker t;
+  // Index 99: no such camera on any test machine (opening real cameras needs a person to allow it).
+  REQUIRE_THROWS_AS(t.commands().invoke("source.webcam", {{"index", 99}}), CommandError);
+  REQUIRE(t.source()->name() == "synthetic");
 }

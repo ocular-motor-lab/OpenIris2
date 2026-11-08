@@ -164,9 +164,70 @@ class VideoSource : public FrameSource {
   std::atomic<std::uint64_t> seek_generation_{0};
 };
 
+class WebcamSource : public FrameSource {
+ public:
+  WebcamSource(int index, int width, int height, double fps) : index_(index) {
+    if (!capture_.open(index)) throw std::runtime_error("can't open camera " + std::to_string(index));
+    if (width > 0) capture_.set(cv::CAP_PROP_FRAME_WIDTH, width);
+    if (height > 0) capture_.set(cv::CAP_PROP_FRAME_HEIGHT, height);
+    if (fps > 0) capture_.set(cv::CAP_PROP_FPS, fps);
+    width_ = static_cast<int>(capture_.get(cv::CAP_PROP_FRAME_WIDTH));
+    height_ = static_cast<int>(capture_.get(cv::CAP_PROP_FRAME_HEIGHT));
+    rate_ = capture_.get(cv::CAP_PROP_FPS);
+    if (rate_ <= 0 || rate_ > 10000) rate_ = 30.0;
+  }
+  [[nodiscard]] std::string name() const override { return "webcam"; }
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    return {{"camera " + std::to_string(index_), FrameRole::Eye, width_, height_, rate_}};
+  }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}}, EyeRegion{}}; }
+  void start(Pacing pacing) override {
+    FrameSource::start(pacing);
+    stopping_ = false;
+    n_ = 0;
+  }
+  void stop() override { stopping_ = true; }
+  bool grab(int camera, Frame& frame) override {
+    if (stopping_ || camera != 0) return false;
+    if (!capture_.read(bgr_)) return false;  // the camera paces itself
+    const double arrival = now();
+    if (bgr_.channels() == 3) {
+      cv::cvtColor(bgr_, gray_, cv::COLOR_BGR2GRAY);
+    } else if (bgr_.channels() == 4) {
+      cv::cvtColor(bgr_, gray_, cv::COLOR_BGRA2GRAY);
+    } else {
+      gray_ = bgr_;
+    }
+    frame.resize(gray_.cols, gray_.rows);
+    for (int y = 0; y < gray_.rows; ++y) std::memcpy(frame.mutable_row(y), gray_.ptr(y), static_cast<std::size_t>(gray_.cols));
+    auto& info = frame.mutable_info();
+    info.camera = 0;
+    info.role = FrameRole::Eye;
+    info.frame_number = n_++;
+    info.hw_timestamp = arrival;  // no hardware clock: the arrival time stands in
+    info.host_timestamp = arrival;
+    info.roi = Rect{0, 0, gray_.cols, gray_.rows};
+    info.source_position = -1;
+    return true;
+  }
+
+ private:
+  int index_;
+  cv::VideoCapture capture_;
+  cv::Mat bgr_, gray_;
+  int width_ = 0, height_ = 0;
+  double rate_ = 30;
+  std::uint64_t n_ = 0;
+  std::atomic<bool> stopping_{false};
+};
+
 }  // namespace
 
 bool video_files_supported() { return true; }
+
+FrameSourcePtr make_webcam_source(int index, int width, int height, double fps) {
+  return std::make_unique<WebcamSource>(index, width, height, fps);
+}
 
 FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loop) {
   return std::make_unique<VideoSource>(files, loop);
@@ -182,6 +243,10 @@ bool video_files_supported() { return false; }
 
 FrameSourcePtr make_video_source(const std::vector<std::string>&, bool) {
   throw std::runtime_error("this build of OpenIris 2 can't read video files (built without OpenCV)");
+}
+
+FrameSourcePtr make_webcam_source(int, int, int, double) {
+  throw std::runtime_error("this build of OpenIris 2 can't use webcams (built without OpenCV)");
 }
 
 }  // namespace oi

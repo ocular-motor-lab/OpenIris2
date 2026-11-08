@@ -837,6 +837,9 @@ FrameSourcePtr Tracker::make_source(const Json& spec) const {
   if (type == "synthetic") return std::make_unique<SyntheticEyeSource>();
   if (type == "video") return make_video_source(spec.at("files").get<std::vector<std::string>>(), spec.value("loop", true));
   if (type == "recording") return make_recording_source(spec.at("folder").get<std::string>(), spec.value("loop", true));
+  if (type == "webcam") {
+    return make_webcam_source(spec.value("index", 0), spec.value("width", 0), spec.value("height", 0), spec.value("fps", 0.0));
+  }
   throw CommandError("unknown source type \"" + type + "\"");
 }
 
@@ -988,6 +991,17 @@ void Tracker::register_commands() {
                    use_source(make_source(spec));
                    set_source_spec(spec);
                    return Json{{"source", "video"}};
+                 }});
+  commands_.add({"source.webcam", "Use a webcam: {\"index\": 0, \"width\", \"height\", \"fps\"} (optional).", idle,
+                 [this](const Json& p) {
+                   const Json spec = {{"type", "webcam"},
+                                      {"index", p.value("index", 0)},
+                                      {"width", p.value("width", 0)},
+                                      {"height", p.value("height", 0)},
+                                      {"fps", p.value("fps", 0.0)}};
+                   use_source(make_source(spec));
+                   set_source_spec(spec);
+                   return Json{{"source", "webcam"}};
                  }});
   commands_.add({"source.recording", "Play a recorded session: {\"folder\": path}.", idle, [this](const Json& p) {
                    const Json spec = {{"type", "recording"}, {"folder", p.at("folder")}, {"loop", p.value("loop", true)}};
