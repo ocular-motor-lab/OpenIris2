@@ -75,6 +75,11 @@ A typical session has three moments, with different needs:
 Shown only while idle. **Only the profile**: the start screen has a profile list, the selected
 profile's description, the source it uses, a big **Start**, and **Settings…**.
 
+The app remembers the last profile loaded and loads it again when it starts (in its preferences,
+`~/Library/Application Support/OpenIris2/preferences.json` on macOS, `%APPDATA%\OpenIris2` on
+Windows, `~/.config/OpenIris2` on Linux). If it can't be loaded (deleted, a camera unplugged), a
+notice says so and the default setup is used.
+
 **Settings** is one window whose tabs follow the data from camera to file (also opened from
 Adjust, and Tools → Profiles). It can be moved out of the main window. Each step's tab holds both
 the choice of plugin for that step and its settings; a plugin's section is titled with the plugin
@@ -348,6 +353,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Profiles and Advanced settings merge into one **Settings** window with tabs: **Profile** (load, save, save as, rename, delete; editing = load, change, Save), **OpenIris** (the plugins in use: source, pipeline stages, analysis; then OpenIris's own settings), **Plugins** (each plugin's settings, titled by plugin). |
 | 2026-11-08 | The Settings tabs follow the data: **Profile · Hardware · Tracking · Calibration · Analysis · Recording · System**. Each step's tab has the plugin choice for that step and its settings (replacing the OpenIris / Plugins split, which wasn't intuitive). |
 | 2026-11-08 | Webcams: the Eyes view shows the head-following eye images with iris and eyelids; the Cameras view draws the face, its search square and the eye squares; Monitor has a Head panel (yaw, pitch, roll). Settings that aren't per eye appear once below both eyes. |
+| 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is a top-bar button, reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
 | 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |

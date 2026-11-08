@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -178,6 +179,40 @@ std::string format_duration(double seconds) {
   return buf;
 }
 
+/// The app's own preferences (not part of any profile): the usual per-user folder.
+fs::path preferences_file() {
+  fs::path base;
+#if defined(_WIN32)
+  if (const char* appdata = std::getenv("APPDATA")) base = fs::path(appdata) / "OpenIris2";
+#elif defined(__APPLE__)
+  if (const char* home = std::getenv("HOME")) base = fs::path(home) / "Library" / "Application Support" / "OpenIris2";
+#else
+  if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg) {
+    base = fs::path(xdg) / "OpenIris2";
+  } else if (const char* home = std::getenv("HOME")) {
+    base = fs::path(home) / ".config" / "OpenIris2";
+  }
+#endif
+  return base.empty() ? fs::path() : base / "preferences.json";
+}
+
+oi::Json read_preferences() {
+  const fs::path file = preferences_file();
+  std::ifstream in(file);
+  if (!in) return oi::Json::object();
+  oi::Json j = oi::Json::parse(in, nullptr, false);
+  return j.is_object() ? j : oi::Json::object();
+}
+
+void write_preferences(const oi::Json& j) {
+  const fs::path file = preferences_file();
+  if (file.empty()) return;
+  std::error_code ec;
+  fs::create_directories(file.parent_path(), ec);
+  std::ofstream out(file);
+  if (out) out << j.dump(2) << '\n';
+}
+
 bool is_video_file(const fs::path& p) {
   std::string ext = p.extension().string();
   for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -298,8 +333,35 @@ class App {
     }
   }
 
+  /// Loads the profile used last time (UI-SPEC 4), in the background like choosing it by hand,
+  /// and from then on remembers the loaded profile.
+  void restore_last_profile() {
+    remember_profile_ = true;
+    const oi::Json prefs = read_preferences();
+    const std::string name = prefs.value("last_profile", std::string());
+    remembered_profile_ = name;
+    if (name.empty()) return;
+    in_background("Loading " + name + "…", [this, name] {
+      try {
+        const auto problems = tracker_.load_profile(name);
+        if (!problems.empty()) notify("Profile loaded, but some settings didn't apply: " + problems[0], true);
+      } catch (const std::exception& e) {
+        notify("Couldn't load the last profile, \"" + name + "\": " + e.what(), true);
+      }
+    });
+  }
+
   void draw() {
     stats_ = tracker_.stats();
+    if (remember_profile_ && !busy_) {
+      const std::string current = tracker_.current_profile();
+      if (!current.empty() && current != remembered_profile_) {
+        remembered_profile_ = current;
+        oi::Json prefs = read_preferences();
+        prefs["last_profile"] = current;
+        write_preferences(prefs);
+      }
+    }
     // A non-looping run (offline processing) ended: stop, which closes its session.
     if (stats_.finished && running()) {
       const std::string folder = stats_.recording_folder;
@@ -2791,6 +2853,8 @@ class App {
   int webcam_index_ = 0;
   bool show_details_ = false;
   bool show_settings_ = false;
+  bool remember_profile_ = false;  // off in smoke and screenshot runs
+  std::string remembered_profile_;
   int settings_tab_request_ = -1;
   int settings_last_tab_ = -1;
   std::string selected_profile_;
@@ -2925,6 +2989,8 @@ int main(int argc, char** argv) {
     g_app = &app;
     glfwSetDropCallback(window, glfw_drop);
     if (!profile.empty()) app.load_profile(profile);
+    // The profile used last time; not in smoke runs, which mustn't change what the user sees.
+    if (smoke <= 0 && profile.empty()) app.restore_last_profile();
     if (!preview.empty()) app.force_preview(preview);
     if (advanced) app.show_advanced();
     if (profiles_window) app.show_profiles();
