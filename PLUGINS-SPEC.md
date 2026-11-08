@@ -4,7 +4,7 @@
 
 This document details what a plugin promises and what it can count on. It extends sections
 [10 to 12 of the main specification](SPEC.md#10-measures) (measures, pipelines, plugins) and
-replaces them where they differ; the differences are listed in [10](#10-changes-to-the-main-specification).
+replaces them where they differ; the differences are listed in [12](#12-changes-to-the-main-specification).
 The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect to the
 [user interface specification](UI-SPEC.md).
 
@@ -19,9 +19,11 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 7. [Analysis plugins](#7-analysis-plugins)
 8. [Frame sources](#8-frame-sources)
 9. [What every plugin can declare](#9-what-every-plugin-can-declare)
-10. [Changes to the main specification](#10-changes-to-the-main-specification)
-11. [Decisions](#11-decisions)
-12. [Open questions](#12-open-questions)
+10. [Defining and documenting](#10-defining-and-documenting)
+11. [Prior art](#11-prior-art)
+12. [Changes to the main specification](#12-changes-to-the-main-specification)
+13. [Decisions](#13-decisions)
+14. [Open questions](#14-open-questions)
 
 ---
 
@@ -265,7 +267,99 @@ Besides its inputs and outputs, each plugin can declare:
   things the declared pieces can't show (a torsion polar plot, calibration targets). Everything
   else in the interface is drawn by OpenIris 2 from the declarations.
 
-## 10. Changes to the main specification
+## 10. Defining and documenting
+
+### 10.1 Output definitions
+
+- **Each output is defined once, in its own small JSON file,** independent of any plugin (for
+  example `outputs/pupil.json`): its name, its descriptions, its fields with units and help, array
+  sizes. Producers and consumers both refer to it, as with ROS's message files
+  ([11](#11-prior-art)).
+- JSON, like profiles and recording sidecars: one format, already read by C++, Python and MATLAB.
+- **The build generates the C++ structs** from these files, so a plugin can't write a field that
+  isn't defined, and recording sidecars take their column descriptions from the same files.
+- A plugin that publishes a new output adds its definition file. Changing a definition's fields
+  means a new name ([3.4](#34-names)).
+
+```json
+{
+  "name": "pupil",
+  "kind": "measure",
+  "user": "The pupil: where its center is and how big it is.",
+  "developer": "Area centroid of the pupil region and its radial shape (SPEC 10.2).",
+  "fields": [
+    {"name": "x", "units": "px", "help": "Center, horizontal (image coordinates)"},
+    {"name": "y", "units": "px", "help": "Center, vertical"},
+    {"name": "area", "units": "px²"},
+    {"name": "diameter", "units": "px", "help": "Diameter of a circle with the same area"},
+    {"name": "radii", "units": "px", "length": "angles", "help": "Radius at equally spaced angles; NaN where not seen"}
+  ]
+}
+```
+
+### 10.2 Two levels of description
+
+Every plugin, output, setting and model has two descriptions:
+
+- **For users:** what it does and when to use it, in plain words ("Finds the pupil. Works for
+  most desktop eye trackers with infrared light.").
+- **For developers:** the contract and how it works: inputs, outputs, models, the algorithm,
+  assumptions, references.
+
+### 10.3 Where the documentation appears
+
+All three are generated from the declarations and definition files, so they can't drift from the
+code:
+
+- **A describe command:** `openiris2 --describe pupil.centroid` (and the same through the remote
+  API) prints a plugin's descriptions, inputs, outputs, settings and models, like GStreamer's
+  `gst-inspect` ([11](#11-prior-art)).
+- **Generated reference pages:** the build writes a Markdown page per plugin and per output into
+  `docs/`: fields, units, which plugins produce and use it.
+- **In the app:** hovering a plugin, output or setting shows its user description (the developer
+  one on request); the plugin picker lists what each plugin needs and provides, and why one can't
+  be used.
+
+## 11. Prior art
+
+The structure in this document is a known pattern, a **dataflow graph** ("pipes and filters"),
+and it borrows from mature frameworks:
+
+| Here | MediaPipe | GStreamer | ROS |
+|---|---|---|---|
+| A plugin declares inputs and outputs | a calculator's `GetContract()` | an element's pads | a node's topics |
+| Checked when a profile loads | graph validation | caps negotiation | — |
+| Output definitions in their own files | — | — | message files (`.msg`) |
+| Models | side packets | properties | parameters |
+| Feedback through models | back edges | — | — |
+| Views (per eye, per camera) | loop calculators | — | — |
+| Describe command | — | `gst-inspect` | `ros2 interface show` |
+| Profiles | graph configs (`.pbtxt`) | pipeline descriptions | launch files |
+
+- **MediaPipe** (Google) runs graphs of *calculators*; its face and iris tracking is the webcam
+  case of [4](#4-views-and-scopes): face → landmarks → eye crops → iris per eye.
+- **GStreamer** is the standard media-pipeline framework on Linux; its elements' declarations
+  are their documentation.
+- **ROS** (the Robot Operating System, a framework for robot software) splits a robot into small
+  programs that publish and subscribe to named topics, whose message types are defined in their
+  own files.
+- In eye tracking, **Pupil Labs** Pupil Capture orders its plugins by a number and fits its 3D
+  eye model over time (models, [3.3](#33-models)); **Bonsai** is a dataflow language used in
+  neuroscience labs.
+
+**What's specific to OpenIris 2,** and why it doesn't adopt one of these frameworks:
+
+- **Fixed slots** instead of a general graph: understandable at a glance, and no tangled graphs.
+- **Latency:** the general frameworks schedule each node on a thread pool and queue data between
+  nodes, which costs time and adds jitter. OpenIris 2 runs a view's stages back to back on one
+  thread, which is how it reaches a 0.2 ms median at 1000 Hz.
+- **Eye-tracking semantics:** views, held values, measures that become documented columns, and
+  recordings that can be re-processed with other plugins and models.
+
+Models from these frameworks (MediaPipe's face landmarks, for example) can still run inside an
+OpenIris 2 stage.
+
+## 12. Changes to the main specification
 
 | SPEC | Was | Now |
 |---|---|---|
@@ -278,7 +372,7 @@ Besides its inputs and outputs, each plugin can declare:
 | [12.1](SPEC.md#121-types) | Plugin types with "provides" and "requires" | One rule: every plugin declares inputs and outputs; models carry feedback ([2](#2-one-rule-inputs-and-outputs)) |
 | [12.4](SPEC.md#124-building-and-loading) | Each plugin can declare its own UI panel | Declarations first; one optional panel ([9](#9-what-every-plugin-can-declare)) |
 
-## 11. Decisions
+## 13. Decisions
 
 | Date | Decision |
 |---|---|
@@ -295,8 +389,11 @@ Besides its inputs and outputs, each plugin can declare:
 | 2026-11-08 | The unit of eye processing is a view (one eye in one camera); several cameras per eye give several views. One kind of stage declares its scope: one view (default), all views of an eye (joint, opt-in per slot), or the frame set. |
 | 2026-11-08 | Every plugin, sources and calibration included, declares inputs and outputs. Per-frame outputs flow forward only; feedback goes through models fitted from past frames, applied from the next frame on. |
 | 2026-11-08 | A view's image is a rectangle of the frame, or a resampled eye image with its transform; measures are mapped back to camera coordinates and the transform is recorded. |
+| 2026-11-08 | Outputs are defined once in their own JSON files, independent of plugins (as in ROS); the build generates C++ structs and column descriptions from them. |
+| 2026-11-08 | Two levels of description, for users and for developers, shown by a describe command, generated reference pages and the app. |
+| 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary, but keep OpenIris 2's own small engine, for latency and simplicity. |
 
-## 12. Open questions
+## 14. Open questions
 
 1. **Calibration plugin contract,** with the calibration design: what fits a model, when, and how
    calibrated measures are produced from it.
