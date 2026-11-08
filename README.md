@@ -11,8 +11,10 @@ targets Windows, Linux and macOS.
 **Status:** v1 in progress, on the `v1-core` branch. See the [specification](SPEC.md).
 
 v1 runs without camera hardware: synthetic eyes with exact ground truth, video files, and its own
-recordings. It has the engine, a pupil pipeline, recordings and the user interface. Real cameras
-(Spinnaker, webcams) and the remote API come in v2.
+recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
+user interface. From v2, already started: the remote API (JSON-RPC over TCP, samples over UDP, a
+Python client) and the latency test, validated on a simulated loop. Real cameras (Spinnaker,
+webcams) come next.
 
 ## Quick start
 
@@ -37,6 +39,34 @@ Measured on the v1 reference machine (MacBook Pro, M2 Pro), two synthetic camera
 | Dropped frames while recording | 0 |
 
 `build/src/tools/openiris2-bench` measures these on any machine.
+
+## Remote control
+
+The app (and `openiris2-serve`, without a user interface) listens on `127.0.0.1:9010` for
+JSON-RPC 2.0, one message per line. From Python, with
+[clients/python/openiris2.py](clients/python/openiris2.py) (standard library only):
+
+```python
+from openiris2 import OpenIris
+
+with OpenIris() as oi:
+    oi.call("tracking.start")
+    oi.call("recording.start", name="subject01")
+    oi.event("stimulus on")
+    with oi.samples() as stream:      # UDP, one datagram per sample
+        s = stream.latest()           # the newest sample, for gaze-contingent use
+        print(s["left"]["x"], s["left"]["y"])
+    oi.call("recording.stop")
+```
+
+The commands are the same as in the user interface (`oi.commands()` lists them).
+
+## Latency test
+
+`build/src/tools/openiris2-latency` runs the closed-loop latency test of Anderson, Cooper &
+Otero-Millan (2026), *Behavior Research Methods* 58, 16. In v1 it runs on a simulated loop whose
+true latency is known: the analyses recover it within 0.1 ms, and added delays show up as in the
+paper's validation. With a real camera, the same analyses measure a real setup.
 
 ## Goals
 
