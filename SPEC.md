@@ -29,6 +29,7 @@ OpenIris 2 keeps those ideas and changes how they're built.
 17. [Testing](#17-testing)
 18. [Compatibility with OpenIris](#18-compatibility-with-openiris)
 19. [Open questions](#19-open-questions)
+20. [Doors kept open](#20-doors-kept-open)
 
 ---
 
@@ -90,7 +91,8 @@ These settle most design arguments.
 - Analysis such as detecting saccades or fixations. That belongs in MATLAB or Python, maybe in a
   companion library.
 - Training ML models. Running them is fine, through a plugin (for example ONNX Runtime).
-- **[open]** Head-mounted or mobile tracking with a scene camera (gaze on the world).
+- Head-mounted or mobile tracking with a scene camera, FPGA or smart cameras, and embedded boards
+  aren't v1 goals, but the design keeps them possible (see [20](#20-doors-kept-open)).
 
 ## 5. Performance targets
 
@@ -180,11 +182,16 @@ can run in one process (for example in tests, or batch processing next to a live
 
 | Type | Contents |
 |---|---|
-| **Frame** | Pixels (read-only, from the pool), camera ID, frame number, hardware timestamp, host arrival timestamp |
+| **Frame** | Pixels (read-only, from the pool), camera ID, **role**, frame number, hardware timestamp, host arrival timestamp |
 | **FrameSet** | The frames that belong to the same moment, plus a **mapping from eyes to regions of those frames** |
-| **Sample** | Per-eye measures, calibrated eye position and gaze, head data, quality flags, per-stage timestamps, settings version |
+| **Sample** | Per-eye measures, calibrated eye position and gaze, head data, quality flags, per-stage timestamps, settings version. Measures come from the pipeline or **directly from the source** (see [20.1](#201-fpgas-and-smart-cameras)). |
 | **Event** | A timestamped message from the stimulus program, the UI, a plugin or the core (for example a settings edit) |
 | **Aux sample** | Data from an auxiliary sensor (IMU, DAQ…) at its own rate, with its own timestamps |
+
+**Every frame says what it is.** Its role is `eye`, `scene` or `other`. Frames of any role can be
+recorded. They're processed only if the profile assigns them a pipeline. A scene camera is
+therefore just another frame source whose frames are recorded and, later, maybe processed (see
+[20.3](#203-head-mounted-and-scene-cameras)).
 
 The eye mapping replaces OpenIris's "one camera = one eye" model. It supports:
 
@@ -265,6 +272,8 @@ A short, fixed list:
 - **hardware timestamps**
 - **illuminator geometry** known (needed by DPI or a 3D eye model)
 - **stimulus channel** connected (needed by remote-driven calibration)
+- **provides measures** (the source computes some measures itself, see
+  [20.1](#201-fpgas-and-smart-cameras))
 
 ### 9.3 Rules
 
@@ -512,10 +521,60 @@ removes Emgu's GPL/commercial constraint, which leaves room to choose.
 3. **Limits:** 4 cameras at 500 Hz, or 1000 Hz+?
 4. **Hardest gaze-contingent use case:** sets the live latency target.
 5. **Stimulus program location:** same computer (shared memory) or another one (UDP)?
-6. **Head-mounted or mobile tracking:** in scope?
-7. **Core columns** of the data files.
-8. **Measure definitions:** types, units and coordinate frames (section 8.4).
-9. **Compatibility** with OpenIris recordings and data files.
-10. **License.**
-11. **Embedded targets:** should the core also run on small Linux boards (for example Jetson or
-    Raspberry Pi 5) as a headless tracker?
+6. **Core columns** of the data files.
+7. **Measure definitions:** types, units and coordinate frames (section 8.4).
+8. **Compatibility** with OpenIris recordings and data files.
+9. **License.**
+
+## 20. Doors kept open
+
+These aren't goals for v1. The design must not close them off: each one rests on a small decision
+taken now that costs little.
+
+### 20.1 FPGAs and smart cameras
+
+Some hardware tracks on the camera itself (an FPGA or an on-sensor processor), at kHz rates.
+OpenIris 2 won't target FPGA development, but it can host such devices:
+
+- **A frame source may deliver measures, not just frames.** It declares the **provides measures**
+  capability and which core measures it fills (for example `pupil` and `cr`). The pipeline skips
+  the slots already filled. Later slots (torsion, extras) can still run, if the source also sends
+  images.
+- **Images are optional.** A source may send measures only, measures with images at a lower rate,
+  or full images. Recording saves whatever arrives.
+- Source-provided measures carry the same timestamps and the same frame accounting as everything
+  else, so recordings, streaming, calibration and the latency test work unchanged.
+
+### 20.2 Embedded Linux boards
+
+Small Linux boards (Jetson Orin, Raspberry Pi 5, RK3588 boards) could run the core as a headless
+tracker. Constraints from day one:
+
+- The core has no desktop dependencies. The UI is separate and headless mode works.
+- No x86-only optimizations without an ARM fallback.
+- CMake cross-compiling, and an **arm64 Linux build in CI**, so portability never quietly breaks.
+
+What would decide whether a board works is hardware, not code: camera SDKs available for ARM,
+enough CPU for about 2 ms per eye per frame at 500 Hz (per-slot rates help), NVMe storage rather
+than SD cards, USB bandwidth, thermal throttling, and real-time behavior (PREEMPT_RT is now in the
+mainline kernel).
+
+**Microcontrollers** (ESP32, Teensy, STM32, RP2350) are peripherals, not trackers: trigger and
+sync, IMU, LED control. They connect as auxiliary sensors or as plugin-controlled devices through a
+simple protocol.
+
+### 20.3 Head-mounted and scene cameras
+
+Head-mounted or mobile tracking adds a **scene camera** that films what the person sees. Frames
+already say what they are ([7](#7-data-model)), so this needs no special case:
+
+- A scene camera is a frame source whose frames have the `scene` role.
+- Scene frames are **recorded** like any other, with their own timestamps and frame accounting,
+  synchronized with the eye cameras through the shared clock mapping.
+- They're **processed** only if the profile assigns them something to run. That can be added later
+  without changing the core:
+  - a calibration type that maps eye position to scene-camera coordinates (gaze on the world);
+  - optional scene processing as plugins (markers, objects).
+- Head-mounted rigs usually carry an IMU, which is already an auxiliary sensor.
+- Scene video is often large and color. Its compression is chosen separately from the eye videos
+  (for example H.264/HEVC), since lossless isn't usually needed there.
