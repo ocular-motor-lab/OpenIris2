@@ -223,10 +223,21 @@ What the eye pipeline processes is a **view: one eye as seen by one camera.**
 | Two cameras per eye (3D) | 4: each eye in each camera |
 | Latency test | 2 "pupils" on a screen, one camera |
 
-- A view's image is normally **a rectangle of the camera frame** (no copy).
-- A stage may instead provide **a resampled eye image** (for example rotated level with the eyes
-  and scaled to a fixed size, from a face's landmarks) **with its transform**. Measures found in it
-  are mapped back to camera coordinates by the core, and the transform is recorded per frame.
+- A view's region (ROI) is **four corners in the camera image**, in a fixed order: the top-left,
+  top-right, bottom-right and bottom-left of the view's image. Corners are on the outer pixel
+  edges, so an n x n image maps exactly onto them. The order gives the orientation; any
+  quadrilateral is allowed (rotated, scaled, skewed or in perspective). Recorded per frame as a
+  `polygon` ([3.7](#37-geometry-types)).
+- When the corners are an upright rectangle, the view's image is **that rectangle of the camera
+  frame** (no copy).
+- Otherwise a stage that needs pixels **resamples** the quadrilateral at the resolution it wants
+  (64 x 64 for MediaPipe's iris network), and may flip it if its model needs that (the iris
+  network sees right eyes mirrored). The resolution and the flip belong to that stage, not to
+  whoever defined the corners. Measures are mapped back to camera coordinates through the same
+  transform.
+- Example, the webcam: a face stage (frame set) outputs only the four corners of each eye's ROI,
+  level with the eye corners; an eye stage (per view) finds the iris and eyelids inside it.
+  Either can be replaced on its own.
 - **Who defines the views:** the frame source (its fixed eye mapping), the profile's settings
   (`eyes.layout`), or a **frame-set stage** that finds the eyes on every frame (face detection).
   The last one wins.
@@ -547,7 +558,7 @@ OpenIris 2 stage.
 | 2026-11-08 | Stages are not necessarily per eye: work on the whole frame set (face detection, the webcam case) comes first, as frame-set stages in profile order, and can define the views. |
 | 2026-11-08 | The unit of eye processing is a view (one eye in one camera); several cameras per eye give several views. One kind of stage declares its scope: one view (default), all views of an eye (joint, opt-in per slot), or the frame set. |
 | 2026-11-08 | Every plugin, sources and calibration included, declares inputs and outputs. Per-frame outputs flow forward only; feedback goes through models fitted from past frames, applied from the next frame on. |
-| 2026-11-08 | A view's image is a rectangle of the frame, or a resampled eye image with its transform; measures are mapped back to camera coordinates and the transform is recorded. |
+| 2026-11-08 | A view's region is four corners in the camera image (outer pixel edges, ordered from the image's top-left, clockwise); an upright rectangle needs no copy, any other quadrilateral is resampled by the stage that reads it, at its own resolution and with its own flip. Measures are mapped back to camera coordinates and the corners are recorded. |
 | 2026-11-08 | Outputs are defined once in their own JSON files, independent of plugins (as in ROS); the build generates C++ structs and column descriptions from them. |
 | 2026-11-08 | Outputs, their fields, settings and plugins have a unique ID (stable, used by code, profiles, recordings) and a display name (for people). Output IDs are namespaced by type library (`oi/pupil`, `dpi/p4`), not by producer, and carry a hash of their fields. |
 | 2026-11-08 | Outputs are small facets with their own IDs (`oi/pupil/center`, `/size`, `/contour`, `/ellipse`), not one output per thing. Different stages may provide different facets of the same thing; each facet has one producer and its own status. Derived facets (an ellipse from a contour) come only from explicit stages. |
