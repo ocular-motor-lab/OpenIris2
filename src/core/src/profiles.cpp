@@ -39,12 +39,12 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "A webcam filming the face: face, eyes, irises and head pose (MediaPipe's networks). The iris "
            "stands in for the pupil. Much less precise than an infrared eye tracker."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
-          {"pipeline", {{"frameset", {"face.mediapipe"}}}},
+          {"pipeline", {{"frameset", {"face.mediapipe"}}, {"iris", "iris.mediapipe"}}},
           {"settings", nlohmann::json::object()},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
-          // Adjust shows the face stage's settings, not the infrared pupil and glint thresholds.
+          // Adjust shows the face and iris stages' settings, not the infrared pupil and glint thresholds.
           {"adjust",
-           {{"add", {"pipeline.face.mediapipe.blink_ratio", "pipeline.face.mediapipe.min_score",
+           {{"add", {"pipeline.iris.blink_ratio", "pipeline.face.mediapipe.min_score",
                      "pipeline.face.mediapipe.field_of_view"}},
             {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
                       "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},

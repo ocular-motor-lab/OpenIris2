@@ -1,16 +1,19 @@
-// Face tracking with a camera that sees the whole face (a webcam): the face.mediapipe frame-set
-// stage, and the pieces of it that are useful on their own (and testable without a camera).
+// Face tracking with a camera that sees the whole face (a webcam), in two stages, and the pieces of
+// them that are useful on their own (and testable without a camera). Three neural networks from
+// Google's MediaPipe (Apache License 2.0), as ONNX files run by OpenCV's DNN module
+// (models/mediapipe/README.md):
 //
-// face.mediapipe uses three neural networks from Google's MediaPipe (Apache License 2.0), as ONNX
-// files run by OpenCV's DNN module (models/mediapipe/README.md):
-//
+//   face.mediapipe (frame-set stage):
 //   1. BlazeFace finds the face, only at the start or when the face was lost.
 //   2. The face mesh finds 468 points on the face in every frame, in a square around the face
-//      found in the previous frame.
-//   3. For each eye, a square level with the eye corners and 2.3 eye widths wide is resampled to
-//      64 x 64, and the iris network finds the iris and the eye opening in it.
+//      found in the previous frame. The head pose comes from six of them fitted to a generic face.
+//      Each eye's region is four corners (PLUGINS-SPEC 4.1): a square level with the eye corners
+//      and 2.3 eye widths wide.
 //
-// Then the head pose, from six points of the mesh fitted to a generic face. In visible light the
+//   iris.mediapipe (eye stage, in the iris slot):
+//   3. The eye's region is resampled to 64 x 64, and the iris network finds the iris and the eye
+//      opening in it.
+// In visible light the
 // pupil is hard to see, so the iris center stands in for the pupil center, and the iris diameter
 // for the pupil diameter.
 #pragma once
@@ -85,7 +88,8 @@ bool face_tracking_supported();
 /// Empty if not found.
 std::string find_face_models();
 
-/// What face.mediapipe finds in a grayscale image, without the tracker: for tests and timing.
+/// What face.mediapipe and iris.mediapipe find in a grayscale image, without the tracker: for tests
+/// and timing.
 struct FaceFinding {
   bool found = false;
   double score = 0.0;

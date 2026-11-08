@@ -28,7 +28,9 @@ file, so they always agree.
 - Per eye (`left_…`, `right_…`): `status`, `quality`, `pupil_x`, `pupil_y` (area centroid,
   full-sensor pixels, y down), `pupil_area` (px²), `pupil_diameter` (equivalent diameter, px),
   glints, `iris_x`, `iris_y`, `iris_radius`, `eyelid_upper`, `eyelid_lower` (lid y at the pupil's
-  column), `eye_opening` (these from face tracking for now), and columns measured from v3 on
+  column), `eye_opening` (these from face tracking for now), `roi_x0`, `roi_y0` … `roi_x3`,
+  `roi_y3` (the eye's region as four corners, the top-left, top-right, bottom-right and
+  bottom-left of the eye image, when a face stage gives it; `NaN` otherwise), and columns measured from v3 on
   (torsion, quaternion, Fick angles, gaze vector, gaze on screen), present now as `NaN` so the
   columns don't change between versions.
 - Head: `head_status`, `head_yaw`, `head_pitch`, `head_roll` (degrees, relative to facing the

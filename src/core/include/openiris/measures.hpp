@@ -75,11 +75,14 @@ struct EyelidsMeasure {
   double width = kNaN;    ///< Between the corners, px.
 };
 
-/// Where an eye image was taken from when a stage resampled it (a webcam's level, fixed-scale eye
-/// image, PLUGINS-SPEC 4.1): a square of the camera image, `size` px wide, centered at (cx, cy) and
-/// rotated by `angle` (radians, from +x toward +y), shown as `pixels` x `pixels`.
+/// The view's region when it isn't an upright rectangle of the frame (a webcam's eye, found by a
+/// face stage, PLUGINS-SPEC 4.1): four corners in the camera image, full-sensor coordinates, outer
+/// pixel edges, from the eye image's top-left, clockwise. cx, cy, size and angle describe the same
+/// region as a rotated square (exact when it is one), for drawing; `pixels` is the size the eye
+/// image is shown at.
 struct EyeView {
   bool resampled = false;
+  std::array<double, 8> corners{};
   double cx = kNaN;
   double cy = kNaN;
   double size = kNaN;

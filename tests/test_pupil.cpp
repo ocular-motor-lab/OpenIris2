@@ -27,7 +27,7 @@ void render(Rendered& r, const SyntheticParams& p, double t, Eye eye = Eye::Left
 }
 
 PupilMeasure measure(const Rendered& r, PupilParams pp = {}) {
-  EyeImage img{r.frame.get(), Eye::Left, {}};
+  EyeImage img{r.frame.get(), Eye::Left, {}, {}};
   return refine_pupil(img, approximate_pupil(img, pp), pp);
 }
 
@@ -120,7 +120,7 @@ TEST_CASE("no pupil is reported as no_pupil") {
   f.writable()->mutable_info().roi = Rect{0, 0, 64, 64};
   for (int y = 0; y < 64; ++y)
     for (int x = 0; x < 64; ++x) f.writable()->mutable_row(y)[x] = 200;
-  EyeImage img{f.get(), Eye::Left, {}};
+  EyeImage img{f.get(), Eye::Left, {}, {}};
   PupilParams pp;
   const auto approx = approximate_pupil(img, pp);
   REQUIRE(approx.status == Status::NoPupil);
@@ -135,7 +135,7 @@ TEST_CASE("an eye region restricts the search and uses full-sensor coordinates")
   Rendered r;
   render(r, p, 0.0);
   // A region around the pupil: the result is still in full-sensor coordinates.
-  EyeImage img{r.frame.get(), Eye::Left, Rect{100, 60, 120, 120}};
+  EyeImage img{r.frame.get(), Eye::Left, Rect{100, 60, 120, 120}, {}};
   PupilParams pp;
   const auto m = refine_pupil(img, approximate_pupil(img, pp), pp);
   REQUIRE(m.good());
@@ -214,7 +214,7 @@ GlintsMeasure measure_glints(const Rendered& r, int max_count = 2) {
   REQUIRE(stage);
   stage->declare_settings(s, "pipeline.glints.");
   s.set("pipeline.glints.max_count", std::int64_t{max_count});
-  EyeImage img{r.frame.get(), Eye::Left, {}};
+  EyeImage img{r.frame.get(), Eye::Left, {}, {}};
   EyeResult res;
   res.pupil_approx = approximate_pupil(img, PupilParams{});
   stage->process(img, *s.snapshot(), res);

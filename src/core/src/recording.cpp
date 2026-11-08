@@ -282,6 +282,17 @@ const std::vector<ColumnDef>& column_defs() {
              [](const EyeResult& r) { return lid_at(r, false); });
       eyenum("eye_opening", "px", "Eye opening: between the lids at the middle of the eye.", 4,
              [](const EyeResult& r) { return r.eyelids.opening; });
+      // The eye's region when a face stage gives it as four corners (PLUGINS-SPEC 4.1).
+      static constexpr const char* kCorner[] = {"top-left", "top-right", "bottom-right", "bottom-left"};
+      for (int c = 0; c < 4; ++c) {
+        for (int k = 0; k < 2; ++k) {
+          const int i = 2 * c + k;
+          eyenum("roi_" + std::string(k == 0 ? "x" : "y") + std::to_string(c), "px",
+                 std::string("Eye region corner ") + std::to_string(c) + " (" + kCorner[c] + " of the eye image) " +
+                     (k == 0 ? "x" : "y") + ", full-sensor pixels, outer pixel edges; NaN unless a face stage set it.",
+                 2, [i](const EyeResult& r) { return r.view.resampled ? r.view.corners[static_cast<std::size_t>(i)] : kNaN; });
+        }
+      }
       // Measured from v3 on: present now as NaN, so files keep the same columns (spec 15.3).
       const auto nan = [](const EyeResult&) { return kNaN; };
       eyenum("torsion_raw", "deg", "Iris rotation vs. reference, image coordinates, clockwise as displayed (v3).", 4, nan);

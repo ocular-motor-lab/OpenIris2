@@ -245,3 +245,70 @@ TEST_CASE("MediaPipe networks find the face, eyes, irises and head in a photo") 
   FaceFinder other;
   REQUIRE_FALSE(other.find(blank.data(), 640, 360, 640).found);
 }
+
+TEST_CASE("the webcam stages: the face stage gives each eye's region as corners, the iris stage measures in it") {
+  if (!face_tracking_supported()) SKIP("this build has no face tracking (OpenCV without dnn/calib3d)");
+  if (find_face_models().empty()) SKIP("face tracking models not found");
+  const GrayImage img = face_image();
+  if (img.empty()) SKIP("no face photo (set OPENIRIS_FACE_IMAGE)");
+  // The same photo found without the tracker, for comparison.
+  FaceFinder finder;
+  const FaceFinding ref = finder.find(img.pixels.data(), img.width, img.height, img.width);
+  REQUIRE(ref.found);
+
+  // A frame from a sensor ROI that doesn't start at 0: results come in full-sensor coordinates.
+  constexpr int kOx = 100, kOy = 40;
+  FramePool pool(1, img.width, img.height);
+  FrameRef f = pool.acquire();
+  f.writable()->resize(img.width, img.height);
+  for (int y = 0; y < img.height; ++y) std::copy_n(img.pixels.begin() + y * img.width, img.width, f.writable()->mutable_row(y));
+  f.writable()->mutable_info().roi = Rect{kOx, kOy, img.width, img.height};
+  FrameSet set;
+  set.camera_count = 1;
+  set.frames[0] = f;
+  set.eyes[0].camera = set.eyes[1].camera = 0;
+
+  register_builtin_stages();
+  Settings settings;
+  auto face = FrameSetStageRegistry::instance().create("face.mediapipe");
+  REQUIRE(face);
+  face->declare_settings(settings, "pipeline.face.mediapipe.");
+  std::array<StagePtr, 2> iris{StageRegistry::instance().create("iris.mediapipe"),
+                               StageRegistry::instance().create("iris.mediapipe")};
+  REQUIRE(iris[0]);
+  REQUIRE(iris[0]->slot() == Slot::Iris);
+  for (auto& st : iris) st->declare_settings(settings, slot_prefix(Slot::Iris));
+  const auto snap = settings.snapshot();
+
+  // Without a region given as corners, the iris stage does nothing.
+  EyeResult none;
+  iris[0]->process(EyeImage{f.get(), Eye::Left, {}, {}}, *snap, none);
+  REQUIRE(none.iris.status == Status::NotMeasured);
+
+  Sample s;
+  face->process(set, *snap, s);
+  REQUIRE(s.face.status == Status::Good);
+  REQUIRE(s.head.good());
+  for (int e = 0; e < 2; ++e) {
+    INFO("eye " << e);
+    const auto& reg = set.eyes[static_cast<std::size_t>(e)];
+    REQUIRE(reg.corners.set);
+    REQUIRE(reg.region == reg.corners.bounding_box());
+    // Top-left to top-right runs along the eye, left to right in the image (a level face).
+    REQUIRE(reg.corners.x(1) > reg.corners.x(0));
+    REQUIRE(std::abs(reg.corners.y(1) - reg.corners.y(0)) < 0.3 * (reg.corners.x(1) - reg.corners.x(0)));
+    EyeResult r;
+    iris[static_cast<std::size_t>(e)]->process(EyeImage{f.get(), kEyes[static_cast<std::size_t>(e)], reg.region, reg.corners},
+                                               *snap, r);
+    const auto& want = ref.iris[static_cast<std::size_t>(e)];
+    REQUIRE(r.iris.good());
+    REQUIRE(r.iris.cx == Approx(want.cx + kOx).margin(0.5));
+    REQUIRE(r.iris.cy == Approx(want.cy + kOy).margin(0.5));
+    REQUIRE(r.iris.radius == Approx(want.radius).margin(0.5));
+    REQUIRE(r.eyelids.count == kMaxEyelidPoints);
+    REQUIRE(r.pupil.cx == r.iris.cx);  // the iris stands in for the pupil
+    // The iris is inside the eye's region.
+    REQUIRE(r.iris.cx > reg.region.x);
+    REQUIRE(r.iris.cx < reg.region.x + reg.region.width);
+  }
+}

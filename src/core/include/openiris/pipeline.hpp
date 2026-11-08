@@ -28,6 +28,9 @@ struct EyeImage {
   const Frame* frame = nullptr;
   Eye eye = Eye::Left;
   Rect region;  ///< Full-sensor coordinates, within the frame's ROI.
+  /// When set, the view is this quadrilateral (PLUGINS-SPEC 4.1) and `region` its bounding box: a
+  /// stage that needs the eye image resamples it, at its own resolution.
+  Corners corners;
 
   /// Pixel at full-sensor coordinates (must be inside the frame's ROI).
   [[nodiscard]] std::uint8_t at(int x, int y) const {

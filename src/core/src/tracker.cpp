@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -820,7 +821,17 @@ void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& 
   r.frame_number = f->info().frame_number;
   r.hw_timestamp = f->info().hw_timestamp;
   r.region = reg.region.empty() ? f->info().roi : reg.region;
-  EyeImage image{f.get(), eye, reg.region};
+  if (reg.corners.set) {
+    // A quadrilateral view: record it, and describe it as a square for drawing.
+    const Corners& c = reg.corners;
+    r.view.resampled = true;
+    r.view.corners = c.xy;
+    r.view.cx = (c.x(0) + c.x(1) + c.x(2) + c.x(3)) / 4;
+    r.view.cy = (c.y(0) + c.y(1) + c.y(2) + c.y(3)) / 4;
+    r.view.size = std::hypot(c.x(1) - c.x(0), c.y(1) - c.y(0));
+    r.view.angle = std::atan2(c.y(1) - c.y(0), c.x(1) - c.x(0));
+  }
+  EyeImage image{f.get(), eye, reg.region, reg.corners};
   pipelines_[static_cast<std::size_t>(index(eye))]->process(image, s, r);
 }
 
@@ -1389,7 +1400,7 @@ Json Tracker::center_roi(int camera) {
       pp.min_area = num("pipeline.pupil.min_area" + suffix);
       pp.max_radius = num("pipeline.pupil.max_radius" + suffix);
       if (pp.max_radius <= 0) pp = PupilParams{};
-      const EyeImage image{f.get(), eye, f->info().roi};
+      const EyeImage image{f.get(), eye, f->info().roi, {}};
       const PupilMeasure m = approximate_pupil(image, pp);
       if (m.good()) {
         cx = m.cx;

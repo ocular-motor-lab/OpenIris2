@@ -19,14 +19,16 @@ The order a frame goes through:
 source ─► frame-set stages ─► eye stages, per eye, in slot order ─► analysis (both eyes)
           face.mediapipe      pupil.centroid.approx → glints.blob    saccades.velocity
           (webcam profiles)   → pupil.centroid                       blinks.status
+                              (webcam: iris.mediapipe)
 ```
 
 | Plugin | Kind | Reads | Produces |
 |---|---|---|---|
-| [`face.mediapipe`](#facemediapipe) | frame-set stage | the whole frame | head pose, face, iris, eyelids, eye regions |
+| [`face.mediapipe`](#facemediapipe) | frame-set stage | the whole frame | head pose, face, eye regions (four corners) |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage, slot *pupil approx* | eye image | approximate pupil center |
 | [`glints.blob`](#glintsblob) | eye stage, slot *glints* | eye image, approximate pupil | glints |
 | [`pupil.centroid`](#pupilcentroid) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, contour |
+| [`iris.mediapipe`](#irismediapipe) | eye stage, slot *iris* | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) |
 | [`saccades.velocity`](#saccadesvelocity) | analysis | pupil center, timestamps | saccade events |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events |
 | [Sources](#sources) | frame sources | cameras, files | frames, eye regions |
@@ -39,31 +41,27 @@ Run once per frame, on the whole image, before the eyes are processed.
 
 ### face.mediapipe
 
-**For users:** finds the face in a camera that sees it (a webcam), and from it the eyes, the irises,
-the eyelids and how the head is turned. In visible light the pupil is rarely visible, so the iris
-stands in for it. Needs a build with OpenCV's DNN module.
+**For users:** finds the face in a camera that sees it (a webcam): how the head is turned, and where
+each eye is. Use it with an eye stage, such as [`iris.mediapipe`](#irismediapipe), that measures
+inside each eye's region. Needs a build with OpenCV's DNN module.
 
-**For developers:** MediaPipe's face detection, face landmark and iris landmark networks, run with
-OpenCV DNN. Head pose from the landmarks and the camera's field of view. Each eye's image is a
-rotated square cut from the frame and resampled.
+**For developers:** MediaPipe's face detection and face landmark networks, run with OpenCV DNN.
+The detector runs only when the face is lost; otherwise the mesh looks where the face was in the
+previous frame. Head pose from six landmarks and the camera's field of view. Each eye's region is
+**four corners** in the camera image ([PLUGINS-SPEC 4.1](../PLUGINS-SPEC.md#41-views)): a square
+level with the eye's corners, 2.3 eye widths wide, smoothed with a One Euro filter.
 
 | | |
 |---|---|
 | **Reads** | the whole frame of the eye camera |
-| **Produces** | face: detection score, outline, search region · head: yaw, pitch, roll, position (`oi/head/orientation`, `oi/head/position`) · per eye: iris center and radius (`oi/iris/…`), eyelid outline and blink status (`oi/eyelids/…`), the eye's region for the eye stages · per eye: **pupil center and size, copied from the iris** |
+| **Produces** | face: detection score, outline, search region · head: yaw, pitch, roll, position (`oi/head/orientation`, `oi/head/position`) · per eye: the eye's region as four corners, for the eye stages |
 | **Settings** | see below |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.face.mediapipe.min_score` | 0.5 | 0.05–0.99 | How sure the networks must be that they see a face. |
 | `pipeline.face.mediapipe.field_of_view` | 65 deg | 10–170 | The camera's horizontal field of view, for the head position. |
-| `pipeline.face.mediapipe.blink_ratio` | 0.15 | 0–1 | Below this eye opening (fraction of the eye's width), the eye counts as closed. |
-| `pipeline.face.mediapipe.eye_image_size` | 128 px | 32–512 | Size of the eye images shown (display only; the iris network works on 64 × 64). |
-| `pipeline.face.mediapipe.smoothing` | on | | Smooth where the eye images are taken from, so they stay still (not the measures). |
-
-> **Differs from the contracts:** writing the iris into the pupil's fields gives the pupil two
-> meanings and two possible producers. Under [PLUGINS-SPEC 3.5](../PLUGINS-SPEC.md#35-small-outputs-facets)
-> it would publish only `oi/iris/…`.
+| `pipeline.face.mediapipe.smoothing` | on | | Smooth where the eye regions are, so the eye images stay still (not the measures). |
 
 ---
 
@@ -136,6 +134,32 @@ glints and their part of the edge as unseen.
 > brightness level instead of reading `oi/glints/points`.
 
 ---
+
+### iris.mediapipe
+
+**For users:** finds the iris and the eyelids in each eye's region, and whether the eye is closed (a
+blink). In visible light the pupil is rarely visible, so the iris can stand in for it. Needs eye
+regions from a face stage ([`face.mediapipe`](#facemediapipe)); does nothing without them.
+
+**For developers:** MediaPipe's iris landmark network, run with OpenCV DNN on the eye's region
+resampled to 64 × 64 (mirrored for the right eye: the network was trained on left eyes). Iris
+radius from its four edge points; eyelid outline from the first 16 contour points.
+
+| | |
+|---|---|
+| **Slot** | iris |
+| **Reads** | the eye's region as four corners (from a face stage) |
+| **Produces** | iris center and radius (`oi/iris/…`), eyelid outline and blink status (`oi/eyelids/…`) · **pupil center and size, copied from the iris** (with `iris_as_pupil`) |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.iris.blink_ratio` | 0.15 | 0–1 | Below this eye opening (fraction of the eye's width), the eye counts as closed. |
+| `pipeline.iris.eye_image_size` | 128 px | 32–512 | Size of the eye images shown (display only; the network works on 64 × 64). |
+| `pipeline.iris.iris_as_pupil` | on | | Use the iris center and size as the pupil's (visible light). |
+
+> **Differs from the contracts:** writing the iris into the pupil's fields gives the pupil two
+> meanings and two possible producers. Under [PLUGINS-SPEC 3.5](../PLUGINS-SPEC.md#35-small-outputs-facets)
+> it would publish only `oi/iris/…`.
 
 ## Analysis
 
