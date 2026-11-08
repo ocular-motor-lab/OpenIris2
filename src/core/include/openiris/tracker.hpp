@@ -25,6 +25,7 @@
 #include "openiris/commands.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/profiles.hpp"
 #include "openiris/queue.hpp"
 #include "openiris/recording.hpp"
 #include "openiris/sample.hpp"
@@ -95,6 +96,17 @@ class Tracker {
 
   void add_event(const std::string& source, const std::string& message);
 
+  // Profiles (spec 13.1).
+  [[nodiscard]] std::vector<ProfileInfo> profiles() const;
+  /// Loads a profile by name (built-in or user): source, pipeline, settings. Only while idle.
+  /// Returns the settings that couldn't be applied (unknown paths, invalid values).
+  std::vector<std::string> load_profile(const std::string& name);
+  /// Saves the current source, pipeline and settings as a user profile.
+  std::string save_profile(const std::string& name, const std::string& description = {});
+  [[nodiscard]] std::string current_profile() const;
+  /// Which stage fills each slot, e.g. {"pupil": "pupil.centroid"}.
+  [[nodiscard]] Json pipeline_config() const;
+
   /// Waits until a non-looping source has ended and every frame was processed. False on timeout
   /// or if tracking stopped first.
   bool wait_until_finished(double timeout_seconds) const;
@@ -113,6 +125,8 @@ class Tracker {
 
  private:
   void register_commands();
+  void set_source_spec(Json spec);
+  [[nodiscard]] FrameSourcePtr make_source(const Json& spec) const;
   std::string create_recorder(const std::string& name);
   void build_pipelines();
   void camera_loop(int camera);
@@ -131,6 +145,10 @@ class Tracker {
   StateMachine states_;
   CommandRegistry commands_{states_};
   FrameSourcePtr source_;
+  Json source_spec_ = Json{{"type", "synthetic"}};  // how the source was chosen, for profiles
+  Json pipeline_config_ = Json{{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}};
+  std::string current_profile_;
+  mutable std::mutex profile_mutex_;
   Pacing pacing_ = Pacing::RealTime;
   std::unique_ptr<FramePool> pool_;
   mutable std::mutex pool_mutex_;  // guards replacing pool_ against stats() on other threads

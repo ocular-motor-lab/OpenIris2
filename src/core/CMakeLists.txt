@@ -3,6 +3,7 @@ add_library(openiris_core STATIC
   src/frame.cpp
   src/frameset.cpp
   src/pipeline.cpp
+  src/profiles.cpp
   src/recording.cpp
   src/settings.cpp
   src/stages_pupil.cpp

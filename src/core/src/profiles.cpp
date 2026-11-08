@@ -1,0 +1,67 @@
+#include "openiris/profiles.hpp"
+
+#include <algorithm>
+
+namespace oi {
+
+const std::vector<nlohmann::json>& built_in_profiles() {
+  static const std::vector<nlohmann::json> profiles = {
+      {
+          {"openiris2_profile", 1},
+          {"name", "Synthetic eyes, 1000 Hz"},
+          {"description", "Two synthetic cameras with exact ground truth, at the headline rate."},
+          {"source", {{"type", "synthetic"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}}},
+          {"settings", {{"source.synthetic.frame_rate", 1000.0}, {"source.synthetic.noise", 2.0}}},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Synthetic eyes, 250 Hz, noisy"},
+          {"description", "A lower rate with strong sensor noise and large eye movements: a harder case."},
+          {"source", {{"type", "synthetic"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}}},
+          {"settings",
+           {{"source.synthetic.frame_rate", 250.0}, {"source.synthetic.noise", 8.0}, {"source.synthetic.motion", 2.0}}},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Latency test"},
+          {"description",
+           "Pupil only, no filtering (spec 17.2). In v1 with synthetic eyes; with a camera from v2."},
+          {"source", {{"type", "synthetic"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}}},
+          {"settings", {{"pipeline.pupil.angles", 16}, {"source.synthetic.glint", false}}},
+      },
+  };
+  return profiles;
+}
+
+std::string profile_file_name(const std::string& name) {
+  if (name.empty() || name.find_first_of("/\\:") != std::string::npos || name == "." || name == "..") return {};
+  return name + ".json";
+}
+
+std::vector<std::string> validate_profile(const nlohmann::json& p) {
+  std::vector<std::string> problems;
+  if (!p.is_object()) return {"a profile must be a JSON object"};
+  if (!p.contains("openiris2_profile")) problems.emplace_back("missing \"openiris2_profile\" (format version)");
+  if (!p.contains("name") || !p["name"].is_string() || p["name"].get<std::string>().empty()) {
+    problems.emplace_back("missing \"name\"");
+  }
+  if (p.contains("source")) {
+    const auto& s = p["source"];
+    const std::string type = s.value("type", "");
+    if (type == "video") {
+      if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) problems.emplace_back("video source needs \"files\"");
+    } else if (type == "recording") {
+      if (!s.contains("folder") || !s["folder"].is_string()) problems.emplace_back("recording source needs \"folder\"");
+    } else if (type != "synthetic") {
+      problems.push_back("unknown source type \"" + type + "\"");
+    }
+  }
+  if (p.contains("pipeline") && !p["pipeline"].is_object()) problems.emplace_back("\"pipeline\" must be an object");
+  if (p.contains("settings") && !p["settings"].is_object()) problems.emplace_back("\"settings\" must be an object");
+  return problems;
+}
+
+}  // namespace oi

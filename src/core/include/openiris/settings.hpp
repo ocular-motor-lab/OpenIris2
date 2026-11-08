@@ -115,6 +115,9 @@ class Settings {
   /// Log every change, not just remote ones (true while recording).
   void set_logging(bool on);
 
+  /// Resets every setting to its default, except those for which `keep(path)` is true.
+  void reset_to_defaults(const std::function<bool(const std::string&)>& keep = {});
+
   /// All values, as a flat {path: value} object (for sidecars and profiles).
   [[nodiscard]] nlohmann::json to_json() const;
   /// Applies values from a flat {path: value} object. Unknown paths are reported, not fatal.

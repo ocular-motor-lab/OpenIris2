@@ -270,6 +270,22 @@ void Settings::set_logging(bool on) {
   logging_ = on;
 }
 
+void Settings::reset_to_defaults(const std::function<bool(const std::string&)>& keep) {
+  {
+    std::lock_guard lock(mutex_);
+    bool changed = false;
+    for (std::size_t i = 0; i < descs_->size(); ++i) {
+      const ParamDesc& d = (*descs_)[i];
+      if (keep && keep(d.path)) continue;
+      if (values_[i] != d.default_value) {
+        values_[i] = d.default_value;
+        changed = true;
+      }
+    }
+    if (changed) publish_locked();
+  }
+}
+
 nlohmann::json Settings::value_to_json(const Value& v) {
   return std::visit([](const auto& x) { return nlohmann::json(x); }, v);
 }

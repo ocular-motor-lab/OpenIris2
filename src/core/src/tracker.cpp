@@ -64,6 +64,8 @@ Tracker::Tracker() {
                            "but avoids wake-up delays of up to milliseconds (0 saves power).",
                            false);
   settings_.declare_text("recording.folder", default_data_folder(), "Where sessions are saved.");
+  settings_.declare_text("profiles.folder", (fs::path(default_data_folder()) / "profiles").string(),
+                         "Where user profiles are saved.");
   settings_.declare_text("recording.session_name", "session", "Name of the next session (a date and time is added).");
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
   settings_.declare_bool("recording.shapes", true, "Record the pupil radial shapes.");
@@ -95,10 +97,21 @@ Tracker::~Tracker() {
 }
 
 void Tracker::build_pipelines() {
+  Json config;
+  {
+    std::lock_guard lock(profile_mutex_);
+    config = pipeline_config_;
+  }
   for (Eye e : kEyes) {
     auto p = std::make_unique<Pipeline>(e);
-    p->set(StageRegistry::instance().create("pupil.centroid.approx"));
-    p->set(StageRegistry::instance().create("pupil.centroid"));
+    for (const auto& [slot, stage_name] : config.items()) {
+      auto stage = StageRegistry::instance().create(stage_name.get<std::string>());
+      if (!stage) throw CommandError("unknown pipeline stage \"" + stage_name.get<std::string>() + "\"");
+      if (slot != to_string(stage->slot()) && stage->slot() != Slot::Extras) {
+        throw CommandError("stage \"" + stage->name() + "\" belongs in slot " + to_string(stage->slot()) + ", not " + slot);
+      }
+      p->set(std::move(stage));
+    }
     p->declare_settings(settings_);
     pipelines_[static_cast<std::size_t>(index(e))] = std::move(p);
   }
@@ -279,7 +292,9 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   cfg.compression_level = static_cast<int>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.compression_level"))));
   cfg.queue_frames = pool_ ? pool_->capacity() : 4000;
 
-  Json extra = {{"pacing", pacing_ == Pacing::RealTime ? "real_time" : "as_fast_as_possible"}};
+  Json extra = {{"pacing", pacing_ == Pacing::RealTime ? "real_time" : "as_fast_as_possible"},
+                {"profile", current_profile()},
+                {"pipeline", pipeline_config()}};
   auto recorder = std::make_shared<Recorder>(cfg, *source_, settings_.to_json(), extra);
   {
     std::lock_guard lock(recorder_mutex_);
@@ -703,22 +718,179 @@ Json Tracker::stats_json() const {
   };
 }
 
+FrameSourcePtr Tracker::make_source(const Json& spec) const {
+  const std::string type = spec.value("type", "synthetic");
+  if (type == "synthetic") return std::make_unique<SyntheticEyeSource>();
+  if (type == "video") return make_video_source(spec.at("files").get<std::vector<std::string>>(), spec.value("loop", true));
+  if (type == "recording") return make_recording_source(spec.at("folder").get<std::string>(), spec.value("loop", true));
+  throw CommandError("unknown source type \"" + type + "\"");
+}
+
+void Tracker::set_source_spec(Json spec) {
+  std::lock_guard lock(profile_mutex_);
+  source_spec_ = std::move(spec);
+}
+
+namespace {
+// Machine settings: where things are on this computer. Profiles neither set nor reset them.
+bool is_machine_setting(const std::string& path) { return path == "recording.folder" || path == "profiles.folder"; }
+}  // namespace
+
+std::vector<ProfileInfo> Tracker::profiles() const {
+  std::vector<ProfileInfo> out;
+  for (const auto& p : built_in_profiles()) out.push_back({p["name"], p.value("description", ""), true, {}});
+  const auto snap = settings_.snapshot();
+  const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
+  std::error_code ec;
+  if (fs::is_directory(folder, ec)) {
+    std::vector<ProfileInfo> user;
+    for (const auto& entry : fs::directory_iterator(folder, ec)) {
+      if (entry.path().extension() != ".json") continue;
+      std::ifstream in(entry.path());
+      const Json j = Json::parse(in, nullptr, false);
+      if (!j.is_object() || !validate_profile(j).empty()) continue;
+      user.push_back({j["name"], j.value("description", ""), false, entry.path()});
+    }
+    std::sort(user.begin(), user.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    out.insert(out.end(), user.begin(), user.end());
+  }
+  return out;
+}
+
+std::vector<std::string> Tracker::load_profile(const std::string& name) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  const State s = states_.state();
+  if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before loading a profile");
+  Json profile;
+  for (const auto& p : built_in_profiles()) {
+    if (p["name"] == name) profile = p;
+  }
+  if (profile.is_null()) {
+    for (const auto& info : profiles()) {
+      if (!info.built_in && info.name == name) {
+        std::ifstream in(info.file);
+        profile = Json::parse(in, nullptr, false);
+      }
+    }
+  }
+  if (profile.is_null()) throw CommandError("no profile named \"" + name + "\"");
+  if (auto problems = validate_profile(profile); !problems.empty()) throw CommandError("invalid profile: " + problems[0]);
+
+  // Build what can fail first, so a bad profile leaves the current setup untouched.
+  const Json spec = profile.value("source", Json{{"type", "synthetic"}});
+  FrameSourcePtr source = make_source(spec);
+  Json pipeline = profile.value("pipeline", Json{{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}});
+  for (const auto& [slot, stage] : pipeline.items()) {
+    if (!StageRegistry::instance().create(stage.get<std::string>())) throw CommandError("unknown stage \"" + stage.get<std::string>() + "\"");
+  }
+  Json old_pipeline;
+  {
+    std::lock_guard lock(profile_mutex_);
+    old_pipeline = pipeline_config_;
+    pipeline_config_ = pipeline;
+  }
+  try {
+    build_pipelines();
+  } catch (...) {
+    std::lock_guard lock(profile_mutex_);
+    pipeline_config_ = old_pipeline;
+    throw;
+  }
+  use_source(std::move(source));
+  set_source_spec(spec);
+  // Layers (spec 13.2): defaults, then the profile.
+  settings_.reset_to_defaults(is_machine_setting);
+  Json values = profile.value("settings", Json::object());
+  for (auto it = values.begin(); it != values.end();) {
+    if (is_machine_setting(it.key())) it = values.erase(it);
+    else ++it;
+  }
+  auto problems = settings_.load_json(values, ChangeOrigin::Profile);
+  {
+    std::lock_guard lock(profile_mutex_);
+    current_profile_ = name;
+  }
+  add_event("core", "profile loaded: " + name);
+  return problems;
+}
+
+std::string Tracker::save_profile(const std::string& name, const std::string& description) {
+  for (const auto& p : built_in_profiles()) {
+    if (p["name"] == name) throw CommandError("\"" + name + "\" is a built-in profile: choose another name");
+  }
+  const std::string file_name = profile_file_name(name);
+  if (file_name.empty()) throw CommandError("a profile name can't be empty or contain / \\ or :");
+  const auto snap = settings_.snapshot();
+  const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
+  fs::create_directories(folder);
+  Json values = settings_.to_json();
+  for (auto it = values.begin(); it != values.end();) {
+    if (is_machine_setting(it.key())) it = values.erase(it);
+    else ++it;
+  }
+  Json profile;
+  {
+    std::lock_guard lock(profile_mutex_);
+    profile = {{"openiris2_profile", 1},
+               {"name", name},
+               {"description", description},
+               {"source", source_spec_},
+               {"pipeline", pipeline_config_},
+               {"settings", values}};
+    current_profile_ = name;
+  }
+  const fs::path file = folder / file_name;
+  std::ofstream out(file);
+  if (!out) throw CommandError("can't write " + file.string());
+  out << profile.dump(2) << '\n';
+  add_event("core", "profile saved: " + name);
+  return file.string();
+}
+
+std::string Tracker::current_profile() const {
+  std::lock_guard lock(profile_mutex_);
+  return current_profile_;
+}
+
+Json Tracker::pipeline_config() const {
+  std::lock_guard lock(profile_mutex_);
+  return pipeline_config_;
+}
+
 void Tracker::register_commands() {
   const StateSet idle{State::Idle, State::Error};
   const StateSet running{State::Tracking, State::Recording};
 
   commands_.add({"source.synthetic", "Use synthetic eyes (known ground truth).", idle, [this](const Json&) {
-                   use_source(std::make_unique<SyntheticEyeSource>());
+                   const Json spec = {{"type", "synthetic"}};
+                   use_source(make_source(spec));
+                   set_source_spec(spec);
                    return Json{{"source", "synthetic"}};
                  }});
   commands_.add({"source.video", "Use video files: {\"files\": [left, right]}.", idle, [this](const Json& p) {
-                   std::vector<std::string> files = p.at("files").get<std::vector<std::string>>();
-                   use_source(make_video_source(files, p.value("loop", true)));
+                   const Json spec = {{"type", "video"}, {"files", p.at("files")}, {"loop", p.value("loop", true)}};
+                   use_source(make_source(spec));
+                   set_source_spec(spec);
                    return Json{{"source", "video"}};
                  }});
   commands_.add({"source.recording", "Play a recorded session: {\"folder\": path}.", idle, [this](const Json& p) {
-                   use_source(make_recording_source(p.at("folder").get<std::string>(), p.value("loop", true)));
+                   const Json spec = {{"type", "recording"}, {"folder", p.at("folder")}, {"loop", p.value("loop", true)}};
+                   use_source(make_source(spec));
+                   set_source_spec(spec);
                    return Json{{"source", "recording"}};
+                 }});
+  commands_.add({"profile.list", "Built-in and user profiles.", StateSet::all(), [this](const Json&) {
+                   Json out = Json::array();
+                   for (const auto& p : profiles()) {
+                     out.push_back({{"name", p.name}, {"description", p.description}, {"built_in", p.built_in}});
+                   }
+                   return out;
+                 }});
+  commands_.add({"profile.load", "Load a profile: {\"name\": ...}. Settings it doesn't set return to their defaults.",
+                 idle, [this](const Json& p) { return Json{{"problems", load_profile(p.at("name").get<std::string>())}}; }});
+  commands_.add({"profile.save", "Save the current setup as a user profile: {\"name\": ..., \"description\": ...}.",
+                 StateSet::all(), [this](const Json& p) {
+                   return Json{{"file", save_profile(p.at("name").get<std::string>(), p.value("description", std::string()))}};
                  }});
   commands_.add({"tracking.start", "Start tracking: {\"pacing\": \"real_time\" | \"as_fast_as_possible\"}.",
                  StateSet{State::Idle}, [this](const Json& p) {
@@ -798,11 +970,10 @@ void Tracker::register_commands() {
                  "{\"folder\": recording} or {\"files\": [videos]}, optional \"name\". Long: returns when started; "
                  "\"finished\" in status says when it's done.",
                  idle, [this](const Json& p) {
-                   if (p.contains("folder")) {
-                     use_source(make_recording_source(p.at("folder").get<std::string>(), false));
-                   } else {
-                     use_source(make_video_source(p.at("files").get<std::vector<std::string>>(), false));
-                   }
+                   const Json spec = p.contains("folder") ? Json{{"type", "recording"}, {"folder", p.at("folder")}, {"loop", false}}
+                                                          : Json{{"type", "video"}, {"files", p.at("files")}, {"loop", false}};
+                   use_source(make_source(spec));
+                   set_source_spec(spec);
                    if (states_.state() == State::Error) states_.transition(State::Idle);
                    const std::string raw_before = settings_.to_json().at("recording.raw_video").dump();
                    settings_.set("recording.raw_video", false);

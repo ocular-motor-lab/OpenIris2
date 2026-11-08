@@ -170,6 +170,32 @@ class App {
     if (!error_.empty()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", error_.c_str());
     if (!notice_.empty()) ImGui::TextWrapped("%s", notice_.c_str());
 
+    if (ImGui::CollapsingHeader("Profile", ImGuiTreeNodeFlags_DefaultOpen)) {
+      const auto list = tracker_.profiles();
+      const std::string current = tracker_.current_profile();
+      ImGui::SetNextItemWidth(230);
+      if (ImGui::BeginCombo("##profiles", current.empty() ? "(choose a profile)" : current.c_str())) {
+        for (const auto& p : list) {
+          const std::string label = p.name + (p.built_in ? "  (built-in)" : "");
+          if (ImGui::Selectable(label.c_str(), p.name == current)) {
+            try {
+              const auto problems = tracker_.load_profile(p.name);
+              error_ = problems.empty() ? std::string() : "Some settings didn't apply: " + problems[0];
+              notice_ = "Profile loaded: " + p.name;
+            } catch (const std::exception& e) {
+              error_ = e.what();
+            }
+          }
+          if (ImGui::IsItemHovered() && !p.description.empty()) ImGui::SetTooltip("%s", p.description.c_str());
+        }
+        ImGui::EndCombo();
+      }
+      ImGui::SetNextItemWidth(230);
+      ImGui::InputText("##profile_name", profile_name_, sizeof profile_name_);
+      ImGui::SameLine();
+      if (button("Save as", "profile.save", {{"name", std::string(profile_name_)}})) notice_ = std::string("Profile saved: ") + profile_name_;
+    }
+
     if (ImGui::CollapsingHeader("Source", ImGuiTreeNodeFlags_DefaultOpen)) {
       ImGui::Text("Current: %s", stats_.source.c_str());
       button("Synthetic eyes", "source.synthetic");
@@ -481,6 +507,7 @@ class App {
   char video_right_[512] = {};
   char recording_folder_[512] = {};
   char session_[128] = {};
+  char profile_name_[128] = "My profile";
   char event_[256] = {};
 };
 
