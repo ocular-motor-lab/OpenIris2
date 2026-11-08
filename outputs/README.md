@@ -111,7 +111,7 @@ Sizes and choices that depend on a setting (`length` for radial and profile, `ma
 
 In recordings, a field's columns are named from IDs: eye (or view), family, facet field, part. For
 example `left_pupil_center_x`, `right_glints_glint2_size`. **[open]** the exact rule, and names
-with several views per eye ([PLUGINS-SPEC 14](../PLUGINS-SPEC.md#14-open-questions)).
+with several views per eye ([PLUGINS-SPEC 15](../PLUGINS-SPEC.md#15-open-questions)).
 
 ## Not here yet
 

@@ -4,7 +4,7 @@
 
 This document details what a plugin promises and what it can count on. It extends sections
 [10 to 12 of the main specification](SPEC.md#10-measures) (measures, pipelines, plugins) and
-replaces them where they differ; the differences are listed in [12](#12-changes-to-the-main-specification).
+replaces them where they differ; the differences are listed in [13](#13-changes-to-the-main-specification).
 The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect to the
 [user interface specification](UI-SPEC.md).
 
@@ -17,13 +17,14 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 5. [Requirements and checks](#5-requirements-and-checks)
 6. [Stages](#6-stages)
 7. [Analysis plugins](#7-analysis-plugins)
-8. [Frame sources](#8-frame-sources)
-9. [What every plugin can declare](#9-what-every-plugin-can-declare)
-10. [Defining and documenting](#10-defining-and-documenting)
-11. [Prior art](#11-prior-art)
-12. [Changes to the main specification](#12-changes-to-the-main-specification)
-13. [Decisions](#13-decisions)
-14. [Open questions](#14-open-questions)
+8. [Calibration (draft)](#8-calibration-draft)
+9. [Frame sources](#9-frame-sources)
+10. [What every plugin can declare](#10-what-every-plugin-can-declare)
+11. [Defining and documenting](#11-defining-and-documenting)
+12. [Prior art](#12-prior-art)
+13. [Changes to the main specification](#13-changes-to-the-main-specification)
+14. [Decisions](#14-decisions)
+15. [Open questions](#15-open-questions)
 
 ---
 
@@ -206,7 +207,7 @@ a maximum number of items, such as glints). The full table is in [outputs/README
 
 Small, fixed things go in the samples file as columns; shapes go in the shapes file
 ([SPEC 15.1](SPEC.md#151-session-folder)), so the samples file stays readable. A plugin's own
-overlay ([9](#9-what-every-plugin-can-declare)) is then needed only for anything beyond its
+overlay ([10](#10-what-every-plugin-can-declare)) is then needed only for anything beyond its
 outputs.
 
 ## 4. Views and scopes
@@ -323,7 +324,81 @@ core stays simple.
   of one listed after it. No hidden ordering.
 - `reset()` as for stages; re-runnable offline on any recording with different settings.
 
-## 8. Frame sources
+## 8. Calibration (draft)
+
+**Status:** draft from the 2026-11-08 discussion; not implemented. Details are still open
+([15](#15-open-questions)).
+
+Calibration follows the same rule as every other plugin: it declares inputs and outputs, and the
+interface is optional. Its inputs are measures from the stages; its outputs are **models**
+([3.3](#33-models)). Stages may themselves require models (a pupil stage using the 3D eye
+model), and read them as fitted up to the previous frame, so there are no loops.
+
+### 8.1 Collect, fit, apply
+
+A calibration is a procedure that runs now and then, not on every frame:
+
+1. **Collect.** For a period, samples are **tagged** with what is known about them: "looking at
+   the target at (+10°, 0°)", or "straight ahead, head at rest". The tagged samples are recorded,
+   so any calibration can be re-fitted offline.
+2. **Fit.** One or more **fit steps** turn tagged samples into models. Two common kinds:
+   - **Reference (zero):** averages a stretch where the truth is "zero": the head reference, the
+     eye's primary position, the torsion reference image. It's a fit with one target, whose model
+     is an offset.
+   - **Model fit:** regression over several targets (measures to gaze), or geometry over many
+     frames (a 3D eye model from pupil ellipses).
+3. **Apply.** A stage at the end of the pipeline, on every frame, cheap: raw measures plus the
+   current models give calibrated measures (`oi/gaze/*`, head angles relative to the reference).
+
+**Blended** calibrations are several fit steps run on one collection: a 9-point calibration whose
+center target sets the zero while all nine fit the gaze mapping. Fit steps can build on each
+other's models (eye model → kappa → gaze). Each step declares the tagged samples and models it
+reads and the models it writes, and the steps run in that dependency order. "Reset head
+reference" is the smallest calibration: half a second of collection and one reference step.
+
+### 8.2 Models are small and separate
+
+Each model is a named output with fields, like a measure, but slow: its own ID, version and
+**source** (default, fitted, typed in, or loaded from a file). Splitting by meaning lets each
+part be replaced on its own. Proposed models:
+
+| Model | Contents | Typically from |
+|---|---|---|
+| `oi/model/eye` | globe center and radius, cornea center offset and radius, refractive index | fitted (pupil ellipses, glints), or population defaults |
+| `oi/model/kappa` | angle between the optical and visual axes, per eye | fitted from targets |
+| `oi/model/gaze` | mapping from measures to gaze (a polynomial, or eye model plus kappa) | fitted from targets |
+| `oi/model/reference` | head zero, eye primary position, torsion reference image | a "look straight" period, or the center target |
+| `oi/model/display` | screen size, position and distance, to place targets in degrees | settings, or a remote client |
+
+Granular parameters start from defaults (a population cornea radius) and are replaced only when
+a fit step estimates them.
+
+### 8.3 Targets and presenters
+
+Most calibrations are **behavioral, with N targets**. The **protocol** (which targets, in what
+order, how long, and when a target is accepted, for example a stable fixation for X ms) is
+separate from the **presenter** that shows them:
+
+- **Local:** a full-screen OpenIris window on a chosen monitor.
+- **Remote:** a client (a stimulus program) shows the targets. Either OpenIris leads ("show
+  target k at (x, y)", the client replies when it's on screen, so the tags have the right
+  timing) or the client leads and tells OpenIris "target at (x, y) now". The client also reports
+  its display geometry (`oi/model/display`).
+- **None:** for references only ("look straight ahead", or a button press).
+
+### 8.4 Plugin roles
+
+| Role | Inputs | Outputs |
+|---|---|---|
+| **Protocol** | the presenter, accepted-fixation measures | tagged samples |
+| **Fit step** | tagged samples, models | models |
+| **Apply stage** | measures, models | calibrated measures |
+
+All of it runs through commands, so the Calibrate tab, a remote stimulus program and offline
+re-fitting are equal clients. While a calibration collects, the tracker is in the `Calibrating`
+state ([SPEC 7.4](SPEC.md#74-state-machine)).
+
+## 9. Frame sources
 
 Unchanged from [SPEC 12](SPEC.md#12-plugins) and the current code, described as outputs: frames,
 the **views** (which camera and region shows each eye, see [4.1](#41-views)), capabilities, and
@@ -331,7 +406,7 @@ for seekable sources pause, seek and step. A source may also **output measures d
 smart camera, an FPGA, see [SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)): it declares them
 like a stage, and the stages that would compute them are left out.
 
-## 9. What every plugin can declare
+## 10. What every plugin can declare
 
 Besides its inputs and outputs, each plugin can declare:
 
@@ -353,14 +428,14 @@ Besides its inputs and outputs, each plugin can declare:
   things the declared pieces can't show (a torsion polar plot, calibration targets). Everything
   else in the interface is drawn by OpenIris 2 from the declarations.
 
-## 10. Defining and documenting
+## 11. Defining and documenting
 
-### 10.1 Output definitions
+### 11.1 Output definitions
 
 - **Each output is defined once, in its own small JSON file,** independent of any plugin (for
   example `outputs/oi/pupil/center.json`): its ID, display name, descriptions, its fields with units and help, array
   sizes. Producers and consumers both refer to it, as with ROS's message files
-  ([11](#11-prior-art)).
+  ([12](#12-prior-art)).
 - JSON, like profiles and recording sidecars: one format, already read by C++, Python and MATLAB.
 - **The build generates the C++ structs** from these files, so a plugin can't write a field that
   isn't defined, and recording sidecars take their column descriptions from the same files.
@@ -380,7 +455,7 @@ Besides its inputs and outputs, each plugin can declare:
 }
 ```
 
-### 10.2 Two levels of description
+### 11.2 Two levels of description
 
 Every plugin, output, setting and model has two descriptions:
 
@@ -389,21 +464,21 @@ Every plugin, output, setting and model has two descriptions:
 - **For developers:** the contract and how it works: inputs, outputs, models, the algorithm,
   assumptions, references.
 
-### 10.3 Where the documentation appears
+### 11.3 Where the documentation appears
 
 All three are generated from the declarations and definition files, so they can't drift from the
 code:
 
 - **A describe command:** `openiris2 --describe pupil.centroid` (and the same through the remote
   API) prints a plugin's descriptions, inputs, outputs, settings and models, like GStreamer's
-  `gst-inspect` ([11](#11-prior-art)).
+  `gst-inspect` ([12](#12-prior-art)).
 - **Generated reference pages:** the build writes a Markdown page per plugin and per output into
   `docs/`: fields, units, which plugins produce and use it.
 - **In the app:** hovering a plugin, output or setting shows its user description (the developer
   one on request); the plugin picker lists what each plugin needs and provides, and why one can't
   be used.
 
-## 11. Prior art
+## 12. Prior art
 
 The structure in this document is a known pattern, a **dataflow graph** ("pipes and filters"),
 and it borrows from mature frameworks:
@@ -443,7 +518,7 @@ and it borrows from mature frameworks:
 Models from these frameworks (MediaPipe's face landmarks, for example) can still run inside an
 OpenIris 2 stage.
 
-## 12. Changes to the main specification
+## 13. Changes to the main specification
 
 | SPEC | Was | Now |
 |---|---|---|
@@ -452,11 +527,11 @@ OpenIris 2 stage.
 | [11.1](SPEC.md#111-slots) | A pipeline processes the image of one eye | Stages have a scope: one view, all views of an eye, or the frame set ([4.2](#42-scopes)) |
 | [11.2](SPEC.md#112-sharing-work) | Intermediate images cached when a slot first asks | Images are stage outputs, produced every frame, passed to later stages ([3.2](#32-images)) |
 | [11.3](SPEC.md#113-rates-and-state) | Each slot can have its own rate, managed by the core | Rates are internal to the stage; measures are held between updates ([6.3](#63-rates-are-internal)) |
-| [11.4](SPEC.md#114-overlays-and-timing) | Each slot draws its own overlay | Overlays are drawing commands made only when the interface draws ([9](#9-what-every-plugin-can-declare)) |
+| [11.4](SPEC.md#114-overlays-and-timing) | Each slot draws its own overlay | Overlays are drawing commands made only when the interface draws ([10](#10-what-every-plugin-can-declare)) |
 | [12.1](SPEC.md#121-types) | Plugin types with "provides" and "requires" | One rule: every plugin declares inputs and outputs; models carry feedback ([2](#2-one-rule-inputs-and-outputs)) |
-| [12.4](SPEC.md#124-building-and-loading) | Each plugin can declare its own UI panel | Declarations first; one optional panel ([9](#9-what-every-plugin-can-declare)) |
+| [12.4](SPEC.md#124-building-and-loading) | Each plugin can declare its own UI panel | Declarations first; one optional panel ([10](#10-what-every-plugin-can-declare)) |
 
-## 13. Decisions
+## 14. Decisions
 
 | Date | Decision |
 |---|---|
@@ -478,14 +553,18 @@ OpenIris 2 stage.
 | 2026-11-08 | Outputs are small facets with their own IDs (`oi/pupil/center`, `/size`, `/contour`, `/ellipse`), not one output per thing. Different stages may provide different facets of the same thing; each facet has one producer and its own status. Derived facets (an ellipse from a contour) come only from explicit stages. |
 | 2026-11-08 | Core outputs, defined by OpenIris 2 with standard columns and built-in support: pupil, glints, eyelids, iris, torsion, head, gaze. |
 | 2026-11-08 | Geometry types for fields (point, ellipse, radial, profile, polygon), each with a fixed recorded form and a built-in drawing. |
+| 2026-11-08 | Calibration (draft): collect tagged samples, fit models in one or more steps, apply on every frame. References (zero) are one-target fits; blended calibrations are several steps on one collection. |
+| 2026-11-08 | Models are small and separate (eye, kappa, gaze, reference, display), each with a version and a source (default, fitted, typed in, loaded). |
+| 2026-11-08 | Calibration targets go through a presenter, local or remote (either side may lead), separate from the protocol that picks them. |
 | 2026-11-08 | Orientations are a quaternion plus an `euler` field: three angles named by the axis they rotate about (z, y, x), in a sequence written in the standard notation (Fick `ZYX` by default, Helmholtz `YZX`…), chosen by the profile and stated in the sidecar. |
 | 2026-11-08 | Two levels of description, for users and for developers, shown by a describe command, generated reference pages and the app. |
 | 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary, but keep OpenIris 2's own small engine, for latency and simplicity. |
 
-## 14. Open questions
+## 15. Open questions
 
-1. **Calibration plugin contract,** with the calibration design: what fits a model, when, and how
-   calibrated measures are produced from it.
+1. **Calibration details** (draft in [8](#8-calibration-draft)): the exact fields of each model,
+   the remote presenter messages, how a target is accepted, and how fit steps report quality
+   (validation error per target).
 2. **Combining an eye's views** when no joint stage does it (two cameras per eye, each with a
    one-view pupil stage): is that always the calibration's job (eye model, triangulation)?
 3. **Column names with several views per eye** (for example `left_cam0_pupil_x`).
