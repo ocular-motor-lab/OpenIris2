@@ -1,0 +1,233 @@
+// The remote API over real sockets on localhost.
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <cstdlib>
+#include <optional>
+#include <thread>
+
+#include <asio.hpp>
+#include <nlohmann/json.hpp>
+
+#include "openiris/clock.hpp"
+#include "openiris/remote.hpp"
+#include "openiris/tracker.hpp"
+
+using namespace oi;
+using asio::ip::tcp;
+using asio::ip::udp;
+
+namespace {
+
+// A JSON-RPC client with timeouts: a broken server fails the test instead of hanging it.
+class Client {
+ public:
+  explicit Client(std::uint16_t port) : socket_(io_) {
+    socket_.connect(tcp::endpoint(asio::ip::make_address("127.0.0.1"), port));
+  }
+
+  void send_raw(const std::string& line) { asio::write(socket_, asio::buffer(line + "\n")); }
+
+  /// The next message, or nothing after `seconds`.
+  std::optional<Json> next(double seconds = 5.0) {
+    if (auto m = take_buffered()) return m;
+    bool done = false;
+    std::optional<Json> out;
+    asio::async_read_until(socket_, asio::dynamic_buffer(buffer_), '\n', [&](const asio::error_code& ec, std::size_t n) {
+      done = true;
+      if (ec) return;
+      out = Json::parse(buffer_.substr(0, n));
+      buffer_.erase(0, n);
+    });
+    io_.restart();
+    io_.run_for(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::duration<double>(seconds)));
+    if (!done) {
+      socket_.cancel();
+      io_.restart();
+      io_.run();
+    }
+    return out;
+  }
+
+  /// Calls a method and returns its reply, keeping notifications that arrive meanwhile.
+  Json call(const std::string& method, const Json& params = Json::object()) {
+    const int id = next_id_++;
+    send_raw(Json{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}}.dump());
+    for (int i = 0; i < 100000; ++i) {
+      auto m = next();
+      if (!m) throw std::runtime_error("no reply to " + method);
+      if (m->contains("id") && (*m)["id"] == id) return *m;
+      notifications.push_back(*m);
+    }
+    throw std::runtime_error("no reply to " + method);
+  }
+
+  std::vector<Json> notifications;
+
+ private:
+  std::optional<Json> take_buffered() {
+    const auto pos = buffer_.find('\n');
+    if (pos == std::string::npos) return std::nullopt;
+    Json j = Json::parse(buffer_.substr(0, pos + 1));
+    buffer_.erase(0, pos + 1);
+    return j;
+  }
+
+  asio::io_context io_;
+  tcp::socket socket_;
+  std::string buffer_;
+  int next_id_ = 1;
+};
+
+RemoteConfig any_port() {
+  RemoteConfig c;
+  c.port = 0;
+  return c;
+}
+
+}  // namespace
+
+TEST_CASE("remote: commands run, and errors follow JSON-RPC") {
+  Tracker t;
+  RemoteServer server(t, any_port());
+  Client c(server.port());
+
+  auto status = c.call("status");
+  REQUIRE(status["result"]["state"] == "idle");
+
+  auto unknown = c.call("no.such.command");
+  REQUIRE(unknown["error"]["code"] == -32601);
+
+  auto refused = c.call("recording.start");  // not while idle
+  REQUIRE(refused["error"]["code"] == -32000);
+
+  c.send_raw("this is not json");
+  auto parse = c.next();
+  REQUIRE(parse);
+  REQUIRE((*parse)["error"]["code"] == -32700);
+
+  c.send_raw(R"({"id": 5, "method": "status"})");  // missing "jsonrpc": "2.0"
+  auto invalid = c.next();
+  REQUIRE((*invalid)["error"]["code"] == -32600);
+  REQUIRE((*invalid)["id"] == 5);
+
+  // A notification (no id) runs but gets no reply: the next reply is for the next request.
+  c.send_raw(R"({"jsonrpc": "2.0", "method": "event.add", "params": {"message": "from a notification"}})");
+  auto after = c.call("status");
+  REQUIRE(after.contains("result"));
+  REQUIRE(c.notifications.empty());
+
+  auto list = c.call("remote.commands");
+  REQUIRE(list["result"].size() > 10);
+}
+
+TEST_CASE("remote: subscribers get events, including state changes") {
+  Tracker t;
+  RemoteServer server(t, any_port());
+  Client c(server.port());
+  c.call("remote.subscribe", {{"events", true}});
+  c.call("tracking.start");
+  c.call("event.add", {{"message", "stimulus on"}});
+  c.call("tracking.stop");
+  // Collect what's left.
+  while (auto m = c.next(0.3)) c.notifications.push_back(*m);
+  bool tracking = false;
+  bool stimulus = false;
+  for (const auto& n : c.notifications) {
+    REQUIRE(n["method"] == "event");
+    if (n["params"]["source"] == "state" && n["params"]["message"] == "tracking") tracking = true;
+    if (n["params"]["message"] == "stimulus on") stimulus = true;
+  }
+  REQUIRE(tracking);
+  REQUIRE(stimulus);
+}
+
+TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 500.0);
+  RemoteServer server(t, any_port());
+
+  // UDP receiver on a free port.
+  asio::io_context io;
+  udp::socket receiver(io, udp::endpoint(asio::ip::make_address("127.0.0.1"), 0));
+  const auto udp_port = receiver.local_endpoint().port();
+
+  Client c(server.port());
+  REQUIRE(c.call("remote.udp", {{"host", "127.0.0.1"}, {"port", udp_port}})["result"]["enabled"] == true);
+  c.call("remote.subscribe", {{"samples", true}, {"decimate", 10}});
+  c.call("tracking.start");
+
+  // UDP: one datagram per sample.
+  int datagrams = 0;
+  std::uint64_t last_frame = 0;
+  receiver.non_blocking(true);
+  const double end = now() + 5.0;
+  std::array<char, 65536> buf{};
+  while (datagrams < 200 && now() < end) {
+    udp::endpoint from;
+    asio::error_code ec;
+    const std::size_t n = receiver.receive_from(asio::buffer(buf), from, 0, ec);
+    if (ec == asio::error::would_block) {
+      std::this_thread::sleep_for(std::chrono::microseconds(200));
+      continue;
+    }
+    REQUIRE_FALSE(ec);
+    const Json s = Json::parse(std::string(buf.data(), n));
+    REQUIRE(s["left"]["status"] == "good");
+    REQUIRE(s["right"]["x"].is_number());
+    REQUIRE(s["frame"].get<std::uint64_t>() >= last_frame);
+    last_frame = s["frame"];
+    ++datagrams;
+  }
+  REQUIRE(datagrams >= 200);
+
+  // TCP: decimated sample notifications.
+  int tcp_samples = 0;
+  while (tcp_samples < 20) {
+    auto m = c.next(5.0);
+    REQUIRE(m);
+    if ((*m)["method"] == "sample") ++tcp_samples;
+  }
+  c.call("tracking.stop");
+}
+
+TEST_CASE("remote: the server shuts down cleanly with clients connected while tracking") {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  std::optional<Client> c;
+  {
+    RemoteServer server(t, any_port());
+    c.emplace(server.port());
+    c->call("remote.subscribe", {{"samples", true}, {"events", true}});
+    c->call("tracking.start");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    REQUIRE(server.clients() == 1);
+  }  // destroyed here, while samples are flowing
+  // The tracker keeps running without the server.
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  REQUIRE(t.state() == State::Tracking);
+  t.stop();
+}
+
+TEST_CASE("remote: clients come and go") {
+  Tracker t;
+  RemoteServer server(t, any_port());
+  for (int i = 0; i < 20; ++i) {
+    Client c(server.port());
+    REQUIRE(c.call("status").contains("result"));
+  }
+  const double end = now() + 2.0;
+  while (server.clients() > 0 && now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  REQUIRE(server.clients() == 0);
+}
+
+#ifdef OPENIRIS_TEST_PYTHON
+TEST_CASE("remote: the Python client works end to end") {
+  Tracker t;
+  RemoteServer server(t, any_port());
+  const std::string cmd = std::string("\"") + OPENIRIS_TEST_PYTHON + "\" \"" + OPENIRIS_PYTHON_CLIENT_DIR +
+                          "/test_client.py\" " + std::to_string(server.port());
+  const int rc = std::system(cmd.c_str());
+  REQUIRE(rc == 0);
+}
+#endif

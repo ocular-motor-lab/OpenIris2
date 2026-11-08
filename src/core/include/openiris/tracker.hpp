@@ -15,8 +15,10 @@
 #include <atomic>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -120,8 +122,15 @@ class Tracker {
   [[nodiscard]] TrackerStats stats() const;
   [[nodiscard]] Json stats_json() const;
 
-  /// Called on the live thread for every published sample (tests, benchmarks). Keep it fast.
-  void on_sample(std::function<void(const Sample&)> callback);
+  /// Called on the live thread for every published sample, before anything else reads it: this
+  /// is the low-latency path (remote push channels, tests). Keep it fast and non-blocking.
+  /// Returns an id for remove_sample_listener.
+  int on_sample(std::function<void(const Sample&)> callback);
+  void remove_sample_listener(int id);
+  /// Called for every event (commands, settings edits, state changes as source "state"), on the
+  /// thread that caused it. Keep it fast.
+  int on_event(std::function<void(const Event&)> callback);
+  void remove_event_listener(int id);
 
  private:
   void register_commands();
@@ -194,7 +203,12 @@ class Tracker {
   std::deque<double> process_times_;
   std::vector<FrameRef> latest_frames_;
   std::deque<Event> events_;
-  std::vector<std::function<void(const Sample&)>> callbacks_;
+  // Listeners are called with listeners_mutex_ held shared; removing one takes it exclusively, so
+  // after remove_*_listener returns, that listener is never called again (its owner can go away).
+  mutable std::shared_mutex listeners_mutex_;
+  std::map<int, std::function<void(const Sample&)>> callbacks_;
+  std::map<int, std::function<void(const Event&)>> event_callbacks_;
+  int next_listener_id_ = 1;
 
   // Recording.
   mutable std::mutex recorder_mutex_;

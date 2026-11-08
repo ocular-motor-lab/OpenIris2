@@ -29,6 +29,20 @@ add_library(openiris_zstd INTERFACE)
 target_link_libraries(openiris_zstd INTERFACE libzstd_static)
 target_include_directories(openiris_zstd INTERFACE "${zstd_SOURCE_DIR}/lib")
 
+# Asio (standalone, header-only): networking for the remote API.
+FetchContent_Declare(asio
+  URL https://github.com/chriskohlhoff/asio/archive/refs/tags/asio-1-30-2.tar.gz
+  URL_HASH SHA256=755bd7f85a4b269c67ae0ea254907c078d408cce8e1a352ad2ed664d233780e8
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(asio)  # no CMakeLists.txt in the archive: just downloads it
+add_library(openiris_asio INTERFACE)
+target_include_directories(openiris_asio SYSTEM INTERFACE "${asio_SOURCE_DIR}/asio/include")
+target_compile_definitions(openiris_asio INTERFACE ASIO_STANDALONE ASIO_NO_DEPRECATED)
+if(WIN32)
+  target_compile_definitions(openiris_asio INTERFACE _WIN32_WINNT=0x0A00)
+  target_link_libraries(openiris_asio INTERFACE ws2_32 mswsock)
+endif()
+
 if(OPENIRIS_BUILD_APP)
   # GLFW: windows and input for the user interface.
   FetchContent_Declare(glfw

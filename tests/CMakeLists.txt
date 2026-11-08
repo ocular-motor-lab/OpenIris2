@@ -5,8 +5,16 @@ add_executable(openiris_tests
   test_pupil.cpp
   test_profiles.cpp
   test_recording.cpp
+  test_remote.cpp
   test_tracker.cpp)
-target_link_libraries(openiris_tests PRIVATE openiris::core openiris_warnings Catch2::Catch2WithMain)
+target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris_asio openiris_warnings Catch2::Catch2WithMain)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  target_compile_definitions(openiris_tests PRIVATE
+    OPENIRIS_TEST_PYTHON="${Python3_EXECUTABLE}"
+    OPENIRIS_PYTHON_CLIENT_DIR="${CMAKE_SOURCE_DIR}/clients/python")
+endif()
 
 include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
 catch_discover_tests(openiris_tests)

@@ -23,6 +23,7 @@
 #endif
 
 #include "openiris/clock.hpp"
+#include "openiris/remote.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
 
@@ -85,6 +86,21 @@ class App {
     std::snprintf(video_left_, sizeof video_left_, "%s", (samples / "JorgeLeft.mp4").string().c_str());
     std::snprintf(video_right_, sizeof video_right_, "%s", (samples / "JorgeRight.mp4").string().c_str());
     std::snprintf(session_, sizeof session_, "session");
+
+    // Remote control (spec 14): localhost only unless the settings say otherwise.
+    oi::declare_remote_settings(tracker_.settings());
+    bool enabled = false;
+    const auto config = oi::remote_config(tracker_.settings(), &enabled);
+    if (enabled) {
+      try {
+        remote_ = std::make_unique<oi::RemoteServer>(tracker_, config);
+        remote_status_ = "Remote: " + config.bind + ":" + std::to_string(remote_->port());
+      } catch (const std::exception& e) {
+        remote_status_ = std::string("Remote control unavailable: ") + e.what();
+      }
+    } else {
+      remote_status_ = "Remote control off";
+    }
   }
 
   void draw() {
@@ -138,6 +154,7 @@ class App {
   [[nodiscard]] oi::Json status() const { return tracker_.stats_json(); }
 
   void shutdown() {
+    remote_.reset();
     tracker_.stop();
     for (auto& t : textures_) {
       if (t.id) glDeleteTextures(1, &t.id);
@@ -478,6 +495,8 @@ class App {
       ImGui::Text("Latency  median %.3f ms   p99 %.3f ms   p99.9 %.3f ms   max %.3f ms", s.latency.median * 1e3,
                   s.latency.p99 * 1e3, s.latency.p999 * 1e3, s.latency.max * 1e3);
       ImGui::Text("Pipeline %.3f ms (median, both eyes)", s.process_time_median * 1e3);
+      ImGui::Text("%s%s", remote_status_.c_str(),
+                  remote_ ? ("   clients " + std::to_string(remote_->clients())).c_str() : "");
       if (s.recording) {
         const double ratio = s.recorder.stored_bytes ? static_cast<double>(s.recorder.raw_bytes) / static_cast<double>(s.recorder.stored_bytes) : 0;
         ImGui::Text("Recorded %llu   dropped %llu   queue %zu (peak %zu of %zu)   compression %.2fx",
@@ -498,6 +517,8 @@ class App {
   }
 
   oi::Tracker tracker_;
+  std::unique_ptr<oi::RemoteServer> remote_;
+  std::string remote_status_;
   oi::TrackerStats stats_;
   std::vector<CameraTexture> textures_;
   std::string error_;

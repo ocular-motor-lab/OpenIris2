@@ -81,6 +81,8 @@ Tracker::Tracker() {
     add_event("command", params.empty() ? name : name + " " + params.dump());
   });
 
+  states_.on_change([this](State, State to) { add_event("state", to_string(to)); });
+
   build_pipelines();
   use_source(std::make_unique<SyntheticEyeSource>());
   register_commands();
@@ -330,9 +332,13 @@ void Tracker::add_event(const std::string& source, const std::string& message) {
     rec = recorder_;
   }
   if (rec) rec->push(e);
-  std::lock_guard lock(data_mutex_);
-  events_.push_back(std::move(e));
-  while (events_.size() > kEventMemory) events_.pop_front();
+  {
+    std::lock_guard lock(data_mutex_);
+    events_.push_back(e);
+    while (events_.size() > kEventMemory) events_.pop_front();
+  }
+  std::shared_lock lock(listeners_mutex_);
+  for (const auto& [id, cb] : event_callbacks_) cb(e);
 }
 
 void Tracker::camera_loop(int camera) {
@@ -561,12 +567,10 @@ void Tracker::live_loop() {
 void Tracker::publish(Sample&& s) {
   s.times.published = now();
   // Callbacks first: they're the live consumers (tests, later the push channels).
-  std::vector<std::function<void(const Sample&)>> callbacks;
   {
-    std::lock_guard lock(data_mutex_);
-    callbacks = callbacks_;
+    std::shared_lock lock(listeners_mutex_);
+    for (const auto& [id, cb] : callbacks_) cb(s);
   }
-  for (auto& cb : callbacks) cb(s);
 
   std::shared_ptr<Recorder> rec;
   {
@@ -620,9 +624,28 @@ std::vector<Event> Tracker::recent_events() const {
   return {events_.begin(), events_.end()};
 }
 
-void Tracker::on_sample(std::function<void(const Sample&)> callback) {
-  std::lock_guard lock(data_mutex_);
-  callbacks_.push_back(std::move(callback));
+int Tracker::on_sample(std::function<void(const Sample&)> callback) {
+  std::unique_lock lock(listeners_mutex_);
+  const int id = next_listener_id_++;
+  callbacks_[id] = std::move(callback);
+  return id;
+}
+
+void Tracker::remove_sample_listener(int id) {
+  std::unique_lock lock(listeners_mutex_);  // waits for calls in progress
+  callbacks_.erase(id);
+}
+
+int Tracker::on_event(std::function<void(const Event&)> callback) {
+  std::unique_lock lock(listeners_mutex_);
+  const int id = next_listener_id_++;
+  event_callbacks_[id] = std::move(callback);
+  return id;
+}
+
+void Tracker::remove_event_listener(int id) {
+  std::unique_lock lock(listeners_mutex_);  // waits for calls in progress
+  event_callbacks_.erase(id);
 }
 
 TrackerStats Tracker::stats() const {

@@ -26,6 +26,7 @@ else()
 endif()
 
 add_subdirectory(src/core)
+add_subdirectory(src/remote)
 add_subdirectory(src/tools)
 
 if(OPENIRIS_BUILD_APP)

@@ -1,5 +1,5 @@
 add_executable(openiris2 main.cpp)
-target_link_libraries(openiris2 PRIVATE openiris::core openiris_imgui)
+target_link_libraries(openiris2 PRIVATE openiris::core openiris::remote openiris_imgui)
 if(APPLE)
   target_link_libraries(openiris2 PRIVATE "-framework Cocoa" "-framework IOKit")
 endif()
