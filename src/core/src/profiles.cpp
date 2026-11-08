@@ -42,6 +42,12 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"pipeline", {{"frameset", {"face.mediapipe"}}}},
           {"settings", nlohmann::json::object()},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
+          // Adjust shows the face stage's settings, not the infrared pupil and glint thresholds.
+          {"adjust",
+           {{"add", {"pipeline.face.mediapipe.blink_ratio", "pipeline.face.mediapipe.min_score",
+                     "pipeline.face.mediapipe.field_of_view"}},
+            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
+                      "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
       },
       {
           {"openiris2_profile", 1},

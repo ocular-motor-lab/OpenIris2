@@ -41,6 +41,7 @@
 
 #include "openiris/analysis.hpp"
 #include "openiris/clock.hpp"
+#include "openiris/face.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/remote.hpp"
@@ -138,6 +139,7 @@ struct Section {
   Tab tab;
 };
 const Section kSections[] = {
+    {"pipeline.face.mediapipe.", "Face", "Face, eyes, irises and head pose, from a webcam.", true, Tab::Tracking},
     {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true, Tab::Tracking},
     {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Tracking},
     {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Tracking},
@@ -211,6 +213,8 @@ const PanelKind kPanels[] = {
     {"vertical", "Vertical", "px", "Vertical pupil position, in image pixels (degrees once calibrated)."},
     {"size", "Pupil size", "px", "Pupil diameter."},
     {"velocity", "Velocity", "px/s", "Eye speed, from the pupil position."},
+    {"head", "Head", "deg", "Head rotation, from a camera that sees the face: yaw (+ toward the subject's right), pitch "
+                            "(chin up), roll (right ear down)."},
 };
 const PanelKind* panel_kind(const std::string& id) {
   for (const auto& p : kPanels) {
@@ -218,6 +222,10 @@ const PanelKind* panel_kind(const std::string& id) {
   }
   return nullptr;
 }
+
+/// The Head panel's lines.
+constexpr const char* kHeadNames[] = {"yaw", "pitch", "roll"};
+constexpr ImU32 kHeadColors[] = {col::kAccent, col::kGood, col::kWarn};
 
 /// A saccade or blink, as a span on the traces.
 struct Span {
@@ -321,6 +329,10 @@ class App {
       view_request_ = -1;
     }
     was_tracking_ = tracking_now;
+    if (forced_view_ >= 0 && tracking_now && !forced_applied_) {
+      view_ = static_cast<View>(forced_view_);
+      forced_applied_ = true;
+    }
     handle_shortcuts();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -401,7 +413,10 @@ class App {
   // For --smoke and screenshots.
   void command(const std::string& name, const oi::Json& params = oi::Json::object()) { run(name, params); }
   void load_profile(const std::string& name) { load_profile_ui(name); }
-  void select_view(int view) { view_request_ = view; }
+  void select_view(int view) {
+    view_request_ = view;
+    forced_view_ = view;  // screenshots: keep it even when tracking starts later
+  }
   /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use.
   void force_preview(const std::string& kind) { forced_preview_ = kind; }
   void show_advanced() { open_settings(static_cast<int>(Tab::Hardware)); }
@@ -921,7 +936,11 @@ class App {
         {SourceKind::Samples, "Sample videos", have_samples_ ? "Real eyes, looping like live cameras" : "Not found on this computer", have_samples_},
         {SourceKind::Video, "Video files", videos ? "One file per camera; pause and seek" : "Needs a build with OpenCV", videos},
         {SourceKind::Recording, "Recorded session", "Play back or re-process a recording", true},
-        {SourceKind::Webcam, "Webcam", videos ? "A camera on this computer (experimental)" : "Needs a build with OpenCV", videos},
+        {SourceKind::Webcam, "Webcam",
+         !videos                         ? "Needs a build with OpenCV"
+         : oi::face_tracking_supported() ? "A camera filming the face: face, eyes, irises, head pose"
+                                         : "A camera on this computer (this build can't track faces)",
+         videos},
     };
     for (const auto& o : options) {
       const bool active = o.kind == current_kind;
@@ -1162,7 +1181,13 @@ class App {
         if (prefix.rfind("pipeline.", 0) == 0) {
           const std::string slot = prefix.substr(9, prefix.size() - 10);
           const oi::Json in_use = tracker_.pipeline_config();
-          if (in_use.contains(slot)) plugin = in_use[slot].get<std::string>();
+          if (in_use.contains(slot) && in_use[slot].is_string()) plugin = in_use[slot].get<std::string>();
+          // Frame-set stages (a list) are named in their own prefix.
+          if (in_use.contains("frameset") && in_use["frameset"].is_array()) {
+            for (const auto& st : in_use["frameset"]) {
+              if (st.is_string() && st.get<std::string>() == slot) plugin = slot;
+            }
+          }
         } else if (prefix.rfind("analysis.", 0) == 0) {
           const std::string key = prefix.substr(9, prefix.size() - 10);
           for (const auto& a : oi::AnalysisRegistry::instance().plugins()) {
@@ -1440,7 +1465,25 @@ class App {
       const ImVec2 box0 = ImGui::GetCursorScreenPos();
       ImGui::Dummy(box);
       ImDrawList* dl = ImGui::GetWindowDrawList();
-      if (f) {
+      const oi::EyeResult* resampled = nullptr;
+      if (sample) {
+        const auto& er = sample->eyes[static_cast<std::size_t>(e)];
+        if (er.tracked && er.view.resampled && er.camera >= 0 && er.camera < static_cast<int>(frames.size()) &&
+            frames[static_cast<std::size_t>(er.camera)]) {
+          resampled = &er;
+        }
+      }
+      if (resampled) {
+        // A webcam: the level, fixed-scale eye image that follows the head (UI-SPEC 5.1).
+        if (textures_.size() < frames.size()) textures_.resize(frames.size());
+        const oi::Frame& cf = *frames[static_cast<std::size_t>(resampled->camera)];
+        textures_[static_cast<std::size_t>(resampled->camera)].update(cf);
+        draw_resampled_eye(dl, textures_[static_cast<std::size_t>(resampled->camera)], cf, *resampled, box0, box);
+        const float side = std::min(box.x, box.y);
+        const ImVec2 q0(box0.x + (box.x - side) * 0.5f, box0.y + (box.y - side) * 0.5f);
+        chip(ImVec2(q0.x + 10, q0.y + 10), eye_name(eye), eye_color(eye));
+        if (!resampled->iris.good()) chip(ImVec2(q0.x + 10, q0.y + 40), "Iris not found", col::kWarn);
+      } else if (f) {
         if (textures_.size() < frames.size()) textures_.resize(frames.size());
         textures_[static_cast<std::size_t>(m.camera)].update(*f);
         const oi::Rect r = visible_region(*f, m.region);
@@ -1479,7 +1522,7 @@ class App {
           // Per-eye settings: this eye's value. Others (added by a profile): shared by both eyes.
           int idx = tracker_.settings().index_of(path + eye_suffix(eye));
           const bool shared = idx < 0;
-          if (shared) idx = tracker_.settings().index_of(path);
+          if (shared) continue;  // shown once, below both eyes
           if (idx < 0 || idx >= snap->size()) continue;
           const auto& d = descs[static_cast<std::size_t>(idx)];
           std::string label = path.substr(path.rfind('.') + 1);
@@ -1499,6 +1542,33 @@ class App {
       if (ImGui::IsItemHovered()) ui::tooltip("Give the other eye the same subject parameters as this one.");
       ImGui::EndChild();
       ImGui::PopID();
+    }
+    // Subject parameters that aren't per eye (a webcam's face settings): once, below both eyes.
+    {
+      const auto descs = tracker_.settings().descriptors();
+      const auto snap = tracker_.settings().snapshot();
+      std::vector<int> shared;
+      for (const auto& path : tracker_.adjust_parameters()) {
+        if (tracker_.settings().index_of(path + ".left") >= 0) continue;
+        const int idx = tracker_.settings().index_of(path);
+        if (idx >= 0 && idx < snap->size()) shared.push_back(idx);
+      }
+      if (!shared.empty()) {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+        ImGui::BeginChild("##shared", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+        ImGui::PopStyleColor();
+        if (ImGui::BeginTable("##sharedrows", 2, ImGuiTableFlags_SizingStretchProp)) {
+          ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.19f);
+          ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.81f);
+          for (int idx : shared) {
+            const auto& d = descs[static_cast<std::size_t>(idx)];
+            draw_setting_row(d, snap->value(idx), humanize(d.path.substr(d.path.rfind('.') + 1)));
+          }
+          ImGui::EndTable();
+        }
+        ImGui::EndChild();
+      }
     }
     preview_ = next_preview;
     if (!forced_preview_.empty() && preview_.eye < 0) {
@@ -1569,6 +1639,7 @@ class App {
         locked_note();
         ui::card_title("Pipeline");
         ui::caption("One stage per slot. Each stage's settings follow.");
+        draw_frameset_stages();
         ImGui::BeginDisabled(!can_change);
         draw_pipeline_choice();
         ImGui::EndDisabled();
@@ -1630,6 +1701,19 @@ class App {
     }
   }
 
+  /// Frame-set stages in use (they see all of a frame set at once: a webcam's face tracking).
+  void draw_frameset_stages() {
+    const oi::Json in_use = tracker_.pipeline_config();
+    if (!in_use.contains("frameset") || !in_use["frameset"].is_array() || in_use["frameset"].empty()) return;
+    std::string names;
+    for (const auto& st : in_use["frameset"]) names += (names.empty() ? "" : ", ") + st.get<std::string>();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(col::vec(col::kTextDim), "Whole frame");
+    ImGui::SameLine(0, 16);
+    ImGui::TextUnformatted(names.c_str());
+    if (ImGui::IsItemHovered()) ui::tooltip("Stages that work on whole frames before the eye stages (set by the profile).");
+  }
+
   /// Which analysis plugins run (only while idle).
   void draw_analysis_choice() {
     if (ImGui::BeginTable("##analysis", 2, ImGuiTableFlags_SizingStretchProp)) {
@@ -1662,6 +1746,96 @@ class App {
         ImGui::PopID();
       }
       ImGui::EndTable();
+    }
+  }
+
+  /// The face found on a camera (UI-SPEC 5.2): outline, search square, eye squares, score.
+  template <class ToScreen>
+  void draw_face_overlay(ImDrawList* dl, const oi::Sample& sample, int camera, const ToScreen& to_screen) {
+    auto square = [&](double cx, double cy, double size, double angle, ImU32 color, float thickness) {
+      const oi::RotatedSquare sq{cx, cy, size, angle};
+      ImVec2 pts[4];
+      const float c[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+      for (int i = 0; i < 4; ++i) {
+        const oi::Point2 p = sq.to_image({c[i][0], c[i][1]}, 1);
+        pts[i] = to_screen(p.x, p.y);
+      }
+      dl->AddPolyline(pts, 4, color, ImDrawFlags_Closed, thickness);
+    };
+    const oi::FaceMeasure& face = sample.face;
+    if (face.camera == camera) {
+      if (!std::isnan(face.region_size)) {
+        square(face.region_cx, face.region_cy, face.region_size, face.region_angle, IM_COL32(255, 255, 255, 70), 1.0f);
+      }
+      if (face.count > 2) {
+        std::vector<ImVec2> pts;
+        for (int i = 0; i < face.count; ++i) {
+          pts.push_back(to_screen(face.outline[static_cast<std::size_t>(2 * i)], face.outline[static_cast<std::size_t>(2 * i + 1)]));
+        }
+        dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), IM_COL32(52, 211, 153, 220), ImDrawFlags_Closed, 1.5f);
+        char label[48];
+        std::snprintf(label, sizeof label, "Face %.0f%%", face.score * 100);
+        chip(ImVec2(pts[0].x, pts[0].y - 30), label, col::kGood);
+      }
+    }
+    for (oi::Eye eye : oi::kEyes) {
+      const auto& er = sample.eyes[static_cast<std::size_t>(oi::index(eye))];
+      if (!er.tracked || er.camera != camera || !er.view.resampled) continue;
+      square(er.view.cx, er.view.cy, er.view.size, er.view.angle, eye_color(eye), 2.0f);
+      if (er.iris.good()) dl->AddCircleFilled(to_screen(er.iris.cx, er.iris.cy), 2.5f, eye_color(eye));
+    }
+    if (face.camera == camera && face.status != oi::Status::Good) {
+      const ImVec2 p = to_screen(8, 8);
+      chip(ImVec2(p.x, p.y), "No face", col::kWarn);
+    }
+  }
+
+  /// An eye image a stage resampled from the camera image (a rotated square, EyeView), drawn as a
+  /// textured quad, with the iris and the eyelid outline over it.
+  void draw_resampled_eye(ImDrawList* dl, const Texture& tex, const oi::Frame& f, const oi::EyeResult& er, ImVec2 box0,
+                          ImVec2 box) {
+    const int px = er.view.pixels > 0 ? er.view.pixels : 128;
+    const oi::RotatedSquare sq{er.view.cx, er.view.cy, er.view.size, er.view.angle};
+    const oi::Rect& roi = f.info().roi;
+    const float side = std::min(box.x, box.y);
+    const ImVec2 q0(box0.x + (box.x - side) * 0.5f, box0.y + (box.y - side) * 0.5f);
+    // Corners of the square: the outer edges of the resampled pixels.
+    const float lo = -0.5f;
+    const float hi = static_cast<float>(px) - 0.5f;
+    auto uv = [&](float u, float v) {
+      const oi::Point2 p = sq.to_image({u, v}, px);
+      return ImVec2(static_cast<float>((p.x - roi.x + 0.5) / f.width()), static_cast<float>((p.y - roi.y + 0.5) / f.height()));
+    };
+    dl->AddRectFilled(q0, ImVec2(q0.x + side, q0.y + side), col::kField, 8);
+    dl->AddImageQuad(tex.im(), q0, ImVec2(q0.x + side, q0.y), ImVec2(q0.x + side, q0.y + side), ImVec2(q0.x, q0.y + side),
+                     uv(lo, lo), uv(hi, lo), uv(hi, hi), uv(lo, hi));
+    // Image coordinates to screen: invert the square's affine map.
+    const auto m = sq.transform(px);
+    const double det = m[0] * m[4] - m[1] * m[3];
+    if (std::abs(det) < 1e-12) return;
+    const float scale = side / static_cast<float>(px);
+    auto to_screen = [&](double x, double y) {
+      const double dx = x - m[2];
+      const double dy = y - m[5];
+      const double u = (m[4] * dx - m[1] * dy) / det;
+      const double v = (-m[3] * dx + m[0] * dy) / det;
+      return ImVec2(q0.x + static_cast<float>((u + 0.5) * scale), q0.y + static_cast<float>((v + 0.5) * scale));
+    };
+    const float image_to_screen = static_cast<float>(side / er.view.size);
+    const ImU32 green = IM_COL32(52, 211, 153, 255);
+    if (er.eyelids.count > 2) {
+      std::vector<ImVec2> pts;
+      for (int i = 0; i < er.eyelids.count; ++i) {
+        pts.push_back(to_screen(er.eyelids.outline[static_cast<std::size_t>(2 * i)], er.eyelids.outline[static_cast<std::size_t>(2 * i + 1)]));
+      }
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), IM_COL32(255, 255, 255, 170), ImDrawFlags_Closed, 1.5f);
+    }
+    if (er.iris.good()) {
+      const ImVec2 c = to_screen(er.iris.cx, er.iris.cy);
+      dl->AddCircle(c, static_cast<float>(er.iris.radius) * image_to_screen, IM_COL32(0, 0, 0, 110), 0, 4.0f);
+      dl->AddCircle(c, static_cast<float>(er.iris.radius) * image_to_screen, green, 0, 2.0f);
+      dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), green, 1.5f);
+      dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), green, 1.5f);
     }
   }
 
@@ -1801,11 +1975,21 @@ class App {
         dl->AddRect(q0, q1, IM_COL32(255, 255, 255, 140), 2, 0, 1.0f);
         chip(ImVec2(q0.x + 6, q1.y - 28), "Camera ROI", 0);
       }
+      // A camera that sees the face: the face outline, where it was searched for, and the square
+      // each eye image was taken from. Its eyes are found on every frame, so no regions to drag.
+      const oi::Value sees_v = value_of("cameras." + std::to_string(c) + ".sees");
+      const bool face_camera = std::holds_alternative<std::string>(sees_v) && std::get<std::string>(sees_v) == "face";
+      const auto sample = tracker_.latest_sample();
+      if (face_camera && sample) {
+        dl->PushClipRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), true);  // the search square can reach past the image
+        draw_face_overlay(dl, *sample, static_cast<int>(c), to_screen);
+        dl->PopClipRect();
+      }
       // The eye regions: drag to move, a corner to resize.
       for (oi::Eye eye : oi::kEyes) {
         const int e = oi::index(eye);
         const auto& m = mapping[static_cast<std::size_t>(e)];
-        if (m.camera != static_cast<int>(c)) continue;
+        if (m.camera != static_cast<int>(c) || face_camera) continue;
         const oi::Rect r = visible_region(f, m.region);
         const ImVec2 a = to_screen(r.x, r.y);
         const ImVec2 b = to_screen(r.x + r.width, r.y + r.height);
@@ -2124,6 +2308,8 @@ class App {
     const std::size_t n = points.size();
     std::vector<double> t(n);
     std::array<std::vector<double>, 2> x, y, d, v;
+    std::array<std::vector<double>, 3> head;  // yaw, pitch, roll
+    for (auto& h : head) h.resize(n);
     for (int e = 0; e < 2; ++e) {
       x[e].resize(n);
       y[e].resize(n);
@@ -2132,6 +2318,7 @@ class App {
     }
     for (std::size_t i = 0; i < n; ++i) {
       t[i] = points[i].t - t_now;
+      for (int k = 0; k < 3; ++k) head[static_cast<std::size_t>(k)][i] = points[i].head[k];
       for (int e = 0; e < 2; ++e) {
         x[e][i] = points[i].x[e];
         y[e][i] = points[i].y[e];
@@ -2170,6 +2357,12 @@ class App {
       if (ImGui::IsItemHovered()) ui::tooltip("%s", k->help);
       ImGui::SameLine(0, 6);
       ImGui::TextColored(col::vec(col::kTextFaint), "%s", k->units);
+      if (panels[pi] == "head") {
+        for (int h = 0; h < 3; ++h) {
+          ImGui::SameLine(0, 14);
+          ui::dot_text(kHeadColors[h], "%s", kHeadNames[h]);
+        }
+      }
       ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - 3 * (bs + 4));
       ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetFrameHeight() - bs) * 0.5f);
       if (ui::icon_button("up", Icon::Up, nullptr, Tone::Ghost, pi > 0, bs)) {
@@ -2212,10 +2405,18 @@ class App {
           if (pi == 0) dl->AddText(ImVec2(px + 4, pp.y + 4), col::kWarn, tk.text.c_str());
         }
         ImPlot::PopPlotClipRect();
-        for (int e = 0; e < 2; ++e) {
-          if ((e == 0 && !show_left_) || (e == 1 && !show_right_)) continue;
-          ImPlot::SetNextLineStyle(col::vec(e == 0 ? col::kLeft : col::kRight));
-          ImPlot::PlotLine(e == 0 ? "left" : "right", t.data(), data[e].data(), static_cast<int>(n));
+        if (panels[pi] == "head") {
+          // One head: yaw, pitch and roll, not one line per eye.
+          for (int h = 0; h < 3; ++h) {
+            ImPlot::SetNextLineStyle(col::vec(kHeadColors[h]));
+            ImPlot::PlotLine(kHeadNames[h], t.data(), head[static_cast<std::size_t>(h)].data(), static_cast<int>(n));
+          }
+        } else {
+          for (int e = 0; e < 2; ++e) {
+            if ((e == 0 && !show_left_) || (e == 1 && !show_right_)) continue;
+            ImPlot::SetNextLineStyle(col::vec(e == 0 ? col::kLeft : col::kRight));
+            ImPlot::PlotLine(e == 0 ? "left" : "right", t.data(), data[e].data(), static_cast<int>(n));
+          }
         }
         ImPlot::EndPlot();
       }
@@ -2581,6 +2782,8 @@ class App {
   View view_ = View::Eyes;
   View last_adjust_view_ = View::Eyes;
   int view_request_ = -1;
+  int forced_view_ = -1;
+  bool forced_applied_ = false;
   Preview preview_;
   std::string forced_preview_;
   Drag drag_;

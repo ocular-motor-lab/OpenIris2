@@ -119,6 +119,12 @@ For fitting the subject and checking the rig. Two views:
    (Settings: a button in the header opens a separate window)
 ```
 
+- **A webcam** (a camera that sees the face): each eye's panel shows the level, fixed-scale eye
+  image the face stage resampled (it follows the head), with the iris circle and the eyelid
+  outline. The face stage's subject settings (blink ratio, minimum score, field of view) are not
+  per eye: they're shown once, below both eyes. In the Cameras view a face camera shows the face
+  outline, the square it was searched in, each eye's square and the face score; its eyes are found
+  on every frame, so it has no eye regions to drag.
 - **One panel per eye, as if looking at the subject:** the right eye on the left of the screen, the
   left eye on the right. This is the default; a setting can swap it.
 - **Each panel shows the eye's region,** whatever camera it comes from: with one camera per eye,
@@ -230,7 +236,7 @@ For running the experiment. The traces are large; the cameras are small.
   | Pupil size | pupil diameter (or area) | pupil stage |
   | Velocity | eye speed, with the saccade threshold drawn | saccade plugin |
   | Torsion | ocular torsion | torsion stage |
-  | Head | head orientation (yaw, pitch, roll) and motion | IMU or head tracker |
+  | Head | head rotation: yaw, pitch, roll (one line each) | a webcam's face stage; later an IMU or head tracker |
   | Glints | number found, positions | glint stage |
   | Vergence | difference between the eyes | calibration |
   | Retinal motion | retinal displacement, registration quality | retinal stages ([SPEC 22.4](SPEC.md#224-retinal-images)) |
@@ -340,6 +346,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain; the synthetic cameras simulate them. |
 | 2026-11-08 | Profiles and Advanced settings merge into one **Settings** window with tabs: **Profile** (load, save, save as, rename, delete; editing = load, change, Save), **OpenIris** (the plugins in use: source, pipeline stages, analysis; then OpenIris's own settings), **Plugins** (each plugin's settings, titled by plugin). |
 | 2026-11-08 | The Settings tabs follow the data: **Profile · Hardware · Tracking · Calibration · Analysis · Recording · System**. Each step's tab has the plugin choice for that step and its settings (replacing the OpenIris / Plugins split, which wasn't intuitive). |
+| 2026-11-08 | Webcams: the Eyes view shows the head-following eye images with iris and eyelids; the Cameras view draws the face, its search square and the eye squares; Monitor has a Head panel (yaw, pitch, roll). Settings that aren't per eye appear once below both eyes. |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
 | 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |
 | 2026-11-08 | Floating windows (Advanced settings, Profiles, Details, Latency test) can be moved **out of the main window**, onto another screen (Dear ImGui's docking build, multi-viewports). |
