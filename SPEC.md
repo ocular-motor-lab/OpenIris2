@@ -197,6 +197,22 @@ Rules:
   outside the group, recorded with their own timestamps and matched to the samples by time through
   the shared clock, like auxiliary sensors, and given to a stage as its latest frame when one asks.
   Until free cameras exist, every camera of a source is in the group.
+- **Matching frames into a FrameSet.** Each camera's timestamps are mapped to the host clock (an
+  offset and a drift rate, fitted continuously). By default the sync thread matches by **time**: for
+  each frame of a leader camera, the other cameras' frames nearest in time, within half a frame
+  period. Free-running cameras drift apart by tens of parts per million (at 500 Hz and 50 ppm, a
+  whole frame every 40 s or so); when one gains a frame, that frame has no partner and is dropped
+  from the live path, counted as unmatched (it is still recorded). This works for realistic rigs:
+  fast cameras stamp frames with their own clock (microseconds of error), and cameras without
+  timestamps (webcams) are slow enough that arrival-time jitter of a millisecond or two is well
+  inside half a period. When the source (or the profile) says the cameras are on a **hardware
+  trigger**, frame numbers are trusted instead: exact from the first frame, before the clock fit has
+  settled. The timestamps are then a check: frames the numbers pair but whose times differ by more
+  than a frame period are reported (a miswired trigger, a camera that missed one). The frames of a
+  set without a trigger can be up to half a period apart; each keeps its own timestamp, recorded,
+  so analyses that need it (vergence) can interpolate. Today only matching by frame number is
+  built (triggered and synthetic cameras); matching by time comes with the first camera pair
+  without a trigger.
 - **Nothing slow sits on the live path.** The sample is published first. Recording, the UI and
   calibration read it afterwards. On the live thread after the pipeline there are only the live
   listeners (shared memory, the UDP push: microseconds each, never waiting) and hand-offs: a copy
