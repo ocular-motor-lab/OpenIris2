@@ -3,7 +3,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <thread>
 
 #include "openiris/analysis.hpp"
@@ -116,7 +118,8 @@ TEST_CASE("live analysis: the tracker reports saccades as events while tracking"
   REQUIRE(t.analysis_config().size() == 2);
   t.settings().set("source.synthetic.frame_rate", 500.0);
   t.start();
-  std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+  const char* scale = std::getenv("OI_TEST_TIME_SCALE");
+  std::this_thread::sleep_for(std::chrono::duration<double>(2.5 * (scale ? std::max(1.0, std::atof(scale)) : 1.0)));
   t.stop();
   int saccades = 0;
   for (const auto& e : t.recent_events()) {

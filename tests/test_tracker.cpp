@@ -357,7 +357,7 @@ TEST_CASE("random commands from several threads never crash, hang or leak") {
     };
     std::vector<std::thread> threads;
     for (unsigned i = 0; i < 3; ++i) threads.emplace_back(worker, 100 + i);
-    std::this_thread::sleep_for(std::chrono::seconds(3));
+    std::this_thread::sleep_for(std::chrono::duration<double>(3.0 * std::min(time_scale(), 4.0)));
     stop = true;
     for (auto& th : threads) th.join();
     INFO("commands run: " << ran.load());

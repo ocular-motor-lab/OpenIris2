@@ -199,6 +199,19 @@ class Tracker {
   std::atomic<int> cameras_active_{0};
   bool fine_timer_ = false;
 
+ public:
+  /// What each engine thread is doing right now (diagnostics: shown by status and test watchdogs,
+  /// so a hang names the stuck thread and step).
+  enum class Phase : int { Idle, Acquire, Grab, PushIngest, KeepInStep, PoolWait, PopIngest, PushLive, PopLive,
+                           Process, WaitHelper, Publish, WaitJob, Exited };
+  static const char* phase_name(Phase p);
+
+ private:
+  // Threads: camera 0..3, pairing, live, helper.
+  static constexpr int kPhaseSlots = kMaxCameras + 3;
+  std::array<std::atomic<int>, kPhaseSlots> phases_{};
+  void set_phase(int slot, Phase p) { phases_[static_cast<std::size_t>(slot)].store(static_cast<int>(p), std::memory_order_relaxed); }
+
   // Helper thread for the second eye.
   std::unique_ptr<Signal> helper_job_;
   std::unique_ptr<Signal> helper_done_;

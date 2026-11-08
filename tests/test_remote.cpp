@@ -1,6 +1,7 @@
 // The remote API over real sockets on localhost.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <optional>
@@ -79,6 +80,11 @@ class Client {
   std::string buffer_;
   int next_id_ = 1;
 };
+
+double time_scale() {
+  const char* s = std::getenv("OI_TEST_TIME_SCALE");
+  return s ? std::max(1.0, std::atof(s)) : 1.0;
+}
 
 RemoteConfig any_port() {
   RemoteConfig c;
@@ -162,7 +168,7 @@ TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
   int datagrams = 0;
   std::uint64_t last_frame = 0;
   receiver.non_blocking(true);
-  const double end = now() + 5.0;
+  const double end = now() + 5.0 * time_scale();
   std::array<char, 65536> buf{};
   while (datagrams < 200 && now() < end) {
     udp::endpoint from;
@@ -185,7 +191,7 @@ TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
   // TCP: decimated sample notifications.
   int tcp_samples = 0;
   while (tcp_samples < 20) {
-    auto m = c.next(5.0);
+    auto m = c.next(5.0 * time_scale());
     REQUIRE(m);
     if ((*m)["method"] == "sample") ++tcp_samples;
   }
@@ -260,7 +266,8 @@ TEST_CASE("legacy: OpenIris's text protocol works over TCP and UDP") {
   REQUIRE(ask("TESEMPTY") == "D");
   ask("SETSESSIONNAME|legacy_test", false);
   t.commands().invoke("tracking.start");
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  for (int i = 0; i < 100 && !t.latest_sample(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20 * static_cast<int>(time_scale())));
+  REQUIRE(t.latest_sample());
   const std::string frame = ask("RECORDEVENT|old script was here");
   REQUIRE(std::stoull(frame) > 0);
   const Json data = Json::parse(ask("GETDATA"));

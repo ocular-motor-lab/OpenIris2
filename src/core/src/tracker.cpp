@@ -53,6 +53,26 @@ double percentile(std::vector<double>& v, double p) {
 
 }  // namespace
 
+const char* Tracker::phase_name(Phase p) {
+  switch (p) {
+    case Phase::Idle: return "idle";
+    case Phase::Acquire: return "acquiring a frame";
+    case Phase::Grab: return "grabbing";
+    case Phase::PushIngest: return "pushing to pairing";
+    case Phase::KeepInStep: return "waiting for the other camera";
+    case Phase::PoolWait: return "pool exhausted";
+    case Phase::PopIngest: return "waiting for frames";
+    case Phase::PushLive: return "pushing to live";
+    case Phase::PopLive: return "waiting for a frame set";
+    case Phase::Process: return "processing";
+    case Phase::WaitHelper: return "waiting for the helper";
+    case Phase::Publish: return "publishing";
+    case Phase::WaitJob: return "waiting for a job";
+    case Phase::Exited: return "exited";
+  }
+  return "?";
+}
+
 Tracker::Tracker() {
   register_builtin_stages();
   register_builtin_analysis();
@@ -282,6 +302,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     for (auto& g : gaps_) g = 0;
     pool_exhausted_ = framesets_ = unpaired_ = live_processed_ = live_skipped_ = 0;
 
+    for (auto& p : phases_) p.store(static_cast<int>(Phase::Idle));
     ingest_ = std::make_unique<BoundedQueue<FrameRef>>(count);
     live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
     live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
@@ -447,6 +468,11 @@ void Tracker::add_event(const std::string& source, const std::string& message) {
 
 void Tracker::camera_loop(int camera) {
   configure_current_thread("oi-camera-" + std::to_string(camera), ThreadPriority::Highest);
+  struct Exit {
+    Tracker* t;
+    int slot;
+    ~Exit() { t->set_phase(slot, Phase::Exited); }
+  } exit_marker{this, camera};
   std::uint64_t last_number = 0;
   bool have_last = false;
   const int cameras = static_cast<int>(source_->cameras().size());
@@ -455,6 +481,7 @@ void Tracker::camera_loop(int camera) {
       // Offline, nothing paces the cameras: keep each within a few frames of the slowest, or one
       // can starve the other of pool frames and its extra frames would be dropped unpaired.
       if (pacing_ == Pacing::AsFastAsPossible && cameras > 1) {
+        set_phase(camera, Phase::KeepInStep);
         while (running_) {
           std::uint64_t slowest = ~0ull;
           for (int c = 0; c < cameras; ++c) slowest = std::min(slowest, grabbed_[static_cast<std::size_t>(c)].load());
@@ -462,8 +489,10 @@ void Tracker::camera_loop(int camera) {
           std::this_thread::sleep_for(std::chrono::microseconds(50));
         }
       }
+      set_phase(camera, Phase::Acquire);
       FrameRef f = pool_->acquire();
       if (!f) {
+        set_phase(camera, Phase::PoolWait);
         // No free frame: in real time the camera's frame is lost (counted); offline we wait.
         pool_exhausted_.fetch_add(1, std::memory_order_relaxed);
         std::this_thread::sleep_for(std::chrono::microseconds(200));
@@ -472,6 +501,7 @@ void Tracker::camera_loop(int camera) {
         }
         continue;
       }
+      set_phase(camera, Phase::Grab);
       if (!source_->grab(camera, *f.writable())) {
         // The source ended (a file without looping), or we're stopping. When the last camera
         // ends on its own, close the ingest queue: pairing and the live path then finish
@@ -485,6 +515,7 @@ void Tracker::camera_loop(int camera) {
       last_number = n;
       have_last = true;
       grabbed_[static_cast<std::size_t>(camera)].fetch_add(1, std::memory_order_relaxed);
+      set_phase(camera, Phase::PushIngest);
       if (!ingest_->push(std::move(f))) break;
     }
   } catch (const std::exception& e) {
@@ -494,6 +525,12 @@ void Tracker::camera_loop(int camera) {
 
 void Tracker::pairing_loop() {
   configure_current_thread("oi-pairing", ThreadPriority::High);
+  constexpr int kSlot = kMaxCameras;
+  struct Exit {
+    Tracker* t;
+    ~Exit() { t->set_phase(kMaxCameras, Phase::Exited); }
+  } exit_marker{this};
+  set_phase(kSlot, Phase::PopIngest);
   const int n = static_cast<int>(source_->cameras().size());
   const auto mapping = eye_mapping();
   std::array<std::deque<FrameRef>, kMaxCameras> pending;
@@ -560,7 +597,9 @@ void Tracker::pairing_loop() {
         if (pacing_ == Pacing::RealTime) {
           if (live_mailbox_->put(std::move(set))) live_skipped_.fetch_add(1, std::memory_order_relaxed);
         } else {
+          set_phase(kSlot, Phase::PushLive);
           if (!live_queue_->push(std::move(set))) return;
+          set_phase(kSlot, Phase::PopIngest);
         }
       }
       // A stalled camera mustn't make the others pile up.
@@ -607,9 +646,16 @@ void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& 
 
 void Tracker::helper_loop() {
   configure_current_thread("oi-live-helper", ThreadPriority::Highest);
+  constexpr int kSlot = kMaxCameras + 2;
+  struct Exit {
+    Tracker* t;
+    ~Exit() { t->set_phase(kMaxCameras + 2, Phase::Exited); }
+  } exit_marker{this};
   std::uint64_t seen = 0;
   while (true) {
+    set_phase(kSlot, Phase::WaitJob);
     helper_job_->wait_at_least(seen + 1, spin_seconds_);
+    set_phase(kSlot, Phase::Process);
     seen = helper_job_->value();
     if (helper_quit_) return;
     try {
@@ -626,10 +672,17 @@ void Tracker::helper_loop() {
 
 void Tracker::live_loop() {
   configure_current_thread("oi-live", ThreadPriority::Highest);
+  constexpr int kSlot = kMaxCameras + 1;
+  struct Exit {
+    Tracker* t;
+    ~Exit() { t->set_phase(kMaxCameras + 1, Phase::Exited); }
+  } exit_marker{this};
   try {
     while (true) {
+      set_phase(kSlot, Phase::PopLive);
       std::optional<FrameSet> set = pacing_ == Pacing::RealTime ? live_mailbox_->take(spin_seconds_) : live_queue_->pop();
       if (!set) break;
+      set_phase(kSlot, Phase::Process);
       Sample s;
       s.times.arrival = set->arrival_time();
       s.times.process_start = now();
@@ -649,6 +702,7 @@ void Tracker::live_loop() {
         helper_settings_ = settings.get();
         const std::uint64_t job = helper_job_->increment();
         process_eye(*set, Eye::Left, *settings, s.eyes[0]);
+        set_phase(kSlot, Phase::WaitHelper);
         helper_done_->wait_at_least(job, spin_seconds_);
         s.eyes[1] = helper_result_;
       } else {
@@ -657,6 +711,7 @@ void Tracker::live_loop() {
       }
       s.times.process_end = now();
       live_processed_.fetch_add(1, std::memory_order_relaxed);
+      set_phase(kSlot, Phase::Publish);
       publish(std::move(s));
     }
     if (running_) {
@@ -845,6 +900,18 @@ Json Tracker::stats_json() const {
   return {
       {"state", to_string(s.state)},
       {"finished", s.finished},
+      {"threads",
+       [&] {
+         Json t = Json::object();
+         const int n = source_ ? static_cast<int>(source_->cameras().size()) : 0;
+         for (int c = 0; c < n; ++c) t["camera" + std::to_string(c)] = phase_name(static_cast<Phase>(phases_[static_cast<std::size_t>(c)].load()));
+         t["pairing"] = phase_name(static_cast<Phase>(phases_[kMaxCameras].load()));
+         t["live"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 1].load()));
+         t["helper"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 2].load()));
+         t["ingest_queue"] = ingest_ ? ingest_->size() : 0;
+         t["live_queue"] = live_queue_ ? live_queue_->size() : 0;
+         return t;
+       }()},
       {"error", s.error},
       {"source", s.source},
       {"grabbed", s.grabbed},
