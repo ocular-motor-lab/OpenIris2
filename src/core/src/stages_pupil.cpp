@@ -82,6 +82,20 @@ void radial_shape(const EyeImage& image, const Rect& region, double cx, double c
             break;
           }
         }
+        // A ray passing just beside a glint stops on its halo without touching it: look for glint
+        // pixels around the crossing point too.
+        if (!glint_ahead) {
+          const int px = static_cast<int>(std::lround(cx + r * dx));
+          const int py = static_cast<int>(std::lround(cy + r * dy));
+          for (int yy = py - 3; yy <= py + 3 && !glint_ahead; ++yy) {
+            for (int xx = px - 3; xx <= px + 3; ++xx) {
+              if (region.contains(xx, yy) && image.at(xx, yy) >= p.glint_level) {
+                glint_ahead = true;
+                break;
+              }
+            }
+          }
+        }
         if (!glint_ahead) {
           const double f = (v != prev_v) ? (p.threshold - prev_v) / (v - prev_v) : 0.5;
           radius = static_cast<float>(prev_r + std::clamp(f, 0.0, 1.0) * kStep);
@@ -99,22 +113,41 @@ void radial_shape(const EyeImage& image, const Rect& region, double cx, double c
 // else (a glint's halo, an eyelash), so its edge counts as unseen.
 void reject_outlier_radii(float* radii, int n) {
   if (n < 8) return;
+  // Global check: no real edge is far from the typical radius. This also catches short rays that
+  // have no valid neighbors to compare with (a glint deep inside the pupil can stop several).
+  std::array<float, kMaxRadialAngles> sorted{};
+  int valid = 0;
+  for (int i = 0; i < n; ++i) {
+    if (!std::isnan(radii[i])) sorted[static_cast<std::size_t>(valid++)] = radii[i];
+  }
+  if (valid < 3) return;
+  std::sort(sorted.begin(), sorted.begin() + valid);
+  const float global = sorted[static_cast<std::size_t>(valid / 2)];
   std::array<float, kMaxRadialAngles> out{};
   for (int i = 0; i < n; ++i) {
-    out[static_cast<std::size_t>(i)] = radii[i];
-    if (std::isnan(radii[i])) continue;
+    float r = radii[i];
+    if (!std::isnan(r) && (r < 0.6f * global || r > 1.6f * global)) r = std::numeric_limits<float>::quiet_NaN();
+    out[static_cast<std::size_t>(i)] = r;
+  }
+  // Local check: a radius far from its neighbors' median.
+  std::array<float, kMaxRadialAngles> result = out;
+  for (int i = 0; i < n; ++i) {
+    if (std::isnan(out[static_cast<std::size_t>(i)])) continue;
     std::array<float, 4> nb{};
     int k = 0;
     for (int d : {-2, -1, 1, 2}) {
-      const float r = radii[(i + d + n) % n];
+      const float r = out[static_cast<std::size_t>((i + d + n) % n)];
       if (!std::isnan(r)) nb[static_cast<std::size_t>(k++)] = r;
     }
     if (k < 2) continue;
     std::sort(nb.begin(), nb.begin() + k);
-    const float med = (k % 2) ? nb[static_cast<std::size_t>(k / 2)] : 0.5f * (nb[static_cast<std::size_t>(k / 2 - 1)] + nb[static_cast<std::size_t>(k / 2)]);
-    if (std::abs(radii[i] - med) > std::max(3.0f, 0.2f * med)) out[static_cast<std::size_t>(i)] = std::numeric_limits<float>::quiet_NaN();
+    const float med = (k % 2) ? nb[static_cast<std::size_t>(k / 2)]
+                              : 0.5f * (nb[static_cast<std::size_t>(k / 2 - 1)] + nb[static_cast<std::size_t>(k / 2)]);
+    if (std::abs(out[static_cast<std::size_t>(i)] - med) > std::max(2.5f, 0.12f * med)) {
+      result[static_cast<std::size_t>(i)] = std::numeric_limits<float>::quiet_NaN();
+    }
   }
-  for (int i = 0; i < n; ++i) radii[i] = out[static_cast<std::size_t>(i)];
+  for (int i = 0; i < n; ++i) radii[i] = result[static_cast<std::size_t>(i)];
 }
 
 // See refine_pupil. Returns false if the levels can't be estimated (keeps the first pass).

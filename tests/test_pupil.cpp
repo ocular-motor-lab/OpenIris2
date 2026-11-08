@@ -165,3 +165,27 @@ TEST_CASE("a ray stopped short by something else is marked unseen") {
     if (!std::isnan(rad)) REQUIRE(rad > 0.75 * r.truth.radius);  // no short radius survives
   }
 }
+
+TEST_CASE("accuracy holds over a long sequence with glint, noise and saccades") {
+  SyntheticParams p;  // defaults: glint on, noise 2, motion 1
+  Rendered r;
+  double worst = 0;
+  double worst_t = 0;
+  int bad = 0;
+  int n = 0;
+  for (double t = 0; t < 20.0; t += 0.0031) {
+    render(r, p, t);
+    const auto m = measure(r);
+    REQUIRE(m.good());
+    const double err = std::hypot(m.cx - r.truth.centroid_x, m.cy - r.truth.centroid_y);
+    if (err > worst) {
+      worst = err;
+      worst_t = t;
+    }
+    bad += err > 0.5 ? 1 : 0;
+    ++n;
+  }
+  INFO("worst error " << worst << " px at t = " << worst_t << " s; " << bad << " of " << n << " frames above 0.5 px");
+  CHECK(bad == 0);
+  CHECK(worst < 0.3);
+}
