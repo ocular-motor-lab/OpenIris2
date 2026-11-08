@@ -109,6 +109,8 @@ class Tracker {
   [[nodiscard]] std::string current_profile() const;
   /// Which stage fills each slot, e.g. {"pupil": "pupil.centroid"}.
   [[nodiscard]] Json pipeline_config() const;
+  /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const;
   /// The analysis plugins that run on live samples, e.g. ["saccades.velocity"].
   [[nodiscard]] Json analysis_config() const;
   void set_analysis(const Json& names);  ///< Only while idle.

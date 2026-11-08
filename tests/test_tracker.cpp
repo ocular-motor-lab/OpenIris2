@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/clock.hpp"
+#include "openiris/latency.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
@@ -420,4 +421,49 @@ TEST_CASE("a camera that doesn't exist is refused with a clear error, and nothin
   // Index 99: no such camera on any test machine (opening real cameras needs a person to allow it).
   REQUIRE_THROWS_AS(t.commands().invoke("source.webcam", {{"index", 99}}), CommandError);
   REQUIRE(t.source()->name() == "synthetic");
+}
+
+TEST_CASE("one camera seeing both eyes: split and custom layouts, kept in recordings") {
+  const fs::path data = temp_folder("layout");
+  std::string folder;
+  {
+    // The latency simulation is one camera showing two "pupils" side by side: a good stand-in.
+    Tracker t;
+    Watchdog dog(t, 60);
+    t.use_source(std::make_unique<LatencySimulationSource>());
+    t.settings().set("eyes.layout", std::string("split"));
+    const auto m = t.eye_mapping();
+    REQUIRE(m[0].camera == 0);
+    REQUIRE(m[1].camera == 0);
+    REQUIRE(m[0].region.x == 160);  // the subject's left eye: the right half of the image
+    REQUIRE(m[1].region.x == 0);
+    t.settings().set("recording.folder", data.string());
+    t.start();
+    folder = t.start_recording("split");
+    REQUIRE(wait_for([&] {
+      auto s = t.latest_sample();
+      return s && s->eye(Eye::Left).pupil.good() && s->eye(Eye::Right).pupil.good();
+    }, 5.0));
+    const auto s = t.latest_sample();
+    REQUIRE(s->eye(Eye::Left).pupil.cx > 160);   // found in its own half, full-sensor coordinates
+    REQUIRE(s->eye(Eye::Right).pupil.cx < 160);
+    t.stop();
+
+    // Custom: only the right eye, in a region.
+    t.settings().set("eyes.layout", std::string("custom"));
+    t.settings().set("eyes.left.camera", std::int64_t{-1});
+    t.settings().set("eyes.right.camera", std::int64_t{0});
+    t.settings().set("eyes.right.width", std::int64_t{160});
+    t.settings().set("eyes.right.height", std::int64_t{240});
+    const auto c = t.eye_mapping();
+    REQUIRE_FALSE(c[0].tracked());
+    REQUIRE(c[1].region.width == 160);
+  }
+  // The recording keeps the mapping it was made with, and plays back with it.
+  Tracker t;
+  t.commands().invoke("source.recording", {{"folder", folder}});
+  const auto m = t.source()->eye_mapping();
+  REQUIRE(m[0].region.x == 160);
+  REQUIRE(m[1].region.width == 160);
+  remove_folder(data);
 }

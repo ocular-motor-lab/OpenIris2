@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -125,6 +126,7 @@ struct RecorderConfig {
   bool shapes = true;
   int compression_level = 1;     ///< zstd level.
   std::size_t queue_frames = 4000;
+  std::optional<std::array<EyeRegion, kEyeCount>> eyes;  ///< The eye mapping used, if not the source's.
 };
 
 class Recorder {

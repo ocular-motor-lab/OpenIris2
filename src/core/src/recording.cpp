@@ -395,7 +395,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
                                                        config_.compression_level));
     }
   }
-  const auto mapping = source.eye_mapping();
+  const auto mapping = config_.eyes ? *config_.eyes : source.eye_mapping();
   nlohmann::json eyes = nlohmann::json::object();
   for (Eye e : kEyes) {
     const auto& r = mapping[static_cast<std::size_t>(index(e))];

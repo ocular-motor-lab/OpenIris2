@@ -64,6 +64,19 @@ Tracker::Tracker() {
                            "How long the live threads spin before sleeping while waiting for a frame. Spinning keeps a core busy "
                            "but avoids wake-up delays of up to milliseconds (0 saves power).",
                            false);
+  settings_.declare_choice("eyes.layout", "source", {"source", "split", "custom"},
+                           "Where each eye is. source: as the source says (usually one camera per eye). split: one "
+                           "camera sees both eyes, the subject's right eye in the left half of the image. custom: the "
+                           "regions below.",
+                           false);
+  for (const char* eye : {"left", "right"}) {
+    const std::string p = std::string("eyes.") + eye + ".";
+    settings_.declare_int(p + "camera", eye[0] == 'l' ? 0 : 1, -1, kMaxCameras - 1, "", "Camera showing this eye (-1: not tracked).", false);
+    settings_.declare_int(p + "x", 0, 0, 100000, "px", "Region of the eye: left edge (full-sensor coordinates).", false);
+    settings_.declare_int(p + "y", 0, 0, 100000, "px", "Region of the eye: top edge.", false);
+    settings_.declare_int(p + "width", 0, 0, 100000, "px", "Region width (0: the whole frame).", false);
+    settings_.declare_int(p + "height", 0, 0, 100000, "px", "Region height (0: the whole frame).", false);
+  }
   settings_.declare_text("recording.folder", default_data_folder(), "Where sessions are saved.");
   settings_.declare_text("profiles.folder", (fs::path(default_data_folder()) / "profiles").string(),
                          "Where user profiles are saved.");
@@ -136,6 +149,33 @@ void Tracker::build_analysis() {
     plugins.push_back(std::move(p));
   }
   analysis_ = std::move(plugins);
+}
+
+std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
+  const auto snap = settings_.snapshot();
+  auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
+  auto num = [&](const std::string& path) { return static_cast<int>(std::get<std::int64_t>(snap->value(settings_.index_of(path)))); };
+  const std::string layout = text("eyes.layout");
+  if (layout == "split") {
+    // One camera, both eyes. The camera faces the subject: the subject's right eye is on the left
+    // of the image.
+    const auto cams = source_->cameras();
+    const int w = cams.empty() ? 0 : cams[0].width;
+    const int h = cams.empty() ? 0 : cams[0].height;
+    return {EyeRegion{0, Rect{w / 2, 0, w - w / 2, h}}, EyeRegion{0, Rect{0, 0, w / 2, h}}};
+  }
+  if (layout == "custom") {
+    std::array<EyeRegion, kEyeCount> m{};
+    for (Eye e : kEyes) {
+      const std::string p = std::string("eyes.") + to_string(e) + ".";
+      auto& r = m[static_cast<std::size_t>(index(e))];
+      r.camera = num(p + "camera");
+      r.region = Rect{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
+      if (r.camera >= static_cast<int>(source_->cameras().size())) r.camera = -1;
+    }
+    return m;
+  }
+  return source_->eye_mapping();
 }
 
 Json Tracker::analysis_config() const {
@@ -355,6 +395,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   cfg.shapes = flag("recording.shapes");
   cfg.compression_level = static_cast<int>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.compression_level"))));
   cfg.queue_frames = pool_ ? pool_->capacity() : 4000;
+  cfg.eyes = eye_mapping();
 
   Json extra = {{"pacing", pacing_ == Pacing::RealTime ? "real_time" : "as_fast_as_possible"},
                 {"profile", current_profile()},
@@ -454,7 +495,7 @@ void Tracker::camera_loop(int camera) {
 void Tracker::pairing_loop() {
   configure_current_thread("oi-pairing", ThreadPriority::High);
   const int n = static_cast<int>(source_->cameras().size());
-  const auto mapping = source_->eye_mapping();
+  const auto mapping = eye_mapping();
   std::array<std::deque<FrameRef>, kMaxCameras> pending;
   std::uint64_t sequence = 0;
   double rate_t0 = now();
