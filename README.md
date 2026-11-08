@@ -8,7 +8,33 @@ calibrations.
 OpenIris 2 is a redesign of [OpenIris](https://github.com/ocular-motor-lab/OpenIris) in C++. It
 targets Windows, Linux and macOS.
 
-**Status:** in design. There's no code yet. See the [specification](SPEC.md).
+**Status:** v1 in progress, on the `v1-core` branch. See the [specification](SPEC.md).
+
+v1 runs without camera hardware: synthetic eyes with exact ground truth, video files, and its own
+recordings. It has the engine, a pupil pipeline, recordings and the user interface. Real cameras
+(Spinnaker, webcams) and the remote API come in v2.
+
+## Quick start
+
+```bash
+cmake -S . -B build -G Ninja
+cmake --build build
+build/src/app/openiris2
+```
+
+Then press **Start** to track synthetic eyes, or choose video files or a recording first. See
+[Building](docs/building.md) for each platform, and [File formats](docs/file-formats.md) for what
+a recording contains.
+
+Measured on the v1 reference machine (MacBook Pro, M2 Pro), two synthetic cameras at 1000 Hz:
+
+| | |
+|---|---|
+| Live latency, frame arrival to sample published | median 0.18 ms, 99.9th percentile 0.2–0.5 ms (target < 2 ms) |
+| Pupil centroid error vs. ground truth | 0.006 px without noise, 0.007 px with sensor noise |
+| Dropped frames while recording | 0 |
+
+`build/src/tools/openiris2-bench` measures these on any machine.
 
 ## Goals
 

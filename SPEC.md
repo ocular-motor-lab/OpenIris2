@@ -191,6 +191,10 @@ Rules:
   results back in order and is the only one to hand them on.
 - **Operating system tuning:** Windows MMCSS, Linux `SCHED_FIFO` with isolated cores, macOS
   time-constraint threads. The UI redraws at about 60 Hz on other cores.
+- **Spinning before sleeping:** while waiting for a frame, the live threads spin for a short time
+  (setting `engine.live_spin`, 2 ms by default) before sleeping. Waking a sleeping thread can take
+  milliseconds when its core has gone idle; v1 measurements showed 99.9th-percentile latency drop
+  from 8.8 ms to under 0.5 ms with spinning. Offline processing doesn't spin.
 
 ### 7.4 State machine
 
@@ -630,6 +634,11 @@ recover them.
 - Optional lossy H.264/HEVC (GPU encoding) for long sessions.
 - `frames.tsv` holds the frame number and timestamps of every frame. They're never inferred from a
   frame's position in the video.
+- **In v1,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
+  compressed on its own with zstd, with its frame number and timestamps. It's lossless, keeps up at
+  1000 Hz on one core, can be read from any frame, and survives a crash up to the last complete
+  frame. Its layout is documented in [docs/file-formats.md](docs/file-formats.md). Conversion to
+  FFV1/MKV comes later.
 
 ### 15.5 Checks and warnings
 
@@ -786,6 +795,26 @@ already say what they are ([8](#8-data-model)), so this needs no special case:
 - Head-mounted rigs usually carry an IMU, which is already an auxiliary sensor.
 - Scene video is often large and color. Its compression is chosen separately from the eye videos
   (for example H.264/HEVC), since lossless isn't usually needed there.
+
+### 22.4 Retinal images
+
+Some systems track the eye from images of the retina instead of the front of the eye: fundus
+cameras, scanning laser ophthalmoscopes (SLO, TSLO, AOSLO). Eye movements are measured by
+registering each image against a reference. The design keeps this possible:
+
+- **Frames have a `retina` role** ([8](#8-data-model)), recorded like any other.
+- **A second pipeline layout for retinal frames,** next to the one for the front of the eye
+  ([11](#11-pipelines)): reference image → registration (translation, rotation) → extras. The slot
+  idea stays the same; only the list of slots differs. A profile picks the layout per frame role.
+- **Retinal measures** join the core list when the first retinal stage is written: retinal
+  displacement (x, y, in px and degrees), rotation (torsion), registration quality (for example the
+  correlation peak).
+- **Faster than the frame rate:** scanning systems build each frame line by line, so registering
+  strips of a frame gives several samples per frame (for example 30 Hz frames → 960 Hz
+  samples). A stage may therefore produce more than one sample per FrameSet, each with its own
+  timestamp. The data model allows it; the recorder writes one row per sample.
+- **Calibration** maps retinal displacement to eye rotation from the optics (degrees per pixel),
+  usually without a gaze calibration.
 
 ## 23. Open questions
 

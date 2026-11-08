@@ -1,0 +1,66 @@
+# Building OpenIris 2
+
+You need a C++20 compiler (Visual Studio 2022, Clang 15+, GCC 12+) and CMake 3.24 or later. The
+small dependencies (Dear ImGui, ImPlot, GLFW, zstd, nlohmann/json, Catch2) are downloaded by CMake
+the first time you configure.
+
+OpenCV is optional: with it, OpenIris 2 can play video files. Without it, everything else works.
+
+## macOS
+
+```bash
+brew install cmake ninja opencv   # opencv optional
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+Without Homebrew, CMake and Ninja can be installed with `pip install --user cmake ninja`, and a
+minimal OpenCV built from source (see below).
+
+## Linux
+
+```bash
+sudo apt install cmake ninja-build libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev \
+  libxcursor-dev libxi-dev libopencv-dev   # libopencv-dev optional
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+## Windows
+
+With Visual Studio 2022 (Desktop development with C++), from a developer prompt:
+
+```bat
+cmake -S . -B build -A x64
+cmake --build build --config Release
+```
+
+For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=...`.
+
+## Running
+
+```bash
+build/src/app/openiris2                       # the user interface
+build/src/tools/openiris2-bench --seconds 10  # performance targets with synthetic eyes
+ctest --test-dir build --output-on-failure    # the tests
+```
+
+`openiris2 --smoke 5 --screenshot out.ppm` starts tracking synthetic eyes, quits after 5 s, prints
+the engine's statistics and saves a screenshot: a quick check that the whole application works.
+
+## A minimal OpenCV from source
+
+Only the modules OpenIris 2 uses, about 170 MB of build:
+
+```bash
+git clone --depth 1 --branch 4.10.0 https://github.com/opencv/opencv.git
+cmake -S opencv -B opencv-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=$HOME/.local/opencv -DBUILD_LIST=core,imgproc,imgcodecs,videoio \
+  -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF \
+  -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_PROTOBUF=OFF
+cmake --build opencv-build && cmake --install opencv-build
+cmake -S . -B build -DOpenCV_DIR=$HOME/.local/opencv/lib/cmake/opencv4
+```
+
+On macOS, OpenCV reads videos through AVFoundation; on Linux and Windows it needs FFmpeg
+(`-DWITH_FFMPEG=ON` with FFmpeg installed, or a packaged OpenCV that includes it).
