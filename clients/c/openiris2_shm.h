@@ -58,7 +58,8 @@ typedef struct {
   uint32_t reserved;
   uint64_t write_count; /* records written; the newest is write_count - 1 */
   uint64_t writer_pid;
-  uint8_t padding[24];
+  double clock_origin;  /* writer's steady clock at host_time 0: host_time + clock_origin is comparable across processes */
+  uint8_t padding[16];
 } oi2_header;
 #pragma pack(pop)
 

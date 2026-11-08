@@ -21,3 +21,10 @@ endif()
 
 include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
 catch_discover_tests(openiris_tests)
+
+if(OPENIRIS_WITH_LSL)
+  # A separate program: liblsl can't share one with the engine's networking.
+  add_executable(openiris_lsl_tests test_lsl_bridge.cpp)
+  target_link_libraries(openiris_lsl_tests PRIVATE openiris_lsl_bridge Catch2::Catch2WithMain)
+  catch_discover_tests(openiris_lsl_tests)
+endif()

@@ -1,6 +1,7 @@
 #include "openiris/shm.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -15,6 +16,7 @@
 #include <unistd.h>
 #endif
 
+#include "openiris/clock.hpp"
 #include "openiris/tracker.hpp"
 
 namespace oi {
@@ -139,6 +141,7 @@ class ShmWriter::Impl {
 #else
     h->writer_pid = static_cast<std::uint64_t>(getpid());
 #endif
+    h->clock_origin = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - now();
     header_ = h;
     records_ = reinterpret_cast<ShmRecord*>(static_cast<char*>(mapping_.data()) + sizeof(ShmHeader));
     listener_ = tracker_.on_sample([this](const Sample& s) { write(s); });

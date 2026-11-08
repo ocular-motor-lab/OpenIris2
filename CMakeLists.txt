@@ -6,6 +6,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Nothing of ours is exported (static libraries and programs).
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -14,6 +17,7 @@ endif()
 option(OPENIRIS_BUILD_APP "Build the user interface (needs OpenGL)" ON)
 option(OPENIRIS_BUILD_TESTS "Build the tests" ON)
 option(OPENIRIS_WITH_OPENCV "Enable video file sources through OpenCV, if OpenCV is found" ON)
+option(OPENIRIS_WITH_LSL "Build openiris2-lsl, the Lab Streaming Layer bridge (downloads liblsl)" ON)
 
 include(cmake/Dependencies.cmake)
 

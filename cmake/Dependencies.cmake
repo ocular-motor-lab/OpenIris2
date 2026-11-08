@@ -43,6 +43,27 @@ if(WIN32)
   target_link_libraries(openiris_asio INTERFACE ws2_32 mswsock)
 endif()
 
+if(OPENIRIS_WITH_LSL)
+  # liblsl: Lab Streaming Layer, to synchronize with EEG and other devices.
+  FetchContent_Declare(liblsl
+    URL https://github.com/sccn/liblsl/archive/refs/tags/v1.16.2.tar.gz
+    URL_HASH SHA256=923aa4c81c0fef651c325e3c27aa5b96771540ca2a0933d1b327db27c6dac839
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  # Static. liblsl bundles its own (older) Asio, so it's only linked into openiris2-lsl, which
+  # doesn't use ours: in one program, the two collided.
+  set(LSL_BUILD_STATIC ON CACHE INTERNAL "")
+  set(LSL_BUILD_EXAMPLES OFF CACHE INTERNAL "")
+  set(LSL_UNITTESTS OFF CACHE INTERNAL "")
+  set(LSL_TOOLS OFF CACHE INTERNAL "")
+  FetchContent_MakeAvailable(liblsl)
+  # liblsl's bundled Asio uses std::result_of, removed in C++20: build its targets as C++17.
+  foreach(t lsl lslobj)
+    if(TARGET ${t})
+      set_target_properties(${t} PROPERTIES CXX_STANDARD 17 CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    endif()
+  endforeach()
+endif()
+
 if(OPENIRIS_BUILD_APP)
   # GLFW: windows and input for the user interface.
   FetchContent_Declare(glfw

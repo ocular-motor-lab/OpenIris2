@@ -50,7 +50,9 @@ struct ShmHeader {
   std::uint32_t reserved;
   std::uint64_t write_count; ///< records written so far (atomic; the newest is write_count - 1)
   std::uint64_t writer_pid;
-  std::uint8_t padding[24];  ///< header is 64 bytes
+  double clock_origin;       ///< the writer's steady clock (s since its epoch) at host_time 0:
+                             ///< host_time + clock_origin is comparable across processes
+  std::uint8_t padding[16];  ///< header is 64 bytes
 };
 #pragma pack(pop)
 

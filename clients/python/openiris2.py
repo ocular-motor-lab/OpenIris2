@@ -145,7 +145,7 @@ class SharedMemorySamples:
             print(s["frame"], s["left"]["x"])
     """
 
-    _HEADER = struct.Struct("<8sIIIIQQ24x")             # 64 bytes, see openiris/shm.hpp
+    _HEADER = struct.Struct("<8sIIIIQQd16x")            # 64 bytes, see openiris/shm.hpp
     _RECORD = struct.Struct("<QqdddBBxxffffBBxxffff")   # 80 bytes
     _STATUS = ["not_measured", "good", "no_pupil", "blink", "out_of_roi", "skipped", "failed"]
 
@@ -161,7 +161,7 @@ class SharedMemorySamples:
                 resource_tracker.unregister(self._shm._name, "shared_memory")
             except Exception:
                 pass
-        magic, version, record_size, capacity, _, _, _ = self._HEADER.unpack_from(self._shm.buf, 0)
+        magic, version, record_size, capacity, _, _, _, self.clock_origin = self._HEADER.unpack_from(self._shm.buf, 0)
         if magic != b"OISHM001" or record_size != self._RECORD.size:
             raise RuntimeError(f"{name} isn't an OpenIris 2 sample channel")
         self.capacity = capacity

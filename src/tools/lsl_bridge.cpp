@@ -1,0 +1,153 @@
+#include "lsl_bridge.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+#include <lsl_cpp.h>
+#include <nlohmann/json.hpp>
+
+#include "../../clients/c/openiris2_shm.h"
+
+#if defined(_WIN32)
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#pragma comment(lib, "ws2_32.lib")
+using socket_t = SOCKET;
+#define OI_CLOSE closesocket
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
+using socket_t = int;
+#define OI_CLOSE close
+#endif
+
+namespace {
+
+double steady_now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+// Events: a minimal JSON-RPC client (plain sockets), subscribing to events.
+void events_loop(const LslBridgeOptions& o, double clock_origin, lsl::stream_outlet& outlet,
+                 const std::atomic<bool>& stop, std::uint64_t& count) {
+#if defined(_WIN32)
+  WSADATA wsa;
+  WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
+  while (!stop) {
+    socket_t s = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(o.events_port);
+    inet_pton(AF_INET, o.events_host.c_str(), &addr.sin_addr);
+    if (connect(s, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0) {
+      OI_CLOSE(s);
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      continue;
+    }
+    const std::string sub = R"({"jsonrpc":"2.0","id":1,"method":"remote.subscribe","params":{"events":true}})" "\n";
+    send(s, sub.data(), static_cast<int>(sub.size()), 0);
+    std::string buffer;
+    char chunk[4096];
+    while (!stop) {
+      fd_set fds;
+      FD_ZERO(&fds);
+      FD_SET(s, &fds);
+      timeval tv{0, 100000};
+      if (select(static_cast<int>(s) + 1, &fds, nullptr, nullptr, &tv) <= 0) continue;
+      const int n = static_cast<int>(recv(s, chunk, sizeof chunk, 0));
+      if (n <= 0) break;  // disconnected: reconnect
+      buffer.append(chunk, static_cast<std::size_t>(n));
+      std::size_t pos;
+      while ((pos = buffer.find('\n')) != std::string::npos) {
+        const auto j = nlohmann::json::parse(buffer.substr(0, pos), nullptr, false);
+        buffer.erase(0, pos + 1);
+        if (!j.is_object() || j.value("method", "") != "event") continue;
+        const auto& p = j["params"];
+        const std::string m = p.value("source", "") + ": " + p.value("message", "");
+        outlet.push_sample(&m, p.value("time", 0.0) + clock_origin);
+        ++count;
+      }
+    }
+    OI_CLOSE(s);
+  }
+}
+
+}  // namespace
+
+LslBridgeStats run_lsl_bridge(const LslBridgeOptions& o, const std::atomic<bool>& stop) {
+  oi2_shm shm;
+  if (oi2_shm_open(&shm, o.shm_name.c_str()) != 0) {
+    throw std::runtime_error("can't open shared memory \"" + o.shm_name + "\": is OpenIris 2 running?");
+  }
+  const double clock_origin = shm.header->clock_origin;
+  // LSL's clock is the steady clock too: host_time + clock_origin is already on it.
+  const double lsl_offset = lsl::local_clock() - steady_now();
+
+  lsl::stream_info info(o.stream_name, "Gaze", 9, o.nominal_rate > 0 ? o.nominal_rate : lsl::IRREGULAR_RATE,
+                        lsl::cf_double64, "openiris2-" + o.stream_name);
+  auto channels = info.desc().append_child("channels");
+  const char* labels[9] = {"frame",   "left_x",  "left_y",  "left_diameter",  "left_quality",
+                           "right_x", "right_y", "right_diameter", "right_quality"};
+  for (int i = 0; i < 9; ++i) {
+    channels.append_child("channel").append_child_value("label", labels[i]).append_child_value(
+        "unit", (i == 0 || i % 4 == 0) ? "" : "px");
+  }
+  info.desc().append_child("acquisition").append_child_value("manufacturer", "OpenIris 2");
+  lsl::stream_outlet gaze(info);
+
+  LslBridgeStats stats;
+  std::thread events_thread;
+  std::unique_ptr<lsl::stream_outlet> markers;
+  if (o.events_port != 0) {
+    lsl::stream_info mi(o.stream_name + "-Events", "Markers", 1, lsl::IRREGULAR_RATE, lsl::cf_string,
+                        "openiris2-" + o.stream_name + "-events");
+    markers = std::make_unique<lsl::stream_outlet>(mi);
+    events_thread = std::thread([&] { events_loop(o, clock_origin + lsl_offset, *markers, stop, stats.events); });
+  }
+
+  std::uint64_t next = oi2_shm_count(&shm);  // start with what comes next
+  const double end = o.seconds > 0 ? steady_now() + o.seconds : 1e300;
+  double values[9];
+  while (!stop && steady_now() < end) {
+    const std::uint64_t n = oi2_shm_count(&shm);
+    if (n == next) {
+      std::this_thread::sleep_for(std::chrono::microseconds(500));
+      continue;
+    }
+    if (n - next >= shm.header->capacity) {  // fell behind a whole ring: skip ahead
+      stats.missed += n - next - (shm.header->capacity - 1);
+      next = n - (shm.header->capacity - 1);
+    }
+    for (; next < n; ++next) {
+      oi2_record r;
+      if (!oi2_shm_get(&shm, next, &r)) {
+        ++stats.missed;
+        continue;
+      }
+      values[0] = static_cast<double>(r.frame_number);
+      for (int e = 0; e < 2; ++e) {
+        const bool t = r.eyes[e].tracked != 0;
+        values[1 + 4 * e] = t ? r.eyes[e].x : NAN;
+        values[2 + 4 * e] = t ? r.eyes[e].y : NAN;
+        values[3 + 4 * e] = t ? r.eyes[e].diameter : NAN;
+        values[4 + 4 * e] = t ? r.eyes[e].quality : NAN;
+      }
+      gaze.push_sample(values, r.host_time + clock_origin + lsl_offset);
+      ++stats.samples;
+    }
+  }
+  if (events_thread.joinable()) {
+    // The events loop watches `stop`; with a time limit, wait for it to see the end too.
+    while (!stop && o.seconds > 0 && steady_now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const_cast<std::atomic<bool>&>(stop) = true;
+    events_thread.join();
+  }
+  oi2_shm_close(&shm);
+  return stats;
+}
