@@ -143,6 +143,20 @@ void apply_theme(float scale) {
   pc[ImPlotCol_Crosshairs] = vec(kTextDim);
 }
 
+float reset_button_width() { return ImGui::GetFrameHeight() + 4.0f; }
+
+bool reset_button(const char* id, bool show, const char* help) {
+  ImGui::SameLine(0, 4);
+  const float s = ImGui::GetFrameHeight();
+  if (!show) {
+    ImGui::Dummy(ImVec2(s, s));
+    return false;
+  }
+  const bool pressed = icon_button(id, Icon::Reset, nullptr, Tone::Ghost, true, s);
+  if (ImGui::IsItemHovered()) tooltip("%s", help);
+  return pressed;
+}
+
 bool segmented(const char* id, const char* const* labels, int count, int* current, float height) {
   using namespace color;
   if (height <= 0) height = ImGui::GetFrameHeight();
@@ -234,6 +248,16 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
     case Icon::Right:
       dl->AddTriangleFilled(ImVec2(c.x + h * 0.6f, c.y), ImVec2(c.x - h * 0.4f, c.y + h * 0.8f), ImVec2(c.x - h * 0.4f, c.y - h * 0.8f), col);
       break;
+    case Icon::Reset: {
+      // A circular arrow, counter-clockwise, with its head at the top.
+      const float r = h * 0.8f;
+      dl->PathArcTo(c, r, -1.2f, 4.0f, 16);
+      dl->PathStroke(col, 0, 1.6f);
+      const ImVec2 tip(c.x + r * std::cos(-1.2f), c.y + r * std::sin(-1.2f));
+      dl->AddTriangleFilled(ImVec2(tip.x - h * 0.45f, tip.y - h * 0.35f), ImVec2(tip.x + h * 0.4f, tip.y - h * 0.45f),
+                            ImVec2(tip.x + h * 0.05f, tip.y + h * 0.4f), col);
+      break;
+    }
     case Icon::Close:
       dl->AddLine(ImVec2(c.x - h * 0.7f, c.y - h * 0.7f), ImVec2(c.x + h * 0.7f, c.y + h * 0.7f), col, 1.6f);
       dl->AddLine(ImVec2(c.x - h * 0.7f, c.y + h * 0.7f), ImVec2(c.x + h * 0.7f, c.y - h * 0.7f), col, 1.6f);

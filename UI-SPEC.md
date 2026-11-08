@@ -170,8 +170,8 @@ registration settings for retinal imaging ([SPEC 22.4](SPEC.md#224-retinal-image
   - thresholds tint the pixels they select (pupil: darker than the threshold; glints: brighter);
   - softness shows the edge band it allows;
   - size limits draw the smallest and largest accepted pupil as circles.
-- **Reset** each parameter to the profile's value (right-click), with a mark on values that differ
-  from it.
+- **Reset** each parameter to the profile's value with the small circular arrow at the end of its
+  row (shown only when it differs), or right-click; a dot marks values that differ.
 
 ### 5.4 Changes while recording
 
@@ -330,6 +330,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | No keyboard shortcuts for tabs and views. |
 | 2026-11-08 | Calibration, once designed, is a third tab: Adjust · Calibrate · Monitor. |
 | 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain; the synthetic cameras simulate them. |
+| 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
 | 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |
 | 2026-11-08 | Floating windows (Advanced settings, Profiles, Details, Latency test) can be moved **out of the main window**, onto another screen (Dear ImGui's docking build, multi-viewports). |
 | 2026-11-08 | Each camera says what it **sees** (left eye, right eye, both eyes, scene, retina, nothing, or a plugin's view), instead of each eye naming its camera: more general. |

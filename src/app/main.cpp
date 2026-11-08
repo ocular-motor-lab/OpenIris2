@@ -1199,7 +1199,7 @@ class App {
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
     auto& settings = tracker_.settings();
     ImGui::PushID(d.path.c_str());
-    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width());
     ImGui::BeginDisabled(locked);
     bool changed = false;
     oi::Value nv = v;
@@ -1274,6 +1274,9 @@ class App {
       ImGui::EndDisabled();
       ImGui::EndPopup();
     }
+    // A small reset button at the end of the row, when the value differs.
+    const std::string help = "Reset to " + value_text(reset) + (d.units.empty() ? "" : " " + d.units);
+    if (ui::reset_button("##reset", modified && !locked, help.c_str())) set_setting(d.path, reset);
     ImGui::PopID();
     return engaged;
   }
@@ -1293,7 +1296,7 @@ class App {
   static void setting_tooltip(const oi::ParamDesc& d, bool locked, bool modified, const oi::Value& reset) {
     std::string text = d.help.empty() ? humanize(d.path) : d.help;
     if (!d.units.empty()) text += "\nUnits: " + d.units;
-    if (modified) text += "\nProfile value: " + value_text(reset) + " (right-click to reset)";
+    if (modified) text += "\nProfile value: " + value_text(reset) + " (the arrow at the right, or right-click, resets it)";
     if (locked) text += "\nStop tracking to change this.";
     text += "\n" + d.path;
     ui::tooltip("%s", text.c_str());
@@ -1786,7 +1789,7 @@ class App {
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(col::vec(col::kTextDim), k == 0 ? "ROI width" : "ROI height");
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width());
         int v = k == 0 ? roi.width : roi.height;
         ImGui::PushID(k);
         // Resizing keeps the ROI's center where it is.
@@ -1795,6 +1798,14 @@ class App {
             set_roi(roi.x + (roi.width - v) / 2, roi.y, v, roi.height);
           } else {
             set_roi(roi.x, roi.y + (roi.height - v) / 2, roi.width, v);
+          }
+        }
+        const int full = k == 0 ? sensor.width : sensor.height;
+        if (ui::reset_button("##reset", v != full, k == 0 ? "Reset to the sensor's full width" : "Reset to the sensor's full height")) {
+          if (k == 0) {
+            set_roi(0, roi.y, full, roi.height);
+          } else {
+            set_roi(roi.x, 0, roi.width, full);
           }
         }
         ImGui::PopID();
