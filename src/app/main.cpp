@@ -45,10 +45,12 @@
 #include "openiris/face.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
+#include "openiris/plugin_catalog.hpp"
 #include "openiris/remote.hpp"
 #include "openiris/shm.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
+#include "output_definitions.h"
 #include "ui_kit.hpp"
 
 namespace fs = std::filesystem;
@@ -440,6 +442,7 @@ class App {
 
     if (show_details_) draw_details_window();
     if (show_settings_) draw_settings_window();
+    if (show_help_) draw_help_window();
     if (show_latency_) draw_latency_window();
     draw_toasts(ImVec2(origin.x + size.x, origin.y + size.y - status_h));
   }
@@ -484,6 +487,7 @@ class App {
   void show_advanced() { open_settings(static_cast<int>(Tab::Hardware)); }
   void show_profiles() { open_settings(0); }
   void show_settings(int tab) { open_settings(tab); }
+  void show_help() { show_help_ = true; }
   [[nodiscard]] std::string last_error() {
     std::lock_guard lock(error_mutex_);
     return error_;
@@ -1113,6 +1117,8 @@ class App {
     if (ui::icon_button("tools", Icon::None, "Tools", Tone::Ghost, true, 0, 80)) ImGui::OpenPopup("##toolsmenu");
     if (ImGui::BeginPopup("##toolsmenu")) {
       if (ImGui::MenuItem("Profiles…")) open_settings(0);
+      if (ImGui::MenuItem("Plugins help…", nullptr, show_help_)) show_help_ = true;
+      if (ImGui::IsItemHovered()) ui::tooltip("Every plugin: what it does, what it reads and produces, its settings.");
       if (ImGui::MenuItem("Latency test…", nullptr, show_latency_)) show_latency_ = true;
       if (ImGui::IsItemHovered()) ui::tooltip("Closed-loop latency of the whole system (Anderson, Cooper & Otero-Millan, 2026).");
       ImGui::MenuItem("Camera calibration", "later", false, false);
@@ -1808,6 +1814,237 @@ class App {
         ImGui::PopID();
       }
       ImGui::EndTable();
+    }
+  }
+
+  /// Help (Tools → Plugins help…): every plugin in this build, what it does, what it reads and
+  /// produces, and its settings (PLUGINS-SPEC 10). Outputs open their definition.
+  void draw_help_window() {
+    if (plugin_catalog_.is_null()) {
+      plugin_catalog_ = oi::describe_plugins();
+      output_definitions_ = oi::Json::parse(std::string(reinterpret_cast<const char*>(output_definitions_json),
+                                                        output_definitions_json_size),
+                                            nullptr, false);
+      if (!output_definitions_.is_array()) output_definitions_ = oi::Json::array();
+      if (help_selected_.empty() && !plugin_catalog_.empty()) help_selected_ = plugin_catalog_[0].value("id", "");
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(900, vp->WorkSize.y * 0.8f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + 70), ImGuiCond_FirstUseEver,
+                            ImVec2(0.5f, 0));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    if (ImGui::Begin("Plugins help", &show_help_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+      // Left: the plugins, grouped by kind, in the order frames go through them.
+      ImGui::BeginChild("##list", ImVec2(250, 0), ImGuiChildFlags_FrameStyle);
+      const struct {
+        const char* kind;
+        const char* title;
+      } kinds[] = {{"frame_set_stage", "Whole-frame stages"}, {"eye_stage", "Eye stages"}, {"analysis", "Analysis"}};
+      for (const auto& k : kinds) {
+        ImGui::SeparatorText(k.title);
+        for (const auto& p : plugin_catalog_) {
+          if (p.value("kind", "") != k.kind) continue;
+          const std::string id = p.value("id", "");
+          const bool used = plugin_in_use(id, p);
+          ImGui::PushID(id.c_str());
+          if (ImGui::Selectable(p.value("name", id).c_str(), id == help_selected_)) {
+            help_selected_ = id;
+            help_output_.clear();
+          }
+          if (used) {
+            const ImVec2 b = ImGui::GetItemRectMax();
+            const ImVec2 a = ImGui::GetItemRectMin();
+            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(b.x - 10, (a.y + b.y) * 0.5f), 3.5f, col::kGood);
+          }
+          if (ImGui::IsItemHovered()) ui::tooltip(used ? "%s (in use)" : "%s", id.c_str());
+          ImGui::PopID();
+        }
+      }
+      ImGui::Spacing();
+      ui::dot_text(col::kGood, "%s", "in use");
+      ImGui::EndChild();
+      ImGui::SameLine(0, 16);
+
+      // Right: the selected plugin.
+      ImGui::BeginChild("##detail", ImVec2(0, 0));
+      for (const auto& p : plugin_catalog_) {
+        if (p.value("id", "") == help_selected_) draw_plugin_help(p);
+      }
+      ImGui::EndChild();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+  }
+
+  bool plugin_in_use(const std::string& id, const oi::Json& p) {
+    const oi::Json cfg = tracker_.pipeline_config();
+    if (p.value("kind", "") == "analysis") {
+      for (const auto& r : tracker_.analysis_config()) {
+        if (r.is_string() && r.get<std::string>() == id) return true;
+      }
+      return false;
+    }
+    for (const auto& [slot, stage] : cfg.items()) {
+      if (stage.is_string() && stage.get<std::string>() == id) return true;
+      if (stage.is_array()) {
+        for (const auto& st : stage) {
+          if (st.is_string() && st.get<std::string>() == id) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  const oi::Json* output_definition(const std::string& id) const {
+    for (const auto& d : output_definitions_) {
+      if (d.value("id", "") == id) return &d;
+    }
+    return nullptr;
+  }
+
+  void draw_plugin_help(const oi::Json& p) {
+    const std::string id = p.value("id", "");
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::TextUnformatted(p.value("name", id).c_str());
+    ImGui::PopFont();
+    const std::string kind = p.value("kind", "");
+    std::string where = kind == "frame_set_stage" ? "Whole-frame stage" : kind == "eye_stage" ? "Eye stage" : "Analysis plugin";
+    if (p.contains("slot")) where += ", slot " + p["slot"].get<std::string>();
+    if (p.contains("causal")) where += p["causal"].get<bool>() ? ", works live" : ", needs the whole recording";
+    ImGui::PushFont(ui::fonts().mono);
+    ImGui::TextColored(col::vec(col::kTextDim), "%s", id.c_str());
+    ImGui::PopFont();
+    ImGui::SameLine(0, 12);
+    ImGui::TextColored(col::vec(col::kTextDim), "%s%s", where.c_str(), plugin_in_use(id, p) ? "  ·  in use" : "");
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(p.value("user", "").c_str());
+    ImGui::PopTextWrapPos();
+
+    // What it reads and produces; an output opens its definition.
+    auto io_table = [&](const char* title, const oi::Json& items, bool inputs) {
+      ImGui::Spacing();
+      ui::card_title(title);
+      if (!items.is_array() || items.empty()) {
+        ui::caption("Nothing declared.");
+        return;
+      }
+      if (!ImGui::BeginTable(title, inputs ? 3 : 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) return;
+      for (const auto& it : items) {
+        const std::string oid = it.value("id", "");
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        const oi::Json* def = output_definition(oid);
+        ImGui::PushFont(ui::fonts().mono);
+        if (def) {
+          ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+          if (ImGui::Selectable(oid.c_str(), help_output_ == oid, ImGuiSelectableFlags_None, ImVec2(0, 0))) {
+            help_output_ = help_output_ == oid ? std::string() : oid;
+          }
+          ImGui::PopStyleColor();
+        } else {
+          ImGui::TextUnformatted(oid.c_str());
+        }
+        ImGui::PopFont();
+        if (def && ImGui::IsItemHovered()) ui::tooltip("%s: %s", def->value("name", oid).c_str(), def->value("user", "").c_str());
+        if (inputs) {
+          ImGui::TableNextColumn();
+          const bool required = it.value("required", true);
+          ImGui::TextColored(col::vec(required ? col::kText : col::kTextDim), required ? "required" : "can use");
+        }
+        ImGui::TableNextColumn();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", it.value("note", "").c_str());
+        ImGui::PopTextWrapPos();
+      }
+      ImGui::EndTable();
+    };
+    io_table("Reads", p.value("inputs", oi::Json::array()), true);
+    io_table("Produces", p.value("outputs", oi::Json::array()), false);
+
+    // The definition of the output clicked.
+    if (!help_output_.empty()) {
+      if (const oi::Json* def = output_definition(help_output_)) {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+        ImGui::BeginChild("##def", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+        ImGui::PopStyleColor();
+        ImGui::Text("%s", def->value("name", help_output_).c_str());
+        ImGui::SameLine(0, 10);
+        ImGui::PushFont(ui::fonts().mono);
+        ImGui::TextColored(col::vec(col::kTextDim), "%s  (%s, %s)", help_output_.c_str(), def->value("kind", "").c_str(),
+                           def->value("status", "").c_str());
+        ImGui::PopFont();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(def->value("user", "").c_str());
+        ui::caption("%s", def->value("developer", "").c_str());
+        ImGui::PopTextWrapPos();
+        if (def->contains("fields") && (*def)["fields"].is_array() &&
+            ImGui::BeginTable("##fields", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+          for (const auto& f : (*def)["fields"]) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(f.value("name", f.value("id", "")).c_str());
+            ImGui::TableNextColumn();
+            ImGui::PushFont(ui::fonts().mono);
+            ImGui::TextColored(col::vec(col::kTextDim), "%s", f.value("type", "").c_str());
+            ImGui::PopFont();
+            ImGui::TableNextColumn();
+            ImGui::TextColored(col::vec(col::kTextDim), "%s", f.value("units", "").c_str());
+          }
+          ImGui::EndTable();
+        }
+        ImGui::EndChild();
+      }
+    }
+
+    // Settings.
+    ImGui::Spacing();
+    ui::card_title("Settings");
+    const oi::Json settings = p.value("settings", oi::Json::array());
+    if (settings.empty()) {
+      ui::caption("None.");
+    } else if (ImGui::BeginTable("##settings", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+      ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.32f);
+      ImGui::TableSetupColumn("default", ImGuiTableColumnFlags_WidthStretch, 0.2f);
+      ImGui::TableSetupColumn("help", ImGuiTableColumnFlags_WidthStretch, 0.48f);
+      for (const auto& st : settings) {
+        const std::string path = st.value("path", "");
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(humanize(path.substr(path.rfind('.') + 1)).c_str());
+        std::string tags;
+        if (st.value("per_eye", false)) tags += "per eye";
+        if (st.value("role", "") == "subject") tags += std::string(tags.empty() ? "" : " · ") + "in Adjust";
+        if (!st.value("live", true)) tags += std::string(tags.empty() ? "" : " · ") + "while idle";
+        if (!tags.empty()) ui::caption("%s", tags.c_str());
+        if (ImGui::IsItemHovered()) ui::tooltip("%s", path.c_str());
+        ImGui::TableNextColumn();
+        std::string def = st.contains("default") ? (st["default"].is_string() ? st["default"].get<std::string>() : st["default"].dump()) : "";
+        const std::string units = st.value("units", "");
+        if (!units.empty()) def += " " + units;
+        ImGui::PushFont(ui::fonts().mono);
+        ImGui::TextUnformatted(def.c_str());
+        ImGui::PopFont();
+        ImGui::TableNextColumn();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", st.value("help", "").c_str());
+        ImGui::PopTextWrapPos();
+      }
+      ImGui::EndTable();
+    }
+
+    // For developers: how it works.
+    const std::string dev = p.value("developer", "");
+    if (!dev.empty()) {
+      ImGui::Spacing();
+      if (ImGui::CollapsingHeader("How it works (for developers)")) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(dev.c_str());
+        ImGui::PopTextWrapPos();
+      }
     }
   }
 
@@ -2901,6 +3138,11 @@ class App {
   int webcam_index_ = 0;
   bool show_details_ = false;
   bool show_settings_ = false;
+  bool show_help_ = false;
+  oi::Json plugin_catalog_;      // describe_plugins(), read once
+  oi::Json output_definitions_;  // outputs/**/*.json, compiled in
+  std::string help_selected_;
+  std::string help_output_;      // the output whose definition is shown
   bool remember_profile_ = false;  // off in smoke and screenshot runs
   std::string remembered_profile_;
   int settings_tab_request_ = -1;
@@ -2951,6 +3193,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --preview K   in Eyes, show a parameter's preview on the right eye (threshold-below…)
 //   --advanced    open Settings at the Hardware tab
 //   --profiles    open Settings at the Profile tab
+//   --help-window open the Plugins help window
 //   --settings N  open Settings at tab N (0 Profile, 1 Hardware, 2 Tracking, 3 Calibration, 4 Analysis,
 //                 5 Recording, 6 System)
 //   --screenshot  with --smoke: save the last frame drawn
@@ -2965,6 +3208,7 @@ int main(int argc, char** argv) {
   bool advanced = false;
   bool profiles_window = false;
   int settings_tab = -1;
+  bool help_window = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--smoke" && i + 1 < argc) smoke = std::atof(argv[++i]);
@@ -2976,6 +3220,7 @@ int main(int argc, char** argv) {
     else if (a == "--advanced") advanced = true;
     else if (a == "--profiles") profiles_window = true;
     else if (a == "--settings" && i + 1 < argc) settings_tab = std::atoi(argv[++i]);
+    else if (a == "--help-window") help_window = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
   }
   glfwSetErrorCallback(glfw_error);
@@ -3043,6 +3288,7 @@ int main(int argc, char** argv) {
     if (advanced) app.show_advanced();
     if (profiles_window) app.show_profiles();
     if (settings_tab >= 0) app.show_settings(settings_tab);
+    if (help_window) app.show_help();
     const double t_start = oi::now();
     bool started = false;
     while (!glfwWindowShouldClose(window)) {

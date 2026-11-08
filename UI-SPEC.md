@@ -273,7 +273,13 @@ For running the experiment. The traces are large; the cameras are small.
   window at the tab last used, from any screen or tab); a **Tools** menu; the live rate and
   latency.
 - **Tools** holds occasional procedures, each in its own window: the **latency test**
-  ([SPEC 17.2](SPEC.md#172-built-in-latency-test)) now, **camera calibration** later. While tracking,
+  ([SPEC 17.2](SPEC.md#172-built-in-latency-test)) now, **camera calibration** later.
+- **Plugins help** (in Tools): every plugin in this build, grouped by kind in the order frames go
+  through them, the ones in use marked. For the selected plugin: what it does (for users), what it
+  **reads** (required or used when present) and **produces**, its settings (default, units, per
+  eye, in Adjust, idle only), and, collapsed, how it works (for developers), the two levels of
+  PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `outputs/`, compiled into the
+  app). The data is `describe_plugins()`, also the remote command `plugins.describe`. While tracking,
   the profile and source are shown as plain text (not controls).
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
   each with a colored dot; *Details* opens the engine statistics and the event log.
@@ -355,6 +361,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Profiles and Advanced settings merge into one **Settings** window with tabs: **Profile** (load, save, save as, rename, delete; editing = load, change, Save), **OpenIris** (the plugins in use: source, pipeline stages, analysis; then OpenIris's own settings), **Plugins** (each plugin's settings, titled by plugin). |
 | 2026-11-08 | The Settings tabs follow the data: **Profile · Hardware · Tracking · Calibration · Analysis · Recording · System**. Each step's tab has the plugin choice for that step and its settings (replacing the OpenIris / Plugins split, which wasn't intuitive). |
 | 2026-11-08 | Webcams: the Eyes view shows the head-following eye images with iris and eyelids; the Cameras view draws the face, its search square and the eye squares; Monitor has a Head panel (yaw, pitch, roll). Settings that aren't per eye appear once below both eyes. |
+| 2026-11-08 | A **Plugins help** window (Tools) lists every plugin with what it reads, produces and its settings; outputs open their definitions. |
 | 2026-11-08 | Only the settings of what's in use are shown: the current source and its cameras, the pipeline stages in use, the analysis plugins that run. Others keep their values but stay out of sight. |
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is a top-bar button, reachable from any screen or tab; it reopens at the tab last used. |
