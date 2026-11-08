@@ -75,21 +75,24 @@ A typical session has three moments, with different needs:
 Shown only while idle. **Only the profile**: the start screen has a profile list, the selected
 profile's description, the source it uses, a big **Start**, and **Settings…**.
 
-**Settings** is one window with three tabs (also opened from Adjust, and Tools → Profiles). It can
-be moved out of the main window.
+**Settings** is one window whose tabs follow the data from camera to file (also opened from
+Adjust, and Tools → Profiles). It can be moved out of the main window. Each step's tab holds both
+the choice of plugin for that step and its settings; a plugin's section is titled with the plugin
+it belongs to (for example *Pupil · pupil.centroid*). Plugin choices change only while idle.
 
 - **Profile:** the built-in and user profiles with their descriptions; **Load**, **Save** (into the
   loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
   `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
   tabs, Save. Built-in profiles are read-only: Save as… a new name.
-- **OpenIris:** first, **the plugins in use**: the source (synthetic eyes, sample videos, video
-  files, a recording, a camera; videos and folders can also be dropped on the window; *Process*
-  runs a video or recording from start to end, [SPEC 16](SPEC.md#16-offline-processing)), the
-  stage in each pipeline slot (`pipeline.set`), and the analysis plugins (`analysis.set`). These
-  change only while idle. Then **OpenIris's own settings**: cameras, eyes, recording, engine,
-  profiles, remote control, interface.
-- **Plugins:** each plugin's settings, one section per plugin, titled with the plugin it belongs
-  to (for example *Pupil · pupil.centroid*).
+- **Hardware:** the source (synthetic eyes, sample videos, video files, a recording, a camera;
+  videos and folders can also be dropped on the window; *Process* runs a video or recording from
+  start to end, [SPEC 16](SPEC.md#16-offline-processing)), what each camera sees, the eye regions,
+  and the camera controls (easiest in Adjust · Cameras).
+- **Tracking:** the stage in each pipeline slot (`pipeline.set`) and each stage's settings.
+- **Calibration:** empty until calibration exists; then the calibration plugin and its settings.
+- **Analysis:** which analysis plugins run (`analysis.set`) and their settings.
+- **Recording:** what a recording saves, where, and how it's compressed.
+- **System:** engine, profiles folder, remote control, interface.
 
 ## 5. Adjust
 
@@ -189,7 +192,7 @@ the Adjust tab shows a red **Recording** banner as a reminder.
 ### 5.5 Settings while tracking
 
 A **Settings…** button in the Adjust header opens the Settings window ([4](#4-setup)) at its
-Plugins tab, in a window of its own that can be moved and resized, also out of the main window,
+Tracking tab, in a window of its own that can be moved and resized, also out of the main window,
 so the eyes stay in view. Settings that can change only while idle appear disabled, with the
 reason.
 
@@ -336,6 +339,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Calibration, once designed, is a third tab: Adjust · Calibrate · Monitor. |
 | 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain; the synthetic cameras simulate them. |
 | 2026-11-08 | Profiles and Advanced settings merge into one **Settings** window with tabs: **Profile** (load, save, save as, rename, delete; editing = load, change, Save), **OpenIris** (the plugins in use: source, pipeline stages, analysis; then OpenIris's own settings), **Plugins** (each plugin's settings, titled by plugin). |
+| 2026-11-08 | The Settings tabs follow the data: **Profile · Hardware · Tracking · Calibration · Analysis · Recording · System**. Each step's tab has the plugin choice for that step and its settings (replacing the OpenIris / Plugins split, which wasn't intuitive). |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
 | 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |
 | 2026-11-08 | Floating windows (Advanced settings, Profiles, Details, Latency test) can be moved **out of the main window**, onto another screen (Dear ImGui's docking build, multi-viewports). |

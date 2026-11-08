@@ -23,6 +23,7 @@
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -125,31 +126,36 @@ std::string humanize(std::string s) {
 }
 
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
+/// The Settings window's tabs (UI-SPEC 4), following the data from camera to file.
+enum class Tab { Profile, Hardware, Tracking, Calibration, Analysis, Recording, System };
+constexpr const char* kTabNames[] = {"Profile", "Hardware", "Tracking", "Calibration", "Analysis", "Recording", "System"};
+
 struct Section {
   const char* prefix;
   const char* title;
   const char* description;
-  bool plugin;  // a plugin's settings (Plugins tab), or OpenIris's own (OpenIris tab)
+  bool plugin;  // a plugin's settings: labeled with the plugin
+  Tab tab;
 };
 const Section kSections[] = {
-    {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true},
-    {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true},
-    {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true},
-    {"pipeline.", "Pipeline", "", true},
-    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true},
-    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true},
-    {"analysis.", "Analysis", "", true},
-    {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false},
-    {"eyes.", "Eyes", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras.", false},
-    {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true},
-    {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true},
-    {"source.", "Source", "", true},
-    {"recording.", "Recording", "What a recording saves, and where.", false},
-    {"engine.", "Engine", "Memory and timing of the processing threads.", false},
-    {"profiles.", "Profiles", "Where your own profiles are saved.", false},
-    {"remote.", "Remote control", "Network and shared-memory access. Changes apply after restarting.", false},
-    {"ui.", "Interface", "How this window shows things.", false},
-    {"", "Other", "", false},
+    {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true, Tab::Tracking},
+    {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Tracking},
+    {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Tracking},
+    {"pipeline.", "Pipeline", "", true, Tab::Tracking},
+    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Analysis},
+    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Analysis},
+    {"analysis.", "Analysis", "", true, Tab::Analysis},
+    {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Hardware},
+    {"eyes.", "Eyes", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras.", false, Tab::Hardware},
+    {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true, Tab::Hardware},
+    {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Hardware},
+    {"source.", "Source", "", true, Tab::Hardware},
+    {"recording.", "Recording", "What a recording saves, and where.", false, Tab::Recording},
+    {"engine.", "Engine", "Memory and timing of the processing threads.", false, Tab::System},
+    {"profiles.", "Profiles", "Where your own profiles are saved.", false, Tab::System},
+    {"remote.", "Remote control", "Network and shared-memory access. Changes apply after restarting.", false, Tab::System},
+    {"ui.", "Interface", "How this window shows things.", false, Tab::System},
+    {"", "Other", "", false, Tab::System},
 };
 
 const Section& section_of(const std::string& path) {
@@ -398,7 +404,7 @@ class App {
   void select_view(int view) { view_request_ = view; }
   /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use.
   void force_preview(const std::string& kind) { forced_preview_ = kind; }
-  void show_advanced() { open_settings(1); }
+  void show_advanced() { open_settings(static_cast<int>(Tab::Hardware)); }
   void show_profiles() { open_settings(0); }
   void show_settings(int tab) { open_settings(tab); }
   [[nodiscard]] std::string last_error() {
@@ -779,9 +785,9 @@ class App {
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
     (void)half;
     if (ui::icon_button("settings_idle", Icon::None, "Settings…", Tone::Neutral, true, 0, ImGui::GetContentRegionAvail().x)) {
-      open_settings(1);
+      open_settings(static_cast<int>(Tab::Hardware));
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("Profiles, the plugins in use (source, pipeline, analysis), and every setting.");
+    if (ImGui::IsItemHovered()) ui::tooltip("Profiles, hardware, tracking, analysis, recording and system settings.");
     ui::end_card();
     ImGui::EndChild();
   }
@@ -1123,8 +1129,8 @@ class App {
 
   // ---- The full settings list (Setup, and Advanced in Adjust) ----
 
-  enum class Which { All, OpenIris, Plugins };
-  void draw_settings_list(Which which = Which::All) {
+  /// The settings of one tab, or of all of them (no tab).
+  void draw_settings_list(std::optional<Tab> tab = std::nullopt) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##filter", "Search settings…", settings_filter_, sizeof settings_filter_);
     ImGui::Spacing();
@@ -1142,7 +1148,7 @@ class App {
         if (hay.find(filter) == std::string::npos) continue;
       }
       const Section& s = section_of(d.path);
-      if ((which == Which::OpenIris && s.plugin) || (which == Which::Plugins && !s.plugin)) continue;
+      if (tab && s.tab != *tab) continue;
       by_section[static_cast<int>(&s - kSections)].push_back(i);
     }
     if (by_section.empty()) ui::caption("No setting matches \"%s\".", settings_filter_);
@@ -1171,7 +1177,9 @@ class App {
       ImGui::PushStyleColor(ImGuiCol_Header, col::kField);
       ImGui::PushStyleColor(ImGuiCol_HeaderHovered, col::kFieldHover);
       ImGui::PushStyleColor(ImGuiCol_HeaderActive, col::kFieldActive);
-      const bool open = ImGui::CollapsingHeader(title.c_str(), !filter.empty() ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+      // Open when searching, or when it's the tab's only section.
+      const bool open_first = !filter.empty() || by_section.size() == 1;
+      const bool open = ImGui::CollapsingHeader(title.c_str(), open_first ? ImGuiTreeNodeFlags_DefaultOpen : 0);
       ImGui::PopStyleColor(3);
       if (!open) continue;
       if (s.description[0]) ui::caption("%s", s.description);
@@ -1361,7 +1369,7 @@ class App {
         if (show_settings_) {
           show_settings_ = false;
         } else {
-          open_settings(2);
+          open_settings(static_cast<int>(Tab::Tracking));
         }
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Every setting, in a window you can move next to the eyes.");
@@ -1509,30 +1517,19 @@ class App {
   /// Plugins: each plugin's settings. It can be moved out of the main window.
   void draw_settings_window() {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowSize(ImVec2(560, vp->WorkSize.y * 0.75f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - 580, vp->WorkPos.y + 90), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(420, 300), ImVec2(FLT_MAX, FLT_MAX));
+    // Wide enough for every tab's name.
+    ImGui::SetNextWindowSize(ImVec2(700, vp->WorkSize.y * 0.75f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - 720, vp->WorkPos.y + 90), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(620, 300), ImVec2(FLT_MAX, FLT_MAX));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
     if (ImGui::Begin("Settings", &show_settings_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
-      if (ImGui::BeginTabBar("##settings")) {
-        const char* names[] = {"Profile", "OpenIris", "Plugins"};
-        for (int i = 0; i < 3; ++i) {
+      if (ImGui::BeginTabBar("##settings", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
+        for (int i = 0; i < static_cast<int>(std::size(kTabNames)); ++i) {
           const ImGuiTabItemFlags f = settings_tab_request_ == i ? ImGuiTabItemFlags_SetSelected : 0;
-          if (!ImGui::BeginTabItem(names[i], nullptr, f)) continue;
+          if (!ImGui::BeginTabItem(kTabNames[i], nullptr, f)) continue;
           ImGui::BeginChild("##tab");
-          if (i == 0) draw_profile_tab();
-          if (i == 1) {
-            draw_plugins_in_use();
-            ImGui::Spacing();
-            ImGui::SeparatorText("OpenIris settings");
-            draw_settings_list(Which::OpenIris);
-          }
-          if (i == 2) {
-            ui::caption("The settings of the plugins in use: the source, the pipeline stages, the analysis plugins.");
-            ImGui::Spacing();
-            draw_settings_list(Which::Plugins);
-          }
+          draw_settings_tab(static_cast<Tab>(i));
           ImGui::EndChild();
           ImGui::EndTabItem();
         }
@@ -1550,16 +1547,56 @@ class App {
     settings_tab_request_ = tab;
   }
 
-  /// Which plugins are in use: the source, a stage per pipeline slot, the analysis plugins. They
-  /// change only while idle (they rebuild the pipeline).
-  void draw_plugins_in_use() {
-    ImGui::SeparatorText("Plugins in use");
-    if (!idle()) ui::caption("Stop tracking to change the plugins in use.");
-    ImGui::BeginDisabled(!idle() || busy_);
-    draw_source_card();
-    ImGui::Spacing();
-    ui::card_title("Pipeline and analysis");
-    ui::caption("One stage per slot, and the analysis plugins that run on the samples.");
+  void draw_settings_tab(Tab tab) {
+    const bool can_change = idle() && !busy_;
+    auto locked_note = [&] {
+      if (!idle()) ui::caption("Stop tracking to change the plugins in use.");
+    };
+    switch (tab) {
+      case Tab::Profile:
+        draw_profile_tab();
+        return;
+      case Tab::Hardware:
+        locked_note();
+        ImGui::BeginDisabled(!can_change);
+        draw_source_card();
+        ImGui::EndDisabled();
+        ImGui::Spacing();
+        ui::caption("What each camera sees, where the eyes are, and the camera controls: easiest in Adjust · Cameras.");
+        draw_settings_list(Tab::Hardware);
+        return;
+      case Tab::Tracking:
+        locked_note();
+        ui::card_title("Pipeline");
+        ui::caption("One stage per slot. Each stage's settings follow.");
+        ImGui::BeginDisabled(!can_change);
+        draw_pipeline_choice();
+        ImGui::EndDisabled();
+        ImGui::Spacing();
+        draw_settings_list(Tab::Tracking);
+        return;
+      case Tab::Calibration:
+        ui::caption("Calibration comes with the 3D eye model: the calibration plugin and its settings will be here.");
+        return;
+      case Tab::Analysis:
+        locked_note();
+        ui::card_title("Analysis plugins");
+        ui::caption("They run on the samples, live and offline. Each one's settings follow.");
+        ImGui::BeginDisabled(!can_change);
+        draw_analysis_choice();
+        ImGui::EndDisabled();
+        ImGui::Spacing();
+        draw_settings_list(Tab::Analysis);
+        return;
+      case Tab::Recording:
+      case Tab::System:
+        draw_settings_list(tab);
+        return;
+    }
+  }
+
+  /// The stage in each pipeline slot (only while idle: it rebuilds the pipeline).
+  void draw_pipeline_choice() {
     if (ImGui::BeginTable("##pipeline", 2, ImGuiTableFlags_SizingStretchProp)) {
       ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.35f);
       ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
@@ -1589,6 +1626,15 @@ class App {
         }
         ImGui::PopID();
       }
+      ImGui::EndTable();
+    }
+  }
+
+  /// Which analysis plugins run (only while idle).
+  void draw_analysis_choice() {
+    if (ImGui::BeginTable("##analysis", 2, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.35f);
+      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
       // Analysis plugins: each on or off.
       const oi::Json running = tracker_.analysis_config();
       bool first = true;
@@ -1596,7 +1642,7 @@ class App {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
-        if (first) ImGui::TextColored(col::vec(col::kTextDim), "Analysis");
+        if (first) ImGui::TextColored(col::vec(col::kTextDim), "Running");
         first = false;
         ImGui::TableNextColumn();
         bool on = false;
@@ -1617,7 +1663,6 @@ class App {
       }
       ImGui::EndTable();
     }
-    ImGui::EndDisabled();
   }
 
   void copy_subject_parameters(oi::Eye from, oi::Eye to) {
@@ -2588,9 +2633,10 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --idle        with --smoke: don't start tracking (to see Setup)
 //   --view N      while tracking: 0 Adjust · Eyes, 1 Adjust · Cameras, 2 Monitor
 //   --preview K   in Eyes, show a parameter's preview on the right eye (threshold-below…)
-//   --advanced    open Settings at the OpenIris tab
+//   --advanced    open Settings at the Hardware tab
 //   --profiles    open Settings at the Profile tab
-//   --settings N  open Settings at tab N (0 Profile, 1 OpenIris, 2 Plugins)
+//   --settings N  open Settings at tab N (0 Profile, 1 Hardware, 2 Tracking, 3 Calibration, 4 Analysis,
+//                 5 Recording, 6 System)
 //   --screenshot  with --smoke: save the last frame drawn
 int main(int argc, char** argv) {
   double smoke = 0;
