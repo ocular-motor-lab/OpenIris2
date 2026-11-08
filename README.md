@@ -8,7 +8,7 @@ calibrations.
 OpenIris 2 is a redesign of [OpenIris](https://github.com/ocular-motor-lab/OpenIris) in C++. It
 targets Windows, Linux and macOS.
 
-**Status:** v1 in progress, on the `v1-core` branch. See the [specification](SPEC.md) and the [user interface specification](UI-SPEC.md).
+**Status:** v1 in progress, on the `v1-core` branch. See the [specification](SPEC.md) the [user interface specification](UI-SPEC.md) and the [plugin contracts](PLUGINS-SPEC.md).
 
 v1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
 looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
@@ -16,7 +16,9 @@ user interface. From v2, already started: the remote API (JSON-RPC over TCP, sam
 Python client) and the latency test, validated on a simulated loop. Real cameras (Spinnaker,
 webcams) come next.
 
-![OpenIris 2 tracking the sample videos of two real eyes](docs/images/ui-sample-videos.png)
+![Adjust · Eyes: each eye with its own subject parameters](docs/images/ui-adjust-eyes.png)
+
+![Monitor: horizontal and vertical traces with detected saccades](docs/images/ui-monitor.png)
 
 ## Status
 
@@ -37,10 +39,15 @@ cmake --build build
 build/src/app/openiris2
 ```
 
-Then press **Start** to track synthetic eyes. In **Setup**, choose **Sample videos** to track real
-eyes (the sample videos from the [OpenIris](https://github.com/ocular-motor-lab/OpenIris)
-repository, found next to this one or through `OPENIRIS_SAMPLE_VIDEOS`), or video files or a
-recording; you can also drop them on the window. Enter starts and stops, R records. **Process** tracks a video or recording from start to end as fast as possible
+The window opens on **Setup**: choose a profile and a source (synthetic eyes, **Sample videos**
+for real eyes, video files or a recording; you can also drop them on the window), then press
+**Start**. The sample videos come from the [OpenIris](https://github.com/ocular-motor-lab/OpenIris)
+repository, found next to this one or through `OPENIRIS_SAMPLE_VIDEOS`.
+
+While tracking there are two tabs ([UI-SPEC](UI-SPEC.md)): **Adjust**, where each eye has its own
+subject parameters next to its image (and **Cameras** shows the whole frames, where you drag each
+eye's region), and **Monitor**, with trace panels you choose, detected saccades and blinks, and
+camera thumbnails. Enter starts and stops, R records. **Process** tracks a video or recording from start to end as fast as possible
 (about 26× real time for the sample videos). See
 [Building](docs/building.md) for each platform, and [File formats](docs/file-formats.md) for what
 a recording contains.

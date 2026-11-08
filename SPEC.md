@@ -436,6 +436,9 @@ A pipeline processes the image of one eye. It follows a **fixed sequence of slot
 
 ## 12. Plugins
 
+The plugin contracts are detailed in [PLUGINS-SPEC.md](PLUGINS-SPEC.md), which also lists where it
+changes sections 10 to 12.
+
 ### 12.1 Types
 
 | Type | Provides | Requires |
