@@ -269,11 +269,12 @@ For running the experiment. The traces are large; the cameras are small.
 ## 7. Always visible
 
 - **Top bar:** the state (Idle, Tracking, Recording, Error); **Start/Stop**; **Record/Stop
-  recording** with the elapsed time; the session name; **Settings** (opens or closes the Settings
-  window at the tab last used, from any screen or tab); a **Tools** menu; the live rate and
-  latency.
-- **Tools** holds occasional procedures, each in its own window: the **latency test**
-  ([SPEC 17.2](SPEC.md#172-built-in-latency-test)) now, **camera calibration** later.
+  recording** with the elapsed time; **participant** and **session** boxes (the recording's folder
+  is `participant_session_date-time`, empty parts left out; both are saved with it, setting
+  `recording.participant`); the live rate and latency; and a **☰ menu**.
+- **☰ menu**, from every screen and tab: **Settings…** (opens at the tab last used), **Profiles…**,
+  **Plugins help…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)), camera
+  calibration (later), **Details**. Each opens its own window.
 - **Plugins help** (in Tools): every plugin in this build, grouped by kind in the order frames go
   through them, the ones in use marked. For the selected plugin: what it does (for users), what it
   **reads** (required or used when present) and **produces**, its settings (default, units, per
@@ -364,7 +365,8 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | A **Plugins help** window (Tools) lists every plugin with what it reads, produces and its settings; outputs open their definitions. |
 | 2026-11-08 | Only the settings of what's in use are shown: the current source and its cameras, the pipeline stages in use, the analysis plugins that run. Others keep their values but stay out of sight. |
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
-| 2026-11-08 | **Settings** is a top-bar button, reachable from any screen or tab; it reopens at the tab last used. |
+| 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
+| 2026-11-08 | The top bar gets **participant** and **session** boxes; recording folders are `participant_session_time`. Settings and Tools merge into one **☰ menu** at the right end, to keep the bar compact. |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
 | 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |
 | 2026-11-08 | Floating windows (Advanced settings, Profiles, Details, Latency test) can be moved **out of the main window**, onto another screen (Dear ImGui's docking build, multi-viewports). |

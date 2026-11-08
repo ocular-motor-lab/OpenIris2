@@ -720,7 +720,7 @@ class App {
       ImGui::TextColored(col::vec(col::kTextDim), "%s", what.c_str());
     }
 
-    const float actions_w = 130 + 10 + 150 + 10 + 190 + 90;
+    const float actions_w = 130 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
     const float center_x = std::max(ImGui::GetCursorPosX() + 24, (ImGui::GetWindowWidth() - actions_w) * 0.5f);
     ImGui::SameLine(center_x);
     ImGui::SetCursorPosY((h - big) * 0.5f);
@@ -757,14 +757,30 @@ class App {
         ui::draw_icon(ImGui::GetWindowDrawList(), Icon::Record, ImVec2(x, (a.y + b.y) * 0.5f), isz, col::kRecord);
       }
     }
+    // Who and what is recorded (UI-SPEC 7): the folder is participant_session_time.
     ImGui::SameLine(0, 10);
     ImGui::SetCursorPosY((h - fh) * 0.5f);
-    ImGui::SetNextItemWidth(190);
     ImGui::BeginDisabled(stats_.recording);
-    ImGui::InputTextWithHint("##session", "session name", session_, sizeof session_);
+    {
+      const oi::Value pv = value_of("recording.participant");
+      char participant[128];
+      std::snprintf(participant, sizeof participant, "%s",
+                    std::holds_alternative<std::string>(pv) ? std::get<std::string>(pv).c_str() : "");
+      ImGui::SetNextItemWidth(120);
+      if (ImGui::InputTextWithHint("##participant", "participant", participant, sizeof participant)) {
+        set_setting("recording.participant", std::string(participant));
+      }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("Who is recorded, e.g. P012. Starts the recording's folder name, and is saved with it.");
+    }
+    ImGui::SameLine(0, 6);
+    ImGui::SetCursorPosY((h - fh) * 0.5f);
+    ImGui::SetNextItemWidth(140);
+    ImGui::InputTextWithHint("##session", "session", session_, sizeof session_);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("Name of the next recording. The folder gets the date and time too.");
+      ui::tooltip("Name of the next recording, e.g. baseline. The folder is participant_session_date-time.");
     }
     if (stats_.recording) {
       ImGui::SameLine(0, 12);
@@ -785,23 +801,13 @@ class App {
       std::snprintf(lat, sizeof lat, "–");
     }
     const float col_w = 92;
-    ImGui::SameLine(ImGui::GetWindowWidth() - 2 * col_w - 16 - 80 - 8 - 96 - 16);
-    // Settings, from every screen and tab (UI-SPEC 7). Opens at the tab last used.
-    ImGui::SetCursorPosY((h - ImGui::GetFrameHeight()) * 0.5f);
-    if (ui::icon_button("settings_top", Icon::None, "Settings", show_settings_ ? Tone::Primary : Tone::Ghost, true, 0, 96)) {
-      if (show_settings_) {
-        show_settings_ = false;
-      } else {
-        open_settings(settings_last_tab_ >= 0 ? settings_last_tab_ : static_cast<int>(idle() ? Tab::Hardware : Tab::Tracking));
-      }
-    }
-    if (ImGui::IsItemHovered()) ui::tooltip("Profiles, hardware, tracking, analysis, recording and system settings.");
-    ImGui::SameLine(0, 8);
-    draw_tools_menu(h);
-    ImGui::SameLine(ImGui::GetWindowWidth() - 2 * col_w - 16);
+    const float menu_w = 40;
+    ImGui::SameLine(ImGui::GetWindowWidth() - 2 * col_w - menu_w - 16 - 12);
     metric("Rate", rate, col_w, h, "Samples per second published by the live path.");
     ImGui::SameLine(0, 0);
     metric("Latency", lat, col_w, h, "Median time from a frame's arrival to its sample being published.");
+    ImGui::SameLine(0, 12);
+    draw_main_menu(h, menu_w);
   }
 
   void metric(const char* name, const char* value, float w, float h, const char* help) {
@@ -1112,11 +1118,25 @@ class App {
   }
 
   /// Tools (top bar): occasional procedures, each in its own window.
-  void draw_tools_menu(float h) {
-    ImGui::SetCursorPosY((h - ImGui::GetFrameHeight()) * 0.5f);
-    if (ui::icon_button("tools", Icon::None, "Tools", Tone::Ghost, true, 0, 80)) ImGui::OpenPopup("##toolsmenu");
-    if (ImGui::BeginPopup("##toolsmenu")) {
+  /// The ☰ menu (UI-SPEC 7): settings and occasional tools, from every screen and tab.
+  void draw_main_menu(float h, float w) {
+    ImGui::SetCursorPosY((h - w) * 0.5f);
+    if (ui::icon_button("menu", Icon::Menu, nullptr, show_settings_ ? Tone::Primary : Tone::Ghost, true, w)) {
+      ImGui::OpenPopup("##mainmenu");
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("Settings, profiles, help and tools");
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y + 6), ImGuiCond_Appearing, ImVec2(1, 0));
+    if (ImGui::BeginPopup("##mainmenu")) {
+      if (ImGui::MenuItem("Settings…", nullptr, show_settings_)) {
+        if (show_settings_) {
+          show_settings_ = false;
+        } else {
+          open_settings(settings_last_tab_ >= 0 ? settings_last_tab_ : static_cast<int>(idle() ? Tab::Hardware : Tab::Tracking));
+        }
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Profiles, hardware, tracking, analysis, recording and system settings.");
       if (ImGui::MenuItem("Profiles…")) open_settings(0);
+      ImGui::Separator();
       if (ImGui::MenuItem("Plugins help…", nullptr, show_help_)) show_help_ = true;
       if (ImGui::IsItemHovered()) ui::tooltip("Every plugin: what it does, what it reads and produces, its settings.");
       if (ImGui::MenuItem("Latency test…", nullptr, show_latency_)) show_latency_ = true;
@@ -1125,6 +1145,9 @@ class App {
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ui::tooltip("Intrinsics and illuminator geometry: comes with real cameras and the 3D eye model.");
       }
+      ImGui::Separator();
+      if (ImGui::MenuItem("Details", nullptr, show_details_)) show_details_ = !show_details_;
+      if (ImGui::IsItemHovered()) ui::tooltip("Engine statistics, connections and the event log.");
       ImGui::EndPopup();
     }
   }

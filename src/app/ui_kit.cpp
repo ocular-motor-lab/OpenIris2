@@ -258,6 +258,12 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
                             ImVec2(tip.x + h * 0.05f, tip.y + h * 0.4f), col);
       break;
     }
+    case Icon::Menu:
+      for (int i = -1; i <= 1; ++i) {
+        const float y = c.y + static_cast<float>(i) * h * 0.6f;
+        dl->AddLine(ImVec2(c.x - h * 0.8f, y), ImVec2(c.x + h * 0.8f, y), col, 1.8f);
+      }
+      break;
     case Icon::Close:
       dl->AddLine(ImVec2(c.x - h * 0.7f, c.y - h * 0.7f), ImVec2(c.x + h * 0.7f, c.y + h * 0.7f), col, 1.6f);
       dl->AddLine(ImVec2(c.x - h * 0.7f, c.y + h * 0.7f), ImVec2(c.x + h * 0.7f, c.y - h * 0.7f), col, 1.6f);

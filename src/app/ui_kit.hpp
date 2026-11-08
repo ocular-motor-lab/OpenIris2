@@ -59,7 +59,7 @@ void apply_theme(float scale);
 
 // ---- Widgets ----
 
-enum class Icon { None, Play, Pause, Stop, Record, StepBack, StepForward, Folder, Eye, Up, Down, Left, Right, Close, Plus, Reset };
+enum class Icon { None, Play, Pause, Stop, Record, StepBack, StepForward, Folder, Eye, Up, Down, Left, Right, Close, Plus, Reset, Menu };
 enum class Tone { Primary, Danger, Neutral, Ghost };
 
 /// A button with a drawn icon and an optional label. `height` 0: the normal control height.

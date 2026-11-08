@@ -102,6 +102,8 @@ Tracker::Tracker() {
   settings_.declare_text("profiles.folder", (fs::path(default_data_folder()) / "profiles").string(),
                          "Where user profiles are saved.");
   settings_.declare_text("recording.session_name", "session", "Name of the next session (a date and time is added).");
+  settings_.declare_text("recording.participant", "",
+                         "Who is recorded (an ID such as P012). Starts the recording's folder name, and is saved with it.");
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
   settings_.declare_bool("recording.shapes", true, "Record the pupil radial shapes.");
   settings_.declare_int("recording.compression_level", 1, 1, 19, "", "zstd level for raw frames (1 is fastest).");
@@ -569,7 +571,10 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   if (cfg.name.empty()) cfg.name = "session";
   // Never reuse a folder: two recordings started within the same second would otherwise share one
   // and the second would overwrite the first's files.
-  const fs::path base = fs::path(text("recording.folder")) / (cfg.name + "_" + timestamp_for_folder());
+  // participant_session_time, leaving out what's empty (UI-SPEC 7).
+  const std::string participant = text("recording.participant");
+  const fs::path base =
+      fs::path(text("recording.folder")) / ((participant.empty() ? "" : participant + "_") + cfg.name + "_" + timestamp_for_folder());
   cfg.folder = base;
   for (int n = 2; fs::exists(cfg.folder); ++n) cfg.folder = fs::path(base.string() + "-" + std::to_string(n));
   cfg.raw_video = flag("recording.raw_video");

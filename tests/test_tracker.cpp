@@ -412,6 +412,35 @@ TEST_CASE("recordings started within the same second never share a folder") {
   remove_folder(data);
 }
 
+TEST_CASE("a recording's folder is participant_session_time, and the participant is kept") {
+  const fs::path data = temp_folder("participant");
+  {
+    Tracker t;
+    Watchdog dog(t, 60);
+    t.settings().set("recording.folder", data.string());
+    t.settings().set("recording.raw_video", false);
+    t.start();
+    const fs::path anonymous = t.start_recording("baseline");
+    t.stop_recording();
+    REQUIRE(anonymous.filename().string().rfind("baseline_", 0) == 0);
+    REQUIRE(t.settings().set("recording.participant", std::string("P012")).empty());
+    const fs::path named = t.start_recording("baseline");
+    t.stop_recording();
+    t.stop();
+    REQUIRE(named.filename().string().rfind("P012_baseline_", 0) == 0);
+    // Saved with the recording's settings (the sidecar).
+    bool found = false;
+    for (const auto& e : fs::recursive_directory_iterator(named)) {
+      if (e.path().extension() != ".json") continue;
+      std::ifstream in(e.path());
+      const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      if (text.find("\"recording.participant\": \"P012\"") != std::string::npos) found = true;
+    }
+    REQUIRE(found);
+  }
+  remove_folder(data);
+}
+
 TEST_CASE("a camera that doesn't exist is refused with a clear error, and nothing changes") {
 #if defined(__APPLE__)
   // On macOS, even probing a camera makes the system ask the user for camera access.
