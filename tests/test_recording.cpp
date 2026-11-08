@@ -14,6 +14,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
+void remove_folder(const fs::path& p) {
+  std::error_code ec;
+  fs::remove_all(p, ec);  // a reader still open on Windows mustn't fail the test
+}
+
 fs::path temp_folder(const std::string& name) {
   static std::mt19937_64 rng(std::random_device{}());
   fs::path p = fs::temp_directory_path() / ("openiris2-test-" + name + "-" + std::to_string(rng()));
@@ -44,6 +49,7 @@ TEST_CASE("frame files round-trip losslessly with their info") {
       w.write(*f);
     }
   }
+  {
   OividReader r(file);
   REQUIRE(r.size() == 5);
   REQUIRE(r.header().max_width == 64);
@@ -57,7 +63,8 @@ TEST_CASE("frame files round-trip losslessly with their info") {
   render_synthetic_eye(*b.writable(), synthetic_truth(Eye::Left, 3 * 0.01, p), 2.0, 3);
   for (int y = 0; y < 48; ++y)
     for (int x = 0; x < 64; ++x) REQUIRE(a->at(x, y) == b->at(x, y));
-  fs::remove_all(dir);
+  }
+  remove_folder(dir);
 }
 
 TEST_CASE("a frame file cut short by a crash still reads up to the last complete frame") {
@@ -75,9 +82,11 @@ TEST_CASE("a frame file cut short by a crash still reads up to the last complete
     }
   }
   fs::resize_file(file, fs::file_size(file) - 5);  // the last frame is now incomplete
-  OividReader r(file);
-  REQUIRE(r.size() == 2);
-  fs::remove_all(dir);
+  {
+    OividReader r(file);
+    REQUIRE(r.size() == 2);
+  }
+  remove_folder(dir);
 }
 
 TEST_CASE("every sample row has one value per column") {
