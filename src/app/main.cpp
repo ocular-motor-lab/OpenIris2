@@ -142,7 +142,8 @@ struct Section {
   Tab tab;
 };
 const Section kSections[] = {
-    {"pipeline.face.mediapipe.", "Face", "Face, eyes, irises and head pose, from a webcam.", true, Tab::Tracking},
+    {"pipeline.face.mediapipe.", "Face", "The face, the head pose and where each eye is, from a webcam.", true, Tab::Tracking},
+    {"pipeline.iris.", "Iris", "The iris and the eyelids in each eye image.", true, Tab::Tracking},
     {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true, Tab::Tracking},
     {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Tracking},
     {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Tracking},
@@ -1835,7 +1836,7 @@ class App {
       {"eyelids", "Find the eyelids", "Where the lids are, so the next steps ignore what they cover."},
       {"glints", "Find the glints", "Corneal reflections of the lights: bright spots near the pupil."},
       {"pupil", "Measure the pupil", "The pupil's center and shape, with sub-pixel accuracy."},
-      {"iris", "Measure the iris", "The iris's center and edge."},
+      {"iris", "Measure the iris", "The iris's center and edge (with a webcam, also the eyelids and blinks)."},
       {"torsion", "Measure torsion", "How far the eye is rotated around its line of sight."},
       {"extras", "Extra measures", "Anything else measured on the eye image."},
   };
@@ -2340,7 +2341,17 @@ class App {
     for (oi::Eye eye : oi::kEyes) {
       const auto& er = sample.eyes[static_cast<std::size_t>(oi::index(eye))];
       if (!er.tracked || er.camera != camera || !er.view.resampled) continue;
-      square(er.view.cx, er.view.cy, er.view.size, er.view.angle, eye_color(eye), 2.0f);
+      // The eye's region: its four corners (any quadrilateral), else the rotated square.
+      const auto& k = er.view.corners;
+      const bool have_corners = !(k[0] == 0 && k[1] == 0 && k[2] == 0 && k[3] == 0) &&
+                                std::none_of(k.begin(), k.end(), [](double v) { return std::isnan(v); });
+      if (have_corners) {
+        ImVec2 pts[4];
+        for (int i = 0; i < 4; ++i) pts[i] = to_screen(k[static_cast<std::size_t>(2 * i)], k[static_cast<std::size_t>(2 * i + 1)]);
+        dl->AddPolyline(pts, 4, eye_color(eye), ImDrawFlags_Closed, 2.0f);
+      } else {
+        square(er.view.cx, er.view.cy, er.view.size, er.view.angle, eye_color(eye), 2.0f);
+      }
       if (er.iris.good()) dl->AddCircleFilled(to_screen(er.iris.cx, er.iris.cy), 2.5f, eye_color(eye));
     }
     if (face.camera == camera && face.status != oi::Status::Good) {
@@ -2629,7 +2640,15 @@ class App {
       drag_ = {};
     }
     ImGui::Spacing();
-    ui::caption("Drag an eye region to move it, a corner to resize it. Move a camera's ROI with its arrows, or Center eye.");
+    // The hint applies only to cameras with regions to drag (not a face camera: it finds the eyes).
+    bool any_regions = false;
+    for (std::size_t c = 0; c < frames.size(); ++c) {
+      const oi::Value v = value_of("cameras." + std::to_string(c) + ".sees");
+      if (!(std::holds_alternative<std::string>(v) && std::get<std::string>(v) == "face")) any_regions = true;
+    }
+    if (any_regions) {
+      ui::caption("Drag an eye region to move it, a corner to resize it. Move a camera's ROI with its arrows, or Center eye.");
+    }
   }
 
   /// A camera's hardware ROI (UI-SPEC 5.2): arrows to move it, Center eye, Full sensor, and its size.
