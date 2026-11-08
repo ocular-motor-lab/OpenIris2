@@ -197,8 +197,8 @@ the Adjust tab shows a red **Recording** banner as a reminder.
 
 ### 5.5 Settings while tracking
 
-A **Settings…** button in the Adjust header opens the Settings window ([4](#4-setup)) at its
-Tracking tab, in a window of its own that can be moved and resized, also out of the main window,
+**Settings** in the top bar ([7](#7-always-visible)) opens the Settings window ([4](#4-setup)) from
+any screen or tab, in a window of its own that can be moved and resized, also out of the main window,
 so the eyes stay in view. Settings that can change only while idle appear disabled, with the
 reason.
 
@@ -262,7 +262,8 @@ For running the experiment. The traces are large; the cameras are small.
 ## 7. Always visible
 
 - **Top bar:** the state (Idle, Tracking, Recording, Error); **Start/Stop**; **Record/Stop
-  recording** with the elapsed time; the session name; a **Tools** menu; the live rate and
+  recording** with the elapsed time; the session name; **Settings** (opens or closes the Settings
+  window at the tab last used, from any screen or tab); a **Tools** menu; the live rate and
   latency.
 - **Tools** holds occasional procedures, each in its own window: the **latency test**
   ([SPEC 17.2](SPEC.md#172-built-in-latency-test)) now, **camera calibration** later. While tracking,
@@ -347,6 +348,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Profiles and Advanced settings merge into one **Settings** window with tabs: **Profile** (load, save, save as, rename, delete; editing = load, change, Save), **OpenIris** (the plugins in use: source, pipeline stages, analysis; then OpenIris's own settings), **Plugins** (each plugin's settings, titled by plugin). |
 | 2026-11-08 | The Settings tabs follow the data: **Profile · Hardware · Tracking · Calibration · Analysis · Recording · System**. Each step's tab has the plugin choice for that step and its settings (replacing the OpenIris / Plugins split, which wasn't intuitive). |
 | 2026-11-08 | Webcams: the Eyes view shows the head-following eye images with iris and eyelids; the Cameras view draws the face, its search square and the eye squares; Monitor has a Head panel (yaw, pitch, roll). Settings that aren't per eye appear once below both eyes. |
+| 2026-11-08 | **Settings** is a top-bar button, reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
 | 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |
 | 2026-11-08 | Floating windows (Advanced settings, Profiles, Details, Latency test) can be moved **out of the main window**, onto another screen (Dear ImGui's docking build, multi-viewports). |

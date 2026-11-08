@@ -719,7 +719,18 @@ class App {
       std::snprintf(lat, sizeof lat, "–");
     }
     const float col_w = 92;
-    ImGui::SameLine(ImGui::GetWindowWidth() - 2 * col_w - 16 - 80 - 16);
+    ImGui::SameLine(ImGui::GetWindowWidth() - 2 * col_w - 16 - 80 - 8 - 96 - 16);
+    // Settings, from every screen and tab (UI-SPEC 7). Opens at the tab last used.
+    ImGui::SetCursorPosY((h - ImGui::GetFrameHeight()) * 0.5f);
+    if (ui::icon_button("settings_top", Icon::None, "Settings", show_settings_ ? Tone::Primary : Tone::Ghost, true, 0, 96)) {
+      if (show_settings_) {
+        show_settings_ = false;
+      } else {
+        open_settings(settings_last_tab_ >= 0 ? settings_last_tab_ : static_cast<int>(idle() ? Tab::Hardware : Tab::Tracking));
+      }
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("Profiles, hardware, tracking, analysis, recording and system settings.");
+    ImGui::SameLine(0, 8);
     draw_tools_menu(h);
     ImGui::SameLine(ImGui::GetWindowWidth() - 2 * col_w - 16);
     metric("Rate", rate, col_w, h, "Samples per second published by the live path.");
@@ -1386,18 +1397,6 @@ class App {
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3);
         ui::pill("Recording: changes are logged", col::kRecord, true);
       }
-      const float bw = 190;
-      ImGui::SameLine(ImGui::GetWindowWidth() - bw - ImGui::GetStyle().WindowPadding.x);
-      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (34 - ImGui::GetFrameHeight()) * 0.5f);
-      if (ui::icon_button("advanced", Icon::None, show_settings_ ? "Hide settings" : "Settings…",
-                          show_settings_ ? Tone::Primary : Tone::Neutral, true, 0, bw)) {
-        if (show_settings_) {
-          show_settings_ = false;
-        } else {
-          open_settings(static_cast<int>(Tab::Tracking));
-        }
-      }
-      if (ImGui::IsItemHovered()) ui::tooltip("Every setting, in a window you can move next to the eyes.");
     } else {
       draw_monitor_header();
     }
@@ -1598,6 +1597,7 @@ class App {
         for (int i = 0; i < static_cast<int>(std::size(kTabNames)); ++i) {
           const ImGuiTabItemFlags f = settings_tab_request_ == i ? ImGuiTabItemFlags_SetSelected : 0;
           if (!ImGui::BeginTabItem(kTabNames[i], nullptr, f)) continue;
+          settings_last_tab_ = i;
           ImGui::BeginChild("##tab");
           draw_settings_tab(static_cast<Tab>(i));
           ImGui::EndChild();
@@ -2792,6 +2792,7 @@ class App {
   bool show_details_ = false;
   bool show_settings_ = false;
   int settings_tab_request_ = -1;
+  int settings_last_tab_ = -1;
   std::string selected_profile_;
   bool show_latency_ = false;
   bool show_left_ = true;
