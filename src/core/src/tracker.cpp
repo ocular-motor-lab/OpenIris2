@@ -303,9 +303,12 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     pool_exhausted_ = framesets_ = unpaired_ = live_processed_ = live_skipped_ = 0;
 
     for (auto& p : phases_) p.store(static_cast<int>(Phase::Idle));
-    ingest_ = std::make_unique<BoundedQueue<FrameRef>>(count);
-    live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
-    live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
+    {
+      std::lock_guard lock(pool_mutex_);  // stats_json() reads the queue sizes from other threads
+      ingest_ = std::make_unique<BoundedQueue<FrameRef>>(count);
+      live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
+      live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
+    }
     helper_quit_ = false;
     finished_ = false;
     cameras_active_ = static_cast<int>(cams.size());
@@ -910,6 +913,7 @@ Json Tracker::stats_json() const {
          t["pairing"] = phase_name(static_cast<Phase>(phases_[kMaxCameras].load()));
          t["live"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 1].load()));
          t["helper"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 2].load()));
+         std::lock_guard lock(pool_mutex_);  // start() replaces the queues
          t["ingest_queue"] = ingest_ ? ingest_->size() : 0;
          t["live_queue"] = live_queue_ ? live_queue_->size() : 0;
          return t;
