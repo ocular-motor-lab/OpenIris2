@@ -4,6 +4,7 @@
 //   one per camera   grab frames into the pool                       highest priority
 //   pairing          group frames by frame number into FrameSets     high
 //   live             run both eyes' pipelines (in parallel), publish  highest
+//   analysis         analysis plugins, on a copy of every sample     high
 //   recorder         write frames and data (see recording.hpp)        high / normal
 //
 // The live path takes the newest FrameSet (a stale one is skipped and counted); the recording
@@ -58,6 +59,7 @@ struct TrackerStats {
   std::uint64_t unpaired = 0;              ///< Frames without a partner from the other camera.
   std::uint64_t live_processed = 0;
   std::uint64_t live_skipped = 0;          ///< Replaced before the live path got to them.
+  std::uint64_t analysis_dropped = 0;      ///< Samples the analysis plugins missed (their queue was full).
   double frameset_rate = 0.0;              ///< Hz, last second.
   double live_rate = 0.0;                  ///< Hz, last second.
   LatencyStats latency;                    ///< Arrival → published, last 10 000 samples.
@@ -107,6 +109,8 @@ class Tracker {
   void stop_recording();
 
   void add_event(const std::string& source, const std::string& message);
+  /// The same, for an event about a given frame (analysis plugins: the frame of the sample).
+  void add_event(const std::string& source, const std::string& message, std::uint64_t frame_number);
 
   // Profiles (spec 13.1).
   [[nodiscard]] std::vector<ProfileInfo> profiles() const;
@@ -175,7 +179,9 @@ class Tracker {
   [[nodiscard]] Json stats_json() const;
 
   /// Called on the live thread for every published sample, before anything else reads it: this
-  /// is the low-latency path (remote push channels, tests). Keep it fast and non-blocking.
+  /// is the low-latency path (shared memory, remote push channels, tests). Keep it fast,
+  /// non-blocking and free of allocation: it delays the next frame. Slow work belongs on a
+  /// thread of its own (as the analysis plugins and the recorder do).
   /// Returns an id for remove_sample_listener.
   int on_sample(std::function<void(const Sample&)> callback);
   void remove_sample_listener(int id);
@@ -195,6 +201,7 @@ class Tracker {
   void pairing_loop();
   void live_loop();
   void helper_loop();
+  void analysis_loop();
   void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, EyeResult& out);
   void publish(Sample&& sample);
   void fail(const std::string& message);
@@ -214,7 +221,7 @@ class Tracker {
   Json source_spec_ = Json{{"type", "synthetic"}};  // how the source was chosen, for profiles
   Json pipeline_config_ = Json{{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}};
   Json analysis_config_ = Json::array({"saccades.velocity", "blinks.status"});
-  std::vector<AnalysisPluginPtr> analysis_;  // run on the live thread, after the listeners
+  std::vector<AnalysisPluginPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
   std::string current_profile_;
   Json profile_adjust_ = Json::object();   // {"add": [...], "hide": [...]}
@@ -232,9 +239,12 @@ class Tracker {
   std::thread pairing_thread_;
   std::thread live_thread_;
   std::thread helper_thread_;
+  std::thread analysis_thread_;
   std::unique_ptr<BoundedQueue<FrameRef>> ingest_;
   std::unique_ptr<Mailbox<FrameSet>> live_mailbox_;      // real time
   std::unique_ptr<BoundedQueue<FrameSet>> live_queue_;   // offline
+  std::unique_ptr<BoundedQueue<Sample>> analysis_queue_;  // live → analysis, preallocated
+  std::atomic<bool> source_ended_{false};  // the live path processed every frame of a finite source
   std::atomic<bool> running_{false};
   std::atomic<bool> finished_{false};
   std::atomic<int> cameras_active_{0};
@@ -248,8 +258,8 @@ class Tracker {
   static const char* phase_name(Phase p);
 
  private:
-  // Threads: camera 0..3, pairing, live, helper.
-  static constexpr int kPhaseSlots = kMaxCameras + 3;
+  // Threads: camera 0..3, pairing, live, helper, analysis.
+  static constexpr int kPhaseSlots = kMaxCameras + 4;
   std::array<std::atomic<int>, kPhaseSlots> phases_{};
   [[nodiscard]] ThreadPriority realtime_priority(ThreadPriority p) const {
     return pacing_ == Pacing::RealTime ? p : ThreadPriority::Normal;
@@ -273,14 +283,16 @@ class Tracker {
   std::atomic<std::uint64_t> unpaired_{0};
   std::atomic<std::uint64_t> live_processed_{0};
   std::atomic<std::uint64_t> live_skipped_{0};
+  std::atomic<std::uint64_t> analysis_dropped_{0};
   std::atomic<std::uint64_t> last_frame_number_{0};
 
   // Published data.
   mutable std::mutex data_mutex_;
   std::optional<Sample> latest_;
-  std::deque<TracePoint> history_;
-  std::deque<double> latencies_;
-  std::deque<double> process_times_;
+  // Fixed rings, allocated once: publishing never allocates.
+  Ring<TracePoint> history_{20000};   // about 10 s (trimmed by time), at most 20 000 points
+  Ring<double> latencies_{10000};     // the last 10 000 samples
+  Ring<double> process_times_{10000};
   std::vector<FrameRef> latest_frames_;
   std::deque<Event> events_;
   // Listeners are called with listeners_mutex_ held shared; removing one takes it exclusively, so

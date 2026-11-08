@@ -23,7 +23,6 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr double kHistorySeconds = 10.0;
-constexpr std::size_t kLatencyWindow = 10000;
 constexpr std::size_t kEventMemory = 500;
 
 std::string default_data_folder() {
@@ -412,6 +411,7 @@ void Tracker::fail(const std::string& message) {
   if (ingest_) ingest_->close();
   if (live_mailbox_) live_mailbox_->close();
   if (live_queue_) live_queue_->close();
+  if (analysis_queue_) analysis_queue_->close();
 }
 
 void Tracker::start(Pacing pacing, const std::string& record_name) {
@@ -462,7 +462,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     for (auto& a : analysis_) a->reset();
     for (auto& g : grabbed_) g = 0;
     for (auto& g : gaps_) g = 0;
-    pool_exhausted_ = framesets_ = unpaired_ = live_processed_ = live_skipped_ = 0;
+    pool_exhausted_ = framesets_ = unpaired_ = live_processed_ = live_skipped_ = analysis_dropped_ = 0;
 
     for (auto& p : phases_) p.store(static_cast<int>(Phase::Idle));
     {
@@ -470,7 +470,10 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       ingest_ = std::make_unique<BoundedQueue<FrameRef>>(count);
       live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
       live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
+      // Samples for the analysis plugins: 1 s at 1000 Hz (about 4 MB), allocated here, once.
+      analysis_queue_ = std::make_unique<BoundedQueue<Sample>>(analysis_.empty() ? 1 : 1024);
     }
+    source_ended_ = false;
     helper_quit_ = false;
     finished_ = false;
     cameras_active_ = static_cast<int>(cams.size());
@@ -492,6 +495,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     request_fine_timer();
     fine_timer_ = true;
     source_->start(pacing);
+    analysis_thread_ = std::thread([this] { analysis_loop(); });
     helper_thread_ = std::thread([this] { helper_loop(); });
     live_thread_ = std::thread([this] { live_loop(); });
     pairing_thread_ = std::thread([this] { pairing_loop(); });
@@ -538,6 +542,8 @@ void Tracker::join_threads() {
   helper_quit_ = true;
   if (helper_job_) helper_job_->increment();
   if (helper_thread_.joinable()) helper_thread_.join();
+  if (analysis_queue_) analysis_queue_->close();  // the analysis thread finishes what's queued
+  if (analysis_thread_.joinable()) analysis_thread_.join();
   if (ingest_) ingest_->clear();
   if (live_queue_) live_queue_->clear();
   if (fine_timer_) {
@@ -620,7 +626,11 @@ void Tracker::stop_recording() {
 }
 
 void Tracker::add_event(const std::string& source, const std::string& message) {
-  Event e{now(), last_frame_number_.load(), source, message};
+  add_event(source, message, last_frame_number_.load());
+}
+
+void Tracker::add_event(const std::string& source, const std::string& message, std::uint64_t frame_number) {
+  Event e{now(), frame_number, source, message};
   std::shared_ptr<Recorder> rec;
   {
     std::lock_guard lock(recorder_mutex_);
@@ -708,7 +718,9 @@ void Tracker::pairing_loop() {
   // settings change. Checking the version is cheap.
   auto mapping = eye_mapping();
   std::uint64_t mapping_version = settings_.snapshot()->version();
-  std::array<std::deque<FrameRef>, kMaxCameras> pending;
+  // Frames waiting for their partners, at most 64 per camera (trimmed below): fixed rings, so
+  // pairing never allocates.
+  std::array<Ring<FrameRef>, kMaxCameras> pending{Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65)};
   std::uint64_t sequence = 0;
   double rate_t0 = now();
   try {
@@ -910,31 +922,57 @@ void Tracker::live_loop() {
       set_phase(kSlot, Phase::Publish);
       publish(std::move(s));
     }
-    if (running_) {
-      finished_ = true;
-      add_event("core", "source ended: all frames processed");
-    }
+    // The analysis thread says "finished" once it has seen every sample too.
+    source_ended_ = running_.load();
+    analysis_queue_->close();
   } catch (const std::exception& e) {
     fail(std::string("live: ") + e.what());
   }
 }
 
+void Tracker::analysis_loop() {
+  // Analysis plugins (spec 12.5) run here, never on the live thread: a slow plugin only makes
+  // this queue longer (and, in real time, drops samples, counted), never delays a frame.
+  configure_current_thread("oi-analysis", realtime_priority(ThreadPriority::High));
+  constexpr int kSlot = kMaxCameras + 3;
+  struct Exit {
+    Tracker* t;
+    ~Exit() { t->set_phase(kMaxCameras + 3, Phase::Exited); }
+  } exit_marker{this};
+  try {
+    while (true) {
+      set_phase(kSlot, Phase::WaitJob);
+      std::optional<Sample> s = analysis_queue_->pop();
+      if (!s) break;
+      set_phase(kSlot, Phase::Process);
+      const auto settings = settings_.snapshot();
+      for (auto& a : analysis_) {
+        analysis_events_.clear();
+        a->process(*s, *settings, analysis_events_);
+        for (const auto& e : analysis_events_) add_event(a->name(), e.type + " " + e.data.dump(), s->frame_number);
+      }
+    }
+    if (source_ended_ && running_) {
+      finished_ = true;
+      add_event("core", "source ended: all frames processed");
+    }
+  } catch (const std::exception& e) {
+    fail(std::string("analysis: ") + e.what());
+  }
+}
+
 void Tracker::publish(Sample&& s) {
   s.times.published = now();
-  // Callbacks first: they're the live consumers (tests, later the push channels).
+  // Live listeners first: the low-latency consumers (shared memory, push channels, tests).
   {
     std::shared_lock lock(listeners_mutex_);
     for (const auto& [id, cb] : callbacks_) cb(s);
   }
-  // Analysis plugins (spec 12.5), outside the listeners' lock: their events go through add_event,
-  // which calls event listeners under that lock.
+  // Analysis plugins get a copy on their own thread. In real time the live thread never waits for
+  // them (a full queue drops the sample, counted); offline it waits, so they see every sample.
   if (!analysis_.empty()) {
-    const auto settings = settings_.snapshot();
-    for (auto& a : analysis_) {
-      analysis_events_.clear();
-      a->process(s, *settings, analysis_events_);
-      for (const auto& e : analysis_events_) add_event(a->name(), e.type + " " + e.data.dump());
-    }
+    const bool queued = pacing_ == Pacing::RealTime ? analysis_queue_->try_push(s) : analysis_queue_->push(s);
+    if (!queued) analysis_dropped_.fetch_add(1, std::memory_order_relaxed);
   }
 
   std::shared_ptr<Recorder> rec;
@@ -959,12 +997,9 @@ void Tracker::publish(Sample&& s) {
   }
   std::lock_guard lock(data_mutex_);
   latencies_.push_back(s.times.latency());
-  if (latencies_.size() > kLatencyWindow) latencies_.pop_front();
   process_times_.push_back(s.times.process_end - s.times.process_start);
-  if (process_times_.size() > kLatencyWindow) process_times_.pop_front();
   history_.push_back(p);
   while (!history_.empty() && history_.front().t < p.t - kHistorySeconds) history_.pop_front();
-  while (history_.size() > 20000) history_.pop_front();
   latest_ = std::move(s);
 }
 
@@ -987,15 +1022,18 @@ std::optional<Sample> Tracker::latest_sample() const {
 std::vector<Tracker::TracePoint> Tracker::trace_since(double since, std::size_t max_points) const {
   std::lock_guard lock(data_mutex_);
   // Find the first point after `since`, then copy evenly thinned points: short work under the lock.
-  auto first = std::lower_bound(history_.begin(), history_.end(), since,
-                                [](const TracePoint& p, double t) { return p.t <= t; });
-  const auto n = static_cast<std::size_t>(history_.end() - first);
+  std::size_t lo = 0;
+  std::size_t hi = history_.size();
+  while (lo < hi) {  // first point with t > since
+    const std::size_t mid = lo + (hi - lo) / 2;
+    if (history_[mid].t <= since) lo = mid + 1;
+    else hi = mid;
+  }
+  const std::size_t n = history_.size() - lo;
   const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
   std::vector<TracePoint> out;
   out.reserve(n / stride + 1);
-  for (auto it = first; it < history_.end(); it += static_cast<std::ptrdiff_t>(std::min(stride, static_cast<std::size_t>(history_.end() - it)))) {
-    out.push_back(*it);
-  }
+  for (std::size_t i = lo; i < history_.size(); i += stride) out.push_back(history_[i]);
   return out;
 }
 
@@ -1050,6 +1088,7 @@ TrackerStats Tracker::stats() const {
   st.unpaired = unpaired_.load();
   st.live_processed = live_processed_.load();
   st.live_skipped = live_skipped_.load();
+  st.analysis_dropped = analysis_dropped_.load();
   {
     std::lock_guard lock(pool_mutex_);
     if (pool_) {
@@ -1067,12 +1106,14 @@ TrackerStats Tracker::stats() const {
   std::vector<double> pt;
   {
     std::lock_guard lock(data_mutex_);  // copy only; compute after releasing it
-    lat.assign(latencies_.begin(), latencies_.end());
-    pt.assign(process_times_.begin(), process_times_.end());
+    lat.resize(latencies_.size());
+    for (std::size_t i = 0; i < lat.size(); ++i) lat[i] = latencies_[i];
+    pt.resize(process_times_.size());
+    for (std::size_t i = 0; i < pt.size(); ++i) pt[i] = process_times_[i];
     if (!history_.empty()) {
       const double t_end = history_.back().t;
       std::size_t k = 0;
-      for (auto it = history_.rbegin(); it != history_.rend() && it->t > t_end - 1.0; ++it) ++k;
+      while (k < history_.size() && history_[history_.size() - 1 - k].t > t_end - 1.0) ++k;
       st.live_rate = static_cast<double>(k);
     }
   }
@@ -1109,9 +1150,11 @@ Json Tracker::stats_json() const {
          t["pairing"] = phase_name(static_cast<Phase>(phases_[kMaxCameras].load()));
          t["live"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 1].load()));
          t["helper"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 2].load()));
+         t["analysis"] = phase_name(static_cast<Phase>(phases_[kMaxCameras + 3].load()));
          std::lock_guard lock(pool_mutex_);  // start() replaces the queues
          t["ingest_queue"] = ingest_ ? ingest_->size() : 0;
          t["live_queue"] = live_queue_ ? live_queue_->size() : 0;
+         t["analysis_queue"] = analysis_queue_ ? analysis_queue_->size() : 0;
          return t;
        }()},
       {"error", s.error},
@@ -1123,6 +1166,7 @@ Json Tracker::stats_json() const {
       {"unpaired", s.unpaired},
       {"live_processed", s.live_processed},
       {"live_skipped", s.live_skipped},
+      {"analysis_dropped", s.analysis_dropped},
       {"live_rate_hz", s.live_rate},
       {"latency_ms",
        {{"median", s.latency.median * 1000},

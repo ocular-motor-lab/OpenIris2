@@ -190,7 +190,16 @@ skip.
 Rules:
 
 - **Nothing slow sits on the live path.** The sample is published first. Recording, the UI and
-  calibration read it afterwards.
+  calibration read it afterwards. On the live thread after the pipeline there are only the live
+  listeners (shared memory, the UDP push: microseconds each, never waiting) and hand-offs: a copy
+  of the sample into the recorder's queue and the analysis plugins' queue, and into fixed-size
+  histories for the UI. Analysis plugins run on their own thread. In real time a full queue drops
+  the sample (counted, `analysis_dropped`) instead of making the live thread wait; offline it waits,
+  so every sample is analysed.
+- **No allocation while running.** Frames come from the pool; every queue and history (ingest,
+  pairing, live, recording, analysis, traces, latency windows) is a ring allocated when tracking
+  starts. Plugins that make images (masks, eye crops) allocate their buffers when the pipeline is
+  built.
 - **Parallelize within a frame, not across frames.** The live path makes each frame as fast as
   possible (both eyes in parallel) and doesn't put frames back in order.
 - **Offline mode** may process several frames at once for throughput, with a single thread that puts

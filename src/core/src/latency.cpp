@@ -244,7 +244,7 @@ std::array<EyeRegion, kEyeCount> LatencySimulationSource::eye_mapping() const {
   // One camera sees both "pupils" on the screen: left half and right half (spec 8).
   const int w = state_->sim.width;
   const int h = state_->sim.height;
-  return {EyeRegion{0, Rect{0, 0, w / 2, h}}, EyeRegion{0, Rect{w / 2, 0, w - w / 2, h}}};
+  return {EyeRegion{0, Rect{0, 0, w / 2, h}, {}}, EyeRegion{0, Rect{w / 2, 0, w - w / 2, h}, {}}};
 }
 
 void LatencySimulationSource::start(Pacing pacing) {

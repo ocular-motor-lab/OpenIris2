@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <thread>
@@ -129,4 +130,36 @@ TEST_CASE("live analysis: the tracker reports saccades as events while tracking"
   REQUIRE_THROWS_AS(t.set_analysis(Json::array({"no.such.plugin"})), CommandError);
   t.set_analysis(Json::array());
   REQUIRE(t.analysis_config().empty());
+}
+
+namespace {
+// Takes 20 ms per sample while `slow_plugin_on`: far too slow for 500 Hz.
+std::atomic<bool> slow_plugin_on{true};
+class SlowPlugin : public AnalysisPlugin {
+ public:
+  [[nodiscard]] std::string name() const override { return "test.slow"; }
+  void process(const Sample&, const SettingsSnapshot&, std::vector<AnalysisEvent>&) override {
+    if (slow_plugin_on) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+};
+}  // namespace
+
+TEST_CASE("a slow analysis plugin never delays the live path: it runs on its own thread and misses samples instead") {
+  static const bool added = [] {
+    AnalysisRegistry::instance().add({"test.slow", "Sleeps 5 ms per sample (tests).", [] { return std::make_unique<SlowPlugin>(); }});
+    return true;
+  }();
+  (void)added;
+  Tracker t;
+  t.set_analysis(Json::array({"test.slow"}));
+  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.start();
+  std::this_thread::sleep_for(std::chrono::seconds(3));
+  const auto st = t.stats();
+  slow_plugin_on = false;  // stopping lets the analysis thread finish its queue: make that quick
+  t.stop();
+  REQUIRE(st.live_processed > 1000);
+  REQUIRE(st.live_skipped < st.live_processed / 10);  // the live path kept up
+  REQUIRE(st.latency.median < 0.002);                 // 20 ms per sample would show here if inline
+  REQUIRE(st.analysis_dropped > 0);                   // the plugin couldn't keep up: counted
 }

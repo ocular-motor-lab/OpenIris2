@@ -31,6 +31,9 @@ constexpr std::uint32_t kOividVersion = 1;
 constexpr std::uint32_t kCompressionZstd = 1;
 constexpr std::uint32_t kRecordMagic = 0x314D5246;  // "FRM1"
 constexpr std::size_t kHeaderSize = 64;
+// Samples and events waiting to be written: 10 s at 1000 Hz. Preallocated (about 40 MB), so the
+// live thread never allocates when it hands one over.
+constexpr std::size_t kDataQueue = 10000;
 constexpr std::size_t kRecordHeaderSize = 4 + 8 + 8 + 8 + 8 + 16 + 8 + 4 + 4;
 
 template <class T>
@@ -388,7 +391,7 @@ void format_sample_row(const Sample& s, std::string& out) {
 
 Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohmann::json& settings,
                    const nlohmann::json& extra)
-    : config_(std::move(config)), frames_(config_.queue_frames), data_(100000) {
+    : config_(std::move(config)), frames_(config_.queue_frames), data_(kDataQueue) {
   fs::create_directories(config_.folder);
   const auto base = config_.folder / config_.name;
   auto path = [&](const std::string& suffix) { return fs::path(base.string() + suffix); };

@@ -6,11 +6,11 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
-#include <deque>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #if defined(_MSC_VER)
 #include <intrin.h>
@@ -99,19 +99,20 @@ class Signal {
 };
 
 /// A bounded first-in first-out queue. Used where nothing may be lost (the recording path):
-/// producers can block, or try and count a failure.
+/// producers can block, or try and count a failure. All slots are allocated when the queue is
+/// made, so pushing and popping never allocate (spec 7.3): T must be default-constructible, and
+/// moving from a T must release what it holds (a moved-from FrameRef holds no frame).
 template <class T>
 class BoundedQueue {
  public:
-  explicit BoundedQueue(std::size_t capacity) : capacity_(capacity) {}
+  explicit BoundedQueue(std::size_t capacity) : slots_(std::max<std::size_t>(1, capacity)) {}
 
   /// Waits for room. Returns false if the queue was closed.
   bool push(T item) {
     std::unique_lock lock(mutex_);
-    not_full_.wait(lock, [&] { return closed_ || items_.size() < capacity_; });
+    not_full_.wait(lock, [&] { return closed_ || count_ < slots_.size(); });
     if (closed_) return false;
-    items_.push_back(std::move(item));
-    peak_ = std::max(peak_, items_.size());
+    put(std::move(item));
     not_empty_.notify_one();
     return true;
   }
@@ -119,9 +120,8 @@ class BoundedQueue {
   /// Adds without waiting. Returns false if full or closed.
   bool try_push(T item) {
     std::lock_guard lock(mutex_);
-    if (closed_ || items_.size() >= capacity_) return false;
-    items_.push_back(std::move(item));
-    peak_ = std::max(peak_, items_.size());
+    if (closed_ || count_ >= slots_.size()) return false;
+    put(std::move(item));
     not_empty_.notify_one();
     return true;
   }
@@ -129,10 +129,9 @@ class BoundedQueue {
   /// Waits for an item. Returns nothing once the queue is closed and empty.
   std::optional<T> pop() {
     std::unique_lock lock(mutex_);
-    not_empty_.wait(lock, [&] { return closed_ || !items_.empty(); });
-    if (items_.empty()) return std::nullopt;
-    T item = std::move(items_.front());
-    items_.pop_front();
+    not_empty_.wait(lock, [&] { return closed_ || count_ > 0; });
+    if (count_ == 0) return std::nullopt;
+    std::optional<T> item = take();
     not_full_.notify_one();
     return item;
   }
@@ -140,10 +139,9 @@ class BoundedQueue {
   /// Waits up to `timeout` for an item.
   std::optional<T> pop_for(std::chrono::milliseconds timeout) {
     std::unique_lock lock(mutex_);
-    not_empty_.wait_for(lock, timeout, [&] { return closed_ || !items_.empty(); });
-    if (items_.empty()) return std::nullopt;
-    T item = std::move(items_.front());
-    items_.pop_front();
+    not_empty_.wait_for(lock, timeout, [&] { return closed_ || count_ > 0; });
+    if (count_ == 0) return std::nullopt;
+    std::optional<T> item = take();
     not_full_.notify_one();
     return item;
   }
@@ -158,28 +156,80 @@ class BoundedQueue {
   /// Drops everything left (releases held frames).
   void clear() {
     std::lock_guard lock(mutex_);
-    items_.clear();
+    while (count_ > 0) (void)take();
     not_full_.notify_all();
   }
 
   [[nodiscard]] std::size_t size() const {
     std::lock_guard lock(mutex_);
-    return items_.size();
+    return count_;
   }
   [[nodiscard]] std::size_t peak() const {
     std::lock_guard lock(mutex_);
     return peak_;
   }
-  [[nodiscard]] std::size_t capacity() const { return capacity_; }
+  [[nodiscard]] std::size_t capacity() const { return slots_.size(); }
 
  private:
-  const std::size_t capacity_;
+  void put(T&& item) {
+    slots_[(head_ + count_) % slots_.size()] = std::move(item);
+    ++count_;
+    peak_ = std::max(peak_, count_);
+  }
+  std::optional<T> take() {
+    std::optional<T> item(std::move(slots_[head_]));
+    head_ = (head_ + 1) % slots_.size();
+    --count_;
+    return item;
+  }
+
   mutable std::mutex mutex_;
   std::condition_variable not_empty_;
   std::condition_variable not_full_;
-  std::deque<T> items_;
+  std::vector<T> slots_;
+  std::size_t head_ = 0;
+  std::size_t count_ = 0;
   std::size_t peak_ = 0;
   bool closed_ = false;
+};
+
+/// A fixed-size history that keeps the newest `capacity` items, overwriting the oldest: allocated
+/// once, never while running. Not thread-safe (callers lock). Index 0 is the oldest item.
+template <class T>
+class Ring {
+ public:
+  explicit Ring(std::size_t capacity) : slots_(std::max<std::size_t>(1, capacity)) {}
+
+  void push_back(T item) {
+    if (count_ == slots_.size()) pop_front();
+    slots_[(head_ + count_) % slots_.size()] = std::move(item);
+    ++count_;
+  }
+  /// Drops the oldest item, releasing what it holds (a FrameRef goes back to its pool).
+  void pop_front() {
+    if (count_ == 0) return;
+    slots_[head_] = T{};
+    head_ = (head_ + 1) % slots_.size();
+    --count_;
+  }
+  void clear() {
+    while (count_ > 0) pop_front();
+    head_ = 0;
+  }
+
+  [[nodiscard]] std::size_t size() const { return count_; }
+  [[nodiscard]] bool empty() const { return count_ == 0; }
+  [[nodiscard]] std::size_t capacity() const { return slots_.size(); }
+  [[nodiscard]] const T& operator[](std::size_t i) const { return slots_[(head_ + i) % slots_.size()]; }
+  [[nodiscard]] T& operator[](std::size_t i) { return slots_[(head_ + i) % slots_.size()]; }
+  [[nodiscard]] const T& front() const { return (*this)[0]; }
+  [[nodiscard]] T& front() { return (*this)[0]; }
+  [[nodiscard]] const T& back() const { return (*this)[count_ - 1]; }
+
+ private:
+  std::vector<T> slots_;
+  std::size_t head_ = 0;
+  std::size_t count_ = 0;
 };
 
 /// A single slot holding the newest value. Used by the live path (spec 7.1): a newer FrameSet
