@@ -111,8 +111,9 @@ are enough to build and test everything except camera drivers.
 
 **Implemented ahead of schedule** (on the `v1-core` branch): from v2, the remote API (JSON-RPC,
 UDP push, shared memory), the OpenIris text protocol, Python, MATLAB and C clients, the LSL bridge,
-a webcam source (not yet tested with a real camera) and the latency test's analyses on a simulated
-loop; from v3, glint detection and analysis plugins (saccades, blinks).
+webcams with face tracking (MediaPipe's face, face mesh and iris networks through OpenCV's DNN
+module, as a frame-set stage: face, eyes, irises, eyelids, head pose; [PLUGINS-SPEC 4](PLUGINS-SPEC.md#4-views-and-scopes))
+and the latency test's analyses on a simulated loop; from v3, glint detection and analysis plugins (saccades, blinks).
 
 ## 6. Performance targets
 

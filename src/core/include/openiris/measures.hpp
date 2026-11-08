@@ -14,7 +14,7 @@ namespace oi {
 inline constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 /// Status of a measure (spec 10.7).
-enum class Status : std::uint8_t { NotMeasured, Good, NoPupil, Blink, OutOfRoi, Skipped, Failed };
+enum class Status : std::uint8_t { NotMeasured, Good, NoPupil, Blink, OutOfRoi, Skipped, Failed, NoFace };
 const char* to_string(Status status);
 
 inline constexpr int kMaxRadialAngles = 128;
@@ -54,16 +54,84 @@ struct GlintsMeasure {
   std::array<Glint, kMaxGlints> items{};
 };
 
-/// Everything measured for one eye in one FrameSet. Iris, eyelids and torsion arrive in v3.
+/// Iris (spec 10.4): center and radius, full-sensor image coordinates.
+struct IrisMeasure {
+  Status status = Status::NotMeasured;
+  double cx = kNaN;
+  double cy = kNaN;
+  double radius = kNaN;  ///< px
+  [[nodiscard]] bool good() const { return status == Status::Good; }
+};
+
+inline constexpr int kMaxEyelidPoints = 16;
+
+/// The eye opening: its outline from one corner along the lower lid to the other corner and back
+/// along the upper lid, and the distance between the lids in the middle.
+struct EyelidsMeasure {
+  Status status = Status::NotMeasured;
+  int count = 0;  ///< Points in the outline.
+  std::array<float, 2 * kMaxEyelidPoints> outline{};  ///< x0, y0, x1, y1…
+  double opening = kNaN;  ///< Between the lids at the middle of the eye, px.
+  double width = kNaN;    ///< Between the corners, px.
+};
+
+/// Where an eye image was taken from when a stage resampled it (a webcam's level, fixed-scale eye
+/// image, PLUGINS-SPEC 4.1): a square of the camera image, `size` px wide, centered at (cx, cy) and
+/// rotated by `angle` (radians, from +x toward +y), shown as `pixels` x `pixels`.
+struct EyeView {
+  bool resampled = false;
+  double cx = kNaN;
+  double cy = kNaN;
+  double size = kNaN;
+  double angle = 0.0;
+  int pixels = 0;
+};
+
+/// Everything measured for one eye in one FrameSet. Torsion arrives in v3.
 struct EyeResult {
   Eye eye = Eye::Left;
   bool tracked = false;
   int camera = -1;
+  Rect region;  ///< The part of the camera image the eye pipeline looked at.
   std::uint64_t frame_number = 0;
   double hw_timestamp = kNaN;
   PupilMeasure pupil_approx;
   PupilMeasure pupil;
   GlintsMeasure glints;
+  IrisMeasure iris;
+  EyelidsMeasure eyelids;
+  EyeView view;
+};
+
+/// Head pose from a camera that sees the face (spec 10.6). Relative to the head facing the camera
+/// squarely. Angles in degrees, positive toward the subject's right (yaw), chin up (pitch), right
+/// ear down (roll). Position of the nose tip from the camera, mm: to the subject's right, up, and
+/// the distance.
+struct HeadMeasure {
+  Status status = Status::NotMeasured;
+  double yaw = kNaN;
+  double pitch = kNaN;
+  double roll = kNaN;
+  double x = kNaN;
+  double y = kNaN;
+  double z = kNaN;
+  [[nodiscard]] bool good() const { return status == Status::Good; }
+};
+
+inline constexpr int kMaxFacePoints = 40;
+
+/// A face found in a camera image, for display: its outline and the region it was searched in.
+struct FaceMeasure {
+  Status status = Status::NotMeasured;
+  int camera = -1;
+  double score = kNaN;  ///< 0 to 1: how sure the detector is there's a face.
+  int count = 0;        ///< Points in the outline.
+  std::array<float, 2 * kMaxFacePoints> outline{};
+  double region_cx = kNaN;  ///< Where the face was searched for (a rotated square, as EyeView).
+  double region_cy = kNaN;
+  double region_size = kNaN;
+  double region_angle = 0.0;
+  double process_ms = kNaN;  ///< Time spent finding the face and eyes in this frame.
 };
 
 }  // namespace oi

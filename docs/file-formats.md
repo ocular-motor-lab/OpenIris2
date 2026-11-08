@@ -27,8 +27,13 @@ file, so they always agree.
   clock when the frames arrived, s), `latency` (arrival to published, s), `settings_version`.
 - Per eye (`left_…`, `right_…`): `status`, `quality`, `pupil_x`, `pupil_y` (area centroid,
   full-sensor pixels, y down), `pupil_area` (px²), `pupil_diameter` (equivalent diameter, px),
-  glints, and columns measured from v3 on (iris, eyelids, torsion, quaternion, Fick angles, gaze
-  vector, gaze on screen), present now as `NaN` so the columns don't change between versions.
+  glints, `iris_x`, `iris_y`, `iris_radius`, `eyelid_upper`, `eyelid_lower` (lid y at the pupil's
+  column), `eye_opening` (these from face tracking for now), and columns measured from v3 on
+  (torsion, quaternion, Fick angles, gaze vector, gaze on screen), present now as `NaN` so the
+  columns don't change between versions.
+- Head: `head_status`, `head_yaw`, `head_pitch`, `head_roll` (degrees, relative to facing the
+  camera), `head_x`, `head_y`, `head_z` (mm, the nose tip from the camera), from face tracking;
+  `NaN` otherwise.
 
 Reading:
 

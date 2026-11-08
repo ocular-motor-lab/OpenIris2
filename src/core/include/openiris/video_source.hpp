@@ -3,6 +3,7 @@
 // make_video_source() throws.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -31,5 +32,14 @@ FrameSourcePtr make_sample_loop_source(const std::vector<std::string>& files, do
 std::vector<std::string> find_sample_videos();
 
 FrameSourcePtr make_webcam_source(int index, int width = 0, int height = 0, double fps = 0);
+
+struct GrayImage {
+  int width = 0;
+  int height = 0;
+  std::vector<std::uint8_t> pixels;  ///< Rows tightly packed.
+  [[nodiscard]] bool empty() const { return pixels.empty(); }
+};
+/// Reads an image file (PNG, JPEG…) as 8-bit grayscale. Empty if it can't (no OpenCV, bad file).
+GrayImage read_gray_image(const std::string& path);
 
 }  // namespace oi

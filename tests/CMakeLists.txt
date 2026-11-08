@@ -1,5 +1,6 @@
 add_executable(openiris_tests
   test_analysis.cpp
+  test_face.cpp
   test_frame.cpp
   test_latency.cpp
   test_settings.cpp

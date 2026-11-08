@@ -13,6 +13,7 @@ const char* to_string(Status status) {
     case Status::OutOfRoi: return "out_of_roi";
     case Status::Skipped: return "skipped";
     case Status::Failed: return "failed";
+    case Status::NoFace: return "no_face";
   }
   return "failed";
 }
@@ -48,6 +49,28 @@ void StageRegistry::add(StageInfo info) {
 }
 
 StagePtr StageRegistry::create(const std::string& name) const {
+  for (const auto& s : stages_) {
+    if (s.name == name) return s.create();
+  }
+  return nullptr;
+}
+
+FrameSetStageRegistry& FrameSetStageRegistry::instance() {
+  static FrameSetStageRegistry registry;
+  return registry;
+}
+
+void FrameSetStageRegistry::add(FrameSetStageInfo info) {
+  for (auto& s : stages_) {
+    if (s.name == info.name) {
+      s = std::move(info);
+      return;
+    }
+  }
+  stages_.push_back(std::move(info));
+}
+
+FrameSetStagePtr FrameSetStageRegistry::create(const std::string& name) const {
   for (const auto& s : stages_) {
     if (s.name == name) return s.create();
   }

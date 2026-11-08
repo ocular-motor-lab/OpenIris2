@@ -25,6 +25,8 @@ struct Sample {
   std::int64_t source_position = -1;
   double hw_timestamp = kNaN;
   std::array<EyeResult, kEyeCount> eyes{};
+  HeadMeasure head;  ///< From a camera that sees the face; NotMeasured otherwise.
+  FaceMeasure face;
   StageTimes times;
   std::uint64_t settings_version = 0;
 

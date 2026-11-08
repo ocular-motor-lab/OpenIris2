@@ -1,0 +1,655 @@
+// The face.mediapipe frame-set stage: face, eyes, irises and head pose from a camera that sees the
+// face (openiris/face.hpp). Only in builds with OpenCV's dnn and calib3d modules.
+#include "openiris/face.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+
+#include "openiris/clock.hpp"
+#include "openiris/pipeline.hpp"
+
+#if defined(OPENIRIS_HAVE_OPENCV_DNN)
+#include <opencv2/calib3d.hpp>
+#include <opencv2/core.hpp>
+#include <opencv2/dnn.hpp>
+#include <opencv2/imgproc.hpp>
+#endif
+
+namespace oi {
+
+namespace fs = std::filesystem;
+
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kDeg = 180.0 / kPi;
+
+// The generic face for the head pose, mm, in the order of PosePoints. x toward the subject's left
+// (right in the image when facing the camera), y up, z toward the camera; the nose tip at 0.
+constexpr std::array<std::array<double, 3>, 6> kFaceModel{{
+    {0, 0, 0},       // nose tip
+    {0, -66, -13},   // chin
+    {-45, 34, -27},  // outer corner of the right eye
+    {45, 34, -27},   // outer corner of the left eye
+    {-30, -30, -25}, // right mouth corner
+    {30, -30, -25},  // left mouth corner
+}};
+
+double clamp1(double x) { return std::max(-1.0, std::min(1.0, x)); }
+}  // namespace
+
+// ---- RotatedSquare, OneEuroFilter: plain math ----
+
+std::array<double, 6> RotatedSquare::transform(int pixels) const {
+  const double k = size / pixels;
+  const double c = k * std::cos(angle);
+  const double s = k * std::sin(angle);
+  const double half = (pixels - 1) / 2.0;
+  return {c, -s, cx - c * half + s * half, s, c, cy - s * half - c * half};
+}
+
+Point2 RotatedSquare::to_image(Point2 p, int pixels) const {
+  const auto m = transform(pixels);
+  return {m[0] * p.x + m[1] * p.y + m[2], m[3] * p.x + m[4] * p.y + m[5]};
+}
+
+Rect RotatedSquare::bounding_box() const {
+  const double half = size / 2 * (std::abs(std::cos(angle)) + std::abs(std::sin(angle)));
+  const int left = static_cast<int>(std::floor(cx - half));
+  const int top = static_cast<int>(std::floor(cy - half));
+  const int right = static_cast<int>(std::ceil(cx + half));
+  const int bottom = static_cast<int>(std::ceil(cy + half));
+  return {left, top, right - left, bottom - top};
+}
+
+void OneEuroFilter::reset(double value, double t) {
+  value_ = value;
+  derivative_ = 0.0;
+  last_t_ = t;
+}
+
+double OneEuroFilter::filter(double value, double t, double unit) {
+  double dt = t - last_t_;
+  if (dt <= 0 || dt > 1) dt = 1 / 30.0;
+  last_t_ = t;
+  auto alpha = [dt](double cutoff) {
+    const double tau = 1 / (2 * kPi * cutoff);
+    return 1 / (1 + tau / dt);
+  };
+  constexpr double kDerivativeCutoff = 1.0;
+  derivative_ += alpha(kDerivativeCutoff) * ((value - value_) / dt - derivative_);
+  const double cutoff = min_cutoff_ + beta_ * std::abs(derivative_) / unit;
+  value_ += alpha(cutoff) * (value - value_);
+  return value_;
+}
+
+PosePoints project_head(const HeadMeasure& pose, int width, int height, double fov_deg) {
+  // The head's orientation, as head_pose() reads it back: yaw about the vertical, then pitch, then
+  // roll (with roll's sine scaled so that head_pose()'s roll comes out exactly).
+  const double y = -pose.yaw / kDeg;
+  const double p = -pose.pitch / kDeg;
+  const double r = std::asin(clamp1(std::sin(pose.roll / kDeg) / std::cos(pose.pitch / kDeg)));
+  using M = std::array<std::array<double, 3>, 3>;
+  auto mul = [](const M& a, const M& b) {
+    M c{};
+    for (int i = 0; i < 3; ++i)
+      for (int j = 0; j < 3; ++j)
+        for (int k = 0; k < 3; ++k) c[i][j] += a[i][k] * b[k][j];
+    return c;
+  };
+  const M ry{{{std::cos(y), 0, std::sin(y)}, {0, 1, 0}, {-std::sin(y), 0, std::cos(y)}}};
+  const M rx{{{1, 0, 0}, {0, std::cos(p), -std::sin(p)}, {0, std::sin(p), std::cos(p)}}};
+  const M rz{{{std::cos(r), -std::sin(r), 0}, {std::sin(r), std::cos(r), 0}, {0, 0, 1}}};
+  const M head = mul(mul(ry, rx), rz);
+  const double f = width / 2.0 / std::tan(fov_deg / kDeg / 2);
+  PosePoints out{};
+  for (std::size_t i = 0; i < kFaceModel.size(); ++i) {
+    std::array<double, 3> v{};
+    for (int row = 0; row < 3; ++row) {
+      for (int k = 0; k < 3; ++k) v[row] += head[row][k] * kFaceModel[i][k];
+    }
+    // From the face's frame (y up, z toward the camera) to the camera's (y down, z away).
+    const double X = v[0] - pose.x;
+    const double Y = -v[1] - pose.y;
+    const double Z = -v[2] + pose.z;
+    out[i] = {f * X / Z + width / 2.0, f * Y / Z + height / 2.0};
+  }
+  return out;
+}
+
+#if defined(OPENIRIS_HAVE_OPENCV_DNN)
+
+bool face_tracking_supported() { return true; }
+
+HeadMeasure head_pose(const PosePoints& points, int width, int height, double fov_deg) {
+  HeadMeasure h;
+  h.status = Status::Failed;
+  std::vector<cv::Point3d> model;
+  std::vector<cv::Point2d> image;
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    model.emplace_back(kFaceModel[i][0], kFaceModel[i][1], kFaceModel[i][2]);
+    image.emplace_back(points[i].x, points[i].y);
+  }
+  const double f = width / 2.0 / std::tan(fov_deg / kDeg / 2);
+  const cv::Matx33d camera(f, 0, width / 2.0, 0, f, height / 2.0, 0, 0, 1);
+  cv::Mat rvec, tvec;
+  try {
+    if (!cv::solvePnP(model, image, camera, cv::noArray(), rvec, tvec, false, cv::SOLVEPNP_ITERATIVE)) return h;
+  } catch (const cv::Exception&) {
+    return h;
+  }
+  cv::Matx33d R;
+  cv::Rodrigues(rvec, R);
+  // Relative to facing the camera: the camera's axes are x right in the image (the subject's
+  // left), y down and z away, so facing it is diag(1, -1, -1).
+  cv::Matx33d r;
+  for (int row = 0; row < 3; ++row) {
+    for (int col = 0; col < 3; ++col) r(row, col) = (row == 0 ? 1 : -1) * R(row, col);
+  }
+  // Fick angles from where the face points (its z axis) and where its left (x axis) points.
+  const double fx = r(0, 2), fy = r(1, 2), fz = r(2, 2);
+  h.yaw = std::atan2(-fx, fz) * kDeg;
+  h.pitch = std::asin(clamp1(fy)) * kDeg;
+  h.roll = std::asin(clamp1(r(1, 0))) * kDeg;
+  const auto t = tvec.ptr<double>();
+  h.x = -t[0];
+  h.y = -t[1];
+  h.z = t[2];
+  // A fit behind the camera, or absurdly far, is a failure.
+  h.status = h.z > 50 && h.z < 5000 ? Status::Good : Status::Failed;
+  return h;
+}
+
+std::string find_face_models() {
+  auto has = [](const fs::path& d) {
+    std::error_code ec;
+    return fs::exists(d / "face_landmark.onnx", ec) && fs::exists(d / "face_detection_short_range.onnx", ec) &&
+           fs::exists(d / "iris_landmark.onnx", ec);
+  };
+  std::vector<fs::path> candidates;
+  if (const char* env = std::getenv("OPENIRIS_MODELS")) candidates.emplace_back(fs::path(env) / "mediapipe");
+  candidates.emplace_back(fs::path("models") / "mediapipe");
+#if defined(OPENIRIS_MODELS_DIR)
+  candidates.emplace_back(fs::path(OPENIRIS_MODELS_DIR) / "mediapipe");
+#endif
+  for (const auto& c : candidates) {
+    if (has(c)) return c.string();
+  }
+  return {};
+}
+
+namespace {
+
+// ---- Networks ----
+
+/// An ONNX network that takes a square grayscale image (as three equal RGB channels).
+class Network {
+ public:
+  Network(const std::string& folder, const std::string& file, int size, std::vector<cv::String> outputs)
+      : size_(size), outputs_(std::move(outputs)) {
+    net_ = cv::dnn::readNetFromONNX((fs::path(folder) / file).string());
+    net_.setPreferableBackend(cv::dnn::DNN_BACKEND_OPENCV);
+    net_.setPreferableTarget(cv::dnn::DNN_TARGET_CPU);
+    const int dims[4] = {1, 3, size, size};
+    blob_.create(4, dims, CV_32F);
+  }
+
+  /// `image`: size x size, 8-bit. Values become pixel * scale + offset. `mirror` flips it left-right.
+  const std::vector<cv::Mat>& run(const cv::Mat& image, float scale, float offset, bool mirror = false) {
+    const int plane = size_ * size_;
+    auto* in = blob_.ptr<float>();
+    for (int y = 0; y < size_; ++y) {
+      const std::uint8_t* row = image.ptr<std::uint8_t>(y);
+      for (int x = 0; x < size_; ++x) {
+        const float v = row[mirror ? size_ - 1 - x : x] * scale + offset;
+        const int i = y * size_ + x;
+        in[i] = v;
+        in[plane + i] = v;
+        in[2 * plane + i] = v;
+      }
+    }
+    net_.setInput(blob_);
+    net_.forward(results_, outputs_);
+    for (auto& r : results_) {
+      if (!r.isContinuous()) r = r.clone();
+    }
+    return results_;
+  }
+
+  [[nodiscard]] int size() const { return size_; }
+
+ private:
+  cv::dnn::Net net_;
+  int size_;
+  std::vector<cv::String> outputs_;
+  cv::Mat blob_;
+  std::vector<cv::Mat> results_;
+};
+
+cv::Mat cut_out(const cv::Mat& image, const RotatedSquare& square, int pixels) {
+  const auto m = square.transform(pixels);
+  const cv::Matx23d t(m[0], m[1], m[2], m[3], m[4], m[5]);
+  cv::Mat out;
+  cv::warpAffine(image, out, t, cv::Size(pixels, pixels), cv::INTER_LINEAR | cv::WARP_INVERSE_MAP, cv::BORDER_REPLICATE);
+  return out;
+}
+
+double ms_since(double t0) { return (now() - t0) * 1000.0; }
+
+// Points of the face mesh.
+constexpr int kRightEyeOuter = 33;
+constexpr int kRightEyeInner = 133;
+constexpr int kLeftEyeInner = 362;
+constexpr int kLeftEyeOuter = 263;
+constexpr int kNoseTip = 1;
+constexpr int kChin = 152;
+constexpr int kMouthRight = 61;
+constexpr int kMouthLeft = 291;
+// The outline of the face, in order around it.
+constexpr std::array<int, 36> kFaceOval{10,  338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
+                                        397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
+                                        172, 58,  132, 93,  234, 127, 162, 21,  54,  103, 67,  109};
+
+constexpr double kFaceRegionScale = 1.5;  // the mesh's input square, in face sizes
+constexpr double kEyeSquareWidths = 2.3;  // an eye image, in eye widths (corner to corner)
+constexpr int kMeshPoints = 468;
+constexpr int kIrisInput = 64;
+
+struct Face {
+  double score = 0;
+  Point2 center;
+  double size = 0;
+  Point2 eye_a, eye_b;  // the two eye keypoints, left to right in the image
+};
+
+/// Smooths an eye's square from frame to frame: still eye images, little lag when the head moves.
+struct EyeSmoother {
+  OneEuroFilter x{1.5, 5.0}, y{1.5, 5.0}, width{0.5, 1.0}, angle{0.5, 1.0};
+
+  RotatedSquare update(Point2 a, Point2 b, double t, bool reset, bool smooth) {
+    const double dx = b.x - a.x, dy = b.y - a.y;
+    const double nx = (a.x + b.x) / 2, ny = (a.y + b.y) / 2;
+    const double nw = std::hypot(dx, dy), na = std::atan2(dy, dx);
+    if (reset || !smooth) {
+      x.reset(nx, t);
+      y.reset(ny, t);
+      width.reset(nw, t);
+      angle.reset(na, t);
+    } else {
+      const double unit = width.value();
+      x.filter(nx, t, unit);
+      y.filter(ny, t, unit);
+      width.filter(nw, t, unit);
+      angle.filter(na, t);
+    }
+    return {x.value(), y.value(), width.value() * kEyeSquareWidths, angle.value()};
+  }
+};
+
+/// The three networks and what carries over from frame to frame.
+class FaceEngine {
+ public:
+  explicit FaceEngine(const std::string& folder)
+      : detector_(folder, "face_detection_short_range.onnx", 128, {"regressors", "classificators"}),
+        mesh_(folder, "face_landmark.onnx", 192, {"landmarks", "scores"}),
+        iris_(folder, "iris_landmark.onnx", kIrisInput, {"output_eyes_contours_and_brows", "output_iris"}) {
+    // Anchors of BlazeFace (short range, 128 x 128): 16 x 16 cells with 2 anchors, 8 x 8 with 6.
+    for (const auto& [grid, per_cell] : {std::pair{16, 2}, std::pair{8, 6}}) {
+      for (int y = 0; y < grid; ++y)
+        for (int x = 0; x < grid; ++x)
+          for (int a = 0; a < per_cell; ++a) anchors_.push_back({(x + 0.5) / grid, (y + 0.5) / grid});
+    }
+  }
+
+  void reset() {
+    region_.reset();
+    last_frame_ = 0;
+  }
+
+  struct Settings {
+    double min_score = 0.5;
+    double fov = 65.0;
+    double blink_ratio = 0.15;
+    bool smooth = true;
+  };
+
+  /// Finds the face, eyes and irises in a grayscale image. `t` (s) and `frame` order the frames.
+  FaceFinding track(const cv::Mat& image, double t, std::uint64_t frame, const Settings& s) {
+    FaceFinding out;
+    if (frame < last_frame_) region_.reset();  // a video went back: start again
+    last_frame_ = frame;
+    bool fresh = false;
+    if (!find_mesh(image, s, out, fresh)) {
+      last_region_ = region_used_;
+      return out;
+    }
+    last_region_ = region_used_;
+    out.found = true;
+    const auto& m = out.mesh;
+
+    // Eyes. Without mirroring, the subject's right eye is on the left of the image.
+    const RotatedSquare right = eyes_[1].update(m[kRightEyeOuter], m[kRightEyeInner], t, fresh, s.smooth);
+    const RotatedSquare left = eyes_[0].update(m[kLeftEyeInner], m[kLeftEyeOuter], t, fresh, s.smooth);
+    eye_squares_ = {left, right};
+    const double t0 = now();
+    for (int e = 0; e < 2; ++e) find_iris(image, eye_squares_[static_cast<std::size_t>(e)], e == 1, s, out, e);
+    out.iris_ms = ms_since(t0);
+
+    out.head = head_pose({m[kNoseTip], m[kChin], m[kRightEyeOuter], m[kLeftEyeOuter], m[kMouthRight], m[kMouthLeft]},
+                         image.cols, image.rows, s.fov);
+    return out;
+  }
+
+  [[nodiscard]] const std::array<RotatedSquare, 2>& eye_squares() const { return eye_squares_; }
+  [[nodiscard]] const std::optional<RotatedSquare>& last_region() const { return last_region_; }
+
+ private:
+  std::optional<Face> detect(const cv::Mat& image, double min_score) {
+    constexpr int kSize = 128;
+    const double scale = static_cast<double>(kSize) / std::max(image.cols, image.rows);
+    const cv::Size scaled(std::max(1, static_cast<int>(std::lround(image.cols * scale))),
+                          std::max(1, static_cast<int>(std::lround(image.rows * scale))));
+    cv::Mat input = cv::Mat::zeros(kSize, kSize, CV_8U);
+    cv::resize(image, input(cv::Rect({0, 0}, scaled)), scaled, 0, 0, cv::INTER_AREA);
+    const auto& r = detector_.run(input, 2.0F / 255.0F, -1.0F);
+    const float* reg = r[0].ptr<float>();
+    const float* scores = r[1].ptr<float>();
+    int best = 0;
+    for (int i = 1; i < static_cast<int>(anchors_.size()); ++i) {
+      if (scores[i] > scores[best]) best = i;
+    }
+    const double score = 1 / (1 + std::exp(-std::clamp(static_cast<double>(scores[best]), -100.0, 100.0)));
+    if (score < min_score) return std::nullopt;
+    const Point2 a = anchors_[static_cast<std::size_t>(best)];
+    const float* b = reg + static_cast<std::ptrdiff_t>(best) * 16;
+    auto point = [&](int k) {
+      return Point2{(b[4 + 2 * k] / kSize + a.x) * kSize / scale, (b[5 + 2 * k] / kSize + a.y) * kSize / scale};
+    };
+    Face f;
+    f.score = score;
+    f.center = {(b[0] / kSize + a.x) * kSize / scale, (b[1] / kSize + a.y) * kSize / scale};
+    f.size = std::max(b[2], b[3]) / scale;
+    f.eye_a = point(0);
+    f.eye_b = point(1);
+    return f;
+  }
+
+  bool find_mesh(const cv::Mat& image, const Settings& s, FaceFinding& out, bool& fresh) {
+    region_used_.reset();
+    for (int attempt = 0; attempt < 2; ++attempt) {
+      if (!region_) {
+        const double t0 = now();
+        const auto face = detect(image, s.min_score);
+        out.detect_ms = ms_since(t0);
+        if (!face) return false;
+        const double angle = std::atan2(face->eye_b.y - face->eye_a.y, face->eye_b.x - face->eye_a.x);
+        region_ = RotatedSquare{face->center.x, face->center.y, face->size * kFaceRegionScale, angle};
+        fresh = true;
+      }
+      const double t0 = now();
+      const int n = mesh_.size();
+      const cv::Mat input = cut_out(image, *region_, n);
+      const auto& r = mesh_.run(input, 1.0F / 255.0F, 0.0F);
+      out.mesh_ms += ms_since(t0);
+      const float* lm = r[0].ptr<float>();
+      const double score = r[1].ptr<float>()[0];
+      out.score = score;
+      region_used_ = region_;
+      if (score >= s.min_score && r[0].total() >= static_cast<std::size_t>(3 * kMeshPoints)) {
+        out.mesh.resize(kMeshPoints);
+        for (int i = 0; i < kMeshPoints; ++i) {
+          // Fractions of the input with 0 at the edge of the first pixel; here 0 is its center.
+          out.mesh[static_cast<std::size_t>(i)] = region_->to_image({lm[3 * i] * n - 0.5, lm[3 * i + 1] * n - 0.5}, n);
+        }
+        region_ = region_around(out.mesh);
+        return true;
+      }
+      region_.reset();  // lost the face: look for it again, once
+      if (fresh) return false;
+    }
+    return false;
+  }
+
+  static RotatedSquare region_around(const std::vector<Point2>& p) {
+    const Point2 a = p[kRightEyeOuter], b = p[kLeftEyeOuter];
+    const double angle = std::atan2(b.y - a.y, b.x - a.x);
+    const double c = std::cos(angle), s = std::sin(angle);
+    double u0 = 1e300, u1 = -1e300, v0 = 1e300, v1 = -1e300;
+    for (const auto& q : p) {
+      const double u = q.x * c + q.y * s, v = -q.x * s + q.y * c;
+      u0 = std::min(u0, u);
+      u1 = std::max(u1, u);
+      v0 = std::min(v0, v);
+      v1 = std::max(v1, v);
+    }
+    const double cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
+    return {cu * c - cv * s, cu * s + cv * c, std::max(u1 - u0, v1 - v0) * kFaceRegionScale, angle};
+  }
+
+  void find_iris(const cv::Mat& image, const RotatedSquare& square, bool mirror, const Settings& s, FaceFinding& out, int e) {
+    const cv::Mat input = cut_out(image, square, kIrisInput);
+    // The network was trained on left eyes: mirror right eyes.
+    const auto& r = iris_.run(input, 1.0F / 255.0F, 0.0F, mirror);
+    const float* contour = r[0].ptr<float>();
+    const float* iris = r[1].ptr<float>();
+    auto point = [&](const float* pts, int i) {
+      const double u = (mirror ? kIrisInput - pts[3 * i] : pts[3 * i]) - 0.5;
+      return square.to_image({u, pts[3 * i + 1] - 0.5}, kIrisInput);
+    };
+    const Point2 center = point(iris, 0);
+    double radius = 0;
+    for (int i = 1; i <= 4; ++i) {
+      const Point2 q = point(iris, i);
+      radius += std::hypot(q.x - center.x, q.y - center.y) / 4;
+    }
+
+    // The first 16 contour points outline the eye opening: a corner (0), the lower lid (1-7), the
+    // other corner (8), and the upper lid from near corner 0 toward corner 8 (9-15). Stored as a
+    // closed outline: 0 to 8 along the lower lid, then back along the upper lid (15 to 9).
+    auto& lids = out.eyelids[static_cast<std::size_t>(e)];
+    lids.count = kMaxEyelidPoints;
+    for (int i = 0; i < kMaxEyelidPoints; ++i) {
+      const Point2 q = point(contour, i <= 8 ? i : 24 - i);
+      lids.outline[static_cast<std::size_t>(2 * i)] = static_cast<float>(q.x);
+      lids.outline[static_cast<std::size_t>(2 * i + 1)] = static_cast<float>(q.y);
+    }
+    auto at = [&](int i) { return Point2{lids.outline[static_cast<std::size_t>(2 * i)], lids.outline[static_cast<std::size_t>(2 * i + 1)]}; };
+    const Point2 c0 = at(0), c8 = at(8), low = at(4), up = at(12);  // corners, middles of the lids
+    lids.width = std::hypot(c8.x - c0.x, c8.y - c0.y);
+    lids.opening = std::hypot(up.x - low.x, up.y - low.y);
+    const bool open = lids.width > 0 && lids.opening / lids.width >= s.blink_ratio;
+    lids.status = Status::Good;
+
+    auto& ir = out.iris[static_cast<std::size_t>(e)];
+    ir.cx = center.x;
+    ir.cy = center.y;
+    ir.radius = radius;
+    ir.status = open ? Status::Good : Status::Blink;
+  }
+
+  Network detector_;
+  Network mesh_;
+  Network iris_;
+  std::vector<Point2> anchors_;
+  std::optional<RotatedSquare> region_;       // where to look for the face in the next frame
+  std::optional<RotatedSquare> region_used_;  // where it was looked for in this one
+  std::optional<RotatedSquare> last_region_;
+  std::array<EyeSmoother, 2> eyes_;
+  std::array<RotatedSquare, 2> eye_squares_{};
+  std::uint64_t last_frame_ = 0;
+};
+
+// ---- FaceFinder (no tracker) ----
+
+std::string models_or_throw() {
+  std::string folder = find_face_models();
+  if (folder.empty()) {
+    throw std::runtime_error(
+        "the face tracking models (models/mediapipe/*.onnx) weren't found: set OPENIRIS_MODELS to the models folder");
+  }
+  return folder;
+}
+}  // namespace
+
+struct FaceFinder::Impl {
+  FaceEngine engine{models_or_throw()};
+  std::uint64_t calls = 0;
+};
+
+FaceFinder::FaceFinder() : impl_(std::make_unique<Impl>()) {}
+FaceFinder::~FaceFinder() = default;
+
+FaceFinding FaceFinder::find(const std::uint8_t* image, int width, int height, int stride, double fov_deg) {
+  const cv::Mat m(height, width, CV_8U, const_cast<std::uint8_t*>(image), static_cast<std::size_t>(stride));
+  FaceEngine::Settings s;
+  s.fov = fov_deg;
+  const auto n = impl_->calls++;
+  return impl_->engine.track(m, static_cast<double>(n) / 30.0, n, s);
+}
+
+// ---- The stage ----
+
+namespace {
+
+class FaceMediaPipeStage : public FrameSetStage {
+ public:
+  [[nodiscard]] std::string name() const override { return "face.mediapipe"; }
+
+  void declare_settings(Settings& s, const std::string& prefix) override {
+    min_score_ = Param<double>{s.declare_double(prefix + "min_score", 0.5, 0.05, 0.99, "",
+                                                "How sure the networks must be that they see a face.")};
+    fov_ = Param<double>{s.declare_double(prefix + "field_of_view", 65, 10, 170, "deg",
+                                          "The camera's horizontal field of view, for the head position. From the "
+                                          "camera's specifications; it changes the distances, little else.")};
+    blink_ = Param<double>{s.declare_double(prefix + "blink_ratio", 0.15, 0, 1, "",
+                                            "Below this eye opening (as a fraction of the eye's width), the eye is "
+                                            "taken as closed: a blink.")};
+    eye_pixels_ = Param<int>{s.declare_int(prefix + "eye_image_size", 128, 32, 512, "px",
+                                           "Size of the eye images shown. Only for display: the iris network always "
+                                           "works on 64 x 64.")};
+    smooth_ = Param<bool>{s.declare_bool(prefix + "smoothing", true,
+                                         "Smooth where the eye images are taken from, so they stay still. Doesn't "
+                                         "smooth the measures.")};
+  }
+
+  void reset() override {
+    if (engine_) engine_->reset();
+  }
+
+  void process(FrameSet& set, const SettingsSnapshot& settings, Sample& sample) override {
+    const double t0 = now();
+    // The camera that sees the face: the one the eyes are mapped to.
+    const int cam = set.eyes[0].camera >= 0 ? set.eyes[0].camera : set.eyes[1].camera;
+    if (cam < 0 || cam >= set.camera_count || !set.frame(cam)) return;
+    if (!engine_) engine_ = std::make_unique<FaceEngine>(models_or_throw());
+    const Frame& f = *set.frame(cam);
+    const cv::Mat image(f.height(), f.width(), CV_8U, const_cast<std::uint8_t*>(f.data()), static_cast<std::size_t>(f.stride()));
+    FaceEngine::Settings s;
+    s.min_score = settings.get(min_score_);
+    s.fov = settings.get(fov_);
+    s.blink_ratio = settings.get(blink_);
+    s.smooth = settings.get(smooth_);
+    const FaceFinding found = engine_->track(image, f.info().hw_timestamp, f.info().frame_number, s);
+
+    // Results in full-sensor coordinates: the frame's ROI offset.
+    const double ox = f.info().roi.x, oy = f.info().roi.y;
+    auto& face = sample.face;
+    face.camera = cam;
+    face.score = found.score;
+    if (const auto& r = engine_->last_region()) {
+      face.region_cx = r->cx + ox;
+      face.region_cy = r->cy + oy;
+      face.region_size = r->size;
+      face.region_angle = r->angle;
+    }
+    if (!found.found) {
+      face.status = Status::NoFace;
+      sample.head.status = Status::NoFace;
+      for (auto& e : sample.eyes) {
+        e.pupil.status = Status::NoFace;
+        e.iris.status = Status::NoFace;
+      }
+      face.process_ms = ms_since(t0);
+      return;
+    }
+    face.status = Status::Good;
+    face.count = static_cast<int>(kFaceOval.size());
+    for (std::size_t i = 0; i < kFaceOval.size(); ++i) {
+      const Point2 q = found.mesh[static_cast<std::size_t>(kFaceOval[i])];
+      face.outline[2 * i] = static_cast<float>(q.x + ox);
+      face.outline[2 * i + 1] = static_cast<float>(q.y + oy);
+    }
+    sample.head = found.head;
+
+    const int pixels = settings.get(eye_pixels_);
+    for (int e = 0; e < 2; ++e) {
+      const auto ei = static_cast<std::size_t>(e);
+      const RotatedSquare sq = engine_->eye_squares()[ei];
+      auto& r = sample.eyes[ei];
+      r.view = {true, sq.cx + ox, sq.cy + oy, sq.size, sq.angle, pixels};
+      r.iris = found.iris[ei];
+      r.iris.cx += ox;
+      r.iris.cy += oy;
+      r.eyelids = found.eyelids[ei];
+      for (int i = 0; i < r.eyelids.count; ++i) {
+        r.eyelids.outline[static_cast<std::size_t>(2 * i)] += static_cast<float>(ox);
+        r.eyelids.outline[static_cast<std::size_t>(2 * i + 1)] += static_cast<float>(oy);
+      }
+      // The iris stands in for the pupil, which visible light rarely shows.
+      auto& p = r.pupil;
+      p.status = r.iris.status;
+      p.quality = found.score;
+      p.cx = r.iris.cx;
+      p.cy = r.iris.cy;
+      p.diameter = 2 * r.iris.radius;
+      p.area = kPi * r.iris.radius * r.iris.radius;
+      // The eye pipelines look at the eye's square.
+      Rect box = sq.bounding_box();
+      box.x += static_cast<int>(ox);
+      box.y += static_cast<int>(oy);
+      set.eyes[ei].camera = cam;
+      set.eyes[ei].region = box;
+    }
+    face.process_ms = ms_since(t0);
+  }
+
+ private:
+  std::unique_ptr<FaceEngine> engine_;
+  Param<double> min_score_, fov_, blink_;
+  Param<int> eye_pixels_;
+  Param<bool> smooth_;
+};
+
+}  // namespace
+
+void register_face_stages() {
+  FrameSetStageRegistry::instance().add({"face.mediapipe",
+                                         "Face, eyes, irises and head pose from a camera that sees the face "
+                                         "(MediaPipe's networks). The iris stands in for the pupil.",
+                                         [] { return std::make_unique<FaceMediaPipeStage>(); }});
+}
+
+#else  // no OpenCV dnn
+
+bool face_tracking_supported() { return false; }
+HeadMeasure head_pose(const PosePoints&, int, int, double) {
+  HeadMeasure h;
+  h.status = Status::Failed;
+  return h;
+}
+std::string find_face_models() { return {}; }
+struct FaceFinder::Impl {};
+FaceFinder::FaceFinder() {
+  throw std::runtime_error("this build of OpenIris 2 can't track faces (it needs OpenCV with dnn and calib3d)");
+}
+FaceFinder::~FaceFinder() = default;
+FaceFinding FaceFinder::find(const std::uint8_t*, int, int, int, double) { return {}; }
+void register_face_stages() {}
+
+#endif
+
+}  // namespace oi

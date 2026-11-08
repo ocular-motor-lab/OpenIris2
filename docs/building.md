@@ -8,7 +8,8 @@ downloaded by CMake the first time you configure; they're listed with their hash
 To build without internet (or when GitHub's downloads are failing), fetch the archives once with
 `scripts/fetch-deps.sh`: it saves them to `.deps-cache`, which CMake then uses.
 
-OpenCV is optional: with it, OpenIris 2 can play video files. Without it, everything else works.
+OpenCV is optional: with it, OpenIris 2 can play video files and use webcams; with its `dnn` and
+`calib3d` modules too, it tracks faces (the Webcam profile). Without it, everything else works.
 
 ## macOS
 
@@ -85,14 +86,16 @@ OI_TEST_TIME_SCALE=15 ctest --test-dir build-tsan --output-on-failure
 
 ## A minimal OpenCV from source
 
-Only the modules OpenIris 2 uses, about 170 MB of build:
+Only the modules OpenIris 2 uses. `dnn` and `calib3d` (and the modules they need) are for face
+tracking with a webcam; leave them out of `BUILD_LIST` for video files only.
 
 ```bash
 git clone --depth 1 --branch 4.10.0 https://github.com/opencv/opencv.git
 cmake -S opencv -B opencv-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX=$HOME/.local/opencv -DBUILD_LIST=core,imgproc,imgcodecs,videoio \
+  -DCMAKE_INSTALL_PREFIX=$HOME/.local/opencv \
+  -DBUILD_LIST=core,imgproc,imgcodecs,videoio,dnn,calib3d,features2d,flann \
   -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF \
-  -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_PROTOBUF=OFF
+  -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_PROTOBUF=ON -DBUILD_PROTOBUF=ON -DOPENCV_DNN_OPENCL=OFF
 cmake --build opencv-build && cmake --install opencv-build
 cmake -S . -B build -DOpenCV_DIR=$HOME/.local/opencv/lib/cmake/opencv4
 ```

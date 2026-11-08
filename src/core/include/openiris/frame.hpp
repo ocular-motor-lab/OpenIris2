@@ -17,7 +17,7 @@ namespace oi {
 
 /// What a frame shows (spec 8). Frames of any role can be recorded; they're processed only if the
 /// profile assigns them a pipeline.
-enum class FrameRole : std::uint8_t { Eye, Scene, Retina, Other };
+enum class FrameRole : std::uint8_t { Eye, Scene, Retina, Other, Face };
 
 const char* to_string(FrameRole role);
 

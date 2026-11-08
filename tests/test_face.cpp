@@ -1,0 +1,247 @@
+// Face tracking (webcams): the geometry, the head pose, frame-set stages in the engine, and the
+// MediaPipe networks on a real face when one is available.
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <thread>
+
+#include "openiris/clock.hpp"
+#include "openiris/face.hpp"
+#include "openiris/pipeline.hpp"
+#include "openiris/profiles.hpp"
+#include "openiris/tracker.hpp"
+#include "openiris/video_source.hpp"
+
+using namespace oi;
+using Catch::Approx;
+namespace fs = std::filesystem;
+
+TEST_CASE("a rotated square maps its resampled pixels onto the image") {
+  const RotatedSquare level{100, 50, 64, 0};
+  // The middle of a 64-pixel image (31.5, 31.5) is the square's center.
+  auto c = level.to_image({31.5, 31.5}, 64);
+  REQUIRE(c.x == Approx(100));
+  REQUIRE(c.y == Approx(50));
+  // One resampled pixel is size / pixels image pixels.
+  auto p = level.to_image({0, 0}, 32);
+  REQUIRE(p.x == Approx(100 - 2 * 15.5));
+  REQUIRE(p.y == Approx(50 - 2 * 15.5));
+  REQUIRE(level.bounding_box() == Rect{68, 18, 64, 64});
+
+  // Turned a quarter: +u in the resampled image goes down (+y) in the image.
+  const RotatedSquare turned{100, 50, 64, 3.14159265358979 / 2};
+  auto a = turned.to_image({31.5, 31.5}, 64);
+  auto b = turned.to_image({41.5, 31.5}, 64);
+  REQUIRE(b.x - a.x == Approx(0).margin(1e-9));
+  REQUIRE(b.y - a.y == Approx(10));
+  // At 45 degrees the bounding box is √2 times larger.
+  const Rect box = RotatedSquare{0, 0, 100, 3.14159265358979 / 4}.bounding_box();
+  REQUIRE(box.width == 142);
+}
+
+TEST_CASE("the One Euro filter removes jitter but follows movements") {
+  OneEuroFilter f(1.0, 0.5);
+  f.reset(10, 0);
+  // A still signal with jitter: the output varies much less than the input.
+  double lo = 1e9, hi = -1e9;
+  for (int i = 1; i < 300; ++i) {
+    const double v = f.filter(10 + (i % 2 ? 1 : -1), i / 30.0);
+    if (i > 30) {
+      lo = std::min(lo, v);
+      hi = std::max(hi, v);
+    }
+  }
+  REQUIRE(hi - lo < 0.5);
+  // A step: it gets there within a fraction of a second.
+  double v = 0;
+  for (int i = 300; i < 315; ++i) v = f.filter(50, i / 30.0);
+  REQUIRE(v == Approx(50).margin(1));
+}
+
+TEST_CASE("head pose: the generic face projected at a known pose comes back") {
+  if (!face_tracking_supported()) SKIP("this build has no face tracking (OpenCV without dnn/calib3d)");
+  const int w = 1280, h = 720;
+  const double fov = 65;
+  for (const auto& truth : {HeadMeasure{Status::Good, 0, 0, 0, 0, 0, 600},
+                            HeadMeasure{Status::Good, 20, 0, 0, 30, -20, 550},
+                            HeadMeasure{Status::Good, -15, 10, 5, -50, 40, 700},
+                            HeadMeasure{Status::Good, 5, -12, -8, 0, 0, 450}}) {
+    INFO("yaw " << truth.yaw << " pitch " << truth.pitch << " roll " << truth.roll);
+    const HeadMeasure m = head_pose(project_head(truth, w, h, fov), w, h, fov);
+    REQUIRE(m.good());
+    REQUIRE(m.yaw == Approx(truth.yaw).margin(0.1));
+    REQUIRE(m.pitch == Approx(truth.pitch).margin(0.1));
+    REQUIRE(m.roll == Approx(truth.roll).margin(0.1));
+    REQUIRE(m.x == Approx(truth.x).margin(0.5));
+    REQUIRE(m.y == Approx(truth.y).margin(0.5));
+    REQUIRE(m.z == Approx(truth.z).margin(0.5));
+  }
+  // Signs. Turning toward the subject's right: the right side of the face turns away, so in the
+  // image (the camera faces the subject: their right is on the left) the right eye's outer corner
+  // comes closer to the nose. Chin up: the nose tip rises toward the eyes.
+  const auto ahead = project_head({Status::Good, 0, 0, 0, 0, 0, 600}, w, h, fov);
+  const auto right = project_head({Status::Good, 20, 0, 0, 0, 0, 600}, w, h, fov);
+  REQUIRE(ahead[2].x < ahead[0].x);
+  REQUIRE(right[0].x - right[2].x < ahead[0].x - ahead[2].x);
+  const auto up = project_head({Status::Good, 0, 15, 0, 0, 0, 600}, w, h, fov);
+  REQUIRE(up[0].y - up[2].y < ahead[0].y - ahead[2].y);
+
+}
+
+namespace {
+
+// A frame-set stage for tests: says where the eyes are, measures a head and part of each eye.
+class MoveEyesStage : public FrameSetStage {
+ public:
+  [[nodiscard]] std::string name() const override { return "test.move_eyes"; }
+  void reset() override { ++resets; }
+  void process(FrameSet& set, const SettingsSnapshot&, Sample& s) override {
+    set.eyes[0].region = Rect{8, 8, 120, 100};
+    s.head.status = Status::Good;
+    s.head.yaw = 12;
+    s.eyes[0].iris.status = Status::Good;
+    s.eyes[0].iris.cx = 5;
+    s.eyes[1].iris.status = Status::Good;
+    s.eyes[1].iris.cx = 7;
+  }
+  static inline int resets = 0;
+};
+
+bool wait_for(const std::function<bool()>& done, double seconds) {
+  const double end = now() + seconds;
+  while (now() < end) {
+    if (done()) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return done();
+}
+
+}  // namespace
+
+TEST_CASE("frame-set stages run before the eyes, can move them, and their measures are kept") {
+  FrameSetStageRegistry::instance().add({"test.move_eyes", "test", [] { return std::make_unique<MoveEyesStage>(); }});
+  Tracker t;
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.frameset", {{"stages", {"no.such"}}}), CommandError);
+  t.commands().invoke("pipeline.frameset", {{"stages", {"test.move_eyes"}}});
+  REQUIRE(t.pipeline_config()["frameset"] == Json{"test.move_eyes"});
+  REQUIRE(t.commands().invoke("pipeline.list")["available"].contains("frameset"));
+  REQUIRE_THROWS_AS(t.set_pipeline_stage("frameset", "test.move_eyes"), CommandError);
+
+  const int resets = MoveEyesStage::resets;
+  t.settings().set("source.synthetic.frame_rate", 200.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(MoveEyesStage::resets > resets);
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.frameset", {{"stages", Json::array()}}), CommandError);
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 10));
+  const auto s = t.latest_sample();
+  t.commands().invoke("tracking.stop");
+  REQUIRE(s);
+  REQUIRE(s->head.good());
+  REQUIRE(s->head.yaw == 12);
+  REQUIRE(s->eye(Eye::Left).region == Rect{8, 8, 120, 100});
+  REQUIRE(s->eye(Eye::Left).iris.cx == 5);   // the left eye's pipeline (this thread) kept it
+  REQUIRE(s->eye(Eye::Right).iris.cx == 7);  // and the right eye's (the helper thread)
+  REQUIRE(s->eye(Eye::Right).pupil.good());  // the eye pipelines still ran
+  REQUIRE(s->eye(Eye::Right).region.width > 0);
+
+  t.commands().invoke("pipeline.frameset", {{"stages", Json::array()}});
+  REQUIRE_FALSE(t.pipeline_config().contains("frameset"));
+}
+
+TEST_CASE("a profile's frame-set stages are a list of names") {
+  Json p = {{"openiris2_profile", 1}, {"name", "x"}, {"pipeline", {{"frameset", {"face.mediapipe"}}}}};
+  REQUIRE(validate_profile(p).empty());
+  p["pipeline"]["frameset"] = "face.mediapipe";
+  REQUIRE_FALSE(validate_profile(p).empty());
+  p["pipeline"] = {{"pupil", Json::array()}};
+  REQUIRE_FALSE(validate_profile(p).empty());
+}
+
+TEST_CASE("a camera that sees the face tracks both eyes in the whole image") {
+  Tracker t;
+  REQUIRE(t.settings().set("cameras.0.sees", std::string("face")).empty());
+  REQUIRE(t.settings().set("cameras.1.sees", std::string("nothing")).empty());
+  const auto m = t.eye_mapping();
+  REQUIRE(m[0].camera == 0);
+  REQUIRE(m[1].camera == 0);
+  REQUIRE(m[0].region.empty());  // a face stage finds the eyes in every frame
+  REQUIRE(m[1].region.empty());
+}
+
+namespace {
+// A photo of a face: OPENIRIS_FACE_IMAGE, or the webcam screenshot of the OpenIris user manual
+// (its face window), on the developer's machine.
+GrayImage face_image() {
+  if (const char* env = std::getenv("OPENIRIS_FACE_IMAGE")) return read_gray_image(env);
+  const char* home = std::getenv("HOME");
+  if (!home) return {};
+  const fs::path shot = fs::path(home) / "Documents/GitHub/OpenIris/docs/images/user-manual/webcam-tracking.jpg";
+  GrayImage full = read_gray_image(shot.string());
+  if (full.empty() || full.width < 1397 || full.height < 956) return {};
+  GrayImage face;  // the "Webcam face" window
+  face.width = 640;
+  face.height = 360;
+  face.pixels.resize(640 * 360);
+  for (int y = 0; y < 360; ++y) {
+    std::copy_n(full.pixels.begin() + (596 + y) * full.width + 757, 640, face.pixels.begin() + y * 640);
+  }
+  return face;
+}
+}  // namespace
+
+TEST_CASE("MediaPipe networks find the face, eyes, irises and head in a photo") {
+  if (!face_tracking_supported()) SKIP("this build has no face tracking (OpenCV without dnn/calib3d)");
+  if (find_face_models().empty()) SKIP("face tracking models not found");
+  const GrayImage img = face_image();
+  if (img.empty()) SKIP("no face photo (set OPENIRIS_FACE_IMAGE)");
+  FaceFinder finder;
+  FaceFinding r;
+  double mesh = 0, iris = 0, detect = 0;
+  constexpr int kRuns = 10;
+  for (int i = 0; i < kRuns; ++i) {
+    r = finder.find(img.pixels.data(), img.width, img.height, img.width);
+    REQUIRE(r.found);
+    if (i == 0) detect = r.detect_ms;
+    if (i > 0) {
+      mesh += r.mesh_ms / (kRuns - 1);
+      iris += r.iris_ms / (kRuns - 1);
+    }
+  }
+  std::fprintf(stderr, "[face timing] %dx%d: detector %.1f ms (first frame), mesh %.1f ms, irises %.1f ms\n",
+               img.width, img.height, detect, mesh, iris);
+  REQUIRE(r.score > 0.9);
+  REQUIRE(r.mesh.size() == 468);
+  // The subject's left eye is on the right of the image, the right eye on the left.
+  const auto& left = r.iris[0];
+  const auto& right = r.iris[1];
+  REQUIRE(left.good());
+  REQUIRE(right.good());
+  REQUIRE(left.cx > right.cx);
+  REQUIRE(std::abs(left.cy - right.cy) < 10);
+  REQUIRE(left.radius > 2);
+  REQUIRE(left.radius < 15);
+  for (const auto& lids : r.eyelids) {
+    REQUIRE(lids.count == kMaxEyelidPoints);
+    REQUIRE(lids.opening / lids.width > 0.15);  // open eyes
+    REQUIRE(lids.opening / lids.width < 0.6);
+  }
+  // The iris is inside the eye opening.
+  const auto& l = r.eyelids[0];
+  REQUIRE(left.cx > std::min(l.outline[0], l.outline[16]));
+  REQUIRE(left.cx < std::max(l.outline[0], l.outline[16]));
+  REQUIRE(r.head.good());
+  REQUIRE(std::abs(r.head.yaw) < 35);
+  REQUIRE(std::abs(r.head.roll) < 15);
+  REQUIRE(r.head.z > 250);
+  REQUIRE(r.head.z < 1200);
+
+  // A blank image has no face.
+  const std::vector<std::uint8_t> blank(640 * 360, 128);
+  FaceFinder other;
+  REQUIRE_FALSE(other.find(blank.data(), 640, 360, 640).found);
+}

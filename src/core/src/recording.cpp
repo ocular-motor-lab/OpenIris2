@@ -198,6 +198,22 @@ void append_number(std::string& out, double v, int decimals) {
   out += buf;
 }
 
+// The y of a lid at the pupil's column, from the eyelid outline (0 to 8 along the lower lid, then
+// back along the upper lid); NaN if the column isn't within the eye.
+double lid_at(const EyeResult& r, bool upper) {
+  const auto& l = r.eyelids;
+  const double x = std::isnan(r.pupil.cx) ? r.iris.cx : r.pupil.cx;
+  if (l.count != kMaxEyelidPoints || std::isnan(x)) return kNaN;
+  auto px = [&](int i) { return static_cast<double>(l.outline[static_cast<std::size_t>(2 * (i % l.count))]); };
+  auto py = [&](int i) { return static_cast<double>(l.outline[static_cast<std::size_t>(2 * (i % l.count) + 1)]); };
+  const int first = upper ? 8 : 0;
+  for (int i = first; i < first + 8; ++i) {
+    const double x0 = px(i), x1 = px(i + 1);
+    if ((x - x0) * (x - x1) <= 0 && x0 != x1) return py(i) + (py(i + 1) - py(i)) * (x - x0) / (x1 - x0);
+  }
+  return kNaN;
+}
+
 const std::vector<ColumnDef>& column_defs() {
   static const std::vector<ColumnDef> defs = [] {
     std::vector<ColumnDef> d;
@@ -257,13 +273,17 @@ const std::vector<ColumnDef>& column_defs() {
           return p ? p->size : kNaN;
         });
       }
+      eyenum("iris_x", "px", "Iris center x.", 4, [](const EyeResult& r) { return r.iris.cx; });
+      eyenum("iris_y", "px", "Iris center y.", 4, [](const EyeResult& r) { return r.iris.cy; });
+      eyenum("iris_radius", "px", "Iris radius.", 4, [](const EyeResult& r) { return r.iris.radius; });
+      eyenum("eyelid_upper", "px", "Upper lid y at the pupil's column.", 4,
+             [](const EyeResult& r) { return lid_at(r, true); });
+      eyenum("eyelid_lower", "px", "Lower lid y at the pupil's column.", 4,
+             [](const EyeResult& r) { return lid_at(r, false); });
+      eyenum("eye_opening", "px", "Eye opening: between the lids at the middle of the eye.", 4,
+             [](const EyeResult& r) { return r.eyelids.opening; });
       // Measured from v3 on: present now as NaN, so files keep the same columns (spec 15.3).
       const auto nan = [](const EyeResult&) { return kNaN; };
-      eyenum("iris_x", "px", "Iris center x (v3).", 4, nan);
-      eyenum("iris_y", "px", "Iris center y (v3).", 4, nan);
-      eyenum("eyelid_upper", "px", "Upper lid y at the pupil's column (v3).", 4, nan);
-      eyenum("eyelid_lower", "px", "Lower lid y at the pupil's column (v3).", 4, nan);
-      eyenum("eye_opening", "px", "Eye opening (v3).", 4, nan);
       eyenum("torsion_raw", "deg", "Iris rotation vs. reference, image coordinates, clockwise as displayed (v3).", 4, nan);
       eyenum("q_w", "", "Eye orientation quaternion w, head frame (v3).", 6, nan);
       eyenum("q_x", "", "Quaternion x (v3).", 6, nan);
@@ -278,6 +298,16 @@ const std::vector<ColumnDef>& column_defs() {
       eyenum("screen_x", "mm", "Gaze on the screen x, from center, right positive (v3).", 3, nan);
       eyenum("screen_y", "mm", "Gaze on the screen y, from center, up positive (v3).", 3, nan);
     }
+    // Head pose, from a camera that sees the face (spec 10.6); NaN otherwise.
+    d.push_back({{"head_status", "", "Head pose status: good, no_face, not_measured…"},
+                 [](const Sample& s, std::string& out) { out += to_string(s.head.status); }});
+    num("head_yaw", "deg", "Head yaw vs. facing the camera, positive toward the subject's right.", 3,
+        [](const Sample& s) { return s.head.yaw; });
+    num("head_pitch", "deg", "Head pitch, positive chin up.", 3, [](const Sample& s) { return s.head.pitch; });
+    num("head_roll", "deg", "Head roll, positive right ear down.", 3, [](const Sample& s) { return s.head.roll; });
+    num("head_x", "mm", "Nose tip from the camera, toward the subject's right.", 1, [](const Sample& s) { return s.head.x; });
+    num("head_y", "mm", "Nose tip from the camera, up.", 1, [](const Sample& s) { return s.head.y; });
+    num("head_z", "mm", "Nose tip's distance from the camera.", 1, [](const Sample& s) { return s.head.z; });
     return d;
   }();
   return defs;

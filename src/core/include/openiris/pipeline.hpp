@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "openiris/measures.hpp"
+#include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
 
 namespace oi {
@@ -91,5 +92,43 @@ class Pipeline {
 
 /// Settings prefix of a slot: "pipeline.pupil_approx.", "pipeline.pupil."…
 std::string slot_prefix(Slot slot);
+
+/// A stage that sees the whole frame set, once per set, before the eye pipelines (PLUGINS-SPEC
+/// 4.2): face detection, head pose, finding the eyes in a wide image. Frame-set stages run in the
+/// order the profile lists them. One instance per run, so it may keep state across frames.
+class FrameSetStage {
+ public:
+  virtual ~FrameSetStage() = default;
+  [[nodiscard]] virtual std::string name() const = 0;
+  /// Declares settings under `prefix` ("pipeline.<name>.").
+  virtual void declare_settings(Settings& settings, const std::string& prefix) {}
+  /// Called when tracking starts: forget what earlier frames showed.
+  virtual void reset() {}
+  /// May move the eyes (set.eyes: which camera and region each eye pipeline looks at), and fill
+  /// the sample: head and face, and eye measures that the eye pipelines then add to.
+  virtual void process(FrameSet& set, const SettingsSnapshot& settings, Sample& sample) = 0;
+};
+
+using FrameSetStagePtr = std::unique_ptr<FrameSetStage>;
+
+struct FrameSetStageInfo {
+  std::string name;  ///< e.g. "face.mediapipe"
+  std::string description;
+  std::function<FrameSetStagePtr()> create;
+};
+
+class FrameSetStageRegistry {
+ public:
+  static FrameSetStageRegistry& instance();
+  void add(FrameSetStageInfo info);
+  [[nodiscard]] const std::vector<FrameSetStageInfo>& stages() const { return stages_; }
+  [[nodiscard]] FrameSetStagePtr create(const std::string& name) const;  ///< nullptr if unknown.
+
+ private:
+  std::vector<FrameSetStageInfo> stages_;
+};
+
+/// Registers the face stages, when this build has them (OpenCV with its DNN module).
+void register_face_stages();
 
 }  // namespace oi

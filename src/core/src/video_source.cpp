@@ -14,6 +14,7 @@
 #include <thread>
 
 #include <opencv2/imgproc.hpp>
+#include <opencv2/imgcodecs.hpp>
 #include <opencv2/videoio.hpp>
 
 #include "openiris/clock.hpp"
@@ -331,10 +332,23 @@ class SampleLoopSource : public FrameSource {
 class WebcamSource : public FrameSource {
  public:
   WebcamSource(int index, int width, int height, double fps) : index_(index) {
+#if defined(__APPLE__)
+    // macOS's own camera API (OpenCV would also try depth-camera drivers first).
+    const bool opened = capture_.open(index, cv::CAP_AVFOUNDATION);
+    if (!opened) {
+      throw std::runtime_error("can't open camera " + std::to_string(index) +
+                               ". If macOS asked for camera access, allow it and try again; otherwise check System "
+                               "Settings > Privacy & Security > Camera for the app running OpenIris 2.");
+    }
+#else
     if (!capture_.open(index)) throw std::runtime_error("can't open camera " + std::to_string(index));
-    if (width > 0) capture_.set(cv::CAP_PROP_FRAME_WIDTH, width);
-    if (height > 0) capture_.set(cv::CAP_PROP_FRAME_HEIGHT, height);
-    if (fps > 0) capture_.set(cv::CAP_PROP_FPS, fps);
+#endif
+    // Many webcams give their larger sizes at full rate only compressed (MJPG): ask for it. Those
+    // that can't ignore it.
+    capture_.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
+    capture_.set(cv::CAP_PROP_FRAME_WIDTH, width > 0 ? width : 1280);
+    capture_.set(cv::CAP_PROP_FRAME_HEIGHT, height > 0 ? height : 720);
+    capture_.set(cv::CAP_PROP_FPS, fps > 0 ? fps : 30);
     width_ = static_cast<int>(capture_.get(cv::CAP_PROP_FRAME_WIDTH));
     height_ = static_cast<int>(capture_.get(cv::CAP_PROP_FRAME_HEIGHT));
     rate_ = capture_.get(cv::CAP_PROP_FPS);
@@ -342,9 +356,10 @@ class WebcamSource : public FrameSource {
   }
   [[nodiscard]] std::string name() const override { return "webcam"; }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
-    return {{"camera " + std::to_string(index_), FrameRole::Eye, width_, height_, rate_}};
+    return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_}};
   }
-  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}}, EyeRegion{}}; }
+  // A webcam films the face: both eyes, found in every frame by a face stage (face.mediapipe).
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}}, EyeRegion{0, {}}}; }
   void start(Pacing pacing) override {
     FrameSource::start(pacing);
     stopping_ = false;
@@ -366,7 +381,7 @@ class WebcamSource : public FrameSource {
     for (int y = 0; y < gray_.rows; ++y) std::memcpy(frame.mutable_row(y), gray_.ptr(y), static_cast<std::size_t>(gray_.cols));
     auto& info = frame.mutable_info();
     info.camera = 0;
-    info.role = FrameRole::Eye;
+    info.role = FrameRole::Face;
     info.frame_number = n_++;
     info.hw_timestamp = arrival;  // no hardware clock: the arrival time stands in
     info.host_timestamp = arrival;
@@ -389,6 +404,17 @@ class WebcamSource : public FrameSource {
 
 bool video_files_supported() { return true; }
 
+GrayImage read_gray_image(const std::string& path) {
+  GrayImage out;
+  const cv::Mat m = cv::imread(path, cv::IMREAD_GRAYSCALE);
+  if (m.empty()) return out;
+  out.width = m.cols;
+  out.height = m.rows;
+  out.pixels.resize(static_cast<std::size_t>(m.cols) * static_cast<std::size_t>(m.rows));
+  for (int y = 0; y < m.rows; ++y) std::memcpy(out.pixels.data() + static_cast<std::size_t>(y) * m.cols, m.ptr(y), static_cast<std::size_t>(m.cols));
+  return out;
+}
+
 FrameSourcePtr make_webcam_source(int index, int width, int height, double fps) {
   return std::make_unique<WebcamSource>(index, width, height, fps);
 }
@@ -408,6 +434,8 @@ FrameSourcePtr make_sample_loop_source(const std::vector<std::string>& files, do
 namespace oi {
 
 bool video_files_supported() { return false; }
+
+GrayImage read_gray_image(const std::string&) { return {}; }
 
 FrameSourcePtr make_video_source(const std::vector<std::string>&, bool) {
   throw std::runtime_error("this build of OpenIris 2 can't read video files (built without OpenCV)");

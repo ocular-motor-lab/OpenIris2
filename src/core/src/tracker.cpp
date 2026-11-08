@@ -133,7 +133,44 @@ Tracker::~Tracker() {
   }
 }
 
+namespace {
+// Frame-set stages are listed in the pipeline configuration under this key, in order.
+constexpr const char* kFrameSetKey = "frameset";
+std::string frameset_hint() {
+  if (!FrameSetStageRegistry::instance().stages().empty()) return {};
+  return " (this build has no face stages: they need OpenCV with its dnn and calib3d modules)";
+}
+}  // namespace
+
+void Tracker::set_frameset_stages(const std::vector<std::string>& names) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  const State s = states_.state();
+  if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the pipeline");
+  for (const auto& n : names) {
+    if (!FrameSetStageRegistry::instance().create(n)) throw CommandError("unknown frame-set stage \"" + n + "\"" + frameset_hint());
+  }
+  Json old;
+  {
+    std::lock_guard lock(profile_mutex_);
+    old = pipeline_config_;
+    if (names.empty()) {
+      pipeline_config_.erase(kFrameSetKey);
+    } else {
+      pipeline_config_[kFrameSetKey] = names;
+    }
+  }
+  try {
+    build_pipelines();
+  } catch (...) {
+    std::lock_guard lock(profile_mutex_);
+    pipeline_config_ = old;
+    throw;
+  }
+  add_event("core", "pipeline: frameset = " + Json(names).dump());
+}
+
 void Tracker::set_pipeline_stage(const std::string& slot, const std::string& stage) {
+  if (slot == kFrameSetKey) throw CommandError("use pipeline.frameset to choose frame-set stages");
   std::lock_guard lifecycle(lifecycle_mutex_);
   const State s = states_.state();
   if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the pipeline");
@@ -170,9 +207,21 @@ void Tracker::build_pipelines() {
     std::lock_guard lock(profile_mutex_);
     config = pipeline_config_;
   }
+  std::vector<FrameSetStagePtr> set_stages;
+  if (config.contains(kFrameSetKey)) {
+    for (const auto& n : config[kFrameSetKey]) {
+      auto stage = FrameSetStageRegistry::instance().create(n.get<std::string>());
+      if (!stage) throw CommandError("unknown frame-set stage \"" + n.get<std::string>() + "\"" + frameset_hint());
+      stage->declare_settings(settings_, "pipeline." + stage->name() + ".");
+      stage->reset();
+      set_stages.push_back(std::move(stage));
+    }
+  }
+  frameset_stages_ = std::move(set_stages);
   for (Eye e : kEyes) {
     auto p = std::make_unique<Pipeline>(e);
     for (const auto& [slot, stage_name] : config.items()) {
+      if (slot == kFrameSetKey) continue;
       auto stage = StageRegistry::instance().create(stage_name.get<std::string>());
       if (!stage) throw CommandError("unknown pipeline stage \"" + stage_name.get<std::string>() + "\"");
       if (slot != to_string(stage->slot()) && stage->slot() != Slot::Extras) {
@@ -211,12 +260,21 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
   const auto cams = source_->cameras();
   const auto from_source = source_->eye_mapping();
   // Which camera shows each eye: from what each camera sees (the first camera wins if two say so).
+  // A camera that sees the face shows both eyes; a frame-set stage (face detection) finds where.
   std::array<EyeRegion, kEyeCount> m{};
+  std::array<bool, kEyeCount> face{};
   for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
     const int i = settings_.index_of("cameras." + std::to_string(c) + ".sees");
     const std::string sees = i < 0 ? default_camera_view(c) : std::get<std::string>(snap->value(i));
-    if ((sees == "left eye" || sees == "both eyes") && m[0].camera < 0) m[0].camera = c;
-    if ((sees == "right eye" || sees == "both eyes") && m[1].camera < 0) m[1].camera = c;
+    const bool both = sees == "both eyes" || sees == "face";
+    if ((sees == "left eye" || both) && m[0].camera < 0) {
+      m[0].camera = c;
+      face[0] = sees == "face";
+    }
+    if ((sees == "right eye" || both) && m[1].camera < 0) {
+      m[1].camera = c;
+      face[1] = sees == "face";
+    }
   }
   // Where in the image: the region set, else the source's, else half the image when the camera
   // shows both eyes (it faces the subject: the subject's right eye is on the left), else all of it.
@@ -228,6 +286,8 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
     const auto& src = from_source[static_cast<std::size_t>(index(e))];
     if (set.width > 0 && set.height > 0) {
       r.region = set;
+    } else if (face[static_cast<std::size_t>(index(e))]) {
+      r.region = {};  // the whole image, until a frame-set stage finds the eye
     } else if (src.camera == r.camera &&
                (m[0].camera != m[1].camera || from_source[0].camera == from_source[1].camera)) {
       // The source's region, when its layout matches (a recording's regions, for example).
@@ -244,6 +304,8 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
 std::string Tracker::default_camera_view(int camera) const { return camera_view_of(*source_, camera); }
 
 std::string camera_view_of(const FrameSource& source, int camera) {
+  const auto cams0 = source.cameras();
+  if (camera < static_cast<int>(cams0.size()) && cams0[static_cast<std::size_t>(camera)].role == FrameRole::Face) return "face";
   const auto m = source.eye_mapping();
   const bool left = m[0].camera == camera;
   const bool right = m[1].camera == camera;
@@ -264,7 +326,7 @@ std::mutex& views_mutex() {
   return m;
 }
 std::vector<std::string>& views_list() {
-  static std::vector<std::string> v{"left eye", "right eye", "both eyes", "scene", "retina", "nothing"};
+  static std::vector<std::string> v{"left eye", "right eye", "both eyes", "face", "scene", "retina", "nothing"};
   return v;
 }
 }  // namespace
@@ -736,8 +798,9 @@ void Tracker::pairing_loop() {
 }
 
 void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, EyeResult& r) {
-  r = EyeResult{};
+  // `r` may already hold measures from the frame-set stages (a webcam's iris): keep them.
   r.eye = eye;
+  r.tracked = false;
   const EyeRegion& reg = set.eye(eye);
   if (!reg.tracked() || reg.camera >= set.camera_count) return;
   const FrameRef& f = set.frame(reg.camera);
@@ -746,6 +809,7 @@ void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& 
   r.camera = reg.camera;
   r.frame_number = f->info().frame_number;
   r.hw_timestamp = f->info().hw_timestamp;
+  r.region = reg.region.empty() ? f->info().roi : reg.region;
   EyeImage image{f.get(), eye, reg.region};
   pipelines_[static_cast<std::size_t>(index(eye))]->process(image, s, r);
 }
@@ -801,11 +865,16 @@ void Tracker::live_loop() {
         s.source_position = set->frames[0]->info().source_position;
       }
 
+      for (int e = 0; e < kEyeCount; ++e) s.eyes[static_cast<std::size_t>(e)].eye = kEyes[static_cast<std::size_t>(e)];
+      // Frame-set stages first (face detection): they may move the eyes and measure some things.
+      for (auto& stage : frameset_stages_) stage->process(*set, *settings, s);
+
       const bool both = set->eye(Eye::Left).tracked() && set->eye(Eye::Right).tracked();
       if (both) {
         // Right eye on the helper thread, left eye here, in parallel.
         helper_set_ = &*set;
         helper_settings_ = settings.get();
+        helper_result_ = s.eyes[1];
         const std::uint64_t job = helper_job_->increment();
         process_eye(*set, Eye::Left, *settings, s.eyes[0]);
         set_phase(kSlot, Phase::WaitHelper);
@@ -1121,6 +1190,14 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   FrameSourcePtr source = make_source(spec);
   Json pipeline = profile.value("pipeline", Json{{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}});
   for (const auto& [slot, stage] : pipeline.items()) {
+    if (slot == kFrameSetKey) {
+      for (const auto& n : stage) {
+        if (!FrameSetStageRegistry::instance().create(n.get<std::string>())) {
+          throw CommandError("unknown frame-set stage \"" + n.get<std::string>() + "\"" + frameset_hint());
+        }
+      }
+      continue;
+    }
     if (!StageRegistry::instance().create(stage.get<std::string>())) throw CommandError("unknown stage \"" + stage.get<std::string>() + "\"");
   }
   Json old_pipeline;
@@ -1442,7 +1519,17 @@ void Tracker::register_commands() {
                    for (const auto& s : StageRegistry::instance().stages()) {
                      slots[to_string(s.slot)].push_back({{"name", s.name}, {"description", s.description}});
                    }
+                   for (const auto& s : FrameSetStageRegistry::instance().stages()) {
+                     slots[kFrameSetKey].push_back({{"name", s.name}, {"description", s.description}});
+                   }
                    return Json{{"available", slots}, {"in_use", pipeline_config()}};
+                 }});
+  commands_.add({"pipeline.frameset",
+                 "Choose the frame-set stages, which see whole frames before the eye pipelines (face "
+                 "detection): {\"stages\": [names, in order]}, [] for none.",
+                 idle, [this](const Json& p) {
+                   set_frameset_stages(p.value("stages", std::vector<std::string>{}));
+                   return Json{{"in_use", pipeline_config()}};
                  }});
   commands_.add({"pipeline.set", "Choose a slot's stage: {\"slot\": ..., \"stage\": name, or \"\" for none}.", idle,
                  [this](const Json& p) {

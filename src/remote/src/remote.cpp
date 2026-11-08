@@ -56,7 +56,16 @@ Json sample_json(const Sample& s) {
           {"latency_ms", number(s.times.latency() * 1000.0)},
           {"pos", s.source_position},
           {"left", eye_json(s.eyes[0])},
-          {"right", eye_json(s.eyes[1])}};
+          {"right", eye_json(s.eyes[1])},
+          {"head", s.head.status == Status::NotMeasured
+                       ? Json(nullptr)
+                       : Json{{"status", to_string(s.head.status)},
+                              {"yaw", number(s.head.yaw)},
+                              {"pitch", number(s.head.pitch)},
+                              {"roll", number(s.head.roll)},
+                              {"x", number(s.head.x)},
+                              {"y", number(s.head.y)},
+                              {"z", number(s.head.z)}}}};
 }
 
 class RemoteServer::Impl {

@@ -21,3 +21,6 @@ if(OPENIRIS_WITH_LSL)
   add_executable(openiris2-lsl lsl.cpp)
   target_link_libraries(openiris2-lsl PRIVATE openiris_lsl_bridge)
 endif()
+
+add_executable(openiris2-webcam webcam.cpp)
+target_link_libraries(openiris2-webcam PRIVATE openiris::core openiris_warnings)

@@ -34,6 +34,17 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
+          {"name", "Webcam"},
+          {"description",
+           "A webcam filming the face: face, eyes, irises and head pose (MediaPipe's networks). The iris "
+           "stands in for the pupil. Much less precise than an infrared eye tracker."},
+          {"source", {{"type", "webcam"}, {"index", 0}}},
+          {"pipeline", {{"frameset", {"face.mediapipe"}}}},
+          {"settings", nlohmann::json::object()},
+          {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
+      },
+      {
+          {"openiris2_profile", 1},
           {"name", "Latency test"},
           {"description",
            "Pupil only, no filtering (spec 17.2). In v1 with synthetic eyes; with a camera from v2."},
@@ -68,7 +79,20 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
       problems.push_back("unknown source type \"" + type + "\"");
     }
   }
-  if (p.contains("pipeline") && !p["pipeline"].is_object()) problems.emplace_back("\"pipeline\" must be an object");
+  if (p.contains("pipeline")) {
+    const auto& pl = p["pipeline"];
+    if (!pl.is_object()) {
+      problems.emplace_back("\"pipeline\" must be an object");
+    } else {
+      for (const auto& [slot, stage] : pl.items()) {
+        const bool list = stage.is_array() && std::all_of(stage.begin(), stage.end(), [](const auto& x) { return x.is_string(); });
+        if (slot == "frameset" ? !list : !stage.is_string()) {
+          problems.push_back(slot == "frameset" ? "\"pipeline\": \"frameset\" must be a list of stage names"
+                                                : "\"pipeline\": \"" + slot + "\" must be a stage name");
+        }
+      }
+    }
+  }
   if (p.contains("settings") && !p["settings"].is_object()) problems.emplace_back("\"settings\" must be an object");
   if (p.contains("analysis") && !p["analysis"].is_array()) problems.emplace_back("\"analysis\" must be a list");
   auto string_list = [](const nlohmann::json& j) {

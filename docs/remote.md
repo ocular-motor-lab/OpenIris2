@@ -39,7 +39,9 @@ ones:
 | `settings.get`, `settings.set` | `path`, `value`. Subject parameters are per eye: `pipeline.pupil.threshold.left` and `.right`; the path without the eye sets both |
 | `source.synthetic`, `source.video`, `source.recording` | `files` / `folder`, `loop` |
 | `source.samples` | the sample videos as live cameras, looping: `files` (optional, found automatically), `frame_rate` (optional) |
-| `source.webcam` | `index`, `width`, `height`, `fps` (all optional) |
+| `source.webcam` | `index`, `width`, `height`, `fps` (all optional; 1280 × 720 at 30 Hz by default) |
+| `pipeline.list`, `pipeline.set` | the stages available and in use; `slot`, `stage` |
+| `pipeline.frameset` | `stages`: the frame-set stages, run in order on whole frames before the eye pipelines (`["face.mediapipe"]` for a webcam), `[]` for none |
 | `playback.pause`, `playback.play`, `playback.seek`, `playback.step` | `position` / `frames` |
 | `processing.run` | `files` or `folder`, `name` |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
@@ -72,11 +74,16 @@ Events include commands, settings edits, and state changes (`source: "state"`).
 ```json
 {"frame": 4567, "t": 4.567, "host_t": 1234.5678, "latency_ms": 0.18, "pos": -1,
  "left":  {"status": "good", "x": 160.25, "y": 120.75, "d": 56.1, "q": 0.97},
- "right": {"status": "good", "x": 158.10, "y": 121.02, "d": 55.8, "q": 1.0}}
+ "right": {"status": "good", "x": 158.10, "y": 121.02, "d": 55.8, "q": 1.0},
+ "head": null}
 ```
 
 `x`, `y`: pupil centroid in full-sensor pixels (y down). `d`: equivalent diameter, px. `q`: quality
-(0–1). `null` for values not measured, or for an eye that isn't tracked. UDP datagrams are sent
+(0–1). `null` for values not measured, or for an eye that isn't tracked. With a webcam (face
+tracking) the iris stands in for the pupil, and `head` is
+`{"status": "good", "yaw": …, "pitch": …, "roll": …, "x": …, "y": …, "z": …}`: degrees, positive
+toward the subject's right, chin up and right ear down, relative to facing the camera; the nose
+tip's position from the camera in mm (to the subject's right, up, distance). UDP datagrams are sent
 straight from the live thread, one per sample.
 
 ## Shared memory

@@ -11,6 +11,7 @@ const char* to_string(FrameRole role) {
     case FrameRole::Scene: return "scene";
     case FrameRole::Retina: return "retina";
     case FrameRole::Other: return "other";
+    case FrameRole::Face: return "face";
   }
   return "other";
 }

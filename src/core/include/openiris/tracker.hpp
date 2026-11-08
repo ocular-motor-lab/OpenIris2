@@ -74,7 +74,7 @@ struct TrackerStats {
 };
 
 /// What a camera can see (UI-SPEC 5.2, setting cameras.<N>.sees): "left eye", "right eye",
-/// "both eyes", "scene", "retina", "nothing", and any view a plugin registers (at startup,
+/// "both eyes", "face", "scene", "retina", "nothing", and any view a plugin registers (at startup,
 /// before sources are created).
 std::vector<std::string> camera_views();
 void register_camera_view(const std::string& name);
@@ -141,6 +141,9 @@ class Tracker {
   [[nodiscard]] Json pipeline_config() const;
   /// Puts a stage in a pipeline slot, or empties the slot (empty stage name). Only while idle.
   void set_pipeline_stage(const std::string& slot, const std::string& stage);
+  /// Chooses the frame-set stages (face detection…), run in this order before the eye pipelines.
+  /// Stored in the pipeline configuration as "frameset": [names]. Only while idle.
+  void set_frameset_stages(const std::vector<std::string>& names);
   /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const;
   /// The analysis plugins that run on live samples, e.g. ["saccades.velocity"].
@@ -220,6 +223,7 @@ class Tracker {
   std::unique_ptr<FramePool> pool_;
   mutable std::mutex pool_mutex_;  // guards replacing pool_ against stats() on other threads
   std::array<std::unique_ptr<Pipeline>, kEyeCount> pipelines_;
+  std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
 
   // Threads and queues.
   std::vector<std::thread> camera_threads_;

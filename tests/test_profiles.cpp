@@ -39,6 +39,8 @@ TEST_CASE("every built-in profile is valid and loads") {
     REQUIRE(validate_profile(p).empty());
     // The sample videos are on the developer's machine, not on CI.
     if (p["source"].value("type", "") == "samples" && (!video_files_supported() || find_sample_videos().empty())) continue;
+    // A webcam may not be there (CI), and opening one can ask the user for permission.
+    if (p["source"].value("type", "") == "webcam") continue;
     const auto problems = t.load_profile(p["name"]);
     REQUIRE(problems.empty());
     REQUIRE(t.current_profile() == p["name"].get<std::string>());
