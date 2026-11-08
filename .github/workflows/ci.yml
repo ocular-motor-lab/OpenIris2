@@ -71,7 +71,8 @@ jobs:
       - name: Configure
         run: |
           if [ "${{ matrix.sanitizer }}" = "thread" ]; then flags="-fsanitize=thread"; else flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined"; fi
-          cmake -S . -B build -G Ninja -DOPENIRIS_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          # Without LSL: the sanitizers check our code, not liblsl's internals.
+          cmake -S . -B build -G Ninja -DOPENIRIS_BUILD_APP=OFF -DOPENIRIS_WITH_LSL=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_CXX_FLAGS="$flags -fno-omit-frame-pointer" -DCMAKE_C_FLAGS="$flags" \
             -DCMAKE_EXE_LINKER_FLAGS="$flags"
       - name: Build
