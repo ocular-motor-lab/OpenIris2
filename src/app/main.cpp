@@ -38,7 +38,9 @@
 #define GL_CLAMP_TO_EDGE 0x812F  // OpenGL 1.2; missing from Windows' gl.h
 #endif
 
+#include "openiris/analysis.hpp"
 #include "openiris/clock.hpp"
+#include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/remote.hpp"
 #include "openiris/shm.hpp"
@@ -127,26 +129,27 @@ struct Section {
   const char* prefix;
   const char* title;
   const char* description;
+  bool plugin;  // a plugin's settings (Plugins tab), or OpenIris's own (OpenIris tab)
 };
 const Section kSections[] = {
-    {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look."},
-    {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape."},
-    {"pipeline.glints.", "Glints", "Corneal reflections of the lights."},
-    {"pipeline.", "Pipeline", ""},
-    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity."},
-    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils."},
-    {"analysis.", "Analysis", ""},
-    {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras."},
-    {"eyes.", "Eyes", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras."},
-    {"source.synthetic.", "Synthetic eyes", "The simulated cameras."},
-    {"source.samples.", "Sample videos", "Recorded eyes played as live cameras."},
-    {"source.", "Source", ""},
-    {"recording.", "Recording", "What a recording saves, and where."},
-    {"engine.", "Engine", "Memory and timing of the processing threads."},
-    {"profiles.", "Profiles", "Where your own profiles are saved."},
-    {"remote.", "Remote control", "Network and shared-memory access. Changes apply after restarting."},
-    {"ui.", "Interface", "How this window shows things."},
-    {"", "Other", ""},
+    {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true},
+    {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true},
+    {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true},
+    {"pipeline.", "Pipeline", "", true},
+    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true},
+    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true},
+    {"analysis.", "Analysis", "", true},
+    {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false},
+    {"eyes.", "Eyes", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras.", false},
+    {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true},
+    {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true},
+    {"source.", "Source", "", true},
+    {"recording.", "Recording", "What a recording saves, and where.", false},
+    {"engine.", "Engine", "Memory and timing of the processing threads.", false},
+    {"profiles.", "Profiles", "Where your own profiles are saved.", false},
+    {"remote.", "Remote control", "Network and shared-memory access. Changes apply after restarting.", false},
+    {"ui.", "Interface", "How this window shows things.", false},
+    {"", "Other", "", false},
 };
 
 const Section& section_of(const std::string& path) {
@@ -356,8 +359,7 @@ class App {
     ImGui::PopStyleVar(2);
 
     if (show_details_) draw_details_window();
-    if (show_advanced_) draw_advanced_window();
-    if (show_profiles_) draw_profiles_window();
+    if (show_settings_) draw_settings_window();
     if (show_latency_) draw_latency_window();
     draw_toasts(ImVec2(origin.x + size.x, origin.y + size.y - status_h));
   }
@@ -396,8 +398,9 @@ class App {
   void select_view(int view) { view_request_ = view; }
   /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use.
   void force_preview(const std::string& kind) { forced_preview_ = kind; }
-  void show_advanced() { show_advanced_ = true; }
-  void show_profiles() { show_profiles_ = true; }
+  void show_advanced() { open_settings(1); }
+  void show_profiles() { open_settings(0); }
+  void show_settings(int tab) { open_settings(tab); }
   [[nodiscard]] std::string last_error() {
     std::lock_guard lock(error_mutex_);
     return error_;
@@ -774,24 +777,19 @@ class App {
     }
     ImGui::Spacing();
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-    if (ui::icon_button("manage", Icon::None, "Manage profiles…", Tone::Neutral, true, 0, half)) show_profiles_ = true;
-    ImGui::SameLine();
-    if (ui::icon_button("advanced_idle", Icon::None, "Advanced…", Tone::Neutral, true, 0, half)) show_advanced_ = true;
-    if (ImGui::IsItemHovered()) ui::tooltip("Source, and every setting.");
+    (void)half;
+    if (ui::icon_button("settings_idle", Icon::None, "Settings…", Tone::Neutral, true, 0, ImGui::GetContentRegionAvail().x)) {
+      open_settings(1);
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("Profiles, the plugins in use (source, pipeline, analysis), and every setting.");
     ui::end_card();
     ImGui::EndChild();
   }
 
   /// Profiles (UI-SPEC 4): load, save the current setup, rename, delete. Built-in profiles are
   /// read-only.
-  void draw_profiles_window() {
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowSize(ImVec2(560, 440), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + 100), ImGuiCond_FirstUseEver,
-                            ImVec2(0.5f, 0));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
-    if (ImGui::Begin("Profiles", &show_profiles_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+  void draw_profile_tab() {
+    {
       const auto list = tracker_.profiles();
       const std::string current = tracker_.current_profile();
       if (selected_profile_.empty()) selected_profile_ = current;
@@ -832,7 +830,21 @@ class App {
       }
       if (!idle() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("Stop tracking to load a profile.");
       ImGui::SameLine();
-      if (ui::icon_button("saveas", Icon::None, "Save current as…", Tone::Neutral)) {
+      // Editing a profile: load it, change settings in the other tabs, Save (UI-SPEC 4).
+      bool current_built_in = current.empty();
+      for (const auto& p : list) {
+        if (p.name == current && p.built_in) current_built_in = true;
+      }
+      const std::string save_label = current.empty() ? std::string("Save") : "Save \"" + current + "\"";
+      if (ui::icon_button("save", Icon::None, save_label.c_str(), Tone::Neutral, !current_built_in)) {
+        if (run("profile.save", {{"name", current}})) notify("Profile saved: " + current);
+      }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip(current_built_in ? "Built-in profiles are read-only: Save as… a new name."
+                                     : "Save the current settings into the loaded profile.");
+      }
+      ImGui::SameLine();
+      if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral)) {
         std::snprintf(profile_name_, sizeof profile_name_, "%s", current.empty() || built_in ? "My profile" : current.c_str());
         ImGui::OpenPopup("Save as");
       }
@@ -883,9 +895,6 @@ class App {
         ImGui::EndPopup();
       }
     }
-    ImGui::End();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
   }
 
   void draw_source_card() {
@@ -1005,7 +1014,7 @@ class App {
     ImGui::SetCursorPosY((h - ImGui::GetFrameHeight()) * 0.5f);
     if (ui::icon_button("tools", Icon::None, "Tools", Tone::Ghost, true, 0, 80)) ImGui::OpenPopup("##toolsmenu");
     if (ImGui::BeginPopup("##toolsmenu")) {
-      if (ImGui::MenuItem("Profiles…", nullptr, show_profiles_)) show_profiles_ = true;
+      if (ImGui::MenuItem("Profiles…")) open_settings(0);
       if (ImGui::MenuItem("Latency test…", nullptr, show_latency_)) show_latency_ = true;
       if (ImGui::IsItemHovered()) ui::tooltip("Closed-loop latency of the whole system (Anderson, Cooper & Otero-Millan, 2026).");
       ImGui::MenuItem("Camera calibration", "later", false, false);
@@ -1114,7 +1123,8 @@ class App {
 
   // ---- The full settings list (Setup, and Advanced in Adjust) ----
 
-  void draw_settings_list() {
+  enum class Which { All, OpenIris, Plugins };
+  void draw_settings_list(Which which = Which::All) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##filter", "Search settings…", settings_filter_, sizeof settings_filter_);
     ImGui::Spacing();
@@ -1132,15 +1142,36 @@ class App {
         if (hay.find(filter) == std::string::npos) continue;
       }
       const Section& s = section_of(d.path);
+      if ((which == Which::OpenIris && s.plugin) || (which == Which::Plugins && !s.plugin)) continue;
       by_section[static_cast<int>(&s - kSections)].push_back(i);
     }
     if (by_section.empty()) ui::caption("No setting matches \"%s\".", settings_filter_);
     for (const auto& [index, items] : by_section) {
       const Section& s = kSections[index];
+      // A plugin's section says which plugin it belongs to.
+      std::string title = s.title;
+      if (s.plugin) {
+        const std::string prefix = s.prefix;
+        std::string plugin;
+        if (prefix.rfind("pipeline.", 0) == 0) {
+          const std::string slot = prefix.substr(9, prefix.size() - 10);
+          const oi::Json in_use = tracker_.pipeline_config();
+          if (in_use.contains(slot)) plugin = in_use[slot].get<std::string>();
+        } else if (prefix.rfind("analysis.", 0) == 0) {
+          const std::string key = prefix.substr(9, prefix.size() - 10);
+          for (const auto& a : oi::AnalysisRegistry::instance().plugins()) {
+            if (a.name.rfind(key + ".", 0) == 0) plugin = a.name;
+          }
+        } else if (prefix.rfind("source.", 0) == 0 && prefix.size() > 7) {
+          plugin = "source." + prefix.substr(7, prefix.size() - 8);
+        }
+        if (!plugin.empty()) title += "  ·  " + plugin;
+      }
+      title += "###" + std::string(s.title);  // keep the id when the plugin changes
       ImGui::PushStyleColor(ImGuiCol_Header, col::kField);
       ImGui::PushStyleColor(ImGuiCol_HeaderHovered, col::kFieldHover);
       ImGui::PushStyleColor(ImGuiCol_HeaderActive, col::kFieldActive);
-      const bool open = ImGui::CollapsingHeader(s.title, !filter.empty() ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+      const bool open = ImGui::CollapsingHeader(title.c_str(), !filter.empty() ? ImGuiTreeNodeFlags_DefaultOpen : 0);
       ImGui::PopStyleColor(3);
       if (!open) continue;
       if (s.description[0]) ui::caption("%s", s.description);
@@ -1325,9 +1356,13 @@ class App {
       const float bw = 190;
       ImGui::SameLine(ImGui::GetWindowWidth() - bw - ImGui::GetStyle().WindowPadding.x);
       ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (34 - ImGui::GetFrameHeight()) * 0.5f);
-      if (ui::icon_button("advanced", Icon::None, show_advanced_ ? "Hide advanced settings" : "Advanced settings…",
-                          show_advanced_ ? Tone::Primary : Tone::Neutral, true, 0, bw)) {
-        show_advanced_ = !show_advanced_;
+      if (ui::icon_button("advanced", Icon::None, show_settings_ ? "Hide settings" : "Settings…",
+                          show_settings_ ? Tone::Primary : Tone::Neutral, true, 0, bw)) {
+        if (show_settings_) {
+          show_settings_ = false;
+        } else {
+          open_settings(2);
+        }
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Every setting, in a window you can move next to the eyes.");
     } else {
@@ -1469,36 +1504,120 @@ class App {
   }
 
   /// Advanced settings (UI-SPEC 5.5): a window of its own, so the eyes stay in view.
-  void draw_advanced_window() {
+  /// Settings (UI-SPEC 4, 5.5): one window, three tabs. Profile: load, save, rename, delete.
+  /// OpenIris: which plugins are in use (source, pipeline, analysis) and OpenIris's own settings.
+  /// Plugins: each plugin's settings. It can be moved out of the main window.
+  void draw_settings_window() {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowSize(ImVec2(460, vp->WorkSize.y * 0.7f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - 480, vp->WorkPos.y + 120), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(360, 240), ImVec2(FLT_MAX, FLT_MAX));
+    ImGui::SetNextWindowSize(ImVec2(560, vp->WorkSize.y * 0.75f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - 580, vp->WorkPos.y + 90), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(420, 300), ImVec2(FLT_MAX, FLT_MAX));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
-    if (ImGui::Begin("Advanced settings", &show_advanced_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
-      // While idle, the source is chosen here too (UI-SPEC 4).
-      if (idle() && ImGui::BeginTabBar("##adv")) {
-        if (ImGui::BeginTabItem("Source")) {
-          ImGui::BeginChild("##src");
-          draw_source_card();
+    if (ImGui::Begin("Settings", &show_settings_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+      if (ImGui::BeginTabBar("##settings")) {
+        const char* names[] = {"Profile", "OpenIris", "Plugins"};
+        for (int i = 0; i < 3; ++i) {
+          const ImGuiTabItemFlags f = settings_tab_request_ == i ? ImGuiTabItemFlags_SetSelected : 0;
+          if (!ImGui::BeginTabItem(names[i], nullptr, f)) continue;
+          ImGui::BeginChild("##tab");
+          if (i == 0) draw_profile_tab();
+          if (i == 1) {
+            draw_plugins_in_use();
+            ImGui::Spacing();
+            ImGui::SeparatorText("OpenIris settings");
+            draw_settings_list(Which::OpenIris);
+          }
+          if (i == 2) {
+            ui::caption("The settings of the plugins in use: the source, the pipeline stages, the analysis plugins.");
+            ImGui::Spacing();
+            draw_settings_list(Which::Plugins);
+          }
           ImGui::EndChild();
           ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("Settings")) {
-          ImGui::BeginChild("##set");
-          draw_settings_list();
-          ImGui::EndChild();
-          ImGui::EndTabItem();
-        }
+        settings_tab_request_ = -1;
         ImGui::EndTabBar();
-      } else {
-        draw_settings_list();
       }
     }
     ImGui::End();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
+  }
+
+  void open_settings(int tab) {
+    show_settings_ = true;
+    settings_tab_request_ = tab;
+  }
+
+  /// Which plugins are in use: the source, a stage per pipeline slot, the analysis plugins. They
+  /// change only while idle (they rebuild the pipeline).
+  void draw_plugins_in_use() {
+    ImGui::SeparatorText("Plugins in use");
+    if (!idle()) ui::caption("Stop tracking to change the plugins in use.");
+    ImGui::BeginDisabled(!idle() || busy_);
+    draw_source_card();
+    ImGui::Spacing();
+    ui::card_title("Pipeline and analysis");
+    ui::caption("One stage per slot, and the analysis plugins that run on the samples.");
+    if (ImGui::BeginTable("##pipeline", 2, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.35f);
+      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
+      const oi::Json in_use = tracker_.pipeline_config();
+      std::vector<std::string> slots;
+      for (const auto& st : oi::StageRegistry::instance().stages()) {
+        const std::string slot = oi::to_string(st.slot);
+        if (std::find(slots.begin(), slots.end(), slot) == slots.end()) slots.push_back(slot);
+      }
+      for (const auto& slot : slots) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", humanize(slot).c_str());
+        ImGui::TableNextColumn();
+        const std::string cur = in_use.contains(slot) ? in_use[slot].get<std::string>() : std::string();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::PushID(slot.c_str());
+        if (ImGui::BeginCombo("##stage", cur.empty() ? "(none)" : cur.c_str())) {
+          if (ImGui::Selectable("(none)", cur.empty())) run("pipeline.set", {{"slot", slot}, {"stage", ""}});
+          for (const auto& st : oi::StageRegistry::instance().stages()) {
+            if (oi::to_string(st.slot) != slot) continue;
+            if (ImGui::Selectable(st.name.c_str(), st.name == cur)) run("pipeline.set", {{"slot", slot}, {"stage", st.name}});
+            if (ImGui::IsItemHovered() && !st.description.empty()) ui::tooltip("%s", st.description.c_str());
+          }
+          ImGui::EndCombo();
+        }
+        ImGui::PopID();
+      }
+      // Analysis plugins: each on or off.
+      const oi::Json running = tracker_.analysis_config();
+      bool first = true;
+      for (const auto& a : oi::AnalysisRegistry::instance().plugins()) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        if (first) ImGui::TextColored(col::vec(col::kTextDim), "Analysis");
+        first = false;
+        ImGui::TableNextColumn();
+        bool on = false;
+        for (const auto& r : running) {
+          if (r.is_string() && r.get<std::string>() == a.name) on = true;
+        }
+        ImGui::PushID(a.name.c_str());
+        if (ImGui::Checkbox(a.name.c_str(), &on)) {
+          oi::Json list = oi::Json::array();
+          for (const auto& r : running) {
+            if (r.is_string() && r.get<std::string>() != a.name) list.push_back(r);
+          }
+          if (on) list.push_back(a.name);
+          run("analysis.set", {{"plugins", list}});
+        }
+        if (ImGui::IsItemHovered() && !a.description.empty()) ui::tooltip("%s", a.description.c_str());
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
+    ImGui::EndDisabled();
   }
 
   void copy_subject_parameters(oi::Eye from, oi::Eye to) {
@@ -2423,8 +2542,8 @@ class App {
   int roi_step_ = 8;  // Cameras view: how far the ROI arrows move it, px
   int webcam_index_ = 0;
   bool show_details_ = false;
-  bool show_advanced_ = false;
-  bool show_profiles_ = false;
+  bool show_settings_ = false;
+  int settings_tab_request_ = -1;
   std::string selected_profile_;
   bool show_latency_ = false;
   bool show_left_ = true;
@@ -2469,8 +2588,9 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --idle        with --smoke: don't start tracking (to see Setup)
 //   --view N      while tracking: 0 Adjust · Eyes, 1 Adjust · Cameras, 2 Monitor
 //   --preview K   in Eyes, show a parameter's preview on the right eye (threshold-below…)
-//   --advanced    open the Advanced settings window
-//   --profiles    open the Profiles window
+//   --advanced    open Settings at the OpenIris tab
+//   --profiles    open Settings at the Profile tab
+//   --settings N  open Settings at tab N (0 Profile, 1 OpenIris, 2 Plugins)
 //   --screenshot  with --smoke: save the last frame drawn
 int main(int argc, char** argv) {
   double smoke = 0;
@@ -2482,6 +2602,7 @@ int main(int argc, char** argv) {
   std::string preview;
   bool advanced = false;
   bool profiles_window = false;
+  int settings_tab = -1;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--smoke" && i + 1 < argc) smoke = std::atof(argv[++i]);
@@ -2492,6 +2613,7 @@ int main(int argc, char** argv) {
     else if (a == "--preview" && i + 1 < argc) preview = argv[++i];
     else if (a == "--advanced") advanced = true;
     else if (a == "--profiles") profiles_window = true;
+    else if (a == "--settings" && i + 1 < argc) settings_tab = std::atoi(argv[++i]);
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
   }
   glfwSetErrorCallback(glfw_error);
@@ -2556,6 +2678,7 @@ int main(int argc, char** argv) {
     if (!preview.empty()) app.force_preview(preview);
     if (advanced) app.show_advanced();
     if (profiles_window) app.show_profiles();
+    if (settings_tab >= 0) app.show_settings(settings_tab);
     const double t_start = oi::now();
     bool started = false;
     while (!glfwWindowShouldClose(window)) {

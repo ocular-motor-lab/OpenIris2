@@ -649,3 +649,19 @@ TEST_CASE("what each camera sees decides which eye it tracks") {
   REQUIRE(std::find(views.begin(), views.end(), "face") != views.end());
   REQUIRE(views.back() == "nothing");
 }
+
+TEST_CASE("pipeline stages are chosen per slot, only while idle") {
+  Tracker t;
+  const Json list = t.commands().invoke("pipeline.list");
+  REQUIRE(list["available"].contains("glints"));
+  REQUIRE(list["in_use"]["glints"] == "glints.blob");
+  t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
+  REQUIRE_FALSE(t.pipeline_config().contains("glints"));
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", "pupil.centroid"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", "no.such"}}), CommandError);
+  t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", "glints.blob"}});
+  REQUIRE(t.pipeline_config()["glints"] == "glints.blob");
+  t.commands().invoke("tracking.start");
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", ""}}), CommandError);
+  t.commands().invoke("tracking.stop");
+}

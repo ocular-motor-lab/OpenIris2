@@ -133,6 +133,37 @@ Tracker::~Tracker() {
   }
 }
 
+void Tracker::set_pipeline_stage(const std::string& slot, const std::string& stage) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  const State s = states_.state();
+  if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the pipeline");
+  if (!stage.empty()) {
+    auto created = StageRegistry::instance().create(stage);
+    if (!created) throw CommandError("unknown stage \"" + stage + "\"");
+    if (to_string(created->slot()) != slot && created->slot() != Slot::Extras) {
+      throw CommandError("stage \"" + stage + "\" belongs in slot " + to_string(created->slot()) + ", not " + slot);
+    }
+  }
+  Json old;
+  {
+    std::lock_guard lock(profile_mutex_);
+    old = pipeline_config_;
+    if (stage.empty()) {
+      pipeline_config_.erase(slot);
+    } else {
+      pipeline_config_[slot] = stage;
+    }
+  }
+  try {
+    build_pipelines();
+  } catch (...) {
+    std::lock_guard lock(profile_mutex_);
+    pipeline_config_ = old;
+    throw;
+  }
+  add_event("core", "pipeline: " + slot + " = " + (stage.empty() ? std::string("(none)") : stage));
+}
+
 void Tracker::build_pipelines() {
   Json config;
   {
@@ -1404,6 +1435,19 @@ void Tracker::register_commands() {
   commands_.add({"analysis.set", "Choose the analysis plugins: {\"plugins\": [names]}.", idle, [this](const Json& p) {
                    set_analysis(p.at("plugins"));
                    return Json{{"running", analysis_config()}};
+                 }});
+  commands_.add({"pipeline.list", "Pipeline slots, the stages available for each, and the ones in use.", StateSet::all(),
+                 [this](const Json&) {
+                   Json slots = Json::object();
+                   for (const auto& s : StageRegistry::instance().stages()) {
+                     slots[to_string(s.slot)].push_back({{"name", s.name}, {"description", s.description}});
+                   }
+                   return Json{{"available", slots}, {"in_use", pipeline_config()}};
+                 }});
+  commands_.add({"pipeline.set", "Choose a slot's stage: {\"slot\": ..., \"stage\": name, or \"\" for none}.", idle,
+                 [this](const Json& p) {
+                   set_pipeline_stage(p.at("slot").get<std::string>(), p.value("stage", std::string()));
+                   return Json{{"in_use", pipeline_config()}};
                  }});
   commands_.add({"profile.list", "Built-in and user profiles.", StateSet::all(), [this](const Json&) {
                    Json out = Json::array();

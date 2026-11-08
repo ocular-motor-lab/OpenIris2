@@ -139,6 +139,8 @@ class Tracker {
   [[nodiscard]] std::string default_camera_view(int camera) const;
   /// Which stage fills each slot, e.g. {"pupil": "pupil.centroid"}.
   [[nodiscard]] Json pipeline_config() const;
+  /// Puts a stage in a pipeline slot, or empties the slot (empty stage name). Only while idle.
+  void set_pipeline_stage(const std::string& slot, const std::string& stage);
   /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const;
   /// The analysis plugins that run on live samples, e.g. ["saccades.velocity"].

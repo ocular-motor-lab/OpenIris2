@@ -73,17 +73,23 @@ A typical session has three moments, with different needs:
 ## 4. Setup
 
 Shown only while idle. **Only the profile**: the start screen has a profile list, the selected
-profile's description, the source it uses, and a big **Start**. Two buttons open windows:
+profile's description, the source it uses, a big **Start**, and **Settings…**.
 
-- **Manage profiles…** (also in Tools): the built-in and user profiles with their descriptions;
-  **Load**, **Save current as…**, **Rename…**, **Delete…** (commands `profile.load`,
-  `profile.save`, `profile.rename`, `profile.delete`). Built-in profiles are read-only: save a
-  copy under a new name.
-- **Advanced…**: the Advanced window ([5.5](#55-advanced-settings)). While idle it has two tabs:
-  **Source** (synthetic eyes, sample videos, video files, a recording, a camera; videos and
-  folders can also be dropped on the window; *Process* a video or recording from start to end,
-  [SPEC 16](SPEC.md#16-offline-processing)) and **Settings** (the full, searchable list,
-  including what can change only while idle).
+**Settings** is one window with three tabs (also opened from Adjust, and Tools → Profiles). It can
+be moved out of the main window.
+
+- **Profile:** the built-in and user profiles with their descriptions; **Load**, **Save** (into the
+  loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
+  `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
+  tabs, Save. Built-in profiles are read-only: Save as… a new name.
+- **OpenIris:** first, **the plugins in use**: the source (synthetic eyes, sample videos, video
+  files, a recording, a camera; videos and folders can also be dropped on the window; *Process*
+  runs a video or recording from start to end, [SPEC 16](SPEC.md#16-offline-processing)), the
+  stage in each pipeline slot (`pipeline.set`), and the analysis plugins (`analysis.set`). These
+  change only while idle. Then **OpenIris's own settings**: cameras, eyes, recording, engine,
+  profiles, remote control, interface.
+- **Plugins:** each plugin's settings, one section per plugin, titled with the plugin it belongs
+  to (for example *Pupil · pupil.centroid*).
 
 ## 5. Adjust
 
@@ -107,7 +113,7 @@ For fitting the subject and checking the rig. Two views:
 │  Glint threshold   [=====| ] │  Glint threshold   [=====| ] │
 │  [Copy to left eye]          │  [Copy to right eye]         │
 └──────────────────────────────┴──────────────────────────────┘
-   (Advanced settings: a button in the header opens a separate window)
+   (Settings: a button in the header opens a separate window)
 ```
 
 - **One panel per eye, as if looking at the subject:** the right eye on the left of the screen, the
@@ -180,13 +186,12 @@ logged in the recording with a timestamp ([SPEC 13.4](SPEC.md#134-applying-and-l
 so analysis can find and exclude the samples recorded while a value was changing. While recording,
 the Adjust tab shows a red **Recording** banner as a reminder.
 
-### 5.5 Advanced settings
+### 5.5 Settings while tracking
 
-An **Advanced settings** button in the Adjust header (or **Advanced…** on the start screen) opens the full, searchable list of settings
-(algorithm internals, analysis plugins, engine, recording, remote control), grouped by section, in
-a **window of its own** that can be moved and resized, so the eyes stay in view while changing
-them. Settings that can change only while idle appear there disabled, with the reason. The same
-list is in Setup.
+A **Settings…** button in the Adjust header opens the Settings window ([4](#4-setup)) at its
+Plugins tab, in a window of its own that can be moved and resized, also out of the main window,
+so the eyes stay in view. Settings that can change only while idle appear disabled, with the
+reason.
 
 ## 6. Monitor
 
@@ -330,6 +335,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | No keyboard shortcuts for tabs and views. |
 | 2026-11-08 | Calibration, once designed, is a third tab: Adjust · Calibrate · Monitor. |
 | 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain; the synthetic cameras simulate them. |
+| 2026-11-08 | Profiles and Advanced settings merge into one **Settings** window with tabs: **Profile** (load, save, save as, rename, delete; editing = load, change, Save), **OpenIris** (the plugins in use: source, pipeline stages, analysis; then OpenIris's own settings), **Plugins** (each plugin's settings, titled by plugin). |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
 | 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |
 | 2026-11-08 | Floating windows (Advanced settings, Profiles, Details, Latency test) can be moved **out of the main window**, onto another screen (Dear ImGui's docking build, multi-viewports). |
