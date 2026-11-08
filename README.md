@@ -22,9 +22,9 @@ webcams) come next.
 |---|---|---|
 | **v1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, video files, recordings and playback (pause, seek, re-process), offline processing, pupil pipeline (centroid, radial shape), declared settings, profiles, command registry, user interface, benchmark | Raw video conversion to FFV1/MKV (needs FFmpeg) |
 | **v2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, latency test analyses (validated on a simulated loop) | Spinnaker and webcam sources, the latency test on a real camera |
-| **v3** | Glint detection | Calibration and the 3D eye model, iris, eyelids, torsion, DPI, analysis plugins |
+| **v3** | Glint detection, analysis plugins (saccade and blink detection, live and offline) | Calibration and the 3D eye model, iris, eyelids, torsion, DPI |
 
-Reliability: 61 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan, CI on Windows,
+Reliability: 64 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan, CI on Windows,
 Linux and macOS.
 
 ## Quick start
