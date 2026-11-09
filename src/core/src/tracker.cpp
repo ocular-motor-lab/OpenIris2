@@ -1,5 +1,6 @@
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/log.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -123,7 +124,7 @@ Tracker::Tracker() {
   });
   settings_.set_event_sink([this](const std::string& m) { add_event("settings", m); });
   commands_.set_logger([this](const std::string& name, const Json& params) {
-    if (name.rfind("settings.", 0) == 0 || name == "status" || name.rfind("playback.", 0) == 0) return;
+    if (name.rfind("settings.", 0) == 0 || name == "status" || name.rfind("playback.", 0) == 0 || name.rfind("log.", 0) == 0) return;
     add_event("command", params.empty() ? name : name + " " + params.dump());
   });
 
@@ -882,6 +883,8 @@ void Tracker::stop_recording() {
 }
 
 void Tracker::add_event(const std::string& source, const std::string& message) {
+  // Into the program's log too (not analysis events: the overload below; they're data).
+  log(message.rfind("error", 0) == 0 ? LogLevel::Error : LogLevel::Info, source, message);
   add_event(source, message, last_frame_number_.load());
 }
 
@@ -2028,6 +2031,11 @@ void Tracker::register_commands() {
                    return Json{{"folder", folder}};
                  }});
   commands_.add({"status", "Engine statistics.", StateSet::all(), [this](const Json&) { return stats_json(); }});
+  commands_.add({"log.recent", "The program's log: where it's written, and its last lines ({\"lines\": N}, default 200).",
+                 StateSet::all(), [](const Json& p) {
+                   const auto n = p.is_object() ? p.value("lines", 200) : 200;
+                   return Json{{"path", log_path().string()}, {"lines", recent_log_lines(static_cast<std::size_t>(std::max(0, n)))}};
+                 }});
 }
 
 }  // namespace oi

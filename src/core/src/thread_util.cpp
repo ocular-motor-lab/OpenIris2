@@ -1,3 +1,5 @@
+#include "openiris/log.hpp"
+#include <cstdio>
 #include "openiris/queue.hpp"
 
 #if defined(_WIN32)
@@ -14,7 +16,14 @@
 
 namespace oi {
 
+namespace {
+thread_local char t_thread_name[32] = "main";
+}
+
+const char* current_thread_name() { return t_thread_name; }
+
 void configure_current_thread(const std::string& name, ThreadPriority priority) {
+  std::snprintf(t_thread_name, sizeof t_thread_name, "%s", name.c_str());
 #if defined(_WIN32)
   std::wstring wide(name.begin(), name.end());
   SetThreadDescription(GetCurrentThread(), wide.c_str());

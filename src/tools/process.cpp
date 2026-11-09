@@ -8,12 +8,14 @@
 #include <string>
 #include <vector>
 
+#include "openiris/log.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/tracker.hpp"
 
 namespace fs = std::filesystem;
 
 int main(int argc, char** argv) {
+  oi::start_log(oi::default_log_folder(), "openiris2-process");  // logs/openiris2-process_<date>_<time>.log
   std::vector<std::string> inputs;
   std::string output;
   std::string name = "processed";

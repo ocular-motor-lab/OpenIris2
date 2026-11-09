@@ -1,4 +1,5 @@
 #include "openiris/commands.hpp"
+#include "openiris/log.hpp"
 
 #include <algorithm>
 
@@ -31,9 +32,11 @@ Json CommandRegistry::invoke(const std::string& name, const Json& params) {
   if (logger) logger(name, params);
   try {
     return command.run(params);
-  } catch (const CommandError&) {
+  } catch (const CommandError& e) {
+    log_warning("command", name + " refused: " + e.what());  // usually the user's mistake, still worth seeing
     throw;
   } catch (const std::exception& e) {
+    log_error("command", name + " failed: " + e.what());
     throw CommandError(name + " failed: " + e.what());
   }
 }

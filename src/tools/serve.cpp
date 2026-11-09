@@ -12,6 +12,7 @@
 #include <string>
 #include <thread>
 
+#include "openiris/log.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/remote.hpp"
 #include "openiris/shm.hpp"
@@ -23,6 +24,7 @@ void on_signal(int) { g_stop = true; }
 }  // namespace
 
 int main(int argc, char** argv) {
+  oi::start_log(oi::default_log_folder(), "openiris2-serve");  // logs/openiris2-serve_<date>_<time>.log
   oi::RemoteConfig config;
   std::string profile;
   double seconds = 0;

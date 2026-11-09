@@ -808,6 +808,24 @@ Adjust and Monitor tabs while tracking, per-eye subject parameters, and configur
 **[open]** License. OpenIris is AGPL-3.0, which IPIRA (UC Berkeley's technology transfer office)
 didn't favor. Options discussed: BSD-3-Clause, MPL-2.0, LGPL-3.0. To be decided with IPIRA.
 
+### 19.1 Log
+
+Every run of the program (and of the long-running tools) writes a **log**: one text file per run,
+`<data folder>/logs/<program>_<date>_<time>.log`, the newest 30 kept. It's separate from
+recordings and written whether or not anything is recorded, so what went wrong can be read
+afterwards.
+
+- **What goes in:** errors and warnings, state changes, commands (and refused or failed ones, with
+  the reason), settings edits, calibration steps, remote connections. Not samples, nor analysis
+  events (saccades, blinks): those are data, in recordings.
+- **Each line:** local time to the millisecond, the thread, the level, the source, the message.
+- **Crashes:** a fatal signal or an uncaught exception adds a crash report (what happened, in which
+  thread, and a backtrace) before the program ends; the operating system then writes its own report
+  too. Each line is flushed as it's written, so a crash loses nothing logged before it.
+- **Never per frame on the live thread:** logging takes a lock and writes a line.
+- The command `log.recent` returns where the log is and its last lines, for the interface and
+  remote clients.
+
 ## 20. Testing
 
 - **Synthetic eyes** with known ground truth (pupil shape, glints, torsion), for the accuracy of each

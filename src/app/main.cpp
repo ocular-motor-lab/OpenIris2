@@ -40,6 +40,7 @@
 #define GL_CLAMP_TO_EDGE 0x812F  // OpenGL 1.2; missing from Windows' gl.h
 #endif
 
+#include "openiris/log.hpp"
 #include "openiris/analysis.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/face.hpp"
@@ -4472,6 +4473,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //                 5 Recording, 6 System)
 //   --screenshot  with --smoke: save the last frame drawn
 int main(int argc, char** argv) {
+  oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.log
   double smoke = 0;
   bool videos = false;
   bool stay_idle = false;

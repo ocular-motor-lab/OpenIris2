@@ -55,6 +55,10 @@ ctest --test-dir build --output-on-failure      # the tests
 `openiris2-bench --record DIR` also records, to check that recording keeps up at full rate.
 `openiris2-process` accepts `--settings FILE.json` (from `settings.save` or a profile's values).
 
+Each run writes a log to `~/Documents/OpenIris2/logs/` (spec 19.1): errors, commands, state
+changes and, after a crash, a crash report with a backtrace. Send the newest file along with any
+bug report.
+
 `openiris2 --smoke 5 --screenshot out.ppm` starts tracking synthetic eyes, quits after 5 s, prints
 the engine's statistics and saves a screenshot: a quick check that the whole application works.
 
