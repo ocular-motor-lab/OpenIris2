@@ -808,3 +808,33 @@ TEST_CASE("the record list chooses which outputs' columns a recording keeps") {
   CHECK(record_list_has({"*"}, "oi/head/orientation"));
   CHECK_FALSE(record_list_has({"oi/pupil/center"}, "oi/pupil/size"));
 }
+
+TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
+  Tracker t;
+  const auto folder = fs::temp_directory_path() / "oi_unsaved_test";
+  fs::remove_all(folder);
+  t.commands().invoke("settings.set", {{"path", "profiles.folder"}, {"value", folder.string()}});
+  t.load_profile("Webcam");
+  CHECK(t.unsaved_changes().empty());
+  // The session's name and participant change every recording: not a change to the profile.
+  t.commands().invoke("settings.set", {{"path", "recording.participant"}, {"value", "S01"}});
+  CHECK(t.unsaved_changes().empty());
+  t.commands().invoke("settings.set", {{"path", "source.webcam.camera"}, {"value", 1}});
+  const auto changes = t.unsaved_changes();
+  REQUIRE(changes.size() == 1);
+  CHECK(changes[0] == "source.webcam.camera");
+  // Choosing the webcam again changes nothing.
+  t.commands().invoke("source.webcam");
+  INFO(Json(t.unsaved_changes()).dump());
+  CHECK(t.unsaved_changes().size() == 1);
+  // Saved: nothing unsaved, and loading it again gives the camera chosen.
+  t.save_profile("My webcam");
+  CHECK(t.unsaved_changes().empty());
+  t.load_profile("Webcam");
+  t.load_profile("My webcam");
+  CHECK(t.unsaved_changes().empty());
+  CHECK(t.commands().invoke("settings.get", {{"path", "source.webcam.camera"}}) == 1);
+  t.commands().invoke("pipeline.set", {{"slot", "iris"}, {"stage", ""}});
+  CHECK(t.unsaved_changes() == std::vector<std::string>{"pipeline"});
+  fs::remove_all(folder);
+}

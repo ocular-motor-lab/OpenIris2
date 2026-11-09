@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <map>
 #include <sstream>
 
 #include "openiris/clock.hpp"
@@ -135,6 +136,7 @@ Tracker::Tracker() {
   build_calibrations();
   use_source(std::make_unique<SyntheticEyeSource>());
   register_commands();
+  profile_baseline_ = profile_content();
 }
 
 Tracker::~Tracker() {
@@ -1629,6 +1631,18 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     else ++it;
   }
   auto problems = settings_.load_json(values, ChangeOrigin::Profile);
+  {
+    // What each camera sees starts as the source says, unless the profile says otherwise (the
+    // reset above gave every camera the first source's default).
+    std::shared_lock source_lock(source_mutex_);
+    if (source_) {
+      const int n = static_cast<int>(source_->cameras().size());
+      for (int c = 0; c < n; ++c) {
+        const std::string path = "cameras." + std::to_string(c) + ".sees";
+        if (!values.contains(path)) settings_.set(path, camera_view_of(*source_, c), ChangeOrigin::Code);
+      }
+    }
+  }
   // A webcam given as {"type": "webcam", "index": 1} (older profiles): the camera is a setting now.
   if (spec.value("type", "") == "webcam") {
     Json legacy = Json::object();
@@ -1650,6 +1664,11 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
       monitor_panels_ = profile["monitor"]["panels"].get<std::vector<std::string>>();
     }
   }
+  {
+    Json content = profile_content();
+    std::lock_guard lock(profile_mutex_);
+    profile_baseline_ = std::move(content);
+  }
   add_event("core", "profile loaded: " + name);
   return problems;
 }
@@ -1663,27 +1682,17 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   const auto snap = settings_.snapshot();
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
   fs::create_directories(folder);
-  Json values = settings_.to_json();
-  for (auto it = values.begin(); it != values.end();) {
-    if (is_machine_setting(it.key())) it = values.erase(it);
-    else ++it;
+  const Json content = profile_content();
+  Json profile = {{"openiris2_profile", 1}, {"name", name}, {"description", description}};
+  for (const auto& [key, value] : content.items()) {
+    if (key == "adjust" && value.empty()) continue;
+    profile[key] = value;
   }
-  Json profile;
   {
     std::lock_guard lock(profile_mutex_);
-    profile = {{"openiris2_profile", 1},
-               {"name", name},
-               {"description", description},
-               {"source", source_spec_},
-               {"pipeline", pipeline_config_},
-               {"analysis", analysis_config_},
-               {"calibration", calibration_config_},
-               {"record", {{"outputs", record_outputs_}}},
-               {"settings", values},
-               {"monitor", {{"panels", monitor_panels_}}}};
-    if (!profile_adjust_.empty()) profile["adjust"] = profile_adjust_;
     current_profile_ = name;
-    profile_settings_ = values;
+    profile_settings_ = content["settings"];
+    profile_baseline_ = content;
   }
   const fs::path file = folder / file_name;
   std::ofstream out(file);
@@ -1750,6 +1759,50 @@ void Tracker::rename_profile(const std::string& name, const std::string& new_nam
 std::string Tracker::current_profile() const {
   std::lock_guard lock(profile_mutex_);
   return current_profile_;
+}
+
+Json Tracker::profile_content() const {
+  Json values = settings_.to_json();
+  for (auto it = values.begin(); it != values.end();) {
+    if (is_machine_setting(it.key())) it = values.erase(it);
+    else ++it;
+  }
+  std::lock_guard lock(profile_mutex_);
+  Json source = source_spec_;
+  // A webcam's camera and size are settings now: older profiles' copies in the source don't count.
+  if (source.is_object() && source.value("type", "") == "webcam") source = {{"type", "webcam"}};
+  return {{"source", source},
+          {"pipeline", pipeline_config_},
+          {"analysis", analysis_config_},
+          {"calibration", calibration_config_},
+          {"record", {{"outputs", record_outputs_}}},
+          {"settings", values},
+          {"monitor", {{"panels", monitor_panels_}}},
+          {"adjust", profile_adjust_}};
+}
+
+std::vector<std::string> Tracker::unsaved_changes() const {
+  const Json now = profile_content();
+  Json base;
+  {
+    std::lock_guard lock(profile_mutex_);
+    base = profile_baseline_;
+  }
+  std::vector<std::string> out;
+  if (!base.is_object()) return out;
+  for (const auto& [key, value] : now.items()) {
+    if (key != "settings" && value != base.value(key, Json())) out.push_back(key);
+  }
+  // Settings: against the value then, or the default for one declared since (a new stage's).
+  std::map<std::string, Json> defaults;
+  for (const auto& d : settings_.descriptors()) defaults[d.path] = Settings::value_to_json(d.default_value);
+  const Json& was = base["settings"];
+  for (const auto& [path, value] : now["settings"].items()) {
+    if (path == "recording.session_name" || path == "recording.participant") continue;
+    const Json before = was.contains(path) ? was[path] : (defaults.count(path) ? defaults[path] : Json());
+    if (value != before) out.push_back(path);
+  }
+  return out;
 }
 
 Json Tracker::center_roi(int camera) {

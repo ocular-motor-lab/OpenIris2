@@ -326,6 +326,10 @@ For running the experiment. The traces are large; the cameras are small.
 - **☰ menu**, from every screen and tab: **Settings…** (opens at the tab last used; profiles are its first tab),
   **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
   camera calibration (later), **Details**. Each opens its own window.
+- **Quitting with unsaved changes:** closing the window (or Cmd+Q) with changes since the profile
+  was loaded or saved asks first: what changed, then **Save "<profile>"** (or, for a built-in
+  profile, a name and **Save as new profile**), **Quit without saving**, **Cancel**. The session's
+  name and participant don't count as changes.
 - **Log** (☰ menu): this run's log ([SPEC 19.1](SPEC.md#191-log)): the last 1000 lines, newest
   at the bottom, monospace, following new lines while scrolled to the end; warnings amber, errors
   and crash reports red. A filter box, *Warnings and errors only*, **Copy all** (the lines shown)
@@ -432,6 +436,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The samples file has columns only for outputs the pipeline produces and the record list keeps (no columns of NaN for what nothing measures). |
 | 2026-11-08 | A recording's files are separate sinks: Samples file, Events file, Camera videos. Each sink box says what it amounts to (outputs and columns; event types; cameras). |
 | 2026-11-08 | **What a recording keeps** is chosen per output: switches in Recording's card, and its red dot on each output (filled kept, ring not). Only kept outputs get columns; timing, events and models always are. Saved with the profile as `record.outputs`. |
+| 2026-11-08 | Quitting with changes not saved in the profile asks to save them (built-in profiles: as a new profile). Built-in profiles stay read-only. |
 | 2026-11-08 | Eye step cards have a **Remove this step** button like the other cards; the plugin shows as **Plugin**, a dropdown only when another plugin can do the step (was "Done by", with Remove hidden in it). The gaze calibration's procedure is **Fit gaze model** (was "Gaze grid" / "9-point gaze"). |
 | 2026-11-08 | The first Settings tab is **Profiles** (was Main). The ☰ menu has one **Settings…** entry; no separate Profiles… (it opened the same window). |
 | 2026-11-08 | Settings tabs: **Main · Data pipeline · System** (Recording merged into System). Camera videos are a sink of their own, consuming the frames. Group headers in lists have one style (UI-SPEC 9): indented, dim headers read like items. |

@@ -125,6 +125,16 @@ class Tracker {
   /// Renames a user profile (and its file).
   void rename_profile(const std::string& name, const std::string& new_name);
   [[nodiscard]] std::string current_profile() const;
+  /// What changed since the profile was loaded or saved (empty: nothing): "pipeline", "source",
+  /// "analysis", "calibration", "record", "monitor", "adjust", or a setting's path. The session's
+  /// name and participant aren't counted (they change every recording).
+  [[nodiscard]] std::vector<std::string> unsaved_changes() const;
+
+ private:
+  /// What a profile holds, as it is now (no name or description).
+  [[nodiscard]] Json profile_content() const;
+
+ public:
 
   // What the UI shows (UI-SPEC 8.3), from the current profile.
   /// The subject parameters for the Adjust tab: base paths of per-eye settings (or plain paths),
@@ -280,6 +290,7 @@ class Tracker {
   Json profile_adjust_ = Json::object();   // {"add": [...], "hide": [...]}
   std::vector<std::string> monitor_panels_{"horizontal", "vertical"};
   Json profile_settings_ = Json::object();
+  Json profile_baseline_;  // profile_content() when the profile was loaded or saved
   mutable std::mutex profile_mutex_;
   Pacing pacing_ = Pacing::RealTime;
   std::unique_ptr<FramePool> pool_;

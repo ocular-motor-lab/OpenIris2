@@ -412,6 +412,7 @@ class App {
       forced_applied_ = true;
     }
     handle_shortcuts();
+    draw_quit_dialog();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const ImVec2 origin = vp->WorkPos;
@@ -511,6 +512,17 @@ class App {
   void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
   void show_profiles() { open_settings(0); }
   void show_settings(int tab) { open_settings(tab); }
+  /// The window is asked to close (UI-SPEC 7): true if it may. With changes to the profile not
+  /// saved, it asks first (Save, Quit without saving, Cancel) and says no for now.
+  bool may_quit() {
+    if (quit_confirmed_) return true;
+    if (tracker_.unsaved_changes().empty()) return true;
+    quit_dialog_ = true;
+    return false;
+  }
+  /// The user chose in the dialog to quit.
+  [[nodiscard]] bool quit_now() const { return quit_confirmed_; }
+  void show_quit_dialog() { quit_dialog_ = true; }
   /// Selects a box in the Data pipeline (--step, for screenshots).
   void select_step(const std::string& id) { selected_step_ = id; }
   void show_help() { show_help_ = true; }
@@ -1211,6 +1223,93 @@ class App {
       if (ImGui::IsItemHovered()) ui::tooltip("Engine statistics, connections and the event log.");
       ImGui::EndPopup();
     }
+  }
+
+  // ---- Quitting with unsaved changes (UI-SPEC 7) ----
+
+  /// A change for people: "Webcam · Camera", "Data pipeline steps".
+  static std::string change_label(const std::string& what) {
+    static const std::pair<const char*, const char*> kParts[] = {
+        {"pipeline", "Data pipeline steps"}, {"source", "The source"},      {"analysis", "Steps on the samples"},
+        {"calibration", "Calibrations"},      {"record", "What recordings keep"}, {"monitor", "Monitor panels"},
+        {"adjust", "Adjust parameters"}};
+    for (const auto& [key, label] : kParts) {
+      if (what == key) return label;
+    }
+    const Section& sec = section_of(what);
+    const std::string prefix = sec.prefix;
+    return std::string(sec.title) + " · " + humanize(what.rfind(prefix, 0) == 0 ? what.substr(prefix.size()) : what);
+  }
+
+  void draw_quit_dialog() {
+    if (quit_dialog_) {
+      quit_dialog_ = false;
+      quit_changes_ = tracker_.unsaved_changes();
+      const std::string current = tracker_.current_profile();
+      bool built_in = current.empty();
+      for (const auto& p : tracker_.profiles()) {
+        if (p.name == current) built_in = p.built_in;
+      }
+      quit_built_in_ = built_in;
+      std::snprintf(profile_name_, sizeof profile_name_, "%s", built_in ? "My profile" : current.c_str());
+      ImGui::OpenPopup("Save changes?");
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.4f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(520, 0));
+    if (!ImGui::BeginPopupModal("Save changes?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
+    const std::string current = tracker_.current_profile();
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::TextUnformatted("Save your changes before quitting?");
+    ImGui::PopFont();
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    if (current.empty()) {
+      ImGui::TextUnformatted("These changes aren't in any profile yet:");
+    } else {
+      ImGui::Text("Changed since \"%s\" was %s:", current.c_str(), "loaded or saved");
+    }
+    const std::size_t shown = std::min<std::size_t>(quit_changes_.size(), 6);
+    for (std::size_t i = 0; i < shown; ++i) {
+      ImGui::Bullet();
+      ImGui::TextUnformatted(change_label(quit_changes_[i]).c_str());
+    }
+    if (quit_changes_.size() > shown) ui::caption("and %d more", static_cast<int>(quit_changes_.size() - shown));
+    ImGui::Spacing();
+    if (quit_built_in_) {
+      ui::caption(current.empty() ? "Save them as a profile to have them next time."
+                                  : "\"%s\" is built in and can't be changed: save them as a new profile.",
+                  current.c_str());
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Profile name");
+      ImGui::SameLine(0, 12);
+      ImGui::SetNextItemWidth(-1);
+      if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+      ImGui::InputText("##quitname", profile_name_, sizeof profile_name_);
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    const std::string save_label = quit_built_in_ ? "Save as new profile" : "Save \"" + current + "\"";
+    if (ui::icon_button("quitsave", Icon::None, save_label.c_str(), Tone::Primary, !quit_built_in_ || profile_name_[0] != 0)) {
+      const std::string name = quit_built_in_ ? std::string(profile_name_) : current;
+      if (run("profile.save", {{"name", name}})) {
+        quit_confirmed_ = true;
+        ImGui::CloseCurrentPopup();
+      }
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("quitdiscard", Icon::None, "Quit without saving", Tone::Neutral)) {
+      quit_confirmed_ = true;
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("quitcancel", Icon::None, "Cancel", Tone::Ghost) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
   }
 
   // ---- Log (UI-SPEC 7) ----
@@ -4969,6 +5068,10 @@ class App {
   bool remember_profile_ = false;  // off in smoke and screenshot runs
   std::string remembered_profile_;
   int settings_tab_request_ = -1;
+  bool quit_dialog_ = false;     // open the "Save changes?" dialog next frame
+  bool quit_confirmed_ = false;  // the user chose to quit (saved or not)
+  bool quit_built_in_ = false;   // the profile can't be saved over: save as a new one
+  std::vector<std::string> quit_changes_;
   bool mock_calibration_ = false;  // --mock-calibration: placeholder calibration plugins in the diagram
   std::string selected_step_;  // Tracking: the box whose card shows at the side ("#add": Add a step)
   bool target_window_ = true;  // smoke runs: off unless --target-window (it covers a screen)
@@ -5032,6 +5135,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
 //                 3 and 4 System)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add")
+//   --set P=V     with --smoke: change a setting once started (V as JSON, else text)
+//   --quit-dialog with --smoke: show the "Save changes?" dialog once started
 //   --screenshot  with --smoke: save the last frame drawn
 int main(int argc, char** argv) {
   oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.log
@@ -5046,6 +5151,8 @@ int main(int argc, char** argv) {
   bool profiles_window = false;
   int settings_tab = -1;
   std::string step;
+  std::vector<std::string> sets;  // --set PATH=VALUE
+  bool quit_dialog = false;
   bool mock_calibration = false;
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
@@ -5063,6 +5170,8 @@ int main(int argc, char** argv) {
     else if (a == "--profiles") profiles_window = true;
     else if (a == "--settings" && i + 1 < argc) settings_tab = std::atoi(argv[++i]);
     else if (a == "--step" && i + 1 < argc) step = argv[++i];
+    else if (a == "--set" && i + 1 < argc) sets.push_back(argv[++i]);
+    else if (a == "--quit-dialog") quit_dialog = true;
     else if (a == "--help-window") help_window = true;
     else if (a == "--log-window") log_window = true;
     else if (a == "--mock-calibration") mock_calibration = true;
@@ -5151,6 +5260,14 @@ int main(int argc, char** argv) {
           if (!stay_idle) app.command("tracking.start");
           if (calibrate) app.command("calibration.start", {{"plugin", "gaze.poly"}});
           if (view >= 0) app.select_view(view);
+          for (const auto& kv : sets) {
+            const auto eq = kv.find('=');
+            if (eq == std::string::npos) continue;
+            oi::Json value = oi::Json::parse(kv.substr(eq + 1), nullptr, false);
+            if (value.is_discarded()) value = kv.substr(eq + 1);
+            app.command("settings.set", {{"path", kv.substr(0, eq)}, {"value", value}});
+          }
+          if (quit_dialog) app.show_quit_dialog();
           if (!app.last_error().empty()) {
             std::fprintf(stderr, "smoke: %s\n", app.last_error().c_str());
             exit_code = 1;
@@ -5159,10 +5276,13 @@ int main(int argc, char** argv) {
         if (t > smoke) glfwSetWindowShouldClose(window, 1);
       }
       glfwPollEvents();
+      // Closing (the window's button, Cmd+Q): with unsaved changes, ask first.
+      if (glfwWindowShouldClose(window) && smoke <= 0 && !app.may_quit()) glfwSetWindowShouldClose(window, 0);
       ImGui_ImplOpenGL3_NewFrame();
       ImGui_ImplGlfw_NewFrame();
       ImGui::NewFrame();
       app.draw();
+      if (app.quit_now()) glfwSetWindowShouldClose(window, 1);
       ImGui::Render();
       int w = 0;
       int h = 0;
