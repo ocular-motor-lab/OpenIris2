@@ -453,8 +453,14 @@ expected files in `tests/data/golden/`):
      follow (the shared memory's outputs are the default set: choosing them isn't a setting yet).
      The legacy text protocol reads the shared samples too. The tracker's `on_sample_block()`
      gives listeners the sample itself;
-   - the interface and the traces.
-4. v1's structure and the bridge removed.
+   - **done (2026-11-09): the interface and the traces.** The interface reads the latest
+     sample block through the core outputs' types (pupil, contour, glints, iris, eyelid outline,
+     face, each eye's view) for its overlays, eye images and readouts; the Monitor's trace points
+     are made from the blocks. Checked on the sample videos (Eyes, Cameras, Monitor); the webcam
+     drawing (face outline, resampled eye images) not yet, without a camera here.
+4. v1's structure and the bridge removed. What still reads it: `Tracker::latest_sample()` and
+   `on_sample()` (the latency test, the bench and webcam tools, tests), and the bridge that
+   fills it.
 
 ## 4. Views and scopes
 

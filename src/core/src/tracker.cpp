@@ -1,3 +1,4 @@
+#include "openiris/head_angles.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/v1_bridge.hpp"
 #include "openiris/tracker.hpp"
@@ -1383,6 +1384,33 @@ void Tracker::analysis_loop() {
   }
 }
 
+Tracker::TracePoint Tracker::trace_point(const SampleBlock& b) {
+  // What the Monitor plots, from the sample's outputs (PLUGINS-SPEC 3.10): NaN where nothing
+  // provides them.
+  TracePoint p;
+  p.t = b.info.times.arrival;
+  for (int e = 0; e < kEyeCount; ++e) {
+    const int view = b.layout().view_of(kEyes[static_cast<std::size_t>(e)]);
+    const auto c = b.read<out::PupilCenter>(view);
+    const auto z = b.read<out::PupilSize>(view);
+    p.x[e] = c ? static_cast<float>(c->center.x) : NAN;
+    p.y[e] = c ? static_cast<float>(c->center.y) : NAN;
+    p.d[e] = z ? static_cast<float>(z->diameter) : NAN;
+    if (const auto g = b.read<out::GazeAngles>(e); g.good()) {
+      p.gaze_h[e] = static_cast<float>(g->h);
+      p.gaze_v[e] = static_cast<float>(g->v);
+    }
+  }
+  if (const auto h = b.read<out::HeadOrientation>(); h.good()) {
+    double yaw = 0, pitch = 0, roll = 0;
+    ypr_from_head_euler(h->euler, yaw, pitch, roll);  // as people read them (SPEC 9.3)
+    p.head[0] = static_cast<float>(yaw);
+    p.head[1] = static_cast<float>(pitch);
+    p.head[2] = static_cast<float>(roll);
+  }
+  return p;
+}
+
 void Tracker::publish(Sample&& s, SampleRef block) {
   s.times.published = now();
   block.writable()->info.times.published = s.times.published;
@@ -1392,6 +1420,7 @@ void Tracker::publish(Sample&& s, SampleRef block) {
     for (const auto& [id, cb] : block_callbacks_) cb(block);
     for (const auto& [id, cb] : callbacks_) cb(s);
   }
+  const TracePoint p = trace_point(*block);
   std::shared_ptr<Recorder> rec;
   {
     std::lock_guard lock(recorder_mutex_);
@@ -1410,25 +1439,6 @@ void Tracker::publish(Sample&& s, SampleRef block) {
     if (!queued) analysis_dropped_.fetch_add(1, std::memory_order_relaxed);
   }
 
-  TracePoint p;
-  p.t = s.times.arrival;
-  for (int e = 0; e < kEyeCount; ++e) {
-    const auto& pupil = s.eyes[static_cast<std::size_t>(e)].pupil;
-    p.x[e] = static_cast<float>(pupil.cx);
-    p.y[e] = static_cast<float>(pupil.cy);
-    p.d[e] = static_cast<float>(pupil.diameter);
-  }
-  if (s.head.good()) {
-    p.head[0] = static_cast<float>(s.head.yaw);
-    p.head[1] = static_cast<float>(s.head.pitch);
-    p.head[2] = static_cast<float>(s.head.roll);
-  }
-  for (int e = 0; e < kEyeCount; ++e) {
-    const auto& g = s.eyes[static_cast<std::size_t>(e)].gaze;
-    if (!g.good()) continue;
-    p.gaze_h[e] = static_cast<float>(g.h);
-    p.gaze_v[e] = static_cast<float>(g.v);
-  }
   std::lock_guard lock(data_mutex_);
   latencies_.push_back(s.times.latency());
   process_times_.push_back(s.times.process_end - s.times.process_start);

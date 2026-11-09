@@ -272,6 +272,8 @@ class Tracker {
   void analysis_loop();
   void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, SampleBlock& sample);
   void publish(Sample&& sample, SampleRef block);
+  /// A sample's point of the traces.
+  [[nodiscard]] static TracePoint trace_point(const SampleBlock& block);
   void fail(const std::string& message);
   void join_threads();
 

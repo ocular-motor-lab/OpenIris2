@@ -2309,7 +2309,7 @@ class App {
   // ---- Adjust · Eyes (UI-SPEC 5.1) ----
 
   void draw_eyes_view(const std::vector<oi::FrameRef>& frames) {
-    const auto sample = tracker_.latest_sample();
+    const oi::SampleRef sample = tracker_.latest_sample_block();
     const auto mapping = tracker_.eye_mapping();
     const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
     const oi::Eye order[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
@@ -2335,13 +2335,11 @@ class App {
       const ImVec2 box0 = ImGui::GetCursorScreenPos();
       ImGui::Dummy(box);
       ImDrawList* dl = ImGui::GetWindowDrawList();
-      const oi::EyeResult* resampled = nullptr;
-      if (sample) {
-        const auto& er = sample->eyes[static_cast<std::size_t>(e)];
-        if (er.tracked && er.view.resampled && er.camera >= 0 && er.camera < static_cast<int>(frames.size()) &&
-            frames[static_cast<std::size_t>(er.camera)]) {
-          resampled = &er;
-        }
+      const EyeOutputs er = sample ? eye_outputs(*sample, eye) : EyeOutputs{};
+      const EyeOutputs* resampled = nullptr;
+      if (er.tracked && er.resampled() && er.camera >= 0 && er.camera < static_cast<int>(frames.size()) &&
+          frames[static_cast<std::size_t>(er.camera)]) {
+        resampled = &er;
       }
       if (resampled) {
         // A webcam: the level, fixed-scale eye image that follows the head (UI-SPEC 5.1).
@@ -2369,11 +2367,8 @@ class App {
         dl->AddImageRounded(textures_[static_cast<std::size_t>(m.camera)].im(), p0, p1, uv0, uv1, IM_COL32_WHITE, 8);
         // Preview of the parameter in use (from the previous frame's controls).
         if (preview_.eye == e) draw_preview(dl, *f, r, p0, scale, eye, sample);
-        if (sample) {
-          const auto& er = sample->eyes[static_cast<std::size_t>(e)];
-          if (er.tracked) draw_overlay(p0, scale, r, er);
-          if (er.tracked && !er.pupil.good()) chip(ImVec2(p0.x + 10, p0.y + 40), "Pupil not found", col::kWarn);
-        }
+        if (er.tracked) draw_overlay(p0, scale, r, er);
+        if (er.tracked && !er.pupil.good()) chip(ImVec2(p0.x + 10, p0.y + 40), "Pupil not found", col::kWarn);
         chip(ImVec2(p0.x + 10, p0.y + 10), eye_name(eye), eye_color(eye));
       } else {
         const char* t = "No camera shows this eye. See Cameras.";
@@ -3984,11 +3979,51 @@ class App {
   }
 
   /// Which analysis plugins run (only while idle).
+  /// What the interface draws for an eye, read from the frame's sample through the core outputs'
+  /// types (PLUGINS-SPEC 3.10): each output is empty when no plugin in use provides it. Points into
+  /// the sample: keep its SampleRef while using this.
+  struct EyeOutputs {
+    bool tracked = false;
+    int camera = -1;
+    const oi::ViewInfo* view = nullptr;
+    oi::Output<oi::out::PupilCenter> pupil;
+    oi::Output<oi::out::PupilSize> size;
+    oi::Output<oi::out::PupilContour> contour;
+    oi::Output<oi::out::GlintsPoints> glints;
+    oi::Output<oi::out::IrisCenter> iris;
+    oi::Output<oi::out::IrisEllipse> iris_ellipse;
+    oi::Output<oi::out::EyelidsOutline> outline;
+    /// The view is a quadrilateral a stage gave (a webcam's eye region): its image is resampled.
+    [[nodiscard]] bool resampled() const { return view && view->corners.set; }
+  };
+
+  static EyeOutputs eye_outputs(const oi::SampleBlock& s, oi::Eye eye) {
+    EyeOutputs o;
+    const int v = s.layout().view_of(eye);
+    if (v < 0) return o;
+    o.view = &s.info.views[static_cast<std::size_t>(v)];
+    o.tracked = o.view->tracked;
+    o.camera = o.view->camera;
+    o.pupil = s.read<oi::out::PupilCenter>(v);
+    o.size = s.read<oi::out::PupilSize>(v);
+    o.contour = s.read<oi::out::PupilContour>(v);
+    o.glints = s.read<oi::out::GlintsPoints>(v);
+    o.iris = s.read<oi::out::IrisCenter>(v);
+    o.iris_ellipse = s.read<oi::out::IrisEllipse>(v);
+    o.outline = s.read<oi::out::EyelidsOutline>(v);
+    return o;
+  }
+
+  /// A view's quadrilateral as a rotated square (exact when it is one), for drawing.
+  static oi::RotatedSquare view_square(const oi::Corners& c) {
+    return {(c.x(0) + c.x(1) + c.x(2) + c.x(3)) / 4, (c.y(0) + c.y(1) + c.y(2) + c.y(3)) / 4,
+            std::hypot(c.x(1) - c.x(0), c.y(1) - c.y(0)), std::atan2(c.y(1) - c.y(0), c.x(1) - c.x(0))};
+  }
+
   /// The face found on a camera (UI-SPEC 5.2): outline, search square, eye squares, score.
   template <class ToScreen>
-  void draw_face_overlay(ImDrawList* dl, const oi::Sample& sample, int camera, const ToScreen& to_screen) {
-    auto square = [&](double cx, double cy, double size, double angle, ImU32 color, float thickness) {
-      const oi::RotatedSquare sq{cx, cy, size, angle};
+  void draw_face_overlay(ImDrawList* dl, const oi::SampleBlock& sample, int camera, const ToScreen& to_screen) {
+    auto square = [&](const oi::RotatedSquare& sq, ImU32 color, float thickness) {
       ImVec2 pts[4];
       const float c[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
       for (int i = 0; i < 4; ++i) {
@@ -3997,39 +4032,36 @@ class App {
       }
       dl->AddPolyline(pts, 4, color, ImDrawFlags_Closed, thickness);
     };
-    const oi::FaceMeasure& face = sample.face;
-    if (face.camera == camera) {
-      if (!std::isnan(face.region_size)) {
-        square(face.region_cx, face.region_cy, face.region_size, face.region_angle, IM_COL32(255, 255, 255, 70), 1.0f);
+    const auto face = sample.read<oi::out::FaceDetection>();
+    const bool here = face && !std::isnan(face->camera) && static_cast<int>(face->camera) == camera;
+    if (here) {
+      if (!std::isnan(face->search_size)) {
+        const double angle = std::isnan(face->search_angle) ? 0.0 : face->search_angle;
+        square({face->search_center.x, face->search_center.y, face->search_size, angle}, IM_COL32(255, 255, 255, 70), 1.0f);
       }
-      if (face.count > 2) {
+      if (face->outline.count > 2) {
         std::vector<ImVec2> pts;
-        for (int i = 0; i < face.count; ++i) {
-          pts.push_back(to_screen(face.outline[static_cast<std::size_t>(2 * i)], face.outline[static_cast<std::size_t>(2 * i + 1)]));
+        for (int i = 0; i < face->outline.count; ++i) {
+          const oi::Point& q = face->outline.points[static_cast<std::size_t>(i)];
+          pts.push_back(to_screen(q.x, q.y));
         }
         dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), IM_COL32(52, 211, 153, 220), ImDrawFlags_Closed, 1.5f);
         char label[48];
-        std::snprintf(label, sizeof label, "Face %.0f%%", face.score * 100);
+        std::snprintf(label, sizeof label, "Face %.0f%%", face->score * 100);
         chip(ImVec2(pts[0].x, pts[0].y - 30), label, col::kGood);
       }
     }
     for (oi::Eye eye : oi::kEyes) {
-      const auto& er = sample.eyes[static_cast<std::size_t>(oi::index(eye))];
-      if (!er.tracked || er.camera != camera || !er.view.resampled) continue;
-      // The eye's region: its four corners (any quadrilateral), else the rotated square.
-      const auto& k = er.view.corners;
-      const bool have_corners = !(k[0] == 0 && k[1] == 0 && k[2] == 0 && k[3] == 0) &&
-                                std::none_of(k.begin(), k.end(), [](double v) { return std::isnan(v); });
-      if (have_corners) {
-        ImVec2 pts[4];
-        for (int i = 0; i < 4; ++i) pts[i] = to_screen(k[static_cast<std::size_t>(2 * i)], k[static_cast<std::size_t>(2 * i + 1)]);
-        dl->AddPolyline(pts, 4, eye_color(eye), ImDrawFlags_Closed, 2.0f);
-      } else {
-        square(er.view.cx, er.view.cy, er.view.size, er.view.angle, eye_color(eye), 2.0f);
-      }
-      if (er.iris.good()) dl->AddCircleFilled(to_screen(er.iris.cx, er.iris.cy), 2.5f, eye_color(eye));
+      const EyeOutputs er = eye_outputs(sample, eye);
+      if (!er.tracked || er.camera != camera || !er.resampled()) continue;
+      // The eye's region: its four corners (any quadrilateral).
+      const oi::Corners& k = er.view->corners;
+      ImVec2 pts[4];
+      for (int i = 0; i < 4; ++i) pts[i] = to_screen(k.x(i), k.y(i));
+      dl->AddPolyline(pts, 4, eye_color(eye), ImDrawFlags_Closed, 2.0f);
+      if (er.iris.good()) dl->AddCircleFilled(to_screen(er.iris->center.x, er.iris->center.y), 2.5f, eye_color(eye));
     }
-    if (face.camera == camera && face.status != oi::Status::Good) {
+    if (here && face.status() != oi::Status::Good) {
       const ImVec2 p = to_screen(8, 8);
       chip(ImVec2(p.x, p.y), "No face", col::kWarn);
     }
@@ -4037,10 +4069,10 @@ class App {
 
   /// An eye image a stage resampled from the camera image (a rotated square, EyeView), drawn as a
   /// textured quad, with the iris and the eyelid outline over it.
-  void draw_resampled_eye(ImDrawList* dl, const Texture& tex, const oi::Frame& f, const oi::EyeResult& er, ImVec2 box0,
+  void draw_resampled_eye(ImDrawList* dl, const Texture& tex, const oi::Frame& f, const EyeOutputs& er, ImVec2 box0,
                           ImVec2 box) {
-    const int px = er.view.pixels > 0 ? er.view.pixels : 128;
-    const oi::RotatedSquare sq{er.view.cx, er.view.cy, er.view.size, er.view.angle};
+    const int px = er.view->display_pixels > 0 ? er.view->display_pixels : 128;
+    const oi::RotatedSquare sq = view_square(er.view->corners);
     const oi::Rect& roi = f.info().roi;
     const float side = std::min(box.x, box.y);
     const ImVec2 q0(box0.x + (box.x - side) * 0.5f, box0.y + (box.y - side) * 0.5f);
@@ -4066,19 +4098,23 @@ class App {
       const double v = (-m[3] * dx + m[0] * dy) / det;
       return ImVec2(q0.x + static_cast<float>((u + 0.5) * scale), q0.y + static_cast<float>((v + 0.5) * scale));
     };
-    const float image_to_screen = static_cast<float>(side / er.view.size);
+    const float image_to_screen = static_cast<float>(side / sq.size);
     const ImU32 green = IM_COL32(52, 211, 153, 255);
-    if (er.eyelids.count > 2) {
+    if (er.outline && er.outline->outline.count > 2) {
       std::vector<ImVec2> pts;
-      for (int i = 0; i < er.eyelids.count; ++i) {
-        pts.push_back(to_screen(er.eyelids.outline[static_cast<std::size_t>(2 * i)], er.eyelids.outline[static_cast<std::size_t>(2 * i + 1)]));
+      for (int i = 0; i < er.outline->outline.count; ++i) {
+        const oi::Point& q = er.outline->outline.points[static_cast<std::size_t>(i)];
+        pts.push_back(to_screen(q.x, q.y));
       }
       dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), IM_COL32(255, 255, 255, 170), ImDrawFlags_Closed, 1.5f);
     }
     if (er.iris.good()) {
-      const ImVec2 c = to_screen(er.iris.cx, er.iris.cy);
-      dl->AddCircle(c, static_cast<float>(er.iris.radius) * image_to_screen, IM_COL32(0, 0, 0, 110), 0, 4.0f);
-      dl->AddCircle(c, static_cast<float>(er.iris.radius) * image_to_screen, green, 0, 2.0f);
+      const ImVec2 c = to_screen(er.iris->center.x, er.iris->center.y);
+      const double radius = er.iris_ellipse ? er.iris_ellipse->ellipse.major / 2 : oi::kNaN;
+      if (!std::isnan(radius)) {
+        dl->AddCircle(c, static_cast<float>(radius) * image_to_screen, IM_COL32(0, 0, 0, 110), 0, 4.0f);
+        dl->AddCircle(c, static_cast<float>(radius) * image_to_screen, green, 0, 2.0f);
+      }
       dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), green, 1.5f);
       dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), green, 1.5f);
     }
@@ -4097,7 +4133,7 @@ class App {
 
   /// Draws what the parameter in use does, on the eye image (UI-SPEC 5.3).
   void draw_preview(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye,
-                    const std::optional<oi::Sample>& sample) {
+                    const oi::SampleRef& sample) {
     const std::string& kind = preview_.kind;
     const int e = oi::index(eye);
     if (kind == "threshold-below" || kind == "threshold-above" || kind == "edge-band") {
@@ -4130,9 +4166,11 @@ class App {
     if (kind == "size-area" || kind == "size-radius") {
       // The smallest and largest pupil accepted, around the pupil (or the image center).
       ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
-      if (sample && sample->eyes[static_cast<std::size_t>(e)].pupil.good()) {
-        const auto& pm = sample->eyes[static_cast<std::size_t>(e)].pupil;
-        c = ImVec2(p0.x + static_cast<float>((pm.cx - r.x + 0.5) * scale), p0.y + static_cast<float>((pm.cy - r.y + 0.5) * scale));
+      if (sample) {
+        if (const EyeOutputs er = eye_outputs(*sample, eye); er.pupil.good()) {
+          const oi::Point& pc = er.pupil->center;
+          c = ImVec2(p0.x + static_cast<float>((pc.x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc.y - r.y + 0.5) * scale));
+        }
       }
       const double min_r = std::sqrt(number(std::string("pipeline.pupil.min_area") + eye_suffix(eye)) / 3.14159265);
       const double max_r = number(std::string("pipeline.pupil.max_radius") + eye_suffix(eye));
@@ -4224,7 +4262,7 @@ class App {
       // each eye image was taken from. Its eyes are found on every frame, so no regions to drag.
       const oi::Value sees_v = value_of("cameras." + std::to_string(c) + ".sees");
       const bool face_camera = std::holds_alternative<std::string>(sees_v) && std::get<std::string>(sees_v) == "face";
-      const auto sample = tracker_.latest_sample();
+      const oi::SampleRef sample = tracker_.latest_sample_block();
       if (face_camera && sample) {
         dl->PushClipRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), true);  // the search square can reach past the image
         draw_face_overlay(dl, *sample, static_cast<int>(c), to_screen);
@@ -4692,7 +4730,7 @@ class App {
     // Camera thumbnails: click one to open Adjust.
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##thumbs", ImVec2(0, 0));
-    const auto sample = tracker_.latest_sample();
+    const oi::SampleRef sample = tracker_.latest_sample_block();
     if (textures_.size() < frames.size()) textures_.resize(frames.size());
     for (std::size_t c = 0; c < frames.size(); ++c) {
       if (!frames[c]) continue;
@@ -4709,7 +4747,8 @@ class App {
       ImDrawList* dl = ImGui::GetWindowDrawList();
       dl->AddImageRounded(textures_[c].im(), p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 6);
       if (sample) {
-        for (const auto& er : sample->eyes) {
+        for (oi::Eye eye : oi::kEyes) {
+          const EyeOutputs er = eye_outputs(*sample, eye);
           if (er.tracked && er.camera == static_cast<int>(c)) draw_overlay(p0, scale, f.info().roi, er);
         }
       }
@@ -4756,42 +4795,48 @@ class App {
   }
 
   /// The tracking result over an image whose top-left pixel is `origin` (full-sensor coordinates).
-  static void draw_overlay(ImVec2 p0, float scale, const oi::Rect& origin, const oi::EyeResult& eye) {
+  static void draw_overlay(ImVec2 p0, float scale, const oi::Rect& origin, const EyeOutputs& eye) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     auto to_screen = [&](double x, double y) {
       // +0.5: pixel centers are at integer coordinates (spec 9.1).
       return ImVec2(p0.x + static_cast<float>((x - origin.x + 0.5) * scale), p0.y + static_cast<float>((y - origin.y + 0.5) * scale));
     };
-    for (int g = 0; g < eye.glints.count; ++g) {
-      const auto& gl = eye.glints.items[static_cast<std::size_t>(g)];
-      const float r = std::max(4.0f, static_cast<float>(gl.size * scale * 0.5 + 3.0));
-      dl->AddCircle(to_screen(gl.x, gl.y), r, IM_COL32(255, 214, 10, 230), 0, 1.5f);
+    if (eye.glints) {
+      for (int g = 0; g < eye.glints->glints.count; ++g) {
+        const auto& gl = eye.glints->glints.items[static_cast<std::size_t>(g)];
+        const float r = std::max(4.0f, static_cast<float>(gl.size * scale * 0.5 + 3.0));
+        dl->AddCircle(to_screen(gl.position.x, gl.position.y), r, IM_COL32(255, 214, 10, 230), 0, 1.5f);
+      }
     }
-    const oi::PupilMeasure& m = eye.pupil;
-    if (!m.good()) return;
+    if (!eye.pupil.good()) return;
+    const double cx = eye.pupil->center.x, cy = eye.pupil->center.y;
     const ImU32 green = IM_COL32(52, 211, 153, 255);
     const ImU32 shadow = IM_COL32(0, 0, 0, 110);
     const ImU32 red = IM_COL32(248, 113, 113, 255);
-    for (int pass = 0; pass < 2; ++pass) {
-      for (int i = 0; i < m.angles; ++i) {
-        const int j = (i + 1) % m.angles;
-        const float ri = m.radii[static_cast<std::size_t>(i)];
-        const float rj = m.radii[static_cast<std::size_t>(j)];
-        if (std::isnan(ri) || std::isnan(rj)) continue;
-        const double ti = m.angle(i);
-        const double tj = m.angle(j);
-        dl->AddLine(to_screen(m.cx + ri * std::cos(ti), m.cy + ri * std::sin(ti)),
-                    to_screen(m.cx + rj * std::cos(tj), m.cy + rj * std::sin(tj)), pass == 0 ? shadow : green,
-                    pass == 0 ? 4.0f : 2.0f);
+    if (eye.contour && eye.contour->contour.count > 0) {
+      // The radial contour around its origin: radius i at 2π i / n, gaps where unseen.
+      const auto& k = eye.contour->contour;
+      const int n = k.count;
+      const double ox = k.origin.x, oy = k.origin.y;
+      auto angle = [n](int i) { return 2.0 * 3.14159265358979323846 * i / n; };
+      for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < n; ++i) {
+          const int j = (i + 1) % n;
+          const float ri = k.radii[static_cast<std::size_t>(i)];
+          const float rj = k.radii[static_cast<std::size_t>(j)];
+          if (std::isnan(ri) || std::isnan(rj)) continue;
+          dl->AddLine(to_screen(ox + ri * std::cos(angle(i)), oy + ri * std::sin(angle(i))),
+                      to_screen(ox + rj * std::cos(angle(j)), oy + rj * std::sin(angle(j))), pass == 0 ? shadow : green,
+                      pass == 0 ? 4.0f : 2.0f);
+        }
+      }
+      const double r = eye.size ? eye.size->diameter / 2.0 : oi::kNaN;
+      for (int i = 0; i < n && !std::isnan(r); ++i) {
+        if (!std::isnan(k.radii[static_cast<std::size_t>(i)])) continue;
+        dl->AddCircleFilled(to_screen(ox + r * std::cos(angle(i)), oy + r * std::sin(angle(i))), 2.5f, red);
       }
     }
-    for (int i = 0; i < m.angles; ++i) {
-      if (!std::isnan(m.radii[static_cast<std::size_t>(i)])) continue;
-      const double t = m.angle(i);
-      const double r = m.diameter / 2.0;
-      dl->AddCircleFilled(to_screen(m.cx + r * std::cos(t), m.cy + r * std::sin(t)), 2.5f, red);
-    }
-    const ImVec2 c = to_screen(m.cx, m.cy);
+    const ImVec2 c = to_screen(cx, cy);
     dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), green, 1.5f);
     dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), green, 1.5f);
   }
