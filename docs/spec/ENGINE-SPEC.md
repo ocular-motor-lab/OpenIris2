@@ -673,7 +673,8 @@ does.
    processing) and FFmpeg (video), even on a computer that only connects to an engine elsewhere:
    a bigger program to install, and those libraries must build there. An app without them would
    need what the interface shares with the engine (frames, samples, settings, events) moved into a
-   small library of its own. Proposed: not now; one app that does both.
+   small library of its own. Kept open: the design doesn't depend on it, and the split can come at
+   any step.
 3. **The presenters' messages:** how a presenter registers its screens, how the engine asks it to
    show a target, how it reports the time a target appeared, and how a separate program leads
    ([5.11](#511-calibration-targets-three-places); [PLUGINS-SPEC 15](PLUGINS-SPEC.md#15-open-questions),
