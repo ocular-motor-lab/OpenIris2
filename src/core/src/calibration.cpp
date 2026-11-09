@@ -160,7 +160,7 @@ class GazePolyCalibration : public CalibrationPlugin {
     ProcedureInfo p;
     p.id = "grid";
     const int n = s.get(grid_);
-    p.name = std::to_string(n * n) + "-point gaze";
+    p.name = "Fit gaze model, " + std::to_string(n * n) + " targets";
     p.description = "Look at each target until it moves.";
     p.targets = grid_targets(n, s.get(amplitude_));
     p.settle_seconds = s.get(settle_);
@@ -416,7 +416,7 @@ void register_builtin_calibrations() {
          {{"oi/gaze/angles", "Horizontal and vertical angle per eye (Fick), deg."}}});
   c.add_procedures("gaze.poly",
                    {{"grid",
-                     "Gaze grid",
+                     "Fit gaze model",
                      "Targets on a grid (9 by default); the subject looks at each until it moves.",
                      {{"oi/pupil/center", true, "At each target."},
                       {"oi/glints/points", false, "With use_glints."},

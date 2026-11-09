@@ -31,7 +31,7 @@ struct PluginOutput {
 /// reads what's tracked while it runs and writes models.
 struct ProcedureContract {
   std::string id;    ///< "grid"
-  std::string name;  ///< "Gaze grid"
+  std::string name;  ///< "Fit gaze model"
   std::string user;  ///< What the subject does.
   std::vector<PluginInput> inputs;
   std::vector<PluginOutput> outputs;  ///< Models.

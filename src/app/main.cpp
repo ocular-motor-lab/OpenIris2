@@ -133,7 +133,7 @@ std::string humanize(std::string s) {
 
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
 /// The Settings window's tabs (UI-SPEC 4), following the data from camera to file.
-// Settings tabs: Main (the profile) · Data pipeline (sources and every step: tracking,
+// Settings tabs: Profiles · Data pipeline (sources and every step: tracking,
 // calibration, analysis) · System (recording too). Acquiring is the sources' group of settings,
 // shown in the pipeline when the source box is selected. Calibrations run in the Calibrate tab.
 enum class Tab { Main, Acquiring, Processing, Recording, System };
@@ -511,6 +511,8 @@ class App {
   void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
   void show_profiles() { open_settings(0); }
   void show_settings(int tab) { open_settings(tab); }
+  /// Selects a box in the Data pipeline (--step, for screenshots).
+  void select_step(const std::string& id) { selected_step_ = id; }
   void show_help() { show_help_ = true; }
   void show_log() { show_log_ = true; }
   [[nodiscard]] std::string last_error() {
@@ -3185,29 +3187,41 @@ class App {
       ui::caption("%s", step.description);
       missing_note(id);
       ImGui::Spacing();
-      // Which plugin does it.
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextColored(col::vec(col::kTextDim), "Done by");
-      ImGui::SameLine(0, 12);
-      ImGui::SetNextItemWidth(260);
-      ImGui::BeginDisabled(!can_change);
-      if (ImGui::BeginCombo("##by", entry ? entry->value("name", id).c_str() : id.c_str())) {
-        for (const auto& st : oi::StageRegistry::instance().stages()) {
-          if (oi::to_string(st.slot) != std::string(step.slot)) continue;
-          const oi::Json* e = catalog_entry(st.name);
-          if (ImGui::Selectable(e ? e->value("name", st.name).c_str() : st.name.c_str(), st.name == id)) {
-            run("pipeline.set", {{"slot", step.slot}, {"stage", st.name}});
-          }
-          if (ImGui::IsItemHovered()) ui::tooltip("%s\n%s", e ? e->value("user", "").c_str() : st.description.c_str(), st.name.c_str());
-        }
-        ImGui::Separator();
-        if (ImGui::Selectable("Remove this step")) run("pipeline.set", {{"slot", step.slot}, {"stage", ""}});
-        ImGui::EndCombo();
+      // Which plugin does it: a choice only when another plugin can do this step.
+      int choices = 0;
+      for (const auto& st : oi::StageRegistry::instance().stages()) {
+        if (oi::to_string(st.slot) == std::string(step.slot)) ++choices;
       }
-      ImGui::EndDisabled();
+      const std::string plugin_name = entry ? entry->value("name", id) : id;
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Plugin");
+      ImGui::SameLine(0, 12);
+      if (choices > 1) {
+        ImGui::SetNextItemWidth(260);
+        ImGui::BeginDisabled(!can_change);
+        if (ImGui::BeginCombo("##by", plugin_name.c_str())) {
+          for (const auto& st : oi::StageRegistry::instance().stages()) {
+            if (oi::to_string(st.slot) != std::string(step.slot)) continue;
+            const oi::Json* e = catalog_entry(st.name);
+            if (ImGui::Selectable(e ? e->value("name", st.name).c_str() : st.name.c_str(), st.name == id)) {
+              run("pipeline.set", {{"slot", step.slot}, {"stage", st.name}});
+            }
+            if (ImGui::IsItemHovered()) ui::tooltip("%s\n%s", e ? e->value("user", "").c_str() : st.description.c_str(), st.name.c_str());
+          }
+          ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+      } else {
+        ImGui::TextUnformatted(plugin_name.c_str());
+      }
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && entry) {
         ui::tooltip("%s\n%s", entry->value("user", "").c_str(), id.c_str());
       }
+      ImGui::BeginDisabled(!can_change);
+      if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
+        run("pipeline.set", {{"slot", step.slot}, {"stage", ""}});
+      }
+      ImGui::EndDisabled();
       draw_step_settings(entry, shown, std::string("pipeline.") + step.slot + ".");
       ui::end_card();
       ImGui::PopID();
@@ -3540,7 +3554,7 @@ class App {
         if (!m.empty()) row(c, m);
       }
     }
-    ui::caption("Another plugin for a step in use: choose it in the step's \"Done by\".");
+    ui::caption("Another plugin for a step in use: choose it in the step's \"Plugin\".");
     ui::end_card();
   }
 
@@ -5015,8 +5029,9 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --advanced    open Settings at the Hardware tab
 //   --profiles    open Settings at the Profile tab
 //   --help-window open the Plugins help window
-//   --settings N  open Settings at tab N (0 Profile, 1 Hardware, 2 Tracking, 3 Calibration, 4 Analysis,
-//                 5 Recording, 6 System)
+//   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
+//                 3 and 4 System)
+//   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add")
 //   --screenshot  with --smoke: save the last frame drawn
 int main(int argc, char** argv) {
   oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.log
@@ -5030,6 +5045,7 @@ int main(int argc, char** argv) {
   bool advanced = false;
   bool profiles_window = false;
   int settings_tab = -1;
+  std::string step;
   bool mock_calibration = false;
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
@@ -5046,6 +5062,7 @@ int main(int argc, char** argv) {
     else if (a == "--advanced") advanced = true;
     else if (a == "--profiles") profiles_window = true;
     else if (a == "--settings" && i + 1 < argc) settings_tab = std::atoi(argv[++i]);
+    else if (a == "--step" && i + 1 < argc) step = argv[++i];
     else if (a == "--help-window") help_window = true;
     else if (a == "--log-window") log_window = true;
     else if (a == "--mock-calibration") mock_calibration = true;
@@ -5120,6 +5137,7 @@ int main(int argc, char** argv) {
     if (advanced) app.show_advanced();
     if (profiles_window) app.show_profiles();
     if (settings_tab >= 0) app.show_settings(settings_tab);
+    if (!step.empty()) app.select_step(step);
     if (help_window) app.show_help();
     if (log_window) app.show_log();
     const double t_start = oi::now();

@@ -39,7 +39,7 @@ struct Target {
 struct Model {
   std::string id;               ///< "oi/model/gaze"
   std::string source;           ///< "fitted", "loaded", "default", "typed"
-  std::string by;               ///< "gaze.poly: 9-point gaze"
+  std::string by;               ///< "gaze.poly: Fit gaze model, 9 targets"
   double fitted_at = kNaN;      ///< Host time (now() clock) when it was fitted.
   std::string wall_time;        ///< Local time of day, "10:42:03", for people.
   nlohmann::json values;        ///< The parameters (per eye when they differ).
@@ -68,7 +68,7 @@ class ModelStore {
 /// A procedure a calibration plugin offers.
 struct ProcedureInfo {
   std::string id;           ///< "9point"
-  std::string name;         ///< "9-point gaze"
+  std::string name;         ///< "Fit gaze model, 9 targets"
   std::string description;  ///< For people: what the subject does.
   /// Targets shown one after another; one target at (0, 0) for "look straight ahead".
   std::vector<Target> targets;

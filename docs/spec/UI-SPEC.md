@@ -132,8 +132,8 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     [SPEC 16](SPEC.md#16-offline-processing)), what each camera sees, the eye regions and the
     camera controls (easiest in Adjust · Cameras).
   - **A step's card:** what the step does (*Find the pupil roughly*, *Measure the pupil*…), which
-    plugin does it ("Done by", chosen by its plain name; plugin IDs only on hover; *Remove this
-    step* in the same list), and that plugin's settings. Per-eye subject parameters are only named
+    plugin does it ("Plugin", a choice only when another plugin can do the step, by its plain name; plugin IDs only on hover; a *Remove this
+    step* button), and that plugin's settings. Per-eye subject parameters are only named
     there ("Per eye, in Adjust · Eyes"). A step whose input is missing says so.
   - **Two lanes.** *Every frame* on top; *during calibration* below: the procedures plugins offer
     (a 9-point gaze calibration, reset head reference; later the eye model and the torsion
@@ -148,7 +148,7 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     *Add a source* alongside it, such as a head sensor, comes when the core can keep several
     sources in step), *Sinks* (fixed for now; *Add a sink* later), *Can be added* (name, step, what it does, Add) and *Needs something first*,
     greyed, with the reason ("Needs Eye regions, which no step before it produces. Add Face
-    (MediaPipe) first."). Another plugin for a step in use is chosen in its "Done by".
+    (MediaPipe) first."). Another plugin for a step in use is chosen in its "Plugin".
 - **System:** what a recording saves and where (also reachable from the Recording and Camera videos
   boxes in the pipeline), then the engine, profiles folder, remote control and interface.
 
@@ -432,6 +432,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The samples file has columns only for outputs the pipeline produces and the record list keeps (no columns of NaN for what nothing measures). |
 | 2026-11-08 | A recording's files are separate sinks: Samples file, Events file, Camera videos. Each sink box says what it amounts to (outputs and columns; event types; cameras). |
 | 2026-11-08 | **What a recording keeps** is chosen per output: switches in Recording's card, and its red dot on each output (filled kept, ring not). Only kept outputs get columns; timing, events and models always are. Saved with the profile as `record.outputs`. |
+| 2026-11-08 | Eye step cards have a **Remove this step** button like the other cards; the plugin shows as **Plugin**, a dropdown only when another plugin can do the step (was "Done by", with Remove hidden in it). The gaze calibration's procedure is **Fit gaze model** (was "Gaze grid" / "9-point gaze"). |
 | 2026-11-08 | The first Settings tab is **Profiles** (was Main). The ☰ menu has one **Settings…** entry; no separate Profiles… (it opened the same window). |
 | 2026-11-08 | Settings tabs: **Main · Data pipeline · System** (Recording merged into System). Camera videos are a sink of their own, consuming the frames. Group headers in lists have one style (UI-SPEC 9): indented, dim headers read like items. |
 | 2026-11-08 | Sinks (recording, Monitor, remote clients) are boxes at the end of the pipeline, color coded, without lines: each output carries a dot per sink that takes it. The pupil contour counts as recorded when shapes are recorded. |
@@ -467,7 +468,7 @@ other step; this tab runs them.
 
 ```
 ┌─ Procedures ───────────────────┐ ┌─ Gaze  ● left ● right ─────────────────┐
-│ 9-point gaze   Gaze (targets)  │ │      ○          ○          ◉            │
+│ Fit gaze model Gaze (targets)  │ │      ○          ○          ◉            │
 │ Look at each target… 9 targets │ │                                        │
 │ Makes: Gaze model.             │ │      ○          ○ ·~~●     ○            │
 │ [▶ Run]  Done 10:42: error 0.2°│ │                                        │
