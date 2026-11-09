@@ -1,7 +1,9 @@
 # Remote control and live data
 
 OpenIris 2 offers four channels (spec 14.2). The user interface and `openiris2-serve` start all of
-them; settings `remote.*` turn them on and off and choose the address.
+them; settings `remote.*` turn them on and off and choose the address. `openiris2-serve` reads them
+after the profile it's given (`--profile`); its `--port` and `--bind` take precedence, and it always
+opens JSON-RPC.
 
 | Channel | Use | Default |
 |---|---|---|

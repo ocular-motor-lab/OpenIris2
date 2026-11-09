@@ -2,8 +2,8 @@
 
 **Status:** 2026-11-09. The design is decided ([12](#12-decisions)): the first decision, the
 answers to the first open questions, and the proposals of the first draft, confirmed. Items marked
-**[open]** still need a decision ([13](#13-open-questions)). Not built yet: [9](#9-steps) gives the
-order.
+**[open]** still need a decision ([13](#13-open-questions)). Built: step 1 of [9](#9-steps), which
+gives the order.
 
 This document says how the tracker runs as a library, independent of any user interface, and how
 the interface controls it: in the same process (local) or over the remote API (remote), through one
@@ -481,15 +481,20 @@ The local client holds the engine and reads the tracker directly underneath:
 
 ### 7.1 The engine object
 
-`oi::Engine` owns everything that runs where the cameras are: the `Tracker`, the remote settings
-(`declare_remote_settings`), the channels started from them (JSON-RPC, shared memory, the OpenIris
-protocol), the list of endpoints and what failed to start, and the log.
+`oi::Engine` (built, `src/remote/include/openiris/engine.hpp`) owns everything that runs where
+the cameras are: the `Tracker`, the remote settings (`declare_remote_settings`), the channels
+opened from them (JSON-RPC, shared memory, the OpenIris protocol), and the list of endpoints with
+what failed to open. The log stays the program's ([SPEC 19.1](SPEC.md#191-log)): one per process,
+however many engines it runs.
 
 - The app creates one when it runs its own engine, and none when it connects to another.
-- `openiris2-serve` is `main()`, an `Engine` and a wait. It then declares the remote settings, so
-  its channels follow the settings and profiles as the app's do.
-- The channels read their settings when the engine starts, as now ("after restart" in the Settings
-  window).
+- `openiris2-serve` is `main()`, an `Engine` and a wait. It declares the remote settings, so its
+  channels follow the settings and the profile it loads, as the app's do; `--port` and `--bind`
+  take precedence, and JSON-RPC is always on (it's the only way in). A channel that can't open is
+  reported and the others open: only JSON-RPC failing stops it.
+- The channels read their settings when the engine opens them (`start_channels`), after a profile
+  given on the command line ("after restart" in the Settings window). The app opens them before
+  the last profile loads, so for it they are the defaults, as before.
 - Several engines in one process stay possible ([SPEC 7.5](SPEC.md#75-no-global-state)): each has
   its own tracker; only one can hold the default ports and the shared memory name.
 
@@ -588,7 +593,7 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 
 | # | Step | The app afterwards |
 |---|---|---|
-| 1 | **The engine object.** `oi::Engine` owns the tracker, the remote settings and the channels; the app and `openiris2-serve` create one. | Same; `openiris2-serve` follows the remote settings |
+| 1 | **The engine object.** `oi::Engine` owns the tracker, the remote settings and the channels; the app and `openiris2-serve` create one. **Built.** | Same; `openiris2-serve` follows the remote settings |
 | 2 | **Status and display.** `status` gets the fields of [5.4](#54-status) and the clock; the live path keeps each sample's frames with it. | Overlays on their own frame |
 | 3 | **The client, local only.** `Client` and `LocalClient`; the app holds a client instead of the tracker and moves to it call by call, first where commands exist (`run`, `can`, plugins in use, calibration, profiles list and load, recording outputs, source contract). Can land screen by screen. | Same; fewer direct calls |
 | 4 | **Settings.** `settings.describe`, `settings` notifications, `begin_edit`, `end_edit`, `reset`, `declare`, the origin from the connection; `SettingsView`. The app's 40 settings calls move. | Same |

@@ -44,12 +44,11 @@
 #include "openiris/log.hpp"
 #include "openiris/analysis.hpp"
 #include "openiris/clock.hpp"
+#include "openiris/engine.hpp"
 #include "openiris/face.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/plugin_catalog.hpp"
-#include "openiris/remote.hpp"
-#include "openiris/shm.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
 #include "output_definitions.h"
@@ -351,40 +350,9 @@ class App {
                                        "Eyes view: 'facing the subject' shows the right eye on the left of the screen, "
                                        "as if looking at the subject; 'by name' shows the left eye on the left.");
 
-    // Remote control (spec 14): localhost only unless the settings say otherwise.
-    oi::declare_remote_settings(tracker_.settings());
-    bool enabled = false;
-    const auto config = oi::remote_config(tracker_.settings(), &enabled);
-    if (enabled) {
-      try {
-        remote_ = std::make_unique<oi::RemoteServer>(tracker_, config);
-        endpoints_.push_back({"JSON-RPC (TCP)", config.bind + ":" + std::to_string(remote_->port()), true});
-      } catch (const std::exception& e) {
-        endpoints_.push_back({"JSON-RPC (TCP)", std::string("unavailable: ") + e.what(), false});
-      }
-    } else {
-      endpoints_.push_back({"JSON-RPC (TCP)", "off", false});
-    }
-    if (std::get<bool>(tracker_.settings().snapshot()->value(tracker_.settings().index_of("remote.shm")))) {
-      try {
-        shm_ = std::make_unique<oi::ShmWriter>(tracker_);
-        endpoints_.push_back({"Shared memory", shm_->name(), true});
-      } catch (const std::exception& e) {
-        endpoints_.push_back({"Shared memory", std::string("unavailable: ") + e.what(), false});
-      }
-    }
-    bool legacy = false;
-    const auto legacy_cfg = oi::legacy_config(tracker_.settings(), &legacy);
-    if (legacy) {
-      try {
-        legacy_ = std::make_unique<oi::LegacyServer>(tracker_, legacy_cfg);
-        endpoints_.push_back({"OpenIris protocol",
-                              "TCP " + std::to_string(legacy_->tcp_port()) + ", UDP " + std::to_string(legacy_->udp_port()),
-                              true});
-      } catch (const std::exception& e) {
-        endpoints_.push_back({"OpenIris protocol", std::string("unavailable: ") + e.what(), false});
-      }
-    }
+    // Remote control (spec 14): the engine opens its channels, localhost only unless the settings
+    // say otherwise.
+    engine_.start_channels();
   }
 
   /// Loads the profile used last time (UI-SPEC 4), in the background like choosing it by hand,
@@ -582,20 +550,12 @@ class App {
   void shutdown() {
     if (worker_.joinable()) worker_.join();
     if (latency_thread_.joinable()) latency_thread_.join();
-    shm_.reset();
-    legacy_.reset();
-    remote_.reset();
-    tracker_.stop();
+    engine_.shutdown();  // the channels close, then tracking stops
     for (auto& t : textures_) t.release();
     for (auto& t : tints_) t.release();
   }
 
  private:
-  struct Endpoint {
-    std::string name;
-    std::string address;
-    bool ok;
-  };
   struct Toast {
     std::string text;
     bool error;
@@ -5232,9 +5192,10 @@ class App {
                     static_cast<unsigned long long>(s.recorder.framesets_written), ratio);
       item(col::kRecord, buf, s.recording_folder.c_str());
     }
-    if (remote_) {
-      std::snprintf(buf, sizeof buf, "%zu remote client%s", remote_->clients(), remote_->clients() == 1 ? "" : "s");
-      item(remote_->clients() > 0 ? col::kAccent : col::kTextFaint, buf, "Programs connected through JSON-RPC. See Details.");
+    if (engine_.port() != 0) {
+      const std::size_t clients = engine_.remote_clients();
+      std::snprintf(buf, sizeof buf, "%zu remote client%s", clients, clients == 1 ? "" : "s");
+      item(clients > 0 ? col::kAccent : col::kTextFaint, buf, "Programs connected through JSON-RPC. See Details.");
     }
     if (log_has_new_error()) {
       ImGui::SetCursorPosY(y);
@@ -5309,7 +5270,7 @@ class App {
         if (ImGui::BeginTabItem("Connections")) {
           ui::caption("Other programs (MATLAB, Python, stimulus software) can control OpenIris and read samples here.");
           if (ImGui::BeginTable("ep", 2, ImGuiTableFlags_SizingStretchProp)) {
-            for (const auto& e : endpoints_) {
+            for (const auto& e : engine_.endpoints()) {
               ImGui::TableNextColumn();
               ui::dot_text(e.ok ? col::kGood : col::kTextFaint, "%s", e.name.c_str());
               ImGui::TableNextColumn();
@@ -5319,7 +5280,10 @@ class App {
             }
             ImGui::EndTable();
           }
-          if (remote_) ui::caption("%zu client%s connected.", remote_->clients(), remote_->clients() == 1 ? "" : "s");
+          if (engine_.port() != 0) {
+            const std::size_t clients = engine_.remote_clients();
+            ui::caption("%zu client%s connected.", clients, clients == 1 ? "" : "s");
+          }
           ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Events")) {
@@ -5383,11 +5347,10 @@ class App {
     }
   }
 
-  oi::Tracker tracker_;
-  std::unique_ptr<oi::RemoteServer> remote_;
-  std::unique_ptr<oi::LegacyServer> legacy_;
-  std::unique_ptr<oi::ShmWriter> shm_;
-  std::vector<Endpoint> endpoints_;
+  // The app runs its own engine (ENGINE-SPEC 4): the tracker and its channels. The interface uses
+  // the tracker directly for now; later steps move it to a client.
+  oi::Engine engine_;
+  oi::Tracker& tracker_ = engine_.tracker();
   std::thread latency_thread_;
   std::mutex latency_mutex_;
   std::atomic<bool> latency_running_{false};
