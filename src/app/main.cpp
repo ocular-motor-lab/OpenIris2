@@ -2478,7 +2478,12 @@ class App {
   };
   static const std::vector<Sink>& sinks() {
     static const std::vector<Sink> s = {
-        {"recording", "Recording", col::kRecord, "What a recording keeps: samples, events, shapes and models."},
+        {"recording", "Samples file", col::kRecord,
+         "A recording's samples: one row per frame, a column per measure kept (and the pupil outlines in the "
+         "shapes file)."},
+        {"events", "Events file", col::rgb(0xFF6FB5),
+         "A recording's events, in their own file with their time: saccades, blinks, calibration steps, commands, "
+         "settings changes, and what stimulus programs send. Always kept."},
         {"video", "Camera videos", col::rgb(0x2EC4B6),
          "Each camera's frames, compressed losslessly, while recording: what lets a session be tracked again."},
         {"monitor", "Monitor", col::kGood, "What the Monitor tab's panels plot."},
@@ -2488,7 +2493,8 @@ class App {
     return s;
   }
   bool sink_takes(const std::string& sink, const std::string& id) {
-    if (sink == "recording") return recorded(id);
+    if (sink == "recording") return recorded(id) && id.rfind("event/", 0) != 0;
+    if (sink == "events") return id.rfind("event/", 0) == 0;
     if (sink == "video") {
       const oi::Value v = value_of("recording.raw_video");
       const auto* on = std::get_if<bool>(&v);
@@ -2825,7 +2831,8 @@ class App {
         }
         b.pos = ImVec2(sink_col * (width + gap_x), y);
         // Compact: the dots on the outputs say what goes where; the list is in its card.
-        b.size = ImVec2(width, pad + body_px + 4 + row + pad);
+        const bool two = std::string(sk.id) == "recording" || std::string(sk.id) == "events";
+        b.size = ImVec2(width, pad + body_px + 4 + (two ? 2 : 1) * row + pad);
         y += b.size.y + gap_y;
         lane_h[0] = std::max(lane_h[0], y);
         sink_boxes.push_back(std::move(b));
@@ -3016,9 +3023,33 @@ class App {
       int measures = 0, events = 0;
       for (const auto& id : b.takes) (id.rfind("event/", 0) == 0 ? events : measures) += 1;
       char what[64];
-      std::snprintf(what, sizeof what, "%d output%s, %d event%s", measures, measures == 1 ? "" : "s", events, events == 1 ? "" : "s");
-      dl->AddText(small, small_px, ImVec2(p0.x + pad + 14, p0.y + pad + body_px + 6), b.takes.empty() ? col::kTextFaint : col::kTextDim,
-                  b.takes.empty() ? "nothing" : what);
+      std::string what2;  // a second line, in the boxes that have one
+      const std::string sid_name = b.sink->id;
+      auto plural = [](int n) { return n == 1 ? "" : "s"; };
+      if (sid_name == "recording") {
+        // The columns the samples file will have: timing, and those of the outputs kept.
+        int columns = 0;
+        const auto list = tracker_.record_outputs();
+        for (const auto& c : oi::sample_columns()) {
+          if (c.output.empty() || oi::record_list_has(list, c.output)) ++columns;
+        }
+        std::snprintf(what, sizeof what, "%d output%s", measures, plural(measures));
+        what2 = std::to_string(columns) + " columns";
+      } else if (sid_name == "events") {
+        std::snprintf(what, sizeof what, "%d event type%s", events, plural(events));
+        what2 = "and the log";
+      } else if (sid_name == "video") {
+        const int cams = tracker_.source() ? static_cast<int>(tracker_.source()->cameras().size()) : 0;
+        std::snprintf(what, sizeof what, "%s", b.takes.empty() ? "off" : (std::to_string(cams) + (cams == 1 ? " camera" : " cameras")).c_str());
+      } else {
+        std::snprintf(what, sizeof what, "%d output%s, %d event%s", measures, plural(measures), events, plural(events));
+      }
+      const bool none = b.takes.empty() && sid_name != "events";
+      dl->AddText(small, small_px, ImVec2(p0.x + pad + 14, p0.y + pad + body_px + 6), none ? col::kTextFaint : col::kTextDim,
+                  none ? "nothing" : what);
+      if (!what2.empty()) {
+        dl->AddText(small, small_px, ImVec2(p0.x + pad + 14, p0.y + pad + body_px + 6 + row), col::kTextDim, what2.c_str());
+      }
       dl->PopClipRect();
     }
     ImGui::SetCursorScreenPos(origin);
@@ -3287,9 +3318,11 @@ class App {
         }
         if (seen.empty()) ui::caption("Nothing in this pipeline yet.");
         ImGui::PushTextWrapPos(0);
-        ui::caption("Always kept: frame timing, events and commands, settings changes and the models. Changes "
-                    "apply from the next recording and are saved with the profile.%s",
+        ui::caption("Always kept: frame timing and the models (events go to the events file). Changes apply from "
+                    "the next recording and are saved with the profile.%s",
                     stats_.recording ? " A recording is running: it keeps what it started with." : "");
+      } else if (std::string(sk.id) == "events") {
+        ui::caption("File: <session>_events.tsv, one line per event: host time, frame number, source, message.");
       } else if (std::string(sk.id) == "video") {
         ui::caption("Off, a session can't be tracked again offline; on, it takes the most disk space.");
       } else if (std::string(sk.id) == "monitor") {

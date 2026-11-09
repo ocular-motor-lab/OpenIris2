@@ -109,13 +109,17 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     it produces is amber, and so is its box; outputs nothing uses are dim. Hovering a box lights
     its lines.
   - **Sinks** ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)):
-    *Recording* (red: samples, events, shapes, models), *Camera videos* (teal: the frames, its own
-    consumer, with its switch and compression), *Monitor* (green) and *Remote clients* (violet),
+    a recording's three files: *Samples file* (red: the measures kept, and the shapes), *Events
+    file* (pink: every event, always kept, in `<session>_events.tsv`) and *Camera videos* (teal:
+    the frames, with their switch and compression); then *Monitor* (green) and *Remote clients*
+    (violet),
     compact boxes in a last
     column, color coded, with **no lines** to them (one per output would be too many): each output
     has a dot of the color of each sink that takes it, and each sink's box says how many outputs
-    and events it takes. Clicking one shows the full list and its settings.
-  - **What a recording keeps** (the profile's `record` list, PLUGINS-SPEC 3.8): Recording's card
+    and events it takes, in its own terms: the samples file its outputs and **columns**, the events
+    file its event types, the videos their cameras. Clicking one shows the full list and its
+    settings.
+  - **What a recording keeps** (the profile's `record` list, PLUGINS-SPEC 3.8): the Samples file's card
     has a switch per output it can keep; the red dot on each output is the same switch (filled:
     kept; a ring: could be, isn't; click to change). Only kept outputs get columns in the samples
     file; the pupil outline is the shapes file. Frame timing, events, commands, settings changes
@@ -425,6 +429,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
+| 2026-11-08 | A recording's files are separate sinks: Samples file, Events file, Camera videos. Each sink box says what it amounts to (outputs and columns; event types; cameras). |
 | 2026-11-08 | **What a recording keeps** is chosen per output: switches in Recording's card, and its red dot on each output (filled kept, ring not). Only kept outputs get columns; timing, events and models always are. Saved with the profile as `record.outputs`. |
 | 2026-11-08 | Settings tabs: **Main · Data pipeline · System** (Recording merged into System). Camera videos are a sink of their own, consuming the frames. Group headers in lists have one style (UI-SPEC 9): indented, dim headers read like items. |
 | 2026-11-08 | Sinks (recording, Monitor, remote clients) are boxes at the end of the pipeline, color coded, without lines: each output carries a dot per sink that takes it. The pupil contour counts as recorded when shapes are recorded. |
