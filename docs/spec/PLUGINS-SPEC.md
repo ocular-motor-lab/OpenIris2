@@ -705,20 +705,21 @@ state ([SPEC 7.4](SPEC.md#74-state-machine)).
 
 ### 8.5 The basic sets
 
-**Status:** agreed 2026-11-09; not implemented, except the torsion wrapper. Two sets of plugins
-cover most labs: **infrared, head fixed** and **webcam** (MediaPipe). They differ in how they
-find the eye and the head, and share everything from the eye model on:
+**Status:** agreed 2026-11-09; not implemented, except the torsion wrapper. Three sets of plugins
+cover most labs: **infrared, head fixed**, **webcam** (MediaPipe) and **head-mounted and VR**.
+They differ in how they find the eye and the head and in what the subject looks at, and share
+the eye model:
 
-| Step | Infrared, head fixed | Webcam |
-|---|---|---|
-| Frame set | — | `face.mediapipe`: the face, its landmarks, the eyes' views, and the head's pose relative to the camera |
-| Eye: first pass | `pupil.centroid.approx` | — |
-| Eye: glints | `glints.blob` (optional) | — |
-| Eye: pupil | `pupil.centroid` | `iris.mediapipe` (iris as pupil, eye corners) |
-| Eye: torsion | `torsion.iris` (wrapper for now) | — (the image is too small) |
-| Head pose | `head.fixed`: from settings (chin rest, camera geometry) | the head pose box, from the face's camera-relative pose |
-| Eye model | the eye model: apply every frame; 1-point and N-point procedures | same |
-| Screen | the screen projection, when there is a screen | same |
+| Step | Infrared, head fixed | Webcam | Head-mounted and VR |
+|---|---|---|---|
+| Frame set | — | `face.mediapipe`: the face, its landmarks, the eyes' views, and the head's pose relative to the camera | — (later, on a scene camera's frames: markers for calibration) |
+| Eye: first pass | `pupil.centroid.approx` | — | `pupil.centroid.approx` |
+| Eye: glints | `glints.blob` (optional) | — | `glints.blob` (a headset's ring of lights: recommended, it follows slippage) |
+| Eye: pupil | `pupil.centroid` | `iris.mediapipe` (iris as pupil, eye corners) | `pupil.centroid`, and the pupil's ellipse (seen at an angle; no stage gives it yet) |
+| Eye: torsion | `torsion.iris` (wrapper for now) | — (the image is too small) | `torsion.iris` |
+| Head pose | `head.fixed`: from settings (chin rest, camera geometry) | the head pose box, from the face's camera-relative pose | none needed (the cameras move with the head); from the headset or an IMU when wanted |
+| Eye model | the eye model: apply every frame; 1-point and N-point procedures | same | same, following slippage |
+| Where gaze lands | the screen projection, when there is a screen | same | the head-fixed display's projection (VR), the scene camera's (head-mounted), or none |
 
 **The head pose box** gives calibrated head pose in 3D: `oi/head/orientation` and
 `oi/head/position` in the world frame, which, when there is a screen, is tied to it (axes like the
@@ -766,6 +767,31 @@ procedure looking straight ahead), and provides `oi/torsion/angle`. **As impleme
 with that contract, which measures nothing yet (status `skipped`), so profiles, the load check,
 the pipeline diagram and the help can include it. The two models are drafted in
 [docs/outputs/oi/model/](../outputs/oi/model/).
+
+**Head-mounted and VR** uses the infrared set's eye stages, so it's a set of its own only because
+of what surrounds them:
+
+- **No head pose is needed.** The cameras move with the head, so the eye's orientation in the head
+  frame is the result. When the head's pose in the world is wanted (walking, VR), it comes from
+  the headset's own tracking (the VR application sends it, as a remote client) or from an IMU (an
+  auxiliary sensor, [15](#15-open-questions)), through a head pose plugin that gives the same
+  outputs as the head pose box.
+- **No screen.** In VR the display is fixed to the head: `oi/model/viewing` is a head-fixed display
+  (per-eye field of view and resolution, from the VR application), and its projection gives where
+  each eye looks on it, without the head's pose. Head-mounted, it's a scene camera: its projection
+  needs how far the subject looks (from the eyes' vergence, or the calibration's distance), since
+  the camera isn't at the eye. Alone, gaze stays in angles.
+- **Targets come from the application or the world.** In VR the application shows them and leads
+  ("target at (x, y) now", [8.3](#83-targets-and-presenters)), and usually wants gaze back fast
+  (shared memory, UDP) for rendering. Head-mounted, markers held in front of the subject are seen
+  by the scene camera; or "look straight ahead" and a laser grid, in angles.
+- **The eye model follows slippage.** The headset moves a little on the head, which moves every
+  eye relative to its camera; the globe's center is followed from the glints (the cornea's center,
+  from the lights' geometry) or refitted slowly from the pupil's ellipses over the last seconds.
+  The camera's geometry is fixed and known from the device, so the 1-point calibration starts
+  closer than with other sets.
+- Headsets that give only their own gaze, not images, are outside this set: their gaze can come in
+  through a source that outputs measures directly ([9](#9-frame-sources)).
 
 `gaze.poly`, `gaze.gain` and `head.reference` stay until the eye model and the head pose box
 exist; the new sets replace them.
@@ -979,6 +1005,7 @@ OpenIris 2 stage.
 | 2026-11-09 | Gaze comes from an eye model (globe and cornea spheres plus kappa, per eye): population defaults with a 1-point zero by default; an N-point fit of the model, then a polynomial correction on its residuals in gaze angles. |
 | 2026-11-09 | Calibration works in gaze angles in the head frame; what the subject looks at (none, screen, head-fixed display, scene camera) is a model of its own (`oi/model/viewing`), and the projection onto a screen is a separate step, present only when there is a screen. |
 | 2026-11-09 | Torsion stages read the eye model, to undo the iris image's distortion; `torsion.iris` is a wrapper with that contract until a method exists. |
+| 2026-11-09 | A third basic set, head-mounted and VR: the infrared set's eye stages, no head pose needed, gaze onto a head-fixed display or a scene camera (or none), targets from the application or the world, and an eye model that follows the headset's slippage. |
 
 ## 15. Open questions
 
