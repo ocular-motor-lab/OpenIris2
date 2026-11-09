@@ -153,6 +153,11 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     the right. Lines that carry the last value (models) are dashed; a model input shows its state
     ("fitted 10:42", amber "none yet"). Clicking a procedure shows its plugin's card.
     `--mock-calibration` adds placeholders for the plugins not built yet.
+  - **Target display** is a box at the start of the *during calibration* lane, feeding the
+    procedures' target positions: which screen shows the targets, its size and its distance
+    (`calibration.display.*`), also in the Calibrate tab. It belongs to calibration, not to the
+    source: it's what the subject looks at (PLUGINS-SPEC 8.5), not something that makes frames
+    (2026-11-09).
   - **Calibration and analysis plugins are steps like any other**: they get cards and are added
     with Add a step.
   - **Add a step** (in the side column): *Sources* (the source in use, changed from its box;
@@ -486,6 +491,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Occasional procedures go in a **Tools** menu, each in its own window: the latency test now, camera calibration later. |
 | 2026-11-08 | With a calibration, Monitor shows calibrated data only; raw pixels only when there's no calibration. |
 | 2026-11-09 | The hardware ROI and the eye regions stay separate, for one camera per eye or one for both: the ROI is the camera's, fixed for consistent videos and frame rate; an eye region is where the eye steps look within it (separating the eyes, leaving out a shadow). Regions are drawn on the sensor and cut to what the camera sends; automatic ones are all of it, or its halves. |
+| 2026-11-09 | The target display moves from the source's card to calibration: a *Target display* box in the during-calibration lane, feeding the procedures' target positions. It's what the subject looks at (a model, PLUGINS-SPEC 8.5), not a source. |
 
 ## 11. Open questions
 

@@ -158,7 +158,7 @@ const Section kSections[] = {
     {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Processing},
     {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
     {"analysis.", "Analysis", "", true, Tab::Processing},
-    {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Acquiring},
+    {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
     {"calibration.eye.", "Gaze (eye model)", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
     {"calibration.gaze.", "Gaze (polynomial)", "The polynomial calibration's targets and timing.", true, Tab::Processing},
     {"calibration.gain.", "Gaze (fixed gain)", "Pixels per degree, and the center look.", true, Tab::Processing},
@@ -2700,6 +2700,7 @@ class App {
   /// The calibration plugins in use: the every-frame part on top (calibrated data), each procedure
   /// in the bottom lane. Model inputs show their state from the model store.
   void add_calibration_nodes(std::vector<FlowNode>& nodes) {
+    int procedures = 0;
     std::map<std::string, std::string> state;
     for (const auto& m : tracker_.calibration_list()["models"]) {
       const std::string src = m.value("source", "");
@@ -2716,6 +2717,7 @@ class App {
       const oi::Json* e = catalog_entry(name);
       if (!e || !e->contains("procedures")) continue;
       for (const auto& pc : (*e)["procedures"]) {
+        ++procedures;
         FlowNode b;
         b.id = name + "#" + pc.value("id", "");
         b.name = pc.value("name", b.id);
@@ -2725,6 +2727,17 @@ class App {
         for (const auto& o : pc["outputs"]) b.outputs.push_back({o.value("id", ""), true});
         nodes.push_back(std::move(b));
       }
+    }
+    // Where the targets are shown: the procedures' targets come from it. Part of calibration, not
+    // of the source (PLUGINS-SPEC 8.5: what the subject looks at).
+    if (procedures > 0) {
+      FlowNode d;
+      d.id = "display";
+      d.name = "Target display";
+      d.kind = FlowKind::Calibrated;
+      d.lane = 1;
+      d.outputs.push_back({"targets", true});
+      nodes.push_back(std::move(d));
     }
   }
 
@@ -3002,6 +3015,9 @@ class App {
         if (n.placeholder) {
           ui::tooltip("%s\nA placeholder (--mock-calibration): no such plugin yet.%s", n.id.c_str(),
                       n.lane == 1 ? "\nRuns only during a calibration, from the Calibrate tab." : "");
+        } else if (n.id == "display") {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          ui::tooltip("Where calibration targets are shown, and the screen's size and distance.\nClick: its settings, at the side.");
         } else if (n.lane == 1) {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
           ui::tooltip("%s\nRuns during a calibration: start it in the Calibrate tab, while tracking.\nClick: its plugin's settings, at the side.",
@@ -3351,6 +3367,33 @@ class App {
       ImGui::PopID();
       ImGui::Spacing();
     }
+    // Where calibration targets are shown: the screen, its size and distance (not the source's).
+    if (want("display")) {
+      ui::begin_card("step");
+      ImGui::PushFont(ui::fonts().title);
+      ImGui::Text("Target display");
+      ImGui::PopFont();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("Where the calibration targets are shown, and how big and far the screen is, so targets can be "
+                  "placed in degrees. A stimulus program can show the targets itself: they're in calibration.status "
+                  "and the events. Also in the Calibrate tab.");
+      ImGui::PopTextWrapPos();
+      const auto descs = tracker_.settings().descriptors();
+      const auto snap = tracker_.settings().snapshot();
+      if (ImGui::BeginTable("##display", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+        for (int i = 0; i < static_cast<int>(descs.size()) && i < snap->size(); ++i) {
+          const auto& d = descs[static_cast<std::size_t>(i)];
+          if (d.path.rfind("calibration.display.", 0) != 0) continue;
+          draw_setting_row(d, snap->value(i), humanize(d.path.substr(20)));
+        }
+        ImGui::EndTable();
+      }
+      ui::end_card();
+      ImGui::Spacing();
+    }
+
     // Calibrations: their every-frame part gives calibrated data; their procedures run in the
     // Calibrate tab.
     const oi::Json calibrations = tracker_.calibration_config();
