@@ -257,6 +257,7 @@ class Tracker {
     double settle = 0, collect = 0;
     int target = 0;
     bool collecting = false;
+    bool fitting = false;  // collected: the plugin is fitting; still active until the result is stored
     double phase_start = kNaN;  // host time the current phase began (NaN: not begun)
     std::vector<TaggedSample> samples;
   };

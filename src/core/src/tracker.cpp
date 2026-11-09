@@ -526,8 +526,8 @@ Json Tracker::calibration_status() const {
   j["target"] = k;
   j["targets"] = n;
   j["at"] = {run_.targets[static_cast<std::size_t>(k)].h, run_.targets[static_cast<std::size_t>(k)].v};
-  j["phase"] = std::isnan(run_.phase_start) ? "waiting" : run_.collecting ? "collecting" : "settling";
-  j["progress"] = per > 0 ? std::clamp((k + within / per) / n, 0.0, 1.0) : 0.0;
+  j["phase"] = run_.fitting ? "fitting" : std::isnan(run_.phase_start) ? "waiting" : run_.collecting ? "collecting" : "settling";
+  j["progress"] = run_.fitting ? 1.0 : per > 0 ? std::clamp((k + within / per) / n, 0.0, 1.0) : 0.0;
   return j;
 }
 
@@ -542,7 +542,7 @@ void Tracker::advance_procedure(const Sample& s) {
   std::vector<TaggedSample> collected;
   {
     std::lock_guard lock(procedure_mutex_);
-    if (!run_.active) return;
+    if (!run_.active || run_.fitting) return;
     const double t = s.times.arrival;
     const int n = static_cast<int>(run_.targets.size());
     if (std::isnan(run_.phase_start)) {
@@ -569,7 +569,8 @@ void Tracker::advance_procedure(const Sample& s) {
       procedure = run_.procedure;
       name = run_.plugin + " " + run_.name;
       collected = std::move(run_.samples);
-      run_ = ProcedureRun{};
+      // Still active while fitting: the result and "not active" are published together, below.
+      run_.fitting = true;
     }
     if (show >= 0) at = run_.targets[static_cast<std::size_t>(show)];
   }
@@ -594,16 +595,20 @@ void Tracker::advance_procedure(const Sample& s) {
   else r.message = "the plugin is gone";
   const double t = now();
   const std::string wall = wall_time_now();
-  for (auto& m : r.models) {
-    m.fitted_at = t;
-    m.wall_time = wall;
-    if (m.by.find(':') == std::string::npos) m.by += ": " + procedure;
-    models_.set(std::move(m));
-  }
   {
+    // The models, the result and the end of the procedure, all at once: whoever reads the status
+    // sees either "active" or the result. Stopped while fitting: the fit is dropped.
     std::lock_guard lock(procedure_mutex_);
+    if (!run_.active || !run_.fitting) return;
+    for (auto& m : r.models) {
+      m.fitted_at = t;
+      m.wall_time = wall;
+      if (m.by.find(':') == std::string::npos) m.by += ": " + procedure;
+      models_.set(std::move(m));
+    }
     last_result_ = {{"ok", r.ok}, {"plugin", plugin ? plugin->name() : ""}, {"procedure", procedure},
                     {"message", r.message}, {"time", wall}, {"samples", collected.size()}};
+    run_ = ProcedureRun{};
   }
   add_event("calibration", (r.ok ? "done: " : "failed: ") + name + ": " + r.message, s.frame_number);
 }
