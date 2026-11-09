@@ -27,7 +27,9 @@ Json CommandRegistry::invoke(const std::string& name, const Json& params) {
   }
   State s = states_.state();
   if (!command.allowed.contains(s)) {
-    throw CommandError(name + " isn't allowed while " + to_string(s) + " (allowed: " + command.allowed.describe() + ")");
+    const std::string why = name + " isn't allowed while " + to_string(s) + " (allowed: " + command.allowed.describe() + ")";
+    log_warning("command", name + " refused: " + why);
+    throw CommandError(why);
   }
   if (logger) logger(name, params);
   try {

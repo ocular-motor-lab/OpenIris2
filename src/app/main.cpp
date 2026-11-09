@@ -413,7 +413,9 @@ class App {
     const ImVec2 origin = vp->WorkPos;
     const ImVec2 size = vp->WorkSize;
     const float top_h = 60.0f;
-    const float status_h = 30.0f;
+    // At least the minimum window size (32), or the bar is taller than its space and, with
+    // multi-viewports, pokes out of the main window and becomes a window of its own.
+    const float status_h = std::max(30.0f, ImGui::GetStyle().WindowMinSize.y);
     const ImGuiWindowFlags fixed = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
 
@@ -421,6 +423,7 @@ class App {
     ImGui::SetNextWindowSize(ImVec2(size.x, top_h));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 0));
+    ImGui::SetNextWindowViewport(vp->ID);  // always part of the main window
     ImGui::Begin("##top", nullptr, fixed | ImGuiWindowFlags_NoScrollbar);
     draw_top_bar(top_h);
     ImGui::End();
@@ -431,6 +434,7 @@ class App {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kBackground);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 14));
+    ImGui::SetNextWindowViewport(vp->ID);  // always part of the main window
     ImGui::Begin("##body", nullptr, fixed | ImGuiWindowFlags_NoScrollbar);
     if (idle()) {
       draw_setup();
@@ -445,6 +449,7 @@ class App {
     ImGui::SetNextWindowSize(ImVec2(size.x, status_h));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 0));
+    ImGui::SetNextWindowViewport(vp->ID);  // always part of the main window
     ImGui::Begin("##status", nullptr, fixed | ImGuiWindowFlags_NoScrollbar);
     draw_status_bar(status_h);
     ImGui::End();
@@ -454,6 +459,8 @@ class App {
     if (show_settings_) draw_settings_window();
     if (show_help_) draw_help_window();
     if (show_latency_) draw_latency_window();
+    poll_log();
+    if (show_log_) draw_log_window();
     if (running() && target_window_) draw_target_window();
     draw_toasts(ImVec2(origin.x + size.x, origin.y + size.y - status_h));
   }
@@ -501,6 +508,7 @@ class App {
   void show_profiles() { open_settings(0); }
   void show_settings(int tab) { open_settings(tab); }
   void show_help() { show_help_ = true; }
+  void show_log() { show_log_ = true; }
   [[nodiscard]] std::string last_error() {
     std::lock_guard lock(error_mutex_);
     return error_;
@@ -1160,6 +1168,8 @@ class App {
       ImGui::Separator();
       if (ImGui::MenuItem("Plugins help…", nullptr, show_help_)) show_help_ = true;
       if (ImGui::IsItemHovered()) ui::tooltip("Every plugin: what it does, what it reads and produces, its settings.");
+      if (ImGui::MenuItem("Log…", log_has_new_error() ? "error" : nullptr, show_log_)) show_log_ = true;
+      if (ImGui::IsItemHovered()) ui::tooltip("What happened in this run: state changes, commands, settings, warnings and errors.");
       if (ImGui::MenuItem("Latency test…", nullptr, show_latency_)) show_latency_ = true;
       if (ImGui::IsItemHovered()) ui::tooltip("Closed-loop latency of the whole system (Anderson, Cooper & Otero-Millan, 2026).");
       ImGui::MenuItem("Camera calibration", "later", false, false);
@@ -1171,6 +1181,117 @@ class App {
       if (ImGui::IsItemHovered()) ui::tooltip("Engine statistics, connections and the event log.");
       ImGui::EndPopup();
     }
+  }
+
+  // ---- Log (UI-SPEC 7) ----
+  // This run's log (spec 19.1): what the file in the logs folder holds, newest at the bottom.
+
+  /// Reads the recent log lines, at most a few times a second (4 Hz while the window is open,
+  /// once a second otherwise, for the status bar's error badge).
+  void poll_log() {
+    const double t = oi::now();
+    if (t - log_polled_ < (show_log_ ? 0.25 : 1.0)) return;
+    log_polled_ = t;
+    log_lines_ = oi::recent_log_lines(1000);
+    // The newest error line: the badge shows until the window has been opened since it appeared.
+    for (auto it = log_lines_.rbegin(); it != log_lines_.rend(); ++it) {
+      if (log_level_of(*it) == 2) {
+        log_newest_error_ = *it;
+        break;
+      }
+    }
+    if (show_log_) log_seen_error_ = log_newest_error_;
+  }
+
+  /// 0 info or debug, 1 warning, 2 error (a crash report counts as an error).
+  static int log_level_of(const std::string& line) {
+    if (line.find("  ERROR  ") != std::string::npos || line.rfind("*** CRASH", 0) == 0) return 2;
+    if (line.find("  WARNING  ") != std::string::npos) return 1;
+    return 0;
+  }
+
+  [[nodiscard]] bool log_has_new_error() const { return !log_newest_error_.empty() && log_newest_error_ != log_seen_error_; }
+
+  /// Shows a file in Finder or Explorer (or opens its folder on Linux), without waiting.
+  static void reveal_in_file_manager(const fs::path& file) {
+    if (file.empty()) return;
+#if defined(__APPLE__)
+    const std::string cmd = "open -R \"" + file.string() + "\"";
+#elif defined(_WIN32)
+    const std::string cmd = "explorer /select,\"" + file.string() + "\"";
+#else
+    const std::string cmd = "xdg-open \"" + file.parent_path().string() + "\"";
+#endif
+    std::thread([cmd] { [[maybe_unused]] const int r = std::system(cmd.c_str()); }).detach();
+  }
+
+  void draw_log_window() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(820, 420), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + 40, vp->WorkPos.y + vp->WorkSize.y - 460), ImGuiCond_FirstUseEver);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    if (ImGui::Begin("Log", &show_log_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+      // Tools: filter, warnings and errors only, copy, the folder.
+      ImGui::SetNextItemWidth(220);
+      ImGui::InputTextWithHint("##filter", "Filter", log_filter_, sizeof log_filter_);
+      ImGui::SameLine(0, 12);
+      ImGui::Checkbox("Warnings and errors only", &log_problems_only_);
+      const std::string filter = log_filter_;
+      auto lower = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+      };
+      const std::string needle = lower(filter);
+      std::vector<const std::string*> shown;
+      for (const auto& l : log_lines_) {
+        if (log_problems_only_ && log_level_of(l) == 0) continue;
+        if (!needle.empty() && lower(l).find(needle) == std::string::npos) continue;
+        shown.push_back(&l);
+      }
+      ImGui::SameLine(0, 12);
+      if (ui::icon_button("copy", Icon::None, "Copy all", Tone::Neutral)) {
+        std::string all;
+        for (const auto* l : shown) all += *l + "\n";
+        ImGui::SetClipboardText(all.c_str());
+        notify(std::to_string(shown.size()) + " log lines copied.");
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Copies the lines shown (with the filter applied).");
+      ImGui::SameLine(0, 8);
+      const fs::path path = oi::log_path();
+      if (ui::icon_button("folder", Icon::Folder, "Open log folder", Tone::Neutral, !path.empty())) reveal_in_file_manager(path);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip("%s", path.empty() ? "No log file in this run." : "Shows this run's log file. One file per run; the last 30 are kept.");
+      }
+      ui::caption("%s · %zu of %zu lines%s", path.empty() ? "not written to a file" : path.string().c_str(), shown.size(),
+                  log_lines_.size(), log_lines_.size() >= 1000 ? " (the last 1000; the file has them all)" : "");
+
+      // The lines, newest at the bottom; it follows new lines while scrolled to the end.
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kBackground);
+      ImGui::BeginChild("##lines", ImVec2(0, 0), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+      ImGui::PushFont(ui::fonts().mono);
+      const bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4;
+      ImGuiListClipper clip;
+      clip.Begin(static_cast<int>(shown.size()));
+      while (clip.Step()) {
+        for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
+          const std::string& l = *shown[static_cast<std::size_t>(i)];
+          const int level = log_level_of(l);
+          ImGui::PushStyleColor(ImGuiCol_Text, col::vec(level == 2 ? col::kBad : level == 1 ? col::kWarn : col::kTextDim));
+          ImGui::TextUnformatted(l.c_str());
+          ImGui::PopStyleColor();
+        }
+      }
+      if (shown.empty()) ui::caption("%s", log_lines_.empty() ? "Nothing logged yet." : "No lines match.");
+      if (at_end && shown.size() != log_shown_count_) ImGui::SetScrollHereY(1.0f);
+      log_shown_count_ = shown.size();
+      ImGui::PopFont();
+      ImGui::EndChild();
+      ImGui::PopStyleColor();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
   }
 
   void draw_latency_window() {
@@ -4231,6 +4352,16 @@ class App {
       std::snprintf(buf, sizeof buf, "%zu remote client%s", remote_->clients(), remote_->clients() == 1 ? "" : "s");
       item(remote_->clients() > 0 ? col::kAccent : col::kTextFaint, buf, "Programs connected through JSON-RPC. See Details.");
     }
+    if (log_has_new_error()) {
+      ImGui::SetCursorPosY(y);
+      ui::dot_text(col::kBad, "Error · see the log");
+      if (ImGui::IsItemHovered()) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ui::tooltip("%s\nClick to open the log.", log_newest_error_.c_str());
+      }
+      if (ImGui::IsItemClicked()) show_log_ = true;
+      ImGui::SameLine(0, 22);
+    }
     const char* label = show_details_ ? "Hide details" : "Details";
     const float bw = ImGui::CalcTextSize(label).x + 20;
     ImGui::SameLine(ImGui::GetWindowWidth() - bw - 12);
@@ -4424,6 +4555,13 @@ class App {
   int settings_last_tab_ = -1;
   std::string selected_profile_;
   bool show_latency_ = false;
+  bool show_log_ = false;
+  std::vector<std::string> log_lines_;  // this run's recent log lines (poll_log)
+  double log_polled_ = -1e9;
+  std::string log_newest_error_, log_seen_error_;  // the error badge: newest error line, and the one seen
+  char log_filter_[128] = "";
+  bool log_problems_only_ = false;
+  std::size_t log_shown_count_ = 0;
   bool show_left_ = true;
   bool show_right_ = true;
   double trace_window_ = 5;
@@ -4488,6 +4626,7 @@ int main(int argc, char** argv) {
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
   bool help_window = false;
+  bool log_window = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--smoke" && i + 1 < argc) smoke = std::atof(argv[++i]);
@@ -4500,6 +4639,7 @@ int main(int argc, char** argv) {
     else if (a == "--profiles") profiles_window = true;
     else if (a == "--settings" && i + 1 < argc) settings_tab = std::atoi(argv[++i]);
     else if (a == "--help-window") help_window = true;
+    else if (a == "--log-window") log_window = true;
     else if (a == "--mock-calibration") mock_calibration = true;
     else if (a == "--calibrate") calibrate = true;
     else if (a == "--target-window") target_window = true;
@@ -4573,6 +4713,7 @@ int main(int argc, char** argv) {
     if (profiles_window) app.show_profiles();
     if (settings_tab >= 0) app.show_settings(settings_tab);
     if (help_window) app.show_help();
+    if (log_window) app.show_log();
     const double t_start = oi::now();
     bool started = false;
     while (!glfwWindowShouldClose(window)) {

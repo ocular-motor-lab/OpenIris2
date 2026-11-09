@@ -305,8 +305,13 @@ For running the experiment. The traces are large; the cameras are small.
   is `participant_session_date-time`, empty parts left out; both are saved with it, setting
   `recording.participant`); the live rate and latency; and a **☰ menu**.
 - **☰ menu**, from every screen and tab: **Settings…** (opens at the tab last used), **Profiles…**,
-  **Plugins help…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)), camera
-  calibration (later), **Details**. Each opens its own window.
+  **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
+  camera calibration (later), **Details**. Each opens its own window.
+- **Log** (☰ menu): this run's log ([SPEC 19.1](SPEC.md#191-log)): the last 1000 lines, newest
+  at the bottom, monospace, following new lines while scrolled to the end; warnings amber, errors
+  and crash reports red. A filter box, *Warnings and errors only*, **Copy all** (the lines shown)
+  and **Open log folder** (reveals the file in Finder or Explorer). It reads `recent_log_lines`
+  four times a second while open, once a second otherwise (for the badge).
 - **Plugins help** (in Tools): every plugin in this build, grouped by kind in the order frames go
   through them, the ones in use marked. For the selected plugin: what it does (for users), what it
   **reads** (required or used when present) and **produces**, its settings (default, units, per
@@ -315,7 +320,10 @@ For running the experiment. The traces are large; the cameras are small.
   app). The data is `describe_plugins()`, also the remote command `plugins.describe`. While tracking,
   the profile and source are shown as plain text (not controls).
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
-  each with a colored dot; *Details* opens the engine statistics and the event log.
+  each with a colored dot; *Details* opens the engine statistics and the event log. When an error
+  has been logged since the Log window was last open, a red **Error · see the log** item (the
+  error on hover) opens it. The bars stay part of the main window (they never become windows of
+  their own when several viewports are on).
 - **Notices** appear briefly in a corner; errors stay longer. No dialogs block the screen while
   tracking.
 
@@ -399,6 +407,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
+| 2026-11-08 | A **Log** window (☰ menu) shows this run's log with a filter, warnings and errors only, Copy all and Open log folder; a red status-bar item appears when an error was logged since the window was last open. |
 | 2026-11-08 | **Calibrate** is a third tab of the main window (Adjust · Monitor · Calibrate): the procedures of the calibration plugins in use (Run, progress, Stop, result), the models in effect (source, time, error, reset), the screen the targets go on, and the gaze over the targets. Targets show full screen on a second screen if there is one; Esc stops. The Calibration tab of Settings is gone: calibration plugins are Tracking steps. |
 | 2026-11-08 | Calibration is plugins too: procedures (started and stopped) read tracking outputs and write **models**; the plugin's every-frame part writes **calibrated data**; any stage may read a model (torsion: the eye model and a reference image), always as last fitted. The diagram shows procedures in a second lane, *during calibration*, with dashed model lines going up. Analysis plugins are ordinary steps (no Analysis tab). |
 | 2026-11-08 | The Tracking tab opens with a **data flow diagram** of the plugins in use, drawn from their declared inputs and outputs: a view to read and click, not an editor (connections follow from the IDs). Recorded outputs are marked, missing inputs warned. **Adding a step** is a separate card that lists what can be added and, greyed, what can't yet and why. |
