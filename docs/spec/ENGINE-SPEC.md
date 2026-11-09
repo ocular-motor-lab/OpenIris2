@@ -1,8 +1,9 @@
 # OpenIris 2: the engine and its interfaces
 
-**Status:** draft, 2026-11-09. The decision in [12](#12-decisions) is settled; everything else
-here is proposed, listed for confirmation in [13](#13-proposals-to-confirm). Items marked
-**[open]** still need a decision ([14](#14-open-questions)).
+**Status:** draft, 2026-11-09. The decisions in [12](#12-decisions) are settled (the first, then
+the answers to the first round of open questions); the rest of the design is proposed, listed for
+confirmation in [13](#13-proposals-to-confirm). Items marked **[open]** still need a decision
+([14](#14-open-questions)).
 
 This document says how the tracker runs as a library, independent of any user interface, and how
 the interface controls it: in the same process (local) or over the remote API (remote), through one
@@ -47,6 +48,10 @@ The remote API as built is in [docs/remote.md](../remote.md).
   programs keep shared memory and UDP ([SPEC 14.2](SPEC.md#142-protocols)).
 - **The engine outlives its interface.** A remote interface that crashes or disconnects doesn't
   stop a recording.
+- **Several interfaces at once.** Often one on the tracking computer and one on another: both
+  control the engine and each sees what the other does ([7.6](#76-several-interfaces)).
+- **A remote program can run a whole experiment:** the stimulus, the tracking, and fetching the
+  data at the end ([7.4](#74-downloading-recordings)).
 
 ## 2. Terms
 
@@ -119,11 +124,13 @@ frame with its own sample.
 Three ways to run:
 
 - **The app with its own engine** (default): as today, one process. The app starts an engine and
-  talks to it through a local client. Scripts connect to that engine's channels as now.
+  talks to it through a local client. Scripts, and other interfaces, connect to that engine's
+  channels.
 - **The app connected to an engine elsewhere** (`openiris2 --connect host:port`): the engine is an
   `openiris2-serve`, or another copy of the app, on the tracking computer.
 - **The app connected to an engine on this computer, in another process:** the same, to
-  `127.0.0.1`. A crash of the interface then leaves the engine, and the recording, running.
+  `127.0.0.1`. A crash of the interface then leaves the engine, and the recording, running. Possible,
+  not the default: on one computer the engine runs in the app's process.
 
 ## 5. The interface protocol
 
@@ -233,7 +240,7 @@ settings-change notifications ([14.2](SPEC.md#142-protocols)); this is their for
 | `settings.set {path, value}` | As now; the change's origin is the connection's role ([5.3](#53-hello-and-what-the-engine-is)) |
 | `settings.begin_edit {path}`, `settings.end_edit {path}` | An interactive edit (a dragged slider): values apply live, only the start and the final value are logged |
 | `settings.reset {path}` | Back to the profile's value, or the default if the profile doesn't set it. The engine decides, so every interface resets the same way; the app's `reset_value` goes |
-| `settings.declare {setting}` | Declares a setting under `ui.` only, described as in `settings.describe`. For the interface's own choices that profiles keep (`ui.eye_order`) |
+| `settings.declare {setting}` | Declares a setting under `ui.` only, described as in `settings.describe`. For the interface's own choices, which profiles keep for now (`ui.eye_order`; [14](#14-open-questions)) |
 
 An edit that a client started and didn't end is ended by the engine when that client
 disconnects, with the last value. While a control is being dragged, the interface shows its own
@@ -283,7 +290,7 @@ the eye-image subscription ([remote.md](../remote.md#eye-images)) grows:
   chosen columns, so the interface can draw every overlay.
 - The interface changes the subscription as its view changes: the Eyes view asks for eyes, the
   Cameras view for whole frames, Monitor for thumbnails, nothing while idle.
-- The rate stays at most 15 Hz for now (**[open]**, [14](#14-open-questions)).
+- At most 15 images a second, base64 in the JSON messages, as now: enough to see and adjust.
 
 **Engine change:** the live path keeps the frames of each published sample with it (a reference
 copy under the lock it already takes), so a local interface also draws each overlay on its own
@@ -312,11 +319,20 @@ the remote client rebuilds the same sample:
 
 ### 5.10 History and the rest
 
-- **Traces:** the remote client subscribes to samples at full rate with the outputs the trace
-  panels need (`remote.subscribe {"samples": true, "outputs": […]}`, exists) and keeps the last
-  10 s itself, as the engine does. **`traces.recent {since, max_points}`** fills that history when
-  the interface connects, from the engine's ring. A sample per message is fine at 1000 Hz on a local
-  network (about 0.5 MB/s); several per message can come later.
+- **Traces follow the panels' outputs.** Each Monitor panel names the output it plots
+  ([UI-SPEC 6.1](UI-SPEC.md#61-trace-panels)); its trace is that output's columns (both eyes,
+  horizontal or vertical, the head's three angles), not a fixed set of measures. Today the engine
+  keeps `TracePoint`s, fixed fields (pupil x, y and size, head, gaze); instead its history keeps
+  the columns the panels name: up to 32 channels of float32, the ring allocated when tracking
+  starts, the channels assigned from the panels then and whenever they change (a panel added
+  while tracking starts its trace from then).
+  - **`traces.recent {since, max_points}`** returns that history:
+    `{"t": [...], "columns": {"left_gaze_angles_h": [...], …}}`, thinned evenly like `trace_since`.
+    A remote interface calls it when it connects.
+  - **Then the remote client keeps its own:** it subscribes to samples at full rate with the panels'
+    outputs (`remote.subscribe {"samples": true, "outputs": […]}`, exists) and keeps the last 10 s
+    in the same form. A sample per message is fine at 1000 Hz on a local network (about 0.5 MB/s);
+    several per message can come later.
 - **Events:** `event` notifications (exist), and **`events.recent`** for the ones before the
   interface connected (the engine keeps the last 500).
 - **Log:** `log.recent` (exists).
@@ -324,12 +340,31 @@ the remote client rebuilds the same sample:
   {display_hz, added_ms, seconds}`**: it runs the engine's own tracker, returns when started, and
   `latency.status` gives progress and the result (`changed` `latency` when it ends). Today the app
   calls `run_latency_simulation` on its tracker from its own thread.
-- **Calibration targets** and, in v2, the latency test's own window need a screen the subject or the
-  camera faces. They go through a presenter ([PLUGINS-SPEC 14](PLUGINS-SPEC.md#14-decisions):
-  local or remote); the interface is one presenter and follows `calibration.status` and the events,
-  in engine time ([7.2](#72-the-clock)).
+### 5.11 Calibration targets: three places
 
-### 5.11 The protocol at a glance
+Targets need a screen the subject faces. They go through a **presenter**
+([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters)), which can be in three places:
+
+| Targets shown by | Where | Typical use |
+|---|---|---|
+| **The tracking computer** | Full screen on the computer the engine runs on, by the interface running there (the app with its own engine), as today | One computer, or the subject in front of the tracking computer |
+| **A remote interface** | Full screen on the computer of an OpenIris interface connected remotely: the app on another computer shows them in its own window | The subject's screen is on another computer that runs the OpenIris app |
+| **A separate program** | A stimulus program (PsychoPy, Psychtoolbox, a VR application) shows them and talks to the calibration over the remote API, following OpenIris's targets or leading with its own | Experiments that calibrate inside their own display |
+
+- **Presenters say they're there.** An interface that can show targets, and a program that will,
+  registers as a presenter when it connects, with its screens (size in pixels and millimeters):
+  that's what the Calibrate tab's *Targets are shown on* lists, and where `oi/model/viewing` gets
+  the screen's geometry. A procedure is started with the presenter it uses; while it runs, only
+  that presenter's keys (Esc) stop it.
+- **Timing is in engine time.** A presenter on another computer says when each target appeared on
+  its screen in the engine's time, through its clock offset ([7.2](#72-the-clock)), so the samples
+  collected for a target are the right ones. Its round trip (well under a millisecond on a local
+  network) is small next to the settling time (hundreds of milliseconds).
+- The exact messages are still open in
+  [PLUGINS-SPEC 15](PLUGINS-SPEC.md#15-open-questions) (question 1).
+- The latency test's own window (v2) is the same kind of thing: a screen the camera faces.
+
+### 5.12 The protocol at a glance
 
 | Need | Command or notification | |
 |---|---|---|
@@ -344,8 +379,10 @@ the remote client rebuilds the same sample:
 | Outputs | `outputs.describe`, `outputs.produced`, `recording.columns`, `samples.layout` | new |
 | Source | `source.describe` | grows |
 | Images | `remote.subscribe` `images` with `cameras` and `sample: "full"` | grows |
-| History | `traces.recent`, `events.recent` | new |
+| History | `traces.recent` (the panels' columns), `events.recent` | new |
 | Latency test | `latency.simulate`, `latency.status` | new |
+| Calibration targets | presenters registering, target shown (messages open in PLUGINS-SPEC) | new |
+| Downloads | `recording.list`, `recording.files`, `files.read` ([7.4](#74-downloading-recordings)) | new |
 | Everything else | the commands of [remote.md](../remote.md) | exist |
 
 ## 6. The client
@@ -379,7 +416,7 @@ class Client {
   // What is drawn.
   virtual void want(const DisplayRequest& request) = 0;  // eyes, cameras, rate, step
   [[nodiscard]] virtual Display display() const = 0;     // frames and the sample of those frames
-  [[nodiscard]] virtual std::vector<TracePoint> trace_since(double since, std::size_t max_points) const = 0;
+  [[nodiscard]] virtual Traces trace_since(double since, std::size_t max_points) const = 0;  // the panels' columns
   [[nodiscard]] virtual std::vector<Event> recent_events() const = 0;
   [[nodiscard]] virtual double now() const = 0;  // the engine's clock (7.2)
 
@@ -389,8 +426,9 @@ class Client {
 ```
 
 - The types are the core's: `TrackerStats`, `Value`, `Event`, `FrameRef`, `SampleRef`, and
-  `TracePoint` (moved out of `Tracker`). `SettingsView` is a `SettingsSnapshot` (descriptors, values,
-  version) with the profile's values and the paths being edited.
+  `Traces` (times and named columns, in place of `TracePoint`). `SettingsView` is a
+  `SettingsSnapshot` (descriptors, values, version) with the profile's values and the paths being
+  edited.
 - The mirrored state is each topic's command replies as they came (JSON), which is how the app
   reads `pipeline_config()` and its kin today. Typed views can come where they help.
 - `available` answers from the command list (`remote.commands`, with the states each is allowed in)
@@ -436,8 +474,9 @@ The local client holds the engine and reads the tracker directly underneath:
   (for its types) and asio. The app links the client and no longer includes `tracker.hpp`: a
   build check can hold that line.
 - **The engine object** lives with the channels (`src/remote`, [7.1](#71-the-engine-object)).
-- A remote-only app that doesn't link OpenCV and FFmpeg would need the core's data types (frames,
-  samples, outputs, settings, events) in a library of their own (**[open]**).
+- The app stays one program that can do both: it contains the whole tracker, OpenCV and FFmpeg
+  included, also when it only connects to an engine elsewhere. A lighter app for that case alone is
+  **[open]** ([14](#14-open-questions)).
 
 ## 7. Who owns what
 
@@ -481,11 +520,37 @@ protocol), the list of endpoints and what failed to start, and the log.
   revealing a recording.
 - **Remote:** the interface knows (`client.local()` is false) and doesn't offer what would use its
   own computer's files: no dropping files, no file dialog; path boxes say *on <computer>*; *Open log
-  folder* and *Reveal* are hidden (the Log window reads `log.recent`, as now). How to choose a file
-  on the engine's computer is **[open]**: typed paths at first.
-- No file transfer (uploading a video, fetching a recording) in the protocol.
+  folder* and *Reveal* are hidden (the Log window reads `log.recent`, as now). Recordings to play
+  back or process are chosen from `recording.list` ([7.4](#74-downloading-recordings)); video files
+  elsewhere on the engine's computer are typed paths.
+- No uploading: files go from the engine to its clients, not the other way.
 
-### 7.4 Preferences, the last profile, logs
+### 7.4 Downloading recordings
+
+A typical remote use is a program that runs the experiment, controls the tracking, and **fetches
+the data at the end**. The remote API lets it download a session's files:
+
+| Command | Returns |
+|---|---|
+| `recording.list` | The sessions in the recordings folder, newest first: folder name, when, how long, size, and whether it's being recorded |
+| `recording.files {folder}` | A session's files: name, kind (samples, events, sidecar, shapes, video, log), size |
+| `files.read {folder, file, offset, length}` | A piece of a file: `{"data": base64, "bytes", "size", "eof"}`, at most 4 MB per call |
+
+- **Only sessions in the recordings folder.** `folder` is a session's name from `recording.list`,
+  `file` a name from `recording.files`; anything else (another folder, `..`) is refused. A session
+  being recorded can't be read until it stops.
+- **In pieces,** so a large file never holds the connection: other replies and notifications go
+  out between pieces.
+- **For the data, not the videos.** Samples, events, the sidecar and the shapes file are small
+  (megabytes for an hour). Raw eye videos (gigabytes) can come the same way, slowly, but aren't the
+  aim: the clients leave them out unless asked, and videos are better copied another way (a shared
+  folder, a disk).
+- The **Python and MATLAB clients** get `download(session, to_folder, videos=False)`: lists the
+  files, reads each in pieces, checks the sizes.
+- The same list lets a remote interface choose a recording to play back or process
+  (`source.recording`, `processing.run`).
+
+### 7.5 Preferences, the last profile, logs
 
 - The app's preferences (the last profile, windows) stay on the interface's computer.
 - **The last profile is loaded only when the app starts its own engine.** Connecting to a running
@@ -493,12 +558,18 @@ protocol), the list of endpoints and what failed to start, and the log.
 - Each process writes its own log: the engine its log (read remotely with `log.recent`), a remote
   app its own (connections, errors). Locally there is one process and one log, as now.
 
-### 7.5 Several clients
+### 7.6 Several interfaces
 
-- Several interfaces can connect to one engine, and scripts as now. All can control it; each sees the
-  others' changes (notifications say the origin and the client). Whether one interface should hold
-  control while others watch is **[open]**.
-- An interface leaving doesn't stop the engine; its unfinished edits are ended ([5.5](#55-settings)).
+- **Several interfaces can control one engine at once,** and scripts as now. A common case: the
+  app on the tracking computer, with its own engine, and the app on another computer connected to
+  it. Nobody holds control; every interface can send every command.
+- **Each sees the others' changes at once:** settings notifications say the origin and the client,
+  state changes come as status and events. When two change the same setting, the last change
+  wins; an interface dragging a control keeps its own value until the drag ends
+  ([5.5](#55-settings)).
+- An interface leaving doesn't stop the engine; its unfinished edits are ended.
+- No password or token: anyone who can connect controls the engine. Listening beyond the computer
+  stays an explicit setting (`remote.bind`), as now.
 
 ## 8. Versions and compatibility
 
@@ -523,13 +594,16 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 | 3 | **The client, local only.** `Client` and `LocalClient`; the app holds a client instead of the tracker and moves to it call by call, first where commands exist (`run`, `can`, plugins in use, calibration, profiles list and load, recording outputs, source contract). Can land screen by screen. | Same; fewer direct calls |
 | 4 | **Settings.** `settings.describe`, `settings` notifications, `begin_edit`, `end_edit`, `reset`, `declare`, the origin from the connection; `SettingsView`. The app's 40 settings calls move. | Same |
 | 5 | **Engine state.** `changed`, `engine.describe`, `profile.status`, `monitor.panels`, `outputs.*`, `recording.columns`, the grown `source.describe`. The registries, the catalog and the capability checks move out of the app. | Same; the app no longer includes `tracker.hpp` |
-| 6 | **History and long tasks.** `traces.recent`, `events.recent`, `latency.simulate`. | Same |
+| 6 | **History by output and long tasks.** The engine's trace history keeps the panels' columns, in place of `TracePoint`; `traces.recent`, `events.recent`, `latency.simulate`. | Any panel's output can be traced |
 | 7 | **Samples in full and whole frames remotely.** `samples.layout`, full samples, `cameras` in the image subscription. | Same |
 | 8 | **The remote client.** `RemoteClient`, `openiris2 --connect host:port`, the connection shown, local-only conveniences hidden. | Runs locally or remotely |
-| 9 | **Later:** choosing files on the engine's computer, several interfaces, WebSocket ([SPEC 14.2](SPEC.md#142-protocols)). | |
+| 9 | **Downloads.** `recording.list`, `recording.files`, `files.read`; `download()` in the Python and MATLAB clients. | Remote recordings listed |
+| 10 | **Presenters.** Calibration targets on the tracking computer, a remote interface or a separate program, with the calibration's remote messages. | Targets on a remote interface's screen |
+| 11 | **Later:** WebSocket ([SPEC 14.2](SPEC.md#142-protocols)). | |
 
-Steps 1 and 2 don't depend on the rest. After step 5 every remote command the app needs exists,
-and scripts can use them before the remote client does.
+Steps 1, 2 and 9 don't depend on the rest; 9 helps experiment scripts at once. After step 5
+every remote command the app needs exists, and scripts can use them before the remote client
+does.
 
 ## 10. Testing
 
@@ -540,6 +614,10 @@ and scripts can use them before the remote client does.
   `openiris2-serve`, compared as the preview change compared its before and after.
 - **Latency:** images, full samples and traces sent to a remote interface leave the live path's
   latency unchanged, as measured for the eye images (median and 99th percentile at 1000 Hz).
+- **Two interfaces at once:** a local and a remote client on one engine; a change from either
+  reaches the other.
+- **Downloads:** a recorded session fetched through `files.read` is identical to the files on
+  disk; paths outside the recordings folder are refused.
 - Nothing needs a camera.
 
 ## 11. Changes to the other specifications
@@ -550,13 +628,23 @@ and scripts can use them before the remote client does.
 | [SPEC 14.2](SPEC.md#142-protocols) | Notifications for state changes, settings changes, errors | Their forms: `changed`, `settings`, `status` ([5](#5-the-interface-protocol)) |
 | [SPEC 7](SPEC.md#7-architecture) | The core is a library object | And an engine object owns the tracker and its channels ([7.1](#71-the-engine-object)) |
 | [UI-SPEC 7](UI-SPEC.md#7-always-visible) | Output definitions compiled into the app; *Open log folder* | Definitions from the engine; local-only actions hidden when remote ([7.3](#73-files-and-paths)) |
-| [UI-SPEC 10](UI-SPEC.md#10-decisions) | | A decision row. Done in this change. |
+| [UI-SPEC 10](UI-SPEC.md#10-decisions) | | Decision rows: the interface as a client; traces by output. Done in this change. |
+| [UI-SPEC 12](UI-SPEC.md#12-calibrate) | Targets show full screen on a second screen if there is one | The screens of the presenters ([5.11](#511-calibration-targets-three-places)). Done in this change. |
+| [PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters) | Local, remote, none | The three places of [5.11](#511-calibration-targets-three-places), and none; a decision row. Done in this change. |
 
 ## 12. Decisions
 
 | Date | Decision |
 |---|---|
 | 2026-11-09 | The tracker runs as a library, independent of any interface (the engine). The interface is a client that controls it in the same process or over the remote API, through one interface, and never reaches into the tracker: everything it shows is a command or a notification. |
+| 2026-11-09 | Several interfaces can control one engine at once (often one on the tracking computer and one remote); nobody holds control, and each sees the others' changes ([7.6](#76-several-interfaces)). |
+| 2026-11-09 | The interface's own choices (`ui.*`) stay in profiles for now, declared by the interface (`settings.declare`); whether they become each computer's preferences is to be revisited. |
+| 2026-11-09 | Images for remote interfaces stay at most 15 a second, base64 in the JSON messages. |
+| 2026-11-09 | Recordings can be downloaded through the remote API, in pieces: the data files (samples, events, sidecar, shapes), not meant for large videos. A remote program can run the experiment and the tracking and fetch the data at the end ([7.4](#74-downloading-recordings)). |
+| 2026-11-09 | Traces follow the outputs the Monitor panels name, not a fixed set of measures; the engine's history keeps those columns ([5.10](#510-history-and-the-rest)). |
+| 2026-11-09 | On one computer the engine runs in the app's process by default; another process (connecting to `127.0.0.1`) stays possible. |
+| 2026-11-09 | No password or token on the remote API: anyone who can connect controls the engine, and listening beyond the computer stays an explicit setting. |
+| 2026-11-09 | Calibration targets are shown in one of three places: on the tracking computer, on a remote interface's computer (in the OpenIris app), or by a separate program that talks to the calibration over the remote API ([5.11](#511-calibration-targets-three-places)). |
 
 ## 13. Proposals to confirm
 
@@ -570,31 +658,23 @@ and scripts can use them before the remote client does.
 | 6 | An `oi::Engine` owns the tracker and its channels; an app connected to another engine starts none. | [7.1](#71-the-engine-object) |
 | 7 | Every time in the protocol is the engine's; the client estimates the offset for display. | [7.2](#72-the-clock) |
 | 8 | Paths are the engine's computer's; the interface hides what would use its own files when remote. | [7.3](#73-files-and-paths) |
-| 9 | Connecting to a running engine loads no profile. | [7.4](#74-preferences-the-last-profile-logs) |
+| 9 | Connecting to a running engine loads no profile. | [7.5](#75-preferences-the-last-profile-logs) |
 | 10 | The client is a library of its own (`openiris::client`) linking the core; the app stops including `tracker.hpp`. | [6.4](#64-where-the-code-lives) |
 | 11 | The steps of [9](#9-steps), in that order. | [9](#9-steps) |
+| 12 | Downloads read only sessions in the recordings folder, in pieces of at most 4 MB, not while being recorded. | [7.4](#74-downloading-recordings) |
+| 13 | Presenters register with their screens when they connect; one on another computer reports when each target appeared, in engine time. | [5.11](#511-calibration-targets-three-places) |
 
 ## 14. Open questions
 
-1. **Control by several interfaces.** All connected interfaces control the engine (as scripts do).
-   Should one hold control while the others only watch, with a *Take control* button?
-2. **Interface choices in profiles.** `ui.eye_order` is a setting so a profile keeps it; remotely
-   that needs `settings.declare`. Or should the interface's choices be preferences of each
-   computer, out of profiles?
-3. **Image rate and transport for an interface.** Keep at most 15 images a second, or allow 30 on
-   a local network? Base64 in JSON costs a third more; binary messages (WebSocket, or a second
-   stream) when it matters?
-4. **Choosing files on the engine's computer:** typed paths, a `files.list` browser in the app, or
-   file transfer?
-5. **A remote-only build** of the app without OpenCV and FFmpeg: worth splitting the core's data
-   types into a small library?
-6. **Traces by output.** `TracePoint` holds fixed measures (pupil x, y and size, head, gaze), while
-   Monitor panels name outputs ([UI-SPEC 6.1](UI-SPEC.md#61-trace-panels)). Should traces become the
-   panels' output fields, which the sample stream gives directly?
-7. **The default on one computer:** the engine in the app's process (simplest, fastest), or in a
-   process of its own that survives an interface crash, with shared memory for images?
-8. **Access over a network:** anyone who can connect controls the engine, and listening beyond the
-   computer is an explicit choice (`remote.bind`). Is that enough for a remote interface, or does it
-   need a token?
-9. **Which screen:** calibration targets and the latency test's window when the interface is on
-   another computer (the presenter, [PLUGINS-SPEC 15](PLUGINS-SPEC.md#15-open-questions) question 1).
+1. **Interface choices in profiles, later.** For now `ui.*` settings stay in profiles. To revisit:
+   should they become preferences of each computer, so two interfaces on one engine can each show
+   the eyes their own way?
+2. **A lighter app for remote use only.** The app contains the whole tracker, with OpenCV (image
+   processing) and FFmpeg (video), even on a computer that only connects to an engine elsewhere:
+   a bigger program to install, and those libraries must build there. An app without them would
+   need what the interface shares with the engine (frames, samples, settings, events) moved into a
+   small library of its own. Proposed: not now; one app that does both.
+3. **The presenters' messages:** how a presenter registers its screens, how the engine asks it to
+   show a target, how it reports the time a target appeared, and how a separate program leads
+   ([5.11](#511-calibration-targets-three-places); [PLUGINS-SPEC 15](PLUGINS-SPEC.md#15-open-questions),
+   question 1).

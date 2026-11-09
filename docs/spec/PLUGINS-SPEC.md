@@ -684,8 +684,12 @@ Most calibrations are **behavioral, with N targets**. The **protocol** (which ta
 order, how long, and when a target is accepted, for example a stable fixation for X ms) is
 separate from the **presenter** that shows them:
 
-- **Local:** a full-screen OpenIris window on a chosen monitor.
-- **Remote:** a client (a stimulus program) shows the targets. Either OpenIris leads ("show
+- **The tracking computer:** a full-screen OpenIris window on a chosen monitor of the computer the
+  engine runs on, shown by the interface running there.
+- **A remote interface:** the same window, on the computer of an OpenIris interface connected over
+  the remote API ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)). It
+  says when each target appeared, in the engine's time.
+- **A separate program** (a stimulus program) shows the targets. Either OpenIris leads ("show
   target k at (x, y)", the client replies when it's on screen, so the tags have the right
   timing) or the client leads and tells OpenIris "target at (x, y) now". The client also reports
   its display geometry (`oi/model/viewing`).
@@ -1036,6 +1040,7 @@ OpenIris 2 stage.
 | 2026-11-09 | The eye model (`gaze.eye_model`) is the default calibration; the webcam profile keeps `gaze.poly` for now. |
 | 2026-11-09 | The iris's width in the image (`oi/iris/size`) gives the pixel size at the eye (the iris is about 11.7 mm in adults); `iris.manual` lets it be typed in per eye, and the one-target calibration uses it for the eye's size in the image. |
 | 2026-11-09 | A setting's preview is declared as data (a tint, a circle or a range; values from settings by path; circles centered on a point output), not drawn by code that knows the setting; the old kind names are shorthands. |
+| 2026-11-09 | Calibration targets are shown in one of three places: on the tracking computer, on a remote interface's computer (in the OpenIris app), or by a separate program that talks to the calibration over the remote API ([8.3](#83-targets-and-presenters), [ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)). |
 
 ## 15. Open questions
 
