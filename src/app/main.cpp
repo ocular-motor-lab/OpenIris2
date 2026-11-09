@@ -149,6 +149,7 @@ struct Section {
 };
 const Section kSections[] = {
     {"pipeline.face.mediapipe.", "Face", "The face, the head pose and where each eye is, from a webcam.", true, Tab::Processing},
+    {"pipeline.head.fixed.", "Head fixed", "The head's pose and distance, for a head that doesn't move.", true, Tab::Processing},
     {"pipeline.iris.", "Iris", "The iris and the eyelids in each eye image.", true, Tab::Processing},
     {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true, Tab::Processing},
     {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Processing},
@@ -159,6 +160,7 @@ const Section kSections[] = {
     {"analysis.", "Analysis", "", true, Tab::Processing},
     {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Acquiring},
     {"calibration.gaze.", "Gaze (targets)", "The gaze calibration's targets and timing.", true, Tab::Processing},
+    {"calibration.gain.", "Gaze (fixed gain)", "Pixels per degree, and the center look.", true, Tab::Processing},
     {"calibration.head.", "Head reference", "", true, Tab::Processing},
     {"calibration.", "Calibration", "", true, Tab::Processing},
     {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
@@ -5140,6 +5142,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //                 3 and 4 System)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add")
 //   --search T    with --settings: fill the settings search box
+//   --run C J     with --smoke: run command C with JSON parameters J, before starting
 //   --set P=V     with --smoke: change a setting once started (V as JSON, else text)
 //   --quit-dialog with --smoke: show the "Save changes?" dialog once started
 //   --screenshot  with --smoke: save the last frame drawn
@@ -5158,6 +5161,7 @@ int main(int argc, char** argv) {
   std::string step;
   std::string search;
   std::vector<std::string> sets;  // --set PATH=VALUE
+  std::vector<std::pair<std::string, std::string>> runs;  // --run COMMAND JSON
   bool quit_dialog = false;
   bool mock_calibration = false;
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
@@ -5178,6 +5182,10 @@ int main(int argc, char** argv) {
     else if (a == "--step" && i + 1 < argc) step = argv[++i];
     else if (a == "--search" && i + 1 < argc) search = argv[++i];
     else if (a == "--set" && i + 1 < argc) sets.push_back(argv[++i]);
+    else if (a == "--run" && i + 2 < argc) {
+      runs.emplace_back(argv[i + 1], argv[i + 2]);
+      i += 2;
+    }
     else if (a == "--quit-dialog") quit_dialog = true;
     else if (a == "--help-window") help_window = true;
     else if (a == "--log-window") log_window = true;
@@ -5265,6 +5273,10 @@ int main(int argc, char** argv) {
         if (!started && t > 0.3) {
           started = true;
           if (videos) app.command("source.samples");
+          for (const auto& [name, params] : runs) {
+            const oi::Json p = oi::Json::parse(params, nullptr, false);
+            app.command(name, p.is_object() ? p : oi::Json::object());
+          }
           if (!stay_idle) app.command("tracking.start");
           if (calibrate) app.command("calibration.start", {{"plugin", "gaze.poly"}});
           if (view >= 0) app.select_view(view);

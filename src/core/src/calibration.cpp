@@ -326,6 +326,110 @@ class GazePolyCalibration : public CalibrationPlugin {
 
 // ---- Head reference: the head pose while looking straight ahead ----
 
+/// Gaze from a fixed gain: degrees = pixels from the center / pixels per degree. No grid: one
+/// look at the center target sets the center (oi/model/gaze_center). For quick checks, or when
+/// the gain is known from the camera setup.
+class GazeGainCalibration : public CalibrationPlugin {
+ public:
+  [[nodiscard]] std::string name() const override { return "gaze.gain"; }
+
+  void declare_settings(Settings& s, const std::string&) override {
+    gain_h_ = Param<double>{s.declare_double("calibration.gain.horizontal", 10, 0.1, 1000, "px/deg",
+                                             "Pupil movement in the image per degree of horizontal eye rotation.")};
+    gain_v_ = Param<double>{s.declare_double("calibration.gain.vertical", 10, 0.1, 1000, "px/deg",
+                                             "Pupil movement in the image per degree of vertical eye rotation.")};
+    mirror_ = Param<bool>{s.declare_bool("calibration.gain.mirror", false,
+                                         "The image is mirrored: the pupil moves left in the image when the eye turns "
+                                         "to the subject's right (a camera in front of the subject, not through a "
+                                         "mirror).")};
+    collect_ = Param<double>{s.declare_double("calibration.gain.collect", 0.8, 0.1, 5, "s",
+                                              "How long the pupil is averaged at the center target.")};
+  }
+
+  [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
+    ProcedureInfo p;
+    p.id = "center";
+    p.name = "Set gaze center";
+    p.description = "Look at the center target.";
+    p.targets = {{0.0, 0.0}};
+    p.settle_seconds = 0.4;
+    p.collect_seconds = s.get(collect_);
+    return {p};
+  }
+
+  FitResult fit(const std::string&, const std::vector<TaggedSample>& samples, const ModelStore&,
+                const SettingsSnapshot&) override {
+    FitResult result;
+    Model m;
+    m.id = "oi/model/gaze_center";
+    m.source = "fitted";
+    m.by = "gaze.gain: Set gaze center";
+    std::string missing;
+    for (int e = 0; e < kEyeCount; ++e) {
+      std::vector<double> xs, ys;
+      for (const auto& t : samples) {
+        const EyeResult& r = t.sample.eyes[static_cast<std::size_t>(e)];
+        if (!r.tracked || r.pupil.status != Status::Good) continue;
+        xs.push_back(r.pupil.cx);
+        ys.push_back(r.pupil.cy);
+      }
+      if (xs.size() < 5) {
+        missing += std::string(missing.empty() ? "" : ", ") + eye_key(e);
+        continue;
+      }
+      m.values[eye_key(e)] = {{"x", median(xs)}, {"y", median(ys)}};
+      m.quality["samples"][eye_key(e)] = xs.size();
+    }
+    if (m.values.is_null()) {
+      result.message = "no pupil at the center target";
+      return result;
+    }
+    result.ok = true;
+    result.message = missing.empty() ? "gaze center set" : "gaze center set; no pupil for the " + missing + " eye";
+    result.models.push_back(std::move(m));
+    return result;
+  }
+
+  void apply(Sample& s, const ModelStore& models, const SettingsSnapshot& settings) override {
+    const auto model = models.get("oi/model/gaze_center");
+    if (model.get() != decoded_.get()) {
+      decoded_ = model;
+      for (int e = 0; e < kEyeCount; ++e) {
+        Center& c = centers_[static_cast<std::size_t>(e)];
+        c.valid = model && model->values.contains(eye_key(e));
+        if (c.valid) {
+          c.x = model->values[eye_key(e)].value("x", 0.0);
+          c.y = model->values[eye_key(e)].value("y", 0.0);
+        }
+      }
+    }
+    const double gh = settings.get(gain_h_) * (settings.get(mirror_) ? -1.0 : 1.0);
+    const double gv = settings.get(gain_v_);
+    for (int e = 0; e < kEyeCount; ++e) {
+      const Center& c = centers_[static_cast<std::size_t>(e)];
+      if (!c.valid) continue;
+      EyeResult& r = s.eyes[static_cast<std::size_t>(e)];
+      if (!r.tracked || r.pupil.status != Status::Good) {
+        r.gaze.status = r.tracked ? Status::NoPupil : Status::NotMeasured;
+        continue;
+      }
+      r.gaze.h = (r.pupil.cx - c.x) / gh;
+      r.gaze.v = -(r.pupil.cy - c.y) / gv;  // image y grows downward; v is + up
+      r.gaze.status = Status::Good;
+    }
+  }
+
+ private:
+  struct Center {
+    bool valid = false;
+    double x = 0, y = 0;
+  };
+  Param<double> gain_h_, gain_v_, collect_;
+  Param<bool> mirror_;
+  std::shared_ptr<const Model> decoded_;
+  std::array<Center, kEyeCount> centers_{};
+};
+
 class HeadReferenceCalibration : public CalibrationPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "head.reference"; }
@@ -422,6 +526,20 @@ void register_builtin_calibrations() {
                       {"oi/glints/points", false, "With use_glints."},
                       {"targets", true, "Where each target was."}},
                      {{"oi/model/gaze", "The polynomial per eye, and its error at the targets."}}}});
+  c.add("gaze.gain",
+        {"Gaze (fixed gain)",
+         "Where each eye looks, in degrees, from a gain set by hand (pixels per degree) and one look at the center "
+         "target. For quick checks, or when the gain is known from the camera setup; Gaze (targets) is more accurate.",
+         "Linear: h = (x - x0) / gain_h, v = -(y - y0) / gain_v per eye, from the pupil center; x0, y0 are the median "
+         "pupil center while the subject looks at the center target. Ignores the sine of the rotation and any cross "
+         "terms: good within about 10 degrees.",
+         {{"oi/pupil/center", true, "Per eye."}, {"oi/model/gaze_center", true, "Where the pupil is looking straight ahead."}},
+         {{"oi/gaze/angles", "Horizontal and vertical angle per eye, deg."}}});
+  c.add_procedures("gaze.gain", {{"center",
+                                  "Set gaze center",
+                                  "One look at the center target.",
+                                  {{"oi/pupil/center", true, "At the center target."}, {"targets", true, "The center target."}},
+                                  {{"oi/model/gaze_center", "The pupil's center looking straight ahead, per eye."}}}});
   c.add("head.reference",
         {"Head reference",
          "The head's pose relative to a moment looking straight ahead, so head angles start at zero. Needs a camera "
@@ -437,6 +555,8 @@ void register_builtin_calibrations() {
   auto& r = CalibrationRegistry::instance();
   r.add({"gaze.poly", "Gaze from the pupil, fitted on a grid of targets.",
          [] { return std::make_unique<GazePolyCalibration>(); }});
+  r.add({"gaze.gain", "Gaze from a fixed gain and one look at the center.",
+         [] { return std::make_unique<GazeGainCalibration>(); }});
   r.add({"head.reference", "Head pose relative to looking straight ahead.",
          [] { return std::make_unique<HeadReferenceCalibration>(); }});
 }

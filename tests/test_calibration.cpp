@@ -177,3 +177,55 @@ TEST_CASE("the head reference needs a head pose") {
   CHECK_THAT(s.head.rel_yaw, Catch::Matchers::WithinAbs(3.0, 1e-9));
   CHECK_THAT(s.head.rel_pitch, Catch::Matchers::WithinAbs(0.0, 1e-9));
 }
+
+TEST_CASE("head fixed: the pose set, every frame, so the head reference works without a face") {
+  Tracker t;
+  t.commands().invoke("pipeline.frameset", {{"stages", Json::array({"head.fixed"})}});
+  t.commands().invoke("settings.set", {{"path", "pipeline.head.fixed.yaw"}, {"value", 3.0}});
+  t.commands().invoke("settings.set", {{"path", "pipeline.head.fixed.distance"}, {"value", 570.0}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"head.reference"})}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
+  {
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    REQUIRE(s->head.good());
+    CHECK(s->head.yaw == 3.0);
+    CHECK(s->head.z == 570.0);
+  }
+  t.commands().invoke("calibration.start", {{"plugin", "head.reference"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
+  INFO(t.calibration_status().dump());
+  CHECK(t.calibration_status()["result"]["ok"] == true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  const auto s = t.latest_sample();
+  REQUIRE(s);
+  CHECK_THAT(s->head.rel_yaw, Catch::Matchers::WithinAbs(0.0, 1e-9));
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("gaze from a fixed gain: one look at the center, then degrees") {
+  Tracker t;
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.gain"})}});
+  // Synthetic eyes: 150 px per radian near the center.
+  t.commands().invoke("settings.set", {{"path", "calibration.gain.horizontal"}, {"value", 150.0 * 3.14159265358979323846 / 180.0}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gain.vertical"}, {"value", 150.0 * 3.14159265358979323846 / 180.0}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.gain"}, {"procedure", "center"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
+  INFO(t.calibration_status().dump());
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  REQUIRE(t.models().get("oi/model/gaze_center"));
+  t.source()->show_target(true, 6.0, -4.0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  const auto s = t.latest_sample();
+  REQUIRE(s);
+  for (int e = 0; e < kEyeCount; ++e) {
+    INFO("eye " << e);
+    REQUIRE(s->eyes[static_cast<std::size_t>(e)].gaze.good());
+    CHECK_THAT(s->eyes[static_cast<std::size_t>(e)].gaze.h, Catch::Matchers::WithinAbs(6.0, 0.3));
+    CHECK_THAT(s->eyes[static_cast<std::size_t>(e)].gaze.v, Catch::Matchers::WithinAbs(-4.0, 0.3));
+  }
+  t.commands().invoke("tracking.stop");
+}

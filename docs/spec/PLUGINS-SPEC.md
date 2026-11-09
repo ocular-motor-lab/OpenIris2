@@ -60,6 +60,11 @@ the types below differ only in what they typically take and give.
 A face stage gives `views` and, through the core, each eye's `image`. Their definitions are in
 [docs/outputs/](../outputs/README.md).
 
+**Fixed values are plugins too.** What a setup doesn't measure is given by a plugin from its
+settings, declaring the same outputs: `head.fixed` (a frame-set stage: head orientation and position
+for a head that doesn't move) and `gaze.gain` (a calibration: gaze from pixels per degree, its
+center from one look at the center target, `oi/model/gaze_center`).
+
 All plugins are compiled into the application and register themselves with one line
 ([SPEC 12.4](SPEC.md#124-building-and-loading)).
 
