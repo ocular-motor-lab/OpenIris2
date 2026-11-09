@@ -3,27 +3,56 @@
   "name": "Eye model",
   "kind": "model",
   "status": "draft",
-  "user": "The eye's geometry, per eye: how big it is, where it turns around, and where it really looks compared with the pupil's axis. Starts from typical values and is fitted to the subject by a calibration with several targets.",
-  "developer": "Two spheres per eye (PLUGINS-SPEC 8.5): the globe (its center of rotation and radius) and the cornea (its center's offset from the globe center along the optical axis, and its radius), and kappa, the angle between the optical axis and the visual axis (horizontal and vertical components). Population defaults (globe radius about 12 mm, cornea radius about 7.8 mm, kappa about 5 deg nasal) until the eye model's N-point procedure fits them. Its one-point procedure sets each eye's primary position. Read by the eye model's apply step, and by torsion methods to undo the iris image's distortion by the eye's rotation and the camera's projection.",
+  "user": "The eye's geometry, per eye, as its camera sees it: where the eye is in the image, how far the pupil is from the eye's center of rotation, where the camera is, and how far the line of sight is from the pupil's axis. Starts from typical values and is fitted to the subject by a calibration with several targets.",
+  "developer": "Per eye (PLUGINS-SPEC 8.5, openiris/eye_model.hpp): the pupil turns on a sphere around the center of rotation (radius pupil_distance_mm; population 10.4 mm, the entrance pupil); the cornea is a second sphere, its center cornea_offset_mm in front of the center of rotation (5.7 mm), radius cornea_radius_mm (7.8 mm), so the pupil-to-glint vector turns on a sphere of radius pupil_distance_mm - cornea_offset_mm. The camera sees the eye orthographically from a direction (camera: azimuth, elevation, roll in deg; direct_view false = through a mirror) at mm_per_px. center_px is where the pupil (or the pupil-to-glint vector, input \"pupil-glint\") is when the pupil's axis points at the camera. kappa_deg (h, v) is the line of sight minus the pupil's axis, in Fick angles (population 5 deg nasal). fitted lists what a calibration set: \"center\" from one target; also \"pupil_distance\", \"camera\" and \"kappa\" from a grid. Read by gaze.eye_model's apply step, and by torsion methods to undo the iris image's distortion.",
   "fields": [
     {
-      "id": "globe",
-      "name": "Globe: center and radius",
+      "id": "input",
+      "name": "Input: pupil or pupil-glint",
+      "type": "label"
+    },
+    {
+      "id": "center_px",
+      "name": "Eye's center in the image",
       "type": "object"
     },
     {
-      "id": "cornea",
-      "name": "Cornea: center offset and radius",
+      "id": "pupil_distance_mm",
+      "name": "Pupil to center of rotation",
+      "type": "number",
+      "units": "mm"
+    },
+    {
+      "id": "cornea_offset_mm",
+      "name": "Cornea's center, in front of the center of rotation",
+      "type": "number",
+      "units": "mm"
+    },
+    {
+      "id": "cornea_radius_mm",
+      "name": "Cornea's radius",
+      "type": "number",
+      "units": "mm"
+    },
+    {
+      "id": "mm_per_px",
+      "name": "Pixel size at the eye",
+      "type": "number",
+      "units": "mm/px"
+    },
+    {
+      "id": "camera",
+      "name": "Camera's direction from the eye",
       "type": "object"
     },
     {
-      "id": "kappa",
-      "name": "Kappa: visual vs optical axis",
+      "id": "kappa_deg",
+      "name": "Kappa: line of sight vs pupil's axis",
       "type": "object"
     },
     {
-      "id": "primary",
-      "name": "Primary position",
+      "id": "fitted",
+      "name": "What a calibration set",
       "type": "object"
     }
   ]

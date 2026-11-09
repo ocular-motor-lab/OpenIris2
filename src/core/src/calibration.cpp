@@ -592,6 +592,7 @@ void register_builtin_calibrations() {
          [] { return std::make_unique<GazeGainCalibration>(); }});
   r.add({"head.reference", "Head pose relative to looking straight ahead.",
          [] { return std::make_unique<HeadReferenceCalibration>(); }});
+  register_eye_model_calibration();
 }
 
 }  // namespace oi

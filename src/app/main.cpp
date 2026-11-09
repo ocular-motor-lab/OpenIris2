@@ -1919,12 +1919,15 @@ class App {
         if (off_screen) {
           ImGui::TextColored(col::vec(col::kWarn), "Some targets are off the screen: they reach ±%.0f° × ±%.0f°, the screen shows ±%.1f° × ±%.1f°.",
                              reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
-          // The gaze grid's size is its amplitude setting: offer to fit it.
-          if (pname == "gaze.poly") {
+          // A grid's size is its amplitude setting: offer to fit it.
+          const char* amplitude = pname == "gaze.poly"                            ? "calibration.gaze.amplitude"
+                                  : pname == "gaze.eye_model" && pid == "grid" ? "calibration.eye.amplitude"
+                                                                                  : nullptr;
+          if (amplitude) {
             const double fit = std::floor(std::min(scr.half_h_deg, scr.half_v_deg) * 0.95);
             char lab[64];
             std::snprintf(lab, sizeof lab, "Fit to the screen (±%.0f°)", fit);
-            if (ui::icon_button("fit", Icon::None, lab, Tone::Neutral, fit >= 1)) set_setting("calibration.gaze.amplitude", fit);
+            if (ui::icon_button("fit", Icon::None, lab, Tone::Neutral, fit >= 1)) set_setting(amplitude, fit);
             if (ImGui::IsItemHovered()) ui::tooltip("Sets the targets' amplitude. Or sit farther: set the distance below.");
           }
         }

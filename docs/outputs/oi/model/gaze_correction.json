@@ -1,0 +1,31 @@
+{
+  "id": "oi/model/gaze_correction",
+  "name": "Gaze correction",
+  "kind": "model",
+  "status": "draft",
+  "user": "What the eye model doesn't get right at the calibration's targets, corrected: a small adjustment of the gaze angles, per eye.",
+  "developer": "Per eye: a polynomial in the eye model's gaze angles (h, v divided by scale_deg, 20), added to them: terms 1, x, y (terms 3, from 3 to 8 targets) and xy, x², y² (terms 6, from 9 targets), coefficients h and v. Fitted by gaze.eye_model's grid procedure on the targets' remaining errors (PLUGINS-SPEC 8.5). Quality: RMS and maximum error at the targets after the correction, and the model's alone (model_error_deg), deg. Dropped for an eye whose model a one-target calibration starts again from typical values.",
+  "fields": [
+    {
+      "id": "terms",
+      "name": "Number of terms",
+      "type": "number"
+    },
+    {
+      "id": "scale_deg",
+      "name": "Angle scale",
+      "type": "number",
+      "units": "deg"
+    },
+    {
+      "id": "h",
+      "name": "Horizontal coefficients",
+      "type": "object"
+    },
+    {
+      "id": "v",
+      "name": "Vertical coefficients",
+      "type": "object"
+    }
+  ]
+}

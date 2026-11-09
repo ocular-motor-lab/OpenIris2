@@ -622,8 +622,8 @@ plugins, `gaze.poly` (a 9-point polynomial from the pupil to gaze in degrees) an
 `head.reference`. Not yet: the eye model, models read by tracking stages, presenters other than
 the interface's window, validation, and saving models to their own file (they're in the
 recording's metadata and events). Details are still open ([15](#15-open-questions)). The basic
-sets this is heading for, with an eye model, are in [8.5](#85-the-basic-sets); of them, only the
-torsion wrapper (`torsion.iris`) exists so far.
+sets this is heading for, with an eye model, are in [8.5](#85-the-basic-sets); of them, the eye
+model (`gaze.eye_model`) and the torsion wrapper (`torsion.iris`) exist so far.
 
 **As implemented:** a procedure runs alongside Tracking or Recording (a calibration is usually
 recorded), not as a `Calibrating` state; the core moves through the targets (settle, then
@@ -705,7 +705,8 @@ state ([SPEC 7.4](SPEC.md#74-state-machine)).
 
 ### 8.5 The basic sets
 
-**Status:** agreed 2026-11-09; not implemented, except the torsion wrapper. Three sets of plugins
+**Status:** agreed 2026-11-09; the eye model and the torsion wrapper are implemented, the rest
+not yet. Three sets of plugins
 cover most labs: **infrared, head fixed**, **webcam** (MediaPipe) and **head-mounted and VR**.
 They differ in how they find the eye and the head and in what the subject looks at, and share
 the eye model:
@@ -744,6 +745,19 @@ angle of the orientation. Two procedures:
 - **N points:** fits the spheres and kappa to the targets, then a polynomial correction on the
   remaining errors (`oi/model/gaze_correction`), in gaze angles in the head frame, so it doesn't
   depend on where the targets were shown. The correction is applied after the model, every frame.
+
+**As implemented** (`gaze.eye_model`, `openiris/eye_model.hpp`): the pupil, or the pupil-to-glint
+vector, turns on a sphere around the center of rotation (10.4 mm, the entrance pupil; minus the
+cornea's 5.7 mm offset for the vector), seen orthographically from the camera's direction
+(azimuth, elevation, image roll, through a mirror or not); kappa is an offset of the Fick angles
+(5° nasal). Until views carry their scale, the pixel size at the eye is a setting
+(`calibration.eye.mm_per_px`), with the camera's direction. One target places the eye in the image,
+keeping what a grid fitted (so it re-zeroes after the camera moved) or starting from typical
+values. A grid fits the pupil's distance, the camera's direction and kappa (Levenberg-Marquardt,
+typical values as priors, the eye's place free), then the correction: second order from 9 targets,
+linear from 3. On synthetic eyes, the model alone is within 0.1° on a ±10° grid; with the
+correction, 0.06°. Not yet: the screen, the head's pose (targets are angles from straight ahead),
+glints with the lights' geometry, following slippage, perspective.
 
 **Targets are angles.** The calibration works in gaze directions in the head frame. Where a target
 is comes from `oi/model/viewing`: on a screen, its position plus the head's pose (from the head
