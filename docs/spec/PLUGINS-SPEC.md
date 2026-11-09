@@ -50,7 +50,7 @@ the types below differ only in what they typically take and give.
 |---|---|---|
 | **Frame source** | cameras, files | frames, **views** ([4](#4-views-and-scopes)), capabilities; measures for smart cameras |
 | **Stage** | a view, all views of an eye, or the frame set ([4](#4-views-and-scopes)) | measures, images, views |
-| **Analysis** | samples (both eyes) | measures (including states such as "in a saccade"), events |
+| **Analysis** | samples (both eyes) | measures, events |
 | **Calibration** | measures, over a calibration period | **models** (calibration, eye model), and from them calibrated measures (gaze) |
 | **Auxiliary sensor** | its own device | timestamped streams (head orientation, triggers) **[open]** |
 
@@ -67,7 +67,7 @@ fitted from frames before it; it never waits for itself.
 
 Everything a plugin produces is an **output**, declared once with a name. There are four kinds:
 measures, images and models, which other plugins can read, and events, which only consumers
-(recording, remote clients) read ([3.9](#39-events)).
+(recording, remote clients) receive ([3.9](#39-events)).
 
 ### 3.1 Measures
 
@@ -266,12 +266,10 @@ appeared. They differ from measures:
   (`oi/events/saccade_start`: eye, amplitude, peak speed). Spans are a start and an end event
   sharing an ID.
 
-**Plugins read states, never events.** What a later plugin might want from an event already
-exists as a per-frame **state**: a detector publishes "in a saccade" or "in a blink" as an
-ordinary measure, one value per sample, and the events mark that state's changes (with extra
-details, such as a saccade's amplitude). A plugin that needs it reads the state, by the usual
-forward-only rule: after its producer ([2](#2-one-rule-inputs-and-outputs)). A fixation detector
-after the saccade detector reads `in_saccade`; it never waits for events.
+**Events are not inputs.** Plugins read measures, images and models; events go only to
+consumers. When and why a plugin emits an event is up to the plugin. Anything another plugin
+needs on every sample (for example "in a saccade") is an ordinary measure, published like any
+other ([3.1](#31-measures)).
 
 **Events go only to consumers** ([3.8](#38-consumers-recording-streams-remote-clients)): the events
 file, remote clients (pushed live, for saccade-contingent stimuli), streams, and the interface
@@ -395,13 +393,13 @@ core stays simple.
 ## 7. Analysis plugins
 
 - Work on **samples** (both eyes, all measures), never on images.
-- Produce **measures** (velocity, filtered position…) including **states** ("in a saccade", "in a
-  blink"), and **events** marking the states' changes ([3.9](#39-events)), published by name like
-  stage outputs. Later plugins read the states, not the events.
+- Produce **measures** (velocity, filtered position…) and **events** (saccade start and end,
+  blinks…), published by name like stage outputs. Later plugins read measures, not events
+  ([3.9](#39-events)).
 - Declare whether they're **causal** (only past samples, so they can run live) or need future
   samples (offline only), as in [SPEC 12.5](SPEC.md#125-analysis-plugins).
 - One analysis plugin can require another's outputs (a saccade detector requiring `velocity`, a
-  fixation detector requiring `in_saccade`).
+  fixation detector requiring a saccade detector's measures).
   **They run in the order the profile lists them**; loading fails if a plugin requires an output
   of one listed after it. No hidden ordering.
 - `reset()` as for stages; re-runnable offline on any recording with different settings.
@@ -655,7 +653,7 @@ OpenIris 2 stage.
 | 2026-11-08 | Orientations are a quaternion plus an `euler` field: three angles named by the axis they rotate about (z, y, x), in a sequence written in the standard notation (Fick `ZYX` by default, Helmholtz `YZX`…), chosen by the profile and stated in the sidecar. |
 | 2026-11-08 | Two levels of description, for users and for developers, shown by a describe command, generated reference pages and the app. |
 | 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary, but keep OpenIris 2's own small engine, for latency and simplicity. |
-| 2026-11-08 | Events are a fourth kind of output: sparse, with the time it happened and the time it was decided, recorded in the events file. Plugins never read events; detectors also publish the underlying state as a per-frame measure ("in a saccade"), which later plugins read. Events go only to consumers (recording, remote clients, streams, the interface). |
+| 2026-11-08 | Events are a fourth kind of output: sparse, with the time it happened and the time it was decided, recorded in the events file. They go only to consumers (recording, remote clients, streams, the interface), never to plugins; how a plugin decides to emit one is up to it. |
 
 ## 15. Open questions
 
