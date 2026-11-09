@@ -2453,6 +2453,7 @@ class App {
       const char* path = forced_preview_ == "threshold-above" ? "pipeline.glints.threshold.right"
                          : forced_preview_ == "edge-band"     ? "pipeline.pupil.softness.right"
                          : forced_preview_ == "size-radius"   ? "pipeline.pupil.max_radius.right"
+                         : forced_preview_ == "iris-diameter" ? "pipeline.iris.diameter.right"
                                                               : "pipeline.pupil.threshold.right";
       preview_ = {oi::index(oi::Eye::Right), forced_preview_, number(path)};
     }
