@@ -28,6 +28,78 @@ using Value = std::variant<bool, std::int64_t, double, std::string>;
 /// subject to subject, shown per eye in the Adjust tab; everything else is advanced.
 enum class ParamRole : std::uint8_t { Advanced, Subject };
 
+/// What the interface draws on an eye's image while a setting is hovered or changed (UI-SPEC 8.2,
+/// PLUGINS-SPEC 10): one of a few primitives with parameters, so a plugin describes its own
+/// preview and any interface (the app, a remote client, the help) draws or shows it the same way.
+///
+/// - Tint: the pixels a gray level selects: darker than it, at least as bright, or within a band
+///   of half-width `width` around it.
+/// - Circle: the setting as a circle's radius, diameter or area.
+/// - Range: the smallest and largest circle of a range set by two settings (each a radius,
+///   diameter or area). The end that is the setting in use is drawn bold, the other faint.
+///
+/// A value is a setting, by path, or the setting itself when empty. A path without a dot is a
+/// sibling, under the same prefix (Settings::declare makes it a full path). A per-eye setting is
+/// named by its base path and read for the eye shown. Circles are centered on a point output
+/// (`center`, its first point or ellipse field), else on the image's center.
+struct Preview {
+  enum class Kind : std::uint8_t { None, Tint, Circle, Range };
+  enum class Test : std::uint8_t { Below, Above, Band };
+  enum class Size : std::uint8_t { Radius, Diameter, Area };
+  /// A circle's size: a setting (empty: the setting itself), and what it is of the circle.
+  struct Circle {
+    std::string setting;
+    Size size = Size::Radius;
+    bool operator==(const Circle&) const = default;
+  };
+
+  /// The colors of the shorthands, as 0xRRGGBBAA.
+  static constexpr std::uint32_t kBlue = 0x4C8DFFFFu;
+  static constexpr std::uint32_t kYellow = 0xFFD60AFFu;
+  static constexpr std::uint32_t kCyan = 0x34D3EBFFu;
+  static constexpr std::uint32_t with_alpha(std::uint32_t rgba, std::uint32_t a) { return (rgba & 0xFFFFFF00u) | (a & 0xFFu); }
+
+  Kind kind = Kind::None;
+  Test test = Test::Below;  ///< Tint.
+  std::string level;        ///< Tint: the gray level's setting (empty: this one).
+  std::string width;        ///< Tint, Band: the half-width's setting (empty: this one).
+  Circle circle;            ///< Circle.
+  Circle min, max;          ///< Range.
+  std::string center;       ///< Circle, Range: a point output's ID ("oi/pupil/center"); empty: the image's center.
+  std::uint32_t color = 0;  ///< 0xRRGGBBAA.
+
+  Preview() = default;
+  /// A shorthand (UI-SPEC 8.2): "threshold-below", "threshold-above", "edge-band" (around the
+  /// sibling `threshold`), "size-area" and "size-radius" (the range of the siblings `min_area`
+  /// and `max_radius`, around the pupil), "iris-diameter" (a circle that wide around the pupil);
+  /// empty: none. Throws std::invalid_argument for any other name.
+  Preview(const char* shorthand);         // NOLINT(google-explicit-constructor): d.preview = "edge-band"
+  Preview(const std::string& shorthand);  // NOLINT(google-explicit-constructor)
+
+  static Preview tint(Test test, std::string level = {}, std::string width = {}, std::uint32_t color = 0);
+  static Preview tint_below(std::string level = {}) { return tint(Test::Below, std::move(level), {}, with_alpha(kBlue, 130)); }
+  static Preview tint_above(std::string level = {}) { return tint(Test::Above, std::move(level), {}, with_alpha(kYellow, 150)); }
+  /// The pixels within this setting (or `width`) of `around`.
+  static Preview tint_band(std::string around, std::string width = {}) {
+    return tint(Test::Band, std::move(around), std::move(width), with_alpha(kCyan, 150));
+  }
+  static Preview circle_of(Size size, std::string center = {}, std::uint32_t color = kCyan, std::string setting = {});
+  static Preview range(Circle min, Circle max, std::string center = {}, std::uint32_t color = kBlue);
+
+  [[nodiscard]] bool empty() const { return kind == Kind::None; }
+  /// Sibling names made full paths, for a setting at `path` (its base path if per eye).
+  [[nodiscard]] Preview resolved(const std::string& path) const;
+  bool operator==(const Preview&) const = default;
+};
+
+const char* to_string(Preview::Test test);
+const char* to_string(Preview::Size size);
+/// As JSON for the plugin catalog, settings named by path, this setting's omitted: {"tint":
+/// "below"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
+/// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}; "color" as
+/// "#RRGGBBAA". Null when empty.
+nlohmann::json to_json(const Preview& p);
+
 struct ParamDesc {
   std::string path;   ///< e.g. "pipeline.pupil.threshold"
   std::string label;  ///< Short name for the UI. Defaults to the last part of the path.
@@ -42,9 +114,9 @@ struct ParamDesc {
   /// Optional extra check: returns an error message, or empty if the value is fine.
   std::function<std::string(const Value&)> check;
   ParamRole role = ParamRole::Advanced;
-  /// What the UI draws on the eye image while the value changes (UI-SPEC 8.2): "threshold-below",
-  /// "threshold-above", "edge-band", "size-area", "size-radius", "iris-diameter", or empty.
-  std::string preview;
+  /// What the UI draws on the eye image while the value changes (UI-SPEC 8.2): a Preview, or one
+  /// of its shorthands ("threshold-below"…).
+  Preview preview;
   /// Per-eye settings (UI-SPEC 8.1): declared once as `base`, stored as base + ".left" and
   /// base + ".right". `eye` is 0 (left) or 1 (right); -1 for ordinary settings.
   std::string base;

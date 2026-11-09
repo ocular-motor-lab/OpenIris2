@@ -35,6 +35,7 @@ Json settings_json(const Settings& s) {
               {"live", d.dynamic}};
     if (d.min < d.max) j["range"] = {d.min, d.max};
     if (!d.choices.empty()) j["choices"] = d.choices;
+    if (!d.preview.empty()) j["preview"] = to_json(d.preview);  // UI-SPEC 8.2
     out.push_back(std::move(j));
   }
   return out;

@@ -832,8 +832,14 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
   plus:
   - **per eye** or one value ([UI-SPEC 8.1](UI-SPEC.md#81-per-eye-settings));
   - a **role**: *subject* (shown per eye in Adjust) or *advanced*;
-  - a **preview** the interface draws while the setting changes (threshold tint, size range,
-    edge band).
+  - a **preview** the interface draws on the eye's image while the setting is hovered or changed
+    ([UI-SPEC 8.2](UI-SPEC.md#82-subject-parameters)): a **tint** of the pixels a gray level
+    selects (below it, above it, or a band around it), a **circle** (the setting as its radius,
+    diameter or area), or the two circles of a **range** (a min and a max setting). Its values come
+    from the setting itself or from other settings by path, and its circles are centered on a
+    point output (`oi/pupil/center`) or the image's center. It is data, not code: the plugin
+    catalog carries it, so the Help and remote clients see it, and a new stage brings its previews
+    with no change to the interface.
 - **Settings are in physical units, never pixels.** Sizes in mm (a pupil's minimum and maximum
   diameter, a glint's size), areas in mm², speeds in deg/s or mm/s. A pixel count depends on the
   camera, the lens, the distance and the resampling of a view, so a setting in pixels breaks
@@ -859,7 +865,9 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
   image coordinates: lines, circles, polygons, points, text, and a tinted pixel mask. The interface
   calls it **only when it draws** (about 60 times a second, from the latest results), never per
   frame, so tracking never pays for it. The same commands draw the Eyes view, the Cameras view and
-  the thumbnails, sharp at any size.
+  the thumbnails, sharp at any size. A setting's preview is the same kind of drawing, made from
+  settings instead of outputs and shown only while the setting changes; overlays and previews
+  should share their primitives (a circle centered on an output, a tinted pixel mask).
 - **Traces:** which of its measures can be shown as Monitor panels, with units and a suggested
   scale ([UI-SPEC 6.1](UI-SPEC.md#61-trace-panels)).
 - **Commands** for the remote API ([SPEC 14](SPEC.md#14-commands-and-remote-control)).
@@ -1027,6 +1035,7 @@ OpenIris 2 stage.
 | 2026-11-09 | A third basic set, head-mounted and VR: the infrared set's eye stages, no head pose needed, gaze onto a head-fixed display or a scene camera (or none), targets from the application or the world, and an eye model that follows the headset's slippage. |
 | 2026-11-09 | The eye model (`gaze.eye_model`) is the default calibration; the webcam profile keeps `gaze.poly` for now. |
 | 2026-11-09 | The iris's width in the image (`oi/iris/size`) gives the pixel size at the eye (the iris is about 11.7 mm in adults); `iris.manual` lets it be typed in per eye, and the one-target calibration uses it for the eye's size in the image. |
+| 2026-11-09 | A setting's preview is declared as data (a tint, a circle or a range; values from settings by path; circles centered on a point output), not drawn by code that knows the setting; the old kind names are shorthands. |
 
 ## 15. Open questions
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <cstring>
 #include <unordered_map>
 
@@ -450,6 +451,29 @@ double read_number(const SampleBlock& block, const FieldColumn& c, int i) {
     case ScalarType::Bool: return data[c.offset] != std::byte{0} ? 1.0 : 0.0;
   }
   return kNaN;
+}
+
+static_assert(offsetof(Ellipse, center) == 0, "read_point reads an ellipse's center as a point");
+
+std::optional<Point> read_point(const SampleBlock& block, std::string_view id, Eye eye) {
+  const OutputDef* def = OutputCatalog::instance().find(id);
+  if (!def) return std::nullopt;
+  const SampleLayout& layout = block.layout();
+  const SampleLayout::Entry* e = layout.entry(def->index);
+  if (!e) return std::nullopt;
+  const int instance = def->scope == Scope::View ? layout.view_of(eye) : def->scope == Scope::Eye ? index(eye) : 0;
+  if (instance < 0 || instance >= e->count) return std::nullopt;
+  const std::byte* p = block.data() + e->offset + static_cast<std::size_t>(instance) * e->stride;
+  SlotHeader h;
+  std::memcpy(&h, p, sizeof h);
+  if (h.status != Status::Good) return std::nullopt;
+  for (const FieldDef& f : def->fields) {
+    if (f.type != FieldType::Point && f.type != FieldType::Ellipse) continue;
+    Point point;  // an ellipse starts with its center
+    std::memcpy(&point, p + sizeof(SlotHeader) + f.offset, sizeof point);
+    return point;
+  }
+  return std::nullopt;
 }
 
 }  // namespace oi

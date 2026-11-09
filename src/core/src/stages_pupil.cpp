@@ -390,7 +390,7 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
   // Both pupil stages share these: one threshold for the user to tune.
   // The subject parameters are per eye (UI-SPEC 5.3).
   auto subject = [&](const char* path, double def, double min, double max, const char* units, const char* help,
-                     const char* preview) {
+                     Preview preview) {
     ParamDesc d;
     d.path = path;
     d.type = ParamType::Double;
@@ -400,17 +400,21 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
     d.units = units;
     d.help = help;
     d.role = ParamRole::Subject;
-    d.preview = preview;
+    d.preview = std::move(preview);
     return s.declare_per_eye_param<double>(std::move(d));
   };
+  // Previews (UI-SPEC 8.2): the pixels the threshold selects, the band softness allows around it,
+  // and the smallest and largest pupil accepted, around the pupil.
+  using Size = Preview::Size;
   h.threshold = subject("pipeline.pupil.threshold", 60, 0, 255, "gray level", "Pixels darker than this are pupil.",
-                        "threshold-below");
+                        Preview::tint_below());
   h.softness = subject("pipeline.pupil.softness", 8, 0, 50, "gray levels",
-                       "Width of the soft edge around the threshold, for sub-pixel accuracy.", "edge-band");
+                       "Width of the soft edge around the threshold, for sub-pixel accuracy.",
+                       Preview::tint_band("threshold"));
   h.min_area = subject("pipeline.pupil.min_area", 50, 1, 100000, "px²", "Smallest area accepted as a pupil.",
-                       "size-area");
+                       Preview::range({{}, Size::Area}, {"max_radius", Size::Radius}, "oi/pupil/center"));
   h.max_radius = subject("pipeline.pupil.max_radius", 80, 5, 400, "px", "Largest pupil radius searched.",
-                         "size-radius");
+                         Preview::range({"min_area", Size::Area}, {{}, Size::Radius}, "oi/pupil/center"));
   h.angles = Param<int>{s.declare_int("pipeline.pupil.angles", 32, 4, kMaxRadialAngles, "",
                                       "Number of angles of the radial shape.")};
   h.glint_level = Param<double>{s.declare_double("pipeline.pupil.glint_level", 230, 0, 256, "gray level",

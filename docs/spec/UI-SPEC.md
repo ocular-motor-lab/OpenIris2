@@ -401,10 +401,35 @@ need one value per eye.
 
 Each declared setting gets a **role**: *subject* (shown in Adjust) or *advanced* (only in the full
 list). Pipeline stages and sources set it when they declare their settings, so a new stage brings
-its own subject parameters without any change to the interface. A subject parameter can also name
-a **preview** the interface draws while it changes: *threshold-below*, *threshold-above*,
-*edge-band*, *size-range*, *iris-diameter* (a circle that wide around the pupil, to match to the
-iris's edge).
+its own subject parameters without any change to the interface.
+
+A subject parameter can also declare a **preview**: what the interface draws on the eye's image
+while the setting is hovered or changed ([5.3](#53-subject-parameters)). It is one of a few
+primitives with parameters, so a stage describes its own preview and the interface draws it
+without knowing the stage:
+
+- **Tint** the pixels a gray level selects: *below* it, *above* it (at least as bright), or in a
+  *band* of some half-width around it. The level and the width are each this setting or another
+  one: the pupil's softness tints the band of its width around `pipeline.pupil.threshold`.
+- **Circle:** the setting as a circle's radius, diameter or area.
+- **Range:** the smallest and largest circles of a range set by two settings, each a radius,
+  diameter or area (the pupil's `min_area` and `max_radius`). The end being changed is bold, the
+  other faint.
+
+Circles are centered on a point output the preview names (`oi/pupil/center`), else on the image's
+center. Other settings are named by their full path, or a sibling by its last part (`threshold`,
+from `pipeline.pupil.softness`); a per-eye one by its base path, read for the eye shown. Each
+preview has a color. The plugin catalog (`plugins.describe`, the Help) lists every setting's
+preview, so a remote client can draw it too.
+
+Shorthands name the common ones: *threshold-below*, *threshold-above*, *edge-band* (around the
+sibling `threshold`), *size-area* and *size-radius* (the range of the siblings `min_area` and
+`max_radius`, around the pupil, with that end bold), *iris-diameter* (a circle that wide around
+the pupil, to match to the iris's edge).
+
+Previews are drawn from settings, and only while one is in use; overlays are drawn from outputs, all
+the time ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)). They are the same
+kind of drawing, and should share their primitives.
 
 ### 8.3 Profiles choose the Adjust set and the panels
 

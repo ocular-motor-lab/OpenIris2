@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <stdexcept>
+
 #include <nlohmann/json.hpp>
 
 #include "openiris/settings.hpp"
@@ -84,6 +86,51 @@ TEST_CASE("settings round-trip through JSON") {
   auto problems = t.load_json(j, ChangeOrigin::Profile);
   REQUIRE(problems.empty());
   REQUIRE(t.to_json() == j);
+}
+
+TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON") {
+  using Size = Preview::Size;
+  Settings s;
+  ParamDesc d;
+  d.path = "p.softness";
+  d.type = ParamType::Double;
+  d.default_value = 8.0;
+  d.min = 0;
+  d.max = 50;
+  d.preview = "edge-band";  // a shorthand: the band of this value around the sibling threshold
+  const auto soft = s.declare_per_eye(d);
+  const Preview band = s.descriptors()[static_cast<std::size_t>(soft[1])].preview;
+  REQUIRE(band.kind == Preview::Kind::Tint);
+  REQUIRE(band.test == Preview::Test::Band);
+  REQUIRE(band.level == "p.threshold");  // a full path, by its base (both eyes)
+  REQUIRE(band.width.empty());           // this setting
+  REQUIRE(band == Preview::tint_band("threshold").resolved("p.softness"));
+  REQUIRE(to_json(band) == nlohmann::json{{"tint", "band"}, {"level", "p.threshold"}, {"color", "#34D3EB96"}});
+
+  ParamDesc r;
+  r.path = "p.max_radius";
+  r.type = ParamType::Double;
+  r.default_value = 80.0;
+  r.preview = Preview::range({"min_area", Size::Area}, {{}, Size::Radius}, "oi/pupil/center");
+  const int max_radius = s.declare(r);
+  const Preview range = s.descriptors()[static_cast<std::size_t>(max_radius)].preview;
+  REQUIRE(range.kind == Preview::Kind::Range);
+  REQUIRE(range.min == Preview::Circle{"p.min_area", Size::Area});
+  REQUIRE(range.max == Preview::Circle{"", Size::Radius});
+  REQUIRE(range == Preview("size-radius").resolved("p.max_radius"));
+  REQUIRE(to_json(range) == nlohmann::json{{"range", {{"min", {{"setting", "p.min_area"}, {"size", "area"}}}, {"max", {{"size", "radius"}}}}},
+                                           {"center", "oi/pupil/center"},
+                                           {"color", "#4C8DFFFF"}});
+
+  // Full paths stay as they are; every shorthand is a primitive.
+  REQUIRE(Preview::tint_below("a.b").resolved("p.x").level == "a.b");
+  REQUIRE(Preview("threshold-below") == Preview::tint_below());
+  REQUIRE(Preview("threshold-above") == Preview::tint_above());
+  REQUIRE(Preview("size-area") == Preview::range({{}, Size::Area}, {"max_radius", Size::Radius}, "oi/pupil/center"));
+  REQUIRE(Preview("iris-diameter") == Preview::circle_of(Size::Diameter, "oi/pupil/center"));
+  REQUIRE(Preview("").empty());
+  REQUIRE(to_json(Preview()).is_null());
+  REQUIRE_THROWS_AS(Preview("no-such-preview"), std::invalid_argument);
 }
 
 TEST_CASE("per-eye settings: two values, the base path sets both") {

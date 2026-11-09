@@ -258,6 +258,22 @@ TEST_CASE("plugins write and read through their handles; a sample starts empty")
   REQUIRE(b.info.frame_number == 0);
 }
 
+TEST_CASE("a point output reads by ID, for an eye, when measured") {
+  Pipeline p;
+  const auto b = SampleBlock::make(p.layout);
+  REQUIRE_FALSE(read_point(*b, "oi/pupil/center", Eye::Right));  // not measured
+  b->set(p.center, 1, {.center = {12.5, 7}}, Status::Good);
+  const auto c = read_point(*b, "oi/pupil/center", Eye::Right);
+  REQUIRE(c);
+  REQUIRE(c->x == 12.5);
+  REQUIRE(c->y == 7);
+  REQUIRE_FALSE(read_point(*b, "oi/pupil/center", Eye::Left));  // the other eye's view
+  b->set(p.center, 0, {.center = {1, 2}}, Status::NoPupil);
+  REQUIRE_FALSE(read_point(*b, "oi/pupil/center", Eye::Left));  // not good
+  REQUIRE_FALSE(read_point(*b, "oi/pupil/ellipse", Eye::Right));  // nobody provides it
+  REQUIRE_FALSE(read_point(*b, "no/such/output", Eye::Right));
+}
+
 TEST_CASE("a held value repeats an earlier frame's, marked held") {
   Pipeline p;
   SamplePool pool(p.layout, 2);

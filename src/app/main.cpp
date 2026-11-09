@@ -131,6 +131,36 @@ std::string humanize(std::string s) {
   return s;
 }
 
+/// A setting's preview, as the plugin catalog gives it (UI-SPEC 8.2), in words for the help.
+std::string preview_words(const nlohmann::json& p) {
+  // A setting it names, or this one.
+  auto name = [](const nlohmann::json& j, const char* key) {
+    const std::string path = j.value(key, "");
+    if (path.empty()) return std::string("this value");
+    std::string n = humanize(path.substr(path.rfind('.') + 1));
+    n[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(n[0])));
+    return n;
+  };
+  std::string around = " at the image's center";
+  if (const oi::OutputDef* def = oi::OutputCatalog::instance().find(p.value("center", ""))) {
+    around = " around the " + def->name;
+    std::transform(around.begin(), around.end(), around.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  }
+  std::string what;
+  if (p.contains("tint")) {
+    const std::string t = p.value("tint", "");
+    what = t == "below"   ? "tints the pixels darker than " + name(p, "level")
+           : t == "above" ? "tints the pixels at least as bright as " + name(p, "level")
+                          : "tints the pixels within " + name(p, "width") + " of " + name(p, "level");
+  } else if (p.contains("circle")) {
+    what = "draws a circle with " + name(p["circle"], "setting") + " as its " + p["circle"].value("size", "radius") + around;
+  } else if (p.contains("range")) {
+    what = "draws the range from " + name(p["range"]["min"], "setting") + " to " + name(p["range"]["max"], "setting") +
+           " as circles" + around;
+  }
+  return what.empty() ? what : "While it changes, the eye's image " + what + ".";
+}
+
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
 /// The Settings window's tabs (UI-SPEC 4), following the data from camera to file.
 // Settings tabs: Profiles · Data pipeline (sources and every step: tracking,
@@ -513,8 +543,10 @@ class App {
     view_request_ = view;
     forced_view_ = view;  // screenshots: keep it even when tracking starts later
   }
-  /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use.
-  void force_preview(const std::string& kind) { forced_preview_ = kind; }
+  /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use. A
+  /// setting's (base) path, or a preview shorthand ("edge-band"): the first subject setting in use
+  /// that declares it.
+  void force_preview(const std::string& which) { forced_preview_ = which; }
   void mock_calibration() { mock_calibration_ = true; }
   void target_window(bool on) { target_window_ = on; }
   void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
@@ -575,11 +607,10 @@ class App {
     double truth = 0;
     oi::LatencyResult r;
   };
-  /// What the Eyes view previews on an eye image while a subject parameter is in use.
-  struct Preview {
+  /// The subject parameter in use, whose preview the Eyes view draws on its eye's image.
+  struct ShownPreview {
     int eye = -1;
-    std::string kind;  // ParamDesc::preview
-    double value = 0;
+    std::string path;  // the setting, with its eye's suffix
   };
   /// A region being dragged in the Cameras view.
   /// An eye region being dragged in the Cameras view.
@@ -2327,7 +2358,7 @@ class App {
     const float gap = 16;
     const float col_w = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
     const float img_h = std::clamp(ImGui::GetContentRegionAvail().y * 0.52f, 200.0f, col_w * 0.75f);
-    Preview next_preview;
+    ShownPreview next_preview;
 
     for (int k = 0; k < 2; ++k) {
       const oi::Eye eye = order[k];
@@ -2408,7 +2439,7 @@ class App {
           if (path.rfind("pipeline.iris.", 0) == 0 && label == "diameter") label = "iris " + label;
           label = humanize(label) + (shared ? " (both eyes)" : "");
           if (draw_setting_row(d, snap->value(idx), label) && !d.preview.empty()) {
-            next_preview = {e, d.preview, number(d.path)};
+            next_preview = {e, d.path};
           }
         }
         ImGui::EndTable();
@@ -2449,14 +2480,7 @@ class App {
       }
     }
     preview_ = next_preview;
-    if (!forced_preview_.empty() && preview_.eye < 0) {
-      const char* path = forced_preview_ == "threshold-above" ? "pipeline.glints.threshold.right"
-                         : forced_preview_ == "edge-band"     ? "pipeline.pupil.softness.right"
-                         : forced_preview_ == "size-radius"   ? "pipeline.pupil.max_radius.right"
-                         : forced_preview_ == "iris-diameter" ? "pipeline.iris.diameter.right"
-                                                              : "pipeline.pupil.threshold.right";
-      preview_ = {oi::index(oi::Eye::Right), forced_preview_, number(path)};
-    }
+    if (!forced_preview_.empty() && preview_.eye < 0) preview_ = forced_preview(oi::Eye::Right);
 
   }
 
@@ -4188,8 +4212,10 @@ class App {
         if (st.value("per_eye", false)) tags += "per eye";
         if (st.value("role", "") == "subject") tags += std::string(tags.empty() ? "" : " · ") + "in Adjust";
         if (!st.value("live", true)) tags += std::string(tags.empty() ? "" : " · ") + "while idle";
+        const std::string preview = st.contains("preview") ? preview_words(st["preview"]) : std::string();
+        if (!preview.empty()) tags += std::string(tags.empty() ? "" : " · ") + "preview";
         if (!tags.empty()) ui::caption("%s", tags.c_str());
-        if (ImGui::IsItemHovered()) ui::tooltip("%s", path.c_str());
+        if (ImGui::IsItemHovered()) ui::tooltip("%s%s%s", path.c_str(), preview.empty() ? "" : "\n", preview.c_str());
         ImGui::TableNextColumn();
         std::string def = st.contains("default") ? (st["default"].is_string() ? st["default"].get<std::string>() : st["default"].dump()) : "";
         const std::string units = st.value("units", "");
@@ -4383,27 +4409,60 @@ class App {
     notify(std::to_string(n) + " parameters copied to the " + (to == oi::Eye::Left ? "left eye." : "right eye."));
   }
 
-  /// Draws what the parameter in use does, on the eye image (UI-SPEC 5.3).
+  /// The setting --preview names, on an eye: a setting's path, or the first subject setting in use
+  /// whose preview is that shorthand.
+  ShownPreview forced_preview(oi::Eye eye) {
+    const auto& settings = tracker_.settings();
+    if (settings.index_of(forced_preview_ + eye_suffix(eye)) >= 0) return {oi::index(eye), forced_preview_ + eye_suffix(eye)};
+    oi::Preview wanted;
+    try {
+      wanted = oi::Preview(forced_preview_);
+    } catch (const std::invalid_argument&) {
+      return {};
+    }
+    const auto snap = settings.snapshot();
+    for (const auto& base : tracker_.adjust_parameters()) {
+      const int idx = settings.index_of(base + eye_suffix(eye));
+      if (!in_use(base) || idx < 0 || idx >= snap->size()) continue;
+      if (snap->desc(idx).preview == wanted.resolved(base)) return {oi::index(eye), base + eye_suffix(eye)};
+    }
+    return {};
+  }
+
+  /// Draws what the parameter in use does, on the eye image (UI-SPEC 5.3), from the preview its
+  /// setting declares (UI-SPEC 8.2): a tint of the pixels a gray level selects, a circle, or the
+  /// two circles of a range.
   void draw_preview(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye,
                     const oi::SampleRef& sample) {
-    const std::string& kind = preview_.kind;
-    const int e = oi::index(eye);
-    if (kind == "threshold-below" || kind == "threshold-above" || kind == "edge-band") {
-      // Tint the pixels the threshold selects.
-      const double thr = kind == "edge-band" ? number(std::string("pipeline.pupil.threshold") + eye_suffix(eye)) : preview_.value;
-      const double soft = kind == "edge-band" ? preview_.value : 0;
-      const ImU32 tint = kind == "threshold-above" ? IM_COL32(255, 214, 10, 150) : kind == "edge-band" ? IM_COL32(52, 211, 235, 150)
-                                                                                                         : IM_COL32(76, 141, 255, 130);
-      Texture& t = tints_[static_cast<std::size_t>(e)];
+    const auto& settings = tracker_.settings();
+    const auto snap = settings.snapshot();
+    const int idx = settings.index_of(preview_.path);
+    if (idx < 0 || idx >= snap->size()) return;
+    const oi::ParamDesc& d = snap->desc(idx);
+    const oi::Preview& pv = d.preview;
+    using Kind = oi::Preview::Kind;
+    using Test = oi::Preview::Test;
+    // A value it draws: the setting itself, or another (this eye's, if per eye).
+    auto value = [&](const std::string& setting) {
+      if (setting.empty()) return number(d.path);
+      const std::string mine = setting + eye_suffix(eye);
+      return number(settings.index_of(mine) >= 0 ? mine : setting);
+    };
+    const ImU32 color = IM_COL32((pv.color >> 24) & 0xFF, (pv.color >> 16) & 0xFF, (pv.color >> 8) & 0xFF, pv.color & 0xFF);
+    if (pv.kind == Kind::Tint) {
+      // Tint the pixels the gray level selects.
+      const double level = value(pv.level);
+      const double width = pv.test == Test::Band ? value(pv.width) : 0;
+      Texture& t = tints_[static_cast<std::size_t>(oi::index(eye))];
       t.rgba.assign(static_cast<std::size_t>(r.width) * static_cast<std::size_t>(r.height) * 4, 0);
       const oi::Rect& roi = f.info().roi;
-      const ImVec4 c = ImGui::ColorConvertU32ToFloat4(tint);
+      const ImVec4 c = ImGui::ColorConvertU32ToFloat4(color);
       for (int y = 0; y < r.height; ++y) {
         const std::uint8_t* src = f.row(r.y - roi.y + y) + (r.x - roi.x);
         std::uint8_t* dst = t.rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.width) * 4;
         for (int x = 0; x < r.width; ++x) {
           const double v = src[x];
-          const bool on = kind == "threshold-below" ? v < thr : kind == "threshold-above" ? v >= thr : std::abs(v - thr) <= soft;
+          const bool on = pv.test == Test::Below ? v < level : pv.test == Test::Above ? v >= level : std::abs(v - level) <= width;
           if (!on) continue;
           dst[4 * x] = static_cast<std::uint8_t>(c.x * 255);
           dst[4 * x + 1] = static_cast<std::uint8_t>(c.y * 255);
@@ -4415,32 +4474,30 @@ class App {
       dl->AddImage(t.im(), p0, ImVec2(p0.x + static_cast<float>(r.width) * scale, p0.y + static_cast<float>(r.height) * scale));
       return;
     }
-    if (kind == "size-area" || kind == "size-radius") {
-      // The smallest and largest pupil accepted, around the pupil (or the image center).
-      ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
-      if (sample) {
-        if (const EyeOutputs er = eye_outputs(*sample, eye); er.pupil.good()) {
-          const oi::Point& pc = er.pupil->center;
-          c = ImVec2(p0.x + static_cast<float>((pc.x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc.y - r.y + 0.5) * scale));
-        }
+    if (pv.kind != Kind::Circle && pv.kind != Kind::Range) return;
+    // Circles: around the point output it names (the pupil), else the image's center.
+    ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
+    if (sample && !pv.center.empty()) {
+      if (const auto pc = oi::read_point(*sample, pv.center, eye)) {
+        c = ImVec2(p0.x + static_cast<float>((pc->x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc->y - r.y + 0.5) * scale));
       }
-      const double min_r = std::sqrt(number(std::string("pipeline.pupil.min_area") + eye_suffix(eye)) / 3.14159265);
-      const double max_r = number(std::string("pipeline.pupil.max_radius") + eye_suffix(eye));
-      const ImU32 strong = IM_COL32(76, 141, 255, 255);
-      const ImU32 weak = IM_COL32(76, 141, 255, 110);
-      dl->AddCircle(c, static_cast<float>(min_r * scale), kind == "size-area" ? strong : weak, 0, kind == "size-area" ? 2.5f : 1.2f);
-      dl->AddCircle(c, static_cast<float>(max_r * scale), kind == "size-radius" ? strong : weak, 0, kind == "size-radius" ? 2.5f : 1.2f);
     }
-    if (kind == "iris-diameter" && preview_.value > 0) {
-      // The iris as wide as set, around the pupil (or the image center): match it to the iris's edge.
-      ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
-      if (sample) {
-        if (const EyeOutputs er = eye_outputs(*sample, eye); er.pupil.good()) {
-          const oi::Point& pc = er.pupil->center;
-          c = ImVec2(p0.x + static_cast<float>((pc.x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc.y - r.y + 0.5) * scale));
-        }
-      }
-      dl->AddCircle(c, static_cast<float>(preview_.value * 0.5 * scale), IM_COL32(52, 211, 235, 255), 0, 2.0f);
+    auto circle = [&](const oi::Preview::Circle& k, ImU32 col, float thickness) {
+      const double v = value(k.setting);
+      const double radius = k.size == oi::Preview::Size::Area       ? std::sqrt(v / 3.14159265)
+                            : k.size == oi::Preview::Size::Diameter ? v * 0.5
+                                                                    : v;
+      if (radius > 0) dl->AddCircle(c, static_cast<float>(radius * scale), col, 0, thickness);
+    };
+    if (pv.kind == Kind::Circle) {
+      circle(pv.circle, color, 2.0f);
+      return;
+    }
+    // A range: the end in use bold, the other faint.
+    const ImU32 faint = (color & ~IM_COL32_A_MASK) | (((color >> IM_COL32_A_SHIFT) & 0xFF) * 110 / 255) << IM_COL32_A_SHIFT;
+    for (const oi::Preview::Circle* end : {&pv.min, &pv.max}) {
+      const bool mine = end->setting.empty();
+      circle(*end, mine ? color : faint, mine ? 2.5f : 1.2f);
     }
   }
 
@@ -5360,7 +5417,7 @@ class App {
   int view_request_ = -1;
   int forced_view_ = -1;
   bool forced_applied_ = false;
-  Preview preview_;
+  ShownPreview preview_;
   std::string forced_preview_;
   Drag drag_;
   int roi_step_ = 8;  // Cameras view: how far the ROI arrows move it, px
@@ -5437,7 +5494,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --profile     load this profile first
 //   --idle        with --smoke: don't start tracking (to see Setup)
 //   --view N      while tracking: 0 Adjust · Eyes, 1 Adjust · Cameras, 2 Monitor
-//   --preview K   in Eyes, show a parameter's preview on the right eye (threshold-below…)
+//   --preview K   in Eyes, show a parameter's preview on the right eye: a setting's path, or a preview
+//                 shorthand (threshold-below…) for the first subject setting that declares it
 //   --advanced    open Settings at the Hardware tab
 //   --profiles    open Settings at the Profile tab
 //   --help-window open the Plugins help window

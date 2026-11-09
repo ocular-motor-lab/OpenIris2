@@ -18,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -484,5 +485,10 @@ class SamplePool {
 /// A field table entry's value as a number (element i of an array): NaN for an unused list item
 /// or array element; a status as its number; a label as its index.
 double read_number(const SampleBlock& block, const FieldColumn& column, int i = 0);
+
+/// A point output for an eye, by ID ("oi/pupil/center"): its first point field, or its first
+/// ellipse's center. For readers that know only the ID, such as a setting's preview (UI-SPEC 8.2).
+/// Empty when no plugin of the profile provides it, or it isn't measured (status not good).
+std::optional<Point> read_point(const SampleBlock& block, std::string_view id, Eye eye);
 
 }  // namespace oi

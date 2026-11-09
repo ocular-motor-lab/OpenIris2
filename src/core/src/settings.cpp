@@ -32,6 +32,122 @@ const char* origin_name(ChangeOrigin o) {
 
 }  // namespace
 
+namespace {
+
+/// A name without a dot is a setting under the same prefix as `path`.
+std::string sibling(const std::string& name, const std::string& path) {
+  if (name.empty() || name.find('.') != std::string::npos) return name;
+  const auto dot = path.rfind('.');
+  return dot == std::string::npos ? name : path.substr(0, dot + 1) + name;
+}
+
+}  // namespace
+
+Preview::Preview(const char* shorthand) : Preview(std::string(shorthand ? shorthand : "")) {}
+
+Preview::Preview(const std::string& shorthand) {
+  const std::string& s = shorthand;
+  if (s.empty()) return;
+  if (s == "threshold-below") {
+    *this = tint_below();
+  } else if (s == "threshold-above") {
+    *this = tint_above();
+  } else if (s == "edge-band") {
+    *this = tint_band("threshold");
+  } else if (s == "size-area") {
+    *this = range({{}, Size::Area}, {"max_radius", Size::Radius}, "oi/pupil/center");
+  } else if (s == "size-radius") {
+    *this = range({"min_area", Size::Area}, {{}, Size::Radius}, "oi/pupil/center");
+  } else if (s == "iris-diameter") {
+    *this = circle_of(Size::Diameter, "oi/pupil/center");
+  } else {
+    throw std::invalid_argument("Preview: no shorthand named \"" + s + "\"");
+  }
+}
+
+Preview Preview::tint(Test test, std::string level, std::string width, std::uint32_t color) {
+  Preview p;
+  p.kind = Kind::Tint;
+  p.test = test;
+  p.level = std::move(level);
+  p.width = std::move(width);
+  p.color = color;
+  return p;
+}
+
+Preview Preview::circle_of(Size size, std::string center, std::uint32_t color, std::string setting) {
+  Preview p;
+  p.kind = Kind::Circle;
+  p.circle = {std::move(setting), size};
+  p.center = std::move(center);
+  p.color = color;
+  return p;
+}
+
+Preview Preview::range(Circle min, Circle max, std::string center, std::uint32_t color) {
+  Preview p;
+  p.kind = Kind::Range;
+  p.min = std::move(min);
+  p.max = std::move(max);
+  p.center = std::move(center);
+  p.color = color;
+  return p;
+}
+
+Preview Preview::resolved(const std::string& path) const {
+  Preview p = *this;
+  p.level = sibling(p.level, path);
+  p.width = sibling(p.width, path);
+  p.circle.setting = sibling(p.circle.setting, path);
+  p.min.setting = sibling(p.min.setting, path);
+  p.max.setting = sibling(p.max.setting, path);
+  return p;
+}
+
+const char* to_string(Preview::Test test) {
+  switch (test) {
+    case Preview::Test::Below: return "below";
+    case Preview::Test::Above: return "above";
+    case Preview::Test::Band: return "band";
+  }
+  return "below";
+}
+
+const char* to_string(Preview::Size size) {
+  switch (size) {
+    case Preview::Size::Radius: return "radius";
+    case Preview::Size::Diameter: return "diameter";
+    case Preview::Size::Area: return "area";
+  }
+  return "radius";
+}
+
+nlohmann::json to_json(const Preview& p) {
+  using Json = nlohmann::json;
+  if (p.empty()) return nullptr;
+  auto circle = [](const Preview::Circle& c) {
+    Json j = {{"size", to_string(c.size)}};
+    if (!c.setting.empty()) j["setting"] = c.setting;
+    return j;
+  };
+  Json j = Json::object();
+  switch (p.kind) {
+    case Preview::Kind::Tint:
+      j["tint"] = to_string(p.test);
+      if (!p.level.empty()) j["level"] = p.level;
+      if (p.test == Preview::Test::Band && !p.width.empty()) j["width"] = p.width;
+      break;
+    case Preview::Kind::Circle: j["circle"] = circle(p.circle); break;
+    case Preview::Kind::Range: j["range"] = {{"min", circle(p.min)}, {"max", circle(p.max)}}; break;
+    case Preview::Kind::None: break;
+  }
+  if (p.kind != Preview::Kind::Tint && !p.center.empty()) j["center"] = p.center;
+  char color[16];
+  std::snprintf(color, sizeof color, "#%08X", static_cast<unsigned>(p.color));
+  j["color"] = color;
+  return j;
+}
+
 std::string to_display_string(const Value& v) {
   std::ostringstream s;
   std::visit(
@@ -64,6 +180,8 @@ int Settings::declare(ParamDesc desc) {
     auto dot = desc.path.rfind('.');
     desc.label = dot == std::string::npos ? desc.path : desc.path.substr(dot + 1);
   }
+  // The preview's sibling names, as full paths (under the base path's prefix if per eye).
+  desc.preview = desc.preview.resolved(desc.base.empty() ? desc.path : desc.base);
   std::lock_guard lock(mutex_);
   for (std::size_t i = 0; i < descs_->size(); ++i) {
     if ((*descs_)[i].path == desc.path) {

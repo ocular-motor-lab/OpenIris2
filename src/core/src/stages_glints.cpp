@@ -45,7 +45,7 @@ class GlintBlobStage : public Stage {
     t.units = "gray level";
     t.help = "Pixels at least this bright can be glints.";
     t.role = ParamRole::Subject;  // per eye (UI-SPEC 5.3)
-    t.preview = "threshold-above";
+    t.preview = Preview::tint_above();  // the pixels it selects
     threshold_ = s.declare_per_eye_param<double>(std::move(t));
     min_area_ = Param<double>{s.declare_double("pipeline.glints.min_area", 2, 1, 1000, "px²",
                                                "Smallest bright region accepted as a glint.")};
