@@ -142,7 +142,10 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
   - **A step's card:** what the step does (*Find the pupil roughly*, *Measure the pupil*…), which
     plugin does it ("Plugin", a choice only when another plugin can do the step, by its plain name; plugin IDs only on hover; a *Remove this
     step* button), and that plugin's settings. Per-eye subject parameters are only named
-    there ("Per eye, in Adjust · Eyes"). A step whose input is missing says so.
+    there ("Per eye, in Adjust · Eyes"). A step whose input is missing says so. Below, **About
+    this step**, collapsed at first: open, a box that scrolls past a height, with the plugin's
+    kind (and *What's this?*, its page in Plugins help), what it reads and produces (an output
+    opens its definition) and how it works (2026-11-09).
   - **Two lanes.** *Every frame* on top; *during calibration* below: the procedures plugins offer
     (a 9-point gaze calibration, reset head reference; later the eye model and the torsion
     reference), started and stopped in the Calibrate tab. A procedure reads tracking outputs and
@@ -344,7 +347,12 @@ For running the experiment. The traces are large; the cameras are small.
   and **Open log folder** (reveals the file in Finder or Explorer). It reads `recent_log_lines`
   four times a second while open, once a second otherwise (for the badge).
 - **Plugins help** (in Tools): every plugin in this build, grouped by kind in the order frames go
-  through them, the ones in use marked. For the selected plugin: what it does (for users), what it
+  through them, the ones in use marked. It opens at **About plugin types**: the order a frame goes
+  through the kinds (source, whole-frame stages, eye stages, calibration, analysis, then the
+  recording, remote clients and the screen), what each kind is, and where sources come from (they
+  aren't listed yet). A kind's header opens its page: what it is, its plugins, and for developers
+  the interface. The descriptions are `plugin_kinds()` (also in `plugins.describe`). For the
+  selected plugin: its kind (*What's this?* opens the kind's page), what it does (for users), what it
   **reads** (required or used when present) and **produces**, its settings (default, units, per
   eye, in Adjust, idle only), and, collapsed, how it works (for developers), the two levels of
   PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`, compiled into the

@@ -15,4 +15,9 @@ namespace oi {
 /// plugin; empty array if unknown.
 nlohmann::json describe_plugins(const std::string& id = {});
 
+/// The kinds of plugins, in the order frames go through them (PLUGINS-SPEC 2): for each, `kind`
+/// (as in describe_plugins), `name` (plural, for a list), `one` (singular), `short` (a few words),
+/// `user` and `developer` (the two levels of description, PLUGINS-SPEC 11.2).
+nlohmann::json plugin_kinds();
+
 }  // namespace oi

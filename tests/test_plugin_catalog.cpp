@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <set>
 
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
@@ -101,4 +102,17 @@ TEST_CASE("plugins.describe works as a command") {
   const auto one = t.commands().invoke("plugins.describe", {{"id", "saccades.velocity"}});
   REQUIRE(one["plugins"].size() == 1);
   REQUIRE(one["plugins"][0]["causal"] == true);
+}
+
+TEST_CASE("every kind of plugin is described, for the help") {
+  Tracker t;
+  const auto kinds = plugin_kinds();
+  std::set<std::string> described;
+  for (const auto& k : kinds) {
+    INFO(k.dump());
+    for (const char* key : {"kind", "name", "one", "short", "user", "developer"}) REQUIRE_FALSE(k.value(key, "").empty());
+    described.insert(k["kind"].get<std::string>());
+  }
+  for (const auto& p : describe_plugins()) REQUIRE(described.count(p["kind"].get<std::string>()));
+  REQUIRE(t.commands().invoke("plugins.describe")["kinds"] == kinds);
 }

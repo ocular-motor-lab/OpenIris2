@@ -532,9 +532,13 @@ class App {
   void show_quit_dialog() { quit_dialog_ = true; }
   /// Selects a box in the Data pipeline (--step, for screenshots).
   void select_step(const std::string& id) { selected_step_ = id; }
+  void open_step_help() { open_step_help_ = true; }
   /// Fills the settings search box (--search, for screenshots).
   void search_settings(const std::string& text) { std::snprintf(settings_filter_, sizeof settings_filter_, "%s", text.c_str()); }
-  void show_help() { show_help_ = true; }
+  void show_help(const std::string& page = {}) {
+    show_help_ = true;
+    if (!page.empty()) help_selected_ = page;
+  }
   void show_log() { show_log_ = true; }
   [[nodiscard]] std::string last_error() {
     std::lock_guard lock(error_mutex_);
@@ -2514,6 +2518,17 @@ class App {
     if (plugin_catalog_.is_null()) plugin_catalog_ = oi::describe_plugins();
     return plugin_catalog_;
   }
+  /// The kinds of plugins, in the order frames go through them, with what each means.
+  const oi::Json& kinds() {
+    if (plugin_kinds_.is_null()) plugin_kinds_ = oi::plugin_kinds();
+    return plugin_kinds_;
+  }
+  const oi::Json* kind_entry(const std::string& kind) {
+    for (const auto& k : kinds()) {
+      if (k.value("kind", "") == kind) return &k;
+    }
+    return nullptr;
+  }
   const oi::Json* catalog_entry(const std::string& id) {
     for (const auto& p : catalog()) {
       if (p.value("id", "") == id) return &p;
@@ -3259,6 +3274,7 @@ class App {
       }
       ImGui::EndDisabled();
       draw_step_settings(entry, shown, "pipeline." + id + ".");
+      draw_step_help(entry);
       ui::end_card();
       ImGui::PopID();
       ImGui::Spacing();
@@ -3315,6 +3331,7 @@ class App {
       }
       ImGui::EndDisabled();
       draw_step_settings(entry, shown, std::string("pipeline.") + step.slot + ".");
+      draw_step_help(entry);
       ui::end_card();
       ImGui::PopID();
       ImGui::Spacing();
@@ -3352,6 +3369,7 @@ class App {
       }
       ImGui::EndDisabled();
       draw_step_settings(entry, shown, "calibration.");
+      draw_step_help(entry);
       ui::end_card();
       ImGui::PopID();
       ImGui::Spacing();
@@ -3386,6 +3404,7 @@ class App {
       }
       ImGui::EndDisabled();
       draw_step_settings(entry, shown, "analysis." + id + ".");
+      draw_step_help(entry);
       ui::end_card();
       ImGui::PopID();
       ImGui::Spacing();
@@ -3650,6 +3669,52 @@ class App {
     ui::end_card();
   }
 
+  /// About a step, at the bottom of its card (Settings · Data pipeline): collapsed at first; open,
+  /// a box that scrolls past a height, with what kind of plugin it is, what it reads and produces
+  /// (outputs open their definitions), and how it works. The rest is in Plugins help.
+  void draw_step_help(const oi::Json* entry) {
+    if (!entry) return;
+    const std::string id = entry->value("id", "");
+    ImGui::Spacing();
+    if (open_step_help_) ImGui::SetNextItemOpen(true, ImGuiCond_Once);  // --step-help, for screenshots
+    if (!ImGui::CollapsingHeader("About this step")) return;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, 360));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+    ImGui::BeginChild("##stephelp", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleColor();
+    const std::string kind = entry->value("kind", "");
+    const oi::Json* k = kind_entry(kind);
+    ImGui::PushFont(ui::fonts().mono);
+    ImGui::TextColored(col::vec(col::kTextDim), "%s", id.c_str());
+    ImGui::PopFont();
+    if (k) {
+      ImGui::SameLine(0, 12);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", k->value("one", kind).c_str());
+      ImGui::SameLine(0, 12);
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+      if (ImGui::Selectable("What's this?", false, 0, ImVec2(ImGui::CalcTextSize("What's this?").x, 0))) show_help("kind:" + kind);
+      ImGui::PopStyleColor();
+      if (ImGui::IsItemHovered()) ui::tooltip("%s: %s. Opens Plugins help.", k->value("name", kind).c_str(), k->value("short", "").c_str());
+    }
+    std::string& open_output = step_help_output_[id];
+    draw_plugin_io(*entry, open_output);
+    const std::string dev = entry->value("developer", "");
+    if (!dev.empty()) {
+      ImGui::Spacing();
+      ui::card_title("How it works");
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", dev.c_str());
+      ImGui::PopTextWrapPos();
+    }
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+    if (ImGui::Selectable("All plugins: Plugins help", false, 0, ImVec2(ImGui::CalcTextSize("All plugins: Plugins help").x, 0))) {
+      show_help(id);
+    }
+    ImGui::PopStyleColor();
+    ImGui::EndChild();
+  }
+
   /// A step's settings, inside its card. Per-eye subject parameters are set in Adjust, so they're
   /// only named here.
   void draw_step_settings(const oi::Json* entry, std::vector<std::string>& shown, const std::string& own_prefix) {
@@ -3731,9 +3796,12 @@ class App {
   }
 
   /// Help (Tools → Plugins help…): every plugin in this build, what it does, what it reads and
-  /// produces, and its settings (PLUGINS-SPEC 10). Outputs open their definition.
+  /// produces, and its settings (PLUGINS-SPEC 10); what each kind of plugin is, and how they fit
+  /// together. Outputs open their definition. help_selected_: a plugin ID, "kind:<kind>", or
+  /// "about" (the overview).
   void draw_help_window() {
-    if (help_selected_.empty() && !catalog().empty()) help_selected_ = plugin_catalog_[0].value("id", "");
+    if (help_selected_.empty()) help_selected_ = "about";
+    catalog();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowSize(ImVec2(900, vp->WorkSize.y * 0.8f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + 70), ImGuiCond_FirstUseEver,
@@ -3741,35 +3809,18 @@ class App {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
     if (ImGui::Begin("Plugins help", &show_help_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
-      // Left: the plugins, grouped by kind, in the order frames go through them.
+      // Left: the overview, then the plugins, grouped by kind in the order frames go through them.
+      // A kind's header opens what that kind is.
       ImGui::BeginChild("##list", ImVec2(250, 0), ImGuiChildFlags_FrameStyle);
-      const struct {
-        const char* kind;
-        const char* title;
-      } kinds[] = {{"frame_set_stage", "Whole-frame stages"},
-                   {"eye_stage", "Eye stages"},
-                   {"calibration", "Calibration"},
-                   {"analysis", "Analysis"}};
-      bool first_kind = true;
-      for (const auto& k : kinds) {
-        ui::group_header(k.title, first_kind);
-        first_kind = false;
+      if (ImGui::Selectable("About plugin types", help_selected_ == "about")) select_help("about");
+      for (const auto& k : kinds()) {
+        const std::string kind = k.value("kind", "");
+        if (ui::group_header_button(k.value("name", kind).c_str(), false, help_selected_ == "kind:" + kind)) {
+          select_help("kind:" + kind);
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("%s. Click: what these are.", k.value("short", "").c_str());
         for (const auto& p : plugin_catalog_) {
-          if (p.value("kind", "") != k.kind) continue;
-          const std::string id = p.value("id", "");
-          const bool used = plugin_in_use(id, p);
-          ImGui::PushID(id.c_str());
-          if (ImGui::Selectable(p.value("name", id).c_str(), id == help_selected_)) {
-            help_selected_ = id;
-            help_output_.clear();
-          }
-          if (used) {
-            const ImVec2 b = ImGui::GetItemRectMax();
-            const ImVec2 a = ImGui::GetItemRectMin();
-            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(b.x - 10, (a.y + b.y) * 0.5f), 3.5f, col::kGood);
-          }
-          if (ImGui::IsItemHovered()) ui::tooltip(used ? "%s (in use)" : "%s", id.c_str());
-          ImGui::PopID();
+          if (p.value("kind", "") == kind) help_list_item(p);
         }
       }
       ImGui::Spacing();
@@ -3777,10 +3828,16 @@ class App {
       ImGui::EndChild();
       ImGui::SameLine(0, 16);
 
-      // Right: the selected plugin.
+      // Right: the overview, a kind, or the selected plugin.
       ImGui::BeginChild("##detail", ImVec2(0, 0));
-      for (const auto& p : plugin_catalog_) {
-        if (p.value("id", "") == help_selected_) draw_plugin_help(p);
+      if (help_selected_ == "about") {
+        draw_help_overview();
+      } else if (help_selected_.rfind("kind:", 0) == 0) {
+        if (const oi::Json* k = kind_entry(help_selected_.substr(5))) draw_kind_help(*k);
+      } else {
+        for (const auto& p : plugin_catalog_) {
+          if (p.value("id", "") == help_selected_) draw_plugin_help(p);
+        }
       }
       ImGui::EndChild();
     }
@@ -3789,10 +3846,126 @@ class App {
     ImGui::PopStyleColor();
   }
 
+  void select_help(const std::string& what) {
+    help_selected_ = what;
+    help_output_.clear();
+  }
+
+  /// A plugin in a help list: its name, a dot when it's in use; click to open it.
+  void help_list_item(const oi::Json& p) {
+    const std::string id = p.value("id", "");
+    const bool used = plugin_in_use(id, p);
+    ImGui::PushID(id.c_str());
+    if (ImGui::Selectable(p.value("name", id).c_str(), id == help_selected_)) select_help(id);
+    if (used) {
+      const ImVec2 b = ImGui::GetItemRectMax();
+      const ImVec2 a = ImGui::GetItemRectMin();
+      ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(b.x - 10, (a.y + b.y) * 0.5f), 3.5f, col::kGood);
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip(used ? "%s (in use)" : "%s", id.c_str());
+    ImGui::PopID();
+  }
+
+  /// The overview: the order frames go through the plugins, and what each kind is.
+  void draw_help_overview() {
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::TextUnformatted("Plugins");
+    ImGui::PopFont();
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(
+        "Everything OpenIris 2 measures is done by plugins. A frame goes through them in this order, and each "
+        "plugin says what it reads and what it produces, by name (oi/pupil/center: the pupil's center). A "
+        "profile's plugins have to fit together: what one reads, a plugin before it must produce.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    // The order, as a line of steps (on two lines when the window is narrow).
+    {
+      std::vector<std::string> steps{"Source"};
+      for (const auto& k : kinds()) steps.push_back(k.value("name", ""));
+      steps.push_back("recording, remote clients, the screen");
+      const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+      for (std::size_t i = 0; i < steps.size(); ++i) {
+        if (i > 0) {
+          ImGui::SameLine(0, 6);
+          ImGui::TextColored(col::vec(col::kTextFaint), "%s", ">");
+          const float need = 6 + ImGui::CalcTextSize(steps[i].c_str()).x;
+          if (ImGui::GetItemRectMax().x + need < right) ImGui::SameLine(0, 6);
+        }
+        const bool kind = i > 0 && i + 1 < steps.size();
+        ImGui::TextColored(col::vec(kind ? col::kText : col::kTextDim), "%s", steps[i].c_str());
+      }
+    }
+    ImGui::Spacing();
+    ImGui::Spacing();
+    for (const auto& k : kinds()) {
+      const std::string kind = k.value("kind", "");
+      ImGui::PushID(kind.c_str());
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+      if (ImGui::Selectable(k.value("name", kind).c_str(), false, 0, ImVec2(ImGui::CalcTextSize(k.value("name", kind).c_str()).x, 0))) {
+        select_help("kind:" + kind);
+      }
+      ImGui::PopStyleColor();
+      ImGui::SameLine(0, 10);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", k.value("short", "").c_str());
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(k.value("user", "").c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopID();
+      ImGui::Spacing();
+    }
+    ui::card_title("Sources");
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(
+        "The frames come from a source: cameras, a webcam, video files, a recorded session, or synthetic eyes. "
+        "You choose it in Setup; what each camera sees decides which eye it tracks. Sources aren't listed here "
+        "yet.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ui::caption("A plugin's page lists what it reads and produces; click an output for its definition. A green dot: "
+                "in use in this profile.");
+  }
+
+  /// What a kind of plugin is, and the plugins of that kind in this build.
+  void draw_kind_help(const oi::Json& k) {
+    const std::string kind = k.value("kind", "");
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::TextUnformatted(k.value("name", kind).c_str());
+    ImGui::PopFont();
+    ImGui::TextColored(col::vec(col::kTextDim), "%s", k.value("short", "").c_str());
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(k.value("user", "").c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ui::card_title("In this build");
+    int n = 0;
+    for (const auto& p : plugin_catalog_) {
+      if (p.value("kind", "") != kind) continue;
+      ++n;
+      help_list_item(p);
+      ImGui::SameLine(0, 12);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", p.value("description", "").c_str());
+      ImGui::PopTextWrapPos();
+    }
+    if (n == 0) ui::caption("None.");
+    const std::string dev = k.value("developer", "");
+    if (!dev.empty()) {
+      ImGui::Spacing();
+      if (ImGui::CollapsingHeader("How it works (for developers)")) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(dev.c_str());
+        ImGui::PopTextWrapPos();
+      }
+    }
+  }
+
   bool plugin_in_use(const std::string& id, const oi::Json& p) {
     const oi::Json cfg = tracker_.pipeline_config();
-    if (p.value("kind", "") == "analysis") {
-      for (const auto& r : tracker_.analysis_config()) {
+    if (p.value("kind", "") == "analysis" || p.value("kind", "") == "calibration") {
+      const oi::Json list = p.value("kind", "") == "analysis" ? tracker_.analysis_config() : tracker_.calibration_config();
+      for (const auto& r : list) {
         if (r.is_string() && r.get<std::string>() == id) return true;
       }
       return false;
@@ -3821,25 +3994,9 @@ class App {
     return nullptr;
   }
 
-  void draw_plugin_help(const oi::Json& p) {
-    const std::string id = p.value("id", "");
-    ImGui::PushFont(ui::fonts().large);
-    ImGui::TextUnformatted(p.value("name", id).c_str());
-    ImGui::PopFont();
-    const std::string kind = p.value("kind", "");
-    std::string where = kind == "frame_set_stage" ? "Whole-frame stage" : kind == "eye_stage" ? "Eye stage" : "Analysis plugin";
-    if (p.contains("slot")) where += ", slot " + p["slot"].get<std::string>();
-    if (p.contains("causal")) where += p["causal"].get<bool>() ? ", works live" : ", needs the whole recording";
-    ImGui::PushFont(ui::fonts().mono);
-    ImGui::TextColored(col::vec(col::kTextDim), "%s", id.c_str());
-    ImGui::PopFont();
-    ImGui::SameLine(0, 12);
-    ImGui::TextColored(col::vec(col::kTextDim), "%s%s", where.c_str(), plugin_in_use(id, p) ? "  ·  in use" : "");
-    ImGui::Spacing();
-    ImGui::PushTextWrapPos(0);
-    ImGui::TextUnformatted(p.value("user", "").c_str());
-    ImGui::PopTextWrapPos();
-
+  /// What a plugin reads and produces (PLUGINS-SPEC 2); clicking an output shows its definition
+  /// below (`open_output`: the one shown).
+  void draw_plugin_io(const oi::Json& p, std::string& open_output) {
     // What it reads and produces; an output opens its definition.
     auto io_table = [&](const char* title, const oi::Json& items, bool inputs) {
       ImGui::Spacing();
@@ -3849,6 +4006,10 @@ class App {
         return;
       }
       if (!ImGui::BeginTable(title, inputs ? 3 : 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) return;
+      // Fixed proportions: in a narrow card the notes would otherwise wrap a word per line.
+      ImGui::TableSetupColumn("id", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+      if (inputs) ImGui::TableSetupColumn("required", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("required").x + 6);
+      ImGui::TableSetupColumn("note", ImGuiTableColumnFlags_WidthStretch, 0.55f);
       for (const auto& it : items) {
         const std::string oid = it.value("id", "");
         ImGui::TableNextRow();
@@ -3857,8 +4018,8 @@ class App {
         ImGui::PushFont(ui::fonts().mono);
         if (def) {
           ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
-          if (ImGui::Selectable(oid.c_str(), help_output_ == oid, ImGuiSelectableFlags_None, ImVec2(0, 0))) {
-            help_output_ = help_output_ == oid ? std::string() : oid;
+          if (ImGui::Selectable(oid.c_str(), open_output == oid, ImGuiSelectableFlags_None, ImVec2(0, 0))) {
+            open_output = open_output == oid ? std::string() : oid;
           }
           ImGui::PopStyleColor();
         } else {
@@ -3882,16 +4043,16 @@ class App {
     io_table("Produces", p.value("outputs", oi::Json::array()), false);
 
     // The definition of the output clicked.
-    if (!help_output_.empty()) {
-      if (const oi::Json* def = output_definition(help_output_)) {
+    if (!open_output.empty()) {
+      if (const oi::Json* def = output_definition(open_output)) {
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
         ImGui::BeginChild("##def", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
         ImGui::PopStyleColor();
-        ImGui::Text("%s", def->value("name", help_output_).c_str());
+        ImGui::Text("%s", def->value("name", open_output).c_str());
         ImGui::SameLine(0, 10);
         ImGui::PushFont(ui::fonts().mono);
-        ImGui::TextColored(col::vec(col::kTextDim), "%s  (%s, %s)", help_output_.c_str(), def->value("kind", "").c_str(),
+        ImGui::TextColored(col::vec(col::kTextDim), "%s  (%s, %s)", open_output.c_str(), def->value("kind", "").c_str(),
                            def->value("status", "").c_str());
         ImGui::PopFont();
         ImGui::PushTextWrapPos(0);
@@ -3916,6 +4077,39 @@ class App {
         ImGui::EndChild();
       }
     }
+
+  }
+
+  void draw_plugin_help(const oi::Json& p) {
+    const std::string id = p.value("id", "");
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::TextUnformatted(p.value("name", id).c_str());
+    ImGui::PopFont();
+    const std::string kind = p.value("kind", "");
+    const oi::Json* k = kind_entry(kind);
+    std::string where = k ? k->value("one", kind) : kind;
+    if (p.contains("slot")) where += ", slot " + p["slot"].get<std::string>();
+    if (p.contains("causal")) where += p["causal"].get<bool>() ? ", works live" : ", needs the whole recording";
+    ImGui::PushFont(ui::fonts().mono);
+    ImGui::TextColored(col::vec(col::kTextDim), "%s", id.c_str());
+    ImGui::PopFont();
+    ImGui::SameLine(0, 12);
+    ImGui::TextColored(col::vec(col::kTextDim), "%s%s", where.c_str(), plugin_in_use(id, p) ? "  ·  in use" : "");
+    if (k) {
+      // What this kind of plugin is: its own page.
+      ImGui::SameLine(0, 12);
+      const std::string link = "What's this?";
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+      if (ImGui::Selectable(link.c_str(), false, 0, ImVec2(ImGui::CalcTextSize(link.c_str()).x, 0))) select_help("kind:" + kind);
+      ImGui::PopStyleColor();
+      if (ImGui::IsItemHovered()) ui::tooltip("%s: %s.", k->value("name", kind).c_str(), k->value("short", "").c_str());
+    }
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(p.value("user", "").c_str());
+    ImGui::PopTextWrapPos();
+
+    draw_plugin_io(p, help_output_);
 
     // Settings.
     ImGui::Spacing();
@@ -5105,6 +5299,7 @@ class App {
   bool show_settings_ = false;
   bool show_help_ = false;
   oi::Json plugin_catalog_;      // describe_plugins(), read once
+  oi::Json plugin_kinds_;        // plugin_kinds(), read once
   oi::Json output_definitions_;  // docs/outputs/**/*.json, compiled in
   std::string help_selected_;
   std::string help_output_;      // the output whose definition is shown
@@ -5117,6 +5312,8 @@ class App {
   std::vector<std::string> quit_changes_;
   bool mock_calibration_ = false;  // --mock-calibration: placeholder calibration plugins in the diagram
   std::string selected_step_;  // Tracking: the box whose card shows at the side ("#add": Add a step)
+  std::map<std::string, std::string> step_help_output_;  // per step: the output whose definition is open
+  bool open_step_help_ = false;  // --step-help: "About this step" open at first
   bool target_window_ = true;  // smoke runs: off unless --target-window (it covers a screen)
   int target_shown_ = -1;     // the calibration target on screen, and since when
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
@@ -5175,9 +5372,11 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --advanced    open Settings at the Hardware tab
 //   --profiles    open Settings at the Profile tab
 //   --help-window open the Plugins help window
+//   --help-page P open it at a page: a plugin ID, "kind:eye_stage"…, or "about"
 //   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
 //                 3 and 4 System)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add")
+//   --step-help   with --step: open its "About this step"
 //   --search T    with --settings: fill the settings search box
 //   --run C J     with --smoke: run command C with JSON parameters J, before starting
 //   --set P=V     with --smoke: change a setting once started (V as JSON, else text)
@@ -5204,6 +5403,8 @@ int main(int argc, char** argv) {
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
   bool help_window = false;
+  bool step_help = false;  // --step-help
+  std::string help_page;  // --help-page: a plugin ID, "kind:<kind>" or "about"
   bool log_window = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -5225,6 +5426,11 @@ int main(int argc, char** argv) {
     }
     else if (a == "--quit-dialog") quit_dialog = true;
     else if (a == "--help-window") help_window = true;
+    else if (a == "--step-help") step_help = true;
+    else if (a == "--help-page" && i + 1 < argc) {
+      help_window = true;
+      help_page = argv[++i];
+    }
     else if (a == "--log-window") log_window = true;
     else if (a == "--mock-calibration") mock_calibration = true;
     else if (a == "--calibrate") calibrate = true;
@@ -5299,8 +5505,9 @@ int main(int argc, char** argv) {
     if (profiles_window) app.show_profiles();
     if (settings_tab >= 0) app.show_settings(settings_tab);
     if (!step.empty()) app.select_step(step);
+    if (step_help) app.open_step_help();
     if (!search.empty()) app.search_settings(search);
-    if (help_window) app.show_help();
+    if (help_window) app.show_help(help_page);
     if (log_window) app.show_log();
     const double t_start = oi::now();
     bool started = false;

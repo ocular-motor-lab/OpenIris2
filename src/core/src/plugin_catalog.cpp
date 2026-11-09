@@ -83,6 +83,61 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
 
 }  // namespace
 
+Json plugin_kinds() {
+  return Json::array({
+      {{"kind", "frame_set_stage"},
+       {"name", "Whole-frame stages"},
+       {"one", "Whole-frame stage"},
+       {"short", "Whole frames, before the eyes"},
+       {"user",
+        "Work on whole camera frames, once per frame, before anything looks at a single eye: finding the face "
+        "and where each eye is in a webcam's image, or giving what a setup doesn't measure (a head that doesn't "
+        "move). They can say where each eye is, for the eye stages after them. A profile runs any number of them, "
+        "in the order it lists them."},
+       {"developer",
+        "FrameSetStage, scope frame set (PLUGINS-SPEC 4.2): process(FrameSet&, settings, SampleBlock&) on the live "
+        "thread, before the eye stages. It may set each view's region (set.eyes: the `views` it gives) and writes "
+        "its outputs, per frame or per view, through its handles. One instance per run: it may keep state across "
+        "frames; reset() when tracking starts and when the samples jump (a seek)."}},
+      {{"kind", "eye_stage"},
+       {"name", "Eye stages"},
+       {"one", "Eye stage"},
+       {"short", "One eye's image"},
+       {"user",
+        "Work on one eye's image: the pupil, the reflections of the lights (glints), the iris and the eyelids. "
+        "Each fills a slot, and the slots run in order (pupil first pass, eyelids, glints, pupil, iris, torsion, "
+        "extras), for each eye, both eyes at the same time. A profile chooses one stage per slot, or none."},
+       {"developer",
+        "Stage, scope one view (PLUGINS-SPEC 4.2, 6): process(ViewContext&) gets the view's image, the settings "
+        "and the frame's sample, read and written through the handles declare() gave it. One instance per view, "
+        "so it may keep state across frames; reset() when tracking starts and when the samples jump."}},
+      {{"kind", "calibration"},
+       {"name", "Calibration"},
+       {"one", "Calibration plugin"},
+       {"short", "Measures to degrees"},
+       {"user",
+        "Turn what the stages measure into calibrated data (where each eye looks, in degrees; the head relative "
+        "to looking straight ahead) with models fitted by a procedure you run from the Calibrate tab (look at "
+        "targets, look straight ahead). Once fitted, applied to every sample as it's tracked."},
+       {"developer",
+        "CalibrationPlugin (PLUGINS-SPEC 8): its procedures show targets while the core collects tagged samples; "
+        "fit() makes models (oi/model/…), kept in the model store; apply() runs on every sample on the live "
+        "thread, after the eye stages, reading the models in effect and writing calibrated outputs."}},
+      {{"kind", "analysis"},
+       {"name", "Analysis"},
+       {"one", "Analysis plugin"},
+       {"short", "Samples over time"},
+       {"user",
+        "Look at the samples over time, both eyes together, and report events: a saccade started, a blink "
+        "ended. Live, so a stimulus program can react, and in the recording's events file. They never delay "
+        "tracking: they run on a thread of their own."},
+       {"developer",
+        "AnalysisPlugin (PLUGINS-SPEC 7): process(const SampleBlock&) for every sample, on the analysis thread; "
+        "events with their type, fields and when they happened (PLUGINS-SPEC 3.9); close_spans() ends what's "
+        "going on, so every start gets an end. Causal ones run live; the others only offline."}},
+  });
+}
+
 Json describe_plugins(const std::string& id) {
   Json all = Json::array();
 
