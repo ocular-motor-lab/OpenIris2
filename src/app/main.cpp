@@ -2309,7 +2309,7 @@ class App {
   // ---- Adjust · Eyes (UI-SPEC 5.1) ----
 
   void draw_eyes_view(const std::vector<oi::FrameRef>& frames) {
-    const oi::SampleRef sample = tracker_.latest_sample_block();
+    const oi::SampleRef sample = tracker_.latest_sample();
     const auto mapping = tracker_.eye_mapping();
     const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
     const oi::Eye order[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
@@ -4262,7 +4262,7 @@ class App {
       // each eye image was taken from. Its eyes are found on every frame, so no regions to drag.
       const oi::Value sees_v = value_of("cameras." + std::to_string(c) + ".sees");
       const bool face_camera = std::holds_alternative<std::string>(sees_v) && std::get<std::string>(sees_v) == "face";
-      const oi::SampleRef sample = tracker_.latest_sample_block();
+      const oi::SampleRef sample = tracker_.latest_sample();
       if (face_camera && sample) {
         dl->PushClipRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), true);  // the search square can reach past the image
         draw_face_overlay(dl, *sample, static_cast<int>(c), to_screen);
@@ -4730,7 +4730,7 @@ class App {
     // Camera thumbnails: click one to open Adjust.
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##thumbs", ImVec2(0, 0));
-    const oi::SampleRef sample = tracker_.latest_sample_block();
+    const oi::SampleRef sample = tracker_.latest_sample();
     if (textures_.size() < frames.size()) textures_.resize(frames.size());
     for (std::size_t c = 0; c < frames.size(); ++c) {
       if (!frames[c]) continue;

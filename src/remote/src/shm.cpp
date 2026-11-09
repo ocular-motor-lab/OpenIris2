@@ -154,10 +154,10 @@ class ShmWriter::Impl {
     header_ = h;
     names_ = static_cast<char*>(mapping_.data()) + sizeof(ShmHeader);
     records_ = reinterpret_cast<std::uint64_t*>(names_ + std::size_t{kShmMaxFields} * kShmNameSize);
-    listener_ = tracker_.on_sample_block([this](const SampleRef& s) { write(*s); });
+    listener_ = tracker_.on_sample([this](const SampleRef& s) { write(*s); });
   }
 
-  ~Impl() { tracker_.remove_sample_block_listener(listener_); }
+  ~Impl() { tracker_.remove_sample_listener(listener_); }
 
   [[nodiscard]] const std::string& name() const { return name_; }
 

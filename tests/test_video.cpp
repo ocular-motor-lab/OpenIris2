@@ -58,8 +58,8 @@ TEST_CASE("video: played start to end as fast as possible, every frame pair is t
   REQUIRE(count > 100);
   REQUIRE(t.source()->cameras().size() == 2);
   std::atomic<int> good{0};
-  t.on_sample([&](const Sample& s) {
-    if (s.eye(Eye::Left).pupil.good() && s.eye(Eye::Right).pupil.good()) good.fetch_add(1);
+  t.on_sample([&](const SampleRef& s) {
+    if (s->read<out::PupilCenter>(Eye::Left).good() && s->read<out::PupilCenter>(Eye::Right).good()) good.fetch_add(1);
   });
   t.start(Pacing::AsFastAsPossible);
   REQUIRE(t.wait_until_finished(60.0));
@@ -80,22 +80,22 @@ TEST_CASE("video: pause holds the frame and keeps re-processing it; seek jumps")
   t.commands().invoke("playback.seek", {{"position", 1000}});
   REQUIRE(wait_for([&] {
     auto s = t.latest_sample();
-    return s && s->source_position == 1000;
+    return s && s->info.source_position == 1000;
   }, 5.0));
   const auto before = t.stats().live_processed;
-  const double x_before = t.latest_sample()->eye(Eye::Left).pupil.cx;
+  const double x_before = t.latest_sample()->read<out::PupilCenter>(Eye::Left)->center.x;
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   const auto s = t.latest_sample();
-  REQUIRE(s->source_position == 1000);
-  REQUIRE(s->eye(Eye::Left).pupil.cx == x_before);  // same frame, same result
+  REQUIRE(s->info.source_position == 1000);
+  REQUIRE(s->read<out::PupilCenter>(Eye::Left)->center.x == x_before);  // same frame, same result
   REQUIRE(t.stats().live_processed > before + 3);   // processed again and again
   // A setting change applies to the paused frame.
   t.settings().set("pipeline.pupil.angles", std::int64_t{16});
-  REQUIRE(wait_for([&] { return t.latest_sample()->eye(Eye::Left).pupil.angles == 16; }, 2.0));
+  REQUIRE(wait_for([&] { return t.latest_sample()->read<out::PupilContour>(Eye::Left)->contour.count == 16; }, 2.0));
   t.commands().invoke("playback.step", {{"frames", 5}});
-  REQUIRE(wait_for([&] { return t.latest_sample()->source_position == 1005; }, 3.0));
+  REQUIRE(wait_for([&] { return t.latest_sample()->info.source_position == 1005; }, 3.0));
   t.commands().invoke("playback.play");
-  REQUIRE(wait_for([&] { return t.latest_sample()->source_position > 1010; }, 3.0));
+  REQUIRE(wait_for([&] { return t.latest_sample()->info.source_position > 1010; }, 3.0));
   t.stop();
 }
 
@@ -136,10 +136,10 @@ TEST_CASE("sample videos: tracked live in real time, past the end of the loop") 
   std::atomic<int> tracked{0};
   std::atomic<int> samples{0};
   std::atomic<std::uint64_t> last{0};
-  t.on_sample([&](const Sample& s) {
+  t.on_sample([&](const SampleRef& s) {
     ++samples;
-    if (s.eyes[0].tracked && s.eyes[0].pupil.good()) ++tracked;
-    last = s.eyes[0].frame_number;
+    if (s->view_info(Eye::Left)->tracked && s->read<out::PupilCenter>(Eye::Left).good()) ++tracked;
+    last = s->view_info(Eye::Left)->frame_number;
   });
   t.commands().invoke("tracking.start");
   // About 4000 frames per loop at 1000 Hz: 5 s goes past the end.

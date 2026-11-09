@@ -63,17 +63,18 @@ int main(int argc, char** argv) {
   double max_err = 0;
   std::size_t n_err = 0;
   std::size_t not_good = 0;
-  tracker.on_sample([&](const oi::Sample& s) {
+  tracker.on_sample([&](const oi::SampleRef& s) {
     std::lock_guard lock(m);
     for (oi::Eye e : oi::kEyes) {
-      const auto& r = s.eye(e);
-      if (!r.tracked) continue;
-      if (!r.pupil.good()) {
+      const oi::ViewInfo* view = s->view_info(e);
+      if (!view || !view->tracked) continue;
+      const auto c = s->read<oi::out::PupilCenter>(e);
+      if (!c.good()) {
         ++not_good;
         continue;
       }
-      const auto truth = oi::synthetic_truth(e, r.hw_timestamp, params);
-      const double err = std::hypot(r.pupil.cx - truth.centroid_x, r.pupil.cy - truth.centroid_y);
+      const auto truth = oi::synthetic_truth(e, view->hw_timestamp, params);
+      const double err = std::hypot(c->center.x - truth.centroid_x, c->center.y - truth.centroid_y);
       sum_err += err;
       max_err = std::max(max_err, err);
       ++n_err;

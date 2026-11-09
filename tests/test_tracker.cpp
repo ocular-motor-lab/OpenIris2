@@ -109,8 +109,8 @@ TEST_CASE("the tracker starts, tracks synthetic eyes in real time, and stops") {
   REQUIRE(wait_for([&] { return t.stats().live_processed > 200; }, 5.0));
   auto s = t.latest_sample();
   REQUIRE(s);
-  REQUIRE(s->eye(Eye::Left).pupil.good());
-  REQUIRE(s->eye(Eye::Right).pupil.good());
+  REQUIRE(s->read<out::PupilCenter>(Eye::Left).good());
+  REQUIRE(s->read<out::PupilCenter>(Eye::Right).good());
   const auto st = t.stats();
   REQUIRE(st.pool_exhausted == 0);
   // Generous: CI machines are small shared VMs with fewer cores than our spinning threads. The
@@ -124,7 +124,7 @@ TEST_CASE("offline pacing processes every frame set") {
   Tracker t;
   Watchdog dog(t, 90);
   std::atomic<std::uint64_t> samples{0};
-  t.on_sample([&](const Sample&) { samples.fetch_add(1); });
+  t.on_sample([&](const SampleRef&) { samples.fetch_add(1); });
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
   REQUIRE(wait_for([&] { return samples.load() >= 2000; }, 10.0));
   t.commands().invoke("tracking.stop");
@@ -206,8 +206,8 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
   REQUIRE(t.source()->capabilities().seekable);
   REQUIRE(t.source()->frame_count() == static_cast<std::int64_t>(written));
   std::atomic<std::uint64_t> good{0};
-  t.on_sample([&](const Sample& s) {
-    if (s.eye(Eye::Left).pupil.good() && s.eye(Eye::Right).pupil.good()) good.fetch_add(1);
+  t.on_sample([&](const SampleRef& s) {
+    if (s->read<out::PupilCenter>(Eye::Left).good() && s->read<out::PupilCenter>(Eye::Right).good()) good.fetch_add(1);
   });
   step("playback: start");
   t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
@@ -239,12 +239,12 @@ TEST_CASE("pausing a recording keeps re-processing the same frame") {
   t.commands().invoke("playback.seek", {{"position", 50}});
   REQUIRE(wait_for([&] {
     auto s = t.latest_sample();
-    return s && s->source_position == 50;
+    return s && s->info.source_position == 50;
   }, 3.0));
   const auto before = t.stats().live_processed;
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   auto s = t.latest_sample();
-  REQUIRE(s->source_position == 50);               // still the same frame
+  REQUIRE(s->info.source_position == 50);               // still the same frame
   REQUIRE(t.stats().live_processed > before + 3);  // but processed again and again
   t.commands().invoke("tracking.stop");
   remove_folder(data);
@@ -269,8 +269,8 @@ TEST_CASE("the live helper hands every frame set back (no lost wakeups)") {
   Tracker t;
   Watchdog dog(t, 90);
   std::atomic<std::uint64_t> both{0};
-  t.on_sample([&](const Sample& s) {
-    if (s.eye(Eye::Left).tracked && s.eye(Eye::Right).tracked) both.fetch_add(1);
+  t.on_sample([&](const SampleRef& s) {
+    if (s->view_info(Eye::Left)->tracked && s->view_info(Eye::Right)->tracked) both.fetch_add(1);
   });
   t.start(Pacing::AsFastAsPossible);
   const bool done = wait_for([&] { return both.load() >= 10000; }, 60.0);
@@ -498,11 +498,11 @@ TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kep
     folder = t.start_recording("split");
     REQUIRE(wait_for([&] {
       auto s = t.latest_sample();
-      return s && s->eye(Eye::Left).pupil.good() && s->eye(Eye::Right).pupil.good();
+      return s && s->read<out::PupilCenter>(Eye::Left).good() && s->read<out::PupilCenter>(Eye::Right).good();
     }, 5.0));
     const auto s = t.latest_sample();
-    REQUIRE(s->eye(Eye::Left).pupil.cx < 160);  // found in its own half, full-sensor coordinates
-    REQUIRE(s->eye(Eye::Right).pupil.cx > 160);
+    REQUIRE(s->read<out::PupilCenter>(Eye::Left)->center.x < 160);  // found in its own half, full-sensor coordinates
+    REQUIRE(s->read<out::PupilCenter>(Eye::Right)->center.x > 160);
     t.stop();
 
     // Only the right eye, in a region.
@@ -530,10 +530,10 @@ TEST_CASE("each eye is tracked with its own subject parameters") {
   std::atomic<int> left_good{0};
   std::atomic<int> right_good{0};
   std::atomic<int> n{0};
-  t.on_sample([&](const Sample& s) {
+  t.on_sample([&](const SampleRef& s) {
     ++n;
-    if (s.eyes[0].pupil.good()) ++left_good;
-    if (s.eyes[1].pupil.good()) ++right_good;
+    if (s->read<out::PupilCenter>(Eye::Left).good()) ++left_good;
+    if (s->read<out::PupilCenter>(Eye::Right).good()) ++right_good;
   });
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return n.load() > 200; }, 10.0));
@@ -546,20 +546,20 @@ TEST_CASE("eye regions change while tracking") {
   Tracker t;
   Watchdog dog(t, 30);
   t.commands().invoke("tracking.start");
-  REQUIRE(wait_for([&] { return t.latest_sample().has_value(); }, 5.0));
+  REQUIRE(wait_for([&] { return static_cast<bool>(t.latest_sample()); }, 5.0));
   // A small region far from the synthetic pupil: the left pupil is lost at once.
   REQUIRE(t.settings().set("eyes.left.width", std::int64_t{20}).empty());
   REQUIRE(t.settings().set("eyes.left.height", std::int64_t{20}).empty());
   REQUIRE(wait_for([&] {
     auto s = t.latest_sample();
-    return s && !s->eyes[0].pupil.good() && s->eyes[1].pupil.good();
+    return s && !s->read<out::PupilCenter>(Eye::Left).good() && s->read<out::PupilCenter>(Eye::Right).good();
   }, 5.0));
   // Back to the whole frame: found again.
   REQUIRE(t.settings().set("eyes.left.width", std::int64_t{0}).empty());
   REQUIRE(t.settings().set("eyes.left.height", std::int64_t{0}).empty());
   REQUIRE(wait_for([&] {
     auto s = t.latest_sample();
-    return s && s->eyes[0].pupil.good();
+    return s && s->read<out::PupilCenter>(Eye::Left).good();
   }, 5.0));
   t.commands().invoke("tracking.stop");
 }
@@ -571,7 +571,7 @@ TEST_CASE("synthetic cameras: hardware ROI, exposure and gain") {
   REQUIRE(t.source()->capabilities().movable_roi);
   REQUIRE(t.source()->capabilities().exposure_control);
   t.commands().invoke("tracking.start");
-  REQUIRE(wait_for([&] { return t.latest_sample().has_value(); }, 5.0));
+  REQUIRE(wait_for([&] { return static_cast<bool>(t.latest_sample()); }, 5.0));
   auto mean = [](const Frame& f) {
     double sum = 0;
     for (int y = 0; y < f.height(); ++y) {
@@ -593,7 +593,7 @@ TEST_CASE("synthetic cameras: hardware ROI, exposure and gain") {
   REQUIRE(t.latest_frames()[1]->width() == 320);  // the other camera is unchanged
   REQUIRE(wait_for([&] {
     auto s = t.latest_sample();
-    return s && s->eyes[0].pupil.good();
+    return s && s->read<out::PupilCenter>(Eye::Left).good();
   }, 5.0));
 
   // Gain makes the image brighter.
@@ -612,9 +612,9 @@ TEST_CASE("synthetic cameras: changing the exposure while tracking doesn't stall
   Watchdog dog(t, 30);
   std::mutex m;
   std::vector<double> arrivals;
-  t.on_sample([&](const Sample& s) {
+  t.on_sample([&](const SampleRef& s) {
     std::lock_guard lock(m);
-    arrivals.push_back(s.times.arrival);
+    arrivals.push_back(s->info.times.arrival);
   });
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 2000; }, 10.0));  // frame numbers in the thousands
@@ -648,8 +648,8 @@ TEST_CASE("camera.center_roi: the hardware ROI moves to put the eye in its middl
   REQUIRE(set.set("source.synthetic.camera0.roi.width", std::int64_t{120}).empty());
   REQUIRE(set.set("source.synthetic.camera0.roi.height", std::int64_t{100}).empty());
   t.commands().invoke("tracking.start");
-  REQUIRE(wait_for([&] { return t.latest_sample().has_value(); }, 5.0));
-  REQUIRE_FALSE(t.latest_sample()->eyes[0].pupil.good());
+  REQUIRE(wait_for([&] { return static_cast<bool>(t.latest_sample()); }, 5.0));
+  REQUIRE_FALSE(t.latest_sample()->read<out::PupilCenter>(Eye::Left).good());
 
   // Works without the eye being tracked: the source looks at its whole sensor.
   const Json r = t.commands().invoke("camera.center_roi", {{"camera", 0}});
@@ -662,7 +662,7 @@ TEST_CASE("camera.center_roi: the hardware ROI moves to put the eye in its middl
   REQUIRE(std::abs(r["y"].get<int>() + 50 - truth.cy) < 6);
   REQUIRE(wait_for([&] {
     auto s = t.latest_sample();
-    return s && s->eyes[0].pupil.good();
+    return s && s->read<out::PupilCenter>(Eye::Left).good();
   }, 5.0));
   t.commands().invoke("tracking.stop");
   // A camera that doesn't exist, or can't move its ROI, is refused clearly.

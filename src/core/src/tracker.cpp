@@ -1,6 +1,5 @@
 #include "openiris/head_angles.hpp"
 #include "openiris/plugin_catalog.hpp"
-#include "openiris/v1_bridge.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/log.hpp"
 
@@ -147,7 +146,6 @@ Tracker::~Tracker() {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
     latest_.reset();
-    latest_block_.reset();
     history_.clear();
   }
 }
@@ -767,7 +765,6 @@ void Tracker::use_source(FrameSourcePtr source) {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
     latest_.reset();
-    latest_block_.reset();
     history_.clear();
   }
   std::unique_lock lock(source_mutex_);
@@ -843,7 +840,6 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       std::lock_guard lock(data_mutex_);
       latest_frames_.clear();
       latest_.reset();
-      latest_block_.reset();
       history_.clear();
       latencies_.clear();
       process_times_.clear();
@@ -1338,10 +1334,7 @@ void Tracker::live_loop() {
       b.info.times.process_end = now();
       live_processed_.fetch_add(1, std::memory_order_relaxed);
       set_phase(kSlot, Phase::Publish);
-      // The consumers still read v1's samples (step 2 of PLUGINS-SPEC 3.10).
-      Sample s;
-      fill_v1_sample(b, s);
-      publish(std::move(s), std::move(ref));
+      publish(std::move(ref));
     }
     // The analysis thread says "finished" once it has seen every sample too.
     source_ended_ = running_.load();
@@ -1411,14 +1404,13 @@ Tracker::TracePoint Tracker::trace_point(const SampleBlock& b) {
   return p;
 }
 
-void Tracker::publish(Sample&& s, SampleRef block) {
-  s.times.published = now();
-  block.writable()->info.times.published = s.times.published;
+void Tracker::publish(SampleRef block) {
+  const StageTimes& times = block->info.times;
+  block.writable()->info.times.published = now();
   // Live listeners first: the low-latency consumers (shared memory, push channels, tests).
   {
     std::shared_lock lock(listeners_mutex_);
-    for (const auto& [id, cb] : block_callbacks_) cb(block);
-    for (const auto& [id, cb] : callbacks_) cb(s);
+    for (const auto& [id, cb] : callbacks_) cb(block);
   }
   const TracePoint p = trace_point(*block);
   std::shared_ptr<Recorder> rec;
@@ -1427,9 +1419,11 @@ void Tracker::publish(Sample&& s, SampleRef block) {
     rec = recorder_;
   }
   if (rec) rec->push(block);  // the same sample, shared
+  const double latency = times.latency();
+  const double process_time = times.process_end - times.process_start;
   {
     std::lock_guard lock(data_mutex_);
-    latest_block_ = block;
+    latest_ = block;
   }
   // Analysis plugins get it on their own thread. In real time the live thread never waits for
   // them (a full queue drops the sample, counted); offline it waits, so they see every sample.
@@ -1440,11 +1434,10 @@ void Tracker::publish(Sample&& s, SampleRef block) {
   }
 
   std::lock_guard lock(data_mutex_);
-  latencies_.push_back(s.times.latency());
-  process_times_.push_back(s.times.process_end - s.times.process_start);
+  latencies_.push_back(latency);
+  process_times_.push_back(process_time);
   history_.push_back(p);
   while (!history_.empty() && history_.front().t < p.t - kHistorySeconds) history_.pop_front();
-  latest_ = std::move(s);
 }
 
 bool Tracker::wait_until_finished(double timeout_seconds) const {
@@ -1458,7 +1451,7 @@ bool Tracker::wait_until_finished(double timeout_seconds) const {
   return finished_.load();
 }
 
-std::optional<Sample> Tracker::latest_sample() const {
+SampleRef Tracker::latest_sample() const {
   std::lock_guard lock(data_mutex_);
   return latest_;
 }
@@ -1491,7 +1484,7 @@ std::vector<Event> Tracker::recent_events() const {
   return {events_.begin(), events_.end()};
 }
 
-int Tracker::on_sample(std::function<void(const Sample&)> callback) {
+int Tracker::on_sample(std::function<void(const SampleRef&)> callback) {
   std::unique_lock lock(listeners_mutex_);
   const int id = next_listener_id_++;
   callbacks_[id] = std::move(callback);
@@ -1501,23 +1494,6 @@ int Tracker::on_sample(std::function<void(const Sample&)> callback) {
 void Tracker::remove_sample_listener(int id) {
   std::unique_lock lock(listeners_mutex_);  // waits for calls in progress
   callbacks_.erase(id);
-}
-
-int Tracker::on_sample_block(std::function<void(const SampleRef&)> callback) {
-  std::unique_lock lock(listeners_mutex_);
-  const int id = next_listener_id_++;
-  block_callbacks_[id] = std::move(callback);
-  return id;
-}
-
-void Tracker::remove_sample_block_listener(int id) {
-  std::unique_lock lock(listeners_mutex_);
-  block_callbacks_.erase(id);
-}
-
-SampleRef Tracker::latest_sample_block() const {
-  std::lock_guard lock(data_mutex_);
-  return latest_block_;
 }
 
 int Tracker::on_event(std::function<void(const Event&)> callback) {
@@ -2006,10 +1982,10 @@ Json Tracker::center_roi(int camera) {
     }
   }
   if (std::isnan(cx)) {
-    const auto s = latest_sample();
-    if (s && s->eyes[static_cast<std::size_t>(index(eye))].pupil.good()) {
-      cx = s->eyes[static_cast<std::size_t>(index(eye))].pupil.cx;
-      cy = s->eyes[static_cast<std::size_t>(index(eye))].pupil.cy;
+    const SampleRef s = latest_sample();
+    if (const auto c = s ? s->read<out::PupilCenter>(eye) : Output<out::PupilCenter>{}; c.good()) {
+      cx = c->center.x;
+      cy = c->center.y;
       how = "last sample";
     }
   }

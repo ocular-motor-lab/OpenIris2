@@ -69,7 +69,7 @@ class RemoteServer::Impl {
     udp_socket_.non_blocking(true);  // the live thread never waits on the network
 
     event_listener_ = tracker_.on_event([this](const Event& e) { on_event(e); });
-    sample_listener_ = tracker_.on_sample_block([this](const SampleRef& s) { on_sample(s); });
+    sample_listener_ = tracker_.on_sample([this](const SampleRef& s) { on_sample(s); });
 
     accept();
     thread_ = std::thread([this] {
@@ -80,7 +80,7 @@ class RemoteServer::Impl {
 
   ~Impl() {
     // After these return, the tracker never calls into this object again.
-    tracker_.remove_sample_block_listener(sample_listener_);
+    tracker_.remove_sample_listener(sample_listener_);
     tracker_.remove_event_listener(event_listener_);
     io_.stop();
     if (thread_.joinable()) thread_.join();
@@ -371,7 +371,7 @@ class LegacyServer::Impl {
     acceptor_.listen();
     udp_.open(udp::v4());
     udp_.bind(udp::endpoint(address, config.udp_port));
-    listener_ = tracker_.on_sample_block([this](const SampleRef& s) {
+    listener_ = tracker_.on_sample([this](const SampleRef& s) {
       std::lock_guard lock(waiters_mutex_);
       if (waiters_.empty()) return;
       std::vector<std::function<void(const SampleBlock&)>> w;
@@ -389,7 +389,7 @@ class LegacyServer::Impl {
   }
 
   ~Impl() {
-    tracker_.remove_sample_block_listener(listener_);
+    tracker_.remove_sample_listener(listener_);
     io_.stop();
     if (thread_.joinable()) thread_.join();
     asio::error_code ec;
@@ -426,10 +426,10 @@ class LegacyServer::Impl {
       run("settings.set", {{"path", "recording.session_name"}, {"value", data}});
     } else if (command == "RECORDEVENT") {
       run("event.add", {{"message", data}, {"source", "remote"}});
-      const SampleRef s = tracker_.latest_sample_block();
+      const SampleRef s = tracker_.latest_sample();
       reply(std::to_string(s ? s->info.frame_number : 0));
     } else if (command == "GETDATA") {
-      const SampleRef s = tracker_.latest_sample_block();
+      const SampleRef s = tracker_.latest_sample();
       reply(legacy_data_json(s.get()).dump());
     } else if (command == "WAITFORDATA") {
       std::lock_guard lock(waiters_mutex_);

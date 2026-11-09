@@ -334,11 +334,11 @@ void LatencySimulationSource::attach(Tracker& tracker) {
   detach();
   state_->tracker = &tracker;
   State* s = state_.get();
-  state_->listener = tracker.on_sample([s](const Sample& sample) {
-    const auto& left = sample.eye(Eye::Left);
-    if (!left.pupil.good()) return;
+  state_->listener = tracker.on_sample([s](const SampleRef& sample) {
+    const auto left = sample->read<out::PupilCenter>(Eye::Left);
+    if (!left.good()) return;
     std::lock_guard lock(s->mutex);
-    s->measured.push_back({sample.times.published, s->t0 + sample.hw_timestamp, left.pupil.cy});
+    s->measured.push_back({sample->info.times.published, s->t0 + sample->info.hw_timestamp, left->center.y});
     while (s->measured.size() > 5000) s->measured.pop_front();
   });
 }
@@ -380,13 +380,15 @@ LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& 
 
   std::mutex m;
   LatencyTrace trace;
-  const int id = tracker.on_sample([&](const Sample& s) {
-    if (!s.eye(Eye::Left).pupil.good() || !s.eye(Eye::Right).pupil.good()) return;
-    if (s.hw_timestamp < 0.5) return;  // the start isn't steady: the second pupil hasn't moved yet
+  const int id = tracker.on_sample([&](const SampleRef& s) {
+    const auto left = s->read<out::PupilCenter>(Eye::Left);
+    const auto right = s->read<out::PupilCenter>(Eye::Right);
+    if (!left.good() || !right.good()) return;
+    if (s->info.hw_timestamp < 0.5) return;  // the start isn't steady: the second pupil hasn't moved yet
     std::lock_guard lock(m);
-    trace.t.push_back(s.hw_timestamp);
-    trace.y1.push_back(s.eye(Eye::Left).pupil.cy);
-    trace.y2.push_back(s.eye(Eye::Right).pupil.cy);
+    trace.t.push_back(s->info.hw_timestamp);
+    trace.y1.push_back(left->center.y);
+    trace.y2.push_back(right->center.y);
   });
   tracker.start(Pacing::RealTime);
   std::this_thread::sleep_for(std::chrono::duration<double>(seconds));

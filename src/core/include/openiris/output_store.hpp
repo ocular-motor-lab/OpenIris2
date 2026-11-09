@@ -7,7 +7,6 @@
 //                handles (no names, no locks, no allocation); then it's shared by reference
 //   consumers    read any output by type, or every field through the layout's field table
 //
-// This is step 1 of the move from v1's fixed Sample structure: nothing in the engine uses it yet.
 #pragma once
 
 #include <array>
@@ -359,6 +358,24 @@ class SampleBlock {
     if (!e || instance < 0 || instance >= e->count) return {};
     const std::byte* p = data_ + e->offset + static_cast<std::size_t>(instance) * e->stride;
     return {std::launder(reinterpret_cast<const T*>(p + sizeof(SlotHeader))), std::launder(reinterpret_cast<const SlotHeader*>(p))};
+  }
+
+  /// Reads any output for an eye: a per-view output from the eye's (first) view, a per-eye output
+  /// for the eye, a frame-set output as is. Empty when the eye has no view.
+  template <OutputType T>
+  [[nodiscard]] Output<T> read(Eye eye) const {
+    if constexpr (T::kScope == Scope::View) {
+      return read<T>(layout_->view_of(eye));
+    } else if constexpr (T::kScope == Scope::Eye) {
+      return read<T>(index(eye));
+    } else {
+      return read<T>(0);
+    }
+  }
+  /// The core's record of an eye's (first) view on this frame, or nullptr if the eye has none.
+  [[nodiscard]] const ViewInfo* view_info(Eye eye) const {
+    const int v = layout_->view_of(eye);
+    return v < 0 ? nullptr : &info.views[static_cast<std::size_t>(v)];
   }
 
   /// Marks an output instance as measured on this frame (status, quality, producer) and returns

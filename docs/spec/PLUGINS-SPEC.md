@@ -458,9 +458,14 @@ expected files in `tests/data/golden/`):
      face, each eye's view) for its overlays, eye images and readouts; the Monitor's trace points
      are made from the blocks. Checked on the sample videos (Eyes, Cameras, Monitor); the webcam
      drawing (face outline, resampled eye images) not yet, without a camera here.
-4. v1's structure and the bridge removed. What still reads it: `Tracker::latest_sample()` and
-   `on_sample()` (the latency test, the bench and webcam tools, tests), and the bridge that
-   fills it.
+4. **Done (2026-11-09): v1's structure and the bridge removed.** `Sample`, `EyeResult`,
+   `EyeView`, `GazeMeasure`, `FaceMeasure` and `v1_bridge` are gone; `Tracker::latest_sample()`
+   and `on_sample()` give the shared sample (`SampleRef`); the latency test, the bench and webcam
+   tools and the tests read it through the outputs' types (`read<out::PupilCenter>(Eye::Left)`).
+   What stays in `measures.hpp` are the statuses and what the built-in algorithms return inside
+   their plugins (`PupilMeasure`, `GlintsMeasure`, the face engine's `IrisMeasure`,
+   `EyelidsMeasure`, `HeadMeasure`), not how plugins share data. **The move is complete**: every
+   plugin and every consumer works through the output store.
 
 ## 4. Views and scopes
 

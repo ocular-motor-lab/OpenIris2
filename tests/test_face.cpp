@@ -148,13 +148,16 @@ TEST_CASE("frame-set stages run before the eyes, can move them, and their measur
   const auto s = t.latest_sample();
   t.commands().invoke("tracking.stop");
   REQUIRE(s);
-  REQUIRE(s->head.good());
-  REQUIRE(s->head.yaw == 12);
-  REQUIRE(s->eye(Eye::Left).region == Rect{8, 8, 120, 100});
-  REQUIRE(s->eye(Eye::Left).iris.cx == 5);   // the left eye's pipeline (this thread) kept it
-  REQUIRE(s->eye(Eye::Right).iris.cx == 7);  // and the right eye's (the helper thread)
-  REQUIRE(s->eye(Eye::Right).pupil.good());  // the eye pipelines still ran
-  REQUIRE(s->eye(Eye::Right).region.width > 0);
+  const auto head = s->read<out::HeadOrientation>();
+  REQUIRE(head.good());
+  double yaw = 0, pitch = 0, roll = 0;
+  ypr_from_head_euler(head->euler, yaw, pitch, roll);
+  REQUIRE(yaw == 12);
+  REQUIRE(s->view_info(Eye::Left)->region == Rect{8, 8, 120, 100});
+  REQUIRE(s->read<out::IrisCenter>(Eye::Left)->center.x == 5);
+  REQUIRE(s->read<out::IrisCenter>(Eye::Right)->center.x == 7);
+  REQUIRE(s->read<out::PupilCenter>(Eye::Right).good());  // the eye pipelines still ran
+  REQUIRE(s->view_info(Eye::Right)->region.width > 0);
 
   t.commands().invoke("pipeline.frameset", {{"stages", Json::array()}});
   REQUIRE_FALSE(t.pipeline_config().contains("frameset"));

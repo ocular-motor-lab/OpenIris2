@@ -16,6 +16,7 @@
 #include <thread>
 
 #include "openiris/clock.hpp"
+#include "openiris/head_angles.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -44,24 +45,38 @@ int main(int argc, char** argv) {
     int n = 0, faces = 0;
     double ms = 0, ms_max = 0, next_print = 0;
     const double t0 = now();
-    t.on_sample([&](const Sample& s) {
+    t.on_sample([&](const SampleRef& ref) {
+      const SampleBlock& s = *ref;
       std::lock_guard lock(m);
       ++n;
-      if (s.face.status == Status::Good) ++faces;
-      if (!std::isnan(s.face.process_ms)) {
-        ms += s.face.process_ms;
-        ms_max = std::max(ms_max, s.face.process_ms);
+      const auto face = s.read<out::FaceDetection>();
+      if (face.good()) ++faces;
+      const double face_ms = face ? face->process_time : kNaN;
+      if (!std::isnan(face_ms)) {
+        ms += face_ms;
+        ms_max = std::max(ms_max, face_ms);
       }
       const double el = now() - t0;
       if (el < next_print) return;
       next_print = el + 1;
-      const auto& l = s.eyes[0];
-      const auto& r = s.eyes[1];
+      double yaw = kNaN, pitch = kNaN, roll = kNaN, right = kNaN, up = kNaN, distance = kNaN;
+      if (const auto h = s.read<out::HeadOrientation>(); h.good()) ypr_from_head_euler(h->euler, yaw, pitch, roll);
+      if (const auto p = s.read<out::HeadPosition>(); p.good()) camera_from_head_position(p->position, right, up, distance);
+      auto iris = [&](Eye e, double& x, double& y, double& r) {
+        const auto c = s.read<out::IrisCenter>(e);
+        const auto ellipse = s.read<out::IrisEllipse>(e);
+        x = c ? c->center.x : kNaN;
+        y = c ? c->center.y : kNaN;
+        r = ellipse ? ellipse->ellipse.major / 2 : kNaN;
+        return c.status();
+      };
+      double lx, ly, lr, rx, ry, rr;
+      const Status ls = iris(Eye::Left, lx, ly, lr);
+      const Status rs = iris(Eye::Right, rx, ry, rr);
       std::printf("%4.1f s  face %-7s %4.1f ms | head yaw %6.1f pitch %6.1f roll %6.1f, %4.0f mm away | "
                   "left eye %-5s iris (%5.0f, %4.0f) r %4.1f | right eye %-5s iris (%5.0f, %4.0f) r %4.1f\n",
-                  el, to_string(s.face.status), s.face.process_ms, s.head.yaw, s.head.pitch, s.head.roll, s.head.z,
-                  to_string(l.pupil.status), l.iris.cx, l.iris.cy, l.iris.radius, to_string(r.pupil.status), r.iris.cx,
-                  r.iris.cy, r.iris.radius);
+                  el, to_string(face.status()), face_ms, yaw, pitch, roll, distance, to_string(ls), lx, ly, lr,
+                  to_string(rs), rx, ry, rr);
       std::fflush(stdout);
     });
     t.commands().invoke("tracking.start");

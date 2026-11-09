@@ -209,7 +209,9 @@ class Tracker {
   /// or if tracking stopped first.
   bool wait_until_finished(double timeout_seconds) const;
 
-  [[nodiscard]] std::optional<Sample> latest_sample() const;
+  /// The newest sample (PLUGINS-SPEC 3.10), shared: empty before the first. Holding it keeps a
+  /// block of the pool, so let go of it when done.
+  [[nodiscard]] SampleRef latest_sample() const;
   /// A compact point of the live traces: what the UI plots. Full samples are 2 KB each (pupil
   /// shapes); copying seconds of them for a plot held the lock the live path needs.
   struct TracePoint {
@@ -233,17 +235,12 @@ class Tracker {
   /// Called on the live thread for every published sample, before anything else reads it: this
   /// is the low-latency path (shared memory, remote push channels, tests). Keep it fast,
   /// non-blocking and free of allocation: it delays the next frame. Slow work belongs on a
-  /// thread of its own (as the analysis plugins and the recorder do).
+  /// thread of its own (as the analysis plugins and the recorder do). The sample is shared
+  /// (PLUGINS-SPEC 3.10): a listener can keep the reference (it then holds a block of the pool
+  /// until it lets go) and read it on another thread.
   /// Returns an id for remove_sample_listener.
-  int on_sample(std::function<void(const Sample&)> callback);
+  int on_sample(std::function<void(const SampleRef&)> callback);
   void remove_sample_listener(int id);
-  /// The same, with the frame's sample itself (PLUGINS-SPEC 3.10), shared: a listener can keep the
-  /// reference (it then holds a block of the pool until it lets go) and read it on another thread.
-  /// Called before the v1 listeners above. Same rules: fast, non-blocking, no allocation.
-  int on_sample_block(std::function<void(const SampleRef&)> callback);
-  void remove_sample_block_listener(int id);
-  /// The newest sample block (empty before the first).
-  [[nodiscard]] SampleRef latest_sample_block() const;
   /// Called for every event (commands, settings edits, state changes as source "state"), on the
   /// thread that caused it. Keep it fast.
   int on_event(std::function<void(const Event&)> callback);
@@ -271,7 +268,7 @@ class Tracker {
   void helper_loop();
   void analysis_loop();
   void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, SampleBlock& sample);
-  void publish(Sample&& sample, SampleRef block);
+  void publish(SampleRef sample);
   /// A sample's point of the traces.
   [[nodiscard]] static TracePoint trace_point(const SampleBlock& block);
   void fail(const std::string& message);
@@ -385,7 +382,6 @@ class Tracker {
 
   // Published data.
   mutable std::mutex data_mutex_;
-  std::optional<Sample> latest_;
   // Fixed rings, allocated once: publishing never allocates.
   Ring<TracePoint> history_{20000};   // about 10 s (trimmed by time), at most 20 000 points
   Ring<double> latencies_{10000};     // the last 10 000 samples
@@ -395,9 +391,8 @@ class Tracker {
   // Listeners are called with listeners_mutex_ held shared; removing one takes it exclusively, so
   // after remove_*_listener returns, that listener is never called again (its owner can go away).
   mutable std::shared_mutex listeners_mutex_;
-  std::map<int, std::function<void(const Sample&)>> callbacks_;
-  std::map<int, std::function<void(const SampleRef&)>> block_callbacks_;
-  SampleRef latest_block_;  // guarded by data_mutex_
+  std::map<int, std::function<void(const SampleRef&)>> callbacks_;
+  SampleRef latest_;  // guarded by data_mutex_
   std::map<int, std::function<void(const Event&)>> event_callbacks_;
   int next_listener_id_ = 1;
 

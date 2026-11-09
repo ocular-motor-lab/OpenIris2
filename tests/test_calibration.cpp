@@ -96,7 +96,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   {
     const auto s = t.latest_sample();
     REQUIRE(s);
-    CHECK_FALSE(s->eyes[0].gaze.good());
+    CHECK_FALSE(s->read<out::GazeAngles>(Eye::Left).good());
   }
 
   const Json started = t.commands().invoke("calibration.start", {{"plugin", "gaze.poly"}, {"procedure", "grid"}});
@@ -124,9 +124,10 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   REQUIRE(s);
   for (int e = 0; e < kEyeCount; ++e) {
     INFO("eye " << e);
-    REQUIRE(s->eyes[static_cast<std::size_t>(e)].gaze.good());
-    CHECK_THAT(s->eyes[static_cast<std::size_t>(e)].gaze.h, Catch::Matchers::WithinAbs(6.0, 0.5));
-    CHECK_THAT(s->eyes[static_cast<std::size_t>(e)].gaze.v, Catch::Matchers::WithinAbs(-4.0, 0.5));
+    const auto gaze = s->read<out::GazeAngles>(kEyes[static_cast<std::size_t>(e)]);
+    REQUIRE(gaze.good());
+    CHECK_THAT(gaze->h, Catch::Matchers::WithinAbs(6.0, 0.5));
+    CHECK_THAT(gaze->v, Catch::Matchers::WithinAbs(-4.0, 0.5));
   }
 
   // Forgetting the model stops the calibrated data.
@@ -196,9 +197,13 @@ TEST_CASE("head fixed: the pose set, every frame, so the head reference works wi
   {
     const auto s = t.latest_sample();
     REQUIRE(s);
-    REQUIRE(s->head.good());
-    CHECK(s->head.yaw == 3.0);
-    CHECK(s->head.z == 570.0);
+    const auto head = s->read<out::HeadOrientation>();
+    REQUIRE(head.good());
+    double yaw = 0, pitch = 0, roll = 0, right = 0, up = 0, distance = 0;
+    ypr_from_head_euler(head->euler, yaw, pitch, roll);
+    camera_from_head_position(s->read<out::HeadPosition>()->position, right, up, distance);
+    CHECK(yaw == 3.0);
+    CHECK(distance == 570.0);
   }
   t.commands().invoke("calibration.start", {{"plugin", "head.reference"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
@@ -207,7 +212,9 @@ TEST_CASE("head fixed: the pose set, every frame, so the head reference works wi
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   const auto s = t.latest_sample();
   REQUIRE(s);
-  CHECK_THAT(s->head.rel_yaw, Catch::Matchers::WithinAbs(0.0, 1e-9));
+  const auto relative = s->read<out::HeadRelative>();
+  REQUIRE(relative.good());
+  CHECK_THAT(relative->euler.z, Catch::Matchers::WithinAbs(0.0, 1e-9));
   t.commands().invoke("tracking.stop");
 }
 
@@ -230,9 +237,10 @@ TEST_CASE("gaze from a fixed gain: one look at the center, then degrees") {
   REQUIRE(s);
   for (int e = 0; e < kEyeCount; ++e) {
     INFO("eye " << e);
-    REQUIRE(s->eyes[static_cast<std::size_t>(e)].gaze.good());
-    CHECK_THAT(s->eyes[static_cast<std::size_t>(e)].gaze.h, Catch::Matchers::WithinAbs(6.0, 0.3));
-    CHECK_THAT(s->eyes[static_cast<std::size_t>(e)].gaze.v, Catch::Matchers::WithinAbs(-4.0, 0.3));
+    const auto gaze = s->read<out::GazeAngles>(kEyes[static_cast<std::size_t>(e)]);
+    REQUIRE(gaze.good());
+    CHECK_THAT(gaze->h, Catch::Matchers::WithinAbs(6.0, 0.3));
+    CHECK_THAT(gaze->v, Catch::Matchers::WithinAbs(-4.0, 0.3));
   }
   t.commands().invoke("tracking.stop");
 }

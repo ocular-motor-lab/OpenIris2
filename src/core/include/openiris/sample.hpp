@@ -1,7 +1,7 @@
-// Samples and events (spec 8).
+// The live path's timing, and events (spec 8). A frame's outputs are in its sample block
+// (openiris/output_store.hpp, PLUGINS-SPEC 3.10).
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <string>
 
@@ -17,20 +17,6 @@ struct StageTimes {
   double published = kNaN;      ///< The sample was handed to consumers.
 
   [[nodiscard]] double latency() const { return published - arrival; }
-};
-
-struct Sample {
-  std::uint64_t sequence = 0;
-  std::uint64_t frame_number = 0;
-  std::int64_t source_position = -1;
-  double hw_timestamp = kNaN;
-  std::array<EyeResult, kEyeCount> eyes{};
-  HeadMeasure head;  ///< From a camera that sees the face; NotMeasured otherwise.
-  FaceMeasure face;
-  StageTimes times;
-  std::uint64_t settings_version = 0;
-
-  [[nodiscard]] const EyeResult& eye(Eye e) const { return eyes[static_cast<std::size_t>(index(e))]; }
 };
 
 struct Event {
