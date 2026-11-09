@@ -138,7 +138,7 @@ std::string humanize(std::string s) {
 // shown in the pipeline when the source box is selected. Calibrations run in the Calibrate tab.
 enum class Tab { Main, Acquiring, Processing, Recording, System };
 constexpr Tab kShownTabs[] = {Tab::Main, Tab::Processing, Tab::System};
-constexpr const char* kShownTabNames[] = {"Main", "Data pipeline", "System"};
+constexpr const char* kShownTabNames[] = {"Profiles", "Data pipeline", "System"};
 
 struct Section {
   const char* prefix;
@@ -1182,7 +1182,7 @@ class App {
     if (ui::icon_button("menu", Icon::Menu, nullptr, show_settings_ ? Tone::Primary : Tone::Ghost, true, w)) {
       ImGui::OpenPopup("##mainmenu");
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("Settings, profiles, help and tools");
+    if (ImGui::IsItemHovered()) ui::tooltip("Settings and profiles, help and tools");
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y + 6), ImGuiCond_Appearing, ImVec2(1, 0));
     if (ImGui::BeginPopup("##mainmenu")) {
       if (ImGui::MenuItem("Settings…", nullptr, show_settings_)) {
@@ -1192,8 +1192,7 @@ class App {
           open_settings(settings_last_tab_ >= 0 ? settings_last_tab_ : static_cast<int>(idle() ? Tab::Acquiring : Tab::Processing));
         }
       }
-      if (ImGui::IsItemHovered()) ui::tooltip("Profiles, hardware, tracking, analysis, recording and system settings.");
-      if (ImGui::MenuItem("Profiles…")) open_settings(0);
+      if (ImGui::IsItemHovered()) ui::tooltip("Profiles, the data pipeline, recording and system settings.");
       ImGui::Separator();
       if (ImGui::MenuItem("Plugins help…", nullptr, show_help_)) show_help_ = true;
       if (ImGui::IsItemHovered()) ui::tooltip("Every plugin: what it does, what it reads and produces, its settings.");

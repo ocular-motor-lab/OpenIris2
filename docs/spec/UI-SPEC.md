@@ -95,7 +95,7 @@ it belongs to (for example *Pupil · pupil.centroid*). Plugin choices change onl
 Only the settings of what's in use appear: a plugin that isn't selected (another source, an empty
 pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
 
-- **Main:** the built-in and user profiles with their descriptions; **Load**, **Save** (into the
+- **Profiles:** the built-in and user profiles with their descriptions; **Load**, **Save** (into the
   loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
   `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
   tabs, Save. Built-in profiles are read-only: Save as… a new name.
@@ -323,7 +323,7 @@ For running the experiment. The traces are large; the cameras are small.
   recording** with the elapsed time; **participant** and **session** boxes (the recording's folder
   is `participant_session_date-time`, empty parts left out; both are saved with it, setting
   `recording.participant`); the live rate and latency; and a **☰ menu**.
-- **☰ menu**, from every screen and tab: **Settings…** (opens at the tab last used), **Profiles…**,
+- **☰ menu**, from every screen and tab: **Settings…** (opens at the tab last used; profiles are its first tab),
   **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
   camera calibration (later), **Details**. Each opens its own window.
 - **Log** (☰ menu): this run's log ([SPEC 19.1](SPEC.md#191-log)): the last 1000 lines, newest
@@ -432,6 +432,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The samples file has columns only for outputs the pipeline produces and the record list keeps (no columns of NaN for what nothing measures). |
 | 2026-11-08 | A recording's files are separate sinks: Samples file, Events file, Camera videos. Each sink box says what it amounts to (outputs and columns; event types; cameras). |
 | 2026-11-08 | **What a recording keeps** is chosen per output: switches in Recording's card, and its red dot on each output (filled kept, ring not). Only kept outputs get columns; timing, events and models always are. Saved with the profile as `record.outputs`. |
+| 2026-11-08 | The first Settings tab is **Profiles** (was Main). The ☰ menu has one **Settings…** entry; no separate Profiles… (it opened the same window). |
 | 2026-11-08 | Settings tabs: **Main · Data pipeline · System** (Recording merged into System). Camera videos are a sink of their own, consuming the frames. Group headers in lists have one style (UI-SPEC 9): indented, dim headers read like items. |
 | 2026-11-08 | Sinks (recording, Monitor, remote clients) are boxes at the end of the pipeline, color coded, without lines: each output carries a dot per sink that takes it. The pupil contour counts as recorded when shapes are recorded. |
 | 2026-11-08 | Settings tabs: **Main · Data pipeline · Recording · System**. Sources and processing are one **Data pipeline** tab: the diagram on the left, the selected box's card at the side (clicking used to scroll to the card, which was disorienting). Sources are boxes too; Add a step lists them (several sources, such as a head sensor, later). The Settings window opens larger (up to 1320 points wide). |
