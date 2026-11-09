@@ -339,8 +339,34 @@ class WebcamSource : public FrameSource {
     rate_ = fps > 0 ? fps : 30.0;
   }
 
+  // Which camera and what to ask it for are settings (UI-SPEC 4: a source's own settings), read
+  // when the camera is opened. The constructor's values are the defaults.
+  void declare_settings(Settings& settings) override {
+    settings_ = &settings;
+    settings.declare_int("source.webcam.camera", index_, 0, 99, "",
+                         "Which camera: 0 is the first the system lists (usually the built-in one).", false);
+    settings.declare_int("source.webcam.width", want_width_, 0, 7680, "px", "Image width to ask for (0: 1280).", false);
+    settings.declare_int("source.webcam.height", want_height_, 0, 4320, "px", "Image height to ask for (0: 720).", false);
+    settings.declare_double("source.webcam.fps", want_fps_, 0, 1000, "Hz", "Frame rate to ask for (0: 30).", false);
+  }
+
   void open() override {
     if (capture_.isOpened()) return;
+    if (settings_) {
+      const auto snap = settings_->snapshot();
+      auto num = [&](const char* path, double fallback) {
+        const int i = settings_->index_of(path);
+        if (i < 0) return fallback;
+        const Value v = snap->value(i);
+        if (const auto* d = std::get_if<double>(&v)) return *d;
+        if (const auto* n = std::get_if<std::int64_t>(&v)) return static_cast<double>(*n);
+        return fallback;
+      };
+      index_ = static_cast<int>(num("source.webcam.camera", index_));
+      want_width_ = static_cast<int>(num("source.webcam.width", want_width_));
+      want_height_ = static_cast<int>(num("source.webcam.height", want_height_));
+      want_fps_ = num("source.webcam.fps", want_fps_);
+    }
     const int index = index_;
     const int width = want_width_;
     const int height = want_height_;
@@ -411,6 +437,7 @@ class WebcamSource : public FrameSource {
   int want_height_ = 0;
   double want_fps_ = 0;
   int index_;
+  Settings* settings_ = nullptr;
   cv::VideoCapture capture_;
   cv::Mat bgr_, gray_;
   int width_ = 0, height_ = 0;

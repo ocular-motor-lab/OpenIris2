@@ -99,7 +99,7 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
   loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
   `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
   tabs, Save. Built-in profiles are read-only: Save as… a new name.
-- **Hardware:** the source (synthetic eyes, sample videos, video files, a recording, a camera;
+- **Hardware:** the source, chosen in one dropdown (synthetic eyes, sample videos, video files, a recording, a camera;
   videos and folders can also be dropped on the window; *Process* runs a video or recording from
   start to end, [SPEC 16](SPEC.md#16-offline-processing)), what each camera sees, the eye regions,
   and the camera controls (easiest in Adjust · Cameras).
@@ -407,6 +407,8 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
+| 2026-11-08 | The source is **one dropdown** (each source with a line saying what it is, unavailable ones greyed with why), then the chosen source's own settings: the webcam's camera, width, height and frame rate are settings (`source.webcam.*`), read when Start opens it. A long list of sources stays one line. |
+| 2026-11-08 | Calibration targets must fit the target screen: the Calibrate tab shows its reach in degrees, warns and offers to fit the targets; during a procedure only Esc works. (A user's 9-point run on a laptop went off the top of the screen, and Space stopped tracking.) |
 | 2026-11-08 | A **Log** window (☰ menu) shows this run's log with a filter, warnings and errors only, Copy all and Open log folder; a red status-bar item appears when an error was logged since the window was last open. |
 | 2026-11-08 | **Calibrate** is a third tab of the main window (Adjust · Monitor · Calibrate): the procedures of the calibration plugins in use (Run, progress, Stop, result), the models in effect (source, time, error, reset), the screen the targets go on, and the gaze over the targets. Targets show full screen on a second screen if there is one; Esc stops. The Calibration tab of Settings is gone: calibration plugins are Tracking steps. |
 | 2026-11-08 | Calibration is plugins too: procedures (started and stopped) read tracking outputs and write **models**; the plugin's every-frame part writes **calibrated data**; any stage may read a model (torsion: the eye model and a reference image), always as last fitted. The diagram shows procedures in a second lane, *during calibration*, with dashed model lines going up. Analysis plugins are ordinary steps (no Analysis tab). |
@@ -457,6 +459,12 @@ other step; this tab runs them.
   or why it wasn't fitted) stays below it.
 - **Models in effect:** each model, where it came from, when, by which procedure, and how good;
   the reset arrow forgets it (its calibrated data stops). Loading a profile starts uncalibrated.
+- **Targets that don't fit:** the tab says how far the target screen reaches at the viewing
+  distance (a laptop at 60 cm: about ±14° × ±9°). A procedure whose targets go beyond it says so,
+  and the gaze grid offers **Fit to the screen**; the gaze field outlines the screen. A target
+  that's still off the screen is never a silently empty screen: the target window says where it
+  would be. While a procedure runs, keys other than Esc do nothing (Space no longer stops
+  tracking under the subject).
 - **Targets are shown on:** the screen (0: a second screen if there is one), the viewing
   distance and the screen width (0: as the screen reports it), to place targets in degrees. A
   stimulus program can show them itself, from `calibration.status` and the events.

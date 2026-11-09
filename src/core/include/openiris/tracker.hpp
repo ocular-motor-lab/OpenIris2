@@ -212,6 +212,8 @@ class Tracker {
  private:
   void register_commands();
   void set_source_spec(Json spec);
+  /// Sets the webcam settings from a source spec or command ("index", "width", "height", "fps").
+  void apply_webcam_params(const Json& p);
   [[nodiscard]] FrameSourcePtr make_source(const Json& spec) const;
   std::string create_recorder(const std::string& name);
   void build_pipelines();

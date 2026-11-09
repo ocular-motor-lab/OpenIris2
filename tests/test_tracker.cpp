@@ -749,3 +749,14 @@ TEST_CASE("all cameras must run at the same frame rate: start refuses otherwise,
   REQUIRE((t.state() == State::Tracking));
   t.stop();
 }
+
+TEST_CASE("a webcam's camera and image size are settings, set by the command or an older profile's source") {
+  if (!video_files_supported()) SKIP("built without OpenCV");
+  Tracker t;
+  t.commands().invoke("source.webcam", {{"index", 2}, {"width", 640}});
+  const auto snap = t.settings().snapshot();
+  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.camera"))) == 2);
+  CHECK(std::get<std::int64_t>(snap->value(t.settings().index_of("source.webcam.width"))) == 640);
+  // Choosing the webcam doesn't open it: no camera is touched until tracking starts.
+  CHECK(t.state() == State::Idle);
+}

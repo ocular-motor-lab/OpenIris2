@@ -162,6 +162,7 @@ const Section kSections[] = {
     {"eyes.", "Eyes", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras.", false, Tab::Hardware},
     {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true, Tab::Hardware},
     {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Hardware},
+    {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Hardware},
     {"source.", "Source", "", true, Tab::Hardware},
     {"recording.", "Recording", "What a recording saves, and where.", false, Tab::Recording},
     {"engine.", "Engine", "Memory and timing of the processing threads.", false, Tab::System},
@@ -692,6 +693,8 @@ class App {
   void handle_shortcuts() {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || ImGui::IsAnyItemActive()) return;
+    // During a calibration the subject may be at the keyboard: only Esc (stop) does anything.
+    if (tracker_.calibration_status().value("active", false)) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
       if (stats_.seekable && running()) {
         run(stats_.paused ? "playback.play" : "playback.pause");
@@ -1054,27 +1057,49 @@ class App {
                                          : "A camera on this computer (this build can't track faces)",
          videos},
     };
+    // One dropdown, however many sources there are; the chosen one's own settings follow.
+    const Option* chosen = &options[0];
     for (const auto& o : options) {
-      const bool active = o.kind == current_kind;
-      if (ui::option_row(o.title, o.title, o.description, source_choice_ == o.kind, o.available && !busy_)) {
-        source_choice_ = o.kind;
-        if (o.kind == SourceKind::Synthetic && !active) run("source.synthetic");
-        if (o.kind == SourceKind::Samples && !active) {
-          in_background("Loading the sample videos…", [this] {
-            if (run("source.samples")) notify("Sample videos loaded. They loop until you stop.");
-          });
-        }
-      }
-      if (active) {
-        const ImVec2 b = ImGui::GetItemRectMax();
-        const ImVec2 a = ImGui::GetItemRectMin();
-        ImGui::PushFont(ui::fonts().small);
-        const char* tag = "IN USE";
-        const ImVec2 ts = ImGui::CalcTextSize(tag);
-        ImGui::GetWindowDrawList()->AddText(ImVec2(b.x - ts.x - 10, a.y + 8), col::kAccent, tag);
-        ImGui::PopFont();
-      }
+      if (o.kind == source_choice_) chosen = &o;
     }
+    auto choose = [&](const Option& o) {
+      const bool active = o.kind == current_kind;
+      source_choice_ = o.kind;
+      if (active) return;
+      // Sources that need nothing more switch at once; files and folders wait for Use below.
+      if (o.kind == SourceKind::Synthetic) run("source.synthetic");
+      if (o.kind == SourceKind::Webcam && run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
+      if (o.kind == SourceKind::Samples) {
+        in_background("Loading the sample videos…", [this] {
+          if (run("source.samples")) notify("Sample videos loaded. They loop until you stop.");
+        });
+      }
+    };
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::BeginDisabled(busy_);
+    if (ImGui::BeginCombo("##source", chosen->title, ImGuiComboFlags_HeightLarge)) {
+      for (const auto& o : options) {
+        ImGui::PushID(o.title);
+        ImGui::BeginDisabled(!o.available);
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        const float row_h = ImGui::GetTextLineHeight() * 2.3f;
+        if (ImGui::Selectable("##o", o.kind == source_choice_, 0, ImVec2(0, row_h))) choose(o);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddText(ImVec2(p0.x + 4, p0.y + 1), o.available ? col::kText : col::kTextFaint, o.title);
+        if (o.kind == current_kind) {
+          const float tw = ImGui::CalcTextSize(o.title).x;
+          dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale,
+                      ImVec2(p0.x + tw + 14, p0.y + 3), col::kAccent, "IN USE");
+        }
+        dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale,
+                    ImVec2(p0.x + 4, p0.y + ImGui::GetTextLineHeight() + 2), col::kTextDim, o.description);
+        ImGui::EndDisabled();
+        ImGui::PopID();
+      }
+      ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    ui::caption("%s%s", chosen->description, chosen->kind == current_kind ? " · in use" : "");
     if (busy_) {
       ImGui::Spacing();
       ui::dot_text(col::kWarn, "%s", busy_text().c_str());
@@ -1133,12 +1158,12 @@ class App {
         break;
       }
       case SourceKind::Webcam: {
-        ImGui::SetNextItemWidth(120);
-        ImGui::InputInt("Camera index", &webcam_index_);
-        webcam_index_ = std::max(0, webcam_index_);
-        if (ui::icon_button("usecam", Icon::Play, "Use", Tone::Primary, true, 0, ImGui::GetContentRegionAvail().x)) {
-          if (run("source.webcam", {{"index", webcam_index_}})) notify("Webcam ready. Press Start.");
+        if (kind_of(stats_.source) != SourceKind::Webcam) {
+          if (ui::icon_button("usecam", Icon::Play, "Use", Tone::Primary, true, 0, ImGui::GetContentRegionAvail().x)) {
+            if (run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
+          }
         }
+        ui::caption("Which camera, and the image size, are its settings below. It opens when you press Start.");
         ui::caption("The operating system may ask for permission to use the camera.");
         break;
       }
@@ -1743,6 +1768,26 @@ class App {
           }
         }
         if (!makes.empty()) ui::caption("Makes: %s.", makes.c_str());
+        // Targets the screen can't show (a laptop at 60 cm shows about ±9° vertically).
+        double reach_h = 0, reach_v = 0;
+        for (const auto& t : proc["targets"]) {
+          reach_h = std::max(reach_h, std::abs(t[0].get<double>()));
+          reach_v = std::max(reach_v, std::abs(t[1].get<double>()));
+        }
+        const TargetScreen scr = target_screen();
+        const bool off_screen = scr.index >= 0 && (reach_h > scr.half_h_deg || reach_v > scr.half_v_deg);
+        if (off_screen) {
+          ImGui::TextColored(col::vec(col::kWarn), "Some targets are off the screen: they reach ±%.0f° × ±%.0f°, the screen shows ±%.1f° × ±%.1f°.",
+                             reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
+          // The gaze grid's size is its amplitude setting: offer to fit it.
+          if (pname == "gaze.poly") {
+            const double fit = std::floor(std::min(scr.half_h_deg, scr.half_v_deg) * 0.95);
+            char lab[64];
+            std::snprintf(lab, sizeof lab, "Fit to the screen (±%.0f°)", fit);
+            if (ui::icon_button("fit", Icon::None, lab, Tone::Neutral, fit >= 1)) set_setting("calibration.gaze.amplitude", fit);
+            if (ImGui::IsItemHovered()) ui::tooltip("Sets the targets' amplitude. Or sit farther: set the distance below.");
+          }
+        }
         for (const auto& m : missing) {
           ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which nothing in this profile tracks.%s",
                              output_name(m).c_str(), producer_hint(m, 1000).c_str());
@@ -1816,6 +1861,8 @@ class App {
     if (screen.index >= 0) {
       ui::caption("Screen %d of %d · %.0f × %.0f · %.0f mm wide%s", screen.index + 1, screen.count, screen.size.x, screen.size.y,
                   screen.width_mm, screen.same_as_window ? " · this window's screen: it covers it while calibrating" : "");
+      ui::caption("At %.0f mm it shows targets up to ±%.1f° horizontally and ±%.1f° vertically.", screen.distance_mm,
+                  screen.half_h_deg, screen.half_v_deg);
     }
     {
       const auto descs = tracker_.settings().descriptors();
@@ -1894,6 +1941,17 @@ class App {
         dl->AddText(ImVec2(at(g, 0).x + 3, c.y + 2), col::kTextFaint, lab);
       }
     }
+    // What the target screen can show, dashed: targets outside it can't be seen.
+    {
+      const TargetScreen scr = target_screen();
+      if (scr.index >= 0) {
+        const ImVec2 a = at(-std::min(scr.half_h_deg, extent), std::min(scr.half_v_deg, extent));
+        const ImVec2 b = at(std::min(scr.half_h_deg, extent), -std::min(scr.half_v_deg, extent));
+        dashed_rect(dl, a, b, col::kTextFaint);
+        dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale, ImVec2(a.x + 4, a.y + 3),
+                    col::kTextFaint, "the screen");
+      }
+    }
     // Targets.
     const bool active = status.value("active", false);
     const int shown = active ? status.value("target", -1) : -1;
@@ -1936,6 +1994,8 @@ class App {
     int count = 0;
     ImVec2 pos, size;
     double width_mm = 0;
+    double distance_mm = 600;
+    double half_h_deg = 0, half_v_deg = 0;  // how far a target can be from the center and still show
     bool same_as_window = false;
   };
   TargetScreen target_screen() {
@@ -1975,6 +2035,12 @@ class App {
       if (mons && t.index < n) glfwGetMonitorPhysicalSize(mons[t.index], &wmm, &hmm);
       t.width_mm = wmm > 0 ? wmm : t.size.x * 0.25;
     }
+    // The angles the screen covers at the viewing distance, less the target's radius (25 points).
+    t.distance_mm = std::max(1.0, number("calibration.display.distance"));
+    const double mm_per_pt = t.width_mm / t.size.x;
+    constexpr double kRad = 180.0 / 3.14159265358979323846;
+    t.half_h_deg = std::atan((t.size.x * 0.5 - 25) * mm_per_pt / t.distance_mm) * kRad;
+    t.half_v_deg = std::atan((t.size.y * 0.5 - 25) * mm_per_pt / t.distance_mm) * kRad;
     return t;
   }
 
@@ -2010,8 +2076,20 @@ class App {
                      screen.pos.y + screen.size.y * 0.5f - static_cast<float>(std::tan(v * kDeg) * distance * px_per_mm));
       const float shrink = std::clamp(static_cast<float>(oi::now() - target_since_) / 0.4f, 0.0f, 1.0f);
       const float r = 22.0f - 12.0f * shrink;
-      dl->AddCircleFilled(c, r, IM_COL32(255, 255, 255, 255), 48);
-      dl->AddCircleFilled(c, 3.0f, IM_COL32(0, 0, 0, 255), 16);
+      const bool inside = c.x >= screen.pos.x && c.x < screen.pos.x + screen.size.x && c.y >= screen.pos.y &&
+                          c.y < screen.pos.y + screen.size.y;
+      if (inside) {
+        dl->AddCircleFilled(c, r, IM_COL32(255, 255, 255, 255), 48);
+        dl->AddCircleFilled(c, 3.0f, IM_COL32(0, 0, 0, 255), 16);
+      } else {
+        // Never a silently empty screen: say where the target would be, and how to fix it.
+        const ImVec2 mid(screen.pos.x + screen.size.x * 0.5f, screen.pos.y + screen.size.y * 0.5f);
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "Target %d at (%.0f°, %.0f°) is off this screen. Esc stops; then fit the targets in Calibrate.",
+                      k + 1, h, v);
+        const ImVec2 ts = ImGui::CalcTextSize(msg);
+        dl->AddText(ImVec2(mid.x - ts.x * 0.5f, mid.y - ts.y * 0.5f), IM_COL32(30, 30, 30, 255), msg);
+      }
       char buf[96];
       std::snprintf(buf, sizeof buf, "%s · target %d of %d · Esc stops", st.value("name", "").c_str(), k + 1, st.value("targets", 0));
       dl->AddText(ImVec2(screen.pos.x + 16, screen.pos.y + screen.size.y - 28), IM_COL32(90, 90, 90, 255), buf);
@@ -4536,7 +4614,6 @@ class App {
   std::string forced_preview_;
   Drag drag_;
   int roi_step_ = 8;  // Cameras view: how far the ROI arrows move it, px
-  int webcam_index_ = 0;
   bool show_details_ = false;
   bool show_settings_ = false;
   bool show_help_ = false;

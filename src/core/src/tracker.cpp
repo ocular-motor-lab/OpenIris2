@@ -1473,6 +1473,18 @@ FrameSourcePtr Tracker::make_source(const Json& spec) const {
   throw CommandError("unknown source type \"" + type + "\"");
 }
 
+void Tracker::apply_webcam_params(const Json& p) {
+  // Older profiles and remote clients give the camera in the source itself.
+  static const std::pair<const char*, const char*> kParams[] = {
+      {"index", "source.webcam.camera"}, {"width", "source.webcam.width"}, {"height", "source.webcam.height"},
+      {"fps", "source.webcam.fps"}};
+  for (const auto& [key, path] : kParams) {
+    if (!p.contains(key)) continue;
+    const std::string err = settings_.set_json(path, p[key], ChangeOrigin::Code);
+    if (!err.empty()) throw CommandError(err);
+  }
+}
+
 void Tracker::set_source_spec(Json spec) {
   std::lock_guard lock(profile_mutex_);
   source_spec_ = std::move(spec);
@@ -1565,6 +1577,17 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     else ++it;
   }
   auto problems = settings_.load_json(values, ChangeOrigin::Profile);
+  // A webcam given as {"type": "webcam", "index": 1} (older profiles): the camera is a setting now.
+  if (spec.value("type", "") == "webcam") {
+    Json legacy = Json::object();
+    for (const char* key : {"index", "width", "height", "fps"}) {
+      if (spec.contains(key)) legacy[key] = spec[key];
+    }
+    if (!values.contains("source.webcam.camera") && legacy.contains("index")) apply_webcam_params({{"index", legacy["index"]}});
+    for (const char* key : {"width", "height", "fps"}) {
+      if (legacy.contains(key) && !values.contains(std::string("source.webcam.") + key)) apply_webcam_params({{key, legacy[key]}});
+    }
+  }
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
@@ -1827,15 +1850,14 @@ void Tracker::register_commands() {
                    set_source_spec(spec);
                    return Json{{"source", "samples"}};
                  }});
-  commands_.add({"source.webcam", "Use a webcam: {\"index\": 0, \"width\", \"height\", \"fps\"} (optional).", idle,
-                 [this](const Json& p) {
-                   const Json spec = {{"type", "webcam"},
-                                      {"index", p.value("index", 0)},
-                                      {"width", p.value("width", 0)},
-                                      {"height", p.value("height", 0)},
-                                      {"fps", p.value("fps", 0.0)}};
+  commands_.add({"source.webcam",
+                 "Use a webcam. Which camera and its size are the settings source.webcam.camera, width, height "
+                 "and fps; {\"index\", \"width\", \"height\", \"fps\"} (optional) set them too.",
+                 idle, [this](const Json& p) {
+                   const Json spec = {{"type", "webcam"}};
                    use_source(make_source(spec));
                    set_source_spec(spec);
+                   apply_webcam_params(p);
                    return Json{{"source", "webcam"}};
                  }});
   commands_.add({"source.recording", "Play a recorded session: {\"folder\": path}.", idle, [this](const Json& p) {
