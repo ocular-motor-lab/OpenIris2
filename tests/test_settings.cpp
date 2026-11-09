@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <stdexcept>
+#include <variant>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -163,4 +165,86 @@ TEST_CASE("per-eye settings: two values, the base path sets both") {
   // Profiles and JSON: both forms load.
   REQUIRE(s.load_json(nlohmann::json{{"p.threshold", 30}, {"p.threshold.left", 20}}, ChangeOrigin::Profile).empty());
   REQUIRE(s.to_json()["p.threshold.right"] == 30.0);
+}
+
+TEST_CASE("settings: listeners hear each change, declarations and resets, and can read the settings") {
+  Settings s;
+  s.declare_double("a.x", 1.0, 0.0, 10.0, "px", "x");
+  std::vector<SettingsChange> heard;
+  const int id = s.on_change([&](const SettingsChange& c) {
+    // Outside the settings' lock: reading them from a listener doesn't deadlock.
+    CHECK(s.snapshot()->version() >= c.version);
+    heard.push_back(c);
+  });
+
+  REQUIRE(s.set("a.x", 2.0, ChangeOrigin::Ui).empty());
+  REQUIRE(heard.size() == 1);
+  CHECK_FALSE(heard[0].schema);
+  CHECK(heard[0].origin == ChangeOrigin::Ui);
+  REQUIRE(heard[0].values.size() == 1);
+  CHECK(heard[0].values[0].first == "a.x");
+  CHECK(std::get<double>(heard[0].values[0].second) == 2.0);
+  CHECK(heard[0].version == s.snapshot()->version());
+
+  REQUIRE(s.set("a.x", 2.0).empty());       // no change: nothing to hear
+  REQUIRE_FALSE(s.set("a.x", 99.0).empty());  // refused: nothing either
+  CHECK(heard.size() == 1);
+
+  const auto schema = s.snapshot()->schema();
+  s.declare_bool("a.on", true, "on");
+  REQUIRE(heard.size() == 2);
+  CHECK(heard[1].schema);
+  CHECK(s.snapshot()->schema() == schema + 1);
+  s.declare_bool("a.on", true, "on");  // declared again: nothing new
+  CHECK(heard.size() == 2);
+
+  REQUIRE(s.set("a.on", false).empty());
+  s.reset_to_defaults();
+  REQUIRE(heard.size() == 4);
+  CHECK(heard[3].origin == ChangeOrigin::Profile);
+  CHECK(heard[3].values.size() == 2);  // a.x and a.on, in one change
+
+  s.remove_change_listener(id);
+  REQUIRE(s.set("a.x", 3.0).empty());
+  CHECK(heard.size() == 4);
+}
+
+TEST_CASE("settings: a declaration goes to JSON and back") {
+  ParamDesc d;
+  d.path = "ui.zoom";
+  d.label = "Zoom";
+  d.type = ParamType::Int;
+  d.default_value = std::int64_t{3};
+  d.min = 1;
+  d.max = 8;
+  d.units = "x";
+  d.help = "How much";
+  d.dynamic = false;
+  d.role = ParamRole::Subject;
+  const nlohmann::json j = describe(d);
+  CHECK(j["type"] == "int");
+  CHECK(j["range"] == nlohmann::json::array({1.0, 8.0}));
+  const ParamDesc back = param_from_json(j);
+  CHECK(back.path == d.path);
+  CHECK(back.label == d.label);
+  CHECK(back.type == d.type);
+  CHECK(back.default_value == d.default_value);
+  CHECK(back.min == d.min);
+  CHECK(back.max == d.max);
+  CHECK(back.units == d.units);
+  CHECK(back.help == d.help);
+  CHECK(back.dynamic == d.dynamic);
+  CHECK(back.role == d.role);
+
+  ParamDesc c;
+  c.path = "ui.order";
+  c.type = ParamType::Choice;
+  c.default_value = std::string("b");
+  c.choices = {"a", "b"};
+  const ParamDesc cb = param_from_json(describe(c));
+  CHECK(cb.choices == c.choices);
+  CHECK(cb.default_value == c.default_value);
+
+  CHECK_THROWS_AS(param_from_json(nlohmann::json{{"path", "x"}}), std::invalid_argument);
+  CHECK_THROWS_AS(param_from_json(nlohmann::json{{"path", "x"}, {"type", "colour"}}), std::invalid_argument);
 }

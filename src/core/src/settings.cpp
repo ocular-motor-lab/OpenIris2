@@ -32,6 +32,87 @@ const char* origin_name(ChangeOrigin o) {
 
 }  // namespace
 
+const char* to_string(ChangeOrigin origin) {
+  return origin == ChangeOrigin::Ui ? "interface" : origin_name(origin);
+}
+
+const char* to_string(ParamType type) {
+  switch (type) {
+    case ParamType::Bool: return "bool";
+    case ParamType::Int: return "int";
+    case ParamType::Double: return "double";
+    case ParamType::Choice: return "choice";
+    case ParamType::Text: return "text";
+  }
+  return "text";
+}
+
+nlohmann::json describe(const ParamDesc& d) {
+  nlohmann::json j = {{"path", d.path},
+                      {"label", d.label},
+                      {"type", to_string(d.type)},
+                      {"default", Settings::value_to_json(d.default_value)},
+                      {"units", d.units},
+                      {"help", d.help},
+                      {"live", d.dynamic},
+                      {"role", d.role == ParamRole::Subject ? "subject" : "advanced"}};
+  if (d.min < d.max) j["range"] = {d.min, d.max};
+  if (!d.choices.empty()) j["choices"] = d.choices;
+  if (!d.preview.empty()) j["preview"] = to_json(d.preview);
+  if (!d.base.empty()) {
+    j["base"] = d.base;
+    j["eye"] = d.eye == 0 ? "left" : "right";
+  }
+  return j;
+}
+
+ParamDesc param_from_json(const nlohmann::json& j) {
+  if (!j.is_object() || !j.contains("path") || !j["path"].is_string() || !j.contains("type") || !j["type"].is_string()) {
+    throw std::invalid_argument("a setting needs a path and a type");
+  }
+  ParamDesc d;
+  d.path = j["path"].get<std::string>();
+  d.label = j.value("label", std::string());
+  const std::string type = j["type"].get<std::string>();
+  if (type == "bool") d.type = ParamType::Bool;
+  else if (type == "int") d.type = ParamType::Int;
+  else if (type == "double") d.type = ParamType::Double;
+  else if (type == "choice") d.type = ParamType::Choice;
+  else if (type == "text") d.type = ParamType::Text;
+  else throw std::invalid_argument("unknown setting type " + type);
+  d.units = j.value("units", std::string());
+  d.help = j.value("help", std::string());
+  d.dynamic = j.value("live", true);
+  d.role = j.value("role", std::string("advanced")) == "subject" ? ParamRole::Subject : ParamRole::Advanced;
+  if (j.contains("range") && j["range"].is_array() && j["range"].size() == 2) {
+    d.min = j["range"][0].get<double>();
+    d.max = j["range"][1].get<double>();
+  }
+  if (j.contains("choices")) d.choices = j["choices"].get<std::vector<std::string>>();
+  // The default, in the declared type (JSON numbers don't say int or double).
+  const nlohmann::json def = j.value("default", nlohmann::json());
+  switch (d.type) {
+    case ParamType::Bool:
+      d.default_value = def.is_boolean() ? def.get<bool>() : false;
+      break;
+    case ParamType::Int:
+      d.default_value = def.is_number() ? static_cast<std::int64_t>(def.get<double>()) : std::int64_t{0};
+      break;
+    case ParamType::Double:
+      d.default_value = def.is_number() ? def.get<double>() : 0.0;
+      break;
+    case ParamType::Choice:
+    case ParamType::Text:
+      d.default_value = def.is_string() ? def.get<std::string>() : (d.choices.empty() ? std::string() : d.choices.front());
+      break;
+  }
+  if (j.contains("base") && j["base"].is_string()) {
+    d.base = j["base"].get<std::string>();
+    d.eye = j.value("eye", std::string("left")) == "right" ? 1 : 0;
+  }
+  return d;
+}
+
 namespace {
 
 /// A name without a dot is a setting under the same prefix as `path`.
@@ -182,7 +263,7 @@ int Settings::declare(ParamDesc desc) {
   }
   // The preview's sibling names, as full paths (under the base path's prefix if per eye).
   desc.preview = desc.preview.resolved(desc.base.empty() ? desc.path : desc.base);
-  std::lock_guard lock(mutex_);
+  std::unique_lock lock(mutex_);
   for (std::size_t i = 0; i < descs_->size(); ++i) {
     if ((*descs_)[i].path == desc.path) {
       if ((*descs_)[i].type != desc.type) {
@@ -195,12 +276,22 @@ int Settings::declare(ParamDesc desc) {
   if (std::string err = validate(desc, v); !err.empty()) {
     throw std::invalid_argument("Settings: default of " + desc.path + " is invalid: " + err);
   }
-  auto descs = std::make_shared<std::vector<ParamDesc>>(*descs_);
-  descs->push_back(std::move(desc));
-  descs_ = std::move(descs);
-  values_.push_back(std::move(v));
-  publish_locked();
-  return static_cast<int>(values_.size() - 1);
+  SettingsChange change;
+  int index = 0;
+  {
+    auto descs = std::make_shared<std::vector<ParamDesc>>(*descs_);
+    descs->push_back(std::move(desc));
+    descs_ = std::move(descs);
+    values_.push_back(std::move(v));
+    ++schema_;
+    publish_locked();
+    change.version = version_;
+    change.schema = true;
+    index = static_cast<int>(values_.size() - 1);
+  }
+  lock.unlock();
+  notify(change);
+  return index;
 }
 
 std::array<int, 2> Settings::declare_per_eye(ParamDesc desc) {
@@ -332,6 +423,7 @@ std::string Settings::set(const std::string& path, const Value& value, ChangeOri
   if (!eyes.empty()) return {};
 
   std::string message;
+  SettingsChange change;
   {
     std::lock_guard lock(mutex_);
     std::size_t i = 0;
@@ -346,12 +438,16 @@ std::string Settings::set(const std::string& path, const Value& value, ChangeOri
     if (values_[i] == v) return {};
     values_[i] = std::move(v);
     publish_locked();
+    change.version = version_;
+    change.origin = origin;
+    change.values.emplace_back(path, values_[i]);
     bool interactive = std::find(editing_.begin(), editing_.end(), path) != editing_.end();
     if (origin == ChangeOrigin::Remote || (logging_ && !interactive)) {
       message = std::string("setting ") + path + " = " + to_display_string(values_[i]) + " (" + origin_name(origin) + ")";
     }
   }
   if (!message.empty()) log(message);
+  notify(change);
   return {};
 }
 
@@ -421,19 +517,23 @@ void Settings::set_logging(bool on) {
 }
 
 void Settings::reset_to_defaults(const std::function<bool(const std::string&)>& keep) {
+  SettingsChange change;
+  change.origin = ChangeOrigin::Profile;
   {
     std::lock_guard lock(mutex_);
-    bool changed = false;
     for (std::size_t i = 0; i < descs_->size(); ++i) {
       const ParamDesc& d = (*descs_)[i];
       if (keep && keep(d.path)) continue;
       if (values_[i] != d.default_value) {
         values_[i] = d.default_value;
-        changed = true;
+        change.values.emplace_back(d.path, d.default_value);
       }
     }
-    if (changed) publish_locked();
+    if (change.values.empty()) return;
+    publish_locked();
+    change.version = version_;
   }
+  notify(change);
 }
 
 nlohmann::json Settings::value_to_json(const Value& v) {
@@ -459,9 +559,32 @@ std::vector<std::string> Settings::load_json(const nlohmann::json& values, Chang
   return problems;
 }
 
+std::vector<std::string> Settings::editing() const {
+  std::lock_guard lock(mutex_);
+  return editing_;
+}
+
+int Settings::on_change(ChangeListener listener) {
+  std::unique_lock lock(listeners_mutex_);
+  const int id = next_listener_++;
+  listeners_[id] = std::move(listener);
+  return id;
+}
+
+void Settings::remove_change_listener(int id) {
+  std::unique_lock lock(listeners_mutex_);  // waits for calls in progress
+  listeners_.erase(id);
+}
+
+void Settings::notify(const SettingsChange& change) {
+  std::shared_lock lock(listeners_mutex_);
+  for (const auto& [id, listener] : listeners_) listener(change);
+}
+
 void Settings::publish_locked() {
   auto snap = std::make_shared<SettingsSnapshot>();
   snap->version_ = ++version_;
+  snap->schema_ = schema_;
   snap->descs_ = descs_;
   snap->values_ = values_;
   snapshot_ = std::move(snap);

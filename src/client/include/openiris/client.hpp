@@ -3,20 +3,56 @@
 // interface works with an engine in its own process (LocalClient) or, later, on another computer
 // (a JSON-RPC client).
 //
-// Built so far (ENGINE-SPEC 9, step 3): commands, queries and the status. Settings, the frames to
-// draw, traces and events come in the next steps; until then the app still reads those from the
-// tracker.
+// Built so far (ENGINE-SPEC 9, steps 3 and 4): commands, queries, the status and the settings.
+// The frames to draw, traces and events come in the next steps; until then the app still reads
+// those from the tracker.
 #pragma once
 
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
 #include "openiris/tracker.hpp"
 
 namespace oi {
+
+/// The settings as an interface sees them (ENGINE-SPEC 5.5): every declared setting with its value,
+/// the profile's values (what reset goes back to), and the paths being edited. Immutable: a change
+/// gives a new view.
+class SettingsView {
+ public:
+  using Index = std::unordered_map<std::string, int>;
+  /// `index` (path → place in the snapshot) is made if not given; views of one schema share it.
+  SettingsView(SettingsSnapshotPtr snapshot, Json profile, std::vector<std::string> editing,
+               std::shared_ptr<const Index> index = nullptr);
+
+  /// The descriptors and values (shared with the engine when it's in this process).
+  [[nodiscard]] const SettingsSnapshotPtr& snapshot() const { return snapshot_; }
+  [[nodiscard]] const std::vector<ParamDesc>& descriptors() const { return snapshot_->descriptors(); }
+  [[nodiscard]] std::uint64_t version() const { return snapshot_->version(); }
+  [[nodiscard]] const std::shared_ptr<const Index>& index() const { return index_; }
+  /// A setting's place in descriptors() and the snapshot, or -1 if it isn't declared.
+  [[nodiscard]] int index_of(const std::string& path) const;
+  /// Its value, or nullptr if it isn't declared.
+  [[nodiscard]] const Value* value(const std::string& path) const;
+  /// The value the profile gives it (a per-eye path also matches the profile's base path), or null.
+  [[nodiscard]] Json profile_value(const std::string& path) const;
+  /// What reset goes back to: the profile's value, or the default (the default Value if the setting
+  /// isn't declared).
+  [[nodiscard]] Value reset_value(const std::string& path) const;
+  /// Someone is dragging it (settings.begin_edit).
+  [[nodiscard]] bool editing(const std::string& path) const;
+
+ private:
+  SettingsSnapshotPtr snapshot_;
+  std::shared_ptr<const Index> index_;
+  Json profile_;
+  std::vector<std::string> editing_;
+};
 
 class Client {
  public:
@@ -55,6 +91,23 @@ class Client {
   [[nodiscard]] virtual std::shared_ptr<const Json> query(const std::string& command) = 0;
   /// The engine's statistics: state, rates, latency, recording, playback.
   [[nodiscard]] virtual TrackerStats status() = 0;
+
+  // ---- Settings (ENGINE-SPEC 5.5): changes count as the interface's ----
+
+  /// The settings now. Read it as often as needed.
+  [[nodiscard]] virtual std::shared_ptr<const SettingsView> settings() = 0;
+  /// Changes a setting (a per-eye base path changes both eyes). `done` gets the reply from poll():
+  /// an error says why the value was refused.
+  virtual void set(const std::string& path, const Value& value, Done done = {}) = 0;
+  /// An interactive edit (a dragged slider): values set in between apply live, and only the start
+  /// and the final value are logged.
+  virtual void begin_edit(const std::string& path) = 0;
+  virtual void end_edit(const std::string& path) = 0;
+  /// Back to the profile's value, or the default (settings.reset).
+  virtual void reset(const std::string& path, Done done = {}) = 0;
+  /// Declares a setting of the interface's own, under ui. (settings.declare): profiles keep it.
+  /// Throws CommandError if it's refused.
+  virtual void declare(const ParamDesc& setting) = 0;
 
   /// Delivers the replies of run() and lets queries fetch fresh state. Once per frame, on the
   /// interface's thread.

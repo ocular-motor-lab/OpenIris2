@@ -28,6 +28,12 @@ class LocalClient final : public Client {
   [[nodiscard]] bool available(const std::string& command) const override;
   [[nodiscard]] std::shared_ptr<const Json> query(const std::string& command) override;
   [[nodiscard]] TrackerStats status() override;
+  [[nodiscard]] std::shared_ptr<const SettingsView> settings() override;
+  void set(const std::string& path, const Value& value, Done done = {}) override;
+  void begin_edit(const std::string& path) override;
+  void end_edit(const std::string& path) override;
+  void reset(const std::string& path, Done done = {}) override;
+  void declare(const ParamDesc& setting) override;
   void poll() override;
 
  private:
@@ -40,11 +46,16 @@ class LocalClient final : public Client {
   /// Runs a command through the registry; queries fetch again afterwards.
   Reply invoke(const std::string& command, const Json& params);
   void forget_queries();
+  void reply_later(Done done, Reply reply);
 
   Engine& engine_;
   // Queries fetched since the last poll() or command.
   std::mutex queries_mutex_;
   std::map<std::string, std::shared_ptr<const Json>> queries_;
+  // The settings view: made again when the snapshot changes, or after a poll() or command (the
+  // profile's values or the edits may have changed).
+  std::shared_ptr<const SettingsView> settings_;
+  std::shared_ptr<const Json> profile_values_;
   // run(): one worker thread, in order; replies wait for poll().
   std::mutex jobs_mutex_;
   std::condition_variable jobs_cv_;

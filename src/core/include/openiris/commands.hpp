@@ -10,6 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/settings.hpp"
 #include "openiris/state.hpp"
 
 namespace oi {
@@ -32,6 +33,13 @@ struct CommandDesc {
   bool query = false;
 };
 
+/// Who runs a command (ENGINE-SPEC 5.3): an interface, or another program, and which connection.
+/// A command reads it with CommandRegistry::caller() (settings.set: who changed the setting).
+struct Caller {
+  ChangeOrigin origin = ChangeOrigin::Remote;  ///< Ui for an interface; Remote for scripts.
+  int client = 0;                              ///< The connection; 0 in this process.
+};
+
 class CommandRegistry {
  public:
   using Logger = std::function<void(const std::string& name, const Json& params)>;
@@ -39,9 +47,11 @@ class CommandRegistry {
   explicit CommandRegistry(const StateMachine& states) : states_(states) {}
 
   void add(CommandDesc desc);
-  /// Runs a command. Throws CommandError if it's unknown, not allowed in the current state, or
-  /// fails.
-  Json invoke(const std::string& name, const Json& params = Json::object());
+  /// Runs a command for a caller. Throws CommandError if it's unknown, not allowed in the current
+  /// state, or fails.
+  Json invoke(const std::string& name, const Json& params = Json::object(), const Caller& caller = {});
+  /// The caller of the command running on this thread (the default Caller outside commands).
+  [[nodiscard]] static const Caller& caller();
   [[nodiscard]] bool available(const std::string& name) const;
   /// Whether a command exists and is a query (CommandDesc::query).
   [[nodiscard]] bool is_query(const std::string& name) const;

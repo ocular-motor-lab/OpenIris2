@@ -11,8 +11,11 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <map>
 #include <optional>
+#include <shared_mutex>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -139,9 +142,14 @@ struct EyeParam {
 class SettingsSnapshot {
  public:
   [[nodiscard]] std::uint64_t version() const { return version_; }
+  /// Changes when settings are declared (the schema); not when values change.
+  [[nodiscard]] std::uint64_t schema() const { return schema_; }
   [[nodiscard]] const Value& value(int index) const;
   [[nodiscard]] const ParamDesc& desc(int index) const;
   [[nodiscard]] int size() const { return static_cast<int>(values_.size()); }
+  /// Every declared setting, in the order of the values (shared between snapshots of one schema).
+  [[nodiscard]] const std::vector<ParamDesc>& descriptors() const { return *descs_; }
+  [[nodiscard]] const std::shared_ptr<const std::vector<ParamDesc>>& descriptors_ptr() const { return descs_; }
 
   [[nodiscard]] bool get(Param<bool> p) const { return std::get<bool>(value(p.index)); }
   [[nodiscard]] std::int64_t get(Param<std::int64_t> p) const { return std::get<std::int64_t>(value(p.index)); }
@@ -152,6 +160,7 @@ class SettingsSnapshot {
  private:
   friend class Settings;
   std::uint64_t version_ = 0;
+  std::uint64_t schema_ = 0;
   std::shared_ptr<const std::vector<ParamDesc>> descs_;
   std::vector<Value> values_;
 };
@@ -160,6 +169,24 @@ using SettingsSnapshotPtr = std::shared_ptr<const SettingsSnapshot>;
 
 /// Who changed a setting. Logged with every change.
 enum class ChangeOrigin : std::uint8_t { Ui, Remote, Profile, Code };
+/// "interface", "remote", "profile", "code".
+const char* to_string(ChangeOrigin origin);
+const char* to_string(ParamType type);
+
+/// What changed in the settings (ENGINE-SPEC 5.5), for listeners: values, or the declarations.
+struct SettingsChange {
+  std::uint64_t version = 0;  ///< The snapshot's after the change.
+  bool schema = false;        ///< Settings were declared.
+  ChangeOrigin origin = ChangeOrigin::Code;
+  std::vector<std::pair<std::string, Value>> values;  ///< Paths whose values changed, with the new values.
+};
+
+/// A setting's declaration as JSON (ENGINE-SPEC 5.5): path, label, type, default, units, help,
+/// live, role; range, choices, preview, and per-eye base and eye when there are some.
+nlohmann::json describe(const ParamDesc& d);
+/// A declaration from that JSON (path and type required; preview and check aren't read). Throws
+/// std::invalid_argument when it isn't one.
+ParamDesc param_from_json(const nlohmann::json& j);
 
 class Settings {
  public:
@@ -214,6 +241,16 @@ class Settings {
   void set_static_gate(StaticGate gate);
   /// Log every change, not just remote ones (true while recording).
   void set_logging(bool on);
+  /// The paths being edited interactively (begin_edit without end_edit yet).
+  [[nodiscard]] std::vector<std::string> editing() const;
+
+  /// Called after every change (values or declarations), outside the settings' lock, on the
+  /// thread that made it. Keep it short, and don't change settings from it. Returns an id for
+  /// remove_change_listener.
+  using ChangeListener = std::function<void(const SettingsChange&)>;
+  int on_change(ChangeListener listener);
+  /// After it returns, that listener is never called again.
+  void remove_change_listener(int id);
 
   /// Resets every setting to its default, except those for which `keep(path)` is true.
   void reset_to_defaults(const std::function<bool(const std::string&)>& keep = {});
@@ -228,6 +265,7 @@ class Settings {
   std::string validate(const ParamDesc& d, Value& v) const;
   void publish_locked();
   void log(const std::string& message);
+  void notify(const SettingsChange& change);
 
   mutable std::mutex mutex_;
   std::shared_ptr<const std::vector<ParamDesc>> descs_;
@@ -238,6 +276,11 @@ class Settings {
   StaticGate static_gate_;
   bool logging_ = false;
   std::vector<std::string> editing_;  ///< Paths being edited interactively.
+  std::uint64_t schema_ = 0;
+  // Listeners are called with listeners_mutex_ held shared; removing one takes it exclusively.
+  mutable std::shared_mutex listeners_mutex_;
+  std::map<int, ChangeListener> listeners_;
+  int next_listener_ = 1;
 };
 
 std::string to_display_string(const Value& v);

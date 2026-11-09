@@ -40,6 +40,15 @@ constexpr std::size_t kMaxQueued = 20000;     // messages waiting for a slow cli
 constexpr double kMaxImageRate = 15.0;        // Hz: images are for seeing, not for measuring
 constexpr int kImageLevel = 1;                // zstd's fastest; with the row differences, about 2:1 on eye images
 constexpr double kImageWait = 0.5;            // s: frames held longer than this for their sample are given up
+constexpr int kProtocolVersion = 1;
+#if defined(_WIN32)
+constexpr const char* kSystem = "windows";
+#elif defined(__APPLE__)
+constexpr const char* kSystem = "macos";
+#else
+constexpr const char* kSystem = "linux";
+#endif           // remote.hello: goes up when a change would break existing clients
+constexpr auto kSettingsMerge = std::chrono::milliseconds(5);  // settings changes this close go out as one
 
 Json number(double v) { return std::isnan(v) ? Json(nullptr) : Json(v); }
 
@@ -153,6 +162,7 @@ class RemoteServer::Impl {
 
     event_listener_ = tracker_.on_event([this](const Event& e) { on_event(e); });
     sample_listener_ = tracker_.on_sample([this](const SampleRef& s) { on_sample(s); });
+    settings_listener_ = tracker_.settings().on_change([this](const SettingsChange& c) { on_settings(c); });
 
     accept();
     thread_ = std::thread([this] {
@@ -163,6 +173,7 @@ class RemoteServer::Impl {
 
   ~Impl() {
     // After these return, the tracker never calls into this object again.
+    tracker_.settings().remove_change_listener(settings_listener_);
     tracker_.remove_sample_listener(sample_listener_);
     tracker_.remove_event_listener(event_listener_);
     io_.stop();
@@ -170,7 +181,11 @@ class RemoteServer::Impl {
     // The io thread is gone: close everything from here.
     asio::error_code ec;
     acceptor_.close(ec);
-    for (auto& s : sessions_) s->close();
+    settings_timer_.cancel();
+    for (auto& s : sessions_) {
+      end_edits(*s);
+      s->close();
+    }
     sessions_.clear();
     pending_frames_.clear();
     ZSTD_freeCCtx(cctx_);
@@ -182,8 +197,8 @@ class RemoteServer::Impl {
  private:
   class Session : public std::enable_shared_from_this<Session> {
    public:
-    Session(Impl& server, tcp::socket socket)
-        : server_(server), socket_(std::move(socket)), image_timer_(socket_.get_executor()) {
+    Session(Impl& server, tcp::socket socket, int id)
+        : id(id), server_(server), socket_(std::move(socket)), image_timer_(socket_.get_executor()) {
       asio::error_code ec;
       socket_.set_option(tcp::no_delay(true), ec);  // replies and notifications go out at once
     }
@@ -241,6 +256,10 @@ class RemoteServer::Impl {
     /// Images queued and not yet written to the socket.
     [[nodiscard]] int images_queued() const { return images_queued_; }
 
+    const int id;             // the connection, as settings notifications name it
+    bool interface = false;   // remote.hello {"role": "interface"}: its setting changes are the interface's
+    bool settings = false;    // settings notifications
+    std::set<std::string> editing;  // settings.begin_edit without end_edit: ended if it goes away
     bool events = false;
     bool samples = false;
     int decimate = 1;
@@ -319,7 +338,7 @@ class RemoteServer::Impl {
   void accept() {
     acceptor_.async_accept([this](const asio::error_code& ec, tcp::socket socket) {
       if (ec) return;  // closed
-      auto session = std::make_shared<Session>(*this, std::move(socket));
+      auto session = std::make_shared<Session>(*this, std::move(socket), next_session_id_++);
       sessions_.insert(session);
       client_count_.store(sessions_.size());
       session->start();
@@ -328,6 +347,7 @@ class RemoteServer::Impl {
   }
 
   void remove(const std::shared_ptr<Session>& s) {
+    end_edits(*s);
     s->close();
     sessions_.erase(s);
     client_count_.store(sessions_.size());
@@ -503,6 +523,61 @@ class RemoteServer::Impl {
     images_waiting_.store(false, std::memory_order_relaxed);
   }
 
+  void update_settings_subscribers() {
+    int n = 0;
+    for (const auto& s : sessions_) n += s->settings ? 1 : 0;
+    settings_subscribers_.store(n);
+  }
+
+  /// Ends the edits a client started and didn't end (it went away mid-drag).
+  void end_edits(Session& s) {
+    for (const auto& path : s.editing) tracker_.settings().end_edit(path);
+    s.editing.clear();
+  }
+
+  // Any thread: a settings change. Who made it: the command running on this thread, if any.
+  void on_settings(const SettingsChange& c) {
+    if (settings_subscribers_.load(std::memory_order_relaxed) == 0 || c.values.empty()) return;
+    Json values = Json::object();
+    for (const auto& [path, v] : c.values) values[path] = Settings::value_to_json(v);
+    asio::post(io_, [this, version = c.version, origin = c.origin, client = CommandRegistry::caller().client,
+                     values = std::move(values)] {
+      // A change by someone else goes out after the ones waiting, not merged with them.
+      if (settings_pending_ && (origin != pending_origin_ || client != pending_client_)) send_settings();
+      pending_values_.update(values);
+      pending_version_ = std::max(pending_version_, version);
+      pending_origin_ = origin;
+      pending_client_ = client;
+      if (!settings_pending_) {
+        settings_pending_ = true;
+        settings_timer_.expires_after(kSettingsMerge);
+        settings_timer_.async_wait([this](const asio::error_code& ec) {
+          if (!ec && settings_pending_) send_settings();
+        });
+      }
+    });
+  }
+
+  // The io thread: the settings notification for the changes waiting.
+  void send_settings() {
+    settings_pending_ = false;
+    settings_timer_.cancel();
+    const auto snap = tracker_.settings().snapshot();
+    const Json n = {{"jsonrpc", "2.0"},
+                    {"method", "settings"},
+                    {"params",
+                     {{"version", pending_version_},
+                      {"schema", snap->schema()},
+                      {"origin", to_string(pending_origin_)},
+                      {"client", pending_client_},
+                      {"values", pending_values_},
+                      {"editing", tracker_.settings().editing()}}}};
+    pending_values_ = Json::object();
+    for (const auto& s : sessions_) {
+      if (s->settings) s->send(n);
+    }
+  }
+
   void update_sample_subscribers() {
     int n = 0;
     for (const auto& s : sessions_) n += s->samples ? 1 : 0;
@@ -535,11 +610,13 @@ class RemoteServer::Impl {
         if (params.contains("images")) images.update(params["images"]);  // checked before anything changes
         session.outputs = outputs_param(params, session.outputs);
         session.events = params.value("events", session.events);
+        session.settings = params.value("settings", session.settings);
         session.samples = params.value("samples", session.samples);
         session.decimate = std::max(1, params.value("decimate", session.decimate));
         session.table.reset();
         session.table_layout.reset();
         update_sample_subscribers();
+        update_settings_subscribers();
         if (params.contains("images")) {
           session.images = images;
           session.restart_images();
@@ -549,7 +626,21 @@ class RemoteServer::Impl {
                   {"samples", session.samples},
                   {"decimate", session.decimate},
                   {"outputs", session.outputs},
-                  {"images", session.images.to_json()}};
+                  {"images", session.images.to_json()},
+                  {"settings", session.settings}};
+      } else if (method == "remote.hello") {
+        // Who's connecting (ENGINE-SPEC 5.3). An interface's setting changes count as the
+        // interface's, as the app's own are; other programs' as remote changes.
+        session.interface = params.value("role", std::string()) == "interface";
+        asio::error_code ec;
+        const std::string host = asio::ip::host_name(ec);
+        result = {{"protocol", kProtocolVersion},
+                  {"openiris", OPENIRIS_VERSION},
+                  {"host", host},
+                  {"system", kSystem},
+                  {"now", now()},
+                  {"client", session.id},
+                  {"role", session.interface ? "interface" : "program"}};
       } else if (method == "remote.udp") {
         result = configure_udp(params);
       } else if (method == "remote.commands") {
@@ -558,7 +649,11 @@ class RemoteServer::Impl {
           result.push_back({{"name", c.name}, {"help", c.help}, {"allowed", c.allowed.describe()}, {"query", c.query}});
         }
       } else {
-        result = tracker_.commands().invoke(method, params);
+        const Caller caller{session.interface ? ChangeOrigin::Ui : ChangeOrigin::Remote, session.id};
+        result = tracker_.commands().invoke(method, params, caller);
+        // Edits it starts and doesn't end are ended when it goes away.
+        if (method == "settings.begin_edit") session.editing.insert(params.value("path", std::string()));
+        if (method == "settings.end_edit") session.editing.erase(params.value("path", std::string()));
       }
       reply = {{"jsonrpc", "2.0"}, {"id", id}, {"result", result}};
     } catch (const CommandError& e) {
@@ -662,6 +757,17 @@ class RemoteServer::Impl {
   std::uint16_t port_ = 0;
   int event_listener_ = 0;
   int sample_listener_ = 0;
+  int settings_listener_ = 0;
+  int next_session_id_ = 1;
+  // Settings notifications (remote.subscribe {"settings": true}), on the io thread: changes that
+  // come close together go out as one (a profile loading sets many).
+  std::atomic<int> settings_subscribers_{0};
+  asio::steady_timer settings_timer_{io_};
+  bool settings_pending_ = false;
+  Json pending_values_ = Json::object();
+  std::uint64_t pending_version_ = 0;
+  ChangeOrigin pending_origin_ = ChangeOrigin::Code;
+  int pending_client_ = 0;
   std::thread thread_;
 };
 

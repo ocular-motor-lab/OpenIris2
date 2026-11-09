@@ -2171,6 +2171,11 @@ Json Tracker::profile_value(const std::string& path) const {
   return nullptr;
 }
 
+Json Tracker::profile_values() const {
+  std::lock_guard lock(profile_mutex_);
+  return profile_settings_;
+}
+
 Json Tracker::pipeline_config() const {
   std::lock_guard lock(profile_mutex_);
   return pipeline_config_;
@@ -2389,11 +2394,82 @@ void Tracker::register_commands() {
                    add_event(p.value("source", std::string("remote")), p.at("message").get<std::string>());
                    return Json::object();
                  }});
+  // Settings changed by a command count as the caller's: an interface's (remote.hello) or a
+  // script's (ENGINE-SPEC 5.3, 5.5).
   commands_.add({"settings.set", "Change a setting: {\"path\": ..., \"value\": ...}.", StateSet::all(),
                  [this](const Json& p) {
-                   const std::string err =
-                       settings_.set_json(p.at("path").get<std::string>(), p.at("value"), ChangeOrigin::Remote);
+                   const std::string err = settings_.set_json(p.at("path").get<std::string>(), p.at("value"),
+                                                              CommandRegistry::caller().origin);
                    if (!err.empty()) throw CommandError(err);
+                   return Json::object();
+                 }});
+  commands_.add({"settings.describe",
+                 "Every setting as the interface shows it: path, label, type, default, range, units, help, live, "
+                 "role, preview, per-eye base and eye, its value and the profile's (null: not set by the profile).",
+                 StateSet::all(), [this](const Json&) {
+                   const auto snap = settings_.snapshot();
+                   Json list = Json::array();
+                   for (int i = 0; i < snap->size(); ++i) {
+                     const ParamDesc& d = snap->desc(i);
+                     Json j = describe(d);
+                     j["value"] = Settings::value_to_json(snap->value(i));
+                     j["profile"] = profile_value(d.path);
+                     list.push_back(std::move(j));
+                   }
+                   return Json{{"version", snap->version()},
+                               {"schema", snap->schema()},
+                               {"editing", settings_.editing()},
+                               {"settings", std::move(list)}};
+                 }});
+  commands_.add({"settings.begin_edit",
+                 "An interactive edit starts (a dragged slider): values set until settings.end_edit apply live, "
+                 "and only the start and the final value are logged. {\"path\": ...}.",
+                 StateSet::all(), [this](const Json& p) {
+                   settings_.begin_edit(p.at("path").get<std::string>());
+                   return Json::object();
+                 }});
+  commands_.add({"settings.end_edit", "The interactive edit of a setting ends: {\"path\": ...}.", StateSet::all(),
+                 [this](const Json& p) {
+                   settings_.end_edit(p.at("path").get<std::string>());
+                   return Json::object();
+                 }});
+  commands_.add({"settings.reset",
+                 "A setting back to the profile's value, or its default if the profile doesn't set it: "
+                 "{\"path\": ...}; a per-eye setting's base path resets both eyes. Returns the values set.",
+                 StateSet::all(), [this](const Json& p) {
+                   const std::string path = p.at("path").get<std::string>();
+                   const auto snap = settings_.snapshot();
+                   Json values = Json::object();
+                   for (int i = 0; i < snap->size(); ++i) {
+                     const ParamDesc& d = snap->desc(i);
+                     if (d.path != path && d.base != path) continue;
+                     Json target = profile_value(d.path);
+                     if (target.is_null()) target = Settings::value_to_json(d.default_value);
+                     const std::string err = settings_.set_json(d.path, target, CommandRegistry::caller().origin);
+                     if (!err.empty()) throw CommandError(err);
+                     values[d.path] = target;
+                   }
+                   if (values.empty()) throw CommandError("unknown setting " + path);
+                   return Json{{"values", values}};
+                 }});
+  commands_.add({"settings.declare",
+                 "Declare a setting of the interface's own, under ui. (as settings.describe gives them: path, type, "
+                 "default, help, choices…). Profiles keep it like any other.",
+                 StateSet::all(), [this](const Json& p) {
+                   ParamDesc d;
+                   try {
+                     d = param_from_json(p);
+                   } catch (const std::exception& e) {
+                     throw CommandError(e.what());
+                   }
+                   if (d.path.rfind("ui.", 0) != 0) throw CommandError("an interface declares settings under ui. only");
+                   d.base.clear();
+                   d.eye = -1;
+                   try {
+                     settings_.declare(std::move(d));
+                   } catch (const std::invalid_argument& e) {
+                     throw CommandError(e.what());
+                   }
                    return Json::object();
                  }});
   commands_.add({"settings.get", "Read settings: {\"path\": ...} or all.", StateSet::all(), [this](const Json& p) {
@@ -2447,7 +2523,8 @@ void Tracker::register_commands() {
   // Queries (ENGINE-SPEC 6.1): asked without parameters they change nothing, so they aren't logged
   // as events, and an interface can ask for them every frame.
   commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "models.list",
-                         "profile.list", "recording.outputs", "source.describe", "plugins.describe"});
+                         "profile.list", "recording.outputs", "source.describe", "plugins.describe",
+                         "settings.describe"});
 }
 
 }  // namespace oi

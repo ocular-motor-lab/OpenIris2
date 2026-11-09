@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 #include "openiris/clock.hpp"
@@ -142,4 +143,126 @@ TEST_CASE("client: asking a query doesn't log it; changing something does") {
   c.call("recording.outputs", {{"outputs", {"oi/pupil/*"}}});
   CHECK(commands_logged() == before + 1);
   CHECK(c.query("recording.outputs")->at("outputs") == Json::array({"oi/pupil/*"}));
+}
+
+TEST_CASE("settings commands: describe, edits, reset to the profile's value, and the interface's own") {
+  Engine e;
+  Tracker& t = e.tracker();
+  t.load_profile("Synthetic eyes, 1000 Hz");  // sets source.synthetic.frame_rate to 1000
+
+  const Json d = t.commands().invoke("settings.describe");
+  CHECK(d.at("version").get<std::uint64_t>() == t.settings().snapshot()->version());
+  CHECK(d.at("schema").get<std::uint64_t>() == t.settings().snapshot()->schema());
+  const Json* left = nullptr;
+  const Json* rate = nullptr;
+  for (const auto& s : d.at("settings")) {
+    if (s["path"] == "pipeline.pupil.threshold.left") left = &s;
+    if (s["path"] == "source.synthetic.frame_rate") rate = &s;
+  }
+  REQUIRE(left);
+  CHECK((*left)["base"] == "pipeline.pupil.threshold");
+  CHECK((*left)["eye"] == "left");
+  CHECK((*left)["type"] == "double");
+  CHECK((*left)["role"] == "subject");
+  CHECK((*left)["profile"].is_null());  // the profile doesn't set it
+  REQUIRE(rate);
+  CHECK((*rate)["profile"] == 1000.0);
+
+  // Reset: to the profile's value, or the default; a base path resets both eyes.
+  t.commands().invoke("settings.set", {{"path", "source.synthetic.frame_rate"}, {"value", 200.0}});
+  t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold"}, {"value", 77.0}});
+  CHECK(t.commands().invoke("settings.reset", {{"path", "source.synthetic.frame_rate"}})["values"]["source.synthetic.frame_rate"] == 1000.0);
+  t.commands().invoke("settings.reset", {{"path", "pipeline.pupil.threshold"}});
+  const Json values = t.settings().to_json();
+  CHECK(values["source.synthetic.frame_rate"] == 1000.0);
+  const Json def = (*left)["default"];
+  CHECK(values["pipeline.pupil.threshold.left"] == def);
+  CHECK(values["pipeline.pupil.threshold.right"] == def);
+  CHECK_THROWS_AS(t.commands().invoke("settings.reset", {{"path", "no.such.setting"}}), CommandError);
+
+  // Interactive edits.
+  t.commands().invoke("settings.begin_edit", {{"path", "pipeline.pupil.threshold.left"}});
+  CHECK(t.settings().editing() == std::vector<std::string>{"pipeline.pupil.threshold.left"});
+  t.commands().invoke("settings.end_edit", {{"path", "pipeline.pupil.threshold.left"}});
+  CHECK(t.settings().editing().empty());
+
+  // An interface declares its own settings, under ui. only.
+  t.commands().invoke("settings.declare", {{"path", "ui.test_order"}, {"type", "choice"}, {"choices", {"a", "b"}}, {"default", "b"}});
+  CHECK(t.settings().to_json()["ui.test_order"] == "b");
+  CHECK_THROWS_AS(t.commands().invoke("settings.declare", {{"path", "pipeline.mine"}, {"type", "bool"}}), CommandError);
+  CHECK_THROWS_AS(t.commands().invoke("settings.declare", {{"path", "ui.bad"}}), CommandError);
+}
+
+TEST_CASE("settings commands: a change counts as its caller's") {
+  Engine e;
+  Tracker& t = e.tracker();
+  auto logged = [&](const std::string& what) {
+    for (const auto& ev : t.recent_events()) {
+      if (ev.source == "settings" && ev.message.find(what) != std::string::npos) return true;
+    }
+    return false;
+  };
+  // A script's change is always logged; the interface's only while recording (spec 13.4).
+  t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 61.0}});
+  CHECK(logged("pipeline.pupil.threshold.left = 61"));
+  t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 62.0}}, Caller{ChangeOrigin::Ui, 0});
+  CHECK_FALSE(logged("pipeline.pupil.threshold.left = 62"));
+  // Outside a command, the caller is nobody in particular.
+  CHECK(CommandRegistry::caller().client == 0);
+}
+
+TEST_CASE("client: settings, as the interface changes and sees them") {
+  Engine e;
+  LocalClient c(e);
+  const auto view = c.settings();
+  const std::string path = "pipeline.pupil.threshold.left";
+  const int i = view->index_of(path);
+  REQUIRE(i >= 0);
+  CHECK(view->descriptors()[static_cast<std::size_t>(i)].path == path);
+  CHECK(view->index_of("no.such.setting") == -1);
+  CHECK(view->value("no.such.setting") == nullptr);
+  CHECK(view->snapshot() == e.tracker().settings().snapshot());  // shared, not copied
+  CHECK(c.settings() == view);  // nothing changed: the same view
+
+  std::vector<Client::Reply> replies;
+  c.set(path, 70.0, [&](const Client::Reply& r) { replies.push_back(r); });
+  const auto after = c.settings();
+  CHECK(std::get<double>(*after->value(path)) == 70.0);  // applied at once
+  CHECK(after->index() == view->index());                // same declarations, same index
+  CHECK(after->reset_value(path) == view->snapshot()->desc(i).default_value);
+  c.set(path, 1e9, [&](const Client::Reply& r) { replies.push_back(r); });  // out of range
+  CHECK(replies.empty());  // replies come from poll()
+  c.poll();
+  REQUIRE(replies.size() == 2);
+  CHECK(replies[0].ok);
+  CHECK_FALSE(replies[1].ok);
+  CHECK_FALSE(replies[1].error.empty());
+
+  c.begin_edit(path);
+  CHECK(c.settings()->editing(path));
+  c.end_edit(path);
+  CHECK_FALSE(c.settings()->editing(path));
+
+  c.reset(path);
+  CHECK(*c.settings()->value(path) == view->snapshot()->desc(i).default_value);
+
+  ParamDesc mine;
+  mine.path = "ui.test_flag";
+  mine.type = ParamType::Bool;
+  mine.default_value = true;
+  c.declare(mine);
+  CHECK(c.settings()->index_of("ui.test_flag") >= 0);
+  CHECK(c.settings()->index() != view->index());  // new declarations, new index
+  mine.path = "recording.mine";
+  CHECK_THROWS_AS(c.declare(mine), CommandError);
+}
+
+TEST_CASE("client: the profile's values are what reset goes back to") {
+  Engine e;
+  LocalClient c(e);
+  c.call("profile.load", {{"name", "Synthetic eyes, 1000 Hz"}});
+  const auto v = c.settings();
+  CHECK(v->profile_value("source.synthetic.frame_rate") == 1000.0);
+  CHECK(v->profile_value("pipeline.pupil.threshold.left").is_null());
+  CHECK(std::get<double>(v->reset_value("source.synthetic.frame_rate")) == 1000.0);
 }

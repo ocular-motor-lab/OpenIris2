@@ -21,8 +21,10 @@ LocalClient::~LocalClient() {
 Client::Reply LocalClient::invoke(const std::string& command, const Json& params) {
   Reply r;
   try {
-    // No parameters ({} in C++ is JSON null) are an empty object, as over JSON-RPC.
-    r.result = engine_.tracker().commands().invoke(command, params.is_null() ? Json::object() : params);
+    // No parameters ({} in C++ is JSON null) are an empty object, as over JSON-RPC. The caller is
+    // the interface: its setting changes count as the interface's.
+    r.result = engine_.tracker().commands().invoke(command, params.is_null() ? Json::object() : params,
+                                                   Caller{ChangeOrigin::Ui, 0});
     r.ok = true;
   } catch (const std::exception& e) {
     r.error = e.what();
@@ -72,7 +74,7 @@ std::shared_ptr<const Json> LocalClient::query(const std::string& command) {
   }
   if (!engine_.tracker().commands().is_query(command)) throw std::invalid_argument("not a query: " + command);
   // Fetched outside the lock: a query may take the tracker's locks.
-  auto fresh = std::make_shared<const Json>(engine_.tracker().commands().invoke(command));
+  auto fresh = std::make_shared<const Json>(engine_.tracker().commands().invoke(command, Json::object(), Caller{ChangeOrigin::Ui, 0}));
   std::lock_guard lock(queries_mutex_);
   return queries_.emplace(command, std::move(fresh)).first->second;
 }
@@ -82,7 +84,59 @@ TrackerStats LocalClient::status() { return engine_.tracker().stats(); }
 void LocalClient::forget_queries() {
   std::lock_guard lock(queries_mutex_);
   queries_.clear();
+  settings_.reset();
+  profile_values_.reset();
 }
+
+void LocalClient::reply_later(Done done, Reply reply) {
+  if (!done) return;
+  std::lock_guard lock(replies_mutex_);
+  replies_.emplace_back(std::move(done), std::move(reply));
+}
+
+std::shared_ptr<const SettingsView> LocalClient::settings() {
+  Settings& s = engine_.tracker().settings();
+  SettingsSnapshotPtr snap = s.snapshot();  // shared with the engine: nothing copied
+  std::shared_ptr<const Json> profile;
+  std::shared_ptr<const SettingsView::Index> index;
+  {
+    std::lock_guard lock(queries_mutex_);
+    if (settings_ && settings_->snapshot() == snap) return settings_;
+    profile = profile_values_;
+    // The same declarations: the same index.
+    if (settings_ && settings_->snapshot()->descriptors_ptr() == snap->descriptors_ptr()) index = settings_->index();
+  }
+  if (!profile) profile = std::make_shared<const Json>(engine_.tracker().profile_values());
+  auto view = std::make_shared<const SettingsView>(std::move(snap), *profile, s.editing(), std::move(index));
+  std::lock_guard lock(queries_mutex_);
+  profile_values_ = profile;
+  settings_ = view;
+  return view;
+}
+
+void LocalClient::set(const std::string& path, const Value& value, Done done) {
+  // Straight to the settings: a dragged slider sets a value every frame.
+  const std::string err = engine_.tracker().settings().set(path, value, ChangeOrigin::Ui);
+  reply_later(std::move(done), Reply{err.empty(), Json::object(), err});
+}
+
+void LocalClient::begin_edit(const std::string& path) {
+  engine_.tracker().settings().begin_edit(path);
+  std::lock_guard lock(queries_mutex_);
+  settings_.reset();  // the paths being edited changed
+}
+
+void LocalClient::end_edit(const std::string& path) {
+  engine_.tracker().settings().end_edit(path);
+  std::lock_guard lock(queries_mutex_);
+  settings_.reset();
+}
+
+void LocalClient::reset(const std::string& path, Done done) {
+  reply_later(std::move(done), invoke("settings.reset", {{"path", path}}));
+}
+
+void LocalClient::declare(const ParamDesc& setting) { call("settings.declare", describe(setting)); }
 
 void LocalClient::poll() {
   forget_queries();

@@ -2,7 +2,7 @@
 
 **Status:** 2026-11-09. The design is decided ([12](#12-decisions)): the first decision, the
 answers to the first open questions, and the proposals of the first draft, confirmed. Items marked
-**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 3 of [9](#9-steps), which
+**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 4 of [9](#9-steps), which
 gives the order.
 
 This document says how the tracker runs as a library, independent of any user interface, and how
@@ -227,12 +227,17 @@ settings version every sample carries ([SPEC 13.4](SPEC.md#134-applying-and-logg
 after each change:
 
 ```
-← {"jsonrpc": "2.0", "method": "settings", "params": {"version": 72, "origin": "interface", "client": 3,
+← {"jsonrpc": "2.0", "method": "settings", "params": {"version": 72, "schema": 12, "origin": "interface", "client": 3,
      "values": {"pipeline.pupil.threshold.left": 59}, "editing": ["pipeline.pupil.threshold.left"]}}
 ```
 
-A profile loading sends one notification with every value it changed. The SPEC already promises
-settings-change notifications ([14.2](SPEC.md#142-protocols)); this is their form.
+Changes by the same origin within 5 ms of each other go out as one notification, so a profile
+loading sends one or a few. `schema` says when settings were declared, until the `changed` notice
+of step 5 says it too. Starting or ending an edit alone sends nothing: the list comes with the next
+value. The SPEC already promises settings-change notifications ([14.2](SPEC.md#142-protocols));
+this is their form. **Built** (step 4), with the commands below; `Settings::on_change` is what
+the server listens to, and the caller of a command (`CommandRegistry::caller()`) is who made a
+change.
 
 **Edits** ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)):
 
@@ -392,7 +397,8 @@ Targets need a screen the subject faces. They go through a **presenter**
 ### 6.1 What the app sees
 
 One C++ interface, two implementations. The commands, queries and status are built
-(`src/client/include/openiris/client.hpp`, step 3); the rest is still a sketch:
+(`src/client/include/openiris/client.hpp`, step 3), and the settings (step 4); the rest is
+still a sketch:
 
 ```cpp
 class Client {
@@ -613,7 +619,7 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 | 1 | **The engine object.** `oi::Engine` owns the tracker, the remote settings and the channels; the app and `openiris2-serve` create one. **Built.** | Same; `openiris2-serve` follows the remote settings |
 | 2 | **Status and display.** `status` gets the fields of [5.4](#54-status) and the clock; the live path keeps each sample's frames with it. **Built.** | Overlays on their own frame; the recording timer from the engine |
 | 3 | **The client, local only.** `Client` and `LocalClient`; the app holds a client instead of the tracker and moves to it call by call, first where commands exist (`run`, `can`, plugins in use, calibration, profiles list and load, recording outputs, source contract). Can land screen by screen. **Built:** commands, queries and the status; the app's direct calls on the tracker went from 118 to 65. | Same; fewer direct calls |
-| 4 | **Settings.** `settings.describe`, `settings` notifications, `begin_edit`, `end_edit`, `reset`, `declare`, the origin from the connection; `SettingsView`. The app's 40 settings calls move. | Same |
+| 4 | **Settings.** `settings.describe`, `settings` notifications, `begin_edit`, `end_edit`, `reset`, `declare`, the origin from the connection; `SettingsView`. The app's 40 settings calls move. **Built:** the app's direct calls on the tracker went from 65 to 33. | Same; the interface declares `ui.eye_order` itself |
 | 5 | **Engine state.** `changed`, `engine.describe`, `profile.status`, `monitor.panels`, `outputs.*`, `recording.columns`, the grown `source.describe`. The registries, the catalog and the capability checks move out of the app. | Same; the app no longer includes `tracker.hpp` |
 | 6 | **History by output and long tasks.** The engine's trace history keeps the panels' columns, in place of `TracePoint`; `traces.recent`, `events.recent`, `latency.simulate`. | Any panel's output can be traced |
 | 7 | **Samples in full and whole frames remotely.** `samples.layout`, full samples, `cameras` in the image subscription. | Same |

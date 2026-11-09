@@ -40,6 +40,10 @@ main ones:
 | `recording.start`, `recording.stop` | `name` |
 | `event.add` | `message`, `source` |
 | `settings.get`, `settings.set` | `path`, `value`. Subject parameters are per eye: `pipeline.pupil.threshold.left` and `.right`; the path without the eye sets both |
+| `settings.describe` | every setting as the interface shows it: path, label, type, default, range, units, help, live, role, preview, per-eye `base` and `eye`, its `value` and the profile's (`profile`, null when the profile doesn't set it); with `version`, `schema` and `editing` |
+| `settings.begin_edit`, `settings.end_edit` | `path`: an interactive edit (a dragged slider): values set in between apply at once, and only the start and the final value are logged. Edits a connection leaves open are ended when it closes |
+| `settings.reset` | `path`: back to the profile's value, or the default; a per-eye base path resets both eyes |
+| `settings.declare` | a setting of the interface's own, under `ui.` only, described as `settings.describe` does (`path`, `type`, `default`, `choices`…); profiles keep it |
 | `source.synthetic`, `source.video`, `source.recording` | `files` / `folder`, `loop` |
 | `source.samples` | the sample videos as live cameras, looping: `files` (optional, found automatically), `frame_rate` (optional) |
 | `source.webcam` | `index`, `width`, `height`, `fps` (all optional; 1280 × 720 at 30 Hz by default) |
@@ -58,7 +62,8 @@ Remote-only methods:
 
 | Method | Parameters | Effect |
 |---|---|---|
-| `remote.subscribe` | `events`, `samples` (booleans), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
+| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's (logged only while recording, like the app's), other programs' as remote changes (always logged). Replies with `protocol` (1), `openiris` (the version), `host`, `system`, `now` (the engine's clock) and `client` (this connection's number, as notifications name it) |
+| `remote.subscribe` | `events`, `samples`, `settings` (booleans), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
 | `remote.commands` | | The command list |
 
@@ -80,6 +85,18 @@ Events include commands, settings edits, and state changes (`source: "state"`), 
 plugins' events with their `type` and fields (`data`). `time` is when an event was decided,
 `happened` when it happened (host clock): a saccade's start is dated back to its onset. Every
 start gets an end; an end cut short says why in `data.ended` (`lost`, `too_long`, `interrupted`).
+
+With `settings: true`, every change of a setting's value, whoever made it:
+
+```
+← {"jsonrpc": "2.0", "method": "settings", "params": {"version": 72, "schema": 12, "origin": "interface", "client": 3,
+     "values": {"pipeline.pupil.threshold.left": 59}, "editing": ["pipeline.pupil.threshold.left"]}}
+```
+
+`origin` is `interface`, `remote`, `profile` or `code`; `client` the connection that made it (0: none,
+such as the app's own interface). Changes within a few milliseconds of each other, by the same
+origin, come as one notification: a profile loading sends one or a few. When `schema` changes,
+settings were declared: fetch them again with `settings.describe`.
 
 ## Samples (UDP and notifications)
 

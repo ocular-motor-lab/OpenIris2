@@ -347,9 +347,15 @@ class App {
     session_[0] = 0;  // empty, like the participant: the hint says "session", the default name
 
     // How the Eyes view orders the eyes (UI-SPEC 5.1). A setting, so a profile can keep it.
-    tracker_.settings().declare_choice("ui.eye_order", "facing the subject", {"facing the subject", "by name"},
-                                       "Eyes view: 'facing the subject' shows the right eye on the left of the screen, "
-                                       "as if looking at the subject; 'by name' shows the left eye on the left.");
+    // Declared by the interface, which owns it (settings.declare, ENGINE-SPEC 5.5).
+    oi::ParamDesc eye_order;
+    eye_order.path = "ui.eye_order";
+    eye_order.type = oi::ParamType::Choice;
+    eye_order.default_value = std::string("facing the subject");
+    eye_order.choices = {"facing the subject", "by name"};
+    eye_order.help = "Eyes view: 'facing the subject' shows the right eye on the left of the screen, "
+                     "as if looking at the subject; 'by name' shows the left eye on the left.";
+    client_->declare(eye_order);
 
     // Remote control (spec 14): the engine opens its channels, localhost only unless the settings
     // say otherwise.
@@ -645,14 +651,20 @@ class App {
   }
 
   void set_setting(const std::string& path, const oi::Value& v) {
-    const std::string err = tracker_.settings().set(path, v, oi::ChangeOrigin::Ui);
-    if (!err.empty()) notify(err, true);
+    client_->set(path, v, [this](const oi::Client::Reply& r) {
+      if (!r.ok) notify(r.error, true);
+    });
+  }
+  /// Back to the profile's value, or the default (settings.reset).
+  void reset_setting(const std::string& path) {
+    client_->reset(path, [this](const oi::Client::Reply& r) {
+      if (!r.ok) notify(r.error, true);
+    });
   }
 
   [[nodiscard]] oi::Value value_of(const std::string& path) {
-    const auto snap = tracker_.settings().snapshot();
-    const int i = tracker_.settings().index_of(path);
-    return i >= 0 ? snap->value(i) : oi::Value{};
+    const oi::Value* v = client_->settings()->value(path);
+    return v ? *v : oi::Value{};
   }
   [[nodiscard]] double number(const std::string& path) {
     const oi::Value v = value_of(path);
@@ -1630,8 +1642,8 @@ class App {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##filter", "Search settings…", settings_filter_, sizeof settings_filter_);
     ImGui::Spacing();
-    const auto descs = tracker_.settings().descriptors();
-    const auto snap = tracker_.settings().snapshot();
+    const auto descs = client_->settings()->descriptors();
+    const auto snap = client_->settings()->snapshot();
     std::string filter = settings_filter_;
     for (char& c : filter) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
@@ -1735,19 +1747,9 @@ class App {
     return engaged;
   }
 
-  [[nodiscard]] oi::Value reset_value(const oi::ParamDesc& d) const {
-    const oi::Json p = tracker_.profile_value(d.path);
-    if (p.is_null()) return d.default_value;
-    if (p.is_boolean()) return p.get<bool>();
-    if (p.is_number_integer() && d.type == oi::ParamType::Int) return p.get<std::int64_t>();
-    if (p.is_number()) return d.type == oi::ParamType::Int ? oi::Value{static_cast<std::int64_t>(p.get<double>())}
-                                                           : oi::Value{p.get<double>()};
-    if (p.is_string()) return p.get<std::string>();
-    return d.default_value;
-  }
+  [[nodiscard]] oi::Value reset_value(const oi::ParamDesc& d) const { return client_->settings()->reset_value(d.path); }
 
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
-    auto& settings = tracker_.settings();
     ImGui::PushID(d.path.c_str());
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width());
     ImGui::BeginDisabled(locked);
@@ -1809,9 +1811,9 @@ class App {
       }
     }
     // Interactive edits (spec 13.4): values apply live, only start and end are logged.
-    if (ImGui::IsItemActivated()) settings.begin_edit(d.path);
+    if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
     if (changed) set_setting(d.path, nv);
-    if (ImGui::IsItemDeactivated()) settings.end_edit(d.path);
+    if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
     const bool engaged = ImGui::IsItemHovered() || ImGui::IsItemActive();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
@@ -1820,13 +1822,13 @@ class App {
     if (ImGui::BeginPopupContextItem("reset")) {
       ImGui::BeginDisabled(!modified || locked);
       const std::string item = "Reset to " + value_text(reset);
-      if (ImGui::MenuItem(item.c_str())) set_setting(d.path, reset);
+      if (ImGui::MenuItem(item.c_str())) reset_setting(d.path);
       ImGui::EndDisabled();
       ImGui::EndPopup();
     }
     // A small reset button at the end of the row, when the value differs.
     const std::string help = "Reset to " + value_text(reset) + (d.units.empty() ? "" : " " + d.units);
-    if (ui::reset_button("##reset", modified && !locked, help.c_str())) set_setting(d.path, reset);
+    if (ui::reset_button("##reset", modified && !locked, help.c_str())) reset_setting(d.path);
     ImGui::PopID();
     return engaged;
   }
@@ -2029,13 +2031,13 @@ class App {
                   screen.half_h_deg, screen.half_v_deg);
     }
     {
-      const auto descs = tracker_.settings().descriptors();
-      const auto snap = tracker_.settings().snapshot();
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
       if (ImGui::BeginTable("##display", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
         for (const char* path : {"calibration.display.monitor", "calibration.display.distance", "calibration.display.width"}) {
-          const int i = tracker_.settings().index_of(path);
+          const int i = client_->settings()->index_of(path);
           if (i >= 0) draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), humanize(std::string(path).substr(20)));
         }
         ImGui::EndTable();
@@ -2407,15 +2409,15 @@ class App {
       ImGui::Spacing();
 
       // Subject parameters for this eye (UI-SPEC 5.3).
-      const auto descs = tracker_.settings().descriptors();
-      const auto snap = tracker_.settings().snapshot();
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
       if (ImGui::BeginTable("##subject", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.38f);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.62f);
         for (const auto& path : tracker_.adjust_parameters()) {
           if (!in_use(path)) continue;
           // Per-eye settings: this eye's value. Others (added by a profile): shared by both eyes.
-          int idx = tracker_.settings().index_of(path + eye_suffix(eye));
+          int idx = client_->settings()->index_of(path + eye_suffix(eye));
           const bool shared = idx < 0;
           if (shared) continue;  // shown once, below both eyes
           if (idx < 0 || idx >= snap->size()) continue;
@@ -2441,12 +2443,12 @@ class App {
     }
     // Subject parameters that aren't per eye (a webcam's face settings): once, below both eyes.
     {
-      const auto descs = tracker_.settings().descriptors();
-      const auto snap = tracker_.settings().snapshot();
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
       std::vector<int> shared;
       for (const auto& path : tracker_.adjust_parameters()) {
-        if (!in_use(path) || tracker_.settings().index_of(path + ".left") >= 0) continue;
-        const int idx = tracker_.settings().index_of(path);
+        if (!in_use(path) || client_->settings()->index_of(path + ".left") >= 0) continue;
+        const int idx = client_->settings()->index_of(path);
         if (idx >= 0 && idx < snap->size()) shared.push_back(idx);
       }
       if (!shared.empty()) {
@@ -3389,8 +3391,8 @@ class App {
                   "placed in degrees. A stimulus program can show the targets itself: they're in calibration.status "
                   "and the events. Also in the Calibrate tab.");
       ImGui::PopTextWrapPos();
-      const auto descs = tracker_.settings().descriptors();
-      const auto snap = tracker_.settings().snapshot();
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
       if (ImGui::BeginTable("##display", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.42f);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
@@ -3531,8 +3533,8 @@ class App {
       if (std::string(sk.id) == "recording" || std::string(sk.id) == "video") {
         // Its own settings: the camera videos' switch and compression, or the rest of recording's.
         const bool video = std::string(sk.id) == "video";
-        const auto descs = tracker_.settings().descriptors();
-        const auto snap = tracker_.settings().snapshot();
+        const auto descs = client_->settings()->descriptors();
+        const auto snap = client_->settings()->snapshot();
         ImGui::Spacing();
         if (ImGui::BeginTable("##sinksettings", 2, ImGuiTableFlags_SizingStretchProp)) {
           ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
@@ -3798,8 +3800,8 @@ class App {
       }
       return false;
     };
-    const auto descs = tracker_.settings().descriptors();
-    const auto snap = tracker_.settings().snapshot();
+    const auto descs = client_->settings()->descriptors();
+    const auto snap = client_->settings()->snapshot();
     std::vector<std::string> per_eye;
     bool any = false;
     for (const auto& st : (*entry)["settings"]) {
@@ -3810,7 +3812,7 @@ class App {
         per_eye.push_back(humanize(path.substr(path.rfind('.') + 1)));
         continue;
       }
-      const int idx = tracker_.settings().index_of(path);
+      const int idx = client_->settings()->index_of(path);
       if (idx < 0 || idx >= snap->size()) continue;
       if (!any) {
         ImGui::Spacing();
@@ -4389,7 +4391,7 @@ class App {
     int n = 0;
     for (const auto& path : tracker_.adjust_parameters()) {
       const std::string src = path + eye_suffix(from);
-      if (tracker_.settings().index_of(src) < 0) continue;
+      if (client_->settings()->index_of(src) < 0) continue;
       set_setting(path + eye_suffix(to), value_of(src));
       ++n;
     }
@@ -4399,17 +4401,17 @@ class App {
   /// The setting --preview names, on an eye: a setting's path, or the first subject setting in use
   /// whose preview is that shorthand.
   ShownPreview forced_preview(oi::Eye eye) {
-    const auto& settings = tracker_.settings();
-    if (settings.index_of(forced_preview_ + eye_suffix(eye)) >= 0) return {oi::index(eye), forced_preview_ + eye_suffix(eye)};
+    const auto settings = client_->settings();
+    if (settings->index_of(forced_preview_ + eye_suffix(eye)) >= 0) return {oi::index(eye), forced_preview_ + eye_suffix(eye)};
     oi::Preview wanted;
     try {
       wanted = oi::Preview(forced_preview_);
     } catch (const std::invalid_argument&) {
       return {};
     }
-    const auto snap = settings.snapshot();
+    const auto snap = settings->snapshot();
     for (const auto& base : tracker_.adjust_parameters()) {
-      const int idx = settings.index_of(base + eye_suffix(eye));
+      const int idx = settings->index_of(base + eye_suffix(eye));
       if (!in_use(base) || idx < 0 || idx >= snap->size()) continue;
       if (snap->desc(idx).preview == wanted.resolved(base)) return {oi::index(eye), base + eye_suffix(eye)};
     }
@@ -4421,9 +4423,9 @@ class App {
   /// two circles of a range.
   void draw_preview(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye,
                     const oi::SampleRef& sample) {
-    const auto& settings = tracker_.settings();
-    const auto snap = settings.snapshot();
-    const int idx = settings.index_of(preview_.path);
+    const auto settings = client_->settings();
+    const auto snap = settings->snapshot();
+    const int idx = settings->index_of(preview_.path);
     if (idx < 0 || idx >= snap->size()) return;
     const oi::ParamDesc& d = snap->desc(idx);
     const oi::Preview& pv = d.preview;
@@ -4433,7 +4435,7 @@ class App {
     auto value = [&](const std::string& setting) {
       if (setting.empty()) return number(d.path);
       const std::string mine = setting + eye_suffix(eye);
-      return number(settings.index_of(mine) >= 0 ? mine : setting);
+      return number(settings->index_of(mine) >= 0 ? mine : setting);
     };
     const ImU32 color = IM_COL32((pv.color >> 24) & 0xFF, (pv.color >> 16) & 0xFF, (pv.color >> 8) & 0xFF, pv.color & 0xFF);
     if (pv.kind == Kind::Tint) {
@@ -4494,7 +4496,7 @@ class App {
   /// source.<name>.camera<N>.roi.x|y|width|height, .exposure, .gain.
   std::string camera_prefix(int camera) {
     const std::string p = "source." + stats_.source + ".camera" + std::to_string(camera) + ".";
-    return tracker_.settings().index_of(p + "roi.x") >= 0 || tracker_.settings().index_of(p + "exposure") >= 0 ? p : std::string();
+    return client_->settings()->index_of(p + "roi.x") >= 0 || client_->settings()->index_of(p + "exposure") >= 0 ? p : std::string();
   }
 
   void draw_cameras_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
@@ -4518,7 +4520,7 @@ class App {
       const int sensor_h = c < cams.size() && cams[c].height > 0 ? cams[c].height : roi.y + roi.height;
       const oi::Rect sensor{0, 0, sensor_w, sensor_h};
       const std::string prefix = camera_prefix(static_cast<int>(c));
-      const bool has_roi = !prefix.empty() && tracker_.settings().index_of(prefix + "roi.x") >= 0;
+      const bool has_roi = !prefix.empty() && client_->settings()->index_of(prefix + "roi.x") >= 0;
       if (c > 0) ImGui::SameLine(0, gap);
       ImGui::BeginGroup();
       ImGui::PushID(static_cast<int>(c));
@@ -4637,13 +4639,13 @@ class App {
                          sensor_h, c < cams.size() ? cams[c].frame_rate : 0.0);
       if (has_roi) draw_roi_controls(static_cast<int>(c), prefix + "roi.", roi, sensor, cell_w);
       if (!prefix.empty()) {
-        const auto descs = tracker_.settings().descriptors();
-        const auto snap = tracker_.settings().snapshot();
+        const auto descs = client_->settings()->descriptors();
+        const auto snap = client_->settings()->snapshot();
         if (ImGui::BeginTable("##camctl", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(cell_w, 0))) {
           ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.3f);
           ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.7f);
           for (const char* key : {"exposure", "gain"}) {
-            const int i = tracker_.settings().index_of(prefix + key);
+            const int i = client_->settings()->index_of(prefix + key);
             if (i >= 0 && i < snap->size()) draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), humanize(key));
           }
           ImGui::EndTable();
@@ -4655,7 +4657,7 @@ class App {
       ImGui::EndGroup();
     }
     if (drag_.eye >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-      for (const char* part : {"x", "y", "width", "height"}) tracker_.settings().end_edit(drag_.prefix + part);
+      for (const char* part : {"x", "y", "width", "height"}) client_->end_edit(drag_.prefix + part);
       drag_ = {};
     }
     ImGui::Spacing();
@@ -4760,7 +4762,7 @@ class App {
   }
 
   void begin_drag_edit() {
-    for (const char* part : {"x", "y", "width", "height"}) tracker_.settings().begin_edit(drag_.prefix + part);
+    for (const char* part : {"x", "y", "width", "height"}) client_->begin_edit(drag_.prefix + part);
   }
 
   /// Writes each eye's current region into its settings, so dragging starts from what's shown

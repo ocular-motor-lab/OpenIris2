@@ -15,7 +15,14 @@ void CommandRegistry::add(CommandDesc desc) {
   }
 }
 
-Json CommandRegistry::invoke(const std::string& name, const Json& params) {
+namespace {
+thread_local const Caller* t_caller = nullptr;  // set while a command runs on this thread
+const Caller kNoCaller{};
+}  // namespace
+
+const Caller& CommandRegistry::caller() { return t_caller ? *t_caller : kNoCaller; }
+
+Json CommandRegistry::invoke(const std::string& name, const Json& params, const Caller& caller) {
   CommandDesc command;
   Logger logger;
   {
@@ -34,6 +41,12 @@ Json CommandRegistry::invoke(const std::string& name, const Json& params) {
   // Queries asked without parameters change nothing: not logged (an interface asks every frame).
   const bool just_asking = command.query && (params.is_null() || params.empty());
   if (logger && !just_asking) logger(name, params);
+  // The caller, for the command (restored after: a command may run another).
+  struct Scope {
+    const Caller* saved;
+    explicit Scope(const Caller* c) : saved(t_caller) { t_caller = c; }
+    ~Scope() { t_caller = saved; }
+  } scope(&caller);
   try {
     return command.run(params);
   } catch (const CommandError& e) {

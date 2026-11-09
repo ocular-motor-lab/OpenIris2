@@ -524,3 +524,55 @@ TEST_CASE("remote: garbage, broken JSON, huge lines and connection storms don't 
   t.stop();
   REQUIRE(t.state() == State::Idle);
 }
+
+TEST_CASE("remote: an interface says so; its setting changes are the interface's, and subscribers hear them") {
+  Tracker t;
+  declare_remote_settings(t.settings());
+  RemoteServer server(t, any_port());
+  const std::string path = "pipeline.pupil.threshold.left";
+  int ui_id = 0;
+  {
+    Client ui(server.port());
+    Client watcher(server.port());
+    const Json hello = ui.call("remote.hello", {{"client", "test"}, {"role", "interface"}})["result"];
+    CHECK(hello["protocol"] == 1);
+    CHECK(hello["role"] == "interface");
+    CHECK(hello["now"].is_number());
+    CHECK(hello.contains("openiris"));
+    ui_id = hello["client"].get<int>();
+    CHECK(ui_id > 0);
+    CHECK(watcher.call("remote.hello")["result"]["role"] == "program");
+    REQUIRE(watcher.call("remote.subscribe", {{"settings", true}})["result"]["settings"] == true);
+
+    // The interface's change: logged as the interface's (not while recording), heard by the watcher.
+    ui.call("settings.set", {{"path", path}, {"value", 66.0}});
+    auto n = next_of(watcher, "settings", 3.0 * time_scale());
+    REQUIRE(n);
+    CHECK((*n)["params"]["origin"] == "interface");
+    CHECK((*n)["params"]["client"] == ui_id);
+    CHECK((*n)["params"]["values"][path] == 66.0);
+    CHECK((*n)["params"]["version"].get<std::uint64_t>() == t.settings().snapshot()->version());
+    CHECK((*n)["params"]["schema"].get<std::uint64_t>() == t.settings().snapshot()->schema());
+
+    // A program's change is a remote one.
+    watcher.call("settings.set", {{"path", path}, {"value", 67.0}});
+    n = next_of(watcher, "settings", 3.0 * time_scale());
+    REQUIRE(n);
+    CHECK((*n)["params"]["origin"] == "remote");
+
+    // Changes close together go out as one.
+    t.settings().set(path, 68.0);
+    t.settings().set("pipeline.pupil.threshold.right", 69.0);
+    n = next_of(watcher, "settings", 3.0 * time_scale());
+    REQUIRE(n);
+    CHECK((*n)["params"]["values"].size() == 2);
+    CHECK((*n)["params"]["origin"] == "code");
+
+    // An interface that goes away mid-drag: its edit is ended for it.
+    ui.call("settings.begin_edit", {{"path", path}});
+    CHECK(t.settings().editing() == std::vector<std::string>{path});
+  }
+  const double end = now() + 3.0 * time_scale();
+  while (!t.settings().editing().empty() && now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  CHECK(t.settings().editing().empty());
+}
