@@ -1,0 +1,9 @@
+{
+  "id": "face",
+  "name": "Face",
+  "kind": "region",
+  "status": "draft",
+  "user": "Where the face is in the frame, and how sure the face stage is.",
+  "developer": "Detection score (0 to 1) and the face's outline in the camera image, from a face stage. Shown on the Cameras view; not recorded yet.",
+  "fields": []
+}

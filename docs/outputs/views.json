@@ -1,0 +1,9 @@
+{
+  "id": "views",
+  "name": "Eye regions",
+  "kind": "region",
+  "status": "proposed",
+  "user": "Where each eye is in a whole frame.",
+  "developer": "Per eye: four corners in the camera image (PLUGINS-SPEC 4.1), from a face stage. The core cuts each eye's image out along them.",
+  "fields": []
+}

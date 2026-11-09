@@ -54,6 +54,12 @@ the types below differ only in what they typically take and give.
 | **Calibration** | measures, over a calibration period | **models** (calibration, eye model), and from them calibrated measures (gaze) |
 | **Auxiliary sensor** | its own device | timestamped streams (head orientation, triggers) **[open]** |
 
+**As implemented:** a source's outputs follow from its cameras and what each sees
+(`cameras.N.sees`): an eye camera gives `image`, a face camera `frame/face` (likewise
+`frame/scene`, `frame/retina`), every camera `samples`; the command `source.describe` returns them.
+A face stage gives `views` and, through the core, each eye's `image`. Their definitions are in
+[docs/outputs/](../outputs/README.md).
+
 All plugins are compiled into the application and register themselves with one line
 ([SPEC 12.4](SPEC.md#124-building-and-loading)).
 

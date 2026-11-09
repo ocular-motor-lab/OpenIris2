@@ -1,0 +1,9 @@
+{
+  "id": "frame/scene",
+  "name": "Whole frame (scene)",
+  "kind": "image",
+  "status": "proposed",
+  "user": "The whole image of a camera that films the scene in front of the subject.",
+  "developer": "Produced when cameras.N.sees is \"scene\". Recorded; no built-in stage reads it yet.",
+  "fields": []
+}

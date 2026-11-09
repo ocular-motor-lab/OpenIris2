@@ -1,0 +1,9 @@
+{
+  "id": "samples",
+  "name": "Timestamps",
+  "kind": "timing",
+  "status": "proposed",
+  "user": "When each frame was taken, and its number.",
+  "developer": "Per camera: hardware time stamp (s) and frame number, from the source (SPEC 9.3). Analysis plugins read them with the samples.",
+  "fields": []
+}

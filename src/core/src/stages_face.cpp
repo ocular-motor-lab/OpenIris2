@@ -706,11 +706,12 @@ void register_face_stages() {
        "face is lost; otherwise the mesh looks where the face was in the previous frame. Head pose from six landmarks "
        "and the camera's field of view. Each eye's region is four corners (PLUGINS-SPEC 4.1): a square level with "
        "the eye's corners, 2.3 eye widths wide, smoothed with a One Euro filter.",
-       {{"frame", true, "The whole frame of the camera that sees the face."}},
+       {{"frame/face", true, "The whole frame of the camera that sees the face."}},
        {{"views", "Each eye's region, as four corners in the camera image."},
+        {"image", "Each eye's image, cut out of the frame along its region (by the core)."},
         {"oi/head/orientation", "Yaw, pitch, roll."},
         {"oi/head/position", "From the face's size and the field of view."},
-        {"face", "Detection score and outline (not yet a defined output)."}}});
+        {"face", "Detection score and outline."}}});
   PluginContracts::instance().add(
       "iris.mediapipe",
       {"Iris and eyelids (MediaPipe)",

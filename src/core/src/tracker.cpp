@@ -319,6 +319,37 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
 
 std::string Tracker::default_camera_view(int camera) const { return camera_view_of(*source_, camera); }
 
+Json Tracker::source_contract() const {
+  std::shared_lock lock(source_mutex_);
+  Json out = {{"id", source_ ? source_->name() : std::string()}, {"outputs", Json::array()}, {"cameras", Json::array()}};
+  if (!source_) return out;
+  const auto snap = settings_.snapshot();
+  const auto cams = source_->cameras();
+  auto add = [&](const std::string& id, const std::string& note) {
+    for (auto& o : out["outputs"]) {
+      if (o["id"] == id) {
+        o["note"] = o["note"].get<std::string>() + "; " + note;
+        return;
+      }
+    }
+    out["outputs"].push_back({{"id", id}, {"note", note}});
+  };
+  for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
+    std::string view = camera_view_of(*source_, c);
+    const int i = settings_.index_of("cameras." + std::to_string(c) + ".sees");
+    if (i >= 0) {
+      if (const auto* v = std::get_if<std::string>(&snap->value(i))) view = *v;
+    }
+    const std::string& name = cams[static_cast<std::size_t>(c)].name;
+    out["cameras"].push_back({{"name", name}, {"sees", view}});
+    if (view == "nothing") continue;
+    if (view.find("eye") != std::string::npos) add("image", name + ": " + view);
+    else add("frame/" + view, name);
+  }
+  if (!cams.empty()) add("samples", "Each frame's time stamp and number");
+  return out;
+}
+
 std::string camera_view_of(const FrameSource& source, int camera) {
   const auto cams0 = source.cameras();
   if (camera < static_cast<int>(cams0.size()) && cams0[static_cast<std::size_t>(camera)].role == FrameRole::Face) return "face";
@@ -1956,6 +1987,9 @@ void Tracker::register_commands() {
                    set_source_spec(spec);
                    return Json{{"source", "samples"}};
                  }});
+  commands_.add({"source.describe",
+                 "What the source produces, from its cameras and what each sees: {\"id\", \"outputs\", \"cameras\"}.",
+                 StateSet::all(), [this](const Json&) { return source_contract(); }});
   commands_.add({"source.webcam",
                  "Use a webcam. Which camera and its size are the settings source.webcam.camera, width, height "
                  "and fps; {\"index\", \"width\", \"height\", \"fps\"} (optional) set them too.",

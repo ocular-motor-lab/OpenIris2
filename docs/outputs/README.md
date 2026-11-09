@@ -34,6 +34,22 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/gaze/direction`](oi/gaze/direction.json) | Gaze direction | direction (unit vector) *(draft)* |
 | [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm and px *(draft)* |
 
+## What sources and the core hand on
+
+Not measures: the images and timing every plugin works from. A source produces them according
+to what each camera sees (`cameras.N.sees`); the core makes eye images from eye regions and
+shows calibration targets. The diagram in Settings · Data pipeline draws them like any output.
+
+| ID | Name | Produced by |
+|---|---|---|
+| [`image`](image.json) | Eye image | a camera that sees an eye; or the core, from eye regions |
+| [`frame/face`](frame/face.json) | Whole frame (face) | a camera that sees the face |
+| [`frame/scene`](frame/scene.json), [`frame/retina`](frame/retina.json) | Whole frame | a camera that sees the scene, the retina |
+| [`samples`](samples.json) | Timestamps | every camera |
+| [`views`](views.json) | Eye regions | a face stage |
+| [`face`](face.json) | Face | a face stage *(draft)* |
+| [`targets`](targets.json) | Target positions | the core, during a calibration procedure |
+
 ## File format
 
 ```json
@@ -54,7 +70,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 |---|---|
 | `id` | Unique and stable: `library/family/facet`. Changing the fields means a new ID. |
 | `name` | Display name, for people; can be reworded freely. |
-| `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 8.2). Images will have their own kind. |
+| `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 8.2), `image`, `region`, `timing`, `stimulus` (what sources and the core hand on; no fields yet). |
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |
 | `user` | What it is, in plain words, for users. |
 | `developer` | The exact definition, conventions and references, for plugin authors. |

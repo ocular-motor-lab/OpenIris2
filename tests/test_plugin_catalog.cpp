@@ -38,6 +38,43 @@ TEST_CASE("the core outputs plugins name are defined in docs/outputs/") {
   }
 }
 
+TEST_CASE("everything plugins read and produce is defined, events aside") {
+  Tracker t;
+  const fs::path outputs = fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs";
+  auto check = [&](const std::string& who, const Json& ports) {
+    for (const auto& port : ports) {
+      const std::string id = port["id"];
+      if (id.rfind("event/", 0) == 0) continue;
+      INFO(who << " " << id);
+      CHECK(fs::exists(outputs / (id + ".json")));
+    }
+  };
+  for (const auto& p : describe_plugins()) {
+    check(p["id"], p["inputs"]);
+    check(p["id"], p["outputs"]);
+    for (const auto& proc : p.value("procedures", Json::array())) {
+      check(p["id"], proc["inputs"]);
+      check(p["id"], proc["outputs"]);
+    }
+  }
+}
+
+TEST_CASE("a source describes what it produces, from what each camera sees") {
+  Tracker t;  // synthetic eyes: two cameras, one eye each
+  Json c = t.commands().invoke("source.describe");
+  REQUIRE(c["cameras"].size() == 2);
+  std::vector<std::string> ids;
+  for (const auto& o : c["outputs"]) ids.push_back(o["id"]);
+  CHECK(ids == std::vector<std::string>{"image", "samples"});
+  // A camera set to see the face gives its whole frame; one that sees nothing gives nothing.
+  t.commands().invoke("settings.set", {{"path", "cameras.0.sees"}, {"value", "face"}});
+  t.commands().invoke("settings.set", {{"path", "cameras.1.sees"}, {"value", "nothing"}});
+  c = t.source_contract();
+  ids.clear();
+  for (const auto& o : c["outputs"]) ids.push_back(o["id"]);
+  CHECK(ids == std::vector<std::string>{"frame/face", "samples"});
+}
+
 TEST_CASE("plugins list their settings, per-eye ones once") {
   Tracker t;
   const auto pupil = describe_plugins("pupil.centroid");

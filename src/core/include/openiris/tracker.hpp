@@ -153,6 +153,12 @@ class Tracker {
   Json center_roi(int camera);
   /// What a camera sees when the settings don't say otherwise: as the source maps the eyes.
   [[nodiscard]] std::string default_camera_view(int camera) const;
+  /// What the source produces, like a plugin's contract (PLUGINS-SPEC 2): from its cameras and
+  /// what each sees (cameras.N.sees). A camera that sees an eye gives "image" (the eye's image); one
+  /// that sees the face, the scene or anything else gives "frame/<view>" (the whole frame); every
+  /// camera gives "samples" (time stamps). {"id", "outputs": [{"id", "note"}], "cameras": [{"name",
+  /// "sees"}]}. Also the command source.describe.
+  [[nodiscard]] Json source_contract() const;
   /// Which stage fills each slot, e.g. {"pupil": "pupil.centroid"}.
   [[nodiscard]] Json pipeline_config() const;
   /// Puts a stage in a pipeline slot, or empties the slot (empty stage name). Only while idle.

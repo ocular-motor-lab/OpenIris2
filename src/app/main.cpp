@@ -256,16 +256,20 @@ struct PanelKind {
   const char* title;
   const char* units;
   const char* help;
+  const char* output;  // what it plots (an output ID): the Monitor sink takes it
 };
 const PanelKind kPanels[] = {
-    {"horizontal", "Horizontal", "px", "Horizontal pupil position, in image pixels (degrees once calibrated)."},
-    {"vertical", "Vertical", "px", "Vertical pupil position, in image pixels (degrees once calibrated)."},
-    {"size", "Pupil size", "px", "Pupil diameter."},
-    {"velocity", "Velocity", "px/s", "Eye speed, from the pupil position."},
-    {"gaze_h", "Gaze horizontal", "deg", "Where the eyes look, horizontally (+ to the subject's right), from the gaze calibration."},
-    {"gaze_v", "Gaze vertical", "deg", "Where the eyes look, vertically (+ up), from the gaze calibration."},
-    {"head", "Head", "deg", "Head rotation, from a camera that sees the face: yaw (+ toward the subject's right), pitch "
-                            "(chin up), roll (right ear down)."},
+    {"horizontal", "Horizontal", "px", "Horizontal pupil position, in image pixels (degrees once calibrated).", "oi/pupil/center"},
+    {"vertical", "Vertical", "px", "Vertical pupil position, in image pixels (degrees once calibrated).", "oi/pupil/center"},
+    {"size", "Pupil size", "px", "Pupil diameter.", "oi/pupil/size"},
+    {"velocity", "Velocity", "px/s", "Eye speed, from the pupil position.", "oi/pupil/center"},
+    {"gaze_h", "Gaze horizontal", "deg", "Where the eyes look, horizontally (+ to the subject's right), from the gaze calibration.",
+     "oi/gaze/angles"},
+    {"gaze_v", "Gaze vertical", "deg", "Where the eyes look, vertically (+ up), from the gaze calibration.", "oi/gaze/angles"},
+    {"head", "Head", "deg",
+     "Head rotation, from a camera that sees the face: yaw (+ toward the subject's right), pitch (chin up), roll (right "
+     "ear down).",
+     "oi/head/orientation"},
 };
 const PanelKind* panel_kind(const std::string& id) {
   for (const auto& p : kPanels) {
@@ -2519,9 +2523,9 @@ class App {
   // from which plugins are in use: nobody draws them by hand.
 
   /// What the core hands to plugins itself: no plugin has to produce it.
-  static bool core_input(const std::string& id) {
-    return id == "frame" || id == "image" || id == "samples" || id == "targets";  // targets: from the Calibrate tab
-  }
+  /// What the core itself produces, outside any box: the targets it shows while a calibration
+  /// procedure runs (Calibrate tab). Everything else comes from the source's or a plugin's contract.
+  static bool core_produced(const std::string& id) { return id == "targets"; }
 
   /// What a recording keeps today (recording.cpp's columns, and events in the events file), until
   /// a profile's `record` list chooses (PLUGINS-SPEC 3.8). Models are always kept.
@@ -2592,22 +2596,22 @@ class App {
     };
     return s;
   }
-  bool sink_takes(const std::string& sink, const std::string& id) {
+  /// Whether a sink takes an output. `from_source`: the source's output (camera videos record the
+  /// cameras' frames, not eye images a step cuts out of them).
+  bool sink_takes(const std::string& sink, const std::string& id, bool from_source = false) {
     if (sink == "recording") return recorded(id) && id.rfind("event/", 0) != 0;
     if (sink == "events") return id.rfind("event/", 0) == 0;
     if (sink == "video") {
       const oi::Value v = value_of("recording.raw_video");
       const auto* on = std::get_if<bool>(&v);
-      return on && *on && (id == "frame" || id == "image");
+      return on && *on && from_source && (id.rfind("frame/", 0) == 0 || id == "image");
     }
     if (sink == "remote") return (id.rfind("oi/", 0) == 0 && !is_model(id)) || id.rfind("event/", 0) == 0 || id == "views";
     if (sink == "monitor") {
       const auto panels = tracker_.monitor_panels();
       for (const auto& p : panels) {
-        if ((p == "horizontal" || p == "vertical" || p == "velocity") && id == "oi/pupil/center") return true;
-        if (p == "size" && id == "oi/pupil/size") return true;
-        if (p == "head" && id == "oi/head/orientation") return true;
-        if ((p == "gaze_h" || p == "gaze_v") && id == "oi/gaze/angles") return true;
+        const PanelKind* k = panel_kind(p);
+        if (k && id == k->output) return true;
       }
       // Saccades and blinks are shaded on every panel.
       return !panels.empty() && (id.rfind("event/saccade", 0) == 0 || id.rfind("event/blink", 0) == 0);
@@ -2620,14 +2624,8 @@ class App {
 
   /// A name people read for an output ID.
   std::string output_name(const std::string& id) {
-    if (id == "frame") return "Whole frame";
-    if (id == "image") return "Eye image";
-    if (id == "samples") return "Timestamps";
-    if (id == "views") return "Eye regions";
-    if (id == "targets") return "Target positions";
-    if (id == "oi/head/relative") return "Head, relative";
-    if (id == "oi/model/torsion_reference") return "Torsion reference";
     if (const oi::Json* d = output_definition(id)) return d->value("name", id);
+    if (id.rfind("frame/", 0) == 0) return "Whole frame (" + id.substr(6) + ")";  // a view a plugin added
     if (is_model(id)) return humanize(id.substr(9)) + " model";
     if (id.rfind("event/", 0) == 0) return humanize(id.substr(6));
     return humanize(id);
@@ -2749,7 +2747,6 @@ class App {
     for (const auto& o : from.outputs) out = out || o.id == id;
     for (const auto& i : to.inputs) in = in || i.id == id;
     if (!out || !in) return false;
-    if (from.kind == FlowKind::Camera) return core_input(id);
     return true;
   }
   /// A line that carries the last value rather than this frame's: models, and outputs of steps
@@ -2783,15 +2780,9 @@ class App {
       if (a.is_string()) nodes.push_back(flow_node(a.get<std::string>(), FlowKind::Analysis, 100));
     }
     if (mock_calibration_) add_placeholders(nodes);
-    // The cameras produce what the plugins read of them.
-    for (const char* id : {"frame", "image", "samples"}) {
-      bool read = false;
-      for (const auto& n : nodes) {
-        for (const auto& i : n.inputs) read = read || i.id == id;
-      }
-      if (read) nodes[0].outputs.push_back({id, true});
-    }
-    if (nodes[0].outputs.empty()) nodes[0].outputs.push_back({"image", true});
+    // The source's outputs: its contract, from its cameras and what each sees.
+    const oi::Json source = tracker_.source_contract();
+    for (const auto& o : source["outputs"]) nodes[0].outputs.push_back({o.value("id", ""), true});
 
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
     // later) don't count; a model from a procedure does, so the procedure sits before the plugin
@@ -2821,10 +2812,9 @@ class App {
   /// Whether something produces `id` for a box that runs at `order` in `lane`: a step before it,
   /// any step for a procedure (it collects what's tracked), any plugin for a model.
   static bool produced_before(const std::vector<FlowNode>& nodes, const std::string& id, int order, int lane = 0) {
-    if (core_input(id)) return true;
+    if (core_produced(id)) return true;
     for (const auto& n : nodes) {
-      if (n.kind == FlowKind::Camera) continue;
-      if (!(n.order < order || lane == 1 || is_model(id))) continue;
+      if (!(n.kind == FlowKind::Camera || n.order < order || lane == 1 || is_model(id))) continue;
       for (const auto& o : n.outputs) {
         if (o.id == id) return true;
       }
@@ -2924,7 +2914,7 @@ class App {
         SinkBox b{&sk, {}, {}, {}};
         for (const auto& n : nodes) {
           for (const auto& o : n.outputs) {
-            if (sink_takes(sk.id, o.id) && std::find(b.takes.begin(), b.takes.end(), o.id) == b.takes.end()) {
+            if (sink_takes(sk.id, o.id, n.kind == FlowKind::Camera) && std::find(b.takes.begin(), b.takes.end(), o.id) == b.takes.end()) {
               b.takes.push_back(o.id);
             }
           }
@@ -3070,7 +3060,7 @@ class App {
         float dx = at.x - 9 - w - 7;
         for (auto it = sinks().rbegin(); it != sinks().rend(); ++it) {
           const bool rec = std::string(it->id) == "recording";
-          const bool takes = sink_takes(it->id, id);
+          const bool takes = sink_takes(it->id, id, n.kind == FlowKind::Camera);
           const bool can = rec && recordable(id);
           if (!takes && !can) continue;
           used = used || takes;
@@ -3410,7 +3400,7 @@ class App {
       for (const auto& n : nodes) {
         for (const auto& o : n.outputs) {
           const std::string name = output_name(o.id);
-          if (sink_takes(sk.id, o.id) && takes.find(name) == std::string::npos) takes += (takes.empty() ? "" : ", ") + name;
+          if (sink_takes(sk.id, o.id, n.kind == FlowKind::Camera) && takes.find(name) == std::string::npos) takes += (takes.empty() ? "" : ", ") + name;
         }
       }
       if (std::string(sk.id) != "recording") ui::caption("Takes: %s.", takes.empty() ? "nothing yet" : takes.c_str());
