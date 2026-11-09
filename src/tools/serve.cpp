@@ -9,6 +9,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -48,9 +49,19 @@ int main(int argc, char** argv) {
     oi::LegacyConfig legacy_config;
     legacy_config.bind = config.bind;
     oi::LegacyServer legacy(tracker, legacy_config);
-    oi::ShmWriter shm(tracker);
-    std::printf("OpenIris 2 listening on %s:%u (JSON-RPC), OpenIris protocol on TCP %u and UDP %u, shared memory %s\n", config.bind.c_str(),
-                server.port(), legacy.tcp_port(), legacy.udp_port(), shm.name().c_str());
+    // Shared memory is one channel among several: without it (its name is held by another
+    // tracker) the others still work, as in the app.
+    std::unique_ptr<oi::ShmWriter> shm;
+    std::string shm_status;
+    try {
+      shm = std::make_unique<oi::ShmWriter>(tracker);
+      shm_status = "shared memory " + shm->name();
+    } catch (const std::exception& e) {
+      shm_status = std::string(e.what()) + ", running without it";
+      oi::log_warning("serve", e.what());
+    }
+    std::printf("OpenIris 2 listening on %s:%u (JSON-RPC), OpenIris protocol on TCP %u and UDP %u, %s\n", config.bind.c_str(),
+                server.port(), legacy.tcp_port(), legacy.udp_port(), shm_status.c_str());
     std::fflush(stdout);
     const double end = seconds > 0 ? oi::now() + seconds : 1e300;
     while (!g_stop && oi::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(50));

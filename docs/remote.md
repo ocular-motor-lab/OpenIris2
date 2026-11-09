@@ -115,6 +115,12 @@ and checks `write_count` again: if the writer started on that slot meanwhile, it
 fields depend on the plugins in use: when tracking starts with other ones, `generation` changes,
 and readers look their fields up again (the C header, Python and the LSL bridge do).
 
+On POSIX a tracker that crashed leaves the object behind; the next tracker replaces it with a new
+one. A reader still attached to the old object keeps reading it, but nothing new arrives: it
+attaches again, as after any restart. While another tracker is running with the same name, the
+second one runs without shared memory and says so (`openiris2-serve` when it starts, the app in
+its list of remote channels).
+
 ## OpenIris text protocol
 
 For existing OpenIris scripts, including OpenIris's MATLAB client, which was tested unchanged. One

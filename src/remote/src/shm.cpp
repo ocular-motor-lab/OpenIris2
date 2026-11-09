@@ -13,8 +13,12 @@
 #define NOMINMAX
 #include <windows.h>
 #else
+#include <cerrno>
+#include <climits>
+#include <csignal>
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -56,6 +60,52 @@ void load_values(const std::uint64_t* slot, double* values, std::size_t n) {
   }
 }
 
+#if !defined(_WIN32)
+/// The process writing to an existing object, if it's an OpenIris 2 channel whose writer is still
+/// running; 0 for anything else (left over by a writer that died, or not ours).
+std::uint64_t live_writer(const std::string& path) {
+  const int fd = shm_open(path.c_str(), O_RDONLY, 0);
+  if (fd < 0) return 0;
+  ShmHeader h{};
+  struct stat st {};
+  bool read = false;
+  if (fstat(fd, &st) == 0 && st.st_size >= static_cast<off_t>(sizeof h)) {
+    void* p = mmap(nullptr, sizeof h, PROT_READ, MAP_SHARED, fd, 0);
+    if (p != MAP_FAILED) {
+      std::memcpy(&h, p, sizeof h);
+      munmap(p, sizeof h);
+      read = true;
+    }
+  }
+  close(fd);
+  if (!read || std::memcmp(h.magic, kMagic, 8) != 0) return 0;
+  // 0 or a pid beyond pid_t would make kill() signal a process group.
+  if (h.writer_pid == 0 || h.writer_pid > static_cast<std::uint64_t>(INT_MAX)) return 0;
+  const bool alive = kill(static_cast<pid_t>(h.writer_pid), 0) == 0 || errno == EPERM;
+  return alive ? h.writer_pid : 0;
+}
+
+/// Creates the object, new. One with this name may be left over from a tracker that crashed (it
+/// never unlinked it): macOS can't resize an existing object, and reusing it would also hand
+/// readers a channel whose fields and ring change under them. So a leftover is unlinked and a new
+/// object created: readers still attached to the old one keep a valid mapping, frozen; readers
+/// that attach from now on get the new one, as after any restart. A channel whose writer is
+/// still running (another tracker, or another writer in this process) is left alone.
+int create_new(const std::string& path, const std::string& name) {
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    const int fd = shm_open(path.c_str(), O_CREAT | O_EXCL | O_RDWR, 0644);
+    if (fd >= 0) return fd;
+    if (errno != EEXIST || attempt > 0) break;
+    if (const std::uint64_t pid = live_writer(path)) {
+      throw std::runtime_error("shared memory " + name + ": in use by process " + std::to_string(pid) +
+                               " (another OpenIris 2?)");
+    }
+    shm_unlink(path.c_str());
+  }
+  throw std::runtime_error("shared memory " + name + ": can't create (" + std::strerror(errno) + ")");
+}
+#endif
+
 // A mapping of a named shared-memory object.
 class Mapping {
  public:
@@ -64,6 +114,12 @@ class Mapping {
     const std::string n = name;
     if (create) {
       handle_ = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(size), n.c_str());
+      // Windows removes a mapping with its last handle, so nothing is left over from a crash: one
+      // that exists belongs to a running writer. Sharing it would mix two trackers' samples.
+      if (handle_ && GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(handle_);
+        throw std::runtime_error("shared memory " + name + ": in use (another OpenIris 2?)");
+      }
     } else {
       handle_ = OpenFileMappingA(FILE_MAP_READ, FALSE, n.c_str());
     }
@@ -80,10 +136,11 @@ class Mapping {
     }
 #else
     name_ = "/" + name;
-    const int fd = create ? shm_open(name_.c_str(), O_CREAT | O_RDWR, 0644) : shm_open(name_.c_str(), O_RDONLY, 0);
-    if (fd < 0) throw std::runtime_error("shared memory " + name + ": can't " + (create ? "create" : "open"));
+    const int fd = create ? create_new(name_, name) : shm_open(name_.c_str(), O_RDONLY, 0);
+    if (fd < 0) throw std::runtime_error("shared memory " + name + ": can't open");
     if (create && ftruncate(fd, static_cast<off_t>(size)) != 0) {
       close(fd);
+      shm_unlink(name_.c_str());
       throw std::runtime_error("shared memory " + name + ": can't size");
     }
     if (!create) {
@@ -102,6 +159,7 @@ class Mapping {
     close(fd);
     if (data_ == MAP_FAILED) {
       data_ = nullptr;
+      if (create) shm_unlink(name_.c_str());
       throw std::runtime_error("shared memory " + name + ": can't map");
     }
     owner_ = create;
