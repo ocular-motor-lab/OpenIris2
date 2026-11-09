@@ -362,13 +362,33 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
       face[1] = sees == "face";
     }
   }
-  // Where in the image: the region set, else the source's, else half the image when the camera
-  // shows both eyes (it faces the subject: the subject's right eye is on the left), else all of it.
+  // What a camera sends: its hardware ROI (source.<name>.camera<N>.roi.*, UI-SPEC 5.2), kept
+  // within the sensor; the whole sensor without one. The ROI is the camera's, fixed for consistent
+  // videos and frame rate; the eye regions are where the eye steps look within it.
+  auto sends = [&](int c) {
+    const auto& cam = cams[static_cast<std::size_t>(c)];
+    const Rect sensor{0, 0, cam.width, cam.height};
+    const std::string p = "source." + source_->name() + ".camera" + std::to_string(c) + ".roi.";
+    const Rect roi{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
+    if (roi.width <= 0 || roi.height <= 0 || sensor.width <= 0 || sensor.height <= 0) return sensor;
+    const int w = std::min(roi.width, sensor.width), h = std::min(roi.height, sensor.height);
+    return Rect{std::clamp(roi.x, 0, sensor.width - w), std::clamp(roi.y, 0, sensor.height - h), w, h};
+  };
+  // Where in the image: the region set (within what the camera sends; one wholly outside it is
+  // ignored), else the source's, else half of what the camera sends when it shows both eyes (it
+  // faces the subject: the subject's right eye is on the left), else all of it.
   for (Eye e : kEyes) {
     auto& r = m[static_cast<std::size_t>(index(e))];
     if (r.camera < 0) continue;
     const std::string p = std::string("eyes.") + to_string(e) + ".";
-    const Rect set{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
+    Rect set{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
+    const Rect sent = sends(r.camera);
+    if (set.width > 0 && set.height > 0 && sent.width > 0 && sent.height > 0) {
+      const int x0 = std::max(set.x, sent.x), y0 = std::max(set.y, sent.y);
+      const int x1 = std::min(set.x + set.width, sent.x + sent.width);
+      const int y1 = std::min(set.y + set.height, sent.y + sent.height);
+      set = x1 > x0 && y1 > y0 ? Rect{x0, y0, x1 - x0, y1 - y0} : Rect{};
+    }
     const auto& src = from_source[static_cast<std::size_t>(index(e))];
     if (set.width > 0 && set.height > 0) {
       r.region = set;
@@ -379,9 +399,9 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
       // The source's region, when its layout matches (a recording's regions, for example).
       r.region = src.region;
     } else if (m[0].camera == m[1].camera) {
-      const int w = cams[static_cast<std::size_t>(r.camera)].width;
-      const int h = cams[static_cast<std::size_t>(r.camera)].height;
-      r.region = e == Eye::Left ? Rect{w / 2, 0, w - w / 2, h} : Rect{0, 0, w / 2, h};
+      const int half = sent.width / 2;
+      r.region = e == Eye::Left ? Rect{sent.x + half, sent.y, sent.width - half, sent.height}
+                                : Rect{sent.x, sent.y, half, sent.height};
     }
   }
   return m;

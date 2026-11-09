@@ -212,7 +212,13 @@ region of interest (ROI) is on the sensor; the rest of the sensor is dark. Used 
   eyes, scene, retina, nothing, or a view a plugin adds (setting `cameras.<N>.sees`; it starts as
   the source says). Which camera tracks which eye follows from it. Each eye's region is a
   rectangle drawn on its camera that you drag and resize; with no region set it's what the source
-  says, or half the image when one camera sees both eyes.
+  says, all the camera sends when it sees one eye, or half of what it sends when it sees both.
+- **The hardware ROI and the eye regions are different things,** the same with one camera per eye
+  or one for both. The ROI is the camera's: what the sensor sends, set once for consistent videos
+  and frame rate. An eye region is where the eye steps look within it: to separate the eyes in a
+  shared camera, or to leave out a shadow or an eyelash. Regions are drawn on the sensor, so they
+  stay where they were drawn when the ROI moves; the core cuts them to what the camera sends, and
+  ignores one wholly outside it (the automatic region is used instead).
 - **Camera settings:** the hardware ROI, exposure and gain, under each camera, with the frame size
   and the rate the camera reaches. The ROI is **not dragged**: what lies outside it can't be seen,
   so dragging it would be blind. Instead:
@@ -479,6 +485,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The hardware ROI isn't dragged (what's outside it is invisible): arrow buttons with a step, size sliders, Full sensor, and a generic **Center eye**. Each camera source decides how to find the eye; one that can uses a full-sensor frame. |
 | 2026-11-08 | Occasional procedures go in a **Tools** menu, each in its own window: the latency test now, camera calibration later. |
 | 2026-11-08 | With a calibration, Monitor shows calibrated data only; raw pixels only when there's no calibration. |
+| 2026-11-09 | The hardware ROI and the eye regions stay separate, for one camera per eye or one for both: the ROI is the camera's, fixed for consistent videos and frame rate; an eye region is where the eye steps look within it (separating the eyes, leaving out a shadow). Regions are drawn on the sensor and cut to what the camera sends; automatic ones are all of it, or its halves. |
 
 ## 11. Open questions
 

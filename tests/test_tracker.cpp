@@ -523,6 +523,46 @@ TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kep
   remove_folder(data);
 }
 
+TEST_CASE("eye regions are within what the camera sends: halves of its ROI, regions cut to it") {
+  Tracker t;
+  REQUIRE(t.settings().set("cameras.0.sees", std::string("both eyes")).empty());
+  REQUIRE(t.settings().set("cameras.1.sees", std::string("nothing")).empty());
+  // The camera sends part of its 320 × 240 sensor: 200 × 180 from (40, 30). The ROI stays the
+  // camera's; the eye regions are where the eye steps look within it.
+  t.settings().set("source.synthetic.camera0.roi.x", std::int64_t{40});
+  t.settings().set("source.synthetic.camera0.roi.y", std::int64_t{30});
+  t.settings().set("source.synthetic.camera0.roi.width", std::int64_t{200});
+  t.settings().set("source.synthetic.camera0.roi.height", std::int64_t{180});
+  auto is = [](const Rect& r, int x, int y, int w, int h) {
+    INFO(r.x << ", " << r.y << ", " << r.width << " × " << r.height);
+    return r.x == x && r.y == y && r.width == w && r.height == h;
+  };
+  // Halves of what it sends, not of the sensor (the subject's left eye on the right).
+  auto m = t.eye_mapping();
+  CHECK(is(m[0].region, 140, 30, 100, 180));
+  CHECK(is(m[1].region, 40, 30, 100, 180));
+  // A region set on the sensor (to leave out a shadow, say) stays where it was drawn, cut to what
+  // the camera sends.
+  t.settings().set("eyes.left.x", std::int64_t{200});
+  t.settings().set("eyes.left.y", std::int64_t{0});
+  t.settings().set("eyes.left.width", std::int64_t{100});
+  t.settings().set("eyes.left.height", std::int64_t{100});
+  m = t.eye_mapping();
+  CHECK(is(m[0].region, 200, 30, 40, 70));
+  // Wholly outside: ignored, the half again.
+  t.settings().set("eyes.left.x", std::int64_t{260});
+  t.settings().set("eyes.left.width", std::int64_t{50});
+  m = t.eye_mapping();
+  CHECK(is(m[0].region, 140, 30, 100, 180));
+  // One camera per eye with no region: all it sends (resolved on each frame).
+  REQUIRE(t.settings().set("cameras.1.sees", std::string("right eye")).empty());
+  REQUIRE(t.settings().set("cameras.0.sees", std::string("left eye")).empty());
+  t.settings().set("eyes.left.width", std::int64_t{0});
+  m = t.eye_mapping();
+  CHECK(m[0].region.empty());
+  CHECK(m[1].region.empty());
+}
+
 TEST_CASE("each eye is tracked with its own subject parameters") {
   Tracker t;
   Watchdog dog(t, 30);
