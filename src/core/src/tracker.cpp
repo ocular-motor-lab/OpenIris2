@@ -146,6 +146,8 @@ Tracker::~Tracker() {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
     latest_.reset();
+    published_frames_ = {};
+    published_frames_count_ = 0;
     history_.clear();
   }
 }
@@ -785,6 +787,8 @@ void Tracker::use_source(FrameSourcePtr source) {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
     latest_.reset();
+    published_frames_ = {};
+    published_frames_count_ = 0;
     history_.clear();
   }
   std::unique_lock lock(source_mutex_);
@@ -860,6 +864,8 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       std::lock_guard lock(data_mutex_);
       latest_frames_.clear();
       latest_.reset();
+      published_frames_ = {};
+      published_frames_count_ = 0;
       history_.clear();
       latencies_.clear();
       process_times_.clear();
@@ -1041,6 +1047,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   {
     std::lock_guard lock(recorder_mutex_);
     recorder_ = recorder;
+    recording_started_ = now();
   }
   settings_.set_logging(true);
   return cfg.folder.string();
@@ -1387,7 +1394,7 @@ void Tracker::live_loop() {
       b.info.times.process_end = now();
       live_processed_.fetch_add(1, std::memory_order_relaxed);
       set_phase(kSlot, Phase::Publish);
-      publish(std::move(ref));
+      publish(std::move(ref), *set);
     }
     // The analysis thread says "finished" once it has seen every sample too.
     source_ended_ = running_.load();
@@ -1485,7 +1492,7 @@ Tracker::TracePoint Tracker::trace_point(const SampleBlock& b) {
   return p;
 }
 
-void Tracker::publish(SampleRef block) {
+void Tracker::publish(SampleRef block, const FrameSet& set) {
   const StageTimes& times = block->info.times;
   block.writable()->info.times.published = now();
   // Live listeners first: the low-latency consumers (shared memory, push channels, tests).
@@ -1505,6 +1512,11 @@ void Tracker::publish(SampleRef block) {
   {
     std::lock_guard lock(data_mutex_);
     latest_ = block;
+    // Its frames with it, for display (copying references: no allocation).
+    published_frames_count_ = set.camera_count;
+    for (int c = 0; c < kMaxCameras; ++c) {
+      published_frames_[static_cast<std::size_t>(c)] = c < set.camera_count ? set.frames[static_cast<std::size_t>(c)] : FrameRef();
+    }
   }
   // Analysis plugins get it on their own thread. In real time the live thread never waits for
   // them (a full queue drops the sample, counted); offline it waits, so they see every sample.
@@ -1558,6 +1570,14 @@ std::vector<Tracker::TracePoint> Tracker::trace_since(double since, std::size_t 
 std::vector<FrameRef> Tracker::latest_frames() const {
   std::lock_guard lock(data_mutex_);
   return latest_frames_;
+}
+
+Tracker::Display Tracker::latest_display() const {
+  std::lock_guard lock(data_mutex_);
+  Display d;
+  d.sample = latest_;
+  if (latest_) d.frames.assign(published_frames_.begin(), published_frames_.begin() + published_frames_count_);
+  return d;
 }
 
 std::vector<Event> Tracker::recent_events() const {
@@ -1649,6 +1669,7 @@ TrackerStats Tracker::stats() const {
     if (recorder_) {
       st.recording = true;
       st.recording_folder = recorder_->folder().string();
+      st.recording_started = recording_started_;
       st.recorder = recorder_->stats();
     }
   }
@@ -1696,11 +1717,28 @@ Json Tracker::stats_json() const {
       {"pool", {{"in_use", s.pool_in_use}, {"capacity", s.pool_capacity}}},
       {"recording", s.recording},
       {"recording_folder", s.recording_folder},
+      // When the recording started, on the engine's clock (`now`): an interface that connects
+      // during a recording shows how long it has run (ENGINE-SPEC 7.2).
+      {"recording_started", std::isnan(s.recording_started) ? Json(nullptr) : Json(s.recording_started)},
       {"recorder",
-       {{"written", s.recorder.framesets_written},
+       {{"queued", s.recorder.framesets_queued},
+        {"written", s.recorder.framesets_written},
         {"dropped", s.recorder.framesets_dropped},
+        {"samples", s.recorder.samples_written},
+        {"events", s.recorder.events_written},
+        {"data_dropped", s.recorder.data_dropped},
+        {"raw_bytes", s.recorder.raw_bytes},
+        {"stored_bytes", s.recorder.stored_bytes},
+        {"queue_depth", s.recorder.queue_depth},
         {"queue_peak", s.recorder.queue_peak},
-        {"samples", s.recorder.samples_written}}},
+        {"queue_capacity", s.recorder.queue_capacity}}},
+      // Playback of files and recordings (the playback bar): position and frame_count in frames.
+      {"seekable", s.seekable},
+      {"paused", s.paused},
+      {"position", s.position},
+      {"frame_count", s.frame_count},
+      // The engine's clock, seconds (spec 17.1): what every time here and in samples and events is on.
+      {"now", now()},
   };
 }
 

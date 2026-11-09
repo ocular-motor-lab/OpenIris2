@@ -48,6 +48,11 @@ ones:
 | `processing.run` | `files` or `folder`, `name` |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
 
+`status` gives the state, rates and latency, the recording (`recording`, `recording_folder`,
+`recording_started`, the recorder's counters), playback of files and recordings (`seekable`,
+`paused`, `position`, `frame_count`), the programs connected (`clients`) and the engine's clock
+(`now`, seconds): every time in samples, events and the status is on that clock.
+
 Remote-only methods:
 
 | Method | Parameters | Effect |

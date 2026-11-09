@@ -70,6 +70,7 @@ struct TrackerStats {
   std::size_t pool_capacity = 0;
   bool recording = false;
   std::string recording_folder;
+  double recording_started = kNaN;         ///< now() when the recording started; NaN when not recording.
   RecorderStats recorder;
   bool seekable = false;
   bool paused = false;
@@ -231,6 +232,16 @@ class Tracker {
   [[nodiscard]] std::vector<TracePoint> trace_since(double since, std::size_t max_points = 4000) const;
   /// The newest frames, for display.
   [[nodiscard]] std::vector<FrameRef> latest_frames() const;
+  /// The newest published sample and the frames it was measured on, one per camera (empty where a
+  /// camera had none), so an overlay drawn from the sample sits on its own frame (ENGINE-SPEC
+  /// 5.8). latest_frames() can be a frame ahead: the sync thread sets them before processing.
+  /// Empty before the first sample. Holding it keeps the sample and its frames out of their pools,
+  /// so let go of it when done.
+  struct Display {
+    SampleRef sample;
+    std::vector<FrameRef> frames;
+  };
+  [[nodiscard]] Display latest_display() const;
   [[nodiscard]] std::vector<Event> recent_events() const;
   [[nodiscard]] TrackerStats stats() const;
   [[nodiscard]] Json stats_json() const;
@@ -271,7 +282,8 @@ class Tracker {
   void helper_loop();
   void analysis_loop();
   void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, SampleBlock& sample);
-  void publish(SampleRef sample);
+  /// Hands the sample to everything that reads it; `set` is what it was measured on.
+  void publish(SampleRef sample, const FrameSet& set);
   /// A sample's point of the traces.
   [[nodiscard]] static TracePoint trace_point(const SampleBlock& block);
   void fail(const std::string& message);
@@ -392,6 +404,9 @@ class Tracker {
   Ring<double> latencies_{10000};     // the last 10 000 samples
   Ring<double> process_times_{10000};
   std::vector<FrameRef> latest_frames_;
+  // The frames of latest_ (a fixed array: publishing never allocates).
+  std::array<FrameRef, kMaxCameras> published_frames_{};
+  int published_frames_count_ = 0;
   std::deque<Event> events_;
   // Listeners are called with listeners_mutex_ held shared; removing one takes it exclusively, so
   // after remove_*_listener returns, that listener is never called again (its owner can go away).
@@ -404,6 +419,7 @@ class Tracker {
   // Recording.
   mutable std::mutex recorder_mutex_;
   std::shared_ptr<Recorder> recorder_;
+  double recording_started_ = kNaN;  // now() when recorder_ was made; guarded by recorder_mutex_
 };
 
 }  // namespace oi

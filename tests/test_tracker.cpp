@@ -935,3 +935,87 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   CHECK(t.unsaved_changes() == std::vector<std::string>{"pipeline"});
   fs::remove_all(folder);
 }
+
+TEST_CASE("the display's frames are the ones its sample was measured on") {
+  Tracker t;
+  Watchdog dog(t, 30);
+  t.settings().set("source.synthetic.frame_rate", 1000.0);
+  CHECK_FALSE(t.latest_display().sample);
+  CHECK(t.latest_display().frames.empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return static_cast<bool>(t.latest_display().sample); }, 5.0));
+  // The sync thread sets the newest frames before the live path processes them, so latest_frames()
+  // is often a frame ahead of latest_sample(); the display pairs them.
+  int checked = 0;
+  int mismatched = 0;
+  const double end = now() + 0.5;
+  while (now() < end) {
+    const Tracker::Display d = t.latest_display();
+    REQUIRE(d.sample);
+    REQUIRE_FALSE(d.frames.empty());
+    for (const auto& f : d.frames) {
+      REQUIRE(f);
+      if (f->info().frame_number != d.sample->info.frame_number) ++mismatched;
+    }
+    for (const auto& v : d.sample->info.views) {
+      if (!v.tracked) continue;
+      REQUIRE(v.camera >= 0);
+      REQUIRE(static_cast<std::size_t>(v.camera) < d.frames.size());
+      if (d.frames[static_cast<std::size_t>(v.camera)]->info().frame_number != v.frame_number) ++mismatched;
+    }
+    ++checked;
+  }
+  CHECK(checked > 100);
+  CHECK(mismatched == 0);
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("status says the playback position, the recording's start and the engine's clock") {
+  const fs::path data = temp_folder("status");
+  std::string folder;
+  {
+    Tracker t;
+    Watchdog dog(t, 60);
+    t.settings().set("source.synthetic.frame_rate", 200.0);
+    t.settings().set("recording.folder", data.string());
+    const double t0 = now();
+    nlohmann::json s = t.commands().invoke("status");
+    CHECK(s.at("now").get<double>() >= t0);
+    CHECK(s.at("now").get<double>() <= now());
+    CHECK(s.at("recording_started").is_null());
+    CHECK(s.at("seekable") == false);
+    for (const char* key : {"queued", "written", "dropped", "samples", "events", "data_dropped", "raw_bytes",
+                            "stored_bytes", "queue_depth", "queue_peak", "queue_capacity"}) {
+      CHECK(s.at("recorder").contains(key));
+    }
+
+    t.commands().invoke("tracking.start");
+    const double before = now();
+    folder = t.commands().invoke("recording.start", {{"name", "status"}}).at("folder").get<std::string>();
+    const double after = now();
+    s = t.commands().invoke("status");
+    REQUIRE(s.at("recording_started").is_number());
+    CHECK(s.at("recording_started").get<double>() >= before);
+    CHECK(s.at("recording_started").get<double>() <= after);
+    CHECK(t.stats().recording_started == s.at("recording_started").get<double>());
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));
+    t.commands().invoke("recording.stop");
+    CHECK(t.commands().invoke("status").at("recording_started").is_null());
+    t.commands().invoke("tracking.stop");
+  }
+
+  // Played back, the recording is seekable: the playback bar's position, pause and length.
+  Tracker t;
+  Watchdog dog(t, 60);
+  t.commands().invoke("source.recording", {{"folder", folder}});
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  t.commands().invoke("playback.seek", {{"position", 20}});
+  REQUIRE(wait_for([&] { return t.commands().invoke("status").at("position") == 20; }, 3.0));
+  const nlohmann::json s = t.commands().invoke("status");
+  CHECK(s.at("seekable") == true);
+  CHECK(s.at("paused") == true);
+  CHECK(s.at("frame_count").get<std::int64_t>() > 20);
+  t.commands().invoke("tracking.stop");
+  remove_folder(data);
+}

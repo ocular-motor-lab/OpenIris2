@@ -392,10 +392,7 @@ class App {
       if (!folder.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", folder.c_str());
     }
     // Recording timer and the folder to play back afterwards.
-    if (stats_.recording && !was_recording_) {
-      recording_started_ = oi::now();
-      last_recording_ = stats_.recording_folder;
-    }
+    if (stats_.recording && !was_recording_) last_recording_ = stats_.recording_folder;
     if (!stats_.recording && was_recording_ && !last_recording_.empty()) {
       std::snprintf(recording_folder_, sizeof recording_folder_, "%s", last_recording_.c_str());
       notify("Recording saved in " + last_recording_);
@@ -841,7 +838,9 @@ class App {
       ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
       ImGui::PushFont(ui::fonts().mono);
       ImGui::PushStyleColor(ImGuiCol_Text, col::kRecord);
-      ImGui::TextUnformatted(format_duration(oi::now() - recording_started_).c_str());
+      // From when the engine started recording, on its clock (ENGINE-SPEC 7.2).
+      const double started = std::isnan(stats_.recording_started) ? oi::now() : stats_.recording_started;
+      ImGui::TextUnformatted(format_duration(oi::now() - started).c_str());
       ImGui::PopStyleColor();
       ImGui::PopFont();
     }
@@ -2271,19 +2270,21 @@ class App {
     const float playback_h = playback ? ImGui::GetFrameHeight() + 26 : 0;
     const float body_h = ImGui::GetContentRegionAvail().y - (playback ? playback_h + ImGui::GetStyle().ItemSpacing.y : 0);
     ImGui::BeginChild("##view", ImVec2(0, body_h), ImGuiChildFlags_None, view_ == View::Eyes ? 0 : ImGuiWindowFlags_NoScrollbar);
-    const auto frames = tracker_.latest_frames();
+    // The newest sample and the frames it was measured on: overlays sit on their own frame.
+    const oi::Tracker::Display display = tracker_.latest_display();
+    const std::vector<oi::FrameRef>& frames = display.frames;
     if (frames.empty() || !running()) {
       // Waiting for the first frames (a camera opening): a spinner and what's happening.
       const std::string text = busy_ ? busy_text() : std::string(stats_.source == "webcam" ? "Starting the camera…" : "Starting…");
       empty_state(text.c_str(), true);
     } else if (view_ == View::Eyes) {
-      draw_eyes_view(frames);
+      draw_eyes_view(frames, display.sample);
     } else if (view_ == View::Cameras) {
-      draw_cameras_view(frames);
+      draw_cameras_view(frames, display.sample);
     } else if (view_ == View::Calibrate) {
       draw_calibrate();
     } else {
-      draw_monitor(frames);
+      draw_monitor(frames, display.sample);
     }
     ImGui::EndChild();
     if (playback) {
@@ -2310,8 +2311,7 @@ class App {
 
   // ---- Adjust · Eyes (UI-SPEC 5.1) ----
 
-  void draw_eyes_view(const std::vector<oi::FrameRef>& frames) {
-    const oi::SampleRef sample = tracker_.latest_sample();
+  void draw_eyes_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     const auto mapping = tracker_.eye_mapping();
     const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
     const oi::Eye order[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
@@ -4470,7 +4470,7 @@ class App {
     return tracker_.settings().index_of(p + "roi.x") >= 0 || tracker_.settings().index_of(p + "exposure") >= 0 ? p : std::string();
   }
 
-  void draw_cameras_view(const std::vector<oi::FrameRef>& frames) {
+  void draw_cameras_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     const auto mapping = tracker_.eye_mapping();
     const auto cams = tracker_.source() ? tracker_.source()->cameras() : std::vector<oi::CameraInfo>{};
     // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it.
@@ -4542,7 +4542,6 @@ class App {
       // each eye image was taken from. Its eyes are found on every frame, so no regions to drag.
       const oi::Value sees_v = value_of("cameras." + std::to_string(c) + ".sees");
       const bool face_camera = std::holds_alternative<std::string>(sees_v) && std::get<std::string>(sees_v) == "face";
-      const oi::SampleRef sample = tracker_.latest_sample();
       if (face_camera && sample) {
         dl->PushClipRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), true);  // the search square can reach past the image
         draw_face_overlay(dl, *sample, static_cast<int>(c), to_screen);
@@ -4866,7 +4865,7 @@ class App {
     }
   }
 
-  void draw_monitor(const std::vector<oi::FrameRef>& frames) {
+  void draw_monitor(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float thumbs_w = std::clamp(avail.x * 0.2f, 200.0f, 300.0f);
     const float gap = 16;
@@ -5009,7 +5008,6 @@ class App {
     // Camera thumbnails: click one to open Adjust.
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##thumbs", ImVec2(0, 0));
-    const oi::SampleRef sample = tracker_.latest_sample();
     if (textures_.size() < frames.size()) textures_.resize(frames.size());
     for (std::size_t c = 0; c < frames.size(); ++c) {
       if (!frames[c]) continue;
@@ -5372,7 +5370,6 @@ class App {
   std::string last_recording_;
   bool was_recording_ = false;
   bool was_tracking_ = false;
-  double recording_started_ = 0;
   bool have_samples_ = false;
   SourceKind source_choice_ = SourceKind::Synthetic;
   View view_ = View::Eyes;

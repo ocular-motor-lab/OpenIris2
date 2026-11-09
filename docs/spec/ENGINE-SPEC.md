@@ -2,7 +2,7 @@
 
 **Status:** 2026-11-09. The design is decided ([12](#12-decisions)): the first decision, the
 answers to the first open questions, and the proposals of the first draft, confirmed. Items marked
-**[open]** still need a decision ([13](#13-open-questions)). Built: step 1 of [9](#9-steps), which
+**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 and 2 of [9](#9-steps), which
 gives the order.
 
 This document says how the tracker runs as a library, independent of any user interface, and how
@@ -194,11 +194,13 @@ second, not on every setting change.
 
 ### 5.4 Status
 
-- **`status`** gets what the app reads from `stats()` and lacks today: `seekable`, `paused`,
-  `position`, `frame_count`, `frameset_rate_hz`; the recorder's `queued`, `events`,
-  `data_dropped`, `raw_bytes`, `stored_bytes`, `queue_depth` and `queue_capacity`; when the
-  recording started (`recording_started`, engine time); connected remote clients (`clients`); and
-  the engine's clock (`now`).
+- **`status`** gets what the app reads from `stats()` and lacked: `seekable`, `paused`,
+  `position`, `frame_count`; the recorder's `queued`, `events`, `data_dropped`, `raw_bytes`,
+  `stored_bytes`, `queue_depth` and `queue_capacity`; when the recording started
+  (`recording_started`, engine time, null when not recording); connected remote clients
+  (`clients`, added by the engine, which owns the server); and the engine's clock (`now`).
+  **Built** (step 2). The frame-set rate stays out: the tracker doesn't compute it yet (the app's
+  Details show 0 Hz).
 - **Pushed:** `remote.subscribe {"status": 4}` sends `status` notifications at that rate (Hz), and
   one at once on every state change. The interface asks for 4 Hz; its rate and latency figures
   don't need more.
@@ -291,9 +293,10 @@ the eye-image subscription ([remote.md](../remote.md#eye-images)) grows:
   Cameras view for whole frames, Monitor for thumbnails, nothing while idle.
 - At most 15 images a second, base64 in the JSON messages, as now: enough to see and adjust.
 
-**Engine change:** the live path keeps the frames of each published sample with it (a reference
-copy under the lock it already takes), so a local interface also draws each overlay on its own
-frame, as the eye-image feed does.
+**Engine change (built, step 2):** the live path keeps the frames of each published sample with
+it (a reference copy under the lock it already takes), and `Tracker::latest_display()` gives them
+together, so a local interface also draws each overlay on its own frame, as the eye-image feed
+does. Before, at 1000 Hz, about a third of the app's reads drew a sample over the next frame.
 
 ### 5.9 Overlays: samples in full
 
@@ -594,7 +597,7 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 | # | Step | The app afterwards |
 |---|---|---|
 | 1 | **The engine object.** `oi::Engine` owns the tracker, the remote settings and the channels; the app and `openiris2-serve` create one. **Built.** | Same; `openiris2-serve` follows the remote settings |
-| 2 | **Status and display.** `status` gets the fields of [5.4](#54-status) and the clock; the live path keeps each sample's frames with it. | Overlays on their own frame |
+| 2 | **Status and display.** `status` gets the fields of [5.4](#54-status) and the clock; the live path keeps each sample's frames with it. **Built.** | Overlays on their own frame; the recording timer from the engine |
 | 3 | **The client, local only.** `Client` and `LocalClient`; the app holds a client instead of the tracker and moves to it call by call, first where commands exist (`run`, `can`, plugins in use, calibration, profiles list and load, recording outputs, source contract). Can land screen by screen. | Same; fewer direct calls |
 | 4 | **Settings.** `settings.describe`, `settings` notifications, `begin_edit`, `end_edit`, `reset`, `declare`, the origin from the connection; `SettingsView`. The app's 40 settings calls move. | Same |
 | 5 | **Engine state.** `changed`, `engine.describe`, `profile.status`, `monitor.panels`, `outputs.*`, `recording.columns`, the grown `source.describe`. The registries, the catalog and the capability checks move out of the app. | Same; the app no longer includes `tracker.hpp` |

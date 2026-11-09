@@ -69,10 +69,14 @@ TEST_CASE("engine: opens the channels the settings turn on, and closes them") {
   REQUIRE(e.port() != 0);
   CHECK(find(e, "JSON-RPC (TCP)")->address == "127.0.0.1:" + std::to_string(e.port()));
 
-  // The JSON-RPC channel controls this engine's tracker.
+  // The JSON-RPC channel controls this engine's tracker; its status counts the clients connected
+  // (this one) and gives the engine's clock.
+  const double t0 = now();
   const Json reply = call(e.port(), "status");
   REQUIRE(reply.contains("result"));
   CHECK(reply["result"]["state"] == "idle");
+  CHECK(reply["result"]["clients"] == 1);
+  CHECK(reply["result"]["now"].get<double>() >= t0);
 
   // Opening again closes what was open first.
   e.start_channels(private_channels());

@@ -17,7 +17,19 @@ bool setting_bool(const Settings& settings, const char* path) {
 
 }  // namespace
 
-Engine::Engine() { declare_remote_settings(tracker_.settings()); }
+Engine::Engine() {
+  declare_remote_settings(tracker_.settings());
+  // The tracker's status, and how many programs are connected, which only the engine knows
+  // (ENGINE-SPEC 5.4). Replaces the tracker's own "status" command.
+  tracker_.commands().add({"status",
+                           "Engine statistics: state, rates, latency, recording, playback, the engine's clock "
+                           "(now) and the remote clients connected.",
+                           StateSet::all(), [this](const Json&) {
+                             Json status = tracker_.stats_json();
+                             status["clients"] = remote_clients();
+                             return status;
+                           }});
+}
 
 Engine::~Engine() { shutdown(); }
 
@@ -34,6 +46,7 @@ void Engine::start_channels(const ChannelOptions& options) {
   if (rpc_on) {
     try {
       remote_ = std::make_unique<RemoteServer>(tracker_, rpc);
+      rpc_.store(remote_.get());
       endpoints_.push_back({"JSON-RPC (TCP)", rpc.bind + ":" + std::to_string(remote_->port()), true});
     } catch (const std::exception& e) {
       endpoints_.push_back({"JSON-RPC (TCP)", std::string("unavailable: ") + e.what(), false});
@@ -80,6 +93,7 @@ void Engine::stop_channels() {
   // The opposite order of opening: each stops listening to the tracker before it goes.
   legacy_.reset();
   shm_.reset();
+  rpc_.store(nullptr);  // before it goes: "status" may be reading it on another thread
   remote_.reset();
   endpoints_.clear();
 }
@@ -89,8 +103,14 @@ void Engine::shutdown() {
   tracker_.stop();
 }
 
-std::uint16_t Engine::port() const { return remote_ ? remote_->port() : 0; }
+std::uint16_t Engine::port() const {
+  const RemoteServer* rpc = rpc_.load();
+  return rpc ? rpc->port() : 0;
+}
 
-std::size_t Engine::remote_clients() const { return remote_ ? remote_->clients() : 0; }
+std::size_t Engine::remote_clients() const {
+  const RemoteServer* rpc = rpc_.load();
+  return rpc ? rpc->clients() : 0;
+}
 
 }  // namespace oi

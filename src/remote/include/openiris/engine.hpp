@@ -10,6 +10,7 @@
 //   engine.start_channels();               // as the remote.* settings say
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -72,12 +73,13 @@ class Engine {
   [[nodiscard]] const std::vector<Endpoint>& endpoints() const { return endpoints_; }
   /// The JSON-RPC server's port, or 0 if it isn't open.
   [[nodiscard]] std::uint16_t port() const;
-  /// Programs connected through JSON-RPC.
+  /// Programs connected through JSON-RPC (also in the "status" command, as "clients").
   [[nodiscard]] std::size_t remote_clients() const;
 
  private:
   Tracker tracker_;  // first: the channels hold a reference to it, and close before it goes
   std::unique_ptr<RemoteServer> remote_;
+  std::atomic<const RemoteServer*> rpc_{nullptr};  // remote_, for "status" on other threads
   std::unique_ptr<LegacyServer> legacy_;
   std::unique_ptr<ShmWriter> shm_;
   std::vector<Endpoint> endpoints_;
