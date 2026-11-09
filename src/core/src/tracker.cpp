@@ -105,7 +105,7 @@ Tracker::Tracker() {
   settings_.declare_text("recording.folder", default_data_folder(), "Where sessions are saved.");
   settings_.declare_text("profiles.folder", (fs::path(default_data_folder()) / "profiles").string(),
                          "Where user profiles are saved.");
-  settings_.declare_text("recording.session_name", "session", "Name of the next session (a date and time is added).");
+  settings_.declare_text("recording.session_name", "", "Name of the next session (a date and time is added); empty: \"session\".");
   settings_.declare_text("recording.participant", "",
                          "Who is recorded (an ID such as P012). Starts the recording's folder name, and is saved with it.");
   // Where calibration targets are shown (the display model, PLUGINS-SPEC 8.2): the interface's

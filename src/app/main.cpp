@@ -312,7 +312,7 @@ class App {
       std::snprintf(video_right_, sizeof video_right_, "%s", samples[1].c_str());
     }
     have_samples_ = samples.size() == 2 && oi::video_files_supported();
-    std::snprintf(session_, sizeof session_, "session");
+    session_[0] = 0;  // empty, like the participant: the hint says "session", the default name
 
     // How the Eyes view orders the eyes (UI-SPEC 5.1). A setting, so a profile can keep it.
     tracker_.settings().declare_choice("ui.eye_order", "facing the subject", {"facing the subject", "by name"},
