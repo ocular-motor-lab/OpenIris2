@@ -21,6 +21,9 @@ with OpenIris("127.0.0.1", port) as oi:
     with oi.samples(outputs=["oi/glints/*"]) as stream:
         s = stream.latest(timeout=5)
         assert "left_glints_points_count" in s and "left_pupil_center_x" not in s, s
+    with oi.samples() as stream:  # the default outputs again, not the last ones asked for
+        s = stream.latest(timeout=5)
+        assert s["left_pupil_center_status"] == "good" and "left_glints_points_count" not in s, s
     oi.event("python client was here")
     oi.call("tracking.stop")
 print("python client OK")

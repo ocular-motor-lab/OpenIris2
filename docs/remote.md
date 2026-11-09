@@ -54,6 +54,11 @@ Remote-only methods:
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
 | `remote.commands` | | The command list |
 
+`remote.subscribe` changes only what it's given: the rest stays as this connection last set it.
+`remote.udp` sets up the server's one UDP stream, replacing whatever any client set up before:
+what it isn't given takes its default (`host` 127.0.0.1, the default outputs), not an earlier
+call's value.
+
 Errors follow JSON-RPC: `-32700` not JSON, `-32600` not a request, `-32601` unknown method,
 `-32000` the command was refused or failed (the message says why, e.g. *"recording.start isn't
 allowed while idle"*). A request without `id` is a notification: it runs, with no reply.

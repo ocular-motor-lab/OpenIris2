@@ -41,9 +41,9 @@ Json error_reply(const Json& id, int code, const std::string& message) {
 
 }  // namespace
 
-/// The output IDs a stream asks for: a list of strings, or the default when absent.
-std::vector<std::string> outputs_param(const Json& params, const std::vector<std::string>& current) {
-  if (!params.contains("outputs")) return current;
+/// The output IDs a stream asks for: a list of strings, or `absent` when not given.
+std::vector<std::string> outputs_param(const Json& params, const std::vector<std::string>& absent) {
+  if (!params.contains("outputs")) return absent;
   const Json& o = params["outputs"];
   if (!o.is_array()) throw CommandError("outputs must be a list of output IDs (\"oi/gaze/*\")");
   std::vector<std::string> out;
@@ -264,7 +264,9 @@ class RemoteServer::Impl {
     }
     const std::string host = params.value("host", std::string("127.0.0.1"));
     const auto port = params.at("port").get<std::uint16_t>();
-    udp_outputs_ = outputs_param(params, udp_outputs_);
+    // The stream is the server's, not a connection's: each call sets it up whole, so what an
+    // earlier client asked for doesn't carry over (unlike remote.subscribe, per connection).
+    udp_outputs_ = outputs_param(params, default_stream_outputs());
     udp_table_.reset();
     udp_layout_.reset();
     udp_target_ = udp::endpoint(asio::ip::make_address(host), port);

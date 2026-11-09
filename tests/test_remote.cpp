@@ -210,6 +210,31 @@ TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
   c.call("tracking.stop");
 }
 
+TEST_CASE("remote: remote.udp without outputs means the default ones, whatever came before") {
+  Tracker t;
+  RemoteServer server(t, any_port());
+  const Json defaults = default_stream_outputs();
+  const Json glints = Json::array({"oi/glints/*"});
+  {
+    Client first(server.port());
+    REQUIRE(first.call("remote.udp", {{"port", 9}, {"outputs", glints}})["result"]["outputs"] == glints);
+    // The same client, setting the stream up again without naming outputs.
+    REQUIRE(first.call("remote.udp", {{"port", 9}})["result"]["outputs"] == defaults);
+    REQUIRE(first.call("remote.udp", {{"port", 9}, {"outputs", glints}})["result"]["outputs"] == glints);
+  }
+  // A later client, after the first one's glints: the UDP stream is the server's, but its outputs
+  // don't carry over.
+  Client second(server.port());
+  REQUIRE(second.call("remote.udp", {{"port", 9}})["result"]["outputs"] == defaults);
+  second.call("remote.udp", {{"enabled", false}});
+
+  // remote.subscribe is per connection: there, what isn't given keeps this connection's choice.
+  REQUIRE(second.call("remote.subscribe", {{"samples", true}, {"outputs", glints}})["result"]["outputs"] == glints);
+  REQUIRE(second.call("remote.subscribe", {{"events", true}})["result"]["outputs"] == glints);
+  Client third(server.port());
+  REQUIRE(third.call("remote.subscribe", {{"samples", true}})["result"]["outputs"] == defaults);
+}
+
 TEST_CASE("remote: the server shuts down cleanly with clients connected while tracking") {
   Tracker t;
   t.settings().set("source.synthetic.frame_rate", 1000.0);
@@ -246,13 +271,17 @@ TEST_CASE("remote: the Python client works end to end") {
   RemoteServer server(t, any_port());
   const std::string cmd = std::string("\"") + OPENIRIS_TEST_PYTHON + "\" \"" + OPENIRIS_PYTHON_CLIENT_DIR +
                           "/test_client.py\" " + std::to_string(server.port());
+  // Twice against the same server: nothing one client set up should change what the next one gets.
+  for (int run = 1; run <= 2; ++run) {
+    INFO("run " << run);
 #if defined(_WIN32)
-  // cmd.exe strips the outer quotes of a command line that starts with one: add another pair.
-  const int rc = std::system(("\"" + cmd + "\"").c_str());
+    // cmd.exe strips the outer quotes of a command line that starts with one: add another pair.
+    const int rc = std::system(("\"" + cmd + "\"").c_str());
 #else
-  const int rc = std::system(cmd.c_str());
+    const int rc = std::system(cmd.c_str());
 #endif
-  REQUIRE(rc == 0);
+    REQUIRE(rc == 0);
+  }
 }
 #endif
 
