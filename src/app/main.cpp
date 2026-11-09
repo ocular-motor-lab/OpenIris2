@@ -164,7 +164,8 @@ const Section kSections[] = {
     {"calibration.head.", "Head reference", "", true, Tab::Processing},
     {"calibration.", "Calibration", "", true, Tab::Processing},
     {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
-    {"eyes.", "Eyes", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras.", false, Tab::Acquiring},
+    {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras. "
+              "Hidden when a step finds the eyes every frame (a webcam's face step).", false, Tab::Acquiring},
     {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true, Tab::Acquiring},
     {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
     {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Acquiring},
@@ -1545,6 +1546,21 @@ class App {
       return std::stoi(rest.substr(i, j - i)) < n_cameras;
     };
     if (starts("cameras.")) return camera_ok(path.substr(8));
+    if (starts("eyes.")) {
+      // Each eye's region, set by hand: only when no step in use finds the regions every frame
+      // (a face stage's "views" replace them).
+      const oi::Json cfg = tracker_.pipeline_config();
+      if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
+        for (const auto& st : cfg["frameset"]) {
+          const oi::Json* e = st.is_string() ? catalog_entry(st.get<std::string>()) : nullptr;
+          if (!e) continue;
+          for (const auto& o : (*e)["outputs"]) {
+            if (o.value("id", "") == "views") return false;
+          }
+        }
+      }
+      return true;
+    }
     if (starts("source.")) {
       const std::string own = "source." + stats_.source + ".";
       if (!starts(own)) return false;

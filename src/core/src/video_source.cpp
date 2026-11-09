@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <chrono>
 #include <stdexcept>
 
 #ifdef OPENIRIS_HAVE_OPENCV
@@ -410,7 +411,17 @@ class WebcamSource : public FrameSource {
   void stop() override { stopping_ = true; }
   bool grab(int camera, Frame& frame) override {
     if (stopping_ || camera != 0) return false;
-    if (!capture_.read(bgr_)) return false;  // the camera paces itself
+    // The camera paces itself. A live camera never ends: a read that fails (macOS drops one now and
+    // then, often right after opening) is retried; only a camera silent for 5 s is an error, not
+    // "the source ended", which would stop tracking as if a file were done.
+    const double since = now();
+    while (!capture_.read(bgr_)) {
+      if (stopping_) return false;
+      if (now() - since > 5.0) {
+        throw std::runtime_error("camera " + std::to_string(index_) + " stopped sending frames (none for 5 s)");
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     const double arrival = now();
     if (bgr_.channels() == 3) {
       cv::cvtColor(bgr_, gray_, cv::COLOR_BGR2GRAY);
