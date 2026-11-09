@@ -79,6 +79,10 @@ void begin_card(const char* id, float height = 0);
 void end_card();
 /// Title text inside a card.
 void card_title(const char* text);
+/// A header for a group within a list ("Built in", "Can be added"): flush left, small capitals
+/// in full-strength text, with a rule across the rest of the row and space above (UI-SPEC 9).
+/// `first`: no space above (the first group).
+void group_header(const char* text, bool first = false);
 /// A hover tooltip that wraps nicely.
 void tooltip(const char* fmt, ...) IM_FMTARGS(1);
 /// A selectable row with a title and a description, for choosing among options.

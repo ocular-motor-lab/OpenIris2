@@ -133,11 +133,11 @@ std::string humanize(std::string s) {
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
 /// The Settings window's tabs (UI-SPEC 4), following the data from camera to file.
 // Settings tabs: Main (the profile) · Data pipeline (sources and every step: tracking,
-// calibration, analysis) · Recording · System. Acquiring is the sources' group of settings,
+// calibration, analysis) · System (recording too). Acquiring is the sources' group of settings,
 // shown in the pipeline when the source box is selected. Calibrations run in the Calibrate tab.
 enum class Tab { Main, Acquiring, Processing, Recording, System };
-constexpr Tab kShownTabs[] = {Tab::Main, Tab::Processing, Tab::Recording, Tab::System};
-constexpr const char* kShownTabNames[] = {"Main", "Data pipeline", "Recording", "System"};
+constexpr Tab kShownTabs[] = {Tab::Main, Tab::Processing, Tab::System};
+constexpr const char* kShownTabNames[] = {"Main", "Data pipeline", "System"};
 
 struct Section {
   const char* prefix;
@@ -891,7 +891,7 @@ class App {
         for (const auto& p : list) {
           if (p.built_in != (pass == 0)) continue;
           if (pass == 1 && !any_user) {
-            ImGui::SeparatorText("Yours");
+            ui::group_header("Yours");
             any_user = true;
           }
           if (ImGui::Selectable(p.name.c_str(), p.name == current)) {
@@ -934,7 +934,7 @@ class App {
       const float buttons_h = ImGui::GetFrameHeightWithSpacing() * 2 + 12;
       ImGui::BeginChild("##list", ImVec2(0, ImGui::GetContentRegionAvail().y - buttons_h), ImGuiChildFlags_FrameStyle);
       for (int pass = 0; pass < 2; ++pass) {
-        ImGui::SeparatorText(pass == 0 ? "Built in" : "Yours");
+        ui::group_header(pass == 0 ? "Built in" : "Yours", pass == 0);
         bool any = false;
         for (const auto& p : list) {
           if (p.built_in != (pass == 0)) continue;
@@ -1476,7 +1476,7 @@ class App {
   }
 
   /// The settings of one tab, or of all of them (no tab).
-  void draw_settings_list(std::optional<Tab> tab = std::nullopt) {
+  void draw_settings_list(std::optional<Tab> tab = std::nullopt, std::optional<Tab> also = std::nullopt) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##filter", "Search settings…", settings_filter_, sizeof settings_filter_);
     ImGui::Spacing();
@@ -1494,7 +1494,7 @@ class App {
         if (hay.find(filter) == std::string::npos) continue;
       }
       const Section& s = section_of(d.path);
-      if (tab && s.tab != *tab) continue;
+      if (tab && s.tab != *tab && !(also && s.tab == *also)) continue;
       if (!in_use(d.path)) continue;
       by_section[static_cast<int>(&s - kSections)].push_back(i);
     }
@@ -2337,8 +2337,9 @@ class App {
         for (std::size_t k = 0; k < std::size(kShownTabs); ++k) {
           const int i = static_cast<int>(kShownTabs[k]);
           // The sources are part of the pipeline: asking for them opens it.
-          const int asked = settings_tab_request_ == static_cast<int>(Tab::Acquiring) ? static_cast<int>(Tab::Processing)
-                                                                                    : settings_tab_request_;
+          const int asked = settings_tab_request_ == static_cast<int>(Tab::Acquiring)   ? static_cast<int>(Tab::Processing)
+                            : settings_tab_request_ == static_cast<int>(Tab::Recording) ? static_cast<int>(Tab::System)
+                                                                                       : settings_tab_request_;
           const ImGuiTabItemFlags f = asked == i ? ImGuiTabItemFlags_SetSelected : 0;
           if (!ImGui::BeginTabItem(kShownTabNames[k], nullptr, f)) continue;
           settings_last_tab_ = i;
@@ -2378,7 +2379,8 @@ class App {
         return;
       case Tab::Recording:
       case Tab::System:
-        draw_settings_list(tab);
+        // Recording's settings first: what it saves and where; then the engine, remote control…
+        draw_settings_list(Tab::System, Tab::Recording);
         return;
     }
   }
@@ -2450,6 +2452,8 @@ class App {
   static const std::vector<Sink>& sinks() {
     static const std::vector<Sink> s = {
         {"recording", "Recording", col::kRecord, "What a recording keeps: samples, events, shapes and models."},
+        {"video", "Camera videos", col::rgb(0x2EC4B6),
+         "Each camera's frames, compressed losslessly, while recording: what lets a session be tracked again."},
         {"monitor", "Monitor", col::kGood, "What the Monitor tab's panels plot."},
         {"remote", "Remote clients", col::rgb(0xB17DFF),
          "Programs connected through JSON-RPC or shared memory: every measure and event, as samples and events."},
@@ -2458,6 +2462,11 @@ class App {
   }
   bool sink_takes(const std::string& sink, const std::string& id) {
     if (sink == "recording") return recorded(id);
+    if (sink == "video") {
+      const oi::Value v = value_of("recording.raw_video");
+      const auto* on = std::get_if<bool>(&v);
+      return on && *on && (id == "frame" || id == "image");
+    }
     if (sink == "remote") return (id.rfind("oi/", 0) == 0 && !is_model(id)) || id.rfind("event/", 0) == 0 || id == "views";
     if (sink == "monitor") {
       const auto panels = tracker_.monitor_panels();
@@ -3219,9 +3228,11 @@ class App {
       }
       ui::caption("Takes: %s.", takes.empty() ? "nothing yet" : takes.c_str());
       if (std::string(sk.id) == "recording") {
-        ui::caption("Always also kept: frame timing, events and commands, settings changes, and the camera videos "
-                    "(unless turned off below). Choosing what it keeps, and other sinks such as a Lab Streaming Layer "
-                    "outlet in the app, come later (PLUGINS-SPEC 3.8).");
+        ui::caption("Always also kept: frame timing, events and commands, and settings changes. Choosing what it "
+                    "keeps, and other sinks such as a Lab Streaming Layer outlet in the app, come later "
+                    "(PLUGINS-SPEC 3.8).");
+      } else if (std::string(sk.id) == "video") {
+        ui::caption("Off, a session can't be tracked again offline; on, it takes the most disk space.");
       } else if (std::string(sk.id) == "monitor") {
         ui::caption("Add, remove and order its panels in the Monitor tab (+ Add panel).");
       } else {
@@ -3230,9 +3241,24 @@ class App {
       }
       ImGui::PopTextWrapPos();
       ui::end_card();
-      if (std::string(sk.id) == "recording") {
+      if (std::string(sk.id) == "recording" || std::string(sk.id) == "video") {
+        // Its own settings: the camera videos' switch and compression, or the rest of recording's.
+        const bool video = std::string(sk.id) == "video";
+        const auto descs = tracker_.settings().descriptors();
+        const auto snap = tracker_.settings().snapshot();
         ImGui::Spacing();
-        draw_settings_list(Tab::Recording);
+        if (ImGui::BeginTable("##sinksettings", 2, ImGuiTableFlags_SizingStretchProp)) {
+          ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+          ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+          for (int i = 0; i < static_cast<int>(descs.size()); ++i) {
+            const auto& d = descs[static_cast<std::size_t>(i)];
+            if (d.path.rfind("recording.", 0) != 0) continue;
+            const bool video_setting = d.path == "recording.raw_video" || d.path == "recording.compression_level";
+            if (video != video_setting) continue;
+            draw_setting_row(d, snap->value(i), humanize(d.path.substr(10)));
+          }
+          ImGui::EndTable();
+        }
       }
     }
     if (selected_step_ == "#add") {
@@ -3323,7 +3349,7 @@ class App {
     }
     // Sources: there's one now, changed from its box; another alongside it (a head sensor next to
     // the eye cameras) needs the core to keep sources in step.
-    ui::caption("SOURCES");
+    ui::group_header("Sources", true);
     ImGui::PushTextWrapPos(0);
     ui::caption("The source now: %s. To use another, click its box.", source_title(stats_.source).c_str());
     ImGui::PopTextWrapPos();
@@ -3337,7 +3363,7 @@ class App {
                   "It needs the core to keep the sources in step.");
     }
     ImGui::Spacing();
-    ui::caption("SINKS");
+    ui::group_header("Sinks");
     ImGui::PushTextWrapPos(0);
     ui::caption("Recording, Monitor and Remote clients are always there. Adding others (a Lab Streaming Layer outlet "
                 "in the app), removing them, and choosing what each takes come later.");
@@ -3407,15 +3433,14 @@ class App {
       else any_blocked = true;
     }
     if (any_ready) {
-      ui::caption("CAN BE ADDED");
+      ui::group_header("Can be added");
       for (const auto& c : candidates) {
         const auto m = missing_inputs(nodes, c.inputs, c.order);
         if (m.empty()) row(c, m);
       }
     }
     if (any_blocked) {
-      if (any_ready) ImGui::Spacing();
-      ui::caption("NEEDS SOMETHING FIRST");
+      ui::group_header("Needs something first");
       for (const auto& c : candidates) {
         const auto m = missing_inputs(nodes, c.inputs, c.order);
         if (!m.empty()) row(c, m);
@@ -3521,9 +3546,14 @@ class App {
       const struct {
         const char* kind;
         const char* title;
-      } kinds[] = {{"frame_set_stage", "Whole-frame stages"}, {"eye_stage", "Eye stages"}, {"analysis", "Analysis"}};
+      } kinds[] = {{"frame_set_stage", "Whole-frame stages"},
+                   {"eye_stage", "Eye stages"},
+                   {"calibration", "Calibration"},
+                   {"analysis", "Analysis"}};
+      bool first_kind = true;
       for (const auto& k : kinds) {
-        ImGui::SeparatorText(k.title);
+        ui::group_header(k.title, first_kind);
+        first_kind = false;
         for (const auto& p : plugin_catalog_) {
           if (p.value("kind", "") != k.kind) continue;
           const std::string id = p.value("id", "");

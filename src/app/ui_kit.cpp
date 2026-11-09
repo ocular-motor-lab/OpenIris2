@@ -1,5 +1,8 @@
 #include "ui_kit.hpp"
 
+#include <cctype>
+#include <string>
+
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -417,6 +420,28 @@ void card_title(const char* text) {
   ImGui::PushFont(fonts().title);
   ImGui::TextUnformatted(text);
   ImGui::PopFont();
+}
+
+void group_header(const char* text, bool first) {
+  if (!first) ImGui::Dummy(ImVec2(0, 8));
+  std::string upper = text;
+  for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  ImGui::PushFont(fonts().small);
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  // Letter-spaced, so it reads as a label rather than an item.
+  float x = p.x;
+  for (const char& c : upper) {
+    const char ch[2] = {c, 0};
+    dl->AddText(ImVec2(x, p.y), color::kText, ch);
+    x += ImGui::CalcTextSize(ch).x + 1.2f;
+  }
+  const float h = ImGui::GetTextLineHeight();
+  const float right = p.x + ImGui::GetContentRegionAvail().x;
+  if (x + 10 < right) dl->AddLine(ImVec2(x + 8, p.y + h * 0.55f), ImVec2(right, p.y + h * 0.55f), color::kTextFaint);
+  ImGui::Dummy(ImVec2(x - p.x, h));
+  ImGui::PopFont();
+  ImGui::Dummy(ImVec2(0, 2));
 }
 
 void tooltip(const char* fmt, ...) {

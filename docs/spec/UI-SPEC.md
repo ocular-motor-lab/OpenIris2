@@ -109,7 +109,9 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     it produces is amber, and so is its box; outputs nothing uses are dim. Hovering a box lights
     its lines.
   - **Sinks** ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)):
-    *Recording* (red), *Monitor* (green) and *Remote clients* (violet), compact boxes in a last
+    *Recording* (red: samples, events, shapes, models), *Camera videos* (teal: the frames, its own
+    consumer, with its switch and compression), *Monitor* (green) and *Remote clients* (violet),
+    compact boxes in a last
     column, color coded, with **no lines** to them (one per output would be too many): each output
     has a dot of the color of each sink that takes it, and each sink's box says how many outputs
     and events it takes. Clicking one shows the full list and its settings (Recording: the
@@ -139,8 +141,8 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     sources in step), *Sinks* (fixed for now; *Add a sink* later), *Can be added* (name, step, what it does, Add) and *Needs something first*,
     greyed, with the reason ("Needs Eye regions, which no step before it produces. Add Face
     (MediaPipe) first."). Another plugin for a step in use is chosen in its "Done by".
-- **Recording:** what a recording saves, where, and how it's compressed.
-- **System:** engine, profiles folder, remote control, interface.
+- **System:** what a recording saves and where (also reachable from the Recording and Camera videos
+  boxes in the pipeline), then the engine, profiles folder, remote control and interface.
 
 ## 5. Adjust
 
@@ -382,6 +384,9 @@ What the current interface already does, kept as rules:
 - Dark theme with one accent color (blue) for anything interactive; red only for recording and
   errors; amber for warnings. Colors are never the only signal: each colored dot has text.
 - Embedded fonts, sharp on high-DPI screens; numbers in a monospace font.
+- **Group headers in lists** ("Built in", "Yours", "Can be added", the plugin kinds) look the same
+  everywhere: flush left (never indented like an item), small spaced capitals in full-strength
+  text, a rule across the rest of the row, space above. Never dim text that reads like an item.
 - **Keyboard:** Enter starts and stops tracking, R starts and stops recording, Space pauses
   videos, the arrow keys step one frame. Nothing else: tabs and views switch by clicking, and
   there is no key for events.
@@ -416,6 +421,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
+| 2026-11-08 | Settings tabs: **Main · Data pipeline · System** (Recording merged into System). Camera videos are a sink of their own, consuming the frames. Group headers in lists have one style (UI-SPEC 9): indented, dim headers read like items. |
 | 2026-11-08 | Sinks (recording, Monitor, remote clients) are boxes at the end of the pipeline, color coded, without lines: each output carries a dot per sink that takes it. The pupil contour counts as recorded when shapes are recorded. |
 | 2026-11-08 | Settings tabs: **Main · Data pipeline · Recording · System**. Sources and processing are one **Data pipeline** tab: the diagram on the left, the selected box's card at the side (clicking used to scroll to the card, which was disorienting). Sources are boxes too; Add a step lists them (several sources, such as a head sensor, later). The Settings window opens larger (up to 1320 points wide). |
 | 2026-11-08 | The source is **one dropdown** (each source with a line saying what it is, unavailable ones greyed with why), then the chosen source's own settings: the webcam's camera, width, height and frame rate are settings (`source.webcam.*`), read when Start opens it. A long list of sources stays one line. |
