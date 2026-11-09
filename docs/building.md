@@ -45,7 +45,7 @@ For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=
 ## Running
 
 ```bash
-build/bin/openiris2                         # the user interface
+open build/bin/OpenIris2.app                # the user interface (macOS; Windows: build\bin\Release\openiris2.exe, Linux: build/bin/openiris2)
 build/bin/openiris2-bench --seconds 10    # performance targets with synthetic eyes
 build/bin/openiris2-process SESSION_DIR   # track a recording again, as fast as possible
 build/bin/openiris2-process left.mp4 right.mp4 --output DIR
@@ -58,6 +58,12 @@ ctest --test-dir build --output-on-failure      # the tests
 Each run writes a log to `~/Documents/OpenIris2/logs/` (spec 19.1): errors, commands, state
 changes and, after a crash, a crash report with a backtrace. Send the newest file along with any
 bug report.
+
+The app opens without a terminal window: on macOS it's an app bundle with the OpenIris icon,
+which asks for camera access in its own name; on Windows it's a GUI program. Its messages go to the
+log. To pass it options, run the program inside the bundle on macOS,
+`build/bin/OpenIris2.app/Contents/MacOS/OpenIris2 --smoke 5`; on Windows its printed output isn't
+shown, so read the log.
 
 `openiris2 --smoke 5 --screenshot out.ppm` starts tracking synthetic eyes, quits after 5 s, prints
 the engine's statistics and saves a screenshot: a quick check that the whole application works.

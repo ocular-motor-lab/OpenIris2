@@ -37,9 +37,31 @@ file(WRITE ${_oi_defs_file}.new "${_oi_defs}")
 file(COPY_FILE ${_oi_defs_file}.new ${_oi_defs_file} ONLY_IF_DIFFERENT)
 oi_embed_file(${_oi_defs_file} ${OI_FONT_DIR}/output_definitions.h output_definitions_json)
 
-add_executable(openiris2 main.cpp ui_kit.cpp)
+# The app opens like any other app, without a terminal window: on macOS it's OpenIris2.app (with
+# the OpenIris icon, and its own camera permission), on Windows a GUI program (no console).
+# Messages and errors go to the log (spec 19.1). The command-line tools stay plain programs.
+set(OI_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/resources)
+if(APPLE)
+  set(OI_APP_ICON ${OI_RESOURCES}/OpenIris2.icns)
+  set_source_files_properties(${OI_APP_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  add_executable(openiris2 MACOSX_BUNDLE main.cpp ui_kit.cpp ${OI_APP_ICON})
+  set_target_properties(openiris2 PROPERTIES
+    OUTPUT_NAME OpenIris2
+    MACOSX_BUNDLE_INFO_PLIST ${OI_RESOURCES}/Info.plist.in
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
+  target_link_libraries(openiris2 PRIVATE "-framework Cocoa" "-framework IOKit")
+  # Sign the whole bundle (ad hoc): macOS ties the camera permission to a signed app.
+  add_custom_command(TARGET openiris2 POST_BUILD
+    COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:openiris2>
+    COMMENT "Signing OpenIris2.app (ad hoc)" VERBATIM)
+elseif(WIN32)
+  add_executable(openiris2 WIN32 main.cpp ui_kit.cpp ${OI_RESOURCES}/openiris2.rc)
+  if(MSVC)
+    target_link_options(openiris2 PRIVATE /ENTRY:mainCRTStartup)  # keep main() as the entry point
+  endif()
+else()
+  add_executable(openiris2 main.cpp ui_kit.cpp)
+endif()
 target_include_directories(openiris2 PRIVATE ${OI_FONT_DIR})
 target_link_libraries(openiris2 PRIVATE openiris::core openiris::remote openiris_imgui)
-if(APPLE)
-  target_link_libraries(openiris2 PRIVATE "-framework Cocoa" "-framework IOKit")
-endif()
