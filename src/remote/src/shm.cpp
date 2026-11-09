@@ -1,9 +1,11 @@
 #include "openiris/shm.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 
 #if defined(_WIN32)
@@ -23,28 +25,35 @@ namespace oi {
 
 namespace {
 
-constexpr char kMagic[8] = {'O', 'I', 'S', 'H', 'M', '0', '0', '1'};
+constexpr char kMagic[8] = {'O', 'I', 'S', 'H', 'M', '0', '0', '2'};
 
-std::atomic_ref<std::uint64_t> write_count(ShmHeader* h) { return std::atomic_ref<std::uint64_t>(h->write_count); }
+std::atomic_ref<std::uint64_t> atomic64(std::uint64_t& v) { return std::atomic_ref<std::uint64_t>(v); }
+std::atomic_ref<std::uint64_t> write_count(ShmHeader* h) { return atomic64(h->write_count); }
+std::atomic_ref<std::uint64_t> generation(ShmHeader* h) { return atomic64(h->generation); }
+std::atomic_ref<std::uint32_t> field_count(ShmHeader* h) { return std::atomic_ref<std::uint32_t>(h->field_count); }
 
-// Records are copied as 64-bit words with relaxed atomic operations: the reader may copy a slot
-// while the writer overwrites it (it then discards the copy), and plain memcpy would make that a
-// data race in C++'s terms.
-constexpr std::size_t kWords = sizeof(ShmRecord) / sizeof(std::uint64_t);
-static_assert(sizeof(ShmRecord) % sizeof(std::uint64_t) == 0, "records are whole 64-bit words");
-
-void store_record(ShmRecord* slot, const ShmRecord& r) {
-  std::uint64_t words[kWords];
-  std::memcpy(words, &r, sizeof r);
-  auto* dst = reinterpret_cast<std::uint64_t*>(slot);
-  for (std::size_t w = 0; w < kWords; ++w) std::atomic_ref<std::uint64_t>(dst[w]).store(words[w], std::memory_order_relaxed);
+/// The size of a channel with this header.
+std::size_t channel_size(const ShmHeader& h) {
+  return sizeof(ShmHeader) + std::size_t{h.max_fields} * kShmNameSize +
+         std::size_t{h.capacity} * h.max_fields * sizeof(double);
 }
 
-void load_record(const ShmRecord* slot, ShmRecord& out) {
-  std::uint64_t words[kWords];
-  auto* src = const_cast<std::uint64_t*>(reinterpret_cast<const std::uint64_t*>(slot));
-  for (std::size_t w = 0; w < kWords; ++w) words[w] = std::atomic_ref<std::uint64_t>(src[w]).load(std::memory_order_relaxed);
-  std::memcpy(&out, words, sizeof out);
+// Values are copied as 64-bit words with relaxed atomic operations: the reader may copy a slot
+// while the writer overwrites it (it then discards the copy), and plain memcpy would make that a
+// data race in C++'s terms.
+void store_values(std::uint64_t* slot, const double* values, std::size_t n) {
+  for (std::size_t w = 0; w < n; ++w) {
+    std::uint64_t bits;
+    std::memcpy(&bits, &values[w], sizeof bits);
+    std::atomic_ref<std::uint64_t>(slot[w]).store(bits, std::memory_order_relaxed);
+  }
+}
+void load_values(const std::uint64_t* slot, double* values, std::size_t n) {
+  auto* src = const_cast<std::uint64_t*>(slot);
+  for (std::size_t w = 0; w < n; ++w) {
+    const std::uint64_t bits = std::atomic_ref<std::uint64_t>(src[w]).load(std::memory_order_relaxed);
+    std::memcpy(&values[w], &bits, sizeof bits);
+  }
 }
 
 // A mapping of a named shared-memory object.
@@ -87,7 +96,7 @@ class Mapping {
       }
       std::memcpy(&h, p, sizeof h);
       munmap(p, sizeof h);
-      size_ = sizeof(ShmHeader) + static_cast<std::size_t>(h.capacity) * h.record_size;
+      size_ = channel_size(h);
     }
     data_ = mmap(nullptr, size_, create ? PROT_READ | PROT_WRITE : PROT_READ, MAP_SHARED, fd, 0);
     close(fd);
@@ -127,15 +136,15 @@ class Mapping {
 
 class ShmWriter::Impl {
  public:
-  Impl(Tracker& tracker, std::string name, std::uint32_t capacity)
-      : tracker_(tracker), name_(std::move(name)),
-        mapping_(name_, sizeof(ShmHeader) + static_cast<std::size_t>(capacity) * sizeof(ShmRecord), true) {
+  Impl(Tracker& tracker, std::string name, std::uint32_t capacity, std::vector<std::string> outputs)
+      : tracker_(tracker), name_(std::move(name)), outputs_(std::move(outputs)),
+        mapping_(name_, channel_size(ShmHeader{{}, 2, 0, capacity, kShmMaxFields, 0, 0, 0, 0, 0}), true) {
     auto* h = static_cast<ShmHeader*>(mapping_.data());
     std::memset(h, 0, sizeof *h);
     std::memcpy(h->magic, kMagic, 8);
-    h->version = 1;
-    h->record_size = sizeof(ShmRecord);
+    h->version = 2;
     h->capacity = capacity;
+    h->max_fields = kShmMaxFields;
 #if defined(_WIN32)
     h->writer_pid = GetCurrentProcessId();
 #else
@@ -143,48 +152,60 @@ class ShmWriter::Impl {
 #endif
     h->clock_origin = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - now();
     header_ = h;
-    records_ = reinterpret_cast<ShmRecord*>(static_cast<char*>(mapping_.data()) + sizeof(ShmHeader));
-    listener_ = tracker_.on_sample([this](const Sample& s) { write(s); });
+    names_ = static_cast<char*>(mapping_.data()) + sizeof(ShmHeader);
+    records_ = reinterpret_cast<std::uint64_t*>(names_ + std::size_t{kShmMaxFields} * kShmNameSize);
+    listener_ = tracker_.on_sample_block([this](const SampleRef& s) { write(*s); });
   }
 
-  ~Impl() { tracker_.remove_sample_listener(listener_); }
+  ~Impl() { tracker_.remove_sample_block_listener(listener_); }
 
   [[nodiscard]] const std::string& name() const { return name_; }
 
  private:
-  // The live thread: a copy of about 80 bytes and one atomic store.
-  void write(const Sample& s) {
+  // The live thread. Once per run (a new layout), the fields; then per sample a row of numbers and
+  // one atomic store: no allocation.
+  void write(const SampleBlock& s) {
+    if (layout_ != s.layout_ptr()) set_fields(s);
     const std::uint64_t i = write_count(header_).load(std::memory_order_relaxed);
-    ShmRecord r{};
-    r.frame_number = s.frame_number;
-    r.source_position = s.source_position;
-    r.hw_timestamp = s.hw_timestamp;
-    r.host_time = s.times.arrival;
-    r.latency = s.times.latency();
-    for (int e = 0; e < 2; ++e) {
-      const EyeResult& er = s.eyes[static_cast<std::size_t>(e)];
-      ShmEye& out = r.eyes[e];
-      out.tracked = er.tracked ? 1 : 0;
-      out.status = static_cast<std::uint8_t>(er.pupil.status);
-      out.x = static_cast<float>(er.pupil.cx);
-      out.y = static_cast<float>(er.pupil.cy);
-      out.diameter = static_cast<float>(er.pupil.diameter);
-      out.quality = static_cast<float>(er.pupil.quality);
-    }
-    store_record(&records_[i % header_->capacity], r);
+    table_->numbers(s, values_.data());
+    store_values(&records_[(i % header_->capacity) * kShmMaxFields], values_.data(),
+                 field_count(header_).load(std::memory_order_relaxed));
     write_count(header_).store(i + 1, std::memory_order_release);
+  }
+
+  void set_fields(const SampleBlock& s) {
+    layout_ = s.layout_ptr();
+    table_.emplace(s.layout(), outputs_, tracker_.settings().to_json());
+    values_.assign(table_->columns().size(), kNaN);
+    const std::uint64_t g = generation(header_).load(std::memory_order_relaxed);
+    generation(header_).store(g | 1, std::memory_order_release);  // odd: being rewritten
+    const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(table_->columns().size(), kShmMaxFields));
+    for (std::uint32_t f = 0; f < n; ++f) {
+      char* name = names_ + std::size_t{f} * kShmNameSize;
+      std::memset(name, 0, kShmNameSize);
+      const std::string& column = table_->columns()[f].name;
+      std::memcpy(name, column.data(), std::min(column.size(), kShmNameSize - 1));
+    }
+    field_count(header_).store(n, std::memory_order_relaxed);
+    atomic64(header_->generation_start).store(write_count(header_).load(std::memory_order_relaxed), std::memory_order_relaxed);
+    generation(header_).store((g | 1) + 1, std::memory_order_release);  // even again: in use
   }
 
   Tracker& tracker_;
   std::string name_;
+  std::vector<std::string> outputs_;
   Mapping mapping_;
   ShmHeader* header_ = nullptr;
-  ShmRecord* records_ = nullptr;
+  char* names_ = nullptr;
+  std::uint64_t* records_ = nullptr;
+  SampleLayoutPtr layout_;
+  std::optional<SampleTable> table_;
+  std::vector<double> values_;
   int listener_ = 0;
 };
 
-ShmWriter::ShmWriter(Tracker& tracker, const std::string& name, std::uint32_t capacity)
-    : impl_(std::make_unique<Impl>(tracker, name, capacity)) {}
+ShmWriter::ShmWriter(Tracker& tracker, const std::string& name, std::uint32_t capacity, std::vector<std::string> outputs)
+    : impl_(std::make_unique<Impl>(tracker, name, capacity, std::move(outputs))) {}
 ShmWriter::~ShmWriter() = default;
 const std::string& ShmWriter::name() const { return impl_->name(); }
 
@@ -192,31 +213,67 @@ class ShmReader::Impl {
  public:
   explicit Impl(const std::string& name) : mapping_(name, 0, false) {
     header_ = static_cast<ShmHeader*>(mapping_.data());
-    if (std::memcmp(header_->magic, kMagic, 8) != 0 || header_->record_size != sizeof(ShmRecord)) {
-      throw std::runtime_error("shared memory " + name + " isn't an OpenIris 2 sample channel");
+    if (std::memcmp(header_->magic, kMagic, 8) != 0 || header_->version != 2) {
+      throw std::runtime_error("shared memory " + name + " isn't an OpenIris 2 sample channel (version 2)");
     }
-    records_ = reinterpret_cast<const ShmRecord*>(static_cast<const char*>(mapping_.data()) + sizeof(ShmHeader));
+    names_ = static_cast<const char*>(mapping_.data()) + sizeof(ShmHeader);
+    records_ = reinterpret_cast<const std::uint64_t*>(names_ + std::size_t{header_->max_fields} * kShmNameSize);
   }
+
   [[nodiscard]] std::uint64_t count() const { return write_count(header_).load(std::memory_order_acquire); }
-  bool get(std::uint64_t i, ShmRecord& out) const {
+
+  [[nodiscard]] std::vector<std::string> fields() const {
+    for (int attempt = 0; attempt < 1000; ++attempt) {
+      const std::uint64_t g = generation(header_).load(std::memory_order_acquire);
+      if (g & 1) continue;  // being rewritten
+      std::vector<std::string> out;
+      const std::uint32_t n = std::min(field_count(header_).load(std::memory_order_relaxed), header_->max_fields);
+      for (std::uint32_t f = 0; f < n; ++f) {
+        const char* name = names_ + std::size_t{f} * kShmNameSize;
+        out.emplace_back(name, strnlen(name, kShmNameSize));
+      }
+      std::atomic_thread_fence(std::memory_order_acquire);
+      if (generation(header_).load(std::memory_order_acquire) == g) return out;
+    }
+    return {};
+  }
+
+  [[nodiscard]] int field(const std::string& name) const {
+    const auto names = fields();
+    for (std::size_t f = 0; f < names.size(); ++f) {
+      if (names[f] == name) return static_cast<int>(f);
+    }
+    return -1;
+  }
+
+  bool get(std::uint64_t i, std::vector<double>& values) const {
     const std::uint32_t cap = header_->capacity;
     for (int attempt = 0; attempt < 8; ++attempt) {
+      const std::uint64_t g = generation(header_).load(std::memory_order_acquire);
+      if (g & 1) continue;
       const std::uint64_t before = count();
-      // Not yet written, or overwritten. The writer starts overwriting slot i % cap (with record
+      // Not yet written, or overwritten: the writer starts overwriting slot i % cap (with record
       // i + cap) while the count still reads i + cap, so a count of i + cap already means "gone".
-      if (i >= before || before - i >= cap) return false;
-      load_record(&records_[i % cap], out);
+      // Before generation_start, the record has other fields.
+      if (i >= before || before - i >= cap || i < atomic64(header_->generation_start).load(std::memory_order_relaxed)) {
+        return false;
+      }
+      const std::uint32_t n = std::min(field_count(header_).load(std::memory_order_relaxed), header_->max_fields);
+      values.resize(n);
+      load_values(&records_[(i % cap) * header_->max_fields], values.data(), n);
       std::atomic_thread_fence(std::memory_order_acquire);
       const std::uint64_t after = count();
-      if (after - i < cap) return true;  // the writer didn't start on this slot while we copied it
+      // The writer didn't start on this slot while we copied it, nor change the fields.
+      if (after - i < cap && generation(header_).load(std::memory_order_acquire) == g) return true;
     }
     return false;
   }
-  bool latest(ShmRecord& out) const {
+
+  bool latest(std::vector<double>& values) const {
     for (int attempt = 0; attempt < 8; ++attempt) {
       const std::uint64_t n = count();
       if (n == 0) return false;
-      if (get(n - 1, out)) return true;
+      if (get(n - 1, values)) return true;
     }
     return false;
   }
@@ -224,13 +281,16 @@ class ShmReader::Impl {
  private:
   Mapping mapping_;
   ShmHeader* header_ = nullptr;
-  const ShmRecord* records_ = nullptr;
+  const char* names_ = nullptr;
+  const std::uint64_t* records_ = nullptr;
 };
 
 ShmReader::ShmReader(const std::string& name) : impl_(std::make_unique<Impl>(name)) {}
 ShmReader::~ShmReader() = default;
 std::uint64_t ShmReader::count() const { return impl_->count(); }
-bool ShmReader::latest(ShmRecord& out) const { return impl_->latest(out); }
-bool ShmReader::get(std::uint64_t i, ShmRecord& out) const { return impl_->get(i, out); }
+std::vector<std::string> ShmReader::fields() const { return impl_->fields(); }
+int ShmReader::field(const std::string& name) const { return impl_->field(name); }
+bool ShmReader::latest(std::vector<double>& values) const { return impl_->latest(values); }
+bool ShmReader::get(std::uint64_t i, std::vector<double>& values) const { return impl_->get(i, values); }
 
 }  // namespace oi

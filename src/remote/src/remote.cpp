@@ -13,6 +13,7 @@
 #include <asio.hpp>
 
 #include "openiris/commands.hpp"
+#include "openiris/recording.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/tracker.hpp"
 
@@ -34,38 +35,23 @@ constexpr std::size_t kMaxQueued = 20000;     // messages waiting for a slow cli
 
 Json number(double v) { return std::isnan(v) ? Json(nullptr) : Json(v); }
 
-Json eye_json(const EyeResult& r) {
-  if (!r.tracked) return nullptr;
-  return {{"status", to_string(r.pupil.status)},
-          {"x", number(r.pupil.cx)},
-          {"y", number(r.pupil.cy)},
-          {"d", number(r.pupil.diameter)},
-          {"q", number(r.pupil.quality)}};
-}
-
 Json error_reply(const Json& id, int code, const std::string& message) {
   return {{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}};
 }
 
 }  // namespace
 
-Json sample_json(const Sample& s) {
-  return {{"frame", s.frame_number},
-          {"t", number(s.hw_timestamp)},
-          {"host_t", number(s.times.arrival)},
-          {"latency_ms", number(s.times.latency() * 1000.0)},
-          {"pos", s.source_position},
-          {"left", eye_json(s.eyes[0])},
-          {"right", eye_json(s.eyes[1])},
-          {"head", s.head.status == Status::NotMeasured
-                       ? Json(nullptr)
-                       : Json{{"status", to_string(s.head.status)},
-                              {"yaw", number(s.head.yaw)},
-                              {"pitch", number(s.head.pitch)},
-                              {"roll", number(s.head.roll)},
-                              {"x", number(s.head.x)},
-                              {"y", number(s.head.y)},
-                              {"z", number(s.head.z)}}}};
+/// The output IDs a stream asks for: a list of strings, or the default when absent.
+std::vector<std::string> outputs_param(const Json& params, const std::vector<std::string>& current) {
+  if (!params.contains("outputs")) return current;
+  const Json& o = params["outputs"];
+  if (!o.is_array()) throw CommandError("outputs must be a list of output IDs (\"oi/gaze/*\")");
+  std::vector<std::string> out;
+  for (const auto& id : o) {
+    if (!id.is_string()) throw CommandError("outputs must be a list of output IDs (\"oi/gaze/*\")");
+    out.push_back(id.get<std::string>());
+  }
+  return out;
 }
 
 class RemoteServer::Impl {
@@ -83,7 +69,7 @@ class RemoteServer::Impl {
     udp_socket_.non_blocking(true);  // the live thread never waits on the network
 
     event_listener_ = tracker_.on_event([this](const Event& e) { on_event(e); });
-    sample_listener_ = tracker_.on_sample([this](const Sample& s) { on_sample(s); });
+    sample_listener_ = tracker_.on_sample_block([this](const SampleRef& s) { on_sample(s); });
 
     accept();
     thread_ = std::thread([this] {
@@ -94,7 +80,7 @@ class RemoteServer::Impl {
 
   ~Impl() {
     // After these return, the tracker never calls into this object again.
-    tracker_.remove_sample_listener(sample_listener_);
+    tracker_.remove_sample_block_listener(sample_listener_);
     tracker_.remove_event_listener(event_listener_);
     io_.stop();
     if (thread_.joinable()) thread_.join();
@@ -124,20 +110,36 @@ class RemoteServer::Impl {
       socket_.close(ec);
     }
 
-    void send(const Json& message) {
+    void send(const Json& message) { send_text(message.dump()); }
+    void send_text(std::string line) {
       if (queue_.size() >= kMaxQueued) {
         // The client doesn't keep up: drop it rather than let memory grow without bound.
         close();
         return;
       }
-      queue_.push_back(message.dump() + "\n");
+      line += '\n';
+      queue_.push_back(std::move(line));
       if (queue_.size() == 1) write();
+    }
+
+    /// A sample notification, with the outputs this client asked for.
+    void send_sample(const SampleBlock& s, Tracker& tracker) {
+      if (table_layout != s.layout_ptr()) {
+        table.emplace(s.layout(), outputs, tracker.settings().to_json());
+        table_layout = s.layout_ptr();
+      }
+      table->json(s, scratch);
+      send_text(R"({"jsonrpc":"2.0","method":"sample","params":)" + scratch + "}");
     }
 
     bool events = false;
     bool samples = false;
     int decimate = 1;
     std::uint64_t seen = 0;
+    std::vector<std::string> outputs = default_stream_outputs();
+    std::optional<SampleTable> table;  // the columns sent, for the samples' layout
+    SampleLayoutPtr table_layout;
+    std::string scratch;
 
    private:
     void read() {
@@ -226,8 +228,14 @@ class RemoteServer::Impl {
         session.events = params.value("events", session.events);
         session.samples = params.value("samples", session.samples);
         session.decimate = std::max(1, params.value("decimate", session.decimate));
+        session.outputs = outputs_param(params, session.outputs);
+        session.table.reset();
+        session.table_layout.reset();
         update_sample_subscribers();
-        result = {{"events", session.events}, {"samples", session.samples}, {"decimate", session.decimate}};
+        result = {{"events", session.events},
+                  {"samples", session.samples},
+                  {"decimate", session.decimate},
+                  {"outputs", session.outputs}};
       } else if (method == "remote.udp") {
         result = configure_udp(params);
       } else if (method == "remote.commands") {
@@ -256,9 +264,12 @@ class RemoteServer::Impl {
     }
     const std::string host = params.value("host", std::string("127.0.0.1"));
     const auto port = params.at("port").get<std::uint16_t>();
+    udp_outputs_ = outputs_param(params, udp_outputs_);
+    udp_table_.reset();
+    udp_layout_.reset();
     udp_target_ = udp::endpoint(asio::ip::make_address(host), port);
     udp_enabled_ = true;
-    return {{"enabled", true}, {"host", host}, {"port", port}};
+    return {{"enabled", true}, {"host", host}, {"port", port}, {"outputs", udp_outputs_}};
   }
 
   // Any thread.
@@ -273,21 +284,28 @@ class RemoteServer::Impl {
     });
   }
 
-  // The live thread: keep it short.
-  void on_sample(const Sample& s) {
+  // The live thread: keep it short. The datagram is written into a reused buffer: no allocation
+  // once the stream's table is built (at the first sample of a run, when the layout is new).
+  void on_sample(const SampleRef& ref) {
     {
       std::unique_lock lock(udp_mutex_, std::try_to_lock);  // never wait on a reconfiguration
       if (lock.owns_lock() && udp_enabled_) {
-        const std::string payload = sample_json(s).dump();
+        if (udp_layout_ != ref->layout_ptr()) {
+          udp_table_.emplace(ref->layout(), udp_outputs_, tracker_.settings().to_json());
+          udp_layout_ = ref->layout_ptr();
+        }
+        udp_table_->json(*ref, udp_buffer_);
         asio::error_code ec;
-        udp_socket_.send_to(asio::buffer(payload), udp_target_, 0, ec);  // non-blocking; a full buffer drops
+        udp_socket_.send_to(asio::buffer(udp_buffer_), udp_target_, 0, ec);  // non-blocking; a full buffer drops
       }
     }
     if (sample_subscribers_.load(std::memory_order_relaxed) > 0) {
-      Json n = {{"jsonrpc", "2.0"}, {"method", "sample"}, {"params", sample_json(s)}};
-      asio::post(io_, [this, n = std::move(n)] {
+      // The sample itself goes to the io thread (shared), which writes each client's JSON.
+      asio::post(io_, [this, ref] {
         for (const auto& session : sessions_) {
-          if (session->samples && (session->seen++ % static_cast<std::uint64_t>(session->decimate)) == 0) session->send(n);
+          if (session->samples && (session->seen++ % static_cast<std::uint64_t>(session->decimate)) == 0) {
+            session->send_sample(*ref, tracker_);
+          }
         }
       });
     }
@@ -300,6 +318,10 @@ class RemoteServer::Impl {
   std::mutex udp_mutex_;
   udp::endpoint udp_target_;
   bool udp_enabled_ = false;
+  std::vector<std::string> udp_outputs_ = default_stream_outputs();
+  std::optional<SampleTable> udp_table_;
+  SampleLayoutPtr udp_layout_;
+  std::string udp_buffer_;
   std::set<std::shared_ptr<Session>> sessions_;
   std::atomic<std::size_t> client_count_{0};
   std::atomic<int> sample_subscribers_{0};
@@ -313,26 +335,29 @@ class RemoteServer::Impl {
 // The legacy adapter
 // ---------------------------------------------------------------------------------------------
 
-Json legacy_data_json(const Sample* s) {
-  auto eye = [&](int i) -> Json {
-    if (!s || !s->eyes[static_cast<std::size_t>(i)].tracked) {
+Json legacy_data_json(const SampleBlock* s) {
+  auto eye = [&](Eye e) -> Json {
+    const int view = s ? s->layout().view_of(e) : -1;
+    if (!s || view < 0 || !s->info.views[static_cast<std::size_t>(view)].tracked) {
       return {{"FrameNumber", nullptr}, {"Seconds", nullptr}, {"Pupil", nullptr}, {"CRs", Json::array()}};
     }
-    const EyeResult& r = s->eyes[static_cast<std::size_t>(i)];
+    const ViewInfo& info = s->info.views[static_cast<std::size_t>(view)];
     Json crs = Json::array();
-    for (int g = 0; g < r.glints.count; ++g) {
-      crs.push_back({{"X", number(r.glints.items[static_cast<std::size_t>(g)].x)},
-                     {"Y", number(r.glints.items[static_cast<std::size_t>(g)].y)}});
+    if (const auto g = s->read<out::GlintsPoints>(view)) {
+      for (int k = 0; k < g->glints.count; ++k) {
+        const auto& p = g->glints.items[static_cast<std::size_t>(k)].position;
+        crs.push_back({{"X", number(p.x)}, {"Y", number(p.y)}});
+      }
     }
-    return {{"FrameNumber", r.frame_number},
-            {"Seconds", number(r.hw_timestamp)},
-            {"Pupil",
-             {{"Center", {{"X", number(r.pupil.cx)}, {"Y", number(r.pupil.cy)}}},
-              {"Size", {{"Width", number(r.pupil.diameter)}, {"Height", number(r.pupil.diameter)}}},
-              {"Angle", 0.0}}},
+    const auto c = s->read<out::PupilCenter>(view);
+    const auto z = s->read<out::PupilSize>(view);
+    const double x = c ? c->center.x : kNaN, y = c ? c->center.y : kNaN, d = z ? z->diameter : kNaN;
+    return {{"FrameNumber", info.frame_number},
+            {"Seconds", number(info.hw_timestamp)},
+            {"Pupil", {{"Center", {{"X", number(x)}, {"Y", number(y)}}}, {"Size", {{"Width", number(d)}, {"Height", number(d)}}}, {"Angle", 0.0}}},
             {"CRs", crs}};
   };
-  return {{"Left", eye(0)}, {"Right", eye(1)}, {"Extra", nullptr}};
+  return {{"Left", eye(Eye::Left)}, {"Right", eye(Eye::Right)}, {"Extra", nullptr}};
 }
 
 class LegacyServer::Impl {
@@ -346,13 +371,13 @@ class LegacyServer::Impl {
     acceptor_.listen();
     udp_.open(udp::v4());
     udp_.bind(udp::endpoint(address, config.udp_port));
-    listener_ = tracker_.on_sample([this](const Sample& s) {
+    listener_ = tracker_.on_sample_block([this](const SampleRef& s) {
       std::lock_guard lock(waiters_mutex_);
       if (waiters_.empty()) return;
-      std::vector<std::function<void(const Sample&)>> w;
+      std::vector<std::function<void(const SampleBlock&)>> w;
       w.swap(waiters_);
       asio::post(io_, [w = std::move(w), s] {
-        for (auto& f : w) f(s);
+        for (auto& f : w) f(*s);
       });
     });
     accept();
@@ -364,7 +389,7 @@ class LegacyServer::Impl {
   }
 
   ~Impl() {
-    tracker_.remove_sample_listener(listener_);
+    tracker_.remove_sample_block_listener(listener_);
     io_.stop();
     if (thread_.joinable()) thread_.join();
     asio::error_code ec;
@@ -401,14 +426,14 @@ class LegacyServer::Impl {
       run("settings.set", {{"path", "recording.session_name"}, {"value", data}});
     } else if (command == "RECORDEVENT") {
       run("event.add", {{"message", data}, {"source", "remote"}});
-      const auto s = tracker_.latest_sample();
-      reply(std::to_string(s ? s->frame_number : 0));
+      const SampleRef s = tracker_.latest_sample_block();
+      reply(std::to_string(s ? s->info.frame_number : 0));
     } else if (command == "GETDATA") {
-      const auto s = tracker_.latest_sample();
-      reply(legacy_data_json(s ? &*s : nullptr).dump());
+      const SampleRef s = tracker_.latest_sample_block();
+      reply(legacy_data_json(s.get()).dump());
     } else if (command == "WAITFORDATA") {
       std::lock_guard lock(waiters_mutex_);
-      waiters_.push_back([reply](const Sample& s) { reply(legacy_data_json(&s).dump()); });
+      waiters_.push_back([reply](const SampleBlock& s) { reply(legacy_data_json(&s).dump()); });
     } else if (command == "CALIBRATION") {
       reply("ack");
     } else if (command == "TESEMPTY") {
@@ -484,7 +509,7 @@ class LegacyServer::Impl {
   std::array<char, 65536> udp_buffer_{};
   udp::endpoint udp_from_;
   std::mutex waiters_mutex_;
-  std::vector<std::function<void(const Sample&)>> waiters_;
+  std::vector<std::function<void(const SampleBlock&)>> waiters_;
   int listener_ = 0;
   std::thread thread_;
 };

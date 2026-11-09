@@ -12,6 +12,8 @@
 #include "openiris/shm.hpp"
 #include "openiris/tracker.hpp"
 
+#include <vector>
+
 using namespace oi;
 
 namespace {
@@ -31,26 +33,34 @@ TEST_CASE("shm: readers see the newest sample and sequential records") {
   const std::string name = unique_name("oi2test");
   ShmWriter writer(t, name, 64);
   ShmReader reader(name);
-  ShmRecord r{};
+  std::vector<double> r;
   REQUIRE_FALSE(reader.latest(r));  // nothing yet
   t.start();
   const double end = now() + 5.0 * time_scale();
   while (reader.count() < 500 && now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   REQUIRE(reader.count() >= 500);
+  // The fields are named like the samples file's columns: the default stream outputs.
+  const int frame = reader.field("frame_number");
+  const int status = reader.field("left_pupil_center_status");
+  const int x = reader.field("right_pupil_center_x");
+  REQUIRE(frame >= 0);
+  REQUIRE(status >= 0);
+  REQUIRE(x >= 0);
+  REQUIRE(reader.field("left_gaze_angles_h") >= 0);  // gaze.poly is in use (no model yet: NaN)
+  REQUIRE(reader.field("left_glints_points_count") == -1);  // not a default stream output
   REQUIRE(reader.latest(r));
-  REQUIRE(r.eyes[0].tracked == 1);
-  REQUIRE(r.eyes[0].status == static_cast<std::uint8_t>(Status::Good));
-  REQUIRE(std::isfinite(r.eyes[1].x));
+  REQUIRE(r[static_cast<std::size_t>(status)] == static_cast<double>(Status::Good));
+  REQUIRE(std::isfinite(r[static_cast<std::size_t>(x)]));
   // Old records are reported as overwritten, not returned stale.
-  ShmRecord old{};
+  std::vector<double> old;
   REQUIRE_FALSE(reader.get(0, old));
   t.stop();
   // After stopping, the last records stay readable and in order.
   const std::uint64_t n = reader.count();
-  ShmRecord a{}, b{};
+  std::vector<double> a, b;
   REQUIRE(reader.get(n - 2, a));
   REQUIRE(reader.get(n - 1, b));
-  REQUIRE(b.frame_number > a.frame_number);
+  REQUIRE(b[static_cast<std::size_t>(frame)] > a[static_cast<std::size_t>(frame)]);
 }
 
 TEST_CASE("shm: a reader racing the writer never gets a torn record") {
@@ -61,17 +71,20 @@ TEST_CASE("shm: a reader racing the writer never gets a torn record") {
   ShmWriter writer(t, name, 8);  // tiny ring: the writer laps readers often
   ShmReader reader(name);
   t.start();
+  while (reader.count() == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  const auto frame = static_cast<std::size_t>(reader.field("frame_number"));
+  const auto time = static_cast<std::size_t>(reader.field("hw_timestamp"));
   std::atomic<bool> stop{false};
   std::uint64_t copies = 0;
   std::uint64_t torn = 0;
   std::thread th([&] {
-    ShmRecord r{};
+    std::vector<double> r;
     while (!stop) {
       if (!reader.latest(r)) continue;
       ++copies;
       // For synthetic eyes the camera clock is exactly frame_number / rate: a record mixing two
       // samples would break it.
-      if (std::abs(r.hw_timestamp - static_cast<double>(r.frame_number) / rate) > 1e-9) ++torn;
+      if (std::abs(r[time] - r[frame] / rate) > 1e-9) ++torn;
     }
   });
   std::this_thread::sleep_for(std::chrono::duration<double>(2.0 * time_scale()));
@@ -103,7 +116,7 @@ TEST_CASE("shm: the Python client reads samples from shared memory") {
 }
 #endif
 
-extern "C" int oi2_c_reader_latest(const char* name, std::uint64_t* frame, float* left_x);
+extern "C" int oi2_c_reader_latest(const char* name, std::uint64_t* frame, double* left_x);
 
 TEST_CASE("shm: the C header reads the same samples") {
   Tracker t;
@@ -112,9 +125,34 @@ TEST_CASE("shm: the C header reads the same samples") {
   t.start();
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   std::uint64_t frame = 0;
-  float x = 0;
+  double x = 0;
   REQUIRE(oi2_c_reader_latest(name.c_str(), &frame, &x) == 0);
   REQUIRE(frame > 0);
   REQUIRE(std::isfinite(x));
   t.stop();
+}
+
+TEST_CASE("shm: when tracking starts with other plugins, the fields change and readers see it") {
+  Tracker t;
+  const std::string name = unique_name("oi2gen");
+  ShmWriter writer(t, name, 64, {"*"});
+  ShmReader reader(name);
+  t.start();
+  const double end = now() + 5.0 * time_scale();
+  while (reader.count() < 10 && now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  t.stop();
+  REQUIRE(reader.field("left_glints_points_count") >= 0);  // everything: the glints too
+  const std::uint64_t before = reader.count();
+  std::vector<double> r;
+  REQUIRE(reader.get(before - 1, r));
+
+  t.set_pipeline_stage("glints", "");  // no glints now
+  t.start();
+  while (reader.count() < before + 10 && now() < end + 5.0 * time_scale()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  t.stop();
+  REQUIRE(reader.field("left_glints_points_count") == -1);
+  REQUIRE(reader.field("left_pupil_center_x") >= 0);
+  REQUIRE_FALSE(reader.get(before - 1, r));  // written with the old fields
+  REQUIRE(reader.latest(r));
+  REQUIRE(r.size() == reader.fields().size());
 }

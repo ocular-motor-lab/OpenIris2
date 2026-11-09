@@ -7,13 +7,17 @@ classdef OpenIris < handle
     %   oi.event("stimulus on");
     %   oi.startSamples();                     % UDP, one datagram per sample
     %   s = oi.latestSample();                 % the newest sample (gaze-contingent use)
-    %   fprintf("%.2f %.2f\n", s.left.x, s.left.y);
+    %   fprintf("%.2f %.2f\n", s.left_gaze_angles_h, s.left_gaze_angles_v);
     %   oi.stopSamples();
     %   oi.call("recording.stop");
     %   oi.call("tracking.stop");
     %   clear oi
     %
     % Commands are the same as in the user interface: oi.commands() lists them.
+    % A sample is a struct with the samples file's column names (frame_number, hw_timestamp,
+    % left_pupil_center_status, left_pupil_center_x, left_gaze_angles_h...); [] when not
+    % measured. Streams carry the pupil's center and size, the gaze angles and the head's
+    % orientation, unless you name other outputs: oi.startSamples(0, ["oi/pupil/*", "oi/glints/points"]).
     % Needs MATLAB R2020b or later (tcpclient, udpport).
 
     properties (SetAccess = private)
@@ -74,11 +78,14 @@ classdef OpenIris < handle
             list = obj.call("remote.commands");
         end
 
-        function startSamples(obj, localPort)
-            % Starts a UDP stream of samples to this computer.
+        function startSamples(obj, localPort, outputs)
+            % Starts a UDP stream of samples to this computer. outputs: the output IDs to send
+            % (a string array, e.g. ["oi/gaze/angles", "oi/pupil/*"]); omitted: the default set.
             if nargin < 2, localPort = 0; end
             obj.Udp = udpport("datagram", "IPV4", "LocalHost", "127.0.0.1", "LocalPort", localPort, "Timeout", 1);
-            obj.call("remote.udp", struct("host", "127.0.0.1", "port", obj.Udp.LocalPort));
+            params = struct("host", "127.0.0.1", "port", obj.Udp.LocalPort);
+            if nargin >= 3, params.outputs = cellstr(outputs); end
+            obj.call("remote.udp", params);
         end
 
         function s = latestSample(obj, timeout)

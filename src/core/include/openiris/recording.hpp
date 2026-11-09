@@ -143,10 +143,24 @@ class SampleTable {
   [[nodiscard]] const std::vector<ShapeField>& shapes() const { return shapes_; }
   /// One tab-separated row (no newline).
   void row(const SampleBlock& sample, std::string& out) const;
+  /// One flat JSON object, keyed by the column names, NaN as null (remote clients, PLUGINS-SPEC
+  /// 3.8). Reuses `out`'s memory: no allocation once it has grown.
+  void json(const SampleBlock& sample, std::string& out) const;
+  /// The row as numbers, one per column (shared memory): a status as its code (kStatusHeld,
+  /// kStatusNotTracked), a label as its index; NaN when missing.
+  void numbers(const SampleBlock& sample, double* out) const;
   /// The sample's shapes, as records of the shapes file (docs/file-formats.md).
   void write_shapes(const SampleBlock& sample, std::ostream& out) const;
 
  private:
+  struct Value {
+    enum class Type : std::uint8_t { Number, Integer, Text, Empty } type = Type::Empty;
+    double number = kNaN;  ///< Also for Text: a status's code, a label's index.
+    const char* text = "";
+    int decimals = 6;
+  };
+  [[nodiscard]] Value value(std::size_t k, const SampleBlock& s) const;
+
   enum class Kind : std::uint8_t {
     FrameNumber, SourcePosition, HwTimestamp, HostTime, Latency, SettingsVersion, Status, Number, Label, Count, ViewCorner
   };
@@ -159,7 +173,17 @@ class SampleTable {
   std::vector<Column> columns_;
   std::vector<Cell> cells_;
   std::vector<ShapeField> shapes_;
+  std::vector<std::string> json_keys_;  // "\"name\":" per column
 };
+
+/// Status codes where a status is a number (shared memory): the Status values (0 not_measured,
+/// 1 good, 2 no_pupil, 3 blink, 4 out_of_roi, 5 skipped, 6 failed, 7 no_face), and these two.
+inline constexpr double kStatusHeld = 100;
+inline constexpr double kStatusNotTracked = 101;
+
+/// What a stream sends when its client names no outputs (decided 2026-11-09): the pupil's center
+/// and size, the gaze angles, the head's orientation, when the plugins produce them.
+const std::vector<std::string>& default_stream_outputs();
 
 /// Whether an output is on a record list: IDs, or prefixes ending in "*" ("oi/pupil/*", "*").
 [[nodiscard]] bool record_list_has(const std::vector<std::string>& list, const std::string& output);

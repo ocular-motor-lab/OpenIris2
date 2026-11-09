@@ -1,5 +1,8 @@
 #include "lsl_bridge.hpp"
 
+#include <algorithm>
+#include <memory>
+#include <vector>
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
@@ -83,23 +86,11 @@ void events_loop(const LslBridgeOptions& o, double clock_origin, lsl::stream_out
 LslBridgeStats run_lsl_bridge(const LslBridgeOptions& o, const std::atomic<bool>& stop) {
   oi2_shm shm;
   if (oi2_shm_open(&shm, o.shm_name.c_str()) != 0) {
-    throw std::runtime_error("can't open shared memory \"" + o.shm_name + "\": is OpenIris 2 running?");
+    throw std::runtime_error("can't open shared memory \"" + o.shm_name + "\" (version 2): is OpenIris 2 running?");
   }
   const double clock_origin = shm.header->clock_origin;
   // LSL's clock is the steady clock too: host_time + clock_origin is already on it.
   const double lsl_offset = lsl::local_clock() - steady_now();
-
-  lsl::stream_info info(o.stream_name, "Gaze", 9, o.nominal_rate > 0 ? o.nominal_rate : lsl::IRREGULAR_RATE,
-                        lsl::cf_double64, "openiris2-" + o.stream_name);
-  auto channels = info.desc().append_child("channels");
-  const char* labels[9] = {"frame",   "left_x",  "left_y",  "left_diameter",  "left_quality",
-                           "right_x", "right_y", "right_diameter", "right_quality"};
-  for (int i = 0; i < 9; ++i) {
-    channels.append_child("channel").append_child_value("label", labels[i]).append_child_value(
-        "unit", (i == 0 || i % 4 == 0) ? "" : "px");
-  }
-  info.desc().append_child("acquisition").append_child_value("manufacturer", "OpenIris 2");
-  lsl::stream_outlet gaze(info);
 
   LslBridgeStats stats;
   std::thread events_thread;
@@ -111,10 +102,47 @@ LslBridgeStats run_lsl_bridge(const LslBridgeOptions& o, const std::atomic<bool>
     events_thread = std::thread([&] { events_loop(o, clock_origin + lsl_offset, *markers, stop, stats.events); });
   }
 
+  // The samples: one channel per field of the shared memory, named like the samples file's
+  // columns (PLUGINS-SPEC 3.8). The fields change when tracking starts with other plugins: the
+  // stream is then made again with the new channels.
+  std::unique_ptr<lsl::stream_outlet> gaze;
+  std::uint64_t generation = 1;  // odd: no stream yet
+  std::size_t host_time = 0;
+  std::vector<double> values(OI2_MAX_FIELDS);
+  std::vector<double> sample;
   std::uint64_t next = oi2_shm_count(&shm);  // start with what comes next
+  auto make_stream = [&]() -> bool {
+    const std::uint64_t g = oi2_shm_generation(&shm);
+    if (g & 1) return false;  // being rewritten
+    const std::uint32_t n = oi2_shm_field_count(&shm);
+    if (n == 0) return false;  // nothing written yet
+    std::vector<std::string> names;
+    char name[OI2_NAME_SIZE];
+    for (std::uint32_t f = 0; f < n && oi2_shm_field_name(&shm, f, name); ++f) names.emplace_back(name);
+    if (names.size() != n || oi2_shm_generation(&shm) != g) return false;
+    lsl::stream_info info(o.stream_name, "Gaze", static_cast<std::int32_t>(n),
+                          o.nominal_rate > 0 ? o.nominal_rate : lsl::IRREGULAR_RATE, lsl::cf_double64,
+                          "openiris2-" + o.stream_name);
+    auto channels = info.desc().append_child("channels");
+    host_time = n;
+    for (std::uint32_t f = 0; f < n; ++f) {
+      channels.append_child("channel").append_child_value("label", names[f]);
+      if (names[f] == "host_time") host_time = f;
+    }
+    info.desc().append_child("acquisition").append_child_value("manufacturer", "OpenIris 2");
+    gaze.reset();
+    gaze = std::make_unique<lsl::stream_outlet>(info);
+    sample.assign(n, 0.0);
+    generation = g;
+    return true;
+  };
+
   const double end = o.seconds > 0 ? steady_now() + o.seconds : 1e300;
-  double values[9];
   while (!stop && steady_now() < end) {
+    if (oi2_shm_generation(&shm) != generation && !make_stream()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      continue;
+    }
     const std::uint64_t n = oi2_shm_count(&shm);
     if (n == next) {
       std::this_thread::sleep_for(std::chrono::microseconds(500));
@@ -125,20 +153,15 @@ LslBridgeStats run_lsl_bridge(const LslBridgeOptions& o, const std::atomic<bool>
       next = n - (shm.header->capacity - 1);
     }
     for (; next < n; ++next) {
-      oi2_record r;
-      if (!oi2_shm_get(&shm, next, &r)) {
+      if (!oi2_shm_get(&shm, next, values.data())) {
+        // Overwritten, or written with other fields (then the stream is made again first).
+        if (oi2_shm_generation(&shm) != generation) break;
         ++stats.missed;
         continue;
       }
-      values[0] = static_cast<double>(r.frame_number);
-      for (int e = 0; e < 2; ++e) {
-        const bool t = r.eyes[e].tracked != 0;
-        values[1 + 4 * e] = t ? r.eyes[e].x : NAN;
-        values[2 + 4 * e] = t ? r.eyes[e].y : NAN;
-        values[3 + 4 * e] = t ? r.eyes[e].diameter : NAN;
-        values[4 + 4 * e] = t ? r.eyes[e].quality : NAN;
-      }
-      gaze.push_sample(values, r.host_time + clock_origin + lsl_offset);
+      std::copy_n(values.begin(), sample.size(), sample.begin());
+      const double t = host_time < sample.size() ? sample[host_time] : steady_now() - clock_origin;
+      gaze->push_sample(sample, t + clock_origin + lsl_offset);
       ++stats.samples;
     }
   }

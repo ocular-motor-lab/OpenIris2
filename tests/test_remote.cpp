@@ -161,7 +161,10 @@ TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
 
   Client c(server.port());
   REQUIRE(c.call("remote.udp", {{"host", "127.0.0.1"}, {"port", udp_port}})["result"]["enabled"] == true);
-  c.call("remote.subscribe", {{"samples", true}, {"decimate", 10}});
+  // TCP: only the glints, decimated; UDP: the default outputs.
+  const Json sub = c.call("remote.subscribe", {{"samples", true}, {"decimate", 10}, {"outputs", {"oi/glints/*"}}});
+  REQUIRE(sub["result"]["outputs"] == Json::array({"oi/glints/*"}));
+  REQUIRE(c.call("remote.subscribe", {{"outputs", "oi/glints/*"}}).contains("error"));  // must be a list
   c.call("tracking.start");
 
   // UDP: one datagram per sample.
@@ -179,11 +182,15 @@ TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
       continue;
     }
     REQUIRE_FALSE(ec);
+    // One flat object, keyed like the samples file's columns.
     const Json s = Json::parse(std::string(buf.data(), n));
-    REQUIRE(s["left"]["status"] == "good");
-    REQUIRE(s["right"]["x"].is_number());
-    REQUIRE(s["frame"].get<std::uint64_t>() >= last_frame);
-    last_frame = s["frame"];
+    REQUIRE(s["left_pupil_center_status"] == "good");
+    REQUIRE(s["right_pupil_center_x"].is_number());
+    REQUIRE(s["left_pupil_size_diameter"].is_number());
+    REQUIRE(s.contains("left_gaze_angles_h"));  // gaze.poly is in use: null without a model
+    REQUIRE_FALSE(s.contains("left_glints_points_count"));  // not a default output
+    REQUIRE(s["frame_number"].get<std::uint64_t>() >= last_frame);
+    last_frame = s["frame_number"];
     ++datagrams;
   }
   REQUIRE(datagrams >= 200);
@@ -193,7 +200,12 @@ TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
   while (tcp_samples < 20) {
     auto m = c.next(5.0 * time_scale());
     REQUIRE(m);
-    if ((*m)["method"] == "sample") ++tcp_samples;
+    if ((*m)["method"] != "sample") continue;
+    const Json& p = (*m)["params"];
+    REQUIRE(p["left_glints_points_count"].is_number());
+    REQUIRE(p.contains("frame_number"));
+    REQUIRE_FALSE(p.contains("left_pupil_center_x"));
+    ++tcp_samples;
   }
   c.call("tracking.stop");
 }

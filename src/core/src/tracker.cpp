@@ -146,6 +146,7 @@ Tracker::~Tracker() {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
     latest_.reset();
+    latest_block_.reset();
     history_.clear();
   }
 }
@@ -765,6 +766,7 @@ void Tracker::use_source(FrameSourcePtr source) {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
     latest_.reset();
+    latest_block_.reset();
     history_.clear();
   }
   std::unique_lock lock(source_mutex_);
@@ -840,6 +842,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       std::lock_guard lock(data_mutex_);
       latest_frames_.clear();
       latest_.reset();
+      latest_block_.reset();
       history_.clear();
       latencies_.clear();
       process_times_.clear();
@@ -1382,9 +1385,11 @@ void Tracker::analysis_loop() {
 
 void Tracker::publish(Sample&& s, SampleRef block) {
   s.times.published = now();
+  block.writable()->info.times.published = s.times.published;
   // Live listeners first: the low-latency consumers (shared memory, push channels, tests).
   {
     std::shared_lock lock(listeners_mutex_);
+    for (const auto& [id, cb] : block_callbacks_) cb(block);
     for (const auto& [id, cb] : callbacks_) cb(s);
   }
   std::shared_ptr<Recorder> rec;
@@ -1393,6 +1398,10 @@ void Tracker::publish(Sample&& s, SampleRef block) {
     rec = recorder_;
   }
   if (rec) rec->push(block);  // the same sample, shared
+  {
+    std::lock_guard lock(data_mutex_);
+    latest_block_ = block;
+  }
   // Analysis plugins get it on their own thread. In real time the live thread never waits for
   // them (a full queue drops the sample, counted); offline it waits, so they see every sample.
   if (!analysis_.empty() || procedure_active_.load(std::memory_order_relaxed)) {
@@ -1482,6 +1491,23 @@ int Tracker::on_sample(std::function<void(const Sample&)> callback) {
 void Tracker::remove_sample_listener(int id) {
   std::unique_lock lock(listeners_mutex_);  // waits for calls in progress
   callbacks_.erase(id);
+}
+
+int Tracker::on_sample_block(std::function<void(const SampleRef&)> callback) {
+  std::unique_lock lock(listeners_mutex_);
+  const int id = next_listener_id_++;
+  block_callbacks_[id] = std::move(callback);
+  return id;
+}
+
+void Tracker::remove_sample_block_listener(int id) {
+  std::unique_lock lock(listeners_mutex_);
+  block_callbacks_.erase(id);
+}
+
+SampleRef Tracker::latest_sample_block() const {
+  std::lock_guard lock(data_mutex_);
+  return latest_block_;
 }
 
 int Tracker::on_event(std::function<void(const Event&)> callback) {

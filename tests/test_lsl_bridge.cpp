@@ -24,11 +24,15 @@ namespace {
 
 double steady_now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
-// Creates the shared memory and writes records like OpenIris 2's ShmWriter.
+// Creates the shared memory and writes records like OpenIris 2's ShmWriter (version 2), with four
+// fields.
+constexpr std::uint32_t kFields = 4;
+const char* const kFieldNames[kFields] = {"frame_number", "left_pupil_center_x", "host_time", "right_pupil_center_y"};
+
 class FakeWriter {
  public:
   FakeWriter(const std::string& name, std::uint32_t capacity) : name_(name), capacity_(capacity) {
-    size_ = sizeof(oi2_header) + capacity * sizeof(oi2_record);
+    size_ = sizeof(oi2_header) + kFields * OI2_NAME_SIZE + std::size_t{capacity} * kFields * sizeof(double);
 #if defined(_WIN32)
     handle_ = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(size_), name.c_str());
     base_ = MapViewOfFile(handle_, FILE_MAP_ALL_ACCESS, 0, 0, size_);
@@ -40,11 +44,15 @@ class FakeWriter {
     close(fd);
 #endif
     auto* h = static_cast<oi2_header*>(base_);
-    std::memset(h, 0, sizeof *h);
-    std::memcpy(h->magic, "OISHM001", 8);
-    h->version = 1;
-    h->record_size = sizeof(oi2_record);
+    std::memset(base_, 0, size_);
+    std::memcpy(h->magic, "OISHM002", 8);
+    h->version = 2;
     h->capacity = capacity;
+    h->max_fields = kFields;
+    h->field_count = kFields;
+    h->generation = 2;
+    char* names = static_cast<char*>(base_) + sizeof(oi2_header);
+    for (std::uint32_t f = 0; f < kFields; ++f) std::strncpy(names + f * OI2_NAME_SIZE, kFieldNames[f], OI2_NAME_SIZE - 1);
     origin_ = steady_now();  // "host_time 0" of this fake writer
     h->clock_origin = origin_;
   }
@@ -58,24 +66,15 @@ class FakeWriter {
 #endif
   }
   void write(std::uint64_t i) {
-    auto* h = static_cast<oi2_header*>(base_);
-    auto* recs = reinterpret_cast<oi2_record*>(static_cast<char*>(base_) + sizeof(oi2_header));
-    oi2_record r{};
-    r.frame_number = i;
-    r.host_time = steady_now() - origin_;
-    for (int e = 0; e < 2; ++e) {
-      r.eyes[e].tracked = 1;
-      r.eyes[e].status = 1;
-      r.eyes[e].x = static_cast<float>(100 + i % 50);
-      r.eyes[e].y = static_cast<float>(200 + e);
-      r.eyes[e].diameter = 40;
-      r.eyes[e].quality = 1;
-    }
-    std::memcpy(&recs[i % capacity_], &r, sizeof r);
+    auto* recs = reinterpret_cast<double*>(static_cast<char*>(base_) + sizeof(oi2_header) + kFields * OI2_NAME_SIZE);
+    double* r = recs + (i % capacity_) * kFields;
+    r[0] = static_cast<double>(i);
+    r[1] = static_cast<double>(100 + i % 50);
+    r[2] = steady_now() - origin_;
+    r[3] = 201;
     // write_count sits at offset 24 of the page-aligned mapping: 8-byte aligned.
     std::atomic_ref<std::uint64_t>(*reinterpret_cast<std::uint64_t*>(static_cast<char*>(base_) + 24))
         .store(i + 1, std::memory_order_release);
-    (void)h;
   }
 
  private:
@@ -117,8 +116,9 @@ TEST_CASE("lsl bridge: shared-memory samples arrive in LSL with their values and
     SKIP("LSL stream discovery isn't available on this machine (multicast blocked?)");
   }
   lsl::stream_inlet inlet(found[0]);
-  REQUIRE(inlet.info().channel_count() == 9);
-  std::vector<double> s(9);
+  REQUIRE(inlet.info().channel_count() == 4);  // a channel per field, named like it
+  REQUIRE(inlet.info().desc().child("channels").child("channel").child_value("label") == std::string("frame_number"));
+  std::vector<double> s(4);
   double last_ts = 0;
   double last_frame = -1;
   int got = 0;
@@ -128,7 +128,7 @@ TEST_CASE("lsl bridge: shared-memory samples arrive in LSL with their values and
     REQUIRE(ts > last_ts);
     REQUIRE(s[0] > last_frame);
     REQUIRE(s[1] == 100 + std::fmod(s[0], 50.0));  // left x, as written
-    REQUIRE(s[6] == 201);                           // right y
+    REQUIRE(s[3] == 201);                           // right y
     // The timestamp is the record's host time converted to LSL's clock: just before "now".
     const double age = lsl::local_clock() - ts;
     REQUIRE(age >= -0.001);

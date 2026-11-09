@@ -13,10 +13,10 @@ oi.call("settings.set", struct("path", "source.synthetic.frame_rate", "value", 5
 oi.call("tracking.start");
 oi.startSamples();
 samples = oi.nextSamples(100, 5);
-frames = [samples.frame];
+frames = [samples.frame_number];
 assert(issorted(frames), "samples out of order");
 latest = oi.latestSample(5);
-assert(latest.left.status == "good", "left pupil not good");
+assert(latest.left_pupil_center_status == "good", "left pupil not good");
 oi.event("matlab client was here");
 oi.stopSamples();
 oi.call("tracking.stop");

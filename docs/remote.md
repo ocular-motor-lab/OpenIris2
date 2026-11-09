@@ -50,8 +50,8 @@ Remote-only methods:
 
 | Method | Parameters | Effect |
 |---|---|---|
-| `remote.subscribe` | `events`, `samples` (booleans), `decimate` | Notifications on this connection |
-| `remote.udp` | `host`, `port`, or `enabled: false` | UDP sample push |
+| `remote.subscribe` | `events`, `samples` (booleans), `decimate`, `outputs` (output IDs) | Notifications on this connection |
+| `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
 | `remote.commands` | | The command list |
 
 Errors follow JSON-RPC: `-32700` not JSON, `-32600` not a request, `-32601` unknown method,
@@ -71,28 +71,45 @@ Events include commands, settings edits, and state changes (`source: "state"`).
 
 ## Samples (UDP and notifications)
 
+One flat JSON object per sample, keyed like the recording's samples file
+([file-formats.md](file-formats.md#samples-_samplestsv)): timing, then each output's status and
+fields, named from the output's ID. `null` for values not measured.
+
 ```json
-{"frame": 4567, "t": 4.567, "host_t": 1234.5678, "latency_ms": 0.18, "pos": -1,
- "left":  {"status": "good", "x": 160.25, "y": 120.75, "d": 56.1, "q": 0.97},
- "right": {"status": "good", "x": 158.10, "y": 121.02, "d": 55.8, "q": 1.0},
- "head": null}
+{"frame_number": 4567, "source_position": -1, "hw_timestamp": 4.567000, "host_time": 1234.567800,
+ "latency": 0.000180, "settings_version": 71,
+ "left_pupil_center_status": "good", "left_pupil_center_quality": 0.969,
+ "left_pupil_center_x": 160.2500, "left_pupil_center_y": 120.7500,
+ "right_pupil_center_status": "good", …,
+ "left_pupil_size_status": "good", "left_pupil_size_area": 2471.86, "left_pupil_size_diameter": 56.1000, …,
+ "left_gaze_angles_status": "good", "left_gaze_angles_h": 2.3100, "left_gaze_angles_v": -0.8400, …}
 ```
 
-`x`, `y`: pupil centroid in full-sensor pixels (y down). `d`: equivalent diameter, px. `q`: quality
-(0–1). `null` for values not measured, or for an eye that isn't tracked. With a webcam (face
-tracking) the iris stands in for the pupil, and `head` is
-`{"status": "good", "yaw": …, "pitch": …, "roll": …, "x": …, "y": …, "z": …}`: degrees, positive
-toward the subject's right, chin up and right ear down, relative to facing the camera; the nose
-tip's position from the camera in mm (to the subject's right, up, distance). UDP datagrams are sent
+**Which outputs:** `outputs` in `remote.subscribe` or `remote.udp`, a list of output IDs or
+prefixes ending in `*` (`["oi/gaze/angles", "oi/pupil/*"]`, `["*"]` for everything). Without it,
+the default: `oi/pupil/center`, `oi/pupil/size`, `oi/gaze/angles`, `oi/head/orientation`, those the
+plugins in use produce. Statuses are `good`, `no_pupil`, `blink`, `no_face`…, `held` (repeated from
+an earlier frame), `not_tracked` (the eye's camera had no frame). Pupil positions are in
+full-sensor pixels (y down); head angles are right-hand Euler angles about the axes of SPEC 9.2
+(`head_orientation_euler_z` is yaw, positive to the subject's **left**). UDP datagrams are sent
 straight from the live thread, one per sample.
+
+Before 2026-11-09 a sample was `{"frame", "t", "host_t", "latency_ms", "pos", "left": {"status",
+"x", "y", "d", "q"}, "right": …, "head": …}`.
 
 ## Shared memory
 
-A named object `openiris2_samples` (`/openiris2_samples` on POSIX) with a 64-byte header and a
-ring of 80-byte records. The layout is in
+A named object `openiris2_samples` (`/openiris2_samples` on POSIX), version 2, self-describing: a
+64-byte header, a table of field names (64 bytes each, named like the samples file's columns), and
+a ring of records, one float64 per field. The fields are the default outputs above (the writer can
+be given others). A status is a number: 0 not measured, 1 good, 2 no pupil, 3 blink, 4 out of ROI,
+5 skipped, 6 failed, 7 no face, 100 held, 101 not tracked; NaN when not measured. The layout is in
 [openiris2_shm.h](../clients/c/openiris2_shm.h) and [shm.hpp](../src/remote/include/openiris/shm.hpp).
-The writer fills record `i % capacity`, then stores `write_count = i + 1`. A reader copies the newest
-record and checks `write_count` again: if the writer started on that slot meanwhile, it retries.
+
+The writer fills record `i % capacity`, then stores `write_count = i + 1`. A reader copies a record
+and checks `write_count` again: if the writer started on that slot meanwhile, it retries. The
+fields depend on the plugins in use: when tracking starts with other ones, `generation` changes,
+and readers look their fields up again (the C header, Python and the LSL bridge do).
 
 ## OpenIris text protocol
 
@@ -117,7 +134,7 @@ Unknown commands are ignored, as in OpenIris.
 
 | Stream | Type | Channels |
 |---|---|---|
-| `OpenIris2` | `Gaze` | 9: frame, then x, y, diameter, quality for the left and right eyes (px; NaN when not measured) |
+| `OpenIris2` | `Gaze` | one per shared-memory field, labeled like the samples file's columns (`frame_number`, `left_pupil_center_x`…; NaN when not measured); made again when the fields change |
 | `OpenIris2-Events` | `Markers` | 1 string: events (`source: message`) |
 
 Timestamps are on LSL's clock, from each sample's arrival time, so LSL can align them with other

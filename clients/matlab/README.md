@@ -10,11 +10,16 @@ oi.call("recording.start", struct("name", "subject01"));
 oi.event("stimulus on");
 oi.startSamples();                               % UDP, one datagram per sample
 s = oi.latestSample();                           % the newest sample, for gaze-contingent use
-fprintf("%.2f %.2f\n", s.left.x, s.left.y);
+fprintf("%.2f %.2f\n", s.left_gaze_angles_h, s.left_gaze_angles_v);
 oi.stopSamples();
 oi.call("recording.stop");
 oi.call("tracking.stop");
 ```
+
+A sample is a struct named like the recording's samples file: `s.frame_number`,
+`s.left_pupil_center_status`, `s.left_pupil_center_x`, `s.left_gaze_angles_h`… (`[]` when not
+measured). By default a stream carries the pupil's center and size, the gaze angles and the head's
+orientation; name other outputs by ID: `oi.startSamples(0, ["oi/pupil/*", "oi/glints/points"])`.
 
 **Existing OpenIris scripts** using `OpenIris.OpenIrisClient` (the client in the OpenIris
 repository) keep working with OpenIris 2 through its compatibility layer for OpenIris's text

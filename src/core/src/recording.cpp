@@ -433,6 +433,8 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     }
   }
 
+  for (const auto& c : columns_) json_keys_.push_back(nlohmann::json(c.name).dump() + ":");
+
   // Shapes: the geometry fields of the recorded outputs.
   for (const auto& e : layout.entries()) {
     if (!record_list_has(record_list, e.def->id)) continue;
@@ -457,48 +459,112 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
   }
 }
 
-void SampleTable::row(const SampleBlock& s, std::string& out) const {
-  out.clear();
+SampleTable::Value SampleTable::value(std::size_t k, const SampleBlock& s) const {
   const SampleInfo& in = s.info;
-  for (std::size_t k = 0; k < cells_.size(); ++k) {
-    if (k > 0) out += '\t';
-    const Cell& c = cells_[k];
-    switch (c.kind) {
-      case Kind::FrameNumber: append_integer(out, static_cast<long long>(in.frame_number)); break;
-      case Kind::SourcePosition: append_integer(out, static_cast<long long>(in.source_position)); break;
-      case Kind::HwTimestamp: append_number(out, in.hw_timestamp, 6); break;
-      case Kind::HostTime: append_number(out, in.times.arrival, 6); break;
-      case Kind::Latency: append_number(out, in.times.latency(), 6); break;
-      case Kind::SettingsVersion: append_integer(out, static_cast<long long>(in.settings_version)); break;
-      case Kind::Status: {
-        if (c.view >= 0 && !in.views[static_cast<std::size_t>(c.view)].tracked) {
-          out += "not_tracked";
-          break;
+  const Cell& c = cells_[k];
+  Value v;
+  auto integer = [&](double x) {
+    v.type = Value::Type::Integer;
+    v.number = x;
+  };
+  auto number = [&](double x, int decimals) {
+    v.type = Value::Type::Number;
+    v.number = x;
+    v.decimals = decimals;
+  };
+  switch (c.kind) {
+    case Kind::FrameNumber: integer(static_cast<double>(in.frame_number)); break;
+    case Kind::SourcePosition: integer(static_cast<double>(in.source_position)); break;
+    case Kind::HwTimestamp: number(in.hw_timestamp, 6); break;
+    case Kind::HostTime: number(in.times.arrival, 6); break;
+    case Kind::Latency: number(in.times.latency(), 6); break;
+    case Kind::SettingsVersion: integer(static_cast<double>(in.settings_version)); break;
+    case Kind::Status: {
+      v.type = Value::Type::Text;
+      if (c.view >= 0 && !in.views[static_cast<std::size_t>(c.view)].tracked) {
+        v.text = "not_tracked";
+        v.number = kStatusNotTracked;
+        break;
+      }
+      const auto* h = reinterpret_cast<const SlotHeader*>(s.data() + c.column.offset);
+      v.text = h->held ? "held" : to_string(h->status);
+      v.number = h->held ? kStatusHeld : static_cast<double>(static_cast<std::uint8_t>(h->status));
+      break;
+    }
+    case Kind::Number: number(read_number(s, c.column), c.decimals); break;
+    case Kind::Count: integer(read_number(s, c.column)); break;
+    case Kind::Label: {
+      const double x = read_number(s, c.column);
+      if (std::isnan(x) || x < 0) break;  // no label: empty
+      const auto i = static_cast<std::size_t>(x);
+      if (c.column.field && !c.column.field->values.empty()) {
+        if (i < c.column.field->values.size()) {
+          v.type = Value::Type::Text;
+          v.text = c.column.field->values[i].c_str();
+          v.number = x;
         }
-        const auto* h = reinterpret_cast<const SlotHeader*>(s.data() + c.column.offset);
-        out += h->held ? "held" : to_string(h->status);
-        break;
+      } else {
+        integer(x);
       }
-      case Kind::Number: append_number(out, read_number(s, c.column), c.decimals); break;
-      case Kind::ViewCorner: {
-        const Corners& corners = in.views[static_cast<std::size_t>(c.view)].corners;
-        append_number(out, corners.set ? corners.xy[static_cast<std::size_t>(c.decimals)] : kNaN, 2);
-        break;
-      }
-      case Kind::Count: append_integer(out, static_cast<long long>(read_number(s, c.column))); break;
-      case Kind::Label: {
-        const double v = read_number(s, c.column);
-        if (std::isnan(v) || v < 0) break;  // no label: empty
-        const auto i = static_cast<std::size_t>(v);
-        if (c.column.field && !c.column.field->values.empty()) {
-          if (i < c.column.field->values.size()) out += c.column.field->values[i];
-        } else {
-          append_integer(out, static_cast<long long>(v));
-        }
-        break;
-      }
+      break;
+    }
+    case Kind::ViewCorner: {
+      const Corners& corners = in.views[static_cast<std::size_t>(c.view)].corners;
+      number(corners.set ? corners.xy[static_cast<std::size_t>(c.decimals)] : kNaN, 2);
+      break;
     }
   }
+  return v;
+}
+
+void SampleTable::row(const SampleBlock& s, std::string& out) const {
+  out.clear();
+  for (std::size_t k = 0; k < cells_.size(); ++k) {
+    if (k > 0) out += '\t';
+    const Value v = value(k, s);
+    switch (v.type) {
+      case Value::Type::Number: append_number(out, v.number, v.decimals); break;
+      case Value::Type::Integer: append_integer(out, static_cast<long long>(v.number)); break;
+      case Value::Type::Text: out += v.text; break;
+      case Value::Type::Empty: break;
+    }
+  }
+}
+
+void SampleTable::json(const SampleBlock& s, std::string& out) const {
+  out.clear();
+  out += '{';
+  for (std::size_t k = 0; k < cells_.size(); ++k) {
+    if (k > 0) out += ',';
+    out += json_keys_[k];
+    const Value v = value(k, s);
+    switch (v.type) {
+      case Value::Type::Number:
+        if (std::isnan(v.number) || std::isinf(v.number)) {
+          out += "null";
+        } else {
+          append_number(out, v.number, v.decimals);
+        }
+        break;
+      case Value::Type::Integer: append_integer(out, static_cast<long long>(v.number)); break;
+      case Value::Type::Text:
+        out += '"';
+        out += v.text;  // status names and label values: plain words
+        out += '"';
+        break;
+      case Value::Type::Empty: out += "null"; break;
+    }
+  }
+  out += '}';
+}
+
+void SampleTable::numbers(const SampleBlock& s, double* out) const {
+  for (std::size_t k = 0; k < cells_.size(); ++k) out[k] = value(k, s).number;
+}
+
+const std::vector<std::string>& default_stream_outputs() {
+  static const std::vector<std::string> outputs{"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles", "oi/head/orientation"};
+  return outputs;
 }
 
 void SampleTable::write_shapes(const SampleBlock& s, std::ostream& out) const {

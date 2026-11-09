@@ -237,6 +237,13 @@ class Tracker {
   /// Returns an id for remove_sample_listener.
   int on_sample(std::function<void(const Sample&)> callback);
   void remove_sample_listener(int id);
+  /// The same, with the frame's sample itself (PLUGINS-SPEC 3.10), shared: a listener can keep the
+  /// reference (it then holds a block of the pool until it lets go) and read it on another thread.
+  /// Called before the v1 listeners above. Same rules: fast, non-blocking, no allocation.
+  int on_sample_block(std::function<void(const SampleRef&)> callback);
+  void remove_sample_block_listener(int id);
+  /// The newest sample block (empty before the first).
+  [[nodiscard]] SampleRef latest_sample_block() const;
   /// Called for every event (commands, settings edits, state changes as source "state"), on the
   /// thread that caused it. Keep it fast.
   int on_event(std::function<void(const Event&)> callback);
@@ -387,6 +394,8 @@ class Tracker {
   // after remove_*_listener returns, that listener is never called again (its owner can go away).
   mutable std::shared_mutex listeners_mutex_;
   std::map<int, std::function<void(const Sample&)>> callbacks_;
+  std::map<int, std::function<void(const SampleRef&)>> block_callbacks_;
+  SampleRef latest_block_;  // guarded by data_mutex_
   std::map<int, std::function<void(const Event&)>> event_callbacks_;
   int next_listener_id_ = 1;
 

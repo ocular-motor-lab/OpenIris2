@@ -10,11 +10,16 @@ Standard library only. Copy this file next to your experiment script.
         oi.event("stimulus on")
         with oi.samples() as stream:          # UDP, one datagram per sample
             for s in stream.take(100):
-                print(s["frame"], s["left"]["x"], s["left"]["y"])
+                print(s["frame_number"], s["left_pupil_center_x"], s["left_gaze_angles_h"])
         oi.call("recording.stop")
         oi.call("tracking.stop")
 
 Commands are the same as in the user interface: oi.commands() lists them.
+
+A sample is a dict keyed like the recording's samples file (frame_number, hw_timestamp,
+host_time, left_pupil_center_status, left_pupil_center_x, left_gaze_angles_h…), None when not
+measured. Streams carry the pupil's center and size, the gaze angles and the head's orientation
+unless you ask for other outputs by ID: oi.samples(outputs=["oi/pupil/*", "oi/glints/points"]).
 """
 
 import json
@@ -85,21 +90,26 @@ class OpenIris:
     def commands(self):
         return self.call("remote.commands")
 
-    def samples(self, port=0, host=None):
-        """Starts a UDP sample stream to this computer and returns it (use with `with`)."""
-        return SampleStream(self, port, host)
+    def samples(self, port=0, host=None, outputs=None):
+        """Starts a UDP sample stream to this computer and returns it (use with `with`).
+
+        outputs: the output IDs to send ("oi/gaze/angles", "oi/pupil/*"); None: the default set."""
+        return SampleStream(self, port, host, outputs)
 
 
 class SampleStream:
     """Samples pushed over UDP, one datagram per sample, straight from the tracker's live path."""
 
-    def __init__(self, client, port=0, host=None):
+    def __init__(self, client, port=0, host=None, outputs=None):
         self._client = client
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._sock.bind(("0.0.0.0" if host else "127.0.0.1", port))
         self.port = self._sock.getsockname()[1]
         local = host or "127.0.0.1"
-        client.call("remote.udp", host=local, port=self.port)
+        params = {"host": local, "port": self.port}
+        if outputs is not None:
+            params["outputs"] = list(outputs)
+        client.call("remote.udp", **params)
 
     def __enter__(self):
         return self
@@ -138,16 +148,20 @@ class SharedMemorySamples:
     """Samples from shared memory: for stimulus programs on the same computer as OpenIris 2.
 
     Microseconds from the tracker's live thread to you, without the network. The tracker writes
-    each sample into a ring buffer; latest() returns the newest one.
+    each sample into a ring buffer; latest() returns the newest one, as a dict keyed like the
+    samples file's columns (version 2 of the channel, see openiris/shm.hpp):
 
         with SharedMemorySamples() as shm:
             s = shm.latest()
-            print(s["frame"], s["left"]["x"])
+            print(s["frame_number"], s["left_pupil_center_x"], s["left_pupil_center_status"])
+
+    Statuses come back as names ("good", "held", "not_tracked"…); values not measured as None.
     """
 
-    _HEADER = struct.Struct("<8sIIIIQQd16x")            # 64 bytes, see openiris/shm.hpp
-    _RECORD = struct.Struct("<QqdddBBxxffffBBxxffff")   # 80 bytes
-    _STATUS = ["not_measured", "good", "no_pupil", "blink", "out_of_roi", "skipped", "failed"]
+    _HEADER = struct.Struct("<8sIIIIQQdQQ")  # 64 bytes, see openiris/shm.hpp
+    _NAME_SIZE = 64
+    _STATUS = {0: "not_measured", 1: "good", 2: "no_pupil", 3: "blink", 4: "out_of_roi", 5: "skipped",
+               6: "failed", 7: "no_face", 100: "held", 101: "not_tracked"}
 
     def __init__(self, name="openiris2_samples"):
         from multiprocessing import shared_memory
@@ -161,10 +175,14 @@ class SharedMemorySamples:
                 resource_tracker.unregister(self._shm._name, "shared_memory")
             except Exception:
                 pass
-        magic, version, record_size, capacity, _, _, _, self.clock_origin = self._HEADER.unpack_from(self._shm.buf, 0)
-        if magic != b"OISHM001" or record_size != self._RECORD.size:
-            raise RuntimeError(f"{name} isn't an OpenIris 2 sample channel")
+        magic, version, _, capacity, max_fields, _, _, self.clock_origin, _, _ = self._HEADER.unpack_from(self._shm.buf, 0)
+        if magic != b"OISHM002" or version != 2:
+            raise RuntimeError(f"{name} isn't an OpenIris 2 sample channel (version 2)")
         self.capacity = capacity
+        self._max_fields = max_fields
+        self._records = 64 + max_fields * self._NAME_SIZE
+        self._generation = None
+        self.fields = []
 
     def __enter__(self):
         return self
@@ -178,15 +196,43 @@ class SharedMemorySamples:
     def count(self):
         return struct.unpack_from("<Q", self._shm.buf, 24)[0]  # write_count, see ShmHeader
 
+    def _header(self):
+        """(field_count, generation, generation_start)"""
+        n = struct.unpack_from("<I", self._shm.buf, 12)[0]
+        g, start = struct.unpack_from("<QQ", self._shm.buf, 48)
+        return min(n, self._max_fields), g, start
+
+    def _read_fields(self):
+        for _ in range(1000):
+            n, g, _ = self._header()
+            if g & 1:
+                continue
+            names = []
+            for f in range(n):
+                raw = bytes(self._shm.buf[64 + f * self._NAME_SIZE: 64 + (f + 1) * self._NAME_SIZE])
+                names.append(raw.split(b"\0", 1)[0].decode())
+            if self._header()[1] == g:
+                self.fields, self._generation = names, g
+                return
+        raise RuntimeError("the shared memory's fields keep changing")
+
     def get(self, i):
-        """Record i (counting from the first ever written), or None if overwritten or not yet written."""
+        """Record i (counting from the first ever written), or None if overwritten, not yet written,
+        or written with other fields than now."""
         for _ in range(8):
+            n, g, start = self._header()
+            if g & 1:
+                continue
+            if g != self._generation:
+                self._read_fields()
+                continue
             before = self.count()
-            if i >= before or before - i >= self.capacity:
+            if i >= before or before - i >= self.capacity or i < start:
                 return None
-            raw = bytes(self._shm.buf[64 + (i % self.capacity) * 80: 64 + (i % self.capacity + 1) * 80])
-            if self.count() - i < self.capacity:
-                return self._decode(raw)
+            at = self._records + (i % self.capacity) * self._max_fields * 8
+            values = struct.unpack_from(f"<{n}d", self._shm.buf, at)
+            if self.count() - i < self.capacity and self._header()[1] == g:
+                return self._decode(values)
         return None
 
     def latest(self, timeout=1.0):
@@ -202,14 +248,15 @@ class SharedMemorySamples:
                 raise TimeoutError("no samples in shared memory")
             time.sleep(0.0002)
 
-    def _decode(self, raw):
-        v = self._RECORD.unpack(raw)
-        def eye(o):
-            tracked, status, x, y, d, q = v[o], v[o + 1], v[o + 2], v[o + 3], v[o + 4], v[o + 5]
-            if not tracked:
-                return None
-            nan_none = lambda f: None if math.isnan(f) else f
-            return {"status": self._STATUS[status] if status < len(self._STATUS) else "failed",
-                    "x": nan_none(x), "y": nan_none(y), "d": nan_none(d), "q": nan_none(q)}
-        return {"frame": v[0], "pos": v[1], "t": v[2], "host_t": v[3], "latency_ms": v[4] * 1000.0,
-                "left": eye(5), "right": eye(11)}
+    def _decode(self, values):
+        out = {}
+        for name, v in zip(self.fields, values):
+            if math.isnan(v):
+                out[name] = None
+            elif name.endswith("_status"):
+                out[name] = self._STATUS.get(int(v), "failed")
+            elif name in ("frame_number", "source_position", "settings_version") or name.endswith("_count"):
+                out[name] = int(v)
+            else:
+                out[name] = v
+        return out

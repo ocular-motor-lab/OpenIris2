@@ -13,10 +13,14 @@ with OpenIris("127.0.0.1", port) as oi:
     oi.call("settings.set", path="source.synthetic.frame_rate", value=500)
     oi.call("tracking.start")
     with oi.samples() as stream:
-        frames = [s["frame"] for s in stream.take(100, timeout=5)]
+        frames = [s["frame_number"] for s in stream.take(100, timeout=5)]
         assert frames == sorted(frames), "samples out of order"
         latest = stream.latest(timeout=5)
-        assert latest["left"]["status"] == "good"
+        assert latest["left_pupil_center_status"] == "good", latest
+        assert "left_glints_points_count" not in latest, "not a default output"
+    with oi.samples(outputs=["oi/glints/*"]) as stream:
+        s = stream.latest(timeout=5)
+        assert "left_glints_points_count" in s and "left_pupil_center_x" not in s, s
     oi.event("python client was here")
     oi.call("tracking.stop")
 print("python client OK")

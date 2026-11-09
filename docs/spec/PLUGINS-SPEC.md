@@ -442,7 +442,17 @@ expected files in `tests/data/golden/`):
      map of old to new names (no value differed) before its expected file was rewritten. It
      still gets each sample when it's published: no analysis plugin provides outputs yet, so
      "complete" changes nothing until one does;
-   - remote clients, shared memory and LSL (their formats change: the clients follow);
+   - **done (2026-11-09): remote clients, shared memory and LSL.** A sample is one flat JSON
+     object keyed like the samples file's columns (`SampleTable::json`); `remote.subscribe` and
+     `remote.udp` take `outputs`; without it, the default stream outputs (`oi/pupil/center`,
+     `oi/pupil/size`, `oi/gaze/angles`, `oi/head/orientation`). UDP datagrams are written on the
+     live thread into a reused buffer (no allocation after a run's first sample); TCP clients'
+     JSON is written on the io thread from the shared sample. Shared memory is version 2,
+     self-describing (field names in the header, records of float64, a `generation` that changes
+     with the fields); the C header, the Python client and the LSL bridge (a channel per field)
+     follow (the shared memory's outputs are the default set: choosing them isn't a setting yet).
+     The legacy text protocol reads the shared samples too. The tracker's `on_sample_block()`
+     gives listeners the sample itself;
    - the interface and the traces.
 4. v1's structure and the bridge removed.
 
@@ -864,6 +874,9 @@ OpenIris 2 stage.
 | 2026-11-08 | A sample is ready twice: published (stages and calibration, on the live thread) and complete (analysis outputs added, on the analysis thread). Each consumer gets it at the earliest moment its chosen outputs are there; the recording writes complete samples. |
 | 2026-11-09 | Column names come from the output IDs: eye, ID without `oi/`, field path; a field named like its facet or family left out; list items numbered from 1 (`left_pupil_center_x`, `left_glints_points_2_position_x`, `head_orientation_euler_z`). |
 | 2026-11-09 | Every recorded output has a status column (`held`, `not_tracked` included); a quality column only when its definition says what its quality means (`"quality"` in the definition). |
+| 2026-11-09 | Remote samples (TCP and UDP) are flat JSON objects keyed like the samples file's columns, timing included (`frame_number`, `hw_timestamp`, `host_time`, `latency`). |
+| 2026-11-09 | A stream that names no outputs gets a core set: `oi/pupil/center`, `oi/pupil/size`, `oi/gaze/angles`, `oi/head/orientation`. |
+| 2026-11-09 | Shared memory is self-describing (version 2): field names in the header, records of float64, a generation counter that tells readers when the fields change. |
 
 ## 15. Open questions
 
