@@ -2,6 +2,7 @@
   "id": "oi/pupil/center",
   "name": "Pupil center",
   "kind": "measure",
+  "scope": "view",
   "status": "proposed",
   "user": "Where the center of the pupil is in the image.",
   "developer": "Area centroid of the pupil region, defined for any shape (SPEC 10.2), image coordinates (SPEC 9.1).",

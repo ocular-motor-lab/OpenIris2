@@ -269,7 +269,9 @@ list of things that exist, and each consumer picks from it.
 
 **Streams and remote clients** choose the same way: an LSL outlet or a remote subscription names
 the output IDs it sends, each with its own list. The interface can show the catalog as a
-checklist for each consumer.
+checklist for each consumer. **Each consumer gets each sample as soon as every output it chose is
+there:** when the sample is published, or when analysis has completed it if it chose an analysis
+output ([3.10](#310-at-run-time-the-sample)).
 
 ### 3.9 Events
 
@@ -293,6 +295,124 @@ other ([3.1](#31-measures)).
 file, remote clients (pushed live, for saccade-contingent stimuli), streams, and the interface
 (marks on the Monitor traces). Events from the core (commands, settings changes, state changes),
 from calibration procedures and from remote clients go to the same places.
+
+### 3.10 At run time: the sample
+
+While tracking, outputs are held in the **sample**: one frame's record of every output, laid out
+when the profile loads from the definitions and the plugins' declarations. It replaces v1's fixed
+C++ structure (`Sample`, `EyeResult`), in which any plugin could write any field and every consumer
+read fields by hand, so a declared contract and what the code did could drift apart unnoticed.
+
+**One declaration.** Each plugin has one `declare()` that lists everything: its settings
+([10](#10-what-every-plugin-can-declare)), the outputs it provides, the ones it requires or can
+use, the models it reads or fits, the events it emits. That list **is** its contract: the load
+check, the help and `plugins.describe` read it from the plugin itself, and nothing is registered
+separately. Stages, analysis, calibration and sources declare the same way; they differ only in
+when they run.
+
+**Generated types.** The build turns each definition file ([11.1](#111-output-definitions)) into a
+C++ struct, with a small C++ tool that CMake builds and runs (no other language needed), as ROS
+does with its message files. A library of definitions outside OpenIris 2 (`dpi/…`) adds its folder
+of JSON files to the build and gets its headers the same way. The JSON files stay the one source.
+
+```cpp
+// generated from docs/outputs/oi/pupil/center.json
+struct PupilCenter {
+  static constexpr const char* id = "oi/pupil/center";
+  Point center;  // px
+};
+
+// a one-view stage
+void declare(Declarations& d) override {
+  threshold_ = d.setting(...);                 // settings, as before
+  approx_ = d.require<PupilApproxCenter>();    // inputs
+  glints_ = d.can_use<GlintsPoints>();
+  center_ = d.provide<PupilCenter>();          // outputs
+  size_ = d.provide<PupilSize>();
+}
+void process(ViewContext& v) override {
+  const auto& a = v.get(approx_);              // a handle: no names, no lookups
+  ...
+  v.set(center_, {.center = {x, y}}, Status::Good, quality);
+}
+```
+
+**The layout is fixed when the profile loads.** The core checks the declarations of the
+profile's plugins ([5](#5-requirements-and-checks)) and lays out one block of memory per frame,
+with a **slot** for each output instance:
+
+- **How many instances** follows from where the output lives, which its definition states
+  (`"scope"`): per **view** (raw measures in a camera's image coordinates: pupil, glints, iris,
+  eyelids, raw torsion), per **eye** (gaze), or per **frame** set (head). A plugin writes the
+  instances it's responsible for, whatever its own scope ([4.2](#42-scopes)): a face stage (frame
+  set) writes the region of both views; a one-view pupil stage writes its view's pupil.
+- **Each slot** holds a status, a quality, which plugin produced it and, for a `held` value, the
+  frame it came from ([3.1](#31-measures)); then the output's fields.
+- **Lists and shapes take their maximum size.** A list sized by a setting (the glints'
+  `max_count`) is laid out for the setting's largest value, and its count says how many items
+  there are. Such a setting can't change while recording, so a file's columns stay the same.
+- **Each frame starts empty:** every slot `not_measured`, its fields NaN.
+
+**Handles.** At load, each declared input and output becomes a typed **handle**, a position in the
+block. Plugins read and write only through handles: per frame there are no names to look up, no
+locks and no allocation. **A plugin can write only the outputs it provides** (no handle, no
+write), so the contract is enforced rather than documented. A "can use" input reads as absent
+when nothing provides it.
+
+**The load check** ([5](#5-requirements-and-checks)), from the declarations:
+
+- every output instance has exactly one producer: two gaze calibrations in one profile, or a fixed
+  head and a face stage, fail here instead of the last one silently winning;
+- every input is produced earlier in the frame, or by an analysis plugin listed before;
+- each definition's hash matches the one the plugin was compiled with ([3.4](#34-ids-and-names)).
+
+A profile that fails doesn't load, and the message names the output.
+
+**Pooled and shared.** Blocks come from a preallocated pool, like frames
+([SPEC 7.2](SPEC.md#72-frame-pool)). Once published, a sample is read-only and **shared by
+reference**: shared memory, the recorder, the interface and remote clients hold the same block,
+and it goes back to the pool when the last one lets go (v1 copied a 4 KB structure four or five
+times per frame). When a stage says it held a value, the core copies it from the previous sample.
+
+**Two moments.** A sample is ready twice:
+
+1. **Published,** on the live thread, once the stages and calibration have filled it. The live
+   path's latency is measured to this moment.
+2. **Complete,** on the analysis thread, once the analysis plugins ([7](#7-analysis-plugins)) have
+   added their outputs to the same block, in slots of their own that nothing reads before.
+
+**Each consumer gets each sample at the earliest moment when every output it chose is there**
+([3.8](#38-consumers-recording-streams-remote-clients)). A remote stream of pupil and gaze gets
+frame 1000 when it's published; a stream that includes a velocity from an analysis plugin gets
+frame 1000 when it's complete, everything in one piece. The recording writes complete samples.
+Nobody waits for something it didn't ask for, and nobody has to join two streams. In real time, a
+sample the analysis thread couldn't take (its queue was full) is completed at once with its
+analysis outputs `skipped`, so no consumer waits for it forever.
+
+**Consumers read through the layout.** The layout carries a **field table**: every output
+instance's fields with name, type, units and position. Every consumer works from it: one column
+writer for the samples file (column names and the sidecar's descriptions from the definitions),
+one JSON encoder for remote clients, the LSL channels, and shared memory, whose header carries the
+table so a reader in Python or MATLAB finds fields by name. **A new output reaches every consumer
+without code in any of them.** The interface reads the core outputs through typed handles
+(overlays, Monitor panels) and anything else through the field table and the geometry types
+([3.7](#37-geometry-types)).
+
+**Outside the block:** models stay in the model store ([3.3](#33-models)), read through handles,
+with each sample recording the versions it used; events go through their own channel
+([3.9](#39-events)), with their fields and both times, declared like outputs and emitted through
+handles; image outputs ([3.2](#32-images)), when they come, are frames from the frame pool that
+the sample refers to.
+
+**Moving from v1 [plan].** One step at a time, each checked by a test that the samples file
+recorded from synthetic eyes doesn't change:
+
+1. the generator, the layout and the handles, with a bridge that fills v1's structure from the
+   block, so the consumers keep working;
+2. the plugins, ported one at a time to `declare()` and handles (the contracts registered beside
+   them go away);
+3. the consumers, ported to the field table;
+4. v1's structure and the bridge removed.
 
 ## 4. Views and scopes
 
@@ -414,6 +534,10 @@ core stays simple.
 - Produce **measures** (velocity, filtered position…) and **events** (saccade start and end,
   blinks…), published by name like stage outputs. Later plugins read measures, not events
   ([3.9](#39-events)).
+- Run on their own thread, after the sample is published, so a slow one never delays a frame.
+  Their measures join **the same sample** a moment later, which is then **complete**; consumers
+  that chose them get the sample then, the others don't wait
+  ([3.10](#310-at-run-time-the-sample)).
 - Declare whether they're **causal** (only past samples, so they can run live) or need future
   samples (offline only), as in [SPEC 12.5](SPEC.md#125-analysis-plugins).
 - One analysis plugin can require another's outputs (a saccade detector requiring `velocity`, a
@@ -517,7 +641,8 @@ like a stage, and the stages that would compute them are left out.
 
 ## 10. What every plugin can declare
 
-Besides its inputs and outputs, each plugin can declare:
+Besides its inputs and outputs, each plugin can declare the following, all in the same
+`declare()` ([3.10](#310-at-run-time-the-sample)):
 
 - **Settings,** each with type, default, range, units and help ([SPEC 13.3](SPEC.md#133-declared-settings)),
   plus:
@@ -567,8 +692,11 @@ Besides its inputs and outputs, each plugin can declare:
   sizes. Producers and consumers both refer to it, as with ROS's message files
   ([12](#12-prior-art)).
 - JSON, like profiles and recording sidecars: one format, already read by C++, Python and MATLAB.
-- **The build generates the C++ structs** from these files, so a plugin can't write a field that
-  isn't defined, and recording sidecars take their column descriptions from the same files.
+- **The build generates the C++ structs** from these files, with a small C++ tool run by CMake,
+  so a plugin can't write a field that isn't defined, and recording sidecars take their column
+  descriptions from the same files ([3.10](#310-at-run-time-the-sample)).
+- **A measure's definition says where it lives** (`"scope"`): per view, per eye or per frame set,
+  which decides how many of it each sample holds.
 - A plugin that publishes a new output adds its definition file. Changing a definition's fields
   means a new ID ([3.4](#34-ids-and-names)).
 
@@ -577,6 +705,7 @@ Besides its inputs and outputs, each plugin can declare:
   "id": "oi/pupil/center",
   "name": "Pupil center",
   "kind": "measure",
+  "scope": "view",
   "user": "Where the center of the pupil is in the image.",
   "developer": "Area centroid of the pupil region, image coordinates (SPEC 9.1, 10.2).",
   "fields": [
@@ -653,6 +782,7 @@ OpenIris 2 stage.
 | SPEC | Was | Now |
 |---|---|---|
 | [8](SPEC.md#8-data-model) | A FrameSet maps each eye to a region of a frame | Views: one eye in one camera, possibly several per eye, possibly resampled, possibly defined per frame by a stage ([4.1](#41-views)) |
+| [8](SPEC.md#8-data-model) | A sample is a fixed structure of measures per eye | A sample is laid out when the profile loads from the outputs its plugins provide, written and read through handles ([3.10](#310-at-run-time-the-sample)) |
 | [10.1](SPEC.md#101-core-measures) | Only core measures can be required; plugin outputs are extension columns nothing may depend on | Any plugin can publish outputs, required by ID ([3.4](#34-ids-and-names)) |
 | [11.1](SPEC.md#111-slots) | A pipeline processes the image of one eye | Stages have a scope: one view, all views of an eye, or the frame set ([4.2](#42-scopes)) |
 | [11.2](SPEC.md#112-sharing-work) | Intermediate images cached when a slot first asks | Images are stage outputs, produced every frame, passed to later stages ([3.2](#32-images)) |
@@ -695,6 +825,11 @@ OpenIris 2 stage.
 | 2026-11-08 | Settings are in physical units (mm, mm², deg/s), never pixels. Every view has an approximate mm-per-pixel scale from the start (per camera, from the source or a default by role, corrected or measured by the user; resampled views derive theirs), and stages convert their settings with it. Measures stay in image pixels. |
 | 2026-11-08 | The scale belongs to the view, frame by frame, given by whoever defines the view (a source for eye cameras, a face stage for a webcam, from the distance or the iris); a per-camera value is only the starting value until something measures it. Settings in mm then follow the subject's distance. |
 | 2026-11-08 | Events are a fourth kind of output: sparse, with the time it happened and the time it was decided, recorded in the events file. They go only to consumers (recording, remote clients, streams, the interface), never to plugins; how a plugin decides to emit one is up to it. |
+| 2026-11-08 | Outputs are held at run time in a sample laid out when the profile loads: one slot per output instance, written and read through typed handles, so a plugin can write only what it declared. Samples are pooled and shared by reference. Consumers (recording, remote, shared memory, LSL) work from the layout's field table. |
+| 2026-11-08 | The C++ types for outputs are generated from the JSON definitions by a small C++ tool run by CMake; libraries of definitions outside OpenIris 2 do the same. |
+| 2026-11-08 | Each plugin declares everything (settings, inputs, outputs, models, events) in one `declare()`; that is its contract, with no separate registration. |
+| 2026-11-08 | A measure's definition states where it lives: per view, per eye or per frame set. |
+| 2026-11-08 | A sample is ready twice: published (stages and calibration, on the live thread) and complete (analysis outputs added, on the analysis thread). Each consumer gets it at the earliest moment its chosen outputs are there; the recording writes complete samples. |
 
 ## 15. Open questions
 

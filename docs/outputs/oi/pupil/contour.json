@@ -2,6 +2,7 @@
   "id": "oi/pupil/contour",
   "name": "Pupil contour",
   "kind": "measure",
+  "scope": "view",
   "status": "proposed",
   "user": "The outline of the pupil, with gaps where it was hidden.",
   "developer": "Radial function r(θ) around the area centroid at N equally spaced angles, θ from +x toward +y; NaN where the edge wasn't seen (eyelid, glint, image border). Harmonics are computed by reader libraries, not stored (SPEC 10.2).",

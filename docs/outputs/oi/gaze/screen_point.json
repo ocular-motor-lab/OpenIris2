@@ -2,6 +2,7 @@
   "id": "oi/gaze/screen_point",
   "name": "Gaze on the screen",
   "kind": "measure",
+  "scope": "eye",
   "status": "draft",
   "user": "Where on the screen the eye is looking.",
   "developer": "Intersection of the gaze with the screen plane, in screen coordinates. DRAFT: may move to a separate screen-calibration output.",

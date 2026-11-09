@@ -2,6 +2,7 @@
   "id": "oi/eyelids/landmarks",
   "name": "Eye landmarks",
   "kind": "measure",
+  "scope": "view",
   "status": "proposed",
   "user": "The corners of the eye and the highest and lowest points of the lids.",
   "developer": "Landmarks of the palpebral fissure, image coordinates (SPEC 10.5, optional extension).",

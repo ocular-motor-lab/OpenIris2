@@ -2,6 +2,7 @@
   "id": "oi/glints/points",
   "name": "Glints",
   "kind": "measure",
+  "scope": "view",
   "status": "proposed",
   "user": "The bright reflections of the lights on the eye.",
   "developer": "Reflections found in the image: position and size, with optional labels. A glint is identified by both labels together: several LEDs give several P1s (SPEC 10.3). Labels fixed for a session go in the sidecar instead of columns.",

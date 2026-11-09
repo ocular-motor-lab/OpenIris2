@@ -2,6 +2,7 @@
   "id": "oi/iris/center",
   "name": "Iris center",
   "kind": "measure",
+  "scope": "view",
   "status": "proposed",
   "user": "Where the center of the iris is in the image.",
   "developer": "Center of the iris, image coordinates (SPEC 10.4).",

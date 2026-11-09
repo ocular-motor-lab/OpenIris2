@@ -2,6 +2,7 @@
   "id": "oi/iris/contour",
   "name": "Iris contour",
   "kind": "measure",
+  "scope": "view",
   "status": "proposed",
   "user": "The outline of the iris, with gaps where it was hidden.",
   "developer": "Radial function around the iris center, NaN where the edge wasn't seen.",

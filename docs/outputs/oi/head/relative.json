@@ -2,6 +2,7 @@
   "id": "oi/head/relative",
   "name": "Head, relative",
   "kind": "measure",
+  "scope": "frame",
   "status": "draft",
   "user": "How far the head has turned since the head reference was set (looking straight ahead, head at rest).",
   "developer": "Head yaw, pitch and roll minus those of the head reference model (oi/model/head_reference). Subtraction of Euler angles: good for small rotations; a quaternion form will replace it.",

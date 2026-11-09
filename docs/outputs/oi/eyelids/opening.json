@@ -2,6 +2,7 @@
   "id": "oi/eyelids/opening",
   "name": "Eye opening",
   "kind": "measure",
+  "scope": "view",
   "status": "proposed",
   "user": "How open the eye is.",
   "developer": "Upper and lower lid positions at the column of the pupil center, and their distance (SPEC 10.5).",

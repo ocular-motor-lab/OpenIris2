@@ -5,7 +5,8 @@ such as the pupil's center or the glints. Producers and consumers refer to it by
 each other. The rules are in [PLUGINS-SPEC.md](../spec/PLUGINS-SPEC.md) (sections 3 and 10).
 
 **Status: proposed.** These are the first drafts of the core outputs. The code doesn't read them
-yet; the build will generate C++ structs and recording column descriptions from them. The gaze
+yet (only the in-app help shows them); the build will generate the C++ structs plugins write
+through, and the layout of each sample, from them ([PLUGINS-SPEC 3.10](../spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)). The gaze
 outputs are marked `draft`: they depend on the calibration design.
 
 ## Core outputs (`oi/`)
@@ -57,6 +58,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
   "id": "oi/pupil/center",
   "name": "Pupil center",
   "kind": "measure",
+  "scope": "view",
   "status": "proposed",
   "user": "Where the center of the pupil is in the image.",
   "developer": "Area centroid of the pupil region (SPEC 10.2), image coordinates (SPEC 9.1).",
@@ -71,6 +73,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 | `id` | Unique and stable: `library/family/facet`. Changing the fields means a new ID. |
 | `name` | Display name, for people; can be reworded freely. |
 | `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 8.2), `image`, `region`, `timing`, `stimulus` (what sources and the core hand on; no fields yet). |
+| `scope` | Measures: where the output lives, so how many there are in each sample (PLUGINS-SPEC 3.10). `view`: one per view, in that camera's image coordinates (pupil, glints, iris, eyelids, raw torsion). `eye`: one per eye (gaze). `frame`: one per frame set (head). |
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |
 | `user` | What it is, in plain words, for users. |
 | `developer` | The exact definition, conventions and references, for plugin authors. |

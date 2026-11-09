@@ -2,6 +2,7 @@
   "id": "oi/head/position",
   "name": "Head position",
   "kind": "measure",
+  "scope": "frame",
   "status": "proposed",
   "user": "Where the head is.",
   "developer": "Head position in the reference frame of SPEC 9.2.",
