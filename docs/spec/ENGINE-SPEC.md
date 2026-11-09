@@ -1,9 +1,9 @@
 # OpenIris 2: the engine and its interfaces
 
-**Status:** draft, 2026-11-09. The decisions in [12](#12-decisions) are settled (the first, then
-the answers to the first round of open questions); the rest of the design is proposed, listed for
-confirmation in [13](#13-proposals-to-confirm). Items marked **[open]** still need a decision
-([14](#14-open-questions)).
+**Status:** 2026-11-09. The design is decided ([12](#12-decisions)): the first decision, the
+answers to the first open questions, and the proposals of the first draft, confirmed. Items marked
+**[open]** still need a decision ([13](#13-open-questions)). Not built yet: [9](#9-steps) gives the
+order.
 
 This document says how the tracker runs as a library, independent of any user interface, and how
 the interface controls it: in the same process (local) or over the remote API (remote), through one
@@ -26,8 +26,7 @@ The remote API as built is in [docs/remote.md](../remote.md).
 10. [Testing](#10-testing)
 11. [Changes to the other specifications](#11-changes-to-the-other-specifications)
 12. [Decisions](#12-decisions)
-13. [Proposals to confirm](#13-proposals-to-confirm)
-14. [Open questions](#14-open-questions)
+13. [Open questions](#13-open-questions)
 
 ---
 
@@ -240,7 +239,7 @@ settings-change notifications ([14.2](SPEC.md#142-protocols)); this is their for
 | `settings.set {path, value}` | As now; the change's origin is the connection's role ([5.3](#53-hello-and-what-the-engine-is)) |
 | `settings.begin_edit {path}`, `settings.end_edit {path}` | An interactive edit (a dragged slider): values apply live, only the start and the final value are logged |
 | `settings.reset {path}` | Back to the profile's value, or the default if the profile doesn't set it. The engine decides, so every interface resets the same way; the app's `reset_value` goes |
-| `settings.declare {setting}` | Declares a setting under `ui.` only, described as in `settings.describe`. For the interface's own choices, which profiles keep for now (`ui.eye_order`; [14](#14-open-questions)) |
+| `settings.declare {setting}` | Declares a setting under `ui.` only, described as in `settings.describe`. For the interface's own choices, which profiles keep for now (`ui.eye_order`; [13](#13-open-questions)) |
 
 An edit that a client started and didn't end is ended by the engine when that client
 disconnects, with the last value. While a control is being dragged, the interface shows its own
@@ -476,7 +475,7 @@ The local client holds the engine and reads the tracker directly underneath:
 - **The engine object** lives with the channels (`src/remote`, [7.1](#71-the-engine-object)).
 - The app stays one program that can do both: it contains the whole tracker, OpenCV and FFmpeg
   included, also when it only connects to an engine elsewhere. A lighter app for that case alone is
-  **[open]** ([14](#14-open-questions)).
+  **[open]** ([13](#13-open-questions)).
 
 ## 7. Who owns what
 
@@ -645,26 +644,21 @@ does.
 | 2026-11-09 | On one computer the engine runs in the app's process by default; another process (connecting to `127.0.0.1`) stays possible. |
 | 2026-11-09 | No password or token on the remote API: anyone who can connect controls the engine, and listening beyond the computer stays an explicit setting. |
 | 2026-11-09 | Calibration targets are shown in one of three places: on the tracking computer, on a remote interface's computer (in the OpenIris app), or by a separate program that talks to the calibration over the remote API ([5.11](#511-calibration-targets-three-places)). |
+| 2026-11-09 | State is mirrored by the client and refreshed on `changed` notices naming a topic, not polled ([5.1](#51-rules), [5.2](#52-change-notices)). |
+| 2026-11-09 | A connection says it is an interface (`remote.hello`); its setting changes then count as the interface's, not remote ([5.3](#53-hello-and-what-the-engine-is)). |
+| 2026-11-09 | The engine resets settings (`settings.reset`); interfaces can declare settings under `ui.` only (`settings.declare`) ([5.5](#55-settings)). |
+| 2026-11-09 | Remote samples for display come in full, by the layout's field table, so the app reads them with the same code as local ones ([5.9](#59-overlays-samples-in-full)). |
+| 2026-11-09 | The live path keeps each sample's frames, so overlays are drawn on their own frame, locally too ([5.8](#58-images-and-samples-for-display)). |
+| 2026-11-09 | An `oi::Engine` owns the tracker and its channels; an app connected to another engine starts none ([7.1](#71-the-engine-object)). |
+| 2026-11-09 | Every time in the protocol is the engine's; the client estimates the offset for display ([7.2](#72-the-clock)). |
+| 2026-11-09 | Paths are the engine's computer's; the interface hides what would use its own files when remote ([7.3](#73-files-and-paths)). |
+| 2026-11-09 | Connecting to a running engine loads no profile ([7.5](#75-preferences-the-last-profile-logs)). |
+| 2026-11-09 | The client is a library of its own (`openiris::client`) linking the core; the app stops including `tracker.hpp` ([6.4](#64-where-the-code-lives)). |
+| 2026-11-09 | The work goes in the order of the steps in [9](#9-steps). |
+| 2026-11-09 | Downloads read only sessions in the recordings folder, in pieces of at most 4 MB, not while being recorded ([7.4](#74-downloading-recordings)). |
+| 2026-11-09 | Presenters register with their screens when they connect; one on another computer reports when each target appeared, in engine time ([5.11](#511-calibration-targets-three-places)). |
 
-## 13. Proposals to confirm
-
-| # | Proposal | Where |
-|---|---|---|
-| 1 | State is mirrored by the client and refreshed on `changed` notices naming a topic, not polled. | [5.1](#51-rules), [5.2](#52-change-notices) |
-| 2 | A connection says it is an interface (`remote.hello`); its setting changes then count as the interface's, not remote. | [5.3](#53-hello-and-what-the-engine-is) |
-| 3 | The engine resets settings (`settings.reset`); interfaces can declare settings under `ui.` only (`settings.declare`). | [5.5](#55-settings) |
-| 4 | Remote samples for display come in full, by the layout's field table, so the app reads them with the same code as local ones. | [5.9](#59-overlays-samples-in-full) |
-| 5 | The live path keeps each sample's frames, so overlays are drawn on their own frame, locally too. | [5.8](#58-images-and-samples-for-display) |
-| 6 | An `oi::Engine` owns the tracker and its channels; an app connected to another engine starts none. | [7.1](#71-the-engine-object) |
-| 7 | Every time in the protocol is the engine's; the client estimates the offset for display. | [7.2](#72-the-clock) |
-| 8 | Paths are the engine's computer's; the interface hides what would use its own files when remote. | [7.3](#73-files-and-paths) |
-| 9 | Connecting to a running engine loads no profile. | [7.5](#75-preferences-the-last-profile-logs) |
-| 10 | The client is a library of its own (`openiris::client`) linking the core; the app stops including `tracker.hpp`. | [6.4](#64-where-the-code-lives) |
-| 11 | The steps of [9](#9-steps), in that order. | [9](#9-steps) |
-| 12 | Downloads read only sessions in the recordings folder, in pieces of at most 4 MB, not while being recorded. | [7.4](#74-downloading-recordings) |
-| 13 | Presenters register with their screens when they connect; one on another computer reports when each target appeared, in engine time. | [5.11](#511-calibration-targets-three-places) |
-
-## 14. Open questions
+## 13. Open questions
 
 1. **Interface choices in profiles, later.** For now `ui.*` settings stay in profiles. To revisit:
    should they become preferences of each computer, so two interfaces on one engine can each show
