@@ -528,18 +528,24 @@ Besides its inputs and outputs, each plugin can declare:
 - **Settings are in physical units, never pixels.** Sizes in mm (a pupil's minimum and maximum
   diameter, a glint's size), areas in mm², speeds in deg/s or mm/s. A pixel count depends on the
   camera, the lens, the distance and the resampling of a view, so a setting in pixels breaks
-  whenever any of them changes, and can't be shared between setups. To convert, every view
-  carries an **approximate scale** (mm per pixel at the eye) from the start:
-  - each camera has one, `cameras.N.mm_per_px`, given by the source when it knows it (synthetic
-    eyes: exact) and otherwise a default from the camera's role (an eye camera, a face camera)
-    that the user can correct, or measure (an object of known size; a webcam's iris, about
-    11.7 mm across, every frame);
-  - a resampled view's scale follows from its corners and its resolution;
-  - a stage converts its settings with its view's scale when it reads them. Approximate is
-    enough: limits and thresholds, not measures.
+  whenever any of them changes, and can't be shared between setups. To convert, **every view
+  carries its scale** (mm per pixel at the eye), frame by frame, like its corners
+  ([4.1](#41-views)):
+  - **whoever defines the view gives its scale.** An eye camera barely moves relative to the eye:
+    one value per camera, from the source when it knows it (synthetic eyes: exact), else measured
+    once (an object of known size). A face stage defines the webcam's views every frame and gives
+    their scale every frame too, from the distance it estimates (face size and field of view), or
+    better from the iris (about 11.7 mm across); a resampled view's scale follows from its corners
+    and its resolution;
+  - **a starting value** covers the frames before anything is measured (the first frames, no face
+    found): per camera, `cameras.N.mm_per_px`, defaulting by role (a webcam: a typical 600 mm away
+    with its field of view). It is only that: a measured scale replaces it;
+  - a stage reads its view's scale **every frame** and converts its settings with it, so limits
+    in mm follow the subject moving closer or farther. Approximate is enough: limits and
+    thresholds, not measures; the scale is recorded per view with the corners.
   Measures stay in image coordinates (px) as recorded; calibration turns them into degrees.
-  **[open]** whether the scale is a per-camera setting or a model (fitted, per view), and where
-  the user sets it (Adjust · Cameras).
+  **[open]** how a stage that keeps state across frames (a search window, a filter in pixels)
+  handles a scale that changes.
 - **An overlay:** a function that turns the plugin's latest outputs into **drawing commands** in
   image coordinates: lines, circles, polygons, points, text, and a tinted pixel mask. The interface
   calls it **only when it draws** (about 60 times a second, from the latest results), never per
@@ -687,6 +693,7 @@ OpenIris 2 stage.
 | 2026-11-08 | Two levels of description, for users and for developers, shown by a describe command, generated reference pages and the app. |
 | 2026-11-08 | Follow the dataflow-graph pattern and borrow its vocabulary, but keep OpenIris 2's own small engine, for latency and simplicity. |
 | 2026-11-08 | Settings are in physical units (mm, mm², deg/s), never pixels. Every view has an approximate mm-per-pixel scale from the start (per camera, from the source or a default by role, corrected or measured by the user; resampled views derive theirs), and stages convert their settings with it. Measures stay in image pixels. |
+| 2026-11-08 | The scale belongs to the view, frame by frame, given by whoever defines the view (a source for eye cameras, a face stage for a webcam, from the distance or the iris); a per-camera value is only the starting value until something measures it. Settings in mm then follow the subject's distance. |
 | 2026-11-08 | Events are a fourth kind of output: sparse, with the time it happened and the time it was decided, recorded in the events file. They go only to consumers (recording, remote clients, streams, the interface), never to plugins; how a plugin decides to emit one is up to it. |
 
 ## 15. Open questions
