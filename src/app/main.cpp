@@ -132,10 +132,12 @@ std::string humanize(std::string s) {
 
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
 /// The Settings window's tabs (UI-SPEC 4), following the data from camera to file.
-// Analysis and calibration plugins are steps like any other: in Tracking. Calibrations run in
-// the Calibrate tab of the main window.
-enum class Tab { Profile, Hardware, Tracking, Recording, System };
-constexpr const char* kTabNames[] = {"Profile", "Hardware", "Tracking", "Recording", "System"};
+// Settings tabs: Main (the profile) · Data pipeline (sources and every step: tracking,
+// calibration, analysis) · Recording · System. Acquiring is the sources' group of settings,
+// shown in the pipeline when the source box is selected. Calibrations run in the Calibrate tab.
+enum class Tab { Main, Acquiring, Processing, Recording, System };
+constexpr Tab kShownTabs[] = {Tab::Main, Tab::Processing, Tab::Recording, Tab::System};
+constexpr const char* kShownTabNames[] = {"Main", "Data pipeline", "Recording", "System"};
 
 struct Section {
   const char* prefix;
@@ -145,25 +147,25 @@ struct Section {
   Tab tab;
 };
 const Section kSections[] = {
-    {"pipeline.face.mediapipe.", "Face", "The face, the head pose and where each eye is, from a webcam.", true, Tab::Tracking},
-    {"pipeline.iris.", "Iris", "The iris and the eyelids in each eye image.", true, Tab::Tracking},
-    {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true, Tab::Tracking},
-    {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Tracking},
-    {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Tracking},
-    {"pipeline.", "Pipeline", "", true, Tab::Tracking},
-    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Tracking},
-    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Tracking},
-    {"analysis.", "Analysis", "", true, Tab::Tracking},
-    {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Hardware},
-    {"calibration.gaze.", "Gaze (targets)", "The gaze calibration's targets and timing.", true, Tab::Tracking},
-    {"calibration.head.", "Head reference", "", true, Tab::Tracking},
-    {"calibration.", "Calibration", "", true, Tab::Tracking},
-    {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Hardware},
-    {"eyes.", "Eyes", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras.", false, Tab::Hardware},
-    {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true, Tab::Hardware},
-    {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Hardware},
-    {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Hardware},
-    {"source.", "Source", "", true, Tab::Hardware},
+    {"pipeline.face.mediapipe.", "Face", "The face, the head pose and where each eye is, from a webcam.", true, Tab::Processing},
+    {"pipeline.iris.", "Iris", "The iris and the eyelids in each eye image.", true, Tab::Processing},
+    {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true, Tab::Processing},
+    {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Processing},
+    {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Processing},
+    {"pipeline.", "Pipeline", "", true, Tab::Processing},
+    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Processing},
+    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
+    {"analysis.", "Analysis", "", true, Tab::Processing},
+    {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Acquiring},
+    {"calibration.gaze.", "Gaze (targets)", "The gaze calibration's targets and timing.", true, Tab::Processing},
+    {"calibration.head.", "Head reference", "", true, Tab::Processing},
+    {"calibration.", "Calibration", "", true, Tab::Processing},
+    {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
+    {"eyes.", "Eyes", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras.", false, Tab::Acquiring},
+    {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true, Tab::Acquiring},
+    {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
+    {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Acquiring},
+    {"source.", "Source", "", true, Tab::Acquiring},
     {"recording.", "Recording", "What a recording saves, and where.", false, Tab::Recording},
     {"engine.", "Engine", "Memory and timing of the processing threads.", false, Tab::System},
     {"profiles.", "Profiles", "Where your own profiles are saved.", false, Tab::System},
@@ -505,7 +507,7 @@ class App {
   void force_preview(const std::string& kind) { forced_preview_ = kind; }
   void mock_calibration() { mock_calibration_ = true; }
   void target_window(bool on) { target_window_ = on; }
-  void show_advanced() { open_settings(static_cast<int>(Tab::Hardware)); }
+  void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
   void show_profiles() { open_settings(0); }
   void show_settings(int tab) { open_settings(tab); }
   void show_help() { show_help_ = true; }
@@ -915,9 +917,9 @@ class App {
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
     (void)half;
     if (ui::icon_button("settings_idle", Icon::None, "Settings…", Tone::Neutral, true, 0, ImGui::GetContentRegionAvail().x)) {
-      open_settings(static_cast<int>(Tab::Hardware));
+      open_settings(static_cast<int>(Tab::Acquiring));
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("Profiles, hardware, tracking, analysis, recording and system settings.");
+    if (ImGui::IsItemHovered()) ui::tooltip("The profile, the sources, the processing steps (tracking, calibration, analysis), recording and system.");
     ui::end_card();
     ImGui::EndChild();
   }
@@ -1035,8 +1037,8 @@ class App {
 
   void draw_source_card() {
     ui::begin_card("source");
-    ui::card_title("Source");
-    ui::caption("Where the eye images come from. You can also drop videos or a recording folder on the window.");
+    ui::card_title("Sources");
+    ui::caption("Where the images come from. You can also drop videos or a recording folder on the window.");
     ImGui::Spacing();
     const SourceKind current_kind = kind_of(stats_.source);
     struct Option {
@@ -1106,6 +1108,7 @@ class App {
     }
     ImGui::Spacing();
     draw_source_details();
+    ImGui::Spacing();
     ui::end_card();
   }
 
@@ -1185,7 +1188,7 @@ class App {
         if (show_settings_) {
           show_settings_ = false;
         } else {
-          open_settings(settings_last_tab_ >= 0 ? settings_last_tab_ : static_cast<int>(idle() ? Tab::Hardware : Tab::Tracking));
+          open_settings(settings_last_tab_ >= 0 ? settings_last_tab_ : static_cast<int>(idle() ? Tab::Acquiring : Tab::Processing));
         }
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Profiles, hardware, tracking, analysis, recording and system settings.");
@@ -1737,7 +1740,7 @@ class App {
     ui::card_title("Procedures");
     if (list["plugins"].empty()) {
       ImGui::PushTextWrapPos(0);
-      ui::caption("No calibration plugins in this profile: add one in Settings · Tracking.");
+      ui::caption("No calibration plugins in this profile: add one in Settings · Processing.");
       ImGui::PopTextWrapPos();
     }
     const oi::Json result = status.value("result", oi::Json());
@@ -2323,19 +2326,24 @@ class App {
   void draw_settings_window() {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     // Wide enough for every tab's name and a few columns of the Tracking diagram.
-    ImGui::SetNextWindowSize(ImVec2(std::min(880.0f, vp->WorkSize.x - 40), vp->WorkSize.y * 0.75f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + std::max(20.0f, vp->WorkSize.x - 900), vp->WorkPos.y + 90), ImGuiCond_FirstUseEver);
+    const float settings_w = std::min(1320.0f, vp->WorkSize.x - 40);
+    ImGui::SetNextWindowSize(ImVec2(settings_w, vp->WorkSize.y * 0.86f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - settings_w - 20, vp->WorkPos.y + 70), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSizeConstraints(ImVec2(620, 300), ImVec2(FLT_MAX, FLT_MAX));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
     if (ImGui::Begin("Settings", &show_settings_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
       if (ImGui::BeginTabBar("##settings", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
-        for (int i = 0; i < static_cast<int>(std::size(kTabNames)); ++i) {
-          const ImGuiTabItemFlags f = settings_tab_request_ == i ? ImGuiTabItemFlags_SetSelected : 0;
-          if (!ImGui::BeginTabItem(kTabNames[i], nullptr, f)) continue;
+        for (std::size_t k = 0; k < std::size(kShownTabs); ++k) {
+          const int i = static_cast<int>(kShownTabs[k]);
+          // The sources are part of the pipeline: asking for them opens it.
+          const int asked = settings_tab_request_ == static_cast<int>(Tab::Acquiring) ? static_cast<int>(Tab::Processing)
+                                                                                    : settings_tab_request_;
+          const ImGuiTabItemFlags f = asked == i ? ImGuiTabItemFlags_SetSelected : 0;
+          if (!ImGui::BeginTabItem(kShownTabNames[k], nullptr, f)) continue;
           settings_last_tab_ = i;
           ImGui::BeginChild("##tab");
-          draw_settings_tab(static_cast<Tab>(i));
+          draw_settings_tab(kShownTabs[k]);
           ImGui::EndChild();
           ImGui::EndTabItem();
         }
@@ -2351,6 +2359,7 @@ class App {
   void open_settings(int tab) {
     show_settings_ = true;
     settings_tab_request_ = tab;
+    if (tab == static_cast<int>(Tab::Acquiring)) selected_step_ = "camera";  // the source's box
   }
 
   void draw_settings_tab(Tab tab) {
@@ -2359,19 +2368,11 @@ class App {
       if (!idle()) ui::caption("Stop tracking to change the plugins in use.");
     };
     switch (tab) {
-      case Tab::Profile:
+      case Tab::Main:
         draw_profile_tab();
         return;
-      case Tab::Hardware:
-        locked_note();
-        ImGui::BeginDisabled(!can_change);
-        draw_source_card();
-        ImGui::EndDisabled();
-        ImGui::Spacing();
-        ui::caption("What each camera sees, where the eyes are, and the camera controls: easiest in Adjust · Cameras.");
-        draw_settings_list(Tab::Hardware);
-        return;
-      case Tab::Tracking:
+      case Tab::Acquiring:
+      case Tab::Processing:
         locked_note();
         draw_tracking_steps(can_change);
         return;
@@ -2421,7 +2422,13 @@ class App {
 
   /// What a recording keeps today (recording.cpp's columns, and events in the events file), until
   /// a profile's `record` list chooses (PLUGINS-SPEC 3.8). Models are always kept.
-  static bool recorded(const std::string& id) {
+  bool recorded(const std::string& id) {
+    // Pupil outlines go to the shapes file when recording.shapes is on.
+    if (id == "oi/pupil/contour") {
+      const oi::Value v = value_of("recording.shapes");
+      const auto* on = std::get_if<bool>(&v);
+      return on && *on;
+    }
     static const char* const kColumns[] = {"oi/pupil/center",    "oi/pupil/size",       "oi/glints/points",
                                            "oi/iris/center",     "oi/eyelids/opening",  "oi/head/orientation",
                                            "oi/head/position",   "views",               "oi/torsion/angle",
@@ -2430,6 +2437,40 @@ class App {
       if (id == c) return true;
     }
     return id.rfind("event/", 0) == 0 || is_model(id);
+  }
+
+  /// Sinks (PLUGINS-SPEC 3.8, consumers): where outputs go. Drawn as boxes at the end of the
+  /// diagram, without lines (too many); each output has a dot of the color of each sink that takes it.
+  struct Sink {
+    const char* id;
+    const char* name;
+    ImU32 color;
+    const char* help;
+  };
+  static const std::vector<Sink>& sinks() {
+    static const std::vector<Sink> s = {
+        {"recording", "Recording", col::kRecord, "What a recording keeps: samples, events, shapes and models."},
+        {"monitor", "Monitor", col::kGood, "What the Monitor tab's panels plot."},
+        {"remote", "Remote clients", col::rgb(0xB17DFF),
+         "Programs connected through JSON-RPC or shared memory: every measure and event, as samples and events."},
+    };
+    return s;
+  }
+  bool sink_takes(const std::string& sink, const std::string& id) {
+    if (sink == "recording") return recorded(id);
+    if (sink == "remote") return (id.rfind("oi/", 0) == 0 && !is_model(id)) || id.rfind("event/", 0) == 0 || id == "views";
+    if (sink == "monitor") {
+      const auto panels = tracker_.monitor_panels();
+      for (const auto& p : panels) {
+        if ((p == "horizontal" || p == "vertical" || p == "velocity") && id == "oi/pupil/center") return true;
+        if (p == "size" && id == "oi/pupil/size") return true;
+        if (p == "head" && id == "oi/head/orientation") return true;
+        if ((p == "gaze_h" || p == "gaze_v") && id == "oi/gaze/angles") return true;
+      }
+      // Saccades and blinks are shaded on every panel.
+      return !panels.empty() && (id.rfind("event/saccade", 0) == 0 || id.rfind("event/blink", 0) == 0);
+    }
+    return false;
   }
 
   /// A model (PLUGINS-SPEC 8.2): slow, fitted now and then, read as last fitted.
@@ -2581,7 +2622,7 @@ class App {
     std::vector<FlowNode> nodes;
     FlowNode cam;
     cam.id = "camera";
-    cam.name = "Cameras";
+    cam.name = humanize(source_title(stats_.source));  // the source: synthetic eyes, webcam…
     cam.kind = FlowKind::Camera;
     nodes.push_back(cam);
     const oi::Json cfg = tracker_.pipeline_config();
@@ -2705,7 +2746,10 @@ class App {
       procedures = procedures || n.lane == 1;
     }
     const float avail = ImGui::GetContentRegionAvail().x;
-    const float width = std::clamp((avail - gap_x * (columns - 1) - 2) / columns, 120.0f, 210.0f);
+    // One more column at the end for the sinks.
+    const int sink_col = columns;
+    const int all_cols = columns + 1;
+    const float width = std::clamp((avail - gap_x * (all_cols - 1) - 2) / all_cols, 120.0f, 210.0f);
     const float lane_label = procedures ? small_px + 8 : 0;
     auto title_h = [&](const FlowNode& n) {
       return body->CalcTextSizeA(body_px, FLT_MAX, width - 2 * pad, n.name.c_str()).y;
@@ -2725,10 +2769,37 @@ class App {
         lane_h[lane] = std::max(lane_h[lane], y);
       }
     }
+    // The sinks: what each takes, among the outputs drawn.
+    struct SinkBox {
+      const Sink* sink;
+      std::vector<std::string> takes;
+      ImVec2 pos, size;
+    };
+    std::vector<SinkBox> sink_boxes;
+    {
+      float y = 0;
+      for (const auto& sk : sinks()) {
+        SinkBox b{&sk, {}, {}, {}};
+        for (const auto& n : nodes) {
+          for (const auto& o : n.outputs) {
+            if (sink_takes(sk.id, o.id) && std::find(b.takes.begin(), b.takes.end(), o.id) == b.takes.end()) {
+              b.takes.push_back(o.id);
+            }
+          }
+        }
+        b.pos = ImVec2(sink_col * (width + gap_x), y);
+        // Compact: the dots on the outputs say what goes where; the list is in its card.
+        b.size = ImVec2(width, pad + body_px + 4 + row + pad);
+        y += b.size.y + gap_y;
+        lane_h[0] = std::max(lane_h[0], y);
+        sink_boxes.push_back(std::move(b));
+      }
+    }
     const float bottom_y = lane_label + lane_h[0] + 26 + lane_label;
     for (auto& n : nodes) n.pos.y += n.lane == 0 ? lane_label : bottom_y;
+    for (auto& b : sink_boxes) b.pos.y += lane_label;
     const float height = procedures ? bottom_y + lane_h[1] : lane_h[0];
-    const float total_w = columns * width + (columns - 1) * gap_x;
+    const float total_w = all_cols * width + (all_cols - 1) * gap_x;
 
     ImGui::BeginChild("##flow", ImVec2(0, height + ImGui::GetStyle().ScrollbarSize), ImGuiChildFlags_None,
                       ImGuiWindowFlags_HorizontalScrollbar);
@@ -2757,12 +2828,9 @@ class App {
       ImGui::SetCursorScreenPos(ImVec2(origin.x + nodes[k].pos.x, origin.y + nodes[k].pos.y));
       ImGui::PushID(static_cast<int>(k));
       if (ImGui::InvisibleButton("##node", nodes[k].size) && !nodes[k].placeholder) {
-        if (nodes[k].lane == 1) {
-          if (running()) view_ = View::Calibrate;
-        } else switch (nodes[k].kind) {
-          case FlowKind::Camera: settings_tab_request_ = static_cast<int>(Tab::Hardware); break;
-          default: scroll_to_step_ = nodes[k].id; break;
-        }
+        // Select it: its card shows in the column at the side (a procedure: its plugin's card).
+        const std::string id = nodes[k].id.substr(0, nodes[k].id.find('#'));
+        selected_step_ = selected_step_ == id ? std::string() : id;
       }
       if (ImGui::IsItemHovered()) {
         hovered = static_cast<int>(k);
@@ -2771,11 +2839,12 @@ class App {
           ui::tooltip("%s\nA placeholder (--mock-calibration): no such plugin yet.%s", n.id.c_str(),
                       n.lane == 1 ? "\nRuns only during a calibration, from the Calibrate tab." : "");
         } else if (n.lane == 1) {
-          ui::tooltip("%s\nRuns during a calibration: start it in the Calibrate tab, while tracking.", n.id.c_str());
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          ui::tooltip("%s\nRuns during a calibration: start it in the Calibrate tab, while tracking.\nClick: its plugin's settings, at the side.",
+                      n.id.c_str());
         } else {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-          const char* where = n.kind == FlowKind::Camera ? "Click: Hardware settings." : "Click: go to its settings below.";
-          ui::tooltip("%s\n%s", n.kind == FlowKind::Camera ? "camera" : n.id.c_str(), where);
+          ui::tooltip("%s\nClick: its settings, at the side.", n.kind == FlowKind::Camera ? "camera" : n.id.c_str());
         }
       }
       ImGui::PopID();
@@ -2822,10 +2891,11 @@ class App {
       const ImVec2 p0(origin.x + n.pos.x, origin.y + n.pos.y), p1(p0.x + n.size.x, p0.y + n.size.y);
       const auto missing = missing_inputs(nodes, n.inputs, n.order, n.lane);
       const bool hot = hovered == static_cast<int>(k);
-      dl->AddRectFilled(p0, p1, n.lane == 1 ? col::kCard : col::kField, 6);
-      const ImU32 border = hot ? col::kAccent : !missing.empty() ? col::kWarn : n.lane == 1 ? col::kTextFaint : col::kBorder;
+      const bool selected = !selected_step_.empty() && n.id.substr(0, n.id.find('#')) == selected_step_;
+      dl->AddRectFilled(p0, p1, selected ? col::kFieldActive : n.lane == 1 ? col::kCard : col::kField, 6);
+      const ImU32 border = hot || selected ? col::kAccent : !missing.empty() ? col::kWarn : n.lane == 1 ? col::kTextFaint : col::kBorder;
       if (n.lane == 1) dashed_rect(dl, p0, p1, border);
-      else dl->AddRect(p0, p1, border, 6, 0, hot || !missing.empty() ? 1.5f : 1.0f);
+      else dl->AddRect(p0, p1, border, 6, 0, selected ? 2.5f : hot || !missing.empty() ? 1.5f : 1.0f);
       dl->AddText(body, body_px, ImVec2(p0.x + pad, p0.y + pad), n.placeholder ? col::kTextDim : col::kText,
                   n.name.c_str(), nullptr, width - 2 * pad);
       dl->PushClipRect(p0, p1, true);
@@ -2846,15 +2916,22 @@ class App {
       for (std::size_t o = 0; o < n.outputs.size(); ++o) {
         const ImVec2 at = output_at(n, o);
         const std::string& id = n.outputs[o].id;
-        bool used = recorded(id);
+        bool used = false;
         for (std::size_t j = 0; j < nodes.size() && !used; ++j) {
           if (j != k) used = feeds(n, nodes[j], id);
         }
         const std::string label = output_name(id);
         const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, label.c_str()).x;
+        // A dot for each sink that takes it, in the sink's color.
+        float dx = at.x - 9 - w - 7;
+        for (auto it = sinks().rbegin(); it != sinks().rend(); ++it) {
+          if (!sink_takes(it->id, id)) continue;
+          used = true;
+          dl->AddCircleFilled(ImVec2(dx, at.y), 3, it->color);
+          dx -= 8;
+        }
         dl->AddText(small, small_px, ImVec2(at.x - 9 - w, at.y - small_px * 0.5f),
                     used ? col::kTextDim : col::kTextFaint, label.c_str());
-        if (recorded(id)) dl->AddCircleFilled(ImVec2(at.x - 9 - w - 7, at.y), 3, col::kRecord);
       }
       dl->PopClipRect();
       // Ports on the edges.
@@ -2864,6 +2941,34 @@ class App {
         dl->AddCircleFilled(input_at(n, i), 3.5f, lacking ? col::kWarn : col::kTextDim);
       }
       for (std::size_t o = 0; o < n.outputs.size(); ++o) dl->AddCircleFilled(output_at(n, o), 3.5f, col::kTextDim);
+    }
+    // Sinks: what each takes, listed; no lines (one per output would be too many).
+    for (const auto& b : sink_boxes) {
+      const ImVec2 p0(origin.x + b.pos.x, origin.y + b.pos.y), p1(p0.x + b.size.x, p0.y + b.size.y);
+      const std::string sid = std::string("sink:") + b.sink->id;
+      ImGui::SetCursorScreenPos(p0);
+      ImGui::PushID(sid.c_str());
+      if (ImGui::InvisibleButton("##sink", b.size)) selected_step_ = selected_step_ == sid ? std::string() : sid;
+      const bool hot = ImGui::IsItemHovered();
+      if (hot) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ui::tooltip("%s\nClick: what it takes, and its settings, at the side.", b.sink->help);
+      }
+      ImGui::PopID();
+      const bool selected = selected_step_ == sid;
+      dl->AddRectFilled(p0, p1, selected ? col::kFieldActive : col::kCard, 6);
+      dl->AddRect(p0, p1, hot || selected ? col::kAccent : col::kBorder, 6, 0, selected ? 2.5f : 1.0f);
+      dl->AddRectFilled(p0, ImVec2(p0.x + 4, p1.y), b.sink->color, 6, ImDrawFlags_RoundCornersLeft);
+      dl->AddCircleFilled(ImVec2(p0.x + pad + 5, p0.y + pad + body_px * 0.5f), 4, b.sink->color);
+      dl->AddText(body, body_px, ImVec2(p0.x + pad + 14, p0.y + pad), col::kText, b.sink->name);
+      dl->PushClipRect(p0, p1, true);
+      int measures = 0, events = 0;
+      for (const auto& id : b.takes) (id.rfind("event/", 0) == 0 ? events : measures) += 1;
+      char what[64];
+      std::snprintf(what, sizeof what, "%d output%s, %d event%s", measures, measures == 1 ? "" : "s", events, events == 1 ? "" : "s");
+      dl->AddText(small, small_px, ImVec2(p0.x + pad + 14, p0.y + pad + body_px + 6), b.takes.empty() ? col::kTextFaint : col::kTextDim,
+                  b.takes.empty() ? "nothing" : what);
+      dl->PopClipRect();
     }
     ImGui::SetCursorScreenPos(origin);
     ImGui::Dummy(ImVec2(total_w, height));
@@ -2880,32 +2985,46 @@ class App {
       ImGui::SameLine(0, 16);
     };
     ImGui::PushFont(small);
-    key(col::kRecord, "recorded");
+    for (const auto& sk : sinks()) key(sk.color, sk.name);
     key(col::kWarn, "missing: nothing produces it");
     ImGui::TextColored(col::vec(col::kTextFaint), "dim: not used    dashed: the last value (models, predictions)");
     ImGui::PopFont();
-    ui::caption("Click a box for its settings.");
   }
 
-  /// Tracking tab (UI-SPEC 4): the data flow, then one card per step (what it does, the plugin
-  /// doing it, that plugin's settings), then the steps that can be added.
+  /// Tracking tab (UI-SPEC 4): the data flow on the left; at the side, the card of the box
+  /// selected (what it does, the plugin doing it, its settings), or Add a step. The diagram never
+  /// moves when a box is clicked.
   void draw_tracking_steps(bool can_change) {
     const oi::Json cfg = tracker_.pipeline_config();
     std::vector<FlowNode> nodes = flow_nodes();
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float side_w = std::clamp(avail.x * 0.34f, 300.0f, 430.0f);
+    ImGui::BeginChild("##diagram", ImVec2(avail.x - side_w - 14, 0));
     draw_flow_diagram(nodes);
     ImGui::Spacing();
-    ImGui::Spacing();
+    ImGui::BeginDisabled(!can_change);
+    if (ui::icon_button("addstep", Icon::Plus, "Add a step", selected_step_ == "#add" ? Tone::Primary : Tone::Neutral)) {
+      selected_step_ = selected_step_ == "#add" ? std::string() : "#add";
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine(0, 12);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4);
+    ui::caption("Click a box for its settings.");
+    ImGui::EndChild();
+    ImGui::SameLine(0, 14);
+    ImGui::BeginChild("##side", ImVec2(0, 0));
+    bool drew = false;
+    auto want = [&](const std::string& id) {
+      const bool w = id == selected_step_;
+      drew = drew || w;
+      return w;
+    };
 
     std::vector<std::string> shown;  // settings already in an earlier card (the pupil stages share theirs)
     int number = 0;
     auto circled = [](int n) {
       static const char* digits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
       return n >= 1 && n <= 9 ? digits[n - 1] : "·";
-    };
-    auto scroll_here = [&](const std::string& id) {
-      if (scroll_to_step_ != id) return;
-      ImGui::SetScrollHereY(0.0f);
-      scroll_to_step_.clear();
     };
     // A step whose plugin needs something nothing before it produces.
     auto missing_note = [&](const std::string& id) {
@@ -2926,12 +3045,24 @@ class App {
       }
     }
 
+    // The source: which one, its own settings, what each camera sees and the camera controls.
+    if (want("camera")) {
+      ImGui::BeginDisabled(!can_change);
+      draw_source_card();
+      ImGui::EndDisabled();
+      ImGui::Spacing();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("What each camera sees, where the eyes are, and the camera controls: easiest in Adjust · Cameras.");
+      ImGui::PopTextWrapPos();
+      draw_settings_list(Tab::Acquiring);
+    }
+
     // Whole-frame steps first (a webcam's face tracking).
     for (const auto& id : frameset) {
       const oi::Json* entry = catalog_entry(id);
       ++number;
+      if (!want(id)) continue;
       ImGui::PushID(id.c_str());
-      scroll_here(id);
       ui::begin_card("step");
       ImGui::PushFont(ui::fonts().title);
       ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
@@ -2962,8 +3093,8 @@ class App {
       const std::string id = cfg[step.slot].get<std::string>();
       const oi::Json* entry = catalog_entry(id);
       ++number;
+      if (!want(id)) continue;
       ImGui::PushID(step.slot);
-      scroll_here(id);
       ui::begin_card("step");
       ImGui::PushFont(ui::fonts().title);
       ImGui::Text("%s  %s", circled(number), step.title);
@@ -3007,8 +3138,8 @@ class App {
       const std::string id = c.get<std::string>();
       const oi::Json* entry = catalog_entry(id);
       ++number;
+      if (!want(id)) continue;
       ImGui::PushID(id.c_str());
-      scroll_here(id);
       ui::begin_card("step");
       ImGui::PushFont(ui::fonts().title);
       ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
@@ -3046,8 +3177,8 @@ class App {
       const std::string id = a.get<std::string>();
       const oi::Json* entry = catalog_entry(id);
       ++number;
+      if (!want(id)) continue;
       ImGui::PushID(id.c_str());
-      scroll_here(id);
       ui::begin_card("step");
       ImGui::PushFont(ui::fonts().title);
       ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
@@ -3070,9 +3201,60 @@ class App {
       ImGui::PopID();
       ImGui::Spacing();
     }
-    if (number == 0) ui::caption("No steps: the pipeline is empty. Add one below.");
-    ImGui::Spacing();
-    draw_add_step(nodes, frameset, can_change);
+    // A sink: what it takes, and its settings.
+    for (const auto& sk : sinks()) {
+      if (!want(std::string("sink:") + sk.id)) continue;
+      ui::begin_card("sink");
+      ImGui::PushFont(ui::fonts().title);
+      ui::dot_text(sk.color, "%s", sk.name);
+      ImGui::PopFont();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("%s", sk.help);
+      std::string takes;
+      for (const auto& n : nodes) {
+        for (const auto& o : n.outputs) {
+          const std::string name = output_name(o.id);
+          if (sink_takes(sk.id, o.id) && takes.find(name) == std::string::npos) takes += (takes.empty() ? "" : ", ") + name;
+        }
+      }
+      ui::caption("Takes: %s.", takes.empty() ? "nothing yet" : takes.c_str());
+      if (std::string(sk.id) == "recording") {
+        ui::caption("Always also kept: frame timing, events and commands, settings changes, and the camera videos "
+                    "(unless turned off below). Choosing what it keeps, and other sinks such as a Lab Streaming Layer "
+                    "outlet in the app, come later (PLUGINS-SPEC 3.8).");
+      } else if (std::string(sk.id) == "monitor") {
+        ui::caption("Add, remove and order its panels in the Monitor tab (+ Add panel).");
+      } else {
+        ui::caption("Network and shared-memory settings: System · Remote control. The Lab Streaming Layer bridge "
+                    "(openiris2-lsl) is one of these clients.");
+      }
+      ImGui::PopTextWrapPos();
+      ui::end_card();
+      if (std::string(sk.id) == "recording") {
+        ImGui::Spacing();
+        draw_settings_list(Tab::Recording);
+      }
+    }
+    if (selected_step_ == "#add") {
+      draw_add_step(nodes, frameset, can_change);
+      drew = true;
+    }
+    if (!drew) {
+      // Nothing selected (or what was selected was removed).
+      selected_step_.clear();
+      ui::begin_card("hint");
+      ImGui::PushTextWrapPos(0);
+      ui::card_title(number == 0 ? "No steps yet" : "Each box is a step");
+      ui::caption("%s", number == 0 ? "The pipeline is empty: add a step." :
+                  "Click one to see what it does, choose the plugin doing it, and change its settings here. "
+                  "Add a step lists what can be added, and what each needs first.");
+      ImGui::PopTextWrapPos();
+      ImGui::BeginDisabled(!can_change);
+      if (ui::icon_button("addstep2", Icon::Plus, "Add a step", Tone::Neutral)) selected_step_ = "#add";
+      ImGui::EndDisabled();
+      ui::end_card();
+    }
+    ImGui::EndChild();
   }
 
   /// "Add Face (MediaPipe) first.": the plugins that could run before `order` and produce `id`.
@@ -3139,6 +3321,31 @@ class App {
       ui::end_card();
       return;
     }
+    // Sources: there's one now, changed from its box; another alongside it (a head sensor next to
+    // the eye cameras) needs the core to keep sources in step.
+    ui::caption("SOURCES");
+    ImGui::PushTextWrapPos(0);
+    ui::caption("The source now: %s. To use another, click its box.", source_title(stats_.source).c_str());
+    ImGui::PopTextWrapPos();
+    if (ui::icon_button("srcsel", Icon::None, "Change the source", Tone::Neutral)) selected_step_ = "camera";
+    ImGui::SameLine(0, 8);
+    ImGui::BeginDisabled();
+    ui::icon_button("addsource", Icon::Plus, "Add a source", Tone::Ghost);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("Later: another source alongside this one, such as a head sensor (IMU) next to the eye cameras. "
+                  "It needs the core to keep the sources in step.");
+    }
+    ImGui::Spacing();
+    ui::caption("SINKS");
+    ImGui::PushTextWrapPos(0);
+    ui::caption("Recording, Monitor and Remote clients are always there. Adding others (a Lab Streaming Layer outlet "
+                "in the app), removing them, and choosing what each takes come later.");
+    ImGui::PopTextWrapPos();
+    ImGui::BeginDisabled();
+    ui::icon_button("addsink", Icon::Plus, "Add a sink", Tone::Ghost);
+    ImGui::EndDisabled();
+    ImGui::Spacing();
     auto add = [&](const FlowNode& c) {
       if (c.kind == FlowKind::FrameSet) {
         oi::Json list = oi::Json::array();
@@ -4625,7 +4832,7 @@ class App {
   std::string remembered_profile_;
   int settings_tab_request_ = -1;
   bool mock_calibration_ = false;  // --mock-calibration: placeholder calibration plugins in the diagram
-  std::string scroll_to_step_;
+  std::string selected_step_;  // Tracking: the box whose card shows at the side ("#add": Add a step)
   bool target_window_ = true;  // smoke runs: off unless --target-window (it covers a screen)
   int target_shown_ = -1;     // the calibration target on screen, and since when
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)

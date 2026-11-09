@@ -95,41 +95,50 @@ it belongs to (for example *Pupil · pupil.centroid*). Plugin choices change onl
 Only the settings of what's in use appear: a plugin that isn't selected (another source, an empty
 pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
 
-- **Profile:** the built-in and user profiles with their descriptions; **Load**, **Save** (into the
+- **Main:** the built-in and user profiles with their descriptions; **Load**, **Save** (into the
   loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
   `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
   tabs, Save. Built-in profiles are read-only: Save as… a new name.
-- **Hardware:** the source, chosen in one dropdown (synthetic eyes, sample videos, video files, a recording, a camera;
-  videos and folders can also be dropped on the window; *Process* runs a video or recording from
-  start to end, [SPEC 16](SPEC.md#16-offline-processing)), what each camera sees, the eye regions,
-  and the camera controls (easiest in Adjust · Cameras).
-- **Tracking:** the **steps an image goes through**, top to bottom, one card each: *Find the pupil
-  roughly*, *Find the glints*, *Measure the pupil*… (whole-frame steps such as a webcam's face
-  tracking come first). A card says what the step does, which plugin does it (chosen by its plain
-  name; plugin IDs only on hover; *Remove this step* in the same list), and that plugin's settings
-  inside the card. Per-eye subject parameters are only named there ("Per eye, in Adjust · Eyes").
-  Steps not in use are hidden.
-  - **Data flow diagram** at the top: each plugin in use is a box (cameras, whole-frame steps, eye
-    steps, analysis), in columns by what each reads; a line runs from each output to whatever
-    reads it, matched by output ID, so nobody wires it by hand. Outputs a recording keeps have a
-    red dot; outputs nothing uses are dim; an input nothing before it produces is amber, and so is
-    its box. Hovering a box lights its lines; clicking it goes to its card (cameras: Hardware,
-    analysis: Analysis).
+- **Data pipeline:** everything from the sources to calibrated data and events, as one **data flow
+  diagram** on the left and, at the side, the card of the box selected. Clicking a box selects it
+  (outlined in the accent color) and shows its card in the side column; the diagram never moves.
+  Nothing selected: a short hint and **Add a step**.
+  - **The diagram:** each source and each plugin in use is a box (the source, whole-frame steps,
+    eye steps, calibrations, analysis), in columns by what each reads; a line runs from each output
+    to whatever reads it, matched by output ID, so nobody wires it by hand; an input nothing before
+    it produces is amber, and so is its box; outputs nothing uses are dim. Hovering a box lights
+    its lines.
+  - **Sinks** ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)):
+    *Recording* (red), *Monitor* (green) and *Remote clients* (violet), compact boxes in a last
+    column, color coded, with **no lines** to them (one per output would be too many): each output
+    has a dot of the color of each sink that takes it, and each sink's box says how many outputs
+    and events it takes. Clicking one shows the full list and its settings (Recording: the
+    recording settings). Adding, removing and choosing what each takes come with the core's
+    `record` lists.
+  - **The source's card:** which source, in one dropdown (synthetic eyes, sample videos, video
+    files, a recording, a camera; each with a line saying what it is, unavailable ones greyed with
+    why); then its own settings (the webcam's camera, size and frame rate; videos and folders can
+    also be dropped on the window; *Process* runs a video or recording from start to end,
+    [SPEC 16](SPEC.md#16-offline-processing)), what each camera sees, the eye regions and the
+    camera controls (easiest in Adjust · Cameras).
+  - **A step's card:** what the step does (*Find the pupil roughly*, *Measure the pupil*…), which
+    plugin does it ("Done by", chosen by its plain name; plugin IDs only on hover; *Remove this
+    step* in the same list), and that plugin's settings. Per-eye subject parameters are only named
+    there ("Per eye, in Adjust · Eyes"). A step whose input is missing says so.
   - **Two lanes.** *Every frame* on top; *during calibration* below: the procedures plugins offer
-    (fit the eye model, set the torsion reference, a 9-point gaze calibration), started and
-    stopped in the Calibrate tab. A procedure reads tracking outputs and writes models; it sits
-    before the plugin that uses its model, so its model line goes up and to the right. Lines that
-    carry the last value rather than this frame's (models) are dashed; a model input shows its
-    state ("fitted 10:42", "default", amber "none yet"). A calibration plugin's every-frame part
-    produces calibrated data (`oi/gaze/*`), which the steps after it read. Until the calibration
-    core exists, `--mock-calibration` draws placeholder plugins to show this.
-  - **Analysis plugins are steps like any other**: they get cards and are added with Add a step
-    (there's no Analysis tab).
-  - **Add a step** is its own card at the end, apart from the steps in use: *Can be added* (name,
-    step, what it does, Add) and *Needs something first*, greyed, with the reason ("Needs Eye
-    regions, which no step before it produces. Add Face (MediaPipe) first."). A step in use whose
-    input is missing says so in its card. Another plugin for a step in use is chosen in its
-    "Done by".
+    (a 9-point gaze calibration, reset head reference; later the eye model and the torsion
+    reference), started and stopped in the Calibrate tab. A procedure reads tracking outputs and
+    writes models; it sits before the plugin that uses its model, so its model line goes up and to
+    the right. Lines that carry the last value (models) are dashed; a model input shows its state
+    ("fitted 10:42", amber "none yet"). Clicking a procedure shows its plugin's card.
+    `--mock-calibration` adds placeholders for the plugins not built yet.
+  - **Calibration and analysis plugins are steps like any other**: they get cards and are added
+    with Add a step.
+  - **Add a step** (in the side column): *Sources* (the source in use, changed from its box;
+    *Add a source* alongside it, such as a head sensor, comes when the core can keep several
+    sources in step), *Sinks* (fixed for now; *Add a sink* later), *Can be added* (name, step, what it does, Add) and *Needs something first*,
+    greyed, with the reason ("Needs Eye regions, which no step before it produces. Add Face
+    (MediaPipe) first."). Another plugin for a step in use is chosen in its "Done by".
 - **Recording:** what a recording saves, where, and how it's compressed.
 - **System:** engine, profiles folder, remote control, interface.
 
@@ -407,6 +416,8 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
+| 2026-11-08 | Sinks (recording, Monitor, remote clients) are boxes at the end of the pipeline, color coded, without lines: each output carries a dot per sink that takes it. The pupil contour counts as recorded when shapes are recorded. |
+| 2026-11-08 | Settings tabs: **Main · Data pipeline · Recording · System**. Sources and processing are one **Data pipeline** tab: the diagram on the left, the selected box's card at the side (clicking used to scroll to the card, which was disorienting). Sources are boxes too; Add a step lists them (several sources, such as a head sensor, later). The Settings window opens larger (up to 1320 points wide). |
 | 2026-11-08 | The source is **one dropdown** (each source with a line saying what it is, unavailable ones greyed with why), then the chosen source's own settings: the webcam's camera, width, height and frame rate are settings (`source.webcam.*`), read when Start opens it. A long list of sources stays one line. |
 | 2026-11-08 | Calibration targets must fit the target screen: the Calibrate tab shows its reach in degrees, warns and offers to fit the targets; during a procedure only Esc works. (A user's 9-point run on a laptop went off the top of the screen, and Space stopped tracking.) |
 | 2026-11-08 | A **Log** window (☰ menu) shows this run's log with a filter, warnings and errors only, Copy all and Open log folder; a red status-bar item appears when an error was logged since the window was last open. |
