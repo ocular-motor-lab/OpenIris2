@@ -2238,8 +2238,14 @@ void Tracker::register_commands() {
                    set_analysis(p.at("plugins"));
                    return Json{{"running", analysis_config()}};
                  }});
-  commands_.add({"calibration.list", "The calibration plugins in use, their procedures (with targets), and the models.",
-                 StateSet::all(), [this](const Json&) { return calibration_list(); }});
+  commands_.add({"calibration.list",
+                 "The calibration plugins in use (in_use, as calibration.set takes them), their procedures (with "
+                 "targets), and the models.",
+                 StateSet::all(), [this](const Json&) {
+                   Json list = calibration_list();
+                   list["in_use"] = calibration_config();
+                   return list;
+                 }});
   commands_.add({"calibration.set", "Choose the calibration plugins: {\"plugins\": [names]}.", idle, [this](const Json& p) {
                    set_calibration(p.at("plugins"));
                    return Json{{"in_use", calibration_config()}};
@@ -2431,12 +2437,17 @@ void Tracker::register_commands() {
                    settings_.set_json("recording.raw_video", Json::parse(raw_before), ChangeOrigin::Code);
                    return Json{{"folder", folder}};
                  }});
-  commands_.add({"status", "Engine statistics.", StateSet::all(), [this](const Json&) { return stats_json(); }});
+  commands_.add({"status", "Engine statistics.", StateSet::all(), [this](const Json&) { return stats_json(); }, true});
   commands_.add({"log.recent", "The program's log: where it's written, and its last lines ({\"lines\": N}, default 200).",
                  StateSet::all(), [](const Json& p) {
                    const auto n = p.is_object() ? p.value("lines", 200) : 200;
                    return Json{{"path", log_path().string()}, {"lines", recent_log_lines(static_cast<std::size_t>(std::max(0, n)))}};
                  }});
+
+  // Queries (ENGINE-SPEC 6.1): asked without parameters they change nothing, so they aren't logged
+  // as events, and an interface can ask for them every frame.
+  commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "models.list",
+                         "profile.list", "recording.outputs", "source.describe", "plugins.describe"});
 }
 
 }  // namespace oi

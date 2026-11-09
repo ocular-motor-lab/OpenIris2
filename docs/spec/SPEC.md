@@ -632,7 +632,9 @@ Every action is a command declared once:
 
 Every front end dispatches through the registry: UI buttons, keyboard shortcuts, remote clients.
 Plugins register their own commands (move camera, LED on). Settings are commands too
-(`settings.get`, `settings.set`). Every command is logged with a timestamp.
+(`settings.get`, `settings.set`). Every command is logged with a timestamp, except queries, which
+change nothing (`pipeline.list`, `status`…), so an interface can ask for them every frame
+([ENGINE-SPEC 6.1](ENGINE-SPEC.md#61-what-the-app-sees)).
 
 ### 14.2 Protocols
 

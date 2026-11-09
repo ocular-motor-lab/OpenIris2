@@ -2,7 +2,7 @@
 
 **Status:** 2026-11-09. The design is decided ([12](#12-decisions)): the first decision, the
 answers to the first open questions, and the proposals of the first draft, confirmed. Items marked
-**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 and 2 of [9](#9-steps), which
+**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 3 of [9](#9-steps), which
 gives the order.
 
 This document says how the tracker runs as a library, independent of any user interface, and how
@@ -391,7 +391,8 @@ Targets need a screen the subject faces. They go through a **presenter**
 
 ### 6.1 What the app sees
 
-One C++ interface, two implementations. A sketch (names and types settle in code):
+One C++ interface, two implementations. The commands, queries and status are built
+(`src/client/include/openiris/client.hpp`, step 3); the rest is still a sketch:
 
 ```cpp
 class Client {
@@ -400,8 +401,10 @@ class Client {
   [[nodiscard]] virtual Connection connection() const = 0;  // connecting, ready, lost (and why)
   [[nodiscard]] virtual std::shared_ptr<const Json> engine() const = 0;  // remote.hello + engine.describe
 
-  // Commands never wait: the reply comes back through poll(), on the interface's thread.
-  virtual void run(std::string command, Json params, std::function<void(const Reply&)> done = {}) = 0;
+  // Commands. run() never waits: the reply comes back through poll(), on the interface's thread.
+  // call() waits for the reply: for worker threads.
+  virtual void run(std::string command, Json params = Json::object(), Done done = {}) = 0;
+  virtual Json call(const std::string& command, const Json& params = Json::object()) = 0;
   [[nodiscard]] virtual bool available(const std::string& command) const = 0;  // from the state
 
   // Settings: the schema and values together, versioned; and the edits of 5.5.
@@ -412,8 +415,8 @@ class Client {
   virtual void reset(const std::string& path) = 0;
 
   // Mirrored state, read every frame: never blocks.
-  [[nodiscard]] virtual TrackerStats status() const = 0;
-  [[nodiscard]] virtual std::shared_ptr<const Json> state(Topic topic) const = 0;  // the replies of 5.2
+  [[nodiscard]] virtual TrackerStats status() = 0;
+  [[nodiscard]] virtual std::shared_ptr<const Json> query(const std::string& command) = 0;  // "pipeline.list"…
 
   // What is drawn.
   virtual void want(const DisplayRequest& request) = 0;  // eyes, cameras, rate, step
@@ -431,8 +434,18 @@ class Client {
   `Traces` (times and named columns, in place of `TracePoint`). `SettingsView` is a
   `SettingsSnapshot` (descriptors, values, version) with the profile's values and the paths being
   edited.
-- The mirrored state is each topic's command replies as they came (JSON), which is how the app
-  reads `pipeline_config()` and its kin today. Typed views can come where they help.
+- The mirrored state is the replies of the **queries**, the commands that take no parameters and
+  change nothing (`status`, `pipeline.list`, `analysis.list`, `calibration.list`,
+  `calibration.status`, `models.list`, `profile.list`, `recording.outputs`, `source.describe`,
+  `plugins.describe`), as they came (JSON). The registry marks them (`CommandDesc::query`;
+  `remote.commands` says which), and a query asked without parameters isn't logged as an event:
+  asked every frame, it would fill the event log and a recording's events file. The app reads
+  `pipeline_config()` and its kin from them, through small helpers. Typed views can come where they help. Until change notices exist (step
+  5), the local client fetches a query again after each command and each `poll()`: at most once a
+  frame, where the app used to read the tracker several times a frame.
+- **The app still calls commands with `call()`, on its own thread,** as it did with the registry:
+  locally that's the same. Before the remote client (step 8), those on the interface's thread move
+  to `run()`, with the busy indicator following the pending replies.
 - `available` answers from the command list (`remote.commands`, with the states each is allowed in)
   and the state in the status, without asking the engine.
 - `display()` is what the interface draws on: the newest frames it asked for, and their sample.
@@ -472,9 +485,10 @@ The local client holds the engine and reads the tracker directly underneath:
 
 ### 6.4 Where the code lives
 
-- **`openiris::client`** (`src/client`): `Client`, `LocalClient`, `RemoteClient`. It links the core
-  (for its types) and asio. The app links the client and no longer includes `tracker.hpp`: a
-  build check can hold that line.
+- **`openiris::client`** (`src/client`): `Client`, `LocalClient` (built), `RemoteClient` (step 8).
+  It links the core (for its types) and the engine's library (`openiris::remote`); asio comes with
+  the remote client. Once the app no longer includes `tracker.hpp`, a build check can hold that
+  line.
 - **The engine object** lives with the channels (`src/remote`, [7.1](#71-the-engine-object)).
 - The app stays one program that can do both: it contains the whole tracker, OpenCV and FFmpeg
   included, also when it only connects to an engine elsewhere. A lighter app for that case alone is
@@ -598,7 +612,7 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 |---|---|---|
 | 1 | **The engine object.** `oi::Engine` owns the tracker, the remote settings and the channels; the app and `openiris2-serve` create one. **Built.** | Same; `openiris2-serve` follows the remote settings |
 | 2 | **Status and display.** `status` gets the fields of [5.4](#54-status) and the clock; the live path keeps each sample's frames with it. **Built.** | Overlays on their own frame; the recording timer from the engine |
-| 3 | **The client, local only.** `Client` and `LocalClient`; the app holds a client instead of the tracker and moves to it call by call, first where commands exist (`run`, `can`, plugins in use, calibration, profiles list and load, recording outputs, source contract). Can land screen by screen. | Same; fewer direct calls |
+| 3 | **The client, local only.** `Client` and `LocalClient`; the app holds a client instead of the tracker and moves to it call by call, first where commands exist (`run`, `can`, plugins in use, calibration, profiles list and load, recording outputs, source contract). Can land screen by screen. **Built:** commands, queries and the status; the app's direct calls on the tracker went from 118 to 65. | Same; fewer direct calls |
 | 4 | **Settings.** `settings.describe`, `settings` notifications, `begin_edit`, `end_edit`, `reset`, `declare`, the origin from the connection; `SettingsView`. The app's 40 settings calls move. | Same |
 | 5 | **Engine state.** `changed`, `engine.describe`, `profile.status`, `monitor.panels`, `outputs.*`, `recording.columns`, the grown `source.describe`. The registries, the catalog and the capability checks move out of the app. | Same; the app no longer includes `tracker.hpp` |
 | 6 | **History by output and long tasks.** The engine's trace history keeps the panels' columns, in place of `TracePoint`; `traces.recent`, `events.recent`, `latency.simulate`. | Any panel's output can be traced |

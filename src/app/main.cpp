@@ -48,6 +48,7 @@
 #include "openiris/face.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
+#include "openiris/local_client.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
@@ -365,7 +366,7 @@ class App {
     if (name.empty()) return;
     in_background("Loading " + name + "…", [this, name] {
       try {
-        const auto problems = tracker_.load_profile(name);
+        const auto problems = load_profile_command(name);
         if (!problems.empty()) notify("Profile loaded, but some settings didn't apply: " + problems[0], true);
       } catch (const std::exception& e) {
         notify("Couldn't load the last profile, \"" + name + "\": " + e.what(), true);
@@ -374,7 +375,8 @@ class App {
   }
 
   void draw() {
-    stats_ = tracker_.stats();
+    client_->poll();  // replies to commands, and fresh state for this frame
+    stats_ = client_->status();
     if (remember_profile_ && !busy_) {
       const std::string current = tracker_.current_profile();
       if (!current.empty() && current != remembered_profile_) {
@@ -542,11 +544,12 @@ class App {
     std::lock_guard lock(error_mutex_);
     return error_;
   }
-  [[nodiscard]] oi::Json status() const { return tracker_.stats_json(); }
+  [[nodiscard]] oi::Json status() const { return client_->call("status"); }
 
   void shutdown() {
     if (worker_.joinable()) worker_.join();
     if (latency_thread_.joinable()) latency_thread_.join();
+    client_.reset();     // waits for a command it's running
     engine_.shutdown();  // the channels close, then tracking stops
     for (auto& t : textures_) t.release();
     for (auto& t : tints_) t.release();
@@ -587,9 +590,33 @@ class App {
   [[nodiscard]] bool running() const { return stats_.state == oi::State::Tracking || stats_.state == oi::State::Recording; }
   [[nodiscard]] bool idle() const { return stats_.state == oi::State::Idle || stats_.state == oi::State::Error; }
 
+  // ---- What the engine says, through the client (ENGINE-SPEC 5) ----
+
+  [[nodiscard]] oi::Json pipeline_config() { return client_->query("pipeline.list")->at("in_use"); }
+  [[nodiscard]] oi::Json analysis_config() { return client_->query("analysis.list")->at("running"); }
+  [[nodiscard]] oi::Json calibration_config() { return client_->query("calibration.list")->at("in_use"); }
+  [[nodiscard]] oi::Json calibration_list() { return *client_->query("calibration.list"); }
+  [[nodiscard]] oi::Json calibration_status() { return *client_->query("calibration.status"); }
+  [[nodiscard]] oi::Json source_contract() { return *client_->query("source.describe"); }
+  [[nodiscard]] std::vector<std::string> record_outputs() {
+    return client_->query("recording.outputs")->at("outputs").get<std::vector<std::string>>();
+  }
+  [[nodiscard]] std::vector<oi::ProfileInfo> profiles() {
+    std::vector<oi::ProfileInfo> out;
+    for (const auto& p : *client_->query("profile.list")) {
+      out.push_back({p.value("name", std::string()), p.value("description", std::string()), p.value("built_in", false), {}});
+    }
+    return out;
+  }
+  /// Loads a profile (profile.load); returns the settings that couldn't be applied. Throws if it
+  /// can't load.
+  std::vector<std::string> load_profile_command(const std::string& name) {
+    return client_->call("profile.load", {{"name", name}}).at("problems").get<std::vector<std::string>>();
+  }
+
   bool run(const std::string& name, const oi::Json& params = oi::Json::object()) {
     try {
-      tracker_.commands().invoke(name, params);
+      client_->call(name, params);
       std::lock_guard lock(error_mutex_);
       error_.clear();
       return true;
@@ -603,7 +630,7 @@ class App {
     }
   }
 
-  bool can(const std::string& command) { return tracker_.commands().available(command); }
+  bool can(const std::string& command) { return client_->available(command); }
   bool can_start() { return can("tracking.start") && !busy_; }
 
   // Callable from background tasks too.
@@ -636,7 +663,7 @@ class App {
 
   void load_profile_ui(const std::string& name) {
     try {
-      const auto problems = tracker_.load_profile(name);
+      const auto problems = load_profile_command(name);
       if (problems.empty()) {
         notify("Profile loaded: " + name);
       } else {
@@ -713,7 +740,7 @@ class App {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || ImGui::IsAnyItemActive()) return;
     // During a calibration the subject may be at the keyboard: only Esc (stop) does anything.
-    if (tracker_.calibration_status().value("active", false)) return;
+    if (calibration_status().value("active", false)) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
       if (stats_.seekable && running()) {
         run(stats_.paused ? "playback.play" : "playback.pause");
@@ -900,7 +927,7 @@ class App {
     ImGui::PopFont();
     ui::caption("A ready-made setup: source, pipeline, settings and Monitor panels.");
     ImGui::Spacing();
-    const auto list = tracker_.profiles();
+    const auto list = profiles();
     const std::string current = tracker_.current_profile();
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::BeginDisabled(busy_);
@@ -947,7 +974,7 @@ class App {
   /// read-only.
   void draw_profile_tab() {
     {
-      const auto list = tracker_.profiles();
+      const auto list = profiles();
       const std::string current = tracker_.current_profile();
       if (selected_profile_.empty()) selected_profile_ = current;
       const float buttons_h = ImGui::GetFrameHeightWithSpacing() * 2 + 12;
@@ -1251,7 +1278,7 @@ class App {
       quit_changes_ = tracker_.unsaved_changes();
       const std::string current = tracker_.current_profile();
       bool built_in = current.empty();
-      for (const auto& p : tracker_.profiles()) {
+      for (const auto& p : profiles()) {
         if (p.name == current) built_in = p.built_in;
       }
       quit_built_in_ = built_in;
@@ -1544,7 +1571,7 @@ class App {
     if (starts("eyes.")) {
       // Each eye's region, set by hand: only when no step in use finds the regions every frame
       // (a face stage's "views" replace them).
-      const oi::Json cfg = tracker_.pipeline_config();
+      const oi::Json cfg = pipeline_config();
       if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
         for (const auto& st : cfg["frameset"]) {
           const oi::Json* e = st.is_string() ? catalog_entry(st.get<std::string>()) : nullptr;
@@ -1562,7 +1589,7 @@ class App {
       return camera_ok(path.substr(own.size()));
     }
     if (starts("pipeline.")) {
-      const oi::Json cfg = tracker_.pipeline_config();
+      const oi::Json cfg = pipeline_config();
       for (const auto& [slot, stage] : cfg.items()) {
         if (stage.is_string() && starts("pipeline." + slot + ".")) return true;
         if (stage.is_array()) {
@@ -1578,7 +1605,7 @@ class App {
     if (starts("calibration.display.")) return true;
     if (starts("calibration.")) {
       // A calibration plugin in use declares it (gaze.eye_model's are calibration.eye.*).
-      for (const auto& r : tracker_.calibration_config()) {
+      for (const auto& r : calibration_config()) {
         const oi::Json* e = r.is_string() ? catalog_entry(r.get<std::string>()) : nullptr;
         if (!e || !e->contains("settings")) continue;
         for (const auto& st : (*e)["settings"]) {
@@ -1590,7 +1617,7 @@ class App {
     if (starts("analysis.")) {
       const std::string rest = path.substr(9);
       const std::string key = rest.substr(0, rest.find('.'));
-      for (const auto& r : tracker_.analysis_config()) {
+      for (const auto& r : analysis_config()) {
         if (r.is_string() && r.get<std::string>().rfind(key + ".", 0) == 0) return true;
       }
       return false;
@@ -1631,7 +1658,7 @@ class App {
         std::string plugin;
         if (prefix.rfind("pipeline.", 0) == 0) {
           const std::string slot = prefix.substr(9, prefix.size() - 10);
-          const oi::Json in_use = tracker_.pipeline_config();
+          const oi::Json in_use = pipeline_config();
           if (in_use.contains(slot) && in_use[slot].is_string()) plugin = in_use[slot].get<std::string>();
           // Frame-set stages (a list) are named in their own prefix.
           if (in_use.contains("frameset") && in_use["frameset"].is_array()) {
@@ -1831,7 +1858,7 @@ class App {
   // when there is one; a stimulus program can show them instead (calibration.status, events).
 
   void draw_calibrate_header() {
-    const oi::Json st = tracker_.calibration_status();
+    const oi::Json st = calibration_status();
     if (!st.value("active", false)) return;
     ImGui::SameLine(0, 24);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3);
@@ -1858,8 +1885,8 @@ class App {
   }
 
   void draw_calibrate() {
-    const oi::Json list = tracker_.calibration_list();
-    const oi::Json status = tracker_.calibration_status();
+    const oi::Json list = calibration_list();
+    const oi::Json status = calibration_status();
     const bool active = status.value("active", false);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float left_w = std::clamp(avail.x * 0.36f, 340.0f, 470.0f);
@@ -2184,7 +2211,7 @@ class App {
   /// The targets, full screen, while a procedure runs: a bullseye that shrinks while the eye gets
   /// there, then holds while samples are collected. Esc stops.
   void draw_target_window() {
-    const oi::Json st = tracker_.calibration_status();
+    const oi::Json st = calibration_status();
     if (!st.value("active", false)) {
       target_shown_ = -1;
       return;
@@ -2563,7 +2590,7 @@ class App {
   /// always kept.
   bool recorded(const std::string& id) {
     if (id.rfind("event/", 0) == 0 || is_model(id)) return true;
-    return recordable(id) && oi::record_list_has(tracker_.record_outputs(), id);
+    return recordable(id) && oi::record_list_has(record_outputs(), id);
   }
   /// Records an output or stops recording it (from the next recording). A list that was
   /// everything ("*") becomes the explicit list of what the plugins in use produce, less this one.
@@ -2574,7 +2601,7 @@ class App {
       if (recordable(o)) all.insert(o);
     }
     for (const auto& o : all) {
-      const bool keep = o == id ? on : oi::record_list_has(tracker_.record_outputs(), o);
+      const bool keep = o == id ? on : oi::record_list_has(record_outputs(), o);
       if (keep) list.push_back(o);
     }
     if (list.size() == all.size()) list = {"*"};
@@ -2686,11 +2713,11 @@ class App {
   void add_calibration_nodes(std::vector<FlowNode>& nodes) {
     int procedures = 0;
     std::map<std::string, std::string> state;
-    for (const auto& m : tracker_.calibration_list()["models"]) {
+    for (const auto& m : calibration_list()["models"]) {
       const std::string src = m.value("source", "");
       state[m.value("id", "")] = src == "fitted" ? "fitted " + m.value("time", "") : src;
     }
-    for (const auto& c : tracker_.calibration_config()) {
+    for (const auto& c : calibration_config()) {
       if (!c.is_string()) continue;
       const std::string name = c.get<std::string>();
       FlowNode top = flow_node(name, FlowKind::Calibrated, 60);
@@ -2792,7 +2819,7 @@ class App {
     cam.name = humanize(source_title(stats_.source));  // the source: synthetic eyes, webcam…
     cam.kind = FlowKind::Camera;
     nodes.push_back(cam);
-    const oi::Json cfg = tracker_.pipeline_config();
+    const oi::Json cfg = pipeline_config();
     if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
       for (const auto& st : cfg["frameset"]) {
         if (st.is_string()) nodes.push_back(flow_node(st.get<std::string>(), FlowKind::FrameSet, 1));
@@ -2804,12 +2831,12 @@ class App {
       }
     }
     add_calibration_nodes(nodes);
-    for (const auto& a : tracker_.analysis_config()) {
+    for (const auto& a : analysis_config()) {
       if (a.is_string()) nodes.push_back(flow_node(a.get<std::string>(), FlowKind::Analysis, 100));
     }
     if (mock_calibration_) add_placeholders(nodes);
     // The source's outputs: its contract, from its cameras and what each sees.
-    const oi::Json source = tracker_.source_contract();
+    const oi::Json source = source_contract();
     for (const auto& o : source["outputs"]) nodes[0].outputs.push_back({o.value("id", ""), true});
 
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
@@ -3194,7 +3221,7 @@ class App {
   /// selected (what it does, the plugin doing it, its settings), or Add a step. The diagram never
   /// moves when a box is clicked.
   void draw_tracking_steps(bool can_change) {
-    const oi::Json cfg = tracker_.pipeline_config();
+    const oi::Json cfg = pipeline_config();
     std::vector<FlowNode> nodes = flow_nodes();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float side_w = std::clamp(avail.x * 0.34f, 300.0f, 430.0f);
@@ -3380,7 +3407,7 @@ class App {
 
     // Calibrations: their every-frame part gives calibrated data; their procedures run in the
     // Calibrate tab.
-    const oi::Json calibrations = tracker_.calibration_config();
+    const oi::Json calibrations = calibration_config();
     for (const auto& c : calibrations) {
       if (!c.is_string()) continue;
       const std::string id = c.get<std::string>();
@@ -3419,7 +3446,7 @@ class App {
 
     // Steps on the samples (analysis plugins): steps like the others.
     oi::Json running = oi::Json::array();
-    for (const auto& a : tracker_.analysis_config()) {
+    for (const auto& a : analysis_config()) {
       if (a.is_string()) running.push_back(a);
     }
     for (const auto& a : running) {
@@ -3558,7 +3585,7 @@ class App {
 
   /// Every plugin that could be added: frame-set stages not in use, and the stages of empty slots.
   std::vector<FlowNode> add_candidates() {
-    const oi::Json cfg = tracker_.pipeline_config();
+    const oi::Json cfg = pipeline_config();
     std::vector<FlowNode> out;
     for (const auto& st : oi::FrameSetStageRegistry::instance().stages()) {
       bool used = false;
@@ -3575,7 +3602,7 @@ class App {
         }
       }
     }
-    const oi::Json in_use = tracker_.calibration_config();
+    const oi::Json in_use = calibration_config();
     for (const auto& c : oi::CalibrationRegistry::instance().plugins()) {
       bool used = false;
       for (const auto& r : in_use) used = used || (r.is_string() && r.get<std::string>() == c.name);
@@ -3589,7 +3616,7 @@ class App {
       n.inputs = inputs;
       out.push_back(std::move(n));
     }
-    const oi::Json running = tracker_.analysis_config();
+    const oi::Json running = analysis_config();
     for (const auto& a : oi::AnalysisRegistry::instance().plugins()) {
       bool used = false;
       for (const auto& r : running) used = used || (r.is_string() && r.get<std::string>() == a.name);
@@ -3640,11 +3667,11 @@ class App {
         list.push_back(c.id);
         run("pipeline.frameset", {{"stages", list}});
       } else if (c.kind == FlowKind::Analysis) {
-        oi::Json list = tracker_.analysis_config();
+        oi::Json list = analysis_config();
         list.push_back(c.id);
         run("analysis.set", {{"plugins", list}});
       } else if (c.kind == FlowKind::Calibrated) {
-        oi::Json list = tracker_.calibration_config();
+        oi::Json list = calibration_config();
         list.push_back(c.id);
         run("calibration.set", {{"plugins", list}});
       } else {
@@ -3763,7 +3790,7 @@ class App {
     if (!entry || !entry->contains("settings")) return;
     // A setting named after another step in use belongs in that step's card (the pupil stages
     // share pipeline.pupil.*: it goes to "Measure the pupil").
-    const oi::Json cfg = tracker_.pipeline_config();
+    const oi::Json cfg = pipeline_config();
     auto belongs_elsewhere = [&](const std::string& path) {
       if (path.rfind(own_prefix, 0) == 0) return false;
       for (const auto& [slot, stage] : cfg.items()) {
@@ -3807,7 +3834,7 @@ class App {
     if (ImGui::BeginTable("##pipeline", 2, ImGuiTableFlags_SizingStretchProp)) {
       ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.35f);
       ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
-      const oi::Json in_use = tracker_.pipeline_config();
+      const oi::Json in_use = pipeline_config();
       std::vector<std::string> slots;
       for (const auto& st : oi::StageRegistry::instance().stages()) {
         const std::string slot = oi::to_string(st.slot);
@@ -4004,9 +4031,9 @@ class App {
   }
 
   bool plugin_in_use(const std::string& id, const oi::Json& p) {
-    const oi::Json cfg = tracker_.pipeline_config();
+    const oi::Json cfg = pipeline_config();
     if (p.value("kind", "") == "analysis" || p.value("kind", "") == "calibration") {
-      const oi::Json list = p.value("kind", "") == "analysis" ? tracker_.analysis_config() : tracker_.calibration_config();
+      const oi::Json list = p.value("kind", "") == "analysis" ? analysis_config() : calibration_config();
       for (const auto& r : list) {
         if (r.is_string() && r.get<std::string>() == id) return true;
       }
@@ -4205,7 +4232,7 @@ class App {
 
   /// Frame-set stages in use (they see all of a frame set at once: a webcam's face tracking).
   void draw_frameset_stages() {
-    const oi::Json in_use = tracker_.pipeline_config();
+    const oi::Json in_use = pipeline_config();
     if (!in_use.contains("frameset") || !in_use["frameset"].is_array() || in_use["frameset"].empty()) return;
     std::string names;
     for (const auto& st : in_use["frameset"]) names += (names.empty() ? "" : ", ") + st.get<std::string>();
@@ -5349,6 +5376,9 @@ class App {
   // the tracker directly for now; later steps move it to a client.
   oi::Engine engine_;
   oi::Tracker& tracker_ = engine_.tracker();
+  // What the interface talks to (ENGINE-SPEC 6): commands, queries and the status go through it;
+  // the rest still reads tracker_ until the later steps.
+  std::unique_ptr<oi::Client> client_ = std::make_unique<oi::LocalClient>(engine_);
   std::thread latency_thread_;
   std::mutex latency_mutex_;
   std::atomic<bool> latency_running_{false};

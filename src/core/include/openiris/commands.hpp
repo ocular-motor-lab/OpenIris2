@@ -27,6 +27,9 @@ struct CommandDesc {
   std::string help;
   StateSet allowed = StateSet::all();
   std::function<Json(const Json& params)> run;
+  /// A query: without parameters it changes nothing (pipeline.list, status…). Not logged then, and
+  /// an interface may ask for it every frame (ENGINE-SPEC 6.1).
+  bool query = false;
 };
 
 class CommandRegistry {
@@ -40,6 +43,10 @@ class CommandRegistry {
   /// fails.
   Json invoke(const std::string& name, const Json& params = Json::object());
   [[nodiscard]] bool available(const std::string& name) const;
+  /// Whether a command exists and is a query (CommandDesc::query).
+  [[nodiscard]] bool is_query(const std::string& name) const;
+  /// Marks commands already added as queries.
+  void set_queries(const std::vector<std::string>& names);
   [[nodiscard]] std::vector<CommandDesc> list() const;
   void set_logger(Logger logger);
 

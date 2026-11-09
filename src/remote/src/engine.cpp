@@ -28,7 +28,8 @@ Engine::Engine() {
                              Json status = tracker_.stats_json();
                              status["clients"] = remote_clients();
                              return status;
-                           }});
+                           },
+                           true});
 }
 
 Engine::~Engine() { shutdown(); }

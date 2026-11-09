@@ -555,7 +555,7 @@ class RemoteServer::Impl {
       } else if (method == "remote.commands") {
         result = Json::array();
         for (const auto& c : tracker_.commands().list()) {
-          result.push_back({{"name", c.name}, {"help", c.help}, {"allowed", c.allowed.describe()}});
+          result.push_back({{"name", c.name}, {"help", c.help}, {"allowed", c.allowed.describe()}, {"query", c.query}});
         }
       } else {
         result = tracker_.commands().invoke(method, params);

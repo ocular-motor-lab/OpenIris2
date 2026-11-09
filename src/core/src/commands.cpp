@@ -31,7 +31,9 @@ Json CommandRegistry::invoke(const std::string& name, const Json& params) {
     log_warning("command", name + " refused: " + why);
     throw CommandError(why);
   }
-  if (logger) logger(name, params);
+  // Queries asked without parameters change nothing: not logged (an interface asks every frame).
+  const bool just_asking = command.query && (params.is_null() || params.empty());
+  if (logger && !just_asking) logger(name, params);
   try {
     return command.run(params);
   } catch (const CommandError& e) {
@@ -40,6 +42,19 @@ Json CommandRegistry::invoke(const std::string& name, const Json& params) {
   } catch (const std::exception& e) {
     log_error("command", name + " failed: " + e.what());
     throw CommandError(name + " failed: " + e.what());
+  }
+}
+
+bool CommandRegistry::is_query(const std::string& name) const {
+  std::lock_guard lock(mutex_);
+  auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == name; });
+  return it != commands_.end() && it->query;
+}
+
+void CommandRegistry::set_queries(const std::vector<std::string>& names) {
+  std::lock_guard lock(mutex_);
+  for (auto& c : commands_) {
+    if (std::find(names.begin(), names.end(), c.name) != names.end()) c.query = true;
   }
 }
 

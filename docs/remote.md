@@ -29,8 +29,9 @@ One JSON object per line (UTF-8, ending in `\n`):
 ```
 
 `method` is any command from the registry, the same ones the user interface uses.
-`remote.commands` lists them with their help and the states in which each is allowed. The main
-ones:
+`remote.commands` lists them with their help, the states in which each is allowed, and whether it's
+a query (`query`: asked without parameters it changes nothing, and isn't logged as an event). The
+main ones:
 
 | Command | Parameters |
 |---|---|

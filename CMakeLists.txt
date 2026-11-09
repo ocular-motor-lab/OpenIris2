@@ -34,6 +34,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 add_subdirectory(src/core)
 add_subdirectory(src/remote)
+add_subdirectory(src/client)
 add_subdirectory(src/tools)
 
 if(OPENIRIS_BUILD_APP)
