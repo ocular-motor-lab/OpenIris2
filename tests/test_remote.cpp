@@ -187,7 +187,7 @@ TEST_CASE("remote: samples stream over TCP (decimated) and UDP") {
     REQUIRE(s["left_pupil_center_status"] == "good");
     REQUIRE(s["right_pupil_center_x"].is_number());
     REQUIRE(s["left_pupil_size_diameter"].is_number());
-    REQUIRE(s.contains("left_gaze_angles_h"));  // gaze.poly is in use: null without a model
+    REQUIRE(s.contains("left_gaze_angles_h"));  // the eye model is in use: null without a model
     REQUIRE_FALSE(s.contains("left_glints_points_count"));  // not a default output
     REQUIRE(s["frame_number"].get<std::uint64_t>() >= last_frame);
     last_frame = s["frame_number"];

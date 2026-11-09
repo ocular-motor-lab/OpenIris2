@@ -12,8 +12,10 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"description", "Two synthetic cameras with exact ground truth, at the headline rate."},
           {"source", {{"type", "synthetic"}}},
           {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
-          {"calibration", {"gaze.poly"}},
-          {"settings", {{"source.synthetic.frame_rate", 1000.0}, {"source.synthetic.noise", 2.0}}},
+          {"calibration", {"gaze.eye_model"}},
+          // Synthetic eyes turn the pupil 150 px per unit sine: a typical eye (10.4 mm) at this pixel size.
+          {"settings",
+           {{"source.synthetic.frame_rate", 1000.0}, {"source.synthetic.noise", 2.0}, {"calibration.eye.mm_per_px", 0.0693}}},
       },
       {
           {"openiris2_profile", 1},
@@ -21,9 +23,10 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"description", "A lower rate with strong sensor noise and large eye movements: a harder case."},
           {"source", {{"type", "synthetic"}}},
           {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
-          {"calibration", {"gaze.poly"}},
+          {"calibration", {"gaze.eye_model"}},
           {"settings",
-           {{"source.synthetic.frame_rate", 250.0}, {"source.synthetic.noise", 8.0}, {"source.synthetic.motion", 2.0}}},
+           {{"source.synthetic.frame_rate", 250.0}, {"source.synthetic.noise", 8.0}, {"source.synthetic.motion", 2.0},
+            {"calibration.eye.mm_per_px", 0.0693}}},
       },
       {
           {"openiris2_profile", 1},
@@ -32,7 +35,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "Real eyes: the sample videos from the OpenIris repository, looping like live cameras (100 Hz)."},
           {"source", {{"type", "samples"}}},
           {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
-          {"calibration", {"gaze.poly"}},
+          {"calibration", {"gaze.eye_model"}},
           {"settings", nlohmann::json::object()},
       },
       {
@@ -43,6 +46,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "stands in for the pupil. Much less precise than an infrared eye tracker."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
           {"pipeline", {{"frameset", {"face.mediapipe"}}, {"iris", "iris.mediapipe"}}},
+          // The polynomial until the eye model reads the view's scale (a webcam's changes with the
+          // distance) and the eye corners (PLUGINS-SPEC 8.5).
           {"calibration", {"head.reference", "gaze.poly"}},
           {"settings", nlohmann::json::object()},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},

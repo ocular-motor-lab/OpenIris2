@@ -191,7 +191,7 @@ The core families and their facets (the field types are the geometry types of
 | `oi/pupil` | `center` (point), `size` (area, equivalent diameter), `contour` (radial), `ellipse` (ellipse) |
 | `oi/glints` | `points` (a list of points, each with a size and optional labels: illuminator, Purkinje image) |
 | `oi/eyelids` | `opening` (upper and lower lid at the pupil's column, opening), `profile` (profile), `landmarks` (points: eye corners, lid extremes) |
-| `oi/iris` | `center` (point), `ellipse` (ellipse), `contour` (radial) |
+| `oi/iris` | `center` (point), `size` (diameter), `ellipse` (ellipse), `contour` (radial) |
 | `oi/torsion` | `angle` (raw, image coordinates) |
 | `oi/head` | `orientation`, `position` |
 | `oi/gaze` | `eye_orientation` (quaternion, Fick angles), `direction` (vector), `screen_point` (point) |
@@ -717,6 +717,7 @@ the eye model:
 | Eye: first pass | `pupil.centroid.approx` | — | `pupil.centroid.approx` |
 | Eye: glints | `glints.blob` (optional) | — | `glints.blob` (a headset's ring of lights: recommended, it follows slippage) |
 | Eye: pupil | `pupil.centroid` | `iris.mediapipe` (iris as pupil, eye corners) | `pupil.centroid`, and the pupil's ellipse (seen at an angle; no stage gives it yet) |
+| Eye: iris size | `iris.manual` (optional): typed in, for the pixel size at the eye | from the iris it finds (not yet) | `iris.manual` (optional) |
 | Eye: torsion | `torsion.iris` (wrapper for now) | — (the image is too small) | `torsion.iris` |
 | Head pose | `head.fixed`: from settings (chin rest, camera geometry) | the head pose box, from the face's camera-relative pose | none needed (the cameras move with the head); from the headset or an IMU when wanted |
 | Eye model | the eye model: apply every frame; 1-point and N-point procedures | same | same, following slippage |
@@ -750,10 +751,14 @@ angle of the orientation. Two procedures:
 vector, turns on a sphere around the center of rotation (10.4 mm, the entrance pupil; minus the
 cornea's 5.7 mm offset for the vector), seen orthographically from the camera's direction
 (azimuth, elevation, image roll, through a mirror or not); kappa is an offset of the Fick angles
-(5° nasal). Until views carry their scale, the pixel size at the eye is a setting
-(`calibration.eye.mm_per_px`), with the camera's direction. One target places the eye in the image,
-keeping what a grid fitted (so it re-zeroes after the camera moved) or starting from typical
-values. A grid fits the pupil's distance, the camera's direction and kappa (Levenberg-Marquardt,
+(5° nasal). The pixel size at the eye comes from the iris's width in the image when a step gives
+it (`oi/iris/size`: `iris.manual`, typed in below each eye in Adjust, with a circle to match; the
+iris's true width, `calibration.eye.iris_mm`, is 11.7 mm), else from a setting
+(`calibration.eye.mm_per_px`); the camera's direction is a setting too. One target places the eye
+in the image, keeping what a grid fitted (so it re-zeroes after the camera moved) or starting from
+typical values with that pixel size, which sets the eye's size in the image. It is the default
+calibration (the webcam profile keeps `gaze.poly` until the eye model reads the view's scale and
+the eye corners). A grid fits the pupil's distance, the camera's direction and kappa (Levenberg-Marquardt,
 typical values as priors, the eye's place free), then the correction: second order from 9 targets,
 linear from 3. On synthetic eyes, the model alone is within 0.1° on a ±10° grid; with the
 correction, 0.06°. Not yet: the screen, the head's pose (targets are angles from straight ahead),
@@ -1020,6 +1025,8 @@ OpenIris 2 stage.
 | 2026-11-09 | Calibration works in gaze angles in the head frame; what the subject looks at (none, screen, head-fixed display, scene camera) is a model of its own (`oi/model/viewing`), and the projection onto a screen is a separate step, present only when there is a screen. |
 | 2026-11-09 | Torsion stages read the eye model, to undo the iris image's distortion; `torsion.iris` is a wrapper with that contract until a method exists. |
 | 2026-11-09 | A third basic set, head-mounted and VR: the infrared set's eye stages, no head pose needed, gaze onto a head-fixed display or a scene camera (or none), targets from the application or the world, and an eye model that follows the headset's slippage. |
+| 2026-11-09 | The eye model (`gaze.eye_model`) is the default calibration; the webcam profile keeps `gaze.poly` for now. |
+| 2026-11-09 | The iris's width in the image (`oi/iris/size`) gives the pixel size at the eye (the iris is about 11.7 mm in adults); `iris.manual` lets it be typed in per eye, and the one-target calibration uses it for the eye's size in the image. |
 
 ## 15. Open questions
 

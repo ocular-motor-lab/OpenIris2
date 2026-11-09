@@ -76,10 +76,10 @@ TEST_CASE("calibration plugins describe their procedures in the catalog") {
 
 TEST_CASE("a procedure needs tracking, and a plugin in use") {
   Tracker t;
-  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.poly"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}}), CommandError);
   t.commands().invoke("calibration.set", {{"plugins", Json::array()}});
   t.commands().invoke("tracking.start");
-  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.poly"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}}), CommandError);
   t.commands().invoke("tracking.stop");
 }
 
@@ -136,16 +136,21 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   t.commands().invoke("tracking.stop");
 }
 
+TEST_CASE("the eye model is the default calibration") {
+  Tracker t;
+  CHECK(t.calibration_config() == Json::array({"gaze.eye_model"}));
+}
+
 TEST_CASE("a procedure can be stopped, and nothing is fitted") {
   Tracker t;
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.poly"}});
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
   REQUIRE(wait_for([&] { return t.calibration_status().value("phase", "") != "waiting"; }, 5.0));
   const Json stopped = t.commands().invoke("calibration.stop");
   CHECK(stopped["active"] == false);
   CHECK(stopped["result"]["message"] == "stopped");
-  CHECK_FALSE(t.models().get("oi/model/gaze"));
+  CHECK_FALSE(t.models().get("oi/model/eye"));
   t.commands().invoke("tracking.stop");
 }
 

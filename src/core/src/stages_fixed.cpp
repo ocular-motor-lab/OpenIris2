@@ -1,6 +1,8 @@
 // Fixed values as plugins: for setups that don't measure something, a step that gives it from its
 // settings, so what depends on it works. "head.fixed": a head that doesn't move (a chin rest, a
-// bite bar), at the pose and distance set.
+// bite bar), at the pose and distance set. "iris.manual": the iris's width in each eye's image,
+// typed in, which gives the eye model the pixel size at the eye.
+#include "openiris/frameset.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/pipeline.hpp"
 
@@ -45,6 +47,49 @@ class HeadFixedStage : public FrameSetStage {
   Out<out::HeadPosition> position_;
 };
 
+class IrisManualStage : public Stage {
+ public:
+  [[nodiscard]] Slot slot() const override { return Slot::Iris; }
+  [[nodiscard]] std::string name() const override { return "iris.manual"; }
+
+  void declare(Declarations& d) override {
+    d.describe("Iris size (typed in)",
+               "How wide the iris looks in each eye's image, typed in below the eye: a circle on the eye shows the "
+               "size while you change it, to match the iris's edge. The iris is about 11.7 mm across in every "
+               "adult, so this tells the eye model how big a pixel is at the eye; a one-target calibration then "
+               "gets the eye's size in the image right.",
+               "Writes the diameter set for the view's eye into oi/iris/size every frame, status good; 0 (not set): "
+               "not measured. Nothing is measured from the image. Subject setting, per eye, in image pixels: it "
+               "is what gives the pixel size (PLUGINS-SPEC 8.5).");
+    ParamDesc p;
+    p.path = d.prefix() + "diameter";
+    p.type = ParamType::Double;
+    p.default_value = 0.0;
+    p.min = 0;
+    p.max = 2000;
+    p.units = "px";
+    p.help = "How wide the iris looks in this eye's image, edge to edge. 0: not set.";
+    p.role = ParamRole::Subject;
+    p.preview = "iris-diameter";
+    diameter_ = d.settings().declare_per_eye_param<double>(std::move(p));
+    d.uses("views", "Which eye each view shows: the diameter set for that eye.");
+    size_ = d.provide<out::IrisSize>("The diameter set, per eye.");
+  }
+
+  void process(ViewContext& v) override {
+    const double diameter = v.settings.get(diameter_[index(v.eye())]);
+    if (diameter > 0) {
+      v.set(size_, {.diameter = diameter}, Status::Good);
+    } else {
+      v.write(size_, Status::NotMeasured);
+    }
+  }
+
+ private:
+  EyeParam<double> diameter_;
+  Out<out::IrisSize> size_;
+};
+
 }  // namespace
 
 void register_fixed_stages() {
@@ -53,6 +98,9 @@ void register_fixed_stages() {
   done = true;
   FrameSetStageRegistry::instance().add({"head.fixed", "A head that doesn't move: the pose and distance set.",
                                          [] { return std::make_unique<HeadFixedStage>(); }});
+  StageRegistry::instance().add({"iris.manual", Slot::Iris,
+                                 "The iris's width in each eye's image, typed in: the pixel size at the eye.",
+                                 [] { return std::make_unique<IrisManualStage>(); }});
 }
 
 }  // namespace oi

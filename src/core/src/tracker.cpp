@@ -2187,7 +2187,7 @@ void Tracker::register_commands() {
                    return Json{{"in_use", calibration_config()}};
                  }});
   commands_.add({"calibration.start",
-                 "Start a procedure: {\"plugin\": \"gaze.poly\", \"procedure\": \"grid\"}. Its targets are shown one "
+                 "Start a procedure: {\"plugin\": \"gaze.eye_model\", \"procedure\": \"grid\"}. Its targets are shown one "
                  "after another (events \"calibration target k at (h, v) deg\"); at the end the plugin fits its models.",
                  StateSet{State::Tracking, State::Recording}, [this](const Json& p) {
                    start_procedure(p.at("plugin").get<std::string>(), p.value("procedure", std::string()));

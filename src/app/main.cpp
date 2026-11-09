@@ -159,7 +159,8 @@ const Section kSections[] = {
     {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
     {"analysis.", "Analysis", "", true, Tab::Processing},
     {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Acquiring},
-    {"calibration.gaze.", "Gaze (targets)", "The gaze calibration's targets and timing.", true, Tab::Processing},
+    {"calibration.eye.", "Gaze (eye model)", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
+    {"calibration.gaze.", "Gaze (polynomial)", "The polynomial calibration's targets and timing.", true, Tab::Processing},
     {"calibration.gain.", "Gaze (fixed gain)", "Pixels per degree, and the center look.", true, Tab::Processing},
     {"calibration.head.", "Head reference", "", true, Tab::Processing},
     {"calibration.", "Calibration", "", true, Tab::Processing},
@@ -1586,10 +1587,13 @@ class App {
     }
     if (starts("calibration.display.")) return true;
     if (starts("calibration.")) {
-      const std::string rest = path.substr(12);
-      const std::string key = rest.substr(0, rest.find('.'));
+      // A calibration plugin in use declares it (gaze.eye_model's are calibration.eye.*).
       for (const auto& r : tracker_.calibration_config()) {
-        if (r.is_string() && r.get<std::string>().rfind(key + ".", 0) == 0) return true;
+        const oi::Json* e = r.is_string() ? catalog_entry(r.get<std::string>()) : nullptr;
+        if (!e || !e->contains("settings")) continue;
+        for (const auto& st : (*e)["settings"]) {
+          if (st.value("path", "") == path) return true;
+        }
       }
       return false;
     }
@@ -2401,6 +2405,7 @@ class App {
           std::string label = path.substr(path.rfind('.') + 1);
           if (path.rfind("pipeline.glints.", 0) == 0) label = "glint " + label;
           if (path.rfind("pipeline.pupil.", 0) == 0) label = "pupil " + label;
+          if (path.rfind("pipeline.iris.", 0) == 0 && label == "diameter") label = "iris " + label;
           label = humanize(label) + (shared ? " (both eyes)" : "");
           if (draw_setting_row(d, snap->value(idx), label) && !d.preview.empty()) {
             next_preview = {e, d.preview, number(d.path)};
@@ -4382,6 +4387,17 @@ class App {
       dl->AddCircle(c, static_cast<float>(min_r * scale), kind == "size-area" ? strong : weak, 0, kind == "size-area" ? 2.5f : 1.2f);
       dl->AddCircle(c, static_cast<float>(max_r * scale), kind == "size-radius" ? strong : weak, 0, kind == "size-radius" ? 2.5f : 1.2f);
     }
+    if (kind == "iris-diameter" && preview_.value > 0) {
+      // The iris as wide as set, around the pupil (or the image center): match it to the iris's edge.
+      ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
+      if (sample) {
+        if (const EyeOutputs er = eye_outputs(*sample, eye); er.pupil.good()) {
+          const oi::Point& pc = er.pupil->center;
+          c = ImVec2(p0.x + static_cast<float>((pc.x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc.y - r.y + 0.5) * scale));
+        }
+      }
+      dl->AddCircle(c, static_cast<float>(preview_.value * 0.5 * scale), IM_COL32(52, 211, 235, 255), 0, 2.0f);
+    }
   }
 
   // ---- Adjust · Cameras (UI-SPEC 5.2) ----
@@ -5531,7 +5547,7 @@ int main(int argc, char** argv) {
             app.command(name, p.is_object() ? p : oi::Json::object());
           }
           if (!stay_idle) app.command("tracking.start");
-          if (calibrate) app.command("calibration.start", {{"plugin", "gaze.poly"}});
+          if (calibrate) app.command("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
           if (view >= 0) app.select_view(view);
           for (const auto& kv : sets) {
             const auto eq = kv.find('=');

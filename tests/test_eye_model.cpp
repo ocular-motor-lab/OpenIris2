@@ -7,11 +7,13 @@
 #include <cmath>
 #include <functional>
 #include <random>
+#include <set>
 #include <thread>
 
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -43,6 +45,8 @@ struct Bench {
   CalibrationPluginPtr plugin;
   Out<out::PupilCenter> center;
   Out<out::GlintsPoints> glints;
+  Out<out::IrisSize> iris;
+  double iris_px = 0;  // the iris's width in the samples; 0: not measured
   std::shared_ptr<const SampleLayout> layout;
   ModelStore models;
 
@@ -53,6 +57,7 @@ struct Bench {
     Declarations stage(settings, "test.", "test.pupil", 0);
     center = stage.provide<out::PupilCenter>();
     glints = stage.provide<out::GlintsPoints>();
+    iris = stage.provide<out::IrisSize>();
     Declarations eye(settings, "calibration.eye_model.", "gaze.eye_model", 1);
     plugin->declare(eye);
     layout = SampleLayout::build({stage.take(), eye.take()}, {Eye::Left, Eye::Right});
@@ -70,6 +75,7 @@ struct Bench {
       auto& g = b->write(glints, view, Status::Good);
       g.glints.count = 1;
       g.glints.items[0].position = {gx, gy};
+      if (iris_px > 0) b->set(iris, view, {.diameter = iris_px}, Status::Good);
     }
     return b;
   }
@@ -203,6 +209,35 @@ TEST_CASE("one target places a typical eye: exact when the eye is typical") {
   CHECK_THAT(ori->euler.x, WithinAbs(0, 1e-12));
 }
 
+TEST_CASE("one target with the iris's width: the eye's size in the image from the iris") {
+  // A typical eye with smaller pixels than the setting says (0.05 mm/px, not 0.07).
+  Subject typical;
+  for (std::size_t e = 0; e < 2; ++e) {
+    typical.eyes[e].center_x = 160;
+    typical.eyes[e].center_y = 120;
+    typical.eyes[e].gain = EyePopulation::pupil_distance_mm / 0.05;
+    typical.eyes[e].kappa_h = e == 0 ? EyePopulation::kappa_nasal_deg : -EyePopulation::kappa_nasal_deg;
+  }
+  for (const bool iris : {false, true}) {
+    INFO((iris ? "with" : "without") << " the iris's width");
+    Bench bench;
+    bench.iris_px = iris ? 11.7 / 0.05 : 0;  // a typical iris
+    const auto r = bench.fit("one_point", typical.look_at(bench, {{0, 0}}));
+    INFO(r.message);
+    REQUIRE(r.ok);
+    CHECK((r.message.find("from the iris") != std::string::npos) == iris);
+    auto s = bench.sample(typical.pupils(15, 8));
+    const auto gaze = bench.gaze(*s);
+    REQUIRE(gaze[0].good());
+    if (iris) {
+      CHECK_THAT(gaze[0]->h, WithinAbs(15, 1e-6));
+      CHECK_THAT(gaze[0]->v, WithinAbs(8, 1e-6));
+    } else {
+      CHECK(std::abs(gaze[0]->h - 15) > 4);  // the eye taken for 40% bigger than it is
+    }
+  }
+}
+
 TEST_CASE("a grid fits the eye and the camera, corrects what's left, and one target re-places it") {
   for (const bool glints : {false, true}) {
     INFO((glints ? "pupil-to-glint vector" : "pupil"));
@@ -311,4 +346,60 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   look(6, -4, 0.3);
   look(-8, 7, 0.3);
   t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("the iris's width typed in: the eye model gets the pixel size from it, on synthetic eyes") {
+  Tracker t;
+  t.commands().invoke("pipeline.set", {{"slot", "iris"}, {"stage", "iris.manual"}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
+  REQUIRE(t.plugin_problems().empty());
+  // A wrong pixel size; synthetic eyes turn the pupil 150 px per unit sine, a typical eye (10.4 mm)
+  // at 0.0693 mm/px, where a typical iris (11.7 mm) is 168.8 px wide.
+  t.commands().invoke("settings.set", {{"path", "calibration.eye.mm_per_px"}, {"value", 0.1}});
+  t.commands().invoke("settings.set", {{"path", "pipeline.iris.diameter.left"}, {"value", 11.7 / (10.4 / 150)}});
+  t.commands().invoke("settings.set", {{"path", "pipeline.iris.diameter.right"}, {"value", 11.7 / (10.4 / 150)}});
+  t.commands().invoke("settings.set", {{"path", "calibration.eye.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.eye.collect"}, {"value", 0.25}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+  {
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    const auto iris = s->read<out::IrisSize>(Eye::Left);
+    REQUIRE(iris.good());
+    CHECK_THAT(iris->diameter, WithinAbs(11.7 / (10.4 / 150), 1e-9));
+  }
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
+  INFO(t.calibration_status().dump());
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  t.source()->show_target(true, 6.0, -4.0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  const auto s = t.latest_sample();
+  REQUIRE(s);
+  for (int e = 0; e < kEyeCount; ++e) {
+    INFO("eye " << e);
+    const auto gaze = s->read<out::GazeAngles>(kEyes[static_cast<std::size_t>(e)]);
+    REQUIRE(gaze.good());
+    CHECK_THAT(gaze->h, WithinAbs(6.0, 0.5));
+    CHECK_THAT(gaze->v, WithinAbs(-4.0, 0.5));
+  }
+  // Not set for an eye: not measured.
+  t.commands().invoke("settings.set", {{"path", "pipeline.iris.diameter.right"}, {"value", 0.0}});
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK(t.latest_sample()->read<out::IrisSize>(Eye::Right).status() == Status::NotMeasured);
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("the eye model lists its settings, so the interface shows them") {
+  Tracker t;
+  const auto plugin = describe_plugins("gaze.eye_model");
+  REQUIRE(plugin.size() == 1);
+  std::set<std::string> paths;
+  for (const auto& st : plugin[0]["settings"]) paths.insert(st.value("path", ""));
+  CHECK(paths.count("calibration.eye.mm_per_px"));
+  CHECK(paths.count("calibration.eye.iris_mm"));
+  const auto iris = describe_plugins("iris.manual");
+  REQUIRE(iris.size() == 1);
+  CHECK(iris[0]["slot"] == "iris");
 }

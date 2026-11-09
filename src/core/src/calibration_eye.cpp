@@ -148,15 +148,20 @@ class EyeModelCalibration : public CalibrationPlugin {
                "pupil's distance minus the cornea's offset) on a sphere around the center of rotation, seen "
                "orthographically from the camera's direction (azimuth, elevation, image roll, mirror), and kappa as an "
                "offset of the Fick angles. One target: population values (pupil 10.4 mm from the center of rotation, "
-               "kappa 5° nasal) and the camera settings, and the target places the eye in the image. A grid: "
+               "kappa 5° nasal), the camera settings and the pixel size (from the iris's width when a step gives "
+               "it, oi/iris/size, else the setting), and the target places the eye in the image. A grid: "
                "Levenberg-Marquardt on the pupil's distance, the camera's direction and kappa, with typical values "
                "as priors, then a polynomial correction (second order from 9 targets, linear from 3) on the "
                "remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third "
                "angle of the eye's orientation (0, Fick, otherwise).");
     Settings& s = d.settings();
     scale_ = Param<double>{s.declare_double("calibration.eye.mm_per_px", 0.07, 0.001, 2, "mm/px",
-                                            "Size of a pixel at the eye, to start from: the iris's width (about 11.7 "
-                                            "mm) divided by its width in pixels. A grid calibration corrects it.")};
+                                            "Size of a pixel at the eye, to start from, when no step gives the iris's "
+                                            "size: the iris's width (about 11.7 mm) divided by its width in pixels. A "
+                                            "grid calibration corrects it.")};
+    iris_mm_ = Param<double>{s.declare_double("calibration.eye.iris_mm", 11.7, 8, 16, "mm",
+                                              "The iris's true width, for the pixel size at the eye when a step gives "
+                                              "its width in the image (Iris size): about 11.7 mm in adults.")};
     direct_ = Param<bool>{s.declare_bool("calibration.eye.direct_view", false,
                                          "The camera sees the eye directly, not through a mirror: the pupil moves left "
                                          "in the image when the eye turns to the subject's right.")};
@@ -178,6 +183,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     center_ = d.require<out::PupilCenter>("Per eye.");
     glints_ = d.can_use<out::GlintsPoints>("With use_glints: the pupil-to-glint vector.");
     torsion_ = d.can_use<out::TorsionAngle>("The third angle of the eye's orientation, when measured.");
+    iris_ = d.can_use<out::IrisSize>("The iris's width in the image: the pixel size at the eye, for the eye's size.");
     d.reads_model("oi/model/eye", "The eye's geometry, as the camera sees it.");
     d.reads_model("oi/model/gaze_correction", "What the model leaves, from a grid calibration.");
     angles_ = d.provide<out::GazeAngles>("Fick angles of the line of sight, per eye, deg.");
@@ -188,6 +194,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                  "One look at the center target.",
                  {{"oi/pupil/center", "At the target."},
                   {"oi/glints/points", "With use_glints.", false},
+                  {"oi/iris/size", "The eye's size in the image, from the iris; or the pixel size set.", false},
                   {"targets", "Where the target was."}},
                  {{"oi/model/eye", "Where each eye is in the image; the rest kept, or typical values."}}});
     d.procedure({"grid",
@@ -195,6 +202,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                  "Targets on a grid (9 by default); the subject looks at each until it moves.",
                  {{"oi/pupil/center", "At each target."},
                   {"oi/glints/points", "With use_glints.", false},
+                  {"oi/iris/size", "The pixel size to start from.", false},
                   {"targets", "Where each target was."}},
                  {{"oi/model/eye", "The eye's geometry, fitted."},
                   {"oi/model/gaze_correction", "A polynomial on what the model leaves, and the error at the targets."}}});
@@ -321,6 +329,20 @@ class EyeModelCalibration : public CalibrationPlugin {
     return out;
   }
 
+  /// The pixel size at the eye from the iris's width in the image (median over the samples), or the
+  /// setting's when no step gives it. `from_iris` says which.
+  double pixel_size(const std::vector<TaggedSample>& samples, int e, const SettingsSnapshot& s, bool& from_iris) const {
+    std::vector<double> diameters;
+    for (const auto& t : samples) {
+      const int view = t.sample->layout().view_of(static_cast<Eye>(e));
+      if (view < 0) continue;
+      const auto iris = t.sample->get(iris_, view);
+      if (iris.good() && iris->diameter > 0) diameters.push_back(iris->diameter);
+    }
+    from_iris = !diameters.empty();
+    return from_iris ? s.get(iris_mm_) / median(diameters) : s.get(scale_);
+  }
+
   /// Typical values and the camera's settings.
   Parameters start(int e, const SettingsSnapshot& s) const {
     Parameters p;
@@ -431,7 +453,8 @@ class EyeModelCalibration : public CalibrationPlugin {
       // Keeps what a grid fitted (the subject's eye, the camera); only where the eye is in the image
       // changes, as when the camera moved. Otherwise typical values and the settings.
       Parameters p = start(e, s);
-      double mm_per_px = s.get(scale_);
+      bool from_iris = false;
+      double mm_per_px = pixel_size(samples, e, s, from_iris);
       bool direct = s.get(direct_);
       bool from_model = false;
       if (current && current->values.contains(eye_key(e))) {
@@ -443,6 +466,7 @@ class EyeModelCalibration : public CalibrationPlugin {
           mm_per_px = scale;
           direct = d;
           from_model = true;
+          from_iris = false;
         }
       }
       if (!place(p, mm_per_px, glints, direct, obs.front())) {
@@ -452,6 +476,11 @@ class EyeModelCalibration : public CalibrationPlugin {
       const Json fitted = from_model ? current->values[eye_key(e)].value("fitted", Json::array({"center"}))
                                      : Json::array({"center"});
       m.values[eye_key(e)] = encode(p, mm_per_px, glints, direct, fitted);
+      if (from_iris) {
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "%s: %.4f mm/px from the iris", eye_key(e), mm_per_px);
+        summary += std::string(summary.empty() ? "" : "; ") + buf;
+      }
       if (!from_model && kept_correction.contains(eye_key(e))) {
         kept_correction.erase(eye_key(e));  // fitted for another model
         correction_changed = true;
@@ -476,7 +505,6 @@ class EyeModelCalibration : public CalibrationPlugin {
     FitResult result;
     const bool glints = s.get(use_glints_);
     const bool direct = s.get(direct_);
-    const double mm_per_px = s.get(scale_);
     Model eye;
     eye.id = "oi/model/eye";
     eye.source = "fitted";
@@ -497,6 +525,8 @@ class EyeModelCalibration : public CalibrationPlugin {
         note(std::string(eye_key(e)) + ": too few targets seen (" + std::to_string(obs.size()) + " of at least 5)");
         continue;
       }
+      bool from_iris = false;
+      const double mm_per_px = pixel_size(samples, e, s, from_iris);
       const Parameters prior = start(e, s);
       Parameters p = prior;
       // Start from the target nearest straight ahead.
@@ -663,12 +693,13 @@ class EyeModelCalibration : public CalibrationPlugin {
     }
   }
 
-  Param<double> scale_, azimuth_, elevation_, amplitude_, settle_, collect_;
+  Param<double> scale_, iris_mm_, azimuth_, elevation_, amplitude_, settle_, collect_;
   Param<bool> direct_, use_glints_;
   Param<int> grid_;
   In<out::PupilCenter> center_;
   In<out::GlintsPoints> glints_;
   In<out::TorsionAngle> torsion_;
+  In<out::IrisSize> iris_;
   Out<out::GazeAngles> angles_;
   Out<out::GazeDirection> direction_;
   Out<out::GazeEyeOrientation> orientation_;

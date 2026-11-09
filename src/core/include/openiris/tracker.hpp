@@ -193,7 +193,7 @@ class Tracker {
   [[nodiscard]] std::vector<std::string> plugin_problems() const;
 
   // Calibration (PLUGINS-SPEC 8).
-  /// The calibration plugins in use, e.g. ["gaze.poly"].
+  /// The calibration plugins in use, e.g. ["gaze.eye_model"].
   [[nodiscard]] Json calibration_config() const;
   void set_calibration(const Json& names);  ///< Only while idle.
   /// The calibration plugins in use, each with its procedures (targets included), and the models.
@@ -293,7 +293,7 @@ class Tracker {
   Json analysis_config_ = Json::array({"saccades.velocity", "blinks.status"});
   std::vector<AnalysisPluginPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
-  Json calibration_config_ = Json::array({"gaze.poly"});
+  Json calibration_config_ = Json::array({"gaze.eye_model"});
   std::vector<std::string> record_outputs_{"*"};  // guarded by profile_mutex_
   // apply() on the live thread, fit() on the analysis thread; replaced only while idle.
   std::vector<CalibrationPluginPtr> calibrations_;

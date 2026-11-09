@@ -243,6 +243,7 @@ pipeline stages ([8.2](#82-subject-parameters)), and a profile can add or hide s
 | Pupil softness | `pipeline.pupil.softness` | Focus, blur, how sharp the pupil edge looks |
 | Pupil size range | `pipeline.pupil.min_area`, `pipeline.pupil.max_radius` | Pupil size and camera distance |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
+| Iris diameter | `pipeline.iris.diameter` (with Iris size, typed in) | Camera distance: it gives the pixel size at the eye |
 
 The eye region is set in the Cameras view. Future stages bring their own subject parameters: iris
 radius and torsion reference for torsion, Purkinje image thresholds for DPI, reference frame and
@@ -391,7 +392,8 @@ Each declared setting gets a **role**: *subject* (shown in Adjust) or *advanced*
 list). Pipeline stages and sources set it when they declare their settings, so a new stage brings
 its own subject parameters without any change to the interface. A subject parameter can also name
 a **preview** the interface draws while it changes: *threshold-below*, *threshold-above*,
-*edge-band*, *size-range*.
+*edge-band*, *size-range*, *iris-diameter* (a circle that wide around the pupil, to match to the
+iris's edge).
 
 ### 8.3 Profiles choose the Adjust set and the panels
 

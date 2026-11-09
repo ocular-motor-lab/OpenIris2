@@ -46,7 +46,7 @@ TEST_CASE("shm: readers see the newest sample and sequential records") {
   REQUIRE(frame >= 0);
   REQUIRE(status >= 0);
   REQUIRE(x >= 0);
-  REQUIRE(reader.field("left_gaze_angles_h") >= 0);  // gaze.poly is in use (no model yet: NaN)
+  REQUIRE(reader.field("left_gaze_angles_h") >= 0);  // the eye model is in use (no model yet: NaN)
   REQUIRE(reader.field("left_glints_points_count") == -1);  // not a default stream output
   REQUIRE(reader.latest(r));
   REQUIRE(r[static_cast<std::size_t>(status)] == static_cast<double>(Status::Good));

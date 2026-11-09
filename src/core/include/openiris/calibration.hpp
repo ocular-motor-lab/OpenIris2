@@ -127,8 +127,9 @@ class CalibrationRegistry {
   std::vector<CalibrationInfo> plugins_;
 };
 
-/// Registers the built-in calibration plugins: "gaze.poly" (gaze from the pupil, fitted on
-/// targets) and "head.reference" (the head pose relative to a moment looking straight ahead).
+/// Registers the built-in calibration plugins: "gaze.eye_model" (the default: gaze from a model of
+/// the eye), "gaze.poly" (gaze from the pupil, a polynomial fitted on targets), "gaze.gain" and
+/// "head.reference" (the head pose relative to a moment looking straight ahead).
 void register_builtin_calibrations();
 /// "gaze.eye_model": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
 void register_eye_model_calibration();

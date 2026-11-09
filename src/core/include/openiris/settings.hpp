@@ -43,7 +43,7 @@ struct ParamDesc {
   std::function<std::string(const Value&)> check;
   ParamRole role = ParamRole::Advanced;
   /// What the UI draws on the eye image while the value changes (UI-SPEC 8.2): "threshold-below",
-  /// "threshold-above", "edge-band", "size-area", "size-radius", or empty.
+  /// "threshold-above", "edge-band", "size-area", "size-radius", "iris-diameter", or empty.
   std::string preview;
   /// Per-eye settings (UI-SPEC 8.1): declared once as `base`, stored as base + ".left" and
   /// base + ".right". `eye` is 0 (left) or 1 (right); -1 for ordinary settings.
