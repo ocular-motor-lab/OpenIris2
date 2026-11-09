@@ -1,6 +1,7 @@
 """Exercises the Python client against a running OpenIris 2 (used by ctest via openiris2-serve)."""
+import math
 import sys
-from openiris2 import OpenIris, OpenIrisError
+from openiris2 import OpenIris, OpenIrisError, Previews
 
 port = int(sys.argv[1])
 with OpenIris("127.0.0.1", port) as oi:
@@ -21,6 +22,30 @@ with OpenIris("127.0.0.1", port) as oi:
     with oi.samples(outputs=["oi/glints/*"]) as stream:
         s = stream.latest(timeout=5)
         assert "left_glints_points_count" in s and "left_pupil_center_x" not in s, s
+    # Eye images, with the sample of their frame.
+    with oi.images(rate=10, eyes=["right"]) as stream:
+        frame = stream.next(timeout=5)
+        assert "right" in frame and "left" not in frame, frame.eyes
+        right = frame["right"]
+        assert (right.camera, right.x, right.y, right.width, right.height) == (1, 0, 0, 320, 240), vars(right)
+        assert len(right.pixels) == right.columns * right.rows == 320 * 240
+        assert right.frame_number == frame.frame_number == frame.sample["frame_number"]
+        center = (frame.sample["right_pupil_center_x"], frame.sample["right_pupil_center_y"])
+        assert right.at(*center) < 60, right.at(*center)  # dark: the pupil is where the sample says
+        # What the previews draw, from the declarations and the values.
+        previews = Previews(oi)
+        assert "pipeline.pupil.threshold" in previews.paths()
+        oi.call("settings.set", path="pipeline.pupil.threshold.right", value=55)
+        tint = previews.shape("pipeline.pupil.threshold", right, frame.sample)
+        assert tint == {"tint": "below", "level": 55.0, "width": 0.0, "color": "#4C8DFF82"}, tint
+        band = previews.shape("pipeline.pupil.softness.right", right, frame.sample)
+        assert band["tint"] == "band" and band["level"] == 55.0 and band["width"] == 8.0, band
+        size = previews.shape("pipeline.pupil.max_radius", right, frame.sample)
+        assert size["center"] == center, size
+        assert size["circles"] == [(math.sqrt(50 / math.pi), False), (80.0, True)], size
+        assert previews.shape("pipeline.pupil.min_area", right, {})["circles"][0][1], "min_area's own end is bold"
+        assert previews.shape("pipeline.pupil.min_area", right, {})["center"] == right.center()
+        assert previews.shape("source.synthetic.noise", right) is None
     oi.event("python client was here")
     oi.call("tracking.stop")
 print("python client OK")

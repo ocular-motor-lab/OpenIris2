@@ -19,7 +19,8 @@ add_executable(openiris_tests
   test_remote.cpp
   test_tracker.cpp
   test_video.cpp)
-target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris_asio openiris_warnings Catch2::Catch2WithMain)
+target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris_asio openiris_zstd openiris_warnings
+  Catch2::Catch2WithMain)
 
 target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 

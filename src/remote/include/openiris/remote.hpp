@@ -18,6 +18,12 @@
 // "left_pupil_center_status": "good", "left_pupil_center_x": 183.36, "left_gaze_angles_h": 2.31};
 // NaN is null. Without "outputs", the default stream outputs (default_stream_outputs()).
 //
+// Eye images (docs/remote.md): "remote.subscribe" {"images": {"rate", "eyes", "step", "format"}}
+// sends, at most 15 times a second, an "images" notification per frame: each eye's region of its
+// camera image (x, y, width, height in camera pixels; corners when resampled), 8-bit gray,
+// "delta-zstd" or "raw", base64, with the sample of the same frame. Taken on this server's thread:
+// the newest frames are held until their sample is published, then cut, compressed and sent.
+//
 // The server listens on localhost by default: anyone who can connect controls the tracker, so
 // listening on the network is an explicit choice (setting remote.bind).
 #pragma once

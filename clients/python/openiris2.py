@@ -20,8 +20,26 @@ A sample is a dict keyed like the recording's samples file (frame_number, hw_tim
 host_time, left_pupil_center_status, left_pupil_center_x, left_gaze_angles_h…), None when not
 measured. Streams carry the pupil's center and size, the gaze angles and the head's orientation
 unless you ask for other outputs by ID: oi.samples(outputs=["oi/pupil/*", "oi/glints/points"]).
+
+Eye images, a few per second, each with the sample of the same frame (docs/remote.md):
+
+    with oi.images(rate=5, eyes=["right"]) as stream:
+        frame = stream.next()
+        right = frame["right"]               # an EyeImage: pixels, and where they are on the camera
+        print(right.x, right.y, right.width, right.height, right.at(frame.sample["right_pupil_center_x"],
+                                                                     frame.sample["right_pupil_center_y"]))
+
+and what a setting's preview draws on them (UI-SPEC 8.2), with matplotlib:
+
+    previews = Previews(oi)
+    ax.imshow(right.array(), cmap="gray", extent=right.extent())
+    draw_preview(ax, right, previews.shape("pipeline.pupil.threshold", right, frame.sample))
+
+Images come compressed with zstd when Python can read it (Python 3.14, or `pip install zstandard`),
+uncompressed otherwise. show_preview.py shows them.
 """
 
+import base64
 import json
 import math
 import socket
@@ -29,6 +47,20 @@ import struct
 import sys
 import threading
 import time
+
+
+def _zstd_decompressor():
+    """A function that decompresses a zstd frame, or None if this Python can't."""
+    try:
+        from compression import zstd  # Python 3.14+
+        return zstd.decompress
+    except ImportError:
+        pass
+    try:
+        import zstandard
+        return zstandard.ZstdDecompressor().decompress
+    except ImportError:
+        return None
 
 
 class OpenIrisError(Exception):
@@ -44,9 +76,11 @@ class OpenIris:
         self._sock = socket.create_connection((host, port), timeout=timeout)
         self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._host = host
-        self._file = self._sock.makefile("rb")
-        self._lock = threading.Lock()
+        self._timeout = timeout
+        self._buffer = bytearray()
+        self._lock = threading.RLock()
         self._next_id = 1
+        self._images = None  # the newest images notification not taken yet (older ones are dropped)
         self.notifications = []  # events and samples received while waiting for replies
 
     def __enter__(self):
@@ -57,10 +91,36 @@ class OpenIris:
 
     def close(self):
         try:
-            self._file.close()
             self._sock.close()
         except OSError:
             pass
+
+    def _read(self, deadline):
+        """The next message from OpenIris. TimeoutError at `deadline` (time.monotonic())."""
+        while True:
+            end = self._buffer.find(b"\n")
+            if end >= 0:
+                line = bytes(self._buffer[:end])
+                del self._buffer[:end + 1]
+                return json.loads(line)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("nothing from OpenIris in time")
+            self._sock.settimeout(left)
+            try:
+                chunk = self._sock.recv(1 << 18)
+            except socket.timeout:
+                raise TimeoutError("nothing from OpenIris in time") from None
+            if not chunk:
+                raise ConnectionError("OpenIris closed the connection")
+            self._buffer += chunk
+
+    def _keep(self, message):
+        """A notification that arrived while waiting for something else."""
+        if message.get("method") == "images":
+            self._images = message["params"]  # only the newest is worth keeping
+        else:
+            self.notifications.append(message)
 
     def call(self, method, **params):
         """Runs a command and returns its result. Raises OpenIrisError if refused."""
@@ -69,16 +129,14 @@ class OpenIris:
             self._next_id += 1
             message = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
             self._sock.sendall((json.dumps(message) + "\n").encode())
+            deadline = time.monotonic() + self._timeout
             while True:
-                line = self._file.readline()
-                if not line:
-                    raise ConnectionError("OpenIris closed the connection")
-                reply = json.loads(line)
-                if reply.get("id") == request_id:
+                reply = self._read(deadline)
+                if reply.get("id") == request_id and "method" not in reply:
                     if "error" in reply:
                         raise OpenIrisError(reply["error"]["code"], reply["error"]["message"])
                     return reply.get("result")
-                self.notifications.append(reply)
+                self._keep(reply)
 
     def event(self, message):
         """Adds an event to the recording, stamped with the current frame number."""
@@ -95,6 +153,23 @@ class OpenIris:
 
         outputs: the output IDs to send ("oi/gaze/angles", "oi/pupil/*"); None: the default set."""
         return SampleStream(self, port, host, outputs)
+
+    def images(self, rate=5.0, eyes=("left", "right"), step=1, outputs=None):
+        """Starts sending eye images on this connection and returns the stream (use with `with`).
+
+        rate: images per second (at most 15). eyes: which. step: every step-th pixel (2 sends a
+        quarter of the pixels). outputs: the output IDs of the sample that comes with each image
+        (None: the default set, which has the pupil's center for the previews)."""
+        return ImageStream(self, rate, eyes, step, outputs)
+
+    def next_images(self, timeout=5.0):
+        """The newest images notification (an Images), waiting up to `timeout` s for one."""
+        with self._lock:
+            deadline = time.monotonic() + timeout
+            while self._images is None:
+                self._keep(self._read(deadline))
+            params, self._images = self._images, None
+        return Images(params)
 
 
 class SampleStream:
@@ -142,6 +217,249 @@ class SampleStream:
         for _ in range(n):
             data, _ = self._sock.recvfrom(65536)
             yield json.loads(data)
+
+
+class ImageStream:
+    """Eye images on the JSON-RPC connection, a few per second (remote.subscribe "images")."""
+
+    def __init__(self, client, rate=5.0, eyes=("left", "right"), step=1, outputs=None):
+        self._client = client
+        self.format = "delta-zstd" if _zstd_decompressor() else "raw"
+        params = {"images": {"rate": rate, "eyes": list(eyes), "step": step, "format": self.format}}
+        if outputs is not None:
+            params["outputs"] = list(outputs)
+        self.options = client.call("remote.subscribe", **params)["images"]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def close(self):
+        try:
+            self._client.call("remote.subscribe", images=False)
+        except (OSError, OpenIrisError):
+            pass
+        self._client._images = None
+
+    def next(self, timeout=5.0):
+        """The newest images (an Images): one frame's eyes, with its sample."""
+        return self._client.next_images(timeout)
+
+    def take(self, n, timeout=5.0):
+        """The next n."""
+        for _ in range(n):
+            yield self.next(timeout)
+
+
+def _undo_deltas(data, columns):
+    """Rows of differences from the pixel on the left (mod 256) back to pixels."""
+    try:
+        import numpy
+    except ImportError:
+        import itertools
+        out = bytearray()
+        for start in range(0, len(data), columns):
+            out += bytes(itertools.accumulate(data[start:start + columns], lambda a, b: (a + b) & 255))
+        return bytes(out)
+    rows = numpy.frombuffer(data, dtype=numpy.uint8).reshape(-1, columns)
+    return numpy.cumsum(rows, axis=1, dtype=numpy.uint8).tobytes()
+
+
+class Images:
+    """One frame's eye images: images["right"] is an EyeImage; .sample is the sample of that frame
+    (a dict like the samples file's rows), so what it measured lines up with the pixels."""
+
+    def __init__(self, params):
+        self.frame_number = params["frame_number"]
+        self.sample = params.get("sample") or {}
+        self.eyes = {e["eye"]: EyeImage(e) for e in params["eyes"]}
+
+    def __getitem__(self, eye):
+        return self.eyes[eye]
+
+    def __contains__(self, eye):
+        return eye in self.eyes
+
+
+class EyeImage:
+    """An eye's image: 8-bit gray, `columns` × `rows`, row by row in `pixels` (bytes).
+
+    It is the region (x, y, width, height) of camera `camera`'s image, in camera pixels, the same
+    coordinates as the samples' (pupil centers…): pixel (i, j) is camera pixel (x + i·step,
+    y + j·step), and a coordinate names a pixel's center. A resampled view (a webcam's eye, which
+    follows the head) gives its four corners in camera pixels; the image is their bounding box."""
+
+    def __init__(self, params):
+        self.eye = params["eye"]
+        self.camera = params["camera"]
+        self.frame_number = params["frame_number"]
+        self.hw_timestamp = params.get("hw_timestamp")
+        self.x, self.y = params["x"], params["y"]
+        self.width, self.height = params["width"], params["height"]
+        self.step = params["step"]
+        self.columns, self.rows = params["columns"], params["rows"]
+        self.resampled = params["resampled"]
+        corners = params.get("corners")
+        self.corners = [(corners[2 * k], corners[2 * k + 1]) for k in range(4)] if corners else None
+        data = base64.b64decode(params["data"])
+        if params["format"] == "delta-zstd":
+            decompress = _zstd_decompressor()
+            if decompress is None:
+                raise RuntimeError("these images are compressed with zstd: use Python 3.14 or pip install zstandard")
+            data = _undo_deltas(decompress(data), self.columns)
+        if len(data) != self.columns * self.rows:
+            raise ValueError(f"{self.eye} image: {len(data)} bytes for {self.columns} × {self.rows} pixels")
+        self.pixels = data
+
+    def to_image(self, x, y):
+        """Camera coordinates to this image's (column, row), fractional."""
+        return (x - self.x) / self.step, (y - self.y) / self.step
+
+    def at(self, x, y):
+        """The gray level at camera coordinates (x, y), or None outside the image."""
+        i, j = (round(v) for v in self.to_image(x, y))
+        if 0 <= i < self.columns and 0 <= j < self.rows:
+            return self.pixels[j * self.columns + i]
+        return None
+
+    def array(self):
+        """The pixels as a numpy array (rows × columns, uint8)."""
+        import numpy
+        return numpy.frombuffer(self.pixels, dtype=numpy.uint8).reshape(self.rows, self.columns)
+
+    def extent(self):
+        """For matplotlib's imshow(extent=…): the image placed in camera coordinates, so samples
+        and previews are drawn with their own numbers."""
+        return (self.x - 0.5, self.x - 0.5 + self.columns * self.step,
+                self.y - 0.5 + self.rows * self.step, self.y - 0.5)
+
+    def center(self):
+        """The middle of the image, in camera coordinates."""
+        return self.x + self.width / 2 - 0.5, self.y + self.height / 2 - 0.5
+
+
+def point_of(sample, output, eye):
+    """A point output's position in a sample, by ID ("oi/pupil/center"): (x, y), or None when the
+    sample doesn't have it or it wasn't measured. Its columns are named like the samples file's
+    (right_pupil_center_x; an ellipse's center: right_iris_ellipse_center_x)."""
+    parts = output.split("/")
+    if parts and parts[0] == "oi":
+        parts = parts[1:]
+    for base in ("_".join([eye] + parts), "_".join(parts)):
+        status = sample.get(base + "_status")
+        if status is not None and status != "good":
+            return None
+        for x, y in ((base + "_x", base + "_y"), (base + "_center_x", base + "_center_y")):
+            if sample.get(x) is not None and sample.get(y) is not None:
+                return sample[x], sample[y]
+    return None
+
+
+class Previews:
+    """What the interface draws on an eye's image while a setting changes (UI-SPEC 8.2), as the
+    settings declare it (plugins.describe), with the values they have now (settings.get).
+
+        previews = Previews(oi)
+        shape = previews.shape("pipeline.pupil.threshold", image, sample)
+        draw_preview(ax, image, shape)
+
+    The rules are the app's: a value with no setting is the setting itself; a per-eye setting is
+    read for the image's eye; a range's end that is the setting itself is drawn bold; circles are
+    centered on the point output the preview names (the pupil), else on the image's center."""
+
+    def __init__(self, client):
+        self._client = client
+        self.settings = {}  # path → the setting as plugins.describe gives it
+        for plugin in client.call("plugins.describe")["plugins"]:
+            for setting in plugin.get("settings", []):
+                self.settings.setdefault(setting["path"], setting)
+
+    def paths(self):
+        """The settings that have a preview."""
+        return [p for p, s in self.settings.items() if s.get("preview")]
+
+    def preview(self, path):
+        """A setting's preview as declared: {"tint": "below"}, {"circle": …}, {"range": …}; None if
+        it has none. `path` may end in .left or .right."""
+        setting = self.settings.get(self._base(path))
+        return setting.get("preview") if setting else None
+
+    def _base(self, path):
+        for suffix in (".left", ".right"):
+            if path.endswith(suffix) and path[: -len(suffix)] in self.settings:
+                return path[: -len(suffix)]
+        return path
+
+    def value(self, path, eye):
+        """A setting's value now, for an eye if the setting is per eye."""
+        setting = self.settings.get(path)
+        if setting is not None:
+            return self._client.call("settings.get", path=path + "." + eye if setting.get("per_eye") else path)
+        try:  # not in the catalog: per eye if it can be
+            return self._client.call("settings.get", path=path + "." + eye)
+        except OpenIrisError:
+            return self._client.call("settings.get", path=path)
+
+    def shape(self, path, image, sample=None):
+        """What `path`'s preview draws on `image` (an EyeImage), with numbers, for draw_preview:
+        {"tint": "below" | "above" | "band", "level", "width", "color"} or
+        {"circles": [(radius, bold), …], "center": (x, y), "color"}; None without a preview.
+        `sample`: the sample of the image's frame, for the center (Images.sample)."""
+        base = self._base(path)
+        preview = self.preview(base)
+        if not preview:
+            return None
+        eye = image.eye
+
+        def value(setting):
+            return float(self.value(setting or base, eye))
+
+        color = preview.get("color", "#34D3EBFF")
+        if "tint" in preview:
+            band = preview["tint"] == "band"
+            return {"tint": preview["tint"], "level": value(preview.get("level")),
+                    "width": value(preview.get("width")) if band else 0.0, "color": color}
+        ends = [preview["circle"]] if "circle" in preview else [preview["range"]["min"], preview["range"]["max"]]
+        circles = []
+        for end in ends:
+            v = value(end.get("setting"))
+            size = end.get("size", "radius")
+            radius = math.sqrt(v / math.pi) if size == "area" else v / 2 if size == "diameter" else v
+            circles.append((radius, "setting" not in end or "circle" in preview))
+        center = point_of(sample or {}, preview["center"], eye) if preview.get("center") else None
+        return {"circles": circles, "center": center or image.center(), "color": color}
+
+
+def draw_preview(ax, image, shape):
+    """Draws a preview's shape (Previews.shape) on matplotlib axes that show `image` with
+    imshow(…, extent=image.extent()): camera coordinates."""
+    if not shape:
+        return
+    import matplotlib.colors
+    import matplotlib.patches
+    rgba = matplotlib.colors.to_rgba(shape["color"])
+    if "tint" in shape:
+        import numpy
+        gray = image.array().astype(float)
+        if shape["tint"] == "below":
+            on = gray < shape["level"]
+        elif shape["tint"] == "above":
+            on = gray >= shape["level"]
+        else:
+            on = abs(gray - shape["level"]) <= shape["width"]
+        overlay = numpy.zeros((image.rows, image.columns, 4))
+        overlay[on] = rgba
+        ax.imshow(overlay, extent=image.extent(), interpolation="nearest")
+        return
+    for radius, bold in shape["circles"]:
+        if radius <= 0:
+            continue
+        # As the app: a circle 2 px; a range's end in use bold, the other faint.
+        color = rgba if bold else (*rgba[:3], rgba[3] * 110 / 255)
+        width = 2.0 if len(shape["circles"]) == 1 else 2.5 if bold else 1.2
+        ax.add_patch(matplotlib.patches.Circle(shape["center"], radius, fill=False, edgecolor=color, linewidth=width))
 
 
 class SharedMemorySamples:

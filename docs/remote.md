@@ -50,7 +50,7 @@ Remote-only methods:
 
 | Method | Parameters | Effect |
 |---|---|---|
-| `remote.subscribe` | `events`, `samples` (booleans), `decimate`, `outputs` (output IDs) | Notifications on this connection |
+| `remote.subscribe` | `events`, `samples` (booleans), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
 | `remote.commands` | | The command list |
 
@@ -100,6 +100,103 @@ straight from the live thread, one per sample.
 
 Before 2026-11-09 a sample was `{"frame", "t", "host_t", "latency_ms", "pos", "left": {"status",
 "x", "y", "d", "q"}, "right": …, "head": …}`.
+
+## Eye images
+
+A client can see what the tracker sees: each eye's image, a few times a second, with the sample of
+the same frame, so it can draw the measures and the settings' previews over it (UI-SPEC 8.2), as
+the user interface does. Images are for looking at, not for measuring: at most 15 per second.
+
+```
+→ {"jsonrpc": "2.0", "id": 3, "method": "remote.subscribe", "params": {"images": {"rate": 10, "eyes": ["right"]}}}
+← {"jsonrpc": "2.0", "id": 3, "result": {…, "images": {"rate": 10.0, "eyes": ["right"], "step": 1, "format": "delta-zstd"}}}
+← {"jsonrpc": "2.0", "method": "images", "params": {"frame_number": 4567,
+     "eyes": [{"eye": "right", "camera": 1, "frame_number": 4567, "hw_timestamp": 4.567,
+               "x": 0, "y": 0, "width": 320, "height": 240, "step": 1, "columns": 320, "rows": 240,
+               "resampled": false, "corners": null, "format": "delta-zstd", "bytes": 36812, "data": "KLUv/WAA…"}],
+     "sample": {"frame_number": 4567, "right_pupil_center_status": "good", "right_pupil_center_x": 118.32, …}}}
+```
+
+`images` is `true` (on, with the options as they were: at first 5 Hz, both eyes, every pixel,
+`delta-zstd`), `false` (off), or an object that turns it on and sets any of:
+
+| Option | Values | Default |
+|---|---|---|
+| `rate` | images per second, more than 0, at most 15 | 5 |
+| `eyes` | `["left", "right"]`, or one | both |
+| `step` | every step-th pixel in x and y, 1 to 16: 2 sends a quarter of the pixels | 1 |
+| `format` | `"delta-zstd"` or `"raw"` | `"delta-zstd"` |
+
+**One notification per frame,** with the eyes asked for (an eye whose camera had no frame is left
+out) and `sample`, that frame's sample with this connection's `outputs` (as in `sample`
+notifications; the default outputs include the pupil's center and size).
+
+**Where the pixels are.** Each eye's image is the region the tracker looked at for that eye: `x`,
+`y`, `width`, `height` in camera pixels (full sensor, as the samples' coordinates), within what the
+camera sent. Its pixel (i, j) is camera pixel (`x` + i·`step`, `y` + j·`step`), and a coordinate
+names a pixel's center: a pupil at `right_pupil_center_x` = 118.32 is 118.32 − `x` pixels from the
+center of the first column. With matplotlib, `imshow(pixels, extent=(x − 0.5, x − 0.5 + columns·step,
+y − 0.5 + rows·step, y − 0.5))` puts the image in camera coordinates, and the samples are drawn with
+their own numbers. A **resampled** view (a webcam's eye, which follows the head: the app shows it
+level and at a fixed size) has `corners`, its four corners in camera pixels (`x0, y0` top left,
+`x1, y1` top right, then bottom right, bottom left); the image is their bounding box, unrotated.
+
+**Formats.** `columns` × `rows` 8-bit gray pixels, row by row, base64 in `data` (`bytes` long
+before base64):
+
+- `raw`: the pixels.
+- `delta-zstd`: each row as differences from the pixel on its left (mod 256; the first pixel as
+  is), compressed with [zstd](https://facebook.github.io/zstd/). To decode: zstd, then a running
+  sum along each row mod 256 (numpy: `cumsum(rows, axis=1, dtype=uint8)`). Neighbors are alike,
+  so this is about 2:1 on eye images, against 1.4:1 for zstd of the pixels; it takes about 0.3 ms
+  per eye.
+
+**How big.** With the sample videos (320 × 240 per eye):
+
+| Images | Per eye | Message, both eyes | At 10 Hz |
+|---|---|---|---|
+| `delta-zstd` | 37 kB | 100 kB | 1 MB/s |
+| `delta-zstd`, `step` 2 | 11 kB | 32 kB | 0.3 MB/s |
+| `raw` | 77 kB | 206 kB | 2 MB/s |
+
+Base64 adds a third. To keep it light: a low `rate` (2–5 Hz is enough to set a threshold), one
+eye, `step` 2, and few `outputs` for the sample.
+
+**What it costs the tracker.** Nothing until someone subscribes. Then the images are taken on the
+remote thread, not the tracker's: a timer per client marks it due, the newest frames are held
+(shared, not copied) until the live path publishes their sample, and the eyes are cut, compressed
+and sent from there. While a client hasn't read the last image, the next ones are skipped rather
+than queued, so a slow connection gets fewer images, never a backlog. In tests at 1000 Hz, the
+tracker's latency was the same with images at 15 Hz (median 0.26 ms, 99th percentile 0.33 ms);
+decoding them in a client on the tracking computer takes that computer's time, so there keep the
+rate low or look at them from another computer.
+
+**From Python** ([openiris2.py](../clients/python/openiris2.py)):
+
+```python
+from openiris2 import OpenIris, Previews, draw_preview
+
+with OpenIris() as oi, oi.images(rate=5, eyes=["right"]) as stream:
+    frame = stream.next()
+    right = frame["right"]                      # an EyeImage: .pixels, .array(), .x, .y, .extent()…
+    previews = Previews(oi)                     # the settings' previews, from plugins.describe
+    shape = previews.shape("pipeline.pupil.threshold", right, frame.sample)  # with settings.get
+    # ax.imshow(right.array(), cmap="gray", extent=right.extent()); draw_preview(ax, right, shape)
+```
+
+`Previews.shape` follows the app's rules: a value with no setting is the setting itself; a per-eye
+setting is read for the image's eye (`pipeline.pupil.threshold.right`); a range's end that is the
+setting itself is bold; circles are centered on the point output the preview names (its columns
+in the sample, `right_pupil_center_x`), else on the image's center.
+[show_preview.py](../clients/python/show_preview.py) draws them:
+
+```bash
+python clients/python/show_preview.py                          # right eye: threshold and size range
+python clients/python/show_preview.py --eye left pipeline.pupil.softness --save left.png
+```
+
+The Python client asks for `delta-zstd` when it can read zstd (Python 3.14, or
+`pip install zstandard`) and for `raw` otherwise.
 
 ## Shared memory
 

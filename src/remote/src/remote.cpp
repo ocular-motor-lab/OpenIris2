@@ -3,7 +3,10 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <functional>
 #include <deque>
 #include <mutex>
@@ -11,7 +14,9 @@
 #include <thread>
 
 #include <asio.hpp>
+#include <zstd.h>
 
+#include "openiris/clock.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/recording.hpp"
 #include "openiris/settings.hpp"
@@ -32,6 +37,9 @@ constexpr int kCommandError = -32000;
 
 constexpr std::size_t kMaxLine = 1 << 20;     // a request longer than 1 MB is refused
 constexpr std::size_t kMaxQueued = 20000;     // messages waiting for a slow client before it's dropped
+constexpr double kMaxImageRate = 15.0;        // Hz: images are for seeing, not for measuring
+constexpr int kImageLevel = 1;                // zstd's fastest; with the row differences, about 2:1 on eye images
+constexpr double kImageWait = 0.5;            // s: frames held longer than this for their sample are given up
 
 Json number(double v) { return std::isnan(v) ? Json(nullptr) : Json(v); }
 
@@ -39,7 +47,82 @@ Json error_reply(const Json& id, int code, const std::string& message) {
   return {{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}};
 }
 
+void append_base64(std::string& out, const std::uint8_t* data, std::size_t n) {
+  static constexpr char kDigits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  out.reserve(out.size() + (n + 2) / 3 * 4);
+  std::size_t i = 0;
+  for (; i + 2 < n; i += 3) {
+    const std::uint32_t v = (std::uint32_t{data[i]} << 16) | (std::uint32_t{data[i + 1]} << 8) | data[i + 2];
+    out += kDigits[(v >> 18) & 63];
+    out += kDigits[(v >> 12) & 63];
+    out += kDigits[(v >> 6) & 63];
+    out += kDigits[v & 63];
+  }
+  if (i < n) {
+    const std::uint32_t v = (std::uint32_t{data[i]} << 16) | (i + 1 < n ? std::uint32_t{data[i + 1]} << 8 : 0);
+    out += kDigits[(v >> 18) & 63];
+    out += kDigits[(v >> 12) & 63];
+    out += i + 1 < n ? kDigits[(v >> 6) & 63] : '=';
+    out += '=';
+  }
+}
+
 }  // namespace
+
+/// What a client asked of the eye images (remote.subscribe {"images": ...}).
+struct ImageOptions {
+  bool on = false;
+  double rate = 5.0;  ///< Hz, at most kMaxImageRate
+  std::array<bool, kEyeCount> eyes{true, true};
+  int step = 1;       ///< every step-th pixel, in x and y
+  bool compress = true;  ///< "delta-zstd": each row as differences from the pixel on its left, then zstd; else "raw"
+
+  /// `images`: true, false, or {"rate", "eyes", "step", "format"} (on; what it leaves out stays).
+  void update(const Json& images) {
+    if (images.is_boolean()) {
+      on = images.get<bool>();
+      return;
+    }
+    if (!images.is_object()) throw CommandError("images must be true, false or {\"rate\", \"eyes\", \"step\", \"format\"}");
+    ImageOptions o = *this;
+    o.on = images.value("enabled", true);
+    if (images.contains("rate")) {
+      if (!images["rate"].is_number()) throw CommandError("images.rate must be a number (Hz)");
+      o.rate = images["rate"].get<double>();
+      if (!(o.rate > 0) || o.rate > kMaxImageRate) throw CommandError("images.rate must be more than 0 and at most 15 Hz");
+    }
+    if (images.contains("eyes")) {
+      const Json& e = images["eyes"];
+      if (!e.is_array()) throw CommandError("images.eyes must be a list: [\"left\", \"right\"]");
+      o.eyes = {false, false};
+      for (const auto& name : e) {
+        if (name == "left") o.eyes[0] = true;
+        else if (name == "right") o.eyes[1] = true;
+        else throw CommandError("images.eyes must be a list: [\"left\", \"right\"]");
+      }
+    }
+    if (images.contains("step")) {
+      if (!images["step"].is_number_integer()) throw CommandError("images.step must be a whole number from 1 to 16");
+      o.step = images["step"].get<int>();
+      if (o.step < 1 || o.step > 16) throw CommandError("images.step must be a whole number from 1 to 16");
+    }
+    if (images.contains("format")) {
+      const std::string f = images["format"].is_string() ? images["format"].get<std::string>() : "";
+      if (f != "delta-zstd" && f != "raw") throw CommandError("images.format must be \"delta-zstd\" or \"raw\"");
+      o.compress = f == "delta-zstd";
+    }
+    *this = o;
+  }
+
+  [[nodiscard]] Json to_json() const {
+    if (!on) return false;
+    Json e = Json::array();
+    for (Eye eye : kEyes) {
+      if (eyes[static_cast<std::size_t>(index(eye))]) e.push_back(to_string(eye));
+    }
+    return {{"rate", rate}, {"eyes", e}, {"step", step}, {"format", compress ? "delta-zstd" : "raw"}};
+  }
+};
 
 /// The output IDs a stream asks for: a list of strings, or the default when absent.
 std::vector<std::string> outputs_param(const Json& params, const std::vector<std::string>& current) {
@@ -89,6 +172,8 @@ class RemoteServer::Impl {
     acceptor_.close(ec);
     for (auto& s : sessions_) s->close();
     sessions_.clear();
+    pending_frames_.clear();
+    ZSTD_freeCCtx(cctx_);
   }
 
   [[nodiscard]] std::uint16_t port() const { return port_; }
@@ -97,7 +182,8 @@ class RemoteServer::Impl {
  private:
   class Session : public std::enable_shared_from_this<Session> {
    public:
-    Session(Impl& server, tcp::socket socket) : server_(server), socket_(std::move(socket)) {
+    Session(Impl& server, tcp::socket socket)
+        : server_(server), socket_(std::move(socket)), image_timer_(socket_.get_executor()) {
       asio::error_code ec;
       socket_.set_option(tcp::no_delay(true), ec);  // replies and notifications go out at once
     }
@@ -105,32 +191,55 @@ class RemoteServer::Impl {
     void start() { read(); }
 
     void close() {
+      ++image_generation_;
+      image_timer_.cancel();
       asio::error_code ec;
       socket_.shutdown(tcp::socket::shutdown_both, ec);
       socket_.close(ec);
     }
 
     void send(const Json& message) { send_text(message.dump()); }
-    void send_text(std::string line) {
+    /// Queues a line. `image`: it carries images, counted until written (images_queued()).
+    void send_text(std::string line, bool image = false) {
       if (queue_.size() >= kMaxQueued) {
         // The client doesn't keep up: drop it rather than let memory grow without bound.
         close();
         return;
       }
       line += '\n';
-      queue_.push_back(std::move(line));
+      queue_.push_back({std::move(line), image});
+      if (image) ++images_queued_;
       if (queue_.size() == 1) write();
     }
 
-    /// A sample notification, with the outputs this client asked for.
-    void send_sample(const SampleBlock& s, Tracker& tracker) {
+    /// The sample as one flat JSON object, with the outputs this client asked for.
+    const std::string& sample_json(const SampleBlock& s, Tracker& tracker) {
       if (table_layout != s.layout_ptr()) {
         table.emplace(s.layout(), outputs, tracker.settings().to_json());
         table_layout = s.layout_ptr();
       }
       table->json(s, scratch);
-      send_text(R"({"jsonrpc":"2.0","method":"sample","params":)" + scratch + "}");
+      return scratch;
     }
+
+    /// A sample notification, with the outputs this client asked for.
+    void send_sample(const SampleBlock& s, Tracker& tracker) {
+      send_text(R"({"jsonrpc":"2.0","method":"sample","params":)" + sample_json(s, tracker) + "}");
+    }
+
+    /// Starts (or stops) the image timer, after `images` changed: the first image is due at once,
+    /// then one every 1/rate s.
+    void restart_images() {
+      ++image_generation_;
+      image_timer_.cancel();
+      image_due = false;
+      if (!images.on) return;
+      next_image_ = std::chrono::steady_clock::now();
+      wait_for_image();
+    }
+
+    /// Images queued and not yet written to the socket.
+    [[nodiscard]] int images_queued() const { return images_queued_; }
 
     bool events = false;
     bool samples = false;
@@ -140,6 +249,8 @@ class RemoteServer::Impl {
     std::optional<SampleTable> table;  // the columns sent, for the samples' layout
     SampleLayoutPtr table_layout;
     std::string scratch;
+    ImageOptions images;
+    bool image_due = false;  // the timer says it's time for an image: the next frame set's goes out
 
    private:
     void read() {
@@ -163,20 +274,46 @@ class RemoteServer::Impl {
 
     void write() {
       auto self = shared_from_this();
-      asio::async_write(socket_, asio::buffer(queue_.front()), [this, self](const asio::error_code& ec, std::size_t) {
+      asio::async_write(socket_, asio::buffer(queue_.front().text), [this, self](const asio::error_code& ec, std::size_t) {
         if (ec) {
           server_.remove(self);
           return;
         }
+        if (queue_.front().image) --images_queued_;
         queue_.pop_front();
         if (!queue_.empty()) write();
       });
     }
 
+    void wait_for_image() {
+      auto self = shared_from_this();
+      image_timer_.expires_at(next_image_);
+      image_timer_.async_wait([this, self, generation = image_generation_](const asio::error_code& ec) {
+        if (ec || generation != image_generation_ || !images.on) return;  // cancelled or replaced
+        image_due = true;
+        const auto interval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(1.0 / images.rate));
+        next_image_ += interval;
+        const auto now = std::chrono::steady_clock::now();
+        if (next_image_ < now) next_image_ = now + interval;  // fell behind: don't catch up in a burst
+        wait_for_image();
+        server_.want_images();
+      });
+    }
+
+    struct Line {
+      std::string text;
+      bool image = false;
+    };
+
     Impl& server_;
     tcp::socket socket_;
+    asio::steady_timer image_timer_;
+    std::chrono::steady_clock::time_point next_image_;
+    std::uint64_t image_generation_ = 0;  // a timer started before the last restart or close is stale
+    int images_queued_ = 0;
     std::string buffer_;
-    std::deque<std::string> queue_;
+    std::deque<Line> queue_;
   };
 
   void accept() {
@@ -195,6 +332,175 @@ class RemoteServer::Impl {
     sessions_.erase(s);
     client_count_.store(sessions_.size());
     update_sample_subscribers();
+    forget_images_if_unwanted();
+  }
+
+  // ---- Images (remote.subscribe {"images": ...}) ----
+  //
+  // Each subscribed client has a timer, on this thread, that marks it due. Then the newest frames
+  // are taken (shared references: nothing is copied on the tracker's threads) and held until the
+  // live path publishes their sample, so the region, the frame and the sample sent together are
+  // the same frame's. While waiting, the live listener posts samples here; otherwise it doesn't.
+
+  /// A client is due an image.
+  void want_images() {
+    // Frames already waiting for their sample (the live path is behind, as offline) are kept:
+    // newer ones would only wait longer.
+    if (!pending_frames_.empty() && now() - pending_since_ < kImageWait) return;
+    pending_frames_ = tracker_.latest_frames();
+    pending_since_ = now();
+    if (pending_frames_.empty() || !pending_frames_[0]) {
+      pending_frames_.clear();  // not tracking: the next tick looks again
+      return;
+    }
+    images_waiting_.store(!offer_images(tracker_.latest_sample()), std::memory_order_relaxed);
+  }
+
+  /// Sends the pending frames to the clients due one if `sample` is theirs. True when done (sent,
+  /// or nothing left to send); false to wait for the next sample.
+  bool offer_images(const SampleRef& sample) {
+    if (pending_frames_.empty()) return true;
+    if (!sample) return false;
+    const std::uint64_t pending = pending_frames_[0]->info().frame_number;
+    if (sample->info.frame_number != pending) {
+      // Older: the live path hasn't got to the frames yet; wait (unless the numbers went back, as
+      // after a seek). Newer: it skipped them; take the newest frames and try again.
+      if (sample->info.frame_number < pending && now() - pending_since_ < kImageWait) return false;
+      pending_frames_ = tracker_.latest_frames();
+      pending_since_ = now();
+      if (pending_frames_.empty() || !pending_frames_[0]) {
+        pending_frames_.clear();
+        return true;
+      }
+      if (sample->info.frame_number != pending_frames_[0]->info().frame_number) return false;
+    }
+    send_images(*sample);
+    pending_frames_.clear();  // let the frames go back to the pool
+    return true;
+  }
+
+  /// One "images" notification per due client: its eyes, and the sample of the same frame.
+  void send_images(const SampleBlock& sample) {
+    struct Encoded {
+      Eye eye;
+      int step;
+      bool compress;
+      std::optional<std::string> json;
+    };
+    std::vector<Encoded> done;  // each eye encoded once per step and format, whoever asks
+    auto encoded = [&](Eye eye, const ImageOptions& o) -> const std::optional<std::string>& {
+      for (const auto& e : done) {
+        if (e.eye == eye && e.step == o.step && e.compress == o.compress) return e.json;
+      }
+      done.push_back({eye, o.step, o.compress, encode_eye(sample, eye, o)});
+      return done.back().json;
+    };
+    char head[160];
+    std::snprintf(head, sizeof head, R"({"jsonrpc":"2.0","method":"images","params":{"frame_number":%llu,"eyes":[)",
+                  static_cast<unsigned long long>(sample.info.frame_number));
+    for (const auto& session : sessions_) {
+      if (!session->image_due) continue;
+      session->image_due = false;
+      if (session->images_queued() > 0) continue;  // the last one isn't written yet: skip this one
+      std::string message = head;
+      bool first = true;
+      for (Eye eye : kEyes) {
+        if (!session->images.eyes[static_cast<std::size_t>(index(eye))]) continue;
+        const auto& json = encoded(eye, session->images);
+        if (!json) continue;
+        if (!first) message += ',';
+        message += *json;
+        first = false;
+      }
+      message += R"(],"sample":)";
+      message += session->sample_json(sample, tracker_);
+      message += "}}";
+      session->send_text(std::move(message), true);
+    }
+  }
+
+  /// An eye's image, as JSON: where it is on the camera, then its pixels. Empty when the eye has
+  /// no view, or its view had no frame.
+  std::optional<std::string> encode_eye(const SampleBlock& sample, Eye eye, const ImageOptions& o) {
+    const int v = sample.layout().view_of(eye);
+    if (v < 0) return std::nullopt;
+    const ViewInfo& info = sample.info.views[static_cast<std::size_t>(v)];
+    if (!info.tracked || info.camera < 0 || info.camera >= static_cast<int>(pending_frames_.size())) return std::nullopt;
+    const FrameRef& ref = pending_frames_[static_cast<std::size_t>(info.camera)];
+    if (!ref || ref->info().frame_number != info.frame_number) return std::nullopt;
+    const Frame& f = *ref;
+    // The view's region (full-sensor pixels), within what the camera sent.
+    const Rect& roi = f.info().roi;
+    Rect r = info.region.empty() ? roi : info.region;
+    const int x0 = std::max(r.x, roi.x), y0 = std::max(r.y, roi.y);
+    const int x1 = std::min(r.x + r.width, roi.x + roi.width), y1 = std::min(r.y + r.height, roi.y + roi.height);
+    r = x1 > x0 && y1 > y0 ? Rect{x0, y0, x1 - x0, y1 - y0} : roi;
+    const int columns = (r.width + o.step - 1) / o.step;
+    const int rows = (r.height + o.step - 1) / o.step;
+    const std::size_t n = static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows);
+    pixels_.resize(n);
+    for (int j = 0; j < rows; ++j) {
+      const std::uint8_t* src = f.row(r.y - roi.y + j * o.step) + (r.x - roi.x);
+      std::uint8_t* dst = pixels_.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(columns);
+      if (o.step == 1) {
+        std::memcpy(dst, src, static_cast<std::size_t>(columns));
+      } else {
+        for (int i = 0; i < columns; ++i) dst[i] = src[i * o.step];
+      }
+    }
+    const std::uint8_t* data = pixels_.data();
+    std::size_t size = n;
+    bool compress = o.compress;
+    if (compress) {
+      // Neighbors are alike: their differences (mod 256) compress half again better than the
+      // pixels (the "Sub" filter of PNG). Then zstd.
+      deltas_.resize(n);
+      for (int j = 0; j < rows; ++j) {
+        const std::size_t row = static_cast<std::size_t>(j) * static_cast<std::size_t>(columns);
+        deltas_[row] = pixels_[row];
+        for (std::size_t i = 1; i < static_cast<std::size_t>(columns); ++i) {
+          deltas_[row + i] = static_cast<std::uint8_t>(pixels_[row + i] - pixels_[row + i - 1]);
+        }
+      }
+      compressed_.resize(ZSTD_compressBound(n));
+      const std::size_t z = ZSTD_compressCCtx(cctx_, compressed_.data(), compressed_.size(), deltas_.data(), n, kImageLevel);
+      if (ZSTD_isError(z)) {
+        compress = false;  // can't happen with a big enough buffer; send it raw rather than nothing
+      } else {
+        data = compressed_.data();
+        size = z;
+      }
+    }
+    Json meta = {{"eye", to_string(eye)},
+                 {"camera", info.camera},
+                 {"frame_number", info.frame_number},
+                 {"hw_timestamp", number(info.hw_timestamp)},
+                 {"x", r.x},
+                 {"y", r.y},
+                 {"width", r.width},
+                 {"height", r.height},
+                 {"step", o.step},
+                 {"columns", columns},
+                 {"rows", rows},
+                 {"resampled", info.corners.set},
+                 {"corners", info.corners.set ? Json(info.corners.xy) : Json(nullptr)},
+                 {"format", compress ? "delta-zstd" : "raw"},
+                 {"bytes", size}};
+    std::string out = meta.dump();
+    out.pop_back();  // the closing brace: the pixels follow
+    out += R"(,"data":")";
+    append_base64(out, data, size);
+    out += "\"}";
+    return out;
+  }
+
+  /// No client wants images any more: let the frames held for them go.
+  void forget_images_if_unwanted() {
+    for (const auto& s : sessions_) {
+      if (s->images.on) return;
+    }
+    pending_frames_.clear();
+    images_waiting_.store(false, std::memory_order_relaxed);
   }
 
   void update_sample_subscribers() {
@@ -225,17 +531,25 @@ class RemoteServer::Impl {
     try {
       Json result;
       if (method == "remote.subscribe") {
+        ImageOptions images = session.images;
+        if (params.contains("images")) images.update(params["images"]);  // checked before anything changes
+        session.outputs = outputs_param(params, session.outputs);
         session.events = params.value("events", session.events);
         session.samples = params.value("samples", session.samples);
         session.decimate = std::max(1, params.value("decimate", session.decimate));
-        session.outputs = outputs_param(params, session.outputs);
         session.table.reset();
         session.table_layout.reset();
         update_sample_subscribers();
+        if (params.contains("images")) {
+          session.images = images;
+          session.restart_images();
+          forget_images_if_unwanted();
+        }
         result = {{"events", session.events},
                   {"samples", session.samples},
                   {"decimate", session.decimate},
-                  {"outputs", session.outputs}};
+                  {"outputs", session.outputs},
+                  {"images", session.images.to_json()}};
       } else if (method == "remote.udp") {
         result = configure_udp(params);
       } else if (method == "remote.commands") {
@@ -306,14 +620,19 @@ class RemoteServer::Impl {
         udp_socket_.send_to(asio::buffer(udp_buffer_), udp_target_, 0, ec);  // non-blocking; a full buffer drops
       }
     }
-    if (sample_subscribers_.load(std::memory_order_relaxed) > 0) {
+    const bool samples = sample_subscribers_.load(std::memory_order_relaxed) > 0;
+    const bool images = images_waiting_.load(std::memory_order_relaxed);  // frames wait for this sample
+    if (samples || images) {
       // The sample itself goes to the io thread (shared), which writes each client's JSON.
-      asio::post(io_, [this, ref] {
-        for (const auto& session : sessions_) {
-          if (session->samples && (session->seen++ % static_cast<std::uint64_t>(session->decimate)) == 0) {
-            session->send_sample(*ref, tracker_);
+      asio::post(io_, [this, ref, samples, images] {
+        if (samples) {
+          for (const auto& session : sessions_) {
+            if (session->samples && (session->seen++ % static_cast<std::uint64_t>(session->decimate)) == 0) {
+              session->send_sample(*ref, tracker_);
+            }
           }
         }
+        if (images && offer_images(ref)) images_waiting_.store(false, std::memory_order_relaxed);
       });
     }
   }
@@ -332,6 +651,14 @@ class RemoteServer::Impl {
   std::set<std::shared_ptr<Session>> sessions_;
   std::atomic<std::size_t> client_count_{0};
   std::atomic<int> sample_subscribers_{0};
+  // Images, on the io thread: the frames held for clients due one, until their sample comes.
+  std::vector<FrameRef> pending_frames_;
+  double pending_since_ = 0;
+  std::atomic<bool> images_waiting_{false};  // read by the live listener
+  ZSTD_CCtx* cctx_ = ZSTD_createCCtx();
+  std::vector<std::uint8_t> pixels_;
+  std::vector<std::uint8_t> deltas_;
+  std::vector<std::uint8_t> compressed_;
   std::uint16_t port_ = 0;
   int event_listener_ = 0;
   int sample_listener_ = 0;

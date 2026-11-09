@@ -420,7 +420,8 @@ Circles are centered on a point output the preview names (`oi/pupil/center`), el
 center. Other settings are named by their full path, or a sibling by its last part (`threshold`,
 from `pipeline.pupil.softness`); a per-eye one by its base path, read for the eye shown. Each
 preview has a color. The plugin catalog (`plugins.describe`, the Help) lists every setting's
-preview, so a remote client can draw it too.
+preview, so a remote client can draw it too, on the eye images it can ask for (`remote.subscribe`
+`images`, [remote.md](../remote.md#eye-images)) with the sample of the same frame.
 
 Shorthands name the common ones: *threshold-below*, *threshold-above*, *edge-band* (around the
 sibling `threshold`), *size-area* and *size-radius* (the range of the siblings `min_area` and
