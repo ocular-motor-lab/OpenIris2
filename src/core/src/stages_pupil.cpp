@@ -516,6 +516,7 @@ void register_builtin_stages() {
   r.add({"pupil.centroid", Slot::Pupil, "Soft-threshold area centroid and radial shape.",
          [] { return std::make_unique<PupilCentroidStage>(); }});
   register_glint_stages();
+  register_torsion_stages();
   register_face_stages();
   register_fixed_stages();
 }

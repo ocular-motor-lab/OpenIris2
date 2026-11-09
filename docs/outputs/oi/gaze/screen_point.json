@@ -5,7 +5,7 @@
   "scope": "eye",
   "status": "draft",
   "user": "Where on the screen the eye is looking.",
-  "developer": "Intersection of the gaze with the screen plane, in screen coordinates. DRAFT: may move to a separate screen-calibration output.",
+  "developer": "Where each eye's line of sight meets the screen, in screen coordinates (SPEC 9.2: mm from the screen's center, x right, y up; and pixels). From the screen projection step (PLUGINS-SPEC 8.5), present only when the viewing geometry (oi/model/viewing) is a screen: it reads the eye's gaze direction, its globe's center (oi/model/eye), the head's pose and the screen's geometry. DRAFT.",
   "fields": [
     {
       "id": "point",

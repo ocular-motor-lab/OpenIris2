@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/clock.hpp"
+#include "openiris/plugin_catalog.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
@@ -709,6 +710,29 @@ TEST_CASE("pipeline stages are chosen per slot, only while idle") {
   REQUIRE(t.pipeline_config()["glints"] == "glints.blob");
   t.commands().invoke("tracking.start");
   REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", ""}}), CommandError);
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("the torsion wrapper fits in a pipeline: it reads the pupil and the models, and says torsion isn't measured") {
+  Tracker t;
+  Watchdog dog(t, 90);
+  t.commands().invoke("pipeline.set", {{"slot", "torsion"}, {"stage", "torsion.iris"}});
+  REQUIRE(t.plugin_problems().empty());
+  const auto plugin = describe_plugins("torsion.iris");
+  REQUIRE(plugin.size() == 1);
+  std::set<std::string> inputs;
+  for (const auto& in : plugin[0]["inputs"]) inputs.insert(in["id"].get<std::string>());
+  REQUIRE(inputs.count("oi/pupil/center"));
+  REQUIRE(inputs.count("oi/model/eye"));
+  REQUIRE(inputs.count("oi/model/torsion_reference"));
+  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
+  auto s = t.latest_sample();
+  REQUIRE(s);
+  REQUIRE(s->read<out::PupilCenter>(Eye::Left).good());
+  REQUIRE(s->read<out::TorsionAngle>(Eye::Left).status() == Status::Skipped);
+  REQUIRE(s->read<out::TorsionAngle>(Eye::Right).status() == Status::Skipped);
   t.commands().invoke("tracking.stop");
 }
 

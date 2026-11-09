@@ -1,0 +1,30 @@
+{
+  "id": "oi/model/eye",
+  "name": "Eye model",
+  "kind": "model",
+  "status": "draft",
+  "user": "The eye's geometry, per eye: how big it is, where it turns around, and where it really looks compared with the pupil's axis. Starts from typical values and is fitted to the subject by a calibration with several targets.",
+  "developer": "Two spheres per eye (PLUGINS-SPEC 8.5): the globe (its center of rotation and radius) and the cornea (its center's offset from the globe center along the optical axis, and its radius), and kappa, the angle between the optical axis and the visual axis (horizontal and vertical components). Population defaults (globe radius about 12 mm, cornea radius about 7.8 mm, kappa about 5 deg nasal) until the eye model's N-point procedure fits them. Its one-point procedure sets each eye's primary position. Read by the eye model's apply step, and by torsion methods to undo the iris image's distortion by the eye's rotation and the camera's projection.",
+  "fields": [
+    {
+      "id": "globe",
+      "name": "Globe: center and radius",
+      "type": "object"
+    },
+    {
+      "id": "cornea",
+      "name": "Cornea: center offset and radius",
+      "type": "object"
+    },
+    {
+      "id": "kappa",
+      "name": "Kappa: visual vs optical axis",
+      "type": "object"
+    },
+    {
+      "id": "primary",
+      "name": "Primary position",
+      "type": "object"
+    }
+  ]
+}

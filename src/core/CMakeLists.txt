@@ -38,6 +38,7 @@ add_library(openiris_core STATIC
   src/stages_fixed.cpp
   src/stages_glints.cpp
   src/stages_pupil.cpp
+  src/stages_torsion.cpp
   src/state.cpp
   src/synthetic.cpp
   src/thread_util.cpp

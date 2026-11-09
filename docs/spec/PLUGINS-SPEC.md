@@ -621,7 +621,9 @@ store, the commands `calibration.list/set/start/stop/status` and `models.list/re
 plugins, `gaze.poly` (a 9-point polynomial from the pupil to gaze in degrees) and
 `head.reference`. Not yet: the eye model, models read by tracking stages, presenters other than
 the interface's window, validation, and saving models to their own file (they're in the
-recording's metadata and events). Details are still open ([15](#15-open-questions)).
+recording's metadata and events). Details are still open ([15](#15-open-questions)). The basic
+sets this is heading for, with an eye model, are in [8.5](#85-the-basic-sets); of them, only the
+torsion wrapper (`torsion.iris`) exists so far.
 
 **As implemented:** a procedure runs alongside Tracking or Recording (a calibration is usually
 recorded), not as a `Calibrating` state; the core moves through the targets (settle, then
@@ -664,11 +666,14 @@ part be replaced on its own. Proposed models:
 
 | Model | Contents | Typically from |
 |---|---|---|
-| `oi/model/eye` | globe center and radius, cornea center offset and radius, refractive index | fitted (pupil ellipses, glints), or population defaults |
-| `oi/model/kappa` | angle between the optical and visual axes, per eye | fitted from targets |
-| `oi/model/gaze` | mapping from measures to gaze (a polynomial, or eye model plus kappa) | fitted from targets |
-| `oi/model/reference` | head zero, eye primary position, torsion reference image | a "look straight" period, or the center target |
-| `oi/model/display` | screen size, position and distance, to place targets in degrees | settings, or a remote client |
+| `oi/model/eye` | per eye: globe center and radius, cornea center offset and radius, kappa (optical to visual axis), primary position | population defaults; the 1-point procedure sets the primary position, the N-point one fits the rest |
+| `oi/model/gaze_correction` | per eye: a polynomial in gaze angles, fitted on the eye model's residuals | the N-point procedure |
+| `oi/model/head_reference` | the head's rest posture (the zero of its orientation) | a "look straight" period, optional |
+| `oi/model/torsion_reference` | per eye: the iris pattern at zero torsion | a "look straight" period |
+| `oi/model/viewing` | what the subject looks at: nothing known, a screen, a head-fixed display (VR) or a scene camera, and its geometry | settings, or a remote client |
+
+(Kappa was a model of its own in the first draft; it's part of the eye model now, which is fitted
+as a whole. The draft `oi/model/display` became `oi/model/viewing`, since there may be no display.)
 
 Granular parameters start from defaults (a population cornea radius) and are replaced only when
 a fit step estimates them.
@@ -683,7 +688,7 @@ separate from the **presenter** that shows them:
 - **Remote:** a client (a stimulus program) shows the targets. Either OpenIris leads ("show
   target k at (x, y)", the client replies when it's on screen, so the tags have the right
   timing) or the client leads and tells OpenIris "target at (x, y) now". The client also reports
-  its display geometry (`oi/model/display`).
+  its display geometry (`oi/model/viewing`).
 - **None:** for references only ("look straight ahead", or a button press).
 
 ### 8.4 Plugin roles
@@ -697,6 +702,73 @@ separate from the **presenter** that shows them:
 All of it runs through commands, so the Calibrate tab, a remote stimulus program and offline
 re-fitting are equal clients. While a calibration collects, the tracker is in the `Calibrating`
 state ([SPEC 7.4](SPEC.md#74-state-machine)).
+
+### 8.5 The basic sets
+
+**Status:** agreed 2026-11-09; not implemented, except the torsion wrapper. Two sets of plugins
+cover most labs: **infrared, head fixed** and **webcam** (MediaPipe). They differ in how they
+find the eye and the head, and share everything from the eye model on:
+
+| Step | Infrared, head fixed | Webcam |
+|---|---|---|
+| Frame set | — | `face.mediapipe`: the face, its landmarks, the eyes' views, and the head's pose relative to the camera |
+| Eye: first pass | `pupil.centroid.approx` | — |
+| Eye: glints | `glints.blob` (optional) | — |
+| Eye: pupil | `pupil.centroid` | `iris.mediapipe` (iris as pupil, eye corners) |
+| Eye: torsion | `torsion.iris` (wrapper for now) | — (the image is too small) |
+| Head pose | `head.fixed`: from settings (chin rest, camera geometry) | the head pose box, from the face's camera-relative pose |
+| Eye model | the eye model: apply every frame; 1-point and N-point procedures | same |
+| Screen | the screen projection, when there is a screen | same |
+
+**The head pose box** gives calibrated head pose in 3D: `oi/head/orientation` and
+`oi/head/position` in the world frame, which, when there is a screen, is tied to it (axes like the
+head's facing the screen squarely, position in mm from the screen's center). Its inputs are the
+face stage's camera-relative pose (a new output, `oi/head/camera_pose`) and where the camera is
+relative to the world (`oi/model/viewing`, or settings). An optional zero (`oi/model/head_reference`,
+from "look straight ahead") makes the orientation relative to a rest posture instead. `head.fixed`
+gives the same two outputs from settings, so everything after it is the same in both sets. It
+replaces `head.reference` and `oi/head/relative`.
+
+**The eye model** is a calibration plugin: two spheres per eye (the globe, and the cornea in front
+of it) plus kappa, the angle between the optical axis and the line of sight (`oi/model/eye`). From
+the pupil center (infrared; or the iris center and the eye corners, webcam) in mm, through the
+view's scale ([4.1](#41-views)), and glints when there are some, with the lights' geometry, it
+gives the eye's orientation in the head frame every frame: `oi/gaze/eye_orientation`,
+`oi/gaze/direction`, `oi/gaze/angles`; torsion, when a torsion stage measures it, is the third
+angle of the orientation. Two procedures:
+
+- **One point (the default):** population values for the spheres and kappa, plus the camera's
+  geometry, give roughly right gaze from the start; one look at a known target sets each eye's
+  primary position. Enough for many tasks, and the only calibration some setups can do.
+- **N points:** fits the spheres and kappa to the targets, then a polynomial correction on the
+  remaining errors (`oi/model/gaze_correction`), in gaze angles in the head frame, so it doesn't
+  depend on where the targets were shown. The correction is applied after the model, every frame.
+
+**Targets are angles.** The calibration works in gaze directions in the head frame. Where a target
+is comes from `oi/model/viewing`: on a screen, its position plus the head's pose (from the head
+pose box, so the webcam's subject may move during a calibration) give its direction from each
+eye; on a head-fixed display (VR) or a scene camera, the display's or camera's geometry gives it;
+with no known geometry (a head-mounted tracker alone), targets are given as angles directly (a
+laser grid, or "look straight ahead").
+
+**The screen projection** is a step of its own (an apply stage, [8.4](#84-plugin-roles), with no
+procedure), in the profile only when there is a screen: from each eye's gaze direction, its
+globe's center (`oi/model/eye`), the head's pose and the screen's geometry (`oi/model/viewing`), it
+gives where each eye's line of sight meets the screen (`oi/gaze/screen_point`, mm and pixels).
+Likewise a head-fixed display's projection gives the point on the display, and a scene camera's
+the point in its image. Gaze in angles never depends on any of them.
+
+**Torsion** needs the eye model: the iris pattern turns with the eye, but the image of it is also
+distorted by the eye's rotation and the camera's projection, which the model undoes. A torsion
+stage (`torsion.iris`) reads the pupil center, the iris when there is one, `oi/model/eye` and
+`oi/model/torsion_reference` (the iris pattern at zero torsion, from a "set torsion reference"
+procedure looking straight ahead), and provides `oi/torsion/angle`. **As implemented:** a wrapper
+with that contract, which measures nothing yet (status `skipped`), so profiles, the load check,
+the pipeline diagram and the help can include it. The two models are drafted in
+[docs/outputs/oi/model/](../outputs/oi/model/).
+
+`gaze.poly`, `gaze.gain` and `head.reference` stay until the eye model and the head pose box
+exist; the new sets replace them.
 
 ## 9. Frame sources
 
@@ -902,6 +974,11 @@ OpenIris 2 stage.
 | 2026-11-09 | Remote samples (TCP and UDP) are flat JSON objects keyed like the samples file's columns, timing included (`frame_number`, `hw_timestamp`, `host_time`, `latency`). |
 | 2026-11-09 | A stream that names no outputs gets a core set: `oi/pupil/center`, `oi/pupil/size`, `oi/gaze/angles`, `oi/head/orientation`. |
 | 2026-11-09 | Shared memory is self-describing (version 2): field names in the header, records of float64, a generation counter that tells readers when the fields change. |
+| 2026-11-09 | Two basic sets, infrared head fixed and webcam (MediaPipe), sharing everything from the eye model on ([8.5](#85-the-basic-sets)). |
+| 2026-11-09 | Head pose comes from one box (the head pose box, or `head.fixed`) in the world frame, tied to the screen when there is one, with an optional zero; it replaces `head.reference`. |
+| 2026-11-09 | Gaze comes from an eye model (globe and cornea spheres plus kappa, per eye): population defaults with a 1-point zero by default; an N-point fit of the model, then a polynomial correction on its residuals in gaze angles. |
+| 2026-11-09 | Calibration works in gaze angles in the head frame; what the subject looks at (none, screen, head-fixed display, scene camera) is a model of its own (`oi/model/viewing`), and the projection onto a screen is a separate step, present only when there is a screen. |
+| 2026-11-09 | Torsion stages read the eye model, to undo the iris image's distortion; `torsion.iris` is a wrapper with that contract until a method exists. |
 
 ## 15. Open questions
 
@@ -921,3 +998,5 @@ OpenIris 2 stage.
    from an ML detector)?
 7. **The Debug tab** in [UI-SPEC](UI-SPEC.md): image outputs, debug images and plugin panels; to
    be added there.
+8. **Binocular gaze on the screen:** whether the screen projection also gives one point from both
+   eyes (where the lines of sight cross, or their average), and how it reports vergence.

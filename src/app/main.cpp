@@ -2740,18 +2740,24 @@ class App {
     node("eyemodel.fit", "Eye model fit", FlowKind::Calibrated, 0, 1,
          {{"oi/pupil/contour", true}, {"oi/glints/points", false}}, {{"oi/model/eye", true}});
     // Torsion: every frame against a reference image it captures itself, unwrapped with the eye model.
-    const int torsion = node("torsion.iris", "Torsion (iris pattern)", FlowKind::Eye, slot_order("torsion"), 0,
-                             {{"image", true}, {"oi/model/eye", true}, {"oi/model/torsion_reference", true}},
-                             {{"oi/torsion/angle", true}});
+    // The real torsion.iris (a wrapper, PLUGINS-SPEC 8.5) takes this placeholder's place when it's in
+    // the pipeline.
+    bool real_torsion = false;
+    for (const auto& n : nodes) real_torsion = real_torsion || n.id == "torsion.iris";
+    if (!real_torsion) {
+      node("torsion.iris.mock", "Torsion (iris pattern)", FlowKind::Eye, slot_order("torsion"), 0,
+           {{"image", true}, {"oi/model/eye", true}, {"oi/model/torsion_reference", true}}, {{"oi/torsion/angle", true}});
+    }
     node("torsion.iris.reference", "Set torsion reference", FlowKind::Eye, 0, 1,
                                {{"image", true}, {"oi/model/eye", true}}, {{"oi/model/torsion_reference", true}});
     // A step working on calibrated data, as most analysis will.
     node("fixations.gaze", "Fixations (gaze)", FlowKind::Analysis, 101, 0, {{"oi/gaze/angles", true}},
          {{"event/fixation_start", true}, {"event/fixation_end", true}});
-    nodes[static_cast<std::size_t>(torsion)].model_state = {{"oi/model/eye", "fitted 10:42"},
-                                                            {"oi/model/torsion_reference", "none yet"}};
     for (auto& n : nodes) {
       if (n.id == "torsion.iris.reference") n.model_state = {{"oi/model/eye", "fitted 10:42"}};
+      if (n.id == "torsion.iris.mock" || n.id == "torsion.iris") {
+        n.model_state = {{"oi/model/eye", "fitted 10:42"}, {"oi/model/torsion_reference", "none yet"}};
+      }
     }
   }
 
