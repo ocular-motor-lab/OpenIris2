@@ -132,6 +132,9 @@ struct RecorderConfig {
   /// The outputs recorded (the profile's record list, PLUGINS-SPEC 3.8): only their columns are
   /// written. Timing columns always are.
   std::vector<std::string> outputs = {"*"};
+  /// The outputs the profile's plugins produce: columns of others aren't written (they'd be all
+  /// NaN). Empty: not known, every listed column is written.
+  std::vector<std::string> produced;
   int compression_level = 1;     ///< zstd level.
   std::size_t queue_frames = 4000;
   std::optional<std::array<EyeRegion, kEyeCount>> eyes;  ///< The eye mapping used, if not the source's.

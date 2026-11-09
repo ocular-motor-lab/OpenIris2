@@ -415,6 +415,31 @@ void Tracker::set_record_outputs(std::vector<std::string> outputs) {
   add_event("core", "record list: " + Json(record_outputs()).dump());
 }
 
+std::vector<std::string> Tracker::produced_outputs() const {
+  std::vector<std::string> names;
+  const Json cfg = pipeline_config();
+  for (const auto& [slot, stage] : cfg.items()) {
+    if (stage.is_string()) names.push_back(stage.get<std::string>());
+    if (stage.is_array()) {
+      for (const auto& s : stage) {
+        if (s.is_string()) names.push_back(s.get<std::string>());
+      }
+    }
+  }
+  for (const auto& c : calibration_config()) {
+    if (c.is_string()) names.push_back(c.get<std::string>());
+  }
+  std::vector<std::string> out;
+  for (const auto& n : names) {
+    const PluginContract* c = PluginContracts::instance().find(n);
+    if (!c) return {};  // unknown: keep every column
+    for (const auto& o : c->outputs) {
+      if (std::find(out.begin(), out.end(), o.id) == out.end()) out.push_back(o.id);
+    }
+  }
+  return out;
+}
+
 Json Tracker::calibration_config() const {
   std::lock_guard lock(profile_mutex_);
   return calibration_config_;
@@ -859,6 +884,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   cfg.raw_video = flag("recording.raw_video");
   cfg.shapes = flag("recording.shapes");
   cfg.outputs = record_outputs();
+  cfg.produced = produced_outputs();
   cfg.compression_level = static_cast<int>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.compression_level"))));
   cfg.queue_frames = pool_ ? pool_->capacity() : 4000;
   cfg.eyes = eye_mapping();

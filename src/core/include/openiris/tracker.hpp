@@ -160,6 +160,9 @@ class Tracker {
   /// prefixes ending in "*". Default ["*"]: everything. Applies from the next recording.
   [[nodiscard]] std::vector<std::string> record_outputs() const;
   void set_record_outputs(std::vector<std::string> outputs);
+  /// The outputs the plugins in use produce (from their contracts), for the recorder: it writes
+  /// columns only for those. Empty if some plugin in use doesn't say (then every column is kept).
+  [[nodiscard]] std::vector<std::string> produced_outputs() const;
 
   // Calibration (PLUGINS-SPEC 8).
   /// The calibration plugins in use, e.g. ["gaze.poly"].

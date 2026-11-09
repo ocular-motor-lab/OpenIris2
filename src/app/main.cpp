@@ -3030,8 +3030,10 @@ class App {
         // The columns the samples file will have: timing, and those of the outputs kept.
         int columns = 0;
         const auto list = tracker_.record_outputs();
+        const auto produced = tracker_.produced_outputs();
         for (const auto& c : oi::sample_columns()) {
-          if (c.output.empty() || oi::record_list_has(list, c.output)) ++columns;
+          const bool made = produced.empty() || std::find(produced.begin(), produced.end(), c.output) != produced.end();
+          if (c.output.empty() || (oi::record_list_has(list, c.output) && made)) ++columns;
         }
         std::snprintf(what, sizeof what, "%d output%s", measures, plural(measures));
         what2 = std::to_string(columns) + " columns";

@@ -247,8 +247,10 @@ list of things that exist, and each consumer picks from it.
   be re-tracked offline.
 - **As implemented (2026-11-08):** `record.outputs` in the profile (default `["*"]`), the command
   `recording.outputs`; each samples-file column belongs to an output (the sidecar says which), and
-  only the columns of outputs on the list are written. Columns of outputs left out are absent, not
-  NaN: the sidecar lists the columns there are. Events, models and timing are always kept; the
+  only the columns of outputs on the list **and produced by the profile's plugins** are written
+  (decided 2026-11-08: "only what's produced", rather than every core column as NaN). Columns of
+  outputs left out are absent, not NaN: the sidecar lists the columns there are, and readers find
+  them by name. Events, models and timing are always kept; the
   pupil outline follows `recording.shapes`; `images` and per-sink lists aren't there yet.
 - **Recording chooses what is kept, not what is computed.** The profile's plugins run whether or
   not their outputs are recorded; an output nobody consumes is computed and dropped. (Only

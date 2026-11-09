@@ -23,8 +23,9 @@ Tab-separated text with a header row. Missing values are `NaN`. The columns, the
 descriptions are listed in the sidecar (`columns`), generated from the same definition as the
 file, so they always agree. Each column belongs to an output (`output` in the sidecar, e.g.
 `oi/pupil/center` for `left_pupil_x`); a profile's record list (`record.outputs`, also in the
-sidecar) can leave outputs out, and then their columns are absent. Timing columns are always
-there. By default everything is kept. Read columns by name, never by position.
+sidecar) can leave outputs out, and then their columns are absent. Only outputs the session's
+plugins produce have columns (a session without face tracking has no head columns). Timing
+columns are always there. Read columns by name, never by position.
 
 - Timing: `frame_number`, `source_position`, `hw_timestamp` (camera clock, s), `host_time` (host
   clock when the frames arrived, s), `latency` (arrival to published, s), `settings_version`.
@@ -34,11 +35,10 @@ there. By default everything is kept. Read columns by name, never by position.
   column), `eye_opening` (these from face tracking for now), `roi_x0`, `roi_y0` … `roi_x3`,
   `roi_y3` (the eye's region as four corners, the top-left, top-right, bottom-right and
   bottom-left of the eye image, when a face stage gives it; `NaN` otherwise), and columns measured from v3 on
-  (torsion, quaternion, gaze vector, gaze on screen), present as `NaN` until something measures
-  them; `fick_h`, `fick_v` hold calibrated gaze once a gaze calibration has run.
+  (torsion, quaternion, gaze vector, gaze on screen), written when a plugin produces them;
+  `fick_h`, `fick_v` with a gaze calibration (`NaN` until it has run).
 - Head: `head_status`, `head_yaw`, `head_pitch`, `head_roll` (degrees, relative to facing the
-  camera), `head_x`, `head_y`, `head_z` (mm, the nose tip from the camera), from face tracking;
-  `NaN` otherwise.
+  camera), `head_x`, `head_y`, `head_z` (mm, the nose tip from the camera), with face tracking.
 
 Reading:
 

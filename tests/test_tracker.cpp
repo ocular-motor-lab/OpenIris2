@@ -176,7 +176,17 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
   REQUIRE(side["summary"]["framesets_dropped_by_recording"] == 0);
   written = side["summary"]["framesets_recorded"].get<std::uint64_t>();
   REQUIRE(written > 300);
-  REQUIRE(side["columns"].size() == sample_columns().size());
+  // Only the columns of outputs the pipeline produces: the pupil and glints, not the head or iris.
+  {
+    std::set<std::string> names;
+    for (const auto& c : side["columns"]) names.insert(c["name"].get<std::string>());
+    REQUIRE(names.count("frame_number"));
+    REQUIRE(names.count("left_pupil_x"));
+    REQUIRE(names.count("left_glint1_x"));
+    REQUIRE_FALSE(names.count("head_yaw"));
+    REQUIRE_FALSE(names.count("left_iris_x"));
+    REQUIRE(side["columns"].size() < sample_columns().size());
+  }
   REQUIRE(side["conventions"].contains("quaternion_order"));
 
   // frames.tsv: a header and one line per camera per recorded frame set.

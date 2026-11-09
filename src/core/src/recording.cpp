@@ -430,7 +430,9 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   // The columns of the outputs on the record list, and the timing ones.
   for (std::size_t i = 0; i < sample_columns().size(); ++i) {
     const auto& c = sample_columns()[i];
-    if (c.output.empty() || record_list_has(config_.outputs, c.output)) columns_.push_back(i);
+    const bool made = config_.produced.empty() ||
+                      std::find(config_.produced.begin(), config_.produced.end(), c.output) != config_.produced.end();
+    if (c.output.empty() || (record_list_has(config_.outputs, c.output) && made)) columns_.push_back(i);
   }
   {
     std::string header;
