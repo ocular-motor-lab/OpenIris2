@@ -402,4 +402,6 @@ TEST_CASE("the eye model lists its settings, so the interface shows them") {
   const auto iris = describe_plugins("iris.manual");
   REQUIRE(iris.size() == 1);
   CHECK(iris[0]["slot"] == "iris");
+  // It works on any view: it doesn't need a step that finds the eye regions (a face stage's views).
+  for (const auto& in : iris[0]["inputs"]) CHECK(in["id"] != "views");
 }

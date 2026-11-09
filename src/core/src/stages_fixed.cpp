@@ -72,7 +72,9 @@ class IrisManualStage : public Stage {
     p.role = ParamRole::Subject;
     p.preview = "iris-diameter";
     diameter_ = d.settings().declare_per_eye_param<double>(std::move(p));
-    d.uses("views", "Which eye each view shows: the diameter set for that eye.");
+    // Any view will do: one camera per eye or one for both, regions set or found. It only needs to
+    // know which eye the view shows, which every view does.
+    d.uses("samples", "Every frame: the diameter set for the view's eye.");
     size_ = d.provide<out::IrisSize>("The diameter set, per eye.");
   }
 
