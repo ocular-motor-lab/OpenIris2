@@ -45,10 +45,10 @@ For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=
 ## Running
 
 ```bash
-build/src/app/openiris2                         # the user interface
-build/src/tools/openiris2-bench --seconds 10    # performance targets with synthetic eyes
-build/src/tools/openiris2-process SESSION_DIR   # track a recording again, as fast as possible
-build/src/tools/openiris2-process left.mp4 right.mp4 --output DIR
+build/bin/openiris2                         # the user interface
+build/bin/openiris2-bench --seconds 10    # performance targets with synthetic eyes
+build/bin/openiris2-process SESSION_DIR   # track a recording again, as fast as possible
+build/bin/openiris2-process left.mp4 right.mp4 --output DIR
 ctest --test-dir build --output-on-failure      # the tests
 ```
 

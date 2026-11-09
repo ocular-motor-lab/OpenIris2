@@ -127,6 +127,6 @@ can't share one program. LSL is for logging and synchronization; for gaze-contin
 shared memory or UDP.
 
 ```bash
-build/src/tools/openiris2-lsl              # Ctrl-C to stop
-build/src/tools/openiris2-lsl --rate 1000  # declare the nominal rate
+build/bin/openiris2-lsl              # Ctrl-C to stop
+build/bin/openiris2-lsl --rate 1000  # declare the nominal rate
 ```

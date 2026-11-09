@@ -1,4 +1,4 @@
-// OpenIris 2: the user interface (spec 18, detailed in UI-SPEC.md). Dear ImGui + ImPlot, in the
+// OpenIris 2: the user interface (spec 18, detailed in docs/spec/UI-SPEC.md). Dear ImGui + ImPlot, in the
 // same process as the core.
 //
 // The interface follows the session (UI-SPEC 3):
@@ -4409,7 +4409,7 @@ class App {
   bool show_settings_ = false;
   bool show_help_ = false;
   oi::Json plugin_catalog_;      // describe_plugins(), read once
-  oi::Json output_definitions_;  // outputs/**/*.json, compiled in
+  oi::Json output_definitions_;  // docs/outputs/**/*.json, compiled in
   std::string help_selected_;
   std::string help_output_;      // the output whose definition is shown
   bool remember_profile_ = false;  // off in smoke and screenshot runs

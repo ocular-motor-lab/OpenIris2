@@ -184,7 +184,7 @@ The core families and their facets (the field types are the geometry types of
 | `oi/head` | `orientation`, `position` |
 | `oi/gaze` | `eye_orientation` (quaternion, Fick angles), `direction` (vector), `screen_point` (point) |
 
-The proposed definition of every core facet is in [outputs/oi/](outputs/README.md), one file per
+The proposed definition of every core facet is in [docs/outputs/oi/](../outputs/README.md), one file per
 facet; the gaze facets are drafts until calibration is designed.
 
 ### 3.7 Geometry types
@@ -203,7 +203,7 @@ recorder can store it, without code from the stage.
 
 Plain field types complete the list: `number`, `label`, `vector3`, `quaternion`, `euler` (three
 angles named by their axes, in a declared sequence such as Fick `ZYX`), and `list` (up to
-a maximum number of items, such as glints). The full table is in [outputs/README.md](outputs/README.md).
+a maximum number of items, such as glints). The full table is in [outputs/README.md](../outputs/README.md).
 
 Small, fixed things go in the samples file as columns; shapes go in the shapes file
 ([SPEC 15.1](SPEC.md#151-session-folder)), so the samples file stays readable. A plugin's own
@@ -498,7 +498,7 @@ Besides its inputs and outputs, each plugin can declare:
 ### 11.1 Output definitions
 
 - **Each output is defined once, in its own small JSON file,** independent of any plugin (for
-  example `outputs/oi/pupil/center.json`): its ID, display name, descriptions, its fields with units and help, array
+  example `docs/outputs/oi/pupil/center.json`): its ID, display name, descriptions, its fields with units and help, array
   sizes. Producers and consumers both refer to it, as with ROS's message files
   ([12](#12-prior-art)).
 - JSON, like profiles and recording sidecars: one format, already read by C++, Python and MATLAB.
@@ -638,7 +638,7 @@ OpenIris 2 stage.
 3. **Column names with several views per eye** (for example `left_cam0_pupil_x`).
 4. **Auxiliary sensor contract** (IMU, DAQ): streams at their own rates, and how stages or
    analysis plugins can use them.
-5. **Review the proposed core facets** in [outputs/oi/](outputs/README.md); whether face box and
+5. **Review the proposed core facets** in [docs/outputs/oi/](../outputs/README.md); whether face box and
    landmarks become core.
 6. **Variable counts:** glints are a variable number of items per frame, recorded as numbered
    columns up to a declared maximum. Is that enough for every case (for example a list of blobs

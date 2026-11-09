@@ -311,7 +311,7 @@ For running the experiment. The traces are large; the cameras are small.
   through them, the ones in use marked. For the selected plugin: what it does (for users), what it
   **reads** (required or used when present) and **produces**, its settings (default, units, per
   eye, in Adjust, idle only), and, collapsed, how it works (for developers), the two levels of
-  PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `outputs/`, compiled into the
+  PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`, compiled into the
   app). The data is `describe_plugins()`, also the remote command `plugins.describe`. While tracking,
   the profile and source are shown as plain text (not controls).
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,

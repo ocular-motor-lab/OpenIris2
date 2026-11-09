@@ -7,7 +7,7 @@ Every plugin in this build of OpenIris 2: what it does, what it reads (inputs), 
 > through the `plugins.describe` command (and the app's Help), which is always current; this page
 > will later be generated from it.
 
-Output IDs (`oi/pupil/center`…) refer to the [output definitions](../outputs/README.md). Settings
+Output IDs (`oi/pupil/center`…) refer to the [output definitions](outputs/README.md). Settings
 marked **per eye** have a value for each eye and appear in Adjust; the others are under Advanced
 settings.
 
@@ -48,7 +48,7 @@ inside each eye's region. Needs a build with OpenCV's DNN module.
 **For developers:** MediaPipe's face detection and face landmark networks, run with OpenCV DNN.
 The detector runs only when the face is lost; otherwise the mesh looks where the face was in the
 previous frame. Head pose from six landmarks and the camera's field of view. Each eye's region is
-**four corners** in the camera image ([PLUGINS-SPEC 4.1](../PLUGINS-SPEC.md#41-views)): a square
+**four corners** in the camera image ([PLUGINS-SPEC 4.1](spec/PLUGINS-SPEC.md#41-views)): a square
 level with the eye's corners, 2.3 eye widths wide, smoothed with a One Euro filter.
 
 | | |
@@ -158,7 +158,7 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 | `pipeline.iris.iris_as_pupil` | on | | Use the iris center and size as the pupil's (visible light). |
 
 > **Differs from the contracts:** writing the iris into the pupil's fields gives the pupil two
-> meanings and two possible producers. Under [PLUGINS-SPEC 3.5](../PLUGINS-SPEC.md#35-small-outputs-facets)
+> meanings and two possible producers. Under [PLUGINS-SPEC 3.5](spec/PLUGINS-SPEC.md#35-small-outputs-facets)
 > it would publish only `oi/iris/…`.
 
 ## Analysis

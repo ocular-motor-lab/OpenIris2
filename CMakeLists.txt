@@ -29,6 +29,9 @@ else()
   target_compile_options(openiris_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wno-unused-parameter)
 endif()
 
+# Every program (the app, the tools, the tests) goes in build/bin, not in a copy of the source tree.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 add_subdirectory(src/core)
 add_subdirectory(src/remote)
 add_subdirectory(src/tools)

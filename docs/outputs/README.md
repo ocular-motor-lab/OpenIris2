@@ -2,7 +2,7 @@
 
 Each file here defines one **output**: a small, named piece of data that plugins produce and use,
 such as the pupil's center or the glints. Producers and consumers refer to it by its ID, never to
-each other. The rules are in [PLUGINS-SPEC.md](../PLUGINS-SPEC.md) (sections 3 and 10).
+each other. The rules are in [PLUGINS-SPEC.md](../spec/PLUGINS-SPEC.md) (sections 3 and 10).
 
 **Status: proposed.** These are the first drafts of the core outputs. The code doesn't read them
 yet; the build will generate C++ structs and recording column descriptions from them. The gaze
@@ -11,7 +11,7 @@ outputs are marked `draft`: they depend on the calibration design.
 ## Core outputs (`oi/`)
 
 Defined and maintained by OpenIris 2: standard columns in every recording, built-in support in the
-interface and calibration ([PLUGINS-SPEC 3.6](../PLUGINS-SPEC.md#36-core-outputs)).
+interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs)).
 
 | ID | Name | Fields |
 |---|---|---|
@@ -111,7 +111,7 @@ Sizes and choices that depend on a setting (`length` for radial and profile, `ma
 
 In recordings, a field's columns are named from IDs: eye (or view), family, facet field, part. For
 example `left_pupil_center_x`, `right_glints_glint2_size`. **[open]** the exact rule, and names
-with several views per eye ([PLUGINS-SPEC 15](../PLUGINS-SPEC.md#15-open-questions)).
+with several views per eye ([PLUGINS-SPEC 15](../spec/PLUGINS-SPEC.md#15-open-questions)).
 
 ## Not here yet
 

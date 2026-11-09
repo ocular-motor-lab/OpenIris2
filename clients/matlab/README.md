@@ -24,6 +24,6 @@ for new data were tested with that client, unchanged.
 Testing against a running server:
 
 ```bash
-build/src/tools/openiris2-serve --port 19010 &
+build/bin/openiris2-serve --port 19010 &
 matlab -batch "port=19010; cd('clients/matlab'); run('test_client.m')"
 ```

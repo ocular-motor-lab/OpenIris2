@@ -63,8 +63,8 @@ jobs:
         timeout-minutes: 3
         shell: bash
         run: |
-          bench=build/src/tools/openiris2-bench
-          [ -f build/src/tools/Release/openiris2-bench.exe ] && bench=build/src/tools/Release/openiris2-bench.exe
+          bench=build/bin/openiris2-bench
+          [ -f build/bin/Release/openiris2-bench.exe ] && bench=build/src/tools/Release/openiris2-bench.exe
           "$bench" --seconds 5 --rate 500 || true
 
   sanitizers:

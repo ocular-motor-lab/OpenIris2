@@ -353,7 +353,7 @@ research (Haslwanter 1995), shared with robotics (ROS).
   default** (sequence `ZYX`: horizontal, vertical, torsion), or another sequence chosen by the
   profile (Helmholtz `YZX`…), stated in the sidecar. Each angle is named by the axis it rotates
   about (z, y, x), never by its place in the order. **Positive = rightward, upward and clockwise,
-  from the subject's point of view.** See [outputs/README.md](outputs/README.md#euler-angles).
+  from the subject's point of view.** See [outputs/README.md](../outputs/README.md#euler-angles).
 - **Gaze direction** is a unit vector in the head frame. There's no separate "up" vector: it follows
   from the quaternion.
 - **Transforms** between frames are 4×4 matrices in calibration files, named by direction, for
@@ -717,7 +717,7 @@ recover them.
 - **In v1,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
   compressed on its own with zstd, with its frame number and timestamps. It's lossless, keeps up at
   1000 Hz on one core, can be read from any frame, and survives a crash up to the last complete
-  frame. Its layout is documented in [docs/file-formats.md](docs/file-formats.md). Conversion to
+  frame. Its layout is documented in [docs/file-formats.md](../file-formats.md). Conversion to
   FFV1/MKV comes later.
 - **Frames are recorded in their pixel format** ([8.1](#81-pixels-and-color)): `gray8` as one
   plane, `yuv420` as its three planes, which map directly to the codecs' `gray` and `yuv420p`.

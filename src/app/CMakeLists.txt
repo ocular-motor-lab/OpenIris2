@@ -17,9 +17,9 @@ set(OI_FONT_DIR ${CMAKE_CURRENT_BINARY_DIR}/fonts)
 oi_embed_file(${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf ${OI_FONT_DIR}/roboto_medium.h roboto_medium_ttf)
 oi_embed_file(${imgui_SOURCE_DIR}/misc/fonts/Cousine-Regular.ttf ${OI_FONT_DIR}/cousine_regular.h cousine_regular_ttf)
 
-# The output definitions (outputs/**/*.json, PLUGINS-SPEC 10), for the in-app plugin help: joined
+# The output definitions (docs/outputs/**/*.json, PLUGINS-SPEC 10), for the in-app plugin help: joined
 # into one JSON array at configure time and compiled in, so the app needs no files at run time.
-file(GLOB_RECURSE OI_OUTPUT_DEFINITIONS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/outputs/*.json)
+file(GLOB_RECURSE OI_OUTPUT_DEFINITIONS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/docs/outputs/*.json)
 list(SORT OI_OUTPUT_DEFINITIONS)
 set(_oi_defs "[")
 set(_oi_first TRUE)

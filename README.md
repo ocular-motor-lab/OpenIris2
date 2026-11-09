@@ -8,7 +8,7 @@ calibrations.
 OpenIris 2 is a redesign of [OpenIris](https://github.com/ocular-motor-lab/OpenIris) in C++. It
 targets Windows, Linux and macOS.
 
-**Status:** v1 in progress, on the `v1-core` branch. See the [specification](SPEC.md) the [user interface specification](UI-SPEC.md) and the [plugin contracts](PLUGINS-SPEC.md).
+**Status:** v1 in progress, on the `v1-core` branch. See the [specification](docs/spec/SPEC.md) the [user interface specification](docs/spec/UI-SPEC.md) and the [plugin contracts](docs/spec/PLUGINS-SPEC.md).
 
 v1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
 looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
@@ -31,12 +31,28 @@ and head pose with MediaPipe's networks (the Webcam profile). Spinnaker cameras 
 Reliability: 73 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan, CI on Windows,
 Linux and macOS.
 
+## Project layout
+
+| Folder | What's in it |
+|---|---|
+| `src/core/` | the engine: cameras, tracking, recording, plugins, settings |
+| `src/app/` | the program with the user interface |
+| `src/remote/` | remote control and streaming to other programs |
+| `src/tools/` | command-line programs (benchmark, webcam check, batch processing…) |
+| `tests/` | automated tests |
+| `clients/` | code for other programs to talk to OpenIris (MATLAB, Python, C) |
+| `models/` | neural-network files (MediaPipe, for webcams) |
+| `docs/` | user documentation; `docs/spec/` the specifications; `docs/outputs/` the definitions of plugin outputs |
+| `cmake/`, `scripts/`, `.github/` | building and continuous integration |
+
+Building creates `build/` (not in git, safe to delete): every program ends up in `build/bin/`.
+
 ## Quick start
 
 ```bash
 cmake -S . -B build -G Ninja
 cmake --build build
-build/src/app/openiris2
+build/bin/openiris2
 ```
 
 The window opens on **Setup**: choose a profile and a source (synthetic eyes, **Sample videos**
@@ -44,7 +60,7 @@ for real eyes, video files or a recording; you can also drop them on the window)
 **Start**. The sample videos come from the [OpenIris](https://github.com/ocular-motor-lab/OpenIris)
 repository, found next to this one or through `OPENIRIS_SAMPLE_VIDEOS`.
 
-While tracking there are two tabs ([UI-SPEC](UI-SPEC.md)): **Adjust**, where each eye has its own
+While tracking there are two tabs ([UI-SPEC](docs/spec/UI-SPEC.md)): **Adjust**, where each eye has its own
 subject parameters next to its image (and **Cameras** shows the whole frames, where you drag each
 eye's region), and **Monitor**, with trace panels you choose, detected saccades and blinks, and
 camera thumbnails. Enter starts and stops, R records. **Process** tracks a video or recording from start to end as fast as possible
@@ -60,7 +76,7 @@ Measured on the v1 reference machine (MacBook Pro, M2 Pro), two synthetic camera
 | Pupil centroid error vs. ground truth | 0.006 px without noise, 0.007 px with sensor noise |
 | Dropped frames while recording | 0 |
 
-`build/src/tools/openiris2-bench` measures these on any machine.
+`build/bin/openiris2-bench` measures these on any machine.
 
 ## Remote control
 
@@ -85,7 +101,7 @@ The commands are the same as in the user interface (`oi.commands()` lists them).
 
 ## Latency test
 
-`build/src/tools/openiris2-latency` runs the closed-loop latency test of Anderson, Cooper &
+`build/bin/openiris2-latency` runs the closed-loop latency test of Anderson, Cooper &
 Otero-Millan (2026), *Behavior Research Methods* 58, 16. In v1 it runs on a simulated loop whose
 true latency is known: the analyses recover it within 0.1 ms, and added delays show up as in the
 paper's validation. With a real camera, the same analyses measure a real setup.

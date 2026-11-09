@@ -1,5 +1,5 @@
 // The plugin catalog (PLUGINS-SPEC 2, 10): every plugin describes itself, and the outputs it names
-// exist in outputs/.
+// exist in docs/outputs/.
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
@@ -23,9 +23,9 @@ TEST_CASE("every plugin in the build describes what it reads and produces") {
   }
 }
 
-TEST_CASE("the core outputs plugins name are defined in outputs/") {
+TEST_CASE("the core outputs plugins name are defined in docs/outputs/") {
   Tracker t;
-  const fs::path outputs = fs::path(OPENIRIS_SOURCE_DIR) / "outputs";
+  const fs::path outputs = fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs";
   for (const auto& p : describe_plugins()) {
     for (const char* side : {"inputs", "outputs"}) {
       for (const auto& port : p[side]) {
