@@ -112,6 +112,10 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     that sees the face gives *Whole frame (face)*, every camera *Timestamps*), never what the steps
     happen to read; names come from the output definitions. The only thing the core produces
     outside a box is the calibration targets.
+  - **What can change while tracking:** settings apply live, except those read when tracking
+    starts, greyed while tracking (hover says why). Remote control's are read when the app
+    starts: tagged **after restart**. The source and the steps change only while stopped; while
+    tracking, a line above the diagram says so.
   - **Sinks** ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)):
     a recording's three files: *Samples file* (red: the measures kept, and the shapes), *Events
     file* (pink: every event, always kept, in `<session>_events.tsv`) and *Camera videos* (teal:
@@ -440,6 +444,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The samples file has columns only for outputs the pipeline produces and the record list keeps (no columns of NaN for what nothing measures). |
 | 2026-11-08 | A recording's files are separate sinks: Samples file, Events file, Camera videos. Each sink box says what it amounts to (outputs and columns; event types; cameras). |
 | 2026-11-08 | **What a recording keeps** is chosen per output: switches in Recording's card, and its red dot on each output (filled kept, ring not). Only kept outputs get columns; timing, events and models always are. Saved with the profile as `record.outputs`. |
+| 2026-11-08 | While tracking, the Data pipeline tab says steps and the source change when stopped (their controls were greyed without a reason). Settings read at start are only greyed while tracking, no tag (tried "at Start" tags: redundant). Remote control's are tagged **after restart**. Steps still change only while stopped (swapping them between frames was considered and left for later). |
 | 2026-11-08 | **Sources have contracts too**, built from their cameras and what each sees; the diagram draws only declared outputs (the source box used to list whatever the steps read, so synthetic eyes under a webcam pipeline claimed a whole frame). Images, timing, eye regions and targets have output definitions; Monitor panels name the output they plot; Camera videos take only the source's frames. |
 | 2026-11-08 | Quitting with changes not saved in the profile asks to save them (built-in profiles: as a new profile). Built-in profiles stay read-only. |
 | 2026-11-08 | Eye step cards have a **Remove this step** button like the other cards; the plugin shows as **Plugin**, a dropdown only when another plugin can do the step (was "Done by", with Remove hidden in it). The gaze calibration's procedure is **Fit gaze model** (was "Gaze grid" / "9-point gaze"). |

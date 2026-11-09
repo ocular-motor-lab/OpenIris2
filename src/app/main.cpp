@@ -529,6 +529,8 @@ class App {
   void show_quit_dialog() { quit_dialog_ = true; }
   /// Selects a box in the Data pipeline (--step, for screenshots).
   void select_step(const std::string& id) { selected_step_ = id; }
+  /// Fills the settings search box (--search, for screenshots).
+  void search_settings(const std::string& text) { std::snprintf(settings_filter_, sizeof settings_filter_, "%s", text.c_str()); }
   void show_help() { show_help_ = true; }
   void show_log() { show_log_ = true; }
   [[nodiscard]] std::string last_error() {
@@ -1677,6 +1679,14 @@ class App {
     ImGui::TextUnformatted(label.c_str());
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered()) setting_tooltip(d, locked, modified, reset);
+    if (!d.dynamic && d.path.rfind("remote.", 0) == 0) {
+      // Remote control is read when the app starts: a change waits for the next launch.
+      ImGui::SameLine(0, 8);
+      ImGui::PushFont(ui::fonts().small);
+      ImGui::TextColored(col::vec(col::kTextFaint), "after restart");
+      ImGui::PopFont();
+      if (ImGui::IsItemHovered()) ui::tooltip("Read when OpenIris 2 starts: quit and open it again to apply.");
+    }
     ImGui::TableNextColumn();
     const bool engaged = draw_setting_control(d, v, locked, modified, reset);
     return engaged;
@@ -1794,7 +1804,7 @@ class App {
     std::string text = d.help.empty() ? humanize(d.path) : d.help;
     if (!d.units.empty()) text += "\nUnits: " + d.units;
     if (modified) text += "\nProfile value: " + value_text(reset) + " (the arrow at the right, or right-click, resets it)";
-    if (locked) text += "\nStop tracking to change this.";
+    if (locked) text += "\nRead when tracking starts: stop tracking to change it.";
     text += "\n" + d.path;
     ui::tooltip("%s", text.c_str());
   }
@@ -2470,16 +2480,12 @@ class App {
 
   void draw_settings_tab(Tab tab) {
     const bool can_change = idle() && !busy_;
-    auto locked_note = [&] {
-      if (!idle()) ui::caption("Stop tracking to change the plugins in use.");
-    };
     switch (tab) {
       case Tab::Main:
         draw_profile_tab();
         return;
       case Tab::Acquiring:
       case Tab::Processing:
-        locked_note();
         draw_tracking_steps(can_change);
         return;
       case Tab::Recording:
@@ -3174,6 +3180,14 @@ class App {
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float side_w = std::clamp(avail.x * 0.34f, 300.0f, 430.0f);
     ImGui::BeginChild("##diagram", ImVec2(avail.x - side_w - 14, 0));
+    if (!idle()) {
+      // What can change now (UI-SPEC 4): settings apply live; the steps and the source don't.
+      ImGui::PushTextWrapPos(0);
+      ui::dot_text(col::kAccent, "%s", stats_.recording ? "Recording: steps and the source change when stopped."
+                                                       : "Tracking: steps and the source change when stopped.");
+      ImGui::PopTextWrapPos();
+      ImGui::Spacing();
+    }
     draw_flow_diagram(nodes);
     ImGui::Spacing();
     ImGui::BeginDisabled(!can_change);
@@ -5125,6 +5139,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
 //                 3 and 4 System)
 //   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add")
+//   --search T    with --settings: fill the settings search box
 //   --set P=V     with --smoke: change a setting once started (V as JSON, else text)
 //   --quit-dialog with --smoke: show the "Save changes?" dialog once started
 //   --screenshot  with --smoke: save the last frame drawn
@@ -5141,6 +5156,7 @@ int main(int argc, char** argv) {
   bool profiles_window = false;
   int settings_tab = -1;
   std::string step;
+  std::string search;
   std::vector<std::string> sets;  // --set PATH=VALUE
   bool quit_dialog = false;
   bool mock_calibration = false;
@@ -5160,6 +5176,7 @@ int main(int argc, char** argv) {
     else if (a == "--profiles") profiles_window = true;
     else if (a == "--settings" && i + 1 < argc) settings_tab = std::atoi(argv[++i]);
     else if (a == "--step" && i + 1 < argc) step = argv[++i];
+    else if (a == "--search" && i + 1 < argc) search = argv[++i];
     else if (a == "--set" && i + 1 < argc) sets.push_back(argv[++i]);
     else if (a == "--quit-dialog") quit_dialog = true;
     else if (a == "--help-window") help_window = true;
@@ -5237,6 +5254,7 @@ int main(int argc, char** argv) {
     if (profiles_window) app.show_profiles();
     if (settings_tab >= 0) app.show_settings(settings_tab);
     if (!step.empty()) app.select_step(step);
+    if (!search.empty()) app.search_settings(search);
     if (help_window) app.show_help();
     if (log_window) app.show_log();
     const double t_start = oi::now();
