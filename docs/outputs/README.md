@@ -17,12 +17,14 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | ID | Name | Fields |
 |---|---|---|
 | [`oi/pupil_approx/center`](oi/pupil_approx/center.json) | Approximate pupil center | center (point) |
+| [`oi/pupil_approx/size`](oi/pupil_approx/size.json) | Approximate pupil size | area, diameter |
 | [`oi/pupil/center`](oi/pupil/center.json) | Pupil center | center (point) |
 | [`oi/pupil/size`](oi/pupil/size.json) | Pupil size | area, diameter |
 | [`oi/pupil/contour`](oi/pupil/contour.json) | Pupil contour | contour (radial, 32 angles) |
 | [`oi/pupil/ellipse`](oi/pupil/ellipse.json) | Pupil ellipse | ellipse |
 | [`oi/glints/points`](oi/glints/points.json) | Glints | list of: position, size, light, Purkinje image |
 | [`oi/eyelids/opening`](oi/eyelids/opening.json) | Eye opening | upper, lower, opening |
+| [`oi/eyelids/outline`](oi/eyelids/outline.json) | Eye outline | outline (polygon), width, height |
 | [`oi/eyelids/profile`](oi/eyelids/profile.json) | Eyelid shape | upper, lower (profiles, 16 columns) |
 | [`oi/eyelids/landmarks`](oi/eyelids/landmarks.json) | Eye landmarks | inner and outer corner, lid extremes (points) |
 | [`oi/iris/center`](oi/iris/center.json) | Iris center | center (point) |
@@ -34,6 +36,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/gaze/eye_orientation`](oi/gaze/eye_orientation.json) | Eye orientation | quaternion; Euler angles (Fick by default) *(draft)* |
 | [`oi/gaze/direction`](oi/gaze/direction.json) | Gaze direction | direction (unit vector) *(draft)* |
 | [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm and px *(draft)* |
+| [`oi/face/detection`](oi/face/detection.json) | Face | camera, score, outline (polygon), search region, time *(draft)* |
 
 ## What sources and the core hand on
 
@@ -48,7 +51,6 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 | [`frame/scene`](frame/scene.json), [`frame/retina`](frame/retina.json) | Whole frame | a camera that sees the scene, the retina |
 | [`samples`](samples.json) | Timestamps | every camera |
 | [`views`](views.json) | Eye regions | a face stage |
-| [`face`](face.json) | Face | a face stage *(draft)* |
 | [`targets`](targets.json) | Target positions | the core, during a calibration procedure |
 
 ## File format
@@ -136,6 +138,6 @@ with several views per eye ([PLUGINS-SPEC 15](../spec/PLUGINS-SPEC.md#15-open-qu
 
 ## Not here yet
 
-- **Face** (`face/box`, `face/landmarks`) for the webcam case: not decided whether these are core.
+- **Face**: `oi/face/detection` is a draft for the webcam case; not decided whether it, or face landmarks, become core.
 - **Images** (masks, eye crops) and **models** (calibration, eye model, torsion reference):
   their definition format comes later.

@@ -1,0 +1,24 @@
+{
+  "id": "oi/pupil_approx/size",
+  "name": "Approximate pupil size",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "A rough size of the pupil, from the first quick look.",
+  "developer": "Area and equivalent diameter from the first pupil pass (slot 1), like oi/pupil/size but coarse. Later stages use it to size their search (the glints' search radius); it is not the measured pupil size.",
+  "fields": [
+    {
+      "id": "area",
+      "name": "Approximate area",
+      "type": "number",
+      "units": "px²"
+    },
+    {
+      "id": "diameter",
+      "name": "Approximate diameter",
+      "type": "number",
+      "units": "px",
+      "help": "Diameter of a circle with the same area."
+    }
+  ]
+}

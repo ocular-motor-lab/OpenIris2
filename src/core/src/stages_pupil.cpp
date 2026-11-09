@@ -5,7 +5,6 @@
 #include <cmath>
 #include <numbers>
 
-#include "openiris/plugin_catalog.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
 
@@ -422,36 +421,75 @@ class PupilApproxStage : public Stage {
  public:
   [[nodiscard]] Slot slot() const override { return Slot::PupilApprox; }
   [[nodiscard]] std::string name() const override { return "pupil.centroid.approx"; }
-  void declare_settings(Settings& s, const std::string&) override {
-    declare_pupil_settings(s, h_);
-    step_ = Param<int>{s.declare_int("pipeline.pupil_approx.step", 4, 1, 16, "px",
-                                     "Grid step of the quick first search.")};
+  void declare(Declarations& d) override {
+    d.describe("Pupil, first pass", "A quick first look for the pupil, so the later steps know where to search.",
+               "Centroid of pixels darker than the pupil threshold on a coarse grid (pipeline.pupil_approx.step).");
+    declare_pupil_settings(d.settings(), h_);
+    step_ = Param<int>{d.settings().declare_int("pipeline.pupil_approx.step", 4, 1, 16, "px",
+                                                "Grid step of the quick first search.")};
+    d.uses("image", "The eye's image.");
+    center_ = d.provide<out::PupilApproxCenter>("Rough center, for the stages after it.");
+    size_ = d.provide<out::PupilApproxSize>("Rough size, for the glints' search radius.");
   }
-  void process(const EyeImage& image, const SettingsSnapshot& s, EyeResult& r) override {
-    PupilParams p = h_.read(s, image.eye);
-    p.coarse_step = s.get(step_);
-    r.pupil_approx = approximate_pupil(image, p);
+  void process(ViewContext& v) override {
+    PupilParams p = h_.read(v.settings, v.eye());
+    p.coarse_step = v.settings.get(step_);
+    const PupilMeasure m = approximate_pupil(v.image, p);
+    v.set(center_, {.center = {m.cx, m.cy}}, m.status, m.quality);
+    v.set(size_, {.area = m.area, .diameter = m.diameter}, m.status, m.quality);
   }
 
  private:
   PupilHandles h_;
   Param<int> step_;
+  Out<out::PupilApproxCenter> center_;
+  Out<out::PupilApproxSize> size_;
 };
 
 class PupilCentroidStage : public Stage {
  public:
   [[nodiscard]] Slot slot() const override { return Slot::Pupil; }
   [[nodiscard]] std::string name() const override { return "pupil.centroid"; }
-  void declare_settings(Settings& s, const std::string&) override { declare_pupil_settings(s, h_); }
-  void process(const EyeImage& image, const SettingsSnapshot& s, EyeResult& r) override {
-    PupilMeasure approx = r.pupil_approx;
-    const PupilParams p = h_.read(s, image.eye);
-    if (approx.status == Status::NotMeasured) approx = approximate_pupil(image, p);
-    r.pupil = refine_pupil(image, approx, p);
+  void declare(Declarations& d) override {
+    d.describe("Pupil (centroid)",
+               "Finds the pupil: its center, its size and its outline, with gaps where an eyelid or a reflection "
+               "hides it. The standard choice for infrared eye trackers.",
+               "Soft-threshold area centroid (sub-pixel), then rays from the center find the edge at N angles; an "
+               "edge-weighted second pass refines the center. Pixels brighter than glint_level count as glints, and "
+               "the edge behind them as unseen (SPEC 10.2).");
+    declare_pupil_settings(d.settings(), h_);
+    d.uses("image", "The eye's image.");
+    approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
+    center_ = d.provide<out::PupilCenter>("Area centroid.");
+    size_ = d.provide<out::PupilSize>("Area and equivalent diameter.");
+    contour_ = d.provide<out::PupilContour>("Radial shape, NaN where unseen.");
+  }
+  void process(ViewContext& v) override {
+    const PupilParams p = h_.read(v.settings, v.eye());
+    PupilMeasure approx;
+    if (const auto a = v.get(approx_); a && a.status() != Status::NotMeasured) {
+      approx.status = a.status();
+      approx.quality = a.header->quality;
+      approx.cx = a->center.x;
+      approx.cy = a->center.y;
+    } else {
+      approx = approximate_pupil(v.image, p);
+    }
+    const PupilMeasure m = refine_pupil(v.image, approx, p);
+    v.set(center_, {.center = {m.cx, m.cy}}, m.status, m.quality);
+    v.set(size_, {.area = m.area, .diameter = m.diameter}, m.status, m.quality);
+    auto& c = v.write(contour_, m.status, m.quality);
+    c.contour.origin = {m.cx, m.cy};
+    c.contour.count = std::clamp(m.angles, 0, static_cast<int>(c.contour.radii.size()));
+    std::copy_n(m.radii.begin(), c.contour.count, c.contour.radii.begin());
   }
 
  private:
   PupilHandles h_;
+  In<out::PupilApproxCenter> approx_;
+  Out<out::PupilCenter> center_;
+  Out<out::PupilSize> size_;
+  Out<out::PupilContour> contour_;
 };
 
 }  // namespace
@@ -469,26 +507,6 @@ PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye) const {
 }
 
 void register_builtin_stages() {
-  auto& c = PluginContracts::instance();
-  c.add("pupil.centroid.approx",
-        {"Pupil, first pass",
-         "A quick first look for the pupil, so the later steps know where to search.",
-         "Centroid of pixels darker than the pupil threshold on a coarse grid (pipeline.pupil_approx.step).",
-         {{"image", true, "The eye's image."}},
-         {{"oi/pupil_approx/center", "Rough center and diameter, for the stages after it."}}});
-  c.add("pupil.centroid",
-        {"Pupil (centroid)",
-         "Finds the pupil: its center, its size and its outline, with gaps where an eyelid or a reflection "
-         "hides it. The standard choice for infrared eye trackers.",
-         "Soft-threshold area centroid (sub-pixel), then rays from the center find the edge at N angles; an "
-         "edge-weighted second pass refines the center. Pixels brighter than glint_level count as glints, and "
-         "the edge behind them as unseen (SPEC 10.2).",
-         {{"image", true, "The eye's image."},
-          {"oi/pupil_approx/center", true, "Where to start looking."}},
-         {{"oi/pupil/center", "Area centroid."},
-          {"oi/pupil/size", "Area and equivalent diameter."},
-          {"oi/pupil/contour", "Radial shape, NaN where unseen."}}});
-
   static bool done = false;
   if (done) return;
   done = true;

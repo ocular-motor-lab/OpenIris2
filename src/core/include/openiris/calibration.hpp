@@ -24,6 +24,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/output_store.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
 
@@ -76,11 +77,11 @@ struct ProcedureInfo {
   double collect_seconds = 0.8;  ///< Collected per target.
 };
 
-/// One sample collected during a procedure, with the target shown.
+/// One sample collected during a procedure, with the target shown: a copy, kept until the fit.
 struct TaggedSample {
   int target = -1;
   Target at;
-  Sample sample;
+  std::shared_ptr<const SampleBlock> sample;
 };
 
 struct FitResult {
@@ -93,15 +94,18 @@ class CalibrationPlugin {
  public:
   virtual ~CalibrationPlugin() = default;
   [[nodiscard]] virtual std::string name() const = 0;
-  virtual void declare_settings(Settings& settings, const std::string& prefix) {}
+  /// Describes the plugin, declares its settings (under d.prefix()), what apply() reads and
+  /// provides, the models it reads, and its procedures (for the help).
+  virtual void declare(Declarations& d) = 0;
   /// The procedures it offers (their targets may depend on its settings).
   [[nodiscard]] virtual std::vector<ProcedureInfo> procedures(const SettingsSnapshot& settings) const = 0;
-  /// Fits models from the samples a procedure collected. Off the live thread.
+  /// Fits models from the samples a procedure collected (read through the plugin's handles). Off
+  /// the live thread.
   virtual FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples,
                         const ModelStore& models, const SettingsSnapshot& settings) = 0;
-  /// Every sample, on the live thread: calibrated data from the measures and the models in
-  /// effect. Must be fast and must not allocate.
-  virtual void apply(Sample& s, const ModelStore& models, const SettingsSnapshot& settings) {}
+  /// Every sample, on the live thread, after the stages: calibrated data from the measures and the
+  /// models in effect. Must be fast and must not allocate.
+  virtual void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) {}
 };
 
 using CalibrationPluginPtr = std::unique_ptr<CalibrationPlugin>;

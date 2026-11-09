@@ -4,8 +4,9 @@ Every plugin in this build of OpenIris 2: what it does, what it reads (inputs), 
 (outputs), and its settings.
 
 > **Written by hand** from the code on 2026-11-08. The same information comes from the code itself
-> through the `plugins.describe` command (and the app's Help), which is always current; this page
-> will later be generated from it.
+> through the `plugins.describe` command (and the app's Help), which reads each plugin's own
+> declarations ([PLUGINS-SPEC 3.10](spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)) and is
+> always current; this page will later be generated from it.
 
 Output IDs (`oi/pupil/center`…) refer to the [output definitions](outputs/README.md). Settings
 marked **per eye** have a value for each eye and appear in Adjust; the others are under Advanced
@@ -79,7 +80,7 @@ Run per eye, on the eye's image, in slot order: pupil approx → eyelids/mask �
 | | |
 |---|---|
 | **Reads** | eye image |
-| **Produces** | approximate pupil center and diameter (`oi/pupil_approx/center`) |
+| **Produces** | approximate pupil center and size (`oi/pupil_approx/center`, `oi/pupil_approx/size`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -149,17 +150,18 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 |---|---|
 | **Slot** | iris |
 | **Reads** | the eye's region as four corners (from a face stage) |
-| **Produces** | iris center and radius (`oi/iris/…`), eyelid outline and blink status (`oi/eyelids/…`) · **pupil center and size, copied from the iris** (with `iris_as_pupil`) |
+| **Produces** | iris center and radius (`oi/iris/center`, `oi/iris/ellipse`), eyelid outline and the lids at the iris's column (`oi/eyelids/outline`, `oi/eyelids/opening`); the iris's status says blink · **pupil center and size, the iris's** (`oi/pupil/center`, `oi/pupil/size`, with `iris_as_pupil`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.iris.blink_ratio` | 0.15 | 0–1 | Below this eye opening (fraction of the eye's width), the eye counts as closed. |
 | `pipeline.iris.eye_image_size` | 128 px | 32–512 | Size of the eye images shown (display only; the network works on 64 × 64). |
-| `pipeline.iris.iris_as_pupil` | on | | Use the iris center and size as the pupil's (visible light). |
+| `pipeline.iris.iris_as_pupil` | on | | Use the iris center and size as the pupil's (visible light). Can't change while tracking: it decides what the stage provides. |
 
-> **Differs from the contracts:** writing the iris into the pupil's fields gives the pupil two
-> meanings and two possible producers. Under [PLUGINS-SPEC 3.5](spec/PLUGINS-SPEC.md#35-small-outputs-facets)
-> it would publish only `oi/iris/…`.
+> **The pupil from the iris:** with `iris_as_pupil` the stage declares `oi/pupil/center` and
+> `oi/pupil/size` as its own outputs, so a profile can't also have a pupil stage (the load check
+> says so). An explicit "pupil from iris" stage in the extras slot would be cleaner
+> ([PLUGINS-SPEC 3.5](spec/PLUGINS-SPEC.md#35-small-outputs-facets)).
 
 ## Analysis
 

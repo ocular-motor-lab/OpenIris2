@@ -94,18 +94,24 @@ void Pipeline::clear(Slot slot) {
   }
 }
 
-void Pipeline::declare_settings(Settings& settings) {
-  for (auto& s : slots_) {
-    if (s) s->declare_settings(settings, slot_prefix(s->slot()));
+std::vector<Stage*> Pipeline::stages() const {
+  std::vector<Stage*> out;
+  for (const auto& s : slots_) {
+    if (s) out.push_back(s.get());
   }
-  for (auto& s : extras_) s->declare_settings(settings, "pipeline.extras." + s->name() + ".");
+  for (const auto& s : extras_) out.push_back(s.get());
+  return out;
 }
 
-void Pipeline::process(const EyeImage& image, const SettingsSnapshot& settings, EyeResult& result) {
+void Pipeline::reset() {
+  for (Stage* s : stages()) s->reset();
+}
+
+void Pipeline::process(ViewContext& v) {
   for (auto& s : slots_) {
-    if (s) s->process(image, settings, result);
+    if (s) s->process(v);
   }
-  for (auto& s : extras_) s->process(image, settings, result);
+  for (auto& s : extras_) s->process(v);
 }
 
 }  // namespace oi

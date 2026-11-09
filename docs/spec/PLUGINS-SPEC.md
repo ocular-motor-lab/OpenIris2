@@ -413,9 +413,21 @@ expected files in `tests/data/golden/`):
    `openiris/outputs.hpp`), the geometry types (`openiris/output_types.hpp`), and the store
    (`openiris/output_store.hpp`): catalog, declarations and handles, layout with the load check,
    blocks, pool and field table; and the golden test. Nothing in the engine uses them yet.
-2. The plugins, ported one at a time to `declare()` and handles, with a bridge that fills v1's
-   structure from the block, so the consumers keep working (the contracts registered beside
-   them go away).
+2. **Done (2026-11-08):** every plugin declares itself in `declare()` (descriptions, settings,
+   outputs, inputs, models, events, procedures) and works through handles: stages on a
+   `ViewContext`, frame-set stages and calibration's `apply()` on the frame's block, analysis
+   plugins and calibration fits on blocks too (the analysis queue shares the live path's blocks;
+   a procedure keeps copies). The tracker declares every plugin in the order they run (one
+   declaration for a stage's two per-view instances) and builds the layout whenever the plugins
+   change; problems are listed (`plugin_problems()`, an event each) rather than refused, so the
+   interface can change one slot at a time, and **tracking doesn't start until they're fixed**.
+   The registered contracts are gone: `plugins.describe` and the help read the declarations, and
+   the recorder's "produced" list comes from them. `v1_bridge.cpp` fills v1's `Sample` from the
+   block for the consumers. Ported in one change rather than one plugin at a time (the
+   interfaces change together; one at a time needed a bridge both ways), checked by the golden
+   test. New definitions for what v1 had and the files didn't: `oi/pupil_approx/size`,
+   `oi/eyelids/outline`, `oi/face/detection` (draft). A frame-set stage no longer writes the eyes'
+   statuses: without a face, the iris stage says so itself (it can use `oi/face/detection`).
 3. The consumers, ported to the field table.
 4. v1's structure and the bridge removed.
 

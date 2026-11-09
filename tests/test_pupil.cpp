@@ -212,13 +212,32 @@ GlintsMeasure measure_glints(const Rendered& r, int max_count = 2) {
   Settings s;
   auto stage = StageRegistry::instance().create("glints.blob");
   REQUIRE(stage);
-  stage->declare_settings(s, "pipeline.glints.");
+  // The first pupil pass comes before it, as in a profile.
+  Declarations first(s, "test.", "test.approx", 0);
+  const auto center = first.provide<out::PupilApproxCenter>();
+  const auto size = first.provide<out::PupilApproxSize>();
+  Declarations glints(s, "pipeline.glints.", "glints.blob", 1);
+  stage->declare(glints);
+  const auto layout = SampleLayout::build({first.take(), glints.take()}, {Eye::Left});
   s.set("pipeline.glints.max_count", std::int64_t{max_count});
-  EyeImage img{r.frame.get(), Eye::Left, {}, {}};
-  EyeResult res;
-  res.pupil_approx = approximate_pupil(img, PupilParams{});
-  stage->process(img, *s.snapshot(), res);
-  return res.glints;
+  const EyeImage img{r.frame.get(), Eye::Left, {}, {}};
+  auto sample = SampleBlock::make(layout);
+  const PupilMeasure approx = approximate_pupil(img, PupilParams{});
+  sample->set(center, 0, {.center = {approx.cx, approx.cy}}, approx.status);
+  sample->set(size, 0, {.area = approx.area, .diameter = approx.diameter}, approx.status);
+  const auto snap = s.snapshot();
+  ViewContext v{img, 0, *snap, *sample, sample->info.views[0]};
+  stage->process(v);
+  // As a GlintsMeasure, which the checks below read.
+  const auto g = sample->read<out::GlintsPoints>(0);
+  GlintsMeasure m;
+  m.status = g.status();
+  m.count = g->glints.count;
+  for (int k = 0; k < m.count; ++k) {
+    const auto& item = g->glints.items[static_cast<std::size_t>(k)];
+    m.items[static_cast<std::size_t>(k)] = Glint{item.position.x, item.position.y, item.size};
+  }
+  return m;
 }
 }  // namespace
 

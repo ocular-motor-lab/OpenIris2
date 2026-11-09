@@ -12,6 +12,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/face.hpp"
+#include "openiris/head_angles.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/tracker.hpp"
@@ -99,17 +100,23 @@ namespace {
 class MoveEyesStage : public FrameSetStage {
  public:
   [[nodiscard]] std::string name() const override { return "test.move_eyes"; }
+  void declare(Declarations& d) override {
+    d.describe("Move eyes (tests)", "Moves the left eye's region; measures a head and each eye's iris.", "For tests.");
+    head_ = d.provide<out::HeadOrientation>();
+    iris_ = d.provide<out::IrisCenter>();
+  }
   void reset() override { ++resets; }
-  void process(FrameSet& set, const SettingsSnapshot&, Sample& s) override {
+  void process(FrameSet& set, const SettingsSnapshot&, SampleBlock& s) override {
     set.eyes[0].region = Rect{8, 8, 120, 100};
-    s.head.status = Status::Good;
-    s.head.yaw = 12;
-    s.eyes[0].iris.status = Status::Good;
-    s.eyes[0].iris.cx = 5;
-    s.eyes[1].iris.status = Status::Good;
-    s.eyes[1].iris.cx = 7;
+    s.write(head_, 0, Status::Good).euler = head_euler_from_ypr(12, 0, 0);
+    s.set(iris_, s.layout().view_of(Eye::Left), {.center = {5, kNaN}}, Status::Good);
+    s.set(iris_, s.layout().view_of(Eye::Right), {.center = {7, kNaN}}, Status::Good);
   }
   static inline int resets = 0;
+
+ private:
+  Out<out::HeadOrientation> head_;
+  Out<out::IrisCenter> iris_;
 };
 
 bool wait_for(const std::function<bool()>& done, double seconds) {
@@ -272,23 +279,33 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
   Settings settings;
   auto face = FrameSetStageRegistry::instance().create("face.mediapipe");
   REQUIRE(face);
-  face->declare_settings(settings, "pipeline.face.mediapipe.");
+  Declarations face_declared(settings, "pipeline.face.mediapipe.", "face.mediapipe", 0);
+  face->declare(face_declared);
   std::array<StagePtr, 2> iris{StageRegistry::instance().create("iris.mediapipe"),
                                StageRegistry::instance().create("iris.mediapipe")};
   REQUIRE(iris[0]);
   REQUIRE(iris[0]->slot() == Slot::Iris);
-  for (auto& st : iris) st->declare_settings(settings, slot_prefix(Slot::Iris));
+  // One instance per view, one declaration (PLUGINS-SPEC 3.10).
+  Declarations iris_declared(settings, slot_prefix(Slot::Iris), "iris.mediapipe", 1);
+  iris[0]->declare(iris_declared);
+  Declarations other(settings, slot_prefix(Slot::Iris), "iris.mediapipe", 1);
+  iris[1]->declare(other);
+  const auto layout = SampleLayout::build({face_declared.take(), iris_declared.take()}, {Eye::Left, Eye::Right});
   const auto snap = settings.snapshot();
+  auto sample = SampleBlock::make(layout);
 
-  // Without a region given as corners, the iris stage does nothing.
-  EyeResult none;
-  iris[0]->process(EyeImage{f.get(), Eye::Left, {}, {}}, *snap, none);
-  REQUIRE(none.iris.status == Status::NotMeasured);
+  // Without a region given as corners (and before the face stage looked), the iris stage does
+  // nothing.
+  {
+    const EyeImage image{f.get(), Eye::Left, {}, {}};
+    ViewContext v{image, 0, *snap, *sample, sample->info.views[0]};
+    iris[0]->process(v);
+    REQUIRE(sample->read<out::IrisCenter>(0).status() == Status::NotMeasured);
+  }
 
-  Sample s;
-  face->process(set, *snap, s);
-  REQUIRE(s.face.status == Status::Good);
-  REQUIRE(s.head.good());
+  face->process(set, *snap, *sample);
+  REQUIRE(sample->read<out::FaceDetection>().good());
+  REQUIRE(sample->read<out::HeadOrientation>().good());
   for (int e = 0; e < 2; ++e) {
     INFO("eye " << e);
     const auto& reg = set.eyes[static_cast<std::size_t>(e)];
@@ -297,18 +314,20 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
     // Top-left to top-right runs along the eye, left to right in the image (a level face).
     REQUIRE(reg.corners.x(1) > reg.corners.x(0));
     REQUIRE(std::abs(reg.corners.y(1) - reg.corners.y(0)) < 0.3 * (reg.corners.x(1) - reg.corners.x(0)));
-    EyeResult r;
-    iris[static_cast<std::size_t>(e)]->process(EyeImage{f.get(), kEyes[static_cast<std::size_t>(e)], reg.region, reg.corners},
-                                               *snap, r);
+    const int view = layout->view_of(kEyes[static_cast<std::size_t>(e)]);
+    const EyeImage image{f.get(), kEyes[static_cast<std::size_t>(e)], reg.region, reg.corners};
+    ViewContext v{image, view, *snap, *sample, sample->info.views[static_cast<std::size_t>(view)]};
+    iris[static_cast<std::size_t>(e)]->process(v);
     const auto& want = ref.iris[static_cast<std::size_t>(e)];
-    REQUIRE(r.iris.good());
-    REQUIRE(r.iris.cx == Approx(want.cx + kOx).margin(0.5));
-    REQUIRE(r.iris.cy == Approx(want.cy + kOy).margin(0.5));
-    REQUIRE(r.iris.radius == Approx(want.radius).margin(0.5));
-    REQUIRE(r.eyelids.count == kMaxEyelidPoints);
-    REQUIRE(r.pupil.cx == r.iris.cx);  // the iris stands in for the pupil
+    const auto c = sample->read<out::IrisCenter>(view);
+    REQUIRE(c.good());
+    REQUIRE(c->center.x == Approx(want.cx + kOx).margin(0.5));
+    REQUIRE(c->center.y == Approx(want.cy + kOy).margin(0.5));
+    REQUIRE(sample->read<out::IrisEllipse>(view)->ellipse.major / 2 == Approx(want.radius).margin(0.5));
+    REQUIRE(sample->read<out::EyelidsOutline>(view)->outline.count == kMaxEyelidPoints);
+    REQUIRE(sample->read<out::PupilCenter>(view)->center.x == c->center.x);  // the iris stands in for the pupil
     // The iris is inside the eye's region.
-    REQUIRE(r.iris.cx > reg.region.x);
-    REQUIRE(r.iris.cx < reg.region.x + reg.region.width);
+    REQUIRE(c->center.x > reg.region.x);
+    REQUIRE(c->center.x < reg.region.x + reg.region.width);
   }
 }

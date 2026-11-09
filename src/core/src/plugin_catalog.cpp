@@ -4,49 +4,11 @@
 
 #include "openiris/analysis.hpp"
 #include "openiris/calibration.hpp"
+#include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/settings.hpp"
 
 namespace oi {
-
-PluginContracts& PluginContracts::instance() {
-  static PluginContracts contracts;
-  return contracts;
-}
-
-void PluginContracts::add(const std::string& id, PluginContract contract) {
-  for (auto& [existing, c] : contracts_) {
-    if (existing == id) {
-      c = std::move(contract);
-      return;
-    }
-  }
-  contracts_.emplace_back(id, std::move(contract));
-}
-
-const PluginContract* PluginContracts::find(const std::string& id) const {
-  for (const auto& [existing, c] : contracts_) {
-    if (existing == id) return &c;
-  }
-  return nullptr;
-}
-
-void PluginContracts::add_procedures(const std::string& id, std::vector<ProcedureContract> procedures) {
-  for (auto& [existing, p] : procedures_) {
-    if (existing == id) {
-      p = std::move(procedures);
-      return;
-    }
-  }
-  procedures_.emplace_back(id, std::move(procedures));
-}
-
-const std::vector<ProcedureContract>* PluginContracts::procedures(const std::string& id) const {
-  for (const auto& [existing, p] : procedures_) {
-    if (existing == id) return &p;
-  }
-  return nullptr;
-}
 
 namespace {
 
@@ -78,33 +40,40 @@ Json settings_json(const Settings& s) {
   return out;
 }
 
-Json contract_json(const std::string& id, const std::string& kind, const std::string& description) {
-  Json j = {{"id", id}, {"kind", kind}, {"description", description}};
-  const PluginContract* c = PluginContracts::instance().find(id);
-  if (!c) {
-    j["name"] = id;
-    j["user"] = description;
-    j["developer"] = "";
-    j["inputs"] = Json::array();
-    j["outputs"] = Json::array();
-    return j;
-  }
-  j["name"] = c->name.empty() ? id : c->name;
-  j["user"] = c->user.empty() ? description : c->user;
-  j["developer"] = c->developer;
+Json item_json(const DeclaredItem& i, bool with_required) {
+  Json j = {{"id", i.id}, {"note", i.note}};
+  if (with_required) j["required"] = i.required;
+  return j;
+}
+
+/// A plugin as it declares itself: descriptions, what it reads (from the sample, the core, models)
+/// and what it produces (outputs, what it hands on, events), its procedures and its settings.
+Json declaration_json(const std::string& id, const std::string& kind, const std::string& description,
+                      const PluginDeclaration& d, const Settings& settings) {
   Json in = Json::array();
-  for (const auto& i : c->inputs) in.push_back({{"id", i.id}, {"required", i.required}, {"note", i.note}});
+  for (const auto& u : d.uses) in.push_back(item_json(u, true));
+  for (const auto& i : d.inputs) in.push_back({{"id", i.def->id}, {"required", i.required}, {"note", i.note}});
+  for (const auto& m : d.models_read) in.push_back(item_json(m, true));
   Json out = Json::array();
-  for (const auto& o : c->outputs) out.push_back({{"id", o.id}, {"note", o.note}});
-  j["inputs"] = in;
-  j["outputs"] = out;
-  if (const auto* procedures = PluginContracts::instance().procedures(id)) {
+  for (const auto& o : d.provides) out.push_back({{"id", o.def->id}, {"note", o.note}});
+  for (const auto& g : d.gives) out.push_back(item_json(g, false));
+  for (const auto& e : d.events) out.push_back(item_json(e, false));
+  Json j = {{"id", id},
+            {"kind", kind},
+            {"description", description},
+            {"name", d.name.empty() ? id : d.name},
+            {"user", d.user.empty() ? description : d.user},
+            {"developer", d.developer},
+            {"inputs", in},
+            {"outputs", out},
+            {"settings", settings_json(settings)}};
+  if (!d.procedures.empty()) {
     Json procs = Json::array();
-    for (const auto& p : *procedures) {
+    for (const auto& p : d.procedures) {
       Json pin = Json::array();
-      for (const auto& i : p.inputs) pin.push_back({{"id", i.id}, {"required", i.required}, {"note", i.note}});
+      for (const auto& i : p.inputs) pin.push_back(item_json(i, true));
       Json pout = Json::array();
-      for (const auto& o : p.outputs) pout.push_back({{"id", o.id}, {"note", o.note}});
+      for (const auto& o : p.outputs) pout.push_back(item_json(o, false));
       procs.push_back({{"id", p.id}, {"name", p.name}, {"user", p.user}, {"inputs", pin}, {"outputs", pout}});
     }
     j["procedures"] = procs;
@@ -119,11 +88,12 @@ Json describe_plugins(const std::string& id) {
 
   for (const auto& info : FrameSetStageRegistry::instance().stages()) {
     if (!id.empty() && info.name != id) continue;
-    Json j = contract_json(info.name, "frame_set_stage", info.description);
+    auto stage = info.create();
+    if (!stage) continue;
     Settings scratch;
-    if (auto stage = info.create()) stage->declare_settings(scratch, "pipeline." + info.name + ".");
-    j["settings"] = settings_json(scratch);
-    all.push_back(std::move(j));
+    Declarations d(scratch, "pipeline." + info.name + ".", info.name, 0);
+    stage->declare(d);
+    all.push_back(declaration_json(info.name, "frame_set_stage", info.description, d.declaration(), scratch));
   }
 
   // Eye stages in slot order, so the help reads in the order frames go through them.
@@ -131,33 +101,36 @@ Json describe_plugins(const std::string& id) {
     for (const auto& info : StageRegistry::instance().stages()) {
       if (static_cast<int>(info.slot) != slot) continue;
       if (!id.empty() && info.name != id) continue;
-      Json j = contract_json(info.name, "eye_stage", info.description);
-      j["slot"] = to_string(info.slot);
+      auto stage = info.create();
+      if (!stage) continue;
       Settings scratch;
-      if (auto stage = info.create()) stage->declare_settings(scratch, slot_prefix(info.slot));
-      j["settings"] = settings_json(scratch);
+      Declarations d(scratch, slot_prefix(info.slot), info.name, 0);
+      stage->declare(d);
+      Json j = declaration_json(info.name, "eye_stage", info.description, d.declaration(), scratch);
+      j["slot"] = to_string(info.slot);
       all.push_back(std::move(j));
     }
   }
 
   for (const auto& info : CalibrationRegistry::instance().plugins()) {
     if (!id.empty() && info.name != id) continue;
-    Json j = contract_json(info.name, "calibration", info.description);
+    auto plugin = info.create();
+    if (!plugin) continue;
     Settings scratch;
-    if (auto plugin = info.create()) plugin->declare_settings(scratch, "calibration." + info.name + ".");
-    j["settings"] = settings_json(scratch);
-    all.push_back(std::move(j));
+    Declarations d(scratch, "calibration." + info.name + ".", info.name, 0);
+    plugin->declare(d);
+    all.push_back(declaration_json(info.name, "calibration", info.description, d.declaration(), scratch));
   }
 
   for (const auto& info : AnalysisRegistry::instance().plugins()) {
     if (!id.empty() && info.name != id) continue;
-    Json j = contract_json(info.name, "analysis", info.description);
+    auto plugin = info.create();
+    if (!plugin) continue;
     Settings scratch;
-    if (auto plugin = info.create()) {
-      j["causal"] = plugin->causal();
-      plugin->declare_settings(scratch, "analysis." + info.name + ".");
-    }
-    j["settings"] = settings_json(scratch);
+    Declarations d(scratch, "analysis." + info.name + ".", info.name, 0, true);
+    plugin->declare(d);
+    Json j = declaration_json(info.name, "analysis", info.description, d.declaration(), scratch);
+    j["causal"] = plugin->causal();
     all.push_back(std::move(j));
   }
   return all;

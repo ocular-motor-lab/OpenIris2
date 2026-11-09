@@ -16,7 +16,8 @@
         "z": "Yaw",
         "y": "Pitch",
         "x": "Roll"
-      }
+      },
+      "signs": "right_hand"
     }
   ]
 }

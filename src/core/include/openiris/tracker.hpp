@@ -30,6 +30,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/frame.hpp"
+#include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/queue.hpp"
@@ -176,9 +177,14 @@ class Tracker {
   /// prefixes ending in "*". Default ["*"]: everything. Applies from the next recording.
   [[nodiscard]] std::vector<std::string> record_outputs() const;
   void set_record_outputs(std::vector<std::string> outputs);
-  /// The outputs the plugins in use produce (from their contracts), for the recorder: it writes
-  /// columns only for those. Empty if some plugin in use doesn't say (then every column is kept).
+  /// The outputs the plugins in use produce (from their declarations), for the recorder: it
+  /// writes columns only for those.
   [[nodiscard]] std::vector<std::string> produced_outputs() const;
+  /// What the plugins in use declared, in the order they run (PLUGINS-SPEC 3.10).
+  [[nodiscard]] std::vector<PluginDeclaration> declarations() const;
+  /// Why the plugins in use don't fit together (the load check, PLUGINS-SPEC 5): empty if they do.
+  /// Tracking can't start until they do.
+  [[nodiscard]] std::vector<std::string> plugin_problems() const;
 
   // Calibration (PLUGINS-SPEC 8).
   /// The calibration plugins in use, e.g. ["gaze.poly"].
@@ -243,16 +249,19 @@ class Tracker {
   void build_pipelines();
   void build_analysis();
   void build_calibrations();
+  /// Declares every plugin in use, in the order they run, and lays out the samples from their
+  /// declarations (or records why it can't). Called after any of the build_* above.
+  void declare_plugins();
   /// On the analysis thread, for each sample while a procedure runs: moves through its targets
   /// and collects; at the end, fits.
-  void advance_procedure(const Sample& s);
+  void advance_procedure(const SampleBlock& s);
   void camera_loop(int camera);
   void sync_loop();
   void live_loop();
   void helper_loop();
   void analysis_loop();
-  void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, EyeResult& out);
-  void publish(Sample&& sample);
+  void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, SampleBlock& sample);
+  void publish(Sample&& sample, SampleRef block);
   void fail(const std::string& message);
   void join_threads();
 
@@ -301,8 +310,13 @@ class Tracker {
   Pacing pacing_ = Pacing::RealTime;
   std::unique_ptr<FramePool> pool_;
   mutable std::mutex pool_mutex_;  // guards replacing pool_ against stats() on other threads
-  std::array<std::unique_ptr<Pipeline>, kEyeCount> pipelines_;
+  std::array<std::unique_ptr<Pipeline>, kEyeCount> pipelines_;  // one per view: a view per eye for now
   std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
+  // The plugins' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by
+  // profile_mutex_, replaced only while idle.
+  std::vector<PluginDeclaration> declarations_;
+  SampleLayoutPtr layout_;
+  std::vector<std::string> plugin_problems_;
 
   // Threads and queues.
   std::vector<std::thread> camera_threads_;
@@ -310,10 +324,11 @@ class Tracker {
   std::thread live_thread_;
   std::thread helper_thread_;
   std::thread analysis_thread_;
+  std::unique_ptr<SamplePool> sample_pool_;  // before the queues that hold its samples
   std::unique_ptr<BoundedQueue<FrameRef>> ingest_;
   std::unique_ptr<Mailbox<FrameSet>> live_mailbox_;      // real time
   std::unique_ptr<BoundedQueue<FrameSet>> live_queue_;   // offline
-  std::unique_ptr<BoundedQueue<Sample>> analysis_queue_;  // live → analysis, preallocated
+  std::unique_ptr<BoundedQueue<SampleRef>> analysis_queue_;  // live → analysis: the same samples, shared
   std::atomic<bool> source_ended_{false};  // the live path processed every frame of a finite source
   std::atomic<bool> running_{false};
   std::atomic<bool> finished_{false};
@@ -343,7 +358,7 @@ class Tracker {
   std::atomic<bool> helper_quit_{false};
   const FrameSet* helper_set_ = nullptr;
   const SettingsSnapshot* helper_settings_ = nullptr;
-  EyeResult helper_result_;
+  SampleBlock* helper_block_ = nullptr;  // the right eye writes its own slots of the same sample
 
   // Counters.
   std::array<std::atomic<std::uint64_t>, kMaxCameras> grabbed_{};

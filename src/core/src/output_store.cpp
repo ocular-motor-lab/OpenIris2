@@ -87,7 +87,7 @@ LayoutError::LayoutError(std::vector<std::string> problems)
 
 // ---- Layout ----
 
-void SampleLayout::AlignedFree::operator()(std::byte* p) const { aligned_free_bytes(p); }
+void AlignedBytesFree::operator()(std::byte* p) const { aligned_free_bytes(p); }
 
 SampleLayout::~SampleLayout() = default;
 
@@ -319,6 +319,23 @@ void SampleBlock::hold_slot(int index, int producer, int instance, const SampleB
   std::launder(reinterpret_cast<SlotHeader*>(p))->held = true;
 }
 
+std::unique_ptr<SampleBlock> SampleBlock::make(SampleLayoutPtr layout) {
+  if (!layout) throw std::invalid_argument("SampleBlock::make: no layout");
+  auto b = std::make_unique<SampleBlock>();
+  b->own_.reset(aligned_alloc_bytes(layout->size()));
+  b->data_ = b->own_.get();
+  b->layout_ = std::move(layout);
+  b->clear();
+  return b;
+}
+
+std::unique_ptr<SampleBlock> SampleBlock::copy_of(const SampleBlock& other) {
+  auto b = make(other.layout_);
+  std::memcpy(b->data_, other.data_, other.layout_->size());
+  b->info = other.info;
+  return b;
+}
+
 void SampleBlock::clear() {
   std::memcpy(data_, layout_->blank(), layout_->size());
   info = {};
@@ -354,7 +371,7 @@ SamplePool::SamplePool(SampleLayoutPtr layout, std::size_t count) : layout_(std:
   free_.reserve(count);
   for (std::size_t i = 0; i < count; ++i) {
     auto b = std::make_unique<SampleBlock>();
-    b->layout_ = layout_.get();
+    b->layout_ = layout_;
     b->data_ = memory_ + i * stride_;
     b->pool_ = this;
     b->clear();

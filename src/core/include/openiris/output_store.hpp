@@ -10,6 +10,7 @@
 // This is step 1 of the move from v1's fixed Sample structure: nothing in the engine uses it yet.
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <concepts>
 #include <cstddef>
@@ -106,18 +107,33 @@ struct DeclaredInput {
 struct DeclaredItem {
   std::string id;
   std::string note;
+  bool required = true;  ///< For what's read: false when used only if there.
+};
+
+/// A procedure a plugin offers (PLUGINS-SPEC 8), for the help: what it reads while it runs and the
+/// models it fits.
+struct DeclaredProcedure {
+  std::string id;    ///< "grid"
+  std::string name;  ///< "Fit gaze model"
+  std::string user;  ///< What the subject does.
+  std::vector<DeclaredItem> inputs;
+  std::vector<DeclaredItem> outputs;
 };
 
 /// Everything one plugin declared: its contract (PLUGINS-SPEC 2, 3.10).
 struct PluginDeclaration {
   std::string plugin;     ///< "pupil.centroid"
   bool analysis = false;  ///< Runs after the sample is published; its outputs complete it.
+  std::string name;       ///< Display name: "Pupil (centroid)"
+  std::string user;       ///< For users: what it does and when to use it (PLUGINS-SPEC 11.2).
+  std::string developer;  ///< For developers: how it works, assumptions.
   std::vector<DeclaredOutput> provides;
   std::vector<DeclaredInput> inputs;
-  std::vector<DeclaredItem> uses;           ///< Handed on by the core or the source.
+  std::vector<DeclaredItem> uses;   ///< Read from the core or the source: `image`, `frame/face`, `views`.
+  std::vector<DeclaredItem> gives;  ///< Handed on outside the sample: `views` (a face stage's eye regions).
   std::vector<DeclaredItem> models_read;
-  std::vector<DeclaredItem> models_fitted;
   std::vector<DeclaredItem> events;
+  std::vector<DeclaredProcedure> procedures;
 };
 
 /// What a plugin's declare() is given: settings, as before, and the outputs it provides and reads.
@@ -145,14 +161,21 @@ class Declarations {
     declaration_.inputs.push_back({&T::def(), false, std::move(note)});
     return In<T>(false);
   }
-  void uses(std::string id, std::string note = {}) { declaration_.uses.push_back({std::move(id), std::move(note)}); }
+  /// Display name and the two descriptions (PLUGINS-SPEC 11.2).
+  void describe(std::string name, std::string user, std::string developer) {
+    declaration_.name = std::move(name);
+    declaration_.user = std::move(user);
+    declaration_.developer = std::move(developer);
+  }
+  void uses(std::string id, std::string note = {}, bool required = true) {
+    declaration_.uses.push_back({std::move(id), std::move(note), required});
+  }
+  void gives(std::string id, std::string note = {}) { declaration_.gives.push_back({std::move(id), std::move(note)}); }
   void reads_model(std::string id, std::string note = {}) {
     declaration_.models_read.push_back({std::move(id), std::move(note)});
   }
-  void fits_model(std::string id, std::string note = {}) {
-    declaration_.models_fitted.push_back({std::move(id), std::move(note)});
-  }
   void emits(std::string id, std::string note = {}) { declaration_.events.push_back({std::move(id), std::move(note)}); }
+  void procedure(DeclaredProcedure p) { declaration_.procedures.push_back(std::move(p)); }
 
   [[nodiscard]] const PluginDeclaration& declaration() const { return declaration_; }
   [[nodiscard]] PluginDeclaration take() { return std::move(declaration_); }
@@ -195,6 +218,11 @@ struct FieldColumn {
   int item = -1;  ///< For a list item's field: which item.
 };
 
+/// Frees memory allocated for blocks (aligned to a cache line).
+struct AlignedBytesFree {
+  void operator()(std::byte* p) const;
+};
+
 /// Where each output of a profile lives in a sample (PLUGINS-SPEC 3.10). Built once, when the
 /// profile loads; immutable afterwards, and shared by every block made with it.
 class SampleLayout {
@@ -225,6 +253,13 @@ class SampleLayout {
   [[nodiscard]] const std::vector<std::string>& producers() const { return producers_; }
   [[nodiscard]] int view_count() const { return static_cast<int>(view_eyes_.size()); }
   [[nodiscard]] Eye view_eye(int view) const { return view_eyes_.at(static_cast<std::size_t>(view)); }
+  /// The first view of an eye, or -1 if the eye has none.
+  [[nodiscard]] int view_of(Eye eye) const {
+    for (std::size_t v = 0; v < view_eyes_.size(); ++v) {
+      if (view_eyes_[v] == eye) return static_cast<int>(v);
+    }
+    return -1;
+  }
   /// How many instances an output of this scope has.
   [[nodiscard]] int instances(Scope scope) const;
   /// Every field of every output instance, in layout order: status, held, quality, then the
@@ -246,10 +281,7 @@ class SampleLayout {
   std::vector<std::string> producers_;
   std::vector<Eye> view_eyes_;
   std::size_t size_ = 0;
-  struct AlignedFree {
-    void operator()(std::byte* p) const;
-  };
-  std::unique_ptr<std::byte, AlignedFree> blank_;
+  std::unique_ptr<std::byte, AlignedBytesFree> blank_;
   std::vector<FieldColumn> field_table_;
 };
 
@@ -258,7 +290,7 @@ using SampleLayoutPtr = std::shared_ptr<const SampleLayout>;
 /// What a slot holds, read through an input handle: its value and its header. Empty (false) when
 /// the profile has no plugin that provides the output (a "can use" input).
 template <OutputType T>
-struct Slot {
+struct Output {
   const T* value = nullptr;
   const SlotHeader* header = nullptr;
 
@@ -269,6 +301,20 @@ struct Slot {
   const T& operator*() const { return *value; }
 };
 
+inline constexpr int kMaxViews = 8;
+
+/// What the core knows about a view on a frame (PLUGINS-SPEC 4.1): which camera, which part of
+/// it, and when that camera's frame was taken.
+struct ViewInfo {
+  bool tracked = false;  ///< The view has a camera and a frame this time.
+  int camera = -1;
+  Rect region;      ///< The part of the camera image looked at, full-sensor coordinates.
+  Corners corners;  ///< When the view is a quadrilateral (a face stage's eye region).
+  std::uint64_t frame_number = 0;
+  double hw_timestamp = kNaN;
+  int display_pixels = 0;  ///< Size its image is shown at, when a stage resamples it; 0: as is.
+};
+
 /// What's known about a sample besides its outputs.
 struct SampleInfo {
   std::uint64_t sequence = 0;
@@ -277,26 +323,33 @@ struct SampleInfo {
   double hw_timestamp = kNaN;
   StageTimes times;
   std::uint64_t settings_version = 0;
+  std::array<ViewInfo, kMaxViews> views{};
 };
 
 class SamplePool;
 
-/// One frame's outputs, laid out by a SampleLayout. Owned by a SamplePool.
+/// One frame's outputs, laid out by a SampleLayout. Owned by a SamplePool, or standalone.
 class SampleBlock {
  public:
   SampleInfo info;
 
+  /// A standalone block, outside any pool: empty, or a copy of another (a calibration keeps the
+  /// samples it collected; tests make their own).
+  static std::unique_ptr<SampleBlock> make(SampleLayoutPtr layout);
+  static std::unique_ptr<SampleBlock> copy_of(const SampleBlock& other);
+
   [[nodiscard]] const SampleLayout& layout() const { return *layout_; }
+  [[nodiscard]] const SampleLayoutPtr& layout_ptr() const { return layout_; }
   [[nodiscard]] const std::byte* data() const { return data_; }
 
   /// Reads an input.
   template <OutputType T>
-  [[nodiscard]] Slot<T> get(In<T>, int instance = 0) const {
+  [[nodiscard]] Output<T> get(In<T>, int instance = 0) const {
     return read<T>(instance);
   }
   /// Reads any output (consumers: the interface, the recorder).
   template <OutputType T>
-  [[nodiscard]] Slot<T> read(int instance = 0) const {
+  [[nodiscard]] Output<T> read(int instance = 0) const {
     const SampleLayout::Entry* e = layout_->entry(T::kIndex);
     if (!e || instance < 0 || instance >= e->count) return {};
     const std::byte* p = data_ + e->offset + static_cast<std::size_t>(instance) * e->stride;
@@ -337,8 +390,9 @@ class SampleBlock {
   std::byte* slot(int index, int producer, int instance);
   void hold_slot(int index, int producer, int instance, const SampleBlock& earlier);
 
-  const SampleLayout* layout_ = nullptr;
+  SampleLayoutPtr layout_;
   std::byte* data_ = nullptr;
+  std::unique_ptr<std::byte, AlignedBytesFree> own_;  // standalone blocks: their memory
   std::atomic<int> refs_{0};
   SamplePool* pool_ = nullptr;
 };

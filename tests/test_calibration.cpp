@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "openiris/calibration.hpp"
+#include "openiris/head_angles.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/synthetic.hpp"
@@ -152,30 +153,36 @@ TEST_CASE("the head reference needs a head pose") {
   auto plugin = CalibrationRegistry::instance().create("head.reference");
   REQUIRE(plugin);
   Settings settings;
-  plugin->declare_settings(settings, "calibration.head.reference.");
+  // A stage before it provides the head's orientation, as a face stage would.
+  Declarations head(settings, "test.", "test.head", 0);
+  const auto orientation = head.provide<out::HeadOrientation>();
+  Declarations reference(settings, "calibration.head.reference.", "head.reference", 1);
+  plugin->declare(reference);
+  const auto layout = SampleLayout::build({head.take(), reference.take()}, {Eye::Left, Eye::Right});
+  auto with_head = [&](double yaw, double pitch, double roll) {
+    auto b = SampleBlock::make(layout);
+    b->write(orientation, 0, Status::Good).euler = head_euler_from_ypr(yaw, pitch, roll);
+    return b;
+  };
   ModelStore models;
   std::vector<TaggedSample> samples(20);
-  // No face: fails, says why.
+  // No head pose: fails, says why.
+  for (auto& t : samples) t.sample = SampleBlock::make(layout);
   auto r = plugin->fit("reset", samples, models, *settings.snapshot());
   CHECK_FALSE(r.ok);
   // A head turned 5° right, 2° down: that becomes zero.
-  for (auto& t : samples) {
-    t.sample.head.status = Status::Good;
-    t.sample.head.yaw = 5;
-    t.sample.head.pitch = -2;
-    t.sample.head.roll = 0.5;
-  }
+  for (auto& t : samples) t.sample = with_head(5, -2, 0.5);
   r = plugin->fit("reset", samples, models, *settings.snapshot());
   REQUIRE(r.ok);
   for (auto& m : r.models) models.set(m);
-  Sample s;
-  s.head.status = Status::Good;
-  s.head.yaw = 8;
-  s.head.pitch = -2;
-  s.head.roll = 0.5;
-  plugin->apply(s, models, *settings.snapshot());
-  CHECK_THAT(s.head.rel_yaw, Catch::Matchers::WithinAbs(3.0, 1e-9));
-  CHECK_THAT(s.head.rel_pitch, Catch::Matchers::WithinAbs(0.0, 1e-9));
+  auto s = with_head(8, -2, 0.5);
+  plugin->apply(*s, models, *settings.snapshot());
+  const auto rel = s->read<out::HeadRelative>();
+  REQUIRE(rel.good());
+  double yaw = 0, pitch = 0, roll = 0;
+  ypr_from_head_euler(rel->euler, yaw, pitch, roll);
+  CHECK_THAT(yaw, Catch::Matchers::WithinAbs(3.0, 1e-9));
+  CHECK_THAT(pitch, Catch::Matchers::WithinAbs(0.0, 1e-9));
 }
 
 TEST_CASE("head fixed: the pose set, every frame, so the head reference works without a face") {

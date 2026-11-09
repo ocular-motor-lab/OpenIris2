@@ -17,44 +17,63 @@ using namespace oi;
 
 namespace {
 
-// Samples at 1000 Hz from the synthetic truth (pupil centroids, slight noise).
-std::vector<Sample> synthetic_samples(double seconds, const SyntheticParams& p, double noise_px = 0.05) {
-  std::vector<Sample> out;
-  unsigned seed = 1;
-  auto rnd = [&] {
-    seed = seed * 1103515245u + 12345u;
-    return ((seed >> 8) & 0xffff) / 65535.0 - 0.5;
-  };
-  for (int i = 0; i < static_cast<int>(seconds * 1000); ++i) {
-    Sample s;
-    s.frame_number = static_cast<std::uint64_t>(i);
-    s.hw_timestamp = i / 1000.0;
-    s.times.arrival = s.hw_timestamp;
-    for (Eye e : kEyes) {
-      auto& r = s.eyes[static_cast<std::size_t>(index(e))];
-      const auto t = synthetic_truth(e, s.hw_timestamp, p);
-      r.eye = e;
-      r.tracked = true;
-      r.hw_timestamp = s.hw_timestamp;
-      r.pupil.status = Status::Good;
-      r.pupil.cx = t.centroid_x + noise_px * rnd();
-      r.pupil.cy = t.centroid_y + noise_px * rnd();
-    }
-    out.push_back(s);
+// Samples as the live path makes them (PLUGINS-SPEC 3.10): a pupil stage provides the pupil center
+// of two views (left, right), and the analysis plugins come after it.
+struct Run {
+  Settings settings;
+  std::vector<AnalysisPluginPtr> plugins;
+  Out<out::PupilCenter> center;
+  SampleLayoutPtr layout;
+  std::vector<std::unique_ptr<SampleBlock>> samples;
+
+  explicit Run(const std::vector<std::string>& names) {
+    register_builtin_analysis();
+    for (const auto& n : names) plugins.push_back(AnalysisRegistry::instance().create(n));
+    Declarations pupil(settings, "test.", "test.pupil", 0);
+    center = pupil.provide<out::PupilCenter>();
+    std::vector<PluginDeclaration> declarations{pupil.take()};
+    for (auto& d : declare_analysis(plugins, settings, 1)) declarations.push_back(std::move(d));
+    layout = SampleLayout::build(declarations, {Eye::Left, Eye::Right});
   }
-  return out;
-}
+
+  // Samples at 1000 Hz from the synthetic truth (pupil centroids, slight noise).
+  void synthetic(double seconds, const SyntheticParams& p, double noise_px = 0.05) {
+    unsigned seed = 1;
+    auto rnd = [&] {
+      seed = seed * 1103515245u + 12345u;
+      return ((seed >> 8) & 0xffff) / 65535.0 - 0.5;
+    };
+    for (int i = 0; i < static_cast<int>(seconds * 1000); ++i) {
+      auto s = SampleBlock::make(layout);
+      s->info.frame_number = static_cast<std::uint64_t>(i);
+      s->info.hw_timestamp = i / 1000.0;
+      s->info.times.arrival = s->info.hw_timestamp;
+      for (Eye e : kEyes) {
+        const int v = layout->view_of(e);
+        auto& view = s->info.views[static_cast<std::size_t>(v)];
+        view.tracked = true;
+        view.hw_timestamp = s->info.hw_timestamp;
+        const auto t = synthetic_truth(e, s->info.hw_timestamp, p);
+        s->set(center, v, {.center = {t.centroid_x + noise_px * rnd(), t.centroid_y + noise_px * rnd()}}, Status::Good);
+      }
+      samples.push_back(std::move(s));
+    }
+  }
+
+  std::vector<AnalysisEvent> analyze() {
+    std::vector<const SampleBlock*> in;
+    for (const auto& s : samples) in.push_back(s.get());
+    return run_analysis(in, plugins, settings);
+  }
+};
 
 }  // namespace
 
 TEST_CASE("saccade detection finds the synthetic saccades, on time, without false alarms") {
-  register_builtin_analysis();
   SyntheticParams p;
-  const auto samples = synthetic_samples(12.0, p);
-  std::vector<AnalysisPluginPtr> plugins;
-  plugins.push_back(AnalysisRegistry::instance().create("saccades.velocity"));
-  Settings settings;
-  const auto events = run_analysis(samples, plugins, settings);
+  Run run({"saccades.velocity"});
+  run.synthetic(12.0, p);
+  const auto events = run.analyze();
 
   // Truth: a saccade starts every 0.6 s; it's big enough to detect if the left pupil moves more
   // than 6 px between just before and just after it.
@@ -87,21 +106,18 @@ TEST_CASE("saccade detection finds the synthetic saccades, on time, without fals
 }
 
 TEST_CASE("blink detection reports blinks longer than the minimum, with their duration") {
-  register_builtin_analysis();
   SyntheticParams p;
   p.motion = 0;
-  auto samples = synthetic_samples(2.0, p);
+  Run run({"blinks.status"});
+  run.synthetic(2.0, p);
   // A 100 ms blink at 0.5 s, and a 5 ms dropout (noise) at 1.2 s.
-  for (auto& s : samples) {
-    const double t = s.hw_timestamp;
+  for (auto& s : run.samples) {
+    const double t = s->info.hw_timestamp;
     if ((t >= 0.5 && t < 0.6) || (t >= 1.2 && t < 1.205)) {
-      for (auto& r : s.eyes) r.pupil.status = Status::NoPupil;
+      for (Eye e : kEyes) s->write(run.center, run.layout->view_of(e), Status::NoPupil);
     }
   }
-  std::vector<AnalysisPluginPtr> plugins;
-  plugins.push_back(AnalysisRegistry::instance().create("blinks.status"));
-  Settings settings;
-  const auto events = run_analysis(samples, plugins, settings);
+  const auto events = run.analyze();
   int starts = 0, ends = 0;
   for (const auto& e : events) {
     if (e.type == "blink_start") ++starts;
@@ -138,7 +154,8 @@ std::atomic<bool> slow_plugin_on{true};
 class SlowPlugin : public AnalysisPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "test.slow"; }
-  void process(const Sample&, const SettingsSnapshot&, std::vector<AnalysisEvent>&) override {
+  void declare(Declarations& d) override { d.describe("Slow (tests)", "Sleeps.", "Sleeps 20 ms per sample."); }
+  void process(const SampleBlock&, const SettingsSnapshot&, std::vector<AnalysisEvent>&) override {
     if (slow_plugin_on) std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
 };

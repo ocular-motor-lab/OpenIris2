@@ -12,7 +12,6 @@
 #include <numbers>
 #include <vector>
 
-#include "openiris/plugin_catalog.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
 
@@ -32,7 +31,11 @@ class GlintBlobStage : public Stage {
   [[nodiscard]] Slot slot() const override { return Slot::Glints; }
   [[nodiscard]] std::string name() const override { return "glints.blob"; }
 
-  void declare_settings(Settings& s, const std::string&) override {
+  void declare(Declarations& d) override {
+    d.describe("Glints (bright spots)", "Finds the bright reflections of the lights on the eye, near the pupil.",
+               "Bright connected regions within a search radius of the approximate pupil, filtered by area, with "
+               "sub-pixel centers; keeps the ones closest to the pupil.");
+    Settings& s = d.settings();
     ParamDesc t;
     t.path = "pipeline.glints.threshold";
     t.type = ParamType::Double;
@@ -52,9 +55,15 @@ class GlintBlobStage : public Stage {
                                           "How many glints to keep (the closest to the pupil).")};
     search_ = Param<double>{s.declare_double("pipeline.glints.search_radius", 1.5, 0.5, 10, "pupil radii",
                                              "Search within this many pupil radii of the pupil.")};
+    d.uses("image", "The eye's image.");
+    approx_ = d.can_use<out::PupilApproxCenter>("Limits the search to around the pupil; the whole image otherwise.");
+    approx_size_ = d.can_use<out::PupilApproxSize>("How far around the pupil to search.");
+    glints_ = d.provide<out::GlintsPoints>("Position and size of each glint.");
   }
 
-  void process(const EyeImage& image, const SettingsSnapshot& s, EyeResult& r) override {
+  void process(ViewContext& v) override {
+    const EyeImage& image = v.image;
+    const SettingsSnapshot& s = v.settings;
     GlintsMeasure out;
     const double threshold = s.get(threshold_[index(image.eye)]);
     const double min_area = s.get(min_area_);
@@ -66,10 +75,12 @@ class GlintBlobStage : public Stage {
     Rect w = region;
     double cx = region.x + region.width / 2.0;
     double cy = region.y + region.height / 2.0;
-    if (r.pupil_approx.good()) {
-      cx = r.pupil_approx.cx;
-      cy = r.pupil_approx.cy;
-      const double radius = std::max(5.0, r.pupil_approx.diameter / 2.0) * s.get(search_);
+    if (const auto a = v.get(approx_); a.good()) {
+      cx = a->center.x;
+      cy = a->center.y;
+      const auto size = v.get(approx_size_);
+      const double diameter = size ? size->diameter : kNaN;
+      const double radius = std::max(5.0, diameter / 2.0) * s.get(search_);
       const int x0 = std::max(region.x, static_cast<int>(cx - radius));
       const int y0 = std::max(region.y, static_cast<int>(cy - radius));
       const int x1 = std::min(region.x + region.width, static_cast<int>(cx + radius) + 1);
@@ -78,7 +89,7 @@ class GlintBlobStage : public Stage {
     }
     if (w.empty() || max_count == 0) {
       out.status = Status::Good;
-      r.glints = out;
+      write(v, out);
       return;
     }
 
@@ -133,11 +144,11 @@ class GlintBlobStage : public Stage {
         double sw = 0, sx = 0, sy = 0;
         for (int yy = by0; yy <= by1; ++yy) {
           for (int xx = bx0; xx <= bx1; ++xx) {
-            const double v = image.at(w.x + xx, w.y + yy) - floor_level;
-            if (v <= 0) continue;
-            sw += v;
-            sx += v * (w.x + xx);
-            sy += v * (w.y + yy);
+            const double above = image.at(w.x + xx, w.y + yy) - floor_level;
+            if (above <= 0) continue;
+            sw += above;
+            sx += above * (w.x + xx);
+            sy += above * (w.y + yy);
           }
         }
         if (sw <= 0) continue;
@@ -158,10 +169,26 @@ class GlintBlobStage : public Stage {
       g.size = blobs[static_cast<std::size_t>(k)].size;
     }
     out.status = Status::Good;
-    r.glints = out;
+    write(v, out);
   }
 
  private:
+  void write(ViewContext& v, const GlintsMeasure& m) {
+    auto& g = v.write(glints_, m.status);
+    g.glints.count = std::min(m.count, static_cast<int>(g.glints.items.size()));
+    for (int k = 0; k < g.glints.count; ++k) {
+      const Glint& from = m.items[static_cast<std::size_t>(k)];
+      auto& to = g.glints.items[static_cast<std::size_t>(k)];
+      to.position = {from.x, from.y};
+      to.size = from.size;
+      to.source = from.source;
+      to.purkinje = from.purkinje > 0 ? from.purkinje - 1 : kNoLabel;  // P1-P4 are values 0-3
+    }
+  }
+
+  In<out::PupilApproxCenter> approx_;
+  In<out::PupilApproxSize> approx_size_;
+  Out<out::GlintsPoints> glints_;
   EyeParam<double> threshold_;
   Param<double> min_area_;
   Param<double> max_area_;
@@ -175,15 +202,6 @@ class GlintBlobStage : public Stage {
 }  // namespace
 
 void register_glint_stages() {
-  PluginContracts::instance().add(
-      "glints.blob",
-      {"Glints (bright spots)",
-       "Finds the bright reflections of the lights on the eye, near the pupil.",
-       "Bright connected regions within a search radius of the approximate pupil, filtered by area, with "
-       "sub-pixel centers; keeps the ones closest to the pupil.",
-       {{"image", true, "The eye's image."},
-        {"oi/pupil_approx/center", false, "Limits the search to around the pupil; the whole image otherwise."}},
-       {{"oi/glints/points", "Position and size of each glint."}}});
   StageRegistry::instance().add({"glints.blob", Slot::Glints, "Bright blobs near the pupil, sub-pixel centers.",
                                  [] { return std::make_unique<GlintBlobStage>(); }});
 }

@@ -22,6 +22,7 @@ add_custom_command(
 add_library(openiris_core STATIC
   ${OI_GENERATED_DIR}/outputs.cpp
   src/output_store.cpp
+  src/v1_bridge.cpp
   src/analysis.cpp
   src/calibration.cpp
   src/commands.cpp

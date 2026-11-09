@@ -13,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/output_store.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
 
@@ -31,11 +32,13 @@ class AnalysisPlugin {
   [[nodiscard]] virtual std::string name() const = 0;
   /// True if it only needs past samples (can run live).
   [[nodiscard]] virtual bool causal() const { return true; }
-  virtual void declare_settings(Settings& settings, const std::string& prefix) {}
+  /// Describes the plugin, declares its settings (under d.prefix()), what it reads, and its events.
+  virtual void declare(Declarations& d) = 0;
   /// Forget everything (a new run, or after a seek).
   virtual void reset() {}
-  /// Called for every sample, in order. Appends any events detected.
-  virtual void process(const Sample& s, const SettingsSnapshot& settings, std::vector<AnalysisEvent>& out) = 0;
+  /// Called for every sample, in order, read through the plugin's handles. Appends any events
+  /// detected.
+  virtual void process(const SampleBlock& s, const SettingsSnapshot& settings, std::vector<AnalysisEvent>& out) = 0;
 };
 
 using AnalysisPluginPtr = std::unique_ptr<AnalysisPlugin>;
@@ -60,8 +63,14 @@ class AnalysisRegistry {
 /// Registers the built-in analysis plugins: "saccades.velocity" and "blinks.status".
 void register_builtin_analysis();
 
-/// Runs plugins over recorded samples (offline): returns every event, in order.
-std::vector<AnalysisEvent> run_analysis(const std::vector<Sample>& samples, std::vector<AnalysisPluginPtr>& plugins,
-                                        Settings& settings);
+/// Declares analysis plugins, in order, as producers `first_producer`, `first_producer + 1`… (they
+/// run after every plugin of the live path). Returns their declarations, for the layout.
+std::vector<PluginDeclaration> declare_analysis(std::vector<AnalysisPluginPtr>& plugins, Settings& settings,
+                                                int first_producer);
+
+/// Runs plugins over samples (offline): returns every event, in order. The plugins must have
+/// been declared (declare_analysis) for the samples' layout.
+std::vector<AnalysisEvent> run_analysis(const std::vector<const SampleBlock*>& samples,
+                                        std::vector<AnalysisPluginPtr>& plugins, Settings& settings);
 
 }  // namespace oi

@@ -2,9 +2,11 @@
 //
 //   1 pupil (approx) → 2 eyelids/mask → 3 glints → 4 pupil (refined) → 5 iris → 6 torsion → 7 extras
 //
-// Dependencies follow from position. Stages are registered by name and created from profiles.
-// One Pipeline per eye: a stage instance may keep state across frames, because on the live path
-// each eye's frames go through in order.
+// Stages are registered by name and created from profiles. Each declares what it reads and
+// provides (declare(), PLUGINS-SPEC 3.10) and works through handles on the frame's sample; the
+// layout's load check makes sure what a stage reads comes before it. One Pipeline per view: a
+// stage instance may keep state across frames, because on the live path each view's frames go
+// through in order.
 #pragma once
 
 #include <array>
@@ -14,6 +16,7 @@
 #include <vector>
 
 #include "openiris/measures.hpp"
+#include "openiris/output_store.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
 
@@ -39,14 +42,41 @@ struct EyeImage {
   }
 };
 
+/// What a stage gets for one view on one frame: the view's pixels, the settings, and the frame's
+/// sample, read and written through the stage's handles.
+struct ViewContext {
+  const EyeImage& image;
+  int view;  ///< The instance of per-view outputs (PLUGINS-SPEC 3.10).
+  const SettingsSnapshot& settings;
+  SampleBlock& sample;
+  ViewInfo& info;  ///< The core's record of the view (a stage may say what size it shows it at).
+
+  [[nodiscard]] Eye eye() const { return image.eye; }
+  template <OutputType T>
+  [[nodiscard]] Output<T> get(In<T> in) const {
+    return sample.get(in, view);
+  }
+  template <OutputType T>
+  T& write(Out<T> out, Status status, double quality = kNaN) {
+    return sample.write(out, view, status, quality);
+  }
+  template <OutputType T>
+  void set(Out<T> out, const T& value, Status status, double quality = kNaN) {
+    sample.set(out, view, value, status, quality);
+  }
+};
+
 class Stage {
  public:
   virtual ~Stage() = default;
   [[nodiscard]] virtual Slot slot() const = 0;
   [[nodiscard]] virtual std::string name() const = 0;
-  /// Declares settings under `prefix` (e.g. "pipeline.pupil.") and resolves handles to them.
-  virtual void declare_settings(Settings& settings, const std::string& prefix) {}
-  virtual void process(const EyeImage& image, const SettingsSnapshot& settings, EyeResult& result) = 0;
+  /// Describes the stage, declares its settings (under d.prefix(), e.g. "pipeline.pupil.") and
+  /// what it provides and reads, keeping the handles.
+  virtual void declare(Declarations& d) = 0;
+  /// Forget what earlier frames showed (tracking starts).
+  virtual void reset() {}
+  virtual void process(ViewContext& v) = 0;
 };
 
 using StagePtr = std::unique_ptr<Stage>;
@@ -84,8 +114,10 @@ class Pipeline {
   void clear(Slot slot);
   [[nodiscard]] const Stage* stage(Slot slot) const { return slots_[static_cast<std::size_t>(slot)].get(); }
 
-  void declare_settings(Settings& settings);
-  void process(const EyeImage& image, const SettingsSnapshot& settings, EyeResult& result);
+  /// The stages in the order they run: the slots, then the extras.
+  [[nodiscard]] std::vector<Stage*> stages() const;
+  void reset();
+  void process(ViewContext& v);
 
  private:
   Eye eye_;
@@ -103,13 +135,13 @@ class FrameSetStage {
  public:
   virtual ~FrameSetStage() = default;
   [[nodiscard]] virtual std::string name() const = 0;
-  /// Declares settings under `prefix` ("pipeline.<name>.").
-  virtual void declare_settings(Settings& settings, const std::string& prefix) {}
+  /// As Stage::declare; settings under d.prefix() ("pipeline.<name>.").
+  virtual void declare(Declarations& d) = 0;
   /// Called when tracking starts: forget what earlier frames showed.
   virtual void reset() {}
-  /// May move the eyes (set.eyes: which camera and region each eye pipeline looks at), and fill
-  /// the sample: head and face, and eye measures that the eye pipelines then add to.
-  virtual void process(FrameSet& set, const SettingsSnapshot& settings, Sample& sample) = 0;
+  /// May move the eyes (set.eyes: which camera and region each view looks at: the `views` it
+  /// gives), and writes its outputs into the sample (head, face…).
+  virtual void process(FrameSet& set, const SettingsSnapshot& settings, SampleBlock& sample) = 0;
 };
 
 using FrameSetStagePtr = std::unique_ptr<FrameSetStage>;

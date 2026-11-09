@@ -1,7 +1,6 @@
 // The webcam stages (openiris/face.hpp): face.mediapipe (frame set: face, head pose, each eye's
 // region as four corners) and iris.mediapipe (per eye: iris and eyelids in that region). Only in
 // builds with OpenCV's dnn and calib3d modules.
-#include "openiris/plugin_catalog.hpp"
 #include "openiris/face.hpp"
 
 #include <algorithm>
@@ -13,6 +12,7 @@
 #include <stdexcept>
 
 #include "openiris/clock.hpp"
+#include "openiris/head_angles.hpp"
 #include "openiris/pipeline.hpp"
 
 #if defined(OPENIRIS_HAVE_OPENCV_DNN)
@@ -559,7 +559,17 @@ class FaceMediaPipeStage : public FrameSetStage {
  public:
   [[nodiscard]] std::string name() const override { return "face.mediapipe"; }
 
-  void declare_settings(Settings& s, const std::string& prefix) override {
+  void declare(Declarations& d) override {
+    d.describe("Face (MediaPipe)",
+               "Finds the face in a camera that sees it, such as a webcam: how the head is turned, and where each eye "
+               "is. Use it with an eye stage, such as Iris and eyelids (MediaPipe), that measures inside each eye's "
+               "region.",
+               "MediaPipe's face detection and face landmark networks, run with OpenCV DNN. The detector runs only when "
+               "the face is lost; otherwise the mesh looks where the face was in the previous frame. Head pose from six "
+               "landmarks and the camera's field of view. Each eye's region is four corners (PLUGINS-SPEC 4.1): a "
+               "square level with the eye's corners, 2.3 eye widths wide, smoothed with a One Euro filter.");
+    Settings& s = d.settings();
+    const std::string& prefix = d.prefix();
     min_score_ = Param<double>{s.declare_double(prefix + "min_score", 0.5, 0.05, 0.99, "",
                                                 "How sure the networks must be that they see a face.")};
     fov_ = Param<double>{s.declare_double(prefix + "field_of_view", 65, 10, 170, "deg",
@@ -568,13 +578,19 @@ class FaceMediaPipeStage : public FrameSetStage {
     smooth_ = Param<bool>{s.declare_bool(prefix + "smoothing", true,
                                          "Smooth where the eye regions are, so the eye images stay still. Doesn't "
                                          "smooth the measures.")};
+    d.uses("frame/face", "The whole frame of the camera that sees the face.");
+    d.gives("views", "Each eye's region, as four corners in the camera image.");
+    d.gives("image", "Each eye's image, cut out of the frame along its region (by the core).");
+    orientation_ = d.provide<out::HeadOrientation>("Yaw, pitch, roll, and the same as a quaternion.");
+    position_ = d.provide<out::HeadPosition>("From the face's size and the field of view.");
+    face_ = d.provide<out::FaceDetection>("Detection score, outline, and where the face was searched.");
   }
 
   void reset() override {
     if (engine_) engine_->reset();
   }
 
-  void process(FrameSet& set, const SettingsSnapshot& settings, Sample& sample) override {
+  void process(FrameSet& set, const SettingsSnapshot& settings, SampleBlock& sample) override {
     const double t0 = now();
     // The camera that sees the face: the one the eyes are mapped to.
     const int cam = set.eyes[0].camera >= 0 ? set.eyes[0].camera : set.eyes[1].camera;
@@ -590,35 +606,31 @@ class FaceMediaPipeStage : public FrameSetStage {
 
     // Results in full-sensor coordinates: the frame's ROI offset.
     const double ox = f.info().roi.x, oy = f.info().roi.y;
-    auto& face = sample.face;
+    auto& face = sample.write(face_, 0, found.found ? Status::Good : Status::NoFace, found.score);
     face.camera = cam;
     face.score = found.score;
     if (const auto& r = engine_->last_region()) {
-      face.region_cx = r->cx + ox;
-      face.region_cy = r->cy + oy;
-      face.region_size = r->size;
-      face.region_angle = r->angle;
+      face.search_center = {r->cx + ox, r->cy + oy};
+      face.search_size = r->size;
+      face.search_angle = r->angle;
     }
     if (!found.found) {
-      // No eye regions this frame: the eye stages find nothing and these statuses stay.
-      face.status = Status::NoFace;
-      sample.head.status = Status::NoFace;
-      for (auto& e : sample.eyes) {
-        e.pupil.status = Status::NoFace;
-        e.iris.status = Status::NoFace;
-        e.eyelids.status = Status::NoFace;
-      }
-      face.process_ms = ms_since(t0);
+      // No eye regions this frame: the eye stages see no face (oi/face/detection says so).
+      sample.write(orientation_, 0, Status::NoFace);
+      sample.write(position_, 0, Status::NoFace);
+      face.process_time = ms_since(t0);
       return;
     }
-    face.status = Status::Good;
-    face.count = static_cast<int>(kFaceOval.size());
-    for (std::size_t i = 0; i < kFaceOval.size(); ++i) {
+    face.outline.count = static_cast<int>(std::min(kFaceOval.size(), face.outline.points.size()));
+    for (std::size_t i = 0; i < static_cast<std::size_t>(face.outline.count); ++i) {
       const Point2 q = found.mesh[static_cast<std::size_t>(kFaceOval[i])];
-      face.outline[2 * i] = static_cast<float>(q.x + ox);
-      face.outline[2 * i + 1] = static_cast<float>(q.y + oy);
+      face.outline.points[i] = {q.x + ox, q.y + oy};
     }
-    sample.head = found.head;
+    const HeadMeasure& h = found.head;
+    auto& o = sample.write(orientation_, 0, h.status);
+    o.euler = head_euler_from_ypr(h.yaw, h.pitch, h.roll);
+    o.quaternion = quaternion_from_euler_zyx(o.euler);
+    sample.write(position_, 0, h.status).position = head_position_from_camera(h.x, h.y, h.z);
 
     // Each eye's region: four corners, level with the eye's corners, 2.3 eye widths wide.
     for (std::size_t e = 0; e < 2; ++e) {
@@ -632,13 +644,16 @@ class FaceMediaPipeStage : public FrameSetStage {
       }
       reg.region = reg.corners.bounding_box();
     }
-    face.process_ms = ms_since(t0);
+    face.process_time = ms_since(t0);
   }
 
  private:
   std::unique_ptr<FaceEngine> engine_;
   Param<double> min_score_, fov_;
   Param<bool> smooth_;
+  Out<out::HeadOrientation> orientation_;
+  Out<out::HeadPosition> position_;
+  Out<out::FaceDetection> face_;
 };
 
 /// The eye step (per eye): iris and eyelids in the eye's region. Needs a region given as corners
@@ -648,84 +663,132 @@ class IrisMediaPipeStage : public Stage {
   [[nodiscard]] Slot slot() const override { return Slot::Iris; }
   [[nodiscard]] std::string name() const override { return "iris.mediapipe"; }
 
-  void declare_settings(Settings& s, const std::string& prefix) override {
+  void declare(Declarations& d) override {
+    d.describe("Iris and eyelids (MediaPipe)",
+               "Finds the iris and the eyelids in each eye's region, and whether the eye is closed (a blink). In "
+               "visible light the pupil is rarely visible, so the iris can stand in for it. Needs eye regions from a "
+               "face stage.",
+               "MediaPipe's iris landmark network, run with OpenCV DNN on the eye's region resampled to 64 x 64 "
+               "(mirrored for the right eye, as the network was trained on left eyes). Iris radius from its four edge "
+               "points; eyelid outline from the first 16 contour points; the lids at the iris center's column from "
+               "the outline. With iris_as_pupil, also provides the pupil's center and size: the iris's.");
+    Settings& s = d.settings();
+    const std::string& prefix = d.prefix();
     blink_ = Param<double>{s.declare_double(prefix + "blink_ratio", 0.15, 0, 1, "",
                                             "Below this eye opening (as a fraction of the eye's width), the eye is "
                                             "taken as closed: a blink.")};
     eye_pixels_ = Param<int>{s.declare_int(prefix + "eye_image_size", 128, 32, 512, "px",
                                            "Size of the eye images shown. Only for display: the iris network always "
                                            "works on 64 x 64.")};
+    // It decides which outputs the stage provides, so it can't change while tracking.
     pupil_ = Param<bool>{s.declare_bool(prefix + "iris_as_pupil", true,
                                         "Use the iris center and size as the pupil's, for cameras where the pupil "
-                                        "isn't visible (visible light).")};
+                                        "isn't visible (visible light).",
+                                        false)};
+    d.uses("views", "The eye's region as four corners, from a face stage.");
+    face_ = d.can_use<out::FaceDetection>("Whether a face was found: without one, this stage's outputs say so.");
+    center_ = d.provide<out::IrisCenter>("Iris center.");
+    ellipse_ = d.provide<out::IrisEllipse>("A circle: the iris radius from its four edge points.");
+    outline_ = d.provide<out::EyelidsOutline>("The eye opening's outline, width and height.");
+    opening_ = d.provide<out::EyelidsOpening>("The lids at the iris center's column.");
+    as_pupil_ = d.settings().snapshot()->get(pupil_);
+    if (as_pupil_) {
+      pupil_center_ = d.provide<out::PupilCenter>("The iris center (iris_as_pupil).");
+      pupil_size_ = d.provide<out::PupilSize>("From the iris radius (iris_as_pupil).");
+    }
   }
 
-  void process(const EyeImage& image, const SettingsSnapshot& settings, EyeResult& r) override {
-    if (!image.corners.set || !image.frame) return;
+  void process(ViewContext& v) override {
+    const EyeImage& image = v.image;
+    if (!image.corners.set || !image.frame) {
+      // No eye region this frame: say why, when a face stage looked and found no face.
+      const auto face = v.sample.get(face_, 0);
+      if (face && face.status() == Status::NoFace) write_status(v, Status::NoFace);
+      return;
+    }
     if (!engine_) engine_ = std::make_unique<IrisEngine>(models_or_throw());
     const Frame& f = *image.frame;
     const cv::Mat m(f.height(), f.width(), CV_8U, const_cast<std::uint8_t*>(f.data()), static_cast<std::size_t>(f.stride()));
     const double ox = f.info().roi.x, oy = f.info().roi.y;
     Quad q;
     for (int i = 0; i < 4; ++i) q[static_cast<std::size_t>(i)] = {image.corners.x(i) - ox, image.corners.y(i) - oy};
-    engine_->find(m, q, image.eye == Eye::Right, settings.get(blink_), r.iris, r.eyelids);
-    r.iris.cx += ox;
-    r.iris.cy += oy;
-    for (int i = 0; i < r.eyelids.count; ++i) {
-      r.eyelids.outline[static_cast<std::size_t>(2 * i)] += static_cast<float>(ox);
-      r.eyelids.outline[static_cast<std::size_t>(2 * i + 1)] += static_cast<float>(oy);
+    IrisMeasure iris;
+    EyelidsMeasure lids;
+    engine_->find(m, q, image.eye == Eye::Right, v.settings.get(blink_), iris, lids);
+    iris.cx += ox;
+    iris.cy += oy;
+    for (int i = 0; i < lids.count; ++i) {
+      lids.outline[static_cast<std::size_t>(2 * i)] += static_cast<float>(ox);
+      lids.outline[static_cast<std::size_t>(2 * i + 1)] += static_cast<float>(oy);
     }
-    r.view.pixels = settings.get(eye_pixels_);
-    if (settings.get(pupil_)) {
+    v.info.display_pixels = v.settings.get(eye_pixels_);
+
+    v.set(center_, {.center = {iris.cx, iris.cy}}, iris.status);
+    v.set(ellipse_, {.ellipse = {.center = {iris.cx, iris.cy}, .major = 2 * iris.radius, .minor = 2 * iris.radius, .angle = 0}},
+          iris.status);
+    auto& o = v.write(outline_, lids.status);
+    o.outline.count = std::min(lids.count, static_cast<int>(o.outline.points.size()));
+    for (int i = 0; i < o.outline.count; ++i) {
+      o.outline.points[static_cast<std::size_t>(i)] = {lids.outline[static_cast<std::size_t>(2 * i)],
+                                                       lids.outline[static_cast<std::size_t>(2 * i + 1)]};
+    }
+    o.width = lids.width;
+    o.height = lids.opening;
+    auto& lid = v.write(opening_, lids.status);
+    lid.upper = lid_at(lids, iris.cx, true);
+    lid.lower = lid_at(lids, iris.cx, false);
+    lid.opening = lid.lower - lid.upper;
+    if (as_pupil_) {
       // The iris stands in for the pupil, which visible light rarely shows.
-      auto& p = r.pupil;
-      p.status = r.iris.status;
-      p.cx = r.iris.cx;
-      p.cy = r.iris.cy;
-      p.diameter = 2 * r.iris.radius;
-      p.area = kPi * r.iris.radius * r.iris.radius;
+      v.set(pupil_center_, {.center = {iris.cx, iris.cy}}, iris.status);
+      v.set(pupil_size_, {.area = kPi * iris.radius * iris.radius, .diameter = 2 * iris.radius}, iris.status);
     }
   }
 
  private:
+  /// Every output, with a status and no values.
+  void write_status(ViewContext& v, Status status) {
+    v.write(center_, status);
+    v.write(ellipse_, status);
+    v.write(outline_, status);
+    v.write(opening_, status);
+    if (as_pupil_) {
+      v.write(pupil_center_, status);
+      v.write(pupil_size_, status);
+    }
+  }
+
+  /// The y of a lid at column x, from the outline (0 to 8 along the lower lid, then back along the
+  /// upper lid); NaN if the column isn't within the eye.
+  static double lid_at(const EyelidsMeasure& l, double x, bool upper) {
+    if (l.count != kMaxEyelidPoints || std::isnan(x)) return kNaN;
+    auto px = [&](int i) { return static_cast<double>(l.outline[static_cast<std::size_t>(2 * (i % l.count))]); };
+    auto py = [&](int i) { return static_cast<double>(l.outline[static_cast<std::size_t>(2 * (i % l.count) + 1)]); };
+    const int first = upper ? 8 : 0;
+    for (int i = first; i < first + 8; ++i) {
+      const double x0 = px(i), x1 = px(i + 1);
+      if ((x - x0) * (x - x1) <= 0 && x0 != x1) return py(i) + (py(i + 1) - py(i)) * (x - x0) / (x1 - x0);
+    }
+    return kNaN;
+  }
+
   std::unique_ptr<IrisEngine> engine_;
   Param<double> blink_;
   Param<int> eye_pixels_;
   Param<bool> pupil_;
+  bool as_pupil_ = true;
+  In<out::FaceDetection> face_;
+  Out<out::IrisCenter> center_;
+  Out<out::IrisEllipse> ellipse_;
+  Out<out::EyelidsOutline> outline_;
+  Out<out::EyelidsOpening> opening_;
+  Out<out::PupilCenter> pupil_center_;
+  Out<out::PupilSize> pupil_size_;
 };
 
 }  // namespace
 
 void register_face_stages() {
-  PluginContracts::instance().add(
-      "face.mediapipe",
-      {"Face (MediaPipe)",
-       "Finds the face in a camera that sees it, such as a webcam: how the head is turned, and where each eye is. "
-       "Use it with an eye stage, such as Iris and eyelids (MediaPipe), that measures inside each eye's region.",
-       "MediaPipe's face detection and face landmark networks, run with OpenCV DNN. The detector runs only when the "
-       "face is lost; otherwise the mesh looks where the face was in the previous frame. Head pose from six landmarks "
-       "and the camera's field of view. Each eye's region is four corners (PLUGINS-SPEC 4.1): a square level with "
-       "the eye's corners, 2.3 eye widths wide, smoothed with a One Euro filter.",
-       {{"frame/face", true, "The whole frame of the camera that sees the face."}},
-       {{"views", "Each eye's region, as four corners in the camera image."},
-        {"image", "Each eye's image, cut out of the frame along its region (by the core)."},
-        {"oi/head/orientation", "Yaw, pitch, roll."},
-        {"oi/head/position", "From the face's size and the field of view."},
-        {"face", "Detection score and outline."}}});
-  PluginContracts::instance().add(
-      "iris.mediapipe",
-      {"Iris and eyelids (MediaPipe)",
-       "Finds the iris and the eyelids in each eye's region, and whether the eye is closed (a blink). In visible "
-       "light the pupil is rarely visible, so the iris can stand in for it. Needs eye regions from a face stage.",
-       "MediaPipe's iris landmark network, run with OpenCV DNN on the eye's region resampled to 64 x 64 (mirrored for "
-       "the right eye, as the network was trained on left eyes). Iris radius from its four edge points; eyelid outline "
-       "from the first 16 contour points. Optionally writes the iris center into the pupil's measures (differs from "
-       "PLUGINS-SPEC 3.5).",
-       {{"views", true, "The eye's region as four corners, from a face stage."}},
-       {{"oi/iris/center", "With the iris radius."},
-        {"oi/eyelids/opening", "Eyelid outline and blink status."},
-        {"oi/pupil/center", "Copied from the iris, when iris_as_pupil is on."},
-        {"oi/pupil/size", "From the iris radius, when iris_as_pupil is on."}}});
   FrameSetStageRegistry::instance().add({"face.mediapipe",
                                          "Face, head pose and each eye's region, from a camera that sees the face "
                                          "(MediaPipe's networks).",

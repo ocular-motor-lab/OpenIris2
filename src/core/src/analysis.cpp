@@ -1,4 +1,3 @@
-#include "openiris/plugin_catalog.hpp"
 #include "openiris/analysis.hpp"
 
 #include <array>
@@ -31,6 +30,12 @@ AnalysisPluginPtr AnalysisRegistry::create(const std::string& name) const {
 
 namespace {
 
+/// What the core knows about an eye's view in a sample, or nullptr if the eye has no view.
+const ViewInfo* view_of(const SampleBlock& s, int eye, int& view) {
+  view = s.layout().view_of(static_cast<Eye>(eye));
+  return view < 0 ? nullptr : &s.info.views[static_cast<std::size_t>(view)];
+}
+
 // Velocity-threshold saccade detection, per eye, causal.
 //
 // Speed is measured over a short window (about 3 ms) to tame noise while keeping latency low. A
@@ -40,36 +45,48 @@ namespace {
 class SaccadeDetector : public AnalysisPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "saccades.velocity"; }
-  void declare_settings(Settings& s, const std::string&) override {
+  void declare(Declarations& d) override {
+    d.describe("Saccades (velocity)",
+               "Detects saccades from how fast the eye moves, live, so a stimulus program can react to them.",
+               "Causal velocity threshold on the pupil center; the onset is walked back to where speed rose above the "
+               "recent baseline. In pixels until calibration exists.");
+    Settings& s = d.settings();
     threshold_ = Param<double>{s.declare_double("analysis.saccades.threshold", 300, 10, 100000, "px/s",
                                                 "Speed above which the eye is in a saccade (pixels until calibration).")};
     min_duration_ = Param<double>{s.declare_double("analysis.saccades.min_duration", 0.006, 0, 0.1, "s",
                                                    "Shorter movements above the threshold are discarded as noise.")};
     window_ = Param<double>{s.declare_double("analysis.saccades.window", 0.003, 0.0005, 0.05, "s",
                                              "Time over which speed is measured.")};
+    center_ = d.require<out::PupilCenter>("Per eye.");
+    d.uses("samples", "Hardware timestamps.");
+    d.emits("event/saccade_start", "Live.");
+    d.emits("event/saccade_end", "With amplitude and peak speed.");
   }
   void reset() override { eyes_ = {}; }
 
-  void process(const Sample& s, const SettingsSnapshot& set, std::vector<AnalysisEvent>& out) override {
+  void process(const SampleBlock& s, const SettingsSnapshot& set, std::vector<AnalysisEvent>& out) override {
     for (int e = 0; e < kEyeCount; ++e) {
-      const EyeResult& r = s.eyes[static_cast<std::size_t>(e)];
+      int view = -1;
+      const ViewInfo* vi = view_of(s, e, view);
+      const auto c = vi ? s.get(center_, view) : Output<out::PupilCenter>{};
       EyeState& st = eyes_[static_cast<std::size_t>(e)];
-      if (!r.tracked || !r.pupil.good() || std::isnan(r.hw_timestamp)) {
+      if (!vi || !vi->tracked || !c.good() || std::isnan(vi->hw_timestamp)) {
         st.history.clear();
         st.speeds.clear();
         st.in_saccade = false;
         continue;
       }
-      const double t = r.hw_timestamp;  // camera clock: exact intervals
-      st.history.push_back({t, r.pupil.cx, r.pupil.cy});
+      const double t = vi->hw_timestamp;  // camera clock: exact intervals
+      const double cx = c->center.x, cy = c->center.y;
+      st.history.push_back({t, cx, cy});
       const double window = set.get(window_);
       while (st.history.size() > 2 && st.history.front().t < t - window - 1e-9) st.history.pop_front();
       if (st.history.size() < 2) continue;
       const auto& a = st.history.front();
       const double dt = t - a.t;
       if (dt <= 0) continue;
-      const double speed = std::hypot(r.pupil.cx - a.x, r.pupil.cy - a.y) / dt;
-      st.speeds.push_back({t, speed, r.pupil.cx, r.pupil.cy});
+      const double speed = std::hypot(cx - a.x, cy - a.y) / dt;
+      st.speeds.push_back({t, speed, cx, cy});
       while (st.speeds.size() > 2 && st.speeds.front().t < t - 0.1) st.speeds.pop_front();
       const char* eye = to_string(static_cast<Eye>(e));
       if (!st.in_saccade && speed > set.get(threshold_)) {
@@ -88,17 +105,17 @@ class SaccadeDetector : public AnalysisPlugin {
         st.start_y = st.speeds[k].y;
         st.peak = speed;
         st.announced = false;
-        st.start_frame = s.frame_number;
+        st.start_frame = s.info.frame_number;
       } else if (st.in_saccade) {
         st.peak = std::max(st.peak, speed);
         if (speed <= set.get(threshold_)) {
           st.in_saccade = false;
           const double duration = t - st.start_t;
           if (st.announced) {
-            out.push_back({s.times.arrival, s.frame_number, "saccade_end",
+            out.push_back({s.info.times.arrival, s.info.frame_number, "saccade_end",
                            {{"eye", eye},
                             {"duration_s", duration},
-                            {"amplitude_px", std::hypot(r.pupil.cx - st.start_x, r.pupil.cy - st.start_y)},
+                            {"amplitude_px", std::hypot(cx - st.start_x, cy - st.start_y)},
                             {"peak_speed_px_s", st.peak}}});
           }
         }
@@ -106,7 +123,7 @@ class SaccadeDetector : public AnalysisPlugin {
       // Announce the start once it has lasted the minimum duration (still early in the saccade).
       if (st.in_saccade && !st.announced && t - st.start_t >= set.get(min_duration_)) {
         st.announced = true;
-        out.push_back({s.times.arrival, s.frame_number, "saccade_start",
+        out.push_back({s.info.times.arrival, s.info.frame_number, "saccade_start",
                        {{"eye", eye}, {"onset_t", st.start_t}, {"speed_px_s", speed}}});
       }
     }
@@ -131,6 +148,7 @@ class SaccadeDetector : public AnalysisPlugin {
   Param<double> threshold_;
   Param<double> min_duration_;
   Param<double> window_;
+  In<out::PupilCenter> center_;
 };
 
 // Blink detection from the pupil's status, per eye, causal: the pupil lost for at least a minimum
@@ -138,34 +156,42 @@ class SaccadeDetector : public AnalysisPlugin {
 class BlinkDetector : public AnalysisPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "blinks.status"; }
-  void declare_settings(Settings& s, const std::string&) override {
+  void declare(Declarations& d) override {
+    d.describe("Blinks (pupil lost)", "Detects blinks from the pupil disappearing for a short while.",
+               "Causal: a blink is a run of samples whose pupil status isn't good, between a minimum and a maximum "
+               "duration.");
+    Settings& s = d.settings();
     min_duration_ = Param<double>{s.declare_double("analysis.blinks.min_duration", 0.02, 0, 2, "s",
                                                    "The pupil must be lost this long to count as a blink.")};
     max_duration_ = Param<double>{s.declare_double("analysis.blinks.max_duration", 1.0, 0.05, 10, "s",
                                                    "Longer losses aren't reported as blinks.")};
+    center_ = d.require<out::PupilCenter>("Its status, per eye.");
+    d.emits("event/blink_start");
+    d.emits("event/blink_end");
   }
   void reset() override { eyes_ = {}; }
 
-  void process(const Sample& s, const SettingsSnapshot& set, std::vector<AnalysisEvent>& out) override {
+  void process(const SampleBlock& s, const SettingsSnapshot& set, std::vector<AnalysisEvent>& out) override {
     for (int e = 0; e < kEyeCount; ++e) {
-      const EyeResult& r = s.eyes[static_cast<std::size_t>(e)];
-      if (!r.tracked) continue;
+      int view = -1;
+      const ViewInfo* vi = view_of(s, e, view);
+      if (!vi || !vi->tracked) continue;
       EyeState& st = eyes_[static_cast<std::size_t>(e)];
-      const double t = r.hw_timestamp;
+      const double t = vi->hw_timestamp;
       const char* eye = to_string(static_cast<Eye>(e));
-      const bool lost = !r.pupil.good();
+      const bool lost = !s.get(center_, view).good();
       if (lost && !st.lost) {
         st.lost = true;
         st.since = t;
         st.announced = false;
       } else if (lost && st.lost && !st.announced && t - st.since >= set.get(min_duration_)) {
         st.announced = true;
-        out.push_back({s.times.arrival, s.frame_number, "blink_start", {{"eye", eye}, {"onset_t", st.since}}});
+        out.push_back({s.info.times.arrival, s.info.frame_number, "blink_start", {{"eye", eye}, {"onset_t", st.since}}});
       } else if (!lost && st.lost) {
         st.lost = false;
         const double duration = t - st.since;
         if (st.announced && duration <= set.get(max_duration_)) {
-          out.push_back({s.times.arrival, s.frame_number, "blink_end", {{"eye", eye}, {"duration_s", duration}}});
+          out.push_back({s.info.times.arrival, s.info.frame_number, "blink_end", {{"eye", eye}, {"duration_s", duration}}});
         }
       }
     }
@@ -180,26 +206,12 @@ class BlinkDetector : public AnalysisPlugin {
   std::array<EyeState, kEyeCount> eyes_{};
   Param<double> min_duration_;
   Param<double> max_duration_;
+  In<out::PupilCenter> center_;
 };
 
 }  // namespace
 
 void register_builtin_analysis() {
-  auto& c = PluginContracts::instance();
-  c.add("saccades.velocity",
-        {"Saccades (velocity)",
-         "Detects saccades from how fast the eye moves, live, so a stimulus program can react to them.",
-         "Causal velocity threshold on the pupil center; the onset is walked back to where speed rose above the "
-         "recent baseline. In pixels until calibration exists.",
-         {{"oi/pupil/center", true, "Per eye."}, {"samples", true, "Hardware timestamps."}},
-         {{"event/saccade_start", "Live."}, {"event/saccade_end", "With amplitude and peak speed."}}});
-  c.add("blinks.status",
-        {"Blinks (pupil lost)",
-         "Detects blinks from the pupil disappearing for a short while.",
-         "Causal: a blink is a run of samples whose pupil status isn't good, between a minimum and a maximum "
-         "duration.",
-         {{"oi/pupil/center", true, "Its status, per eye."}},
-         {{"event/blink_start", ""}, {"event/blink_end", ""}}});
   static bool done = false;
   if (done) return;
   done = true;
@@ -209,16 +221,24 @@ void register_builtin_analysis() {
   r.add({"blinks.status", "Blinks from the pupil being lost for a while.", [] { return std::make_unique<BlinkDetector>(); }});
 }
 
-std::vector<AnalysisEvent> run_analysis(const std::vector<Sample>& samples, std::vector<AnalysisPluginPtr>& plugins,
-                                        Settings& settings) {
+std::vector<PluginDeclaration> declare_analysis(std::vector<AnalysisPluginPtr>& plugins, Settings& settings,
+                                                int first_producer) {
+  std::vector<PluginDeclaration> out;
   for (auto& p : plugins) {
-    p->declare_settings(settings, "analysis." + p->name() + ".");
-    p->reset();
+    Declarations d(settings, "analysis." + p->name() + ".", p->name(), first_producer + static_cast<int>(out.size()), true);
+    p->declare(d);
+    out.push_back(d.take());
   }
+  return out;
+}
+
+std::vector<AnalysisEvent> run_analysis(const std::vector<const SampleBlock*>& samples,
+                                        std::vector<AnalysisPluginPtr>& plugins, Settings& settings) {
+  for (auto& p : plugins) p->reset();
   const auto snap = settings.snapshot();
   std::vector<AnalysisEvent> out;
-  for (const auto& s : samples) {
-    for (auto& p : plugins) p->process(s, *snap, out);
+  for (const SampleBlock* s : samples) {
+    for (auto& p : plugins) p->process(*s, *snap, out);
   }
   return out;
 }

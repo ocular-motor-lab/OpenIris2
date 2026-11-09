@@ -1,4 +1,5 @@
 #include "openiris/plugin_catalog.hpp"
+#include "openiris/v1_bridge.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/log.hpp"
 
@@ -228,8 +229,6 @@ void Tracker::build_pipelines() {
     for (const auto& n : config[kFrameSetKey]) {
       auto stage = FrameSetStageRegistry::instance().create(n.get<std::string>());
       if (!stage) throw CommandError("unknown frame-set stage \"" + n.get<std::string>() + "\"" + frameset_hint());
-      stage->declare_settings(settings_, "pipeline." + stage->name() + ".");
-      stage->reset();
       set_stages.push_back(std::move(stage));
     }
   }
@@ -245,9 +244,68 @@ void Tracker::build_pipelines() {
       }
       p->set(std::move(stage));
     }
-    p->declare_settings(settings_);
     pipelines_[static_cast<std::size_t>(index(e))] = std::move(p);
   }
+  declare_plugins();
+}
+
+void Tracker::declare_plugins() {
+  // In the order they run, which is also each one's producer index in the layout.
+  std::vector<PluginDeclaration> decls;
+  int k = 0;
+  for (auto& stage : frameset_stages_) {
+    Declarations d(settings_, "pipeline." + stage->name() + ".", stage->name(), k++);
+    stage->declare(d);
+    decls.push_back(d.take());
+  }
+  if (pipelines_[0] && pipelines_[1]) {
+    // One instance per view, one declaration: the instances share their producer index.
+    const auto left = pipelines_[0]->stages();
+    const auto right = pipelines_[1]->stages();
+    for (std::size_t i = 0; i < left.size(); ++i) {
+      const std::string prefix =
+          left[i]->slot() == Slot::Extras ? "pipeline.extras." + left[i]->name() + "." : slot_prefix(left[i]->slot());
+      Declarations d(settings_, prefix, left[i]->name(), k);
+      left[i]->declare(d);
+      decls.push_back(d.take());
+      if (i < right.size()) {
+        Declarations other(settings_, prefix, right[i]->name(), k);
+        right[i]->declare(other);
+      }
+      ++k;
+    }
+  }
+  for (auto& c : calibrations_) {
+    Declarations d(settings_, "calibration." + c->name() + ".", c->name(), k++);
+    c->declare(d);
+    decls.push_back(d.take());
+  }
+  for (auto& d : declare_analysis(analysis_, settings_, k)) decls.push_back(std::move(d));
+
+  SampleLayoutPtr layout;
+  std::vector<std::string> problems;
+  try {
+    layout = SampleLayout::build(decls, {Eye::Left, Eye::Right});
+  } catch (const LayoutError& e) {
+    problems = e.problems();
+  }
+  {
+    std::lock_guard lock(profile_mutex_);
+    declarations_ = std::move(decls);
+    layout_ = std::move(layout);
+    plugin_problems_ = problems;
+  }
+  for (const auto& p : problems) add_event("core", "the plugins don't fit together: " + p);
+}
+
+std::vector<PluginDeclaration> Tracker::declarations() const {
+  std::lock_guard lock(profile_mutex_);
+  return declarations_;
+}
+
+std::vector<std::string> Tracker::plugin_problems() const {
+  std::lock_guard lock(profile_mutex_);
+  return plugin_problems_;
 }
 
 void Tracker::build_analysis() {
@@ -261,10 +319,10 @@ void Tracker::build_analysis() {
     auto p = AnalysisRegistry::instance().create(name.get<std::string>());
     if (!p) throw CommandError("unknown analysis plugin \"" + name.get<std::string>() + "\"");
     if (!p->causal()) throw CommandError("\"" + p->name() + "\" needs future samples: it can only run offline");
-    p->declare_settings(settings_, "analysis." + p->name() + ".");
     plugins.push_back(std::move(p));
   }
   analysis_ = std::move(plugins);
+  declare_plugins();
 }
 
 std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
@@ -429,10 +487,10 @@ void Tracker::build_calibrations() {
   for (const auto& name : config) {
     auto p = CalibrationRegistry::instance().create(name.get<std::string>());
     if (!p) throw CommandError("unknown calibration plugin \"" + name.get<std::string>() + "\"");
-    p->declare_settings(settings_, "calibration." + p->name() + ".");
     plugins.push_back(std::move(p));
   }
   calibrations_ = std::move(plugins);
+  declare_plugins();
 }
 
 std::vector<std::string> Tracker::record_outputs() const {
@@ -449,26 +507,14 @@ void Tracker::set_record_outputs(std::vector<std::string> outputs) {
 }
 
 std::vector<std::string> Tracker::produced_outputs() const {
-  std::vector<std::string> names;
-  const Json cfg = pipeline_config();
-  for (const auto& [slot, stage] : cfg.items()) {
-    if (stage.is_string()) names.push_back(stage.get<std::string>());
-    if (stage.is_array()) {
-      for (const auto& s : stage) {
-        if (s.is_string()) names.push_back(s.get<std::string>());
-      }
-    }
-  }
-  for (const auto& c : calibration_config()) {
-    if (c.is_string()) names.push_back(c.get<std::string>());
-  }
+  std::lock_guard lock(profile_mutex_);
   std::vector<std::string> out;
-  for (const auto& n : names) {
-    const PluginContract* c = PluginContracts::instance().find(n);
-    if (!c) return {};  // unknown: keep every column
-    for (const auto& o : c->outputs) {
-      if (std::find(out.begin(), out.end(), o.id) == out.end()) out.push_back(o.id);
-    }
+  auto add = [&](const std::string& id) {
+    if (std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
+  };
+  for (const auto& d : declarations_) {
+    for (const auto& o : d.provides) add(o.def->id);
+    for (const auto& g : d.gives) add(g.id);
   }
   return out;
 }
@@ -603,7 +649,7 @@ Json Tracker::calibration_status() const {
   return j;
 }
 
-void Tracker::advance_procedure(const Sample& s) {
+void Tracker::advance_procedure(const SampleBlock& s) {
   // Changes to show, and what to fit, decided under the lock; done after it (events and fitting
   // must not hold it: the UI reads the status every frame).
   int show = -1;
@@ -615,7 +661,7 @@ void Tracker::advance_procedure(const Sample& s) {
   {
     std::lock_guard lock(procedure_mutex_);
     if (!run_.active || run_.fitting) return;
-    const double t = s.times.arrival;
+    const double t = s.info.times.arrival;
     const int n = static_cast<int>(run_.targets.size());
     if (std::isnan(run_.phase_start)) {
       run_.phase_start = t;
@@ -627,7 +673,7 @@ void Tracker::advance_procedure(const Sample& s) {
       }
     } else if (t - run_.phase_start < run_.collect) {
       if (run_.samples.size() < run_.samples.capacity()) {
-        run_.samples.push_back({run_.target, run_.targets[static_cast<std::size_t>(run_.target)], s});
+        run_.samples.push_back({run_.target, run_.targets[static_cast<std::size_t>(run_.target)], SampleBlock::copy_of(s)});
       }
     } else if (++run_.target < n) {
       run_.collecting = false;
@@ -653,7 +699,7 @@ void Tracker::advance_procedure(const Sample& s) {
     }
     char buf[96];
     std::snprintf(buf, sizeof buf, "target %d at (%.1f, %.1f) deg", show + 1, at.h, at.v);
-    add_event("calibration", buf, s.frame_number);
+    add_event("calibration", buf, s.info.frame_number);
     return;
   }
   if (!done) return;
@@ -682,7 +728,7 @@ void Tracker::advance_procedure(const Sample& s) {
                     {"message", r.message}, {"time", wall}, {"samples", collected.size()}};
     run_ = ProcedureRun{};
   }
-  add_event("calibration", (r.ok ? "done: " : "failed: ") + name + ": " + r.message, s.frame_number);
+  add_event("calibration", (r.ok ? "done: " : "failed: ") + name + ": " + r.message, s.info.frame_number);
 }
 
 void Tracker::use_source(FrameSourcePtr source) {
@@ -731,6 +777,19 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
   }
   try {
     pacing_ = pacing;
+    // Fresh stage state for this run; the plugins declared and the samples laid out. A profile
+    // whose plugins don't fit together doesn't start (PLUGINS-SPEC 5), before any hardware opens.
+    build_pipelines();
+    for (auto& stage : frameset_stages_) stage->reset();
+    for (auto& p : pipelines_) {
+      if (p) p->reset();
+    }
+    if (const auto problems = plugin_problems(); !problems.empty()) {
+      std::string message = "the profile's plugins don't fit together:";
+      for (const auto& p : problems) message += " " + p + ";";
+      message.pop_back();
+      throw std::runtime_error(message);
+    }
     // Take the hardware now, not when the source was chosen (a webcam opens here).
     source_->open();
     const auto cams = source_->cameras();
@@ -782,7 +841,6 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       pool_ = std::make_unique<FramePool>(count, max_w, max_h);
     }
 
-    build_pipelines();  // fresh stage state for this run
     for (auto& a : analysis_) a->reset();
     for (auto& g : grabbed_) g = 0;
     for (auto& g : gaps_) g = 0;
@@ -794,9 +852,18 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       ingest_ = std::make_unique<BoundedQueue<FrameRef>>(count);
       live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
       live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
-      // Samples for the analysis plugins and calibration procedures: 1 s at 1000 Hz (about 4 MB),
-      // allocated here, once.
-      analysis_queue_ = std::make_unique<BoundedQueue<Sample>>(1024);  // calibrations collect here too
+      // Samples for the analysis plugins and calibration procedures: 1 s at 1000 Hz. The queue holds
+      // the live path's samples themselves (shared): the pool has room for a full queue and the
+      // ones in flight, allocated here, once. The old queue goes first: its samples are the old pool's.
+      constexpr std::size_t kAnalysisQueue = 1024;
+      analysis_queue_.reset();
+      SampleLayoutPtr layout;
+      {
+        std::lock_guard profile(profile_mutex_);
+        layout = layout_;
+      }
+      sample_pool_ = std::make_unique<SamplePool>(layout, kAnalysisQueue + 32);
+      analysis_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAnalysisQueue);  // calibrations collect here too
     }
     source_ended_ = false;
     helper_quit_ = false;
@@ -1152,31 +1219,23 @@ void Tracker::sync_loop() {
   }
 }
 
-void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, EyeResult& r) {
-  // `r` may already hold measures from the frame-set stages (a webcam's iris): keep them.
-  r.eye = eye;
-  r.tracked = false;
+void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, SampleBlock& sample) {
+  const int view = sample.layout().view_of(eye);
+  if (view < 0) return;
+  ViewInfo& info = sample.info.views[static_cast<std::size_t>(view)];
   const EyeRegion& reg = set.eye(eye);
   if (!reg.tracked() || reg.camera >= set.camera_count) return;
   const FrameRef& f = set.frame(reg.camera);
   if (!f) return;
-  r.tracked = true;
-  r.camera = reg.camera;
-  r.frame_number = f->info().frame_number;
-  r.hw_timestamp = f->info().hw_timestamp;
-  r.region = reg.region.empty() ? f->info().roi : reg.region;
-  if (reg.corners.set) {
-    // A quadrilateral view: record it, and describe it as a square for drawing.
-    const Corners& c = reg.corners;
-    r.view.resampled = true;
-    r.view.corners = c.xy;
-    r.view.cx = (c.x(0) + c.x(1) + c.x(2) + c.x(3)) / 4;
-    r.view.cy = (c.y(0) + c.y(1) + c.y(2) + c.y(3)) / 4;
-    r.view.size = std::hypot(c.x(1) - c.x(0), c.y(1) - c.y(0));
-    r.view.angle = std::atan2(c.y(1) - c.y(0), c.x(1) - c.x(0));
-  }
+  info.tracked = true;
+  info.camera = reg.camera;
+  info.frame_number = f->info().frame_number;
+  info.hw_timestamp = f->info().hw_timestamp;
+  info.region = reg.region.empty() ? f->info().roi : reg.region;
+  info.corners = reg.corners;
   EyeImage image{f.get(), eye, reg.region, reg.corners};
-  pipelines_[static_cast<std::size_t>(index(eye))]->process(image, s, r);
+  ViewContext context{image, view, s, sample, info};
+  pipelines_[static_cast<std::size_t>(index(eye))]->process(context);
 }
 
 void Tracker::helper_loop() {
@@ -1194,11 +1253,8 @@ void Tracker::helper_loop() {
     seen = helper_job_->value();
     if (helper_quit_) return;
     try {
-      process_eye(*helper_set_, Eye::Right, *helper_settings_, helper_result_);
+      process_eye(*helper_set_, Eye::Right, *helper_settings_, *helper_block_);
     } catch (const std::exception& e) {
-      helper_result_ = EyeResult{};
-      helper_result_.eye = Eye::Right;
-      helper_result_.pupil.status = Status::Failed;
       fail(std::string("right eye pipeline: ") + e.what());
     }
     helper_done_->set(seen);
@@ -1218,43 +1274,49 @@ void Tracker::live_loop() {
       std::optional<FrameSet> set = pacing_ == Pacing::RealTime ? live_mailbox_->take(spin_seconds_) : live_queue_->pop();
       if (!set) break;
       set_phase(kSlot, Phase::Process);
-      Sample s;
-      s.times.arrival = set->arrival_time();
-      s.times.process_start = now();
+      // The frame's sample (PLUGINS-SPEC 3.10): from the pool, empty. The pool has room for every
+      // sample the analysis queue can hold, so it never runs out.
+      SampleRef ref = sample_pool_->acquire();
+      if (!ref) throw std::runtime_error("no free sample (the sample pool is too small)");
+      SampleBlock& b = *ref.writable();
+      b.info.times.arrival = set->arrival_time();
+      b.info.times.process_start = now();
       const auto settings = settings_.snapshot();
-      s.settings_version = settings->version();
-      s.sequence = set->sequence;
-      s.frame_number = set->frame_number();
+      b.info.settings_version = settings->version();
+      b.info.sequence = set->sequence;
+      b.info.frame_number = set->frame_number();
       if (set->camera_count > 0 && set->frames[0]) {
-        s.hw_timestamp = set->frames[0]->info().hw_timestamp;
-        s.source_position = set->frames[0]->info().source_position;
+        b.info.hw_timestamp = set->frames[0]->info().hw_timestamp;
+        b.info.source_position = set->frames[0]->info().source_position;
       }
 
-      for (int e = 0; e < kEyeCount; ++e) s.eyes[static_cast<std::size_t>(e)].eye = kEyes[static_cast<std::size_t>(e)];
       // Frame-set stages first (face detection): they may move the eyes and measure some things.
-      for (auto& stage : frameset_stages_) stage->process(*set, *settings, s);
+      for (auto& stage : frameset_stages_) stage->process(*set, *settings, b);
 
       const bool both = set->eye(Eye::Left).tracked() && set->eye(Eye::Right).tracked();
       if (both) {
-        // Right eye on the helper thread, left eye here, in parallel.
+        // Right eye on the helper thread, left eye here, in parallel: each writes its own view's
+        // slots of the same sample.
         helper_set_ = &*set;
         helper_settings_ = settings.get();
-        helper_result_ = s.eyes[1];
+        helper_block_ = &b;
         const std::uint64_t job = helper_job_->increment();
-        process_eye(*set, Eye::Left, *settings, s.eyes[0]);
+        process_eye(*set, Eye::Left, *settings, b);
         set_phase(kSlot, Phase::WaitHelper);
         helper_done_->wait_at_least(job, spin_seconds_);
-        s.eyes[1] = helper_result_;
       } else {
-        process_eye(*set, Eye::Left, *settings, s.eyes[0]);
-        process_eye(*set, Eye::Right, *settings, s.eyes[1]);
+        process_eye(*set, Eye::Left, *settings, b);
+        process_eye(*set, Eye::Right, *settings, b);
       }
       // Calibrated data from the models in effect (PLUGINS-SPEC 8).
-      for (auto& c : calibrations_) c->apply(s, models_, *settings);
-      s.times.process_end = now();
+      for (auto& c : calibrations_) c->apply(b, models_, *settings);
+      b.info.times.process_end = now();
       live_processed_.fetch_add(1, std::memory_order_relaxed);
       set_phase(kSlot, Phase::Publish);
-      publish(std::move(s));
+      // The consumers still read v1's samples (step 2 of PLUGINS-SPEC 3.10).
+      Sample s;
+      fill_v1_sample(b, s);
+      publish(std::move(s), std::move(ref));
     }
     // The analysis thread says "finished" once it has seen every sample too.
     source_ended_ = running_.load();
@@ -1276,15 +1338,16 @@ void Tracker::analysis_loop() {
   try {
     while (true) {
       set_phase(kSlot, Phase::WaitJob);
-      std::optional<Sample> s = analysis_queue_->pop();
+      std::optional<SampleRef> s = analysis_queue_->pop();
       if (!s) break;
       set_phase(kSlot, Phase::Process);
+      const SampleBlock& b = **s;
       const auto settings = settings_.snapshot();
-      if (procedure_active_.load(std::memory_order_relaxed)) advance_procedure(*s);
+      if (procedure_active_.load(std::memory_order_relaxed)) advance_procedure(b);
       for (auto& a : analysis_) {
         analysis_events_.clear();
-        a->process(*s, *settings, analysis_events_);
-        for (const auto& e : analysis_events_) add_event(a->name(), e.type + " " + e.data.dump(), s->frame_number);
+        a->process(b, *settings, analysis_events_);
+        for (const auto& e : analysis_events_) add_event(a->name(), e.type + " " + e.data.dump(), b.info.frame_number);
       }
     }
     if (source_ended_ && running_) {
@@ -1296,7 +1359,7 @@ void Tracker::analysis_loop() {
   }
 }
 
-void Tracker::publish(Sample&& s) {
+void Tracker::publish(Sample&& s, SampleRef block) {
   s.times.published = now();
   // Live listeners first: the low-latency consumers (shared memory, push channels, tests).
   {
@@ -1306,7 +1369,8 @@ void Tracker::publish(Sample&& s) {
   // Analysis plugins get a copy on their own thread. In real time the live thread never waits for
   // them (a full queue drops the sample, counted); offline it waits, so they see every sample.
   if (!analysis_.empty() || procedure_active_.load(std::memory_order_relaxed)) {
-    const bool queued = pacing_ == Pacing::RealTime ? analysis_queue_->try_push(s) : analysis_queue_->push(s);
+    const bool queued =
+        pacing_ == Pacing::RealTime ? analysis_queue_->try_push(std::move(block)) : analysis_queue_->push(std::move(block));
     if (!queued) analysis_dropped_.fetch_add(1, std::memory_order_relaxed);
   }
 
