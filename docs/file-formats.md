@@ -7,10 +7,10 @@ rewritten with a summary when it stops.
 ```
 <name>_<date-time>/
   <name>_samples.tsv     one row per tracked frame set
-  <name>_samples.json    sidecar: columns, units, conventions, settings, source, summary
+  <name>_samples.json    sidecar: columns, shapes, units, conventions, settings, source, summary
   <name>_events.tsv      events: messages, commands, settings edits
   <name>_frames.tsv      timing of every recorded frame, per camera
-  <name>_shapes.bin      pupil radial shapes (optional)
+  <name>_shapes.bin      geometry: contours, outlines (optional, recording.shapes)
   <name>_cam0.oivid      raw frames of camera 0 (one file per camera)
   <name>_cam1.oivid
 ```
@@ -19,26 +19,39 @@ All binary values are little-endian (every supported platform is).
 
 ## Samples: `_samples.tsv`
 
-Tab-separated text with a header row. Missing values are `NaN`. The columns, their units and
-descriptions are listed in the sidecar (`columns`), generated from the same definition as the
-file, so they always agree. Each column belongs to an output (`output` in the sidecar, e.g.
-`oi/pupil/center` for `left_pupil_x`); a profile's record list (`record.outputs`, also in the
-sidecar) can leave outputs out, and then their columns are absent. Only outputs the session's
-plugins produce have columns (a session without face tracking has no head columns). Timing
-columns are always there. Read columns by name, never by position.
+Tab-separated text with a header row. Missing values are `NaN`. The columns come from the outputs
+the session's plugins produce ([PLUGINS-SPEC 3.10](spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)):
+their names, units and descriptions are listed in the sidecar (`columns`, each with its `output`,
+`field` and `eye`), made from the same definitions as the file, so they always agree. A profile's
+record list (`record.outputs`, also in the sidecar) can leave outputs out, and then their columns
+are absent; outputs no plugin produces have no columns. Read columns by name, never by position.
 
-- Timing: `frame_number`, `source_position`, `hw_timestamp` (camera clock, s), `host_time` (host
-  clock when the frames arrived, s), `latency` (arrival to published, s), `settings_version`.
-- Per eye (`left_…`, `right_…`): `status`, `quality`, `pupil_x`, `pupil_y` (area centroid,
-  full-sensor pixels, y down), `pupil_area` (px²), `pupil_diameter` (equivalent diameter, px),
-  glints, `iris_x`, `iris_y`, `iris_radius`, `eyelid_upper`, `eyelid_lower` (lid y at the pupil's
-  column), `eye_opening` (these from face tracking for now), `roi_x0`, `roi_y0` … `roi_x3`,
-  `roi_y3` (the eye's region as four corners, the top-left, top-right, bottom-right and
-  bottom-left of the eye image, when a face stage gives it; `NaN` otherwise), and columns measured from v3 on
-  (torsion, quaternion, gaze vector, gaze on screen), written when a plugin produces them;
-  `fick_h`, `fick_v` with a gaze calibration (`NaN` until it has run).
-- Head: `head_status`, `head_yaw`, `head_pitch`, `head_roll` (degrees, relative to facing the
-  camera), `head_x`, `head_y`, `head_z` (mm, the nose tip from the camera), with face tracking.
+**Names come from the output's ID** (decided 2026-11-09): the eye (`left_`, `right_`) for per-view
+and per-eye outputs, the ID without `oi/`, then the field and its part; a field named like its
+facet or family is left out, and list items are numbered from 1.
+
+| Output, field | Column |
+|---|---|
+| `oi/pupil/center`, `center.x` | `left_pupil_center_x` |
+| `oi/pupil/size`, `area` | `left_pupil_size_area` |
+| `oi/glints/points`, item 2's `position.x` | `left_glints_points_2_position_x` |
+| `oi/gaze/angles`, `h` | `left_gaze_angles_h` |
+| `oi/head/orientation`, `euler.z` | `head_orientation_euler_z` |
+
+- Timing, always: `frame_number`, `source_position`, `hw_timestamp` (camera clock, s), `host_time`
+  (host clock when the frames arrived, s), `latency` (arrival to published, s), `settings_version`.
+- For each output and eye: `…_status` (`good`, `no_pupil`, `blink`, `no_face`…; `held` when the
+  value is repeated from an earlier frame; `not_tracked` when the eye's camera had no frame), then
+  `…_quality` when the output's definition says what its quality means (the pupil center: the
+  fraction of its edge seen), then its fields, in the units of its definition.
+- Lists (glints) have as many items as their size setting says (`pipeline.glints.max_count`),
+  `…_count` items in use, the others `NaN`. Labels (a glint's Purkinje image) are text, empty when
+  unknown.
+- Geometry (contours, outlines) goes to the shapes file, not to columns.
+- With a face stage, each eye's region as four corners: `left_view_x0`, `left_view_y0` … `left_view_x3`,
+  `left_view_y3` (the top-left, top-right, bottom-right and bottom-left of the eye image).
+- Head angles are right-hand Euler angles about the axes of SPEC 9.2 (`euler_z` is yaw, positive
+  to the subject's **left**); the sidecar's conventions say so.
 
 Reading:
 
@@ -63,23 +76,30 @@ One row per camera per recorded frame: `camera`, `frame_number`, `source_positio
 `hw_timestamp`, `host_time`, `roi_x`, `roi_y`, `width`, `height`. Gaps in `frame_number` are
 frames the camera dropped.
 
-## Pupil shapes: `_shapes.bin`
+## Shapes: `_shapes.bin`
 
-The radial shape r(θ) of the pupil (spec 10.2): radii at N equally spaced angles from the area
-centroid, θ from +x toward +y, `NaN` where the edge wasn't seen.
+Geometry fields of the recorded outputs (PLUGINS-SPEC 3.7): radial contours (the pupil's r(θ)),
+profiles, polygons (an eye's outline). The sidecar's `shapes` lists them: each with its `index`,
+`name` (as a column would be named, `left_pupil_contour`), `output`, `field`, `eye`, `type`,
+`units` and what its values are. A record is written for each shape whose count isn't 0.
 
 ```
-header:  8 bytes  "OISHP001"
-         uint32   version (1)
+header:  8 bytes  "OISHP002"
+         uint32   version (2)
 records: uint64   frame_number
-         uint8    eye (0 left, 1 right)
-         uint8    reserved
-         uint16   N
-         float32  radius[N]   (px)
+         uint16   shape (index in the sidecar's shapes)
+         uint16   N, the number of values
+         float32  values[N]
 ```
 
-Radius i is at angle θᵢ = 2π i / N. The edge point is (pupil_x + rᵢ cos θᵢ, pupil_y + rᵢ sin θᵢ),
-using the sample's pupil centroid.
+- **Radial:** origin x, origin y, then the radii at equally spaced angles: radius i at θᵢ = 2π i /
+  (N − 2), from +x toward +y, `NaN` where the edge wasn't seen. The edge point is
+  (x₀ + rᵢ cos θᵢ, y₀ + rᵢ sin θᵢ).
+- **Profile:** the heights at the profile's fixed columns.
+- **Polygon:** x, y of each point.
+
+Version 1 (sessions before 2026-11-09) held only the pupil's radii: `uint64 frame_number, uint8
+eye, uint8 reserved, uint16 N, float32 radius[N]`, around the pupil centroid of the samples file.
 
 ## Raw frames: `.oivid`
 

@@ -181,11 +181,10 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
     std::set<std::string> names;
     for (const auto& c : side["columns"]) names.insert(c["name"].get<std::string>());
     REQUIRE(names.count("frame_number"));
-    REQUIRE(names.count("left_pupil_x"));
-    REQUIRE(names.count("left_glint1_x"));
-    REQUIRE_FALSE(names.count("head_yaw"));
-    REQUIRE_FALSE(names.count("left_iris_x"));
-    REQUIRE(side["columns"].size() < sample_columns().size());
+    REQUIRE(names.count("left_pupil_center_x"));
+    REQUIRE(names.count("left_glints_points_1_position_x"));
+    REQUIRE_FALSE(names.count("head_orientation_euler_z"));
+    REQUIRE_FALSE(names.count("left_iris_center_x"));
   }
   REQUIRE(side["conventions"].contains("quaternion_order"));
 
@@ -828,11 +827,11 @@ TEST_CASE("the record list chooses which outputs' columns a recording keeps") {
   }
   auto has = [&](const std::string& name) { return ("\t" + header + "\t").find("\t" + name + "\t") != std::string::npos; };
   CHECK(has("frame_number"));    // timing: always
-  CHECK(has("left_pupil_x"));    // oi/pupil/center
-  CHECK(has("left_pupil_area"));  // oi/pupil/size
-  CHECK_FALSE(has("left_glint1_x"));
-  CHECK_FALSE(has("head_yaw"));
-  CHECK_FALSE(has("left_fick_h"));
+  CHECK(has("left_pupil_center_x"));    // oi/pupil/center
+  CHECK(has("left_pupil_size_area"));   // oi/pupil/size
+  CHECK_FALSE(has("left_glints_points_1_position_x"));
+  CHECK_FALSE(has("head_orientation_euler_z"));
+  CHECK_FALSE(has("left_gaze_angles_h"));
   nlohmann::json side;
   {
     std::ifstream in(fs::path(folder) / "list_samples.json");

@@ -111,6 +111,10 @@ struct FieldDef {
   FieldType type = FieldType::Number;
   std::size_t offset = 0;        ///< In the output (or in a list's item).
   int capacity = 1;              ///< Radial, profile, polygon, list: room for this many.
+  /// When a setting of the producing plugin says how many are used (the glints' max_count): its
+  /// name, under the plugin's prefix, and its default. Empty: always `capacity`.
+  std::string size_setting;
+  int size_default = 0;
   std::size_t count_offset = 0;  ///< Radial, profile, polygon, list: of the count, within the field.
   std::size_t data_offset = 0;   ///< Of the radii, heights, points or items, within the field.
   std::size_t item_size = 0;     ///< List: bytes per item.
@@ -129,6 +133,9 @@ struct OutputDef {
   /// definition changed without a new ID is caught.
   std::uint64_t hash = 0;
   std::vector<FieldDef> fields;
+  /// What the output's quality (0 to 1) means, when its producers give one; empty: it has none
+  /// worth recording.
+  std::string quality;
   void (*init)(void* where) = nullptr;  ///< Constructs the type's empty value (NaN fields).
   const char* json = "";                ///< The definition file, as written.
 };

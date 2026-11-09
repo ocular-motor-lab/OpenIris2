@@ -263,6 +263,12 @@ list of things that exist, and each consumer picks from it.
   outputs left out are absent, not NaN: the sidecar lists the columns there are, and readers find
   them by name. Events, models and timing are always kept; the
   pupil outline follows `recording.shapes`; `images` and per-sink lists aren't there yet.
+  **Since 2026-11-09** the columns come from the layout's field table ([3.10](#310-at-run-time-the-sample)),
+  named from the output IDs (`left_pupil_center_x`, `head_orientation_euler_z`, see
+  [file-formats.md](../file-formats.md#samples-_samplestsv)); every recorded output has a status
+  column, and a quality column when its definition says what its quality means; lists have as
+  many items as their size setting; all geometry (contours, outlines) goes to the shapes file
+  (version 2), which `recording.shapes` turns on.
 - **Recording chooses what is kept, not what is computed.** The profile's plugins run whether or
   not their outputs are recorded; an output nobody consumes is computed and dropped. (Only
   debug-only images are skipped when nobody wants them.)
@@ -428,7 +434,16 @@ expected files in `tests/data/golden/`):
    test. New definitions for what v1 had and the files didn't: `oi/pupil_approx/size`,
    `oi/eyelids/outline`, `oi/face/detection` (draft). A frame-set stage no longer writes the eyes'
    statuses: without a face, the iris stage says so itself (it can use `oi/face/detection`).
-3. The consumers, ported to the field table.
+3. The consumers, ported to the field table:
+   - **done (2026-11-09): the recorder.** `SampleTable` makes the samples file's columns and the
+     shapes from the layout, the record list and the settings; the recorder holds the live path's
+     samples (shared; the pool has room for its queue) instead of copies, and offline it waits
+     for room instead of dropping rows. The golden test was checked column by column through a
+     map of old to new names (no value differed) before its expected file was rewritten. It
+     still gets each sample when it's published: no analysis plugin provides outputs yet, so
+     "complete" changes nothing until one does;
+   - remote clients, shared memory and LSL (their formats change: the clients follow);
+   - the interface and the traces.
 4. v1's structure and the bridge removed.
 
 ## 4. Views and scopes
@@ -847,6 +862,8 @@ OpenIris 2 stage.
 | 2026-11-08 | Each plugin declares everything (settings, inputs, outputs, models, events) in one `declare()`; that is its contract, with no separate registration. |
 | 2026-11-08 | A measure's definition states where it lives: per view, per eye or per frame set. |
 | 2026-11-08 | A sample is ready twice: published (stages and calibration, on the live thread) and complete (analysis outputs added, on the analysis thread). Each consumer gets it at the earliest moment its chosen outputs are there; the recording writes complete samples. |
+| 2026-11-09 | Column names come from the output IDs: eye, ID without `oi/`, field path; a field named like its facet or family left out; list items numbered from 1 (`left_pupil_center_x`, `left_glints_points_2_position_x`, `head_orientation_euler_z`). |
+| 2026-11-09 | Every recorded output has a status column (`held`, `not_tracked` included); a quality column only when its definition says what its quality means (`"quality"` in the definition). |
 
 ## 15. Open questions
 
@@ -855,7 +872,8 @@ OpenIris 2 stage.
    (validation error per target).
 2. **Combining an eye's views** when no joint stage does it (two cameras per eye, each with a
    one-view pupil stage): is that always the calibration's job (eye model, triangulation)?
-3. **Column names with several views per eye** (for example `left_cam0_pupil_x`).
+3. **Column names with several views per eye.** For now a second view of an eye is numbered
+   (`left_2_pupil_center_x`); naming it by camera (`left_cam1_…`) is the alternative.
 4. **Auxiliary sensor contract** (IMU, DAQ): streams at their own rates, and how stages or
    analysis plugins can use them.
 5. **Review the proposed core facets** in [docs/outputs/oi/](../outputs/README.md); whether face box and

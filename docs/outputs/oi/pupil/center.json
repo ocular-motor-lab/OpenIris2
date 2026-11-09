@@ -6,6 +6,7 @@
   "status": "proposed",
   "user": "Where the center of the pupil is in the image.",
   "developer": "Area centroid of the pupil region, defined for any shape (SPEC 10.2), image coordinates (SPEC 9.1).",
+  "quality": "The fraction of the pupil's edge that was seen, 0 to 1: lower when an eyelid or a reflection hides part of it.",
   "fields": [
     {
       "id": "center",

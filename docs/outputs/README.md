@@ -75,6 +75,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 | `id` | Unique and stable: `library/family/facet`. Changing the fields means a new ID. |
 | `name` | Display name, for people; can be reworded freely. |
 | `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 8.2), `image`, `region`, `timing`, `stimulus` (what sources and the core hand on; no fields yet). |
+| `quality` | Optional: what the output's quality (0 to 1) means, when its producers give one; the recording then has a quality column for it. |
 | `scope` | Measures: where the output lives, so how many there are in each sample (PLUGINS-SPEC 3.10). `view`: one per view, in that camera's image coordinates (pupil, glints, iris, eyelids, raw torsion). `eye`: one per eye (gaze). `frame`: one per frame set (head). |
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |
 | `user` | What it is, in plain words, for users. |
@@ -82,7 +83,8 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 | `fields` | The data, each with `id`, `name`, `type`, and optional `units` and `help`. |
 
 **Every output also has a status and a quality** (SPEC 10.7), added by the core; they're not
-listed in the files.
+listed as fields. A recording has a status column for each output, and a quality column for those
+whose definition says what their quality means (`quality`).
 
 ### Field types
 
@@ -132,9 +134,12 @@ polygons, `sequence` for Euler angles) name the setting and its default. A size 
 
 ### Columns
 
-In recordings, a field's columns are named from IDs: eye (or view), family, facet field, part. For
-example `left_pupil_center_x`, `right_glints_glint2_size`. **[open]** the exact rule, and names
-with several views per eye ([PLUGINS-SPEC 15](../spec/PLUGINS-SPEC.md#15-open-questions)).
+In recordings, a field's columns are named from its output's ID (decided 2026-11-09): the eye
+(`left_`, `right_`) for per-view and per-eye outputs, the ID without `oi/`, then the field and its
+part; a field named like its facet or family is left out, list items are numbered from 1:
+`left_pupil_center_x`, `left_pupil_size_area`, `left_glints_points_2_position_x`,
+`head_orientation_euler_z`. See [file-formats.md](../file-formats.md#samples-_samplestsv).
+**[open]** names with several views per eye: for now the second view of an eye is `left_2_…`.
 
 ## Not here yet
 

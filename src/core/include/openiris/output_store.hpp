@@ -123,6 +123,7 @@ struct DeclaredProcedure {
 /// Everything one plugin declared: its contract (PLUGINS-SPEC 2, 3.10).
 struct PluginDeclaration {
   std::string plugin;     ///< "pupil.centroid"
+  std::string prefix;     ///< Where its settings are: "pipeline.pupil."
   bool analysis = false;  ///< Runs after the sample is published; its outputs complete it.
   std::string name;       ///< Display name: "Pupil (centroid)"
   std::string user;       ///< For users: what it does and when to use it (PLUGINS-SPEC 11.2).
@@ -216,6 +217,7 @@ struct FieldColumn {
   /// use while i < count; an array's values beyond count (x2 for points) are unused.
   std::ptrdiff_t count_offset = -1;
   int item = -1;  ///< For a list item's field: which item.
+  const FieldDef* list = nullptr;  ///< For a list item's field: the list.
 };
 
 /// Frees memory allocated for blocks (aligned to a cache line).
@@ -251,6 +253,8 @@ class SampleLayout {
     return e < 0 ? nullptr : &entries_[static_cast<std::size_t>(e)];
   }
   [[nodiscard]] const std::vector<std::string>& producers() const { return producers_; }
+  /// Where each producer's settings are ("pipeline.glints."): sizes set by a setting are found there.
+  [[nodiscard]] const std::vector<std::string>& producer_prefixes() const { return prefixes_; }
   [[nodiscard]] int view_count() const { return static_cast<int>(view_eyes_.size()); }
   [[nodiscard]] Eye view_eye(int view) const { return view_eyes_.at(static_cast<std::size_t>(view)); }
   /// The first view of an eye, or -1 if the eye has none.
@@ -279,6 +283,7 @@ class SampleLayout {
   std::vector<Entry> entries_;
   std::vector<int> by_index_;  // output index → entry, -1 if not laid out
   std::vector<std::string> producers_;
+  std::vector<std::string> prefixes_;
   std::vector<Eye> view_eyes_;
   std::size_t size_ = 0;
   std::unique_ptr<std::byte, AlignedBytesFree> blank_;

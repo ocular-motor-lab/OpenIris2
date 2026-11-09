@@ -180,6 +180,9 @@ class Tracker {
   /// The outputs the plugins in use produce (from their declarations), for the recorder: it
   /// writes columns only for those.
   [[nodiscard]] std::vector<std::string> produced_outputs() const;
+  /// The columns the next recording's samples file will have: from the plugins in use, the record
+  /// list and the settings (PLUGINS-SPEC 3.8, 3.10). Empty while the plugins don't fit together.
+  [[nodiscard]] std::vector<Column> record_columns() const;
   /// What the plugins in use declared, in the order they run (PLUGINS-SPEC 3.10).
   [[nodiscard]] std::vector<PluginDeclaration> declarations() const;
   /// Why the plugins in use don't fit together (the load check, PLUGINS-SPEC 5): empty if they do.

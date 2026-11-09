@@ -2551,42 +2551,24 @@ class App {
   /// procedure runs (Calibrate tab). Everything else comes from the source's or a plugin's contract.
   static bool core_produced(const std::string& id) { return id == "targets"; }
 
-  /// What a recording keeps today (recording.cpp's columns, and events in the events file), until
-  /// a profile's `record` list chooses (PLUGINS-SPEC 3.8). Models are always kept.
-  /// The outputs the recorder has columns for (and the pupil outline, in the shapes file): the
-  /// ones a recording can keep or leave out.
+  /// The outputs a recording can keep or leave out (PLUGINS-SPEC 3.8): every measure (columns, and
+  /// geometry in the shapes file), and the views' corners. Events and models are always kept.
   static bool recordable(const std::string& id) {
-    static const std::set<std::string> outputs = [] {
-      std::set<std::string> o{"oi/pupil/contour"};
-      for (const auto& c : oi::sample_columns()) {
-        if (!c.output.empty()) o.insert(c.output);
-      }
-      return o;
-    }();
-    return outputs.count(id) > 0;
+    return oi::OutputCatalog::instance().find(id) != nullptr || id == "views";
   }
-  /// Whether recordings keep an output: the record list (PLUGINS-SPEC 3.8); the pupil outline
-  /// follows recording.shapes; events and models are always kept.
+  /// Whether recordings keep an output: the record list (PLUGINS-SPEC 3.8); events and models are
+  /// always kept.
   bool recorded(const std::string& id) {
     if (id.rfind("event/", 0) == 0 || is_model(id)) return true;
-    if (id == "oi/pupil/contour") {
-      const oi::Value v = value_of("recording.shapes");
-      const auto* on = std::get_if<bool>(&v);
-      return on && *on;
-    }
     return recordable(id) && oi::record_list_has(tracker_.record_outputs(), id);
   }
   /// Records an output or stops recording it (from the next recording). A list that was
-  /// everything ("*") becomes the explicit list of what's recordable, less this one.
+  /// everything ("*") becomes the explicit list of what the plugins in use produce, less this one.
   void set_recorded(const std::string& id, bool on) {
-    if (id == "oi/pupil/contour") {
-      set_setting("recording.shapes", on);
-      return;
-    }
     std::vector<std::string> list;
     std::set<std::string> all;
-    for (const auto& c : oi::sample_columns()) {
-      if (!c.output.empty()) all.insert(c.output);
+    for (const auto& o : tracker_.produced_outputs()) {
+      if (recordable(o)) all.insert(o);
     }
     for (const auto& o : all) {
       const bool keep = o == id ? on : oi::record_list_has(tracker_.record_outputs(), o);
@@ -3142,13 +3124,7 @@ class App {
       auto plural = [](int n) { return n == 1 ? "" : "s"; };
       if (sid_name == "recording") {
         // The columns the samples file will have: timing, and those of the outputs kept.
-        int columns = 0;
-        const auto list = tracker_.record_outputs();
-        const auto produced = tracker_.produced_outputs();
-        for (const auto& c : oi::sample_columns()) {
-          const bool made = produced.empty() || std::find(produced.begin(), produced.end(), c.output) != produced.end();
-          if (c.output.empty() || (oi::record_list_has(list, c.output) && made)) ++columns;
-        }
+        const int columns = static_cast<int>(tracker_.record_columns().size());
         std::snprintf(what, sizeof what, "%d output%s", measures, plural(measures));
         what2 = std::to_string(columns) + " columns";
       } else if (sid_name == "events") {

@@ -31,9 +31,6 @@ constexpr std::uint32_t kOividVersion = 1;
 constexpr std::uint32_t kCompressionZstd = 1;
 constexpr std::uint32_t kRecordMagic = 0x314D5246;  // "FRM1"
 constexpr std::size_t kHeaderSize = 64;
-// Samples and events waiting to be written: 10 s at 1000 Hz. Preallocated (about 40 MB), so the
-// live thread never allocates when it hands one over.
-constexpr std::size_t kDataQueue = 10000;
 constexpr std::size_t kRecordHeaderSize = 4 + 8 + 8 + 8 + 8 + 16 + 8 + 4 + 4;
 
 template <class T>
@@ -181,15 +178,10 @@ void OividReader::read(std::size_t i, Frame& frame) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Sample columns
+// Sample columns (PLUGINS-SPEC 3.8, 3.10): from the layout's field table and the record list
 // ---------------------------------------------------------------------------------------------
 
 namespace {
-
-struct ColumnDef {
-  Column column;
-  std::function<void(const Sample&, std::string&)> write;
-};
 
 void append_number(std::string& out, double v, int decimals) {
   if (std::isnan(v)) {
@@ -201,148 +193,19 @@ void append_number(std::string& out, double v, int decimals) {
   out += buf;
 }
 
-// The y of a lid at the pupil's column, from the eyelid outline (0 to 8 along the lower lid, then
-// back along the upper lid); NaN if the column isn't within the eye.
-double lid_at(const EyeResult& r, bool upper) {
-  const auto& l = r.eyelids;
-  const double x = std::isnan(r.pupil.cx) ? r.iris.cx : r.pupil.cx;
-  if (l.count != kMaxEyelidPoints || std::isnan(x)) return kNaN;
-  auto px = [&](int i) { return static_cast<double>(l.outline[static_cast<std::size_t>(2 * (i % l.count))]); };
-  auto py = [&](int i) { return static_cast<double>(l.outline[static_cast<std::size_t>(2 * (i % l.count) + 1)]); };
-  const int first = upper ? 8 : 0;
-  for (int i = first; i < first + 8; ++i) {
-    const double x0 = px(i), x1 = px(i + 1);
-    if ((x - x0) * (x - x1) <= 0 && x0 != x1) return py(i) + (py(i + 1) - py(i)) * (x - x0) / (x1 - x0);
-  }
-  return kNaN;
+void append_integer(std::string& out, long long v) {
+  char buf[32];
+  std::snprintf(buf, sizeof buf, "%lld", v);
+  out += buf;
 }
 
-const std::vector<ColumnDef>& column_defs() {
-  static const std::vector<ColumnDef> defs = [] {
-    std::vector<ColumnDef> d;
-    std::string output;  // the output the next columns record ("" = timing, always written)
-    auto num = [&](std::string name, std::string units, std::string desc, int decimals,
-                   std::function<double(const Sample&)> f) {
-      d.push_back({{std::move(name), std::move(units), std::move(desc), output},
-                   [f = std::move(f), decimals](const Sample& s, std::string& out) { append_number(out, f(s), decimals); }});
-    };
-    num("frame_number", "", "Frame number from the camera(s); gaps are dropped frames.", 0,
-        [](const Sample& s) { return static_cast<double>(s.frame_number); });
-    num("source_position", "", "Position in the played file, -1 when live.", 0,
-        [](const Sample& s) { return static_cast<double>(s.source_position); });
-    num("hw_timestamp", "s", "Camera clock.", 6, [](const Sample& s) { return s.hw_timestamp; });
-    num("host_time", "s", "Host clock when the frames arrived.", 6, [](const Sample& s) { return s.times.arrival; });
-    num("latency", "s", "From arrival to the sample being published.", 6,
-        [](const Sample& s) { return s.times.latency(); });
-    num("settings_version", "", "Version of the settings that produced this row.", 0,
-        [](const Sample& s) { return static_cast<double>(s.settings_version); });
-
-    for (Eye eye : kEyes) {
-      const std::string e = to_string(eye);
-      const int ei = index(eye);
-      auto eyenum = [&](const std::string& suffix, std::string units, std::string desc, int decimals,
-                        std::function<double(const EyeResult&)> f) {
-        num(e + "_" + suffix, std::move(units), std::move(desc), decimals,
-            [ei, f = std::move(f)](const Sample& s) { return f(s.eyes[static_cast<std::size_t>(ei)]); });
-      };
-      output = "oi/pupil/center";
-      d.push_back({{e + "_status", "", "Pupil status: good, no_pupil, out_of_roi, not_measured…", output},
-                   [ei](const Sample& s, std::string& out) {
-                     const auto& r = s.eyes[static_cast<std::size_t>(ei)];
-                     out += r.tracked ? to_string(r.pupil.status) : "not_tracked";
-                   }});
-      eyenum("quality", "", "Pupil quality, 0 to 1 (fraction of the edge seen).", 3,
-             [](const EyeResult& r) { return r.pupil.quality; });
-      eyenum("pupil_x", "px", "Pupil area centroid x, full-sensor image coordinates.", 4,
-             [](const EyeResult& r) { return r.pupil.cx; });
-      eyenum("pupil_y", "px", "Pupil area centroid y (down is positive).", 4,
-             [](const EyeResult& r) { return r.pupil.cy; });
-      output = "oi/pupil/size";
-      eyenum("pupil_area", "px^2", "Pupil area.", 2, [](const EyeResult& r) { return r.pupil.area; });
-      eyenum("pupil_diameter", "px", "Equivalent diameter: 2 sqrt(area / pi).", 4,
-             [](const EyeResult& r) { return r.pupil.diameter; });
-      output = "oi/glints/points";
-      for (int g = 0; g < 2; ++g) {
-        const std::string gn = e + "_glint" + std::to_string(g + 1);
-        auto glint = [g](const EyeResult& r) -> const Glint* {
-          return g < r.glints.count ? &r.glints.items[static_cast<std::size_t>(g)] : nullptr;
-        };
-        num(gn + "_x", "px", "Glint x.", 4, [ei, glint](const Sample& s) {
-          auto* p = glint(s.eyes[static_cast<std::size_t>(ei)]);
-          return p ? p->x : kNaN;
-        });
-        num(gn + "_y", "px", "Glint y.", 4, [ei, glint](const Sample& s) {
-          auto* p = glint(s.eyes[static_cast<std::size_t>(ei)]);
-          return p ? p->y : kNaN;
-        });
-        num(gn + "_size", "px", "Glint size.", 3, [ei, glint](const Sample& s) {
-          auto* p = glint(s.eyes[static_cast<std::size_t>(ei)]);
-          return p ? p->size : kNaN;
-        });
-      }
-      output = "oi/iris/center";
-      eyenum("iris_x", "px", "Iris center x.", 4, [](const EyeResult& r) { return r.iris.cx; });
-      eyenum("iris_y", "px", "Iris center y.", 4, [](const EyeResult& r) { return r.iris.cy; });
-      eyenum("iris_radius", "px", "Iris radius.", 4, [](const EyeResult& r) { return r.iris.radius; });
-      output = "oi/eyelids/opening";
-      eyenum("eyelid_upper", "px", "Upper lid y at the pupil's column.", 4,
-             [](const EyeResult& r) { return lid_at(r, true); });
-      eyenum("eyelid_lower", "px", "Lower lid y at the pupil's column.", 4,
-             [](const EyeResult& r) { return lid_at(r, false); });
-      eyenum("eye_opening", "px", "Eye opening: between the lids at the middle of the eye.", 4,
-             [](const EyeResult& r) { return r.eyelids.opening; });
-      // The eye's region when a face stage gives it as four corners (PLUGINS-SPEC 4.1).
-      output = "views";
-      static constexpr const char* kCorner[] = {"top-left", "top-right", "bottom-right", "bottom-left"};
-      for (int c = 0; c < 4; ++c) {
-        for (int k = 0; k < 2; ++k) {
-          const int i = 2 * c + k;
-          eyenum("roi_" + std::string(k == 0 ? "x" : "y") + std::to_string(c), "px",
-                 std::string("Eye region corner ") + std::to_string(c) + " (" + kCorner[c] + " of the eye image) " +
-                     (k == 0 ? "x" : "y") + ", full-sensor pixels, outer pixel edges; NaN unless a face stage set it.",
-                 2, [i](const EyeResult& r) { return r.view.resampled ? r.view.corners[static_cast<std::size_t>(i)] : kNaN; });
-        }
-      }
-      // Measured from v3 on: present now as NaN, so files keep the same columns (spec 15.3).
-      const auto nan = [](const EyeResult&) { return kNaN; };
-      output = "oi/torsion/angle";
-      eyenum("torsion_raw", "deg", "Iris rotation vs. reference, image coordinates, clockwise as displayed (v3).", 4, nan);
-      output = "oi/gaze/eye_orientation";
-      eyenum("q_w", "", "Eye orientation quaternion w, head frame (v3).", 6, nan);
-      eyenum("q_x", "", "Quaternion x (v3).", 6, nan);
-      eyenum("q_y", "", "Quaternion y (v3).", 6, nan);
-      eyenum("q_z", "", "Quaternion z (v3).", 6, nan);
-      output = "oi/gaze/angles";
-      eyenum("fick_h", "deg", "Fick horizontal, positive rightward (subject's view), from a gaze calibration.", 4,
-             [](const EyeResult& r) { return r.gaze.good() ? r.gaze.h : kNaN; });
-      eyenum("fick_v", "deg", "Fick vertical, positive upward, from a gaze calibration.", 4,
-             [](const EyeResult& r) { return r.gaze.good() ? r.gaze.v : kNaN; });
-      output = "oi/gaze/eye_orientation";
-      eyenum("fick_t", "deg", "Fick torsion, positive clockwise (subject's view) (v3).", 4, nan);
-      output = "oi/gaze/direction";
-      eyenum("gaze_x", "", "Gaze unit vector x, head frame: forward (v3).", 6, nan);
-      eyenum("gaze_y", "", "Gaze unit vector y, head frame: left (v3).", 6, nan);
-      eyenum("gaze_z", "", "Gaze unit vector z, head frame: up (v3).", 6, nan);
-      output = "oi/gaze/screen_point";
-      eyenum("screen_x", "mm", "Gaze on the screen x, from center, right positive (v3).", 3, nan);
-      eyenum("screen_y", "mm", "Gaze on the screen y, from center, up positive (v3).", 3, nan);
-      output.clear();
-    }
-    // Head pose, from a camera that sees the face (spec 10.6); NaN otherwise.
-    output = "oi/head/orientation";
-    d.push_back({{"head_status", "", "Head pose status: good, no_face, not_measured…", output},
-                 [](const Sample& s, std::string& out) { out += to_string(s.head.status); }});
-    num("head_yaw", "deg", "Head yaw vs. facing the camera, positive toward the subject's right.", 3,
-        [](const Sample& s) { return s.head.yaw; });
-    num("head_pitch", "deg", "Head pitch, positive chin up.", 3, [](const Sample& s) { return s.head.pitch; });
-    num("head_roll", "deg", "Head roll, positive right ear down.", 3, [](const Sample& s) { return s.head.roll; });
-    output = "oi/head/position";
-    num("head_x", "mm", "Nose tip from the camera, toward the subject's right.", 1, [](const Sample& s) { return s.head.x; });
-    num("head_y", "mm", "Nose tip from the camera, up.", 1, [](const Sample& s) { return s.head.y; });
-    num("head_z", "mm", "Nose tip's distance from the camera.", 1, [](const Sample& s) { return s.head.z; });
-    return d;
-  }();
-  return defs;
+/// Decimals worth writing for a unit: a hundredth of a pixel is noise; microseconds matter.
+int decimals_for(const std::string& units) {
+  if (units == "px") return 4;
+  if (units == "px\u00b2" || units == "mm\u00b2") return 2;
+  if (units == "deg") return 4;
+  if (units == "mm" || units == "ms") return 3;
+  return 6;
 }
 
 std::string clean_text(std::string s) {
@@ -382,15 +245,77 @@ nlohmann::json conventions() {
   };
 }
 
+
+/// The column name of a field path: "glints[1].position.x" -> "glints_2_position_x" (items from 1).
+std::vector<std::string> path_parts(const std::string& path) {
+  std::vector<std::string> parts;
+  std::string cur;
+  for (std::size_t i = 0; i <= path.size(); ++i) {
+    const char c = i < path.size() ? path[i] : '.';
+    if (c == '.') {
+      if (!cur.empty()) parts.push_back(cur);
+      cur.clear();
+    } else {
+      cur += c;
+    }
+  }
+  return parts;
+}
+
 }  // namespace
 
-const std::vector<Column>& sample_columns() {
-  static const std::vector<Column> cols = [] {
-    std::vector<Column> c;
-    for (const auto& d : column_defs()) c.push_back(d.column);
-    return c;
-  }();
-  return cols;
+std::string column_name(const OutputDef& output, int eye, const std::string& field_path, int view_rank) {
+  // The ID's segments, without the oi/ library: pupil, center.
+  std::vector<std::string> id;
+  {
+    std::string cur;
+    for (std::size_t i = 0; i <= output.id.size(); ++i) {
+      const char c = i < output.id.size() ? output.id[i] : '/';
+      if (c == '/') {
+        id.push_back(cur);
+        cur.clear();
+      } else {
+        cur += c;
+      }
+    }
+  }
+  if (!id.empty() && id.front() == "oi") id.erase(id.begin());
+  std::string name;
+  auto add = [&](const std::string& part) {
+    if (part.empty()) return;
+    if (!name.empty()) name += '_';
+    name += part;
+  };
+  if (eye >= 0) {
+    add(to_string(static_cast<Eye>(eye)));
+    if (view_rank > 0) add(std::to_string(view_rank + 1));
+  }
+  for (const auto& s : id) add(s);
+  auto parts = path_parts(field_path);
+  if (!parts.empty()) {
+    // The first part is the field: left out when it repeats the facet or the family. A list
+    // item keeps its number: glints[1] -> 2.
+    std::string& first = parts.front();
+    std::string item;
+    if (const auto b = first.find('['); b != std::string::npos) {
+      item = std::to_string(std::stoi(first.substr(b + 1)) + 1);
+      first = first.substr(0, b);
+    }
+    const std::string facet = id.empty() ? "" : id.back();
+    const std::string family = id.size() >= 2 ? id[id.size() - 2] : "";
+    if (first != facet && first != family) add(first);
+    add(item);
+    for (std::size_t i = 1; i < parts.size(); ++i) {
+      std::string p = parts[i];
+      if (const auto b = p.find('['); b != std::string::npos) {
+        add(p.substr(0, b));
+        add(std::to_string(std::stoi(p.substr(b + 1)) + 1));
+      } else {
+        add(p);
+      }
+    }
+  }
+  return name;
 }
 
 bool record_list_has(const std::vector<std::string>& list, const std::string& output) {
@@ -401,13 +326,221 @@ bool record_list_has(const std::vector<std::string>& list, const std::string& ou
   return false;
 }
 
-void format_sample_row(const Sample& s, std::string& out) {
+SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::string>& record_list,
+                         const nlohmann::json& settings, bool view_corners) {
+  // Timing: every recording has it.
+  auto timing = [&](Kind kind, const char* name, const char* units, const char* description) {
+    columns_.push_back({name, units, description, "", "", -1});
+    Cell cell;
+    cell.kind = kind;
+    cells_.push_back(cell);
+  };
+  timing(Kind::FrameNumber, "frame_number", "", "Frame number from the camera(s); gaps are dropped frames.");
+  timing(Kind::SourcePosition, "source_position", "", "Position in the played file, -1 when live.");
+  timing(Kind::HwTimestamp, "hw_timestamp", "s", "Camera clock.");
+  timing(Kind::HostTime, "host_time", "s", "Host clock when the frames arrived.");
+  timing(Kind::Latency, "latency", "s", "From arrival to the sample being published.");
+  timing(Kind::SettingsVersion, "settings_version", "", "Version of the settings that produced this row.");
+
+  // How many items a list has: as its size setting says (under its producer's prefix), else all.
+  auto list_size = [&](const FieldDef& list, const std::string& prefix) {
+    int n = list.capacity;
+    if (!list.size_setting.empty()) {
+      n = list.size_default;
+      const auto it = settings.find(prefix + list.size_setting);
+      if (it != settings.end() && it->is_number()) n = it->get<int>();
+    }
+    return std::clamp(n, 0, list.capacity);
+  };
+  // The rank of a view among its eye's views (0: the first), for names when an eye has several.
+  auto view_rank = [&](int view) {
+    int rank = 0;
+    for (int v = 0; v < view; ++v) rank += layout.view_eye(v) == layout.view_eye(view) ? 1 : 0;
+    return rank;
+  };
+  auto describe = [](const FieldColumn& c) {
+    std::string d = c.output->name;
+    if (!c.field) return d;
+    d += ": " + c.field->name;
+    // Which part of the field: the x of a point, a list's count.
+    if (const auto dot = c.path.rfind('.'); dot != std::string::npos && c.path.substr(dot + 1) != c.field->id) {
+      d += " (" + c.path.substr(dot + 1) + ")";
+    }
+    if (c.item >= 0) d += ", item " + std::to_string(c.item + 1);
+    if (!c.field->units.empty() && c.field->type == FieldType::Number) d += ", " + c.field->units;
+    return d;
+  };
+
+  for (const FieldColumn& c : layout.field_table()) {
+    if (!record_list_has(record_list, c.output->id)) continue;
+    const SampleLayout::Entry* entry = layout.entry(c.output->index);
+    const std::string& prefix = layout.producer_prefixes().at(static_cast<std::size_t>(entry->producer));
+    const int rank = c.output->scope == Scope::View ? view_rank(c.instance) : 0;
+    Cell cell;
+    cell.column = c;
+    Column col{column_name(*c.output, c.eye, c.path, rank), c.units, describe(c), c.output->id, c.path, c.eye};
+    if (c.path == "held") continue;  // shown in the status
+    if (c.path == "status") {
+      cell.kind = Kind::Status;
+      cell.view = c.output->scope == Scope::View ? c.instance
+                  : c.output->scope == Scope::Eye ? layout.view_of(static_cast<Eye>(c.instance))
+                                                  : -1;
+      col.description = c.output->name + ": status (good, no_pupil, blink, held, not_tracked…)";
+    } else if (c.path == "quality") {
+      if (c.output->quality.empty()) continue;
+      cell.kind = Kind::Number;
+      cell.decimals = 3;
+      col.description = c.output->name + ": quality. " + c.output->quality;
+    } else {
+      if (!c.field) continue;
+      const FieldType t = c.field->type;
+      if (t == FieldType::Radial || t == FieldType::Profile || t == FieldType::Polygon) continue;  // the shapes file
+      if (c.list && c.item >= list_size(*c.list, prefix)) continue;
+      if (c.length > 1) continue;
+      if (c.scalar == ScalarType::Int32 && t == FieldType::List) {
+        cell.kind = Kind::Count;
+      } else if (t == FieldType::Label) {
+        cell.kind = Kind::Label;
+      } else {
+        cell.kind = Kind::Number;
+        cell.decimals = decimals_for(c.units);
+      }
+    }
+    columns_.push_back(std::move(col));
+    cells_.push_back(std::move(cell));
+  }
+
+  // The views' corners, when a stage gives the views (a face stage's eye regions, PLUGINS-SPEC 4.1).
+  if (view_corners && record_list_has(record_list, "views")) {
+    static constexpr const char* kCorner[] = {"top-left", "top-right", "bottom-right", "bottom-left"};
+    for (int v = 0; v < layout.view_count(); ++v) {
+      const int eye = index(layout.view_eye(v));
+      const int rank = view_rank(v);
+      for (int i = 0; i < 8; ++i) {
+        const std::string part = std::string(i % 2 == 0 ? "x" : "y") + std::to_string(i / 2);
+        std::string name = to_string(static_cast<Eye>(eye));
+        if (rank > 0) name += "_" + std::to_string(rank + 1);
+        columns_.push_back({name + "_view_" + part, "px",
+                            std::string("Eye region corner ") + std::to_string(i / 2) + " (" + kCorner[i / 2] +
+                                " of the eye image), full-sensor pixels, outer pixel edges; NaN unless a stage set it.",
+                            "views", part, eye});
+        Cell cell;
+        cell.kind = Kind::ViewCorner;
+        cell.view = v;
+        cell.decimals = i;  // which coordinate
+        cells_.push_back(cell);
+      }
+    }
+  }
+
+  // Shapes: the geometry fields of the recorded outputs.
+  for (const auto& e : layout.entries()) {
+    if (!record_list_has(record_list, e.def->id)) continue;
+    for (int i = 0; i < e.count; ++i) {
+      const int eye = e.def->scope == Scope::View ? index(layout.view_eye(i)) : e.def->scope == Scope::Eye ? i : -1;
+      const int rank = e.def->scope == Scope::View ? view_rank(i) : 0;
+      for (const FieldDef& f : e.def->fields) {
+        if (f.type != FieldType::Radial && f.type != FieldType::Profile && f.type != FieldType::Polygon) continue;
+        ShapeField sf;
+        sf.index = static_cast<int>(shapes_.size());
+        sf.name = column_name(*e.def, eye, f.id, rank);
+        sf.output = e.def->id;
+        sf.field = f.id;
+        sf.eye = eye;
+        sf.type = f.type;
+        sf.units = f.units;
+        sf.offset = e.offset + static_cast<std::size_t>(i) * e.stride + sizeof(SlotHeader) + f.offset;
+        sf.def = &f;
+        shapes_.push_back(std::move(sf));
+      }
+    }
+  }
+}
+
+void SampleTable::row(const SampleBlock& s, std::string& out) const {
   out.clear();
-  bool first = true;
-  for (const auto& d : column_defs()) {
-    if (!first) out += '\t';
-    first = false;
-    d.write(s, out);
+  const SampleInfo& in = s.info;
+  for (std::size_t k = 0; k < cells_.size(); ++k) {
+    if (k > 0) out += '\t';
+    const Cell& c = cells_[k];
+    switch (c.kind) {
+      case Kind::FrameNumber: append_integer(out, static_cast<long long>(in.frame_number)); break;
+      case Kind::SourcePosition: append_integer(out, static_cast<long long>(in.source_position)); break;
+      case Kind::HwTimestamp: append_number(out, in.hw_timestamp, 6); break;
+      case Kind::HostTime: append_number(out, in.times.arrival, 6); break;
+      case Kind::Latency: append_number(out, in.times.latency(), 6); break;
+      case Kind::SettingsVersion: append_integer(out, static_cast<long long>(in.settings_version)); break;
+      case Kind::Status: {
+        if (c.view >= 0 && !in.views[static_cast<std::size_t>(c.view)].tracked) {
+          out += "not_tracked";
+          break;
+        }
+        const auto* h = reinterpret_cast<const SlotHeader*>(s.data() + c.column.offset);
+        out += h->held ? "held" : to_string(h->status);
+        break;
+      }
+      case Kind::Number: append_number(out, read_number(s, c.column), c.decimals); break;
+      case Kind::ViewCorner: {
+        const Corners& corners = in.views[static_cast<std::size_t>(c.view)].corners;
+        append_number(out, corners.set ? corners.xy[static_cast<std::size_t>(c.decimals)] : kNaN, 2);
+        break;
+      }
+      case Kind::Count: append_integer(out, static_cast<long long>(read_number(s, c.column))); break;
+      case Kind::Label: {
+        const double v = read_number(s, c.column);
+        if (std::isnan(v) || v < 0) break;  // no label: empty
+        const auto i = static_cast<std::size_t>(v);
+        if (c.column.field && !c.column.field->values.empty()) {
+          if (i < c.column.field->values.size()) out += c.column.field->values[i];
+        } else {
+          append_integer(out, static_cast<long long>(v));
+        }
+        break;
+      }
+    }
+  }
+}
+
+void SampleTable::write_shapes(const SampleBlock& s, std::ostream& out) const {
+  std::vector<float> values;  // reused by the caller's thread only
+  for (const ShapeField& sf : shapes_) {
+    const std::byte* p = s.data() + sf.offset;
+    std::int32_t count = 0;
+    std::memcpy(&count, p + sf.def->count_offset, sizeof count);
+    count = std::clamp(count, 0, sf.def->capacity);
+    if (count == 0) continue;
+    values.clear();
+    if (sf.type == FieldType::Radial) {
+      Point origin;
+      std::memcpy(&origin, p, sizeof origin);  // a radial's origin comes first
+      values.push_back(static_cast<float>(origin.x));
+      values.push_back(static_cast<float>(origin.y));
+      for (int i = 0; i < count; ++i) {
+        float r;
+        std::memcpy(&r, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof r, sizeof r);
+        values.push_back(r);
+      }
+    } else if (sf.type == FieldType::Profile) {
+      for (int i = 0; i < count; ++i) {
+        float h;
+        std::memcpy(&h, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof h, sizeof h);
+        values.push_back(h);
+      }
+    } else {
+      for (int i = 0; i < count; ++i) {
+        Point q;
+        std::memcpy(&q, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof q, sizeof q);
+        values.push_back(static_cast<float>(q.x));
+        values.push_back(static_cast<float>(q.y));
+      }
+    }
+    const std::uint64_t frame = s.info.frame_number;
+    const auto shape = static_cast<std::uint16_t>(sf.index);
+    const auto n = static_cast<std::uint16_t>(values.size());
+    out.write(reinterpret_cast<const char*>(&frame), 8);
+    out.write(reinterpret_cast<const char*>(&shape), 2);
+    out.write(reinterpret_cast<const char*>(&n), 2);
+    out.write(reinterpret_cast<const char*>(values.data()), static_cast<std::streamsize>(values.size() * sizeof(float)));
   }
 }
 
@@ -417,7 +550,9 @@ void format_sample_row(const Sample& s, std::string& out) {
 
 Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohmann::json& settings,
                    const nlohmann::json& extra)
-    : config_(std::move(config)), frames_(config_.queue_frames), data_(kDataQueue) {
+    : config_(std::move(config)), frames_(config_.queue_frames), data_(kRecorderDataQueue) {
+  if (!config_.layout) throw std::invalid_argument("Recorder: no sample layout");
+  table_.emplace(*config_.layout, config_.outputs, settings, config_.view_corners);
   fs::create_directories(config_.folder);
   const auto base = config_.folder / config_.name;
   auto path = [&](const std::string& suffix) { return fs::path(base.string() + suffix); };
@@ -427,29 +562,22 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   frames_tsv_.open(path("_frames.tsv"));
   if (!samples_ || !events_ || !frames_tsv_) throw std::runtime_error("can't create files in " + config_.folder.string());
 
-  // The columns of the outputs on the record list, and the timing ones.
-  for (std::size_t i = 0; i < sample_columns().size(); ++i) {
-    const auto& c = sample_columns()[i];
-    const bool made = config_.produced.empty() ||
-                      std::find(config_.produced.begin(), config_.produced.end(), c.output) != config_.produced.end();
-    if (c.output.empty() || (record_list_has(config_.outputs, c.output) && made)) columns_.push_back(i);
-  }
   {
     std::string header;
-    for (std::size_t i : columns_) {
+    for (const auto& c : table_->columns()) {
       if (!header.empty()) header += '\t';
-      header += sample_columns()[i].name;
+      header += c.name;
     }
     samples_ << header << '\n';
   }
   events_ << "host_time\tframe_number\tsource\tmessage\n";
   frames_tsv_ << "camera\tframe_number\tsource_position\thw_timestamp\thost_time\troi_x\troi_y\twidth\theight\n";
 
-  if (config_.shapes) {
+  if (config_.shapes && !table_->shapes().empty()) {
     shapes_.open(path("_shapes.bin"), std::ios::binary);
-    const char magic[8] = {'O', 'I', 'S', 'H', 'P', '0', '0', '1'};
+    const char magic[8] = {'O', 'I', 'S', 'H', 'P', '0', '0', '2'};
     shapes_.write(magic, 8);
-    const std::uint32_t version = 1;
+    const std::uint32_t version = 2;
     shapes_.write(reinterpret_cast<const char*>(&version), 4);
   }
 
@@ -482,10 +610,25 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   const auto caps = source.capabilities();
 
   nlohmann::json columns = nlohmann::json::array();
-  for (std::size_t i : columns_) {
-    const auto& c = sample_columns()[i];
+  for (const auto& c : table_->columns()) {
     columns.push_back({{"name", c.name}, {"units", c.units}, {"description", c.description}});
-    if (!c.output.empty()) columns.back()["output"] = c.output;
+    if (!c.output.empty()) {
+      columns.back()["output"] = c.output;
+      columns.back()["field"] = c.field;
+    }
+    if (c.eye >= 0) columns.back()["eye"] = to_string(static_cast<Eye>(c.eye));
+  }
+  nlohmann::json shapes = nlohmann::json::array();
+  if (shapes_.is_open()) {
+    for (const auto& sf : table_->shapes()) {
+      const char* values = sf.type == FieldType::Radial    ? "origin x, origin y, then the radii at equally spaced angles from +x toward +y"
+                           : sf.type == FieldType::Profile ? "the heights at the fixed columns"
+                                                           : "x, y of each point";
+      nlohmann::json j = {{"index", sf.index}, {"name", sf.name}, {"output", sf.output}, {"field", sf.field},
+                          {"type", to_string(sf.type)}, {"units", sf.units}, {"values", values}};
+      if (sf.eye >= 0) j["eye"] = to_string(static_cast<Eye>(sf.eye));
+      shapes.push_back(std::move(j));
+    }
   }
 
   sidecar_ = {
@@ -502,12 +645,16 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
           {"hardware_timestamps", caps.hardware_timestamps},
           {"provides_measures", caps.provides_measures}}}}},
       {"columns", columns},
+      {"column_names",
+       "eye, output ID without oi/, field path; a field named like its facet or family left out; list items from 1 "
+       "(PLUGINS-SPEC 3.10)"},
+      {"shapes", shapes},
       {"settings", settings},
       {"files",
        {{"samples", config_.name + "_samples.tsv"},
         {"events", config_.name + "_events.tsv"},
         {"frames", config_.name + "_frames.tsv"},
-        {"shapes", config_.shapes ? nlohmann::json(config_.name + "_shapes.bin") : nlohmann::json(nullptr)},
+        {"shapes", shapes_.is_open() ? nlohmann::json(config_.name + "_shapes.bin") : nlohmann::json(nullptr)},
         {"raw_video_format",
          "OpenIris frame file (.oivid): one file per camera, each frame compressed with zstd, see docs/file-formats.md"}}},
   };
@@ -530,17 +677,22 @@ void Recorder::push(const FrameSet& set) {
   }
 }
 
-void Recorder::push(const Sample& sample) {
+void Recorder::push(SampleRef sample) {
   DataItem item;
-  item.sample = sample;
-  if (!data_.try_push(std::move(item))) data_dropped_.fetch_add(1, std::memory_order_relaxed);
+  item.sample = std::move(sample);
+  push_item(std::move(item));
 }
 
 void Recorder::push(const Event& event) {
   DataItem item;
   item.is_event = true;
   item.event = event;
-  if (!data_.try_push(std::move(item))) data_dropped_.fetch_add(1, std::memory_order_relaxed);
+  push_item(std::move(item));
+}
+
+void Recorder::push_item(DataItem item) {
+  const bool queued = config_.wait_for_room ? data_.push(std::move(item)) : data_.try_push(std::move(item));
+  if (!queued) data_dropped_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void Recorder::video_loop() {
@@ -574,27 +726,12 @@ void Recorder::data_loop() {
       events_written_.fetch_add(1, std::memory_order_relaxed);
       continue;
     }
-    const Sample& s = item->sample;
-    row.clear();
-    for (std::size_t k = 0; k < columns_.size(); ++k) {
-      if (k > 0) row += '\t';
-      column_defs()[columns_[k]].write(s, row);
-    }
+    if (!item->sample) continue;
+    const SampleBlock& s = *item->sample;
+    table_->row(s, row);
     samples_ << row << '\n';
-    if (shapes_.is_open()) {
-      for (const auto& eye : s.eyes) {
-        if (!eye.tracked || eye.pupil.angles <= 0) continue;
-        const std::uint64_t fn = s.frame_number;
-        const std::uint8_t e = static_cast<std::uint8_t>(index(eye.eye));
-        const std::uint8_t pad = 0;
-        const auto n = static_cast<std::uint16_t>(eye.pupil.angles);
-        shapes_.write(reinterpret_cast<const char*>(&fn), 8);
-        shapes_.write(reinterpret_cast<const char*>(&e), 1);
-        shapes_.write(reinterpret_cast<const char*>(&pad), 1);
-        shapes_.write(reinterpret_cast<const char*>(&n), 2);
-        shapes_.write(reinterpret_cast<const char*>(eye.pupil.radii.data()), static_cast<std::streamsize>(n * sizeof(float)));
-      }
-    }
+    if (shapes_.is_open()) table_->write_shapes(s, shapes_);
+    item->sample.reset();  // back to the live path's pool now, not when the slot is reused
     samples_written_.fetch_add(1, std::memory_order_relaxed);
   }
 }
@@ -621,6 +758,7 @@ RecorderStats Recorder::stats() const {
   s.framesets_dropped = dropped_.load();
   s.samples_written = samples_written_.load();
   s.events_written = events_written_.load();
+  s.data_dropped = data_dropped_.load();
   for (const auto& w : writers_) {
     s.raw_bytes += w->raw_bytes();
     s.stored_bytes += w->stored_bytes();

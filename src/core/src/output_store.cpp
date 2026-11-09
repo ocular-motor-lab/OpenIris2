@@ -57,6 +57,7 @@ const OutputDef* OutputCatalog::find(std::string_view id) const {
 Declarations::Declarations(Settings& settings, std::string prefix, std::string plugin, int producer, bool analysis)
     : settings_(settings), prefix_(std::move(prefix)), producer_(producer) {
   declaration_.plugin = std::move(plugin);
+  declaration_.prefix = prefix_;
   declaration_.analysis = analysis;
 }
 
@@ -114,6 +115,7 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
   for (std::size_t k = 0; k < plugins.size(); ++k) {
     const PluginDeclaration& p = plugins[k];
     layout->producers_.push_back(p.plugin);
+    layout->prefixes_.push_back(p.prefix);
     for (const auto& o : p.provides) {
       int& by = producer_of[static_cast<std::size_t>(o.def->index)];
       if (by == static_cast<int>(k)) {
@@ -184,9 +186,12 @@ struct Flattener {
   std::vector<FieldColumn>& out;
   FieldColumn base;  // output, instance, eye, analysis
 
+  const FieldDef* list = nullptr;  // while flattening a list's items
+
   void add(const FieldDef& f, const std::string& path, ScalarType scalar, std::size_t at, int length = 1,
            std::ptrdiff_t count_offset = -1, int item = -1) {
     FieldColumn c = base;
+    c.list = item >= 0 ? list : nullptr;
     c.field = &f;
     c.path = path;
     c.units = f.units;
@@ -254,10 +259,12 @@ struct Flattener {
       case FieldType::List: {
         const auto count = static_cast<std::ptrdiff_t>(at + f.count_offset);
         add(f, path + ".count", ScalarType::Int32, at + f.count_offset);
+        list = &f;
         for (int j = 0; j < f.capacity; ++j) {
           const std::size_t item_at = at + f.data_offset + static_cast<std::size_t>(j) * f.item_size;
           for (const FieldDef& i : f.items) field(i, path + "[" + std::to_string(j) + "]." + i.id, item_at + i.offset, count, j);
         }
+        list = nullptr;
         return;
       }
     }
@@ -288,7 +295,7 @@ void SampleLayout::make_field_table() {
       header("status", ScalarType::Status, offsetof(SlotHeader, status));
       header("held", ScalarType::Bool, offsetof(SlotHeader, held));
       header("quality", ScalarType::Float32, offsetof(SlotHeader, quality));
-      Flattener flat{field_table_, base};
+      Flattener flat{field_table_, base, nullptr};
       for (const FieldDef& f : e.def->fields) flat.field(f, f.id, at + sizeof(SlotHeader) + f.offset);
     }
   }

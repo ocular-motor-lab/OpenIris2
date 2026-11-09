@@ -298,6 +298,18 @@ void Tracker::declare_plugins() {
   for (const auto& p : problems) add_event("core", "the plugins don't fit together: " + p);
 }
 
+std::vector<Column> Tracker::record_columns() const {
+  const auto list = record_outputs();
+  const Json settings = settings_.to_json();
+  std::lock_guard lock(profile_mutex_);
+  if (!layout_) return {};
+  bool views = false;
+  for (const auto& d : declarations_) {
+    for (const auto& g : d.gives) views = views || g.id == "views";
+  }
+  return SampleTable(*layout_, list, settings, views).columns();
+}
+
 std::vector<PluginDeclaration> Tracker::declarations() const {
   std::lock_guard lock(profile_mutex_);
   return declarations_;
@@ -862,7 +874,8 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
         std::lock_guard profile(profile_mutex_);
         layout = layout_;
       }
-      sample_pool_ = std::make_unique<SamplePool>(layout, kAnalysisQueue + 32);
+      // Room for every sample the analysis and the recorder can be holding, and those in flight.
+      sample_pool_ = std::make_unique<SamplePool>(layout, kAnalysisQueue + kRecorderDataQueue + 64);
       analysis_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAnalysisQueue);  // calibrations collect here too
     }
     source_ended_ = false;
@@ -984,7 +997,15 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   cfg.raw_video = flag("recording.raw_video");
   cfg.shapes = flag("recording.shapes");
   cfg.outputs = record_outputs();
-  cfg.produced = produced_outputs();
+  {
+    std::lock_guard lock(profile_mutex_);
+    cfg.layout = layout_;
+    for (const auto& d : declarations_) {
+      for (const auto& g : d.gives) cfg.view_corners = cfg.view_corners || g.id == "views";
+    }
+  }
+  // Offline, the recorder may be slower than processing: wait for it rather than lose rows.
+  cfg.wait_for_room = pacing_ == Pacing::AsFastAsPossible;
   cfg.compression_level = static_cast<int>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.compression_level"))));
   cfg.queue_frames = pool_ ? pool_->capacity() : 4000;
   cfg.eyes = eye_mapping();
@@ -1366,20 +1387,19 @@ void Tracker::publish(Sample&& s, SampleRef block) {
     std::shared_lock lock(listeners_mutex_);
     for (const auto& [id, cb] : callbacks_) cb(s);
   }
-  // Analysis plugins get a copy on their own thread. In real time the live thread never waits for
+  std::shared_ptr<Recorder> rec;
+  {
+    std::lock_guard lock(recorder_mutex_);
+    rec = recorder_;
+  }
+  if (rec) rec->push(block);  // the same sample, shared
+  // Analysis plugins get it on their own thread. In real time the live thread never waits for
   // them (a full queue drops the sample, counted); offline it waits, so they see every sample.
   if (!analysis_.empty() || procedure_active_.load(std::memory_order_relaxed)) {
     const bool queued =
         pacing_ == Pacing::RealTime ? analysis_queue_->try_push(std::move(block)) : analysis_queue_->push(std::move(block));
     if (!queued) analysis_dropped_.fetch_add(1, std::memory_order_relaxed);
   }
-
-  std::shared_ptr<Recorder> rec;
-  {
-    std::lock_guard lock(recorder_mutex_);
-    rec = recorder_;
-  }
-  if (rec) rec->push(s);
 
   TracePoint p;
   p.t = s.times.arrival;

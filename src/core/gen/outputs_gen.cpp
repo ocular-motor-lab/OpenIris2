@@ -153,7 +153,12 @@ void describe_field(const Definition& d, const Json& f, const std::string& owner
   if (t == "radial" || t == "profile" || t == "polygon" || t == "list") {
     const std::string ft = "decltype(" + owner + "::" + m + ")";
     const char* data = t == "radial" ? "radii" : t == "profile" ? "heights" : t == "polygon" ? "points" : "items";
-    out << indent << var << ".capacity = " << capacity(d, f, t == "radial" || t == "profile" ? "length" : "max") << ";\n";
+    const char* size_key = t == "radial" || t == "profile" ? "length" : "max";
+    out << indent << var << ".capacity = " << capacity(d, f, size_key) << ";\n";
+    if (f[size_key].is_object() && f[size_key].contains("setting")) {
+      out << indent << var << ".size_setting = " << quoted(f[size_key]["setting"].get<std::string>()) << ";\n";
+      out << indent << var << ".size_default = " << f[size_key].value("default", capacity(d, f, size_key)) << ";\n";
+    }
     out << indent << var << ".count_offset = offsetof(" << ft << ", count);\n";
     out << indent << var << ".data_offset = offsetof(" << ft << ", " << data << ");\n";
     if (t == "list") {
@@ -282,6 +287,7 @@ int main(int argc, char** argv) {
       c << "    OutputDef o;\n";
       c << "    o.index = kIndex;\n    o.id = kId;\n";
       c << "    o.name = " << quoted(d.json.value("name", id)) << ";\n";
+      c << "    o.quality = " << quoted(d.json.value("quality", "")) << ";\n";
       c << "    o.scope = kScope;\n    o.size = sizeof(" << d.type_name << ");\n    o.align = alignof(" << d.type_name
         << ");\n    o.hash = kHash;\n";
       c << "    o.init = [](void* p) { ::new (p) " << d.type_name << "{}; };\n";
