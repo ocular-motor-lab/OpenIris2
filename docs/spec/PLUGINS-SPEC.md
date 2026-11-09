@@ -348,9 +348,10 @@ with a **slot** for each output instance:
   set) writes the region of both views; a one-view pupil stage writes its view's pupil.
 - **Each slot** holds a status, a quality, which plugin produced it and, for a `held` value, the
   frame it came from ([3.1](#31-measures)); then the output's fields.
-- **Lists and shapes take their maximum size.** A list sized by a setting (the glints'
-  `max_count`) is laid out for the setting's largest value, and its count says how many items
-  there are. Such a setting can't change while recording, so a file's columns stay the same.
+- **Lists and shapes take the room their definition gives.** A size set by a setting (the
+  glints' `max_count`, the contour's `angles`) also has a `capacity` in the definition: the most a
+  sample has room for, and the size of the generated C++ type. The count says how many are in
+  use. Such a setting can't change while recording, so a file's columns stay the same.
 - **Each frame starts empty:** every slot `not_measured`, its fields NaN.
 
 **Handles.** At load, each declared input and output becomes a typed **handle**, a position in the
@@ -404,14 +405,18 @@ with each sample recording the versions it used; events go through their own cha
 handles; image outputs ([3.2](#32-images)), when they come, are frames from the frame pool that
 the sample refers to.
 
-**Moving from v1 [plan].** One step at a time, each checked by a test that the samples file
-recorded from synthetic eyes doesn't change:
+**Moving from v1.** One step at a time, each checked by a test that processing a fixed recording
+of synthetic eyes gives the same samples file and analysis events (`tests/test_golden.cpp`,
+expected files in `tests/data/golden/`):
 
-1. the generator, the layout and the handles, with a bridge that fills v1's structure from the
-   block, so the consumers keep working;
-2. the plugins, ported one at a time to `declare()` and handles (the contracts registered beside
-   them go away);
-3. the consumers, ported to the field table;
+1. **Done (2026-11-08):** the generator (`src/core/gen/outputs_gen.cpp`, run by CMake into
+   `openiris/outputs.hpp`), the geometry types (`openiris/output_types.hpp`), and the store
+   (`openiris/output_store.hpp`): catalog, declarations and handles, layout with the load check,
+   blocks, pool and field table; and the golden test. Nothing in the engine uses them yet.
+2. The plugins, ported one at a time to `declare()` and handles, with a bridge that fills v1's
+   structure from the block, so the consumers keep working (the contracts registered beside
+   them go away).
+3. The consumers, ported to the field table.
 4. v1's structure and the bridge removed.
 
 ## 4. Views and scopes

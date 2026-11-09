@@ -1,4 +1,27 @@
+# Output types (PLUGINS-SPEC 3.10, 11.1): the definition files in docs/outputs become C++ structs,
+# generated at build time by a small tool built first. Other libraries of definitions can be added
+# to OPENIRIS_OUTPUT_DEFINITION_DIRS.
+set(OPENIRIS_OUTPUT_DEFINITION_DIRS ${PROJECT_SOURCE_DIR}/docs/outputs CACHE STRING
+  "Folders of output definition files (JSON) to generate C++ types from")
+add_executable(openiris_outputs_gen gen/outputs_gen.cpp)
+target_link_libraries(openiris_outputs_gen PRIVATE nlohmann_json::nlohmann_json openiris_warnings)
+set(OI_DEFINITION_FILES)
+foreach(dir IN LISTS OPENIRIS_OUTPUT_DEFINITION_DIRS)
+  file(GLOB_RECURSE _defs CONFIGURE_DEPENDS ${dir}/*.json)
+  list(APPEND OI_DEFINITION_FILES ${_defs})
+endforeach()
+set(OI_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+add_custom_command(
+  OUTPUT ${OI_GENERATED_DIR}/openiris/outputs.hpp ${OI_GENERATED_DIR}/outputs.cpp
+  COMMAND openiris_outputs_gen ${OI_GENERATED_DIR}/openiris/outputs.hpp ${OI_GENERATED_DIR}/outputs.cpp
+          ${OPENIRIS_OUTPUT_DEFINITION_DIRS}
+  DEPENDS openiris_outputs_gen ${OI_DEFINITION_FILES}
+  COMMENT "Generating output types from the definition files"
+  VERBATIM)
+
 add_library(openiris_core STATIC
+  ${OI_GENERATED_DIR}/outputs.cpp
+  src/output_store.cpp
   src/analysis.cpp
   src/calibration.cpp
   src/commands.cpp
@@ -22,7 +45,7 @@ add_library(openiris_core STATIC
   src/video_source.cpp)
 add_library(openiris::core ALIAS openiris_core)
 
-target_include_directories(openiris_core PUBLIC include)
+target_include_directories(openiris_core PUBLIC include ${OI_GENERATED_DIR})
 target_link_libraries(openiris_core
   PUBLIC nlohmann_json::nlohmann_json
   PRIVATE openiris_zstd openiris_warnings)

@@ -14,7 +14,8 @@
       "help": "Up to a declared maximum; unused entries are NaN.",
       "max": {
         "setting": "max_count",
-        "default": 4
+        "default": 4,
+        "capacity": 8
       },
       "item": [
         {

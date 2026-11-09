@@ -1,0 +1,366 @@
+// The output store (PLUGINS-SPEC 3.10): generated types, layouts, the load check, samples.
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <set>
+#include <string>
+
+#include <nlohmann/json.hpp>
+
+#include "openiris/output_store.hpp"
+#include "openiris/settings.hpp"
+
+using namespace oi;
+namespace fs = std::filesystem;
+
+namespace {
+
+// A profile's plugins, declared in the order they run, as the core will declare them.
+struct TestProfile {
+  Settings settings;
+  std::vector<PluginDeclaration> plugins;
+
+  void add(const std::string& name, const std::function<void(Declarations&)>& declare, bool analysis = false) {
+    Declarations d(settings, "test." + name + ".", name, static_cast<int>(plugins.size()), analysis);
+    declare(d);
+    plugins.push_back(d.take());
+  }
+};
+
+std::vector<std::string> problems_of(const TestProfile& p) {
+  try {
+    (void)SampleLayout::build(p.plugins, {Eye::Left, Eye::Right});
+  } catch (const LayoutError& e) {
+    return e.problems();
+  }
+  return {};
+}
+
+const FieldColumn& column(const SampleLayout& layout, const std::string& id, int instance, const std::string& path) {
+  for (const auto& c : layout.field_table()) {
+    if (c.output->id == id && c.instance == instance && c.path == path) return c;
+  }
+  FAIL("no column " << id << " #" << instance << " " << path);
+  throw std::logic_error("unreachable");
+}
+
+// The usual desktop pipeline, plus gaze and head: handles kept as a plugin would keep them.
+struct Pipeline {
+  TestProfile profile;
+  Out<out::PupilApproxCenter> approx;
+  Out<out::GlintsPoints> glints;
+  Out<out::PupilCenter> center;
+  Out<out::PupilContour> contour;
+  Out<out::GazeAngles> gaze;
+  Out<out::HeadOrientation> head;
+  In<out::PupilApproxCenter> approx_in;
+  In<out::GlintsPoints> glints_in;
+  In<out::PupilCenter> center_in;
+  In<out::PupilEllipse> ellipse_in;  // "can use", provided by nobody
+  SampleLayoutPtr layout;
+
+  Pipeline() {
+    profile.add("head.fixed", [&](Declarations& d) { head = d.provide<out::HeadOrientation>(); });
+    profile.add("pupil.approx", [&](Declarations& d) { approx = d.provide<out::PupilApproxCenter>(); });
+    profile.add("glints.blob", [&](Declarations& d) {
+      d.can_use<out::PupilApproxCenter>("Where to search.");
+      glints = d.provide<out::GlintsPoints>();
+    });
+    profile.add("pupil.centroid", [&](Declarations& d) {
+      approx_in = d.require<out::PupilApproxCenter>();
+      glints_in = d.can_use<out::GlintsPoints>();
+      ellipse_in = d.can_use<out::PupilEllipse>();
+      center = d.provide<out::PupilCenter>();
+      contour = d.provide<out::PupilContour>();
+    });
+    profile.add("gaze.poly", [&](Declarations& d) {
+      center_in = d.require<out::PupilCenter>();
+      d.reads_model("oi/model/gaze");
+      gaze = d.provide<out::GazeAngles>();
+    });
+    layout = SampleLayout::build(profile.plugins, {Eye::Left, Eye::Right});
+  }
+};
+
+}  // namespace
+
+TEST_CASE("every measure definition in docs/outputs has a generated type") {
+  std::set<std::string> defined;
+  for (const auto& e : fs::recursive_directory_iterator(fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs")) {
+    if (e.path().extension() != ".json") continue;
+    std::ifstream in(e.path());
+    const auto j = nlohmann::json::parse(in);
+    if (j.value("kind", "") == "measure") defined.insert(j.at("id").get<std::string>());
+  }
+  std::set<std::string> generated;
+  const auto& all = OutputCatalog::instance().all();
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    generated.insert(all[i]->id);
+    REQUIRE(all[i]->index == static_cast<int>(i));
+    REQUIRE(nlohmann::json::parse(all[i]->json).at("id") == all[i]->id);
+  }
+  REQUIRE(generated == defined);
+  REQUIRE(static_cast<int>(all.size()) == kOutputTypeCount);
+  REQUIRE(OutputCatalog::instance().find("oi/pupil/center") == &out::PupilCenter::def());
+  REQUIRE(OutputCatalog::instance().find("oi/nothing") == nullptr);
+}
+
+TEST_CASE("generated types start empty and describe their fields") {
+  const out::PupilCenter c;
+  REQUIRE(std::isnan(c.center.x));
+  REQUIRE(std::string(out::PupilCenter::kId) == "oi/pupil/center");
+  REQUIRE(out::PupilCenter::kScope == Scope::View);
+  REQUIRE(out::GazeAngles::kScope == Scope::Eye);
+  REQUIRE(out::HeadOrientation::kScope == Scope::Frame);
+
+  const out::GlintsPoints g;
+  REQUIRE(g.glints.count == 0);
+  REQUIRE(std::isnan(g.glints.items[7].size));
+  REQUIRE(g.glints.items[0].source == kNoLabel);
+  const OutputDef& gd = out::GlintsPoints::def();
+  REQUIRE(gd.fields.size() == 1);
+  REQUIRE(gd.fields[0].type == FieldType::List);
+  REQUIRE(gd.fields[0].capacity == 8);
+  REQUIRE(gd.fields[0].item_size == sizeof(out::GlintsPoints::GlintsItem));
+  REQUIRE(gd.fields[0].items.size() == 4);
+  REQUIRE(gd.fields[0].items[3].values == std::vector<std::string>{"P1", "P2", "P3", "P4"});
+
+  const out::PupilContour pc;
+  REQUIRE(pc.contour.radii.size() == 128);
+  REQUIRE(std::isnan(pc.contour.radii[127]));
+  REQUIRE(out::PupilContour::def().fields[0].units == "px");
+  // The hash covers the fields and the scope: two different definitions differ.
+  REQUIRE(out::PupilCenter::kHash != out::IrisCenter::kHash);
+}
+
+TEST_CASE("a layout gives each output a slot per view, per eye or per frame") {
+  Pipeline p;
+  const SampleLayout& l = *p.layout;
+  REQUIRE(l.entry(out::PupilCenter::kIndex)->count == 2);
+  REQUIRE(l.entry(out::GazeAngles::kIndex)->count == 2);
+  REQUIRE(l.entry(out::HeadOrientation::kIndex)->count == 1);
+  REQUIRE(l.entry(out::PupilEllipse::kIndex) == nullptr);
+  REQUIRE(l.entry(out::PupilCenter::kIndex)->producer == 3);
+  REQUIRE(l.producers().at(3) == "pupil.centroid");
+  REQUIRE(l.size() % 64 == 0);
+  for (const auto& e : l.entries()) {
+    REQUIRE(e.offset % 16 == 0);
+    REQUIRE(e.stride >= sizeof(SlotHeader) + e.def->size);
+    REQUIRE(e.offset + e.stride * static_cast<std::size_t>(e.count) <= l.size());
+  }
+  // Three views (two cameras on the left eye): view outputs get three slots, eye outputs two.
+  const auto three = SampleLayout::build(p.profile.plugins, {Eye::Left, Eye::Left, Eye::Right});
+  REQUIRE(three->entry(out::PupilCenter::kIndex)->count == 3);
+  REQUIRE(three->entry(out::GazeAngles::kIndex)->count == 2);
+}
+
+TEST_CASE("the load check names every problem in the profile") {
+  SECTION("two producers of one output") {
+    TestProfile p;
+    p.add("face.mediapipe", [](Declarations& d) { d.provide<out::HeadOrientation>(); });
+    p.add("head.fixed", [](Declarations& d) { d.provide<out::HeadOrientation>(); });
+    REQUIRE(problems_of(p) ==
+            std::vector<std::string>{"oi/head/orientation is provided by both face.mediapipe and head.fixed: a profile can have only one"});
+  }
+  SECTION("an input nothing provides") {
+    TestProfile p;
+    p.add("pupil.centroid", [](Declarations& d) {
+      d.require<out::PupilApproxCenter>();
+      d.can_use<out::GlintsPoints>();  // fine: only "can use"
+    });
+    REQUIRE(problems_of(p) == std::vector<std::string>{"pupil.centroid needs oi/pupil_approx/center: no plugin in the profile provides it"});
+  }
+  SECTION("an input from a plugin that runs after: no loops") {
+    TestProfile p;
+    p.add("pupil.centroid", [](Declarations& d) {
+      d.require<out::PupilApproxCenter>();
+      d.can_use<out::GlintsPoints>();
+    });
+    p.add("pupil.approx", [](Declarations& d) { d.provide<out::PupilApproxCenter>(); });
+    p.add("glints.blob", [](Declarations& d) { d.provide<out::GlintsPoints>(); });
+    const auto problems = problems_of(p);
+    REQUIRE(problems.size() == 2);
+    REQUIRE(problems[0] == "pupil.centroid needs oi/pupil_approx/center, but pupil.approx, which provides it, runs after it");
+    REQUIRE(problems[1] == "pupil.centroid can use oi/glints/points, but glints.blob, which provides it, runs after it");
+  }
+  SECTION("an analysis output read by a stage") {
+    TestProfile p;
+    p.add("pupil.centroid", [](Declarations& d) { d.require<out::TorsionAngle>(); });
+    p.add("torsion.analysis", [](Declarations& d) { d.provide<out::TorsionAngle>(); }, true);
+    REQUIRE(problems_of(p).size() == 1);
+  }
+  SECTION("the same output twice, or reading one's own output") {
+    TestProfile p;
+    p.add("x", [](Declarations& d) {
+      d.provide<out::PupilCenter>();
+      d.provide<out::PupilCenter>();
+      d.require<out::PupilCenter>();
+    });
+    REQUIRE(problems_of(p) == std::vector<std::string>{"x provides oi/pupil/center twice", "x reads oi/pupil/center, which it provides itself"});
+  }
+  SECTION("the message lists them all") {
+    TestProfile p;
+    p.add("a", [](Declarations& d) { d.require<out::IrisCenter>(); });
+    p.add("b", [](Declarations& d) { d.require<out::IrisEllipse>(); });
+    try {
+      (void)SampleLayout::build(p.plugins, {Eye::Left, Eye::Right});
+      FAIL("no error");
+    } catch (const LayoutError& e) {
+      REQUIRE(std::string(e.what()) ==
+              "a needs oi/iris/center: no plugin in the profile provides it\nb needs oi/iris/ellipse: no plugin in the profile provides it");
+    }
+  }
+}
+
+TEST_CASE("plugins write and read through their handles; a sample starts empty") {
+  Pipeline p;
+  SamplePool pool(p.layout, 2);
+  SampleRef ref = pool.acquire();
+  SampleBlock& b = *ref.writable();
+  b.info.frame_number = 1000;
+
+  REQUIRE(b.get(p.approx_in, 0).status() == Status::NotMeasured);
+  REQUIRE(std::isnan(b.get(p.approx_in, 0)->center.x));
+  REQUIRE(b.read<out::HeadOrientation>().header->producer == SlotHeader::kNoProducer);
+
+  b.set(p.approx, 0, {.center = {10.5, 20.25}}, Status::Good, 0.9);
+  const auto a = b.get(p.approx_in, 0);
+  REQUIRE(a.good());
+  REQUIRE(a->center.x == 10.5);
+  REQUIRE(a->center.y == 20.25);
+  REQUIRE(a.header->producer == 1);
+  REQUIRE(a.header->source_frame == 1000);
+  REQUIRE(a.header->quality == Catch::Approx(0.9));
+  REQUIRE_FALSE(a.header->held);
+  REQUIRE_FALSE(b.get(p.approx_in, 1).good());  // the other view is untouched
+
+  auto& g = b.write(p.glints, 1, Status::Good);
+  g.glints.count = 1;
+  g.glints.items[0].position = {3, 4};
+  REQUIRE(b.get(p.glints_in, 1)->glints.items[0].position.y == 4);
+
+  // A "can use" input that nothing in the profile provides reads as absent.
+  REQUIRE_FALSE(b.get(p.ellipse_in, 0));
+  REQUIRE(b.get(p.ellipse_in, 0).status() == Status::NotMeasured);
+  // Only the plugin that provides an output can write it, and only its instances.
+  REQUIRE_THROWS_AS(b.write(Out<out::PupilCenter>{}, 0, Status::Good), std::logic_error);
+  REQUIRE_THROWS_AS(b.write(p.center, 2, Status::Good), std::logic_error);
+  REQUIRE_THROWS_AS(b.write(p.center, -1, Status::Good), std::logic_error);
+
+  b.clear();
+  REQUIRE(b.get(p.approx_in, 0).status() == Status::NotMeasured);
+  REQUIRE(std::isnan(b.get(p.approx_in, 0)->center.x));
+  REQUIRE(b.get(p.glints_in, 1)->glints.count == 0);
+  REQUIRE(b.info.frame_number == 0);
+}
+
+TEST_CASE("a held value repeats an earlier frame's, marked held") {
+  Pipeline p;
+  SamplePool pool(p.layout, 2);
+  SampleRef first = pool.acquire();
+  first.writable()->info.frame_number = 10;
+  first.writable()->set(p.center, 1, {.center = {5, 6}}, Status::Good, 0.5);
+  SampleRef second = pool.acquire();
+  second.writable()->info.frame_number = 11;
+  second.writable()->hold(p.center, 1, *first);
+  const auto c = second->get(p.center_in, 1);
+  REQUIRE(c.good());
+  REQUIRE(c.header->held);
+  REQUIRE(c.header->source_frame == 10);
+  REQUIRE(c->center.x == 5);
+  REQUIRE_FALSE(second->get(p.center_in, 0).header->held);  // only the instance held
+}
+
+TEST_CASE("samples come from a pool, are shared by reference, and come back empty") {
+  Pipeline p;
+  SamplePool pool(p.layout, 2);
+  REQUIRE(pool.capacity() == 2);
+  SampleRef a = pool.acquire();
+  SampleRef b = pool.acquire();
+  REQUIRE(a);
+  REQUIRE(b);
+  REQUIRE_FALSE(pool.acquire());  // all in use: the caller counts a drop
+  a.writable()->set(p.center, 0, {.center = {1, 2}}, Status::Good);
+  {
+    SampleRef shared = a;  // a consumer holds it
+    REQUIRE(a.use_count() == 2);
+    a.reset();
+    REQUIRE(pool.available() == 0);
+    REQUIRE(shared->get(p.center_in, 0)->center.x == 1);
+  }
+  REQUIRE(pool.available() == 1);
+  SampleRef c = pool.acquire();
+  REQUIRE(c->get(p.center_in, 0).status() == Status::NotMeasured);
+  REQUIRE(std::isnan(c->get(p.center_in, 0)->center.x));
+}
+
+TEST_CASE("the field table finds every number of every output") {
+  Pipeline p;
+  const SampleLayout& l = *p.layout;
+  SamplePool pool(p.layout, 1);
+  SampleRef ref = pool.acquire();
+  SampleBlock& b = *ref.writable();
+
+  // Every instance has its status, held and quality, then its fields.
+  int statuses = 0;
+  for (const auto& c : l.field_table()) statuses += c.path == "status";
+  int instances = 0;
+  for (const auto& e : l.entries()) instances += e.count;
+  REQUIRE(statuses == instances);
+
+  b.set(p.approx, 1, {.center = {7, 8}}, Status::Good);
+  REQUIRE(read_number(b, column(l, "oi/pupil_approx/center", 1, "center.x")) == 7);
+  REQUIRE(read_number(b, column(l, "oi/pupil_approx/center", 1, "center.y")) == 8);
+  REQUIRE(read_number(b, column(l, "oi/pupil_approx/center", 1, "status")) == static_cast<double>(Status::Good));
+  REQUIRE(read_number(b, column(l, "oi/pupil_approx/center", 0, "status")) == static_cast<double>(Status::NotMeasured));
+  REQUIRE(std::isnan(read_number(b, column(l, "oi/pupil_approx/center", 0, "center.x"))));
+  // Which eye each instance is about: views by their eye, eye outputs by eye, the frame's none.
+  REQUIRE(column(l, "oi/pupil/center", 1, "center.x").eye == 1);
+  REQUIRE(column(l, "oi/gaze/angles", 0, "h").eye == 0);
+  REQUIRE(column(l, "oi/head/orientation", 0, "euler.z").eye == -1);
+  REQUIRE(column(l, "oi/pupil/center", 0, "center.x").units == "px");
+
+  // List items: in use while their index is below the count.
+  auto& g = b.write(p.glints, 0, Status::Good);
+  g.glints.count = 1;
+  g.glints.items[0].position = {1.5, 2.5};
+  g.glints.items[0].purkinje = 0;
+  g.glints.items[1].position = {9, 9};  // beyond the count: unused
+  REQUIRE(read_number(b, column(l, "oi/glints/points", 0, "glints.count")) == 1);
+  REQUIRE(read_number(b, column(l, "oi/glints/points", 0, "glints[0].position.x")) == 1.5);
+  REQUIRE(read_number(b, column(l, "oi/glints/points", 0, "glints[0].purkinje")) == 0);
+  REQUIRE(std::isnan(read_number(b, column(l, "oi/glints/points", 0, "glints[1].position.x"))));
+  REQUIRE(column(l, "oi/glints/points", 0, "glints[7].size").item == 7);
+
+  // Arrays: one column with a length; values beyond the count are unused.
+  auto& c = b.write(p.contour, 0, Status::Good);
+  c.contour.origin = {50, 60};
+  c.contour.count = 32;
+  for (int i = 0; i < 32; ++i) c.contour.radii[static_cast<std::size_t>(i)] = static_cast<float>(20 + i);
+  const FieldColumn& radii = column(l, "oi/pupil/contour", 0, "contour.radii");
+  REQUIRE(radii.length == 128);
+  REQUIRE(radii.scalar == ScalarType::Float32);
+  REQUIRE(read_number(b, radii, 0) == 20);
+  REQUIRE(read_number(b, radii, 31) == 51);
+  REQUIRE(std::isnan(read_number(b, radii, 32)));
+  REQUIRE(read_number(b, column(l, "oi/pupil/contour", 0, "contour.origin.y")) == 60);
+
+  b.set(p.head, 0, {.quaternion = {}, .euler = {.z = 10, .y = 20, .x = 30}}, Status::Good);
+  REQUIRE(read_number(b, column(l, "oi/head/orientation", 0, "euler.z")) == 10);
+  REQUIRE(read_number(b, column(l, "oi/head/orientation", 0, "euler.x")) == 30);
+}
+
+TEST_CASE("declarations keep what the help shows") {
+  Pipeline p;
+  const PluginDeclaration& glints = p.profile.plugins.at(2);
+  REQUIRE(glints.plugin == "glints.blob");
+  REQUIRE(glints.inputs.size() == 1);
+  REQUIRE_FALSE(glints.inputs[0].required);
+  REQUIRE(glints.inputs[0].note == "Where to search.");
+  REQUIRE(glints.provides.at(0).def == &out::GlintsPoints::def());
+  REQUIRE(p.profile.plugins.at(4).models_read.at(0).id == "oi/model/gaze");
+}

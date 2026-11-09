@@ -15,7 +15,8 @@
       "help": "Origin and radii; NaN where not seen.",
       "length": {
         "setting": "angles",
-        "default": 32
+        "default": 32,
+        "capacity": 128
       }
     }
   ]

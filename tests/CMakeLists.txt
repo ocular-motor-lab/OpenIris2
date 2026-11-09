@@ -3,8 +3,10 @@ add_executable(openiris_tests
   test_calibration.cpp
   test_face.cpp
   test_frame.cpp
+  test_golden.cpp
   test_log.cpp
   test_latency.cpp
+  test_output_store.cpp
   test_settings.cpp
   test_shm.cpp
   test_shm_c.c

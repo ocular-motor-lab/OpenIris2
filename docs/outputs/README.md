@@ -123,8 +123,10 @@ angle" means horizontal in one convention and vertical in another.
   right-handed rotation about z (up) turns the eye to the subject's left.
 - **`axis_names`** give the display names, such as Horizontal, Vertical, Torsion, or Yaw, Pitch, Roll.
 
-Sizes and choices that depend on a setting (`length` for radial and profile, `max` for lists,
-`sequence` for Euler angles) name the setting and its default: `{"setting": "angles", "default": 32}`. They're fixed for a whole session.
+Sizes and choices that depend on a setting (`length` for radial and profile, `max` for lists and
+polygons, `sequence` for Euler angles) name the setting and its default. A size also gives its
+`capacity`, the most a sample has room for (and the size of the generated C++ type):
+`{"setting": "angles", "default": 32, "capacity": 128}`. They're fixed for a whole session.
 
 ### Columns
 
