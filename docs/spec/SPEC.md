@@ -782,12 +782,15 @@ display. No extra hardware is needed. It needs a real camera, so it arrives in v
 The interface is detailed in its own document, [UI-SPEC.md](UI-SPEC.md): Setup while idle, then
 Adjust and Monitor tabs while tracking, per-eye subject parameters, and configurable trace panels.
 
-- **Dear ImGui + ImPlot**, in the same process as the core. Part of v1.
+- **Dear ImGui + ImPlot**, a client of the engine: in the same process (the default), or connected
+  to an engine on another computer through the remote API, with the same code. How is in
+  [ENGINE-SPEC.md](ENGINE-SPEC.md). Part of v1.
 - Camera views with overlays drawn by each slot. Live traces at full rate. Settings forms built from
   the declarations. Calibration views. Status: frame rates, drops, buffer levels, latency.
 - **Plugins add their own panels** with a single draw function.
 - The UI runs every action through the command registry, so everything the UI does can also be done
-  remotely.
+  remotely, and reads everything it shows from commands and notifications, so everything it sees can
+  be seen remotely.
 - The core can run without the UI (headless), controlled remotely.
 
 ## 19. Technology

@@ -8,7 +8,7 @@ calibrations.
 OpenIris 2 is a redesign of [OpenIris](https://github.com/ocular-motor-lab/OpenIris) in C++. It
 targets Windows, Linux and macOS.
 
-**Status:** v1 in progress, on the `v1-core` branch. See the [specification](docs/spec/SPEC.md) the [user interface specification](docs/spec/UI-SPEC.md) and the [plugin contracts](docs/spec/PLUGINS-SPEC.md).
+**Status:** v1 in progress, on the `v1-core` branch. See the [specification](docs/spec/SPEC.md), the [user interface specification](docs/spec/UI-SPEC.md), the [plugin contracts](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
 
 v1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
 looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the

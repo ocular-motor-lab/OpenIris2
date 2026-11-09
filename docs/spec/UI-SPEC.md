@@ -518,6 +518,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | With a calibration, Monitor shows calibrated data only; raw pixels only when there's no calibration. |
 | 2026-11-09 | The hardware ROI and the eye regions stay separate, for one camera per eye or one for both: the ROI is the camera's, fixed for consistent videos and frame rate; an eye region is where the eye steps look within it (separating the eyes, leaving out a shadow). Regions are drawn on the sensor and cut to what the camera sends; automatic ones are all of it, or its halves. |
 | 2026-11-09 | The target display moves from the source's card to calibration: a *Target display* box in the during-calibration lane, feeding the procedures' target positions. It's what the subject looks at (a model, PLUGINS-SPEC 8.5), not a source. |
+| 2026-11-09 | The tracker runs as a library independent of the interface (the engine); the interface is a client that controls it in the same process or over the remote API, through one interface, and never reaches into the tracker: everything it shows is a command or a notification ([ENGINE-SPEC](ENGINE-SPEC.md), design proposed there). |
 
 ## 11. Open questions
 
