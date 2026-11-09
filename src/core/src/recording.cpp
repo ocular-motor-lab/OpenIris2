@@ -220,9 +220,10 @@ double lid_at(const EyeResult& r, bool upper) {
 const std::vector<ColumnDef>& column_defs() {
   static const std::vector<ColumnDef> defs = [] {
     std::vector<ColumnDef> d;
+    std::string output;  // the output the next columns record ("" = timing, always written)
     auto num = [&](std::string name, std::string units, std::string desc, int decimals,
                    std::function<double(const Sample&)> f) {
-      d.push_back({{std::move(name), std::move(units), std::move(desc)},
+      d.push_back({{std::move(name), std::move(units), std::move(desc), output},
                    [f = std::move(f), decimals](const Sample& s, std::string& out) { append_number(out, f(s), decimals); }});
     };
     num("frame_number", "", "Frame number from the camera(s); gaps are dropped frames.", 0,
@@ -244,7 +245,8 @@ const std::vector<ColumnDef>& column_defs() {
         num(e + "_" + suffix, std::move(units), std::move(desc), decimals,
             [ei, f = std::move(f)](const Sample& s) { return f(s.eyes[static_cast<std::size_t>(ei)]); });
       };
-      d.push_back({{e + "_status", "", "Pupil status: good, no_pupil, out_of_roi, not_measured…"},
+      output = "oi/pupil/center";
+      d.push_back({{e + "_status", "", "Pupil status: good, no_pupil, out_of_roi, not_measured…", output},
                    [ei](const Sample& s, std::string& out) {
                      const auto& r = s.eyes[static_cast<std::size_t>(ei)];
                      out += r.tracked ? to_string(r.pupil.status) : "not_tracked";
@@ -255,9 +257,11 @@ const std::vector<ColumnDef>& column_defs() {
              [](const EyeResult& r) { return r.pupil.cx; });
       eyenum("pupil_y", "px", "Pupil area centroid y (down is positive).", 4,
              [](const EyeResult& r) { return r.pupil.cy; });
+      output = "oi/pupil/size";
       eyenum("pupil_area", "px^2", "Pupil area.", 2, [](const EyeResult& r) { return r.pupil.area; });
       eyenum("pupil_diameter", "px", "Equivalent diameter: 2 sqrt(area / pi).", 4,
              [](const EyeResult& r) { return r.pupil.diameter; });
+      output = "oi/glints/points";
       for (int g = 0; g < 2; ++g) {
         const std::string gn = e + "_glint" + std::to_string(g + 1);
         auto glint = [g](const EyeResult& r) -> const Glint* {
@@ -276,9 +280,11 @@ const std::vector<ColumnDef>& column_defs() {
           return p ? p->size : kNaN;
         });
       }
+      output = "oi/iris/center";
       eyenum("iris_x", "px", "Iris center x.", 4, [](const EyeResult& r) { return r.iris.cx; });
       eyenum("iris_y", "px", "Iris center y.", 4, [](const EyeResult& r) { return r.iris.cy; });
       eyenum("iris_radius", "px", "Iris radius.", 4, [](const EyeResult& r) { return r.iris.radius; });
+      output = "oi/eyelids/opening";
       eyenum("eyelid_upper", "px", "Upper lid y at the pupil's column.", 4,
              [](const EyeResult& r) { return lid_at(r, true); });
       eyenum("eyelid_lower", "px", "Lower lid y at the pupil's column.", 4,
@@ -286,6 +292,7 @@ const std::vector<ColumnDef>& column_defs() {
       eyenum("eye_opening", "px", "Eye opening: between the lids at the middle of the eye.", 4,
              [](const EyeResult& r) { return r.eyelids.opening; });
       // The eye's region when a face stage gives it as four corners (PLUGINS-SPEC 4.1).
+      output = "views";
       static constexpr const char* kCorner[] = {"top-left", "top-right", "bottom-right", "bottom-left"};
       for (int c = 0; c < 4; ++c) {
         for (int k = 0; k < 2; ++k) {
@@ -298,29 +305,38 @@ const std::vector<ColumnDef>& column_defs() {
       }
       // Measured from v3 on: present now as NaN, so files keep the same columns (spec 15.3).
       const auto nan = [](const EyeResult&) { return kNaN; };
+      output = "oi/torsion/angle";
       eyenum("torsion_raw", "deg", "Iris rotation vs. reference, image coordinates, clockwise as displayed (v3).", 4, nan);
+      output = "oi/gaze/eye_orientation";
       eyenum("q_w", "", "Eye orientation quaternion w, head frame (v3).", 6, nan);
       eyenum("q_x", "", "Quaternion x (v3).", 6, nan);
       eyenum("q_y", "", "Quaternion y (v3).", 6, nan);
       eyenum("q_z", "", "Quaternion z (v3).", 6, nan);
+      output = "oi/gaze/angles";
       eyenum("fick_h", "deg", "Fick horizontal, positive rightward (subject's view), from a gaze calibration.", 4,
              [](const EyeResult& r) { return r.gaze.good() ? r.gaze.h : kNaN; });
       eyenum("fick_v", "deg", "Fick vertical, positive upward, from a gaze calibration.", 4,
              [](const EyeResult& r) { return r.gaze.good() ? r.gaze.v : kNaN; });
+      output = "oi/gaze/eye_orientation";
       eyenum("fick_t", "deg", "Fick torsion, positive clockwise (subject's view) (v3).", 4, nan);
+      output = "oi/gaze/direction";
       eyenum("gaze_x", "", "Gaze unit vector x, head frame: forward (v3).", 6, nan);
       eyenum("gaze_y", "", "Gaze unit vector y, head frame: left (v3).", 6, nan);
       eyenum("gaze_z", "", "Gaze unit vector z, head frame: up (v3).", 6, nan);
+      output = "oi/gaze/screen_point";
       eyenum("screen_x", "mm", "Gaze on the screen x, from center, right positive (v3).", 3, nan);
       eyenum("screen_y", "mm", "Gaze on the screen y, from center, up positive (v3).", 3, nan);
+      output.clear();
     }
     // Head pose, from a camera that sees the face (spec 10.6); NaN otherwise.
-    d.push_back({{"head_status", "", "Head pose status: good, no_face, not_measured…"},
+    output = "oi/head/orientation";
+    d.push_back({{"head_status", "", "Head pose status: good, no_face, not_measured…", output},
                  [](const Sample& s, std::string& out) { out += to_string(s.head.status); }});
     num("head_yaw", "deg", "Head yaw vs. facing the camera, positive toward the subject's right.", 3,
         [](const Sample& s) { return s.head.yaw; });
     num("head_pitch", "deg", "Head pitch, positive chin up.", 3, [](const Sample& s) { return s.head.pitch; });
     num("head_roll", "deg", "Head roll, positive right ear down.", 3, [](const Sample& s) { return s.head.roll; });
+    output = "oi/head/position";
     num("head_x", "mm", "Nose tip from the camera, toward the subject's right.", 1, [](const Sample& s) { return s.head.x; });
     num("head_y", "mm", "Nose tip from the camera, up.", 1, [](const Sample& s) { return s.head.y; });
     num("head_z", "mm", "Nose tip's distance from the camera.", 1, [](const Sample& s) { return s.head.z; });
@@ -377,6 +393,14 @@ const std::vector<Column>& sample_columns() {
   return cols;
 }
 
+bool record_list_has(const std::vector<std::string>& list, const std::string& output) {
+  for (const auto& p : list) {
+    if (p == output) return true;
+    if (!p.empty() && p.back() == '*' && output.compare(0, p.size() - 1, p, 0, p.size() - 1) == 0) return true;
+  }
+  return false;
+}
+
 void format_sample_row(const Sample& s, std::string& out) {
   out.clear();
   bool first = true;
@@ -403,11 +427,16 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   frames_tsv_.open(path("_frames.tsv"));
   if (!samples_ || !events_ || !frames_tsv_) throw std::runtime_error("can't create files in " + config_.folder.string());
 
+  // The columns of the outputs on the record list, and the timing ones.
+  for (std::size_t i = 0; i < sample_columns().size(); ++i) {
+    const auto& c = sample_columns()[i];
+    if (c.output.empty() || record_list_has(config_.outputs, c.output)) columns_.push_back(i);
+  }
   {
     std::string header;
-    for (const auto& c : sample_columns()) {
+    for (std::size_t i : columns_) {
       if (!header.empty()) header += '\t';
-      header += c.name;
+      header += sample_columns()[i].name;
     }
     samples_ << header << '\n';
   }
@@ -451,8 +480,10 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   const auto caps = source.capabilities();
 
   nlohmann::json columns = nlohmann::json::array();
-  for (const auto& c : sample_columns()) {
+  for (std::size_t i : columns_) {
+    const auto& c = sample_columns()[i];
     columns.push_back({{"name", c.name}, {"units", c.units}, {"description", c.description}});
+    if (!c.output.empty()) columns.back()["output"] = c.output;
   }
 
   sidecar_ = {
@@ -478,6 +509,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
         {"raw_video_format",
          "OpenIris frame file (.oivid): one file per camera, each frame compressed with zstd, see docs/file-formats.md"}}},
   };
+  sidecar_["record"] = {{"outputs", config_.outputs}};
   for (const auto& [k, v] : extra.items()) sidecar_[k] = v;
   write_sidecar(false);
 
@@ -541,7 +573,11 @@ void Recorder::data_loop() {
       continue;
     }
     const Sample& s = item->sample;
-    format_sample_row(s, row);
+    row.clear();
+    for (std::size_t k = 0; k < columns_.size(); ++k) {
+      if (k > 0) row += '\t';
+      column_defs()[columns_[k]].write(s, row);
+    }
     samples_ << row << '\n';
     if (shapes_.is_open()) {
       for (const auto& eye : s.eyes) {

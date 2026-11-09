@@ -107,6 +107,9 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
   if (p.contains("settings") && !p["settings"].is_object()) problems.emplace_back("\"settings\" must be an object");
   if (p.contains("analysis") && !p["analysis"].is_array()) problems.emplace_back("\"analysis\" must be a list");
   if (p.contains("calibration") && !p["calibration"].is_array()) problems.emplace_back("\"calibration\" must be a list");
+  if (p.contains("record") && (!p["record"].is_object() || (p["record"].contains("outputs") && !p["record"]["outputs"].is_array()))) {
+    problems.emplace_back("\"record\" must be an object with an \"outputs\" list");
+  }
   auto string_list = [](const nlohmann::json& j) {
     return j.is_array() && std::all_of(j.begin(), j.end(), [](const auto& x) { return x.is_string(); });
   };

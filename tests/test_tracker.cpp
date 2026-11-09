@@ -760,3 +760,41 @@ TEST_CASE("a webcam's camera and image size are settings, set by the command or 
   // Choosing the webcam doesn't open it: no camera is touched until tracking starts.
   CHECK(t.state() == State::Idle);
 }
+
+TEST_CASE("the record list chooses which outputs' columns a recording keeps") {
+  const fs::path data = temp_folder("record-list");
+  std::string folder;
+  {
+    Tracker t;
+    Watchdog dog(t, 60);
+    t.settings().set("recording.folder", data.string());
+    t.settings().set("recording.raw_video", false);
+    t.commands().invoke("recording.outputs", {{"outputs", {"oi/pupil/*"}}});
+    CHECK(t.record_outputs() == std::vector<std::string>{"oi/pupil/*"});
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "list"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.samples_written > 50; }, 5.0));
+    t.commands().invoke("recording.stop");
+    t.commands().invoke("tracking.stop");
+  }
+  std::string header;
+  {
+    std::ifstream in(fs::path(folder) / "list_samples.tsv");
+    std::getline(in, header);
+  }
+  auto has = [&](const std::string& name) { return ("\t" + header + "\t").find("\t" + name + "\t") != std::string::npos; };
+  CHECK(has("frame_number"));    // timing: always
+  CHECK(has("left_pupil_x"));    // oi/pupil/center
+  CHECK(has("left_pupil_area"));  // oi/pupil/size
+  CHECK_FALSE(has("left_glint1_x"));
+  CHECK_FALSE(has("head_yaw"));
+  CHECK_FALSE(has("left_fick_h"));
+  nlohmann::json side;
+  {
+    std::ifstream in(fs::path(folder) / "list_samples.json");
+    side = nlohmann::json::parse(in);
+  }
+  CHECK(side["record"]["outputs"] == nlohmann::json::array({"oi/pupil/*"}));
+  CHECK(record_list_has({"*"}, "oi/head/orientation"));
+  CHECK_FALSE(record_list_has({"oi/pupil/center"}, "oi/pupil/size"));
+}

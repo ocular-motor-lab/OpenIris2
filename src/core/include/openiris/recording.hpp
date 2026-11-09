@@ -97,12 +97,17 @@ struct Column {
   std::string name;
   std::string units;
   std::string description;
+  /// The output it records (PLUGINS-SPEC 3.8), e.g. "oi/pupil/center"; empty for timing columns,
+  /// which every recording has.
+  std::string output;
 };
 
-/// The core columns (spec 15.3), always present, NaN when not measured.
+/// Every column the samples file can have (spec 15.3), NaN when not measured.
 const std::vector<Column>& sample_columns();
 /// One tab-separated row (no newline), in the order of sample_columns().
 void format_sample_row(const Sample& s, std::string& out);
+/// Whether an output is on a record list: IDs, or prefixes ending in "*" ("oi/pupil/*", "*").
+[[nodiscard]] bool record_list_has(const std::vector<std::string>& list, const std::string& output);
 
 // ---- The recorder ----
 
@@ -124,6 +129,9 @@ struct RecorderConfig {
   std::string name;              ///< File name prefix.
   bool raw_video = true;
   bool shapes = true;
+  /// The outputs recorded (the profile's record list, PLUGINS-SPEC 3.8): only their columns are
+  /// written. Timing columns always are.
+  std::vector<std::string> outputs = {"*"};
   int compression_level = 1;     ///< zstd level.
   std::size_t queue_frames = 4000;
   std::optional<std::array<EyeRegion, kEyeCount>> eyes;  ///< The eye mapping used, if not the source's.
@@ -155,6 +163,7 @@ class Recorder {
   RecorderConfig config_;
   nlohmann::json sidecar_;
   std::vector<std::unique_ptr<OividWriter>> writers_;
+  std::vector<std::size_t> columns_;  // the columns written: sample_columns() indices
   BoundedQueue<FrameSet> frames_;
   struct DataItem {
     bool is_event = false;

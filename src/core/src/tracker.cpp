@@ -402,6 +402,19 @@ void Tracker::build_calibrations() {
   calibrations_ = std::move(plugins);
 }
 
+std::vector<std::string> Tracker::record_outputs() const {
+  std::lock_guard lock(profile_mutex_);
+  return record_outputs_;
+}
+
+void Tracker::set_record_outputs(std::vector<std::string> outputs) {
+  {
+    std::lock_guard lock(profile_mutex_);
+    record_outputs_ = std::move(outputs);
+  }
+  add_event("core", "record list: " + Json(record_outputs()).dump());
+}
+
 Json Tracker::calibration_config() const {
   std::lock_guard lock(profile_mutex_);
   return calibration_config_;
@@ -845,6 +858,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   for (int n = 2; fs::exists(cfg.folder); ++n) cfg.folder = fs::path(base.string() + "-" + std::to_string(n));
   cfg.raw_video = flag("recording.raw_video");
   cfg.shapes = flag("recording.shapes");
+  cfg.outputs = record_outputs();
   cfg.compression_level = static_cast<int>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.compression_level"))));
   cfg.queue_frames = pool_ ? pool_->capacity() : 4000;
   cfg.eyes = eye_mapping();
@@ -1567,6 +1581,18 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   set_source_spec(spec);
   if (profile.contains("analysis")) set_analysis(profile["analysis"]);
   if (profile.contains("calibration")) set_calibration(profile["calibration"]);
+  {
+    // What a recording keeps; everything when the profile doesn't say.
+    std::vector<std::string> outputs{"*"};
+    if (profile.contains("record") && profile["record"].contains("outputs") && profile["record"]["outputs"].is_array()) {
+      outputs.clear();
+      for (const auto& o : profile["record"]["outputs"]) {
+        if (o.is_string()) outputs.push_back(o.get<std::string>());
+      }
+    }
+    std::lock_guard lock(profile_mutex_);
+    record_outputs_ = outputs;
+  }
   // Models belong to the subject and the setup: a new profile starts uncalibrated.
   models_.clear_all();
   // Layers (spec 13.2): defaults, then the profile.
@@ -1626,6 +1652,7 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
                {"pipeline", pipeline_config_},
                {"analysis", analysis_config_},
                {"calibration", calibration_config_},
+               {"record", {{"outputs", record_outputs_}}},
                {"settings", values},
                {"monitor", {{"panels", monitor_panels_}}}};
     if (!profile_adjust_.empty()) profile["adjust"] = profile_adjust_;
@@ -1900,6 +1927,21 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"calibration.status", "The procedure running (target, phase, progress) and the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
+  commands_.add({"recording.outputs",
+                 "What recordings keep: {\"outputs\": [IDs or prefixes with *]} sets it (from the next recording); "
+                 "without it, returns it.",
+                 StateSet::all(), [this](const Json& p) {
+                   if (p.contains("outputs")) {
+                     if (!p["outputs"].is_array()) throw CommandError("outputs must be a list of output IDs");
+                     std::vector<std::string> list;
+                     for (const auto& o : p["outputs"]) {
+                       if (!o.is_string()) throw CommandError("outputs must be a list of output IDs");
+                       list.push_back(o.get<std::string>());
+                     }
+                     set_record_outputs(std::move(list));
+                   }
+                   return Json{{"outputs", record_outputs()}};
+                 }});
   commands_.add({"models.list", "The models in effect.", StateSet::all(),
                  [this](const Json&) { return calibration_list()["models"]; }});
   commands_.add({"models.reset", "Forget a model: {\"id\": \"oi/model/gaze\"}, or all of them without an id.",

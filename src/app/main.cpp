@@ -23,6 +23,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <set>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -2424,21 +2425,47 @@ class App {
 
   /// What a recording keeps today (recording.cpp's columns, and events in the events file), until
   /// a profile's `record` list chooses (PLUGINS-SPEC 3.8). Models are always kept.
+  /// The outputs the recorder has columns for (and the pupil outline, in the shapes file): the
+  /// ones a recording can keep or leave out.
+  static bool recordable(const std::string& id) {
+    static const std::set<std::string> outputs = [] {
+      std::set<std::string> o{"oi/pupil/contour"};
+      for (const auto& c : oi::sample_columns()) {
+        if (!c.output.empty()) o.insert(c.output);
+      }
+      return o;
+    }();
+    return outputs.count(id) > 0;
+  }
+  /// Whether recordings keep an output: the record list (PLUGINS-SPEC 3.8); the pupil outline
+  /// follows recording.shapes; events and models are always kept.
   bool recorded(const std::string& id) {
-    // Pupil outlines go to the shapes file when recording.shapes is on.
+    if (id.rfind("event/", 0) == 0 || is_model(id)) return true;
     if (id == "oi/pupil/contour") {
       const oi::Value v = value_of("recording.shapes");
       const auto* on = std::get_if<bool>(&v);
       return on && *on;
     }
-    static const char* const kColumns[] = {"oi/pupil/center",    "oi/pupil/size",       "oi/glints/points",
-                                           "oi/iris/center",     "oi/eyelids/opening",  "oi/head/orientation",
-                                           "oi/head/position",   "views",               "oi/torsion/angle",
-                                           "oi/gaze/angles",     "oi/gaze/eye_orientation"};
-    for (const char* c : kColumns) {
-      if (id == c) return true;
+    return recordable(id) && oi::record_list_has(tracker_.record_outputs(), id);
+  }
+  /// Records an output or stops recording it (from the next recording). A list that was
+  /// everything ("*") becomes the explicit list of what's recordable, less this one.
+  void set_recorded(const std::string& id, bool on) {
+    if (id == "oi/pupil/contour") {
+      set_setting("recording.shapes", on);
+      return;
     }
-    return id.rfind("event/", 0) == 0 || is_model(id);
+    std::vector<std::string> list;
+    std::set<std::string> all;
+    for (const auto& c : oi::sample_columns()) {
+      if (!c.output.empty()) all.insert(c.output);
+    }
+    for (const auto& o : all) {
+      const bool keep = o == id ? on : oi::record_list_has(tracker_.record_outputs(), o);
+      if (keep) list.push_back(o);
+    }
+    if (list.size() == all.size()) list = {"*"};
+    run("recording.outputs", {{"outputs", list}});
   }
 
   /// Sinks (PLUGINS-SPEC 3.8, consumers): where outputs go. Drawn as boxes at the end of the
@@ -2931,12 +2958,27 @@ class App {
         }
         const std::string label = output_name(id);
         const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, label.c_str()).x;
-        // A dot for each sink that takes it, in the sink's color.
+        // A dot for each sink that takes it, in the sink's color. Recording's can be clicked: a
+        // filled dot is recorded, a ring could be and isn't.
         float dx = at.x - 9 - w - 7;
         for (auto it = sinks().rbegin(); it != sinks().rend(); ++it) {
-          if (!sink_takes(it->id, id)) continue;
-          used = true;
-          dl->AddCircleFilled(ImVec2(dx, at.y), 3, it->color);
+          const bool rec = std::string(it->id) == "recording";
+          const bool takes = sink_takes(it->id, id);
+          const bool can = rec && recordable(id);
+          if (!takes && !can) continue;
+          used = used || takes;
+          const ImVec2 c(dx, at.y);
+          if (takes) dl->AddCircleFilled(c, 3, it->color);
+          else dl->AddCircle(c, 3, it->color, 0, 1.2f);
+          if (can) {
+            const ImVec2 m = ImGui::GetMousePos();
+            if (std::abs(m.x - c.x) < 6 && std::abs(m.y - c.y) < 6 && ImGui::IsWindowHovered()) {
+              ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+              ui::tooltip("%s: %s recordings.\nClick to %s it (from the next recording).", output_name(id).c_str(),
+                          takes ? "kept in" : "left out of", takes ? "leave out" : "keep");
+              if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) set_recorded(id, !takes);
+            }
+          }
           dx -= 8;
         }
         dl->AddText(small, small_px, ImVec2(at.x - 9 - w, at.y - small_px * 0.5f),
@@ -3226,11 +3268,28 @@ class App {
           if (sink_takes(sk.id, o.id) && takes.find(name) == std::string::npos) takes += (takes.empty() ? "" : ", ") + name;
         }
       }
-      ui::caption("Takes: %s.", takes.empty() ? "nothing yet" : takes.c_str());
+      if (std::string(sk.id) != "recording") ui::caption("Takes: %s.", takes.empty() ? "nothing yet" : takes.c_str());
       if (std::string(sk.id) == "recording") {
-        ui::caption("Always also kept: frame timing, events and commands, and settings changes. Choosing what it "
-                    "keeps, and other sinks such as a Lab Streaming Layer outlet in the app, come later "
-                    "(PLUGINS-SPEC 3.8).");
+        ImGui::PopTextWrapPos();
+        // What it keeps: one switch per output it can keep (also the red dots in the diagram).
+        ui::group_header("Keeps", true);
+        std::vector<std::string> seen;
+        for (const auto& n : nodes) {
+          for (const auto& o : n.outputs) {
+            if (!recordable(o.id) || std::find(seen.begin(), seen.end(), o.id) != seen.end()) continue;
+            seen.push_back(o.id);
+            bool on = recorded(o.id);
+            ImGui::PushID(o.id.c_str());
+            if (ImGui::Checkbox(output_name(o.id).c_str(), &on)) set_recorded(o.id, on);
+            if (ImGui::IsItemHovered()) ui::tooltip("%s, from %s", o.id.c_str(), n.name.c_str());
+            ImGui::PopID();
+          }
+        }
+        if (seen.empty()) ui::caption("Nothing in this pipeline yet.");
+        ImGui::PushTextWrapPos(0);
+        ui::caption("Always kept: frame timing, events and commands, settings changes and the models. Changes "
+                    "apply from the next recording and are saved with the profile.%s",
+                    stats_.recording ? " A recording is running: it keeps what it started with." : "");
       } else if (std::string(sk.id) == "video") {
         ui::caption("Off, a session can't be tracked again offline; on, it takes the most disk space.");
       } else if (std::string(sk.id) == "monitor") {
@@ -3255,6 +3314,7 @@ class App {
             if (d.path.rfind("recording.", 0) != 0) continue;
             const bool video_setting = d.path == "recording.raw_video" || d.path == "recording.compression_level";
             if (video != video_setting) continue;
+            if (d.path == "recording.shapes") continue;  // it's the Pupil contour switch above
             draw_setting_row(d, snap->value(i), humanize(d.path.substr(10)));
           }
           ImGui::EndTable();

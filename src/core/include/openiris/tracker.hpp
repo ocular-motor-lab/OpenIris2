@@ -156,6 +156,11 @@ class Tracker {
   [[nodiscard]] Json analysis_config() const;
   void set_analysis(const Json& names);  ///< Only while idle.
 
+  /// What a recording keeps (the profile's record list, PLUGINS-SPEC 3.8): output IDs, or
+  /// prefixes ending in "*". Default ["*"]: everything. Applies from the next recording.
+  [[nodiscard]] std::vector<std::string> record_outputs() const;
+  void set_record_outputs(std::vector<std::string> outputs);
+
   // Calibration (PLUGINS-SPEC 8).
   /// The calibration plugins in use, e.g. ["gaze.poly"].
   [[nodiscard]] Json calibration_config() const;
@@ -249,6 +254,7 @@ class Tracker {
   std::vector<AnalysisPluginPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
   Json calibration_config_ = Json::array({"gaze.poly"});
+  std::vector<std::string> record_outputs_{"*"};  // guarded by profile_mutex_
   // apply() on the live thread, fit() on the analysis thread; replaced only while idle.
   std::vector<CalibrationPluginPtr> calibrations_;
   ModelStore models_;

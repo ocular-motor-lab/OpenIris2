@@ -245,6 +245,11 @@ list of things that exist, and each consumer picks from it.
   models in effect and the tagged samples of any calibration ([8.1](#81-collect-fit-apply)). Camera
   videos can be turned off (long sessions, high rates), with a warning that the session then can't
   be re-tracked offline.
+- **As implemented (2026-11-08):** `record.outputs` in the profile (default `["*"]`), the command
+  `recording.outputs`; each samples-file column belongs to an output (the sidecar says which), and
+  only the columns of outputs on the list are written. Columns of outputs left out are absent, not
+  NaN: the sidecar lists the columns there are. Events, models and timing are always kept; the
+  pupil outline follows `recording.shapes`; `images` and per-sink lists aren't there yet.
 - **Recording chooses what is kept, not what is computed.** The profile's plugins run whether or
   not their outputs are recorded; an output nobody consumes is computed and dropped. (Only
   debug-only images are skipped when nobody wants them.)

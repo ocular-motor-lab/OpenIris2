@@ -114,9 +114,13 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     compact boxes in a last
     column, color coded, with **no lines** to them (one per output would be too many): each output
     has a dot of the color of each sink that takes it, and each sink's box says how many outputs
-    and events it takes. Clicking one shows the full list and its settings (Recording: the
-    recording settings). Adding, removing and choosing what each takes come with the core's
-    `record` lists.
+    and events it takes. Clicking one shows the full list and its settings.
+  - **What a recording keeps** (the profile's `record` list, PLUGINS-SPEC 3.8): Recording's card
+    has a switch per output it can keep; the red dot on each output is the same switch (filled:
+    kept; a ring: could be, isn't; click to change). Only kept outputs get columns in the samples
+    file; the pupil outline is the shapes file. Frame timing, events, commands, settings changes
+    and models are always kept. Changes apply from the next recording and are saved with the
+    profile. Adding and removing sinks themselves comes later.
   - **The source's card:** which source, in one dropdown (synthetic eyes, sample videos, video
     files, a recording, a camera; each with a line saying what it is, unavailable ones greyed with
     why); then its own settings (the webcam's camera, size and frame rate; videos and folders can
@@ -421,6 +425,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
+| 2026-11-08 | **What a recording keeps** is chosen per output: switches in Recording's card, and its red dot on each output (filled kept, ring not). Only kept outputs get columns; timing, events and models always are. Saved with the profile as `record.outputs`. |
 | 2026-11-08 | Settings tabs: **Main · Data pipeline · System** (Recording merged into System). Camera videos are a sink of their own, consuming the frames. Group headers in lists have one style (UI-SPEC 9): indented, dim headers read like items. |
 | 2026-11-08 | Sinks (recording, Monitor, remote clients) are boxes at the end of the pipeline, color coded, without lines: each output carries a dot per sink that takes it. The pupil contour counts as recorded when shapes are recorded. |
 | 2026-11-08 | Settings tabs: **Main · Data pipeline · Recording · System**. Sources and processing are one **Data pipeline** tab: the diagram on the left, the selected box's card at the side (clicking used to scroll to the card, which was disorienting). Sources are boxes too; Add a step lists them (several sources, such as a head sensor, later). The Settings window opens larger (up to 1320 points wide). |
