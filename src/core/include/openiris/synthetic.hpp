@@ -65,6 +65,10 @@ struct SyntheticTruth {
 /// The truth for an eye at time t (seconds since the start).
 SyntheticTruth synthetic_truth(Eye eye, double t, const SyntheticParams& p);
 
+/// Where the pupil center is when the simulated subject looks at a target (h right, v up, deg):
+/// a nonlinear mapping, like a real eye seen by a camera, that a calibration has to learn.
+void synthetic_gaze_position(Eye eye, double h_deg, double v_deg, const SyntheticParams& p, double& x, double& y);
+
 /// Draws an eye into a frame (already sized). `noise_seed` varies the noise between frames.
 void render_synthetic_eye(Frame& frame, const SyntheticTruth& truth, double noise, std::uint64_t noise_seed);
 
@@ -97,6 +101,8 @@ class SyntheticEyeSource : public FrameSource {
   void stop() override { stopping_ = true; }
   bool grab(int camera, Frame& frame) override;
   bool grab_full_frame(int camera, Frame& frame) override;
+  /// The subject looks at the target 0.15 s after it appears, and holds still on it.
+  void show_target(bool visible, double h_deg, double v_deg) override;
 
   [[nodiscard]] SyntheticParams params() const {
     std::lock_guard lock(params_mutex_);
@@ -118,6 +124,13 @@ class SyntheticEyeSource : public FrameSource {
   std::array<std::uint64_t, 2> anchor_k_{0, 0};
   std::array<double, 2> period_{0, 0};
   std::atomic<bool> stopping_{false};
+  // The calibration target being looked at (show_target): written by the tracker, read by grab.
+  std::atomic<bool> target_visible_{false};
+  std::atomic<double> target_h_{0.0};
+  std::atomic<double> target_v_{0.0};
+  std::atomic<double> target_since_{0.0};  // host time it appeared
+  /// The truth at time t, looking at the target if one is shown.
+  [[nodiscard]] SyntheticTruth truth(Eye eye, double t, const SyntheticParams& p) const;
 };
 
 }  // namespace oi

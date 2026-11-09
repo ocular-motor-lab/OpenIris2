@@ -1,5 +1,6 @@
 add_library(openiris_core STATIC
   src/analysis.cpp
+  src/calibration.cpp
   src/commands.cpp
   src/frame.cpp
   src/frameset.cpp

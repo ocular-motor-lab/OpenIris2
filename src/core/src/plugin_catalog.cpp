@@ -3,6 +3,7 @@
 #include <set>
 
 #include "openiris/analysis.hpp"
+#include "openiris/calibration.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/settings.hpp"
 
@@ -26,6 +27,23 @@ void PluginContracts::add(const std::string& id, PluginContract contract) {
 const PluginContract* PluginContracts::find(const std::string& id) const {
   for (const auto& [existing, c] : contracts_) {
     if (existing == id) return &c;
+  }
+  return nullptr;
+}
+
+void PluginContracts::add_procedures(const std::string& id, std::vector<ProcedureContract> procedures) {
+  for (auto& [existing, p] : procedures_) {
+    if (existing == id) {
+      p = std::move(procedures);
+      return;
+    }
+  }
+  procedures_.emplace_back(id, std::move(procedures));
+}
+
+const std::vector<ProcedureContract>* PluginContracts::procedures(const std::string& id) const {
+  for (const auto& [existing, p] : procedures_) {
+    if (existing == id) return &p;
   }
   return nullptr;
 }
@@ -80,6 +98,17 @@ Json contract_json(const std::string& id, const std::string& kind, const std::st
   for (const auto& o : c->outputs) out.push_back({{"id", o.id}, {"note", o.note}});
   j["inputs"] = in;
   j["outputs"] = out;
+  if (const auto* procedures = PluginContracts::instance().procedures(id)) {
+    Json procs = Json::array();
+    for (const auto& p : *procedures) {
+      Json pin = Json::array();
+      for (const auto& i : p.inputs) pin.push_back({{"id", i.id}, {"required", i.required}, {"note", i.note}});
+      Json pout = Json::array();
+      for (const auto& o : p.outputs) pout.push_back({{"id", o.id}, {"note", o.note}});
+      procs.push_back({{"id", p.id}, {"name", p.name}, {"user", p.user}, {"inputs", pin}, {"outputs", pout}});
+    }
+    j["procedures"] = procs;
+  }
   return j;
 }
 
@@ -109,6 +138,15 @@ Json describe_plugins(const std::string& id) {
       j["settings"] = settings_json(scratch);
       all.push_back(std::move(j));
     }
+  }
+
+  for (const auto& info : CalibrationRegistry::instance().plugins()) {
+    if (!id.empty() && info.name != id) continue;
+    Json j = contract_json(info.name, "calibration", info.description);
+    Settings scratch;
+    if (auto plugin = info.create()) plugin->declare_settings(scratch, "calibration." + info.name + ".");
+    j["settings"] = settings_json(scratch);
+    all.push_back(std::move(j));
   }
 
   for (const auto& info : AnalysisRegistry::instance().plugins()) {

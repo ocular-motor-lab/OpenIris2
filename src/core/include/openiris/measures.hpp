@@ -91,6 +91,15 @@ struct EyeView {
 };
 
 /// Everything measured for one eye in one FrameSet. Torsion arrives in v3.
+/// Calibrated gaze (PLUGINS-SPEC 8): where the eye looks, in degrees from straight ahead, from a
+/// calibration plugin's models. Fick angles: h positive to the subject's right, v up.
+struct GazeMeasure {
+  Status status = Status::NotMeasured;
+  double h = kNaN;  ///< deg
+  double v = kNaN;  ///< deg
+  [[nodiscard]] bool good() const { return status == Status::Good; }
+};
+
 struct EyeResult {
   Eye eye = Eye::Left;
   bool tracked = false;
@@ -104,6 +113,7 @@ struct EyeResult {
   IrisMeasure iris;
   EyelidsMeasure eyelids;
   EyeView view;
+  GazeMeasure gaze;  ///< Calibrated; NotMeasured without a gaze calibration.
 };
 
 /// Head pose from a camera that sees the face (spec 10.6). Relative to the head facing the camera
@@ -118,6 +128,11 @@ struct HeadMeasure {
   double x = kNaN;
   double y = kNaN;
   double z = kNaN;
+  /// Relative to the head reference (a moment looking straight ahead), from a calibration plugin;
+  /// NaN without one.
+  double rel_yaw = kNaN;
+  double rel_pitch = kNaN;
+  double rel_roll = kNaN;
   [[nodiscard]] bool good() const { return status == Status::Good; }
 };
 

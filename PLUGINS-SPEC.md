@@ -380,8 +380,19 @@ core stays simple.
 
 ## 8. Calibration (draft)
 
-**Status:** draft from the 2026-11-08 discussion; not implemented. Details are still open
-([15](#15-open-questions)).
+**Status:** draft from the 2026-11-08 discussion. A first slice is implemented
+(`calibration.hpp`): calibration plugins with procedures and an every-sample `apply()`, a model
+store, the commands `calibration.list/set/start/stop/status` and `models.list/reset`, and two
+plugins, `gaze.poly` (a 9-point polynomial from the pupil to gaze in degrees) and
+`head.reference`. Not yet: the eye model, models read by tracking stages, presenters other than
+the interface's window, validation, and saving models to their own file (they're in the
+recording's metadata and events). Details are still open ([15](#15-open-questions)).
+
+**As implemented:** a procedure runs alongside Tracking or Recording (a calibration is usually
+recorded), not as a `Calibrating` state; the core moves through the targets (settle, then
+collect) on the analysis thread, tells the source (`show_target`: synthetic eyes look at it), and
+emits an event per target, so a stimulus program can follow. The plugin's `apply()` runs on the
+live thread after the eye pipelines; calibrated gaze goes to the `fick_h`, `fick_v` columns.
 
 Calibration follows the same rule as every other plugin: it declares inputs and outputs, and the
 interface is optional. Its inputs are measures from the stages; its outputs are **models**

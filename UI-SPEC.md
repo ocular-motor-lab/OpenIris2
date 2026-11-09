@@ -22,6 +22,7 @@ and the few changes the core needs to support it.
 9. [Look and interaction](#9-look-and-interaction)
 10. [Decisions](#10-decisions)
 11. [Open questions](#11-open-questions)
+12. [Calibrate](#12-calibrate)
 
 ---
 
@@ -129,7 +130,6 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     regions, which no step before it produces. Add Face (MediaPipe) first."). A step in use whose
     input is missing says so in its card. Another plugin for a step in use is chosen in its
     "Done by".
-- **Calibration:** empty until calibration exists; then the calibration plugin and its settings.
 - **Recording:** what a recording saves, where, and how it's compressed.
 - **System:** engine, profiles folder, remote control, interface.
 
@@ -399,6 +399,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
 | 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
 | 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
+| 2026-11-08 | **Calibrate** is a third tab of the main window (Adjust · Monitor · Calibrate): the procedures of the calibration plugins in use (Run, progress, Stop, result), the models in effect (source, time, error, reset), the screen the targets go on, and the gaze over the targets. Targets show full screen on a second screen if there is one; Esc stops. The Calibration tab of Settings is gone: calibration plugins are Tracking steps. |
 | 2026-11-08 | Calibration is plugins too: procedures (started and stopped) read tracking outputs and write **models**; the plugin's every-frame part writes **calibrated data**; any stage may read a model (torsion: the eye model and a reference image), always as last fitted. The diagram shows procedures in a second lane, *during calibration*, with dashed model lines going up. Analysis plugins are ordinary steps (no Analysis tab). |
 | 2026-11-08 | The Tracking tab opens with a **data flow diagram** of the plugins in use, drawn from their declared inputs and outputs: a view to read and click, not an editor (connections follow from the IDs). Recorded outputs are marked, missing inputs warned. **Adding a step** is a separate card that lists what can be added and, greyed, what can't yet and why. |
 | 2026-11-08 | The Tracking tab shows the pipeline as **steps** (cards: what it does, the plugin doing it, its settings) instead of slots, IDs and separate settings sections, which weren't understandable. |
@@ -415,5 +416,44 @@ What the current interface already does, kept as rules:
 
 1. **Camera arrangement in the Cameras view:** how a profile lays out several cameras (a grid, eye
    cameras first, a scene camera large?).
-2. **What the Calibrate tab contains,** once calibration is designed
-   ([SPEC 23](SPEC.md#23-open-questions)).
+2. **Validation:** a procedure that only measures the error on new targets, without fitting; and
+   whether a fit is accepted automatically (now) or after looking at it.
+
+## 12. Calibrate
+
+A tab of the main window while tracking, next to Adjust and Monitor. Calibration plugins
+([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration-draft)) are chosen in Settings · Tracking like any
+other step; this tab runs them.
+
+```
+┌─ Procedures ───────────────────┐ ┌─ Gaze  ● left ● right ─────────────────┐
+│ 9-point gaze   Gaze (targets)  │ │      ○          ○          ◉            │
+│ Look at each target… 9 targets │ │                                        │
+│ Makes: Gaze model.             │ │      ○          ○ ·~~●     ○            │
+│ [▶ Run]  Done 10:42: error 0.2°│ │                                        │
+│ Reset head reference …         │ │      ○          ○          ○            │
+├─ Models in effect ─────────────┤ │                                        │
+│ ● Gaze model             ↺     │ │                                        │
+│ fitted 10:42 · error 0.2° …    │ │                                        │
+├─ Targets are shown on ─────────┤ │                                        │
+│ Screen 2 · 1920 × 1080 · 527 mm│ │                                        │
+│ Monitor · Distance · Width     │ │                                        │
+└────────────────────────────────┘ └────────────────────────────────────────┘
+```
+
+- **Procedures:** every procedure of the calibration plugins in use, each with what it makes and
+  what it needs. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
+  this profile tracks. Add Face (MediaPipe) first.") and can't run. **Run** starts it; a progress
+  bar shows the target and the phase (settling, collecting), with **Stop**; the result (error,
+  or why it wasn't fitted) stays below it.
+- **Models in effect:** each model, where it came from, when, by which procedure, and how good;
+  the reset arrow forgets it (its calibrated data stops). Loading a profile starts uncalibrated.
+- **Targets are shown on:** the screen (0: a second screen if there is one), the viewing
+  distance and the screen width (0: as the screen reports it), to place targets in degrees. A
+  stimulus program can show them itself, from `calibration.status` and the events.
+- **Gaze:** the targets of the gaze procedure as rings (the one shown filled), and each eye's
+  calibrated gaze with a short trail; "Not calibrated" until a model exists.
+- **The target window:** full screen, mid-gray, a white disk that shrinks while the eye gets there
+  and holds while samples are collected, with a black center; Esc stops.
+- **Monitor** can show calibrated gaze (Gaze horizontal, Gaze vertical panels). Showing only
+  calibrated data once calibrated (Decisions) is not done yet.

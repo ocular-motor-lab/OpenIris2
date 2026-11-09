@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "openiris/analysis.hpp"
+#include "openiris/calibration.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/pipeline.hpp"
@@ -155,6 +156,22 @@ class Tracker {
   [[nodiscard]] Json analysis_config() const;
   void set_analysis(const Json& names);  ///< Only while idle.
 
+  // Calibration (PLUGINS-SPEC 8).
+  /// The calibration plugins in use, e.g. ["gaze.poly"].
+  [[nodiscard]] Json calibration_config() const;
+  void set_calibration(const Json& names);  ///< Only while idle.
+  /// The calibration plugins in use, each with its procedures (targets included), and the models.
+  [[nodiscard]] Json calibration_list() const;
+  /// Starts a procedure (while tracking or recording): its targets are shown one after another,
+  /// the samples collected, and its plugin fits models at the end.
+  void start_procedure(const std::string& plugin, const std::string& procedure);
+  /// Stops the procedure running, without fitting.
+  void stop_procedure();
+  /// The procedure running (target, phase, progress) and the last one's result.
+  [[nodiscard]] Json calibration_status() const;
+  /// The models in effect.
+  [[nodiscard]] ModelStore& models() { return models_; }
+
   /// Waits until a non-looping source has ended and every frame was processed. False on timeout
   /// or if tracking stopped first.
   bool wait_until_finished(double timeout_seconds) const;
@@ -168,6 +185,8 @@ class Tracker {
     float y[kEyeCount]{};
     float d[kEyeCount]{};
     float head[3]{NAN, NAN, NAN};  ///< yaw, pitch, roll (deg), when the head is tracked
+    float gaze_h[kEyeCount]{NAN, NAN};  ///< calibrated gaze (deg), with a gaze calibration
+    float gaze_v[kEyeCount]{NAN, NAN};
   };
   /// Trace points with arrival time after `since` (kept for about 10 s), at most `max_points`
   /// (evenly thinned).
@@ -197,6 +216,10 @@ class Tracker {
   std::string create_recorder(const std::string& name);
   void build_pipelines();
   void build_analysis();
+  void build_calibrations();
+  /// On the analysis thread, for each sample while a procedure runs: moves through its targets
+  /// and collects; at the end, fits.
+  void advance_procedure(const Sample& s);
   void camera_loop(int camera);
   void sync_loop();
   void live_loop();
@@ -223,6 +246,24 @@ class Tracker {
   Json analysis_config_ = Json::array({"saccades.velocity", "blinks.status"});
   std::vector<AnalysisPluginPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
+  Json calibration_config_ = Json::array({"gaze.poly"});
+  // apply() on the live thread, fit() on the analysis thread; replaced only while idle.
+  std::vector<CalibrationPluginPtr> calibrations_;
+  ModelStore models_;
+  struct ProcedureRun {
+    bool active = false;
+    std::string plugin, procedure, name;
+    std::vector<Target> targets;
+    double settle = 0, collect = 0;
+    int target = 0;
+    bool collecting = false;
+    double phase_start = kNaN;  // host time the current phase began (NaN: not begun)
+    std::vector<TaggedSample> samples;
+  };
+  mutable std::mutex procedure_mutex_;
+  ProcedureRun run_;
+  Json last_result_;  // the last procedure's outcome
+  std::atomic<bool> procedure_active_{false};
   std::string current_profile_;
   Json profile_adjust_ = Json::object();   // {"add": [...], "hide": [...]}
   std::vector<std::string> monitor_panels_{"horizontal", "vertical"};

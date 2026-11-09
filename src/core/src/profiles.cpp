@@ -12,6 +12,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"description", "Two synthetic cameras with exact ground truth, at the headline rate."},
           {"source", {{"type", "synthetic"}}},
           {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"calibration", {"gaze.poly"}},
           {"settings", {{"source.synthetic.frame_rate", 1000.0}, {"source.synthetic.noise", 2.0}}},
       },
       {
@@ -20,6 +21,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"description", "A lower rate with strong sensor noise and large eye movements: a harder case."},
           {"source", {{"type", "synthetic"}}},
           {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"calibration", {"gaze.poly"}},
           {"settings",
            {{"source.synthetic.frame_rate", 250.0}, {"source.synthetic.noise", 8.0}, {"source.synthetic.motion", 2.0}}},
       },
@@ -30,6 +32,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "Real eyes: the sample videos from the OpenIris repository, looping like live cameras (100 Hz)."},
           {"source", {{"type", "samples"}}},
           {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"calibration", {"gaze.poly"}},
           {"settings", nlohmann::json::object()},
       },
       {
@@ -40,6 +43,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "stands in for the pupil. Much less precise than an infrared eye tracker."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
           {"pipeline", {{"frameset", {"face.mediapipe"}}, {"iris", "iris.mediapipe"}}},
+          {"calibration", {"head.reference", "gaze.poly"}},
           {"settings", nlohmann::json::object()},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
           // Adjust shows the face and iris stages' settings, not the infrared pupil and glint thresholds.
@@ -56,6 +60,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "Pupil only, no filtering (spec 17.2). In v1 with synthetic eyes; with a camera from v2."},
           {"source", {{"type", "synthetic"}}},
           {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}}},
+          {"calibration", nlohmann::json::array()},
           {"settings", {{"pipeline.pupil.angles", 16}, {"source.synthetic.glint", false}}},
       },
   };
@@ -101,6 +106,7 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
   }
   if (p.contains("settings") && !p["settings"].is_object()) problems.emplace_back("\"settings\" must be an object");
   if (p.contains("analysis") && !p["analysis"].is_array()) problems.emplace_back("\"analysis\" must be a list");
+  if (p.contains("calibration") && !p["calibration"].is_array()) problems.emplace_back("\"calibration\" must be a list");
   auto string_list = [](const nlohmann::json& j) {
     return j.is_array() && std::all_of(j.begin(), j.end(), [](const auto& x) { return x.is_string(); });
   };

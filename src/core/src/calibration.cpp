@@ -1,0 +1,444 @@
+#include "openiris/calibration.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <ctime>
+#include <stdexcept>
+
+#include "openiris/clock.hpp"
+#include "openiris/plugin_catalog.hpp"
+
+namespace oi {
+
+using Json = nlohmann::json;
+
+Json Model::to_json() const {
+  return {{"id", id},         {"source", source}, {"by", by},           {"fitted_at", std::isnan(fitted_at) ? Json() : Json(fitted_at)},
+          {"time", wall_time}, {"values", values}, {"quality", quality}};
+}
+
+void ModelStore::set(Model model) {
+  auto p = std::make_shared<const Model>(std::move(model));
+  std::lock_guard lock(mutex_);
+  models_[p->id] = std::move(p);
+  version_.fetch_add(1, std::memory_order_acq_rel);
+}
+
+std::shared_ptr<const Model> ModelStore::get(const std::string& id) const {
+  std::lock_guard lock(mutex_);
+  auto it = models_.find(id);
+  return it == models_.end() ? nullptr : it->second;
+}
+
+std::vector<std::shared_ptr<const Model>> ModelStore::all() const {
+  std::lock_guard lock(mutex_);
+  std::vector<std::shared_ptr<const Model>> out;
+  for (const auto& [id, m] : models_) out.push_back(m);
+  return out;
+}
+
+void ModelStore::clear(const std::string& id) {
+  std::lock_guard lock(mutex_);
+  if (models_.erase(id) > 0) version_.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void ModelStore::clear_all() {
+  std::lock_guard lock(mutex_);
+  models_.clear();
+  version_.fetch_add(1, std::memory_order_acq_rel);
+}
+
+CalibrationRegistry& CalibrationRegistry::instance() {
+  static CalibrationRegistry r;
+  return r;
+}
+
+void CalibrationRegistry::add(CalibrationInfo info) {
+  for (auto& p : plugins_) {
+    if (p.name == info.name) {
+      p = std::move(info);
+      return;
+    }
+  }
+  plugins_.push_back(std::move(info));
+}
+
+CalibrationPluginPtr CalibrationRegistry::create(const std::string& name) const {
+  for (const auto& p : plugins_) {
+    if (p.name == name) return p.create();
+  }
+  return nullptr;
+}
+
+std::vector<Target> grid_targets(int n, double amplitude) {
+  n = std::max(1, n | 1);  // odd, so there's a center
+  std::vector<Target> out{{0.0, 0.0}};
+  const int half = n / 2;
+  for (int j = half; j >= -half; --j) {  // top row first, left to right
+    for (int i = -half; i <= half; ++i) {
+      if (i == 0 && j == 0) continue;
+      out.push_back({amplitude * i / std::max(1, half), amplitude * j / std::max(1, half)});
+    }
+  }
+  return out;
+}
+
+std::string wall_time_now() {
+  const std::time_t t = std::time(nullptr);
+  std::tm tm{};
+#ifdef _WIN32
+  localtime_s(&tm, &t);
+#else
+  localtime_r(&t, &tm);
+#endif
+  char buf[16];
+  std::strftime(buf, sizeof buf, "%H:%M:%S", &tm);
+  return buf;
+}
+
+namespace {
+
+double median(std::vector<double> v) {
+  if (v.empty()) return kNaN;
+  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
+  std::nth_element(v.begin(), mid, v.end());
+  return *mid;
+}
+
+const char* eye_key(int e) { return e == 0 ? "left" : "right"; }
+
+// ---- Gaze from the pupil: a second-order polynomial fitted on targets ----
+
+/// The terms of the polynomial at a normalized point.
+std::array<double, 6> terms(double x, double y) { return {1.0, x, y, x * y, x * x, y * y}; }
+
+/// Least squares: rows of terms → values. False if singular.
+bool solve6(const std::vector<std::array<double, 6>>& a, const std::vector<double>& b, std::array<double, 6>& out) {
+  double m[6][7] = {};
+  for (std::size_t r = 0; r < a.size(); ++r) {
+    for (int i = 0; i < 6; ++i) {
+      for (int j = 0; j < 6; ++j) m[i][j] += a[r][static_cast<std::size_t>(i)] * a[r][static_cast<std::size_t>(j)];
+      m[i][6] += a[r][static_cast<std::size_t>(i)] * b[r];
+    }
+  }
+  for (int c = 0; c < 6; ++c) {
+    int pivot = c;
+    for (int r = c + 1; r < 6; ++r) {
+      if (std::abs(m[r][c]) > std::abs(m[pivot][c])) pivot = r;
+    }
+    if (std::abs(m[pivot][c]) < 1e-12) return false;
+    for (int k = 0; k < 7; ++k) std::swap(m[c][k], m[pivot][k]);
+    for (int r = 0; r < 6; ++r) {
+      if (r == c) continue;
+      const double f = m[r][c] / m[c][c];
+      for (int k = c; k < 7; ++k) m[r][k] -= f * m[c][k];
+    }
+  }
+  for (int i = 0; i < 6; ++i) out[static_cast<std::size_t>(i)] = m[i][6] / m[i][i];
+  return true;
+}
+
+class GazePolyCalibration : public CalibrationPlugin {
+ public:
+  [[nodiscard]] std::string name() const override { return "gaze.poly"; }
+
+  void declare_settings(Settings& s, const std::string&) override {
+    grid_ = Param<int>{s.declare_int("calibration.gaze.grid", 3, 3, 7, "",
+                                     "Targets per row and column: 3 gives 9 targets, 5 gives 25.")};
+    amplitude_ = Param<double>{s.declare_double("calibration.gaze.amplitude", 10, 1, 40, "deg",
+                                                "How far the outer targets are from the center.")};
+    settle_ = Param<double>{s.declare_double("calibration.gaze.settle", 0.6, 0.05, 5, "s",
+                                             "After a target appears, time for the eye to get there before collecting.")};
+    collect_ = Param<double>{s.declare_double("calibration.gaze.collect", 0.8, 0.05, 10, "s", "Collected per target.")};
+    use_glints_ = Param<bool>{s.declare_bool("calibration.gaze.use_glints", false,
+                                             "Use the pupil-to-glint vector instead of the pupil center: tolerates small "
+                                             "movements of the camera relative to the head.")};
+  }
+
+  [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
+    ProcedureInfo p;
+    p.id = "grid";
+    const int n = s.get(grid_);
+    p.name = std::to_string(n * n) + "-point gaze";
+    p.description = "Look at each target until it moves.";
+    p.targets = grid_targets(n, s.get(amplitude_));
+    p.settle_seconds = s.get(settle_);
+    p.collect_seconds = s.get(collect_);
+    return {p};
+  }
+
+  /// What the polynomial reads: the pupil center, or the pupil-to-glint vector. False if unusable.
+  static bool input(const EyeResult& r, bool glints, double& x, double& y) {
+    if (!r.tracked || r.pupil.status != Status::Good) return false;
+    x = r.pupil.cx;
+    y = r.pupil.cy;
+    if (glints) {
+      if (r.glints.count < 1) return false;
+      x -= r.glints.items[0].x;
+      y -= r.glints.items[0].y;
+    }
+    return !std::isnan(x) && !std::isnan(y);
+  }
+
+  FitResult fit(const std::string&, const std::vector<TaggedSample>& samples, const ModelStore&,
+                const SettingsSnapshot& s) override {
+    FitResult result;
+    const bool glints = s.get(use_glints_);
+    Model m;
+    m.id = "oi/model/gaze";
+    m.source = "fitted";
+    m.by = "gaze.poly";
+    m.values = Json::object();
+    m.quality = {{"error_deg", Json::object()}, {"max_error_deg", Json::object()}};
+    std::string summary;
+    for (int e = 0; e < kEyeCount; ++e) {
+      // The median input at each target: robust to blinks and the eye arriving late.
+      std::map<int, std::pair<std::vector<double>, std::vector<double>>> per_target;
+      std::map<int, Target> where;
+      for (const auto& t : samples) {
+        double x = 0, y = 0;
+        if (!input(t.sample.eyes[static_cast<std::size_t>(e)], glints, x, y)) continue;
+        per_target[t.target].first.push_back(x);
+        per_target[t.target].second.push_back(y);
+        where[t.target] = t.at;
+      }
+      std::vector<double> xs, ys, hs, vs;
+      for (auto& [k, xy] : per_target) {
+        if (xy.first.size() < 3) continue;
+        xs.push_back(median(xy.first));
+        ys.push_back(median(xy.second));
+        hs.push_back(where[k].h);
+        vs.push_back(where[k].v);
+      }
+      if (xs.size() < 6) {
+        summary += std::string(summary.empty() ? "" : "; ") + eye_key(e) + ": too few targets seen (" +
+                   std::to_string(xs.size()) + " of at least 6)";
+        continue;
+      }
+      // Normalized inputs, for a well-conditioned fit.
+      double mx = 0, my = 0;
+      for (std::size_t i = 0; i < xs.size(); ++i) {
+        mx += xs[i];
+        my += ys[i];
+      }
+      mx /= static_cast<double>(xs.size());
+      my /= static_cast<double>(ys.size());
+      double scale = 0;
+      for (std::size_t i = 0; i < xs.size(); ++i) scale = std::max({scale, std::abs(xs[i] - mx), std::abs(ys[i] - my)});
+      if (scale <= 0) scale = 1;
+      std::vector<std::array<double, 6>> rows;
+      for (std::size_t i = 0; i < xs.size(); ++i) rows.push_back(terms((xs[i] - mx) / scale, (ys[i] - my) / scale));
+      std::array<double, 6> ch{}, cv{};
+      if (!solve6(rows, hs, ch) || !solve6(rows, vs, cv)) {
+        summary += std::string(summary.empty() ? "" : "; ") + eye_key(e) + ": the targets don't separate";
+        continue;
+      }
+      double sum2 = 0, worst = 0;
+      for (std::size_t i = 0; i < rows.size(); ++i) {
+        double h = 0, v = 0;
+        for (std::size_t k = 0; k < 6; ++k) {
+          h += ch[k] * rows[i][k];
+          v += cv[k] * rows[i][k];
+        }
+        const double d = std::hypot(h - hs[i], v - vs[i]);
+        sum2 += d * d;
+        worst = std::max(worst, d);
+      }
+      const double rms = std::sqrt(sum2 / static_cast<double>(rows.size()));
+      m.values[eye_key(e)] = {{"input", glints ? "pupil-glint" : "pupil"}, {"mx", mx}, {"my", my}, {"scale", scale},
+                              {"h", ch},       {"v", cv},                           {"targets", rows.size()}};
+      m.quality["error_deg"][eye_key(e)] = rms;
+      m.quality["max_error_deg"][eye_key(e)] = worst;
+      char buf[96];
+      std::snprintf(buf, sizeof buf, "%s %.2f°", eye_key(e), rms);
+      summary += std::string(summary.empty() ? "" : ", ") + buf;
+    }
+    if (m.values.empty()) {
+      result.message = summary;
+      return result;
+    }
+    result.ok = true;
+    result.message = "gaze error " + summary;
+    result.models.push_back(std::move(m));
+    return result;
+  }
+
+  void apply(Sample& s, const ModelStore& models, const SettingsSnapshot&) override {
+    const auto model = models.get("oi/model/gaze");
+    if (model.get() != decoded_.get()) decode(model);
+    for (int e = 0; e < kEyeCount; ++e) {
+      EyeResult& r = s.eyes[static_cast<std::size_t>(e)];
+      const Coeffs& c = coeffs_[static_cast<std::size_t>(e)];
+      if (!c.valid) continue;
+      double x = 0, y = 0;
+      if (!input(r, c.glints, x, y)) {
+        r.gaze.status = r.tracked ? Status::NoPupil : Status::NotMeasured;
+        continue;
+      }
+      const auto t = terms((x - c.mx) / c.scale, (y - c.my) / c.scale);
+      double h = 0, v = 0;
+      for (std::size_t k = 0; k < 6; ++k) {
+        h += c.h[k] * t[k];
+        v += c.v[k] * t[k];
+      }
+      r.gaze.h = h;
+      r.gaze.v = v;
+      r.gaze.status = Status::Good;
+    }
+  }
+
+ private:
+  struct Coeffs {
+    bool valid = false;
+    bool glints = false;
+    double mx = 0, my = 0, scale = 1;
+    std::array<double, 6> h{}, v{};
+  };
+
+  // Reads the model's coefficients once per model (not per sample).
+  void decode(const std::shared_ptr<const Model>& model) {
+    decoded_ = model;
+    for (int e = 0; e < kEyeCount; ++e) {
+      Coeffs c;
+      if (model && model->values.contains(eye_key(e))) {
+        const Json& v = model->values[eye_key(e)];
+        c.valid = true;
+        c.glints = v.value("input", "pupil") == "pupil-glint";
+        c.mx = v.value("mx", 0.0);
+        c.my = v.value("my", 0.0);
+        c.scale = v.value("scale", 1.0);
+        for (std::size_t k = 0; k < 6; ++k) {
+          c.h[k] = v["h"][k].get<double>();
+          c.v[k] = v["v"][k].get<double>();
+        }
+      }
+      coeffs_[static_cast<std::size_t>(e)] = c;
+    }
+  }
+
+  Param<int> grid_;
+  Param<double> amplitude_, settle_, collect_;
+  Param<bool> use_glints_;
+  std::shared_ptr<const Model> decoded_;
+  std::array<Coeffs, kEyeCount> coeffs_{};
+};
+
+// ---- Head reference: the head pose while looking straight ahead ----
+
+class HeadReferenceCalibration : public CalibrationPlugin {
+ public:
+  [[nodiscard]] std::string name() const override { return "head.reference"; }
+
+  void declare_settings(Settings& s, const std::string&) override {
+    collect_ = Param<double>{s.declare_double("calibration.head.collect", 0.5, 0.1, 5, "s",
+                                              "How long the head is averaged while looking straight ahead.")};
+  }
+
+  [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
+    ProcedureInfo p;
+    p.id = "reset";
+    p.name = "Reset head reference";
+    p.description = "Look straight ahead at the target, head at rest.";
+    p.targets = {{0.0, 0.0}};
+    p.settle_seconds = 0.3;
+    p.collect_seconds = s.get(collect_);
+    return {p};
+  }
+
+  FitResult fit(const std::string&, const std::vector<TaggedSample>& samples, const ModelStore&,
+                const SettingsSnapshot&) override {
+    FitResult result;
+    std::vector<double> yaw, pitch, roll;
+    for (const auto& t : samples) {
+      if (!t.sample.head.good()) continue;
+      yaw.push_back(t.sample.head.yaw);
+      pitch.push_back(t.sample.head.pitch);
+      roll.push_back(t.sample.head.roll);
+    }
+    if (yaw.size() < 5) {
+      result.message = "no head pose: this needs a camera that sees the face";
+      return result;
+    }
+    const double my = median(yaw);
+    double spread = 0;
+    for (double y : yaw) spread = std::max(spread, std::abs(y - my));
+    Model m;
+    m.id = "oi/model/head_reference";
+    m.source = "fitted";
+    m.by = "head.reference";
+    m.values = {{"yaw", my}, {"pitch", median(pitch)}, {"roll", median(roll)}};
+    m.quality = {{"spread_deg", spread}, {"samples", yaw.size()}};
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "head reference set (moved %.1f° while collecting)", spread);
+    result.ok = true;
+    result.message = buf;
+    result.models.push_back(std::move(m));
+    return result;
+  }
+
+  void apply(Sample& s, const ModelStore& models, const SettingsSnapshot&) override {
+    const auto model = models.get("oi/model/head_reference");
+    if (model.get() != decoded_.get()) {
+      decoded_ = model;
+      if (model) {
+        ref_ = {model->values.value("yaw", 0.0), model->values.value("pitch", 0.0), model->values.value("roll", 0.0)};
+      }
+    }
+    if (!decoded_ || !s.head.good()) return;
+    s.head.rel_yaw = s.head.yaw - ref_[0];
+    s.head.rel_pitch = s.head.pitch - ref_[1];
+    s.head.rel_roll = s.head.roll - ref_[2];
+  }
+
+ private:
+  Param<double> collect_;
+  std::shared_ptr<const Model> decoded_;
+  std::array<double, 3> ref_{};
+};
+
+}  // namespace
+
+void register_builtin_calibrations() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  auto& c = PluginContracts::instance();
+  c.add("gaze.poly",
+        {"Gaze (targets)",
+         "Where each eye looks, in degrees, after the subject looks at a grid of targets. The standard calibration "
+         "for a head-fixed setup.",
+         "Second-order polynomial (1, x, y, xy, x², y²) per eye and axis, from the median pupil center (or pupil-glint "
+         "vector) at each target to the target's angles; least squares on normalized inputs. Applied every sample.",
+         {{"oi/pupil/center", true, "Per eye."},
+          {"oi/glints/points", false, "With use_glints: the pupil-to-glint vector."},
+          {"oi/model/gaze", true, "The fitted polynomial."}},
+         {{"oi/gaze/angles", "Horizontal and vertical angle per eye (Fick), deg."}}});
+  c.add_procedures("gaze.poly",
+                   {{"grid",
+                     "Gaze grid",
+                     "Targets on a grid (9 by default); the subject looks at each until it moves.",
+                     {{"oi/pupil/center", true, "At each target."},
+                      {"oi/glints/points", false, "With use_glints."},
+                      {"targets", true, "Where each target was."}},
+                     {{"oi/model/gaze", "The polynomial per eye, and its error at the targets."}}}});
+  c.add("head.reference",
+        {"Head reference",
+         "The head's pose relative to a moment looking straight ahead, so head angles start at zero. Needs a camera "
+         "that sees the face.",
+         "The median head yaw, pitch and roll over the collection period is the reference; applied by subtraction.",
+         {{"oi/head/orientation", true, "From a face stage."}, {"oi/model/head_reference", true, "The reference."}},
+         {{"oi/head/relative", "Yaw, pitch, roll relative to the reference, deg."}}});
+  c.add_procedures("head.reference", {{"reset",
+                                       "Reset head reference",
+                                       "Half a second looking straight ahead, head at rest.",
+                                       {{"oi/head/orientation", true, "While looking straight ahead."}},
+                                       {{"oi/model/head_reference", "Yaw, pitch and roll at rest."}}}});
+  auto& r = CalibrationRegistry::instance();
+  r.add({"gaze.poly", "Gaze from the pupil, fitted on a grid of targets.",
+         [] { return std::make_unique<GazePolyCalibration>(); }});
+  r.add({"head.reference", "Head pose relative to looking straight ahead.",
+         [] { return std::make_unique<HeadReferenceCalibration>(); }});
+}
+
+}  // namespace oi

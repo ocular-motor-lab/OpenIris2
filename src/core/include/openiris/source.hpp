@@ -84,6 +84,10 @@ class FrameSource {
   /// camera may reconfigure briefly to take it. Returns false if the source can't.
   virtual bool grab_full_frame(int camera, Frame& frame) { return false; }
 
+  /// A calibration target is shown (or hidden), in degrees from straight ahead (h right, v up).
+  /// Real sources ignore it; a simulated subject (synthetic eyes) looks at it.
+  virtual void show_target(bool visible, double h_deg, double v_deg) {}
+
  protected:
   Pacing pacing_ = Pacing::RealTime;
 };

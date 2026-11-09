@@ -1,0 +1,179 @@
+// Calibration (PLUGINS-SPEC 8): procedures, models and calibrated data, end to end on synthetic
+// eyes that look at the targets they're shown.
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <functional>
+#include <thread>
+
+#include "openiris/calibration.hpp"
+#include "openiris/clock.hpp"
+#include "openiris/plugin_catalog.hpp"
+#include "openiris/synthetic.hpp"
+#include "openiris/tracker.hpp"
+
+using namespace oi;
+
+namespace {
+
+double time_scale() {
+  const char* s = std::getenv("OI_TEST_TIME_SCALE");
+  return s ? std::max(1.0, std::atof(s)) : 1.0;
+}
+
+bool wait_for(const std::function<bool()>& done, double seconds) {
+  const double end = now() + seconds * time_scale();
+  while (now() < end) {
+    if (done()) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return done();
+}
+
+}  // namespace
+
+TEST_CASE("grid targets: center first, then rows from the top, spanning the amplitude") {
+  const auto t = grid_targets(3, 10);
+  REQUIRE(t.size() == 9);
+  CHECK(t[0].h == 0);
+  CHECK(t[0].v == 0);
+  CHECK(t[1].h == -10);
+  CHECK(t[1].v == 10);
+  CHECK(t[8].h == 10);
+  CHECK(t[8].v == -10);
+  CHECK(grid_targets(5, 12).size() == 25);
+}
+
+TEST_CASE("the model store replaces, clears and counts versions") {
+  ModelStore store;
+  const auto v0 = store.version();
+  store.set({"oi/model/gaze", "fitted", "test", kNaN, "", {{"a", 1}}, {}});
+  CHECK(store.version() > v0);
+  REQUIRE(store.get("oi/model/gaze"));
+  CHECK(store.get("oi/model/gaze")->values["a"] == 1);
+  store.set({"oi/model/gaze", "fitted", "test", kNaN, "", {{"a", 2}}, {}});
+  CHECK(store.get("oi/model/gaze")->values["a"] == 2);
+  CHECK(store.all().size() == 1);
+  store.clear("oi/model/gaze");
+  CHECK_FALSE(store.get("oi/model/gaze"));
+}
+
+TEST_CASE("calibration plugins describe their procedures in the catalog") {
+  Tracker t;  // registers the built-in plugins
+  const auto gaze = describe_plugins("gaze.poly");
+  REQUIRE(gaze.size() == 1);
+  CHECK(gaze[0]["kind"] == "calibration");
+  REQUIRE(gaze[0].contains("procedures"));
+  CHECK(gaze[0]["procedures"][0]["outputs"][0]["id"] == "oi/model/gaze");
+  bool reads_model = false;
+  for (const auto& i : gaze[0]["inputs"]) reads_model = reads_model || i["id"] == "oi/model/gaze";
+  CHECK(reads_model);
+}
+
+TEST_CASE("a procedure needs tracking, and a plugin in use") {
+  Tracker t;
+  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.poly"}}), CommandError);
+  t.commands().invoke("calibration.set", {{"plugins", Json::array()}});
+  t.commands().invoke("tracking.start");
+  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.poly"}}), CommandError);
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") {
+  Tracker t;
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.poly"})}});
+  // Short phases, so the test is quick: the synthetic subject gets to a target in 0.15 s.
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.collect"}, {"value", 0.25}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+
+  // Uncalibrated: no gaze.
+  {
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    CHECK_FALSE(s->eyes[0].gaze.good());
+  }
+
+  const Json started = t.commands().invoke("calibration.start", {{"plugin", "gaze.poly"}, {"procedure", "grid"}});
+  CHECK(started["active"] == true);
+  CHECK(started["targets"] == 9);
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
+  const Json result = t.calibration_status()["result"];
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+
+  const auto model = t.models().get("oi/model/gaze");
+  REQUIRE(model);
+  CHECK(model->source == "fitted");
+  CHECK(!model->wall_time.empty());
+  for (const char* eye : {"left", "right"}) {
+    INFO(eye);
+    // A quadratic on a sine mapping: small but not zero.
+    CHECK(model->quality["error_deg"][eye].get<double>() < 0.3);
+  }
+
+  // The subject now looks somewhere new: the calibrated gaze says where.
+  t.source()->show_target(true, 6.0, -4.0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  const auto s = t.latest_sample();
+  REQUIRE(s);
+  for (int e = 0; e < kEyeCount; ++e) {
+    INFO("eye " << e);
+    REQUIRE(s->eyes[static_cast<std::size_t>(e)].gaze.good());
+    CHECK_THAT(s->eyes[static_cast<std::size_t>(e)].gaze.h, Catch::Matchers::WithinAbs(6.0, 0.5));
+    CHECK_THAT(s->eyes[static_cast<std::size_t>(e)].gaze.v, Catch::Matchers::WithinAbs(-4.0, 0.5));
+  }
+
+  // Forgetting the model stops the calibrated data.
+  t.commands().invoke("models.reset", {{"id", "oi/model/gaze"}});
+  CHECK_FALSE(t.models().get("oi/model/gaze"));
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("a procedure can be stopped, and nothing is fitted") {
+  Tracker t;
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.poly"}});
+  REQUIRE(wait_for([&] { return t.calibration_status().value("phase", "") != "waiting"; }, 5.0));
+  const Json stopped = t.commands().invoke("calibration.stop");
+  CHECK(stopped["active"] == false);
+  CHECK(stopped["result"]["message"] == "stopped");
+  CHECK_FALSE(t.models().get("oi/model/gaze"));
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("the head reference needs a head pose") {
+  register_builtin_calibrations();
+  auto plugin = CalibrationRegistry::instance().create("head.reference");
+  REQUIRE(plugin);
+  Settings settings;
+  plugin->declare_settings(settings, "calibration.head.reference.");
+  ModelStore models;
+  std::vector<TaggedSample> samples(20);
+  // No face: fails, says why.
+  auto r = plugin->fit("reset", samples, models, *settings.snapshot());
+  CHECK_FALSE(r.ok);
+  // A head turned 5° right, 2° down: that becomes zero.
+  for (auto& t : samples) {
+    t.sample.head.status = Status::Good;
+    t.sample.head.yaw = 5;
+    t.sample.head.pitch = -2;
+    t.sample.head.roll = 0.5;
+  }
+  r = plugin->fit("reset", samples, models, *settings.snapshot());
+  REQUIRE(r.ok);
+  for (auto& m : r.models) models.set(m);
+  Sample s;
+  s.head.status = Status::Good;
+  s.head.yaw = 8;
+  s.head.pitch = -2;
+  s.head.roll = 0.5;
+  plugin->apply(s, models, *settings.snapshot());
+  CHECK_THAT(s.head.rel_yaw, Catch::Matchers::WithinAbs(3.0, 1e-9));
+  CHECK_THAT(s.head.rel_pitch, Catch::Matchers::WithinAbs(0.0, 1e-9));
+}

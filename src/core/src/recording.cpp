@@ -303,8 +303,10 @@ const std::vector<ColumnDef>& column_defs() {
       eyenum("q_x", "", "Quaternion x (v3).", 6, nan);
       eyenum("q_y", "", "Quaternion y (v3).", 6, nan);
       eyenum("q_z", "", "Quaternion z (v3).", 6, nan);
-      eyenum("fick_h", "deg", "Fick horizontal, positive rightward (subject's view) (v3).", 4, nan);
-      eyenum("fick_v", "deg", "Fick vertical, positive upward (v3).", 4, nan);
+      eyenum("fick_h", "deg", "Fick horizontal, positive rightward (subject's view), from a gaze calibration.", 4,
+             [](const EyeResult& r) { return r.gaze.good() ? r.gaze.h : kNaN; });
+      eyenum("fick_v", "deg", "Fick vertical, positive upward, from a gaze calibration.", 4,
+             [](const EyeResult& r) { return r.gaze.good() ? r.gaze.v : kNaN; });
       eyenum("fick_t", "deg", "Fick torsion, positive clockwise (subject's view) (v3).", 4, nan);
       eyenum("gaze_x", "", "Gaze unit vector x, head frame: forward (v3).", 6, nan);
       eyenum("gaze_y", "", "Gaze unit vector y, head frame: left (v3).", 6, nan);

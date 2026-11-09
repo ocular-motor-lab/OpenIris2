@@ -97,6 +97,41 @@ SyntheticTruth synthetic_truth(Eye eye, double t, const SyntheticParams& p) {
   return s;
 }
 
+void synthetic_gaze_position(Eye eye, double h_deg, double v_deg, const SyntheticParams& p, double& x, double& y) {
+  constexpr double kDeg = 3.14159265358979323846 / 180.0;
+  // A rotating globe seen from the front: the pupil moves with the sine of the angle (radius
+  // 150 px of image at the pupil plane), plus a small cross term from the camera's tilt.
+  const double vergence = eye == Eye::Left ? 2.0 : -2.0;
+  const double sh = std::sin(h_deg * kDeg), sv = std::sin(v_deg * kDeg);
+  x = p.width / 2.0 + vergence + 150.0 * sh + 8.0 * sh * sv;
+  y = p.height / 2.0 - 150.0 * sv + 6.0 * sh * sh;
+}
+
+SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParams& p) const {
+  SyntheticTruth s = synthetic_truth(eye, t, p);
+  if (!target_visible_.load(std::memory_order_relaxed) || now() - target_since_.load() < 0.15) return s;
+  double x = 0, y = 0;
+  synthetic_gaze_position(eye, target_h_.load(), target_v_.load(), p, x, y);
+  // A tiny fixational tremor, so the samples at a target aren't all equal.
+  x += 0.15 * std::sin(kTwoPi * 31.0 * t);
+  y += 0.15 * std::cos(kTwoPi * 27.0 * t);
+  const double ox = s.centroid_x - s.cx, oy = s.centroid_y - s.cy;  // the shape's centroid offset
+  s.cx = x;
+  s.cy = y;
+  s.centroid_x = x + ox;
+  s.centroid_y = y + oy;
+  s.glint_x = p.width / 2.0 + 0.5 * (s.cx - p.width / 2.0) + 0.55 * p.pupil_radius;
+  s.glint_y = p.height / 2.0 + 0.5 * (s.cy - p.height / 2.0) + 0.65 * p.pupil_radius;
+  return s;
+}
+
+void SyntheticEyeSource::show_target(bool visible, double h_deg, double v_deg) {
+  target_h_ = h_deg;
+  target_v_ = v_deg;
+  target_since_ = now();
+  target_visible_ = visible;
+}
+
 void render_synthetic_eye(Frame& frame, const SyntheticTruth& s, double noise, std::uint64_t noise_seed) {
   render_synthetic_eye(frame, s, noise, noise_seed, Rect{0, 0, frame.width(), frame.height()}, 0.8, 0.0);
 }
@@ -205,7 +240,7 @@ bool SyntheticEyeSource::grab_full_frame(int camera, Frame& frame) {
   const Rect sensor{0, 0, p.width, p.height};
   const auto& cam = p.cameras[static_cast<std::size_t>(camera)];
   frame.resize(p.width, p.height);
-  render_synthetic_eye(frame, synthetic_truth(camera == 0 ? Eye::Left : Eye::Right, t, p), p.noise, 1, sensor,
+  render_synthetic_eye(frame, truth(camera == 0 ? Eye::Left : Eye::Right, t, p), p.noise, 1, sensor,
                        cam.exposure_ms, cam.gain_db);
   auto& info = frame.mutable_info();
   info.camera = camera;
@@ -378,7 +413,7 @@ bool SyntheticEyeSource::grab(int camera, Frame& frame) {
   const auto& cam = p.cameras[static_cast<std::size_t>(camera)];
   frame.resize(roi.width, roi.height);
   const Eye eye = camera == 0 ? Eye::Left : Eye::Right;
-  render_synthetic_eye(frame, synthetic_truth(eye, t, p), p.noise, n * 2 + static_cast<std::uint64_t>(camera), roi,
+  render_synthetic_eye(frame, truth(eye, t, p), p.noise, n * 2 + static_cast<std::uint64_t>(camera), roi,
                        cam.exposure_ms, cam.gain_db);
   auto& info = frame.mutable_info();
   info.camera = camera;

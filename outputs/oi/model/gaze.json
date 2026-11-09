@@ -1,0 +1,15 @@
+{
+  "id": "oi/model/gaze",
+  "name": "Gaze model",
+  "kind": "model",
+  "status": "draft",
+  "user": "What a gaze calibration learned: how pupil positions map to where the eye looks.",
+  "developer": "Per eye: the input used (pupil center or pupil-glint vector), its normalization (mx, my, scale) and the coefficients of a second-order polynomial (1, x, y, xy, x², y²) for h and v. Quality: RMS and maximum error at the targets, deg. Written by gaze.poly's grid procedure (PLUGINS-SPEC 8.2).",
+  "fields": [
+    {
+      "id": "coefficients",
+      "name": "Polynomial",
+      "type": "object"
+    }
+  ]
+}

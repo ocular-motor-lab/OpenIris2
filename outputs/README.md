@@ -54,7 +54,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../PLUGINS-SPEC.md#36-core-outputs
 |---|---|
 | `id` | Unique and stable: `library/family/facet`. Changing the fields means a new ID. |
 | `name` | Display name, for people; can be reworded freely. |
-| `kind` | `measure` (numbers, kept). Images and models will have their own kinds. |
+| `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 8.2). Images will have their own kind. |
 | `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |
 | `user` | What it is, in plain words, for users. |
 | `developer` | The exact definition, conventions and references, for plugin authors. |

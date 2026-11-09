@@ -79,6 +79,7 @@ const char* Tracker::phase_name(Phase p) {
 Tracker::Tracker() {
   register_builtin_stages();
   register_builtin_analysis();
+  register_builtin_calibrations();
 
   settings_.declare_double("engine.pool_seconds", 1.0, 0.1, 10.0, "s",
                            "Frames kept in memory, in seconds of all cameras: absorbs disk hiccups while recording.",
@@ -105,6 +106,13 @@ Tracker::Tracker() {
   settings_.declare_text("recording.session_name", "session", "Name of the next session (a date and time is added).");
   settings_.declare_text("recording.participant", "",
                          "Who is recorded (an ID such as P012). Starts the recording's folder name, and is saved with it.");
+  // Where calibration targets are shown (the display model, PLUGINS-SPEC 8.2): the interface's
+  // target window, or a remote client that shows them itself.
+  settings_.declare_int("calibration.display.monitor", 0, 0, 16, "",
+                        "Screen for the targets: 0 picks a second screen if there is one; 1, 2… a given screen.");
+  settings_.declare_double("calibration.display.distance", 600, 100, 5000, "mm", "From the subject's eyes to the screen.");
+  settings_.declare_double("calibration.display.width", 0, 0, 5000, "mm",
+                           "The screen's visible width (0: as the screen reports it).");
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
   settings_.declare_bool("recording.shapes", true, "Record the pupil radial shapes.");
   settings_.declare_int("recording.compression_level", 1, 1, 19, "", "zstd level for raw frames (1 is fastest).");
@@ -123,6 +131,7 @@ Tracker::Tracker() {
 
   build_pipelines();
   build_analysis();
+  build_calibrations();
   use_source(std::make_unique<SyntheticEyeSource>());
   register_commands();
 }
@@ -376,6 +385,229 @@ void Tracker::set_analysis(const Json& names) {
   }
 }
 
+void Tracker::build_calibrations() {
+  Json config;
+  {
+    std::lock_guard lock(profile_mutex_);
+    config = calibration_config_;
+  }
+  std::vector<CalibrationPluginPtr> plugins;
+  for (const auto& name : config) {
+    auto p = CalibrationRegistry::instance().create(name.get<std::string>());
+    if (!p) throw CommandError("unknown calibration plugin \"" + name.get<std::string>() + "\"");
+    p->declare_settings(settings_, "calibration." + p->name() + ".");
+    plugins.push_back(std::move(p));
+  }
+  calibrations_ = std::move(plugins);
+}
+
+Json Tracker::calibration_config() const {
+  std::lock_guard lock(profile_mutex_);
+  return calibration_config_;
+}
+
+void Tracker::set_calibration(const Json& names) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  const State s = states_.state();
+  if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the calibration plugins");
+  if (!names.is_array()) throw CommandError("calibration must be a list of plugin names");
+  for (const auto& n : names) {
+    if (!n.is_string() || !CalibrationRegistry::instance().create(n.get<std::string>())) {
+      throw CommandError("unknown calibration plugin " + n.dump());
+    }
+  }
+  Json old;
+  {
+    std::lock_guard lock(profile_mutex_);
+    old = calibration_config_;
+    calibration_config_ = names;
+  }
+  try {
+    build_calibrations();
+  } catch (...) {
+    std::lock_guard lock(profile_mutex_);
+    calibration_config_ = old;
+    throw;
+  }
+}
+
+Json Tracker::calibration_list() const {
+  const auto snap = settings_.snapshot();
+  Json plugins = Json::array();
+  for (const auto& c : calibrations_) {
+    Json procs = Json::array();
+    for (const auto& p : c->procedures(*snap)) {
+      Json targets = Json::array();
+      for (const auto& t : p.targets) targets.push_back({t.h, t.v});
+      procs.push_back({{"id", p.id},
+                       {"name", p.name},
+                       {"description", p.description},
+                       {"targets", targets},
+                       {"settle", p.settle_seconds},
+                       {"collect", p.collect_seconds}});
+    }
+    plugins.push_back({{"name", c->name()}, {"procedures", procs}});
+  }
+  Json models = Json::array();
+  for (const auto& m : models_.all()) models.push_back(m->to_json());
+  return {{"plugins", plugins}, {"models", models}};
+}
+
+void Tracker::start_procedure(const std::string& plugin, const std::string& procedure) {
+  const State st = states_.state();
+  if (st != State::Tracking && st != State::Recording) throw CommandError("start tracking before calibrating");
+  CalibrationPlugin* found = nullptr;
+  for (const auto& c : calibrations_) {
+    if (c->name() == plugin) found = c.get();
+  }
+  if (!found) throw CommandError("calibration plugin \"" + plugin + "\" isn't in use");
+  const auto snap = settings_.snapshot();
+  std::optional<ProcedureInfo> info;
+  for (auto& p : found->procedures(*snap)) {
+    if (p.id == procedure || procedure.empty()) {
+      info = p;
+      break;
+    }
+  }
+  if (!info) throw CommandError("\"" + plugin + "\" has no procedure \"" + procedure + "\"");
+  if (info->targets.empty()) info->targets.push_back({0.0, 0.0});
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (run_.active) throw CommandError("a calibration is already running: stop it first");
+    run_ = ProcedureRun{};
+    run_.active = true;
+    run_.plugin = plugin;
+    run_.procedure = info->id;
+    run_.name = info->name;
+    run_.targets = info->targets;
+    run_.settle = info->settle_seconds;
+    run_.collect = info->collect_seconds;
+    // About one sample per frame for every target: allocated here, not while collecting.
+    run_.samples.reserve(static_cast<std::size_t>(std::min(200000.0, 1200.0 * info->collect_seconds *
+                                                                         static_cast<double>(info->targets.size()))));
+    last_result_ = Json();
+  }
+  procedure_active_ = true;
+  add_event("calibration", "started: " + plugin + " " + info->name + " (" + std::to_string(info->targets.size()) +
+                               (info->targets.size() == 1 ? " target)" : " targets)"));
+}
+
+void Tracker::stop_procedure() {
+  bool was = false;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    was = run_.active;
+    if (was) {
+      last_result_ = {{"ok", false}, {"plugin", run_.plugin}, {"procedure", run_.procedure}, {"message", "stopped"}};
+      run_ = ProcedureRun{};
+    }
+  }
+  procedure_active_ = false;
+  if (!was) return;
+  {
+    std::shared_lock lock(source_mutex_);
+    if (source_) source_->show_target(false, 0, 0);
+  }
+  add_event("calibration", "stopped");
+}
+
+Json Tracker::calibration_status() const {
+  std::lock_guard lock(procedure_mutex_);
+  Json j = {{"active", run_.active}, {"result", last_result_}};
+  if (!run_.active) return j;
+  const int n = static_cast<int>(run_.targets.size());
+  const int k = std::min(run_.target, n - 1);
+  const double elapsed = std::isnan(run_.phase_start) ? 0.0 : now() - run_.phase_start;
+  const double per = run_.settle + run_.collect;
+  const double within = run_.collecting ? run_.settle + std::min(elapsed, run_.collect) : std::min(elapsed, run_.settle);
+  j["plugin"] = run_.plugin;
+  j["procedure"] = run_.procedure;
+  j["name"] = run_.name;
+  j["target"] = k;
+  j["targets"] = n;
+  j["at"] = {run_.targets[static_cast<std::size_t>(k)].h, run_.targets[static_cast<std::size_t>(k)].v};
+  j["phase"] = std::isnan(run_.phase_start) ? "waiting" : run_.collecting ? "collecting" : "settling";
+  j["progress"] = per > 0 ? std::clamp((k + within / per) / n, 0.0, 1.0) : 0.0;
+  return j;
+}
+
+void Tracker::advance_procedure(const Sample& s) {
+  // Changes to show, and what to fit, decided under the lock; done after it (events and fitting
+  // must not hold it: the UI reads the status every frame).
+  int show = -1;
+  Target at;
+  bool done = false;
+  CalibrationPlugin* plugin = nullptr;
+  std::string procedure, name;
+  std::vector<TaggedSample> collected;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (!run_.active) return;
+    const double t = s.times.arrival;
+    const int n = static_cast<int>(run_.targets.size());
+    if (std::isnan(run_.phase_start)) {
+      run_.phase_start = t;
+      show = 0;
+    } else if (!run_.collecting) {
+      if (t - run_.phase_start >= run_.settle) {
+        run_.collecting = true;
+        run_.phase_start = t;
+      }
+    } else if (t - run_.phase_start < run_.collect) {
+      if (run_.samples.size() < run_.samples.capacity()) {
+        run_.samples.push_back({run_.target, run_.targets[static_cast<std::size_t>(run_.target)], s});
+      }
+    } else if (++run_.target < n) {
+      run_.collecting = false;
+      run_.phase_start = t;
+      show = run_.target;
+    } else {
+      done = true;
+      for (const auto& c : calibrations_) {
+        if (c->name() == run_.plugin) plugin = c.get();
+      }
+      procedure = run_.procedure;
+      name = run_.plugin + " " + run_.name;
+      collected = std::move(run_.samples);
+      run_ = ProcedureRun{};
+    }
+    if (show >= 0) at = run_.targets[static_cast<std::size_t>(show)];
+  }
+  if (show >= 0) {
+    {
+      std::shared_lock lock(source_mutex_);
+      if (source_) source_->show_target(true, at.h, at.v);
+    }
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "target %d at (%.1f, %.1f) deg", show + 1, at.h, at.v);
+    add_event("calibration", buf, s.frame_number);
+    return;
+  }
+  if (!done) return;
+  procedure_active_ = false;
+  {
+    std::shared_lock lock(source_mutex_);
+    if (source_) source_->show_target(false, 0, 0);
+  }
+  FitResult r;
+  if (plugin) r = plugin->fit(procedure, collected, models_, *settings_.snapshot());
+  else r.message = "the plugin is gone";
+  const double t = now();
+  const std::string wall = wall_time_now();
+  for (auto& m : r.models) {
+    m.fitted_at = t;
+    m.wall_time = wall;
+    if (m.by.find(':') == std::string::npos) m.by += ": " + procedure;
+    models_.set(std::move(m));
+  }
+  {
+    std::lock_guard lock(procedure_mutex_);
+    last_result_ = {{"ok", r.ok}, {"plugin", plugin ? plugin->name() : ""}, {"procedure", procedure},
+                    {"message", r.message}, {"time", wall}, {"samples", collected.size()}};
+  }
+  add_event("calibration", (r.ok ? "done: " : "failed: ") + name + ": " + r.message, s.frame_number);
+}
+
 void Tracker::use_source(FrameSourcePtr source) {
   std::lock_guard lifecycle(lifecycle_mutex_);
   const State s = states_.state();
@@ -485,8 +717,9 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       ingest_ = std::make_unique<BoundedQueue<FrameRef>>(count);
       live_mailbox_ = std::make_unique<Mailbox<FrameSet>>();
       live_queue_ = std::make_unique<BoundedQueue<FrameSet>>(8);
-      // Samples for the analysis plugins: 1 s at 1000 Hz (about 4 MB), allocated here, once.
-      analysis_queue_ = std::make_unique<BoundedQueue<Sample>>(analysis_.empty() ? 1 : 1024);
+      // Samples for the analysis plugins and calibration procedures: 1 s at 1000 Hz (about 4 MB),
+      // allocated here, once.
+      analysis_queue_ = std::make_unique<BoundedQueue<Sample>>(1024);  // calibrations collect here too
     }
     source_ended_ = false;
     helper_quit_ = false;
@@ -571,6 +804,7 @@ void Tracker::stop() {
   std::lock_guard lifecycle(lifecycle_mutex_);
   const State s = states_.state();
   if (s == State::Idle) return;
+  stop_procedure();
   if (s == State::Recording) stop_recording();
   states_.transition(State::Stopping);
   join_threads();
@@ -612,7 +846,9 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   Json extra = {{"pacing", pacing_ == Pacing::RealTime ? "real_time" : "as_fast_as_possible"},
                 {"profile", current_profile()},
                 {"pipeline", pipeline_config()},
-                {"analysis", analysis_config()}};
+                {"analysis", analysis_config()},
+                {"calibration", calibration_config()},
+                {"models", calibration_list()["models"]}};
   auto recorder = std::make_shared<Recorder>(cfg, *source_, settings_.to_json(), extra);
   {
     std::lock_guard lock(recorder_mutex_);
@@ -932,6 +1168,8 @@ void Tracker::live_loop() {
         process_eye(*set, Eye::Left, *settings, s.eyes[0]);
         process_eye(*set, Eye::Right, *settings, s.eyes[1]);
       }
+      // Calibrated data from the models in effect (PLUGINS-SPEC 8).
+      for (auto& c : calibrations_) c->apply(s, models_, *settings);
       s.times.process_end = now();
       live_processed_.fetch_add(1, std::memory_order_relaxed);
       set_phase(kSlot, Phase::Publish);
@@ -961,6 +1199,7 @@ void Tracker::analysis_loop() {
       if (!s) break;
       set_phase(kSlot, Phase::Process);
       const auto settings = settings_.snapshot();
+      if (procedure_active_.load(std::memory_order_relaxed)) advance_procedure(*s);
       for (auto& a : analysis_) {
         analysis_events_.clear();
         a->process(*s, *settings, analysis_events_);
@@ -985,7 +1224,7 @@ void Tracker::publish(Sample&& s) {
   }
   // Analysis plugins get a copy on their own thread. In real time the live thread never waits for
   // them (a full queue drops the sample, counted); offline it waits, so they see every sample.
-  if (!analysis_.empty()) {
+  if (!analysis_.empty() || procedure_active_.load(std::memory_order_relaxed)) {
     const bool queued = pacing_ == Pacing::RealTime ? analysis_queue_->try_push(s) : analysis_queue_->push(s);
     if (!queued) analysis_dropped_.fetch_add(1, std::memory_order_relaxed);
   }
@@ -1009,6 +1248,12 @@ void Tracker::publish(Sample&& s) {
     p.head[0] = static_cast<float>(s.head.yaw);
     p.head[1] = static_cast<float>(s.head.pitch);
     p.head[2] = static_cast<float>(s.head.roll);
+  }
+  for (int e = 0; e < kEyeCount; ++e) {
+    const auto& g = s.eyes[static_cast<std::size_t>(e)].gaze;
+    if (!g.good()) continue;
+    p.gaze_h[e] = static_cast<float>(g.h);
+    p.gaze_v[e] = static_cast<float>(g.v);
   }
   std::lock_guard lock(data_mutex_);
   latencies_.push_back(s.times.latency());
@@ -1301,6 +1546,9 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   use_source(std::move(source));
   set_source_spec(spec);
   if (profile.contains("analysis")) set_analysis(profile["analysis"]);
+  if (profile.contains("calibration")) set_calibration(profile["calibration"]);
+  // Models belong to the subject and the setup: a new profile starts uncalibrated.
+  models_.clear_all();
   // Layers (spec 13.2): defaults, then the profile.
   settings_.reset_to_defaults(is_machine_setting);
   Json values = profile.value("settings", Json::object());
@@ -1346,6 +1594,7 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
                {"source", source_spec_},
                {"pipeline", pipeline_config_},
                {"analysis", analysis_config_},
+               {"calibration", calibration_config_},
                {"settings", values},
                {"monitor", {{"panels", monitor_panels_}}}};
     if (!profile_adjust_.empty()) profile["adjust"] = profile_adjust_;
@@ -1601,6 +1850,34 @@ void Tracker::register_commands() {
   commands_.add({"analysis.set", "Choose the analysis plugins: {\"plugins\": [names]}.", idle, [this](const Json& p) {
                    set_analysis(p.at("plugins"));
                    return Json{{"running", analysis_config()}};
+                 }});
+  commands_.add({"calibration.list", "The calibration plugins in use, their procedures (with targets), and the models.",
+                 StateSet::all(), [this](const Json&) { return calibration_list(); }});
+  commands_.add({"calibration.set", "Choose the calibration plugins: {\"plugins\": [names]}.", idle, [this](const Json& p) {
+                   set_calibration(p.at("plugins"));
+                   return Json{{"in_use", calibration_config()}};
+                 }});
+  commands_.add({"calibration.start",
+                 "Start a procedure: {\"plugin\": \"gaze.poly\", \"procedure\": \"grid\"}. Its targets are shown one "
+                 "after another (events \"calibration target k at (h, v) deg\"); at the end the plugin fits its models.",
+                 StateSet{State::Tracking, State::Recording}, [this](const Json& p) {
+                   start_procedure(p.at("plugin").get<std::string>(), p.value("procedure", std::string()));
+                   return calibration_status();
+                 }});
+  commands_.add({"calibration.stop", "Stop the procedure running, without fitting.", StateSet::all(), [this](const Json&) {
+                   stop_procedure();
+                   return calibration_status();
+                 }});
+  commands_.add({"calibration.status", "The procedure running (target, phase, progress) and the last result.",
+                 StateSet::all(), [this](const Json&) { return calibration_status(); }});
+  commands_.add({"models.list", "The models in effect.", StateSet::all(),
+                 [this](const Json&) { return calibration_list()["models"]; }});
+  commands_.add({"models.reset", "Forget a model: {\"id\": \"oi/model/gaze\"}, or all of them without an id.",
+                 StateSet::all(), [this](const Json& p) {
+                   if (p.contains("id")) models_.clear(p["id"].get<std::string>());
+                   else models_.clear_all();
+                   add_event("calibration", p.contains("id") ? "model reset: " + p["id"].get<std::string>() : "models reset");
+                   return calibration_list()["models"];
                  }});
   commands_.add({"pipeline.list", "Pipeline slots, the stages available for each, and the ones in use.", StateSet::all(),
                  [this](const Json&) {

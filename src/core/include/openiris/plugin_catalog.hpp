@@ -27,12 +27,22 @@ struct PluginOutput {
   std::string note;
 };
 
+/// A procedure a plugin offers (PLUGINS-SPEC 8): started and stopped, such as a calibration. It
+/// reads what's tracked while it runs and writes models.
+struct ProcedureContract {
+  std::string id;    ///< "grid"
+  std::string name;  ///< "Gaze grid"
+  std::string user;  ///< What the subject does.
+  std::vector<PluginInput> inputs;
+  std::vector<PluginOutput> outputs;  ///< Models.
+};
+
 struct PluginContract {
   std::string name;       ///< Display name, e.g. "Pupil (centroid)"
   std::string user;       ///< For users: what it does and when to use it.
   std::string developer;  ///< For developers: how it works, assumptions.
-  std::vector<PluginInput> inputs;
-  std::vector<PluginOutput> outputs;
+  std::vector<PluginInput> inputs;    ///< Read every frame (or sample).
+  std::vector<PluginOutput> outputs;  ///< Produced every frame (or sample).
 };
 
 /// Contracts of the plugins compiled into this build, by plugin ID ("pupil.centroid").
@@ -41,12 +51,16 @@ class PluginContracts {
   static PluginContracts& instance();
   void add(const std::string& id, PluginContract contract);
   [[nodiscard]] const PluginContract* find(const std::string& id) const;
+  /// The procedures a plugin offers (calibrations), if any.
+  void add_procedures(const std::string& id, std::vector<ProcedureContract> procedures);
+  [[nodiscard]] const std::vector<ProcedureContract>* procedures(const std::string& id) const;
 
  private:
   std::vector<std::pair<std::string, PluginContract>> contracts_;
+  std::vector<std::pair<std::string, std::vector<ProcedureContract>>> procedures_;
 };
 
-/// Every plugin in this build (frame-set stages, eye stages in slot order, analysis), with its
+/// Every plugin in this build (frame-set stages, eye stages in slot order, calibration, analysis), with its
 /// contract and its settings (from a temporary instance, so plugins not in use are listed too).
 /// With `id`, only that plugin; empty array if unknown.
 nlohmann::json describe_plugins(const std::string& id = {});
