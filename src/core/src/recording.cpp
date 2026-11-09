@@ -636,7 +636,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
     }
     samples_ << header << '\n';
   }
-  events_ << "host_time\tframe_number\tsource\tmessage\n";
+  events_ << "host_time\thappened_time\tframe_number\tsource\ttype\tmessage\tdata\n";
   frames_tsv_ << "camera\tframe_number\tsource_position\thw_timestamp\thost_time\troi_x\troi_y\twidth\theight\n";
 
   if (config_.shapes && !table_->shapes().empty()) {
@@ -786,9 +786,11 @@ void Recorder::data_loop() {
   while (auto item = data_.pop()) {
     if (item->is_event) {
       const Event& e = item->event;
-      char buf[64];
-      std::snprintf(buf, sizeof buf, "%.6f\t%llu\t", e.time, static_cast<unsigned long long>(e.frame_number));
-      events_ << buf << clean_text(e.source) << '\t' << clean_text(e.message) << '\n';
+      char buf[96];
+      std::snprintf(buf, sizeof buf, "%.6f\t%.6f\t%llu\t", e.time, std::isnan(e.happened) ? e.time : e.happened,
+                    static_cast<unsigned long long>(e.frame_number));
+      events_ << buf << clean_text(e.source) << '\t' << clean_text(e.type) << '\t' << clean_text(e.message) << '\t'
+              << (e.data.is_null() ? std::string() : clean_text(e.data.dump())) << '\n';
       events_written_.fetch_add(1, std::memory_order_relaxed);
       continue;
     }

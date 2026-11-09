@@ -70,13 +70,22 @@ class SaccadeDetector : public AnalysisPlugin {
       const ViewInfo* vi = view_of(s, e, view);
       const auto c = vi ? s.get(center_, view) : Output<out::PupilCenter>{};
       EyeState& st = eyes_[static_cast<std::size_t>(e)];
+      const double arrival = s.info.times.arrival;
       if (!vi || !vi->tracked || !c.good() || std::isnan(vi->hw_timestamp)) {
+        // The pupil is lost: a saccade already announced ends here, saying so.
+        end_early(e, st, arrival, s.info.frame_number, "lost", out);
         st.history.clear();
         st.speeds.clear();
-        st.in_saccade = false;
         continue;
       }
       const double t = vi->hw_timestamp;  // camera clock: exact intervals
+      if (!st.history.empty() && t < st.history.back().t) {
+        // Time went back (a seek the core didn't mark): start afresh.
+        end_early(e, st, arrival, s.info.frame_number, "interrupted", out);
+        st.history.clear();
+        st.speeds.clear();
+      }
+      st.last_t = t;
       const double cx = c->center.x, cy = c->center.y;
       st.history.push_back({t, cx, cy});
       const double window = set.get(window_);
@@ -112,7 +121,9 @@ class SaccadeDetector : public AnalysisPlugin {
           st.in_saccade = false;
           const double duration = t - st.start_t;
           if (st.announced) {
-            out.push_back({s.info.times.arrival, s.info.frame_number, "saccade_end",
+            // When it ended: where the speed fell, centered half a window back like its onset.
+            const double window_back = std::max(0.0, set.get(window_) / 2.0);
+            out.push_back({arrival - window_back, s.info.frame_number, "saccade_end",
                            {{"eye", eye},
                             {"duration_s", duration},
                             {"amplitude_px", std::hypot(cx - st.start_x, cy - st.start_y)},
@@ -123,10 +134,16 @@ class SaccadeDetector : public AnalysisPlugin {
       // Announce the start once it has lasted the minimum duration (still early in the saccade).
       if (st.in_saccade && !st.announced && t - st.start_t >= set.get(min_duration_)) {
         st.announced = true;
-        out.push_back({s.info.times.arrival, s.info.frame_number, "saccade_start",
+        // It happened at its onset: on the host clock, this sample's arrival less how long before
+        // it the onset was on the camera's clock.
+        out.push_back({arrival - (t - st.start_t), s.info.frame_number, "saccade_start",
                        {{"eye", eye}, {"onset_t", st.start_t}, {"speed_px_s", speed}}});
       }
     }
+  }
+
+  void close_spans(double time, std::uint64_t frame_number, std::vector<AnalysisEvent>& out) override {
+    for (int e = 0; e < kEyeCount; ++e) end_early(e, eyes_[static_cast<std::size_t>(e)], time, frame_number, "interrupted", out);
   }
 
  private:
@@ -142,8 +159,24 @@ class SaccadeDetector : public AnalysisPlugin {
     bool in_saccade = false;
     bool announced = false;
     double start_t = 0, start_x = 0, start_y = 0, peak = 0;
+    double last_t = kNaN;  // camera clock of the last sample seen
     std::uint64_t start_frame = 0;
   };
+
+  /// Ends a saccade cut short (the pupil lost, a jump, tracking stopped): an announced start always
+  /// gets its end (PLUGINS-SPEC 3.9), with "ended" saying why and the duration seen.
+  static void end_early(int e, EyeState& st, double time, std::uint64_t frame_number, const char* why,
+                        std::vector<AnalysisEvent>& out) {
+    if (st.in_saccade && st.announced) {
+      out.push_back({time, frame_number, "saccade_end",
+                     {{"eye", to_string(static_cast<Eye>(e))},
+                      {"ended", why},
+                      {"duration_s", st.last_t - st.start_t},
+                      {"peak_speed_px_s", st.peak}}});
+    }
+    st.in_saccade = false;
+    st.announced = false;
+  }
   std::array<EyeState, kEyeCount> eyes_{};
   Param<double> threshold_;
   Param<double> min_duration_;
@@ -180,20 +213,39 @@ class BlinkDetector : public AnalysisPlugin {
       const double t = vi->hw_timestamp;
       const char* eye = to_string(static_cast<Eye>(e));
       const bool lost = !s.get(center_, view).good();
+      const double arrival = s.info.times.arrival;
+      st.last_t = t;
       if (lost && !st.lost) {
         st.lost = true;
         st.since = t;
         st.announced = false;
+        st.ended = false;
       } else if (lost && st.lost && !st.announced && t - st.since >= set.get(min_duration_)) {
         st.announced = true;
-        out.push_back({s.info.times.arrival, s.info.frame_number, "blink_start", {{"eye", eye}, {"onset_t", st.since}}});
+        // It began when the pupil was lost: dated back on the host clock.
+        out.push_back({arrival - (t - st.since), s.info.frame_number, "blink_start", {{"eye", eye}, {"onset_t", st.since}}});
+      } else if (lost && st.announced && !st.ended && t - st.since > set.get(max_duration_)) {
+        // Too long for a blink (the pupil is lost for another reason): end it now, saying so.
+        st.ended = true;
+        out.push_back({arrival, s.info.frame_number, "blink_end", {{"eye", eye}, {"duration_s", t - st.since}, {"ended", "too_long"}}});
       } else if (!lost && st.lost) {
         st.lost = false;
         const double duration = t - st.since;
-        if (st.announced && duration <= set.get(max_duration_)) {
-          out.push_back({s.info.times.arrival, s.info.frame_number, "blink_end", {{"eye", eye}, {"duration_s", duration}}});
+        if (st.announced && !st.ended) {
+          out.push_back({arrival, s.info.frame_number, "blink_end", {{"eye", eye}, {"duration_s", duration}}});
         }
       }
+    }
+  }
+
+  void close_spans(double time, std::uint64_t frame_number, std::vector<AnalysisEvent>& out) override {
+    for (int e = 0; e < kEyeCount; ++e) {
+      EyeState& st = eyes_[static_cast<std::size_t>(e)];
+      if (st.lost && st.announced && !st.ended) {
+        out.push_back({time, frame_number, "blink_end",
+                       {{"eye", to_string(static_cast<Eye>(e))}, {"duration_s", st.last_t - st.since}, {"ended", "interrupted"}}});
+      }
+      st.ended = true;
     }
   }
 
@@ -201,7 +253,9 @@ class BlinkDetector : public AnalysisPlugin {
   struct EyeState {
     bool lost = false;
     bool announced = false;
+    bool ended = false;  // the end was sent before the pupil came back (too long, interrupted)
     double since = 0;
+    double last_t = kNaN;
   };
   std::array<EyeState, kEyeCount> eyes_{};
   Param<double> min_duration_;

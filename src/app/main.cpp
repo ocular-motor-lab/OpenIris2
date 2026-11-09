@@ -4555,21 +4555,20 @@ class App {
     const auto events = tracker_.recent_events();
     std::array<double, 4> open{NAN, NAN, NAN, NAN};  // saccade L, R, blink L, R: start times
     for (const auto& ev : events) {
-      if (ev.time < t_now - window - 2) continue;
-      const auto space = ev.message.find(' ');
-      const std::string type = ev.message.substr(0, space);
-      const bool saccade = type.rfind("saccade_", 0) == 0;
-      const bool blink = type.rfind("blink_", 0) == 0;
+      const double when = std::isnan(ev.happened) ? ev.time : ev.happened;
+      if (when < t_now - window - 2) continue;
+      const bool saccade = ev.type.rfind("saccade_", 0) == 0;
+      const bool blink = ev.type.rfind("blink_", 0) == 0;
       if (saccade || blink) {
-        oi::Json data = oi::Json::parse(space == std::string::npos ? "{}" : ev.message.substr(space + 1), nullptr, false);
-        if (!data.is_object()) continue;
-        const int eye = data.value("eye", "left") == "right" ? 1 : 0;
+        if (!ev.data.is_object()) continue;
+        const int eye = ev.data.value("eye", "left") == "right" ? 1 : 0;
         const std::size_t slot = static_cast<std::size_t>((blink ? 2 : 0) + eye);
-        if (type.size() > 6 && type.compare(type.size() - 6, 6, "_start") == 0) {
-          open[slot] = data.contains("onset_t") && data["onset_t"].is_number() ? data["onset_t"].get<double>() : ev.time;
+        if (ev.type.size() > 6 && ev.type.compare(ev.type.size() - 6, 6, "_start") == 0) {
+          open[slot] = when;  // its onset, on the host clock
         } else {
-          const double d = data.value("duration_s", 0.0);
-          spans.push_back({ev.time - d, ev.time, blink, eye});
+          // From its start (or, without one in view, its duration back), to when it ended.
+          const double start = !std::isnan(open[slot]) ? open[slot] : when - ev.data.value("duration_s", 0.0);
+          spans.push_back({start, when, blink, eye});
           open[slot] = NAN;
         }
         continue;
@@ -4577,7 +4576,7 @@ class App {
       // Events from other programs (event.add): ticks. Not the engine's own bookkeeping.
       if (ev.source == "state" || ev.source == "settings" || ev.source == "command" || ev.source == "core") continue;
       if (ev.source.find('.') != std::string::npos) continue;  // analysis plugins
-      ticks.push_back({ev.time, ev.message});
+      ticks.push_back({when, ev.message});
     }
     // Still going: up to now. A start whose end never came (the pupil was lost, the video looped)
     // is dropped after a while instead of shading everything after it.
@@ -5012,7 +5011,8 @@ class App {
             ImGui::SameLine();
             ImGui::TextColored(col::vec(col::kAccent), "%-10s", it->source.c_str());
             ImGui::SameLine();
-            ImGui::TextUnformatted(it->message.c_str());
+            const std::string text = it->data.is_null() ? it->message : it->message + " " + it->data.dump();
+            ImGui::TextUnformatted(text.c_str());
           }
           ImGui::PopFont();
           ImGui::EndChild();

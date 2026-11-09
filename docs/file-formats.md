@@ -66,9 +66,20 @@ T = pd.read_csv('session_samples.tsv', sep='\t')
 
 ## Events: `_events.tsv`
 
-`host_time`, `frame_number` (the latest frame number when the event happened), `source` (`ui`,
-`remote`, `settings`, `command`, `core`…), `message`. Settings edits appear as
+`host_time` (when it was logged or decided), `happened_time` (when it happened, host clock: earlier
+for an event found after the fact, a saccade's onset; the same as `host_time` for messages),
+`frame_number` (the sample it was found on; the latest frame for messages), `source` (`ui`,
+`remote`, `settings`, `command`, `core`, a plugin…), `type` (a plugin's event type,
+`saccade_start`; empty for messages), `message`, `data` (a plugin's event fields as JSON:
+`{"eye": "left", "onset_t": 4.5, …}`; empty for messages). Settings edits appear as
 `edit started <path>` and `edit finished <path> = <value>` (spec 13.4).
+
+**Spans** (saccades, blinks) are a start and an end event. Every start gets an end: when one is cut
+short, its end says why in `ended`: `lost` (the pupil was lost), `too_long` (a blink longer than
+its maximum), `interrupted` (tracking stopped, or the samples jumped: a seek).
+
+Before 2026-11-09 the columns were `host_time`, `frame_number`, `source`, `message` (a plugin's
+type and fields in the message, `saccade_start {…}`).
 
 ## Frame timing: `_frames.tsv`
 

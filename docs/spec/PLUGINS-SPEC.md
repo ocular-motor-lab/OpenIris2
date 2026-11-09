@@ -302,6 +302,16 @@ file, remote clients (pushed live, for saccade-contingent stimuli), streams, and
 (marks on the Monitor traces). Events from the core (commands, settings changes, state changes),
 from calibration procedures and from remote clients go to the same places.
 
+**Every start gets an end.** A span cut short (the pupil lost during a saccade, a "blink" longer
+than its maximum, tracking stopped or the samples jumped) still ends, with `ended` saying why
+(`lost`, `too_long`, `interrupted`); an analysis plugin's `close_spans()` ends what's going on.
+
+**As implemented (2026-11-09):** an event keeps its type and fields (`data`) all the way: the
+events file (`happened_time`, `type`, `data` columns), remote clients (`happened`, `type`, `data`),
+LSL markers (stamped when it happened) and the Monitor. Both times are on the host clock: a
+saccade's start is dated back from the sample that decided it, by how long before it its onset
+was on the camera's clock.
+
 ### 3.10 At run time: the sample
 
 While tracking, outputs are held in the **sample**: one frame's record of every output, laid out
@@ -559,7 +569,11 @@ frame set ──► frame-set stages ──► views ──► view slots: pupil
   settings snapshot and models for that frame, and the outputs of earlier stages; it writes its
   own outputs.
 - **`reset()`** forgets any state: called when tracking starts, after a seek, and when a recording
-  is re-processed.
+  is re-processed. **As implemented (2026-11-09):** the live path notices jumps (a seek or a step
+  anywhere but the next frame, a position or frame number going back: a file looping, a camera
+  numbering again; not frames it skipped) and resets the frame-set and eye stages before the
+  sample; the sample says so (`SampleInfo::discontinuity`), and the analysis plugins end their
+  spans and reset when it reaches them.
 
 ### 6.2 A stage declares
 

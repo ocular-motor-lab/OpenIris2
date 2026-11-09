@@ -8,6 +8,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <functional>
+#include <thread>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -19,13 +23,14 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/analysis.hpp"
+#include "openiris/clock.hpp"
 #include "openiris/recording.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
-using Json = nlohmann::json;
 
 namespace {
 
@@ -91,14 +96,23 @@ std::vector<std::vector<std::string>> samples_table(const fs::path& file) {
 }
 
 /// The analysis events: frame number, source and message (not the host time).
+/// The analysis events: frame number, source, and "type {fields}" (not the host times). Read by
+/// column name: the events file has a type and data columns since 2026-11-09.
 std::vector<std::vector<std::string>> events_table(const fs::path& file) {
   std::vector<std::vector<std::string>> out = {{"frame_number", "source", "message"}};
   const auto rows = read_tsv(file);
+  REQUIRE_FALSE(rows.empty());
+  auto col = [&](const std::string& name) {
+    const auto it = std::find(rows[0].begin(), rows[0].end(), name);
+    REQUIRE(it != rows[0].end());
+    return static_cast<std::size_t>(it - rows[0].begin());
+  };
+  const std::size_t frame = col("frame_number"), source = col("source"), type = col("type"), data = col("data");
   for (std::size_t i = 1; i < rows.size(); ++i) {
     const auto& r = rows[i];
-    if (r.size() < 4) continue;
-    if (std::find(kAnalysisSources.begin(), kAnalysisSources.end(), r[2]) == kAnalysisSources.end()) continue;
-    out.push_back({r[1], r[2], r[3]});
+    if (r.size() <= data) continue;
+    if (std::find(kAnalysisSources.begin(), kAnalysisSources.end(), r[source]) == kAnalysisSources.end()) continue;
+    out.push_back({r[frame], r[source], r[type] + " " + r[data]});
   }
   return out;
 }
@@ -237,6 +251,19 @@ TEST_CASE("processing a fixed recording gives the same samples and events as bef
   const auto samples = samples_table(out / "proc_samples.tsv");
   const auto events = events_table(out / "proc_events.tsv");
   REQUIRE(samples.size() == 201);
+  // A saccade's start is dated back to its onset: it happened before it was decided.
+  {
+    const auto rows = read_tsv(out / "proc_events.tsv");
+    REQUIRE(rows[0] == std::vector<std::string>{"host_time", "happened_time", "frame_number", "source", "type", "message", "data"});
+    int starts = 0;
+    for (std::size_t i = 1; i < rows.size(); ++i) {
+      if (rows[i][4] != "saccade_start") continue;
+      ++starts;
+      REQUIRE(std::stod(rows[i][1]) < std::stod(rows[i][0]));
+      REQUIRE(Json::parse(rows[i][6])["eye"].is_string());
+    }
+    REQUIRE(starts == 2);
+  }
 
   if (std::getenv("OI_UPDATE_GOLDEN")) {
     write_tsv(kGolden / "samples.tsv", samples);
@@ -246,6 +273,67 @@ TEST_CASE("processing a fixed recording gives the same samples and events as bef
     REQUIRE(fs::exists(kGolden / "samples.tsv"));
     require_same("the samples file", read_tsv(kGolden / "samples.tsv"), samples);
     require_same("the analysis events", read_tsv(kGolden / "events.tsv"), events);
+  }
+  std::error_code ec;
+  fs::remove_all(data, ec);
+}
+
+namespace {
+// Counts its resets and the samples marked as a jump (tests).
+std::atomic<int> resets{0};
+std::atomic<int> jumps_seen{0};
+class CountResets : public AnalysisPlugin {
+ public:
+  [[nodiscard]] std::string name() const override { return "test.count_resets"; }
+  void declare(Declarations& d) override { d.describe("Count resets (tests)", "Counts.", "Counts resets and jumps."); }
+  void reset() override { ++resets; }
+  void process(const SampleBlock& s, const SettingsSnapshot&, std::vector<AnalysisEvent>&) override {
+    if (s.info.discontinuity) ++jumps_seen;
+  }
+};
+}  // namespace
+
+TEST_CASE("a seek is a jump in the samples: the sample says so, and plugins start afresh") {
+  static const bool added = [] {
+    AnalysisRegistry::instance().add({"test.count_resets", "Counts resets (tests).", [] { return std::make_unique<CountResets>(); }});
+    return true;
+  }();
+  (void)added;
+  static std::mt19937_64 rng(std::random_device{}());
+  const fs::path data = fs::temp_directory_path() / ("openiris2-test-jump-" + std::to_string(rng()));
+  const fs::path session = write_fixed_session(data);
+  {
+    Tracker t;
+    t.set_analysis(Json::array({"test.count_resets"}));
+    std::atomic<std::int64_t> position{-1};
+    t.on_sample([&](const SampleRef& s) { position = s->info.source_position; });
+    t.commands().invoke("source.recording", {{"folder", session.string()}, {"loop", false}});
+    resets = 0;
+    jumps_seen = 0;
+    t.commands().invoke("tracking.start");
+    t.commands().invoke("playback.pause");
+    auto wait = [&](const std::function<bool()>& done) {
+      const double end = now() + 10.0 * time_scale();
+      while (!done() && now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      return done();
+    };
+    REQUIRE(resets == 1);  // when tracking started
+    // A seek is a jump: the analysis plugins are reset when its sample reaches them.
+    t.commands().invoke("playback.seek", {{"position", 150}});  // far from where it paused
+    REQUIRE(wait([&] { return position == 150 && jumps_seen >= 1; }));
+    const int jumps = jumps_seen;
+    const int reset_count = resets;
+    REQUIRE(reset_count == 1 + jumps);
+    // A step to the next frame isn't.
+    t.commands().invoke("playback.step", {{"frames", 1}});
+    REQUIRE(wait([&] { return position == 151; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    REQUIRE(jumps_seen == jumps);
+    // A step back is.
+    t.commands().invoke("playback.step", {{"frames", -10}});
+    REQUIRE(wait([&] { return position == 141 && jumps_seen > jumps; }));
+    REQUIRE(resets == 1 + jumps_seen);
+    t.commands().invoke("tracking.stop");
   }
   std::error_code ec;
   fs::remove_all(data, ec);

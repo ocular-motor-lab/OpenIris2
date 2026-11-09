@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string>
 
+#include <nlohmann/json.hpp>
+
 #include "openiris/measures.hpp"
 
 namespace oi {
@@ -19,11 +21,18 @@ struct StageTimes {
   [[nodiscard]] double latency() const { return published - arrival; }
 };
 
+/// Something that happened (PLUGINS-SPEC 3.9): a message (a command, a settings edit, a remote
+/// client's mark), or an event a plugin detected (a saccade started), with its fields.
 struct Event {
-  double time = kNaN;              ///< Host time.
-  std::uint64_t frame_number = 0;  ///< Latest frame number when the event happened.
+  double time = kNaN;  ///< When it was logged, or decided, host clock (s).
+  /// When it happened, host clock: earlier than `time` for an event found after the fact (a
+  /// saccade's onset, dated back once the detector was sure). The same as `time` for messages.
+  double happened = kNaN;
+  std::uint64_t frame_number = 0;  ///< The sample it was found on; the latest frame for messages.
   std::string source;              ///< "ui", "remote", "settings", "core", a plugin name…
-  std::string message;
+  std::string type;                ///< A plugin's event type ("saccade_start"); empty for messages.
+  std::string message;             ///< Text, for people: the message, or the type.
+  nlohmann::json data;             ///< A plugin's event fields ({"eye": "left", …}); null for messages.
 };
 
 }  // namespace oi

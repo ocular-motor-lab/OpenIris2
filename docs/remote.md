@@ -63,11 +63,15 @@ allowed while idle"*). A request without `id` is a notification: it runs, with n
 After `remote.subscribe`:
 
 ```
-← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.3, "frame": 4567, "source": "state", "message": "tracking"}}
+← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.3, "happened": 12.3, "frame": 4567, "source": "state", "type": "", "message": "tracking", "data": null}}
+← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.31, "happened": 12.302, "frame": 4570, "source": "saccades.velocity", "type": "saccade_start", "message": "saccade_start", "data": {"eye": "left", "onset_t": 4.5682, "speed_px_s": 344.4}}}
 ← {"jsonrpc": "2.0", "method": "sample", "params": { …sample… }}
 ```
 
-Events include commands, settings edits, and state changes (`source: "state"`).
+Events include commands, settings edits, and state changes (`source: "state"`), and the analysis
+plugins' events with their `type` and fields (`data`). `time` is when an event was decided,
+`happened` when it happened (host clock): a saccade's start is dated back to its onset. Every
+start gets an end; an end cut short says why in `data.ended` (`lost`, `too_long`, `interrupted`).
 
 ## Samples (UDP and notifications)
 

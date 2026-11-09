@@ -879,6 +879,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       analysis_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAnalysisQueue);  // calibrations collect here too
     }
     source_ended_ = false;
+    seeks_at_start_ = seeks_.load(std::memory_order_relaxed);
     helper_quit_ = false;
     finished_ = false;
     cameras_active_ = static_cast<int>(cams.size());
@@ -1050,7 +1051,16 @@ void Tracker::add_event(const std::string& source, const std::string& message) {
 }
 
 void Tracker::add_event(const std::string& source, const std::string& message, std::uint64_t frame_number) {
-  Event e{now(), frame_number, source, message};
+  Event e;
+  e.frame_number = frame_number;
+  e.source = source;
+  e.message = message;
+  add_event(std::move(e));
+}
+
+void Tracker::add_event(Event e) {
+  if (std::isnan(e.time)) e.time = now();
+  if (std::isnan(e.happened)) e.happened = e.time;
   std::shared_ptr<Recorder> rec;
   {
     std::lock_guard lock(recorder_mutex_);
@@ -1289,6 +1299,12 @@ void Tracker::live_loop() {
     Tracker* t;
     ~Exit() { t->set_phase(kMaxCameras + 1, Phase::Exited); }
   } exit_marker{this};
+  // To notice jumps in the samples: seeks (counted from when tracking started, before this thread
+  // did: a seek right after starting counts), and positions or frame numbers going back.
+  std::uint64_t seen_seeks = seeks_at_start_;
+  bool have_last = false;
+  std::int64_t last_position = -1;
+  std::uint64_t last_frame = 0;
   try {
     while (true) {
       set_phase(kSlot, Phase::PopLive);
@@ -1310,6 +1326,23 @@ void Tracker::live_loop() {
         b.info.hw_timestamp = set->frames[0]->info().hw_timestamp;
         b.info.source_position = set->frames[0]->info().source_position;
       }
+      // A jump (a seek, a file looping, a camera numbering its frames again; not frames the live
+      // path skipped): the plugins that keep state forget it (PLUGINS-SPEC 6.1), and the sample
+      // says so, for the analysis plugins.
+      const std::uint64_t seeks = seeks_.load(std::memory_order_relaxed);
+      const bool backwards = b.info.source_position >= 0 ? b.info.source_position < last_position
+                                                          : b.info.frame_number < last_frame;
+      if (seeks != seen_seeks || (have_last && backwards)) {
+        seen_seeks = seeks;
+        b.info.discontinuity = true;
+        for (auto& stage : frameset_stages_) stage->reset();
+        for (auto& p : pipelines_) {
+          if (p) p->reset();
+        }
+      }
+      have_last = true;
+      last_position = b.info.source_position;
+      last_frame = b.info.frame_number;
 
       // Frame-set stages first (face detection): they may move the eyes and measure some things.
       for (auto& stage : frameset_stages_) stage->process(*set, *settings, b);
@@ -1353,6 +1386,21 @@ void Tracker::analysis_loop() {
     Tracker* t;
     ~Exit() { t->set_phase(kMaxCameras + 3, Phase::Exited); }
   } exit_marker{this};
+  // A plugin's events, as they are: type, fields, and when they happened (PLUGINS-SPEC 3.9).
+  auto emit = [&](const AnalysisPlugin& a) {
+    for (auto& ae : analysis_events_) {
+      Event e;
+      e.happened = ae.time;
+      e.frame_number = ae.frame_number;
+      e.source = a.name();
+      e.type = ae.type;
+      e.message = ae.type;
+      e.data = std::move(ae.data);
+      add_event(std::move(e));
+    }
+    analysis_events_.clear();
+  };
+  std::uint64_t last_frame = 0;
   try {
     while (true) {
       set_phase(kSlot, Phase::WaitJob);
@@ -1364,9 +1412,22 @@ void Tracker::analysis_loop() {
       if (procedure_active_.load(std::memory_order_relaxed)) advance_procedure(b);
       for (auto& a : analysis_) {
         analysis_events_.clear();
+        if (b.info.discontinuity) {
+          // The samples jumped (a seek, a loop): end what was going on, and start afresh.
+          a->close_spans(now(), last_frame, analysis_events_);
+          emit(*a);
+          a->reset();
+        }
         a->process(b, *settings, analysis_events_);
-        for (const auto& e : analysis_events_) add_event(a->name(), e.type + " " + e.data.dump(), b.info.frame_number);
+        emit(*a);
       }
+      last_frame = b.info.frame_number;
+    }
+    // Tracking stops: every start gets its end.
+    for (auto& a : analysis_) {
+      analysis_events_.clear();
+      a->close_spans(now(), last_frame, analysis_events_);
+      emit(*a);
     }
     if (source_ended_ && running_) {
       finished_ = true;
@@ -2241,14 +2302,21 @@ void Tracker::register_commands() {
                    seekable().set_paused(false);
                    return Json::object();
                  }});
-  commands_.add({"playback.seek", "Seek: {\"position\": frame}.", running, [seekable](const Json& p) {
-                   seekable().seek(p.at("position").get<std::int64_t>());
+  // A seek or step anywhere but the next frame is a jump in the samples: the live path resets the
+  // plugins that keep state, and marks the sample (SampleInfo::discontinuity).
+  commands_.add({"playback.seek", "Seek: {\"position\": frame}.", running, [this, seekable](const Json& p) {
+                   auto& s = seekable();
+                   const auto to = p.at("position").get<std::int64_t>();
+                   if (to != s.position() + 1) seeks_.fetch_add(1, std::memory_order_relaxed);
+                   s.seek(to);
                    return Json::object();
                  }});
-  commands_.add({"playback.step", "Step: {\"frames\": n} (negative goes back).", running, [seekable](const Json& p) {
+  commands_.add({"playback.step", "Step: {\"frames\": n} (negative goes back).", running, [this, seekable](const Json& p) {
                    auto& s = seekable();
                    s.set_paused(true);
-                   s.seek(s.position() + p.value("frames", 1));
+                   const int frames = p.value("frames", 1);
+                   if (frames != 1) seeks_.fetch_add(1, std::memory_order_relaxed);
+                   s.seek(s.position() + frames);
                    return Json::object();
                  }});
   commands_.add({"event.add", "Add an event to the log: {\"message\": text}.", StateSet::all(), [this](const Json& p) {

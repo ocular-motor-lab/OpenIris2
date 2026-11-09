@@ -20,7 +20,9 @@
 namespace oi {
 
 struct AnalysisEvent {
-  double time = kNaN;              ///< When it happened (sample arrival time, host clock).
+  /// When it happened, host clock: a saccade's onset is dated back from the sample that decided
+  /// it (its arrival time, less how long before it the onset was on the camera's clock).
+  double time = kNaN;
   std::uint64_t frame_number = 0;  ///< The sample it was detected on.
   std::string type;                ///< e.g. "saccade_start"
   nlohmann::json data;             ///< e.g. {"eye": "left", "amplitude_px": 12.3}
@@ -34,6 +36,9 @@ class AnalysisPlugin {
   [[nodiscard]] virtual bool causal() const { return true; }
   /// Describes the plugin, declares its settings (under d.prefix()), what it reads, and its events.
   virtual void declare(Declarations& d) = 0;
+  /// Ends what's going on (tracking stops, or the samples jump: a seek), so that every start it
+  /// announced gets an end (PLUGINS-SPEC 3.9), with "ended" saying why. `time`: now, host clock.
+  virtual void close_spans(double time, std::uint64_t frame_number, std::vector<AnalysisEvent>& out) {}
   /// Forget everything (a new run, or after a seek).
   virtual void reset() {}
   /// Called for every sample, in order, read through the plugin's handles. Appends any events

@@ -327,6 +327,9 @@ struct SampleInfo {
   double hw_timestamp = kNaN;
   StageTimes times;
   std::uint64_t settings_version = 0;
+  /// The samples jumped before this one: a seek, a looping file starting again, a camera's frame
+  /// numbers starting again. Plugins that keep state across frames have been reset.
+  bool discontinuity = false;
   std::array<ViewInfo, kMaxViews> views{};
 };
 

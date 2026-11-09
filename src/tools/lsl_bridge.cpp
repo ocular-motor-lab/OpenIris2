@@ -72,8 +72,11 @@ void events_loop(const LslBridgeOptions& o, double clock_origin, lsl::stream_out
         buffer.erase(0, pos + 1);
         if (!j.is_object() || j.value("method", "") != "event") continue;
         const auto& p = j["params"];
-        const std::string m = p.value("source", "") + ": " + p.value("message", "");
-        outlet.push_sample(&m, p.value("time", 0.0) + clock_origin);
+        // A plugin's event: its type and fields; stamped with when it happened (a saccade's onset).
+        std::string m = p.value("source", "") + ": " + p.value("message", "");
+        if (p.contains("data") && !p["data"].is_null()) m += " " + p["data"].dump();
+        const double when = p.contains("happened") && p["happened"].is_number() ? p["happened"].get<double>() : p.value("time", 0.0);
+        outlet.push_sample(&m, when + clock_origin);
         ++count;
       }
     }

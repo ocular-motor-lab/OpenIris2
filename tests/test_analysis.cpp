@@ -130,6 +130,96 @@ TEST_CASE("blink detection reports blinks longer than the minimum, with their du
   REQUIRE(ends == 2);
 }
 
+TEST_CASE("analysis events are dated when they happened, not when they were decided") {
+  SyntheticParams p;
+  Run run({"saccades.velocity"});
+  run.synthetic(3.0, p);  // here the host clock is the camera's: arrival = hw_timestamp
+  int starts = 0;
+  for (const auto& e : run.analyze()) {
+    if (e.type != "saccade_start") continue;
+    ++starts;
+    // Decided a few ms in, dated back to the onset.
+    REQUIRE(std::abs(e.time - e.data["onset_t"].get<double>()) < 1e-9);
+    REQUIRE(e.time < static_cast<double>(e.frame_number) / 1000.0);
+  }
+  REQUIRE(starts >= 4);
+}
+
+TEST_CASE("every saccade or blink that started ends, and says why when it was cut short") {
+  SECTION("a saccade during which the pupil is lost") {
+    SyntheticParams p;
+    Run run({"saccades.velocity"});
+    run.synthetic(1.0, p);
+    // The pupil lost partway through the saccade at 0.6 s, after its start was announced.
+    for (auto& s : run.samples) {
+      const double t = s->info.hw_timestamp;
+      if (t >= 0.612 && t < 0.640) {
+        for (Eye e : kEyes) s->write(run.center, run.layout->view_of(e), Status::NoPupil);
+      }
+    }
+    int open = 0;
+    bool lost = false;
+    for (const auto& e : run.analyze()) {
+      if (e.data["eye"] != "left") continue;
+      if (e.type == "saccade_start") ++open;
+      if (e.type == "saccade_end") {
+        --open;
+        if (e.data.value("ended", "") == "lost") lost = true;
+      }
+      REQUIRE(open >= 0);
+      REQUIRE(open <= 1);
+    }
+    REQUIRE(open == 0);
+    REQUIRE(lost);
+  }
+  SECTION("a blink longer than the maximum ends as too long, once") {
+    SyntheticParams p;
+    p.motion = 0;
+    Run run({"blinks.status"});
+    run.synthetic(3.0, p);
+    for (auto& s : run.samples) {
+      const double t = s->info.hw_timestamp;
+      if (t >= 0.5 && t < 2.0) {
+        for (Eye e : kEyes) s->write(run.center, run.layout->view_of(e), Status::NoPupil);
+      }
+    }
+    int starts = 0, ends = 0;
+    for (const auto& e : run.analyze()) {
+      if (e.data["eye"] != "left") continue;
+      if (e.type == "blink_start") ++starts;
+      if (e.type == "blink_end") {
+        ++ends;
+        REQUIRE(e.data["ended"] == "too_long");
+        REQUIRE(e.data["duration_s"].get<double>() > 1.0);
+        REQUIRE(e.time < 1.6);  // when it became too long, not when the pupil came back
+      }
+    }
+    REQUIRE(starts == 1);
+    REQUIRE(ends == 1);
+  }
+  SECTION("what's going on when tracking stops, or the samples jump") {
+    SyntheticParams p;
+    Run run({"saccades.velocity", "blinks.status"});
+    run.synthetic(0.62, p);  // stops in the middle of the saccade at 0.6 s
+    for (auto& s : run.samples) {
+      if (s->info.hw_timestamp >= 0.3) {  // and the right pupil lost since 0.3 s: a blink going on
+        s->write(run.center, run.layout->view_of(Eye::Right), Status::NoPupil);
+      }
+    }
+    auto events = run.analyze();
+    std::vector<AnalysisEvent> closing;
+    for (auto& plugin : run.plugins) plugin->close_spans(0.62, 620, closing);
+    int saccades = 0, blinks = 0;
+    for (const auto& e : closing) {
+      REQUIRE(e.data["ended"] == "interrupted");
+      saccades += e.type == "saccade_end";
+      blinks += e.type == "blink_end";
+    }
+    REQUIRE(saccades == 1);  // the left eye's: the right one has no pupil
+    REQUIRE(blinks == 1);
+  }
+}
+
 TEST_CASE("live analysis: the tracker reports saccades as events while tracking") {
   Tracker t;
   REQUIRE(t.analysis_config().size() == 2);

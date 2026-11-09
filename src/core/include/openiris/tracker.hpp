@@ -113,6 +113,9 @@ class Tracker {
   void add_event(const std::string& source, const std::string& message);
   /// The same, for an event about a given frame (analysis plugins: the frame of the sample).
   void add_event(const std::string& source, const std::string& message, std::uint64_t frame_number);
+  /// Any event, as made (a plugin's, with its type, fields and when it happened); `time` is set
+  /// to now if it's NaN, `happened` to `time`.
+  void add_event(Event e);
 
   // Profiles (spec 13.1).
   [[nodiscard]] std::vector<ProfileInfo> profiles() const;
@@ -379,6 +382,8 @@ class Tracker {
   std::atomic<std::uint64_t> live_skipped_{0};
   std::atomic<std::uint64_t> analysis_dropped_{0};
   std::atomic<std::uint64_t> last_frame_number_{0};
+  std::atomic<std::uint64_t> seeks_{0};  // seeks and steps that jump: the live path notices
+  std::uint64_t seeks_at_start_ = 0;     // seeks_ when tracking started (set before the threads)
 
   // Published data.
   mutable std::mutex data_mutex_;
