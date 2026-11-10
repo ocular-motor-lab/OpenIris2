@@ -84,8 +84,10 @@ type and fields in the message, `saccade_start {…}`).
 ## Frame timing: `_frames.tsv`
 
 One row per camera per recorded frame: `camera`, `frame_number`, `source_position`,
-`hw_timestamp`, `host_time`, `roi_x`, `roi_y`, `width`, `height`. Gaps in `frame_number` are
-frames the camera dropped.
+`hw_timestamp`, `host_time`, `roi_x`, `roi_y`, `width`, `height`, `lines`. Gaps in `frame_number`
+are frames the camera dropped. `lines` is the state of the camera's digital input lines at the end
+of the exposure, bit i for line i (FLIR cameras; line 0 is free for a sync signal, see
+[hardware.md](hardware.md)), or -1 if the camera doesn't report them.
 
 ## Shapes: `_shapes.bin`
 

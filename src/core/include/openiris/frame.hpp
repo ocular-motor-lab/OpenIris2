@@ -44,6 +44,9 @@ struct FrameInfo {
   double host_timestamp = 0.0;   ///< Host steady clock when the frame arrived, seconds.
   Rect roi;                      ///< Where this image sits on the sensor.
   std::int64_t source_position = -1;  ///< Position in a file (videos, recordings); -1 if live.
+  /// The camera's digital input lines at the end of exposure, bit i = line i (Spinnaker cameras:
+  /// line 0 is free for a sync signal); -1 if the camera doesn't report them.
+  std::int32_t lines = -1;
 };
 
 class FramePool;

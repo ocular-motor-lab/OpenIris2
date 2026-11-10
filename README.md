@@ -14,7 +14,7 @@ v1 runs without camera hardware: synthetic eyes with exact ground truth, the Ope
 looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
 user interface. From v2, already started: the remote API (JSON-RPC over TCP, samples over UDP, a
 Python client), the latency test, validated on a simulated loop, and webcams: face, eyes, irises
-and head pose with MediaPipe's networks (the Webcam profile). Spinnaker cameras come next.
+and head pose with MediaPipe's networks (the Webcam profile), and FLIR cameras through the Spinnaker SDK, one or two triggered together ([docs/hardware.md](docs/hardware.md)).
 
 ![Adjust · Eyes: each eye with its own subject parameters](docs/images/ui-adjust-eyes.png)
 
@@ -25,7 +25,7 @@ and head pose with MediaPipe's networks (the Webcam profile). Spinnaker cameras 
 | | Implemented | Not yet |
 |---|---|---|
 | **v1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, sample videos looping as live cameras, video files, recordings and playback (pause, seek, re-process), offline processing, pupil pipeline (centroid, radial shape), declared settings, profiles, command registry, user interface, benchmark | Raw video conversion to FFV1/MKV (needs FFmpeg) |
-| **v2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, latency test analyses (validated on a simulated loop), webcams with face tracking (face, eyes, irises, head pose) | Spinnaker cameras, the latency test on a real camera |
+| **v2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, latency test analyses (validated on a simulated loop), webcams with face tracking (face, eyes, irises, head pose) | Spinnaker cameras (one camera tested; two triggered together still to test), the latency test on a real camera |
 | **v3** | Glint detection, analysis plugins (saccade and blink detection, live and offline) | Calibration and the 3D eye model, iris, eyelids, torsion, DPI |
 
 Reliability: 73 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan, CI on Windows,

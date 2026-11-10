@@ -34,6 +34,7 @@ add_library(openiris_core STATIC
   src/profiles.cpp
   src/recording.cpp
   src/settings.cpp
+  src/spinnaker_source.cpp
   src/stages_face.cpp
   src/stages_fixed.cpp
   src/stages_glints.cpp
@@ -69,4 +70,32 @@ endif()
 
 if(WIN32)
   target_link_libraries(openiris_core PRIVATE winmm)
+endif()
+
+# FLIR / Teledyne cameras (spinnaker_source.cpp): only with the Spinnaker SDK installed, which is
+# proprietary and needs a login to download. Without it the source says so when chosen.
+option(OPENIRIS_WITH_SPINNAKER "Support FLIR cameras through the Spinnaker SDK, if it's installed" ON)
+if(OPENIRIS_WITH_SPINNAKER)
+  set(OPENIRIS_SPINNAKER_DIR "" CACHE PATH "Where the Spinnaker SDK is (if not in a usual place)")
+  find_path(SPINNAKER_INCLUDE_DIR Spinnaker.h
+    PATHS ${OPENIRIS_SPINNAKER_DIR}/include /usr/local/include/spinnaker /Applications/Spinnaker/include
+          /opt/spinnaker/include "C:/Program Files/Teledyne/Spinnaker/include" "C:/Program Files/FLIR Systems/Spinnaker/include"
+    NO_DEFAULT_PATH)
+  find_library(SPINNAKER_LIBRARY NAMES Spinnaker Spinnaker_v140
+    PATHS ${OPENIRIS_SPINNAKER_DIR}/lib /usr/local/lib /Applications/Spinnaker/lib /opt/spinnaker/lib
+          "C:/Program Files/Teledyne/Spinnaker/lib64/vs2015" "C:/Program Files/FLIR Systems/Spinnaker/lib64/vs2015"
+    NO_DEFAULT_PATH)
+  if(SPINNAKER_INCLUDE_DIR AND SPINNAKER_LIBRARY)
+    message(STATUS "Spinnaker SDK: ${SPINNAKER_LIBRARY}")
+    target_compile_definitions(openiris_core PRIVATE OPENIRIS_HAVE_SPINNAKER)
+    target_include_directories(openiris_core SYSTEM PRIVATE ${SPINNAKER_INCLUDE_DIR})
+    target_link_libraries(openiris_core PUBLIC ${SPINNAKER_LIBRARY})
+    # libSpinnaker finds its own GenApi libraries through the program's run-time search path.
+    if(NOT WIN32)
+      get_filename_component(_spin_lib_dir ${SPINNAKER_LIBRARY} DIRECTORY)
+      target_link_options(openiris_core PUBLIC "LINKER:-rpath,${_spin_lib_dir}")
+    endif()
+  else()
+    message(STATUS "Spinnaker SDK not found: no FLIR camera support")
+  endif()
 endif()

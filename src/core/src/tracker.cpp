@@ -2,6 +2,7 @@
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/log.hpp"
+#include "openiris/spinnaker.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -1717,6 +1718,7 @@ FrameSourcePtr Tracker::make_source(const Json& spec) const {
     return make_sample_loop_source(files, spec.value("frame_rate", 0.0));
   }
   if (type == "recording") return make_recording_source(spec.at("folder").get<std::string>(), spec.value("loop", true));
+  if (type == "spinnaker") return make_spinnaker_source();
   if (type == "webcam") {
     return make_webcam_source(spec.value("index", 0), spec.value("width", 0), spec.value("height", 0), spec.value("fps", 0.0));
   }
@@ -2176,6 +2178,20 @@ void Tracker::register_commands() {
                    set_source_spec(spec);
                    apply_webcam_params(p);
                    return Json{{"source", "webcam"}};
+                 }});
+  commands_.add({"source.spinnaker",
+                 "Use FLIR / Teledyne cameras (Spinnaker SDK): one, or two wired so one triggers the other. Their "
+                 "settings are source.spinnaker.*; the cameras open when tracking starts.",
+                 idle, [this](const Json&) {
+                   const Json spec = {{"type", "spinnaker"}};
+                   use_source(make_source(spec));
+                   set_source_spec(spec);
+                   return Json{{"source", "spinnaker"}};
+                 }});
+  commands_.add({"spinnaker.list", "The Spinnaker cameras connected now: [{serial, model}].", StateSet::all(), [](const Json&) {
+                   Json out = Json::array();
+                   for (const auto& c : list_spinnaker_cameras()) out.push_back({{"serial", c.serial}, {"model", c.model}});
+                   return Json{{"available", spinnaker_available()}, {"cameras", out}};
                  }});
   commands_.add({"source.recording", "Play a recorded session: {\"folder\": path}.", idle, [this](const Json& p) {
                    const Json spec = {{"type", "recording"}, {"folder", p.at("folder")}, {"loop", p.value("loop", true)}};

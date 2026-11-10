@@ -637,7 +637,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
     samples_ << header << '\n';
   }
   events_ << "host_time\thappened_time\tframe_number\tsource\ttype\tmessage\tdata\n";
-  frames_tsv_ << "camera\tframe_number\tsource_position\thw_timestamp\thost_time\troi_x\troi_y\twidth\theight\n";
+  frames_tsv_ << "camera\tframe_number\tsource_position\thw_timestamp\thost_time\troi_x\troi_y\twidth\theight\tlines\n";
 
   if (config_.shapes && !table_->shapes().empty()) {
     shapes_.open(path("_shapes.bin"), std::ios::binary);
@@ -771,9 +771,9 @@ void Recorder::video_loop() {
       writers_[static_cast<std::size_t>(c)]->write(*f);
       const FrameInfo& i = f->info();
       char buf[256];
-      std::snprintf(buf, sizeof buf, "%d\t%llu\t%lld\t%.6f\t%.6f\t%d\t%d\t%d\t%d\n", c,
+      std::snprintf(buf, sizeof buf, "%d\t%llu\t%lld\t%.6f\t%.6f\t%d\t%d\t%d\t%d\t%d\n", c,
                     static_cast<unsigned long long>(i.frame_number), static_cast<long long>(i.source_position),
-                    i.hw_timestamp, i.host_timestamp, i.roi.x, i.roi.y, f->width(), f->height());
+                    i.hw_timestamp, i.host_timestamp, i.roi.x, i.roi.y, f->width(), f->height(), static_cast<int>(i.lines));
       frames_tsv_ << buf;
     }
     written_.fetch_add(1, std::memory_order_relaxed);
