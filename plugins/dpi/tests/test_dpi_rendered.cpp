@@ -68,10 +68,13 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 }  // namespace
 
 TEST_CASE("dpi on rendered eyes: P1's rough search isn't pulled away by a saturated P4", "[rendered]") {
-  // At full brightness P4 (and P3) saturate as P1 does. The centroid of every bright pixel (Ryan's
+  // When P4 saturates as P1 does. The centroid of every bright pixel (Ryan's
   // rule) then lands between them and the square misses P1; the largest bright region is P1.
   RenderedEyeParams p = dpi_setup();
   for (auto& c : p.cameras) c.roi = Rect{116, 80, 432, 288};
+  // A saturated P4, as a rig with a small, bright LED shows it: since P3 and P4 reflect with the
+  // lens cortex's index (about 1.386, not 1.42) the rendered P4 no longer saturates, and more
+  // light saturates the iris too. So P4 is painted in, saturated, at its true place.
   Rendered r;
   dpi::Workspace w;
   dpi::P1Params pp;
@@ -95,6 +98,18 @@ TEST_CASE("dpi on rendered eyes: P1's rough search isn't pulled away by a satura
     if (std::hypot(t4.x - truth.pupil_x, t4.y - truth.pupil_y) > 100) continue;
     if (t3.visible && std::hypot(t3.x - truth.pupil_x, t3.y - truth.pupil_y) < 115) continue;
     r.render(p, 0, s, static_cast<std::uint64_t>(k + 1));
+    {
+      Frame& f = *r.frame.writable();
+      const Rect roi = f.info().roi;
+      const double cx = t4.x - roi.x, cy = t4.y - roi.y;
+      for (int y = static_cast<int>(cy) - 5; y <= static_cast<int>(cy) + 5; ++y) {
+        for (int x = static_cast<int>(cx) - 5; x <= static_cast<int>(cx) + 5; ++x) {
+          if (x >= 0 && y >= 0 && x < f.width() && y < f.height() && std::hypot(x - cx, y - cy) <= 3.5) {
+            f.mutable_row(y)[x] = 255;
+          }
+        }
+      }
+    }
     const EyeImage image{r.frame.get(), Eye::Left, {}, {}};
     const Point around{truth.pupil_x, truth.pupil_y};
     auto missed = [&](bool largest) {
