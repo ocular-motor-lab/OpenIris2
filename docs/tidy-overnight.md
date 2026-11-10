@@ -289,6 +289,30 @@ register itself through `SourceRegistry` and get `source.rendered` by itself (mo
 5. **Windows and Linux:** can someone build this branch on a Windows PC and a Linux machine before
    it's merged? Neither was built tonight.
 
+### The answers (10 November)
+
+1. **Yes: `~/OpenIris2`.** Done:
+   - the default is `~/OpenIris2`, and a computer whose `~/Documents/OpenIris2` holds sessions or
+     profiles keeps it (this Mac does);
+   - a recordings folder that a cloud service syncs is reported once in the log, and in Settings ·
+     Recording, with a "Record in ~/OpenIris2" button;
+   - the app now remembers the folders chosen on its computer (before, `recording.folder` was
+     forgotten at every start).
+
+   [SPEC 19.1](spec/SPEC.md#191-log).
+2. **Yes: settings named after their plugin.** Done:
+   - `calibration.gaze.eye_model.*`, `calibration.gaze.poly.*`, `calibration.gaze.gain.*`,
+     `calibration.gaze.ridge.*`, `calibration.head.reference.*`, `analysis.saccades.velocity.*`,
+     `analysis.blinks.status.*`: each plugin declares under the prefix it's given;
+   - the 31 old names still work, in profiles, recordings and commands;
+   - Settings labels each of these sections with its plugin.
+
+   [PLUGINS-SPEC 17.7](spec/PLUGINS-SPEC.md#177-when-a-plugin-is-missing).
+3. **Yes: DPI and rendered eyes as plugins.** Sent to the DPI and rendered-eye sessions, with how.
+4. **Plugins added at run time to installed copies.** Sent to the packaging session: the package
+   carries the modules, and the user's plugins folder keeps working.
+5. **Windows soon, Linux later**, by you.
+
 ## Left for later
 
 - **Help** could say, for a plugin that isn't loaded, which module would provide it (today About
