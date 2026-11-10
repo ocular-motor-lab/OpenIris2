@@ -1174,6 +1174,7 @@ brings a dependency of its own beyond OpenCV's basic modules:
 | The frame source interface and the basic sources: synthetic eyes, video files and the sample videos, webcams, recordings | Milestone 1 runs on them, and tests need them; their one optional dependency, OpenCV's video module, is the core's |
 | The infrared stages: `pupil.centroid` and its first pass, `glints.blob`, `head.fixed`, `iris.manual`, `torsion.iris` | A plain build still tracks, and they are the reference for the live path's speed |
 | The basic calibrations: `gaze.eye_model` (the default), `gaze.poly`, `gaze.gain`, `head.reference` | The basic sets ([8.5](#85-the-basic-sets)) |
+| The basic analysis: `saccades.velocity`, `blinks.status` | The engine's default analysis: a missing module would otherwise drop saccade events from every profile, or stop every profile from loading ([17.7](#177-when-a-plugin-is-missing)); no dependency |
 | The registries of every kind of plugin, the analysis thread, the plugin catalog (`plugins.describe`) and the loader | They're what plugins plug into |
 
 The rest are plugins, each in its own folder of `plugins/`:
@@ -1183,7 +1184,11 @@ The rest are plugins, each in its own folder of `plugins/`:
 | `mediapipe` | `face.mediapipe` (frame-set stage), `iris.mediapipe` (iris slot): webcams | OpenCV's dnn and calib3d modules |
 | `saccadejs` | `eyes.saccadejs` (frame-set stage) and `gaze.ridge` (calibration): webcam gaze on the screen | ONNX Runtime |
 | `spinnaker` | the `spinnaker` source (FLIR / Teledyne cameras) and `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
-| `detection` | `saccades.velocity`, `blinks.status` (analysis) | nothing: the example of a plugin without dependencies |
+
+Every kind of plugin works from a module: sources, frame-set and eye stages, calibrations (the
+three above) and analysis (the loader's tests build a module with a stage, a source and an
+analysis plugin, `tests/plugins`). Later candidates: torsion and DPI stages, and any analysis or
+calibration beyond the basic ones.
 
 A plugin's folder holds its sources, its tests, its README, and its own output definitions when it
 defines outputs no other plugin shares (outputs in the `oi/` library stay in

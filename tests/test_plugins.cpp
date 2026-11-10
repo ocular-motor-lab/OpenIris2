@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "openiris/analysis.hpp"
 #include "openiris/app_folders.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin_loader.hpp"
@@ -104,7 +105,7 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   for (const auto& m : described.at("modules")) {
     if (m.at("name") == "test_good" && m.at("status") == "loaded") {
       listed = true;
-      REQUIRE(m.at("provides").size() == 2);
+      REQUIRE(m.at("provides").size() == 3);
     }
   }
   REQUIRE(listed);
@@ -116,6 +117,24 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   REQUIRE(t.commands().invoke("test_source.list").at("devices").size() == 1);
   REQUIRE(t.commands().invoke("source.test_source").at("source") == "test_source");
   REQUIRE(t.source() != nullptr);
+
+  // An analysis plugin from a module, run by the core.
+  std::vector<AnalysisPluginPtr> analysis;
+  analysis.push_back(AnalysisRegistry::instance().create("test.module_analysis"));
+  REQUIRE(analysis.back());
+  Settings settings;
+  const auto layout = SampleLayout::build(declare_analysis(analysis, settings, 0), {Eye::Left, Eye::Right});
+  std::vector<std::unique_ptr<SampleBlock>> blocks;
+  std::vector<const SampleBlock*> samples;
+  for (int i = 0; i < 3; ++i) {
+    blocks.push_back(SampleBlock::make(layout));
+    samples.push_back(blocks.back().get());
+  }
+  const auto events = run_analysis(samples, analysis, settings);
+  REQUIRE(events.size() == 3);
+  REQUIRE(events.back().type == "tick");
+  REQUIRE(events.back().frame_number == 3);
+  REQUIRE(events.back().data.at("from") == "module");
 
   // A profile naming a stage no plugin provides fails, naming the plugins that didn't load.
   try {
