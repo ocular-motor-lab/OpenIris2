@@ -91,7 +91,7 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
       if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) problems.emplace_back("video source needs \"files\"");
     } else if (type == "recording") {
       if (!s.contains("folder") || !s["folder"].is_string()) problems.emplace_back("recording source needs \"folder\"");
-    } else if (type != "synthetic" && type != "webcam" && type != "samples") {
+    } else if (type != "synthetic" && type != "webcam" && type != "samples" && type != "spinnaker") {
       problems.push_back("unknown source type \"" + type + "\"");
     }
   }

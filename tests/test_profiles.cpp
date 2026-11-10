@@ -188,3 +188,37 @@ TEST_CASE("user profiles can be renamed and deleted; built-in ones can't") {
   REQUIRE_THROWS_AS(t.delete_profile("Second"), CommandError);
   remove_folder(folder);
 }
+
+TEST_CASE("a profile keeps the FLIR cameras: listed, and loaded back with their serials") {
+  const fs::path dir = temp_folder("flirprofiles");
+  {
+    Tracker t;
+    t.settings().set("profiles.folder", dir.string());
+    try {
+      t.commands().invoke("source.spinnaker");  // chooses the source; the cameras open only at Start
+    } catch (const std::exception& e) {
+      remove_folder(dir);
+      SKIP(std::string("no FLIR source in this build: ") + e.what());
+    }
+    REQUIRE(t.settings().set("source.spinnaker.frame_rate", 500.0).empty());
+    REQUIRE(t.settings().set("source.spinnaker.camera0.serial", std::string("23022685")).empty());
+    REQUIRE(t.settings().set("source.spinnaker.camera1.serial", std::string("23022672")).empty());
+    const std::string file = t.save_profile("FLIR rig", "two cameras");
+    std::ifstream in(file);
+    const auto j = nlohmann::json::parse(in);
+    CHECK(validate_profile(j).empty());
+    CHECK(j["source"]["type"] == "spinnaker");
+    const auto list = t.profiles();
+    REQUIRE(std::any_of(list.begin(), list.end(), [](const auto& p) { return p.name == "FLIR rig"; }));
+
+    t.load_profile("Synthetic eyes, 1000 Hz");
+    CHECK(t.stats().source == "synthetic");
+    t.load_profile("FLIR rig");
+    CHECK(t.source_contract().at("id") == "spinnaker");
+    const auto values = t.settings().to_json();
+    CHECK(values["source.spinnaker.frame_rate"] == 500.0);
+    CHECK(values["source.spinnaker.camera0.serial"] == "23022685");
+    CHECK(values["source.spinnaker.camera1.serial"] == "23022672");
+  }
+  remove_folder(dir);
+}
