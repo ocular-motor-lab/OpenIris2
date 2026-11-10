@@ -32,6 +32,7 @@ add_library(openiris_core STATIC
   src/output_store.cpp
   src/analysis.cpp
   src/calibration.cpp
+  src/camera_video.cpp
   src/commands.cpp
   src/frame.cpp
   src/frameset.cpp

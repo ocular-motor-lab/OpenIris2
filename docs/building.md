@@ -50,11 +50,19 @@ open build/bin/OpenIris2.app --args --connect 192.168.1.20:9010   # the interfac
 build/bin/openiris2-bench --seconds 10    # performance targets with synthetic eyes
 build/bin/openiris2-process SESSION_DIR   # track a recording again, as fast as possible
 build/bin/openiris2-process left.mp4 right.mp4 --output DIR
+build/bin/openiris2-convert SESSION_DIR   # camera videos as standard .mkv (FFV1) and .mp4 (H.264)
 ctest --test-dir build --output-on-failure      # the tests
 ```
 
-`openiris2-bench --record DIR` also records, to check that recording keeps up at full rate.
+`openiris2-bench --record DIR` also records, to check that recording keeps up at full rate
+(`--video-format mkv` or `mp4` to check recording straight to a standard video).
 `openiris2-process` accepts `--settings FILE.json` (from `settings.save` or a profile's values).
+
+Standard video files (`.mkv`, `.mp4`; [file-formats.md](file-formats.md#standard-videos-mkv-and-mp4))
+are written by the **ffmpeg** program, 5.1 or later, which OpenIris runs but doesn't include:
+`brew install ffmpeg` (macOS), `winget install ffmpeg` (Windows), the `ffmpeg` package (Linux). It's
+looked for in `OPENIRIS_FFMPEG`, next to the OpenIris programs, on the `PATH`, then where those
+installers put it. Without it everything else works, and the tests that need it are skipped.
 
 Each run writes a log to `~/Documents/OpenIris2/logs/` (spec 19.1): errors, commands, state
 changes and, after a crash, a crash report with a backtrace. Send the newest file along with any

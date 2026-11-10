@@ -1,6 +1,7 @@
 // openiris2-bench: measures the performance targets (spec 6) with synthetic eyes.
 //
-//   openiris2-bench [--seconds 10] [--rate 1000] [--record FOLDER] [--noise 2] [--width 320] [--height 240]
+//   openiris2-bench [--seconds 10] [--rate 1000] [--record FOLDER] [--video-format oivid|mkv|mp4]
+//                   [--noise 2] [--width 320] [--height 240]
 //
 // Prints frames, drops, live skips, latency percentiles (arrival → published) and the pupil
 // error against the synthetic ground truth.
@@ -25,6 +26,7 @@ int main(int argc, char** argv) {
   int width = 320;
   int height = 240;
   std::string record;
+  std::string video_format;
   for (int i = 1; i < argc; ++i) {
     auto next = [&]() -> const char* {
       if (i + 1 >= argc) {
@@ -39,8 +41,12 @@ int main(int argc, char** argv) {
     else if (!std::strcmp(argv[i], "--width")) width = std::atoi(next());
     else if (!std::strcmp(argv[i], "--height")) height = std::atoi(next());
     else if (!std::strcmp(argv[i], "--record")) record = next();
+    else if (!std::strcmp(argv[i], "--video-format")) video_format = next();
     else {
-      std::fprintf(stderr, "usage: %s [--seconds S] [--rate HZ] [--noise SD] [--width W] [--height H] [--record FOLDER]\n", argv[0]);
+      std::fprintf(stderr,
+                   "usage: %s [--seconds S] [--rate HZ] [--noise SD] [--width W] [--height H] [--record FOLDER] "
+                   "[--video-format oivid|mkv|mp4]\n",
+                   argv[0]);
       return 2;
     }
   }
@@ -56,6 +62,7 @@ int main(int argc, char** argv) {
   tracker.settings().set("source.synthetic.frame_rate", rate);
   tracker.settings().set("source.synthetic.noise", noise);
   if (!record.empty()) tracker.settings().set("recording.folder", record);
+  if (!video_format.empty()) tracker.settings().set("recording.video_format", video_format);
 
   // Pupil error against the ground truth, accumulated on the live thread.
   std::mutex m;
