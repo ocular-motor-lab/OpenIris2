@@ -4,6 +4,8 @@
 #include <cmath>
 #include <deque>
 
+#include "openiris/plugin_loader.hpp"
+
 namespace oi {
 
 AnalysisRegistry& AnalysisRegistry::instance() {
@@ -12,6 +14,7 @@ AnalysisRegistry& AnalysisRegistry::instance() {
 }
 
 void AnalysisRegistry::add(AnalysisInfo info) {
+  registered_by_[info.name] = registering_plugin();
   for (auto& p : plugins_) {
     if (p.name == info.name) {
       p = std::move(info);
@@ -19,6 +22,11 @@ void AnalysisRegistry::add(AnalysisInfo info) {
     }
   }
   plugins_.push_back(std::move(info));
+}
+
+std::string AnalysisRegistry::plugin_of(const std::string& name) const {
+  const auto it = registered_by_.find(name);
+  return it == registered_by_.end() ? std::string() : it->second;
 }
 
 AnalysisPluginPtr AnalysisRegistry::create(const std::string& name) const {

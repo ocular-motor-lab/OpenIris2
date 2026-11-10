@@ -1,37 +1,53 @@
 add_executable(openiris_tests
   test_analysis.cpp
   test_calibration.cpp
+  test_camera_video.cpp
   test_client.cpp
   test_engine.cpp
   test_eye_model.cpp
-  test_face.cpp
   test_frame.cpp
+  test_frameset_stages.cpp
   test_golden.cpp
   test_log.cpp
+  test_model_files.cpp
   test_latency.cpp
   test_output_store.cpp
+  test_playback.cpp
   test_sample_codec.cpp
   test_settings.cpp
   test_shm.cpp
   test_shm_c.c
   test_state_commands.cpp
   test_plugin_catalog.cpp
+  test_plugins.cpp
   test_pupil.cpp
   test_profiles.cpp
   test_recording.cpp
   test_rendered_eye.cpp
   test_remote.cpp
   test_remote_client.cpp
-  test_saccadejs.cpp
   test_tracker.cpp
   test_video.cpp)
 target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris::client openiris_asio openiris_zstd openiris_warnings
   Catch2::Catch2WithMain)
 
-target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-if(OPENIRIS_HAVE_ONNXRUNTIME AND OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
-  target_compile_definitions(openiris_tests PRIVATE OPENIRIS_TEST_HAVE_ONNXRUNTIME)
+# The plugins' own tests (plugins/<name>/tests), with the plugins' code linked in so they can test
+# its pieces; the plugins themselves are loaded as modules, as in the programs (PLUGINS-SPEC 17).
+get_property(_plugin_tests GLOBAL PROPERTY OI_PLUGIN_TESTS)
+target_sources(openiris_tests PRIVATE ${_plugin_tests})
+get_property(_plugin_libraries GLOBAL PROPERTY OI_PLUGIN_OBJECT_LIBRARIES)
+target_link_libraries(openiris_tests PRIVATE ${_plugin_libraries})
+add_subdirectory(plugins)
+if(TARGET oi_plugin_spinnaker)
+  target_compile_definitions(openiris_tests PRIVATE OPENIRIS_TEST_HAVE_SPINNAKER)
 endif()
+if(TARGET openiris_test_plugins)
+  add_dependencies(openiris_tests openiris_test_plugins)
+  target_compile_definitions(openiris_tests PRIVATE OPENIRIS_TEST_PLUGINS_DIR="${OI_TEST_PLUGINS_DIR}"
+    OPENIRIS_MODULE_SUFFIX="${OI_MODULE_SUFFIX}")
+endif()
+
+target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

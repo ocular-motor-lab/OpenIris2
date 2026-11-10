@@ -7,6 +7,9 @@ target_link_libraries(openiris2-process PRIVATE openiris::core openiris_warnings
 add_executable(openiris2-serve serve.cpp)
 target_link_libraries(openiris2-serve PRIVATE openiris::core openiris::remote openiris_warnings)
 
+add_executable(openiris2-convert convert.cpp)
+target_link_libraries(openiris2-convert PRIVATE openiris::core openiris_warnings)
+
 add_executable(openiris2-latency latency.cpp)
 target_link_libraries(openiris2-latency PRIVATE openiris::core openiris_warnings)
 
@@ -24,9 +27,6 @@ endif()
 
 add_executable(openiris2-webcam webcam.cpp)
 target_link_libraries(openiris2-webcam PRIVATE openiris::core openiris_warnings)
-
-add_executable(openiris2-spinnaker spinnaker.cpp)
-target_link_libraries(openiris2-spinnaker PRIVATE openiris::core openiris_warnings)
 
 add_executable(openiris2-render render.cpp)
 target_link_libraries(openiris2-render PRIVATE openiris::core openiris_warnings)

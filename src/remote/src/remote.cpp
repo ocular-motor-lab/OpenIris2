@@ -801,6 +801,7 @@ class RemoteServer::Impl {
       } else if (method == "remote.commands") {
         result = Json::array();
         for (const auto& c : tracker_.commands().list()) {
+          if (c.local_only) continue;  // playback and reprocessing (SPEC 16.6)
           result.push_back({{"name", c.name}, {"help", c.help}, {"allowed", c.allowed.describe()}, {"query", c.query}});
         }
       } else {

@@ -7,7 +7,6 @@
 #include <numbers>
 #include <vector>
 
-#include "openiris/saccadejs.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
 
@@ -716,9 +715,7 @@ void register_builtin_stages() {
          [] { return std::make_unique<PupilCentroidStage>(); }});
   register_glint_stages();
   register_torsion_stages();
-  register_face_stages();
   register_fixed_stages();
-  register_saccadejs_stage();
 }
 
 }  // namespace oi

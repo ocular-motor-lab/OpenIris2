@@ -1,0 +1,416 @@
+// Playback and reprocessing (SPEC 16): videos replacing the cameras, a recording replayed with its
+// own setup or reprocessed with other stages, local only.
+#include <catch2/catch_test_macros.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <random>
+#include <set>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "openiris/clock.hpp"
+#include "openiris/playback.hpp"
+#include "openiris/tracker.hpp"
+#include "openiris/video_source.hpp"
+
+using namespace oi;
+namespace fs = std::filesystem;
+
+namespace {
+
+fs::path temp_folder(const std::string& name) {
+  static std::mt19937_64 rng(std::random_device{}());
+  fs::path p = fs::temp_directory_path() / ("openiris2-test-" + name + "-" + std::to_string(rng()));
+  fs::create_directories(p);
+  return p;
+}
+
+double time_scale() {
+  const char* s = std::getenv("OI_TEST_TIME_SCALE");
+  return s ? std::max(1.0, std::atof(s)) : 1.0;
+}
+
+bool wait_for(const std::function<bool()>& done, double seconds) {
+  const double end = now() + seconds * time_scale();
+  while (now() < end) {
+    if (done()) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return done();
+}
+
+void remove_folder(const fs::path& p) {
+  std::error_code ec;
+  fs::remove_all(p, ec);
+}
+
+std::vector<std::string> split(const std::string& line) {
+  std::vector<std::string> out;
+  std::stringstream ss(line);
+  std::string cell;
+  while (std::getline(ss, cell, '\t')) out.push_back(cell);
+  return out;
+}
+
+// A TSV file as rows of cells, keyed by its header.
+struct Table {
+  std::vector<std::string> header;
+  std::vector<std::vector<std::string>> rows;
+  [[nodiscard]] int column(const std::string& name) const {
+    for (std::size_t i = 0; i < header.size(); ++i) {
+      if (header[i] == name) return static_cast<int>(i);
+    }
+    return -1;
+  }
+};
+
+Table read_tsv(const fs::path& file) {
+  Table t;
+  std::ifstream in(file);
+  std::string line;
+  if (std::getline(in, line)) t.header = split(line);
+  while (std::getline(in, line)) t.rows.push_back(split(line));
+  return t;
+}
+
+Json read_json(const fs::path& file) {
+  std::ifstream in(file);
+  return Json::parse(in);
+}
+
+// A short recording with synthetic eyes: a message, a one-target calibration (a model fitted
+// while recording), another message. Returns its folder.
+std::string record_session(const fs::path& data) {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.settings().set("recording.folder", data.string());
+  t.settings().set("calibration.eye.settle", 0.1);
+  t.settings().set("calibration.eye.collect", 0.2);
+  t.commands().invoke("tracking.start");
+  const std::string folder = t.commands().invoke("recording.start", {{"name", "orig"}}).at("folder").get<std::string>();
+  REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));
+  t.commands().invoke("event.add", {{"message", "stimulus on"}});
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  REQUIRE(wait_for([&] { return t.models().get("oi/model/eye") != nullptr; }, 10.0));
+  const auto fitted_at = t.stats().recorder.framesets_written;
+  REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > fitted_at + 60; }, 5.0));
+  t.commands().invoke("event.add", {{"message", "stimulus off"}});
+  REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > fitted_at + 100; }, 5.0));
+  t.commands().invoke("tracking.stop");
+  return folder;
+}
+
+}  // namespace
+
+TEST_CASE("playback: a recording keeps every model fitted while recording, as an event") {
+  const fs::path data = temp_folder("pb-models");
+  const std::string folder = record_session(data);
+  const auto session = read_recorded_session(folder);
+  // No model when recording started; the fit is an event of type "model", with the model.
+  CHECK(session.initial_models.empty());
+  REQUIRE_FALSE(session.model_changes.empty());
+  bool eye = false;
+  for (const auto& c : session.model_changes) {
+    if (c.model && c.model->id == "oi/model/eye") {
+      eye = true;
+      CHECK(c.model->by.rfind("gaze.eye_model", 0) == 0);
+      CHECK(c.position > 0);
+      CHECK(c.position < session.frame_count);
+    }
+  }
+  CHECK(eye);
+  CHECK(session.model_fitters() == std::vector<std::string>{"gaze.eye_model"});
+  // The messages to replay, at their frames; the calibration's own messages too.
+  std::set<std::string> messages;
+  for (const auto& e : session.events) messages.insert(e.event.message);
+  CHECK(messages.count("stimulus on"));
+  CHECK(messages.count("stimulus off"));
+  remove_folder(data);
+}
+
+TEST_CASE("reprocessing a recording with another stage: a complete new session, lined up with the original") {
+  const fs::path data = temp_folder("pb-reprocess");
+  const std::string folder = record_session(data);
+  const std::string name = session_name(folder);
+  const auto original_samples = fs::path(folder) / (name + "_samples.tsv");
+  const auto original_size = fs::file_size(original_samples);
+  const Json original_side = read_json(fs::path(folder) / (name + "_samples.json"));
+  const auto recorded = original_side["summary"]["framesets_recorded"].get<std::uint64_t>();
+
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  // Open it: the recording describes the source; the current profile (default) processes it.
+  t.commands().invoke("playback.recording", {{"folder", folder}});
+  REQUIRE(t.playback()["kind"] == "recording");
+  REQUIRE(t.source()->capabilities().seekable);
+  // Its model is the recording's: none yet at the start.
+  CHECK_FALSE(t.models().get("oi/model/eye"));
+  // A different stage: no glints; and a whole-frame stage that gives the head (a new output).
+  t.set_pipeline_stage("glints", "");
+  t.set_frameset_stages({"head.fixed"});
+  REQUIRE(t.plugin_problems().empty());
+
+  const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
+  REQUIRE(out != folder);
+  REQUIRE(t.playback()["reprocessing"] == true);
+  // Reprocessing runs from start to end: no scrolling.
+  REQUIRE_THROWS_AS(t.commands().invoke("playback.seek", {{"position", 5}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("playback.pause"), CommandError);
+  REQUIRE(t.wait_until_finished(30.0 * time_scale()));
+  // The model fitted during the recording is in effect by the end, as it was.
+  REQUIRE(t.models().get("oi/model/eye"));
+  t.commands().invoke("tracking.stop");
+  REQUIRE(t.state() == State::Idle);
+  // Afterwards the file plays again, scrollable.
+  REQUIRE(t.playback()["reprocessing"] == false);
+
+  // The original is untouched; the new session is complete and lined up with it.
+  CHECK(fs::file_size(original_samples) == original_size);
+  const Table orig = read_tsv(original_samples);
+  const Table again = read_tsv(fs::path(out) / "reprocessed_samples.tsv");
+  REQUIRE(again.rows.size() == recorded);  // every recorded frame set, once
+  CHECK_FALSE(fs::exists(fs::path(out) / "reprocessed_cam0.oivid"));
+  // The recorded frame numbers and host times: camera 0's frames, in order.
+  const Table frames = read_tsv(fs::path(folder) / (name + "_frames.tsv"));
+  std::vector<std::vector<std::string>> cam0;
+  for (const auto& r : frames.rows) {
+    if (r[0] == "0") cam0.push_back(r);
+  }
+  REQUIRE(cam0.size() == recorded);
+  const int fn = again.column("frame_number");
+  const int ht = again.column("host_time");
+  REQUIRE(fn >= 0);
+  REQUIRE(ht >= 0);
+  const std::size_t n = recorded;
+  for (std::size_t i : {std::size_t{0}, n / 2, n - 1}) {
+    CHECK(again.rows[i][static_cast<std::size_t>(fn)] == cam0[i][static_cast<std::size_t>(frames.column("frame_number"))]);
+  }
+  // A sample's host time (its frame set complete) is the original's, frame by frame.
+  std::map<std::string, std::string> host_then;
+  for (const auto& r : orig.rows) host_then[r[static_cast<std::size_t>(orig.column("frame_number"))]] = r[static_cast<std::size_t>(orig.column("host_time"))];
+  std::size_t compared = 0;
+  for (const auto& r : again.rows) {
+    const auto it = host_then.find(r[static_cast<std::size_t>(fn)]);
+    if (it == host_then.end()) continue;  // a frame set the live path skipped
+    ++compared;
+    CHECK(std::abs(std::stod(r[static_cast<std::size_t>(ht)]) - std::stod(it->second)) < 1e-5);
+  }
+  CHECK(compared > n / 2);
+  // Columns: the glints are gone, the head is new, the pupil is still there.
+  CHECK(orig.column("left_glints_points_1_position_x") >= 0);
+  CHECK(again.column("left_glints_points_1_position_x") < 0);
+  CHECK(again.column("left_pupil_center_x") >= 0);
+  CHECK(again.column("head_orientation_euler_z") >= 0);
+  // Calibrated gaze once the recorded model applies, not before.
+  const int gaze = again.column("left_gaze_angles_h");
+  REQUIRE(gaze >= 0);
+  CHECK(again.rows.front()[static_cast<std::size_t>(gaze)] == "NaN");
+  CHECK(again.rows.back()[static_cast<std::size_t>(gaze)] != "NaN");
+
+  // The sidecar says where it came from and what differs.
+  const Json side = read_json(fs::path(out) / "reprocessed_samples.json");
+  const Json& from = side["derived_from"];
+  CHECK(from["kind"] == "recording");
+  CHECK(from["session"] == name);
+  CHECK(from["reprocessing"] == true);
+  CHECK(from["recorded_by"] == original_side["software"]["build"]);
+  CHECK(from["outputs_not_reproduced"].dump().find("oi/glints") != std::string::npos);
+  CHECK(from["outputs_new"].dump().find("oi/head") != std::string::npos);
+  CHECK(from["models_from_recording"].dump().find("oi/model/eye") != std::string::npos);
+  CHECK(from.contains("note"));  // other stages than the model was fitted on
+
+  // The events: the messages at their original frames, and the model, as recorded.
+  const Table orig_events = read_tsv(fs::path(folder) / (name + "_events.tsv"));
+  const Table new_events = read_tsv(fs::path(out) / "reprocessed_events.tsv");
+  auto frame_of = [](const Table& events, const std::string& message, const std::string& type = {}) -> std::string {
+    for (const auto& r : events.rows) {
+      if (r.size() > 5 && r[5] == message && (type.empty() || r[4] == type)) return r[2];
+    }
+    return {};
+  };
+  for (const char* m : {"stimulus on", "stimulus off"}) {
+    INFO(m);
+    CHECK_FALSE(frame_of(orig_events, m).empty());
+    CHECK(frame_of(new_events, m) == frame_of(orig_events, m));
+  }
+  bool model_event = false;
+  for (const auto& r : new_events.rows) model_event = model_event || (r.size() > 4 && r[4] == "model");
+  CHECK(model_event);
+  remove_folder(data);
+}
+
+TEST_CASE("replaying a recording as recorded gives its own stages and settings back") {
+  const fs::path data = temp_folder("pb-asrec");
+  std::string folder;
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("recording.folder", data.string());
+    t.set_pipeline_stage("glints", "");  // recorded without glints
+    t.settings().set("pipeline.pupil.angles", std::int64_t{16});
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "r"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 100; }, 5.0));
+    t.commands().invoke("tracking.stop");
+  }
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  t.settings().set("eyes.left.x", std::int64_t{10});  // the profile's own eye region
+  const auto unsaved_before = t.unsaved_changes();
+  t.commands().invoke("playback.recording", {{"folder", folder}});
+  // Offered as a profile while the recording is open.
+  bool offered = false;
+  for (const auto& p : t.profiles()) offered = offered || p.name == kAsRecordedProfile;
+  REQUIRE(offered);
+  // The recording's eye regions, not the profile's.
+  CHECK(t.settings().to_json()["eyes.left.x"] == 0);
+  // Its eye regions aren't changes to the profile.
+  CHECK(t.unsaved_changes() == unsaved_before);
+  t.load_profile(kAsRecordedProfile);
+  CHECK(t.current_profile() == kAsRecordedProfile);
+  CHECK(t.pipeline_config().value("glints", "") == "");
+  CHECK(t.settings().to_json()["pipeline.pupil.angles"] == 16);
+  CHECK(t.playback()["kind"] == "recording");  // the file still plays
+  REQUIRE_THROWS_AS(t.save_profile(kAsRecordedProfile), CommandError);
+
+  const std::string out = t.reprocess({{"name", "same"}});
+  REQUIRE(t.wait_until_finished(30.0 * time_scale()));
+  t.stop();
+  const Table orig = read_tsv(fs::path(folder) / "r_samples.tsv");
+  const Table again = read_tsv(fs::path(out) / "same_samples.tsv");
+  CHECK(again.header == orig.header);  // the same columns
+  CHECK(again.rows.size() >= orig.rows.size());  // and every frame set, even those skipped live
+
+  // Closing gives the profile's cameras and eye region back.
+  t.close_playback();
+  CHECK(t.playback().is_null());
+  CHECK(t.source()->name() == "synthetic");
+  CHECK(t.settings().to_json()["eyes.left.x"] == 10);
+  remove_folder(data);
+}
+
+TEST_CASE("a calibration plugin that can't use the recording's calibration doesn't run") {
+  const fs::path data = temp_folder("pb-compat");
+  const std::string folder = record_session(data);  // calibrated with gaze.eye_model
+  Tracker t;
+  t.commands().invoke("playback.recording", {{"folder", folder}});
+  REQUIRE(t.plugin_problems().empty());
+  // gaze.poly makes the gaze angles too, but can't use the recording's eye model.
+  t.set_calibration(Json::array({"gaze.poly"}));
+  const auto problems = t.plugin_problems();
+  REQUIRE(problems.size() == 1);
+  CHECK(problems[0].find("gaze.poly makes oi/gaze") != std::string::npos);
+  CHECK(problems[0].find("use gaze.eye_model") != std::string::npos);
+  REQUIRE_THROWS(t.start(Pacing::AsFastAsPossible));
+  // Without it (no calibrated gaze), it runs.
+  t.set_calibration(Json::array());
+  CHECK(t.plugin_problems().empty());
+  // And calibration procedures don't run on a file.
+  t.set_calibration(Json::array({"gaze.eye_model"}));
+  t.commands().invoke("tracking.start");
+  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}}), CommandError);
+  t.commands().invoke("tracking.stop");
+  remove_folder(data);
+}
+
+TEST_CASE("playback replays the recording's events and models at their frames, again after a jump back") {
+  const fs::path data = temp_folder("pb-jump");
+  const std::string folder = record_session(data);
+  const auto session = read_recorded_session(folder);
+  std::int64_t on_at = -1;
+  for (const auto& e : session.events) {
+    if (e.event.message == "stimulus on") on_at = e.position;
+  }
+  REQUIRE(on_at > 0);
+  std::int64_t model_at = -1;
+  for (const auto& c : session.model_changes) {
+    if (c.model && c.model->id == "oi/model/eye") model_at = c.position;
+  }
+  REQUIRE(model_at > 0);
+
+  Tracker t;
+  std::atomic<int> seen{0};
+  t.on_event([&](const Event& e) {
+    if (e.message == "stimulus on") seen.fetch_add(1);
+  });
+  t.commands().invoke("playback.recording", {{"folder", folder}, {"loop", false}});
+  t.start(Pacing::AsFastAsPossible);
+  REQUIRE(t.wait_until_finished(30.0 * time_scale()));
+  t.stop();
+  CHECK(seen.load() == 1);
+  CHECK(t.models().get("oi/model/eye"));
+  // Back before the message and the model: they're gone, and come again as it plays on.
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  t.commands().invoke("playback.seek", {{"position", 2}});
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && s->info.source_position == 2;
+  }, 5.0));
+  CHECK_FALSE(t.models().get("oi/model/eye"));
+  t.commands().invoke("playback.seek", {{"position", model_at + 5}});
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && s->info.source_position == model_at + 5;
+  }, 5.0));
+  CHECK(t.models().get("oi/model/eye"));
+  t.commands().invoke("tracking.stop");
+  remove_folder(data);
+}
+
+TEST_CASE("videos replace the cameras: one per camera, and the profile stays") {
+  Tracker t;
+  REQUIRE(t.source()->cameras().size() == 2);
+  // One video for two cameras: refused, naming them.
+  try {
+    t.open_videos({"one.avi"});
+    FAIL("one video for two cameras was accepted");
+  } catch (const CommandError& e) {
+    const std::string why = e.what();
+    CHECK(why.find("2 cameras") != std::string::npos);
+    CHECK(why.find("camera 0 sees the left eye") != std::string::npos);
+    CHECK(why.find("choose 2 videos") != std::string::npos);
+  }
+  CHECK(t.playback().is_null());
+  const auto files = find_sample_videos();
+  if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
+  t.settings().set("cameras.1.sees", "nothing");  // the profile's choice, kept by the videos
+  const auto unsaved_before = t.unsaved_changes();
+  t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
+  CHECK(t.playback()["kind"] == "videos");
+  CHECK(t.source()->name() == "video");
+  CHECK(t.settings().to_json()["cameras.1.sees"] == "nothing");
+  CHECK(t.unsaved_changes() == unsaved_before);  // the profile's source is still the cameras
+  t.close_playback();
+  CHECK(t.source()->name() == "synthetic");
+  CHECK(t.settings().to_json()["cameras.1.sees"] == "nothing");
+}
+
+TEST_CASE("playback and reprocessing are local only") {
+  Tracker t;
+  const Caller remote{ChangeOrigin::Remote, 3};
+  for (const char* name : {"playback.videos", "playback.recording", "playback.close", "playback.seek", "source.video",
+                           "source.recording", "processing.run"}) {
+    INFO(name);
+    try {
+      t.commands().invoke(name, {{"folder", "/nowhere"}, {"files", Json::array({"a.avi"})}}, remote);
+      FAIL("a remote caller ran it");
+    } catch (const CommandError& e) {
+      CHECK(std::string(e.what()).find("runs only on the engine's computer") != std::string::npos);
+    }
+  }
+  bool listed = false;
+  for (const auto& c : t.commands().list()) listed = listed || (c.local_only && c.name == "processing.run");
+  CHECK(listed);
+  // Not playback: still remote.
+  CHECK_NOTHROW(t.commands().invoke("status", Json::object(), remote));
+}

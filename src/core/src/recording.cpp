@@ -1,6 +1,7 @@
 #include "openiris/recording.hpp"
 #include "openiris/version.hpp"
 #include "openiris/model_files.hpp"
+#include "openiris/plugin_loader.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -38,6 +39,18 @@ nlohmann::json model_files_json() {
   return out;
 }
 
+// The plugins that were there (PLUGINS-SPEC 17.7): what made this data, beyond the core's build.
+nlohmann::json plugins_json() {
+  nlohmann::json out = nlohmann::json::array();
+  for (const auto& m : plugin_modules()) {
+    if (m.status != "loaded" && m.status != "built in") continue;
+    out.push_back({{"name", m.name},
+                   {"version", m.version},
+                   {"file", m.file.filename().string()},
+                   {"built_with", m.core_build}});
+  }
+  return out;
+}
 
 constexpr char kOividMagic[8] = {'O', 'I', 'V', 'I', 'D', '0', '0', '1'};
 constexpr std::uint32_t kOividVersion = 1;
@@ -672,7 +685,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
                         {"width", cams[i].width},
                         {"height", cams[i].height},
                         {"frame_rate", cams[i].frame_rate}});
-    if (config_.raw_video) {
+    if (config_.raw_video && config_.video_format == VideoFormat::Oivid) {
       OividHeader h;
       h.camera = static_cast<int>(i);
       h.max_width = cams[i].width;
@@ -680,6 +693,18 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
       h.role = cams[i].role;
       writers_.push_back(std::make_unique<OividWriter>(path("_cam" + std::to_string(i) + ".oivid"), h,
                                                        config_.compression_level));
+    } else if (config_.raw_video) {
+      FfmpegWriterOptions o;
+      o.format = config_.video_format;
+      o.width = cams[i].width;
+      o.height = cams[i].height;
+      o.frame_rate = cams[i].frame_rate;
+      o.ffmpeg = config_.ffmpeg;
+      o.live = true;
+      o.title = config_.name + " camera " + std::to_string(i);
+      o.comment = "OpenIris 2 (" + build_id() + "). Frame i of this video (from 0) is camera " + std::to_string(i) +
+                  "'s i-th row in " + config_.name + "_frames.tsv, with its frame number and timestamps.";
+      writers_.push_back(std::make_unique<FfmpegWriter>(path("_cam" + std::to_string(i) + video_extension(o.format)), o));
     }
   }
   const auto mapping = config_.eyes ? *config_.eyes : source.eye_mapping();
@@ -718,6 +743,8 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
       {"software", {{"name", "OpenIris 2"}, {"version", std::string(version())}, {"commit", std::string(git_commit())},
                     {"dirty", built_dirty()}, {"build", build_id()}}},
       {"model_files", model_files_json()},
+      // The plugin modules loaded (PLUGINS-SPEC 17.7): each one's version and the core it was built for.
+      {"plugins", plugins_json()},
       {"session", config_.name},
       {"started", iso_now()},
       {"conventions", conventions()},
@@ -740,8 +767,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
         {"events", config_.name + "_events.tsv"},
         {"frames", config_.name + "_frames.tsv"},
         {"shapes", shapes_.is_open() ? nlohmann::json(config_.name + "_shapes.bin") : nlohmann::json(nullptr)},
-        {"raw_video_format",
-         "OpenIris frame file (.oivid): one file per camera, each frame compressed with zstd, see docs/file-formats.md"}}},
+        {"raw_video_format", video_format_description(config_.video_format)}}},
   };
   sidecar_["record"] = {{"outputs", config_.outputs}};
   for (const auto& [k, v] : extra.items()) sidecar_[k] = v;
@@ -872,6 +898,9 @@ void Recorder::write_sidecar(bool final) {
         {"compression_ratio", st.stored_bytes > 0 ? static_cast<double>(st.raw_bytes) / static_cast<double>(st.stored_bytes) : 0.0},
         {"recording_queue_peak", st.queue_peak},
     };
+    for (const auto& w : writers_) {
+      if (!w->error().empty()) sidecar_["summary"]["video_errors"].push_back(w->error());
+    }
   }
   std::ofstream out(config_.folder / (config_.name + "_samples.json"));
   out << sidecar_.dump(2) << '\n';
@@ -896,14 +925,17 @@ namespace {
 
 class RecordingSource : public FrameSource {
  public:
-  RecordingSource(const fs::path& folder, bool loop) : loop_(loop) {
+  RecordingSource(const fs::path& folder, bool loop, bool recorded_timing) : loop_(loop), recorded_timing_(recorded_timing) {
     const std::string name = session_name(folder);
     for (int i = 0; i < kMaxCameras; ++i) {
       const fs::path f = folder / (name + "_cam" + std::to_string(i) + ".oivid");
       if (!fs::exists(f)) break;
       cams_.push_back(std::make_unique<Cam>(f));
     }
-    if (cams_.empty()) throw std::runtime_error("no raw video in " + folder.string());
+    if (cams_.empty()) {
+      throw std::runtime_error("no raw video (.oivid) in " + folder.string() +
+                               ": a session recorded as .mkv or .mp4 plays after openiris2-convert --to oivid");
+    }
     // Positions follow camera 0's frames; other cameras are matched by frame number.
     for (std::size_t c = 1; c < cams_.size(); ++c) {
       for (std::size_t i = 0; i < cams_[c]->reader.size(); ++i) {
@@ -997,8 +1029,15 @@ class RecordingSource : public FrameSource {
     c.reader.read(idx, frame);
     auto& info = frame.mutable_info();
     info.source_position = pos;
-    info.frame_number = c.emitted++;
-    info.host_timestamp = now();
+    if (recorded_timing_) {
+      // Reprocessing: the recorded frame number (camera 0's, so the frame set holds together) and
+      // the recorded host time, as read.
+      info.frame_number = cams_[0]->reader.record(static_cast<std::size_t>(pos)).info.frame_number;
+      ++c.emitted;
+    } else {
+      info.frame_number = c.emitted++;
+      info.host_timestamp = now();
+    }
     if (!hold) c.position = pos + 1;
     if (camera == 0) position_.store(pos);
     return true;
@@ -1030,6 +1069,7 @@ class RecordingSource : public FrameSource {
   std::int64_t count_ = 0;
   double rate_ = 30.0;
   bool loop_ = true;
+  bool recorded_timing_ = false;
   std::atomic<bool> stopping_{false};
   std::atomic<bool> paused_{false};
   std::atomic<std::int64_t> position_{0};
@@ -1039,8 +1079,8 @@ class RecordingSource : public FrameSource {
 
 }  // namespace
 
-FrameSourcePtr make_recording_source(const fs::path& session_folder, bool loop) {
-  return std::make_unique<RecordingSource>(session_folder, loop);
+FrameSourcePtr make_recording_source(const fs::path& session_folder, bool loop, bool recorded_timing) {
+  return std::make_unique<RecordingSource>(session_folder, loop, recorded_timing);
 }
 
 }  // namespace oi

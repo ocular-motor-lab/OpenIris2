@@ -47,11 +47,25 @@ void to_gray(const cv::Mat& image, cv::Mat& gray) {
 
 class VideoSource : public FrameSource {
  public:
-  VideoSource(const std::vector<std::string>& files, bool loop) : loop_(loop) {
-    if (files.empty() || files.size() > 2) throw std::invalid_argument("video source: give one or two files");
-    for (const auto& f : files) {
+  VideoSource(const std::vector<std::string>& files, bool loop, const std::vector<CameraInfo>& stand_in_for)
+      : loop_(loop) {
+    const std::size_t most = stand_in_for.empty() ? 2 : static_cast<std::size_t>(kMaxCameras);
+    if (files.empty() || files.size() > most) {
+      throw std::invalid_argument(stand_in_for.empty() ? "video source: give one or two files"
+                                                       : "video source: at most " + std::to_string(kMaxCameras) + " files");
+    }
+    if (!stand_in_for.empty() && stand_in_for.size() != files.size()) {
+      throw std::invalid_argument("video source: one video per camera");
+    }
+    for (std::size_t i = 0; i < files.size(); ++i) {
+      const auto& f = files[i];
       auto cam = std::make_unique<Cam>();
       cam->file = f;
+      cam->name = f;
+      if (!stand_in_for.empty()) {
+        cam->role = stand_in_for[i].role;
+        cam->name = "camera " + std::to_string(i) + ": " + std::filesystem::path(f).filename().string();
+      }
       if (!cam->capture.open(f)) throw std::runtime_error("can't open video " + f);
       cam->width = static_cast<int>(cam->capture.get(cv::CAP_PROP_FRAME_WIDTH));
       cam->height = static_cast<int>(cam->capture.get(cv::CAP_PROP_FRAME_HEIGHT));
@@ -69,7 +83,7 @@ class VideoSource : public FrameSource {
 
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::vector<CameraInfo> out;
-    for (const auto& c : cams_) out.push_back({c->file, FrameRole::Eye, c->width, c->height, c->rate});
+    for (const auto& c : cams_) out.push_back({c->name, c->role, c->width, c->height, c->rate});
     return out;
   }
 
@@ -80,8 +94,8 @@ class VideoSource : public FrameSource {
   }
 
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
-    if (cams_.size() == 1) return {EyeRegion{0, {}}, EyeRegion{}};
-    return {EyeRegion{0, {}}, EyeRegion{1, {}}};
+    if (cams_.size() == 1) return {EyeRegion{0, {}, {}}, EyeRegion{}};
+    return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
   }
 
   void start(Pacing pacing) override {
@@ -136,7 +150,7 @@ class VideoSource : public FrameSource {
     }
     auto& info = frame.mutable_info();
     info.camera = camera;
-    info.role = FrameRole::Eye;
+    info.role = c.role;
     info.frame_number = c.emitted++;
     info.hw_timestamp = static_cast<double>(c.current_position) / rate_;
     info.host_timestamp = now();
@@ -158,6 +172,8 @@ class VideoSource : public FrameSource {
  private:
   struct Cam {
     std::string file;
+    std::string name;  // as cameras() gives it
+    FrameRole role = FrameRole::Eye;
     cv::VideoCapture capture;
     cv::Mat bgr;
     cv::Mat gray;
@@ -251,8 +267,8 @@ class SampleLoopSource : public FrameSource {
   }
 
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
-    if (cams_.size() == 1) return {EyeRegion{0, {}}, EyeRegion{}};
-    return {EyeRegion{0, {}}, EyeRegion{1, {}}};
+    if (cams_.size() == 1) return {EyeRegion{0, {}, {}}, EyeRegion{}};
+    return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
   }
 
   void declare_settings(Settings& settings) override {
@@ -361,7 +377,7 @@ class WebcamSource : public FrameSource {
  public:
   // Only remembers what to ask for: the camera is opened when tracking starts (open()).
   WebcamSource(int index, int width, int height, double fps)
-      : index_(index), want_width_(width), want_height_(height), want_fps_(fps) {
+      : want_width_(width), want_height_(height), want_fps_(fps), index_(index) {
     width_ = width > 0 ? width : 1280;
     height_ = height > 0 ? height : 720;
     rate_ = fps > 0 ? fps : 30.0;
@@ -429,7 +445,7 @@ class WebcamSource : public FrameSource {
     return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_}};
   }
   // A webcam films the face: both eyes, found in every frame by a face stage (face.mediapipe).
-  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}}, EyeRegion{0, {}}}; }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}, {}}, EyeRegion{0, {}, {}}}; }
   void start(Pacing pacing) override {
     FrameSource::start(pacing);
     stopping_ = false;
@@ -500,8 +516,8 @@ FrameSourcePtr make_webcam_source(int index, int width, int height, double fps) 
   return std::make_unique<WebcamSource>(index, width, height, fps);
 }
 
-FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loop) {
-  return std::make_unique<VideoSource>(files, loop);
+FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loop, const std::vector<CameraInfo>& stand_in_for) {
+  return std::make_unique<VideoSource>(files, loop, stand_in_for);
 }
 
 FrameSourcePtr make_sample_loop_source(const std::vector<std::string>& files, double frame_rate) {
@@ -518,7 +534,7 @@ bool video_files_supported() { return false; }
 
 GrayImage read_gray_image(const std::string&) { return {}; }
 
-FrameSourcePtr make_video_source(const std::vector<std::string>&, bool) {
+FrameSourcePtr make_video_source(const std::vector<std::string>&, bool, const std::vector<CameraInfo>&) {
   throw std::runtime_error("this build of OpenIris 2 can't read video files (built without OpenCV)");
 }
 

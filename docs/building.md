@@ -9,7 +9,9 @@ To build without internet (or when GitHub's downloads are failing), fetch the ar
 `scripts/fetch-deps.sh`: it saves them to `.deps-cache`, which CMake then uses.
 
 OpenCV is optional: with it, OpenIris 2 can play video files and use webcams; with its `dnn` and
-`calib3d` modules too, it tracks faces (the Webcam profile). Without it, everything else works.
+`calib3d` modules too, the `mediapipe` plugin tracks faces (the Webcam profile). Without it,
+everything else works. ONNX Runtime (for the `saccadejs` plugin) downloads itself, prebuilt; the
+Spinnaker SDK (for the `spinnaker` plugin, FLIR cameras) is used when it's installed.
 
 ## macOS
 
@@ -42,6 +44,31 @@ cmake --build build --config Release
 
 For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=...`.
 
+## Plugins
+
+Everything beyond the core is a plugin in `plugins/`, built as a module that every program loads
+when it starts ([PLUGINS-SPEC 17](spec/PLUGINS-SPEC.md#17-loading-plugins)): `build/bin/plugins/`
+holds `openiris-mediapipe`, `openiris-saccadejs` and `openiris-spinnaker` (`.dylib`, `.dll` or
+`.so`), and the core is a shared library the programs and the plugins share. The log says which
+plugins were found, which loaded, and why one didn't; so does `openiris2 --describe` (on macOS,
+`build/bin/OpenIris2.app/Contents/MacOS/OpenIris2 --describe`).
+
+| CMake option | |
+|---|---|
+| `OPENIRIS_PLUGIN_<NAME>=OFF` | Leaves a plugin out (`OPENIRIS_PLUGIN_SPINNAKER=OFF`). A plugin also leaves itself out when its dependency isn't found, and CMake says so. |
+| `OPENIRIS_BUILTIN_PLUGINS=ON` | Builds the plugins into the core (a static library, as before) instead: each program is then one file, and loads no modules. |
+| `OPENIRIS_WITH_OPENCV`, `OPENIRIS_WITH_ONNXRUNTIME`, `OPENIRIS_WITH_LSL` | Whether to use OpenCV, download ONNX Runtime, build the LSL bridge. |
+
+A module runs only with the core it was built with: same plugin API, same core headers, same
+compiler. Building plugins in this repository always gives that; a module left from an older build
+is refused, with the reason in the log. Plugins are looked for in `OPENIRIS_PLUGINS` (folders
+separated by `:`, `;` on Windows), next to the program (and next to `OpenIris2.app`), then in the
+user's plugins folder (`~/Library/Application Support/OpenIris2/plugins` on macOS,
+`%LOCALAPPDATA%\OpenIris2\plugins` on Windows, `~/.local/share/openiris2/plugins` on Linux).
+
+On Windows (not built yet), the modules go to `build\bin\Release\plugins`, next to the programs
+and `openiris_core.dll`; a module's own folder is searched for the libraries it needs.
+
 ## Running
 
 ```bash
@@ -50,12 +77,21 @@ open build/bin/OpenIris2.app --args --connect 192.168.1.20:9010   # the interfac
 build/bin/openiris2-bench --seconds 10    # performance targets with synthetic eyes
 build/bin/openiris2-process SESSION_DIR   # track a recording again, as fast as possible
 build/bin/openiris2-process left.mp4 right.mp4 --output DIR
+build/bin/openiris2-convert SESSION_DIR   # camera videos as standard .mkv (FFV1) and .mp4 (H.264)
 build/bin/openiris2-render --out DIR --overlay   # frames of the rendered eyes, with their ground truth
 ctest --test-dir build --output-on-failure      # the tests
+python3 scripts/check-links.py                  # the links in the documentation
 ```
 
-`openiris2-bench --record DIR` also records, to check that recording keeps up at full rate.
+`openiris2-bench --record DIR` also records, to check that recording keeps up at full rate
+(`--video-format mkv` or `mp4` to check recording straight to a standard video).
 `openiris2-process` accepts `--settings FILE.json` (from `settings.save` or a profile's values).
+
+Standard video files (`.mkv`, `.mp4`; [file-formats.md](file-formats.md#standard-videos-mkv-and-mp4))
+are written by the **ffmpeg** program, 5.1 or later, which OpenIris runs but doesn't include:
+`brew install ffmpeg` (macOS), `winget install ffmpeg` (Windows), the `ffmpeg` package (Linux). It's
+looked for in `OPENIRIS_FFMPEG`, next to the OpenIris programs, on the `PATH`, then where those
+installers put it. Without it everything else works, and the tests that need it are skipped.
 
 Each run writes a log to `~/Documents/OpenIris2/logs/` (spec 19.1): errors, commands, state
 changes and, after a crash, a crash report with a backtrace. Send the newest file along with any
@@ -85,7 +121,7 @@ For the lowest, steadiest latency on a lab machine:
 ## Sanitizers
 
 The tests also run under ThreadSanitizer (data races) and AddressSanitizer + UBSan (memory errors,
-undefined behavior), in CI on Linux. Locally:
+undefined behavior); the CI workflow ran them on Linux (it's switched off for now). Locally:
 
 ```bash
 cmake -S . -B build-tsan -G Ninja -DOPENIRIS_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo \

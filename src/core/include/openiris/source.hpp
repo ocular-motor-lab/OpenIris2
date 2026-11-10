@@ -9,9 +9,13 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <nlohmann/json_fwd.hpp>
 
 #include "openiris/frame.hpp"
 #include "openiris/frameset.hpp"
@@ -93,5 +97,32 @@ class FrameSource {
 };
 
 using FrameSourcePtr = std::unique_ptr<FrameSource>;
+
+/// A kind of source added by a plugin (PLUGINS-SPEC 17): a profile's source type, and the command
+/// source.<name> that chooses it. The core's own (synthetic, samples, video, recording, webcam)
+/// are built into the engine.
+struct SourceInfo {
+  std::string name;         ///< "spinnaker": the profile's source type.
+  std::string description;  ///< The help of source.<name>.
+  /// Makes the source from the profile's source object ({"type": name, …}). Opens no device
+  /// (FrameSource::open() does); throws with a clear message if it can't be made.
+  std::function<FrameSourcePtr(const nlohmann::json& spec)> create;
+  /// Optional: the devices connected now, for the command <name>.list.
+  std::function<nlohmann::json()> list;
+};
+
+class SourceRegistry {
+ public:
+  static SourceRegistry& instance();
+  void add(SourceInfo info);
+  [[nodiscard]] const std::vector<SourceInfo>& sources() const { return sources_; }
+  [[nodiscard]] const SourceInfo* find(const std::string& name) const;  ///< nullptr if unknown.
+  /// Who registered it: a plugin's name (PLUGINS-SPEC 17); empty if unknown.
+  [[nodiscard]] std::string plugin_of(const std::string& name) const;
+
+ private:
+  std::vector<SourceInfo> sources_;
+  std::map<std::string, std::string> plugins_;
+};
 
 }  // namespace oi

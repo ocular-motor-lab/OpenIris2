@@ -26,6 +26,7 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 14. [Decisions](#14-decisions)
 15. [Open questions](#15-open-questions)
 16. [Learned models](#16-learned-models)
+17. [Loading plugins](#17-loading-plugins)
 
 ---
 
@@ -987,6 +988,7 @@ OpenIris 2 stage.
 | [11.4](SPEC.md#114-overlays-and-timing) | Each slot draws its own overlay | Overlays are drawing commands made only when the interface draws ([10](#10-what-every-plugin-can-declare)) |
 | [12.1](SPEC.md#121-types) | Plugin types with "provides" and "requires" | One rule: every plugin declares inputs and outputs; models carry feedback ([2](#2-one-rule-inputs-and-outputs)) |
 | [12.4](SPEC.md#124-building-and-loading) | Each plugin can declare its own UI panel | Declarations first; one optional panel ([10](#10-what-every-plugin-can-declare)) |
+| [12.4](SPEC.md#124-building-and-loading) | Plugins are compiled into the application; loading at run time may come later, for cameras only | Every kind of plugin can be a module loaded at start-up, or built in; the core keeps the basics ([17](#17-loading-plugins)) |
 | [15.3](SPEC.md#153-data-files) | Core columns always present; extension columns declared by plugins, all recorded | The recording is a consumer: the profile lists the outputs to record by ID; core columns always present ([3.8](#38-consumers-recording-streams-remote-clients)) |
 
 ## 14. Decisions
@@ -1048,6 +1050,9 @@ OpenIris 2 stage.
 | 2026-11-09 | Webcam gaze from SaccadeJS (de Leeuw et al.): `eyes.saccadejs` (the network) and `gaze.ridge` (a ridge map to the screen, no eye model): gaze on the screen for both eyes together (`oi/gaze/binocular_screen_point`), the simplest version; an eye model may be backtracked from the fit later. |
 | 2026-11-09 | A learned model's preprocessing is reproduced exactly, in the arithmetic it was trained with (OpenCV's x86 resize, CLAHE and gray conversion, written out), and checked byte for byte against its authors' reference data. |
 | 2026-11-09 | A slow stage runs inline like any other; if the pipeline is slower than the camera, tracking skips frames (counted) and the recording keeps them all. No background stages for now. |
+| 2026-11-10 | Plugins are modules loaded when a program starts (from `OPENIRIS_PLUGINS`, next to the program, then the user's plugins folder), or built in for tests and packages; one `OI_PLUGIN` registration either way. The core is a shared library and keeps the engine, the basic sources, the infrared stages and the basic calibrations ([17](#17-loading-plugins)). |
+| 2026-11-10 | A module is refused unless it was built for the same plugin API, the same core headers (a fingerprint) and the same compiler; the reason goes to the log and `plugins.describe`. |
+| 2026-11-10 | A profile that names something no loaded plugin provides fails to load, naming what's missing; nothing is left out quietly. Recordings list the modules that were loaded. |
 
 ## 15. Open questions
 
@@ -1073,6 +1078,13 @@ OpenIris 2 stage.
    the calibration. Warn when the head (from the face stage's pose) moves away from where it was,
    or include the head pose in the fit; and whether an eye model can be backtracked from the fit
    ([16.4](#164-calibration-by-regression-on-features)).
+10. **Setting names** ([17](#17-loading-plugins)): eye stages keep their settings under their slot
+   (`pipeline.pupil.`, shared by the stages that can fill it), frame-set stages under their ID
+   (`pipeline.face.mediapipe.`), but calibrations and analysis plugins under short family names
+   they choose themselves (`calibration.eye.` for `gaze.eye_model`, `calibration.gaze.` for
+   `gaze.poly`, `analysis.saccades.` for `saccades.velocity`), not the prefix they're given. With
+   plugins written apart, two could pick the same name. Rename them to `calibration.<ID>.` and
+   `analysis.<ID>.`, with old profiles' names translated when they load?
 
 ## 16. Learned models
 
@@ -1140,7 +1152,175 @@ in training. So a learned stage reproduces its authors' preprocessing **in their
 rounding than the x86 OpenCV SaccadeJS trained with (up to tens of gray levels apart after CLAHE),
 so `eyes.saccadejs` writes the x86 arithmetic out (ported from SaccadeJS's `crop.ts`), and the
 sources convert color to gray in OpenCV's x86 BT.601 arithmetic on every platform. Tests check it
-byte for byte against the authors' reference images (`tests/data/saccadejs`). The face mesh that
+byte for byte against the authors' reference images (`plugins/saccadejs/tests/data`). The face mesh that
 finds the eyes is a port too; the crop it gives can differ slightly from SaccadeJS's in a browser,
 which only a comparison on the same video can measure.
 
+
+## 17. Loading plugins
+
+**Status:** 2026-11-10. Implemented: the core is a shared library, plugins are modules loaded when
+a program starts, or built in (`OPENIRIS_BUILTIN_PLUGINS`). The plugins in `plugins/` are built
+both ways and tested as modules on macOS; Windows and Linux are designed for but not built yet.
+
+A plugin is code the core doesn't need: a pipeline step with a heavy or optional dependency, a
+camera with its maker's SDK, a calibration or an analysis beyond the basic ones. Each is built as
+its own library (a **module**: `.dylib` on macOS, `.dll` on Windows, `.so` on Linux) that every
+OpenIris 2 program loads when it starts. Someone without a camera's SDK, or without ONNX Runtime,
+builds and runs everything else; a lab can add a plugin to an installed copy without rebuilding
+it.
+
+### 17.1 What stays in the core
+
+The core (`src/core`, the library `openiris_core`) keeps what every setup needs, and nothing that
+brings a dependency of its own beyond OpenCV's basic modules:
+
+| In the core | Why |
+|---|---|
+| The engine: frame pool, sync, the live path, state, commands, settings, profiles, the output store and sample layout, recording and replay, the log, versions, the remote API (`src/remote`) | Everything else is built on it |
+| The frame source interface and the basic sources: synthetic eyes, video files and the sample videos, webcams, recordings | Milestone 1 runs on them, and tests need them; their one optional dependency, OpenCV's video module, is the core's |
+| The infrared stages: `pupil.centroid` and its first pass, `glints.blob`, `head.fixed`, `iris.manual`, `torsion.iris` | A plain build still tracks, and they are the reference for the live path's speed |
+| The basic calibrations: `gaze.eye_model` (the default), `gaze.poly`, `gaze.gain`, `head.reference` | The basic sets ([8.5](#85-the-basic-sets)) |
+| The basic analysis: `saccades.velocity`, `blinks.status` | The engine's default analysis: a missing module would otherwise drop saccade events from every profile, or stop every profile from loading ([17.7](#177-when-a-plugin-is-missing)); no dependency |
+| The registries of every kind of plugin, the analysis thread, the plugin catalog (`plugins.describe`) and the loader | They're what plugins plug into |
+
+The rest are plugins, each in its own folder of `plugins/`:
+
+| Plugin | Gives | Needs |
+|---|---|---|
+| `mediapipe` | `face.mediapipe` (frame-set stage), `iris.mediapipe` (iris slot): webcams | OpenCV's dnn and calib3d modules |
+| `saccadejs` | `eyes.saccadejs` (frame-set stage) and `gaze.ridge` (calibration): webcam gaze on the screen | ONNX Runtime |
+| `spinnaker` | the `spinnaker` source (FLIR / Teledyne cameras) and `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
+
+Every kind of plugin works from a module: sources, frame-set and eye stages, calibrations (the
+three above) and analysis (the loader's tests build a module with a stage, a source and an
+analysis plugin, `tests/plugins`). Later candidates: torsion and DPI stages, and any analysis or
+calibration beyond the basic ones.
+
+A plugin's folder holds its sources, its tests, its README, and its own output definitions when it
+defines outputs no other plugin shares (outputs in the `oi/` library stay in
+[`docs/outputs/oi`](../outputs/README.md), [3.4](#34-ids-and-names)). Its model files stay in
+`models/<plugin>/` ([16.2](#162-model-files-are-data), 17.6).
+
+### 17.2 Built as modules or built in
+
+- **Modules** (the default, `OPENIRIS_BUILTIN_PLUGINS=OFF`): the core is a shared library
+  (`libopeniris_core.dylib`, `openiris_core.dll`, `libopeniris_core.so`) that every program and
+  every plugin links, so they all share one copy of the registries, the log and the settings. Each
+  plugin is a module named `openiris-<plugin>` in the build's `bin/plugins` folder.
+- **Built in** (`OPENIRIS_BUILTIN_PLUGINS=ON`): the plugins are compiled into the core, which is
+  then a static library, as before: one self-contained program per tool, for packages that want
+  that, and to test that the plugins don't depend on being modules. The core registers them before
+  it loads any module; a module of the same name is then skipped.
+- **A plugin is the same code either way.** It has one registration function, written with the
+  `OI_PLUGIN` macro (`openiris/plugin.hpp`); the build turns it into the module's entry points or
+  into an entry in the core's list of built-in plugins.
+- **Each plugin can be left out** (`OPENIRIS_PLUGIN_<NAME>=OFF`), and is left out by itself when
+  its dependency isn't found (the Spinnaker SDK, ONNX Runtime, OpenCV's dnn module), with a line
+  in CMake's output saying so.
+
+### 17.3 The entry points
+
+A module exports two C functions, made by `OI_PLUGIN(name, version, description) { … }`:
+
+- `const OiPluginInfo* oi_plugin_info(void)`: what the module is, in a plain C struct the core
+  reads before running any of the module's C++: the **plugin API version** it was built for, its
+  name and version, a one-line description, the **core fingerprint** and the **compiler** it was
+  built with, and the core's build (`0.1.0+b427aaf`).
+- `int oi_plugin_register(oi::PluginContext*)`: registers its pieces, exactly as built-in code
+  does (`StageRegistry::instance().add(…)`, `FrameSetStageRegistry`, `CalibrationRegistry`,
+  `AnalysisRegistry`, `SourceRegistry`); returns 0, or non-zero with a message in the context. An
+  exception is caught and reported the same way.
+
+The loader stamps everything a module registers with its name, which `plugins.describe` shows.
+Modules are never unloaded: what they registered (factories, sources' commands) lives as long as
+the program.
+
+### 17.4 Built for this core, or refused
+
+A plugin is C++ that uses the core's classes (settings, declarations, the sample) directly: it
+works only with the core it was built against, **built with the same compiler** (and standard
+library, and on Windows the same runtime, Release or Debug). The loader checks, in order, and
+refuses a module with a clear message in the log and in `plugins.describe`:
+
+1. **The plugin API version** (`OI_PLUGIN_API_VERSION`, an integer raised when the entry points
+   or `OiPluginInfo` change): *"built for plugin API 1; this OpenIris 2 has 2: rebuild it"*.
+2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's headers (`src/core/include`
+   and the generated output types), computed at every build. Any change to them, which could
+   change a class's layout, changes it: *"built for another version of the core (fingerprint
+   1a2b3c4d, this core 5e6f7a8b): rebuild it with this version of OpenIris 2"*. Changes to the
+   core's `.cpp` files don't matter, so a plugin needn't be rebuilt for every commit, only when
+   the headers change. In practice: **build plugins with the same version of OpenIris 2 as the
+   program that loads them**, as the build in this repository always does.
+3. **The compiler** (`OI_COMPILER_ID`: compiler, version, standard library, and on Windows the
+   runtime): *"built with GCC 13.2 libstdc++; this core with AppleClang 17.0 libc++"*.
+4. **The name**: a module whose plugin is already there (built in, or found first in another
+   folder) is skipped, with where the first one came from.
+
+A module that the system can't load (a missing dependency, such as the Spinnaker SDK on a computer
+without it; the wrong architecture) is reported with the system's message. Nothing a refused or
+failed module would provide is registered; the program runs without it.
+
+### 17.5 Where plugins are looked for
+
+Every folder below, in this order; the first copy of a plugin wins:
+
+1. **`OPENIRIS_PLUGINS`:** folders separated by `:` (`;` on Windows), for development and tests.
+2. **With the program:** `plugins` next to the program (the build's `bin/plugins`; on Windows
+   next to `openiris2.exe`); on macOS, inside the app (`OpenIris2.app/Contents/PlugIns`) and
+   `plugins` next to `OpenIris2.app`; on Linux, installed, `../lib/openiris2/plugins`.
+3. **The user's plugins folder,** for plugins added to an installed copy:
+   `~/Library/Application Support/OpenIris2/plugins` on macOS, `%LOCALAPPDATA%\OpenIris2\plugins`
+   on Windows, `~/.local/share/openiris2/plugins` on Linux (`$XDG_DATA_HOME`). Not the data
+   folder: program code doesn't belong in a folder that a cloud service syncs.
+
+Only files named `openiris-*` with the system's library extension are loaded, so a plugin's own
+dependencies can sit next to it. On Windows a module's folder is searched for its dependencies
+(`LoadLibraryEx` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR`); on macOS and Linux a module finds them
+through its run-time search path, set by the build.
+
+### 17.6 Models next to the program or the plugin
+
+One lookup for every plugin's model files (`model_folders()`, `openiris/app_folders.hpp`): a
+model is a path below a models folder (`saccadejs/eye_embedding.onnx`), looked for in
+`$OPENIRIS_MODELS`; the copy installed with the program (`OpenIris2.app/Contents/Resources/models`,
+`models` next to the program on Windows, `../share/openiris2/models` on Linux); `models` in each
+plugins folder ([17.5](#175-where-plugins-are-looked-for), so a plugin added by a user brings its
+models next to it); `./models`; and last the source tree's `models`, compiled in, which only a
+build on its own computer finds.
+
+### 17.7 When a plugin is missing
+
+A plugin can be missing: not built (no SDK), refused (17.4), or removed. Then:
+
+- **The program starts and runs** with what's there. The log lists the folders searched and each
+  module found, loaded or not and why; `plugins.describe` and `engine.describe` return the same
+  list (`modules`).
+- **Profiles** that name a stage, source, calibration or analysis plugin that isn't there stay in
+  the profile list; choosing one fails with a message naming what's missing and the plugins that
+  didn't load: *"unknown frame-set stage "eyes.saccadejs": no plugin loaded provides it (didn't
+  load: saccadejs, built for another version of the core)"*. Nothing is left out quietly: a
+  profile that detects saccades doesn't run without its saccades.
+- **Settings** belong to the plugin that declares them: without it they aren't declared, and a
+  profile's values for them are kept in the profile file, untouched.
+- **Recordings** list the modules that were loaded (`plugins` in the sidecar: name, version, file,
+  the core build they were built with), next to the program's build and the model files. A
+  recording made with a plugin plays back without it (its samples are data); reprocessing it
+  as recorded needs the plugin, and says so.
+
+### 17.8 What it costs
+
+Nothing per frame. Stages, sources, calibrations and analysis plugins were already called through
+virtual functions; a call into a module is the same call. Loading happens once, before the first
+profile is applied. The core being a shared library adds an indirection to calls from the programs
+into it, not to calls inside it, where the live path runs.
+
+### 17.9 Untested
+
+- **Windows:** the core exports every function (CMake's `WINDOWS_EXPORT_ALL_SYMBOLS`), so it needs
+  no export macro on each class; global variables would need one (`OI_CORE_API`), and the core has
+  none today. Windows limits a library to 65,535 exported symbols, which the core may exceed (it
+  instantiates many templates); then it needs explicit exports. Not built yet.
+- **Linux:** designed (`dlopen` with `RTLD_NOW | RTLD_LOCAL`, `$ORIGIN` search paths), not built.
+- **Packages:** an installed copy has to carry the modules (`Contents/PlugIns` in the app on
+  macOS), with their search paths set to find the core and their dependencies there.

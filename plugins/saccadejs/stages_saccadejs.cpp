@@ -5,10 +5,8 @@
 // is (the output's quality). The numbers mean nothing by themselves: gaze.ridge, fitted on this
 // subject, maps them to the screen (PLUGINS-SPEC 16).
 //
-// Built only with ONNX Runtime and OpenCV (OPENIRIS_HAVE_ONNXRUNTIME).
-#include "openiris/saccadejs.hpp"
-
-#if defined(OPENIRIS_HAVE_ONNXRUNTIME)
+// Part of the saccadejs plugin (plugins/saccadejs), built only with ONNX Runtime.
+#include "saccadejs.hpp"
 
 #include <algorithm>
 #include <array>
@@ -27,6 +25,7 @@
 #endif
 #include <nlohmann/json.hpp>
 
+#include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/log.hpp"
 #include "openiris/model_files.hpp"
@@ -43,16 +42,12 @@ constexpr int kStripW = 144;
 constexpr int kStripH = 36;
 constexpr double kPadding = 0.01;  // of the image's width (left, right) or height (top, bottom)
 
+// The one lookup for models (PLUGINS-SPEC 17.6).
 std::string find_saccadejs_model() {
-  std::vector<fs::path> candidates;
-  if (const char* env = std::getenv("OPENIRIS_MODELS")) candidates.emplace_back(fs::path(env) / "saccadejs");
-  candidates.emplace_back(fs::path("models") / "saccadejs");
-#if defined(OPENIRIS_MODELS_DIR)
-  candidates.emplace_back(fs::path(OPENIRIS_MODELS_DIR) / "saccadejs");
-#endif
-  for (const auto& c : candidates) {
+  for (const auto& folder : model_folders()) {
     std::error_code ec;
-    if (fs::exists(c / "eye_embedding.onnx", ec)) return (c / "eye_embedding.onnx").string();
+    const fs::path f = folder / "saccadejs" / "eye_embedding.onnx";
+    if (fs::exists(f, ec)) return f.string();
   }
   return {};
 }
@@ -438,12 +433,3 @@ void register_saccadejs_stage() {
 }
 
 }  // namespace oi
-
-#else
-
-namespace oi {
-void register_saccadejs_stage() {}
-std::string onnxruntime_version() { return {}; }
-}  // namespace oi
-
-#endif
