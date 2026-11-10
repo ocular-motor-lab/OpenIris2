@@ -53,7 +53,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"description",
            "The DPI pipeline on ray-traced eyes: the DPI camera's geometry (straight ahead, high magnification, one "
            "infrared LED), so P1 and P4 come from the cornea and the back of the lens as in a real eye, with exact "
-           "ground truth. Try dual Purkinje tracking with no DPI rig. 100 Hz on a 320 x 240 region per eye."},
+           "ground truth. Try dual Purkinje tracking with no DPI rig. 100 Hz on a 432 x 288 region per eye."},
           {"source", {{"type", "rendered"}}},
           {"pipeline",
            {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
@@ -61,16 +61,22 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"calibration", nlohmann::json::array()},
           {"settings",
            {{"source.rendered.setup", "dpi"}, {"source.rendered.lights", "one"}, {"source.rendered.frame_rate", 100.0},
-            {"source.rendered.camera0.roi.x", 160}, {"source.rendered.camera0.roi.y", 120},
-            {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
-            {"source.rendered.camera1.roi.x", 160}, {"source.rendered.camera1.roi.y", 120},
-            {"source.rendered.camera1.roi.width", 320}, {"source.rendered.camera1.roi.height", 240},
-            // At this magnification (about 39 px/mm) P1 is about 5 px across and P4 smaller: less
-            // smoothing and smaller windows than Ryan's defaults for a real rig; P1 saturates, so a high
-            // threshold (240) keeps the bright iris and lid out of its search.
-            {"pipeline.dpi.blur", 1}, {"pipeline.glints.threshold", 240.0}, {"pipeline.dpi.search_radius", 150.0},
+            // The pupil (about 190 px across at 39 px/mm) and its movements fit in this region.
+            {"source.rendered.camera0.roi.x", 116}, {"source.rendered.camera0.roi.y", 80},
+            {"source.rendered.camera0.roi.width", 432}, {"source.rendered.camera0.roi.height", 288},
+            {"source.rendered.camera1.roi.x", 116}, {"source.rendered.camera1.roi.y", 80},
+            {"source.rendered.camera1.roi.width", 432}, {"source.rendered.camera1.roi.height", 288},
+            // A short exposure, as a DPI rig has it: only P1 saturates; P3 and P4 stay below the P1
+            // threshold, and the iris is dark (about 20 gray levels, the pupil about 4).
+            {"source.rendered.camera0.exposure", 0.16}, {"source.rendered.camera1.exposure", 0.16},
+            {"pipeline.pupil.threshold", 13.0},
+            // P1 is about 5 px across and P4 smaller: less smoothing and smaller windows than Ryan's
+            // defaults for a real rig. The search radius is just above the largest pupil (97 px), so the
+            // lashes stay out of it. The P1 exclusion leaves out P2 and P3 (within 55 px of P1, in this
+            // setup), not P4 (more than 62 px).
+            {"pipeline.dpi.blur", 1}, {"pipeline.glints.threshold", 240.0}, {"pipeline.dpi.search_radius", 110.0},
             {"pipeline.glints.p1.roi_radius", 15.0}, {"pipeline.glints.p1.min_diameter", 2.0},
-            {"pipeline.extras.dpi.p4.roi_radius", 10.0}, {"pipeline.extras.dpi.p4.p1_exclusion", 20.0}}},
+            {"pipeline.extras.dpi.p4.roi_radius", 10.0}, {"pipeline.extras.dpi.p4.p1_exclusion", 55.0}}},
           {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
           {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
       },

@@ -350,31 +350,83 @@ Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& 
   const Rect window = circle ? square(around.x, around.y, static_cast<int>(std::ceil(R)) + 1, region) : region;
   if (window.empty()) return failed;
 
-  // Rough position: the centroid of the bright blocks of the smoothed image (Ryan's downsampling:
-  // blocks R / 100 px wide, 2 × 2 at the default radius of 200). Smoothing first, as his does,
-  // keeps a single noisy pixel from counting and pulling the rough position away from P1.
+  // Rough position, from the bright blocks of the smoothed image (Ryan's downsampling: blocks
+  // R / 100 px wide, 2 × 2 at the default radius of 200). Smoothing first, as his does, keeps a
+  // single noisy pixel from counting.
   w.smoothed.compute(image, window, p.blur);
   const Smoothed& sm = w.smoothed;
   const Rect& area = sm.area();
   const int step = std::max(1, static_cast<int>(std::lround(R / 100.0)));
   const double block_threshold = p.threshold * step * step;
+  const int gw = area.width / step;
+  const int gh = area.height / step;
+  if (gw <= 0 || gh <= 0) return failed;
+  // Which blocks are bright: 0 dark, -1 bright (not yet in a region).
+  w.cells.assign(static_cast<std::size_t>(gw) * static_cast<std::size_t>(gh), 0);
+  auto cell = [&](int gx, int gy) -> int& {
+    return w.cells[static_cast<std::size_t>(gy) * static_cast<std::size_t>(gw) + static_cast<std::size_t>(gx)];
+  };
+  auto center_x = [&](int gx) { return area.x + gx * step + 0.5 * (step - 1); };
+  auto center_y = [&](int gy) { return area.y + gy * step + 0.5 * (step - 1); };
   double sx = 0, sy = 0, n = 0;
-  for (int by = area.y; by + step <= area.y + area.height; by += step) {
-    const double cy = by + 0.5 * (step - 1);
-    for (int bx = area.x; bx + step <= area.x + area.width; bx += step) {
-      const double cx = bx + 0.5 * (step - 1);
+  for (int gy = 0; gy < gh; ++gy) {
+    const int by = area.y + gy * step;
+    const double cy = center_y(gy);
+    for (int gx = 0; gx < gw; ++gx) {
+      const int bx = area.x + gx * step;
+      const double cx = center_x(gx);
       if (circle && (cx - around.x) * (cx - around.x) + (cy - around.y) * (cy - around.y) > R * R) continue;
       double sum = 0;
       for (int yy = by; yy < by + step; ++yy) {
         for (int xx = bx; xx < bx + step; ++xx) sum += sm.at(xx, yy);
       }
       if (sum < block_threshold) continue;
+      cell(gx, gy) = -1;
       sx += cx;
       sy += cy;
       n += 1;
     }
   }
   if (n == 0) return failed;
+  if (p.largest) {
+    // The largest group of touching bright blocks (8-connected): P1 is the biggest reflection.
+    double best = 0, best_x = 0, best_y = 0;
+    int label = 0;
+    for (int gy = 0; gy < gh; ++gy) {
+      for (int gx = 0; gx < gw; ++gx) {
+        if (cell(gx, gy) != -1) continue;
+        ++label;
+        double count = 0, rx = 0, ry = 0;
+        w.stack.clear();
+        w.stack.push_back(gy * gw + gx);
+        cell(gx, gy) = label;
+        while (!w.stack.empty()) {
+          const int k = w.stack.back();
+          w.stack.pop_back();
+          const int kx = k % gw, ky = k / gw;
+          count += 1;
+          rx += center_x(kx);
+          ry += center_y(ky);
+          for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+              const int nx = kx + dx, ny = ky + dy;
+              if (nx < 0 || ny < 0 || nx >= gw || ny >= gh || cell(nx, ny) != -1) continue;
+              cell(nx, ny) = label;
+              w.stack.push_back(ny * gw + nx);
+            }
+          }
+        }
+        if (count > best) {
+          best = count;
+          best_x = rx / count;
+          best_y = ry / count;
+        }
+      }
+    }
+    sx = best_x;
+    sy = best_y;
+    n = 1;
+  }
 
   // Measured in a square around it, on the smoothed image.
   const int r = std::max(1, static_cast<int>(std::lround(p.roi_radius)));
@@ -572,9 +624,10 @@ class GlintP1Stage : public Stage {
     d.describe("P1 (corneal reflection, DPI)",
                "Finds P1, the bright reflection of the light on the cornea, for a dual Purkinje (DPI) tracker, and "
                "gives it as the eye's glint too. Ryan Ressmeyer's method (OpenIrisDPI).",
-               std::string("Rough position: on the smoothed image, the centroid of the blocks at least as bright as the glint threshold "
+               std::string("Rough position: on the smoothed image, the blocks at least as bright as the glint threshold "
                            "within pipeline.dpi.search_radius of the rough pupil center (anywhere in the eye's region "
-                           "without one; blocks search_radius / 100 px wide). Then, in a square of half-width "
+                           "without one; blocks search_radius / 100 px wide), and the centroid of the largest group of "
+                           "touching ones (rough = largest) or of all of them (rough = all, Ryan's rule). Then, in a square of half-width "
                            "roi_radius around it, the centroid and second moments of the smoothed brightness above "
                            "the threshold. Failed when the spot's narrowest width is below min_diameter. ") +
                    kCredit);
@@ -588,6 +641,11 @@ class GlintP1Stage : public Stage {
                               "dpi/p1");
     min_diameter_ = Param<double>{s.declare_double("pipeline.glints.p1.min_diameter", 5, 0, 100, "px",
                                                    "A bright spot narrower than this isn't P1 (0: any).")};
+    rough_ = Param<std::string>{s.declare_choice(
+        "pipeline.glints.p1.rough", "largest", {"largest", "all"},
+        "Where P1's rough position is among the bright pixels near the pupil. largest: in the largest bright "
+        "region, so another bright reflection (a saturated P4, a second light) can't pull it off P1. all: the "
+        "centroid of all of them, as Ryan's plugin does.")};
     d.uses("image", "The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to search; without it, anywhere in the eye's region.");
     p1_ = d.provide<out::dpi::P1>("Position and size of P1.");
@@ -602,6 +660,7 @@ class GlintP1Stage : public Stage {
     p.roi_radius = v.settings.get(roi_[e]);
     p.min_diameter = v.settings.get(min_diameter_);
     p.blur = v.settings.get(blur_);
+    p.largest = v.settings.get(rough_) != "all";
     Point around;  // NaN: anywhere
     if (const auto a = v.get(approx_); a.good()) around = a->center;
     const dpi::Spot spot = dpi::find_p1(v.image, around, p, work_);
@@ -626,6 +685,7 @@ class GlintP1Stage : public Stage {
   Param<int> blur_;
   EyeParam<double> roi_;
   Param<double> min_diameter_;
+  Param<std::string> rough_;
   In<out::PupilApproxCenter> approx_;
   Out<out::dpi::P1> p1_;
   Out<out::GlintsPoints> glints_;

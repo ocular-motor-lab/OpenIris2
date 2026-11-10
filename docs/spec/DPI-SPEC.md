@@ -124,6 +124,7 @@ every view's scale). **Subject** settings are per eye and shown in Adjust; the r
 | `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | all three |
 | `pipeline.glints.p1.roi_radius` | P1RoiRadius | 40 px | subject | `glints.p1` |
 | `pipeline.glints.p1.min_diameter` | P1MinDiameter | 5 px | advanced | `glints.p1` |
+| `pipeline.glints.p1.rough` | (new) | largest | advanced | `glints.p1`: where P1's rough position is (7) |
 | `pipeline.extras.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4` |
 | `pipeline.extras.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
 | `pipeline.extras.dpi.p4.edge_margin` | PupilMaskErodeRadius | 3 px | advanced | `dpi.p4` |
@@ -155,6 +156,16 @@ about 3 px across, 25 px apart), so the profile sets smaller values than Ryan's:
 exclusion 8 px. Same pipeline, Monitor and Adjust as the rig's. P4 is off in the other synthetic
 profiles (ordinary infrared trackers rarely see it), so their results don't change.
 
+**"Rendered eyes, DPI"**, with exact ground truth: the rendered-eye plugin's DPI setup (ray-traced
+eyes, a camera straight ahead at about 39 px/mm, one LED), so P1 to P4 come from the cornea and the
+lens as in a real eye. 100 Hz on a 432 × 288 region per eye, which holds the pupil (about 190 px
+across) wherever it moves. With the renderer's default brightness P3 and P4 saturate like P1, which
+Ryan's method doesn't expect, so the profile shortens the cameras' exposure (0.16 ms) until only P1
+saturates: the iris is then dark (about 20 gray levels, the pupil about 4; pupil threshold 13).
+Search radius 110 px, just above the largest pupil, keeps the lashes out of the hull; a P1
+exclusion of 55 px leaves out P2 and P3 (within 55 px of P1 in this setup) but not P4 (more than
+62 px away).
+
 ## 7. Differences from Ryan's plugin
 
 Carried over: the whole method of 2, with Moments as the pupil fit, his defaults, and his rule that
@@ -164,6 +175,13 @@ Changed, on purpose:
 
 - **Split into stages** (3), each reading the others through outputs.
 - **P1 searches around the rough pupil center,** not the fitted one (it runs first).
+- **P1's rough position is in the largest bright region** (`pipeline.glints.p1.rough` = `largest`,
+  the default), not the centroid of every bright pixel (`all`, Ryan's rule, still a choice). Any
+  other reflection above the P1 threshold (a saturated P4, a second light) pulls Ryan's centroid
+  away from P1, and the square where P1 is measured then misses it or cuts it: on the rendered
+  eyes at full brightness, P1 failed on many frames and was off by about 1 px on others. P1 is the
+  largest reflection unless P3 saturates too (it's larger): then nothing tells them apart by
+  brightness, and the image should be darker (as on a real rig, where only P1 saturates).
 - **Sub-pixel pupil edge.** The hull is built from each row's and column's outermost dark pixels,
   with the edge placed where the gray level crosses the threshold (interpolated), and its moments
   are computed exactly from the polygon. Ryan's uses the edge pixels (both sides of the edge) of
@@ -210,6 +228,13 @@ noise: pupil within 0.06 px of the true area centroid, P1 within 0.3 px (mean 0.
 edge, half on the brighter iris, which pulls its centroid. Ryan's defaults wouldn't work on these
 small eyes (a P1 under 3 px across, smoothed below a 245 threshold); they assume a P1 well over
 5 px across.
+
+On the rendered eyes (profile "Rendered eyes, DPI", `plugins/dpi/tests/test_dpi_rendered.cpp`),
+the stages alone on 240 images (1.2 s of movements, both eyes): pupil within 0.41 px of the true
+centroid seen through the cornea, P1 within 0.16 px (mean 0.08), P4 within 0.065 px (mean 0.02),
+none missed; through the tracker with the profile, the same within 0.35, 0.15 and 0.05 px. In
+these images P3 is as sharp as P1 and P4 (the renderer's camera is a pinhole); a real
+high-magnification camera focused on the pupil would blur it.
 
 To check on a real rig:
 

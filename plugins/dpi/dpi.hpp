@@ -80,6 +80,10 @@ struct P1Params {
   double roi_radius = 40;      ///< Half-width of the square where P1 is measured, px.
   double min_diameter = 5;     ///< Narrowest width of a real P1, px.
   int blur = 2;
+  /// Where the rough position is (pipeline.glints.p1.rough). true: the largest bright region, so
+  /// another bright reflection (a saturated P4, a second light) can't pull it off P1. false: the
+  /// centroid of every bright pixel, as Ryan's plugin does.
+  bool largest = true;
 };
 
 struct P4Params {
@@ -98,6 +102,8 @@ struct Workspace {
   std::vector<int> top;
   std::vector<int> bottom;
   std::vector<double> angles;
+  std::vector<int> cells;  ///< P1's coarse grid: which bright region each bright block is in.
+  std::vector<int> stack;
 };
 
 /// The pupil (DPI-SPEC 2, step 3): within the search circle around `rough`, each row's and column's
@@ -106,9 +112,9 @@ struct Workspace {
 /// few dark pixels.
 void find_pupil(const EyeImage& image, Point rough, const HullParams& p, Workspace& w, HullPupil& out);
 
-/// P1 (DPI-SPEC 2, step 4): the centroid of bright blocks within the search circle around
-/// `around` (anywhere in the eye's region when `around` is NaN), then measured in a square
-/// around it. Failed when nothing is bright enough or its narrowest width is below min_diameter.
+/// P1 (DPI-SPEC 2, step 4): the bright blocks within the search circle around `around`
+/// (anywhere in the eye's region when `around` is NaN); the centroid of the largest connected
+/// group of them (or of all, as Ryan's), then measured in a square around it. Failed when nothing is bright enough or its narrowest width is below min_diameter.
 Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w);
 
 /// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin
