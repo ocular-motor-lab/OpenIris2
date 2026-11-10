@@ -9,7 +9,7 @@
 //   <name>_shapes.bin      geometry (contours, outlines), when enabled
 //   <name>_cam<i>.oivid    raw frames, one file per camera
 //
-// Raw video in v1 is an OpenIris frame file (.oivid): each frame compressed on its own with zstd
+// Raw video in milestone 1 is an OpenIris frame file (.oivid): each frame compressed on its own with zstd
 // (lossless and fast enough to keep up with recording), preceded by a small header with its
 // frame number and timestamps. A crash loses at most the frame being written. Conversion to
 // FFV1/MKV (spec 15.4) comes later.

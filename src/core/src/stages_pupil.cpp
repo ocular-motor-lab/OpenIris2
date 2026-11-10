@@ -1,4 +1,4 @@
-// The v1 pupil stages: an approximate centroid on a coarse grid, then a refined centroid with a
+// The milestone 1 pupil stages: an approximate centroid on a coarse grid, then a refined centroid with a
 // soft threshold, and the radial shape (spec 10.2).
 #include <algorithm>
 #include <array>

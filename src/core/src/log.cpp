@@ -1,4 +1,5 @@
 #include "openiris/log.hpp"
+#include "openiris/version.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -191,7 +192,7 @@ void start_log(const fs::path& folder, const std::string& program, int keep) {
   }
   prune(folder, program, keep);
   install_crash_handlers();
-  log_info("log", program + " started; log " + path.string());
+  log_info("log", program + " " + build_id() + " started; log " + path.string());
 }
 
 fs::path log_path() {

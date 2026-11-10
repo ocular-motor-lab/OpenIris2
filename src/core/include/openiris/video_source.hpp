@@ -1,4 +1,4 @@
-// Video files as a frame source (spec 16): one file per camera, played in a loop in v1 as a
+// Video files as a frame source (spec 16): one file per camera, played in a loop in milestone 1 as a
 // stand-in for live cameras. Seekable: pause, seek, step. Needs OpenCV; without it,
 // make_video_source() throws.
 #pragma once
@@ -17,10 +17,10 @@ bool video_files_supported();
 /// One camera per file. With one file, it shows the left eye; with two, left then right.
 FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loop = true);
 
-/// A webcam or other camera OpenCV can open (spec 5, v2), by index, showing the left eye (or one
+/// A webcam or other camera OpenCV can open (spec 5, milestone 2), by index, showing the left eye (or one
 /// camera seeing both eyes, with an eye mapping set later). Frames are timestamped on arrival:
 /// webcams don't provide hardware timestamps. Not yet tested with a real camera.
-/// Sample videos as live cameras (spec 16, v1): choosing them only reads each file's size and rate;
+/// Sample videos as live cameras (spec 16, milestone 1): choosing them only reads each file's size and rate;
 /// when tracking starts (open()) they're decoded into memory, once, and played
 /// in an endless loop at `frame_rate` (0: the files' own rate), with continuous frame numbers and
 /// timestamps, like a camera that never stops. Not seekable. Memory is capped: very long videos

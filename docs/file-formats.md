@@ -7,7 +7,7 @@ rewritten with a summary when it stops.
 ```
 <name>_<date-time>/
   <name>_samples.tsv     one row per tracked frame set
-  <name>_samples.json    sidecar: columns, shapes, units, conventions, settings, source, summary
+  <name>_samples.json    sidecar: software, columns, shapes, units, conventions, settings, source, summary
   <name>_events.tsv      events: messages, commands, settings edits
   <name>_frames.tsv      timing of every recorded frame, per camera
   <name>_shapes.bin      geometry: contours, outlines (optional, recording.shapes)
@@ -16,6 +16,11 @@ rewritten with a summary when it stops.
 ```
 
 All binary values are little-endian (every supported platform is).
+
+The sidecar's `software` says which build made the recording (spec 5.1): `version` (for example
+`0.1.0`), `commit` (the git commit, empty for a build without git), `dirty` (true if built with
+changes not yet committed) and `build`, all three in one string: `0.1.0+b427aaf` or
+`0.1.0+b427aaf.dirty`.
 
 ## Samples: `_samples.tsv`
 

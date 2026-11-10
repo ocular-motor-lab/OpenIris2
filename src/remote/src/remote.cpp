@@ -1,3 +1,4 @@
+#include "openiris/version.hpp"
 #include "openiris/remote.hpp"
 
 #include <array>
@@ -789,7 +790,7 @@ class RemoteServer::Impl {
         asio::error_code ec;
         const std::string host = asio::ip::host_name(ec);
         result = {{"protocol", kProtocolVersion},
-                  {"openiris", OPENIRIS_VERSION},
+                  {"openiris", build_id()},
                   {"host", host},
                   {"system", kSystem},
                   {"now", now()},

@@ -1,6 +1,6 @@
 // Head pose conventions (SPEC 9.2, 9.3, PLUGINS-SPEC 3.7), in one place.
 //
-// People, v1's columns and the face stage's settings speak of yaw (+ toward the subject's right),
+// People, milestone 1's columns and the face stage's settings speak of yaw (+ toward the subject's right),
 // pitch (+ chin up) and roll (+ right ear down). The output oi/head/orientation holds right-hand
 // Euler angles about the axes of SPEC 9.2 (x forward, y to the subject's left, z up), applied in
 // the order z, y, x, and the same rotation as a quaternion (w, x, y, z). A right-handed turn about

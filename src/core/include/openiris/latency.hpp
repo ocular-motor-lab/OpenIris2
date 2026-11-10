@@ -9,7 +9,7 @@
 //
 // This file has the analyses, and a simulated loop (camera + stimulus program + display) that
 // knows its true latency, so the analyses can be validated without hardware. With a real camera
-// (v2), the same analyses run on real recordings.
+// (milestone 2), the same analyses run on real recordings.
 #pragma once
 
 #include <cstdint>

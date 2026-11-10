@@ -1,5 +1,5 @@
 // The command registry (spec 14.1). Every action is declared once, with the states in which it's
-// allowed. The UI, keyboard shortcuts and (from v2) remote clients all dispatch through it.
+// allowed. The UI, keyboard shortcuts and (from milestone 2) remote clients all dispatch through it.
 #pragma once
 
 #include <functional>

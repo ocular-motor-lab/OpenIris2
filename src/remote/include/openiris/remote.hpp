@@ -69,7 +69,7 @@ class RemoteServer {
 ///   RECORDEVENT|message                     replies with the current frame number
 ///   GETDATA                                 replies with the latest data as JSON (OpenIris layout)
 ///   WAITFORDATA                             the same, for the next new sample
-///   CALIBRATION|message                     replies "ack" (calibration arrives in v3)
+///   CALIBRATION|message                     replies "ack" (calibration arrives in milestone 3)
 ///   TESEMPTY                                replies "D"
 /// Unknown commands are ignored, as in OpenIris.
 struct LegacyConfig {

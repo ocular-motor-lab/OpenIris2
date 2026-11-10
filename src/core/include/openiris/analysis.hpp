@@ -3,7 +3,7 @@
 // (offline only). Live events are pushed immediately through the same channels as other events
 // (remote clients, recording), so stimulus programs can react to, say, a saccade's onset.
 //
-// v1/v2 measures are in image pixels (calibration arrives in v3), so thresholds are in px and px/s.
+// milestone 1 and 2 measures are in image pixels (calibration arrives in milestone 3), so thresholds are in px and px/s.
 #pragma once
 
 #include <functional>
