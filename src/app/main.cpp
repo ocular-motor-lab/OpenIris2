@@ -3432,6 +3432,7 @@ class App {
     /// Boxes that aren't steps (procedures, the display) have none: lines then follow the IDs.
     bool steps = false;
     std::map<std::string, std::string> from;
+    int number = 0;  // a step's place in the order steps run, as its card says (0: not a step)
     int lane = 0;      // 0: every frame; 1: during calibration (a procedure)
     bool placeholder = false;  // --mock-calibration: not a real plugin
     std::vector<FlowPort> inputs, outputs;
@@ -3475,6 +3476,7 @@ class App {
                                                     : FlowKind::Analysis;
     FlowNode n = flow_node(s.id, kind, list_base(s.list) + position, s.plugin);
     n.steps = true;
+    if (s.list == "analysis") n.lane = 2;  // its own band: its own thread, after each sample
     for (const auto& i : s.inputs) n.from[i.id] = i.from;
     return n;
   }
@@ -3558,7 +3560,7 @@ class App {
     node("torsion.iris.reference", "Set torsion reference", FlowKind::Eye, 0, 1,
                                {{"image", true}, {"oi/model/eye", true}}, {{"oi/model/torsion_reference", true}});
     // A step working on calibrated data, as most analysis will.
-    node("fixations.gaze", "Fixations (gaze)", FlowKind::Analysis, 101, 0, {{"oi/gaze/angles", true}},
+    node("fixations.gaze", "Fixations (gaze)", FlowKind::Analysis, 101, 2, {{"oi/gaze/angles", true}},
          {{"event/fixation_start", true}, {"event/fixation_end", true}});
     for (auto& n : nodes) {
       if (n.id == "torsion.iris.reference") n.model_state = {{"oi/model/eye", "fitted 10:42"}};
@@ -3612,6 +3614,13 @@ class App {
       int position = 0;
       for (const auto& a : steps_in("analysis")) nodes.push_back(step_node(a, position++));
     }
+    // Each step's number, as its card has it: its place in the order steps run.
+    {
+      int number = 0;
+      for (auto& n : nodes) {
+        if (n.steps && n.lane != 1 && !n.placeholder && n.kind != FlowKind::Camera) n.number = ++number;
+      }
+    }
     if (mock_calibration_) add_placeholders(nodes);
     // The source's outputs: its contract, from its cameras and what each sees.
     const oi::Json source = source_contract();
@@ -3621,24 +3630,27 @@ class App {
     // later) don't count; a model from a procedure does, so the procedure sits before the plugin
     // that uses its model and every line from the bottom lane goes up and to the right.
     const std::size_t count = nodes.size();
-    for (int pass = 0; pass < 32; ++pass) {
-      bool changed = false;
-      for (std::size_t k = 1; k < count; ++k) {
-        int c = std::max(1, nodes[k].column);
-        for (std::size_t j = 0; j < count; ++j) {
-          for (const auto& in : nodes[k].inputs) {
-            if (!feeds(nodes[j], nodes[k], in.id)) continue;
-            if (backward(nodes[j], nodes[k], in.id) && !(is_model(in.id) && nodes[j].lane == 1)) continue;
-            c = std::max(c, nodes[j].column + 1);
+    auto settle = [&] {
+      for (int pass = 0; pass < 32; ++pass) {
+        bool changed = false;
+        for (std::size_t k = 1; k < count; ++k) {
+          int c = std::max(1, nodes[k].column);
+          for (std::size_t j = 0; j < count; ++j) {
+            for (const auto& in : nodes[k].inputs) {
+              if (!feeds(nodes[j], nodes[k], in.id)) continue;
+              if (backward(nodes[j], nodes[k], in.id) && !(is_model(in.id) && nodes[j].lane == 1)) continue;
+              c = std::max(c, nodes[j].column + 1);
+            }
+          }
+          if (c != nodes[k].column) {
+            nodes[k].column = c;
+            changed = true;
           }
         }
-        if (c != nodes[k].column) {
-          nodes[k].column = c;
-          changed = true;
-        }
+        if (!changed) break;
       }
-      if (!changed) break;
-    }
+    };
+    settle();
     return nodes;
   }
 
@@ -3724,23 +3736,27 @@ class App {
     const float gap_x = 26, gap_y = 12, pad = 8;
     int columns = 1;
     bool procedures = false;
+    bool analysis = false;  // a band of analysis steps (lane 2: their own thread, after each sample)
     for (const auto& n : nodes) {
       columns = std::max(columns, n.column + 1);
       procedures = procedures || n.lane == 1;
+      analysis = analysis || n.lane == 2;
     }
     const float avail = ImGui::GetContentRegionAvail().x;
     // One more column at the end for the sinks.
     const int sink_col = columns;
     const int all_cols = columns + 1;
     const float width = std::clamp((avail - gap_x * (all_cols - 1) - 2) / all_cols, 120.0f, 210.0f);
-    const float lane_label = procedures ? small_px + 8 : 0;
+    const float lane_label = procedures || analysis ? small_px + 8 : 0;
+    // A step's title starts with its number, as on its card.
+    auto title = [](const FlowNode& n) { return n.number > 0 ? std::to_string(n.number) + "  " + n.name : n.name; };
     auto title_h = [&](const FlowNode& n) {
-      return body->CalcTextSizeA(body_px, FLT_MAX, width - 2 * pad, n.name.c_str()).y;
+      return body->CalcTextSizeA(body_px, FLT_MAX, width - 2 * pad, title(n).c_str()).y;
     };
 
     // Sizes and places: the top lane, then the procedures under it.
-    float lane_h[2] = {0, 0};
-    for (int lane = 0; lane < 2; ++lane) {
+    float lane_h[3] = {0, 0, 0};
+    for (int lane = 0; lane < 3; ++lane) {
       std::vector<float> column_y(static_cast<std::size_t>(columns), 0.0f);
       for (auto& n : nodes) {
         if (n.lane != lane) continue;
@@ -3779,10 +3795,14 @@ class App {
         sink_boxes.push_back(std::move(b));
       }
     }
-    const float bottom_y = lane_label + lane_h[0] + 26 + lane_label;
-    for (auto& n : nodes) n.pos.y += n.lane == 0 ? lane_label : bottom_y;
+    // The bands, top to bottom: every frame, after each sample (analysis), during calibration.
+    const float top0 = lane_label;
+    const float top2 = top0 + lane_h[0] + 26 + lane_label;
+    const float above_calibration = analysis ? top2 + lane_h[2] : top0 + lane_h[0];
+    const float bottom_y = above_calibration + 26 + lane_label;
+    for (auto& n : nodes) n.pos.y += n.lane == 0 ? top0 : n.lane == 2 ? top2 : bottom_y;
     for (auto& b : sink_boxes) b.pos.y += lane_label;
-    const float height = procedures ? bottom_y + lane_h[1] : lane_h[0];
+    const float height = procedures ? bottom_y + lane_h[1] : above_calibration;
     const float total_w = all_cols * width + (all_cols - 1) * gap_x;
 
     ImGui::BeginChild("##flow", ImVec2(0, height + ImGui::GetStyle().ScrollbarSize), ImGuiChildFlags_None,
@@ -3798,13 +3818,20 @@ class App {
     };
 
     // Lane labels.
+    if (procedures || analysis) dl->AddText(small, small_px, origin, col::kTextFaint, "EVERY FRAME");
+    if (analysis) {
+      const float y = origin.y + top2 - lane_label - 13;
+      dashed_line(dl, ImVec2(origin.x, y), ImVec2(origin.x + total_w, y), col::kBorder, 1.0f);
+      dl->AddText(small, small_px, ImVec2(origin.x, origin.y + top2 - lane_label), col::kTextFaint,
+                  "AFTER EACH SAMPLE  (their own thread: they never delay tracking)");
+    }
     if (procedures) {
-      dl->AddText(small, small_px, origin, col::kTextFaint, "EVERY FRAME");
       const float y = origin.y + bottom_y - lane_label - 13;
       dashed_line(dl, ImVec2(origin.x, y), ImVec2(origin.x + total_w, y), col::kBorder, 1.0f);
       dl->AddText(small, small_px, ImVec2(origin.x, origin.y + bottom_y - lane_label), col::kTextFaint,
                   "DURING CALIBRATION  (started and stopped in the Calibrate tab)");
     }
+
 
     // Which box the mouse is over, to light up its lines.
     int hovered = -1;
@@ -3883,8 +3910,9 @@ class App {
       const ImU32 border = hot || selected ? col::kAccent : !missing.empty() ? col::kWarn : n.lane == 1 ? col::kTextFaint : col::kBorder;
       if (n.lane == 1) dashed_rect(dl, p0, p1, border);
       else dl->AddRect(p0, p1, border, 6, 0, selected ? 2.5f : hot || !missing.empty() ? 1.5f : 1.0f);
+      const std::string shown_title = title(n);
       dl->AddText(body, body_px, ImVec2(p0.x + pad, p0.y + pad), n.placeholder ? col::kTextDim : col::kText,
-                  n.name.c_str(), nullptr, width - 2 * pad);
+                  shown_title.c_str(), nullptr, width - 2 * pad);
       dl->PushClipRect(p0, p1, true);
       for (std::size_t i = 0; i < n.inputs.size(); ++i) {
         const ImVec2 at = input_at(n, i);
@@ -3993,6 +4021,10 @@ class App {
       dl->PopClipRect();
     }
     ImGui::SetCursorScreenPos(origin);
+    // A click on the background, on no box: nothing selected.
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered()) {
+      selected_step_.clear();
+    }
     ImGui::Dummy(ImVec2(total_w, height));
     ImGui::EndChild();
 
@@ -4050,10 +4082,7 @@ class App {
     };
 
     int number = 0;
-    auto circled = [](int n) {
-      static const char* digits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
-      return n >= 1 && n <= 9 ? digits[n - 1] : "·";
-    };
+    auto circled = [](int n) { return std::to_string(n); };
     // The steps in use, in the order they run, and which card shows each shared setting: the
     // last step that declares it (the pupil threshold, with the refined pupil).
     const std::vector<StepView> steps = steps_in_use();
@@ -4069,7 +4098,7 @@ class App {
     auto card = [&](const StepView& st) {
       ++number;
       if (!want(st.id)) return;
-      draw_step_card(st, circled(number), steps, nodes, owners, can_change);
+      draw_step_card(st, circled(number).c_str(), steps, nodes, owners, can_change);
     };
 
     // The source: which one, its own settings, what each camera sees and the camera controls.
@@ -4488,6 +4517,10 @@ class App {
     ImGui::PushTextWrapPos(0);
     ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
     if (step.list == "frameset") ui::caption("Works on the whole frame, before the eye steps.");
+    if (step.list == "analysis") {
+      ui::caption("Runs on its own thread, after each sample is sent: it never delays tracking. Its events "
+                  "reach the recording and remote clients a moment after the sample.");
+    }
     if (step.list == "calibration" && entry && entry->contains("procedures")) {
       std::string procs;
       for (const auto& pc : (*entry)["procedures"]) procs += (procs.empty() ? "" : ", ") + pc.value("name", "");
