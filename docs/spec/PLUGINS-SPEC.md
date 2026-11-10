@@ -823,7 +823,11 @@ replace them. `gaze.poly` becomes a preset of `gaze.regression` ([8.6](#86-one-r
 
 ### 8.6 One regression for gaze
 
-**Status:** design agreed 2026-11-10, not implemented yet.
+**Status:** design agreed 2026-11-10. Implemented (`calibration_regression.cpp`, `regression.hpp`):
+the presets, fit and choice, the invariance, fallbacks, drift checks, angles and screen points.
+Not yet: the old names as aliases (`gaze.poly`, `gaze.ridge` are still their own plugins), the
+fixate-and-move block, the left-out error over moving frames, the warning when the eye moved past
+the invariance's range, and the Calibrate tab's input list.
 
 Every gaze calibration that isn't a physical model is a regression: some measured signals in
 (the pupil, the pupil and a glint, P4 and P1, a network's embedding), gaze out. One calibration

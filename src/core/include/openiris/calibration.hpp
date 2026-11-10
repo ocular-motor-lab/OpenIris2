@@ -138,6 +138,11 @@ class CalibrationRegistry {
 void register_builtin_calibrations();
 /// "gaze.eye_model": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
 void register_eye_model_calibration();
+/// "gaze.regression": gaze by regression from any measured signals (PLUGINS-SPEC 8.6), in
+/// calibration_regression.cpp.
+void register_regression_calibration();
+/// A gaze.regression preset's inputs, as the inputs setting writes them ("" if no such preset).
+std::string regression_inputs_text(const std::string& preset);
 
 /// The targets of an n × n grid (n odd) spanning ±amplitude degrees, center first.
 std::vector<Target> grid_targets(int n, double amplitude);

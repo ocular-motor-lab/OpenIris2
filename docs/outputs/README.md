@@ -46,6 +46,8 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/model/gaze_ridge`](oi/model/gaze_ridge.json) | Gaze from the eye embedding (model) | the ridge kernels, the network they belong to *(draft)* |
 | [`oi/face/landmarks`](oi/face/landmarks.json) | Face landmarks | points (polygon, up to 478, MediaPipe's numbering) *(draft)* |
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
+| [`oi/gaze/binocular_angles`](oi/gaze/binocular_angles.json) | Gaze (both eyes) | h, v (deg), from gaze.regression when its inputs cover both eyes *(draft)* |
+| [`oi/model/gaze_regression`](oi/model/gaze_regression.json) | Gaze regression (model) | its inputs, the fitted maps and fallbacks, drift checks *(draft)* |
 | [`oi/gaze/binocular_screen_point`](oi/gaze/binocular_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(draft)* |
 
 ## Dual Purkinje imaging (`dpi/`)

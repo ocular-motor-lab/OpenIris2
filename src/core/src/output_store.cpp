@@ -452,6 +452,13 @@ void write_number(SampleBlock& block, const FieldColumn& c, int i, double value)
   }
 }
 
+const OutputDef* find_output_def(const std::string& id) {
+  for (const OutputDef* d : generated_outputs()) {
+    if (d->id == id) return d;
+  }
+  return nullptr;
+}
+
 double read_number(const SampleBlock& block, const FieldColumn& c, int i) {
   if (i < 0 || i >= c.length) return kNaN;
   const std::byte* data = block.data();

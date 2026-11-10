@@ -374,6 +374,50 @@ minimum and a maximum duration.
 | `calibration.gaze.eye_model.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
 | `calibration.gaze.eye_model.collect` | 0.8 s | 0.05–10 | Collected per target. |
 
+### gaze.regression
+
+**For users:** Where the subject looks, from any measured signals: the pupil, the pupil and a glint,
+P4 − P1 (DPI), or a webcam network's numbers. Pick a **preset**; the calibration chooses its own
+model and reports its error on **targets left out of the fit**, the number to report. A **drift
+check** (one look at the center between blocks) re-zeroes it and records how far off it was.
+
+**For developers:** PLUGINS-SPEC 8.6. Ridge regression per eye (one for both eyes when every input
+covers both), on standardized inputs with an unpenalized intercept; linear and second order both
+fitted, and the order and λ kept are those that best predict left-out targets. A common shift of
+the eye image's points is declared not to change gaze: shifted copies of every frame, ±`invariance`
+mm (needs two or more position inputs). Optional inputs get fallback models fitted without them; a
+sample from a fallback has a quality below 1. The model (`oi/model/gaze_regression`) names its
+inputs (output, field, definition hash, the producer's model files) and isn't applied when they
+change.
+
+| | |
+|---|---|
+| **From** | the core |
+| **Reads** | the preset's inputs (below), or `inputs` with the custom preset · `oi/model/gaze_regression` |
+| **Produces** | per eye: `oi/gaze/angles`, `oi/gaze/screen_point` (mm) · when every input covers both eyes: `oi/gaze/binocular_angles`, `oi/gaze/binocular_screen_point` |
+| **Procedures** | Fit gaze (`grid`): 9, 13 or 25 targets · Drift check (`drift`): one target at the center |
+
+| Preset | Inputs | Model | Targets |
+|---|---|---|---|
+| `pupil` (default) | `oi/pupil/center` | order and λ chosen | 9, ±10° |
+| `pupil and glint` | `oi/pupil/center`; optional: the first glint | order and λ chosen; invariance ±3 mm | 9, ±10° |
+| `dpi` | `dpi/p4_p1` | order and λ chosen | 9, ±8° |
+| `embedding` | `oi/eyes/embedding` | SaccadeJS's: linear, λ 3, no intercept | 13, ±10° |
+| `custom` | the `inputs` setting | order and λ chosen | 9, ±10° |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `calibration.regression.preset` | pupil | | What goes in. Applies while idle. |
+| `calibration.regression.inputs` | `oi/pupil/center:center@` | | With the custom preset: `output:field`, comma separated; `@` a position in the eye image, `?` optional. |
+| `calibration.regression.order` | preset | preset, choose, linear, second | The model's order. |
+| `calibration.regression.lambda` | 0 | 0–10⁶ | Ridge penalty (0: the preset's, or chosen). |
+| `calibration.regression.targets` | preset | preset, 9, 13, 25 | How many targets. |
+| `calibration.regression.amplitude` | 0 deg | 0–40 | How far the outer targets are (0: the preset's). |
+| `calibration.regression.settle`, `collect` | 0 s | 0–5, 0–10 | Per target (0: the preset's). |
+| `calibration.regression.invariance` | −1 mm | −1–20 | A shift of the eye image by up to this isn't gaze (−1: the preset's; 0: off). |
+| `calibration.regression.mm_per_px` | 0.05 | 0.001–1 | The image's scale at the eye, for the invariance. |
+| `calibration.regression.weighting` | quality | quality, uniform | Weight frames by their inputs' quality. |
+
 ### gaze.poly
 
 **For users:** Where each eye looks, in degrees, after the subject looks at a grid of targets. The standard calibration for a head-fixed setup.
