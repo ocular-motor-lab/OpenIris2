@@ -51,6 +51,7 @@
 #include "openiris/local_client.hpp"
 #include "openiris/remote_client.hpp"
 #include "openiris/plugin_catalog.hpp"
+#include "openiris/plugin_loader.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/version.hpp"
 #include "openiris/video_source.hpp"
@@ -6115,6 +6116,16 @@ int main(int argc, char** argv) {
     else if (a == "--calibrate") calibrate = true;
     else if (a == "--target-window") target_window = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
+    else if (a == "--describe") {
+      // The plugins as they declare themselves, and the modules found (PLUGINS-SPEC 11.3, 17):
+      // `openiris2 --describe [plugin]` prints plugins.describe's JSON and quits, without a window.
+      const std::string id = i + 1 < argc && argv[i + 1][0] != '-' ? argv[++i] : "";
+      oi::load_plugins();
+      const nlohmann::json out = {{"plugins", oi::describe_plugins(id)}, {"kinds", oi::plugin_kinds()},
+                                  {"modules", oi::plugin_modules_json()}};
+      std::printf("%s\n", out.dump(2).c_str());
+      return 0;
+    }
   }
   glfwSetErrorCallback(glfw_error);
   if (!glfwInit()) return 1;
