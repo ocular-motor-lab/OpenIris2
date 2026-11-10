@@ -198,7 +198,10 @@ To check on a real rig:
 2. **P4 precision** against Ryan's plugin on the same video: the same frames through both, P4 − P1
    compared sample by sample. The sub-pixel hull and the ellipse mask should change the pupil a
    little and P4 not at all.
-3. **Speed** at 500 Hz with real image sizes.
+3. **Speed** at 500 Hz with real image sizes. On a synthetic 480 × 400 eye image with the default
+   200 px search radius, the four stages take 0.8 ms per eye image (measured on the development
+   Mac while it was heavily loaded; `openiris_tests "[.timing]"`). At 500 Hz two eyes have 2 ms.
+   Not profiled yet.
 4. **Failure cases:** P4 near the pupil edge, P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
 5. **Calibration:** a DPI calibration (P4 − P1 to degrees: gain, offset, rotation, maybe a
