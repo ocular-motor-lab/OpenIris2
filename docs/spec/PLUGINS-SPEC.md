@@ -1185,7 +1185,7 @@ The rest are plugins, each in its own folder of `plugins/`:
 |---|---|---|
 | `mediapipe` | `face.mediapipe` (frame-set stage), `iris.mediapipe` (iris slot): webcams | OpenCV's dnn and calib3d modules |
 | `saccadejs` | `eyes.saccadejs` (frame-set stage) and `gaze.ridge` (calibration): webcam gaze on the screen | ONNX Runtime |
-| `spinnaker` | the `spinnaker` source (FLIR / Teledyne cameras) and `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
+| `spinnaker` | the `spinnaker` source (Teledyne cameras) and `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
 
 Every kind of plugin works from a module: sources, frame-set and eye stages, calibrations (the
 three above) and analysis (the loader's tests build a module with a stage, a source and an

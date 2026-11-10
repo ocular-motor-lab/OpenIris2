@@ -11,7 +11,7 @@ code copied:
 | `pupil.hull` | pupil | the pupil as the convex hull of its dark pixels: center, size, ellipse |
 | `dpi.p4` | extras | P4, the reflection from the back of the lens (`dpi/p4`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
 
-It needs nothing beyond the core. The built-in profiles "DPI rig" (FLIR cameras, through the
+It needs nothing beyond the core. The built-in profiles "DPI rig" (Teledyne cameras, through the
 [spinnaker](../spinnaker/README.md) plugin) and "Synthetic eyes, DPI" (no camera needed) use it.
 The method, its settings and what differs from Ryan's plugin are in
 [DPI-SPEC](../../docs/spec/DPI-SPEC.md). Not yet checked on real DPI images.

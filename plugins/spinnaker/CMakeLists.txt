@@ -1,4 +1,4 @@
-# The spinnaker plugin: FLIR / Teledyne cameras (one, or two triggered together) through Teledyne's
+# The spinnaker plugin: Teledyne cameras (one, or two triggered together) through Teledyne's
 # Spinnaker SDK, which is proprietary and needs a login to download. Built only where the SDK is
 # installed; on a computer without it the module doesn't load, and the log says so.
 set(OPENIRIS_SPINNAKER_DIR "" CACHE PATH "Where the Spinnaker SDK is (if not in a usual place)")
@@ -11,7 +11,7 @@ find_library(SPINNAKER_LIBRARY NAMES Spinnaker Spinnaker_v140
         "C:/Program Files/Teledyne/Spinnaker/lib64/vs2015" "C:/Program Files/FLIR Systems/Spinnaker/lib64/vs2015"
   NO_DEFAULT_PATH)
 if(NOT (SPINNAKER_INCLUDE_DIR AND SPINNAKER_LIBRARY))
-  message(STATUS "OpenIris 2: Spinnaker SDK not found, no spinnaker plugin (FLIR cameras)")
+  message(STATUS "OpenIris 2: Spinnaker SDK not found, no spinnaker plugin (Teledyne cameras)")
   return()
 endif()
 message(STATUS "OpenIris 2: Spinnaker SDK found (${SPINNAKER_LIBRARY}), spinnaker plugin")

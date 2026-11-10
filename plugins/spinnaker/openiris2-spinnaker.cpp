@@ -1,4 +1,4 @@
-// openiris2-spinnaker: checks FLIR cameras (Spinnaker SDK) without the user interface. Lists the
+// openiris2-spinnaker: checks Teledyne cameras (Spinnaker SDK) without the user interface. Lists the
 // cameras, tracks with them for a few seconds and prints what came in: frame rate, frames the
 // cameras dropped, frames without a partner (two cameras: a trigger problem), and the input lines.
 // It uses the spinnaker plugin as the app does, through the engine's commands.

@@ -50,7 +50,7 @@ Engine::Engine() {
                              for (const auto& e : endpoints()) {
                                channels.push_back({{"name", e.name}, {"address", e.address}, {"ok", e.ok}});
                              }
-                             // Face tracking and FLIR cameras come from plugins (PLUGINS-SPEC 17).
+                             // Face tracking and Teledyne cameras come from plugins (PLUGINS-SPEC 17).
                              Json sources = Json::array();
                              Json source_info = Json::array();  // for the interface's source list
                              for (const auto& s : SourceRegistry::instance().sources()) {

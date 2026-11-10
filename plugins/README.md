@@ -14,7 +14,7 @@ itself: `openiris2 --describe`.
 | [`mediapipe`](mediapipe/README.md) | `face.mediapipe` (frame-set stage), `iris.mediapipe` (iris slot): webcams | OpenCV's `dnn` and `calib3d` modules |
 | [`rendered`](rendered/README.md) | the `rendered` source (eyes ray traced from a physical eye model, with exact ground truth), `openiris2-render` | — |
 | [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage), `gaze.ridge` (calibration): webcam gaze on the screen | ONNX Runtime |
-| [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (FLIR / Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
+| [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
 
 The core keeps the engine, the basic sources (synthetic eyes, video files, webcams, recordings),
 the infrared pupil and glint stages, the basic calibrations and the saccade and blink detection

@@ -137,7 +137,7 @@ quick settings.
 
 **"DPI rig"**, for a real rig:
 
-- **Source:** FLIR cameras (Spinnaker), 500 Hz, one camera per eye (Ryan's "Spinnaker Dual
+- **Source:** Teledyne cameras (Spinnaker), 500 Hz, one camera per eye (Ryan's "Spinnaker Dual
   Camera"). Which camera is which eye: `source.spinnaker.camera0.serial` and `camera1.serial`
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
 - **Pipeline:** `pupil.centroid.approx` → `glints.p1` → `pupil.hull` → `dpi.p4`.

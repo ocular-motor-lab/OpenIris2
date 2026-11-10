@@ -1,4 +1,4 @@
-// FLIR / Teledyne cameras through the Spinnaker SDK (Blackfly S and others): one camera, or two
+// Teledyne cameras through the Spinnaker SDK (Blackfly S and others): one camera, or two
 // cameras wired so that one triggers the other (OpenIris's "Spinnaker Dual Camera" setup, wiring in
 // docs/hardware.md).
 //

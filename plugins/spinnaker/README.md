@@ -1,6 +1,6 @@
-# spinnaker: FLIR / Teledyne cameras
+# spinnaker: Teledyne cameras
 
-The source `spinnaker`: Blackfly S and other FLIR / Teledyne cameras through Teledyne's Spinnaker
+The source `spinnaker`: Blackfly S and other Teledyne cameras through Teledyne's Spinnaker
 SDK, one camera, or two wired so that one triggers the other ([hardware](../../docs/hardware.md)).
 Its settings are `source.spinnaker.*`; the cameras open when tracking starts. The command
 `spinnaker.list` lists the cameras connected.

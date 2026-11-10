@@ -204,11 +204,11 @@ const Section kSections[] = {
     {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
     {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras. "
               "Hidden when a step finds the eyes every frame (a webcam's face step).", false, Tab::Acquiring},
-    {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true, Tab::Acquiring},
+    {"source.synthetic.", "Synthetic eyes (simple)", "The drawn eyes: fast, for speed tests.", true, Tab::Acquiring},
     {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
     {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Acquiring},
-    {"source.spinnaker.", "FLIR cameras",
-     "FLIR cameras (Spinnaker): one, or two wired so one triggers the other. Size and rate apply at Start; position, "
+    {"source.spinnaker.", "Teledyne cameras",
+     "Teledyne cameras (Spinnaker): one, or two wired so one triggers the other. Size and rate apply at Start; position, "
      "exposure and gain move live.",
      true, Tab::Acquiring},
     {"source.", "Source", "", true, Tab::Acquiring},
@@ -363,7 +363,7 @@ class App {
     plugin_sources_.clear();
     for (const auto& s : caps.value("plugin_source_info", oi::Json::array())) {
       const std::string name = s.value("name", "");
-      if (name.empty() || name == "spinnaker") continue;  // FLIR cameras have their own entry
+      if (name.empty() || name == "spinnaker") continue;  // Teledyne cameras have their own entry
       plugin_sources_.push_back({name, s.value("title", name), s.value("summary", "")});
     }
     const auto samples = caps.value("sample_videos", std::vector<std::string>{});
@@ -1011,12 +1011,12 @@ class App {
   }
 
   static std::string source_title(const std::string& name) {
-    if (name == "synthetic") return "synthetic eyes";
+    if (name == "synthetic") return "synthetic eyes (simple)";
     if (name == "samples") return "sample videos (looping)";
     if (name == "video") return "video files";
     if (name == "recording") return "recorded session";
     if (name == "webcam") return "webcam";
-    if (name == "spinnaker") return "FLIR cameras";
+    if (name == "spinnaker") return "Teledyne cameras";
     return name;
   }
 
@@ -1533,7 +1533,7 @@ class App {
     };
     const bool videos = video_files_;
     std::vector<Option> options = {
-        {SourceKind::Synthetic, "Synthetic eyes", "Simulated cameras with exact ground truth", true},
+        {SourceKind::Synthetic, "Synthetic eyes (simple)", "Drawn eyes with exact ground truth: fast, for speed tests", true},
         {SourceKind::Samples, "Sample videos", have_samples_ ? "Real eyes, looping like live cameras" : "Not found on this computer", have_samples_},
         // Files in place of the cameras (SPEC 16): local only.
         {SourceKind::Video, "Videos instead of the cameras",
@@ -1546,7 +1546,7 @@ class App {
          : face_tracking_                ? "A camera filming the face: face, eyes, irises, head pose"
                                          : "A camera on this computer (this build can't track faces)",
          videos},
-        {SourceKind::Spinnaker, "FLIR cameras",
+        {SourceKind::Spinnaker, "Teledyne cameras",
          spinnaker_ ? "Spinnaker: one camera, or two triggered together"
                                    : "Needs the Spinnaker SDK (docs/hardware.md)",
          spinnaker_},
@@ -1574,7 +1574,7 @@ class App {
       if (o.kind == SourceKind::Synthetic) run("source.synthetic");
       if (o.kind == SourceKind::Webcam && run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
       if (o.kind == SourceKind::Spinnaker && run("source.spinnaker")) {
-        notify("FLIR cameras chosen: they open when you press Start.");
+        notify("Teledyne cameras chosen: they open when you press Start.");
         list_spinnaker();
       }
       if (o.kind == SourceKind::Samples && run("source.samples")) {
@@ -1703,7 +1703,7 @@ class App {
         if (kind_of(stats_.source) != SourceKind::Spinnaker) {
           if (ui::icon_button("usespin", Icon::Play, "Use", Tone::Primary, spinnaker_, 0,
                               ImGui::GetContentRegionAvail().x)) {
-            if (run("source.spinnaker")) notify("FLIR cameras chosen: they open when you press Start.");
+            if (run("source.spinnaker")) notify("Teledyne cameras chosen: they open when you press Start.");
             list_spinnaker();
           }
         }
@@ -1715,11 +1715,11 @@ class App {
           found = spinnaker_found_;
         }
         if (spinnaker_listing_) {
-          ui::caption("Looking for FLIR cameras…");
+          ui::caption("Looking for Teledyne cameras…");
         } else if (found.is_null()) {
           ui::caption("Connected cameras: not looked for yet.");
         } else if (found.empty()) {
-          ui::dot_text(col::kWarn, "No FLIR camera found. Check the USB cable (docs/hardware.md).");
+          ui::dot_text(col::kWarn, "No Teledyne camera found. Check the USB cable (docs/hardware.md).");
         } else {
           for (const auto& cam : found) {
             ui::dot_text(col::kGood, "%s · serial %s", cam.value("model", "").c_str(), cam.value("serial", "").c_str());
@@ -1728,7 +1728,7 @@ class App {
         if (ui::icon_button("listspin", Icon::None, "Look for cameras", Tone::Ghost, idle() && spinnaker_)) {
           list_spinnaker();
         }
-        if (ImGui::IsItemHovered()) ui::tooltip("Lists the FLIR cameras connected now, with their serial numbers (only while stopped).");
+        if (ImGui::IsItemHovered()) ui::tooltip("Lists the Teledyne cameras connected now, with their serial numbers (only while stopped).");
         ui::caption("How many cameras, the frame rate and each camera's serial are its settings below. They open when you "
                     "press Start.");
         break;
@@ -1737,7 +1737,7 @@ class App {
     ImGui::EndDisabled();
   }
 
-  /// Lists the FLIR cameras connected (spinnaker.list), in the background: it takes the Spinnaker
+  /// Lists the Teledyne cameras connected (spinnaker.list), in the background: it takes the Spinnaker
   /// system for a moment.
   void list_spinnaker() {
     if (!spinnaker_ || !idle() || spinnaker_listing_) return;
@@ -5282,7 +5282,7 @@ class App {
       ImGui::TextColored(col::vec(col::kTextDim), "frame %d × %d of %d × %d, %.0f Hz", roi.width, roi.height, sensor_w,
                          sensor_h, c < cams.size() ? cams[c].frame_rate : 0.0);
       if (f.info().lines >= 0) {
-        // The camera's input lines at the end of exposure (FLIR cameras): to check a sync input.
+        // The camera's input lines at the end of exposure (Teledyne cameras): to check a sync input.
         const bool high = (f.info().lines & 1) != 0;
         ImGui::SameLine(0, 14);
         ui::dot_text(high ? col::kGood : col::kTextFaint, "line 0 %s", high ? "high" : "low");
@@ -6219,7 +6219,7 @@ class App {
   struct PluginSource {
     std::string name, title, summary;
   };
-  std::vector<PluginSource> plugin_sources_;  // from engine.describe (rendered eyes…), not FLIR
+  std::vector<PluginSource> plugin_sources_;  // from engine.describe (rendered eyes…), not Spinnaker
   View view_ = View::Eyes;
   View last_adjust_view_ = View::Eyes;
   int view_request_ = -1;
@@ -6236,7 +6236,7 @@ class App {
   oi::Json plugin_catalog_;      // plugins.describe, read once
   bool video_files_ = false;     // the engine can play video files (engine.describe)
   bool face_tracking_ = false;   // the engine can track faces
-  bool spinnaker_ = false;       // the engine has the Spinnaker SDK (FLIR cameras)
+  bool spinnaker_ = false;       // the engine has the Spinnaker SDK (Teledyne cameras)
   oi::Json plugin_kinds_;        // plugin_kinds(), read once
   oi::Json output_definitions_;  // docs/outputs/**/*.json, compiled in
   std::string help_selected_;

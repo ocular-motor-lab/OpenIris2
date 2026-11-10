@@ -14,7 +14,7 @@ Milestone 1 runs without camera hardware: synthetic eyes with exact ground truth
 looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
 user interface. From milestone 2, already started: the remote API (JSON-RPC over TCP, samples over UDP, a
 Python client), the latency test, validated on a simulated loop, and webcams: face, eyes, irises
-and head pose with MediaPipe's networks (the Webcam profile), and FLIR cameras through the Spinnaker SDK, one or two triggered together ([docs/hardware.md](docs/hardware.md)).
+and head pose with MediaPipe's networks (the Webcam profile), and Teledyne cameras through the Spinnaker SDK, one or two triggered together ([docs/hardware.md](docs/hardware.md)).
 
 ![Adjust · Eyes: each eye with its own subject parameters](docs/images/ui-adjust-eyes.png)
 
@@ -37,7 +37,7 @@ that runs them on Windows, Linux and macOS (`.github/workflows`) is switched off
 | Folder | What's in it |
 |---|---|
 | `src/core/` | the core: the engine (cameras, tracking, recording, settings, profiles), the basic sources (synthetic eyes, video files, webcams, recordings), the infrared pupil and glint stages, the basic calibrations and analysis, and the plugin loader |
-| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `dpi` (dual Purkinje imaging), `mediapipe` (webcam face tracking), `saccadejs` (webcam gaze), `spinnaker` (FLIR cameras). Each is a module the programs load when they start ([plugins/README.md](plugins/README.md)) |
+| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `dpi` (dual Purkinje imaging), `mediapipe` (webcam face tracking), `saccadejs` (webcam gaze), `spinnaker` (Teledyne cameras). Each is a module the programs load when they start ([plugins/README.md](plugins/README.md)) |
 | `src/remote/` | remote control and streaming to other programs |
 | `src/client/` | what the interface talks to: the engine in the same program, or one on another computer |
 | `src/app/` | the program with the user interface |

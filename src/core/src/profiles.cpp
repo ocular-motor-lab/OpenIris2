@@ -126,7 +126,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"openiris2_profile", 1},
           {"name", "DPI rig"},
           {"description",
-           "Dual Purkinje imaging, Ryan Ressmeyer's method (OpenIrisDPI): two FLIR cameras at 500 Hz, one per eye. "
+           "Dual Purkinje imaging, Ryan Ressmeyer's method (OpenIrisDPI): two Teledyne cameras at 500 Hz, one per eye. "
            "Pupil, P1, P4 and the DPI signal P4 − P1. Not yet checked on real DPI images."},
           {"source", {{"type", "spinnaker"}}},
           {"pipeline",

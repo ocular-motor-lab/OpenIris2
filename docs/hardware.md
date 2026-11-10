@@ -1,15 +1,15 @@
 # Cameras and wiring
 
-## FLIR / Teledyne cameras (Spinnaker)
+## Teledyne cameras (Spinnaker)
 
-OpenIris 2 uses FLIR cameras (Blackfly S and others) through Teledyne's **Spinnaker SDK**: one
+OpenIris 2 uses Teledyne cameras (Blackfly S and others) through Teledyne's **Spinnaker SDK**: one
 camera, or **two cameras wired so that one triggers the other**, so both take each image at the
 same moment. This is the setup of OpenIris's "Spinnaker Dual Camera" system, with the same wiring.
 
 ### Installing the SDK
 
 The SDK is proprietary and needs a free Teledyne login to download, so it isn't included. OpenIris
-2 builds without it, and then says so when the FLIR source is chosen.
+2 builds without it, and then says so when the Teledyne source is chosen.
 
 - **macOS** (Apple Silicon, macOS 14 or later): Spinnaker 4.x for macOS. It needs Homebrew and
   `brew install pkg-config libomp libusb ffmpeg@6` (exactly ffmpeg 6) first. The installer isn't

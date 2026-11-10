@@ -475,4 +475,4 @@ Setup or with a remote command.
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
 | Recorded session | `playback.recording` (local only) | the recording's cameras (SPEC 16.2) | seekable |
 | Webcam | `source.webcam` | one camera (both eyes, or a face with `face.mediapipe`) | — |
-| FLIR / Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `source.spinnaker` (`spinnaker.list` lists them) | one camera, or two triggered together; settings `source.spinnaker.*` | movable ROI, exposure control, hardware timestamps |
+| Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `source.spinnaker` (`spinnaker.list` lists them) | one camera, or two triggered together; settings `source.spinnaker.*` | movable ROI, exposure control, hardware timestamps |

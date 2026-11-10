@@ -1,4 +1,4 @@
-// FLIR / Teledyne cameras through the Spinnaker SDK. See spinnaker.hpp. Ported in behavior (not in
+// Teledyne cameras through the Spinnaker SDK. See spinnaker.hpp. Ported in behavior (not in
 // code) from OpenIris's SpinnakerInterface (CameraEyeSpinnaker.cs), with its lessons kept:
 // - every change to a camera happens on its own grabbing thread, between frames (a parameter read
 //   or written while a hardware trigger arrives put the firmware in a bad state);
@@ -94,7 +94,7 @@ class SpinnakerSource : public FrameSource {
     for (int c = 0; c < planned_cameras(); ++c) {
       const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
       const std::string serial = get<std::string>(p + "serial", "");
-      out.push_back({"FLIR camera " + std::to_string(c) + (serial.empty() ? "" : " " + serial), FrameRole::Eye,
+      out.push_back({"Teledyne camera " + std::to_string(c) + (serial.empty() ? "" : " " + serial), FrameRole::Eye,
                      get<int>(p + "roi.width", 720), get<int>(p + "roi.height", 450), rate});
     }
     return out;
