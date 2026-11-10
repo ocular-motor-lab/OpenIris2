@@ -92,9 +92,22 @@ class SpinnakerSource : public FrameSource {
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::lock_guard lock(mutex_);
     std::vector<CameraInfo> out;
-    for (int c = 0; c < count_; ++c) {
-      const auto& cam = info_[static_cast<std::size_t>(c)];
-      out.push_back({cam.name, FrameRole::Eye, cam.sensor_w, cam.sensor_h, frame_rate_});
+    if (count_ > 0) {
+      for (int c = 0; c < count_; ++c) {
+        const auto& cam = info_[static_cast<std::size_t>(c)];
+        out.push_back({cam.name, FrameRole::Eye, cam.sensor_w, cam.sensor_h, frame_rate_});
+      }
+      return out;
+    }
+    // Not opened yet (the cameras open at Start): the cameras the settings ask for, so what each
+    // sees, the eye mapping and the pipeline can be set up while stopped. Their size until then is
+    // the image size asked for; the sensor's own comes when they open.
+    const double rate = get<double>("source.spinnaker.frame_rate", 500);
+    for (int c = 0; c < planned_cameras(); ++c) {
+      const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
+      const std::string serial = get<std::string>(p + "serial", "");
+      out.push_back({"FLIR camera " + std::to_string(c) + (serial.empty() ? "" : " " + serial), FrameRole::Eye,
+                     get<int>(p + "roi.width", 720), get<int>(p + "roi.height", 450), rate});
     }
     return out;
   }
@@ -109,7 +122,7 @@ class SpinnakerSource : public FrameSource {
 
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
     std::lock_guard lock(mutex_);
-    if (count_ >= 2) return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
+    if ((count_ > 0 ? count_ : planned_cameras()) >= 2) return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
     return {EyeRegion{0, {}, {}}, EyeRegion{-1, {}, {}}};  // one camera: the left eye, until "sees" says otherwise
   }
 
@@ -294,6 +307,9 @@ class SpinnakerSource : public FrameSource {
     }
     return fallback;
   }
+
+  // How many cameras the settings ask for (before they open).
+  [[nodiscard]] int planned_cameras() const { return std::clamp(get<int>("source.spinnaker.cameras", 2), 1, kMaxSpinCameras); }
 
   void read_settings() {
     want_ = std::clamp(get<int>("source.spinnaker.cameras", 2), 1, kMaxSpinCameras);
