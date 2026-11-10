@@ -1,4 +1,5 @@
 #include "openiris/log.hpp"
+#include "openiris/app_folders.hpp"
 #include "openiris/version.hpp"
 
 #include <algorithm>
@@ -164,13 +165,7 @@ const char* to_string(LogLevel level) {
   return "?";
 }
 
-fs::path default_log_folder() {
-  const char* home = std::getenv("HOME");
-#if defined(_WIN32)
-  if (!home) home = std::getenv("USERPROFILE");
-#endif
-  return fs::path(home ? home : ".") / "Documents" / "OpenIris2" / "logs";
-}
+fs::path default_log_folder() { return default_data_folder() / "logs"; }
 
 void start_log(const fs::path& folder, const std::string& program, int keep) {
   std::error_code ec;

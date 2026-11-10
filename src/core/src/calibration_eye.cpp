@@ -155,31 +155,31 @@ class EyeModelCalibration : public CalibrationPlugin {
                "remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third "
                "angle of the eye's orientation (0, Fick, otherwise).");
     Settings& s = d.settings();
-    scale_ = Param<double>{s.declare_double("calibration.eye.mm_per_px", 0.07, 0.001, 2, "mm/px",
+    scale_ = Param<double>{s.declare_double(d.prefix() + "mm_per_px", 0.07, 0.001, 2, "mm/px",
                                             "Size of a pixel at the eye, to start from, when no step gives the iris's "
                                             "size: the iris's width (about 11.7 mm) divided by its width in pixels. A "
                                             "grid calibration corrects it.")};
-    iris_mm_ = Param<double>{s.declare_double("calibration.eye.iris_mm", 11.7, 8, 16, "mm",
+    iris_mm_ = Param<double>{s.declare_double(d.prefix() + "iris_mm", 11.7, 8, 16, "mm",
                                               "The iris's true width, for the pixel size at the eye when a step gives "
                                               "its width in the image (Iris size): about 11.7 mm in adults.")};
-    direct_ = Param<bool>{s.declare_bool("calibration.eye.direct_view", false,
+    direct_ = Param<bool>{s.declare_bool(d.prefix() + "direct_view", false,
                                          "The camera sees the eye directly, not through a mirror: the pupil moves left "
                                          "in the image when the eye turns to the subject's right.")};
-    azimuth_ = Param<double>{s.declare_double("calibration.eye.camera_azimuth", 0, -60, 60, "deg",
+    azimuth_ = Param<double>{s.declare_double(d.prefix() + "camera_azimuth", 0, -60, 60, "deg",
                                               "Where the camera is, seen from the eye: positive to the subject's right.")};
-    elevation_ = Param<double>{s.declare_double("calibration.eye.camera_elevation", 0, -60, 60, "deg",
+    elevation_ = Param<double>{s.declare_double(d.prefix() + "camera_elevation", 0, -60, 60, "deg",
                                                 "Where the camera is, seen from the eye: positive above (a camera "
                                                 "below the eye, looking up, is negative).")};
-    use_glints_ = Param<bool>{s.declare_bool("calibration.eye.use_glints", false,
+    use_glints_ = Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
                                              "Use the pupil-to-glint vector instead of the pupil: follows the camera "
                                              "moving relative to the head (a headset slipping).")};
-    grid_ = Param<int>{s.declare_int("calibration.eye.grid", 3, 3, 7, "",
+    grid_ = Param<int>{s.declare_int(d.prefix() + "grid", 3, 3, 7, "",
                                      "Targets per row and column of the grid: 3 gives 9 targets, 5 gives 25.")};
-    amplitude_ = Param<double>{s.declare_double("calibration.eye.amplitude", 10, 1, 40, "deg",
+    amplitude_ = Param<double>{s.declare_double(d.prefix() + "amplitude", 10, 1, 40, "deg",
                                                 "How far the grid's outer targets are from the center.")};
-    settle_ = Param<double>{s.declare_double("calibration.eye.settle", 0.6, 0.05, 5, "s",
+    settle_ = Param<double>{s.declare_double(d.prefix() + "settle", 0.6, 0.05, 5, "s",
                                              "After a target appears, time for the eye to get there before collecting.")};
-    collect_ = Param<double>{s.declare_double("calibration.eye.collect", 0.8, 0.05, 10, "s", "Collected per target.")};
+    collect_ = Param<double>{s.declare_double(d.prefix() + "collect", 0.8, 0.05, 10, "s", "Collected per target.")};
     center_ = d.require<out::PupilCenter>("Per eye.");
     glints_ = d.can_use<out::GlintsPoints>("With use_glints: the pupil-to-glint vector.");
     torsion_ = d.can_use<out::TorsionAngle>("The third angle of the eye's orientation, when measured.");

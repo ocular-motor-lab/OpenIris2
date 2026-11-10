@@ -191,14 +191,15 @@ const Section kSections[] = {
     {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Processing},
     {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Processing},
     {"pipeline.", "Pipeline", "", true, Tab::Processing},
-    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Processing},
-    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
+    {"analysis.saccades.velocity.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Processing},
+    {"analysis.blinks.status.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
     {"analysis.", "Analysis", "", true, Tab::Processing},
     {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
-    {"calibration.eye.", "Gaze (eye model)", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
-    {"calibration.gaze.", "Gaze (polynomial)", "The polynomial calibration's targets and timing.", true, Tab::Processing},
-    {"calibration.gain.", "Gaze (fixed gain)", "Pixels per degree, and the center look.", true, Tab::Processing},
-    {"calibration.head.", "Head reference", "", true, Tab::Processing},
+    {"calibration.gaze.eye_model.", "Gaze (eye model)", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
+    {"calibration.gaze.poly.", "Gaze (polynomial)", "The polynomial calibration's targets and timing.", true, Tab::Processing},
+    {"calibration.gaze.gain.", "Gaze (fixed gain)", "Pixels per degree, and the center look.", true, Tab::Processing},
+    {"calibration.gaze.ridge.", "Gaze on the screen (webcam)", "The targets, their timing, and the fit's penalty.", true, Tab::Processing},
+    {"calibration.head.reference.", "Head reference", "", true, Tab::Processing},
     {"calibration.", "Calibration", "", true, Tab::Processing},
     {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
     {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras. "
@@ -391,6 +392,12 @@ class App {
   void restore_last_profile() {
     remember_profile_ = true;
     const oi::Json prefs = read_preferences();
+    // This computer's folders first: the last profile may be in the profiles folder chosen.
+    if (prefs.contains("machine") && prefs["machine"].is_object()) {
+      for (const auto& [path, value] : prefs["machine"].items()) {
+        if (is_machine_setting(path) && value.is_string()) set_setting(path, value.get<std::string>());
+      }
+    }
     const std::string name = prefs.value("last_profile", std::string());
     remembered_profile_ = name;
     if (name.empty()) return;
@@ -890,12 +897,54 @@ class App {
     client_->set(path, v, [this](const oi::Client::Reply& r) {
       if (!r.ok) notify(r.error, true);
     });
+    remember_machine_setting(path, &v);
+  }
+  /// Where things are on this computer (recording.folder, profiles.folder): profiles don't keep
+  /// them, so the app does, in its preferences, for its own engine (not one it connects to, nor in
+  /// smoke runs). Restored at start, before the last profile.
+  static bool is_machine_setting(const std::string& path) { return path == "recording.folder" || path == "profiles.folder"; }
+  void remember_machine_setting(const std::string& path, const oi::Value* v) {
+    if (!remember_profile_ || !local() || !is_machine_setting(path)) return;
+    oi::Json prefs = read_preferences();
+    if (!prefs.contains("machine") || !prefs["machine"].is_object()) prefs["machine"] = oi::Json::object();
+    if (v && std::holds_alternative<std::string>(*v)) {
+      prefs["machine"][path] = std::get<std::string>(*v);
+    } else {
+      prefs["machine"].erase(path);  // back to the default
+    }
+    write_preferences(prefs);
+  }
+  /// The recordings folder is synced by a cloud service (engine.describe, SPEC 19.1): say so, and
+  /// offer the recommended folder. New recordings go there; nothing already recorded moves.
+  void draw_synced_folder_warning() {
+    const auto engine = client_->query("engine.describe");
+    if (!engine || !engine->contains("folders")) return;
+    const oi::Json& f = engine->at("folders");
+    const std::string service = f.value("recordings_synced_by", "");
+    if (service.empty()) return;
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ui::dot_text(col::kWarn,
+                 "%s syncs the recordings folder: large recordings get uploaded, and may be removed from this "
+                 "computer until they're opened again. Record into a folder it doesn't sync.",
+                 service.c_str());
+    ImGui::PopTextWrapPos();
+    const std::string recommended = f.value("recommended", "");
+    if (!recommended.empty() && recommended != f.value("recordings", "")) {
+      const std::string label = "Record in " + recommended;
+      if (ui::icon_button("unsynced", Icon::None, label.c_str(), Tone::Primary)) set_setting("recording.folder", recommended);
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("New recordings go there. The ones already recorded stay where they are; move them in Finder if you "
+                    "want them together.");
+      }
+    }
   }
   /// Back to the profile's value, or the default (settings.reset).
   void reset_setting(const std::string& path) {
     client_->reset(path, [this](const oi::Client::Reply& r) {
       if (!r.ok) notify(r.error, true);
     });
+    remember_machine_setting(path, nullptr);
   }
 
   [[nodiscard]] oi::Value value_of(const std::string& path) {
@@ -1978,7 +2027,7 @@ class App {
     }
     if (starts("calibration.display.")) return true;
     if (starts("calibration.")) {
-      // A calibration plugin in use declares it (gaze.eye_model's are calibration.eye.*).
+      // A calibration plugin in use declares it (gaze.eye_model's are calibration.gaze.eye_model.*).
       for (const auto& r : calibration_config()) {
         const oi::Json* e = r.is_string() ? catalog_entry(r.get<std::string>()) : nullptr;
         if (!e || !e->contains("settings")) continue;
@@ -2040,13 +2089,9 @@ class App {
               if (st.is_string() && st.get<std::string>() == slot) plugin = slot;
             }
           }
-        } else if (prefix.rfind("analysis.", 0) == 0) {
-          const std::string key = prefix.substr(9, prefix.size() - 10);
-          const auto analysis = client_->query("analysis.list");
-          for (const auto& a : analysis->at("available")) {
-            const std::string name = a.value("name", "");
-            if (name.rfind(key + ".", 0) == 0) plugin = name;
-          }
+        } else if (prefix.rfind("analysis.", 0) == 0 || prefix.rfind("calibration.", 0) == 0) {
+          // Named after the plugin: analysis.saccades.velocity., calibration.gaze.eye_model.
+          plugin = prefix.substr(prefix.find('.') + 1, prefix.size() - prefix.find('.') - 2);
         } else if (prefix.rfind("source.", 0) == 0 && prefix.size() > 7) {
           plugin = "source." + prefix.substr(7, prefix.size() - 8);
         }
@@ -2075,6 +2120,7 @@ class App {
         }
         ImGui::EndTable();
       }
+      if (std::string(s.prefix) == "recording.") draw_synced_folder_warning();
       ImGui::PopID();
       ImGui::Spacing();
     }
@@ -2316,8 +2362,8 @@ class App {
           ImGui::TextColored(col::vec(col::kWarn), "Some targets are off the screen: they reach ±%.0f° × ±%.0f°, the screen shows ±%.1f° × ±%.1f°.",
                              reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
           // A grid's size is its amplitude setting: offer to fit it.
-          const char* amplitude = pname == "gaze.poly"                            ? "calibration.gaze.amplitude"
-                                  : pname == "gaze.eye_model" && pid == "grid" ? "calibration.eye.amplitude"
+          const char* amplitude = pname == "gaze.poly"                            ? "calibration.gaze.poly.amplitude"
+                                  : pname == "gaze.eye_model" && pid == "grid" ? "calibration.gaze.eye_model.amplitude"
                                                                                   : nullptr;
           if (amplitude) {
             const double fit = std::floor(std::min(scr.half_h_deg, scr.half_v_deg) * 0.95);
@@ -3956,6 +4002,7 @@ class App {
           }
           ImGui::EndTable();
         }
+        if (!video) draw_synced_folder_warning();
       }
     }
     if (selected_step_ == "#add") {

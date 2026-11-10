@@ -4,6 +4,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace oi {
@@ -38,5 +39,20 @@ namespace oi {
 /// on macOS, %LOCALAPPDATA%\OpenIris2\plugins on Windows, $XDG_DATA_HOME/openiris2/plugins (or
 /// ~/.local/share/openiris2/plugins) on Linux. Empty if the system gives no home folder.
 [[nodiscard]] std::filesystem::path user_plugin_folder();
+
+/// Where recordings, profiles and logs go unless set otherwise (SPEC 19.1): ~/OpenIris2
+/// (%USERPROFILE%\\OpenIris2 on Windows), a folder no cloud service syncs by default. A computer
+/// whose ~/Documents/OpenIris2 already holds sessions or profiles keeps using it (nothing is
+/// moved), unless ~/OpenIris2 exists too.
+[[nodiscard]] std::filesystem::path default_data_folder();
+/// ~/OpenIris2 (%USERPROFILE%\\OpenIris2 on Windows): the data folder recommended, whatever
+/// default_data_folder() kept.
+[[nodiscard]] std::filesystem::path recommended_data_folder();
+
+/// The cloud service that syncs `folder` ("iCloud Drive", "OneDrive", "Dropbox"…), or empty. Large
+/// recordings in a synced folder get uploaded, and may be removed from the disk until opened.
+/// macOS: the folder or one above it is a File Provider domain (com.apple.file-provider-domain-id);
+/// Windows: it's inside the folder OneDrive names ($OneDrive). Linux: always empty.
+[[nodiscard]] std::string cloud_sync_of(const std::filesystem::path& folder);
 
 }  // namespace oi

@@ -1,5 +1,6 @@
 #include "openiris/settings.hpp"
 
+#include <unordered_map>
 #include <algorithm>
 #include <cmath>
 #include <sstream>
@@ -406,7 +407,8 @@ int Settings::declare_text(std::string path, std::string def, std::string help, 
   return declare(std::move(d));
 }
 
-int Settings::index_of(const std::string& path) const {
+int Settings::index_of(const std::string& requested) const {
+  const std::string path = current_setting_path(requested);  // an older name still works
   std::lock_guard lock(mutex_);
   for (std::size_t i = 0; i < descs_->size(); ++i) {
     if ((*descs_)[i].path == path) return static_cast<int>(i);
@@ -441,7 +443,8 @@ std::string Settings::validate(const ParamDesc& d, Value& v) const {
   return {};
 }
 
-std::string Settings::set(const std::string& path, const Value& value, ChangeOrigin origin) {
+std::string Settings::set(const std::string& requested, const Value& value, ChangeOrigin origin) {
+  const std::string path = current_setting_path(requested);  // an older name still works
   // The base path of a per-eye setting changes both eyes.
   std::vector<std::string> eyes;
   {
@@ -503,7 +506,8 @@ std::string Settings::set_json(const std::string& path, const nlohmann::json& j,
   return set(path, v, origin);
 }
 
-void Settings::begin_edit(const std::string& path) {
+void Settings::begin_edit(const std::string& requested) {
+  const std::string path = current_setting_path(requested);
   bool log_it = false;
   {
     std::lock_guard lock(mutex_);
@@ -513,7 +517,8 @@ void Settings::begin_edit(const std::string& path) {
   if (log_it) log("edit started " + path);
 }
 
-void Settings::end_edit(const std::string& path) {
+void Settings::end_edit(const std::string& requested) {
+  const std::string path = current_setting_path(requested);
   std::string message;
   {
     std::lock_guard lock(mutex_);
@@ -633,6 +638,53 @@ void Settings::log(const std::string& message) {
     sink = sink_;
   }
   if (sink) sink(message);
+}
+
+std::string current_setting_path(const std::string& path) {
+  // Every old name, exactly: renaming by prefix would turn a current name into a wrong one
+  // (calibration.gaze. was gaze.poly's, and is the start of calibration.gaze.eye_model.).
+  static const std::unordered_map<std::string, std::string> kRenamed = {
+      {"calibration.eye.mm_per_px", "calibration.gaze.eye_model.mm_per_px"},
+      {"calibration.eye.iris_mm", "calibration.gaze.eye_model.iris_mm"},
+      {"calibration.eye.direct_view", "calibration.gaze.eye_model.direct_view"},
+      {"calibration.eye.camera_azimuth", "calibration.gaze.eye_model.camera_azimuth"},
+      {"calibration.eye.camera_elevation", "calibration.gaze.eye_model.camera_elevation"},
+      {"calibration.eye.use_glints", "calibration.gaze.eye_model.use_glints"},
+      {"calibration.eye.grid", "calibration.gaze.eye_model.grid"},
+      {"calibration.eye.amplitude", "calibration.gaze.eye_model.amplitude"},
+      {"calibration.eye.settle", "calibration.gaze.eye_model.settle"},
+      {"calibration.eye.collect", "calibration.gaze.eye_model.collect"},
+      {"calibration.gaze.grid", "calibration.gaze.poly.grid"},
+      {"calibration.gaze.amplitude", "calibration.gaze.poly.amplitude"},
+      {"calibration.gaze.settle", "calibration.gaze.poly.settle"},
+      {"calibration.gaze.collect", "calibration.gaze.poly.collect"},
+      {"calibration.gaze.use_glints", "calibration.gaze.poly.use_glints"},
+      {"calibration.gain.horizontal", "calibration.gaze.gain.horizontal"},
+      {"calibration.gain.vertical", "calibration.gaze.gain.vertical"},
+      {"calibration.gain.mirror", "calibration.gaze.gain.mirror"},
+      {"calibration.gain.collect", "calibration.gaze.gain.collect"},
+      {"calibration.head.collect", "calibration.head.reference.collect"},
+      {"calibration.ridge.targets", "calibration.gaze.ridge.targets"},
+      {"calibration.ridge.amplitude", "calibration.gaze.ridge.amplitude"},
+      {"calibration.ridge.settle", "calibration.gaze.ridge.settle"},
+      {"calibration.ridge.collect", "calibration.gaze.ridge.collect"},
+      {"calibration.ridge.lambda", "calibration.gaze.ridge.lambda"},
+      {"calibration.ridge.weighting", "calibration.gaze.ridge.weighting"},
+      {"analysis.saccades.threshold", "analysis.saccades.velocity.threshold"},
+      {"analysis.saccades.min_duration", "analysis.saccades.velocity.min_duration"},
+      {"analysis.saccades.window", "analysis.saccades.velocity.window"},
+      {"analysis.blinks.min_duration", "analysis.blinks.status.min_duration"},
+      {"analysis.blinks.max_duration", "analysis.blinks.status.max_duration"},
+  };
+  const auto it = kRenamed.find(path);
+  return it == kRenamed.end() ? path : it->second;
+}
+
+nlohmann::json with_current_setting_paths(const nlohmann::json& values) {
+  if (!values.is_object()) return values;
+  nlohmann::json out = nlohmann::json::object();
+  for (const auto& [path, value] : values.items()) out[current_setting_path(path)] = value;
+  return out;
 }
 
 }  // namespace oi

@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "How wide the iris looks in the image. The iris is about the same size in every adult (about 11.7 mm), so it tells how big a pixel is at the eye.",
-  "developer": "Diameter of the iris (its visible width, edge to edge), image pixels. From a stage that measures it, or typed in (iris.manual). The eye model divides its true width (calibration.eye.iris_mm, 11.7 mm) by it for the pixel size at the eye (PLUGINS-SPEC 8.5).",
+  "developer": "Diameter of the iris (its visible width, edge to edge), image pixels. From a stage that measures it, or typed in (iris.manual). The eye model divides its true width (calibration.gaze.eye_model.iris_mm, 11.7 mm) by it for the pixel size at the eye (PLUGINS-SPEC 8.5).",
   "fields": [
     {
       "id": "diameter",

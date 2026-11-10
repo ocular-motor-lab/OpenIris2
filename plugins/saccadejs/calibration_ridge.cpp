@@ -118,17 +118,17 @@ class GazeRidgeCalibration : public CalibrationPlugin {
                "predicted by a fit without it (leave-one-target-out), mm and deg. Applied every sample, only to the "
                "network it was fitted on (its SHA-256).");
     Settings& s = d.settings();
-    targets_ = Param<std::string>{s.declare_choice("calibration.ridge.targets", "13", {"9", "13", "25"},
+    targets_ = Param<std::string>{s.declare_choice(d.prefix() + "targets", "13", {"9", "13", "25"},
                                                    "How many targets: 9 (3 x 3), 13 (3 x 3 and 4 between, as SaccadeJS) "
                                                    "or 25 (5 x 5).")};
-    amplitude_ = Param<double>{s.declare_double("calibration.ridge.amplitude", 10, 1, 40, "deg",
+    amplitude_ = Param<double>{s.declare_double(d.prefix() + "amplitude", 10, 1, 40, "deg",
                                                 "How far the outer targets are from the center.")};
-    settle_ = Param<double>{s.declare_double("calibration.ridge.settle", 1.0, 0.05, 5, "s",
+    settle_ = Param<double>{s.declare_double(d.prefix() + "settle", 1.0, 0.05, 5, "s",
                                              "After a target appears, time for the eyes to get there before collecting.")};
-    collect_ = Param<double>{s.declare_double("calibration.ridge.collect", 0.5, 0.05, 10, "s", "Collected per target.")};
-    lambda_ = Param<double>{s.declare_double("calibration.ridge.lambda", 3, 0.001, 1000, "",
+    collect_ = Param<double>{s.declare_double(d.prefix() + "collect", 0.5, 0.05, 10, "s", "Collected per target.")};
+    lambda_ = Param<double>{s.declare_double(d.prefix() + "lambda", 3, 0.001, 1000, "",
                                              "Ridge penalty: larger keeps the fit simpler (SaccadeJS's default is 3).")};
-    weighting_ = Param<std::string>{s.declare_choice("calibration.ridge.weighting", "model", {"model", "uniform"},
+    weighting_ = Param<std::string>{s.declare_choice(d.prefix() + "weighting", "model", {"model", "uniform"},
                                                      "Weight each frame by the network's usability rating (model), or "
                                                      "count every frame the same (uniform).")};
     distance_ = Param<double>{s.declare_double("calibration.display.distance", 600, 100, 5000, "mm",

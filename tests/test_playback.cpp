@@ -93,8 +93,8 @@ std::string record_session(const fs::path& data) {
   Tracker t;
   t.settings().set("source.synthetic.frame_rate", 250.0);
   t.settings().set("recording.folder", data.string());
-  t.settings().set("calibration.eye.settle", 0.1);
-  t.settings().set("calibration.eye.collect", 0.2);
+  t.settings().set("calibration.gaze.eye_model.settle", 0.1);
+  t.settings().set("calibration.gaze.eye_model.collect", 0.2);
   t.commands().invoke("tracking.start");
   const std::string folder = t.commands().invoke("recording.start", {{"name", "orig"}}).at("folder").get<std::string>();
   REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));

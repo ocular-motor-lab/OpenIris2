@@ -1,6 +1,8 @@
 // The program's log: lines in a file per run, recent lines in memory, and crash reports.
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdlib>
+
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -9,6 +11,7 @@
 #include <string>
 #include <thread>
 
+#include "openiris/app_folders.hpp"
 #include "openiris/log.hpp"
 #include "openiris/queue.hpp"
 
@@ -114,3 +117,37 @@ TEST_CASE("an uncaught exception is written to the log with its message") {
   CHECK(text.find("Backtrace:") != std::string::npos);
 }
 #endif
+
+TEST_CASE("the data folder is ~/OpenIris2, unless ~/Documents/OpenIris2 already holds sessions or profiles") {
+  namespace fs = std::filesystem;
+  const fs::path home = fs::temp_directory_path() / ("openiris2-home-" + std::to_string(std::rand()));
+  fs::create_directories(home);
+  const char* old_home = std::getenv("HOME");
+  const std::string saved = old_home ? old_home : "";
+#if defined(_WIN32)
+  _putenv_s("HOME", home.string().c_str());
+#else
+  setenv("HOME", home.c_str(), 1);
+#endif
+  const fs::path current = home / "OpenIris2";
+  const fs::path before = home / "Documents" / "OpenIris2";
+  CHECK(oi::default_data_folder() == current);  // nothing there yet
+  CHECK(oi::recommended_data_folder() == current);
+  fs::create_directories(before / "logs");
+  CHECK(oi::default_data_folder() == current);  // only logs: start afresh
+  fs::create_directories(before / "session_20261108-200935");
+  CHECK(oi::default_data_folder() == before);   // sessions there: keep it, nothing moves
+  CHECK(oi::default_log_folder() == before / "logs");
+  fs::create_directories(current);
+  CHECK(oi::default_data_folder() == current);  // the new one exists: it wins
+  CHECK(oi::recommended_data_folder() == current);
+  // A temporary folder isn't synced by a cloud service.
+  CHECK(oi::cloud_sync_of(home).empty());
+#if defined(_WIN32)
+  _putenv_s("HOME", saved.c_str());
+#else
+  if (old_home) setenv("HOME", saved.c_str(), 1);
+#endif
+  std::error_code ec;
+  fs::remove_all(home, ec);
+}

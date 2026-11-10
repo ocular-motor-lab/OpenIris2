@@ -233,7 +233,7 @@ TEST_CASE("gaze.ridge learns a map from embeddings to the screen, and checks it 
   const auto embedding = net.provide<out::EyesEmbedding>();
   auto plugin = CalibrationRegistry::instance().create("gaze.ridge");
   REQUIRE(plugin);
-  Declarations cd(settings, "calibration.", "gaze.ridge", 1);
+  Declarations cd(settings, "calibration.gaze.ridge.", "gaze.ridge", 1);
   plugin->declare(cd);
   const auto layout = SampleLayout::build({net.take(), cd.take()}, {Eye::Left, Eye::Right});
   // The Monitor plots it: a panel of the output, its point's two numbers (the webcam gaze profile

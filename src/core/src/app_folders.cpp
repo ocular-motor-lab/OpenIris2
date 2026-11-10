@@ -11,6 +11,7 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
+#include <sys/xattr.h>
 #endif
 
 namespace oi {
@@ -130,6 +131,67 @@ std::vector<fs::path> plugin_folders() {
   }
   add_unique(out, user_plugin_folder());
   return out;
+}
+
+namespace {
+fs::path home_folder() {
+  const char* home = std::getenv("HOME");
+#if defined(_WIN32)
+  if (!home || !*home) home = std::getenv("USERPROFILE");
+#endif
+  return home && *home ? fs::path(home) : fs::path(".");
+}
+}  // namespace
+
+fs::path recommended_data_folder() { return home_folder() / "OpenIris2"; }
+
+fs::path default_data_folder() {
+  const fs::path current = recommended_data_folder();
+  const fs::path before = home_folder() / "Documents" / "OpenIris2";  // the default until 2026-11-10
+  std::error_code ec;
+  if (!fs::exists(current, ec) && fs::is_directory(before, ec)) {
+    // Sessions or profiles there: keep using it. Only logs (written by every run): start afresh.
+    for (const auto& entry : fs::directory_iterator(before, ec)) {
+      if (entry.path().filename() != "logs" && entry.path().filename().string().rfind('.', 0) != 0) return before;
+    }
+  }
+  return current;
+}
+
+std::string cloud_sync_of(const fs::path& folder) {
+  std::error_code ec;
+  fs::path p = fs::absolute(folder, ec);
+  if (ec) return {};
+  p = p.lexically_normal();
+#if defined(__APPLE__)
+  // The folder may not exist yet: look at it and every folder above it.
+  for (fs::path at = p; !at.empty(); at = at.parent_path()) {
+    char value[512] = {};
+    const ssize_t n = getxattr(at.c_str(), "com.apple.file-provider-domain-id", value, sizeof value - 1, 0, 0);
+    if (n > 0) {
+      const std::string domain(value, static_cast<std::size_t>(n));
+      if (domain.find("CloudDocs") != std::string::npos) return "iCloud Drive";
+      if (domain.find("dropbox") != std::string::npos) return "Dropbox";
+      if (domain.find("google") != std::string::npos) return "Google Drive";
+      if (domain.find("OneDrive") != std::string::npos || domain.find("onedrive") != std::string::npos) return "OneDrive";
+      return "a cloud service";
+    }
+    if (at == at.parent_path()) break;
+  }
+  return {};
+#elif defined(_WIN32)
+  for (const char* var : {"OneDrive", "OneDriveConsumer", "OneDriveCommercial"}) {
+    const char* root = std::getenv(var);
+    if (!root || !*root) continue;
+    const std::string synced = fs::path(root).lexically_normal().string();
+    const std::string here = p.string();
+    if (here.size() >= synced.size() && _strnicmp(here.c_str(), synced.c_str(), synced.size()) == 0) return "OneDrive";
+  }
+  return {};
+#else
+  (void)p;
+  return {};
+#endif
 }
 
 }  // namespace oi

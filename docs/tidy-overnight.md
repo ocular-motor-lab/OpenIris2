@@ -243,15 +243,19 @@ everything is then in the app, and the bundler as it is finds it all (morning qu
 
 ### Rendered eyes: `claude/awesome-saha-134e39`
 
-It now has one commit (`e492cde`), based on an older `main`. Three files conflict:
+**Merged into `main` on 10 November by its own session** (`35e90df`), as the plugin `rendered` in
+`plugins/rendered`; that session reports `main` builds with 224 tests passing. Two things came with it:
 
-- `docs/building.md` and `src/core/src/tracker.cpp` conflict with `main` already.
-- `src/tools/CMakeLists.txt` comes from this branch, and is trivial: the `openiris2-spinnaker`
-  lines it sits next to moved to `plugins/spinnaker`; keep its `openiris2-render` lines.
+- **Tests can't `dynamic_cast` a plugin's source.** The class in the tests and the one in the
+  loaded module are separate copies, so its tests recompute a frame's truth from the frame's time.
+- **A new pupil first pass** (`pupil.centroid.approx`, a blob detector that ignores eyelashes),
+  which changed the golden samples file. Its commit says it costs twice the old first pass.
+  Measured with `openiris2-bench`, the median pipeline time went from 0.176-0.178 ms to
+  0.180-0.181 ms, and the median latency rose by 2-6 µs (about 2-3%), at load 140-180.
 
-I moved one line in `src/core/CMakeLists.txt` so it no longer conflicts. Its new source type
-`rendered` goes into the core's own list of sources, which still works. As a plugin it would
-register itself through `SourceRegistry` and get `source.rendered` by itself (morning question 3).
+After it, the DPI branch conflicts with `main` again: `plugins/CMakeLists.txt` (both add a plugin to
+the list: keep both), `docs/plugins.md` (both add rows), and the golden file (regenerate it). The
+tidy and packaging branches still merge without conflicts.
 
 ## Morning questions
 
@@ -288,6 +292,30 @@ register itself through `SourceRegistry` and get `source.rendered` by itself (mo
    built in for now (the stopgap above)?
 5. **Windows and Linux:** can someone build this branch on a Windows PC and a Linux machine before
    it's merged? Neither was built tonight.
+
+### The answers (10 November)
+
+1. **Yes: `~/OpenIris2`.** Done:
+   - the default is `~/OpenIris2`, and a computer whose `~/Documents/OpenIris2` holds sessions or
+     profiles keeps it (this Mac does);
+   - a recordings folder that a cloud service syncs is reported once in the log, and in Settings ·
+     Recording, with a "Record in ~/OpenIris2" button;
+   - the app now remembers the folders chosen on its computer (before, `recording.folder` was
+     forgotten at every start).
+
+   [SPEC 19.1](spec/SPEC.md#191-log).
+2. **Yes: settings named after their plugin.** Done:
+   - `calibration.gaze.eye_model.*`, `calibration.gaze.poly.*`, `calibration.gaze.gain.*`,
+     `calibration.gaze.ridge.*`, `calibration.head.reference.*`, `analysis.saccades.velocity.*`,
+     `analysis.blinks.status.*`: each plugin declares under the prefix it's given;
+   - the 31 old names still work, in profiles, recordings and commands;
+   - Settings labels each of these sections with its plugin.
+
+   [PLUGINS-SPEC 17.7](spec/PLUGINS-SPEC.md#177-when-a-plugin-is-missing).
+3. **Yes: DPI and rendered eyes as plugins.** Sent to the DPI and rendered-eye sessions, with how.
+4. **Plugins added at run time to installed copies.** Sent to the packaging session: the package
+   carries the modules, and the user's plugins folder keeps working.
+5. **Windows soon, Linux later**, by you.
 
 ## Left for later
 
