@@ -1494,7 +1494,7 @@ before this change are test data.
 | **Plugin** | One component: an ID, its inputs, its outputs, its settings | `glints.p1`, `pupil.hull`, `gaze.dpi` |
 | **Kind** | What a plugin works on: a **source** (makes frames), a **stage** (every frame: one view, all views of an eye, or the whole frame set, [4.2](#42-scopes)), a **calibration** (fits models), an **analysis** (works on samples), a **consumer** (records or sends data) | `glints.p1` is a stage |
 | **Step** | A plugin in use in a profile: one block in the Data pipeline, with its own ID in the profile | `glints.p1`; a second copy of it would be `glints.p1-2` |
-| **Connection** | Which output feeds one input of a step | P4's "P1" input ← `glints.p1`'s P1 |
+| **Connection** | Which step feeds one input: always an output with the input's own ID | P4's "P1" input ← `glints.p1` |
 | **Module** | A file that brings one or more plugins ([17](#17-loading-plugins)); people rarely need the word | `plugins/dpi`: P1, pupil hull, P4, `gaze.dpi` |
 
 **There are no slots**, no limit on the number of steps, and no limit on how many steps produce
@@ -1526,20 +1526,21 @@ live path runs a fixed list of steps, worked out when the pipeline changes.
 
 ### 18.3 Connections
 
-**Every input of every step is connected to one output**, shown in the step's panel (18.5) and
-saved in the profile. Nothing is matched behind the scenes.
+**Every input of every step is connected to one step that produces it**, shown in the step's
+panel (18.5) and saved in the profile. Nothing is matched behind the scenes.
 
-- **What can feed an input:** any output **of the same type** (the same fields, with the same
-  units, [3.4](#34-ids-and-names)) and a scope it can read ([4.2](#42-scopes)), from a step that
-  runs before it (18.4) and doesn't itself read, directly or not, from this step.
-- **The same ID first.** The outputs with the input's own ID (a pupil center for "Pupil center")
-  are listed first, and are what a new step is connected to. The other outputs of that type come
-  after them, under *Other outputs of this type*: an iris center, P4 − P1. Choosing one is
-  allowed (the user is the expert), and the panel says so next to it: *"Iris center, used as the
-  pupil center"*.
-- **When a step is added,** each input is connected to the output with its ID; if several steps
-  produce it, to the first of them in the order steps run, and the input shows that there was a
-  choice (*"2 sources"*). An optional input with nothing of its ID is left unconnected.
+- **Connections match by ID.** An input is fed by an output **with the same ID**: pupil center
+  from a pupil center, P1 from P1, glints from glints. What a connection chooses is only **which
+  step** it comes from, among the steps that produce that ID, run before this one (18.4), and
+  don't themselves read from it, directly or not.
+- **An ID has one type.** Every output definition is compiled with the core, and the build fails
+  when two define the same ID (as now: *"another file already defines dpi/p1"*). A module whose
+  definition of an ID differs from the core's is refused when it loads, by the definition's
+  hash ([3.4](#34-ids-and-names), [17.4](#174-built-for-this-core-or-refused)). So two plugins can
+  never mean different things by one ID.
+- **When a step is added,** each input is connected to the step that produces its ID; if several
+  do, to the first of them in the order steps run, and the input shows that there was a choice
+  (*"2 sources"*). An optional input that nothing produces is left unconnected.
 - **When a step is removed,** inputs it fed are connected again by the same rule, or left
   unconnected; a required input left unconnected shows *"Needs P1: choose a source"*.
 - **When a step's plugin is changed** (its Plugin menu), connections from the outputs the new
@@ -1565,9 +1566,9 @@ the frame before ([3.3](#33-models)).
 
 Clicking a block opens its panel on the right, as now. It shows:
 
-- **Inputs:** each input the plugin declares (fixed by the plugin), with a menu of what can feed
-  it (18.3): *"Pupil center ← Pupil (hull) · Pupil center"*. Optional inputs can be set to
-  *None*.
+- **Inputs:** each input the plugin declares (fixed by the plugin) and the step it comes from:
+  *"Pupil center ← Pupil (hull)"*. When several steps produce it, a menu chooses among them.
+  Optional inputs can be set to *None*.
 - **Outputs:** each output, with the steps and consumers that read it.
 - **Plugin**, settings and **Remove this step**, as now.
 
@@ -1618,10 +1619,9 @@ Allowed. Examples:
   ```
 
   `step` is the step's ID; `plugin` is added when it differs (`{"step": "glints.blob-2",
-  "plugin": "glints.blob"}`). Every input's connection is written, as `step` (its output with the
-  input's ID) or `step:output ID` (another output of that type: `"oi/pupil/center":
-  "iris.mediapipe:oi/iris/center"`). The example shows two of them to keep it short; a profile
-  written by the app has them all.
+  "plugin": "glints.blob"}`). Every input's connection is written: its ID, and the step it comes
+  from. The example shows two of them to keep it short; a profile written by the app has them
+  all.
 - **Names of outputs:** an output in a run is `step:output ID`. The plain ID still works where
   only one step produces it, for the remote API, streams, traces and scripts; where several do,
   the plain ID is refused with the choices named.
@@ -1632,7 +1632,7 @@ Allowed. Examples:
   connection, so a session can be reprocessed exactly.
 - **Commands:** `pipeline.set {"frameset": [...], "eye": [...]}` sets the steps (as in the profile);
   `pipeline.add {"plugin": ID}` adds one, connected by 18.3; `pipeline.remove {"step": ID}`;
-  `pipeline.connect {"step": ID, "input": ID, "from": "step[:output ID]"}`; `pipeline.list` returns
+  `pipeline.connect {"step": ID, "input": ID, "from": step ID}`; `pipeline.list` returns
   every plugin with its scope, the steps in use with their connections, and what each input could
   be connected to. The calibration and analysis lists take the same step objects.
 - **Plugins** no longer name a seat when they register (`StageRegistry::add` loses its slot).
@@ -1641,8 +1641,8 @@ Allowed. Examples:
 ### 18.9 The check
 
 When the pipeline changes (and when a profile loads), the core checks that every required input
-is connected to an output of its type from a step that runs before it, and that the connections
-make no loop. It replaces "only one plugin may provide a given output" ([3.4](#34-ids-and-names),
+is connected to a step that produces its ID and runs before it, and that the connections make no
+loop. It replaces "only one plugin may provide a given output" ([3.4](#34-ids-and-names),
 [5](#5-requirements-and-checks)). Messages name the step and the input: *"dpi.p4 needs P1: no
 step produces one"*.
 
@@ -1663,13 +1663,6 @@ step produces one"*.
    change the live thread's structure.
 2. **A second copy with its own subject parameters** (two pupil finders with different
    thresholds): shared settings are shared by every step that reads them.
-3. **Inputs that refuse another meaning.** Any output of the right type can be connected, with a
-   note. A plugin might later mark an input as "this ID only" (torsion's pupil center shouldn't be
-   P4 − P1).
-4. **One gaze regression for any input.** With connections by type, `gaze.pupil` connected to
-   P4 − P1 is `gaze.dpi`'s fit: the single regression of [8.6](#86-one-regression-for-gaze) set aside
-   for thin plugins could come back as one plugin whose input is chosen in its panel. To revisit
-   once connections exist.
 
 ### 18.12 The work, once agreed
 

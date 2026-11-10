@@ -497,8 +497,8 @@ Ellipse axes are **full lengths**, not half-axes, stated explicitly since librar
 ### 11.1 Slots
 
 **Proposed (draft, 2026-11-10):** the slots go. A profile's pipeline becomes steps, any number of
-them, each input connected to an output of its type, and several steps may produce the same
-output ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots-draft)).
+them, each input connected to a step that produces its ID, and several steps may produce the
+same output ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots-draft)).
 
 A pipeline processes the image of one eye. It follows a **fixed sequence of slots**:
 
