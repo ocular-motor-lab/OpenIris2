@@ -328,9 +328,10 @@ TEST_CASE("with sensor noise, the pupil, P1 and P4 stay sub-pixel") {
 }
 
 TEST_CASE("P1's rough position is the largest bright region: a saturated P4 doesn't pull it away") {
-  // A P4 that saturates too, over a smaller area than P1 (an image too bright for DPI): the centroid
-  // of every bright pixel (Ryan's rule) lands between them, and the square where P1 is measured
-  // misses P1. The largest bright region is P1.
+  // A P4 that saturates too, over a smaller area than P1 (an image too bright for DPI, or a small,
+  // bright LED): the centroid of every bright pixel (Ryan's rule) lands between them, and the square
+  // where P1 is measured misses P1. The largest bright region is P1. (The rendered eyes' P4
+  // saturates only in its center at their default exposure, too little to show this.)
   Rendered r;
   dpi::Workspace w;
   Scene s;

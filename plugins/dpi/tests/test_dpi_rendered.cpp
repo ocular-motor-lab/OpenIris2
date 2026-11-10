@@ -7,9 +7,7 @@
 #include <cmath>
 #include <functional>
 #include <string>
-#include <vector>
 
-#include "dpi.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
@@ -38,20 +36,6 @@ RenderedEyeTruth truth_of(const ViewInfo& vi, const RenderedEyeParams& p) {
   return rendered_eye_truth(p, vi.camera, rendered_eye_state(eye, vi.hw_timestamp, p));
 }
 
-struct Rendered {
-  FramePool pool{1, 640, 480};
-  FrameRef frame;
-  void render(const RenderedEyeParams& p, int camera, const RenderedEyeState& s, std::uint64_t seed) {
-    frame.reset();
-    frame = pool.acquire();
-    const Rect roi = rendered_roi(p, camera);
-    Frame& f = *frame.writable();
-    f.resize(roi.width, roi.height);
-    f.mutable_info().roi = roi;
-    render_rendered_eye(f, p, camera, s, roi, seed);
-  }
-};
-
 bool wait_for(const std::function<bool()>& done, double seconds) {
   const double end = now() + seconds;
   while (now() < end) {
@@ -66,52 +50,6 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 }
 
 }  // namespace
-
-TEST_CASE("dpi on rendered eyes: at full brightness, P1's rough search finds P1", "[rendered]") {
-  // At the renderer's default exposure P1 saturates, and P4 and P3 saturate in their centers: with
-  // P3 away, the largest bright region is still P1. (Ryan's rule, the centroid of every bright
-  // pixel, is pulled toward P4 too, but here not far enough to miss P1; a synthetic test shows the
-  // case where it does.)
-  RenderedEyeParams p = dpi_setup();
-  for (auto& c : p.cameras) c.roi = Rect{116, 80, 432, 288};
-  Rendered r;
-  dpi::Workspace w;
-  dpi::P1Params pp;
-  pp.threshold = 240;
-  pp.search_radius = 110;
-  pp.roi_radius = 15;
-  pp.min_diameter = 2;
-  pp.blur = 1;
-  int all_missed = 0, largest_missed = 0, n = 0;
-  for (int k = 0; k < 20; ++k) {
-    const double t = 0.03 * k;
-    const RenderedEyeState s = rendered_eye_state(Eye::Left, t, p);
-    const RenderedEyeTruth truth = rendered_eye_truth(p, 0, s);
-    const PurkinjeImage& t1 = truth.purkinje[0][0];
-    const PurkinjeImage& t3 = truth.purkinje[0][2];
-    const PurkinjeImage& t4 = truth.purkinje[0][3];
-    // Frames with P4 saturated inside the search circle and P3 outside it: P3 is wider than P1, so
-    // at this brightness its saturated center can be larger than P1's, which no rule based on
-    // brightness tells apart (the profile halves the exposure so that only P1 saturates).
-    if (!t1.visible || !t4.visible) continue;
-    if (std::hypot(t4.x - truth.pupil_x, t4.y - truth.pupil_y) > 100) continue;
-    if (t3.visible && std::hypot(t3.x - truth.pupil_x, t3.y - truth.pupil_y) < 115) continue;
-    r.render(p, 0, s, static_cast<std::uint64_t>(k + 1));
-    const EyeImage image{r.frame.get(), Eye::Left, {}, {}};
-    const Point around{truth.pupil_x, truth.pupil_y};
-    auto missed = [&](bool largest) {
-      pp.largest = largest;
-      const dpi::Spot spot = dpi::find_p1(image, around, pp, w);
-      return !spot.good() || std::hypot(spot.x - t1.x, spot.y - t1.y) > 0.5;
-    };
-    all_missed += missed(false);
-    largest_missed += missed(true);
-    ++n;
-  }
-  INFO(n << " frames: missed with all " << all_missed << ", with largest " << largest_missed);
-  REQUIRE(n >= 5);
-  CHECK(largest_missed == 0);
-}
 
 TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4", "[rendered]") {
   Tracker t;
