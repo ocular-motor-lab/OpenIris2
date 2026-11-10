@@ -1,17 +1,20 @@
 # A copy of OpenIris 2 that runs on another computer without building it (docs/building.md,
-# "Packages"): the app, the libraries it uses (OpenCV, ONNX Runtime, ...), the learned models, and
-# the third-party licenses.
+# "Packages"): the app, its plugin modules (PLUGINS-SPEC 17), the libraries they use (the core,
+# OpenCV, ONNX Runtime, ...), the learned models, and the third-party licenses.
 #   cmake --install build --component OpenIris2 --prefix DIR    the copy, in DIR
 #   cmake --build build --target package                        the same, zipped (in build)
 # (Only the OpenIris2 component: the downloaded dependencies have install rules of their own, for
 # their headers and static libraries, which don't belong in the package.)
 # Layout:
-#   macOS:   OpenIris2.app, with the libraries in Contents/Frameworks and the models and licenses in
-#            Contents/Resources (cmake/BundleMacApp.cmake)
-#   Windows: openiris2.exe with its DLLs next to it, models/, licenses/
-#   Linux:   bin/openiris2, lib/ (except the distribution's own libraries), share/openiris2/models
-# The app finds the models relative to itself (model_folders(), openiris/app_folders.hpp).
-# The command-line tools aren't included.
+#   macOS:   OpenIris2.app, with the plugins in Contents/PlugIns, the libraries in
+#            Contents/Frameworks, and the models and licenses in Contents/Resources
+#            (cmake/BundleMacApp.cmake)
+#   Windows: openiris2.exe with its DLLs next to it (the plugins' too), plugins/, models/, licenses/
+#   Linux:   bin/openiris2, lib/ (except the distribution's own libraries), lib/openiris2/plugins,
+#            share/openiris2/models
+# The app finds its plugins and models relative to itself (plugin_folders(), model_folders(),
+# openiris/app_folders.hpp), and then the user's plugins folder, where plugins can be added to an
+# installed copy. The command-line tools aren't included.
 if(NOT TARGET openiris2)
   return()  # the app isn't built (OPENIRIS_BUILD_APP=OFF)
 endif()
@@ -20,19 +23,30 @@ endif()
 # allows copying it only for backups, and passing its libraries on only to an equipment
 # manufacturer, in its own product: .dll and .so files, for FLIR cameras only, with FLIR's notices,
 # and forbidding anyone further to pass them on. So packages leave it out, and each computer with
-# FLIR cameras installs the SDK. On macOS the app still runs without it (it's linked weakly); on
-# Windows and Linux it doesn't start without it, unless built with OPENIRIS_WITH_SPINNAKER=OFF.
+# FLIR cameras installs the SDK. The spinnaker plugin is in the package all the same: without the
+# SDK it doesn't load, and the log and About OpenIris 2 say why.
 option(OPENIRIS_BUNDLE_SPINNAKER
   "Copy the Spinnaker SDK's libraries into packages (only if its license agreement allows it for you)" OFF)
 set(_oi_spinnaker "")
-if(OPENIRIS_WITH_SPINNAKER AND SPINNAKER_INCLUDE_DIR AND SPINNAKER_LIBRARY)
+if(OPENIRIS_PLUGIN_SPINNAKER AND SPINNAKER_INCLUDE_DIR AND SPINNAKER_LIBRARY)
   set(_oi_spinnaker "${SPINNAKER_LIBRARY}")
 endif()
 
-# Folders holding the DLLs/shared libraries of the imported libraries the app links (Windows and
-# Linux: where the dependency scan looks).
-set(_oi_lib_dirs "")
-foreach(_t IN LISTS OpenCV_LIBS ITEMS onnxruntime::onnxruntime)
+# The plugin modules (none when they're built into the core, OPENIRIS_BUILTIN_PLUGINS).
+get_property(_oi_plugin_names GLOBAL PROPERTY OI_PLUGIN_NAMES)
+set(_oi_modules "")
+foreach(_n IN LISTS _oi_plugin_names)
+  if(TARGET openiris-${_n})
+    list(APPEND _oi_modules openiris-${_n})
+  endif()
+endforeach()
+# The core, when it's a shared library (not with OPENIRIS_BUILTIN_PLUGINS).
+get_target_property(_oi_core_type openiris_core TYPE)
+
+# Folders holding the DLLs/shared libraries of the imported libraries the app and the plugins link
+# (Windows and Linux: where the dependency scan looks), and the core's.
+set(_oi_lib_dirs "$<TARGET_FILE_DIR:openiris_core>")
+foreach(_t IN LISTS OpenCV_LIBS ITEMS opencv_dnn opencv_calib3d onnxruntime::onnxruntime)
   if(TARGET ${_t})
     foreach(_p IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION_RELWITHDEBINFO IMPORTED_LOCATION_NOCONFIG IMPORTED_LOCATION)
       get_target_property(_loc ${_t} ${_p})
@@ -51,6 +65,11 @@ if(APPLE)
   set(_oi_licenses_dest OpenIris2.app/Contents/Resources/licenses)
   set_target_properties(openiris2 PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
   install(TARGETS openiris2 BUNDLE DESTINATION . COMPONENT OpenIris2)
+  if(_oi_modules)
+    set_target_properties(${_oi_modules} PROPERTIES INSTALL_RPATH "@loader_path/../Frameworks")
+    install(TARGETS ${_oi_modules} LIBRARY DESTINATION OpenIris2.app/Contents/PlugIns COMPONENT OpenIris2)
+  endif()
+  # The core and every other library: copied into Contents/Frameworks by BundleMacApp.cmake (below).
 elseif(WIN32)
   set(_oi_models_dest models)
   set(_oi_licenses_dest licenses)
@@ -64,6 +83,17 @@ elseif(WIN32)
     list(APPEND _oi_lib_dirs "${_d}")
   endif()
   install(TARGETS openiris2 RUNTIME_DEPENDENCY_SET openiris_runtime RUNTIME DESTINATION . COMPONENT OpenIris2)
+  if(_oi_core_type STREQUAL "SHARED_LIBRARY")
+    # The DLL next to the program; its import library (.lib) is for building plugins, not running.
+    install(TARGETS openiris_core RUNTIME_DEPENDENCY_SET openiris_runtime
+      RUNTIME DESTINATION . COMPONENT OpenIris2
+      ARCHIVE DESTINATION lib COMPONENT OpenIris2_development)
+  endif()
+  if(_oi_modules)
+    # The plugins' own DLLs (ONNX Runtime, OpenCV's dnn) go next to the program, which the loader
+    # searches too (plugin_loader.cpp).
+    install(TARGETS ${_oi_modules} RUNTIME_DEPENDENCY_SET openiris_runtime LIBRARY DESTINATION plugins COMPONENT OpenIris2)
+  endif()
   install(RUNTIME_DEPENDENCY_SET openiris_runtime DESTINATION . COMPONENT OpenIris2
     PRE_EXCLUDE_REGEXES ${_oi_exclude}
     POST_EXCLUDE_REGEXES ".*[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\].*"
@@ -96,6 +126,19 @@ else()
     list(APPEND _oi_lib_dirs "${_d}")
   endif()
   install(TARGETS openiris2 RUNTIME_DEPENDENCY_SET openiris_runtime RUNTIME DESTINATION bin COMPONENT OpenIris2)
+  if(_oi_core_type STREQUAL "SHARED_LIBRARY")
+    set_target_properties(openiris_core PROPERTIES INSTALL_RPATH "$ORIGIN")
+    install(TARGETS openiris_core RUNTIME_DEPENDENCY_SET openiris_runtime LIBRARY DESTINATION lib COMPONENT OpenIris2)
+  endif()
+  if(_oi_modules)
+    # lib/openiris2/plugins -> lib.
+    set_target_properties(${_oi_modules} PROPERTIES INSTALL_RPATH "$ORIGIN/../..")
+    foreach(_m IN LISTS _oi_modules)
+      target_link_options(${_m} PRIVATE "LINKER:--disable-new-dtags")
+    endforeach()
+    install(TARGETS ${_oi_modules} RUNTIME_DEPENDENCY_SET openiris_runtime
+      LIBRARY DESTINATION lib/openiris2/plugins COMPONENT OpenIris2)
+  endif()
   # The distribution's own libraries (/usr/lib, from apt) aren't copied: the other computer
   # installs the same packages.
   install(RUNTIME_DEPENDENCY_SET openiris_runtime DESTINATION lib COMPONENT OpenIris2
@@ -142,9 +185,14 @@ if(APPLE)
   if(CMAKE_OSX_ARCHITECTURES)
     list(GET CMAKE_OSX_ARCHITECTURES 0 _oi_arch)
   endif()
+  set(_oi_module_files "")
+  foreach(_m IN LISTS _oi_modules)
+    list(APPEND _oi_module_files "$<TARGET_FILE:${_m}>")
+  endforeach()
   install(CODE "
     set(OI_APP \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/OpenIris2.app\")
     set(OI_BUILT_EXE \"$<TARGET_FILE:openiris2>\")
+    set(OI_BUILT_MODULES \"${_oi_module_files}\")
     set(OI_ARCH \"${_oi_arch}\")
     set(OI_BUNDLE_SPINNAKER ${OPENIRIS_BUNDLE_SPINNAKER})
     set(OI_SPINNAKER_LIBRARY \"${_oi_spinnaker}\")

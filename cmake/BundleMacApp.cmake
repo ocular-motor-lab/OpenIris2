@@ -1,24 +1,28 @@
 # Makes an installed OpenIris2.app self-contained; run by `cmake --install` (cmake/Package.cmake).
-#   - Copies every library the program loads, other than macOS's own, into Contents/Frameworks, and
-#     the libraries those load, and so on.
-#   - Points the program and the copies at each other through @rpath, which is only
-#     @executable_path/../Frameworks (and @loader_path for the libraries): nothing refers to this
-#     computer's folders any more.
+#   - Copies every library the program and its plugin modules (Contents/PlugIns) load, other than
+#     macOS's own, into Contents/Frameworks, and the libraries those load, and so on: the core
+#     (libopeniris_core), OpenCV, ONNX Runtime...
+#   - Points the program, the plugins and the copies at each other through @rpath, which is only
+#     @executable_path/../Frameworks for the program, @loader_path/../Frameworks for the plugins and
+#     @loader_path for the libraries: nothing refers to this computer's folders any more. A plugin
+#     added later to the user's plugins folder finds the core through the program's.
 #   - Sets the oldest macOS the app says it runs on to the newest that any of its parts needs.
 #   - Signs it all again, ad hoc: changing a library breaks its signature, and Apple silicon Macs
 #     don't run unsigned code.
-# The Spinnaker SDK's library stays where the SDK installs it (it's linked weakly, so the app runs
-# without it), unless OI_BUNDLE_SPINNAKER.
+# The Spinnaker SDK's library stays where the SDK installs it, unless OI_BUNDLE_SPINNAKER: on a Mac
+# without the SDK the spinnaker plugin then doesn't load, and the app says why.
 #
-# Inputs: OI_APP (the installed .app), OI_BUILT_EXE (the program in the build, whose search paths
-# find the libraries), OI_ARCH (arm64 or x86_64), OI_BUNDLE_SPINNAKER, OI_SPINNAKER_LIBRARY (empty
-# without the SDK), OI_DEPLOYMENT_TARGET (CMAKE_OSX_DEPLOYMENT_TARGET, may be empty).
+# Inputs: OI_APP (the installed .app), OI_BUILT_EXE and OI_BUILT_MODULES (the program and the plugin
+# modules in the build, whose search paths find the libraries), OI_ARCH (arm64 or x86_64),
+# OI_BUNDLE_SPINNAKER, OI_SPINNAKER_LIBRARY (empty without the SDK), OI_DEPLOYMENT_TARGET
+# (CMAKE_OSX_DEPLOYMENT_TARGET, may be empty).
 cmake_minimum_required(VERSION 3.24)
 
 get_filename_component(_exe_name "${OI_BUILT_EXE}" NAME)
 get_filename_component(_built_exe_dir "${OI_BUILT_EXE}" DIRECTORY)
 set(_exe "${OI_APP}/Contents/MacOS/${_exe_name}")
 set(_frameworks "${OI_APP}/Contents/Frameworks")
+set(_plugins "${OI_APP}/Contents/PlugIns")
 set(_spinnaker_real "")
 set(_spinnaker_dir "")
 if(OI_SPINNAKER_LIBRARY)
@@ -158,9 +162,36 @@ endfunction()
 if(NOT EXISTS "${_exe}")
   message(FATAL_ERROR "${_exe} isn't there: install the app first")
 endif()
+set(_modules "")
+foreach(built IN LISTS OI_BUILT_MODULES)
+  get_filename_component(name "${built}" NAME)
+  if(NOT EXISTS "${_plugins}/${name}")
+    message(FATAL_ERROR "${_plugins}/${name} isn't there: install the plugins first")
+  endif()
+  list(APPEND _modules "${_plugins}/${name}")
+endforeach()
+# A plugin left from an older install, and no longer built, would load with the new core.
+file(GLOB _installed_modules "${_plugins}/openiris-*")
+foreach(m IN LISTS _installed_modules)
+  if(NOT m IN_LIST _modules)
+    message(STATUS "Removing an old plugin: ${m}")
+    file(REMOVE "${m}")
+  endif()
+endforeach()
 
 # 1. Which libraries, and copy them (anew each time, so none is left over from an older install).
 oi_collect("${OI_BUILT_EXE}" "")
+# The plugins are loaded by the program: dyld searches its paths too.
+oi_read_macho("${OI_BUILT_EXE}" _e)
+set(_exe_rpaths "")
+foreach(rp IN LISTS _e_RPATHS)
+  string(REPLACE "@loader_path" "${_built_exe_dir}" rp "${rp}")
+  string(REPLACE "@executable_path" "${_built_exe_dir}" rp "${rp}")
+  list(APPEND _exe_rpaths "${rp}")
+endforeach()
+foreach(built IN LISTS OI_BUILT_MODULES)
+  oi_collect("${built}" "${_exe_rpaths}")
+endforeach()
 get_property(_bundled GLOBAL PROPERTY OI_BUNDLED)
 file(REMOVE_RECURSE "${_frameworks}")
 file(MAKE_DIRECTORY "${_frameworks}")
@@ -190,7 +221,7 @@ foreach(name IN LISTS _bundled)
 endforeach()
 
 # 2. Point everything at the copies, and forget this computer's folders.
-set(_binaries "${_exe}")
+set(_binaries "${_exe}" ${_modules})
 foreach(name IN LISTS _bundled)
   list(APPEND _binaries "${_frameworks}/${name}")
 endforeach()
@@ -199,14 +230,20 @@ set(_minos_from "")
 foreach(bin IN LISTS _binaries)
   oi_read_macho("${bin}" m)
   set(args "")
-  if(NOT bin STREQUAL _exe)
+  if(NOT bin STREQUAL _exe AND NOT bin IN_LIST _modules)
     get_filename_component(name "${bin}" NAME)
-    list(APPEND args -id "@rpath/${name}")
+    list(APPEND args -id "@rpath/${name}")  # a library's own name (a plugin module has none)
   endif()
+  set(uses_sdk FALSE)  # loads the Spinnaker SDK where it's installed
   foreach(ref IN LISTS m_LIBS)
     get_filename_component(name "${ref}" NAME)
     if(name IN_LIST _bundled AND NOT ref STREQUAL "@rpath/${name}")
       list(APPEND args -change "${ref}" "@rpath/${name}")
+    elseif(_spinnaker_real AND IS_ABSOLUTE "${ref}" AND EXISTS "${ref}")
+      file(REAL_PATH "${ref}" real)
+      if(real STREQUAL _spinnaker_real)
+        set(uses_sdk TRUE)
+      endif()
     endif()
   endforeach()
   foreach(rp IN LISTS m_RPATHS)
@@ -218,12 +255,14 @@ foreach(bin IN LISTS _binaries)
   # Added after the deletions, which make room for them.
   if(bin STREQUAL _exe)
     set(args -add_rpath "@executable_path/../Frameworks")
-    if(_spinnaker_dir AND NOT OI_BUNDLE_SPINNAKER)
-      # libSpinnaker finds its GenApi libraries through the program's search paths.
-      list(APPEND args -add_rpath "${_spinnaker_dir}")
-    endif()
+  elseif(bin IN_LIST _modules)
+    set(args -add_rpath "@loader_path/../Frameworks")
   else()
     set(args -add_rpath "@loader_path")
+  endif()
+  if(uses_sdk)
+    # libSpinnaker finds its GenApi libraries through the search paths of what loads it.
+    list(APPEND args -add_rpath "${_spinnaker_dir}")
   endif()
   oi_run(out ${_install_name_tool} ${args} "${bin}")
   if(m_MINOS VERSION_GREATER _minos)
@@ -255,7 +294,7 @@ if(OI_DEPLOYMENT_TARGET AND _minos VERSION_GREATER OI_DEPLOYMENT_TARGET)
                   "(docs/building.md, \"Packages\").")
 endif()
 
-# 4. Sign again: each library, then the app (which seals everything in it).
+# 4. Sign again: each library, each plugin, then the app (which seals everything in it).
 # codesign refuses files with Finder's extended attributes, and in a folder that iCloud Drive syncs
 # (Desktop & Documents) macOS keeps adding them to new files: clear them just before, and try again
 # if they came back in the meantime.
@@ -275,9 +314,13 @@ endfunction()
 foreach(name IN LISTS _bundled)
   oi_codesign(--force --sign - "${_frameworks}/${name}")
 endforeach()
+foreach(m IN LISTS _modules)
+  oi_codesign(--force --sign - "${m}")
+endforeach()
 oi_codesign(--force --sign - "${OI_APP}")
 # (Not --strict: that also refuses the attributes, which aren't part of the signature and aren't
 # zipped, but may be back already.)
 oi_codesign(--verify --deep "${OI_APP}")
 list(LENGTH _bundled _n)
-message(STATUS "OpenIris2.app: ${_n} libraries bundled, signed (ad hoc)")
+list(LENGTH _modules _p)
+message(STATUS "OpenIris2.app: ${_p} plugins, ${_n} libraries bundled, signed (ad hoc)")
