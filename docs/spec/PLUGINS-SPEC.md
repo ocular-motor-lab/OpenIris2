@@ -871,7 +871,12 @@ So:
 **The honest error** includes movement: when there are moving frames, a stretch of them is left out
 too and predicted from the rest, and that error is reported next to the left-out targets'.
 
-**Missing inputs.** A required input missing on a frame: no gaze on that frame. An **optional**
+**Conditioning.** Inputs are standardized (mean and scale) before the fit, so λ means the same
+whatever their units: P4 − P1 changes a few pixels per degree, an embedding's numbers are of order
+one, a pupil moves hundreds of pixels.
+
+**Missing inputs.** A required input missing on a frame: no gaze on that frame, with the input's
+status passed through (a DPI signal is good only when both P1 and P4 are). An **optional**
 input missing (P4 in a blink, a lost glint, no face): the calibration also fits a **fallback model
 without it** (a few small extra fits) and uses it on that frame; the sample records which inputs
 were used, and its quality says it came from the reduced model.
@@ -893,7 +898,7 @@ A model whose inputs' definitions or network changed isn't applied, as `gaze.rid
 |---|---|---|
 | `gaze.poly` | pupil; optional: the first glint | second order, λ chosen; 9 targets |
 | `gaze.ridge` (SaccadeJS) | the eye embedding (both eyes) | linear, λ = 3, no intercept, frames weighted by the network's rating; 13 targets |
-| DPI | P4 and P1; optional: the pupil | order and λ chosen; declared invariance over the rig's range |
+| DPI | `dpi/p4_p1` (P4 − P1, per eye: already unchanged by a shift of the eye image, so no invariance or head term is needed) | order and λ chosen (affine, as Ryan's gains and rotation, or second order; second order wins on the rendered eyes, 0.08–0.09° at the targets); 3 × 3 targets at ±8° (P4 hides behind the iris beyond about ±10°) |
 | pupil and glints, free head | pupil, P1 (and more glints); optional: head pose | order and λ chosen; with the fixate-and-move block |
 
 `gaze.gain` (a fixed gain and one look at the center) and `gaze.eye_model` (a physical model with
