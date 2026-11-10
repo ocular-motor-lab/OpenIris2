@@ -1,0 +1,312 @@
+#include "openiris/calibration_file.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <ctime>
+#include <fstream>
+#include <iomanip>
+#include <map>
+#include <sstream>
+#include <stdexcept>
+
+#include "openiris/frameset.hpp"
+#include "openiris/measures.hpp"
+#include "openiris/model_files.hpp"
+#include "openiris/outputs.hpp"
+#include "openiris/version.hpp"
+
+namespace oi {
+
+namespace fs = std::filesystem;
+using Json = nlohmann::json;
+
+namespace {
+
+constexpr const char* kFormat = "openiris2-calibration";
+
+std::string local_time(const char* format) {
+  const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+  std::tm tm{};
+#if defined(_WIN32)
+  localtime_s(&tm, &t);
+#else
+  localtime_r(&t, &tm);
+#endif
+  std::ostringstream s;
+  s << std::put_time(&tm, format);
+  return s.str();
+}
+
+Json number(double v) { return std::isnan(v) ? Json(nullptr) : Json(v); }
+
+/// "oi/pupil/center[0].center.x": the output, its instance (a view, an eye: 0 left, 1 right; 0
+/// for the frame set) and the field's path.
+std::string column_name(const FieldColumn& c) {
+  return c.output->id + "[" + std::to_string(c.instance) + "]." + c.path;
+}
+
+bool is_count(const FieldColumn& c) { return c.path.size() >= 5 && c.path.compare(c.path.size() - 5, 5, "count") == 0; }
+
+const OutputDef* output_def(const std::string& id) {
+  for (const OutputDef* d : generated_outputs()) {
+    if (d->id == id) return d;
+  }
+  return nullptr;
+}
+
+Eye eye_named(const std::string& name) {
+  if (name == "left") return Eye::Left;
+  if (name == "right") return Eye::Right;
+  throw std::runtime_error("unknown eye \"" + name + "\" in the file's views");
+}
+
+/// The frames table: one row per collected frame, the inputs' numbers by column.
+Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<const OutputDef*>& inputs) {
+  Json columns = {"frame", "time", "target", "h", "v", "tracked"};
+  Json rows = Json::array();
+  Json views = Json::array();
+  if (samples.empty()) return {{"views", views}, {"columns", columns}, {"rows", rows}};
+  const SampleLayout& layout = samples.front().sample->layout();
+  for (int v = 0; v < layout.view_count(); ++v) views.push_back(to_string(layout.view_eye(v)));
+  std::vector<const FieldColumn*> cols;
+  for (const FieldColumn& c : layout.field_table()) {
+    if (c.analysis || std::find(inputs.begin(), inputs.end(), c.output) == inputs.end()) continue;
+    cols.push_back(&c);
+    columns.push_back(column_name(c));
+  }
+  for (const auto& t : samples) {
+    const SampleBlock& s = *t.sample;
+    if (&s.layout() != &layout) continue;  // the layout changed mid-run (it can't while tracking)
+    Json tracked = Json::array();
+    for (int v = 0; v < layout.view_count(); ++v) tracked.push_back(s.info.views[static_cast<std::size_t>(v)].tracked);
+    Json row = {s.info.frame_number, number(s.info.times.arrival), t.target, t.at.h, t.at.v, tracked};
+    for (const FieldColumn* c : cols) {
+      if (c->length == 1) {
+        row.push_back(number(read_number(s, *c)));
+        continue;
+      }
+      Json values = Json::array();
+      int used = 0;
+      for (int i = 0; i < c->length; ++i) {
+        const double v = read_number(s, *c, i);
+        values.push_back(number(v));
+        if (!std::isnan(v)) used = i + 1;
+      }
+      values.erase(values.begin() + used, values.end());  // the unused end of an array
+      row.push_back(std::move(values));
+    }
+    rows.push_back(std::move(row));
+  }
+  return {{"views", views}, {"columns", columns}, {"rows", rows}};
+}
+
+/// The file as text: a key per line, and the frames table a row per line (readable, and a diff of
+/// two files shows what changed).
+std::string file_text(const Json& j) {
+  static const char* kOrder[] = {"format",       "version",  "plugin",   "procedure", "name",     "time",
+                                 "participant",  "ok",       "message",  "from",      "recording", "targets",
+                                 "settle",       "collect",  "settings", "models",    "models_before",
+                                 "build",        "model_files", "inputs", "statuses"};
+  std::string out = "{\n";
+  bool first = true;
+  auto key = [&](const std::string& k, const std::string& value) {
+    out += std::string(first ? "" : ",\n") + "  " + Json(k).dump() + ": " + value;
+    first = false;
+  };
+  for (const char* k : kOrder) {
+    if (j.contains(k)) key(k, j[k].dump());
+  }
+  for (const auto& [k, v] : j.items()) {
+    if (k == "frames" || std::find(std::begin(kOrder), std::end(kOrder), k) != std::end(kOrder)) continue;
+    key(k, v.dump());
+  }
+  if (j.contains("frames")) {
+    const Json& f = j["frames"];
+    std::string rows = "[";
+    for (std::size_t i = 0; i < f["rows"].size(); ++i) rows += std::string(i ? ",\n    " : "\n    ") + f["rows"][i].dump();
+    rows += f["rows"].empty() ? "]" : "\n  ]";
+    key("frames", "{\"views\": " + f["views"].dump() + ", \"columns\": " + f["columns"].dump() + ",\n  \"rows\": " + rows + "}");
+  }
+  return out + "\n}\n";
+}
+
+}  // namespace
+
+Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& result, const std::vector<TaggedSample>& samples,
+                           const std::vector<const OutputDef*>& inputs) {
+  // Only the inputs the profile provided: a "can use" input it didn't is no input of this fit.
+  std::vector<const OutputDef*> used;
+  for (const OutputDef* def : inputs) {
+    if (samples.empty()) {
+      used.push_back(def);
+      continue;
+    }
+    const auto* e = samples.front().sample->layout().entry(def->index);
+    if (e && e->producer >= 0) used.push_back(def);
+  }
+  Json targets = Json::array();
+  for (const auto& t : run.targets) targets.push_back({t.h, t.v});
+  Json models = Json::array(), before = Json::array(), files = Json::array(), ins = Json::array();
+  for (const auto& m : result.models) models.push_back(m.to_json());
+  for (const auto& m : run.models_before) before.push_back(m.to_json());
+  for (const auto& f : model_files()) {
+    files.push_back({{"plugin", f.plugin}, {"name", f.name}, {"version", f.version}, {"sha256", f.sha256}});
+  }
+  for (const OutputDef* d : used) ins.push_back({{"id", d->id}, {"hash", d->hash}});
+  Json statuses = Json::object();
+  for (int s = 0; s <= static_cast<int>(Status::NoFace); ++s) statuses[std::to_string(s)] = to_string(static_cast<Status>(s));
+  return {{"format", kFormat},
+          {"version", 1},
+          {"plugin", run.plugin},
+          {"procedure", run.procedure},
+          {"name", run.name},
+          {"time", local_time("%Y-%m-%dT%H:%M:%S")},
+          {"participant", run.participant},
+          {"ok", result.ok},
+          {"message", result.message},
+          {"from", run.from.empty() ? Json() : Json(run.from)},
+          {"recording", run.recording.empty() ? Json() : Json(run.recording)},
+          {"targets", targets},
+          {"settle", run.settle_seconds},
+          {"collect", run.collect_seconds},
+          {"settings", run.settings},
+          {"models", models},
+          {"models_before", before},
+          {"build", build_id()},
+          {"model_files", files},
+          {"inputs", ins},
+          {"statuses", statuses},
+          {"frames", frames_json(samples, used)}};
+}
+
+std::string calibration_file_name(const std::string& participant, const std::string& plugin, const std::string& procedure) {
+  std::string name = (participant.empty() ? "" : participant + "_") + local_time("%Y%m%d-%H%M%S") + "_" + plugin + "_" + procedure;
+  for (char& c : name) {
+    if (c == '/' || c == '\\' || c == ':' || c == ' ') c = '-';
+  }
+  return name + ".json";
+}
+
+fs::path write_calibration_file(const Json& content, const fs::path& folder, const std::string& name) {
+  fs::create_directories(folder);
+  fs::path path = folder / name;
+  for (int k = 2; fs::exists(path); ++k) {
+    path = folder / (fs::path(name).stem().string() + "_" + std::to_string(k) + ".json");
+  }
+  std::ofstream out(path, std::ios::binary);
+  if (!out) throw std::runtime_error("can't write " + path.string());
+  out << file_text(content);
+  if (!out) throw std::runtime_error("can't write " + path.string());
+  return path;
+}
+
+Json read_calibration_file(const fs::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) throw std::runtime_error("can't read " + path.string());
+  Json j;
+  try {
+    j = Json::parse(in);
+  } catch (const std::exception& e) {
+    throw std::runtime_error(path.filename().string() + " isn't JSON: " + e.what());
+  }
+  if (!j.is_object() || j.value("format", "") != kFormat) {
+    throw std::runtime_error(path.filename().string() + " isn't a calibration file");
+  }
+  return j;
+}
+
+Refit refit_calibration(const Json& file, const Json& overrides) {
+  Refit out;
+  const std::string name = file.value("plugin", "");
+  auto plugin = CalibrationRegistry::instance().create(name);
+  if (!plugin) throw std::runtime_error("the calibration plugin \"" + name + "\" isn't loaded");
+  // The plugin, alone, with the file's settings and the changes asked for.
+  Settings settings;
+  const std::string prefix = "calibration." + name + ".";
+  Declarations d(settings, prefix, name, 1);
+  plugin->declare(d);
+  PluginDeclaration declared = d.take();
+  settings.load_json(file.value("settings", Json::object()), ChangeOrigin::Code);
+  if (overrides.is_object()) {
+    for (const auto& [path, value] : overrides.items()) {
+      const std::string err = settings.set_json(path, value, ChangeOrigin::Code);
+      if (!err.empty()) throw std::runtime_error(err);
+    }
+  }
+  // Its inputs, from a stand-in that provides what the file has, in the same views.
+  PluginDeclaration standin;
+  standin.plugin = "calibration file";
+  for (const auto& in : file.value("inputs", Json::array())) {
+    const std::string id = in.value("id", "");
+    const OutputDef* def = output_def(id);
+    if (!def) throw std::runtime_error("this build has no output " + id);
+    if (in.value("hash", std::uint64_t{0}) != def->hash) {
+      throw std::runtime_error(id + " is defined differently in this build than when the file was written");
+    }
+    standin.provides.push_back({def, ""});
+    out.inputs.push_back(def);
+  }
+  const Json frames = file.value("frames", Json::object());
+  std::vector<Eye> eyes;
+  for (const auto& v : frames.value("views", Json::array())) eyes.push_back(eye_named(v.get<std::string>()));
+  if (eyes.empty()) eyes = {Eye::Left, Eye::Right};
+  SampleLayoutPtr layout;
+  try {
+    layout = SampleLayout::build({standin, declared}, eyes);
+  } catch (const LayoutError& e) {
+    std::string why;
+    for (const auto& p : e.problems()) why += (why.empty() ? "" : "; ") + p;
+    throw std::runtime_error("the file's inputs don't fit " + name + ": " + why);
+  }
+  std::map<std::string, const FieldColumn*> by_name;
+  for (const FieldColumn& c : layout->field_table()) by_name[column_name(c)] = &c;
+  const Json columns = frames.value("columns", Json::array());
+  std::vector<const FieldColumn*> cols(columns.size(), nullptr);
+  for (std::size_t k = 6; k < columns.size(); ++k) {
+    const auto it = by_name.find(columns[k].get<std::string>());
+    if (it != by_name.end()) cols[k] = it->second;
+  }
+  auto as_number = [](const Json& v) { return v.is_number() ? v.get<double>() : kNaN; };
+  for (const auto& row : frames.value("rows", Json::array())) {
+    auto block = SampleBlock::make(layout);
+    block->info.frame_number = row[0].get<std::uint64_t>();
+    block->info.times.arrival = as_number(row[1]);
+    for (std::size_t v = 0; v < row[5].size() && v < static_cast<std::size_t>(kMaxViews); ++v) block->info.views[v].tracked = row[5][v].get<bool>();
+    // Counts first: an array's or a list's values beyond its count aren't written.
+    for (int pass = 0; pass < 2; ++pass) {
+      for (std::size_t k = 6; k < cols.size() && k < row.size(); ++k) {
+        const FieldColumn* c = cols[k];
+        if (!c || is_count(*c) != (pass == 0)) continue;
+        if (row[k].is_array()) {
+          for (std::size_t i = 0; i < row[k].size(); ++i) write_number(*block, *c, static_cast<int>(i), as_number(row[k][i]));
+        } else {
+          write_number(*block, *c, 0, as_number(row[k]));
+        }
+      }
+    }
+    out.samples.push_back({row[2].get<int>(), Target{row[3].get<double>(), row[4].get<double>()},
+                           std::shared_ptr<const SampleBlock>(std::move(block))});
+  }
+  ModelStore models;
+  for (const auto& m : file.value("models_before", Json::array())) models.set(Model::from_json(m));
+  const std::string procedure = file.value("procedure", "");
+  out.result = plugin->fit(procedure, out.samples, models, *settings.snapshot());
+
+  CalibrationRunInfo& run = out.run;
+  run.plugin = name;
+  run.procedure = procedure;
+  run.name = file.value("name", "");
+  for (const auto& t : file.value("targets", Json::array())) run.targets.push_back({t[0].get<double>(), t[1].get<double>()});
+  run.settle_seconds = file.value("settle", 0.0);
+  run.collect_seconds = file.value("collect", 0.0);
+  const Json used = settings.to_json();  // kept: items() refers to it
+  for (const auto& [path, value] : used.items()) {
+    if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0) run.settings[path] = value;
+  }
+  for (const auto& m : file.value("models_before", Json::array())) run.models_before.push_back(Model::from_json(m));
+  run.participant = file.value("participant", "");
+  return out;
+}
+
+}  // namespace oi

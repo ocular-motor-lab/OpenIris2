@@ -15,8 +15,10 @@ namespace oi {
 using Json = nlohmann::json;
 
 Json Model::to_json() const {
-  return {{"id", id},         {"source", source}, {"by", by},           {"fitted_at", std::isnan(fitted_at) ? Json() : Json(fitted_at)},
-          {"time", wall_time}, {"values", values}, {"quality", quality}};
+  Json j = {{"id", id},         {"source", source}, {"by", by},           {"fitted_at", std::isnan(fitted_at) ? Json() : Json(fitted_at)},
+            {"time", wall_time}, {"values", values}, {"quality", quality}};
+  if (!file.empty()) j["file"] = file;
+  return j;
 }
 
 Model Model::from_json(const Json& j) {
@@ -29,6 +31,7 @@ Model Model::from_json(const Json& j) {
   m.wall_time = j.value("time", "");
   if (j.contains("values")) m.values = j["values"];
   if (j.contains("quality")) m.quality = j["quality"];
+  m.file = j.value("file", "");
   return m;
 }
 
@@ -127,249 +130,6 @@ double median(std::vector<double> v) {
 }
 
 const char* eye_key(int e) { return e == 0 ? "left" : "right"; }
-
-// ---- Gaze from the pupil: a second-order polynomial fitted on targets ----
-
-/// The terms of the polynomial at a normalized point.
-std::array<double, 6> terms(double x, double y) { return {1.0, x, y, x * y, x * x, y * y}; }
-
-/// Least squares: rows of terms → values. False if singular.
-bool solve6(const std::vector<std::array<double, 6>>& a, const std::vector<double>& b, std::array<double, 6>& out) {
-  double m[6][7] = {};
-  for (std::size_t r = 0; r < a.size(); ++r) {
-    for (int i = 0; i < 6; ++i) {
-      for (int j = 0; j < 6; ++j) m[i][j] += a[r][static_cast<std::size_t>(i)] * a[r][static_cast<std::size_t>(j)];
-      m[i][6] += a[r][static_cast<std::size_t>(i)] * b[r];
-    }
-  }
-  for (int c = 0; c < 6; ++c) {
-    int pivot = c;
-    for (int r = c + 1; r < 6; ++r) {
-      if (std::abs(m[r][c]) > std::abs(m[pivot][c])) pivot = r;
-    }
-    if (std::abs(m[pivot][c]) < 1e-12) return false;
-    for (int k = 0; k < 7; ++k) std::swap(m[c][k], m[pivot][k]);
-    for (int r = 0; r < 6; ++r) {
-      if (r == c) continue;
-      const double f = m[r][c] / m[c][c];
-      for (int k = c; k < 7; ++k) m[r][k] -= f * m[c][k];
-    }
-  }
-  for (int i = 0; i < 6; ++i) out[static_cast<std::size_t>(i)] = m[i][6] / m[i][i];
-  return true;
-}
-
-class GazePolyCalibration : public CalibrationPlugin {
- public:
-  [[nodiscard]] std::string name() const override { return "gaze.poly"; }
-
-  void declare(Declarations& d) override {
-    d.describe("Gaze (targets)",
-               "Where each eye looks, in degrees, after the subject looks at a grid of targets. The standard "
-               "calibration for a head-fixed setup.",
-               "Second-order polynomial (1, x, y, xy, x², y²) per eye and axis, from the median pupil center (or "
-               "pupil-glint vector) at each target to the target's angles; least squares on normalized inputs. "
-               "Applied every sample.");
-    Settings& s = d.settings();
-    grid_ = Param<int>{s.declare_int(d.prefix() + "grid", 3, 3, 7, "",
-                                     "Targets per row and column: 3 gives 9 targets, 5 gives 25.")};
-    amplitude_ = Param<double>{s.declare_double(d.prefix() + "amplitude", 10, 1, 40, "deg",
-                                                "How far the outer targets are from the center.")};
-    settle_ = Param<double>{s.declare_double(d.prefix() + "settle", 0.6, 0.05, 5, "s",
-                                             "After a target appears, time for the eye to get there before collecting.")};
-    collect_ = Param<double>{s.declare_double(d.prefix() + "collect", 0.8, 0.05, 10, "s", "Collected per target.")};
-    use_glints_ = Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
-                                             "Use the pupil-to-glint vector instead of the pupil center: tolerates small "
-                                             "movements of the camera relative to the head.")};
-    center_ = d.require<out::PupilCenter>("Per eye.");
-    glints_ = d.can_use<out::GlintsPoints>("With use_glints: the pupil-to-glint vector.");
-    d.reads_model("oi/model/gaze", "The fitted polynomial.");
-    gaze_ = d.provide<out::GazeAngles>("Horizontal and vertical angle per eye (Fick), deg.");
-    d.procedure({"grid",
-                 "Fit gaze model",
-                 "Targets on a grid (9 by default); the subject looks at each until it moves.",
-                 {{"oi/pupil/center", "At each target."},
-                  {"oi/glints/points", "With use_glints.", false},
-                  {"targets", "Where each target was."}},
-                 {{"oi/model/gaze", "The polynomial per eye, and its error at the targets."}}});
-  }
-
-  [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
-    ProcedureInfo p;
-    p.id = "grid";
-    const int n = s.get(grid_);
-    p.name = "Fit gaze model, " + std::to_string(n * n) + " targets";
-    p.description = "Look at each target until it moves.";
-    p.targets = grid_targets(n, s.get(amplitude_));
-    p.settle_seconds = s.get(settle_);
-    p.collect_seconds = s.get(collect_);
-    return {p};
-  }
-
-  /// What the polynomial reads for an eye: the pupil center, or the pupil-to-glint vector. False
-  /// if unusable.
-  bool input(const SampleBlock& s, int eye, bool glints, double& x, double& y) const {
-    const int view = s.layout().view_of(static_cast<Eye>(eye));
-    if (view < 0 || !s.info.views[static_cast<std::size_t>(view)].tracked) return false;
-    const auto c = s.get(center_, view);
-    if (!c.good()) return false;
-    x = c->center.x;
-    y = c->center.y;
-    if (glints) {
-      const auto g = s.get(glints_, view);
-      if (!g || g->glints.count < 1) return false;
-      x -= g->glints.items[0].position.x;
-      y -= g->glints.items[0].position.y;
-    }
-    return !std::isnan(x) && !std::isnan(y);
-  }
-  static bool tracked(const SampleBlock& s, int eye) {
-    const int view = s.layout().view_of(static_cast<Eye>(eye));
-    return view >= 0 && s.info.views[static_cast<std::size_t>(view)].tracked;
-  }
-
-  FitResult fit(const std::string&, const std::vector<TaggedSample>& samples, const ModelStore&,
-                const SettingsSnapshot& s) override {
-    FitResult result;
-    const bool glints = s.get(use_glints_);
-    Model m;
-    m.id = "oi/model/gaze";
-    m.source = "fitted";
-    m.by = "gaze.poly";
-    m.values = Json::object();
-    m.quality = {{"error_deg", Json::object()}, {"max_error_deg", Json::object()}};
-    std::string summary;
-    for (int e = 0; e < kEyeCount; ++e) {
-      // The median input at each target: robust to blinks and the eye arriving late.
-      std::map<int, std::pair<std::vector<double>, std::vector<double>>> per_target;
-      std::map<int, Target> where;
-      for (const auto& t : samples) {
-        double x = 0, y = 0;
-        if (!input(*t.sample, e, glints, x, y)) continue;
-        per_target[t.target].first.push_back(x);
-        per_target[t.target].second.push_back(y);
-        where[t.target] = t.at;
-      }
-      std::vector<double> xs, ys, hs, vs;
-      for (auto& [k, xy] : per_target) {
-        if (xy.first.size() < 3) continue;
-        xs.push_back(median(xy.first));
-        ys.push_back(median(xy.second));
-        hs.push_back(where[k].h);
-        vs.push_back(where[k].v);
-      }
-      if (xs.size() < 6) {
-        summary += std::string(summary.empty() ? "" : "; ") + eye_key(e) + ": too few targets seen (" +
-                   std::to_string(xs.size()) + " of at least 6)";
-        continue;
-      }
-      // Normalized inputs, for a well-conditioned fit.
-      double mx = 0, my = 0;
-      for (std::size_t i = 0; i < xs.size(); ++i) {
-        mx += xs[i];
-        my += ys[i];
-      }
-      mx /= static_cast<double>(xs.size());
-      my /= static_cast<double>(ys.size());
-      double scale = 0;
-      for (std::size_t i = 0; i < xs.size(); ++i) scale = std::max({scale, std::abs(xs[i] - mx), std::abs(ys[i] - my)});
-      if (scale <= 0) scale = 1;
-      std::vector<std::array<double, 6>> rows;
-      for (std::size_t i = 0; i < xs.size(); ++i) rows.push_back(terms((xs[i] - mx) / scale, (ys[i] - my) / scale));
-      std::array<double, 6> ch{}, cv{};
-      if (!solve6(rows, hs, ch) || !solve6(rows, vs, cv)) {
-        summary += std::string(summary.empty() ? "" : "; ") + eye_key(e) + ": the targets don't separate";
-        continue;
-      }
-      double sum2 = 0, worst = 0;
-      for (std::size_t i = 0; i < rows.size(); ++i) {
-        double h = 0, v = 0;
-        for (std::size_t k = 0; k < 6; ++k) {
-          h += ch[k] * rows[i][k];
-          v += cv[k] * rows[i][k];
-        }
-        const double d = std::hypot(h - hs[i], v - vs[i]);
-        sum2 += d * d;
-        worst = std::max(worst, d);
-      }
-      const double rms = std::sqrt(sum2 / static_cast<double>(rows.size()));
-      m.values[eye_key(e)] = {{"input", glints ? "pupil-glint" : "pupil"}, {"mx", mx}, {"my", my}, {"scale", scale},
-                              {"h", ch},       {"v", cv},                           {"targets", rows.size()}};
-      m.quality["error_deg"][eye_key(e)] = rms;
-      m.quality["max_error_deg"][eye_key(e)] = worst;
-      char buf[96];
-      std::snprintf(buf, sizeof buf, "%s %.2f°", eye_key(e), rms);
-      summary += std::string(summary.empty() ? "" : ", ") + buf;
-    }
-    if (m.values.empty()) {
-      result.message = summary;
-      return result;
-    }
-    result.ok = true;
-    result.message = "gaze error " + summary;
-    result.models.push_back(std::move(m));
-    return result;
-  }
-
-  void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot&) override {
-    const auto model = models.get("oi/model/gaze");
-    if (model.get() != decoded_.get()) decode(model);
-    for (int e = 0; e < kEyeCount; ++e) {
-      const Coeffs& c = coeffs_[static_cast<std::size_t>(e)];
-      if (!c.valid) continue;
-      double x = 0, y = 0;
-      if (!input(s, e, c.glints, x, y)) {
-        s.write(gaze_, e, tracked(s, e) ? Status::NoPupil : Status::NotMeasured);
-        continue;
-      }
-      const auto t = terms((x - c.mx) / c.scale, (y - c.my) / c.scale);
-      double h = 0, v = 0;
-      for (std::size_t k = 0; k < 6; ++k) {
-        h += c.h[k] * t[k];
-        v += c.v[k] * t[k];
-      }
-      s.set(gaze_, e, {.h = h, .v = v}, Status::Good);
-    }
-  }
-
- private:
-  struct Coeffs {
-    bool valid = false;
-    bool glints = false;
-    double mx = 0, my = 0, scale = 1;
-    std::array<double, 6> h{}, v{};
-  };
-
-  // Reads the model's coefficients once per model (not per sample).
-  void decode(const std::shared_ptr<const Model>& model) {
-    decoded_ = model;
-    for (int e = 0; e < kEyeCount; ++e) {
-      Coeffs c;
-      if (model && model->values.contains(eye_key(e))) {
-        const Json& v = model->values[eye_key(e)];
-        c.valid = true;
-        c.glints = v.value("input", "pupil") == "pupil-glint";
-        c.mx = v.value("mx", 0.0);
-        c.my = v.value("my", 0.0);
-        c.scale = v.value("scale", 1.0);
-        for (std::size_t k = 0; k < 6; ++k) {
-          c.h[k] = v["h"][k].get<double>();
-          c.v[k] = v["v"][k].get<double>();
-        }
-      }
-      coeffs_[static_cast<std::size_t>(e)] = c;
-    }
-  }
-
-  Param<int> grid_;
-  Param<double> amplitude_, settle_, collect_;
-  Param<bool> use_glints_;
-  In<out::PupilCenter> center_;
-  In<out::GlintsPoints> glints_;
-  Out<out::GazeAngles> gaze_;
-  std::shared_ptr<const Model> decoded_;
-  std::array<Coeffs, kEyeCount> coeffs_{};
-};
 
 // ---- Head reference: the head pose while looking straight ahead ----
 
@@ -606,13 +366,12 @@ void register_builtin_calibrations() {
   if (done) return;
   done = true;
   auto& r = CalibrationRegistry::instance();
-  r.add({"gaze.poly", "Gaze from the pupil, fitted on a grid of targets.",
-         [] { return std::make_unique<GazePolyCalibration>(); }});
   r.add({"gaze.gain", "Gaze from a fixed gain and one look at the center.",
          [] { return std::make_unique<GazeGainCalibration>(); }});
   r.add({"head.reference", "Head pose relative to looking straight ahead.",
          [] { return std::make_unique<HeadReferenceCalibration>(); }});
   register_eye_model_calibration();
+  register_regression_calibrations();
 }
 
 }  // namespace oi

@@ -6,7 +6,7 @@
 //     the target, and at the end hands them to the plugin's fit(), which writes models;
 //   - apply(), on every sample, on the live thread: measures plus the models in effect give
 //     calibrated data (gaze in degrees, the head relative to its reference).
-// Models are small, named and separate (oi/model/gaze, oi/model/head_reference), each with where
+// Models are small, named and separate (oi/model/gaze_pupil, oi/model/head_reference), each with where
 // it came from (default, fitted, loaded) and how good the fit was. Anything may read a model; it
 // always reads the last one fitted, so a model never makes a loop.
 //
@@ -38,13 +38,14 @@ struct Target {
 
 /// A model (PLUGINS-SPEC 8.2): parameters that change only when something fits them.
 struct Model {
-  std::string id;               ///< "oi/model/gaze"
+  std::string id;               ///< "oi/model/gaze_pupil"
   std::string source;           ///< "fitted", "loaded", "default", "typed"
-  std::string by;               ///< "gaze.poly: Fit gaze model, 9 targets"
+  std::string by;               ///< "gaze.pupil: Fit gaze, 9 targets"
   double fitted_at = kNaN;      ///< Host time (now() clock) when it was fitted.
   std::string wall_time;        ///< Local time of day, "10:42:03", for people.
   nlohmann::json values;        ///< The parameters (per eye when they differ).
   nlohmann::json quality;       ///< How good the fit was, e.g. {"error_deg": {"left": 0.4}}.
+  std::string file;             ///< The calibration file it was fitted in or loaded from (PLUGINS-SPEC 8.7).
   [[nodiscard]] nlohmann::json to_json() const;
   /// A model as to_json() wrote it (a recording's sidecar or events, SPEC 16.2).
   static Model from_json(const nlohmann::json& j);
@@ -133,11 +134,14 @@ class CalibrationRegistry {
 };
 
 /// Registers the built-in calibration plugins: "gaze.eye_model" (the default: gaze from a model of
-/// the eye), "gaze.poly" (gaze from the pupil, a polynomial fitted on targets), "gaze.gain" and
-/// "head.reference" (the head pose relative to a moment looking straight ahead).
+/// the eye), "gaze.pupil" and "gaze.embedding" (gaze by a regression fitted on targets),
+/// "gaze.gain" and "head.reference" (the head pose relative to a moment looking straight ahead).
 void register_builtin_calibrations();
 /// "gaze.eye_model": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
 void register_eye_model_calibration();
+/// "gaze.pupil" and "gaze.embedding": gaze by regression (PLUGINS-SPEC 8.6), in
+/// calibration_regression.cpp; their base is gaze_regression.hpp.
+void register_regression_calibrations();
 
 /// The targets of an n × n grid (n odd) spanning ±amplitude degrees, center first.
 std::vector<Target> grid_targets(int n, double amplitude);

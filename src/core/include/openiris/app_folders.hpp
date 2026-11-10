@@ -43,7 +43,8 @@ namespace oi {
 /// Where recordings, profiles and logs go unless set otherwise (SPEC 19.1): ~/OpenIris2
 /// (%USERPROFILE%\\OpenIris2 on Windows), a folder no cloud service syncs by default. A computer
 /// whose ~/Documents/OpenIris2 already holds sessions or profiles keeps using it (nothing is
-/// moved), unless ~/OpenIris2 exists too.
+/// moved), unless ~/OpenIris2 exists too. $OPENIRIS_DATA, when set, comes first (the tests use a
+/// temporary folder so).
 [[nodiscard]] std::filesystem::path default_data_folder();
 /// ~/OpenIris2 (%USERPROFILE%\\OpenIris2 on Windows): the data folder recommended, whatever
 /// default_data_folder() kept.

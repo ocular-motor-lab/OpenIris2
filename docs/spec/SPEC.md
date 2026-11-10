@@ -702,7 +702,8 @@ session01/
   session01_frames.tsv        timing per frame: hardware timestamp, arrival, drops
   session01_shapes.bin        pupil radial shapes (and optional lid profiles), when enabled
   session01_imu.tsv           auxiliary sensors at their own rate (one file per sensor)
-  session01_calibration.json  calibrations and their validation results
+  calibrations/               every calibration procedure run during the recording: a copy of its
+                              file, with the frames it used (PLUGINS-SPEC 8.7)
   session01_left.mkv          raw video, one file per camera
   session01_right.mkv
 ```
@@ -829,8 +830,8 @@ computer ([16.6](#166-local-only)).
   the recording's calibration made must come from that calibration. A calibration plugin of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
   calibration plugins (one that fitted models) made, can't run: tracking won't start, and the
-  problem names what would work ("gaze.poly makes oi/gaze/…, which this recording's calibration
-  made (oi/model/eye, by gaze.eye_model): use gaze.eye_model, or take gaze.poly out to reprocess
+  problem names what would work ("gaze.pupil makes oi/gaze/…, which this recording's calibration
+  made (oi/model/eye, by gaze.eye_model): use gaze.eye_model, or take gaze.pupil out to reprocess
   without it").
 - **Other stages may change** (another pupil stage): the calibration reads the same outputs, by ID,
   and runs. The new session's sidecar notes that the models were fitted on measures from other
@@ -1004,8 +1005,10 @@ didn't favor. Options discussed: BSD-3-Clause, MPL-2.0, LGPL-3.0. To be decided 
 Every run of the program (and of the long-running tools) writes a **log**: one text file per run,
 `<data folder>/logs/<program>_<date>_<time>.log`, the newest 30 kept.
 
-The **data folder** holds recordings, profiles and logs: `~/OpenIris2` (`%USERPROFILE%\OpenIris2` on
-Windows), where no cloud service syncs by default. Recordings are large, and a synced folder uploads
+The **data folder** holds recordings, profiles, logs and calibrations (`calibrations/`, every
+procedure run, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)): `~/OpenIris2`
+(`%USERPROFILE%\OpenIris2` on Windows), where no cloud service syncs by default; `$OPENIRIS_DATA`,
+when set, instead (the tests set it to a temporary folder). Recordings are large, and a synced folder uploads
 them and may remove them from the disk until opened (iCloud Drive syncs `~/Documents` on many Macs,
 OneDrive on many PCs). A computer whose `~/Documents/OpenIris2` (the default before 2026-11-10)
 already holds sessions or profiles keeps using it: nothing is moved. When the recordings folder is

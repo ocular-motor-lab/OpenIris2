@@ -15,6 +15,8 @@
 namespace oi {
 /// Registers the three DPI stages (plugin.cpp, once, when the plugin loads).
 void register_dpi_stages();
+/// Registers gaze.dpi, gaze from P4 − P1 (calibration_dpi.cpp).
+void register_dpi_calibration();
 }  // namespace oi
 
 namespace oi::dpi {

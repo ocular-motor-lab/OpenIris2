@@ -1,0 +1,653 @@
+// The gaze calibrations by regression (PLUGINS-SPEC 8.6): the shared base (gaze_regression.hpp),
+// and the core's two thin plugins, gaze.pupil (the pupil center; a glint when there is one) and
+// gaze.embedding (a webcam network's numbers, SaccadeJS's method). gaze.dpi is in plugins/dpi.
+#include "openiris/gaze_regression.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "openiris/log.hpp"
+#include "openiris/model_files.hpp"
+#include "openiris/outputs.hpp"
+
+namespace oi {
+
+using Json = nlohmann::json;
+
+namespace {
+
+constexpr double kDeg = 3.14159265358979323846 / 180.0;
+
+const char* group_key(int g) { return g == 0 ? "left" : g == 1 ? "right" : "both"; }
+
+/// Whether a plugin in the profile provides an output.
+bool provided(const SampleLayout& layout, const OutputDef* def) {
+  const auto* e = def ? layout.entry(def->index) : nullptr;
+  return e && e->producer >= 0;
+}
+
+}  // namespace
+
+// ---- The base ----
+
+GazeRegression::GazeRegression(GazeRegressionSetup setup) : setup_(std::move(setup)) {}
+
+int GazeRegression::tracked_view(const SampleBlock& s, int eye) {
+  const int view = s.layout().view_of(static_cast<Eye>(eye));
+  return view >= 0 && s.info.views[static_cast<std::size_t>(view)].tracked ? view : -1;
+}
+
+void GazeRegression::declare(Declarations& d) {
+  declare_inputs(d);
+  Settings& s = d.settings();
+  const std::string p = d.prefix();
+  if (setup_.order_setting) {
+    order_ = Param<std::string>{s.declare_choice(p + "order", "choose", {"choose", "linear", "second"},
+                                                 "The model: chosen by left-out targets, or fixed.")};
+  }
+  lambda_ = Param<double>{s.declare_double(p + "lambda", setup_.lambda, 0, 1e6, "",
+                                           "Ridge penalty (0: chosen by left-out targets).")};
+  targets_ = Param<std::string>{s.declare_choice(p + "targets", std::to_string(setup_.targets), {"9", "13", "25"},
+                                                 "How many targets: 3 x 3, 3 x 3 and 4 between, or 5 x 5.")};
+  amplitude_ = Param<double>{s.declare_double(p + "amplitude", setup_.amplitude, 1, 40, "deg",
+                                              "How far the outer targets are from the center.")};
+  settle_ = Param<double>{s.declare_double(p + "settle", setup_.settle, 0.05, 5, "s",
+                                           "After a target appears, before collecting.")};
+  collect_ = Param<double>{s.declare_double(p + "collect", setup_.collect, 0.05, 10, "s", "Collected per target.")};
+  if (setup_.invariance_mm > 0) {
+    invariance_ = Param<double>{s.declare_double(p + "invariance", setup_.invariance_mm, 0, 20, "mm",
+                                                 "A shift of the eye in the image by up to this much isn't gaze: camera "
+                                                 "or goggle slip, a head drifting in a chin rest (0: off). Used when a "
+                                                 "glint is there.")};
+    mm_per_px_ = Param<double>{s.declare_double(p + "mm_per_px", 0.05, 0.001, 1, "mm/px",
+                                                "The image's scale at the eye, for the invariance's range.")};
+  }
+  weighting_ = Param<std::string>{s.declare_choice(p + "weighting", "quality", {"quality", "uniform"},
+                                                   "Weight each frame by its inputs' quality, or count every frame the same.")};
+  distance_ = Param<double>{s.declare_double("calibration.display.distance", 600, 100, 5000, "mm",
+                                             "From the subject's eyes to the screen.")};
+  d.reads_model(setup_.model_id, "The fitted maps, their inputs, and the drift checks.");
+  if (setup_.binocular) {
+    both_angles_ = d.provide<out::GazeBinocularAngles>("Both eyes together, deg.");
+    both_screen_ = d.provide<out::GazeBinocularScreenPoint>("On the screen, mm from its center.");
+  } else {
+    angles_ = d.provide<out::GazeAngles>("Per eye, deg.");
+    screen_ = d.provide<out::GazeScreenPoint>("Per eye, on the screen, mm from its center.");
+  }
+  std::vector<DeclaredItem> reads;
+  for (const auto& in : setup_.inputs) reads.push_back({in.def->id, "At each target.", !in.optional});
+  reads.push_back({"targets", "Where each target was."});
+  d.procedure({"grid", "Fit gaze", "Targets on a grid; the subject looks at each until it moves.", reads,
+               {{setup_.model_id, "The maps, and their errors on left-out targets."}}});
+  d.procedure({"drift", "Drift check", "One target at the center: re-zeroes the map and records how far off it was.",
+               reads, {{setup_.model_id, "The new offset, and the check."}}});
+}
+
+std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s) const {
+  const int targets = std::stoi(s.get(targets_));
+  const double a = s.get(amplitude_);
+  ProcedureInfo grid;
+  grid.id = "grid";
+  grid.targets = grid_targets(targets == 25 ? 5 : 3, a);
+  if (targets == 13) {
+    for (double h : {-a / 2, a / 2}) {
+      for (double v : {a / 2, -a / 2}) grid.targets.push_back({h, v});
+    }
+  }
+  grid.name = "Fit gaze, " + std::to_string(grid.targets.size()) + " targets";
+  grid.description = "Look at each target until it moves.";
+  grid.settle_seconds = s.get(settle_);
+  grid.collect_seconds = s.get(collect_);
+  ProcedureInfo drift;
+  drift.id = "drift";
+  drift.name = "Drift check";
+  drift.description = "Look at the dot in the center.";
+  drift.targets = {Target{0, 0}};
+  drift.settle_seconds = s.get(settle_);
+  drift.collect_seconds = std::max(0.5, s.get(collect_));
+  return {grid, drift};
+}
+
+std::vector<int> GazeRegression::groups() const {
+  return setup_.binocular ? std::vector<int>{2} : std::vector<int>{0, 1};
+}
+
+RegressionOptions GazeRegression::options(const SettingsSnapshot& s) const {
+  RegressionOptions o = setup_.options;
+  if (setup_.order_setting) {
+    const std::string order = s.get(order_);
+    if (order == "choose") o.orders = {1, 2};
+    if (order == "linear") o.orders = {1};
+    if (order == "second") o.orders = {2};
+  }
+  if (s.get(lambda_) > 0) o.lambdas = {s.get(lambda_)};
+  return o;
+}
+
+/// The rows of one group for a set of inputs: one per frame with every input of the set good,
+/// frames far from their target's median dropped, and shifted copies for the invariance.
+std::vector<RegressionRow> GazeRegression::rows_for(const std::vector<TaggedSample>& samples, int group,
+                                                    const std::vector<int>& set, bool by_quality, double r_px,
+                                                    std::vector<int>& sizes) const {
+  std::vector<RegressionRow> rows;
+  std::vector<double> buf;
+  sizes.assign(set.size(), -1);
+  for (const auto& t : samples) {
+    RegressionRow r;
+    double q = 1;
+    bool ok = true;
+    for (std::size_t j = 0; j < set.size() && ok; ++j) {
+      buf.clear();
+      ok = read(*t.sample, group, set[j], buf, q);
+      if (!ok) break;
+      if (sizes[j] < 0) sizes[j] = static_cast<int>(buf.size());
+      if (static_cast<int>(buf.size()) != sizes[j]) ok = false;
+      r.x.insert(r.x.end(), buf.begin(), buf.end());
+    }
+    if (!ok) continue;
+    r.w = by_quality ? q : 1.0;
+    r.h = t.at.h;
+    r.v = t.at.v;
+    r.group = t.target;
+    rows.push_back(std::move(r));
+  }
+  if (rows.empty()) return rows;
+  // Robust: drop frames far from their target's median (a saccade, a blink), with few inputs.
+  const std::size_t n = rows.front().x.size();
+  if (n <= 8) {
+    std::map<int, std::vector<std::size_t>> by_group;
+    for (std::size_t i = 0; i < rows.size(); ++i) by_group[rows[i].group].push_back(i);
+    std::vector<bool> keep(rows.size(), true);
+    for (const auto& [g, idx] : by_group) {
+      if (idx.size() < 5) continue;
+      for (std::size_t c = 0; c < n; ++c) {
+        std::vector<double> col;
+        for (auto i : idx) col.push_back(rows[i].x[c]);
+        std::nth_element(col.begin(), col.begin() + static_cast<std::ptrdiff_t>(col.size() / 2), col.end());
+        const double med = col[col.size() / 2];
+        for (auto& v : col) v = std::abs(v - med);
+        std::nth_element(col.begin(), col.begin() + static_cast<std::ptrdiff_t>(col.size() / 2), col.end());
+        const double mad = std::max(col[col.size() / 2], 1e-9);
+        for (auto i : idx) {
+          if (std::abs(rows[i].x[c] - med) > 6 * 1.4826 * mad + 1e-6) keep[i] = false;
+        }
+      }
+    }
+    std::vector<RegressionRow> kept;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+      if (keep[i]) kept.push_back(std::move(rows[i]));
+    }
+    rows.swap(kept);
+  }
+  // The invariance: copies shifted by ±r px, with every position input of the eye moving together.
+  std::vector<std::size_t> xs;  // the x column of each position input (y follows)
+  std::size_t col = 0;
+  for (std::size_t j = 0; j < set.size(); ++j) {
+    if (setup_.inputs[static_cast<std::size_t>(set[j])].position && sizes[j] == 2) xs.push_back(col);
+    col += static_cast<std::size_t>(sizes[j]);
+  }
+  if (r_px > 0 && xs.size() >= 2) {
+    const std::size_t original = rows.size();
+    for (std::size_t i = 0; i < original; ++i) {
+      for (double dx : {-r_px, 0.0, r_px}) {
+        for (double dy : {-r_px, 0.0, r_px}) {
+          if (dx == 0 && dy == 0) continue;
+          RegressionRow c = rows[i];
+          for (auto x : xs) {
+            c.x[x] += dx;
+            c.x[x + 1] += dy;
+          }
+          rows.push_back(std::move(c));
+        }
+      }
+    }
+  }
+  return rows;
+}
+
+namespace {
+
+Json fit_to_json(const std::vector<int>& inputs, const std::vector<int>& sizes, const RegressionFit& f) {
+  return {{"inputs", inputs},
+          {"sizes", sizes},
+          {"order", f.order},
+          {"lambda", f.lambda},
+          {"intercept", f.intercept},
+          {"mean", f.mean},
+          {"scale", f.scale},
+          {"coef_h", f.coef_h},
+          {"coef_v", f.coef_v},
+          {"b_h", f.b_h},
+          {"b_v", f.b_v},
+          {"loo_deg", std::isnan(f.loo_error) ? Json() : Json(f.loo_error)},
+          {"rms_deg", f.rms_error},
+          {"frames", f.rows},
+          {"targets", f.groups}};
+}
+
+RegressionFit fit_from_json(const Json& j) {
+  RegressionFit f;
+  f.order = j.value("order", 1);
+  f.lambda = j.value("lambda", 0.0);
+  f.intercept = j.value("intercept", true);
+  f.mean = j.value("mean", std::vector<double>{});
+  f.scale = j.value("scale", std::vector<double>{});
+  f.coef_h = j.value("coef_h", std::vector<double>{});
+  f.coef_v = j.value("coef_v", std::vector<double>{});
+  f.b_h = j.value("b_h", 0.0);
+  f.b_v = j.value("b_v", 0.0);
+  f.loo_error = j.contains("loo_deg") && j["loo_deg"].is_number() ? j["loo_deg"].get<double>() : kNaN;
+  f.inputs = static_cast<int>(f.mean.size());
+  f.ok = !f.coef_h.empty() && f.coef_h.size() == f.coef_v.size() &&
+         static_cast<int>(f.coef_h.size()) == regression_features(f.inputs, f.order);
+  return f;
+}
+
+}  // namespace
+
+FitResult GazeRegression::fit(const std::string& procedure, const std::vector<TaggedSample>& samples,
+                              const ModelStore& models, const SettingsSnapshot& s) {
+  if (procedure == "drift") return drift_check(samples, models);
+  FitResult result;
+  if (samples.empty()) {
+    result.message = "nothing collected";
+    return result;
+  }
+  const SampleLayout& layout = samples.front().sample->layout();
+  // The inputs this profile provides; an optional one it doesn't is left out, not a fallback.
+  std::vector<int> all, required;
+  for (int k = 0; k < static_cast<int>(setup_.inputs.size()); ++k) {
+    const auto& in = setup_.inputs[static_cast<std::size_t>(k)];
+    if (in.optional && !provided(layout, in.def)) continue;
+    all.push_back(k);
+    if (!in.optional) required.push_back(k);
+  }
+  const double invariance_mm = setup_.invariance_mm > 0 ? s.get(invariance_) : 0.0;
+  const double r_px = invariance_mm > 0 ? invariance_mm / s.get(mm_per_px_) : 0.0;
+  int positions = 0;
+  for (int k : all) positions += setup_.inputs[static_cast<std::size_t>(k)].position ? 1 : 0;
+  const bool by_quality = s.get(weighting_) == "quality";
+  const RegressionOptions opts = options(s);
+
+  Model m;
+  m.id = setup_.model_id;
+  m.source = "fitted";
+  m.by = name();
+  m.values = {{"inputs", inputs_json(layout, all)},
+              {"invariance", {{"mm", invariance_mm}, {"px", r_px}, {"applied", r_px > 0 && positions >= 2}}},
+              {"groups", Json::object()},
+              {"drift", Json::array()}};
+  m.quality = Json::object();
+  std::string summary;
+  bool any = false;
+  for (const int g : groups()) {
+    // The fits: every input, then without each optional one, then without them all.
+    std::vector<std::vector<int>> sets{all};
+    int optionals = 0;
+    for (int k : all) {
+      if (!setup_.inputs[static_cast<std::size_t>(k)].optional) continue;
+      ++optionals;
+      std::vector<int> without;
+      for (int j : all) {
+        if (j != k) without.push_back(j);
+      }
+      sets.push_back(without);
+    }
+    if (optionals > 1) sets.push_back(required);
+    Json variants = Json::array();
+    std::string why;
+    for (const auto& set : sets) {
+      std::vector<int> sizes;
+      const auto rows = rows_for(samples, g, set, by_quality, r_px, sizes);
+      if (rows.empty()) {
+        why = "no frames with every input";
+        continue;
+      }
+      const RegressionFit f = fit_regression(rows, opts);
+      if (!f.ok) {
+        why = f.why;
+        continue;
+      }
+      variants.push_back(fit_to_json(set, sizes, f));
+    }
+    if (variants.empty() || variants[0]["inputs"].size() != all.size()) {
+      summary += std::string(summary.empty() ? "" : "; ") + group_key(g) + ": " + (why.empty() ? "not fitted" : why);
+      if (variants.empty()) continue;
+    }
+    any = true;
+    const Json& full = variants[0];
+    m.values["groups"][group_key(g)] = {{"variants", variants}, {"offset", {0.0, 0.0}}};
+    m.quality[std::string(group_key(g)) + "_left_out_deg"] = full["loo_deg"];
+    char buf[160];
+    const double loo = full["loo_deg"].is_number() ? full["loo_deg"].get<double>() : kNaN;
+    std::snprintf(buf, sizeof buf, "%s %.2f° on left-out targets (%s, λ %g)", group_key(g), loo,
+                  full["order"].get<int>() == 2 ? "second order" : "linear", full["lambda"].get<double>());
+    summary += std::string(summary.empty() ? "" : "; ") + buf;
+  }
+  result.ok = any;
+  result.message = summary;
+  if (any) result.models.push_back(std::move(m));
+  return result;
+}
+
+/// The inputs used, as the model records them: name, output, its definition's hash, and the model
+/// files (SHA-256) of the plugin that produced it (a network: a new one needs a new calibration).
+Json GazeRegression::inputs_json(const SampleLayout& layout, const std::vector<int>& used) const {
+  Json out = Json::array();
+  for (int k : used) {
+    const auto& in = setup_.inputs[static_cast<std::size_t>(k)];
+    Json j = {{"name", in.name}, {"output", in.def->id}, {"hash", in.def->hash}};
+    if (const auto* e = layout.entry(in.def->index); e && e->producer >= 0) {
+      const std::string producer = layout.producers()[static_cast<std::size_t>(e->producer)];
+      j["producer"] = producer;
+      Json files = Json::array();
+      for (const auto& f : model_files()) {
+        if (f.plugin == producer) files.push_back(f.sha256);
+      }
+      if (!files.empty()) j["model_files"] = files;
+    }
+    out.push_back(j);
+  }
+  return out;
+}
+
+void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
+  decoded_ = model;
+  valid_ = false;
+  for (auto& g : decoded_groups_) g = {};
+  if (!model) return;
+  const Json& v = model->values;
+  // The inputs must be the ones fitted on: unchanged definitions, the same networks.
+  for (const auto& r : v.value("inputs", Json::array())) {
+    const std::string input = r.value("name", "");
+    const auto it = std::find_if(setup_.inputs.begin(), setup_.inputs.end(), [&](const auto& in) { return in.name == input; });
+    if (it == setup_.inputs.end() || r.value("hash", std::uint64_t{0}) != it->def->hash) {
+      log_warning(name(), "the model's input \"" + input + "\" isn't what this build reads: not applied; calibrate again");
+      return;
+    }
+    if (r.contains("model_files") && r.contains("producer")) {
+      const std::string producer = r["producer"].get<std::string>();
+      for (const auto& sha_json : r["model_files"]) {
+        const std::string sha = sha_json.get<std::string>();
+        bool found = false;
+        for (const auto& f : model_files()) found = found || (f.plugin == producer && f.sha256 == sha);
+        if (!found) {
+          log_warning(name(), "the network behind " + it->def->id + " changed since the calibration: not applied; calibrate again");
+          return;
+        }
+      }
+    }
+  }
+  std::size_t max_values = 0;
+  for (const int g : groups()) {
+    const char* key = group_key(g);
+    if (!v.contains("groups") || !v["groups"].contains(key)) continue;
+    const Json& gj = v["groups"][key];
+    Decoded& d = decoded_groups_[static_cast<std::size_t>(g)];
+    for (const auto& vj : gj.value("variants", Json::array())) {
+      Variant var;
+      var.inputs = vj.value("inputs", std::vector<int>{});
+      var.sizes = vj.value("sizes", std::vector<int>{});
+      var.fit = fit_from_json(vj);
+      bool known = var.fit.ok && var.inputs.size() == var.sizes.size();
+      for (int k : var.inputs) known = known && k >= 0 && k < static_cast<int>(setup_.inputs.size());
+      if (known) d.variants.push_back(std::move(var));
+    }
+    const auto off = gj.value("offset", std::vector<double>{0, 0});
+    if (off.size() == 2) d.offset = {off[0], off[1]};
+    for (const auto& var : d.variants) max_values = std::max(max_values, static_cast<std::size_t>(var.fit.inputs));
+  }
+  // Buffers sized now, so apply() doesn't allocate.
+  values_.assign(setup_.inputs.size(), {});
+  for (auto& b : values_) b.reserve(max_values + 2);
+  x_.reserve(max_values + 2);
+  work_.assign(static_cast<std::size_t>(regression_features(static_cast<int>(max_values), 2)) + max_values + 2, 0.0);
+  for (const auto& d : decoded_groups_) valid_ = valid_ || !d.variants.empty();
+}
+
+void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) {
+  const auto model = models.get(setup_.model_id);
+  if (model.get() != decoded_.get()) decode(model);
+  if (!valid_) return;
+  const double distance = settings.get(distance_);
+  for (const int g : groups()) {
+    const Decoded& dg = decoded_groups_[static_cast<std::size_t>(g)];
+    if (dg.variants.empty()) continue;
+    // Which inputs are there, and their numbers (kept apart, so a fit can take its own).
+    unsigned present = 0;
+    double quality = 1;
+    for (std::size_t k = 0; k < setup_.inputs.size(); ++k) {
+      values_[k].clear();
+      if (read(s, g, static_cast<int>(k), values_[k], quality)) present |= 1u << k;
+    }
+    const Variant* use = nullptr;
+    for (const auto& v : dg.variants) {  // the first fit whose inputs are all there: the full one first
+      bool ok = true;
+      for (std::size_t j = 0; j < v.inputs.size(); ++j) {
+        const auto k = static_cast<std::size_t>(v.inputs[j]);
+        if (!(present & (1u << k)) || static_cast<int>(values_[k].size()) != v.sizes[j]) ok = false;
+      }
+      if (ok) {
+        use = &v;
+        break;
+      }
+    }
+    if (!use) {
+      write(s, g, Status::NotMeasured, kNaN, kNaN, kNaN, distance);
+      continue;
+    }
+    x_.clear();
+    for (int k : use->inputs) x_.insert(x_.end(), values_[static_cast<std::size_t>(k)].begin(), values_[static_cast<std::size_t>(k)].end());
+    double h = 0, v = 0;
+    use->fit.predict(x_.data(), h, v, work_);
+    h += dg.offset[0];
+    v += dg.offset[1];
+    // A fallback fit's quality: how much worse it predicted left-out targets than the full one.
+    double q = 1.0;
+    if (use != &dg.variants.front()) {
+      const double full = dg.variants.front().fit.loo_error, mine = use->fit.loo_error;
+      q = std::isnan(full) || std::isnan(mine) || mine <= 0 ? 0.5 : std::min(1.0, full / mine);
+    }
+    write(s, g, Status::Good, h, v, q, distance);
+  }
+}
+
+void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance) {
+  const double sx = distance * std::tan(h * kDeg), sy = distance * std::tan(v * kDeg);
+  if (g == 2) {
+    s.set(both_angles_, 0, {.h = h, .v = v}, status, quality);
+    auto& p = s.write(both_screen_, 0, status, quality);
+    p.point = {sx, sy};
+  } else {
+    s.set(angles_, g, {.h = h, .v = v}, status, quality);
+    auto& p = s.write(screen_, g, status, quality);
+    p.point = {sx, sy};
+    p.point_px = {kNaN, kNaN};
+  }
+}
+
+/// One target at the center: the offset that puts the map's mean on it, and how far off it was.
+FitResult GazeRegression::drift_check(const std::vector<TaggedSample>& samples, const ModelStore& models) {
+  FitResult result;
+  const auto current = models.get(setup_.model_id);
+  if (!current) {
+    result.message = "calibrate first: a drift check corrects an existing calibration";
+    return result;
+  }
+  if (current.get() != decoded_.get()) decode(current);
+  if (!valid_ || samples.empty()) {
+    result.message = "the calibration can't be applied to these inputs";
+    return result;
+  }
+  Model m = *current;
+  m.wall_time = wall_time_now();
+  std::string summary;
+  bool checked = false;
+  for (const int g : groups()) {
+    Decoded& dg = decoded_groups_[static_cast<std::size_t>(g)];
+    if (dg.variants.empty()) continue;
+    const Variant& full = dg.variants.front();
+    double sh = 0, sv = 0, target_h = 0, target_v = 0;
+    int n = 0;
+    std::vector<double> x, buf;
+    for (const auto& t : samples) {
+      x.clear();
+      double q = 1;
+      bool ok = true;
+      for (std::size_t j = 0; j < full.inputs.size() && ok; ++j) {
+        buf.clear();
+        ok = read(*t.sample, g, full.inputs[j], buf, q);
+        x.insert(x.end(), buf.begin(), buf.end());
+      }
+      if (!ok || static_cast<int>(x.size()) != full.fit.inputs) continue;
+      double h = 0, v = 0;
+      full.fit.predict(x.data(), h, v, work_);
+      sh += h;
+      sv += v;
+      target_h = t.at.h;
+      target_v = t.at.v;
+      ++n;
+    }
+    if (n < 3) {
+      summary += std::string(summary.empty() ? "" : "; ") + group_key(g) + ": too few frames";
+      continue;
+    }
+    const double mh = sh / n, mv = sv / n;
+    const double error = std::hypot(mh + dg.offset[0] - target_h, mv + dg.offset[1] - target_v);
+    dg.offset = {target_h - mh, target_v - mv};
+    m.values["groups"][group_key(g)]["offset"] = {dg.offset[0], dg.offset[1]};
+    m.values["drift"].push_back({{"time", m.wall_time}, {"group", group_key(g)}, {"error_deg", error},
+                                 {"offset_deg", {dg.offset[0], dg.offset[1]}}});
+    m.quality[std::string(group_key(g)) + "_drift_deg"] = error;
+    checked = true;
+    char text[96];
+    std::snprintf(text, sizeof text, "%s was %.2f° off", group_key(g), error);
+    summary += std::string(summary.empty() ? "" : "; ") + text;
+  }
+  result.ok = checked;
+  result.message = summary.empty() ? "nothing to check" : "drift check: " + summary + "; re-zeroed";
+  if (result.ok) {
+    m.source = "fitted";
+    m.by = name() + ": drift check";
+    result.models.push_back(std::move(m));
+  }
+  return result;
+}
+
+// ---- gaze.pupil: the pupil center, and a glint when there is one ----
+
+namespace {
+
+GazeRegressionSetup pupil_setup() {
+  GazeRegressionSetup s;
+  s.model_id = "oi/model/gaze_pupil";
+  s.inputs = {{"pupil", &out::PupilCenter::def(), false, true}, {"glint", &out::GlintsPoints::def(), true, true}};
+  s.invariance_mm = 3;  // a camera or goggle slip of up to 3 mm isn't gaze (with a glint)
+  return s;
+}
+
+class GazePupil : public GazeRegression {
+ public:
+  GazePupil() : GazeRegression(pupil_setup()) {}
+  [[nodiscard]] std::string name() const override { return "gaze.pupil"; }
+
+ protected:
+  void declare_inputs(Declarations& d) override {
+    d.describe("Gaze (pupil)",
+               "Where the subject looks, from the pupil (and a glint, when the profile finds glints: then a slip of "
+               "the camera isn't taken for gaze), after they look at targets. It picks its own model and reports its "
+               "error on targets left out of the fit.",
+               "PLUGINS-SPEC 8.6. Ridge regression per eye from the pupil center and the first glint (optional), "
+               "unpenalized intercept, standardized; linear and second order both fitted, the order and lambda kept "
+               "are those that best predict left-out targets. With a glint, shifted copies of every frame (invariance "
+               "mm) declare that a common shift of the eye image isn't gaze; a fallback fit without the glint is used "
+               "when it's lost (quality below 1).");
+    pupil_ = d.require<out::PupilCenter>("Per eye.");
+    glints_ = d.can_use<out::GlintsPoints>("The first glint, when there is one.");
+  }
+
+  bool read(const SampleBlock& s, int group, int k, std::vector<double>& x, double& quality) const override {
+    const int view = tracked_view(s, group);
+    if (view < 0) return false;
+    if (k == 0) {
+      const auto c = s.get(pupil_, view);
+      if (!good(c, quality)) return false;
+      x.push_back(c->center.x);
+      x.push_back(c->center.y);
+      return true;
+    }
+    const auto g = s.get(glints_, view);
+    if (!g || !good(g, quality) || g->glints.count < 1) return false;
+    x.push_back(g->glints.items[0].position.x);
+    x.push_back(g->glints.items[0].position.y);
+    return true;
+  }
+
+ private:
+  In<out::PupilCenter> pupil_;
+  In<out::GlintsPoints> glints_;
+};
+
+// ---- gaze.embedding: a webcam network's numbers for both eyes (SaccadeJS's method) ----
+
+GazeRegressionSetup embedding_setup() {
+  GazeRegressionSetup s;
+  s.model_id = "oi/model/gaze_embedding";
+  s.inputs = {{"embedding", &out::EyesEmbedding::def(), false, false}};
+  s.binocular = true;
+  // SaccadeJS's published fit: linear, λ 3, no intercept, raw numbers, weights + 1e-7.
+  s.options.orders = {1};
+  s.options.intercept = false;
+  s.options.standardize = false;
+  s.options.weight_eps = 1e-7;
+  s.order_setting = false;
+  s.lambda = 3;
+  s.targets = 13;
+  s.settle = 1.0;
+  s.collect = 0.5;
+  return s;
+}
+
+class GazeEmbedding : public GazeRegression {
+ public:
+  GazeEmbedding() : GazeRegression(embedding_setup()) {}
+  [[nodiscard]] std::string name() const override { return "gaze.embedding"; }
+
+ protected:
+  void declare_inputs(Declarations& d) override {
+    d.describe("Gaze on the screen (webcam network)",
+               "Where the subject looks on the screen, from a webcam network's numbers for both eyes (SaccadeJS), "
+               "after they look at targets. No model of the eye: valid for this screen and head position.",
+               "PLUGINS-SPEC 8.6, 16.4. SaccadeJS's ridge regression from oi/eyes/embedding: linear, lambda 3, no "
+               "intercept, every frame weighted by the network's rating; 13 targets. Its error on targets left out "
+               "is the number to report. Not applied when the network's model file changed.");
+    embedding_ = d.require<out::EyesEmbedding>("Both eyes, one vector per frame.");
+  }
+
+  bool read(const SampleBlock& s, int, int, std::vector<double>& x, double& quality) const override {
+    const auto e = s.get(embedding_, 0);
+    if (!good(e, quality) || e->values.count < 1) return false;
+    for (int i = 0; i < e->values.count; ++i) x.push_back(e->values.values[static_cast<std::size_t>(i)]);
+    return true;
+  }
+
+ private:
+  In<out::EyesEmbedding> embedding_;
+};
+
+}  // namespace
+
+void register_regression_calibrations() {
+  auto& r = CalibrationRegistry::instance();
+  r.add({"gaze.pupil", "Gaze from the pupil (and a glint), by regression on targets.",
+         [] { return std::make_unique<GazePupil>(); }});
+  r.add({"gaze.embedding", "Gaze on the screen from a webcam network's numbers (SaccadeJS).",
+         [] { return std::make_unique<GazeEmbedding>(); }});
+}
+
+}  // namespace oi

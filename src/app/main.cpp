@@ -196,9 +196,10 @@ const Section kSections[] = {
     {"analysis.", "Analysis", "", true, Tab::Processing},
     {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
     {"calibration.gaze.eye_model.", "Gaze (eye model)", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
-    {"calibration.gaze.poly.", "Gaze (polynomial)", "The polynomial calibration's targets and timing.", true, Tab::Processing},
+    {"calibration.gaze.pupil.", "Gaze (pupil)", "The model, the targets and their timing, and the slip a glint makes up for.", true, Tab::Processing},
+    {"calibration.gaze.dpi.", "Gaze (DPI)", "The model, the targets and their timing.", true, Tab::Processing},
+    {"calibration.gaze.embedding.", "Gaze on the screen (webcam network)", "The penalty, the targets and their timing.", true, Tab::Processing},
     {"calibration.gaze.gain.", "Gaze (fixed gain)", "Pixels per degree, and the center look.", true, Tab::Processing},
-    {"calibration.gaze.ridge.", "Gaze on the screen (webcam)", "The targets, their timing, and the fit's penalty.", true, Tab::Processing},
     {"calibration.head.reference.", "Head reference", "", true, Tab::Processing},
     {"calibration.", "Calibration", "", true, Tab::Processing},
     {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
@@ -887,6 +888,16 @@ class App {
   }
 
   bool can(const std::string& command) { return client_->available(command); }
+
+  /// calibration.load, with what happened as a notice.
+  void load_calibration_file(const std::string& file) {
+    try {
+      const oi::Json r = client_->call("calibration.load", {{"file", file}});
+      notify(r.contains("warning") ? r.value("warning", "") : "Loaded " + fs::path(file).filename().string());
+    } catch (const std::exception& e) {
+      notify(e.what(), true);
+    }
+  }
   bool can_start() { return can("tracking.start") && !busy_; }
 
   // Callable from background tasks too.
@@ -1139,6 +1150,21 @@ class App {
     ImGui::EndPopup();
   }
 
+  /// `text` shortened at its end with "…" to fit `width` (whole UTF-8 characters).
+  static std::string fit_text(const std::string& text, float width) {
+    if (ImGui::CalcTextSize(text.c_str()).x <= width) return text;
+    std::string t = text;
+    while (!t.empty()) {
+      // One whole character off the end: its continuation bytes, then its first byte.
+      while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) t.pop_back();
+      if (!t.empty()) t.pop_back();
+      while (!t.empty() && t.back() == ' ') t.pop_back();
+      const std::string candidate = t + "…";
+      if (ImGui::CalcTextSize(candidate.c_str()).x <= width) return candidate;
+    }
+    return "…";
+  }
+
   void draw_top_bar(float h) {
     const float fh = ImGui::GetFrameHeight();
     const float big = 36.0f;
@@ -1170,17 +1196,24 @@ class App {
       case oi::State::Error: dot = col::kBad; label = "Error"; break;
     }
     ui::pill(label, dot, pulsing);
-    // While tracking, the profile and source are shown as plain text, not controls (UI-SPEC 3).
+    const float actions_w = 130 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
+    const float centered_x = (ImGui::GetWindowWidth() - actions_w) * 0.5f;
+    // While tracking, the profile and source are shown as plain text, not controls (UI-SPEC 3),
+    // shortened with "…" to the room left of the buttons (all of it when hovered).
+    float text_end = 0;
     if (!idle()) {
       ImGui::SameLine(0, 14);
       ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
       const std::string profile = current_profile();
       const std::string what = (profile.empty() ? std::string() : profile + "  ·  ") + source_line();
-      ImGui::TextColored(col::vec(col::kTextDim), "%s", what.c_str());
+      const float text_x = ImGui::GetCursorPosX();
+      const float room = std::max(40.0f, centered_x - 24 - text_x);
+      const std::string shown = fit_text(what, room);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", shown.c_str());
+      if (shown != what && ImGui::IsItemHovered()) ui::tooltip("%s", what.c_str());
+      text_end = text_x + ImGui::CalcTextSize(shown.c_str()).x;
     }
-
-    const float actions_w = 130 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
-    const float center_x = std::max(ImGui::GetCursorPosX() + 24, (ImGui::GetWindowWidth() - actions_w) * 0.5f);
+    const float center_x = std::max(text_end + 24, centered_x);
     ImGui::SameLine(center_x);
     ImGui::SetCursorPosY((h - big) * 0.5f);
     if (running() || state == oi::State::Stopping) {
@@ -2558,10 +2591,11 @@ class App {
           ImGui::TextColored(col::vec(col::kWarn), "Some targets are off the screen: they reach ±%.0f° × ±%.0f°, the screen shows ±%.1f° × ±%.1f°.",
                              reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
           // A grid's size is its amplitude setting: offer to fit it.
-          const char* amplitude = pname == "gaze.poly"                            ? "calibration.gaze.poly.amplitude"
-                                  : pname == "gaze.eye_model" && pid == "grid" ? "calibration.gaze.eye_model.amplitude"
-                                                                                  : nullptr;
-          if (amplitude) {
+          const bool regression = pname == "gaze.pupil" || pname == "gaze.dpi" || pname == "gaze.embedding";
+          const std::string amplitude = regression || (pname == "gaze.eye_model" && pid == "grid")
+                                            ? "calibration." + pname + ".amplitude"
+                                            : std::string();
+          if (!amplitude.empty()) {
             const double fit = std::floor(std::min(scr.half_h_deg, scr.half_v_deg) * 0.95);
             char lab[64];
             std::snprintf(lab, sizeof lab, "Fit to the screen (±%.0f°)", fit);
@@ -2602,6 +2636,11 @@ class App {
           ImGui::TextColored(col::vec(ok ? col::kGood : col::kWarn), "%s%s: %s", ok ? "Done" : "Not fitted",
                              result.contains("time") ? (" " + result.value("time", "")).c_str() : "",
                              result.value("message", "").c_str());
+          if (result.value("file", oi::Json()).is_string()) {
+            const std::string file = result["file"].get<std::string>();
+            ui::caption("Saved, with its frames: %s", fs::path(file).filename().string().c_str());
+            if (ImGui::IsItemHovered()) ui::tooltip("%s", file.c_str());
+          }
           ImGui::PopTextWrapPos();
         }
         ImGui::PopID();
@@ -2636,7 +2675,47 @@ class App {
       const std::string q = quality_text(m.value("quality", oi::Json::object()));
       ui::caption("%s %s · %s%s%s", m.value("source", "").c_str(), m.value("time", "").c_str(), m.value("by", "").c_str(),
                   q.empty() ? "" : " · ", q.c_str());
+      if (m.contains("file")) {
+        const std::string file = m.value("file", "");
+        ui::caption("From %s", fs::path(file).filename().string().c_str());
+        if (ImGui::IsItemHovered()) ui::tooltip("%s", file.c_str());
+      }
       ImGui::PopID();
+    }
+    // Every procedure run is saved with its frames (PLUGINS-SPEC 8.7): one can be put back.
+    ImGui::Spacing();
+    if (ui::icon_button("loadcal", Icon::None, "Load a calibration…", Tone::Neutral, can("calibration.load") && !active)) {
+      try {
+        calibration_files_ = client_->call("calibration.files", {{"limit", 12}}).value("files", oi::Json::array());
+      } catch (const std::exception&) {
+        calibration_files_ = oi::Json::array();
+      }
+      ImGui::OpenPopup("##load_calibration");
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("Every procedure run is saved, with the frames it used, in the data folder's calibrations folder. "
+                  "Puts a saved calibration's models back in effect.");
+    }
+    if (ImGui::BeginPopup("##load_calibration")) {
+      ui::caption("The newest:");
+      if (calibration_files_.empty()) ui::caption("None yet: run a procedure.");
+      for (const auto& f : calibration_files_) {
+        const std::string file = f.value("file", "");
+        if (ImGui::Selectable((f.value("name", "") + "##" + file).c_str())) {
+          load_calibration_file(file);
+          ImGui::CloseCurrentPopup();
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("%s\n%s", f.value("time", "").c_str(), file.c_str());
+      }
+      ImGui::Separator();
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 28);
+      ImGui::InputTextWithHint("##calfile", "or the path to a calibration file", calibration_path_, sizeof calibration_path_);
+      ImGui::SameLine();
+      if (ui::icon_button("load", Icon::None, "Load", Tone::Primary, calibration_path_[0] != 0)) {
+        load_calibration_file(calibration_path_);
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndPopup();
     }
     ui::end_card();
     ImGui::Spacing();
@@ -6284,6 +6363,8 @@ class App {
   std::vector<std::string> sample_videos_;  // the defaults for the first cameras, when found
   bool as_recorded_ = false;                // open a recording with its own steps and settings
   char recording_folder_[512] = {};
+  oi::Json calibration_files_ = oi::Json::array();  // the Load a calibration list, read when it opens
+  char calibration_path_[1024] = {};
   char session_[128] = {};
   char profile_name_[128] = "My profile";
   char settings_filter_[128] = {};

@@ -5,7 +5,6 @@
 //
 //   OI_PLUGIN(saccadejs, "1.0.0", "Webcam gaze with SaccadeJS's eye network") {
 //     FrameSetStageRegistry::instance().add({"eyes.saccadejs", …});
-//     CalibrationRegistry::instance().add({"gaze.ridge", …});
 //   }
 //
 // Built as a module (the default), that's the module's two exported C functions,

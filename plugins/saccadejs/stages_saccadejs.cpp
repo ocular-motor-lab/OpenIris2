@@ -2,8 +2,8 @@
 // frame-set stage. From the face mesh's landmarks it cuts a strip spanning both eyes, prepares it
 // exactly as the network was trained (models/saccadejs/README.md), and runs the network with ONNX
 // Runtime: 128 numbers describing how the eyes look (oi/eyes/embedding) and how usable the frame
-// is (the output's quality). The numbers mean nothing by themselves: gaze.ridge, fitted on this
-// subject, maps them to the screen (PLUGINS-SPEC 16).
+// is (the output's quality). The numbers mean nothing by themselves: gaze.embedding, fitted on
+// this subject, maps them to the screen (PLUGINS-SPEC 16).
 //
 // Part of the saccadejs plugin (plugins/saccadejs), built only with ONNX Runtime.
 #include "saccadejs.hpp"

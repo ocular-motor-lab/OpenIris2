@@ -146,6 +146,7 @@ fs::path home_folder() {
 fs::path recommended_data_folder() { return home_folder() / "OpenIris2"; }
 
 fs::path default_data_folder() {
+  if (const char* env = std::getenv("OPENIRIS_DATA"); env && *env) return fs::path(env);
   const fs::path current = recommended_data_folder();
   const fs::path before = home_folder() / "Documents" / "OpenIris2";  // the default until 2026-11-10
   std::error_code ec;

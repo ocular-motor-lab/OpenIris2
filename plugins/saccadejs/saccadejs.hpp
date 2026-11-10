@@ -1,7 +1,6 @@
 // The saccadejs plugin (PLUGINS-SPEC 16, 17): SaccadeJS's eye network as the frame-set stage
-// "eyes.saccadejs" (stages_saccadejs.cpp), the calibration "gaze.ridge" that maps its numbers to
-// the screen (calibration_ridge.cpp), and the pieces of both, exposed for tests. Built only with
-// ONNX Runtime.
+// "eyes.saccadejs" (stages_saccadejs.cpp), and its pieces, exposed for tests. The core's
+// gaze.embedding maps its numbers to the screen. Built only with ONNX Runtime.
 #pragma once
 
 #include <cstdint>
@@ -14,16 +13,8 @@ namespace oi {
 
 /// Registers "eyes.saccadejs".
 void register_saccadejs_stage();
-/// "gaze.ridge": gaze on the screen from a feature vector (SaccadeJS).
-void register_ridge_calibration();
 /// ONNX Runtime's version ("1.31.1").
 [[nodiscard]] std::string onnxruntime_version();
-
-/// gaze.ridge's solver, for tests: weighted ridge without intercept, (Xᵀ W X + λ I) k = Xᵀ W t, one
-/// row per embedding, weights used as sqrt(w + 1e-7) as SaccadeJS does. False if it can't solve.
-bool ridge_kernels(const std::vector<std::vector<float>>& embeddings, const std::vector<double>& weights,
-                   const std::vector<double>& x, const std::vector<double>& y, double lambda, std::vector<double>& kx,
-                   std::vector<double>& ky);
 
 /// The strip's box in an image of width x height, from face mesh landmarks in that image's
 /// pixels, exactly as SaccadeJS's cropBBox (left/top inclusive, right/bottom exclusive). False if

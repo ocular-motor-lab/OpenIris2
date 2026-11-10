@@ -1,0 +1,15 @@
+{
+  "id": "oi/model/gaze_dpi",
+  "name": "Gaze from P4 − P1 (model)",
+  "kind": "model",
+  "status": "draft",
+  "user": "What gaze.dpi learned: how P4 − P1 maps to where the subject looks, per eye.",
+  "developer": "From gaze.dpi, in the dpi plugin (PLUGINS-SPEC 8.6, DPI-SPEC 8). Values: the inputs used (name, output ID, its definition's hash, the producer and its model files' SHA-256); per eye (left, right): the fits (all inputs first), each with its order, lambda, intercept, standardization, coefficients and errors, and the offset drift checks set; the drift checks (time, error, offset). Quality: the left-out error per eye, deg (left_left_out_deg, right_left_out_deg), and the last drift check's (left_drift_deg, right_drift_deg). The format is the one every regression calibration shares (gaze_regression.hpp).",
+  "fields": [
+    {
+      "id": "groups",
+      "name": "Fits",
+      "type": "object"
+    }
+  ]
+}

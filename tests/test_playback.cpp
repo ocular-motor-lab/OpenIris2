@@ -304,11 +304,11 @@ TEST_CASE("a calibration plugin that can't use the recording's calibration doesn
   Tracker t;
   t.commands().invoke("playback.recording", {{"folder", folder}});
   REQUIRE(t.plugin_problems().empty());
-  // gaze.poly makes the gaze angles too, but can't use the recording's eye model.
-  t.set_calibration(Json::array({"gaze.poly"}));
+  // gaze.pupil makes the gaze angles too, but can't use the recording's eye model.
+  t.set_calibration(Json::array({"gaze.pupil"}));
   const auto problems = t.plugin_problems();
   REQUIRE(problems.size() == 1);
-  CHECK(problems[0].find("gaze.poly makes oi/gaze") != std::string::npos);
+  CHECK(problems[0].find("gaze.pupil makes oi/gaze") != std::string::npos);
   CHECK(problems[0].find("use gaze.eye_model") != std::string::npos);
   REQUIRE_THROWS(t.start(Pacing::AsFastAsPossible));
   // Without it (no calibrated gaze), it runs.
