@@ -5,11 +5,11 @@ for OpenIris ([github.com/ryan-ressmeyer/OpenIrisDPI](https://github.com/ryan-re
 Ressmeyer et al., *J. Neurosci. Methods* 2026, 110693), re-implemented from a reading of it with no
 code copied:
 
-| Stage | Slot | Gives |
-|---|---|---|
-| `glints.p1` | glints | P1, the corneal reflection (`dpi/p1`), also as the eye's glint labeled P1 |
-| `pupil.hull` | pupil | the pupil as the convex hull of its dark pixels: center, size, ellipse |
-| `dpi.p4` | extras | P4, the reflection from the back of the lens (`dpi/p4`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
+| Stage | Gives |
+|---|---|
+| `glints.p1` | P1, the corneal reflection (`dpi/p1`), also as the eye's glint labeled P1 |
+| `pupil.hull` | the pupil as the convex hull of its dark pixels: center, size, ellipse |
+| `dpi.p4` | P4, the reflection from the back of the lens (`dpi/p4`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
 
 And the calibration **`gaze.dpi`**: P4 − P1 to gaze angles, a regression fitted on targets (a thin
 plugin over the core's `GazeRegression`, [PLUGINS-SPEC 8.6](../../docs/spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)).
@@ -28,6 +28,6 @@ him, should be confirmed before OpenIris 2 is published.
 | `plugin.cpp` | the registration |
 | `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the three stages |
 | `calibration_dpi.cpp` | `gaze.dpi` |
-| `outputs/dpi/` | the definitions of `dpi/p1`, `dpi/p4`, `dpi/p4_p1` (compiled into the core) |
+| `outputs/dpi/` | the definitions of `dpi/p1`, `dpi/p4`, `dpi/p4_p1` (generated with the plugin, registered when it loads, PLUGINS-SPEC 18.10) |
 | `tests/test_dpi.cpp` | tests on synthetic DPI images with known positions |
 | `tests/test_dpi_rendered.cpp` | tests on the rendered eyes' DPI setup, against their exact truth (built with the rendered plugin) |

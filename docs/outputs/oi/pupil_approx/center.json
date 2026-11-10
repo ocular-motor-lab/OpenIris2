@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "A rough first estimate of where the pupil is, used by the stages that follow.",
-  "developer": "Coarse center from the first pupil pass (slot 1), image coordinates. Later stages use it to limit their search; it is not the measured pupil position (SPEC 11.1).",
+  "developer": "Coarse center from the first pupil pass (pupil.centroid.approx), image coordinates. Later stages use it to limit their search; it is not the measured pupil position.",
   "fields": [
     {
       "id": "center",

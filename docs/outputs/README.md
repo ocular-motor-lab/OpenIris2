@@ -10,10 +10,13 @@ recordings take their column descriptions from them. The outputs marked `draft` 
 with the calibration design.
 
 **Where they are:** the core's library (`oi/`) and what the core and the sources hand on (`frame/`,
-`image`, `samples`, `targets`, `views`) are here. A plugin's own outputs, in a library of its own
-that no other plugin shares, go in its folder, `plugins/<name>/outputs/<library>/…`; the build
-compiles them into the core with these, so recordings of them can be read without the plugin
-([PLUGINS-SPEC 17.1](../spec/PLUGINS-SPEC.md#171-what-stays-in-the-core)).
+`image`, `samples`, `targets`, `views`) are here, compiled into the core. A plugin's own outputs,
+in a library of its own that no other plugin shares, go in its folder,
+`plugins/<name>/outputs/<library>/…`: the build generates their C++ types with the plugin
+(`<name>/outputs.hpp`), and the module registers them when it loads. A module whose definition
+of an ID differs from one already registered is refused, and a module can't define `oi/` IDs.
+Recordings and calibration files carry the definitions they use, so they read without the plugin
+([PLUGINS-SPEC 18.10](../spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
 
 ## Core outputs (`oi/`)
 
@@ -55,8 +58,8 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 
 Not core: a library of its own ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs)), for
 DPI trackers ([DPI-SPEC](../spec/DPI-SPEC.md), after Ryan Ressmeyer's OpenIrisDPI). The definitions
-live with the `dpi` plugin, in `plugins/dpi/outputs/`; the build compiles them into the core with
-the others, generated into `oi::out::dpi`.
+live with the `dpi` plugin, in `plugins/dpi/outputs/`, generated with it into `oi::out::dpi`
+(`dpi/outputs.hpp`) and registered when its module loads.
 
 | ID | Name | Fields |
 |---|---|---|
@@ -165,7 +168,10 @@ In recordings, a field's columns are named from its output's ID (decided 2026-11
 (`left_`, `right_`) for per-view and per-eye outputs, the ID without `oi/`, then the field and its
 part; a field named like its facet or family is left out, list items are numbered from 1:
 `left_pupil_center_x`, `left_pupil_size_area`, `left_glints_points_2_position_x`,
-`head_orientation_euler_z`. See [file-formats.md](../file-formats.md#samples-_samplestsv).
+`head_orientation_euler_z`. When several steps produce an output, the first in the order they run
+keeps the plain names and the others' end in their step
+(`left_glints_points_1_position_x__glints_blob_2`). See
+[file-formats.md](../file-formats.md#samples-_samplestsv).
 **[open]** names with several views per eye: for now the second view of an eye is `left_2_…`.
 
 ## Not here yet

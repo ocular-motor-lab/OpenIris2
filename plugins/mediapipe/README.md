@@ -5,7 +5,7 @@ by OpenCV's DNN module ([models/mediapipe](../../models/mediapipe/README.md)).
 
 - **`face.mediapipe`** (frame-set stage): finds the face, its 468-point mesh and the head's pose,
   and gives each eye's region as four corners ([PLUGINS-SPEC 4.1](../../docs/spec/PLUGINS-SPEC.md#41-views)).
-- **`iris.mediapipe`** (eye stage, iris slot): the iris and the eyelids in each eye's region; the
+- **`iris.mediapipe`** (eye stage): the iris and the eyelids in each eye's region; the
   iris center can stand in for the pupil's.
 
 Used by the built-in Webcam profiles. Built only with OpenCV's `dnn` and `calib3d` modules (a

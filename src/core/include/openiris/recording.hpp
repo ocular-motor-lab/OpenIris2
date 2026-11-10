@@ -106,6 +106,7 @@ struct Column {
   std::string output;
   std::string field;  ///< The output's field it comes from: "center.x", "status"…
   int eye = -1;       ///< 0 left, 1 right; -1 for timing and frame-set outputs.
+  std::string step;   ///< The step that produced it (PLUGINS-SPEC 18); empty for timing columns.
 };
 
 /// The column name of an output's field (PLUGINS-SPEC 3.10, decided 2026-11-09): the eye (for
@@ -115,7 +116,8 @@ struct Column {
 /// left_glints_points_2_position_x, head_orientation_euler_z.
 std::string column_name(const OutputDef& output, int eye, const std::string& field_path, int view_rank = 0);
 /// A step's ID as part of a column name ("glints.blob-2" → "glints_blob_2"): when several steps
-/// produce an output, its columns end in "__<step>" (PLUGINS-SPEC 18.8).
+/// produce an output, the first in the order they run keeps the plain names (what traces, streams
+/// and scripts look for) and the others' columns end in "__<step>" (PLUGINS-SPEC 18.8).
 std::string column_safe(const std::string& step);
 
 /// A geometry field (radial, profile, polygon) of a recorded output instance: written to the

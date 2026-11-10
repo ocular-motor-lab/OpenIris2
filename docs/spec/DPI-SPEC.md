@@ -55,35 +55,37 @@ Outputs: the pupil ellipse, P1 and P4 (center, size, angle), and a quality of 50
 reflection found. The wiki warns that P4 is the brittle step: any pixel in the pupil brighter than
 P4 (a stray reflection, iris peeking in at the edge, P1's halo) is taken for P4.
 
-## 3. In OpenIris 2: three stages in three slots
+## 3. In OpenIris 2: three steps
 
-Ryan's plugin is one function. Here it becomes three stages, each in the slot where its kind of
-work belongs ([SPEC 11.1](SPEC.md#111-slots); "extras hold add-ons such as DPI"), and each
-replaceable on its own ([PLUGINS-SPEC 2](PLUGINS-SPEC.md#2-one-rule-inputs-and-outputs)). Together
-they are the `dpi` plugin ([plugins/dpi](../../plugins/dpi/README.md)), a module loaded at
-start-up like the others ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). It needs
-nothing beyond the core, where the pupil and glint thresholds it shares with the core's stages stay.
-The stages:
+Ryan's plugin is one function. Here it becomes three stages, each a step of the profile's eye
+pipeline ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)), connected to
+the others by what it reads, and each replaceable on its own
+([PLUGINS-SPEC 2](PLUGINS-SPEC.md#2-one-rule-inputs-and-outputs)). Together they are the `dpi`
+plugin ([plugins/dpi](../../plugins/dpi/README.md)), a module loaded at start-up like the others
+([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). It needs nothing beyond the core, where
+the pupil and glint thresholds it shares with the core's stages stay. The steps, in the order
+they run:
 
-| Slot | Stage | Ryan's step | Requires (can use) | Provides |
-|---|---|---|---|---|
-| 1 pupil (approx) | `pupil.centroid.approx` (existing) | 2. rough center | — | `oi/pupil_approx/center`, `oi/pupil_approx/size` |
-| 3 glints | **`glints.p1`** | 4. P1 | (`oi/pupil_approx/center`) | **`dpi/p1`**, `oi/glints/points` (P1, labeled) |
-| 4 pupil | **`pupil.hull`** | 3. pupil fit | (`oi/pupil_approx/center`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
-| 7 extras | **`dpi.p4`** | 5. P4 | `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_p1`** |
+| Step | Ryan's step | Requires (can use) | Provides |
+|---|---|---|---|
+| `pupil.centroid.approx` (the core's) | 2. rough center | — | `oi/pupil_approx/center`, `oi/pupil_approx/size` |
+| **`glints.p1`** | 4. P1 | (`oi/pupil_approx/center`) | **`dpi/p1`**, `oi/glints/points` (P1, labeled) |
+| **`pupil.hull`** | 3. pupil fit | (`oi/pupil_approx/center`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
+| **`dpi.p4`** | 5. P4 | `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_p1`** |
 
 - **The rough center** is the existing first-pass stage: the same idea (centroid of dark pixels on
   a coarse grid), and it shares the pupil threshold.
-- **P1 is a glint,** so it is found in the glints slot, before the refined pupil. It searches
-  around the rough pupil center instead of the fitted one; with a 200 px search circle the
-  difference doesn't matter. It also writes P1 as an ordinary glint (`oi/glints/points`, one item,
-  labeled `P1`), so everything that knows glints works with no change: the app draws it, and a
-  pupil-to-glint calibration can use it.
+- **P1 is a glint,** found before the refined pupil (neither reads the other, so the profile's
+  order decides). It searches around the rough pupil center instead of the fitted one; with a
+  200 px search circle the difference doesn't matter. It also writes P1 as an ordinary glint
+  (`oi/glints/points`, one item, labeled `P1`), so everything that knows glints works with no
+  change: the app draws it, and a pupil-to-glint calibration can use it.
 - **The pupil** is Ryan's convex-hull method, as its own pupil stage. It provides the core pupil
   facets, so everything after it (calibration, the Monitor, recordings) sees an ordinary pupil.
-- **P4 comes last,** in extras, because it needs both the pupil (where to look) and P1 (what to
-  ignore). It reads the pupil through its outputs, not through the hull stage, so it works after any
-  pupil stage: with an ellipse it uses the ellipse, otherwise a circle of the pupil's diameter.
+- **P4 comes last,** because it reads both the pupil (where to look) and P1 (what to ignore): its
+  connections put it after them. It reads the pupil through its outputs, not through the hull
+  stage, so it works with any pupil step it's connected to: with an ellipse it uses the ellipse,
+  otherwise a circle of the pupil's diameter.
 - **The DPI signal,** P4 − P1, is its own small output, so the Monitor can plot it and remote
   clients can take it by ID without computing it.
 
@@ -92,9 +94,11 @@ outputs ([PLUGINS-SPEC 3.2](PLUGINS-SPEC.md#32-images)).
 
 ## 4. The `dpi/` outputs
 
-Definitions in [plugins/dpi/outputs/dpi/](../../plugins/dpi/outputs/dpi/), compiled into the core
-with the others (so the core reads recordings of them without the plugin), generated into `oi::out::dpi::P1`, `P4` and
-`P4P1`. All per view, in image pixels.
+Definitions in [plugins/dpi/outputs/dpi/](../../plugins/dpi/outputs/dpi/), generated with the
+plugin (`dpi/outputs.hpp`: `oi::out::dpi::P1`, `P4` and `P4P1`) and registered when its module
+loads; recordings and calibration files carry them, so they read without the plugin
+([PLUGINS-SPEC 18.10](PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)). All per
+view, in image pixels.
 
 | ID | Fields | Status |
 |---|---|---|
@@ -125,11 +129,11 @@ every view's scale). **Subject** settings are per eye and shown in Adjust; the r
 | `pipeline.glints.p1.roi_radius` | P1RoiRadius | 40 px | subject | `glints.p1` |
 | `pipeline.glints.p1.min_diameter` | P1MinDiameter | 5 px | advanced | `glints.p1` |
 | `pipeline.glints.p1.rough` | (new) | largest | advanced | `glints.p1`: where P1's rough position is (7) |
-| `pipeline.extras.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4` |
-| `pipeline.extras.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
-| `pipeline.extras.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
-| `pipeline.extras.dpi.p4.edge_margin` | PupilMaskErodeRadius | 3 px | advanced | `dpi.p4` |
-| `pipeline.extras.dpi.p4.p1_exclusion` | (P1RoiRadius) | 40 px | advanced | `dpi.p4` |
+| `pipeline.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4` |
+| `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
+| `pipeline.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
+| `pipeline.dpi.p4.edge_margin` | PupilMaskErodeRadius | 3 px | advanced | `dpi.p4` |
+| `pipeline.dpi.p4.p1_exclusion` | (P1RoiRadius) | 40 px | advanced | `dpi.p4` |
 
 Shared paths are one setting: the pupil threshold the user tunes for the pupil is also P4's
 background level, as in Ryan's plugin. The five subject settings are the five sliders of Ryan's
@@ -201,7 +205,7 @@ Changed, on purpose:
 - **No pupil, no P4:** with no pupil found, P4 takes the pupil's status (`no_pupil`…). Ryan's
   searched the whole circle instead.
 - **No pupil, P1 anyway:** without a rough pupil center, P1 is searched in the whole eye region.
-- **P4 can have a maximum width** (`pipeline.extras.dpi.p4.max_diameter`, 0 by default: none, as
+- **P4 can have a maximum width** (`pipeline.dpi.p4.max_diameter`, 0 by default: none, as
   Ryan's). Ryan's P4 is the brightest pixel in the pupil, and his wiki warns that anything brighter
   is taken for P4. P3, the reflection from the front of the lens, is larger than P4: with a maximum
   width, a brightest spot wider than it is set aside and the next brightest tried (up to four

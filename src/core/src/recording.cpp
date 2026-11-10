@@ -404,9 +404,11 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     return d;
   };
 
-  // When several steps produce an output (PLUGINS-SPEC 18.6), each one's columns name it.
+  // When several steps produce an output (PLUGINS-SPEC 18.6): the first in the order they run
+  // keeps the plain names, the others' columns name their step.
   auto named = [&](const std::string& name, const OutputDef& def, int producer) {
-    if (layout.producers_of(&def) < 2 || producer < 0) return name;
+    const SampleLayout::Entry* first = layout.entry(def.index);
+    if (producer < 0 || !first || first->producer == producer) return name;
     return name + "__" + column_safe(layout.producers().at(static_cast<std::size_t>(producer)));
   };
   for (const FieldColumn& c : layout.field_table()) {
@@ -416,7 +418,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     Cell cell;
     cell.column = c;
     Column col{named(column_name(*c.output, c.eye, c.path, rank), *c.output, c.producer), c.units, describe(c),
-               c.output->id, c.path, c.eye};
+               c.output->id, c.path, c.eye, layout.producers().at(static_cast<std::size_t>(c.producer))};
     if (c.path == "held") continue;  // shown in the status
     if (c.path == "status") {
       cell.kind = Kind::Status;
@@ -734,6 +736,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
     if (!c.output.empty()) {
       columns.back()["output"] = c.output;
       columns.back()["field"] = c.field;
+      if (!c.step.empty()) columns.back()["step"] = c.step;  // which step made it (PLUGINS-SPEC 18.8)
     }
     if (c.eye >= 0) columns.back()["eye"] = to_string(static_cast<Eye>(c.eye));
   }

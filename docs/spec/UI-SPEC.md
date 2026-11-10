@@ -93,11 +93,11 @@ Windows, `~/.config/OpenIris2` on Linux). If it can't be loaded (deleted, a came
 notice says so and the default setup is used.
 
 **Settings** is one window whose tabs follow the data from camera to file (also opened from
-Adjust, and Tools → Profiles). It can be moved out of the main window. Each step's tab holds both
-the choice of plugin for that step and its settings; a plugin's section is titled with the plugin
-it belongs to (for example *Pupil · pupil.centroid*). Plugin choices change only while idle.
-Only the settings of what's in use appear: a plugin that isn't selected (another source, an empty
-pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
+Adjust, and Tools → Profiles). It can be moved out of the main window. Each step's card holds its
+plugin and its settings: its own, named after the step, and a shared one (the pupil threshold) in
+the card of the last step that uses it. Steps change only while idle. Only the settings of what's
+in use appear: a plugin that no step uses (another source, a pupil finder not chosen, an analysis
+plugin that's off) keeps its values but isn't shown.
 
 - **Profiles:** the built-in and user profiles with their descriptions; **Load**, **Save** (into the
   loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
@@ -107,11 +107,12 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
   diagram** on the left and, at the side, the card of the box selected. Clicking a box selects it
   (outlined in the accent color) and shows its card in the side column; the diagram never moves.
   Nothing selected: a short hint and **Add a step**.
-  - **The diagram:** each source and each plugin in use is a box (the source, whole-frame steps,
-    eye steps, calibrations, analysis), in columns by what each reads; a line runs from each output
-    to whatever reads it, matched by output ID, so nobody wires it by hand; an input nothing before
-    it produces is amber, and so is its box; outputs nothing uses are dim. Hovering a box lights
-    its lines. Everything drawn comes from declared contracts: the source's box shows what it
+  - **The diagram:** each source and each **step** is a box (the source, whole-frame steps, eye
+    steps, calibrations, analysis), in the order the engine runs them; a line runs from each output
+    to the steps connected to it ([PLUGINS-SPEC 18.3](PLUGINS-SPEC.md#183-connections)), so two
+    glint steps each feed only what reads them, and nobody draws a line by hand; an input nothing
+    before it produces is amber, and so is its box; outputs nothing uses are dim. Hovering a box
+    lights its lines. Everything drawn comes from declared contracts: the source's box shows what it
     produces from what each camera sees (`source.describe`: eye cameras give *Eye image*, a camera
     that sees the face gives *Whole frame (face)*, every camera *Timestamps*), never what the steps
     happen to read; names come from the output definitions. The only thing the core produces
@@ -153,13 +154,18 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
       after the file ("Recording demo", "Videos").
     - Dropped videos fill the paths in name order, one per camera; a dropped folder fills the
       recording's. A remote window greys both options: files play only on the engine's computer.
-  - **A step's card:** what the step does (*Find the pupil roughly*, *Measure the pupil*…), which
-    plugin does it ("Plugin", a choice only when another plugin can do the step, by its plain name; plugin IDs only on hover; a *Remove this
-    step* button), and that plugin's settings. Per-eye subject parameters are only named
-    there ("Per eye, in Adjust · Eyes"). A step whose input is missing says so. Below, **About
-    this step**, collapsed at first: open, a box that scrolls past a height, with the plugin's
-    kind (and *What's this?*, its page in Plugins help), what it reads and produces (an output
-    opens its definition) and how it works (2026-11-09).
+  - **A step's card** (2026-11-10): its name (the plugin's, followed by the step's ID when they
+    differ, as for a second copy: *(glints.blob-2)*) and what it does; **Plugin**, a menu when another plugin of the same
+    kind produces some of the same outputs: choosing one puts it in the step's place, and what read
+    those outputs keeps reading them (`pipeline.replace`; plugin IDs only on hover); **Inputs**,
+    each with the step it comes from, a menu when more than one step could feed it, and *None* for
+    an optional one (`pipeline.connect`); **Read by**, the steps that read its outputs; **Remove
+    this step** (`pipeline.remove`: what it fed connects to another step that produces it, if
+    any); then its settings. Per-eye subject parameters are only named there ("Per eye, in
+    Adjust · Eyes"). A step whose input is missing says so. Below, **About this step**, collapsed
+    at first: open, a box that scrolls past a height, with the plugin's kind (and *What's this?*,
+    its page in Plugins help), what it reads and produces (an output opens its definition) and how
+    it works (2026-11-09).
   - **Two lanes.** *Every frame* on top; *during calibration* below: the procedures plugins offer
     (a 9-point gaze calibration, reset head reference; later the eye model and the torsion
     reference), started and stopped in the Calibrate tab. A procedure reads tracking outputs and
@@ -176,9 +182,12 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     with Add a step.
   - **Add a step** (in the side column): *Sources* (the source in use, changed from its box;
     *Add a source* alongside it, such as a head sensor, comes when the core can keep several
-    sources in step), *Sinks* (fixed for now; *Add a sink* later), *Can be added* (name, step, what it does, Add) and *Needs something first*,
+    sources in step), *Sinks* (fixed for now; *Add a sink* later), then every plugin not in use:
+    *Can be added* (name, what it works on, what it does, Add) and *Needs something first*,
     greyed, with the reason ("Needs Eye regions, which no step before it produces. Add Face
-    (MediaPipe) first."). Another plugin for a step in use is chosen in its "Plugin".
+    (MediaPipe) first."). Adding puts the step where what it reads places it (`pipeline.add`) and
+    never replaces one: P1 can be added next to the blob finder. Another plugin in a step's place
+    is chosen in its "Plugin".
 - **System:** what a recording saves and where (also reachable from the Recording and Camera videos
   boxes in the pipeline), then the engine, profiles folder, remote control and interface.
 
@@ -268,7 +277,7 @@ pipeline stages ([8.2](#82-subject-parameters)), and a profile can add or hide s
 | Pupil softness | `pipeline.pupil.softness` | Focus, blur, how sharp the pupil edge looks |
 | Pupil size range | `pipeline.pupil.min_area`, `pipeline.pupil.max_radius` | Pupil size and camera distance |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
-| Iris diameter | `pipeline.iris.diameter` (with Iris size, typed in) | Camera distance: it gives the pixel size at the eye |
+| Iris diameter | `pipeline.iris.manual.diameter` (with Iris size, typed in) | Camera distance: it gives the pixel size at the eye |
 
 The eye region is set in the Cameras view. Future stages bring their own subject parameters: iris
 radius and torsion reference for torsion, Purkinje image thresholds for DPI, reference frame and
@@ -453,7 +462,7 @@ kind of drawing, and should share their primitives.
 A profile can change the declared set of subject parameters, and lists its Monitor panels:
 
 ```json
-"adjust": { "add": ["pipeline.pupil_approx.step"], "hide": ["pipeline.glints.threshold"] },
+"adjust": { "add": ["pipeline.pupil.centroid.approx.step"], "hide": ["pipeline.glints.threshold"] },
 "monitor": { "panels": ["horizontal", "vertical", "torsion"] }
 ```
 
@@ -545,6 +554,7 @@ What the current interface already does, kept as rules:
 | 2026-11-09 | Trace panels plot the output they name, not a fixed set of measures: the engine's trace history keeps the panels' columns, so any output can be traced, and a remote interface gets the same traces (ENGINE-SPEC 5.10). *+ Add panel* also offers every other measure being produced. |
 | 2026-11-09 | Calibration targets are shown on the tracking computer, on a remote interface's computer, or by a separate program ([12](#12-calibrate), ENGINE-SPEC 5.11). |
 | 2026-11-09 | Videos and recordings play **in place of the cameras**, not as a source of the profile: the source's card opens them (one video per camera; a recording with this profile's steps or its own, *As recorded*), and Setup and the card say what plays, with **Reprocess** and **Back to the cameras**. While reprocessing, the playback bar is a progress bar; on a file, Calibrate's procedures don't run; a remote window can't open or control files ([SPEC 16](SPEC.md#16-offline-processing)). |
+| 2026-11-10 | The Data pipeline shows **steps and connections** ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)): boxes are steps, in the order they run, and lines are the connections. A step's card has its **Plugin** (another of the same kind that produces some of the same outputs can take its place), its **Inputs** with the step each comes from (a menu when several could, *None* for an optional one), **Read by** and **Remove this step**. **Add a step** lists every plugin not in use: P1 couldn't be added while the blob finder held the glints slot. Slots and their titles are gone. |
 
 ## 11. Open questions
 

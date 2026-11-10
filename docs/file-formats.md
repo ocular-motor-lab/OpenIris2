@@ -7,7 +7,8 @@ rewritten with a summary when it stops.
 ```
 <name>_<date-time>/
   <name>_samples.tsv     one row per tracked frame set
-  <name>_samples.json    sidecar: software, columns, shapes, units, conventions, settings, source, summary
+  <name>_samples.json    sidecar: software, columns, shapes, outputs, units, conventions, settings,
+                         source, steps, summary
   <name>_events.tsv      events: messages, commands, settings edits
   <name>_frames.tsv      timing of every recorded frame, per camera
   <name>_shapes.bin      geometry: contours, outlines (optional, recording.shapes)
@@ -27,6 +28,12 @@ changes not yet committed) and `build`, all three in one string: `0.1.0+b427aaf`
 ([PLUGINS-SPEC 17.7](spec/PLUGINS-SPEC.md#177-when-a-plugin-is-missing)): each one's `name`,
 `version`, `file` and `built_with` (the core build it was built with), and `model_files` the
 learned models in use ([PLUGINS-SPEC 16.2](spec/PLUGINS-SPEC.md#162-model-files-are-data)).
+
+The sidecar's `pipeline`, `calibration` and `analysis` are the profile's steps, each with its
+connections ([PLUGINS-SPEC 18.8](spec/PLUGINS-SPEC.md#188-files-names-and-commands)). `outputs`
+holds the definition of every recorded output: `id`, `name`, `scope`, `hash`, `fields` and where
+each field is (`size`, `offset`…), so the files read without the plugin modules that made them
+([PLUGINS-SPEC 18.10](spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
 
 ## Samples: `_samples.tsv`
 
@@ -49,15 +56,23 @@ facet or family is left out, and list items are numbered from 1.
 | `oi/gaze/angles`, `h` | `left_gaze_angles_h` |
 | `oi/head/orientation`, `euler.z` | `head_orientation_euler_z` |
 
+**When several steps produce an output** (two glint finders,
+[PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)), the first
+step in the order they run keeps the plain names, so the traces, streams and scripts that look for
+them still find them. The others' columns end in `__` and their step's ID, every character but
+letters and digits made `_`: `left_glints_points_1_position_x` (glints.blob) and
+`left_glints_points_1_position_x__glints_blob_2`. The sidecar's `columns` say which step made
+each column (`step`).
+
 - Timing, always: `frame_number`, `source_position`, `hw_timestamp` (camera clock, s), `host_time`
   (host clock when the frames arrived, s), `latency` (arrival to published, s), `settings_version`.
 - For each output and eye: `…_status` (`good`, `no_pupil`, `blink`, `no_face`…; `held` when the
   value is repeated from an earlier frame; `not_tracked` when the eye's camera had no frame), then
   `…_quality` when the output's definition says what its quality means (the pupil center: the
   fraction of its edge seen), then its fields, in the units of its definition.
-- Lists (glints) have as many items as their size setting says (`pipeline.glints.max_count`),
-  `…_count` items in use, the others `NaN`. Labels (a glint's Purkinje image) are text, empty when
-  unknown.
+- Lists (glints) have as many items as their step's size setting says
+  (`pipeline.glints.blob.max_count`), `…_count` items in use, the others `NaN`. Labels (a glint's
+  Purkinje image) are text, empty when unknown.
 - Geometry (contours, outlines) goes to the shapes file, not to columns.
 - With a face stage, each eye's region as four corners: `left_view_x0`, `left_view_y0` … `left_view_x3`,
   `left_view_y3` (the top-left, top-right, bottom-right and bottom-left of the eye image).
@@ -275,7 +290,7 @@ It's one JSON object, a key per line, the frames a row per line:
 | `models` | the models fitted, as the sidecar writes models: `id`, `source`, `by`, `time`, `values`, `quality` |
 | `models_before` | the models in effect when it started (a drift check's base) |
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `plugin`, `name`, `version`, `sha256` |
-| `inputs` | the outputs the frames hold: `id` and `hash` (its definition's; a refit refuses a changed one) |
+| `inputs` | the outputs the frames hold: `id`, `hash` (its definition's; a refit refuses a changed one) and `definition` (the whole definition, so a refit works without the module that made it) |
 | `statuses` | the status codes' names: `{"0": "not_measured", "1": "good", …}` |
 | `frames` | `views` (each view's eye), `columns`, and `rows`: one per collected frame |
 

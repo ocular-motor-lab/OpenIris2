@@ -27,7 +27,7 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 15. [Open questions](#15-open-questions)
 16. [Learned models](#16-learned-models)
 17. [Loading plugins](#17-loading-plugins)
-18. [Steps and connections, not slots (draft)](#18-steps-and-connections-not-slots-draft)
+18. [Steps and connections, not slots](#18-steps-and-connections-not-slots)
 
 ---
 
@@ -141,15 +141,13 @@ measures, images and models, which other plugins can read, and events, which onl
 - **An ID means one fixed list of fields.** Changing the fields of a published output means giving
   it a new ID, so a consumer never gets fields it doesn't expect. Each definition also has a
   **hash** of its fields, recorded with every session and compared when plugins load, which
-  catches a definition changed without a new ID (as ROS 2 does). **As implemented:** the
-  definitions are compiled into the core, and the build refuses two of one ID; **proposed
-  (draft):** they load with their modules, and the hashes are compared then
-  ([18.10](#1810-output-definitions-load-with-their-module)).
+  catches a definition changed without a new ID (as ROS 2 does). **As implemented:** the core's
+  definitions register first, then each module's when it loads; the same ID with another hash
+  refuses the module, naming both ([18.10](#1810-output-definitions-load-with-their-module)).
 - **Any plugin can publish** a new output, and later plugins can require it. The core outputs
   ([3.6](#36-core-outputs)) follow the same rules.
-- Within one scope ([4](#4-views-and-scopes)), **only one plugin may provide a given output**; a
-  second provider fails when the profile loads. **Proposed (draft):** several may, each input
-  connected to one of them ([18](#18-steps-and-connections-not-slots-draft)).
+- **Several steps may provide the same output** (two glint finders, two pupil finders compared);
+  each input is connected to one of them ([18](#18-steps-and-connections-not-slots)).
 - Recordings name, in the sidecar, the plugin and version that produced each output.
 
 ### 3.5 Small outputs: facets
@@ -167,13 +165,13 @@ the pupil, with its own ID.
   is a point, forever. Something new is a new facet (`oi/pupil/center_3d`), and nothing else
   changes.
 - **Different stages may provide different facets of the same thing,** on the same frame (center
-  from a centroid stage, contour from an ML segmenter). Each facet still has exactly one producer
-  per scope, and the recording and the overlay say which stage produced each facet.
+  from a centroid stage, contour from an ML segmenter). Each input reads a facet from one step
+  ([18.3](#183-connections)), and the recording and the overlay say which stage produced each facet.
 - **Each facet has its own status** (and quality): a frame can have a good center and a missing
   contour.
 - **Derived facets come from explicit stages.** If a consumer requires a facet nobody produces
   (an ellipse, when only a contour exists), the profile must include a stage that makes it (an
-  "ellipse fit" in the extras slot, with its own settings); the load check suggests one. Turning
+  "ellipse fit" step, with its own settings); the load check suggests one. Turning
   one facet into another always involves choices (which points, which fit), so nothing is
   derived behind the user's back.
 
@@ -385,10 +383,11 @@ when nothing provides it.
 
 **The load check** ([5](#5-requirements-and-checks)), from the declarations:
 
-- every output instance has exactly one producer: two gaze calibrations in one profile, or a fixed
-  head and a face stage, fail here instead of the last one silently winning;
-- every input is produced earlier in the frame, or by an analysis plugin listed before;
-- each definition's hash matches the one the plugin was compiled with ([3.4](#34-ids-and-names)).
+- every required input is connected to a step that produces it and runs before it, with no loop
+  ([18.9](#189-the-check)); several steps may produce one output, and each input reads the one
+  it's connected to;
+- a definition whose ID means something else was refused already, when its module loaded
+  ([3.4](#34-ids-and-names), [18.10](#1810-output-definitions-load-with-their-module)).
 
 A profile that fails doesn't load, and the message names the output.
 
@@ -443,7 +442,7 @@ expected files in `tests/data/golden/`):
    a procedure keeps copies). The tracker declares every plugin in the order they run (one
    declaration for a stage's two per-view instances) and builds the layout whenever the plugins
    change; problems are listed (`plugin_problems()`, an event each) rather than refused, so the
-   interface can change one slot at a time, and **tracking doesn't start until they're fixed**.
+   interface can change one step at a time, and **tracking doesn't start until they're fixed**.
    The registered contracts are gone: `plugins.describe` and the help read the declarations, and
    the recorder's "produced" list comes from them. `v1_bridge.cpp` fills milestone 1's `Sample` from the
    block for the consumers. Ported in one change rather than one plugin at a time (the
@@ -521,9 +520,6 @@ What the eye pipeline processes is a **view: one eye as seen by one camera.**
 
 ### 4.2 Scopes
 
-**Proposed (draft):** the view slots in the diagram below go: steps run in the order their
-connections give ([18](#18-steps-and-connections-not-slots-draft)); scopes stay as they are.
-
 **One kind of stage, which says how much it wants to see:** its scope is its input.
 
 | Scope | Called | Examples |
@@ -533,22 +529,23 @@ connections give ([18](#18-steps-and-connections-not-slots-draft)); scopes stay 
 | **Frame set** | once per frame set, before the views | face detection and landmarks, finding the eyes in a wide image, head pose, scene camera, retinal registration |
 
 ```
-frame set ──► frame-set stages ──► views ──► view slots: pupil approx → eyelids/mask → glints
-              (profile order;                → pupil → iris → torsion → extras
-               may define views)              (each slot: a one-view or an all-views stage)
+frame set ──► frame-set steps ──► views ──► eye steps, for example pupil approx → glints → pupil
+              (may define views)             (each a one-view or an all-views stage)
                                                           │
                                                           ▼
                                              calibration (models → gaze), analysis (both eyes)
 ```
 
+Within each list a step runs after the steps it reads, otherwise in the profile's order
+([18.4](#184-the-order-steps-run-in)).
+
 - **One-view stages are written once and work everywhere.** In a four-camera rig a one-view pupil
   stage simply runs four times; its author never thinks about cameras.
-- **Joint processing is opt-in, per slot.** The pupil slot holds `pupil.centroid` (one view) in a
-  desktop profile, or a joint `pupil.multiview` (all views of an eye) in a 3D rig profile. What
+- **Joint processing is opt-in, per step.** A desktop profile's pupil step is `pupil.centroid`
+  (one view); a 3D rig profile's can be a joint `pupil.multiview` (all views of an eye). What
   comes after reads the same `oi/pupil/…` outputs either way. A joint stage writes the per-view
   outputs, plus any combined ones (a 3D pupil center).
-- **Frame-set stages** run first, **in the order the profile lists them**, each requirement
-  checked against the ones before it.
+- **Frame-set steps** run first, each requirement checked against the steps before it.
 - **Both eyes together** (vergence, binocular filters) is analysis ([7](#7-analysis-plugins)) or
   calibration, not a stage.
 
@@ -558,11 +555,12 @@ frame set ──► frame-set stages ──► views ──► view slots: pupil
   present), the models it reads, and the source **capabilities** it needs
   ([SPEC 12.2](SPEC.md#122-capabilities)).
 - Requirements name outputs, models and capabilities, **never another plugin**.
-- When a profile loads, OpenIris 2 checks that every per-frame requirement is met by something
-  **earlier** (an earlier frame-set stage, an earlier slot, an analysis plugin listed before),
-  with a clear message, for example: *"torsion.iris_pattern needs `oi/iris/ellipse`: no stage before it
-  provides one."* A model requirement is met if some plugin in the profile produces that model, or
-  the profile or session provides one.
+- When a profile loads or the pipeline changes, OpenIris 2 checks that every required input is
+  connected to a step that produces it and runs **earlier** (a frame-set step before an eye step,
+  a step the order puts before it), and that no connections make a loop
+  ([18.9](#189-the-check)), with a clear message, for example: *"torsion.iris_pattern needs
+  oi/iris/ellipse: no plugin in the profile provides it"*. A model requirement is met if some
+  plugin in the profile produces that model, or the profile or session provides one.
 - The interface offers only the plugins whose requirements are met, and shows why the others
   aren't. The remote API applies the same check.
 
@@ -571,8 +569,9 @@ frame set ──► frame-set stages ──► views ──► view slots: pupil
 ### 6.1 What a stage is
 
 - A stage has a **scope** ([4.2](#42-scopes)): one view (default), all views of an eye, or the
-  frame set. One-view and all-views stages sit in a **slot** of the fixed sequence
-  ([SPEC 11.1](SPEC.md#111-slots)); frame-set stages run before them, in profile order.
+  frame set. Each stage in use is a **step** of the profile ([SPEC 11.1](SPEC.md#111-steps)):
+  frame-set steps run before the eye steps, and a step after the steps it reads
+  ([18.4](#184-the-order-steps-run-in)).
 - One instance per view (or per eye, or one for the frame set), so it may keep state across
   frames: on the live path, frames arrive in order.
 - Per frame it receives its input (the view's image, the eye's views, or the frame set), the
@@ -589,7 +588,7 @@ frame set ──► frame-set stages ──► views ──► view slots: pupil
 
 | Item | Example: pupil stage | Example: webcam face stage |
 |---|---|---|
-| Name, scope, slot | `pupil.centroid`, one view, pupil | `face.mediapipe`, frame set, — |
+| Name, scope | `pupil.centroid`, one view | `face.mediapipe`, frame set |
 | Pixels | luminance (any camera) | color, or luminance on a monochrome camera ([SPEC 8.1](SPEC.md#81-pixels-and-color)) |
 | Requires / can use | requires `oi/pupil_approx/center`; can use `oi/glints/points`, `mask` | requires a frame with role `eye` or `face` |
 | Outputs | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour` (32 angles); debug image `pupil.threshold` | `oi/face/landmarks`, `oi/head/orientation`; the two **views** (each eye's region as four corners, [4.1](#41-views)) |
@@ -1111,7 +1110,8 @@ and it borrows from mature frameworks:
 
 **What's specific to OpenIris 2,** and why it doesn't adopt one of these frameworks:
 
-- **Fixed slots** instead of a general graph: understandable at a glance, and no tangled graphs.
+- **Lists of steps** instead of a general graph: each input connected by output ID, the order
+  worked out once when the pipeline changes, and no loops ([18](#18-steps-and-connections-not-slots)).
 - **Latency:** the general frameworks schedule each node on a thread pool and queue data between
   nodes, which costs time and adds jitter. OpenIris 2 runs a view's stages back to back on one
   thread, which is how it reaches a 0.2 ms median at 1000 Hz.
@@ -1128,10 +1128,11 @@ OpenIris 2 stage.
 | [8](SPEC.md#8-data-model) | A FrameSet maps each eye to a region of a frame | Views: one eye in one camera, possibly several per eye, possibly resampled, possibly defined per frame by a stage ([4.1](#41-views)) |
 | [8](SPEC.md#8-data-model) | A sample is a fixed structure of measures per eye | A sample is laid out when the profile loads from the outputs its plugins provide, written and read through handles ([3.10](#310-at-run-time-the-sample)) |
 | [10.1](SPEC.md#101-core-measures) | Only core measures can be required; plugin outputs are extension columns nothing may depend on | Any plugin can publish outputs, required by ID ([3.4](#34-ids-and-names)) |
-| [11.1](SPEC.md#111-slots) | A pipeline processes the image of one eye | Stages have a scope: one view, all views of an eye, or the frame set ([4.2](#42-scopes)) |
-| [11.2](SPEC.md#112-sharing-work) | Intermediate images cached when a slot first asks | Images are stage outputs, produced every frame, passed to later stages ([3.2](#32-images)) |
-| [11.3](SPEC.md#113-rates-and-state) | Each slot can have its own rate, managed by the core | Rates are internal to the stage; measures are held between updates ([6.3](#63-rates-are-internal)) |
-| [11.4](SPEC.md#114-overlays-and-timing) | Each slot draws its own overlay | Overlays are drawing commands made only when the interface draws ([10](#10-what-every-plugin-can-declare)) |
+| [11.1](SPEC.md#111-steps) | A pipeline processes the image of one eye | Stages have a scope: one view, all views of an eye, or the frame set ([4.2](#42-scopes)) |
+| [11.1](SPEC.md#111-steps) | A fixed sequence of slots, zero or one stage each; dependencies follow from position (until 2026-11-10) | Lists of steps, any number, several may produce one output; each input connected to a step that produces its ID; the order follows from the connections ([18](#18-steps-and-connections-not-slots)) |
+| [11.2](SPEC.md#112-sharing-work) | Intermediate images cached when a step first asks | Images are stage outputs, produced every frame, passed to later stages ([3.2](#32-images)) |
+| [11.3](SPEC.md#113-rates-and-state) | Each step can have its own rate, managed by the core | Rates are internal to the stage; measures are held between updates ([6.3](#63-rates-are-internal)) |
+| [11.4](SPEC.md#114-overlays-and-timing) | Each step draws its own overlay | Overlays are drawing commands made only when the interface draws ([10](#10-what-every-plugin-can-declare)) |
 | [12.1](SPEC.md#121-types) | Plugin types with "provides" and "requires" | One rule: every plugin declares inputs and outputs; models carry feedback ([2](#2-one-rule-inputs-and-outputs)) |
 | [12.4](SPEC.md#124-building-and-loading) | Each plugin can declare its own UI panel | Declarations first; one optional panel ([10](#10-what-every-plugin-can-declare)) |
 | [12.4](SPEC.md#124-building-and-loading) | Plugins are compiled into the application; loading at run time may come later, for cameras only | Every kind of plugin can be a module loaded at start-up, or built in; the core keeps the basics ([17](#17-loading-plugins)) |
@@ -1210,6 +1211,9 @@ OpenIris 2 stage.
 | 2026-11-10 | `gaze.poly` and `gaze.ridge` deleted, without aliases (the user): `gaze.regression`'s `pupil` and `embedding` presets replace them. A profile naming them fails to load as for any missing plugin; a recording made with them reprocesses at its own commit. |
 | 2026-11-10 | The regression calibration becomes **thin plugins** (the user: one plugin with inputs named in settings was too complicated): `gaze.pupil` and `gaze.embedding` in the core, `gaze.dpi` in the `dpi` plugin, each with fixed, typed inputs in `declare()`, over a shared base (`gaze_regression.hpp`) and the regression library, each with its own model. Gone: `gaze.regression`, its presets, the custom input list, inputs declared at run time (`Declarations::require_output`, `find_output_def`), and the tracker declaring the plugins again when a setting changes. A new combination of inputs is a new thin plugin ([8.6](#86-one-regression-for-gaze)). |
 | 2026-11-10 | Calibrations are saved (the user): every procedure run writes a file, recording or not, failed or not, with its settings, models and every collected frame's inputs; a file can be loaded, fitted again with other settings (a new file naming the first), and a drift check of a loaded calibration names its file ([8.7](#87-calibration-files)). |
+| 2026-11-10 | **Steps and connections, no slots** ([18](#18-steps-and-connections-not-slots)): a profile's pipeline is lists of steps (frame set, eye, calibration, analysis), any number, a frame-set or eye plugin usable twice (`glints.blob-2`). Several steps may produce the same output. Each input is connected to a step that produces an output with its ID (by default the first in the profile), saved in the profile; the order follows from the connections, loops refused. A step's own settings are named after it (`pipeline.<step>.`), shared ones (the pupil and glint thresholds) keep theirs; this replaces the slot-named settings above. |
+| 2026-11-10 | **Output definitions load with their module** ([18.10](#1810-output-definitions-load-with-their-module)): a plugin's own outputs are generated with it and registered when it loads; an ID defined differently refuses the module; recordings, calibration files and remote clients carry the definitions they use. |
+| 2026-11-10 | **No backward compatibility** for this change (OpenIris 2 is still being built): a profile with slots doesn't load, and the renamed pipeline settings have no old names. |
 
 ## 15. Open questions
 
@@ -1341,7 +1345,7 @@ The rest are plugins, each in its own folder of `plugins/`:
 
 | Plugin | Gives | Needs |
 |---|---|---|
-| `mediapipe` | `face.mediapipe` (frame-set stage), `iris.mediapipe` (iris slot): webcams | OpenCV's dnn and calib3d modules |
+| `mediapipe` | `face.mediapipe` (frame-set stage), `iris.mediapipe` (eye stage): webcams | OpenCV's dnn and calib3d modules |
 | `saccadejs` | `eyes.saccadejs` (frame-set stage): webcam gaze on the screen, with the core's `gaze.embedding` | ONNX Runtime |
 | `spinnaker` | the `spinnaker` source (Teledyne cameras) and `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
 
@@ -1352,9 +1356,9 @@ calibration beyond the basic ones.
 
 A plugin's folder holds its sources, its tests, its README, and its own output definitions when it
 defines outputs no other plugin shares (outputs in the `oi/` library stay in
-[`docs/outputs/oi`](../outputs/README.md), [3.4](#34-ids-and-names)). They are compiled into the
-core, so the core can read recordings of them without the plugin; **proposed (draft):** they load
-with the module instead, and recordings carry them
+[`docs/outputs/oi`](../outputs/README.md), [3.4](#34-ids-and-names)). Its build makes their C++
+types (`<plugin>/outputs.hpp`), and the module registers them when it loads, before its plugins;
+recordings and calibration files carry them, so they read without the plugin
 ([18.10](#1810-output-definitions-load-with-their-module)). Its model files stay in
 `models/<plugin>/` ([16.2](#162-model-files-are-data), 17.6).
 
@@ -1402,7 +1406,7 @@ refuses a module with a clear message in the log and in `plugins.describe`:
 1. **The plugin API version** (`OI_PLUGIN_API_VERSION`, an integer raised when the entry points
    or `OiPluginInfo` change): *"built for plugin API 1; this OpenIris 2 has 2: rebuild it"*.
 2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's headers (`src/core/include` and
-   the generated output types; **proposed (draft):** the `oi/` types only,
+   the core's own generated output types, from `docs/outputs`; a module's own outputs don't count,
    [18.10](#1810-output-definitions-load-with-their-module)), computed at every build. Any change
    to them, which could change a class's layout, changes it: *"built for another version of the
    core (fingerprint 1a2b3c4d, this core 5e6f7a8b): rebuild it with this version of OpenIris 2"*.
@@ -1459,11 +1463,12 @@ A plugin can be missing: not built (no SDK), refused (17.4), or removed. Then:
   load: saccadejs, built for another version of the core)"*. Nothing is left out quietly: a
   profile that detects saccades doesn't run without its saccades.
 - **Settings** belong to the plugin that declares them, named after it (the prefix `declare()` is
-  given: `calibration.gaze.eye_model.grid`; an eye stage's under its slot, `pipeline.pupil.`):
-  without the plugin they aren't declared, and a profile's values for them are kept in the profile
-  file, untouched. Names used before the rule (`calibration.eye.grid`, `analysis.saccades.threshold`)
-  still work: profiles, recordings and commands that use them set the same settings
-  (`current_setting_path()`, `openiris/settings.hpp`).
+  given: `calibration.gaze.eye_model.grid`; an eye step's under its ID, `pipeline.glints.blob.`,
+  [18.7](#187-settings)): without the plugin they aren't declared, and a profile's values for them
+  are kept in the profile file, untouched. Names used before the rule (`calibration.eye.grid`,
+  `analysis.saccades.threshold`) still work: profiles, recordings and commands that use them set
+  the same settings (`current_setting_path()`, `openiris/settings.hpp`). The pipeline settings
+  renamed with the steps (2026-11-10) have no old names.
 - **Recordings** list the modules that were loaded (`plugins` in the sidecar: name, version, file,
   the core build they were built with), next to the program's build and the model files. A
   recording made with a plugin plays back without it (its samples are data); reprocessing it
@@ -1486,14 +1491,16 @@ into it, not to calls inside it, where the live path runs.
 - **Packages:** an installed copy has to carry the modules (`Contents/PlugIns` in the app on
   macOS), with their search paths set to find the core and their dependencies there.
 
-## 18. Steps and connections, not slots (draft)
+## 18. Steps and connections, not slots
 
-**Status:** draft for review, 2026-11-10. Nothing here is built yet. It replaces the fixed slots
-of [SPEC 11.1](SPEC.md#111-slots), the slot parts of [4.2](#42-scopes), [5](#5-requirements-and-checks)
-and [6](#6-stages), the rule that only one plugin may provide an output ([3.4](#34-ids-and-names)),
-and output definitions compiled into the core ([17.1](#171-what-stays-in-the-core)).
-OpenIris 2 is still being built, so nothing older is converted: profiles and recordings saved
-before this change are test data.
+**Status:** Implemented 2026-11-10: the core, the commands, the app and the built-in profiles.
+Where the build differs from the draft or settles it, an **As implemented** note says so (18.3,
+18.5 to 18.10). It replaced the fixed slots of [SPEC 11.1](SPEC.md#111-steps), the slot parts
+of [4.2](#42-scopes), [5](#5-requirements-and-checks) and [6](#6-stages), the rule that only one
+plugin may provide an output ([3.4](#34-ids-and-names)), and output definitions compiled into the
+core ([17.1](#171-what-stays-in-the-core)). OpenIris 2 is still being built, so nothing older is
+converted: profiles and recordings saved before this change are test data, and a profile with
+slots doesn't load (*"there are no slots"*).
 
 ### 18.1 The words
 
@@ -1511,21 +1518,21 @@ the same output.
 ### 18.2 Why the slots go
 
 The slots fixed the order of an eye's stages (rough pupil, eyelids, glints, pupil, iris, torsion,
-extras), one stage per seat. They were chosen ([SPEC 11.1](SPEC.md#111-slots)) before plugins
+extras), one stage per seat. They were chosen ([SPEC 11.1](SPEC.md#111-steps)) before plugins
 declared what they read and produce, so that "dependencies follow from position". Every plugin
-now declares its inputs and outputs ([2](#2-one-rule-inputs-and-outputs)), and the seats add
-rules of their own that get in the way:
+declares its inputs and outputs ([2](#2-one-rule-inputs-and-outputs)), and the seats added
+rules of their own that got in the way:
 
-- **A seat the plugin's author picks, not what it produces.** P1 sits in the glints seat; "Add a
-  step" offers empty seats only, so with the blob finder in use P1 couldn't be found
-  (2026-11-10). P4 sits in "Extras", and its card was titled "Extra measures".
-- **One plugin per seat, the extras' too.** P4 and another extra measure can't both be chosen.
-- **Seats don't describe plugins that do several things.** The webcam iris stage sits in the iris
+- **A seat the plugin's author picks, not what it produces.** P1 sat in the glints seat; "Add a
+  step" offered empty seats only, so with the blob finder in use P1 couldn't be found
+  (2026-11-10). P4 sat in "Extras", and its card was titled "Extra measures".
+- **One plugin per seat, the extras' too.** P4 and another extra measure couldn't both be chosen.
+- **Seats don't describe plugins that do several things.** The webcam iris stage sat in the iris
   seat and also gives the pupil center and the eyelids.
-- **Each new kind of image needs its own seats.** Retinal frames would need another fixed list
-  ([SPEC 22.4](SPEC.md#224-retinal-images)).
+- **Each new kind of image needs its own seats.** Retinal frames would have needed another fixed
+  list ([SPEC 22.4](SPEC.md#224-retinal-images)).
 
-And one producer per output forbids useful setups: the blob finder's glints for the eye model
+And one producer per output forbade useful setups: the blob finder's glints for the eye model
 next to P1 for DPI, two pupil finders compared on the same frames, a filtered eye image next to
 the camera's.
 
@@ -1555,6 +1562,16 @@ panel (18.5) and saved in the profile. Nothing is matched behind the scenes.
   recording's list (`oi/pupil/*`) takes the matching outputs of every step that produces them; a
   stream or remote clients send what their inputs are connected to, chosen the same way.
 
+**As implemented:** an input the profile doesn't connect is connected to the first step **in the
+profile** that produces its ID, in the same list or one that runs before it (18.4); a connection
+to a step that isn't there connects by that rule again. The card shows a menu wherever there's a choice,
+not a *"2 sources"* tag. Consumers have no connections yet: the recording, remote samples (TCP,
+UDP, shared memory, LSL) and a Monitor panel that names an output take that output from every
+step that produces it, the first step's columns with the plain names and the others' named after
+their step (18.8); the app's overlays and
+readouts read the first step in the order they run. Naming one step (`step:ID`) isn't built
+(18.12).
+
 ### 18.4 The order steps run in
 
 **The order follows from the connections:** a step runs after every step it reads from. It's
@@ -1583,6 +1600,11 @@ groups: *Can be added* (each required input has something to connect to) and *Ne
 first* (what's missing, and which plugins produce it). Adding never replaces anything; replacing
 a step is its Plugin menu.
 
+**As implemented:** the outputs are one line, *Read by*, naming the steps that read them (the
+consumers aren't named). The Plugin menu offers the plugins of the same kind that produce at
+least one of the same outputs (`pipeline.replace`). A step's own settings are in its card; a
+shared one (18.7) is in the card of the last step that uses it.
+
 ### 18.6 Several steps producing the same output
 
 Allowed. Examples:
@@ -1594,6 +1616,10 @@ Allowed. Examples:
   stage can read either.
 - **The same plugin twice** (two glint finders with different settings): the second step is
   `glints.blob-2`.
+
+**As implemented:** a frame-set or eye plugin can be used twice; a calibration or analysis plugin
+at most once in its list. A calibration reads the pupil its input is connected to; the Monitor's
+traces can't choose one yet (18.3).
 
 ### 18.7 Settings
 
@@ -1607,6 +1633,19 @@ Allowed. Examples:
   Adjust; changing the pupil plugin keeps them. A plugin uses one through a shared declaration,
   as now (`declare_pupil_threshold`). Which of today's seat-named settings are shared and which
   belong to one plugin is settled plugin by plugin when this is built.
+
+**As implemented:** calibration and analysis steps' settings are `calibration.<step ID>.` and
+`analysis.<step ID>.`. Shared, names kept: `pipeline.pupil.*` (threshold, softness, min_area,
+max_radius, angles, glint_level), `pipeline.glints.threshold`, `pipeline.dpi.blur` and
+`pipeline.dpi.search_radius`. Renamed to their step, with no old names kept:
+
+| Was | Now |
+|---|---|
+| `pipeline.pupil_approx.step` | `pipeline.pupil.centroid.approx.step` |
+| `pipeline.glints.min_area`, `max_area`, `max_count`, `search_radius` | `pipeline.glints.blob.*` |
+| `pipeline.extras.dpi.p4.*` | `pipeline.dpi.p4.*` |
+| `pipeline.iris.diameter` | `pipeline.iris.manual.diameter` |
+| `pipeline.iris.blink_ratio`, `eye_image_size`, `iris_as_pupil` | `pipeline.iris.mediapipe.*` |
 
 ### 18.8 Files, names and commands
 
@@ -1644,6 +1683,33 @@ Allowed. Examples:
 - **Plugins** no longer name a seat when they register (`StageRegistry::add` loses its slot).
   Modules are rebuilt for the new core ([17.4](#174-built-for-this-core-or-refused)).
 
+**As implemented:**
+
+- **Profiles:** a step can also be just its plugin's ID (`"glints.p1"`), as the built-in profiles
+  are written; `"inputs": {ID: null}` leaves an optional input unconnected. The engine writes the
+  profile back with every connection and in the order the steps run; an input nothing produces
+  stays out. A profile with other keys than `frameset` and `eye` in `pipeline` doesn't load.
+- **Names of outputs:** `step:output ID` isn't built, and a plain ID that several steps produce
+  isn't refused (18.3, 18.12).
+- **Columns:** when several steps produce an output, the first in the order they run keeps the
+  plain names, so the Monitor's traces, the streams and scripts still find them; the others'
+  columns end in `__` and their step's ID, every character but letters and digits made `_`:
+  `left_glints_points_1_position_x` (glints.blob) and `left_glints_points_1_position_x__glints_blob_2`.
+  The sidecar's `columns` give each one's `step`. One producer: plain names, as before.
+- **Recordings:** the sidecar's `pipeline`, `calibration` and `analysis` are the steps, with every
+  connection; `plugins` the modules and their versions; `outputs` the definitions (18.10).
+- **Commands:** as above, and `pipeline.add` returns `{"step": ID}`; `"from": null` in
+  `pipeline.connect` leaves an optional input unconnected; `pipeline.replace {"step", "plugin"}`
+  puts another plugin of the same kind in a step's place, keeping the connections from the outputs
+  the new plugin also produces, and returns its `step`. `pipeline.list` returns `available` (each
+  frame-set and eye plugin: `name`, `description`, `scope`), `in_use` (`frameset`, `eye`),
+  `calibration`, `analysis`, `order` (every step ID, in the order they run) and `steps` (each
+  step's `plugin`, `list` and `inputs`: per input ID its `name`, `from`, `required` and
+  `candidates`). `calibration.set` and `analysis.set` take `{"plugins": [steps]}`.
+  `pipeline.frameset` and `pipeline.set {slot, stage}` are gone.
+- **Plugins:** `StageRegistry::add({name, description, factory})`; `Stage` has no `slot()`. The
+  plugin API is 2.
+
 ### 18.9 The check
 
 When the pipeline changes (and when a profile loads), the core checks that every required input
@@ -1652,12 +1718,18 @@ loop. It replaces "only one plugin may provide a given output" ([3.4](#34-ids-an
 [5](#5-requirements-and-checks)). Messages name the step and the input: *"dpi.p4 needs P1: no
 step produces one"*.
 
+**As implemented:** the messages name output IDs, not their names: *"dpi.p4 needs dpi/p1: no
+plugin in the profile provides it"*, *"dpi.p4 reads dpi/p1 from pupil.hull, which doesn't produce
+it"*, *"these steps read each other's outputs in a loop: …"*. They are listed, as other problems
+([3.10](#310-at-run-time-the-sample)), and tracking doesn't start until they're fixed;
+`pipeline.connect` refuses a connection that makes a loop.
+
 ### 18.10 Output definitions load with their module
 
-Plugins load when a program starts ([17](#17-loading-plugins)), but today their output
-definitions don't: every plugin's `outputs/` folder is compiled into the core, so a module can
+Plugins load when a program starts ([17](#17-loading-plugins)), and now so do their output
+definitions. Before, every plugin's `outputs/` folder was compiled into the core, so a module could
 only produce IDs the core was built with, and a lab adding a plugin with a new output would have
-to rebuild the core. Definitions should come with their plugin instead.
+had to rebuild the core.
 
 - **A module carries the definitions it uses:** those of the outputs it produces, and those it
   reads that aren't the core's (a lab's plugin reading `dpi/p4_p1` carries that definition too).
@@ -1678,9 +1750,8 @@ to rebuild the core. Definitions should come with their plugin instead.
     definition stays.
   - A module can't define an ID in `oi/`: that library is the core's.
 - **Recordings carry the definitions of their outputs** in the sidecar, with their layout in the
-  sample, so a recording reads without the modules that made it. Today the core needs every
-  definition compiled in for that. Calibration files carry those of their inputs, for the same
-  reason.
+  sample, so a recording reads without the modules that made it. Calibration files carry those of
+  their inputs, for the same reason.
 - **Nothing changes per frame.** An output's index in the catalog is given when its definition
   registers instead of when the core is compiled; plugins keep typed access to their outputs
   (`oi::out::PupilCenter`), and a step's handles point at the places in the sample its
@@ -1688,6 +1759,15 @@ to rebuild the core. Definitions should come with their plugin instead.
 - **The core's fingerprint** ([17.4](#174-built-for-this-core-or-refused)) covers the core's own
   headers and the `oi/` types only, so adding a module's outputs doesn't change the core.
 - `outputs.describe` lists every definition with where it came from (the core, or which module).
+
+**As implemented:** `oi_add_plugin` generates the types of a plugin's `outputs/` folder
+(`<plugin>/outputs.hpp`), and `OI_PLUGIN` registers the definitions when the module loads, before
+its plugins, all or none. The fingerprint covers the core's own output types, all of
+`docs/outputs`. The sidecar's `outputs` holds the definition of each recorded output with its
+layout (size, where each field is); each of a calibration file's `inputs` has its `definition`,
+and a refit registers one this build lacks. A remote client gets them in `samples.layout`
+(`definitions`) and registers the ones it lacks. `outputs.describe` gives each definition's
+`source`: `core`, a module's name, `remote` or `calibration file`.
 
 ### 18.11 What stays the same
 
@@ -1706,8 +1786,13 @@ to rebuild the core. Definitions should come with their plugin instead.
    change the live thread's structure.
 2. **A second copy with its own subject parameters** (two pupil finders with different
    thresholds): shared settings are shared by every step that reads them.
+3. **Consumers choosing a step** (`step:output ID`, 18.8): the recording, remote clients, streams
+   and Monitor panels take every step that produces an output, and the app's overlays the first;
+   none can name one, and a plain ID that several steps produce isn't refused.
 
 ### 18.13 The work, once agreed
+
+**Done** 2026-11-10, with `pipeline.replace` (18.8) added; item 3 of 18.12 left.
 
 1. **Core:** steps with IDs and connections; the order from the connections; the sample laid out
    per step and output; the check; settings named by step; definitions registered when modules

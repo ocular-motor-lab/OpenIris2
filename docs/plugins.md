@@ -19,13 +19,18 @@ settings.
 The order a frame goes through:
 
 ```
-source ─► frame-set stages ─► eye stages, per eye, in slot order ─► analysis (both eyes)
+source ─► frame-set stages ─► eye stages, per eye, in run order ──► analysis (both eyes)
           face.mediapipe      pupil.centroid.approx → glints.blob    saccades.velocity
           (webcam profiles)   → pupil.centroid                       blinks.status
                               (webcam: iris.mediapipe)
                               (DPI: pupil.centroid.approx → glints.p1
                                → pupil.hull → dpi.p4)
 ```
+
+A profile lists its plugins as **steps**; each input is connected to a step that produces it, and
+the order follows from those connections
+([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections-not-slots)). Several steps may
+produce the same output, and a stage can be used twice (`glints.blob-2`).
 
 | Plugin | Kind | Reads | Produces | From |
 |---|---|---|---|---|
@@ -38,15 +43,15 @@ source ─► frame-set stages ─► eye stages, per eye, in slot order ─► 
 | [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, targets | gaze on the screen, both eyes (angles and mm) | core |
 | [`gaze.gain`](#gazegain) | calibration | pupil, one target | gaze angles | core |
 | [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
-| [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage, slot *pupil approx* | eye image | approximate pupil center | core |
-| [`glints.blob`](#glintsblob) | eye stage, slot *glints* | eye image, approximate pupil | glints | core |
-| [`glints.p1`](#dual-purkinje-imaging-dpi) | eye stage, slot *glints* | eye image, approximate pupil | P1 (`dpi/p1`), and P1 as the glint | dpi |
-| [`pupil.centroid`](#pupilcentroid) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, contour | core |
-| [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, ellipse | dpi |
-| [`iris.mediapipe`](#irismediapipe) | eye stage, slot *iris* | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | mediapipe |
-| [`iris.manual`](#irismanual) | eye stage, slot *iris* | settings (per eye) | iris size, typed in | core |
-| [`torsion.iris`](#torsioniris) | eye stage, slot *torsion* | eye image, pupil, eye model | torsion (not measured yet) | core |
-| [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage, slot *extras* | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
+| [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center | core |
+| [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints | core |
+| [`glints.p1`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | P1 (`dpi/p1`), and P1 as the glint | dpi |
+| [`pupil.centroid`](#pupilcentroid) | eye stage | eye image, approximate pupil | pupil center, size, contour | core |
+| [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | pupil center, size, ellipse | dpi |
+| [`iris.mediapipe`](#irismediapipe) | eye stage | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | mediapipe |
+| [`iris.manual`](#irismanual) | eye stage | settings (per eye) | iris size, typed in | core |
+| [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model | torsion (not measured yet) | core |
+| [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
 | [`saccades.velocity`](#saccadesvelocity) | analysis | pupil center, timestamps | saccade events | core |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | core |
 | [Sources](#sources) | frame sources | cameras, files | frames, eye regions | core, spinnaker |
@@ -132,8 +137,10 @@ threads on an M2 Pro (PLUGINS-SPEC 16).
 
 ## Eye stages
 
-Run per eye, on the eye's image, in slot order: pupil approx → eyelids/mask → glints → pupil → iris
-→ torsion → extras. Empty slots are skipped.
+Run per eye, on the eye's image, each after the steps it reads, otherwise in the profile's order
+([PLUGINS-SPEC 18.4](spec/PLUGINS-SPEC.md#184-the-order-steps-run-in)). A step's own settings are
+named after it (`pipeline.glints.blob.max_area`; a second copy's `pipeline.glints.blob-2.max_area`);
+shared ones keep the name of what they describe (`pipeline.pupil.threshold`).
 
 ### pupil.centroid.approx
 
@@ -158,7 +165,7 @@ pupil) still wins: set the eye's region or the threshold to leave it out.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.pupil_approx.step` | 4 px | 1–16 | Grid step of the quick first search. |
+| `pipeline.pupil.centroid.approx.step` | 4 px | 1–16 | Grid step of the quick first search. |
 
 It also uses the pupil threshold (`pipeline.pupil.threshold`, below).
 
@@ -178,10 +185,10 @@ filtered by area, with sub-pixel centers; keeps the ones closest to the pupil.
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.glints.threshold` (**per eye**) | 230 gray level | 1–255 | Pixels at least this bright can be glints. |
-| `pipeline.glints.min_area` | 2 px² | 1–1000 | Smallest bright region accepted as a glint. |
-| `pipeline.glints.max_area` | 300 px² | 1–10 000 | Largest bright region accepted as a glint. |
-| `pipeline.glints.max_count` | 2 | 0–max | How many glints to keep (the closest to the pupil). |
-| `pipeline.glints.search_radius` | 1.5 pupil radii | 0.5–10 | Search within this many pupil radii of the pupil. |
+| `pipeline.glints.blob.min_area` | 2 px² | 1–1000 | Smallest bright region accepted as a glint. |
+| `pipeline.glints.blob.max_area` | 300 px² | 1–10 000 | Largest bright region accepted as a glint. |
+| `pipeline.glints.blob.max_count` | 2 | 0–max | How many glints to keep (the closest to the pupil). |
+| `pipeline.glints.blob.search_radius` | 1.5 pupil radii | 0.5–10 | Search within this many pupil radii of the pupil. |
 
 ### pupil.centroid
 
@@ -224,20 +231,21 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 
 | | |
 |---|---|
-| **Slot** | iris |
 | **From** | the [mediapipe](../plugins/mediapipe/README.md) plugin |
 | **Reads** | the eye's region as four corners (from a face stage) |
 | **Produces** | iris center and radius (`oi/iris/center`, `oi/iris/ellipse`), eyelid outline and the lids at the iris's column (`oi/eyelids/outline`, `oi/eyelids/opening`); the iris's status says blink · **pupil center and size, the iris's** (`oi/pupil/center`, `oi/pupil/size`, with `iris_as_pupil`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.iris.blink_ratio` | 0.15 | 0–1 | Below this eye opening (fraction of the eye's width), the eye counts as closed. |
-| `pipeline.iris.eye_image_size` | 128 px | 32–512 | Size of the eye images shown (display only; the network works on 64 × 64). |
-| `pipeline.iris.iris_as_pupil` | on | | Use the iris center and size as the pupil's (visible light). Can't change while tracking: it decides what the stage provides. |
+| `pipeline.iris.mediapipe.blink_ratio` | 0.15 | 0–1 | Below this eye opening (fraction of the eye's width), the eye counts as closed. |
+| `pipeline.iris.mediapipe.eye_image_size` | 128 px | 32–512 | Size of the eye images shown (display only; the network works on 64 × 64). |
+| `pipeline.iris.mediapipe.iris_as_pupil` | on | | Use the iris center and size as the pupil's (visible light). Can't change while tracking: it decides what the stage provides. |
 
 > **The pupil from the iris:** with `iris_as_pupil` the stage declares `oi/pupil/center` and
-> `oi/pupil/size` as its own outputs, so a profile can't also have a pupil stage (the load check
-> says so). An explicit "pupil from iris" stage in the extras slot would be cleaner
+> `oi/pupil/size` as its own outputs. A profile can also have a pupil step: each step that reads
+> the pupil is connected to one of the two
+> ([PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)). An
+> explicit "pupil from iris" step would be cleaner
 > ([PLUGINS-SPEC 3.5](spec/PLUGINS-SPEC.md#35-small-outputs-facets)).
 
 ### iris.manual
@@ -254,7 +262,7 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.iris.diameter` (**per eye**) | 0 px | 0–2000 | How wide the iris looks in this eye's image, edge to edge. 0: not set. |
+| `pipeline.iris.manual.diameter` (**per eye**) | 0 px | 0–2000 | How wide the iris looks in this eye's image, edge to edge. 0: not set. |
 
 ### torsion.iris
 
@@ -279,16 +287,16 @@ dim reflection from the back of the lens, seen through the pupil) and the DPI si
 follows the eye's rotation and ignores small shifts. The method is **Ryan Ressmeyer's**
 (OpenIrisDPI), re-implemented. Not yet checked on real DPI images.
 
-**For developers:** see [DPI-SPEC](spec/DPI-SPEC.md): the method, how it maps onto the slots, the
+**For developers:** see [DPI-SPEC](spec/DPI-SPEC.md): the method, how it becomes three steps, the
 `dpi/` outputs, and what differs from Ryan's plugin.
 
 **From:** the `dpi` plugin ([plugins/dpi](../plugins/dpi/README.md)).
 
-| Stage | Slot | Reads | Produces |
-|---|---|---|---|
-| `glints.p1` | glints | eye image · approximate pupil center (can use) | `dpi/p1` · `oi/glints/points` (one glint, labeled P1) |
-| `pupil.hull` | pupil | eye image · approximate pupil center (can use) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
-| `dpi.p4` | extras | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) | `dpi/p4`, `dpi/p4_p1` |
+| Stage | Reads | Produces |
+|---|---|---|
+| `glints.p1` | eye image · approximate pupil center (can use) | `dpi/p1` · `oi/glints/points` (one glint, labeled P1) |
+| `pupil.hull` | eye image · approximate pupil center (can use) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
+| `dpi.p4` | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) | `dpi/p4`, `dpi/p4_p1` |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -299,11 +307,11 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 | `pipeline.glints.p1.roi_radius` (**per eye**) | 40 px | 1–200 | Half-width of the square where P1 is measured. |
 | `pipeline.glints.p1.min_diameter` | 5 px | 0–100 | Narrower spots aren't P1. |
 | `pipeline.glints.p1.rough` | largest | largest, all | Where P1's rough position is: in the largest bright region, or the centroid of all of them (Ryan's rule; another bright reflection pulls it away). |
-| `pipeline.extras.dpi.p4.roi_radius` (**per eye**) | 15 px | 1–200 | Half-width of the square where P4 is measured. |
-| `pipeline.extras.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
-| `pipeline.extras.dpi.p4.max_diameter` | 0 px (none) | 0–100 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
-| `pipeline.extras.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. |
-| `pipeline.extras.dpi.p4.p1_exclusion` | 40 px | 0–200 | Pixels this close to P1 are left out of P4's search. |
+| `pipeline.dpi.p4.roi_radius` (**per eye**) | 15 px | 1–200 | Half-width of the square where P4 is measured. |
+| `pipeline.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
+| `pipeline.dpi.p4.max_diameter` | 0 px (none) | 0–100 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
+| `pipeline.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. |
+| `pipeline.dpi.p4.p1_exclusion` | 40 px | 0–200 | Pixels this close to P1 are left out of P4's search. |
 
 ## Analysis
 

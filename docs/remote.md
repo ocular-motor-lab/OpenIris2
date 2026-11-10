@@ -48,15 +48,20 @@ main ones:
 | `source.synthetic` | synthetic eyes |
 | `source.samples` | the sample videos as live cameras, looping: `files` (optional, found automatically), `frame_rate` (optional) |
 | `source.webcam` | `index`, `width`, `height`, `fps` (all optional; 1280 × 720 at 30 Hz by default) |
-| `pipeline.list`, `pipeline.set` | the stages available and in use; `slot`, `stage` |
-| `pipeline.frameset` | `stages`: the frame-set stages, run in order on whole frames before the eye pipelines (`["face.mediapipe"]` for a webcam), `[]` for none |
+| `pipeline.list` | the steps ([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections-not-slots)): `available` (each frame-set and eye plugin: `name`, `description`, `scope`), `in_use` (`frameset`, `eye`), `calibration`, `analysis`, `order` (every step's ID, in the order they run), `steps` (each step's `plugin`, `list` and `inputs`: per input ID its `name`, `from`, `required` and `candidates`, the steps that could feed it) |
+| `pipeline.set` | `frameset`, `eye` (either): lists of steps as the profile has them, each `{"step": ID, "plugin": ID, "inputs": {output ID: step ID or null}}` or just a plugin's ID (`["face.mediapipe"]` for a webcam), `[]` for none |
+| `pipeline.add` | `plugin`: a step in the list of its kind, its inputs connected to the first steps that produce them; returns its `step` ID (`glints.blob-2` for a second copy) |
+| `pipeline.remove` | `step`: what it fed connects to another step that produces it, if one does |
+| `pipeline.connect` | `step`, `input` (an output ID), `from` (the step it comes from, or null for none) |
+| `pipeline.replace` | `step`, `plugin`: another plugin of the same kind in the step's place; what read outputs the new plugin also produces keeps reading them. Returns its `step` ID |
+| `calibration.set`, `analysis.set` | `plugins`: that list's steps, as `pipeline.set` takes them; each calibration or analysis plugin once at most |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
 | `profile.status` | the profile in use: `current`, `built_in`, `unsaved` (what changed since it was loaded or saved), `adjust` (the Adjust tab's subject parameters), `monitor_panels`, `values` (the settings it sets: what reset goes back to) |
 | `monitor.panels` | `panels` (names, or any output's ID) sets the Monitor panels for the session; without it, returns them, with the `kinds` of panels and the trace `columns` each one plots |
 | `source.describe` | the source: its `outputs`; each camera's `name`, `sees`, `role`, sensor `width` and `height`, `frame_rate`; its `capabilities` (`seekable`…); where each eye is (`eyes`: `camera`, `region`, `corners`) |
-| `outputs.describe`, `outputs.produced` | the output definitions of the engine's build; the outputs the plugins in use produce |
+| `outputs.describe`, `outputs.produced` | the output definitions the engine has, each with its `source` (`core`, or the plugin module that brought it); the outputs the plugins in use produce |
 | `recording.columns` | the columns the next recording's samples file will have |
-| `samples.layout` | how samples are laid out, to read full samples (below): `views`, `producers`, `entries` (each output's `id`, definition `hash`, `instances`, `numbers`), `generation` |
+| `samples.layout` | how samples are laid out, to read full samples (below): `views`, `producers`, `entries` (each output's `id`, definition `hash`, `instances`, `numbers`), `definitions` (each output's definition: a client without the module that made one registers it from there), `generation` |
 | `engine.describe` | what this engine can do: `capabilities` (`video_files`, `face_tracking`, `spinnaker`, `sample_videos`), `camera_views`, `folders`, `endpoints` |
 | `traces.recent` | `since` (engine time), `max_points`, `columns`: the last seconds of the traces the Monitor plots, `{"t": [...], "columns": {name: [...]}}`, null where nothing was measured |
 | `events.recent` | `since`: the recent events (the last 500), as `event` notifications give them |
@@ -80,6 +85,11 @@ Remote-only methods:
 | `remote.subscribe` | `events`, `samples`, `settings`, `changes` (booleans), `status` (per second, 0 to 30), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
 | `remote.commands` | | The command list |
+
+`outputs` are output IDs. When several steps produce one (two glint finders), a sample has each
+one's fields: the first step's with the plain names, the others' named after their step, as in
+the samples file ([file-formats.md](file-formats.md#samples-_samplestsv)); choosing one step isn't
+possible yet.
 
 `remote.subscribe` changes only what it's given: the rest stays as this connection last set it.
 `remote.udp` sets up the server's one UDP stream, replacing whatever any client set up before:

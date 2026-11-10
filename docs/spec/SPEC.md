@@ -58,8 +58,8 @@ These settle most design arguments.
    frame while tuning.
 6. **Easy to extend.** A new camera is one class of a few hundred lines. A new pipeline stage is one
    class plus its settings.
-7. **Simple over general.** Choose fixed structures (pipeline slots, a fixed list of measures) over
-   general ones. Generalize only when a real case needs it.
+7. **Simple over general.** Choose fixed structures (a fixed list of measures, lists of steps run
+   in a fixed order) over general ones. Generalize only when a real case needs it.
 8. **Standard and explicit.** Use standard formats and conventions wherever possible, and state
    every convention (units, axes, signs) explicitly, in the docs and in every recording.
 
@@ -404,7 +404,7 @@ Measures are the contract between plugins. Raw measures are in image coordinates
 
 | Measure | Per frame | Fixed (in the eye model) |
 |---|---|---|
-| `pupil.approx` | Center (approximate), used by later slots | — |
+| `pupil.approx` | Center (approximate), used by later steps | — |
 | `pupil` | Area centroid, area, equivalent diameter, radial shape ([10.2](#102-pupil)) | — |
 | `glints` | Position, size, labels ([10.3](#103-glints)) | — |
 | `eyelids` | Upper and lower lid position, eye opening ([10.5](#105-eyelids)) | — |
@@ -488,51 +488,52 @@ Ellipse axes are **full lengths**, not half-axes, stated explicitly since librar
 ### 10.7 Status and quality
 
 - **Status per eye and per measure**, from a fixed list: `good`, `no_pupil`, `blink`,
-  `out_of_roi`, `skipped` (a slot running at a lower rate), and a few more.
+  `out_of_roi`, `skipped` (a stage running at a lower rate), and a few more.
 - **Quality** from 0 to 1, when the stage can estimate it.
 - A frame can have a good pupil and a failed torsion.
 
 ## 11. Pipelines
 
-### 11.1 Slots
+### 11.1 Steps
 
-**Proposed (draft, 2026-11-10):** the slots go. A profile's pipeline becomes steps, any number of
-them, each input connected to a step that produces its ID, and several steps may produce the
-same output ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots-draft)).
-
-A pipeline processes the image of one eye. It follows a **fixed sequence of slots**:
+A profile's pipeline is **steps**: each a plugin in use, with its own ID
+([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)).
 
 ```
-1 pupil (approx) → 2 eyelids/mask → 3 glints → 4 pupil (refined) → 5 iris → 6 torsion → 7 extras
+frame-set steps → eye steps, for each eye → calibrations → analysis
+                  (for example: pupil (approx) → glints → pupil (refined) → P4)
 ```
 
-- Each slot holds **zero or one** implementation. For example, the pupil slot holds a centroid
-  detector or an ML detector, and the torsion slot is filled or empty.
-- **Extras** (slot 7) hold add-ons such as DPI. They can read anything computed before them, but no
-  slot depends on them.
-- Dependencies follow from position, so there's no general dependency graph.
+- **Four lists, run in that order every frame,** with any number of steps in each.
+- **Each input is connected to one step that produces an output with its ID** (the pupil center
+  from a pupil center), saved in the profile; by default the first step in the profile that
+  produces it.
+- **Several steps may produce the same output** (the blob finder's glints for the eye model, P1
+  for DPI), and a frame-set or eye plugin can be used twice (`glints.blob-2`).
+- **The order follows from the connections:** in each list a step runs after the steps it reads,
+  otherwise in the profile's order. Loops are refused.
 - A refined measure is a different measure from the approximate one (`pupil.approx` vs. `pupil`).
   Nothing is overwritten.
 
 ### 11.2 Sharing work
 
-- Each measure is computed once per frame and every later slot can read it.
-- Intermediate images (thresholded, downsampled, the mask) are computed when a slot first asks for
+- Each measure is computed once per frame and every later step can read it.
+- Intermediate images (thresholded, downsampled, the mask) are computed when a step first asks for
   them, then cached for the rest of the frame.
-- Slots read the same read-only frame through ROI views, without copies.
+- Steps read the same read-only frame through ROI views, without copies.
 
 ### 11.3 Rates and state
 
-- **Each slot can have its own rate**, for example torsion every 5th frame live and every frame
+- **Each step can have its own rate**, for example torsion every 5th frame live and every frame
   offline.
-- On the live path, each eye's frames go through in order, so a slot can keep state across frames
+- On the live path, each eye's frames go through in order, so a step can keep state across frames
   (for example eyelid filtering).
 
 ### 11.4 Overlays and timing
 
-- Each slot draws its own overlay (pupil contour, glints, iris ellipse, P4…). Nothing outside a slot
+- Each step draws its own overlay (pupil contour, glints, iris ellipse, P4…). Nothing outside a step
   needs to know its settings.
-- The core times every slot automatically, and the times are saved with each recording.
+- The core times every step automatically, and the times are saved with each recording.
 
 ## 12. Plugins
 
@@ -544,7 +545,7 @@ changes sections 10 to 12.
 | Type | Provides | Requires |
 |---|---|---|
 | **Frame source** | Cameras, the eye mapping, **capabilities** | — |
-| **Pipeline stage** | Measures, for one slot or as an extra | Measures from earlier slots, sometimes capabilities |
+| **Pipeline stage** | Measures, as a step of the pipeline | Measures from the steps its inputs are connected to, sometimes capabilities |
 | **Calibration** | Eye model, gaze mapping | Measures, sometimes capabilities |
 | **Auxiliary sensor** | Timestamped streams (head orientation, triggers…) | — |
 | **Analysis** | Events and derived signals ([12.5](#125-analysis-plugins)) | Samples |
@@ -612,7 +613,7 @@ Rules:
 
 ### 13.1 Profiles
 
-Profiles are the unit users choose: the frame source, the pipeline slots, the calibration, the
+Profiles are the unit users choose: the frame source, the pipeline's steps, the calibration, the
 analysis plugins and all their settings.
 
 - **Built-in profiles** ship with OpenIris 2, are read-only, and are tested in CI. In milestone 1: synthetic
@@ -739,6 +740,10 @@ recover them.
   column. They replace OpenIris's general `Int0–7` and `Double0–7` columns.
 - **Auxiliary sensors** (IMU…) go to their own files at their own rates, not into the samples.
 - Columns are fixed for the whole session.
+- **Several producers:** when several steps produce the same output, the first in the order they
+  run keeps the plain names; the others' columns end in their step
+  (`left_glints_points_1_position_x__glints_blob_2`,
+  [PLUGINS-SPEC 18.8](PLUGINS-SPEC.md#188-files-names-and-commands)).
 - **Raw measures are always saved.** Calibrated columns come from the calibration in effect, so a
   session can be re-calibrated offline without re-tracking.
 - Follows the **BIDS** conventions (column names, sidecar fields) where they exist, so files are
@@ -978,7 +983,7 @@ Adjust and Monitor tabs while tracking, per-eye subject parameters, and configur
 - **Dear ImGui + ImPlot**, a client of the engine: in the same process (the default), or connected
   to an engine on another computer through the remote API, with the same code. How is in
   [ENGINE-SPEC.md](ENGINE-SPEC.md). Part of milestone 1.
-- Camera views with overlays drawn by each slot. Live traces at full rate. Settings forms built from
+- Camera views with overlays drawn by each step. Live traces at full rate. Settings forms built from
   the declarations. Calibration views. Status: frame rates, drops, buffer levels, latency.
 - **Plugins add their own panels** with a single draw function.
 - The UI runs every action through the command registry, so everything the UI does can also be done
@@ -1035,7 +1040,7 @@ afterwards.
 ## 20. Testing
 
 - **Synthetic eyes** with known ground truth (pupil shape, glints, torsion), for the accuracy of each
-  slot. Two kinds: flat drawings, fast enough for the headline rates (`source.synthetic`), and
+  stage. Two kinds: flat drawings, fast enough for the headline rates (`source.synthetic`), and
   **rendered eyes**, a physical eye model ray traced with refraction, P1 to P4, a textured iris,
   lids and lashes ([RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md), `source.rendered`).
 - **Regression tests** on sample videos: results must not change unexpectedly.
@@ -1067,8 +1072,8 @@ OpenIris 2 won't target FPGA development, but it can host such devices:
 
 - **A frame source may deliver measures, not just frames.** It declares the **provides measures**
   capability and which core measures it fills (for example `pupil` and `glints`). The pipeline
-  skips the slots already filled. Later slots (torsion, extras) can still run, if the source also
-  sends images.
+  leaves out the steps that would compute them. Steps that read them (torsion, DPI) can still run,
+  if the source also sends images.
 - **Images are optional.** A source may send measures only, measures with images at a lower rate,
   or full images. Recording saves whatever arrives.
 - Source-provided measures carry the same timestamps and the same frame accounting as everything
@@ -1084,8 +1089,9 @@ tracker. Constraints from day one:
 - CMake cross-compiling, and an **arm64 Linux build in CI**, so portability never quietly breaks.
 
 What would decide whether a board works is hardware, not code: camera SDKs available for ARM,
-enough CPU for the per-frame budget (per-slot rates help), NVMe storage rather than SD cards, USB
-bandwidth, thermal throttling, and real-time behavior (PREEMPT_RT is now in the mainline kernel).
+enough CPU for the per-frame budget (slow stages working on fewer frames help), NVMe storage
+rather than SD cards, USB bandwidth, thermal throttling, and real-time behavior (PREEMPT_RT is now
+in the mainline kernel).
 
 **Microcontrollers** (ESP32, Teensy, STM32, RP2350) are peripherals, not trackers: trigger and
 sync, IMU, LED control. They connect as auxiliary sensors or as plugin-controlled devices through a
@@ -1114,9 +1120,10 @@ cameras, scanning laser ophthalmoscopes (SLO, TSLO, AOSLO). Eye movements are me
 registering each image against a reference. The design keeps this possible:
 
 - **Frames have a `retina` role** ([8](#8-data-model)), recorded like any other.
-- **A second pipeline layout for retinal frames,** next to the one for the front of the eye
-  ([11](#11-pipelines)): reference image → registration (translation, rotation) → extras. The slot
-  idea stays the same; only the list of slots differs. A profile picks the layout per frame role.
+- **Retinal steps,** next to those for the front of the eye ([11](#11-pipelines)): reference
+  image → registration (translation, rotation) → what reads the registration. They are steps like
+  any other, reading the retinal frames (`frame/retina`) as a face stage reads the face camera's;
+  a new kind of image needs no fixed list of its own.
 - **Retinal measures** join the core list when the first retinal stage is written: retinal
   displacement (x, y, in px and degrees), rotation (torsion), registration quality (for example the
   correlation peak).

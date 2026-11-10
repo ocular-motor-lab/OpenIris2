@@ -813,8 +813,10 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
     bool first = false, second = false;
     for (const auto& c : columns) {
       REQUIRE(names.insert(c.name).second);
-      first = first || (c.output == "oi/glints/points" && c.name.size() > 13 && c.name.substr(c.name.size() - 13) == "__glints_blob");
-      second = second || (c.output == "oi/glints/points" && c.name.size() > 15 && c.name.substr(c.name.size() - 15) == "__glints_blob_2");
+      // The first step keeps the plain names; the second's name it.
+      first = first || (c.output == "oi/glints/points" && c.step == "glints.blob" && c.name.find("__") == std::string::npos);
+      second = second || (c.output == "oi/glints/points" && c.step == "glints.blob-2" && c.name.size() > 15 &&
+                          c.name.substr(c.name.size() - 15) == "__glints_blob_2");
       if (c.output == "oi/pupil/center") REQUIRE(c.name.find("__") == std::string::npos);  // one producer: plain
     }
     REQUIRE(first);

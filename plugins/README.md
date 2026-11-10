@@ -10,8 +10,8 @@ itself: `openiris2 --describe`.
 
 | Plugin | Gives | Needs |
 |---|---|---|
-| [`dpi`](dpi/README.md) | `glints.p1` (glints slot), `pupil.hull` (pupil slot), `dpi.p4` (extras), `gaze.dpi` (calibration): dual Purkinje imaging, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`) | nothing beyond the core |
-| [`mediapipe`](mediapipe/README.md) | `face.mediapipe` (frame-set stage), `iris.mediapipe` (iris slot): webcams | OpenCV's `dnn` and `calib3d` modules |
+| [`dpi`](dpi/README.md) | `glints.p1`, `pupil.hull` and `dpi.p4` (eye stages), `gaze.dpi` (calibration): dual Purkinje imaging, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`) | nothing beyond the core |
+| [`mediapipe`](mediapipe/README.md) | `face.mediapipe` (frame-set stage), `iris.mediapipe` (eye stage): webcams | OpenCV's `dnn` and `calib3d` modules |
 | [`rendered`](rendered/README.md) | the `rendered` source (eyes ray traced from a physical eye model, with exact ground truth), `openiris2-render` | — |
 | [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage): webcam gaze on the screen, with the core's `gaze.embedding` | ONNX Runtime |
 | [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
@@ -48,9 +48,16 @@ OI_PLUGIN(myplugin, OI_CORE_VERSION, "What it does, in one line") {
 A plugin can register sources (`SourceRegistry`), frame-set and eye stages (`FrameSetStageRegistry`,
 `StageRegistry`), calibrations (`CalibrationRegistry`) and analysis plugins (`AnalysisRegistry`);
 each declares its settings, inputs and outputs in `declare()` ([PLUGINS-SPEC 3.10](../docs/spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)).
-Its outputs must be defined in the core's library (`docs/outputs`) or in its own `outputs` folder,
-which the build compiles into the core. Its models go in `models/<plugin>/`, found with
-`model_folders()`. Its log lines use its stage's or source's ID as their source.
+Its outputs must be defined in the core's library (`docs/outputs`) or in its own `outputs` folder:
+`oi_add_plugin` generates their C++ types with the plugin (`#include "myplugin/outputs.hpp"`), and
+`OI_PLUGIN` registers them when the module loads, before its pieces; a definition that clashes
+with one already registered refuses the module
+([PLUGINS-SPEC 18.10](../docs/spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
+A stage names no slot: a profile uses it as a step, connected by what it reads and produces
+([PLUGINS-SPEC 18](../docs/spec/PLUGINS-SPEC.md#18-steps-and-connections-not-slots)), and its own
+settings are named after the step (`d.prefix()`: `pipeline.pupil.mine.`). Its models go in
+`models/<plugin>/`, found with `model_folders()`. Its log lines use its stage's or source's ID as
+their source.
 
 Tests: the plugin's code is linked into `openiris_tests`, so its tests can call its pieces; the
 stages and sources themselves come from the loaded module (`load_plugins()`), as in the programs.

@@ -273,12 +273,14 @@ again. A rejected value is an error reply, shown as a notice, as now.
 The interface lists what the **engine's** build has, never its own:
 
 - **Plugins:** `plugins.describe` (exists) replaces `describe_plugins`, `plugin_kinds` and the four
-  registries; `pipeline.list` (exists) gives the stages available for each slot, which the app
-  reads from `StageRegistry` today. Each plugin says which module registered it (`plugin`: `core`
-  or a module's name), and `modules` lists the plugin modules found, loaded or not and why
+  registries; `pipeline.list` (exists) gives every stage with its scope, and the steps in use
+  with their connections ([PLUGINS-SPEC 18.8](PLUGINS-SPEC.md#188-files-names-and-commands)).
+  Each plugin says which module registered it (`plugin`: `core` or a module's name), and `modules`
+  lists the plugin modules found, loaded or not and why
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)).
-- **Outputs:** `outputs.describe {ids}` returns the output definitions of the engine's build (the
-  definition files, with their hashes), in place of the copy compiled into the app;
+- **Outputs:** `outputs.describe {ids}` returns the output definitions the engine has (the
+  definition files, with their hashes, and each one's `source`: the core or a module), in place of
+  the copy compiled into the app;
   `outputs.produced` the outputs the plugins in use produce; `recording.columns` the columns the
   next recording's samples file will have.
 - **Source and cameras:** `source.describe` grows to what the Cameras view needs. Each camera:
