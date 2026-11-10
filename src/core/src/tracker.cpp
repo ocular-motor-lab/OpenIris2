@@ -1841,6 +1841,68 @@ TrackerStats Tracker::stats() const {
   return st;
 }
 
+State state_from_string(const std::string& name) {
+  for (int i = 0; i < kStateCount; ++i) {
+    if (name == to_string(static_cast<State>(i))) return static_cast<State>(i);
+  }
+  return State::Idle;
+}
+
+TrackerStats stats_from_json(const Json& j) {
+  auto num = [&](const Json& o, const char* key) {
+    const auto it = o.find(key);
+    return it != o.end() && it->is_number() ? it->get<double>() : kNaN;
+  };
+  TrackerStats s;
+  if (!j.is_object()) return s;
+  s.state = state_from_string(j.value("state", std::string("idle")));
+  s.finished = j.value("finished", false);
+  s.error = j.value("error", std::string());
+  s.source = j.value("source", std::string());
+  s.grabbed = j.value("grabbed", std::vector<std::uint64_t>{});
+  s.camera_gaps = j.value("camera_gaps", std::vector<std::uint64_t>{});
+  s.pool_exhausted = j.value("pool_exhausted", std::uint64_t{0});
+  s.framesets = j.value("framesets", std::uint64_t{0});
+  s.unpaired = j.value("unpaired", std::uint64_t{0});
+  s.live_processed = j.value("live_processed", std::uint64_t{0});
+  s.live_skipped = j.value("live_skipped", std::uint64_t{0});
+  s.analysis_dropped = j.value("analysis_dropped", std::uint64_t{0});
+  s.live_rate = j.value("live_rate_hz", 0.0);
+  if (const auto l = j.find("latency_ms"); l != j.end() && l->is_object()) {
+    s.latency.median = num(*l, "median") / 1000;
+    s.latency.p99 = num(*l, "p99") / 1000;
+    s.latency.p999 = num(*l, "p999") / 1000;
+    s.latency.max = num(*l, "max") / 1000;
+    s.latency.count = l->value("count", std::size_t{0});
+  }
+  s.process_time_median = num(j, "process_ms_median") / 1000;
+  if (const auto p = j.find("pool"); p != j.end() && p->is_object()) {
+    s.pool_in_use = p->value("in_use", std::size_t{0});
+    s.pool_capacity = p->value("capacity", std::size_t{0});
+  }
+  s.recording = j.value("recording", false);
+  s.recording_folder = j.value("recording_folder", std::string());
+  s.recording_started = num(j, "recording_started");
+  if (const auto r = j.find("recorder"); r != j.end() && r->is_object()) {
+    s.recorder.framesets_queued = r->value("queued", std::uint64_t{0});
+    s.recorder.framesets_written = r->value("written", std::uint64_t{0});
+    s.recorder.framesets_dropped = r->value("dropped", std::uint64_t{0});
+    s.recorder.samples_written = r->value("samples", std::uint64_t{0});
+    s.recorder.events_written = r->value("events", std::uint64_t{0});
+    s.recorder.data_dropped = r->value("data_dropped", std::uint64_t{0});
+    s.recorder.raw_bytes = r->value("raw_bytes", std::uint64_t{0});
+    s.recorder.stored_bytes = r->value("stored_bytes", std::uint64_t{0});
+    s.recorder.queue_depth = r->value("queue_depth", std::size_t{0});
+    s.recorder.queue_peak = r->value("queue_peak", std::size_t{0});
+    s.recorder.queue_capacity = r->value("queue_capacity", std::size_t{0});
+  }
+  s.seekable = j.value("seekable", false);
+  s.paused = j.value("paused", false);
+  s.position = j.value("position", std::int64_t{0});
+  s.frame_count = j.value("frame_count", std::int64_t{0});
+  return s;
+}
+
 Json Tracker::stats_json() const {
   const TrackerStats s = stats();
   return {
@@ -2710,7 +2772,8 @@ void Tracker::register_commands() {
   // What an interface shows that isn't a setting (ENGINE-SPEC 5.6, 5.7).
   commands_.add({"profile.status",
                  "The profile in use: {\"current\", \"built_in\", \"unsaved\" (what changed since it was loaded or saved), "
-                 "\"adjust\" (the subject parameters of the Adjust tab), \"monitor_panels\"}.",
+                 "\"adjust\" (the subject parameters of the Adjust tab), \"monitor_panels\", \"values\" (the settings it "
+                 "sets: what reset goes back to)}.",
                  StateSet::all(), [this](const Json&) {
                    const std::string current = current_profile();
                    bool built_in = false;
@@ -2719,7 +2782,8 @@ void Tracker::register_commands() {
                                {"built_in", built_in},
                                {"unsaved", unsaved_changes()},
                                {"adjust", adjust_parameters()},
-                               {"monitor_panels", monitor_panels()}};
+                               {"monitor_panels", monitor_panels()},
+                               {"values", profile_values()}};
                  }});
   commands_.add({"monitor.panels",
                  "The Monitor panels: {\"panels\": [names]} sets them for this session (saved with the profile); "

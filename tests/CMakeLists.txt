@@ -20,6 +20,7 @@ add_executable(openiris_tests
   test_profiles.cpp
   test_recording.cpp
   test_remote.cpp
+  test_remote_client.cpp
   test_tracker.cpp
   test_video.cpp)
 target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris::client openiris_asio openiris_zstd openiris_warnings

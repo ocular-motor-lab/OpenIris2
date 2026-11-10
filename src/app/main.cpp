@@ -49,6 +49,7 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/local_client.hpp"
+#include "openiris/remote_client.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
@@ -312,18 +313,18 @@ enum class View { Eyes, Cameras, Monitor, Calibrate };
 
 class App {
  public:
-  App() {
-    // What the engine can do (engine.describe): video files, face tracking, the sample videos. Video
-    // files default to the sample videos, wherever they are.
-    const oi::Json caps = client_->query("engine.describe")->at("capabilities");
-    video_files_ = caps.value("video_files", false);
-    face_tracking_ = caps.value("face_tracking", false);
-    const auto samples = caps.value("sample_videos", std::vector<std::string>{});
-    if (samples.size() == 2) {
-      std::snprintf(video_left_, sizeof video_left_, "%s", samples[0].c_str());
-      std::snprintf(video_right_, sizeof video_right_, "%s", samples[1].c_str());
+  /// `connect`: "host:port" of an engine elsewhere (ENGINE-SPEC 4); empty: the app runs its own.
+  explicit App(const std::string& connect = {}) {
+    if (connect.empty()) {
+      engine_ = std::make_unique<oi::Engine>();
+      tracker_ = &engine_->tracker();
+      client_ = std::make_unique<oi::LocalClient>(*engine_);
+    } else {
+      std::string host;
+      std::uint16_t port = 0;
+      if (!oi::RemoteClient::parse_address(connect, host, port)) throw std::invalid_argument("not an address: " + connect);
+      client_ = std::make_unique<oi::RemoteClient>(host, port);
     }
-    have_samples_ = samples.size() == 2 && video_files_;
     session_[0] = 0;  // empty, like the participant: the hint says "session", the default name
 
     // How the Eyes view orders the eyes (UI-SPEC 5.1). A setting, so a profile can keep it.
@@ -339,7 +340,46 @@ class App {
 
     // Remote control (spec 14): the engine opens its channels, localhost only unless the settings
     // say otherwise.
-    engine_.start_channels();
+    if (engine_) engine_->start_channels();
+  }
+
+  /// The engine is in this process (not --connect).
+  [[nodiscard]] bool local() const { return client_->local(); }
+
+  /// What the engine can do (engine.describe): video files, face tracking, the sample videos. Video
+  /// files default to the sample videos, wherever they are. Read once the engine can be reached.
+  void read_capabilities() {
+    const oi::Json caps = client_->query("engine.describe")->at("capabilities");
+    video_files_ = caps.value("video_files", false);
+    face_tracking_ = caps.value("face_tracking", false);
+    const auto samples = caps.value("sample_videos", std::vector<std::string>{});
+    if (samples.size() == 2) {
+      std::snprintf(video_left_, sizeof video_left_, "%s", samples[0].c_str());
+      std::snprintf(video_right_, sizeof video_right_, "%s", samples[1].c_str());
+    }
+    have_samples_ = samples.size() == 2 && video_files_;
+    capabilities_read_ = true;
+    if (!pending_profile_.empty()) load_profile_ui(std::exchange(pending_profile_, std::string()));
+  }
+
+  /// Until a remote engine has been reached once: where it is, and why it isn't yet.
+  void draw_connecting() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->WorkPos);
+    ImGui::SetNextWindowSize(vp->WorkSize);
+    ImGui::SetNextWindowViewport(vp->ID);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kBackground);
+    ImGui::Begin("##connecting", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    const std::string title = "Connecting to " + client_->address() + "…";
+    empty_state(title.c_str(), true);
+    const std::string why = client_->connection_message();
+    if (!why.empty() && why != "connecting") {
+      const ImVec2 ts = ImGui::CalcTextSize(why.c_str());
+      ImGui::SetCursorPos(ImVec2((vp->WorkSize.x - ts.x) * 0.5f, vp->WorkSize.y * 0.62f));
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", why.c_str());
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
   }
 
   /// Loads the profile used last time (UI-SPEC 4), in the background like choosing it by hand,
@@ -362,6 +402,14 @@ class App {
 
   void draw() {
     client_->poll();  // replies to commands, and fresh state for this frame
+    if (!capabilities_read_) {
+      // A remote engine not reached yet: nothing to show but that.
+      if (client_->connection() != oi::Client::Connection::Ready) {
+        draw_connecting();
+        return;
+      }
+      read_capabilities();
+    }
     stats_ = client_->status();
     if (remember_profile_ && !busy_) {
       const std::string current = current_profile();
@@ -463,6 +511,10 @@ class App {
 
   /// Files or a folder dropped on the window (used in Setup).
   void on_drop(const std::vector<std::string>& paths) {
+    if (!local()) {
+      notify("The engine is on " + client_->address() + ": files dropped here are on this computer. Type a path there.", true);
+      return;
+    }
     if (!idle()) {
       notify("Stop tracking to change the source.", true);
       return;
@@ -491,7 +543,15 @@ class App {
 
   // For --smoke and screenshots.
   void command(const std::string& name, const oi::Json& params = oi::Json::object()) { run(name, params); }
-  void load_profile(const std::string& name) { load_profile_ui(name); }
+  void load_profile(const std::string& name) {
+    if (!capabilities_read_) {
+      pending_profile_ = name;  // a remote engine not reached yet: once it is
+      return;
+    }
+    load_profile_ui(name);
+  }
+  /// The engine has been reached (at once for the app's own).
+  [[nodiscard]] bool ready() const { return capabilities_read_; }
   void select_view(int view) {
     view_request_ = view;
     forced_view_ = view;  // screenshots: keep it even when tracking starts later
@@ -530,13 +590,19 @@ class App {
     std::lock_guard lock(error_mutex_);
     return error_;
   }
-  [[nodiscard]] oi::Json status() const { return client_->call("status"); }
+  [[nodiscard]] oi::Json status() const {
+    try {
+      return client_->call("status");
+    } catch (const std::exception& e) {
+      return {{"error", e.what()}};
+    }
+  }
 
   void shutdown() {
     if (worker_.joinable()) worker_.join();
     if (latency_thread_.joinable()) latency_thread_.join();
-    client_.reset();     // waits for a command it's running
-    engine_.shutdown();  // the channels close, then tracking stops
+    client_.reset();                   // waits for a command it's running
+    if (engine_) engine_->shutdown();  // the channels close, then tracking stops
     for (auto& t : textures_) t.release();
     for (auto& t : tints_) t.release();
   }
@@ -1448,7 +1514,18 @@ class App {
     const double t = oi::now();
     if (t - log_polled_ < (show_log_ ? 0.25 : 1.0)) return;
     log_polled_ = t;
-    log_lines_ = oi::recent_log_lines(1000);
+    if (!local()) {
+      // The engine's log, read through the engine (log.recent); this app's own stays in its file.
+      client_->run("log.recent", {{"lines", 1000}}, [this](const oi::Client::Reply& r) {
+        if (r.ok) set_log_lines(r.result.value("lines", std::vector<std::string>{}));
+      });
+      return;
+    }
+    set_log_lines(oi::recent_log_lines(1000));
+  }
+
+  void set_log_lines(std::vector<std::string> lines) {
+    log_lines_ = std::move(lines);
     // The newest error line: the badge shows until the window has been opened since it appeared.
     for (auto it = log_lines_.rbegin(); it != log_lines_.rend(); ++it) {
       if (log_level_of(*it) == 2) {
@@ -1514,7 +1591,7 @@ class App {
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Copies the lines shown (with the filter applied).");
       ImGui::SameLine(0, 8);
-      const fs::path path = oi::log_path();
+      const fs::path path = local() ? oi::log_path() : fs::path();  // the engine's is on its computer
       if (ui::icon_button("folder", Icon::Folder, "Open log folder", Tone::Neutral, !path.empty())) reveal_in_file_manager(path);
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ui::tooltip("%s", path.empty() ? "No log file in this run." : "Shows this run's log file. One file per run; the last 30 are kept.");
@@ -1588,10 +1665,11 @@ class App {
     }
     const bool running_test = latency_running_.load();
     if (ui::icon_button("runlat", Icon::Play, running_test ? "Running…" : "Run test (6 s)", Tone::Primary,
-                        !running_test && !busy_ && idle(), 0, 400)) {
+                        !running_test && !busy_ && idle() && tracker_ != nullptr, 0, 400)) {
       start_latency_test();
     }
     if (!idle() && !running_test) ui::caption("Stop tracking first: the test runs its own simulated loop.");
+    if (!tracker_) ui::caption("Connected to another engine: the test runs only with the engine in this app.");
     std::lock_guard lock(latency_mutex_);
     if (latency_view_.done) {
       ImGui::Spacing();
@@ -1635,7 +1713,8 @@ class App {
       sim.added_delay = std::max(0.0, added) / 1000.0;
       LatencyView view;
       try {
-        view.r = oi::run_latency_simulation(tracker_, sim, 6.0, &view.truth);
+        if (!tracker_) throw std::runtime_error("it runs only with the engine in this app");
+        view.r = oi::run_latency_simulation(*tracker_, sim, 6.0, &view.truth);
       } catch (const std::exception& e) {
         view.error = std::string("Latency test failed: ") + e.what();
       }
@@ -5330,6 +5409,14 @@ class App {
       ImGui::SameLine(0, 22);
     };
     char buf[128];
+    if (!local()) {
+      // Where the engine is, and whether it can be reached (ENGINE-SPEC 6.3).
+      const bool ready = client_->connection() == oi::Client::Connection::Ready;
+      std::snprintf(buf, sizeof buf, ready ? "Engine: %s" : "Connection lost: %s, reconnecting", client_->address().c_str());
+      item(ready ? col::kGood : col::kBad, buf,
+           ready ? "This window controls an engine on another computer (or in another program)."
+                 : client_->connection_message().c_str());
+    }
     std::snprintf(buf, sizeof buf, "Source: %s", source_title(s.source).c_str());
     item(running() ? col::kGood : col::kTextFaint, buf, "Where the images come from. Change it in Setup.");
     if (running()) {
@@ -5506,12 +5593,15 @@ class App {
     }
   }
 
-  // The app runs its own engine (ENGINE-SPEC 4): the tracker and its channels.
-  oi::Engine engine_;
-  // Only the simulated latency test still drives the tracker directly (left as it is for now).
-  oi::Tracker& tracker_ = engine_.tracker();
+  // The app runs its own engine (ENGINE-SPEC 4): the tracker and its channels; none with --connect.
+  std::unique_ptr<oi::Engine> engine_;
+  // Only the simulated latency test still drives the tracker directly (left as it is for now): no
+  // test when connected to another engine.
+  oi::Tracker* tracker_ = nullptr;
   // What the interface talks to (ENGINE-SPEC 6): everything it shows and does goes through it.
-  std::unique_ptr<oi::Client> client_ = std::make_unique<oi::LocalClient>(engine_);
+  std::unique_ptr<oi::Client> client_;
+  bool capabilities_read_ = false;  // engine.describe read: the engine was reached
+  std::string pending_profile_;     // --profile, for a remote engine not reached yet
   std::thread latency_thread_;
   std::mutex latency_mutex_;
   std::atomic<bool> latency_running_{false};
@@ -5634,6 +5724,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --set P=V     with --smoke: change a setting once started (V as JSON, else text)
 //   --quit-dialog with --smoke: show the "Save changes?" dialog once started
 //   --screenshot  with --smoke: save the last frame drawn
+//   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
 int main(int argc, char** argv) {
   oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.log
   double smoke = 0;
@@ -5641,6 +5732,7 @@ int main(int argc, char** argv) {
   bool stay_idle = false;
   std::string screenshot;
   std::string profile;
+  std::string connect;  // --connect HOST:PORT: an engine elsewhere
   int view = -1;
   std::string preview;
   bool advanced = false;
@@ -5664,6 +5756,7 @@ int main(int argc, char** argv) {
     else if (a == "--videos") videos = true;
     else if (a == "--idle") stay_idle = true;
     else if (a == "--profile" && i + 1 < argc) profile = argv[++i];
+    else if (a == "--connect" && i + 1 < argc) connect = argv[++i];
     else if (a == "--view" && i + 1 < argc) view = std::atoi(argv[++i]);
     else if (a == "--preview" && i + 1 < argc) preview = argv[++i];
     else if (a == "--advanced") advanced = true;
@@ -5744,12 +5837,13 @@ int main(int argc, char** argv) {
 
   int exit_code = 0;
   {
-    App app;
+    App app(connect);
     g_app = &app;
     glfwSetDropCallback(window, glfw_drop);
     if (!profile.empty()) app.load_profile(profile);
     // The profile used last time; not in smoke runs, which mustn't change what the user sees.
-    if (smoke <= 0 && profile.empty()) app.restore_last_profile();
+    // The profile used last time: only for the app's own engine; one it connects to stays as it is.
+    if (smoke <= 0 && profile.empty() && app.local()) app.restore_last_profile();
     if (!preview.empty()) app.force_preview(preview);
     if (mock_calibration) app.mock_calibration();
     if (smoke > 0) app.target_window(target_window);
@@ -5766,7 +5860,7 @@ int main(int argc, char** argv) {
     while (!glfwWindowShouldClose(window)) {
       if (smoke > 0) {
         const double t = oi::now() - t_start;
-        if (!started && t > 0.3) {
+        if (!started && t > 0.3 && app.ready()) {
           started = true;
           if (videos) app.command("source.samples");
           for (const auto& [name, params] : runs) {

@@ -2,7 +2,7 @@
 
 **Status:** 2026-11-09. The design is decided ([12](#12-decisions)): the first decision, the
 answers to the first open questions, and the proposals of the first draft, confirmed. Items marked
-**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 7 of [9](#9-steps) (the latency test's command left for later), which
+**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 8 of [9](#9-steps) (the latency test's command left for later), which
 gives the order.
 
 This document says how the tracker runs as a library, independent of any user interface, and how
@@ -410,8 +410,8 @@ Targets need a screen the subject faces. They go through a **presenter**
 ### 6.1 What the app sees
 
 One C++ interface, two implementations. The commands, queries and status are built
-(`src/client/include/openiris/client.hpp`, steps 3 to 6); the connection, the engine's
-description and `want()` come with the remote client (step 8):
+(`src/client/include/openiris/client.hpp`, steps 3 to 8, the connection included); the engine's
+description is the `engine.describe` query, and `want()` is still a sketch:
 
 ```cpp
 class Client {
@@ -502,6 +502,30 @@ The local client holds the engine and reads the tracker directly underneath:
 - When the connection drops, the client says so (`connection()`) and tries again every second; the
   interface shows *Connection lost, reconnecting…* and disables its controls. On reconnecting it
   fetches everything again.
+- **Built** (step 8): `src/client/src/remote_client.cpp`, and `openiris2 --connect host:port`. As
+  built:
+  - Until the engine has been reached once, the app shows *Connecting to host:port…* and nothing
+    else; then everything is fetched (every query `remote.commands` marks, the events, the traces),
+    and it's ready. When the connection drops, the status bar says so in red and the app keeps
+    showing the last state; commands fail with a notice until it's back. Its controls stay
+    enabled (disabling them is still to do).
+  - The settings are a mirror: a `Settings` object declared from `settings.describe` (previews
+    included), its values kept by `settings` notifications. A change from this interface applies
+    to the mirror at once and is sent; a refused one fetches the engine's values again. The
+    profile's values (what reset goes back to) come with `profile.status`, so a setting's change
+    doesn't fetch every declaration again.
+  - The traces come from `traces.recent`, asking every 100 ms for the rows after the last one,
+    not from the sample stream: the engine's columns (the head's angles included) and nothing to
+    compute twice.
+  - While tracking, the images are every camera's whole frame (step 1) and the sample in full, at
+    15 a second; the app draws the Eyes, Cameras and Monitor views from them as from its own
+    engine. `want()` (eyes only for the Eyes view, thumbnails at step 4 for Monitor, nothing while
+    idle) isn't built yet.
+  - The clock: the offset from the fastest of the last 8 round trips of replies that carry `now`
+    (`remote.hello`, `status` every 2 s).
+  - The app still calls commands with `call()` on its own thread: remotely it waits a round trip
+    (well under a millisecond on a local network). The simulated latency test runs only with the
+    app's own engine (left for later).
 
 ### 6.4 Where the code lives
 
@@ -637,7 +661,7 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 | 5 | **Engine state.** `changed`, `engine.describe`, `profile.status`, `monitor.panels`, `outputs.*`, `recording.columns`, the grown `source.describe`. The registries, the catalog and the capability checks move out of the app. **Built:** the output definitions are compiled into the engine, not the app; the local client keeps replies until a change notice. | Same; it reads only frames, traces and events from the tracker (step 6) |
 | 6 | **History by output and long tasks.** The engine's trace history keeps the panels' columns, in place of `TracePoint`; `traces.recent`, `events.recent`, `latency.simulate`. **Built**, without `latency.simulate` (left for later); the client gives the frames, traces, events and the engine's clock. | Any output can have a Monitor panel; only the latency test reaches into the tracker |
 | 7 | **Samples in full and whole frames remotely.** `samples.layout`, full samples, `cameras` in the image subscription. **Built.** | Same |
-| 8 | **The remote client.** `RemoteClient`, `openiris2 --connect host:port`, the connection shown, local-only conveniences hidden. | Runs locally or remotely |
+| 8 | **The remote client.** `RemoteClient`, `openiris2 --connect host:port`, the connection shown, local-only conveniences hidden. **Built** (see [6.3](#63-remote-json-rpc)): dropped files are refused with a notice, the Log window shows the engine's log (`log.recent`) without *Open log folder*, the last profile isn't loaded into an engine connected to. | Runs locally or remotely |
 | 9 | **Downloads.** `recording.list`, `recording.files`, `files.read`; `download()` in the Python and MATLAB clients. | Remote recordings listed |
 | 10 | **Presenters.** Calibration targets on the tracking computer, a remote interface or a separate program, with the calibration's remote messages. | Targets on a remote interface's screen |
 | 11 | **Later:** WebSocket ([SPEC 14.2](SPEC.md#142-protocols)). | |

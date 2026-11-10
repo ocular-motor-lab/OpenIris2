@@ -106,6 +106,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
       d.default_value = def.is_string() ? def.get<std::string>() : (d.choices.empty() ? std::string() : d.choices.front());
       break;
   }
+  if (j.contains("preview")) d.preview = preview_from_json(j["preview"]);
   if (j.contains("base") && j["base"].is_string()) {
     d.base = j["base"].get<std::string>();
     d.eye = j.value("eye", std::string("left")) == "right" ? 1 : 0;
@@ -227,6 +228,41 @@ nlohmann::json to_json(const Preview& p) {
   std::snprintf(color, sizeof color, "#%08X", static_cast<unsigned>(p.color));
   j["color"] = color;
   return j;
+}
+
+Preview preview_from_json(const nlohmann::json& j) {
+  Preview p;
+  if (!j.is_object()) return p;
+  auto size = [](const std::string& s) {
+    return s == "diameter" ? Preview::Size::Diameter : s == "area" ? Preview::Size::Area : Preview::Size::Radius;
+  };
+  auto circle = [&](const nlohmann::json& c) {
+    Preview::Circle out;
+    if (!c.is_object()) return out;
+    out.size = size(c.value("size", std::string("radius")));
+    out.setting = c.value("setting", std::string());
+    return out;
+  };
+  if (j.contains("tint")) {
+    p.kind = Preview::Kind::Tint;
+    const std::string t = j.value("tint", std::string("below"));
+    p.test = t == "above" ? Preview::Test::Above : t == "band" ? Preview::Test::Band : Preview::Test::Below;
+    p.level = j.value("level", std::string());
+    p.width = j.value("width", std::string());
+  } else if (j.contains("circle")) {
+    p.kind = Preview::Kind::Circle;
+    p.circle = circle(j["circle"]);
+  } else if (j.contains("range")) {
+    p.kind = Preview::Kind::Range;
+    p.min = circle(j["range"].value("min", nlohmann::json()));
+    p.max = circle(j["range"].value("max", nlohmann::json()));
+  } else {
+    return p;
+  }
+  p.center = j.value("center", std::string());
+  const std::string color = j.value("color", std::string());
+  if (color.size() == 9 && color[0] == '#') p.color = static_cast<std::uint32_t>(std::stoul(color.substr(1), nullptr, 16));
+  return p;
 }
 
 std::string to_display_string(const Value& v) {

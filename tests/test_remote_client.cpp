@@ -1,0 +1,233 @@
+// The client contract on both clients (ENGINE-SPEC 10): a remote client connected to an engine in
+// this process sees and does what a local client does.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <string>
+#include <thread>
+#include <variant>
+
+#include "openiris/clock.hpp"
+#include "openiris/engine.hpp"
+#include "openiris/local_client.hpp"
+#include "openiris/remote_client.hpp"
+
+using namespace oi;
+
+namespace {
+
+double time_scale() {
+  const char* s = std::getenv("OI_TEST_TIME_SCALE");
+  return s ? std::max(1.0, std::atof(s)) : 1.0;
+}
+
+/// Polls the client (as the interface does every frame) until `done`, at most `seconds`.
+bool wait_for(Client& c, const std::function<bool()>& done, double seconds = 5.0) {
+  const double end = now() + seconds * time_scale();
+  while (now() < end) {
+    c.poll();
+    if (done()) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  c.poll();
+  return done();
+}
+
+ChannelOptions json_rpc_only(std::uint16_t port = 0) {
+  ChannelOptions o;
+  o.json_rpc = true;
+  o.port = port;
+  o.shm = false;
+  o.legacy = false;
+  return o;
+}
+
+double number_of(const Value* v) {
+  if (!v) return NAN;
+  if (const auto* d = std::get_if<double>(v)) return *d;
+  if (const auto* i = std::get_if<std::int64_t>(v)) return static_cast<double>(*i);
+  return NAN;
+}
+
+}  // namespace
+
+TEST_CASE("remote client: an address is host:port") {
+  std::string host;
+  std::uint16_t port = 0;
+  CHECK(RemoteClient::parse_address("127.0.0.1:9011", host, port));
+  CHECK(host == "127.0.0.1");
+  CHECK(port == 9011);
+  CHECK(RemoteClient::parse_address("tracker.local", host, port));
+  CHECK(host == "tracker.local");
+  CHECK(port == 9010);
+  CHECK(RemoteClient::parse_address("[::1]:9012", host, port));
+  CHECK(host == "::1");
+  CHECK(port == 9012);
+  CHECK_FALSE(RemoteClient::parse_address(":9010", host, port));
+  CHECK_FALSE(RemoteClient::parse_address("host:notaport", host, port));
+  CHECK_FALSE(RemoteClient::parse_address("host:70000", host, port));
+}
+
+TEST_CASE("remote client: connects, and has the state a local client has") {
+  Engine e;
+  e.start_channels(json_rpc_only());
+  REQUIRE(e.port() != 0);
+  LocalClient local(e);
+  RemoteClient remote("127.0.0.1", e.port());
+  CHECK_FALSE(remote.local());
+  CHECK(remote.address() == "127.0.0.1:" + std::to_string(e.port()));
+  REQUIRE(wait_for(remote, [&] { return remote.connection() == Client::Connection::Ready; }));
+
+  for (const char* q : {"pipeline.list", "analysis.list", "calibration.list", "source.describe", "outputs.describe",
+                        "outputs.produced", "recording.columns", "monitor.panels", "plugins.describe"}) {
+    INFO(q);
+    CHECK(*remote.query(q) == *local.query(q));
+  }
+  CHECK(remote.query("profile.status")->at("current") == local.query("profile.status")->at("current"));
+  CHECK(remote.status().state == State::Idle);
+  CHECK(remote.available("tracking.start"));
+  CHECK_FALSE(remote.available("recording.stop"));
+
+  // The settings: the same declarations and values.
+  const auto rv = remote.settings();
+  const auto lv = local.settings();
+  REQUIRE(rv->descriptors().size() == lv->descriptors().size());
+  for (const auto& d : lv->descriptors()) {
+    INFO(d.path);
+    REQUIRE(rv->value(d.path) != nullptr);
+    CHECK(*rv->value(d.path) == *lv->value(d.path));
+  }
+  const auto& threshold = rv->descriptors()[static_cast<std::size_t>(rv->index_of("pipeline.pupil.threshold.left"))];
+  CHECK(threshold.role == ParamRole::Subject);
+  CHECK_FALSE(threshold.preview.empty());  // previews come too: a remote interface draws them
+}
+
+TEST_CASE("remote client: commands, settings both ways, edits, reset, its own settings") {
+  Engine e;
+  e.start_channels(json_rpc_only());
+  Tracker& t = e.tracker();
+  RemoteClient remote("127.0.0.1", e.port());
+  REQUIRE(wait_for(remote, [&] { return remote.connection() == Client::Connection::Ready; }));
+  const std::string path = "pipeline.pupil.threshold.left";
+
+  // A command: the engine changes, and the change notice brings it back.
+  remote.call("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
+  CHECK(wait_for(remote, [&] { return remote.query("pipeline.list")->at("in_use") == t.pipeline_config(); }));
+  CHECK_THROWS_AS(remote.call("recording.stop"), CommandError);
+
+  // A setting from here: at once here, then in the engine, as the interface's change.
+  std::vector<Client::Reply> replies;
+  remote.set(path, 70.0, [&](const Client::Reply& r) { replies.push_back(r); });
+  CHECK(number_of(remote.settings()->value(path)) == 70.0);
+  auto engine_value = [&] {
+    const auto snap = t.settings().snapshot();
+    return number_of(&snap->value(t.settings().index_of(path)));
+  };
+  CHECK(wait_for(remote, [&] { return engine_value() == 70.0; }));
+  CHECK(wait_for(remote, [&] { return replies.size() == 1; }));
+  CHECK(replies[0].ok);
+  // Refused: the reply says why, and the value goes back to the engine's.
+  remote.set(path, 1e9, [&](const Client::Reply& r) { replies.push_back(r); });
+  CHECK(wait_for(remote, [&] { return replies.size() == 2; }));
+  CHECK_FALSE(replies[1].ok);
+  CHECK(wait_for(remote, [&] { return number_of(remote.settings()->value(path)) == 70.0; }));
+
+  // A setting changed elsewhere: heard.
+  t.settings().set(path, 66.0);
+  CHECK(wait_for(remote, [&] { return number_of(remote.settings()->value(path)) == 66.0; }));
+
+  // Reset: to the profile's value or the default.
+  remote.reset(path);
+  const double def = std::get<double>(t.settings().snapshot()->desc(t.settings().index_of(path)).default_value);
+  CHECK(wait_for(remote, [&] { return number_of(remote.settings()->value(path)) == def; }));
+
+  // Its own settings: here at once, in the engine soon after.
+  ParamDesc mine;
+  mine.path = "ui.test_choice";
+  mine.type = ParamType::Choice;
+  mine.default_value = std::string("b");
+  mine.choices = {"a", "b"};
+  remote.declare(mine);
+  CHECK(remote.settings()->index_of("ui.test_choice") >= 0);
+  CHECK(wait_for(remote, [&] { return t.settings().index_of("ui.test_choice") >= 0; }));
+  mine.path = "pipeline.mine";
+  CHECK_THROWS_AS(remote.declare(mine), CommandError);
+
+  // An edit left open by an interface that goes away is ended for it.
+  {
+    RemoteClient other("127.0.0.1", e.port());
+    REQUIRE(wait_for(other, [&] { return other.connection() == Client::Connection::Ready; }));
+    other.begin_edit(path);
+    CHECK(other.settings()->editing(path));
+    CHECK(wait_for(other, [&] { return t.settings().editing() == std::vector<std::string>{path}; }));
+  }
+  CHECK(wait_for(remote, [&] { return t.settings().editing().empty(); }));
+}
+
+TEST_CASE("remote client: frames with their sample, traces, events and the engine's clock") {
+  Engine e;
+  e.tracker().settings().set("source.synthetic.frame_rate", 300.0);
+  e.start_channels(json_rpc_only());
+  RemoteClient remote("127.0.0.1", e.port());
+  REQUIRE(wait_for(remote, [&] { return remote.connection() == Client::Connection::Ready; }));
+  remote.call("tracking.start");
+
+  // Whole frames and the sample measured on them, read as the app reads a local one.
+  REQUIRE(wait_for(remote, [&] {
+    const Display d = remote.display();
+    return d.sample && d.frames.size() == 2 && d.frames[0] && d.frames[1];
+  }));
+  const Display d = remote.display();
+  CHECK(d.frames[0]->info().frame_number == d.sample->info.frame_number);
+  CHECK(d.frames[0]->width() > 0);
+  CHECK(d.frames[0]->info().roi.width == d.frames[0]->width());
+  const auto c = d.sample->read<out::PupilCenter>(Eye::Left);
+  REQUIRE(c.good());
+  CHECK(c->center.x > 0);
+  const auto contour = d.sample->read<out::PupilContour>(Eye::Left);
+  CHECK(contour);
+
+  // Traces: the engine's columns, filled as it tracks.
+  REQUIRE(wait_for(remote, [&] {
+    const Traces tr = remote.trace_since(-1e300, 4000);
+    const auto* x = tr.column("left_pupil_center_x");
+    return x && tr.t.size() > 50 && std::any_of(x->begin(), x->end(), [](float v) { return !std::isnan(v); });
+  }));
+
+  // Events, as they happen.
+  remote.call("event.add", {{"message", "stimulus on"}});
+  CHECK(wait_for(remote, [&] {
+    for (const auto& ev : remote.recent_events()) {
+      if (ev.message == "stimulus on") return true;
+    }
+    return false;
+  }));
+
+  // The status, and the clock: one process here, so the engine's time is this one's.
+  CHECK(wait_for(remote, [&] { return remote.status().state == State::Tracking; }));
+  CHECK(std::abs(remote.now() - now()) < 0.05);
+  remote.call("tracking.stop");
+}
+
+TEST_CASE("remote client: says when the engine goes away, keeps what it had, and comes back") {
+  Engine e;
+  e.start_channels(json_rpc_only());
+  const std::uint16_t port = e.port();
+  RemoteClient remote("127.0.0.1", port);
+  REQUIRE(wait_for(remote, [&] { return remote.connection() == Client::Connection::Ready; }));
+  const auto list = remote.query("pipeline.list");
+
+  e.stop_channels();
+  CHECK(wait_for(remote, [&] { return remote.connection() == Client::Connection::Lost; }));
+  CHECK_FALSE(remote.connection_message().empty());
+  CHECK(*remote.query("pipeline.list") == *list);  // the last state, still shown
+  CHECK_THROWS_AS(remote.call("status"), CommandError);
+
+  e.start_channels(json_rpc_only(port));
+  REQUIRE(e.port() == port);
+  CHECK(wait_for(remote, [&] { return remote.connection() == Client::Connection::Ready; }, 10.0));
+  CHECK(remote.call("status").at("state") == "idle");
+}

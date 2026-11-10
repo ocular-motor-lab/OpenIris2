@@ -369,7 +369,10 @@ SampleRef& SampleRef::operator=(SampleRef&& other) noexcept {
 }
 
 void SampleRef::release() {
-  if (block_ && block_->refs_.fetch_sub(1, std::memory_order_acq_rel) == 1) block_->pool_->give_back(block_);
+  if (block_ && block_->refs_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+    if (block_->pool_) block_->pool_->give_back(block_);
+    else delete block_;  // a standalone block, adopted
+  }
 }
 
 SamplePool::SamplePool(SampleLayoutPtr layout, std::size_t count) : layout_(std::move(layout)) {

@@ -83,7 +83,10 @@ Measured on the v1 reference machine (MacBook Pro, M2 Pro), two synthetic camera
 ## Remote control
 
 The app (and `openiris2-serve`, without a user interface) listens on `127.0.0.1:9010` for
-JSON-RPC 2.0, one message per line. From Python, with
+JSON-RPC 2.0, one message per line. The app can also control an engine on another computer, or in
+another program, instead of running its own: `openiris2 --connect host:port` (ENGINE-SPEC); the
+engine must listen beyond its computer for that (`remote.bind` = `0.0.0.0`, or `openiris2-serve
+--bind 0.0.0.0`). From Python, with
 [clients/python/openiris2.py](clients/python/openiris2.py) (standard library only):
 
 ```python

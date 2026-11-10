@@ -57,7 +57,7 @@ Value SettingsView::reset_value(const std::string& path) const {
 const std::vector<std::string>& queries_for_topic(const std::string& topic) {
   static const std::map<std::string, std::vector<std::string>> kTopics = {
       {"settings.schema", {"settings.describe"}},
-      {"profile", {"profile.status", "profile.list", "settings.describe", "monitor.panels"}},
+      {"profile", {"profile.status", "profile.list", "monitor.panels"}},
       {"plugins",
        {"pipeline.list", "analysis.list", "calibration.list", "outputs.produced", "recording.columns", "source.describe",
         "profile.status", "monitor.panels", "samples.layout"}},

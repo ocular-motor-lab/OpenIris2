@@ -109,6 +109,11 @@ struct Traces {
   }
 };
 
+/// The statistics from the status command's reply (a remote interface): what it has.
+TrackerStats stats_from_json(const Json& status);
+/// A state from its name ("tracking"); Idle for anything else.
+State state_from_string(const std::string& name);
+
 class Tracker {
  public:
   Tracker();

@@ -102,6 +102,8 @@ const char* to_string(Preview::Size size);
 /// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}; "color" as
 /// "#RRGGBBAA". Null when empty.
 nlohmann::json to_json(const Preview& p);
+/// The opposite, for a remote interface: a preview from that JSON (empty for null).
+Preview preview_from_json(const nlohmann::json& j);
 
 struct ParamDesc {
   std::string path;   ///< e.g. "pipeline.pupil.threshold"
@@ -184,7 +186,7 @@ struct SettingsChange {
 /// A setting's declaration as JSON (ENGINE-SPEC 5.5): path, label, type, default, units, help,
 /// live, role; range, choices, preview, and per-eye base and eye when there are some.
 nlohmann::json describe(const ParamDesc& d);
-/// A declaration from that JSON (path and type required; preview and check aren't read). Throws
+/// A declaration from that JSON (path and type required; the check isn't read). Throws
 /// std::invalid_argument when it isn't one.
 ParamDesc param_from_json(const nlohmann::json& j);
 

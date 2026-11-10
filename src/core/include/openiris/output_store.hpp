@@ -437,6 +437,9 @@ class SampleRef {
   SampleRef& operator=(const SampleRef& other);
   SampleRef& operator=(SampleRef&& other) noexcept;
   ~SampleRef() { release(); }
+  /// Shares a standalone block (SampleBlock::make): the last reference deletes it. A remote client
+  /// hands out the samples it rebuilds like the engine's own.
+  static SampleRef adopt(std::unique_ptr<SampleBlock> block) { return SampleRef(block.release()); }
 
   [[nodiscard]] const SampleBlock* get() const { return block_; }
   const SampleBlock* operator->() const { return block_; }

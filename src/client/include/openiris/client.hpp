@@ -68,6 +68,16 @@ class Client {
   /// The engine runs in this process: paths and files are this computer's (ENGINE-SPEC 7.3).
   [[nodiscard]] virtual bool local() const = 0;
 
+  /// Whether the engine can be reached: always for one in this process. A remote client is
+  /// connecting (nothing fetched yet), ready, or lost (it shows the last state it had, and tries
+  /// again).
+  enum class Connection { Connecting, Ready, Lost };
+  [[nodiscard]] virtual Connection connection() const { return Connection::Ready; }
+  /// Why it's connecting or lost ("connection refused"), for the interface to say.
+  [[nodiscard]] virtual std::string connection_message() const { return {}; }
+  /// Where the engine is ("192.168.1.20:9010"), or empty for one in this process.
+  [[nodiscard]] virtual std::string address() const { return {}; }
+
   // ---- Commands (spec 14.1) ----
 
   /// Runs a command without waiting. `done` gets the reply from poll(), on the interface's thread.
