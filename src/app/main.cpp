@@ -3997,12 +3997,7 @@ class App {
     auto missing_note = [&](const std::string& id) {
       for (const auto& n : nodes) {
         if (n.id != id || n.kind == FlowKind::Camera) continue;
-        for (const auto& m : missing_inputs(nodes, n.inputs, n.order)) {
-          ImGui::PushTextWrapPos(0);
-          ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which no step before it produces.%s", output_name(m).c_str(),
-                             producer_hint(m, n.order).c_str());
-          ImGui::PopTextWrapPos();
-        }
+        for (const auto& m : missing_inputs(nodes, n.inputs, n.order)) draw_missing_input(m, n.order, can_change);
       }
     };
     std::vector<std::string> frameset;
@@ -4314,6 +4309,55 @@ class App {
     return names.empty() ? "" : " Add " + names + " first.";
   }
 
+  /// A step in use whose plugin could be swapped for one that produces an output: a step holds one
+  /// plugin, so adding never offers that one ("Find the glints" running P1 for DPI, not blobs).
+  struct PluginSwap {
+    std::string slot, stage, stage_name, step_title, current_name;
+  };
+  std::vector<PluginSwap> swaps_producing(const std::string& id, int order) {
+    std::vector<PluginSwap> out;
+    const oi::Json cfg = pipeline_config();
+    for (const auto& step : kSteps) {
+      if (slot_order(step.slot) >= order || !cfg.contains(step.slot) || !cfg[step.slot].is_string()) continue;
+      const std::string current = cfg[step.slot].get<std::string>();
+      for (const auto& st : stages_for(step.slot)) {
+        if (st.name == current) continue;
+        const FlowNode n = flow_node(st.name, FlowKind::Eye, slot_order(step.slot), step.slot);
+        for (const auto& o : n.outputs) {
+          if (o.id != id) continue;
+          out.push_back({step.slot, st.name, n.name, step.title, flow_node(current, FlowKind::Eye, 0).name});
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  /// "Needs X": what to add first, or which step in use can make X with another plugin, with a
+  /// button that switches it.
+  void draw_missing_input(const std::string& id, int order, bool can_change) {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which no step before it produces.%s", output_name(id).c_str(),
+                       producer_hint(id, order).c_str());
+    for (const auto& s : swaps_producing(id, order)) {
+      ImGui::PushID((s.slot + s.stage).c_str());
+      ui::caption("\"%s\" makes it with another plugin: %s, in place of %s.", s.step_title.c_str(), s.stage_name.c_str(),
+                  s.current_name.c_str());
+      ImGui::BeginDisabled(!can_change);
+      const std::string label = "Use " + s.stage_name;
+      if (ui::icon_button("swap", Icon::None, label.c_str(), Tone::Neutral)) {
+        run("pipeline.set", {{"slot", s.slot}, {"stage", s.stage}});
+      }
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        if (can_change) ui::tooltip("Switches \"%s\" to this plugin. Its own box has the same choice, under Plugin.", s.step_title.c_str());
+        else ui::tooltip("Steps change when stopped.");
+      }
+      ImGui::PopID();
+    }
+    ImGui::PopTextWrapPos();
+  }
+
   /// Every plugin that could be added: frame-set stages not in use, and the stages of empty slots.
   std::vector<FlowNode> add_candidates() {
     const oi::Json cfg = pipeline_config();
@@ -4432,11 +4476,8 @@ class App {
         ui::caption("%s", what_for(c).c_str());
         ImGui::PushTextWrapPos(0);
         if (e) ui::caption("%s", e->value("user", "").c_str());
-        for (const auto& m : missing) {
-          ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which no step before it produces.%s",
-                             output_name(m).c_str(), producer_hint(m, c.order).c_str());
-        }
         ImGui::PopTextWrapPos();
+        for (const auto& m : missing) draw_missing_input(m, c.order, can_change);
         ImGui::TableNextColumn();
         ImGui::BeginDisabled(!can_change || !missing.empty());
         if (ui::icon_button("add", Icon::Plus, "Add", missing.empty() ? Tone::Primary : Tone::Neutral, true, 0, 84)) add(c);
@@ -5930,7 +5971,7 @@ class App {
       return;
     }
     if (ui::icon_button("back", Icon::StepBack, nullptr, Tone::Ghost, true, fh)) run("playback.step", {{"frames", -1}});
-    if (ImGui::IsItemHovered()) ui::tooltip("Previous frame (←)");
+    if (ImGui::IsItemHovered()) ui::tooltip("Previous frame (Left arrow)");
     ImGui::SameLine(0, 4);
     if (stats_.paused) {
       if (ui::icon_button("play", Icon::Play, nullptr, Tone::Primary, true, fh)) run("playback.play");
@@ -5941,7 +5982,7 @@ class App {
     }
     ImGui::SameLine(0, 4);
     if (ui::icon_button("fwd", Icon::StepForward, nullptr, Tone::Ghost, true, fh)) run("playback.step", {{"frames", 1}});
-    if (ImGui::IsItemHovered()) ui::tooltip("Next frame (→)");
+    if (ImGui::IsItemHovered()) ui::tooltip("Next frame (Right arrow)");
     ImGui::SameLine(0, 12);
     char counter[64];
     std::snprintf(counter, sizeof counter, "%lld / %lld", static_cast<long long>(stats_.position),

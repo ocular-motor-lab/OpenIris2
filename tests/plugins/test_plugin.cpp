@@ -45,7 +45,9 @@ OI_PLUGIN(TEST_PLUGIN_NAME, "1.2.3", "A plugin for the loader's tests") {
       {"test.module_stage", oi::Slot::Extras, "A stage from a module (tests).", [] { return std::make_unique<ExtraStage>(); }});
   oi::SourceRegistry::instance().add({"test_source", "Synthetic eyes, from a module (tests).",
                                       [](const nlohmann::json&) { return std::make_unique<oi::SyntheticEyeSource>(); },
-                                      [] { return nlohmann::json{{"devices", {"one"}}}; }});
+                                      [] { return nlohmann::json{{"devices", {"one"}}}; },
+                                      "Test source",
+                                      "From a module (tests)"});
   oi::AnalysisRegistry::instance().add({"test.module_analysis", "Ticks (tests).", [] { return std::make_unique<TickAnalysis>(); }});
   if (plugin.name != "test_good" && plugin.name != "test_wrongcore" && plugin.name != "test_wrongapi") {
     plugin.error = "unexpected name " + plugin.name;

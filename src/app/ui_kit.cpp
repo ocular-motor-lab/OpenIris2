@@ -22,8 +22,9 @@ Fonts& fonts() {
 void load_fonts(float raster, float scale) {
   ImGuiIO& io = ImGui::GetIO();
   io.Fonts->Clear();
-  // Latin, plus punctuation such as … – · that labels use.
-  static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2000, 0x206F, 0x2190, 0x21FF, 0};
+  // Latin, Greek (λ σ θ), punctuation such as … – ·, arrows, and math (− √ ≈ ≤). A character the
+  // font lacks shows as "?": Roboto has no arrows, so labels say "Left arrow", not ←.
+  static const ImWchar ranges[] = {0x0020, 0x00FF, 0x0370, 0x03FF, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2200, 0x22FF, 0};
   auto add = [&](const unsigned char* data, unsigned size, float px) {
     ImFontConfig cfg;
     cfg.FontDataOwnedByAtlas = false;  // the data is static
