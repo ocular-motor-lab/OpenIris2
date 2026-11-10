@@ -160,11 +160,15 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   REQUIRE(fs::exists(refit_file));
   CHECK(refit_file != file);
   CHECK(read_calibration_file(refit_file)["from"] == file.string());
-  // (The full fit: the fallback without the glint chose its own order and λ.)
+  // The settings fix the order and λ for both eyes, taken from the left eye's full fit (the
+  // fallback without the glint chose its own). The right eye is the same model only when it chose
+  // the same; otherwise it now uses the left's.
   for (const char* eye : {"left", "right"}) {
     const Json& a = fitted->values["groups"][eye]["variants"][0];
     const Json& b = same["models"][0]["values"]["groups"][eye]["variants"][0];
-    CHECK(b["order"] == a["order"]);
+    CHECK(b["order"] == full["order"]);
+    CHECK(b["lambda"] == full["lambda"]);
+    if (a["order"] != full["order"] || a["lambda"] != full["lambda"]) continue;
     for (const char* c : {"coef_h", "coef_v", "mean", "scale"}) {
       REQUIRE(a[c].size() == b[c].size());
       for (std::size_t i = 0; i < a[c].size(); ++i) CHECK_THAT(b[c][i].get<double>(), WithinAbs(a[c][i].get<double>(), 1e-9));
