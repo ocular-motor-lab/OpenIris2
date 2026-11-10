@@ -910,7 +910,7 @@ namespace {
 
 class RecordingSource : public FrameSource {
  public:
-  RecordingSource(const fs::path& folder, bool loop) : loop_(loop) {
+  RecordingSource(const fs::path& folder, bool loop, bool recorded_timing) : loop_(loop), recorded_timing_(recorded_timing) {
     const std::string name = session_name(folder);
     for (int i = 0; i < kMaxCameras; ++i) {
       const fs::path f = folder / (name + "_cam" + std::to_string(i) + ".oivid");
@@ -1014,8 +1014,15 @@ class RecordingSource : public FrameSource {
     c.reader.read(idx, frame);
     auto& info = frame.mutable_info();
     info.source_position = pos;
-    info.frame_number = c.emitted++;
-    info.host_timestamp = now();
+    if (recorded_timing_) {
+      // Reprocessing: the recorded frame number (camera 0's, so the frame set holds together) and
+      // the recorded host time, as read.
+      info.frame_number = cams_[0]->reader.record(static_cast<std::size_t>(pos)).info.frame_number;
+      ++c.emitted;
+    } else {
+      info.frame_number = c.emitted++;
+      info.host_timestamp = now();
+    }
     if (!hold) c.position = pos + 1;
     if (camera == 0) position_.store(pos);
     return true;
@@ -1047,6 +1054,7 @@ class RecordingSource : public FrameSource {
   std::int64_t count_ = 0;
   double rate_ = 30.0;
   bool loop_ = true;
+  bool recorded_timing_ = false;
   std::atomic<bool> stopping_{false};
   std::atomic<bool> paused_{false};
   std::atomic<std::int64_t> position_{0};
@@ -1056,8 +1064,8 @@ class RecordingSource : public FrameSource {
 
 }  // namespace
 
-FrameSourcePtr make_recording_source(const fs::path& session_folder, bool loop) {
-  return std::make_unique<RecordingSource>(session_folder, loop);
+FrameSourcePtr make_recording_source(const fs::path& session_folder, bool loop, bool recorded_timing) {
+  return std::make_unique<RecordingSource>(session_folder, loop, recorded_timing);
 }
 
 }  // namespace oi

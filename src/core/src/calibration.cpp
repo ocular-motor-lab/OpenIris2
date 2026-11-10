@@ -18,6 +18,19 @@ Json Model::to_json() const {
           {"time", wall_time}, {"values", values}, {"quality", quality}};
 }
 
+Model Model::from_json(const Json& j) {
+  Model m;
+  if (!j.is_object()) return m;
+  m.id = j.value("id", "");
+  m.source = j.value("source", "");
+  m.by = j.value("by", "");
+  if (j.contains("fitted_at") && j["fitted_at"].is_number()) m.fitted_at = j["fitted_at"].get<double>();
+  m.wall_time = j.value("time", "");
+  if (j.contains("values")) m.values = j["values"];
+  if (j.contains("quality")) m.quality = j["quality"];
+  return m;
+}
+
 void ModelStore::set(Model model) {
   auto p = std::make_shared<const Model>(std::move(model));
   std::lock_guard lock(mutex_);

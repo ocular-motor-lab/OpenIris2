@@ -40,6 +40,7 @@ add_library(openiris_core STATIC
   src/log.cpp
   src/model_files.cpp
   src/pipeline.cpp
+  src/playback.cpp
   src/plugin_catalog.cpp
   src/profiles.cpp
   src/recording.cpp

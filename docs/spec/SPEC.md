@@ -761,16 +761,163 @@ recover them.
 
 ## 16. Offline processing
 
-- A video is a **seekable** frame source: play, pause, seek, step.
-- **While paused, the current frame is re-processed** whenever a setting changes, so you can tune a
-  pipeline on a hard frame and see the result immediately. The decoded frame is cached, so it isn't
-  decoded again on every pass.
-- A video is processed as it was live: the frame source that recorded it provides the same
-  preprocessing (flips, eye split, post-processing).
-- **Processing a video** never drops frames: reading waits for processing.
-- **Analysis plugins** can be re-run on recorded samples without re-tracking.
-- **Batch processing** of folders, from the UI or the command line.
-- In milestone 1, **sample videos played in a loop** serve as a stand-in for live cameras.
+Files can stand in for the cameras, and be run in two ways (decided with the user, 2026-11-09):
+
+| | **Playback** | **Reprocessing** |
+|---|---|---|
+| How it runs | At the file's rate (or as fast as possible); play, pause, scroll back and forth, step | From start to end, as fast as the machine allows, every frame once: no scrolling, no skipping |
+| What for | Looking, and tuning settings on a hard frame | The data: a complete new session |
+| What it writes | Only when recording is started, and then everything ([16.4](#164-playback)) | Always a new session folder ([16.5](#165-reprocessing)) |
+
+What stands in for the cameras is either **videos**, one per camera ([16.1](#161-videos-replace-cameras)),
+or **an OpenIris recording** ([16.2](#162-replaying-a-recording)). Both run only on the engine's
+computer ([16.6](#166-local-only)).
+
+### 16.1 Videos replace cameras
+
+- **One video per camera** of the setup (the profile's source), in camera order. Any other number
+  is refused with a message naming the cameras ("this setup has 2 cameras: camera 0 sees the left
+  eye, camera 1 the right eye. Choose 2 videos, one per camera, in that order").
+- They're **processed as if live**, with the profile in use: its stages and settings, what each
+  camera sees, the eye regions, the calibration models in effect.
+- **The profile isn't changed.** Its source stays the cameras; closing the videos brings them back.
+  Settings tuned on the videos stay, to be saved in the profile like any change.
+- **Timing:** a video has no timestamps. Frame numbers count the frames; times come from the
+  file's frame rate.
+- **The setup's other sensors** (an IMU, a DAQ, a head tracker) are optional: without them their
+  outputs are missing, as if unplugged. **[open]** Taking them from a recording, played with the
+  videos.
+- The eye regions are read in the video's own coordinates: a video of a camera's ROI starts at the
+  ROI's corner, so regions set on the whole sensor may need setting again.
+- Loading a profile whose source has another number of cameras is refused while videos are open:
+  close them first.
+
+### 16.2 Replaying a recording
+
+**The recording describes the source; a profile describes the processing.**
+
+- **From the recording, always:** the raw frames of each camera, with their frame numbers and
+  timestamps; what each camera saw; the eye regions; the events; the calibration models in effect
+  at each moment; and (later) its other streams, such as auxiliary sensors.
+- **From a profile, chosen:** the stages and their settings, the analysis and calibration plugins,
+  the record list. By default the **profile in use**; another can be loaded while the recording is
+  open. **As recorded** is offered as one more profile while a recording is open: the stages,
+  plugins and settings the session was recorded with, from its sidecar. Replaying a session
+  exactly as it was is choosing it. It has the settings as they were when recording started;
+  changes made during the session are in its events, replayed as events but not applied
+  **[open]**.
+- While a recording is open, the profile's camera views, eye regions and models are set aside,
+  and come back when it closes. Other settings changed meanwhile are the profile's and stay.
+
+**Calibration.** The recording's models are used, as they were (decided with the user,
+2026-11-09: the recording may not hold the targets needed to fit again).
+
+- The models in effect when recording started, then each fit made during the session, from the
+  frame after the one it was fitted on. A recording logs each model fitted or reset as an event
+  (type `model`, the model in its data), so it knows every model it used.
+- **Compatibility, by output IDs** like the plugin check (PLUGINS-SPEC 5): the calibrated data
+  the recording's calibration made must come from that calibration. A calibration plugin of the
+  processing profile that wasn't in the recording, and makes an output that one of the recording's
+  calibration plugins (one that fitted models) made, can't run: tracking won't start, and the
+  problem names what would work ("gaze.poly makes oi/gaze/…, which this recording's calibration
+  made (oi/model/eye, by gaze.eye_model): use gaze.eye_model, or take gaze.poly out to reprocess
+  without it").
+- **Other stages may change** (another pupil stage): the calibration reads the same outputs, by ID,
+  and runs. The new session's sidecar notes that the models were fitted on measures from other
+  stages, so calibrated data may be biased.
+- A recording without models gives what live tracking gives without a calibration: defaults, or
+  no calibrated data.
+- No calibration procedures while a file plays: a recorded subject can't look at targets.
+  **[open]** Fitting again from a recorded procedure, where the recording holds its targets and
+  timing.
+
+**Outputs.** The new session has the columns of what the processing profile makes and records,
+nothing else. Outputs the recording had that the new stages don't make aren't copied (they're
+still in the original session); new outputs get columns as usual. The sidecar lists both
+differences. **[open]** Measures that came from the source itself ([22.1](#221-fpgas-and-smart-cameras))
+can't be made again from video: copying them from the original samples, by frame number.
+
+**Views from a face stage.** A recording keeps what each camera sent, and what each camera saw.
+The eye views of a camera that saw the face come from the processing profile's face stage, run
+again on the recorded frames; a profile without one can't find the eyes, and the plugin check
+says so.
+
+**Events.** The recording's messages (from the stimulus program, the interface, commands,
+settings edits, calibration) are replayed at their frames: shown as the file plays, and written to
+a new session with their original times and frame numbers. Events plugins found (saccades,
+blinks) aren't: the processing profile's analysis plugins find them again.
+
+### 16.3 What any file does
+
+- A video or a recording is a **seekable** frame source: play, pause, seek, step.
+- A video or a recording is processed as it was live: what the source delivered (after its flips,
+  eye split, post-processing) is what was recorded, and is what's replayed.
+- A recording plays from its `.oivid` frame files. One recorded as `.mkv` or `.mp4`
+  ([15.4](#154-video)) plays after `openiris2-convert --to oivid`; the message says so.
+- A jump (a seek, a step other than one frame on, a file starting again) resets the stages that
+  keep state, and the sample says so.
+
+### 16.4 Playback
+
+- At the file's frame rate, or as fast as possible; looping or not.
+- **While paused, the current frame is processed again and again** (about 30 times a second), so
+  a changed setting shows at once: tune a pipeline on a hard frame. The frame is read again from
+  the file each time (decompressing an `.oivid` frame is fast); a cache can come if a codec needs
+  one.
+- **Recording during playback records everything** (decided with the user, 2026-11-09): every
+  processed sample, the repeats of a paused frame included. Each row has its position in the file
+  (`source_position`) and the settings version that made it, so analysis can tell the repeats
+  apart. The sidecar says what was played (`derived_from`).
+- Frame numbers during playback count the frames delivered (they must keep going up for the frame
+  sets to be matched); the position in the file links each sample to the recorded frame.
+
+### 16.5 Reprocessing
+
+- Runs the file **from start to end**, as fast as the machine allows. Reading waits for
+  processing, so **no frame is skipped**, and nothing scrolls it: pause, seek and step are refused
+  until it stops.
+- **Always into a new session folder,** never overwriting: in the recordings folder, named as any
+  recording (default name `reprocessed`), without raw video (it's in the original). The sidecar's
+  `derived_from` says what was reprocessed (the folder, the session, the build that recorded it,
+  or the videos), with which profile, and what differs (outputs, stages before the calibration).
+- **A recording's timing is kept:** each sample has the recorded frame number, camera timestamp and
+  host time, so the new samples line up with the original events and with other data recorded at
+  the time. Events the analysis plugins find again are dated on that clock too (decided when the
+  sample they were found on arrived); the reprocessing's own messages (started, stopped) are on the
+  engine's clock. The live path's latency isn't measured.
+- Every recorded frame set is tracked once, so a reprocessed session is complete even where the
+  live path skipped frames when it was recorded. Analysis plugins see every sample.
+- From the interface, the command `processing.run`, or `openiris2-process` (one session or video
+  at a time).
+- **[later]** Analysis plugins run again on recorded samples without tracking again; batches of
+  folders.
+
+### 16.6 Local only
+
+Playback and reprocessing run only on the engine's computer (decided with the user, 2026-11-09):
+they read its files, and following a video's frames from another computer isn't worth it. The
+remote API doesn't list their commands, and refuses them with a message saying they run only on
+the engine's computer ([ENGINE-SPEC 7.3](ENGINE-SPEC.md#73-files-and-paths)). `openiris2-process`
+runs its own engine, so it isn't remote.
+
+### 16.7 Commands
+
+| Command | Does | Allowed |
+|---|---|---|
+| `playback.videos {files}` | Videos replace the cameras, one per camera ([16.1](#161-videos-replace-cameras)). `source.video` is the older name. | Idle |
+| `playback.recording {folder, as_recorded}` | Opens a recording as the source ([16.2](#162-replaying-a-recording)); with `as_recorded`, also loads the profile *As recorded*. `source.recording` is the older name. | Idle |
+| `playback.close` | Back to the profile's cameras: its camera views, eye regions and models | Idle |
+| `playback.play`, `.pause`, `.seek {position}`, `.step {frames}` | Playback controls ([16.4](#164-playback)) | Tracking, Recording; not while reprocessing |
+| `processing.run {folder} or {files}, name, as_recorded` | Reprocesses into a new session ([16.5](#165-reprocessing)); returns its folder at once, `finished` in the status says when it's done | Idle |
+| `profile.load {"name": "As recorded"}` | The recording's own stages, plugins and settings | Idle, a recording open |
+
+All are local only. The status says what is open: `playback` (`kind` videos or recording, the
+files or folder, the session, `reprocessing`), with `seekable`, `paused`, `position` and
+`frame_count` for the playback bar.
+
+- In milestone 1, **sample videos played in a loop** serve as a stand-in for live cameras. They're
+  a source of their own (not seekable, frames numbered like a camera's), chosen and recorded like
+  cameras, not playback.
 
 ## 17. Timing and latency
 
@@ -961,3 +1108,7 @@ registering each image against a reference. The design keeps this possible:
 3. **Shapes file format.** See [15.1](#151-session-folder).
 4. **License,** with IPIRA. See [19](#19-technology).
 5. **More pixel formats** (`gray16`, `bayer8`): whether and when. See [8.1](#81-pixels-and-color).
+6. **Playback and reprocessing, later:** applying a recording's settings edits when replaying it
+   *As recorded*; a setup's other sensors taken from a recording while videos replace its cameras;
+   fitting a calibration again from a recorded procedure; measures that came from the source
+   itself, copied from the original samples. See [16](#16-offline-processing).

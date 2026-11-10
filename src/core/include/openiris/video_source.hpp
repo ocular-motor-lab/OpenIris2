@@ -15,7 +15,10 @@ namespace oi {
 bool video_files_supported();
 
 /// One camera per file. With one file, it shows the left eye; with two, left then right.
-FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loop = true);
+/// `stand_in_for` (videos replacing a setup's cameras, SPEC 16.1): the cameras they replace, one
+/// per file; each video takes its camera's role and name ("camera 0: file.avi").
+FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loop = true,
+                                 const std::vector<CameraInfo>& stand_in_for = {});
 
 /// A webcam or other camera OpenCV can open (spec 5, milestone 2), by index, showing the left eye (or one
 /// camera seeing both eyes, with an eye mapping set later). Frames are timestamped on arrival:

@@ -284,8 +284,12 @@ class Recorder {
   bool closed_ = false;
 };
 
-/// A recorded session as a seekable frame source (spec 16).
-FrameSourcePtr make_recording_source(const std::filesystem::path& session_folder, bool loop = true);
+/// A recorded session as a seekable frame source (spec 16). With `recorded_timing` (reprocessing,
+/// SPEC 16.5: from start to end, no seeking), each frame keeps its recorded frame number (camera
+/// 0's, for every camera) and host time, so the new samples line up with the original events;
+/// otherwise frames are numbered as delivered and stamped on arrival, as playback needs.
+FrameSourcePtr make_recording_source(const std::filesystem::path& session_folder, bool loop = true,
+                                     bool recorded_timing = false);
 
 /// Finds the session name (file prefix) in a session folder.
 std::string session_name(const std::filesystem::path& session_folder);

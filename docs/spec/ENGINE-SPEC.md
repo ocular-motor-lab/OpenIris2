@@ -403,6 +403,7 @@ Targets need a screen the subject faces. They go through a **presenter**
 | Latency test | `latency.simulate`, `latency.status` | later |
 | Calibration targets | presenters registering, target shown (messages open in PLUGINS-SPEC) | new |
 | Downloads | `recording.list`, `recording.files`, `files.read` ([7.4](#74-downloading-recordings)) | new |
+| Playback, reprocessing | `playback.*`, `processing.run` ([SPEC 16](SPEC.md#16-offline-processing)) | local only: not listed, refused remotely |
 | Everything else | the commands of [remote.md](../remote.md) | exist |
 
 ## 6. The client
@@ -578,16 +579,22 @@ however many engines it runs.
 
 ### 7.3 Files and paths
 
-- **Every path in the protocol is on the engine's computer:** `source.video` files,
-  `source.recording` and `processing.run` folders, `settings.save` and `settings.load` files,
-  `recording.folder`, `profiles.folder`, the log, the recording folder in the status.
+- **Every path in the protocol is on the engine's computer:** `settings.save` and `settings.load`
+  files, `recording.folder`, `profiles.folder`, the log, the recording folder in the status.
 - **Local:** as today: file dialogs, dropping videos or folders on the window, *Open log folder*,
   revealing a recording.
 - **Remote:** the interface knows (`client.local()` is false) and doesn't offer what would use its
   own computer's files: no dropping files, no file dialog; path boxes say *on <computer>*; *Open log
-  folder* and *Reveal* are hidden (the Log window reads `log.recent`, as now). Recordings to play
-  back or process are chosen from `recording.list` ([7.4](#74-downloading-recordings)); video files
-  elsewhere on the engine's computer are typed paths.
+  folder* and *Reveal* are hidden (the Log window reads `log.recent`, as now).
+- **Playback and reprocessing are local only** ([SPEC 16.6](SPEC.md#166-local-only), decided with
+  the user, 2026-11-09): videos or a recording standing in for the cameras, play, pause, seek and
+  step, and `processing.run`. A command is marked local only where it's declared
+  (`CommandDesc::local_only`); `remote.commands` leaves those out, and the registry refuses them
+  from any connection (`Caller::client` not 0) with "… runs only on the engine's computer
+  (playback and reprocessing are local only)". Refused rather than unknown, so a script gets the
+  reason. A remote interface hides *Open videos*, *Open recording* and *Reprocess*; when the
+  engine's own interface plays a file, a remote one shows the status (position, paused) but no
+  controls.
 - No uploading: files go from the engine to its clients, not the other way.
 
 ### 7.4 Downloading recordings
@@ -612,8 +619,8 @@ the data at the end**. The remote API lets it download a session's files:
   folder, a disk).
 - The **Python and MATLAB clients** get `download(session, to_folder, videos=False)`: lists the
   files, reads each in pieces, checks the sizes.
-- The same list lets a remote interface choose a recording to play back or process
-  (`source.recording`, `processing.run`).
+- Playing back or reprocessing a downloaded session is done on the computer it was downloaded to,
+  with its own engine (local only, [7.3](#73-files-and-paths)).
 
 ### 7.5 Preferences, the last profile, logs
 
@@ -723,6 +730,7 @@ does.
 | 2026-11-09 | The work goes in the order of the steps in [9](#9-steps). |
 | 2026-11-09 | Downloads read only sessions in the recordings folder, in pieces of at most 4 MB, not while being recorded ([7.4](#74-downloading-recordings)). |
 | 2026-11-09 | Presenters register with their screens when they connect; one on another computer reports when each target appeared, in engine time ([5.11](#511-calibration-targets-three-places)). |
+| 2026-11-09 | Playback and reprocessing are local only: the remote API doesn't list their commands and refuses them with the reason ([7.3](#73-files-and-paths), [SPEC 16.6](SPEC.md#166-local-only)). |
 
 ## 13. Open questions
 
