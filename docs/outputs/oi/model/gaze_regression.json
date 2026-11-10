@@ -1,0 +1,15 @@
+{
+  "id": "oi/model/gaze_regression",
+  "name": "Gaze regression",
+  "kind": "model",
+  "status": "draft",
+  "user": "What a gaze calibration by regression learned: how the measured signals (pupil, glints, P4 - P1, an embedding) map to where the subject looks.",
+  "developer": "From gaze.regression (PLUGINS-SPEC 8.6). Values: the preset; the inputs (output ID, field, its definition's hash, required or optional, a position in the eye image or not, the producer's model files' SHA-256); per group (left, right, or both): the variants (all inputs, then without each optional one), each with its order, lambda, intercept, standardization, coefficients and errors; the offset drift checks set; the drift checks (time, error, offset); the invariance's range (mm, px). Quality: the left-out errors per group, deg.",
+  "fields": [
+    {
+      "id": "groups",
+      "name": "Fits",
+      "type": "object"
+    }
+  ]
+}

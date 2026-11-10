@@ -829,8 +829,8 @@ computer ([16.6](#166-local-only)).
   the recording's calibration made must come from that calibration. A calibration plugin of the
   processing profile that wasn't in the recording, and makes an output that one of the recording's
   calibration plugins (one that fitted models) made, can't run: tracking won't start, and the
-  problem names what would work ("gaze.poly makes oi/gaze/…, which this recording's calibration
-  made (oi/model/eye, by gaze.eye_model): use gaze.eye_model, or take gaze.poly out to reprocess
+  problem names what would work ("gaze.regression makes oi/gaze/…, which this recording's calibration
+  made (oi/model/eye, by gaze.eye_model): use gaze.eye_model, or take gaze.regression out to reprocess
   without it").
 - **Other stages may change** (another pupil stage): the calibration reads the same outputs, by ID,
   and runs. The new session's sidecar notes that the models were fitted on measures from other

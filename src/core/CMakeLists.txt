@@ -57,6 +57,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/plugin_catalog.cpp
   src/plugin_loader.cpp
   src/profiles.cpp
+  src/regression.cpp
   src/recording.cpp
   src/settings.cpp
   src/stages_fixed.cpp
@@ -64,6 +65,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/stages_pupil.cpp
   src/stages_torsion.cpp
   src/calibration_eye.cpp
+  src/calibration_regression.cpp
   src/state.cpp
   src/source_registry.cpp
   src/synthetic.cpp

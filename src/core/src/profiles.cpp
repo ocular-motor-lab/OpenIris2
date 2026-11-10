@@ -92,9 +92,9 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "stands in for the pupil. Much less precise than an infrared eye tracker."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
           {"pipeline", {{"frameset", {"face.mediapipe"}}, {"iris", "iris.mediapipe"}}},
-          // The polynomial until the eye model reads the view's scale (a webcam's changes with the
-          // distance) and the eye corners (PLUGINS-SPEC 8.5).
-          {"calibration", {"head.reference", "gaze.poly"}},
+          // A regression on the iris center until the eye model reads the view's scale (a webcam's
+          // changes with the distance) and the eye corners (PLUGINS-SPEC 8.5).
+          {"calibration", {"head.reference", "gaze.regression"}},
           {"settings", nlohmann::json::object()},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
           // Adjust shows the face and iris stages' settings, not the infrared pupil and glint thresholds.
@@ -113,8 +113,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "screen. No model of the eye: gaze on the screen, for this distance and head position."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
           {"pipeline", {{"frameset", {"face.mediapipe", "eyes.saccadejs"}}, {"iris", "iris.mediapipe"}}},
-          {"calibration", {"gaze.ridge"}},
-          {"settings", nlohmann::json::object()},
+          {"calibration", {"gaze.regression"}},
+          {"settings", {{"calibration.gaze.regression.preset", "embedding"}}},
           // Gaze on the screen first: what this profile is for, once calibrated (both eyes, mm).
           {"monitor", {{"panels", {"oi/gaze/binocular_screen_point", "horizontal", "vertical", "head"}}}},
           {"adjust",
