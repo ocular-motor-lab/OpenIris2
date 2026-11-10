@@ -16,12 +16,14 @@ if(NOT TARGET openiris2)
   return()  # the app isn't built (OPENIRIS_BUILD_APP=OFF)
 endif()
 
-# Teledyne's Spinnaker SDK is proprietary: whether its runtime may be given away with an
-# application is up to its license agreement, which the installer shows (it isn't in the SDK's
-# files). So by default packages leave it out: FLIR cameras then need the SDK installed on the
-# other computer. On macOS the app still runs without it (it's linked weakly); on Windows and Linux
-# it doesn't start without it, unless built with OPENIRIS_WITH_SPINNAKER=OFF.
-option(OPENIRIS_BUNDLE_SPINNAKER "Copy the Spinnaker SDK's libraries into packages (check its license first)" OFF)
+# Teledyne's Spinnaker SDK is proprietary. Its license agreement (the 2018 text, sections 3 and 4)
+# allows copying it only for backups, and passing its libraries on only to an equipment
+# manufacturer, in its own product: .dll and .so files, for FLIR cameras only, with FLIR's notices,
+# and forbidding anyone further to pass them on. So packages leave it out, and each computer with
+# FLIR cameras installs the SDK. On macOS the app still runs without it (it's linked weakly); on
+# Windows and Linux it doesn't start without it, unless built with OPENIRIS_WITH_SPINNAKER=OFF.
+option(OPENIRIS_BUNDLE_SPINNAKER
+  "Copy the Spinnaker SDK's libraries into packages (only if its license agreement allows it for you)" OFF)
 set(_oi_spinnaker "")
 if(OPENIRIS_WITH_SPINNAKER AND SPINNAKER_INCLUDE_DIR AND SPINNAKER_LIBRARY)
   set(_oi_spinnaker "${SPINNAKER_LIBRARY}")
@@ -126,6 +128,12 @@ if(OpenCV_FOUND AND OpenCV_INSTALL_PATH)
 endif()
 if(TARGET onnxruntime::onnxruntime AND onnxruntime_SOURCE_DIR)
   oi_install_license(onnxruntime ${onnxruntime_SOURCE_DIR}/LICENSE ${onnxruntime_SOURCE_DIR}/ThirdPartyNotices.txt)
+endif()
+if(_oi_spinnaker AND OPENIRIS_BUNDLE_SPINNAKER)
+  # FLIR's notices go with its libraries (agreement, section 4(d)): the SDK's licenses folder, where
+  # the installers put it (checked on macOS only).
+  oi_install_license(spinnaker "${OPENIRIS_SPINNAKER_DIR}/licenses" /Applications/Spinnaker/licenses
+    /opt/spinnaker/licenses "C:/Program Files/Teledyne/Spinnaker/licenses" "C:/Program Files/FLIR Systems/Spinnaker/licenses")
 endif()
 
 if(APPLE)

@@ -177,6 +177,16 @@ foreach(name IN LISTS _bundled)
   endif()
   file(CHMOD "${_frameworks}/${name}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
        GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+  # Homebrew keeps a library's license in Cellar/<name>/<version>: it goes along (libusb's LGPL, for
+  # one, asks for it).
+  if(source MATCHES "^(.*/Cellar/([^/]+)/[^/]+)/lib/")
+    set(keg "${CMAKE_MATCH_1}")
+    set(formula "${CMAKE_MATCH_2}")
+    file(GLOB licenses "${keg}/COPYING*" "${keg}/LICENSE*")
+    if(licenses)
+      file(COPY ${licenses} DESTINATION "${OI_APP}/Contents/Resources/licenses/${formula}")
+    endif()
+  endif()
 endforeach()
 
 # 2. Point everything at the copies, and forget this computer's folders.

@@ -107,14 +107,23 @@ the copy runs on.
   once in System Settings → Privacy & Security ("Open Anyway"), or clear the quarantine:
   `xattr -dr com.apple.quarantine /Applications/OpenIris2.app`. A copy made with a USB drive
   usually isn't quarantined. macOS asks again for camera access, as for every new build.
-- **FLIR cameras (Spinnaker).** Teledyne's SDK is proprietary. Its license agreement decides
-  whether its libraries may be given away with an application, and Teledyne's page on distributing
-  Spinnaker applications refers to that agreement. The agreement is only shown by the installer
-  (it isn't in the SDK's files), and it hasn't been checked yet. So packages leave the SDK out:
-  for FLIR cameras, install the SDK on the other Mac too (`docs/hardware.md`). OpenIris 2 links it
-  weakly on macOS, so the copy runs without it, and choosing the FLIR source says the SDK is
-  missing. If the agreement allows it, configure with `-DOPENIRIS_BUNDLE_SPINNAKER=ON` to copy the
-  SDK's libraries (and libusb and libomp from Homebrew) into the app. That copy has been tested
+- **FLIR cameras (Spinnaker).** Teledyne's SDK is proprietary. Its
+  [license agreement](https://www.teledynevisionsolutions.com/globalassets/support/iis/knowledge-base/flir-spinnaker-sdk-eula-2018.pdf)
+  (the 2018 text; FLIR may change it, and the installer shows the one that applies) allows using
+  the SDK only with FLIR cameras you own, and copying it only for backups. It doesn't allow giving
+  it to anyone else (sections 1 and 3). Its libraries may be passed on only under "Additional OEM
+  Rights" (section 4):
+  - by an original equipment manufacturer, inside its own product;
+  - only the `.dll` and `.so` files (Windows and Linux; macOS libraries aren't listed);
+  - for use with FLIR cameras only, with FLIR's notices;
+  - forbidding anyone who receives them to pass them on.
+
+  So packages leave the SDK out, and each computer with FLIR cameras installs it, accepting the
+  agreement there (`docs/hardware.md`). OpenIris 2 links it weakly on macOS: the copy runs
+  without it, and choosing the FLIR source says the SDK is missing.
+  `-DOPENIRIS_BUNDLE_SPINNAKER=ON` copies the SDK's libraries into the app anyway, with their
+  licenses and FLIR's notices; libusb and libomp come along from Homebrew. Use it only if the
+  agreement allows it for you, and don't give such a copy to anyone else. It has been tested
   without a camera only.
 
 ### Windows (not tested yet)
@@ -123,9 +132,9 @@ A folder with `openiris2.exe` and next to it: the DLLs it loads (looked for next
 it links, such as OpenCV's and ONNX Runtime's), OpenCV's FFmpeg plugin
 (`opencv_videoio_ffmpeg*.dll`, which OpenCV loads by name to read videos), the Visual C++ runtime,
 `models\` and `licenses\`. `Spinnaker_v140.dll` is linked normally, so a build with Spinnaker
-doesn't start on a computer without the SDK: install the SDK there, copy it in with
-`-DOPENIRIS_BUNDLE_SPINNAKER=ON` (if its license allows it), or build with
-`-DOPENIRIS_WITH_SPINNAKER=OFF`.
+doesn't start on a computer without the SDK: install the SDK there (or copy it in with
+`-DOPENIRIS_BUNDLE_SPINNAKER=ON`, only if its license agreement allows it for you: see macOS,
+above), or build with `-DOPENIRIS_WITH_SPINNAKER=OFF`.
 
 ### Linux (not tested yet)
 
