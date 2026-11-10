@@ -1433,6 +1433,8 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       sample_pool_ = std::make_unique<SamplePool>(layout, kAnalysisQueue + kRecorderDataQueue + 64);
       analysis_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAnalysisQueue);  // calibrations collect here too
     }
+    // A file that played to its end starts again from the beginning (SPEC 16.4).
+    if (finished_.load() && source_->capabilities().seekable) source_->seek(0);
     source_ended_ = false;
     seeks_at_start_ = seeks_.load(std::memory_order_relaxed);
     helper_quit_ = false;
@@ -2200,11 +2202,27 @@ void Tracker::changed(const std::vector<std::string>& topics) {
 }
 
 TrackerStats Tracker::stats() const {
+  // What plays in place of the cameras (before the source's lock: never both at once).
+  std::string playback_kind, playback_name;
+  {
+    std::lock_guard lock(profile_mutex_);
+    if (playback_) {
+      playback_kind = playback_->kind;
+      if (playback_->session) {
+        playback_name = playback_->session->name;
+      } else {
+        for (const auto& f : playback_->files) playback_name += (playback_name.empty() ? "" : ", ") + fs::path(f).filename().string();
+      }
+    }
+  }
   std::shared_lock source_lock(source_mutex_);
   TrackerStats st;
   st.state = states_.state();
   st.error = st.state == State::Error ? states_.last_error() : std::string();
   st.source = source_ ? source_->name() : "";
+  st.playback = std::move(playback_kind);
+  st.playback_name = std::move(playback_name);
+  st.reprocessing = reprocessing_.load();
   const int n = source_ ? static_cast<int>(source_->cameras().size()) : 0;
   for (int c = 0; c < n; ++c) {
     st.grabbed.push_back(grabbed_[static_cast<std::size_t>(c)].load());
@@ -2325,6 +2343,17 @@ TrackerStats stats_from_json(const Json& j) {
   s.paused = j.value("paused", false);
   s.position = j.value("position", std::int64_t{0});
   s.frame_count = j.value("frame_count", std::int64_t{0});
+  if (const auto pb = j.find("playback"); pb != j.end() && pb->is_object()) {
+    s.playback = pb->value("kind", std::string());
+    s.reprocessing = pb->value("reprocessing", false);
+    if (pb->contains("session")) {
+      s.playback_name = pb->value("session", std::string());
+    } else if (pb->contains("files") && (*pb)["files"].is_array()) {
+      for (const auto& f : (*pb)["files"]) {
+        if (f.is_string()) s.playback_name += (s.playback_name.empty() ? "" : ", ") + fs::path(f.get<std::string>()).filename().string();
+      }
+    }
+  }
   return s;
 }
 
@@ -2445,7 +2474,7 @@ std::vector<ProfileInfo> Tracker::profiles() const {
     // While a recording is open, its own stages and settings are a profile too (SPEC 16.2).
     std::lock_guard lock(profile_mutex_);
     if (playback_ && playback_->session) {
-      out.push_back({kAsRecordedProfile, "The stages, plugins and settings " + playback_->session->name + " was recorded with.",
+      out.push_back({kAsRecordedProfile, "The steps and settings \"" + playback_->session->name + "\" was recorded with.",
                      true, {}});
     }
   }

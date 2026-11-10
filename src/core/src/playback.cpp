@@ -164,7 +164,7 @@ Json as_recorded_profile(const RecordedSession& session, const Json& source) {
   }
   Json p = {{"openiris2_profile", 1},
             {"name", kAsRecordedProfile},
-            {"description", "The stages, plugins and settings " + session.name + " was recorded with."},
+            {"description", "The steps and settings \"" + session.name + "\" was recorded with."},
             {"source", source},
             {"settings", settings}};
   for (const char* key : {"pipeline", "analysis", "calibration"}) {
