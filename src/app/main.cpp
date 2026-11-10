@@ -888,6 +888,16 @@ class App {
   }
 
   bool can(const std::string& command) { return client_->available(command); }
+
+  /// calibration.load, with what happened as a notice.
+  void load_calibration_file(const std::string& file) {
+    try {
+      const oi::Json r = client_->call("calibration.load", {{"file", file}});
+      notify(r.contains("warning") ? r.value("warning", "") : "Loaded " + fs::path(file).filename().string());
+    } catch (const std::exception& e) {
+      notify(e.what(), true);
+    }
+  }
   bool can_start() { return can("tracking.start") && !busy_; }
 
   // Callable from background tasks too.
@@ -2604,6 +2614,11 @@ class App {
           ImGui::TextColored(col::vec(ok ? col::kGood : col::kWarn), "%s%s: %s", ok ? "Done" : "Not fitted",
                              result.contains("time") ? (" " + result.value("time", "")).c_str() : "",
                              result.value("message", "").c_str());
+          if (result.value("file", oi::Json()).is_string()) {
+            const std::string file = result["file"].get<std::string>();
+            ui::caption("Saved, with its frames: %s", fs::path(file).filename().string().c_str());
+            if (ImGui::IsItemHovered()) ui::tooltip("%s", file.c_str());
+          }
           ImGui::PopTextWrapPos();
         }
         ImGui::PopID();
@@ -2638,7 +2653,47 @@ class App {
       const std::string q = quality_text(m.value("quality", oi::Json::object()));
       ui::caption("%s %s · %s%s%s", m.value("source", "").c_str(), m.value("time", "").c_str(), m.value("by", "").c_str(),
                   q.empty() ? "" : " · ", q.c_str());
+      if (m.contains("file")) {
+        const std::string file = m.value("file", "");
+        ui::caption("From %s", fs::path(file).filename().string().c_str());
+        if (ImGui::IsItemHovered()) ui::tooltip("%s", file.c_str());
+      }
       ImGui::PopID();
+    }
+    // Every procedure run is saved with its frames (PLUGINS-SPEC 8.7): one can be put back.
+    ImGui::Spacing();
+    if (ui::icon_button("loadcal", Icon::None, "Load a calibration…", Tone::Neutral, can("calibration.load") && !active)) {
+      try {
+        calibration_files_ = client_->call("calibration.files", {{"limit", 12}}).value("files", oi::Json::array());
+      } catch (const std::exception&) {
+        calibration_files_ = oi::Json::array();
+      }
+      ImGui::OpenPopup("##load_calibration");
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("Every procedure run is saved, with the frames it used, in the data folder's calibrations folder. "
+                  "Puts a saved calibration's models back in effect.");
+    }
+    if (ImGui::BeginPopup("##load_calibration")) {
+      ui::caption("The newest:");
+      if (calibration_files_.empty()) ui::caption("None yet: run a procedure.");
+      for (const auto& f : calibration_files_) {
+        const std::string file = f.value("file", "");
+        if (ImGui::Selectable((f.value("name", "") + "##" + file).c_str())) {
+          load_calibration_file(file);
+          ImGui::CloseCurrentPopup();
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("%s\n%s", f.value("time", "").c_str(), file.c_str());
+      }
+      ImGui::Separator();
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 28);
+      ImGui::InputTextWithHint("##calfile", "or the path to a calibration file", calibration_path_, sizeof calibration_path_);
+      ImGui::SameLine();
+      if (ui::icon_button("load", Icon::None, "Load", Tone::Primary, calibration_path_[0] != 0)) {
+        load_calibration_file(calibration_path_);
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndPopup();
     }
     ui::end_card();
     ImGui::Spacing();
@@ -6286,6 +6341,8 @@ class App {
   std::vector<std::string> sample_videos_;  // the defaults for the first cameras, when found
   bool as_recorded_ = false;                // open a recording with its own steps and settings
   char recording_folder_[512] = {};
+  oi::Json calibration_files_ = oi::Json::array();  // the Load a calibration list, read when it opens
+  char calibration_path_[1024] = {};
   char session_[128] = {};
   char profile_name_[128] = "My profile";
   char settings_filter_[128] = {};

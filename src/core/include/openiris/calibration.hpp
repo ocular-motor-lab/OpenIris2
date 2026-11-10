@@ -45,6 +45,7 @@ struct Model {
   std::string wall_time;        ///< Local time of day, "10:42:03", for people.
   nlohmann::json values;        ///< The parameters (per eye when they differ).
   nlohmann::json quality;       ///< How good the fit was, e.g. {"error_deg": {"left": 0.4}}.
+  std::string file;             ///< The calibration file it was fitted in or loaded from (PLUGINS-SPEC 8.7).
   [[nodiscard]] nlohmann::json to_json() const;
   /// A model as to_json() wrote it (a recording's sidecar or events, SPEC 16.2).
   static Model from_json(const nlohmann::json& j);

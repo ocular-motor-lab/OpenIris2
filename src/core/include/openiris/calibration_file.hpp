@@ -1,0 +1,58 @@
+// Calibration files (PLUGINS-SPEC 8.7, docs/file-formats.md): every procedure run is saved, recording
+// or not, failed or not: the plugin, procedure, targets and settings, the models fitted with their
+// quality, the build and the model files, and every frame collected (its inputs' numbers, statuses
+// and quality, the target showing). A file can be loaded to put its models back in effect, fitted
+// again from its frames with other settings, and a drift check of a loaded calibration names it.
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "openiris/calibration.hpp"
+
+namespace oi {
+
+/// What a calibration file says about its run, besides the result and the frames.
+struct CalibrationRunInfo {
+  std::string plugin, procedure, name;
+  std::vector<Target> targets;
+  double settle_seconds = 0, collect_seconds = 0;
+  nlohmann::json settings = nlohmann::json::object();  ///< The plugin's and the display's, as used.
+  std::vector<Model> models_before;  ///< In effect when it started: what the fit could read.
+  std::string participant;
+  std::string from;       ///< The file it came from: a refit, or a drift check of a loaded calibration.
+  std::string recording;  ///< The session folder, when it ran during a recording.
+};
+
+/// The file's content ("format": "openiris2-calibration", version 1). `inputs` are the outputs the
+/// plugin reads: their numbers in every collected frame make the frames table.
+nlohmann::json calibration_file_json(const CalibrationRunInfo& run, const FitResult& result,
+                                     const std::vector<TaggedSample>& samples,
+                                     const std::vector<const OutputDef*>& inputs);
+
+/// participant_date-time_plugin_procedure.json (date-time first without a participant).
+std::string calibration_file_name(const std::string& participant, const std::string& plugin,
+                                  const std::string& procedure);
+
+/// Writes it into `folder` (made if needed), never over another file (_2, _3… then); its path.
+std::filesystem::path write_calibration_file(const nlohmann::json& content, const std::filesystem::path& folder,
+                                             const std::string& name);
+
+/// Reads one; throws std::runtime_error naming the problem.
+nlohmann::json read_calibration_file(const std::filesystem::path& path);
+
+/// A fit again from a file's frames, by a new instance of its plugin, with the file's settings and
+/// `overrides` ({path: value}). Throws std::runtime_error when the plugin isn't loaded, a setting
+/// is refused, or an input's definition changed since the file was written.
+struct Refit {
+  CalibrationRunInfo run;  ///< The file's, with the settings used now; `from` left to the caller.
+  FitResult result;
+  std::vector<TaggedSample> samples;
+  std::vector<const OutputDef*> inputs;
+};
+Refit refit_calibration(const nlohmann::json& file, const nlohmann::json& overrides);
+
+}  // namespace oi

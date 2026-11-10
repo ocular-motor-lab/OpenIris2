@@ -643,8 +643,9 @@ model), and read them as fitted up to the previous frame, so there are no loops.
 A calibration is a procedure that runs now and then, not on every frame:
 
 1. **Collect.** For a period, samples are **tagged** with what is known about them: "looking at
-   the target at (+10°, 0°)", or "straight ahead, head at rest". The tagged samples are recorded,
-   so any calibration can be re-fitted offline.
+   the target at (+10°, 0°)", or "straight ahead, head at rest". The tagged samples are saved
+   with the calibration, recording or not, so any calibration can be fitted again offline
+   ([8.7](#87-calibration-files)).
 2. **Fit.** One or more **fit steps** turn tagged samples into models. Two common kinds:
    - **Reference (zero):** averages a stretch where the truth is "zero": the head reference, the
      eye's primary position, the torsion reference image. It's a fit with one target, whose model
@@ -927,6 +928,37 @@ check) and fits the targets to the screen; the result shows the order and λ cho
 left-out errors (targets, and movement when there was any), and the drift checks over the session.
 The Data pipeline shows their inputs as any plugin's.
 
+### 8.7 Calibration files
+
+**Status:** implemented 2026-11-10 (`calibration_file.hpp`, the tracker's `calibration.*` commands,
+the Calibrate tab). Every procedure run is kept, so a calibration can be looked at, put back, fitted
+again or corrected later, without the subject.
+
+- **Every run writes a file**, recording or not, and whether the fit worked or not (a failed
+  calibration can be looked at): `<data folder>/calibrations/<participant>_<date-time>_<plugin>_<procedure>.json`
+  (no participant: date-time first). During a recording a copy goes in the session folder's
+  `calibrations/` (SPEC 15.1). It holds the plugin, procedure, targets, timing and settings used
+  (the plugin's and the display's); the models fitted, with their quality (the left-out errors),
+  and the models in effect when it started (what the fit could read, a drift check's base); the
+  build and the model files' fingerprints; and **every collected frame**: its frame number and
+  time, the target showing and where, which views were filmed, and each input's numbers, status
+  and quality, a column per field of the outputs the plugin reads (the ones the profile provided).
+  The layout is in [file-formats.md](../file-formats.md#calibration-files-calibrationsjson).
+- **A model knows its file** (`file` in the model, and so in a recording's sidecar and its
+  "model fitted" events), and the status of the last run names it.
+- **Loading** (`calibration.load {file}`, or *Load a calibration…* in the Calibrate tab, which
+  lists the newest) puts a file's models back in effect, as `loaded`. The log and a recording note
+  the file (a "model loaded" event with the model). A file whose plugin isn't in the profile loads
+  with a warning: nothing applies its models until the plugin is there.
+- **Fitting again** (`calibration.refit {file, settings}`) rebuilds the collected frames from the
+  file, has a new instance of its plugin fit them with the file's settings and the ones given
+  changed (order, λ, invariance…), and writes a new file whose `from` names the first. The models
+  in effect don't change: load the new file for that. The same settings give the same model
+  (the numbers are kept exactly).
+- **Updating offsets:** a drift check run on a calibration loaded from a file (one target, a
+  "look at the center" moment) re-zeroes its offset from new frames, without a full calibration,
+  and its file's `from` names the file the calibration came from.
+
 ## 9. Frame sources
 
 Unchanged from [SPEC 12](SPEC.md#12-plugins) and the current code, described as outputs: frames,
@@ -1169,6 +1201,7 @@ OpenIris 2 stage.
 | 2026-11-10 | The regression outputs gaze angles (per eye, or one for both eyes when an input covers both), and the screen point when the viewing geometry is a screen. |
 | 2026-11-10 | `gaze.poly` and `gaze.ridge` deleted, without aliases (the user): `gaze.regression`'s `pupil` and `embedding` presets replace them. A profile naming them fails to load as for any missing plugin; a recording made with them reprocesses at its own commit. |
 | 2026-11-10 | The regression calibration becomes **thin plugins** (the user: one plugin with inputs named in settings was too complicated): `gaze.pupil` and `gaze.embedding` in the core, `gaze.dpi` in the `dpi` plugin, each with fixed, typed inputs in `declare()`, over a shared base (`gaze_regression.hpp`) and the regression library, each with its own model. Gone: `gaze.regression`, its presets, the custom input list, inputs declared at run time (`Declarations::require_output`, `find_output_def`), and the tracker declaring the plugins again when a setting changes. A new combination of inputs is a new thin plugin ([8.6](#86-one-regression-for-gaze)). |
+| 2026-11-10 | Calibrations are saved (the user): every procedure run writes a file, recording or not, failed or not, with its settings, models and every collected frame's inputs; a file can be loaded, fitted again with other settings (a new file naming the first), and a drift check of a loaded calibration names its file ([8.7](#87-calibration-files)). |
 
 ## 15. Open questions
 

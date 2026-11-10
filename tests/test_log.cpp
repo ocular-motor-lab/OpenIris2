@@ -124,10 +124,15 @@ TEST_CASE("the data folder is ~/OpenIris2, unless ~/Documents/OpenIris2 already 
   fs::create_directories(home);
   const char* old_home = std::getenv("HOME");
   const std::string saved = old_home ? old_home : "";
+  // The tests' own data folder ($OPENIRIS_DATA) set aside: the defaults are what's checked.
+  const char* old_data = std::getenv("OPENIRIS_DATA");
+  const std::string saved_data = old_data ? old_data : "";
 #if defined(_WIN32)
   _putenv_s("HOME", home.string().c_str());
+  _putenv_s("OPENIRIS_DATA", "");
 #else
   setenv("HOME", home.c_str(), 1);
+  unsetenv("OPENIRIS_DATA");
 #endif
   const fs::path current = home / "OpenIris2";
   const fs::path before = home / "Documents" / "OpenIris2";
@@ -143,10 +148,20 @@ TEST_CASE("the data folder is ~/OpenIris2, unless ~/Documents/OpenIris2 already 
   CHECK(oi::recommended_data_folder() == current);
   // A temporary folder isn't synced by a cloud service.
   CHECK(oi::cloud_sync_of(home).empty());
+  // $OPENIRIS_DATA comes first.
+#if defined(_WIN32)
+  _putenv_s("OPENIRIS_DATA", (home / "elsewhere").string().c_str());
+#else
+  setenv("OPENIRIS_DATA", (home / "elsewhere").c_str(), 1);
+#endif
+  CHECK(oi::default_data_folder() == home / "elsewhere");
 #if defined(_WIN32)
   _putenv_s("HOME", saved.c_str());
+  _putenv_s("OPENIRIS_DATA", saved_data.c_str());
 #else
   if (old_home) setenv("HOME", saved.c_str(), 1);
+  if (old_data) setenv("OPENIRIS_DATA", saved_data.c_str(), 1);
+  else unsetenv("OPENIRIS_DATA");
 #endif
   std::error_code ec;
   fs::remove_all(home, ec);
