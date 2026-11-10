@@ -250,3 +250,45 @@ TEST_CASE("gaze from a fixed gain: one look at the center, then degrees") {
   }
   t.commands().invoke("tracking.stop");
 }
+
+namespace {
+// A calibration that gives one gaze for both eyes, as a webcam network's does (gaze.embedding),
+// fixed: for the traces' test.
+class BothEyesGaze : public CalibrationPlugin {
+ public:
+  [[nodiscard]] std::string name() const override { return "test.both_eyes"; }
+  void declare(Declarations& d) override {
+    d.describe("Both eyes (test)", "One gaze for both eyes (tests).", "Writes 3°, -2°.");
+    out_ = d.provide<out::GazeBinocularAngles>();
+  }
+  [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override { return {}; }
+  FitResult fit(const std::string&, const std::vector<TaggedSample>&, const ModelStore&, const SettingsSnapshot&) override {
+    return {};
+  }
+  void apply(SampleBlock& s, const ModelStore&, const SettingsSnapshot&) override {
+    auto& g = s.write(out_, 0, Status::Good);
+    g.h = 3;
+    g.v = -2;
+  }
+
+ private:
+  Out<out::GazeBinocularAngles> out_;
+};
+}  // namespace
+
+TEST_CASE("the traces carry the gaze for both eyes, for the Calibrate tab's plot") {
+  CalibrationRegistry::instance().add({"test.both_eyes", "One gaze for both eyes (tests).", [] { return std::make_unique<BothEyesGaze>(); }});
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.set_calibration(Json::array({"test.both_eyes"}));
+  REQUIRE(t.plugin_problems().empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
+  const auto traces = t.trace_since(-1e300, 200);
+  t.commands().invoke("tracking.stop");
+  const auto at = std::find(traces.names.begin(), traces.names.end(), "gaze_binocular_angles_h");
+  REQUIRE(at != traces.names.end());
+  const auto& h = traces.columns[static_cast<std::size_t>(at - traces.names.begin())];
+  REQUIRE_FALSE(h.empty());
+  CHECK(h.back() == 3.0f);
+}
