@@ -57,6 +57,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/plugin_catalog.cpp
   src/plugin_loader.cpp
   src/profiles.cpp
+  src/regression.cpp
   src/recording.cpp
   src/settings.cpp
   src/stages_fixed.cpp
