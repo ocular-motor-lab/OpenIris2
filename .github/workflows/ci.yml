@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# A newer push to the same branch cancels the run still going for an older one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux packages (OpenGL and X11 for the user interface)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxi-dev
+
+      # Dependency archives come from GitHub, whose downloads have failed for minutes at a time:
+      # fetch them first with patient retries, and cache them between runs.
+      - name: Cache dependency archives
+        uses: actions/cache@v4
+        with:
+          path: .deps-cache
+          key: deps-${{ hashFiles('cmake/deps.txt') }}
+      - name: Fetch dependency archives
+        shell: bash
+        run: scripts/fetch-deps.sh
+
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cmake -S . -B build -A x64
+          elif [ "$RUNNER_OS" = "Linux" ]; then
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          else
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          fi
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        timeout-minutes: 25
+        # Timing-sensitive tests use generous limits: CI machines are shared and noisy. The real
+        # performance targets are measured on the reference machine with openiris2-bench.
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 180
+
+      - name: Benchmark (informational)
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          bench=build/bin/openiris2-bench
+          [ -f build/bin/Release/openiris2-bench.exe ] && bench=build/bin/Release/openiris2-bench.exe
+          "$bench" --seconds 5 --rate 500 || true
+
+  sanitizers:
+    name: ${{ matrix.sanitizer }} (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [thread, address]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Cache dependency archives
+        uses: actions/cache@v4
+        with:
+          path: .deps-cache
+          key: deps-${{ hashFiles('cmake/deps.txt') }}
+      - name: Fetch dependency archives
+        run: scripts/fetch-deps.sh
+      - name: Configure
+        run: |
+          if [ "${{ matrix.sanitizer }}" = "thread" ]; then flags="-fsanitize=thread"; else flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined"; fi
+          # Without LSL: the sanitizers check our code, not liblsl's internals.
+          cmake -S . -B build -G Ninja -DOPENIRIS_BUILD_APP=OFF -DOPENIRIS_WITH_LSL=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_FLAGS="$flags -fno-omit-frame-pointer" -DCMAKE_C_FLAGS="$flags" \
+            -DCMAKE_EXE_LINKER_FLAGS="$flags"
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        env:
+          OI_TEST_TIME_SCALE: "15"
+          TSAN_OPTIONS: "halt_on_error=1"
+          ASAN_OPTIONS: "detect_leaks=1"
+        run: ctest --test-dir build --output-on-failure --timeout 900

@@ -1,0 +1,220 @@
+#include "openiris/log.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <deque>
+#include <exception>
+#include <mutex>
+
+#if defined(_WIN32)
+#include <io.h>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <execinfo.h>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
+namespace fs = std::filesystem;
+
+namespace oi {
+
+namespace {
+
+std::mutex g_mutex;
+std::FILE* g_file = nullptr;
+fs::path g_path;
+std::deque<std::string> g_recent;  // the last lines, for the UI and remote clients
+constexpr std::size_t kRecent = 1000;
+#if !defined(_WIN32)
+volatile int g_fd = -1;  // for the crash handler, which may only call async-signal-safe functions
+#endif
+
+std::string local_time(bool for_file) {
+  const auto now = std::chrono::system_clock::now();
+  const auto t = std::chrono::system_clock::to_time_t(now);
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
+  std::tm tm{};
+#if defined(_WIN32)
+  localtime_s(&tm, &t);
+#else
+  localtime_r(&t, &tm);
+#endif
+  char buf[64];
+  if (for_file) {
+    std::strftime(buf, sizeof buf, "%Y-%m-%d_%H-%M-%S", &tm);
+  } else {
+    char base[32];
+    std::strftime(base, sizeof base, "%Y-%m-%d %H:%M:%S", &tm);
+    std::snprintf(buf, sizeof buf, "%s.%03d", base, static_cast<int>(ms));
+  }
+  return buf;
+}
+
+// Writes raw text to the log from a crash handler: no locks, no allocation.
+void crash_write(const char* text) {
+#if defined(_WIN32)
+  if (g_file) {
+    std::fputs(text, g_file);
+    std::fflush(g_file);
+  }
+  std::fputs(text, stderr);
+#else
+  const int fd = g_fd;
+  if (fd >= 0) (void)!::write(fd, text, std::strlen(text));
+  (void)!::write(2, text, std::strlen(text));
+#endif
+}
+
+void write_backtrace() {
+#if !defined(_WIN32)
+  void* frames[64];
+  const int n = ::backtrace(frames, 64);
+  const int fd = g_fd;
+  if (fd >= 0) ::backtrace_symbols_fd(frames, n, fd);
+  ::backtrace_symbols_fd(frames, n, 2);
+#endif
+}
+
+#if !defined(_WIN32)
+void on_fatal_signal(int sig) {
+  crash_write("\n*** CRASH: ");
+  crash_write(sig == SIGSEGV   ? "segmentation fault (SIGSEGV)"
+              : sig == SIGBUS  ? "bus error (SIGBUS)"
+              : sig == SIGABRT ? "abort (SIGABRT)"
+              : sig == SIGILL  ? "illegal instruction (SIGILL)"
+              : sig == SIGFPE  ? "arithmetic error (SIGFPE)"
+                               : "fatal signal");
+  crash_write(" in thread ");
+  crash_write(current_thread_name());
+  crash_write("\nBacktrace:\n");
+  write_backtrace();
+  crash_write("*** end of crash report\n");
+  // Let the system finish the job (and write its own crash report).
+  std::signal(sig, SIG_DFL);
+  std::raise(sig);
+}
+#else
+LONG WINAPI on_unhandled_exception(EXCEPTION_POINTERS* info) {
+  char buf[160];
+  std::snprintf(buf, sizeof buf, "\n*** CRASH: exception 0x%08lX in thread %s\n",
+                info && info->ExceptionRecord ? info->ExceptionRecord->ExceptionCode : 0UL, current_thread_name());
+  crash_write(buf);
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
+void on_terminate() {
+  // An exception nobody caught (or std::terminate called directly): say what it was.
+  std::string what = "no exception";
+  if (const auto e = std::current_exception()) {
+    try {
+      std::rethrow_exception(e);
+    } catch (const std::exception& ex) {
+      what = std::string("exception: ") + ex.what();
+    } catch (...) {
+      what = "unknown exception";
+    }
+  }
+  const std::string text = "\n*** CRASH: terminate (" + what + ") in thread " + current_thread_name() + "\n";
+  crash_write(text.c_str());
+  std::abort();  // the SIGABRT handler adds the backtrace
+}
+
+void install_crash_handlers() {
+  static bool installed = false;
+  if (installed) return;
+  installed = true;
+#if !defined(_WIN32)
+  for (int sig : {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE}) std::signal(sig, on_fatal_signal);
+#else
+  SetUnhandledExceptionFilter(on_unhandled_exception);
+#endif
+  std::set_terminate(on_terminate);
+}
+
+void prune(const fs::path& folder, const std::string& program, int keep) {
+  std::error_code ec;
+  std::vector<fs::path> logs;
+  for (const auto& e : fs::directory_iterator(folder, ec)) {
+    const auto name = e.path().filename().string();
+    if (e.path().extension() == ".log" && name.rfind(program + "_", 0) == 0) logs.push_back(e.path());
+  }
+  std::sort(logs.begin(), logs.end());  // names start with the date and time
+  for (std::size_t i = 0; i + static_cast<std::size_t>(std::max(1, keep)) < logs.size(); ++i) fs::remove(logs[i], ec);
+}
+
+}  // namespace
+
+const char* to_string(LogLevel level) {
+  switch (level) {
+    case LogLevel::Debug: return "debug";
+    case LogLevel::Info: return "info";
+    case LogLevel::Warning: return "WARNING";
+    case LogLevel::Error: return "ERROR";
+  }
+  return "?";
+}
+
+fs::path default_log_folder() {
+  const char* home = std::getenv("HOME");
+#if defined(_WIN32)
+  if (!home) home = std::getenv("USERPROFILE");
+#endif
+  return fs::path(home ? home : ".") / "Documents" / "OpenIris2" / "logs";
+}
+
+void start_log(const fs::path& folder, const std::string& program, int keep) {
+  std::error_code ec;
+  fs::create_directories(folder, ec);
+  const fs::path path = folder / (program + "_" + local_time(true) + ".log");
+  std::FILE* f = std::fopen(path.string().c_str(), "a");
+  {
+    std::lock_guard lock(g_mutex);
+    if (g_file) std::fclose(g_file);
+    g_file = f;
+    g_path = f ? path : fs::path();
+#if !defined(_WIN32)
+    g_fd = f ? ::fileno(f) : -1;
+#endif
+  }
+  if (!f) {
+    std::fprintf(stderr, "openiris: can't write the log in %s\n", folder.string().c_str());
+    return;
+  }
+  prune(folder, program, keep);
+  install_crash_handlers();
+  log_info("log", program + " started; log " + path.string());
+}
+
+fs::path log_path() {
+  std::lock_guard lock(g_mutex);
+  return g_path;
+}
+
+void log(LogLevel level, const std::string& source, const std::string& message) {
+  const std::string line = local_time(false) + "  [" + current_thread_name() + "]  " + to_string(level) + "  " + source + ": " + message;
+  if (level >= LogLevel::Warning) std::fprintf(stderr, "%s\n", line.c_str());
+  std::lock_guard lock(g_mutex);
+  g_recent.push_back(line);
+  while (g_recent.size() > kRecent) g_recent.pop_front();
+  if (!g_file) return;
+  std::fputs(line.c_str(), g_file);
+  std::fputc('\n', g_file);
+  std::fflush(g_file);  // a crash right after loses nothing
+}
+
+std::vector<std::string> recent_log_lines(std::size_t n) {
+  std::lock_guard lock(g_mutex);
+  const std::size_t k = std::min(n, g_recent.size());
+  return {g_recent.end() - static_cast<std::ptrdiff_t>(k), g_recent.end()};
+}
+
+}  // namespace oi

@@ -1,0 +1,326 @@
+// openiris_outputs_gen: turns output definition files (docs/outputs/**/*.json, PLUGINS-SPEC 11.1)
+// into C++ types (PLUGINS-SPEC 3.10), as ROS turns .msg files into headers.
+//
+//   openiris_outputs_gen <header.hpp> <source.cpp> <definitions folder>...
+//
+// Every definition of kind "measure" becomes a struct in namespace oi::out (oi::out::<library>
+// for libraries other than oi/): oi/pupil/center → oi::out::PupilCenter, with its fields, its ID,
+// scope and hash, and def(), its description at run time. The files are written only when their
+// content changes, so a rebuild doesn't recompile what includes them for nothing.
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace fs = std::filesystem;
+using Json = nlohmann::json;
+
+namespace {
+
+struct Definition {
+  fs::path file;
+  std::string text;
+  Json json;
+  std::string library;    // "oi"
+  std::string type_name;  // "PupilCenter"
+  std::string ns;         // "oi::out" or "oi::out::dpi"
+  std::uint64_t hash = 0;
+};
+
+[[noreturn]] void fail(const Definition& d, const std::string& message) {
+  throw std::runtime_error(d.file.string() + ": " + message);
+}
+
+std::string camel(const std::string& s) {
+  std::string out;
+  bool up = true;
+  for (char c : s) {
+    if (c == '/' || c == '_' || c == '-') {
+      up = true;
+      continue;
+    }
+    out += up ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+    up = false;
+  }
+  return out;
+}
+
+bool identifier(const std::string& s) {
+  if (s.empty() || std::isdigit(static_cast<unsigned char>(s[0]))) return false;
+  return std::all_of(s.begin(), s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+}
+
+std::string member(const Definition& d, const std::string& id) {
+  static const std::set<std::string> reserved = {"auto", "bool", "break", "case", "char", "class", "const", "default",
+                                                 "delete", "do", "double", "else", "enum", "float", "for", "if", "int",
+                                                 "long", "new", "operator", "private", "public", "return", "short",
+                                                 "signed", "sizeof", "static", "struct", "switch", "template", "this",
+                                                 "union", "unsigned", "using", "virtual", "void", "while"};
+  if (!identifier(id)) fail(d, "field id \"" + id + "\" isn't a valid name (letters, digits, _)");
+  return reserved.count(id) ? id + "_" : id;
+}
+
+std::uint64_t fnv1a(const std::string& s) {
+  std::uint64_t h = 1469598103934665603ull;
+  for (unsigned char c : s) {
+    h ^= c;
+    h *= 1099511628211ull;
+  }
+  return h;
+}
+
+std::string quoted(const std::string& s) {
+  return Json(s).dump();  // a valid C++ string literal for plain text (escapes quotes and backslashes)
+}
+
+/// The room a sized field has: a number, or {"setting", "default", "capacity"}.
+int capacity(const Definition& d, const Json& field, const char* key) {
+  if (!field.contains(key)) fail(d, "field \"" + field.value("id", "") + "\" needs \"" + key + "\"");
+  const Json& v = field[key];
+  if (v.is_number_integer()) return v.get<int>();
+  if (v.is_object() && v.contains("capacity") && v["capacity"].is_number_integer()) return v["capacity"].get<int>();
+  fail(d, "field \"" + field.value("id", "") + "\": \"" + key +
+              "\" set by a setting needs a \"capacity\": the most a sample has room for");
+}
+
+const char* field_type_enum(const std::string& t) {
+  if (t == "number") return "Number";
+  if (t == "label") return "Label";
+  if (t == "point") return "Point";
+  if (t == "vector3") return "Vector3";
+  if (t == "quaternion") return "Quaternion";
+  if (t == "euler") return "Euler";
+  if (t == "ellipse") return "Ellipse";
+  if (t == "radial") return "Radial";
+  if (t == "profile") return "Profile";
+  if (t == "polygon") return "Polygon";
+  if (t == "list") return "List";
+  return nullptr;
+}
+
+/// The C++ type of a field. Lists declare their item struct first, into `before`.
+std::string cpp_type(const Definition& d, const Json& f, std::string& before, const std::string& indent) {
+  const std::string t = f.value("type", "");
+  if (t == "number") return "double";
+  if (t == "label") return "Label";
+  if (t == "point") return "Point";
+  if (t == "vector3") return "Vec3";
+  if (t == "quaternion") return "Quaternion";
+  if (t == "euler") return "Euler";
+  if (t == "ellipse") return "Ellipse";
+  if (t == "radial") return "Radial<" + std::to_string(capacity(d, f, "length")) + ">";
+  if (t == "profile") return "Profile<" + std::to_string(capacity(d, f, "length")) + ">";
+  if (t == "polygon") return "Polygon<" + std::to_string(capacity(d, f, "max")) + ">";
+  if (t == "list") {
+    const std::string item = camel(f.at("id").get<std::string>()) + "Item";
+    std::string body = indent + "struct " + item + " {\n";
+    for (const auto& i : f.at("item")) {
+      if (i.value("type", "") == "list") fail(d, "a list inside a list isn't supported");
+      std::string unused;
+      body += indent + "  " + cpp_type(d, i, unused, indent + "  ") + " " + member(d, i.at("id")) +
+              (i.value("type", "") == "number" ? " = kNaN" : i.value("type", "") == "label" ? " = kNoLabel" : "") + ";";
+      if (i.contains("units")) body += "  ///< " + i["units"].get<std::string>();
+      body += "\n";
+    }
+    body += indent + "};\n";
+    before += body;
+    return "List<" + item + ", " + std::to_string(capacity(d, f, "max")) + ">";
+  }
+  fail(d, "field \"" + f.value("id", "") + "\" has type \"" + t + "\", which a measure can't have");
+}
+
+/// Code that describes one field (a FieldDef named `var`), for def().
+void describe_field(const Definition& d, const Json& f, const std::string& owner, const std::string& var,
+                    const std::string& indent, std::ostringstream& out) {
+  const std::string t = f.value("type", "");
+  const std::string m = member(d, f.at("id"));
+  out << indent << "FieldDef " << var << ";\n";
+  out << indent << var << ".id = " << quoted(f.at("id")) << ";\n";
+  out << indent << var << ".name = " << quoted(f.value("name", f.at("id").get<std::string>())) << ";\n";
+  out << indent << var << ".units = " << quoted(f.value("units", "")) << ";\n";
+  out << indent << var << ".type = FieldType::" << field_type_enum(t) << ";\n";
+  out << indent << var << ".offset = offsetof(" << owner << ", " << m << ");\n";
+  if (t == "radial" || t == "profile" || t == "polygon" || t == "list") {
+    const std::string ft = "decltype(" + owner + "::" + m + ")";
+    const char* data = t == "radial" ? "radii" : t == "profile" ? "heights" : t == "polygon" ? "points" : "items";
+    const char* size_key = t == "radial" || t == "profile" ? "length" : "max";
+    out << indent << var << ".capacity = " << capacity(d, f, size_key) << ";\n";
+    if (f[size_key].is_object() && f[size_key].contains("setting")) {
+      out << indent << var << ".size_setting = " << quoted(f[size_key]["setting"].get<std::string>()) << ";\n";
+      out << indent << var << ".size_default = " << f[size_key].value("default", capacity(d, f, size_key)) << ";\n";
+    }
+    out << indent << var << ".count_offset = offsetof(" << ft << ", count);\n";
+    out << indent << var << ".data_offset = offsetof(" << ft << ", " << data << ");\n";
+    if (t == "list") {
+      const std::string item = owner + "::" + camel(f.at("id").get<std::string>()) + "Item";
+      out << indent << var << ".item_size = sizeof(" << item << ");\n";
+      int k = 0;
+      for (const auto& i : f.at("item")) {
+        const std::string iv = var + "_" + std::to_string(k++);
+        out << indent << "{\n";
+        describe_field(d, i, item, iv, indent + "  ", out);
+        out << indent << "  " << var << ".items.push_back(std::move(" << iv << "));\n";
+        out << indent << "}\n";
+      }
+    }
+  }
+  if (t == "label" && f.contains("values")) {
+    for (const auto& v : f["values"]) out << indent << var << ".values.push_back(" << quoted(v.get<std::string>()) << ");\n";
+  }
+}
+
+void write_if_changed(const fs::path& path, const std::string& content) {
+  {
+    std::ifstream in(path, std::ios::binary);
+    if (in) {
+      std::ostringstream old;
+      old << in.rdbuf();
+      if (old.str() == content) return;
+    }
+  }
+  fs::create_directories(path.parent_path());
+  std::ofstream out(path, std::ios::binary);
+  out << content;
+  if (!out) throw std::runtime_error("can't write " + path.string());
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 4) {
+    std::cerr << "usage: openiris_outputs_gen <header.hpp> <source.cpp> <definitions folder>...\n";
+    return 2;
+  }
+  try {
+    std::vector<Definition> defs;
+    std::set<std::string> ids;
+    for (int a = 3; a < argc; ++a) {
+      std::vector<fs::path> files;
+      for (const auto& e : fs::recursive_directory_iterator(argv[a])) {
+        if (e.is_regular_file() && e.path().extension() == ".json") files.push_back(e.path());
+      }
+      std::sort(files.begin(), files.end());
+      for (const auto& file : files) {
+        Definition d;
+        d.file = file;
+        std::ifstream in(file, std::ios::binary);
+        std::ostringstream text;
+        text << in.rdbuf();
+        d.text = text.str();
+        d.json = Json::parse(d.text);
+        if (d.json.value("kind", "") != "measure") continue;
+        const std::string id = d.json.at("id");
+        const auto slash = id.find('/');
+        if (slash == std::string::npos) fail(d, "a measure's id is library/family/facet");
+        if (!ids.insert(id).second) fail(d, "another file already defines " + id);
+        d.library = id.substr(0, slash);
+        d.type_name = camel(id.substr(slash + 1));
+        d.ns = d.library == "oi" ? "oi::out" : "oi::out::" + d.library;
+        const std::string scope = d.json.value("scope", "");
+        if (scope != "view" && scope != "eye" && scope != "frame") fail(d, "\"scope\" must be view, eye or frame");
+        d.hash = fnv1a(Json{{"fields", d.json.at("fields")}, {"scope", scope}}.dump());
+        if (d.text.find(")oijson\"") != std::string::npos) fail(d, "contains the text )oijson\"");
+        defs.push_back(std::move(d));
+      }
+    }
+    std::sort(defs.begin(), defs.end(), [](const Definition& a, const Definition& b) {
+      return a.json.at("id").get<std::string>() < b.json.at("id").get<std::string>();
+    });
+
+    std::ostringstream h;
+    h << "// Generated from the output definitions by openiris_outputs_gen (src/core/gen). Don't edit:\n"
+         "// change the definition files instead (PLUGINS-SPEC 3.10, 11.1).\n"
+         "#pragma once\n\n#include <cstdint>\n#include <vector>\n\n#include \"openiris/output_types.hpp\"\n";
+    std::ostringstream c;
+    c << "// Generated from the output definitions by openiris_outputs_gen (src/core/gen). Don't edit.\n"
+         "#include \"openiris/outputs.hpp\"\n\n#include <cstddef>\n#include <new>\n#include <type_traits>\n#include <utility>\n";
+
+    std::string open_ns;
+    for (std::size_t i = 0; i < defs.size(); ++i) {
+      const Definition& d = defs[i];
+      const std::string id = d.json.at("id");
+      if (d.ns != open_ns) {
+        if (!open_ns.empty()) {
+          h << "\n}  // namespace " << open_ns << "\n";
+          c << "\n}  // namespace " << open_ns << "\n";
+        }
+        h << "\nnamespace " << d.ns << " {\n";
+        c << "\nnamespace " << d.ns << " {\n";
+        open_ns = d.ns;
+      }
+      const std::string scope = d.json.at("scope");
+      std::string nested;
+      std::ostringstream members;
+      for (const auto& f : d.json.at("fields")) {
+        const std::string t = cpp_type(d, f, nested, "  ");
+        members << "  " << t << " " << member(d, f.at("id"))
+                << (f.value("type", "") == "number" ? " = kNaN" : f.value("type", "") == "label" ? " = kNoLabel" : "") << ";";
+        if (f.contains("units")) members << "  ///< " << f["units"].get<std::string>();
+        members << "\n";
+      }
+      std::string about = d.json.value("user", "");
+      std::replace(about.begin(), about.end(), '\n', ' ');
+      h << "\n/// " << d.json.value("name", id) << " (" << id << "): " << about << "\n";
+      h << "struct " << d.type_name << " {\n";
+      h << "  static constexpr int kIndex = " << i << ";\n";
+      h << "  static constexpr const char* kId = " << quoted(id) << ";\n";
+      h << "  static constexpr Scope kScope = Scope::" << (scope == "view" ? "View" : scope == "eye" ? "Eye" : "Frame") << ";\n";
+      char hash[32];
+      std::snprintf(hash, sizeof hash, "0x%016llxull", static_cast<unsigned long long>(d.hash));
+      h << "  static constexpr std::uint64_t kHash = " << hash << ";\n";
+      h << "  static const OutputDef& def();\n";
+      if (!nested.empty()) h << "\n" << nested << "\n";
+      h << members.str() << "};\n";
+
+      c << "\nconst OutputDef& " << d.type_name << "::def() {\n";
+      c << "  static const OutputDef d = [] {\n";
+      c << "    OutputDef o;\n";
+      c << "    o.index = kIndex;\n    o.id = kId;\n";
+      c << "    o.name = " << quoted(d.json.value("name", id)) << ";\n";
+      c << "    o.quality = " << quoted(d.json.value("quality", "")) << ";\n";
+      c << "    o.scope = kScope;\n    o.size = sizeof(" << d.type_name << ");\n    o.align = alignof(" << d.type_name
+        << ");\n    o.hash = kHash;\n";
+      c << "    o.init = [](void* p) { ::new (p) " << d.type_name << "{}; };\n";
+      c << "    o.json = R\"oijson(" << d.text << ")oijson\";\n";
+      int k = 0;
+      for (const auto& f : d.json.at("fields")) {
+        const std::string var = "f" + std::to_string(k++);
+        c << "    {\n";
+        describe_field(d, f, d.type_name, var, "      ", c);
+        c << "      o.fields.push_back(std::move(" << var << "));\n";
+        c << "    }\n";
+      }
+      c << "    return o;\n  }();\n  return d;\n}\n";
+      c << "static_assert(std::is_trivially_copyable_v<" << d.type_name << "> && std::is_standard_layout_v<" << d.type_name
+        << ">);\n";
+    }
+    if (!open_ns.empty()) {
+      h << "\n}  // namespace " << open_ns << "\n";
+      c << "\n}  // namespace " << open_ns << "\n";
+    }
+    h << "\nnamespace oi {\n\ninline constexpr int kOutputTypeCount = " << defs.size() << ";\n\n"
+      << "/// Every output type of this build, by index (kIndex).\nconst std::vector<const OutputDef*>& generated_outputs();\n\n"
+      << "}  // namespace oi\n";
+    c << "\nnamespace oi {\n\nconst std::vector<const OutputDef*>& generated_outputs() {\n"
+      << "  static const std::vector<const OutputDef*> all = {\n";
+    for (const auto& d : defs) c << "      &" << d.ns << "::" << d.type_name << "::def(),\n";
+    c << "  };\n  return all;\n}\n\n}  // namespace oi\n";
+
+    write_if_changed(argv[1], h.str());
+    write_if_changed(argv[2], c.str());
+  } catch (const std::exception& e) {
+    std::cerr << "openiris_outputs_gen: " << e.what() << "\n";
+    return 1;
+  }
+  return 0;
+}

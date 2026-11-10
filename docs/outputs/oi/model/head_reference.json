@@ -1,0 +1,16 @@
+{
+  "id": "oi/model/head_reference",
+  "name": "Head reference",
+  "kind": "model",
+  "status": "draft",
+  "user": "The head's pose while looking straight ahead, head at rest: what relative head angles start from.",
+  "developer": "Median yaw, pitch and roll over the collection period of head.reference's reset procedure. Quality: how far the head moved while collecting (PLUGINS-SPEC 8.2).",
+  "fields": [
+    {
+      "id": "euler",
+      "name": "Head angles at rest",
+      "type": "euler",
+      "units": "deg"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "oi/pupil/size",
+  "name": "Pupil size",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "How big the pupil is.",
+  "developer": "Area of the pupil region and the diameter of a circle with the same area (SPEC 10.2). In mm only after calibration (oi/gaze).",
+  "fields": [
+    {
+      "id": "area",
+      "name": "Pupil area",
+      "type": "number",
+      "units": "px²"
+    },
+    {
+      "id": "diameter",
+      "name": "Pupil diameter",
+      "type": "number",
+      "units": "px",
+      "help": "Diameter of a circle with the same area."
+    }
+  ]
+}

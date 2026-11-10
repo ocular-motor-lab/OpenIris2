@@ -1,0 +1,55 @@
+{
+  "id": "oi/glints/points",
+  "name": "Glints",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "The bright reflections of the lights on the eye.",
+  "developer": "Reflections found in the image: position and size, with optional labels. A glint is identified by both labels together: several LEDs give several P1s (SPEC 10.3). Labels fixed for a session go in the sidecar instead of columns.",
+  "fields": [
+    {
+      "id": "glints",
+      "name": "Glints",
+      "type": "list",
+      "help": "Up to a declared maximum; unused entries are NaN.",
+      "max": {
+        "setting": "max_count",
+        "default": 4,
+        "capacity": 8
+      },
+      "item": [
+        {
+          "id": "position",
+          "name": "Position",
+          "type": "point",
+          "units": "px"
+        },
+        {
+          "id": "size",
+          "name": "Size",
+          "type": "number",
+          "units": "px",
+          "help": "Equivalent diameter of the reflection."
+        },
+        {
+          "id": "source",
+          "name": "Light",
+          "type": "label",
+          "help": "Which illuminator (LED) produced it; empty if unknown."
+        },
+        {
+          "id": "purkinje",
+          "name": "Purkinje image",
+          "type": "label",
+          "help": "P1, P2, P3 or P4; empty if unknown.",
+          "values": [
+            "P1",
+            "P2",
+            "P3",
+            "P4"
+          ]
+        }
+      ]
+    }
+  ]
+}

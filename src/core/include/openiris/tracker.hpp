@@ -1,0 +1,464 @@
+// The engine (spec 7): frame source → frame pool → sync → live path and recording path.
+//
+// Threads (spec 7.3):
+//   one per camera   grab frames into the pool                       highest priority
+//   sync             group all cameras' frames by frame number        high
+//   live             run both eyes' pipelines (in parallel), publish  highest
+//   analysis         analysis plugins, on a copy of every sample     high
+//   recorder         write frames and data (see recording.hpp)        high / normal
+//
+// The live path takes the newest FrameSet (a stale one is skipped and counted); the recording
+// path gets every FrameSet. Everything else (UI, traces, recording of samples) reads the published
+// sample afterwards. All actions are commands (spec 14.1).
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <atomic>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <shared_mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "openiris/analysis.hpp"
+#include "openiris/calibration.hpp"
+#include "openiris/commands.hpp"
+#include "openiris/frame.hpp"
+#include "openiris/output_store.hpp"
+#include "openiris/pipeline.hpp"
+#include "openiris/profiles.hpp"
+#include "openiris/queue.hpp"
+#include "openiris/recording.hpp"
+#include "openiris/sample.hpp"
+#include "openiris/settings.hpp"
+#include "openiris/source.hpp"
+#include "openiris/state.hpp"
+
+namespace oi {
+
+struct LatencyStats {
+  std::size_t count = 0;
+  double median = kNaN;  ///< seconds
+  double p99 = kNaN;
+  double p999 = kNaN;
+  double max = kNaN;
+};
+
+struct TrackerStats {
+  State state = State::Idle;
+  bool finished = false;                   ///< A non-looping source ended and every frame was processed.
+  std::string source;
+  std::vector<std::uint64_t> grabbed;      ///< Frames per camera.
+  std::vector<std::uint64_t> camera_gaps;  ///< Missing frame numbers per camera (camera drops).
+  std::uint64_t pool_exhausted = 0;        ///< Grabs skipped because no frame was free.
+  std::uint64_t framesets = 0;
+  std::uint64_t unpaired = 0;              ///< Frames without a partner from the other camera.
+  std::uint64_t live_processed = 0;
+  std::uint64_t live_skipped = 0;          ///< Replaced before the live path got to them.
+  std::uint64_t analysis_dropped = 0;      ///< Samples the analysis plugins missed (their queue was full).
+  double frameset_rate = 0.0;              ///< Hz, last second.
+  double live_rate = 0.0;                  ///< Hz, last second.
+  LatencyStats latency;                    ///< Arrival → published, last 10 000 samples.
+  double process_time_median = kNaN;       ///< Pipeline time per FrameSet, seconds.
+  std::size_t pool_in_use = 0;
+  std::size_t pool_capacity = 0;
+  bool recording = false;
+  std::string recording_folder;
+  double recording_started = kNaN;         ///< now() when the recording started; NaN when not recording.
+  RecorderStats recorder;
+  bool seekable = false;
+  bool paused = false;
+  std::int64_t position = 0;
+  std::int64_t frame_count = 0;
+  std::string error;
+};
+
+/// What a camera can see (UI-SPEC 5.2, setting cameras.<N>.sees): "left eye", "right eye",
+/// "both eyes", "face", "scene", "retina", "nothing", and any view a plugin registers (at startup,
+/// before sources are created).
+std::vector<std::string> camera_views();
+void register_camera_view(const std::string& name);
+/// What a source's camera sees by default: as the source maps the eyes, else its frame role.
+std::string camera_view_of(const FrameSource& source, int camera);
+
+/// The newest published sample and the frames it was measured on, one per camera (empty where a
+/// camera had none), so an overlay drawn from the sample sits on its own frame (ENGINE-SPEC 5.8).
+struct Display {
+  SampleRef sample;
+  std::vector<FrameRef> frames;
+};
+
+/// Live traces (ENGINE-SPEC 5.10): arrival times, and a column of numbers per name, named like the
+/// samples file's columns ("left_pupil_center_x"), NaN where nothing was measured.
+struct Traces {
+  std::vector<double> t;
+  std::vector<std::string> names;
+  std::vector<std::vector<float>> columns;  ///< One per name, as long as t.
+  /// A column by name, or nullptr if the traces don't keep it.
+  [[nodiscard]] const std::vector<float>* column(const std::string& name) const {
+    for (std::size_t i = 0; i < names.size(); ++i) {
+      if (names[i] == name) return &columns[i];
+    }
+    return nullptr;
+  }
+};
+
+/// The statistics from the status command's reply (a remote interface): what it has.
+TrackerStats stats_from_json(const Json& status);
+/// A state from its name ("tracking"); Idle for anything else.
+State state_from_string(const std::string& name);
+
+class Tracker {
+ public:
+  Tracker();
+  ~Tracker();
+  Tracker(const Tracker&) = delete;
+  Tracker& operator=(const Tracker&) = delete;
+
+  Settings& settings() { return settings_; }
+  StateMachine& states() { return states_; }
+  CommandRegistry& commands() { return commands_; }
+  [[nodiscard]] State state() const { return states_.state(); }
+
+  /// Replaces the frame source (only while idle). Declares its settings.
+  void use_source(FrameSourcePtr source);
+  [[nodiscard]] FrameSource* source() { return source_.get(); }
+
+  /// Starts tracking. With a record name, recording starts with the very first frame (used for
+  /// offline processing, where frames flow immediately).
+  void start(Pacing pacing = Pacing::RealTime, const std::string& record_name = {});
+  void stop();
+  /// Starts recording into <recording.folder>/<name>_<date-time>/. Returns the folder.
+  std::string start_recording(const std::string& name = {});
+  void stop_recording();
+
+  void add_event(const std::string& source, const std::string& message);
+  /// The same, for an event about a given frame (analysis plugins: the frame of the sample).
+  void add_event(const std::string& source, const std::string& message, std::uint64_t frame_number);
+  /// Any event, as made (a plugin's, with its type, fields and when it happened); `time` is set
+  /// to now if it's NaN, `happened` to `time`.
+  void add_event(Event e);
+
+  // Profiles (spec 13.1).
+  [[nodiscard]] std::vector<ProfileInfo> profiles() const;
+  /// Loads a profile by name (built-in or user): source, pipeline, settings. Only while idle.
+  /// Returns the settings that couldn't be applied (unknown paths, invalid values).
+  std::vector<std::string> load_profile(const std::string& name);
+  /// Saves the current source, pipeline and settings as a user profile.
+  std::string save_profile(const std::string& name, const std::string& description = {});
+  /// Deletes a user profile (built-in ones can't be).
+  void delete_profile(const std::string& name);
+  /// Renames a user profile (and its file).
+  void rename_profile(const std::string& name, const std::string& new_name);
+  [[nodiscard]] std::string current_profile() const;
+  /// What changed since the profile was loaded or saved (empty: nothing): "pipeline", "source",
+  /// "analysis", "calibration", "record", "monitor", "adjust", or a setting's path. The session's
+  /// name and participant aren't counted (they change every recording).
+  [[nodiscard]] std::vector<std::string> unsaved_changes() const;
+
+ private:
+  /// What a profile holds, as it is now (no name or description).
+  [[nodiscard]] Json profile_content() const;
+
+ public:
+
+  // What the UI shows (UI-SPEC 8.3), from the current profile.
+  /// The subject parameters for the Adjust tab: base paths of per-eye settings (or plain paths),
+  /// in declaration order: those the stages mark as subject parameters, plus the profile's
+  /// "adjust.add", minus its "adjust.hide".
+  [[nodiscard]] std::vector<std::string> adjust_parameters() const;
+  /// The Monitor panels, in order ("monitor.panels"; default: horizontal and vertical).
+  [[nodiscard]] std::vector<std::string> monitor_panels() const;
+  /// Changes the panels for this session; saved with the profile.
+  void set_monitor_panels(std::vector<std::string> panels);
+  /// The value the profile gives a setting (a per-eye path also matches the profile's base
+  /// path), or null if the profile doesn't set it: what "reset" goes back to.
+  [[nodiscard]] Json profile_value(const std::string& path) const;
+  /// The settings the profile sets, {path: value} (a per-eye setting may be set by its base path).
+  [[nodiscard]] Json profile_values() const;
+
+  /// Moves a camera's hardware ROI so the eye is in its middle (command camera.center_roi).
+  Json center_roi(int camera);
+  /// What a camera sees when the settings don't say otherwise: as the source maps the eyes.
+  [[nodiscard]] std::string default_camera_view(int camera) const;
+  /// What the source produces, like a plugin's contract (PLUGINS-SPEC 2): from its cameras and
+  /// what each sees (cameras.N.sees). A camera that sees an eye gives "image" (the eye's image); one
+  /// that sees the face, the scene or anything else gives "frame/<view>" (the whole frame); every
+  /// camera gives "samples" (time stamps). {"id", "outputs": [{"id", "note"}], "cameras": [{"name",
+  /// "sees"}]}. Also the command source.describe.
+  [[nodiscard]] Json source_contract() const;
+  /// Which stage fills each slot, e.g. {"pupil": "pupil.centroid"}.
+  [[nodiscard]] Json pipeline_config() const;
+  /// Puts a stage in a pipeline slot, or empties the slot (empty stage name). Only while idle.
+  void set_pipeline_stage(const std::string& slot, const std::string& stage);
+  /// Chooses the frame-set stages (face detection…), run in this order before the eye pipelines.
+  /// Stored in the pipeline configuration as "frameset": [names]. Only while idle.
+  void set_frameset_stages(const std::vector<std::string>& names);
+  /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const;
+  /// The analysis plugins that run on live samples, e.g. ["saccades.velocity"].
+  [[nodiscard]] Json analysis_config() const;
+  void set_analysis(const Json& names);  ///< Only while idle.
+
+  /// What a recording keeps (the profile's record list, PLUGINS-SPEC 3.8): output IDs, or
+  /// prefixes ending in "*". Default ["*"]: everything. Applies from the next recording.
+  [[nodiscard]] std::vector<std::string> record_outputs() const;
+  void set_record_outputs(std::vector<std::string> outputs);
+  /// The outputs the plugins in use produce (from their declarations), for the recorder: it
+  /// writes columns only for those.
+  [[nodiscard]] std::vector<std::string> produced_outputs() const;
+  /// The columns the next recording's samples file will have: from the plugins in use, the record
+  /// list and the settings (PLUGINS-SPEC 3.8, 3.10). Empty while the plugins don't fit together.
+  [[nodiscard]] std::vector<Column> record_columns() const;
+  /// What the plugins in use declared, in the order they run (PLUGINS-SPEC 3.10).
+  [[nodiscard]] std::vector<PluginDeclaration> declarations() const;
+  /// Why the plugins in use don't fit together (the load check, PLUGINS-SPEC 5): empty if they do.
+  /// Tracking can't start until they do.
+  [[nodiscard]] std::vector<std::string> plugin_problems() const;
+
+  // Calibration (PLUGINS-SPEC 8).
+  /// The calibration plugins in use, e.g. ["gaze.eye_model"].
+  [[nodiscard]] Json calibration_config() const;
+  void set_calibration(const Json& names);  ///< Only while idle.
+  /// The calibration plugins in use, each with its procedures (targets included), and the models.
+  [[nodiscard]] Json calibration_list() const;
+  /// Starts a procedure (while tracking or recording): its targets are shown one after another,
+  /// the samples collected, and its plugin fits models at the end.
+  void start_procedure(const std::string& plugin, const std::string& procedure);
+  /// Stops the procedure running, without fitting.
+  void stop_procedure();
+  /// The procedure running (target, phase, progress) and the last one's result.
+  [[nodiscard]] Json calibration_status() const;
+  /// The models in effect.
+  [[nodiscard]] ModelStore& models() { return models_; }
+
+  /// Waits until a non-looping source has ended and every frame was processed. False on timeout
+  /// or if tracking stopped first.
+  bool wait_until_finished(double timeout_seconds) const;
+
+  /// The newest sample (PLUGINS-SPEC 3.10), shared: empty before the first. Holding it keeps a
+  /// block of the pool, so let go of it when done.
+  [[nodiscard]] SampleRef latest_sample() const;
+  /// The live traces with arrival time after `since` (kept for about 10 s), at most `max_points`
+  /// (evenly thinned): the columns the Monitor's panels plot, and the base ones (ENGINE-SPEC 5.10).
+  [[nodiscard]] Traces trace_since(double since, std::size_t max_points = 4000) const;
+  /// The columns the traces keep now, and those each Monitor panel plots ({panel: [columns]}).
+  [[nodiscard]] std::vector<std::string> trace_columns() const;
+  [[nodiscard]] Json panel_columns_json() const;
+  /// The newest frames, for display.
+  [[nodiscard]] std::vector<FrameRef> latest_frames() const;
+  /// The newest published sample and the frames it was measured on, one per camera (empty where a
+  /// camera had none), so an overlay drawn from the sample sits on its own frame (ENGINE-SPEC
+  /// 5.8). latest_frames() can be a frame ahead: the sync thread sets them before processing.
+  /// Empty before the first sample. Holding it keeps the sample and its frames out of their pools,
+  /// so let go of it when done.
+  [[nodiscard]] Display latest_display() const;
+  [[nodiscard]] std::vector<Event> recent_events() const;
+  [[nodiscard]] TrackerStats stats() const;
+  [[nodiscard]] Json stats_json() const;
+
+  /// Called on the live thread for every published sample, before anything else reads it: this
+  /// is the low-latency path (shared memory, remote push channels, tests). Keep it fast,
+  /// non-blocking and free of allocation: it delays the next frame. Slow work belongs on a
+  /// thread of its own (as the analysis plugins and the recorder do). The sample is shared
+  /// (PLUGINS-SPEC 3.10): a listener can keep the reference (it then holds a block of the pool
+  /// until it lets go) and read it on another thread.
+  /// Returns an id for remove_sample_listener.
+  int on_sample(std::function<void(const SampleRef&)> callback);
+  void remove_sample_listener(int id);
+  /// Called for every event (commands, settings edits, state changes as source "state"), on the
+  /// thread that caused it. Keep it fast.
+  int on_event(std::function<void(const Event&)> callback);
+  void remove_event_listener(int id);
+  /// Called when part of what an interface shows changes (ENGINE-SPEC 5.2), with its topics:
+  /// "settings.schema", "profile" (current, unsaved changes, Adjust list, panels), "plugins" (in
+  /// use, their outputs), "source" (cameras, eyes), "recording" (record list, columns),
+  /// "calibration" (procedures, models), "engine" (its channels and folders). On the thread that
+  /// made the change, sometimes with the
+  /// tracker's locks held: keep it short, and don't call back into the tracker from it.
+  int on_change(std::function<void(const std::vector<std::string>& topics)> callback);
+  void remove_change_listener(int id);
+  /// Tells the change listeners: for what the tracker's owner changes ("engine": its channels).
+  void changed(const std::vector<std::string>& topics);
+
+ private:
+  void register_commands();
+  void set_source_spec(Json spec);
+  /// Sets the webcam settings from a source spec or command ("index", "width", "height", "fps").
+  void apply_webcam_params(const Json& p);
+  [[nodiscard]] FrameSourcePtr make_source(const Json& spec) const;
+  std::string create_recorder(const std::string& name);
+  void build_pipelines();
+  void build_analysis();
+  void build_calibrations();
+  /// Declares every plugin in use, in the order they run, and lays out the samples from their
+  /// declarations (or records why it can't). Called after any of the build_* above.
+  void declare_plugins();
+  /// On the analysis thread, for each sample while a procedure runs: moves through its targets
+  /// and collects; at the end, fits.
+  void advance_procedure(const SampleBlock& s);
+  void camera_loop(int camera);
+  void sync_loop();
+  void live_loop();
+  void helper_loop();
+  void analysis_loop();
+  void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, SampleBlock& sample);
+  /// Hands the sample to everything that reads it; `set` is what it was measured on.
+  void publish(SampleRef sample, const FrameSet& set);
+  /// Chooses the trace columns again (the panels or the samples' layout changed); the channels
+  /// whose column changed start over.
+  void plan_traces();
+  void fail(const std::string& message);
+  void join_threads();
+
+  // Serializes start, stop, recording and source changes: commands may come from any thread.
+  // Recursive: processing.run changes the source and starts within one command.
+  std::recursive_mutex lifecycle_mutex_;
+  Settings settings_;
+  StateMachine states_;
+  CommandRegistry commands_{states_};
+  FrameSourcePtr source_;
+  mutable std::shared_mutex source_mutex_;  // use_source() replaces source_ while stats() may read it
+  // Pools replaced by start() while some of their frames were still held (e.g. by the UI): kept
+  // until every frame is back, so a FrameRef never outlives its memory.
+  std::vector<std::unique_ptr<FramePool>> retired_pools_;
+  Json source_spec_ = Json{{"type", "synthetic"}};  // how the source was chosen, for profiles
+  Json pipeline_config_ = Json{{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}};
+  Json analysis_config_ = Json::array({"saccades.velocity", "blinks.status"});
+  std::vector<AnalysisPluginPtr> analysis_;  // run on the analysis thread, never the live thread
+  std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
+  Json calibration_config_ = Json::array({"gaze.eye_model"});
+  std::vector<std::string> record_outputs_{"*"};  // guarded by profile_mutex_
+  // apply() on the live thread, fit() on the analysis thread; replaced only while idle.
+  std::vector<CalibrationPluginPtr> calibrations_;
+  ModelStore models_;
+  struct ProcedureRun {
+    bool active = false;
+    std::string plugin, procedure, name;
+    std::vector<Target> targets;
+    double settle = 0, collect = 0;
+    int target = 0;
+    bool collecting = false;
+    bool fitting = false;  // collected: the plugin is fitting; still active until the result is stored
+    double phase_start = kNaN;  // host time the current phase began (NaN: not begun)
+    std::vector<TaggedSample> samples;
+  };
+  mutable std::mutex procedure_mutex_;
+  ProcedureRun run_;
+  Json last_result_;  // the last procedure's outcome
+  std::atomic<bool> procedure_active_{false};
+  std::string current_profile_;
+  Json profile_adjust_ = Json::object();   // {"add": [...], "hide": [...]}
+  std::vector<std::string> monitor_panels_{"horizontal", "vertical"};
+  Json profile_settings_ = Json::object();
+  Json profile_baseline_;  // profile_content() when the profile was loaded or saved
+  mutable std::mutex profile_mutex_;
+  Pacing pacing_ = Pacing::RealTime;
+  std::unique_ptr<FramePool> pool_;
+  mutable std::mutex pool_mutex_;  // guards replacing pool_ against stats() on other threads
+  std::array<std::unique_ptr<Pipeline>, kEyeCount> pipelines_;  // one per view: a view per eye for now
+  std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
+  // The plugins' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by
+  // profile_mutex_, replaced only while idle.
+  std::vector<PluginDeclaration> declarations_;
+  SampleLayoutPtr layout_;
+  std::vector<std::string> plugin_problems_;
+
+  // Threads and queues.
+  std::vector<std::thread> camera_threads_;
+  std::thread sync_thread_;
+  std::thread live_thread_;
+  std::thread helper_thread_;
+  std::thread analysis_thread_;
+  std::unique_ptr<SamplePool> sample_pool_;  // before the queues that hold its samples
+  std::unique_ptr<BoundedQueue<FrameRef>> ingest_;
+  std::unique_ptr<Mailbox<FrameSet>> live_mailbox_;      // real time
+  std::unique_ptr<BoundedQueue<FrameSet>> live_queue_;   // offline
+  std::unique_ptr<BoundedQueue<SampleRef>> analysis_queue_;  // live → analysis: the same samples, shared
+  std::atomic<bool> source_ended_{false};  // the live path processed every frame of a finite source
+  std::atomic<bool> running_{false};
+  std::atomic<bool> finished_{false};
+  std::atomic<int> cameras_active_{0};
+  bool fine_timer_ = false;
+
+ public:
+  /// What each engine thread is doing right now (diagnostics: shown by status and test watchdogs,
+  /// so a hang names the stuck thread and step).
+  enum class Phase : int { Idle, Acquire, Grab, PushIngest, KeepInStep, PoolWait, PopIngest, PushLive, PopLive,
+                           Process, WaitHelper, Publish, WaitJob, Exited };
+  static const char* phase_name(Phase p);
+
+ private:
+  // Threads: camera 0..3, sync, live, helper, analysis.
+  static constexpr int kPhaseSlots = kMaxCameras + 4;
+  std::array<std::atomic<int>, kPhaseSlots> phases_{};
+  [[nodiscard]] ThreadPriority realtime_priority(ThreadPriority p) const {
+    return pacing_ == Pacing::RealTime ? p : ThreadPriority::Normal;
+  }
+  void set_phase(int slot, Phase p) { phases_[static_cast<std::size_t>(slot)].store(static_cast<int>(p), std::memory_order_relaxed); }
+
+  // Helper thread for the second eye.
+  std::unique_ptr<Signal> helper_job_;
+  std::unique_ptr<Signal> helper_done_;
+  double spin_seconds_ = 0.002;
+  std::atomic<bool> helper_quit_{false};
+  const FrameSet* helper_set_ = nullptr;
+  const SettingsSnapshot* helper_settings_ = nullptr;
+  SampleBlock* helper_block_ = nullptr;  // the right eye writes its own slots of the same sample
+
+  // Counters.
+  std::array<std::atomic<std::uint64_t>, kMaxCameras> grabbed_{};
+  std::array<std::atomic<std::uint64_t>, kMaxCameras> gaps_{};
+  std::atomic<std::uint64_t> pool_exhausted_{0};
+  std::atomic<std::uint64_t> framesets_{0};
+  std::atomic<std::uint64_t> unpaired_{0};
+  std::atomic<std::uint64_t> live_processed_{0};
+  std::atomic<std::uint64_t> live_skipped_{0};
+  std::atomic<std::uint64_t> analysis_dropped_{0};
+  std::atomic<std::uint64_t> last_frame_number_{0};
+  std::atomic<std::uint64_t> seeks_{0};  // seeks and steps that jump: the live path notices
+  std::uint64_t seeks_at_start_ = 0;     // seeks_ when tracking started (set before the threads)
+
+  // Published data.
+  mutable std::mutex data_mutex_;
+  // Fixed rings, allocated once: publishing never allocates.
+  // The traces (ENGINE-SPEC 5.10): fixed rows of kTraceChannels numbers, allocated once; the plan
+  // says which column each channel holds, and where the live path finds it in a sample.
+  static constexpr int kTraceChannels = 32;
+  struct TraceRow {
+    double t = kNaN;  // arrival time
+    std::array<float, kTraceChannels> v{};
+  };
+  struct TracePlan;
+  Ring<TraceRow> history_{20000};     // about 10 s (trimmed by time), at most 20 000 rows
+  std::shared_ptr<TracePlan> trace_plan_;  // guarded by trace_plan_mutex_; replaced, never changed
+  mutable std::mutex trace_plan_mutex_;
+  Ring<double> latencies_{10000};     // the last 10 000 samples
+  Ring<double> process_times_{10000};
+  std::vector<FrameRef> latest_frames_;
+  // The frames of latest_ (a fixed array: publishing never allocates).
+  std::array<FrameRef, kMaxCameras> published_frames_{};
+  int published_frames_count_ = 0;
+  std::deque<Event> events_;
+  // Listeners are called with listeners_mutex_ held shared; removing one takes it exclusively, so
+  // after remove_*_listener returns, that listener is never called again (its owner can go away).
+  mutable std::shared_mutex listeners_mutex_;
+  std::map<int, std::function<void(const SampleRef&)>> callbacks_;
+  SampleRef latest_;  // guarded by data_mutex_
+  std::map<int, std::function<void(const Event&)>> event_callbacks_;
+  std::map<int, std::function<void(const std::vector<std::string>&)>> change_callbacks_;
+  int next_listener_id_ = 1;
+
+  // Recording.
+  mutable std::mutex recorder_mutex_;
+  std::shared_ptr<Recorder> recorder_;
+  double recording_started_ = kNaN;  // now() when recorder_ was made; guarded by recorder_mutex_
+};
+
+}  // namespace oi

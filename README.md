@@ -8,7 +8,108 @@ calibrations.
 OpenIris 2 is a redesign of [OpenIris](https://github.com/ocular-motor-lab/OpenIris) in C++. It
 targets Windows, Linux and macOS.
 
-**Status:** in design. There's no code yet. See the [specification](SPEC.md).
+**Status:** v1 in progress, on the `v1-core` branch. See the [specification](docs/spec/SPEC.md), the [user interface specification](docs/spec/UI-SPEC.md), the [plugin contracts](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
+
+v1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
+looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
+user interface. From v2, already started: the remote API (JSON-RPC over TCP, samples over UDP, a
+Python client), the latency test, validated on a simulated loop, and webcams: face, eyes, irises
+and head pose with MediaPipe's networks (the Webcam profile), and FLIR cameras through the Spinnaker SDK, one or two triggered together ([docs/hardware.md](docs/hardware.md)).
+
+![Adjust · Eyes: each eye with its own subject parameters](docs/images/ui-adjust-eyes.png)
+
+![Monitor: horizontal and vertical traces with detected saccades](docs/images/ui-monitor.png)
+
+## Status
+
+| | Implemented | Not yet |
+|---|---|---|
+| **v1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, sample videos looping as live cameras, video files, recordings and playback (pause, seek, re-process), offline processing, pupil pipeline (centroid, radial shape), declared settings, profiles, command registry, user interface, benchmark | Raw video conversion to FFV1/MKV (needs FFmpeg) |
+| **v2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, latency test analyses (validated on a simulated loop), webcams with face tracking (face, eyes, irises, head pose) | Spinnaker cameras (one, or two triggered together: tested at 500 Hz), the latency test on a real camera |
+| **v3** | Glint detection, analysis plugins (saccade and blink detection, live and offline) | Calibration and the 3D eye model, iris, eyelids, torsion, DPI |
+
+Reliability: 73 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan, CI on Windows,
+Linux and macOS.
+
+## Project layout
+
+| Folder | What's in it |
+|---|---|
+| `src/core/` | the engine: cameras, tracking, recording, plugins, settings |
+| `src/app/` | the program with the user interface |
+| `src/remote/` | remote control and streaming to other programs |
+| `src/tools/` | command-line programs (benchmark, webcam check, batch processing…) |
+| `tests/` | automated tests |
+| `clients/` | code for other programs to talk to OpenIris (MATLAB, Python, C) |
+| `models/` | neural-network files (MediaPipe, for webcams) |
+| `docs/` | user documentation; `docs/spec/` the specifications; `docs/outputs/` the definitions of plugin outputs |
+| `cmake/`, `scripts/`, `.github/` | building and continuous integration |
+
+Building creates `build/` (not in git, safe to delete): every program ends up in `build/bin/`.
+
+## Quick start
+
+```bash
+cmake -S . -B build -G Ninja
+cmake --build build
+open build/bin/OpenIris2.app        # macOS; or double-click it in Finder
+```
+
+On Windows the program is `build\bin\Release\openiris2.exe`, on Linux `build/bin/openiris2`.
+
+The window opens on **Setup**: choose a profile and a source (synthetic eyes, **Sample videos**
+for real eyes, video files or a recording; you can also drop them on the window), then press
+**Start**. The sample videos come from the [OpenIris](https://github.com/ocular-motor-lab/OpenIris)
+repository, found next to this one or through `OPENIRIS_SAMPLE_VIDEOS`.
+
+While tracking there are two tabs ([UI-SPEC](docs/spec/UI-SPEC.md)): **Adjust**, where each eye has its own
+subject parameters next to its image (and **Cameras** shows the whole frames, where you drag each
+eye's region), and **Monitor**, with trace panels you choose, detected saccades and blinks, and
+camera thumbnails. Enter starts and stops, R records. **Process** tracks a video or recording from start to end as fast as possible
+(about 26× real time for the sample videos). See
+[Building](docs/building.md) for each platform, and [File formats](docs/file-formats.md) for what
+a recording contains.
+
+Measured on the v1 reference machine (MacBook Pro, M2 Pro), two synthetic cameras at 1000 Hz:
+
+| | |
+|---|---|
+| Live latency, frame arrival to sample published | median 0.18 ms, 99.9th percentile 0.2–0.5 ms (target < 2 ms) |
+| Pupil centroid error vs. ground truth | 0.006 px without noise, 0.007 px with sensor noise |
+| Dropped frames while recording | 0 |
+
+`build/bin/openiris2-bench` measures these on any machine.
+
+## Remote control
+
+The app (and `openiris2-serve`, without a user interface) listens on `127.0.0.1:9010` for
+JSON-RPC 2.0, one message per line. The app can also control an engine on another computer, or in
+another program, instead of running its own: `openiris2 --connect host:port` (ENGINE-SPEC); the
+engine must listen beyond its computer for that (`remote.bind` = `0.0.0.0`, or `openiris2-serve
+--bind 0.0.0.0`). From Python, with
+[clients/python/openiris2.py](clients/python/openiris2.py) (standard library only):
+
+```python
+from openiris2 import OpenIris
+
+with OpenIris() as oi:
+    oi.call("tracking.start")
+    oi.call("recording.start", name="subject01")
+    oi.event("stimulus on")
+    with oi.samples() as stream:      # UDP, one datagram per sample
+        s = stream.latest()           # the newest sample, for gaze-contingent use
+        print(s["left"]["x"], s["left"]["y"])
+    oi.call("recording.stop")
+```
+
+The commands are the same as in the user interface (`oi.commands()` lists them).
+
+## Latency test
+
+`build/bin/openiris2-latency` runs the closed-loop latency test of Anderson, Cooper &
+Otero-Millan (2026), *Behavior Research Methods* 58, 16. In v1 it runs on a simulated loop whose
+true latency is known: the analyses recover it within 0.1 ms, and added delays show up as in the
+paper's validation. With a real camera, the same analyses measure a real setup.
 
 ## Goals
 

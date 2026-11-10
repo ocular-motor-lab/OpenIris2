@@ -1,0 +1,57 @@
+{
+  "id": "oi/face/detection",
+  "name": "Face",
+  "kind": "measure",
+  "scope": "frame",
+  "status": "draft",
+  "user": "Where the face is in the camera image, and how sure the face stage is that it's a face.",
+  "developer": "From a face stage (face.mediapipe): the detection score, the face's outline in the camera image (full-sensor coordinates), and the rotated square it searched in. Shown on the Cameras view. Not decided whether this becomes core (PLUGINS-SPEC 15).",
+  "fields": [
+    {
+      "id": "camera",
+      "name": "Camera",
+      "type": "number",
+      "help": "Index of the camera that sees the face."
+    },
+    {
+      "id": "score",
+      "name": "Score",
+      "type": "number",
+      "help": "0 to 1: how sure the detector is that there's a face."
+    },
+    {
+      "id": "outline",
+      "name": "Face outline",
+      "type": "polygon",
+      "units": "px",
+      "max": 64
+    },
+    {
+      "id": "search_center",
+      "name": "Search center",
+      "type": "point",
+      "units": "px"
+    },
+    {
+      "id": "search_size",
+      "name": "Search size",
+      "type": "number",
+      "units": "px",
+      "help": "Side of the square the face was searched in."
+    },
+    {
+      "id": "search_angle",
+      "name": "Search angle",
+      "type": "number",
+      "units": "rad",
+      "help": "Rotation of that square."
+    },
+    {
+      "id": "process_time",
+      "name": "Time",
+      "type": "number",
+      "units": "ms",
+      "help": "Time spent finding the face and the eyes in this frame."
+    }
+  ]
+}

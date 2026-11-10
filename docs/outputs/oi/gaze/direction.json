@@ -1,0 +1,17 @@
+{
+  "id": "oi/gaze/direction",
+  "name": "Gaze direction",
+  "kind": "measure",
+  "scope": "eye",
+  "status": "draft",
+  "user": "The direction the eye is looking.",
+  "developer": "Unit gaze vector in the head frame (SPEC 9.2). DRAFT: depends on the calibration design.",
+  "fields": [
+    {
+      "id": "direction",
+      "name": "Gaze direction",
+      "type": "vector3",
+      "help": "Unit vector."
+    }
+  ]
+}

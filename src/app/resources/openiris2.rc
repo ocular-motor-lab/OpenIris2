@@ -1,0 +1,2 @@
+// Windows resources: the program icon (Explorer, the taskbar, Alt-Tab).
+IDI_ICON1 ICON "OpenIris2.ico"

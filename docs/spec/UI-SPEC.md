@@ -1,0 +1,579 @@
+# OpenIris 2: user interface specification
+
+**Status:** decisions from 2026-11-08, implemented on the `v1-core` branch (calibration not yet).
+Items marked **[open]** still need a decision.
+
+This document details the user interface of OpenIris 2. It extends section
+[18 of the main specification](SPEC.md#18-user-interface), which gives the technology (Dear ImGui
+and ImPlot, in the same process as the core) and the rule that every action goes through the
+command registry. Here: how the interface is organized around a session, what each screen shows,
+and the few changes the core needs to support it.
+
+## Contents
+
+1. [Goals](#1-goals)
+2. [A session, as the interface sees it](#2-a-session-as-the-interface-sees-it)
+3. [Screens](#3-screens)
+4. [Setup](#4-setup)
+5. [Adjust](#5-adjust)
+6. [Monitor](#6-monitor)
+7. [Always visible](#7-always-visible)
+8. [Changes to the core](#8-changes-to-the-core)
+9. [Look and interaction](#9-look-and-interaction)
+10. [Decisions](#10-decisions)
+11. [Open questions](#11-open-questions)
+12. [Calibrate](#12-calibrate)
+
+---
+
+## 1. Goals
+
+- **Show what matters now, hide the rest.** What you need while preparing (profiles, sources) is
+  in the way while tracking. What you need while fitting a new subject (a few thresholds per eye)
+  is a distraction during the experiment.
+- **Per eye, clearly.** The two eyes often need different values. Each eye's controls sit next to
+  its own image, and every control shows its effect on that image.
+- **Safe during experiments.** While data is being collected, nothing important is one stray
+  click away, and anything that does change is logged.
+- **Nothing only the interface can do.** Every action is a command, so the same session can be
+  run from MATLAB or Python ([SPEC 14](SPEC.md#14-commands-and-remote-control)).
+
+## 2. A session, as the interface sees it
+
+A typical session has three moments, with different needs:
+
+| Moment | How often | What you do | What you need to see |
+|---|---|---|---|
+| **Prepare** | Once per experiment or rig | Pick the profile and source, name the session | Profiles, sources, all settings |
+| **Fit the subject** | Every subject, and again if they move | Adjust a few parameters per eye until tracking is solid | Large camera images, per-eye controls and their effect, tracking quality |
+| **Run** | Most of the session, usually recording | Watch that data is good, mark events | Traces, detected events, data quality; cameras only at a glance |
+
+## 3. Screens
+
+```
+             ┌─────────┐   Start    ┌──────────────────────────────────────────┐
+             │  Setup  │ ─────────► │  Tracking                                │
+             │ (idle)  │ ◄───────── │  [ Adjust: Eyes | Cameras ] [ Monitor ]  │
+             └─────────┘    Stop    └──────────────────────────────────────────┘
+```
+
+- **Setup** exists only while idle. When tracking starts it is **gone completely**: no profile
+  picker, no source list. Stopping returns to it.
+- **Tracking** has two tabs, **Adjust** and **Monitor**, and you switch between them freely at any
+  time, recording or not. Re-adjusting in the middle of a session (the subject moved, the lighting
+  changed) is common enough that it must not mean going back through a guided flow. Adjust has two
+  views, **Eyes** and **Cameras** ([5](#5-adjust)).
+- Once calibration exists, a third tab, **Calibrate**, sits between them: Adjust · Calibrate ·
+  Monitor, switched freely like the others.
+- Starting tracking always opens **Adjust · Eyes**. Starting or stopping a recording **does not
+  switch tabs**.
+- Tabs and views switch by clicking; there are no keyboard shortcuts for them.
+- The Setup screen and the tabs share the [always-visible](#7-always-visible) top bar and status
+  bar.
+
+## 4. Setup
+
+Shown only while idle. **Only the profile**: the start screen has a profile list, the selected
+profile's description, the source it uses, a big **Start**, and **Settings…**.
+
+**Hardware is taken only at Start.** Choosing a profile or a source never opens a camera: a
+camera source opens its device when tracking starts and gives it back when it stops
+(`FrameSource::open()` / `close()`). Starting runs in the background; until the first frames
+arrive the window shows a spinner and "Starting the camera…" (opening a camera can take seconds,
+and macOS asks for access the first time). If the camera can't be opened, a notice says why and
+the app goes back to idle.
+
+The app remembers the last profile loaded and loads it again when it starts (in its preferences,
+`~/Library/Application Support/OpenIris2/preferences.json` on macOS, `%APPDATA%\OpenIris2` on
+Windows, `~/.config/OpenIris2` on Linux). If it can't be loaded (deleted, a camera unplugged), a
+notice says so and the default setup is used.
+
+**Settings** is one window whose tabs follow the data from camera to file (also opened from
+Adjust, and Tools → Profiles). It can be moved out of the main window. Each step's tab holds both
+the choice of plugin for that step and its settings; a plugin's section is titled with the plugin
+it belongs to (for example *Pupil · pupil.centroid*). Plugin choices change only while idle.
+Only the settings of what's in use appear: a plugin that isn't selected (another source, an empty
+pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
+
+- **Profiles:** the built-in and user profiles with their descriptions; **Load**, **Save** (into the
+  loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
+  `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
+  tabs, Save. Built-in profiles are read-only: Save as… a new name.
+- **Data pipeline:** everything from the sources to calibrated data and events, as one **data flow
+  diagram** on the left and, at the side, the card of the box selected. Clicking a box selects it
+  (outlined in the accent color) and shows its card in the side column; the diagram never moves.
+  Nothing selected: a short hint and **Add a step**.
+  - **The diagram:** each source and each plugin in use is a box (the source, whole-frame steps,
+    eye steps, calibrations, analysis), in columns by what each reads; a line runs from each output
+    to whatever reads it, matched by output ID, so nobody wires it by hand; an input nothing before
+    it produces is amber, and so is its box; outputs nothing uses are dim. Hovering a box lights
+    its lines. Everything drawn comes from declared contracts: the source's box shows what it
+    produces from what each camera sees (`source.describe`: eye cameras give *Eye image*, a camera
+    that sees the face gives *Whole frame (face)*, every camera *Timestamps*), never what the steps
+    happen to read; names come from the output definitions. The only thing the core produces
+    outside a box is the calibration targets.
+  - **What can change while tracking:** settings apply live, except those read when tracking
+    starts, greyed while tracking (hover says why). Remote control's are read when the app
+    starts: tagged **after restart**. The source and the steps change only while stopped; while
+    tracking, a line above the diagram says so.
+  - **Sinks** ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)):
+    a recording's three files: *Samples file* (red: the measures kept, and the shapes), *Events
+    file* (pink: every event, always kept, in `<session>_events.tsv`) and *Camera videos* (teal:
+    the frames, with their switch and compression); then *Monitor* (green) and *Remote clients*
+    (violet),
+    compact boxes in a last
+    column, color coded, with **no lines** to them (one per output would be too many): each output
+    has a dot of the color of each sink that takes it, and each sink's box says how many outputs
+    and events it takes, in its own terms: the samples file its outputs and **columns**, the events
+    file its event types, the videos their cameras. Clicking one shows the full list and its
+    settings.
+  - **What a recording keeps** (the profile's `record` list, PLUGINS-SPEC 3.8): the Samples file's card
+    has a switch per output it can keep; the red dot on each output is the same switch (filled:
+    kept; a ring: could be, isn't; click to change). Only kept outputs get columns in the samples
+    file; the pupil outline is the shapes file. Frame timing, events, commands, settings changes
+    and models are always kept. Changes apply from the next recording and are saved with the
+    profile. Adding and removing sinks themselves comes later.
+  - **The source's card:** which source, in one dropdown (synthetic eyes, sample videos, video
+    files, a recording, a camera; each with a line saying what it is, unavailable ones greyed with
+    why); then its own settings (the webcam's camera, size and frame rate; videos and folders can
+    also be dropped on the window; *Process* runs a video or recording from start to end,
+    [SPEC 16](SPEC.md#16-offline-processing)), what each camera sees, the eye regions and the
+    camera controls (easiest in Adjust · Cameras).
+  - **A step's card:** what the step does (*Find the pupil roughly*, *Measure the pupil*…), which
+    plugin does it ("Plugin", a choice only when another plugin can do the step, by its plain name; plugin IDs only on hover; a *Remove this
+    step* button), and that plugin's settings. Per-eye subject parameters are only named
+    there ("Per eye, in Adjust · Eyes"). A step whose input is missing says so. Below, **About
+    this step**, collapsed at first: open, a box that scrolls past a height, with the plugin's
+    kind (and *What's this?*, its page in Plugins help), what it reads and produces (an output
+    opens its definition) and how it works (2026-11-09).
+  - **Two lanes.** *Every frame* on top; *during calibration* below: the procedures plugins offer
+    (a 9-point gaze calibration, reset head reference; later the eye model and the torsion
+    reference), started and stopped in the Calibrate tab. A procedure reads tracking outputs and
+    writes models; it sits before the plugin that uses its model, so its model line goes up and to
+    the right. Lines that carry the last value (models) are dashed; a model input shows its state
+    ("fitted 10:42", amber "none yet"). Clicking a procedure shows its plugin's card.
+    `--mock-calibration` adds placeholders for the plugins not built yet.
+  - **Target display** is a box at the start of the *during calibration* lane, feeding the
+    procedures' target positions: which screen shows the targets, its size and its distance
+    (`calibration.display.*`), also in the Calibrate tab. It belongs to calibration, not to the
+    source: it's what the subject looks at (PLUGINS-SPEC 8.5), not something that makes frames
+    (2026-11-09).
+  - **Calibration and analysis plugins are steps like any other**: they get cards and are added
+    with Add a step.
+  - **Add a step** (in the side column): *Sources* (the source in use, changed from its box;
+    *Add a source* alongside it, such as a head sensor, comes when the core can keep several
+    sources in step), *Sinks* (fixed for now; *Add a sink* later), *Can be added* (name, step, what it does, Add) and *Needs something first*,
+    greyed, with the reason ("Needs Eye regions, which no step before it produces. Add Face
+    (MediaPipe) first."). Another plugin for a step in use is chosen in its "Plugin".
+- **System:** what a recording saves and where (also reachable from the Recording and Camera videos
+  boxes in the pipeline), then the engine, profiles folder, remote control and interface.
+
+## 5. Adjust
+
+For fitting the subject and checking the rig. Two views:
+
+- **Eyes** (the default): one panel per eye, for fine adjustment of the subject parameters.
+- **Cameras**: every camera's whole frame, for the rig: which camera shows which eye, camera
+  settings, cameras that don't show an eye.
+
+### 5.1 Eyes view
+
+```
+┌──────────────────────────────┬──────────────────────────────┐
+│  RIGHT EYE                   │  LEFT EYE                    │
+│  (its region, with overlays) │                              │
+│                              │                              │
+├──────────────────────────────┼──────────────────────────────┤
+│  Pupil threshold   [====|  ] │  Pupil threshold   [===|   ] │
+│  Pupil softness    [==|    ] │  Pupil softness    [==|    ] │
+│  Pupil size        [ |====|] │  Pupil size        [ |===| ] │
+│  Glint threshold   [=====| ] │  Glint threshold   [=====| ] │
+│  [Copy to left eye]          │  [Copy to right eye]         │
+└──────────────────────────────┴──────────────────────────────┘
+   (Settings: a button in the header opens a separate window)
+```
+
+- **A webcam** (a camera that sees the face): each eye's panel shows the level, fixed-scale eye
+  image the face stage resampled (it follows the head), with the iris circle and the eyelid
+  outline. The face stage's subject settings (blink ratio, minimum score, field of view) are not
+  per eye: they're shown once, below both eyes. In the Cameras view a face camera shows the face
+  outline, the square it was searched in, each eye's square and the face score; its eyes are found
+  on every frame, so it has no eye regions to drag.
+- **One panel per eye, as if looking at the subject:** the right eye on the left of the screen, the
+  left eye on the right. This is the default; a setting can swap it.
+- **Each panel shows the eye's region,** whatever camera it comes from: with one camera per eye,
+  its frame (or the region set in it); with one camera seeing both eyes, the half that shows that
+  eye. Fixed to the region: no zoom or pan.
+- **The eye's subject parameters sit under its image** ([5.3](#53-subject-parameters)).
+- Each eye keeps its color everywhere: **left eye blue, right eye orange** (labels, traces,
+  controls).
+
+### 5.2 Cameras view
+
+Every camera, whole sensor, arranged as the profile says. The frame appears where the camera's
+region of interest (ROI) is on the sensor; the rest of the sensor is dark. Used for:
+
+- **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
+  eyes, scene, retina, nothing, or a view a plugin adds (setting `cameras.<N>.sees`; it starts as
+  the source says). Which camera tracks which eye follows from it. Each eye's region is a
+  rectangle drawn on its camera that you drag and resize; with no region set it's what the source
+  says, all the camera sends when it sees one eye, or half of what it sends when it sees both.
+- **The hardware ROI and the eye regions are different things,** the same with one camera per eye
+  or one for both. The ROI is the camera's: what the sensor sends, set once for consistent videos
+  and frame rate. An eye region is where the eye steps look within it: to separate the eyes in a
+  shared camera, or to leave out a shadow or an eyelash. Regions are drawn on the sensor, so they
+  stay where they were drawn when the ROI moves; the core cuts them to what the camera sends, and
+  ignores one wholly outside it (the automatic region is used instead).
+- **Camera settings:** the hardware ROI, exposure and gain, under each camera, with the frame size
+  and the rate the camera reaches. The ROI is **not dragged**: what lies outside it can't be seen,
+  so dragging it would be blind. Instead:
+  - **arrow buttons** move it by a chosen step (2, 8 or 32 px), watching the live image;
+  - **Center eye** moves it so the eye is in its middle (command `camera.center_roi`). How the eye
+    is found is up to the camera source: one that can takes a single full-sensor frame
+    (`FrameSource::grab_full_frame`) and the core finds the eye in it with the pupil's quick
+    first pass and that eye's subject parameters; otherwise the last tracked pupil is used;
+  - **width and height** sliders resize it around its center; **Full sensor** restores it.
+  Smaller frames let the camera go faster. The synthetic cameras simulate all three (brightness scales
+  with exposure × gain and saturates; gain amplifies noise; the frame period is never shorter
+  than the longest exposure), so this works before real cameras exist. Every camera source names
+  these settings the same way: `source.<name>.camera<N>.roi.x|y|width|height`, `.exposure` (ms),
+  `.gain` (dB).
+- **Cameras that don't show an eye:** scene cameras, retina cameras, face cameras
+  ([SPEC 22](SPEC.md#22-doors-kept-open)), shown with their own overlays, if any.
+- **Checking the rig:** illumination, head position, framing, all at once.
+
+### 5.3 Subject parameters
+
+Only the parameters that change from subject to subject. Which ones they are is declared by the
+pipeline stages ([8.2](#82-subject-parameters)), and a profile can add or hide some
+([8.3](#83-profiles-choose-the-adjust-set)). For the current pupil and glint stages:
+
+| Parameter | Setting | Why it changes per subject |
+|---|---|---|
+| Pupil threshold | `pipeline.pupil.threshold` | Iris color, illumination, eyelashes, mascara |
+| Pupil softness | `pipeline.pupil.softness` | Focus, blur, how sharp the pupil edge looks |
+| Pupil size range | `pipeline.pupil.min_area`, `pipeline.pupil.max_radius` | Pupil size and camera distance |
+| Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
+| Iris diameter | `pipeline.iris.diameter` (with Iris size, typed in) | Camera distance: it gives the pixel size at the eye |
+
+The eye region is set in the Cameras view. Future stages bring their own subject parameters: iris
+radius and torsion reference for torsion, Purkinje image thresholds for DPI, reference frame and
+registration settings for retinal imaging ([SPEC 22.4](SPEC.md#224-retinal-images)).
+
+- **Independent per eye, always.** Each eye has its own controls and values. A *Copy to the other
+  eye* button copies all of this eye's subject parameters when they should match.
+- **Each control shows its effect while you use it:**
+  - thresholds tint the pixels they select (pupil: darker than the threshold; glints: brighter);
+  - softness shows the edge band it allows;
+  - size limits draw the smallest and largest accepted pupil as circles.
+- **Reset** each parameter to the profile's value with the small circular arrow at the end of its
+  row (shown only when it differs), or right-click; a dot marks values that differ.
+
+### 5.4 Changes while recording
+
+Subject parameters **can be changed at any time, also while recording.** Every change is already
+logged in the recording with a timestamp ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)),
+so analysis can find and exclude the samples recorded while a value was changing. While recording,
+the Adjust tab shows a red **Recording** banner as a reminder.
+
+### 5.5 Settings while tracking
+
+**Settings** in the top bar ([7](#7-always-visible)) opens the Settings window ([4](#4-setup)) from
+any screen or tab, in a window of its own that can be moved and resized, also out of the main window,
+so the eyes stay in view. Settings that can change only while idle appear disabled, with the
+reason.
+
+## 6. Monitor
+
+For running the experiment. The traces are large; the cameras are small.
+
+```
+┌────────────────────────────────────────────────┬─────────────┐
+│  Horizontal  ── right ── left                  │             │
+│  ░░ saccade      ▌blink      ▲ "stim on"       │   [cam]     │
+├────────────────────────────────────────────────┤             │
+│  Vertical                                      │   [cam]     │
+├────────────────────────────────────────────────┤             │
+│  (more panels: torsion, head…)  [+ Add panel]  │             │
+└────────────────────────────────────────────────┴─────────────┘
+```
+
+### 6.1 Trace panels
+
+- **One measure per panel, each on its own axis.** Horizontal and vertical position are separate
+  panels, never two lines sharing one axis, so each gets a sensible scale. Both eyes share a panel
+  (left blue, right orange), each can be hidden.
+- **You choose the panels:** add them (*+ Add panel*), and move or remove each from its header
+  (up, down, remove). The layout is saved in the profile, so a torsion profile opens with a
+  torsion panel.
+- **Default panels** for the current built-in profiles: **Horizontal** and **Vertical**.
+- **The panels available come from the measures being produced** ([SPEC 10](SPEC.md#10-measures)):
+  only what the current pipeline and source provide is offered. Over the versions:
+
+  | Panel | Measure | From |
+  |---|---|---|
+  | Horizontal position | pupil x, or gaze azimuth once calibrated | pupil stage |
+  | Vertical position | pupil y, or gaze elevation | pupil stage |
+  | Pupil size | pupil diameter (or area) | pupil stage |
+  | Velocity | eye speed, with the saccade threshold drawn | saccade plugin |
+  | Torsion | ocular torsion | torsion stage |
+  | Head | head rotation: yaw, pitch, roll (one line each) | a webcam's face stage; later an IMU or head tracker |
+  | Glints | number found, positions | glint stage |
+  | Vergence | difference between the eyes | calibration |
+  | Retinal motion | retinal displacement, registration quality | retinal stages ([SPEC 22.4](SPEC.md#224-retinal-images)) |
+  | Any measure | any output being produced, by its ID: one line per number it has | any stage or plugin |
+
+- **Plugins can add their own panels** ([SPEC 18](SPEC.md#18-user-interface)), for things a line
+  plot doesn't show well (a gaze map, a torsion polar plot).
+- One **time window** for all panels (2, 5, 10, 30 s), with all panels sharing the time axis.
+  Each panel scales its own y axis automatically, or to fixed limits set per panel.
+- **Calibrated data.** With a calibration, panels show calibrated gaze in degrees, and raw image
+  measures (pupil position in pixels) are never plotted; they're still recorded. Without a
+  calibration (today, and while calibrating), panels show image pixels, and the axis says so.
+
+### 6.2 Events and cameras
+
+- **Events on every panel:** saccades and blinks from the analysis plugins
+  ([SPEC 12.5](SPEC.md#125-analysis-plugins)) as shaded spans; events sent by other programs (for
+  example the stimulus program, through the remote API) as ticks with their text.
+- **Camera thumbnails** with their overlays, to glance at. Clicking one opens Adjust.
+- **No settings, and no event marking, in Monitor.** The interface doesn't add events by hand;
+  events come from programs, through the remote API.
+
+## 7. Always visible
+
+- **Top bar:** the state (Idle, Tracking, Recording, Error); **Start/Stop**; **Record/Stop
+  recording** with the elapsed time; **participant** and **session** boxes (the recording's folder
+  is `participant_session_date-time`, empty parts left out; both are saved with it, setting
+  `recording.participant`); the live rate and latency; and a **☰ menu**.
+- **☰ menu**, from every screen and tab: **Settings…** (opens at the tab last used; profiles are its first tab),
+  **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
+  camera calibration (later), **Details**. Each opens its own window.
+- **Quitting with unsaved changes:** closing the window (or Cmd+Q) with changes since the profile
+  was loaded or saved asks first: what changed, then **Save "<profile>"** (or, for a built-in
+  profile, a name and **Save as new profile**), **Quit without saving**, **Cancel**. The session's
+  name and participant don't count as changes.
+- **Log** (☰ menu): this run's log ([SPEC 19.1](SPEC.md#191-log)): the last 1000 lines, newest
+  at the bottom, monospace, following new lines while scrolled to the end; warnings amber, errors
+  and crash reports red. A filter box, *Warnings and errors only*, **Copy all** (the lines shown)
+  and **Open log folder** (reveals the file in Finder or Explorer). It reads `recent_log_lines`
+  four times a second while open, once a second otherwise (for the badge).
+- **Plugins help** (in Tools): every plugin in this build, grouped by kind in the order frames go
+  through them, the ones in use marked. It opens at **About plugin types**: the order a frame goes
+  through the kinds (source, whole-frame stages, eye stages, calibration, analysis, then the
+  recording, remote clients and the screen), what each kind is, and where sources come from (they
+  aren't listed yet). A kind's header opens its page: what it is, its plugins, and for developers
+  the interface. The descriptions are `plugin_kinds()` (also in `plugins.describe`). For the
+  selected plugin: its kind (*What's this?* opens the kind's page), what it does (for users), what it
+  **reads** (required or used when present) and **produces**, its settings (default, units, per
+  eye, in Adjust, idle only), and, collapsed, how it works (for developers), the two levels of
+  PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`, compiled into the
+  app). The data is `describe_plugins()`, also the remote command `plugins.describe`. While tracking,
+  the profile and source are shown as plain text (not controls).
+- **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
+  each with a colored dot; *Details* opens the engine statistics and the event log. When an error
+  has been logged since the Log window was last open, a red **Error · see the log** item (the
+  error on hover) opens it. The bars stay part of the main window (they never become windows of
+  their own when several viewports are on).
+- **Notices** appear briefly in a corner; errors stay longer. No dialogs block the screen while
+  tracking.
+
+## 8. Changes to the core
+
+The interface needs three things the core doesn't have yet. All of them are useful remotely too.
+
+### 8.1 Per-eye settings
+
+Today a setting such as `pipeline.pupil.threshold` has one value for both eyes. Subject parameters
+need one value per eye.
+
+- A setting is declared **per eye** once. It then holds two values, addressed as
+  `pipeline.pupil.threshold.left` and `pipeline.pupil.threshold.right` in the interface, profiles,
+  the remote API and the logs.
+- Setting the bare path (`pipeline.pupil.threshold`) sets both eyes: older profiles and simple
+  scripts keep working.
+- A stage reads the value for the eye it is processing, from the same per-frame snapshot as
+  everything else ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)).
+- The eye region (`eyes.<eye>.x` …) is per eye already, but can change only while idle. It must
+  become **dynamic** (change while tracking), so it can be dragged in the Cameras view.
+
+### 8.2 Subject parameters
+
+Each declared setting gets a **role**: *subject* (shown in Adjust) or *advanced* (only in the full
+list). Pipeline stages and sources set it when they declare their settings, so a new stage brings
+its own subject parameters without any change to the interface.
+
+A subject parameter can also declare a **preview**: what the interface draws on the eye's image
+while the setting is hovered or changed ([5.3](#53-subject-parameters)). It is one of a few
+primitives with parameters, so a stage describes its own preview and the interface draws it
+without knowing the stage:
+
+- **Tint** the pixels a gray level selects: *below* it, *above* it (at least as bright), or in a
+  *band* of some half-width around it. The level and the width are each this setting or another
+  one: the pupil's softness tints the band of its width around `pipeline.pupil.threshold`.
+- **Circle:** the setting as a circle's radius, diameter or area.
+- **Range:** the smallest and largest circles of a range set by two settings, each a radius,
+  diameter or area (the pupil's `min_area` and `max_radius`). The end being changed is bold, the
+  other faint.
+
+Circles are centered on a point output the preview names (`oi/pupil/center`), else on the image's
+center. Other settings are named by their full path, or a sibling by its last part (`threshold`,
+from `pipeline.pupil.softness`); a per-eye one by its base path, read for the eye shown. Each
+preview has a color. The plugin catalog (`plugins.describe`, the Help) lists every setting's
+preview, so a remote client can draw it too, on the eye images it can ask for (`remote.subscribe`
+`images`, [remote.md](../remote.md#eye-images)) with the sample of the same frame.
+
+Shorthands name the common ones: *threshold-below*, *threshold-above*, *edge-band* (around the
+sibling `threshold`), *size-area* and *size-radius* (the range of the siblings `min_area` and
+`max_radius`, around the pupil, with that end bold), *iris-diameter* (a circle that wide around
+the pupil, to match to the iris's edge).
+
+Previews are drawn from settings, and only while one is in use; overlays are drawn from outputs, all
+the time ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)). They are the same
+kind of drawing, and should share their primitives.
+
+### 8.3 Profiles choose the Adjust set and the panels
+
+A profile can change the declared set of subject parameters, and lists its Monitor panels:
+
+```json
+"adjust": { "add": ["pipeline.pupil_approx.step"], "hide": ["pipeline.glints.threshold"] },
+"monitor": { "panels": ["horizontal", "vertical", "torsion"] }
+```
+
+For example, a profile without glints hides the glint threshold, and a retinal profile shows its
+registration parameters instead of the pupil ones.
+
+## 9. Look and interaction
+
+What the current interface already does, kept as rules:
+
+- Dark theme with one accent color (blue) for anything interactive; red only for recording and
+  errors; amber for warnings. Colors are never the only signal: each colored dot has text.
+- Embedded fonts, sharp on high-DPI screens; numbers in a monospace font.
+- **Group headers in lists** ("Built in", "Yours", "Can be added", the plugin kinds) look the same
+  everywhere: flush left (never indented like an item), small spaced capitals in full-strength
+  text, a rule across the rest of the row, space above. Never dim text that reads like an item.
+- **Keyboard:** Enter starts and stops tracking, R starts and stops recording, Space pauses
+  videos, the arrow keys step one frame. Nothing else: tabs and views switch by clicking, and
+  there is no key for events.
+- Videos and recording folders can be dropped on the window.
+- Slow work (loading videos) runs in the background, with a message; the window never freezes.
+- Every control has a tooltip: what it does, its units, its default, and its setting path.
+
+## 10. Decisions
+
+| Date | Decision |
+|---|---|
+| 2026-11-08 | The interface follows the session: **Setup** only while idle, then **Adjust** and **Monitor** as two tabs while tracking. Profile and source controls are gone while tracking. |
+| 2026-11-08 | Tabs switch freely at any time; recording doesn't switch them. Starting tracking opens Adjust · Eyes. |
+| 2026-11-08 | Adjust has two views: **Eyes** (default; one panel per eye, its region only, no zoom) and **Cameras** (whole frames: eye assignment and regions, camera settings, non-eye cameras, rig check). |
+| 2026-11-08 | In Eyes, the eyes are shown as if looking at the subject: right eye on the left of the screen. |
+| 2026-11-08 | Subject parameters are **independent per eye**, with a *copy to the other eye* button. For the current stages: pupil threshold, pupil softness, pupil size range, glint threshold. |
+| 2026-11-08 | Pipeline stages declare which parameters are subject parameters; profiles can add or hide some. |
+| 2026-11-08 | Subject parameters can be changed while recording; changes are logged; a banner reminds you that you're recording. |
+| 2026-11-08 | The full settings list opens in a separate, movable *Advanced settings* window from Adjust (and is in Setup), not a drawer: the eyes must stay visible. |
+| 2026-11-08 | Monitor shows trace panels, events on them, and camera thumbnails. |
+| 2026-11-08 | One measure per trace panel, each on its own axis (horizontal and vertical separate). Panels are chosen from the measures available (torsion, head, velocity…), plugins can add panels, and the layout is saved in the profile. Default: Horizontal and Vertical. |
+| 2026-11-08 | No data-quality indicator: it depends too much on the pipeline, and the traces already show lost tracking. |
+| 2026-11-08 | No event marking by hand in the interface; events come from programs through the remote API. |
+| 2026-11-08 | No keyboard shortcuts for tabs and views. |
+| 2026-11-08 | Calibration, once designed, is a third tab: Adjust · Calibrate · Monitor. |
+| 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain; the synthetic cameras simulate them. |
+| 2026-11-08 | Profiles and Advanced settings merge into one **Settings** window with tabs: **Profile** (load, save, save as, rename, delete; editing = load, change, Save), **OpenIris** (the plugins in use: source, pipeline stages, analysis; then OpenIris's own settings), **Plugins** (each plugin's settings, titled by plugin). |
+| 2026-11-08 | The Settings tabs follow the data: **Profile · Hardware · Tracking · Calibration · Analysis · Recording · System**. Each step's tab has the plugin choice for that step and its settings (replacing the OpenIris / Plugins split, which wasn't intuitive). |
+| 2026-11-08 | Webcams: the Eyes view shows the head-following eye images with iris and eyelids; the Cameras view draws the face, its search square and the eye squares; Monitor has a Head panel (yaw, pitch, roll). Settings that aren't per eye appear once below both eyes. |
+| 2026-11-08 | A **Plugins help** window (Tools) lists every plugin with what it reads, produces and its settings; outputs open their definitions. |
+| 2026-11-08 | Only the settings of what's in use are shown: the current source and its cameras, the pipeline stages in use, the analysis plugins that run. Others keep their values but stay out of sight. |
+| 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
+| 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
+| 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
+| 2026-11-08 | The samples file has columns only for outputs the pipeline produces and the record list keeps (no columns of NaN for what nothing measures). |
+| 2026-11-08 | A recording's files are separate sinks: Samples file, Events file, Camera videos. Each sink box says what it amounts to (outputs and columns; event types; cameras). |
+| 2026-11-08 | **What a recording keeps** is chosen per output: switches in Recording's card, and its red dot on each output (filled kept, ring not). Only kept outputs get columns; timing, events and models always are. Saved with the profile as `record.outputs`. |
+| 2026-11-09 | **FLIR cameras** (Spinnaker) is a source in the dropdown, next to Webcam: disabled with "needs the Spinnaker SDK" in builds without it; its card lists the connected cameras on demand (*Look for cameras*, only while stopped). The Cameras view shows each FLIR camera's input line 0 (high/low) to check a sync signal. |
+| 2026-11-08 | A live camera never "ends": a failed read is retried, and only 5 s without frames is an error (a webcam read dropped once used to stop tracking as "all frames processed"). The **Eye regions** settings (each eye's region by hand) are hidden when a step finds the eyes every frame. |
+| 2026-11-08 | **Fixed values are plugins**: what a setup doesn't measure comes from a step's settings, so what depends on it works. *Head fixed* (whole-frame step: the pose and distance set, for a chin rest) and *Gaze (fixed gain)* (calibration: pixels per degree and one look at the center). Later: a typed model, fixed eye regions. |
+| 2026-11-08 | While tracking, the Data pipeline tab says steps and the source change when stopped (their controls were greyed without a reason). Settings read at start are only greyed while tracking, no tag (tried "at Start" tags: redundant). Remote control's are tagged **after restart**. Steps still change only while stopped (swapping them between frames was considered and left for later). |
+| 2026-11-08 | **Sources have contracts too**, built from their cameras and what each sees; the diagram draws only declared outputs (the source box used to list whatever the steps read, so synthetic eyes under a webcam pipeline claimed a whole frame). Images, timing, eye regions and targets have output definitions; Monitor panels name the output they plot; Camera videos take only the source's frames. |
+| 2026-11-08 | Quitting with changes not saved in the profile asks to save them (built-in profiles: as a new profile). Built-in profiles stay read-only. |
+| 2026-11-08 | Eye step cards have a **Remove this step** button like the other cards; the plugin shows as **Plugin**, a dropdown only when another plugin can do the step (was "Done by", with Remove hidden in it). The gaze calibration's procedure is **Fit gaze model** (was "Gaze grid" / "9-point gaze"). |
+| 2026-11-08 | The first Settings tab is **Profiles** (was Main). The ☰ menu has one **Settings…** entry; no separate Profiles… (it opened the same window). |
+| 2026-11-08 | Settings tabs: **Main · Data pipeline · System** (Recording merged into System). Camera videos are a sink of their own, consuming the frames. Group headers in lists have one style (UI-SPEC 9): indented, dim headers read like items. |
+| 2026-11-08 | Sinks (recording, Monitor, remote clients) are boxes at the end of the pipeline, color coded, without lines: each output carries a dot per sink that takes it. The pupil contour counts as recorded when shapes are recorded. |
+| 2026-11-08 | Settings tabs: **Main · Data pipeline · Recording · System**. Sources and processing are one **Data pipeline** tab: the diagram on the left, the selected box's card at the side (clicking used to scroll to the card, which was disorienting). Sources are boxes too; Add a step lists them (several sources, such as a head sensor, later). The Settings window opens larger (up to 1320 points wide). |
+| 2026-11-08 | The source is **one dropdown** (each source with a line saying what it is, unavailable ones greyed with why), then the chosen source's own settings: the webcam's camera, width, height and frame rate are settings (`source.webcam.*`), read when Start opens it. A long list of sources stays one line. |
+| 2026-11-08 | Calibration targets must fit the target screen: the Calibrate tab shows its reach in degrees, warns and offers to fit the targets; during a procedure only Esc works. (A user's 9-point run on a laptop went off the top of the screen, and Space stopped tracking.) |
+| 2026-11-08 | A **Log** window (☰ menu) shows this run's log with a filter, warnings and errors only, Copy all and Open log folder; a red status-bar item appears when an error was logged since the window was last open. |
+| 2026-11-08 | **Calibrate** is a third tab of the main window (Adjust · Monitor · Calibrate): the procedures of the calibration plugins in use (Run, progress, Stop, result), the models in effect (source, time, error, reset), the screen the targets go on, and the gaze over the targets. Targets show full screen on a second screen if there is one; Esc stops. The Calibration tab of Settings is gone: calibration plugins are Tracking steps. |
+| 2026-11-08 | Calibration is plugins too: procedures (started and stopped) read tracking outputs and write **models**; the plugin's every-frame part writes **calibrated data**; any stage may read a model (torsion: the eye model and a reference image), always as last fitted. The diagram shows procedures in a second lane, *during calibration*, with dashed model lines going up. Analysis plugins are ordinary steps (no Analysis tab). |
+| 2026-11-08 | The Tracking tab opens with a **data flow diagram** of the plugins in use, drawn from their declared inputs and outputs: a view to read and click, not an editor (connections follow from the IDs). Recorded outputs are marked, missing inputs warned. **Adding a step** is a separate card that lists what can be added and, greyed, what can't yet and why. |
+| 2026-11-08 | The Tracking tab shows the pipeline as **steps** (cards: what it does, the plugin doing it, its settings) instead of slots, IDs and separate settings sections, which weren't understandable. |
+| 2026-11-08 | The top bar gets **participant** and **session** boxes; recording folders are `participant_session_time`. Settings and Tools merge into one **☰ menu** at the right end, to keep the bar compact. |
+| 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
+| 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |
+| 2026-11-08 | Floating windows (Advanced settings, Profiles, Details, Latency test) can be moved **out of the main window**, onto another screen (Dear ImGui's docking build, multi-viewports). |
+| 2026-11-08 | Each camera says what it **sees** (left eye, right eye, both eyes, scene, retina, nothing, or a plugin's view), instead of each eye naming its camera: more general. |
+| 2026-11-08 | The hardware ROI isn't dragged (what's outside it is invisible): arrow buttons with a step, size sliders, Full sensor, and a generic **Center eye**. Each camera source decides how to find the eye; one that can uses a full-sensor frame. |
+| 2026-11-08 | Occasional procedures go in a **Tools** menu, each in its own window: the latency test now, camera calibration later. |
+| 2026-11-08 | With a calibration, Monitor shows calibrated data only; raw pixels only when there's no calibration. |
+| 2026-11-09 | The hardware ROI and the eye regions stay separate, for one camera per eye or one for both: the ROI is the camera's, fixed for consistent videos and frame rate; an eye region is where the eye steps look within it (separating the eyes, leaving out a shadow). Regions are drawn on the sensor and cut to what the camera sends; automatic ones are all of it, or its halves. |
+| 2026-11-09 | The target display moves from the source's card to calibration: a *Target display* box in the during-calibration lane, feeding the procedures' target positions. It's what the subject looks at (a model, PLUGINS-SPEC 8.5), not a source. |
+| 2026-11-09 | The tracker runs as a library independent of the interface (the engine); the interface is a client that controls it in the same process or over the remote API, through one interface, and never reaches into the tracker: everything it shows is a command or a notification (the design: [ENGINE-SPEC](ENGINE-SPEC.md)). Several interfaces can control one engine at once, often one on the tracking computer and one remote. |
+| 2026-11-09 | Trace panels plot the output they name, not a fixed set of measures: the engine's trace history keeps the panels' columns, so any output can be traced, and a remote interface gets the same traces (ENGINE-SPEC 5.10). *+ Add panel* also offers every other measure being produced. |
+| 2026-11-09 | Calibration targets are shown on the tracking computer, on a remote interface's computer, or by a separate program ([12](#12-calibrate), ENGINE-SPEC 5.11). |
+
+## 11. Open questions
+
+1. **Camera arrangement in the Cameras view:** how a profile lays out several cameras (a grid, eye
+   cameras first, a scene camera large?).
+2. **Validation:** a procedure that only measures the error on new targets, without fitting; and
+   whether a fit is accepted automatically (now) or after looking at it.
+
+## 12. Calibrate
+
+A tab of the main window while tracking, next to Adjust and Monitor. Calibration plugins
+([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration-draft)) are chosen in Settings · Tracking like any
+other step; this tab runs them.
+
+```
+┌─ Procedures ───────────────────┐ ┌─ Gaze  ● left ● right ─────────────────┐
+│ Fit gaze model Gaze (targets)  │ │      ○          ○          ◉            │
+│ Look at each target… 9 targets │ │                                        │
+│ Makes: Gaze model.             │ │      ○          ○ ·~~●     ○            │
+│ [▶ Run]  Done 10:42: error 0.2°│ │                                        │
+│ Reset head reference …         │ │      ○          ○          ○            │
+├─ Models in effect ─────────────┤ │                                        │
+│ ● Gaze model             ↺     │ │                                        │
+│ fitted 10:42 · error 0.2° …    │ │                                        │
+├─ Targets are shown on ─────────┤ │                                        │
+│ Screen 2 · 1920 × 1080 · 527 mm│ │                                        │
+│ Monitor · Distance · Width     │ │                                        │
+└────────────────────────────────┘ └────────────────────────────────────────┘
+```
+
+- **Procedures:** every procedure of the calibration plugins in use, each with what it makes and
+  what it needs. One whose inputs nothing tracks says so ("Needs Head orientation, which nothing in
+  this profile tracks. Add Face (MediaPipe) first.") and can't run. **Run** starts it; a progress
+  bar shows the target and the phase (settling, collecting), with **Stop**; the result (error,
+  or why it wasn't fitted) stays below it.
+- **Models in effect:** each model, where it came from, when, by which procedure, and how good;
+  the reset arrow forgets it (its calibrated data stops). Loading a profile starts uncalibrated.
+- **Targets that don't fit:** the tab says how far the target screen reaches at the viewing
+  distance (a laptop at 60 cm: about ±14° × ±9°). A procedure whose targets go beyond it says so,
+  and the gaze grid offers **Fit to the screen**; the gaze field outlines the screen. A target
+  that's still off the screen is never a silently empty screen: the target window says where it
+  would be. While a procedure runs, keys other than Esc do nothing (Space no longer stops
+  tracking under the subject).
+- **Targets are shown on:** the screen (0: a second screen if there is one), the viewing
+  distance and the screen width (0: as the screen reports it), to place targets in degrees. A
+  stimulus program can show them itself, from `calibration.status` and the events. The screens
+  offered are those of every presenter connected: the tracking computer's (the app running
+  there), an interface's on another computer (the app shows them in its own window), or a separate
+  program's ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)).
+- **Gaze:** the targets of the gaze procedure as rings (the one shown filled), and each eye's
+  calibrated gaze with a short trail; "Not calibrated" until a model exists.
+- **The target window:** full screen, mid-gray, a white disk that shrinks while the eye gets there
+  and holds while samples are collected, with a black center; Esc stops.
+- **Monitor** can show calibrated gaze (Gaze horizontal, Gaze vertical panels). Showing only
+  calibrated data once calibrated (Decisions) is not done yet.

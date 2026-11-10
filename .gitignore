@@ -1,0 +1,7 @@
+build/
+build-*/
+.cache/
+*.oivid
+.DS_Store
+compile_commands.json
+.deps-cache/

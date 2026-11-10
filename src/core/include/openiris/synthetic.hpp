@@ -1,0 +1,136 @@
+// Synthetic eyes with known ground truth (spec 5, 20): a v1 frame source and the basis of the
+// accuracy tests.
+//
+// Each eye is drawn from a deterministic "truth" that depends only on time: pupil center, size
+// and shape, and a glint. The pupil is deliberately not an ellipse: its edge follows
+// r(θ) = R (1 + a2 cos 2(θ − φ) + a3 cos 3θ) around the shape's center (cx, cy). The two harmonics
+// interact, so the true area centroid is slightly off the center (by about R·a2·a3); it's
+// integrated numerically into centroid_x/y. The true area is π R² (1 + (a2² + a3²) / 2).
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <vector>
+
+#include "openiris/source.hpp"
+
+namespace oi {
+
+/// What a real camera lets you control, simulated (UI-SPEC 5.2): a hardware region of interest
+/// (the sensor sends only that part), exposure and gain.
+struct SyntheticCameraControls {
+  Rect roi;                  ///< On the sensor; width or height 0: the whole sensor.
+  double exposure_ms = 0.8;  ///< Brightness scales with it; the frame period can't be shorter.
+  double gain_db = 0.0;      ///< Amplifies the image and its noise.
+};
+
+struct SyntheticParams {
+  int width = 320;   ///< Sensor size.
+  int height = 240;
+  double frame_rate = 1000.0;
+  double pupil_radius = 28.0;  ///< Mean radius R, px.
+  double irregularity = 1.0;   ///< Scales a2 and a3; 0 gives a circle.
+  double motion = 1.0;         ///< Scales eye movements; 0 keeps the eyes still.
+  double noise = 2.0;          ///< Standard deviation of the sensor noise, gray levels.
+  bool glint = true;
+  std::array<SyntheticCameraControls, 2> cameras{};
+};
+
+/// The camera's region of interest, clipped to the sensor (at least 16 × 16).
+Rect synthetic_roi(const SyntheticParams& p, int camera);
+/// The frame period: 1 / frame_rate, but never shorter than the longest exposure (the two cameras
+/// are triggered together, like a synchronized rig).
+double synthetic_period(const SyntheticParams& p);
+
+struct SyntheticTruth {
+  double cx = 0.0;  ///< Center of the pupil shape, full-sensor px.
+  double cy = 0.0;
+  double centroid_x = 0.0;  ///< True area centroid of the pupil: what a tracker should report.
+  double centroid_y = 0.0;
+  double radius = 0.0;  ///< R
+  double iris_radius = 0.0;  ///< Fixed: the iris doesn't dilate.
+  double a2 = 0.0;
+  double phi2 = 0.0;
+  double a3 = 0.0;
+  double glint_x = 0.0;
+  double glint_y = 0.0;
+  bool glint = false;
+
+  [[nodiscard]] double radius_at(double theta) const;  ///< r(θ), θ in the image convention.
+  [[nodiscard]] double area() const;
+};
+
+/// The truth for an eye at time t (seconds since the start).
+SyntheticTruth synthetic_truth(Eye eye, double t, const SyntheticParams& p);
+
+/// Where the pupil center is when the simulated subject looks at a target (h right, v up, deg):
+/// a nonlinear mapping, like a real eye seen by a camera, that a calibration has to learn.
+void synthetic_gaze_position(Eye eye, double h_deg, double v_deg, const SyntheticParams& p, double& x, double& y);
+
+/// Draws an eye into a frame (already sized). `noise_seed` varies the noise between frames.
+void render_synthetic_eye(Frame& frame, const SyntheticTruth& truth, double noise, std::uint64_t noise_seed);
+
+/// The same, for a frame showing the sensor region `roi` (frame size = roi size), with the
+/// camera's exposure and gain: brightness scales by exposure / 0.8 ms × gain, saturating at 255;
+/// gain amplifies the noise too.
+void render_synthetic_eye(Frame& frame, const SyntheticTruth& truth, double noise, std::uint64_t noise_seed,
+                          const Rect& roi, double exposure_ms, double gain_db);
+
+/// Gray levels used by the renderer, for tests and default thresholds.
+struct SyntheticLevels {
+  static constexpr int pupil = 25;
+  static constexpr int iris = 110;
+  static constexpr int sclera = 190;
+  static constexpr int glint = 255;
+};
+
+/// Two cameras, one eye each, at up to 1000 Hz or more.
+class SyntheticEyeSource : public FrameSource {
+ public:
+  explicit SyntheticEyeSource(SyntheticParams params = {});
+
+  [[nodiscard]] std::string name() const override { return "synthetic"; }
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override;
+  [[nodiscard]] Capabilities capabilities() const override;
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;
+
+  void declare_settings(Settings& settings) override;
+  void start(Pacing pacing) override;
+  void stop() override { stopping_ = true; }
+  bool grab(int camera, Frame& frame) override;
+  bool grab_full_frame(int camera, Frame& frame) override;
+  /// The subject looks at the target 0.15 s after it appears, and holds still on it.
+  void show_target(bool visible, double h_deg, double v_deg) override;
+
+  [[nodiscard]] SyntheticParams params() const {
+    std::lock_guard lock(params_mutex_);
+    return params_;
+  }
+
+ private:
+  void refresh_params();
+
+  SyntheticParams params_;
+  mutable std::mutex params_mutex_;
+  std::array<std::uint64_t, 2> seen_version_{0, 0};
+  Settings* settings_ = nullptr;
+  std::atomic<double> t0_{0.0};  // read by grab_full_frame() from other threads
+  std::array<std::uint64_t, 2> next_{0, 0};
+  // Frame timing, re-anchored when the period changes (exposure, frame rate) so that the next
+  // frame comes one new period after the last one, not at frame_number × new period.
+  std::array<double, 2> anchor_t_{0, 0};          // camera time of frame anchor_k_
+  std::array<std::uint64_t, 2> anchor_k_{0, 0};
+  std::array<double, 2> period_{0, 0};
+  std::atomic<bool> stopping_{false};
+  // The calibration target being looked at (show_target): written by the tracker, read by grab.
+  std::atomic<bool> target_visible_{false};
+  std::atomic<double> target_h_{0.0};
+  std::atomic<double> target_v_{0.0};
+  std::atomic<double> target_since_{0.0};  // host time it appeared
+  /// The truth at time t, looking at the target if one is shown.
+  [[nodiscard]] SyntheticTruth truth(Eye eye, double t, const SyntheticParams& p) const;
+};
+
+}  // namespace oi

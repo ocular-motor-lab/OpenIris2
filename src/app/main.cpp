@@ -1,0 +1,6013 @@
+// OpenIris 2: the user interface (spec 18, detailed in docs/spec/UI-SPEC.md). Dear ImGui + ImPlot, in the
+// same process as the core.
+//
+// The interface follows the session (UI-SPEC 3):
+//   - Setup, only while idle: profile, source, all settings, the latency test.
+//   - While tracking, two tabs:
+//       Adjust, with two views: Eyes (one panel per eye with its subject parameters) and Cameras
+//       (whole frames: which camera shows each eye, and its region, dragged on the image);
+//       Monitor: trace panels chosen by the profile, detected events, camera thumbnails.
+// A top bar (start, record) and a status bar are always there.
+//
+// Every action goes through the command registry or the settings, so everything done here can be
+// done remotely. The UI never blocks the live path: it reads the latest frames and samples.
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <cfloat>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <set>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <GLFW/glfw3.h>
+#include <imgui.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_opengl3.h>
+#include <implot.h>
+#include <nlohmann/json.hpp>
+
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F  // OpenGL 1.2; missing from Windows' gl.h
+#endif
+
+#include "openiris/log.hpp"
+#include "openiris/analysis.hpp"
+#include "openiris/clock.hpp"
+#include "openiris/engine.hpp"
+#include "openiris/face.hpp"
+#include "openiris/pipeline.hpp"
+#include "openiris/latency.hpp"
+#include "openiris/local_client.hpp"
+#include "openiris/remote_client.hpp"
+#include "openiris/plugin_catalog.hpp"
+#include "openiris/tracker.hpp"
+#include "openiris/video_source.hpp"
+#include "ui_kit.hpp"
+
+namespace fs = std::filesystem;
+using ui::Icon;
+using ui::Tone;
+namespace col = ui::color;
+
+namespace {
+
+// ---- Textures ----
+
+/// An RGBA texture uploaded from the CPU.
+struct Texture {
+  GLuint id = 0;
+  int width = 0;
+  int height = 0;
+  std::vector<std::uint8_t> rgba;
+
+  void upload(int w, int h) {
+    if (!id) {
+      glGenTextures(1, &id);
+      glBindTexture(GL_TEXTURE_2D, id);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(GL_TEXTURE_2D, id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    if (w != width || h != height) {
+      width = w;
+      height = h;
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    } else {
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    }
+  }
+  [[nodiscard]] ImTextureID im() const { return static_cast<ImTextureID>(static_cast<intptr_t>(id)); }
+  void release() {
+    if (id) glDeleteTextures(1, &id);
+    id = 0;
+  }
+};
+
+/// A camera frame as a texture, updated only when the frame changes.
+struct CameraTexture : Texture {
+  std::uint64_t frame_number = ~0ull;
+  std::int64_t position = -2;
+
+  void update(const oi::Frame& f) {
+    if (f.info().frame_number == frame_number && f.info().source_position == position && id) return;
+    frame_number = f.info().frame_number;
+    position = f.info().source_position;
+    // Gray to RGBA on the CPU: portable to every OpenGL version.
+    rgba.resize(static_cast<std::size_t>(f.width()) * static_cast<std::size_t>(f.height()) * 4);
+    for (int y = 0; y < f.height(); ++y) {
+      const std::uint8_t* src = f.row(y);
+      std::uint8_t* dst = rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(f.width()) * 4;
+      for (int x = 0; x < f.width(); ++x) {
+        dst[4 * x] = dst[4 * x + 1] = dst[4 * x + 2] = src[x];
+        dst[4 * x + 3] = 255;
+      }
+    }
+    upload(f.width(), f.height());
+  }
+};
+
+// ---- Helpers ----
+
+/// "min_area" → "Min area".
+std::string humanize(std::string s) {
+  for (char& c : s) {
+    if (c == '_' || c == '.') c = ' ';
+  }
+  if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
+  return s;
+}
+
+/// A setting's preview, as the plugin catalog gives it (UI-SPEC 8.2), in words for the help.
+/// `definitions`: the engine's output definitions (outputs.describe), for the center's name.
+std::string preview_words(const nlohmann::json& p, const nlohmann::json& definitions) {
+  // A setting it names, or this one.
+  auto name = [](const nlohmann::json& j, const char* key) {
+    const std::string path = j.value(key, "");
+    if (path.empty()) return std::string("this value");
+    std::string n = humanize(path.substr(path.rfind('.') + 1));
+    n[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(n[0])));
+    return n;
+  };
+  std::string around = " at the image's center";
+  const std::string center = p.value("center", "");
+  const auto def = std::find_if(definitions.begin(), definitions.end(),
+                                [&](const nlohmann::json& d) { return !center.empty() && d.value("id", "") == center; });
+  if (def != definitions.end()) {
+    around = " around the " + def->value("name", center);
+    std::transform(around.begin(), around.end(), around.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  }
+  std::string what;
+  if (p.contains("tint")) {
+    const std::string t = p.value("tint", "");
+    what = t == "below"   ? "tints the pixels darker than " + name(p, "level")
+           : t == "above" ? "tints the pixels at least as bright as " + name(p, "level")
+                          : "tints the pixels within " + name(p, "width") + " of " + name(p, "level");
+  } else if (p.contains("circle")) {
+    what = "draws a circle with " + name(p["circle"], "setting") + " as its " + p["circle"].value("size", "radius") + around;
+  } else if (p.contains("range")) {
+    what = "draws the range from " + name(p["range"]["min"], "setting") + " to " + name(p["range"]["max"], "setting") +
+           " as circles" + around;
+  }
+  return what.empty() ? what : "While it changes, the eye's image " + what + ".";
+}
+
+/// Where a setting appears in the full list: its section's title, and the prefix the label drops.
+/// The Settings window's tabs (UI-SPEC 4), following the data from camera to file.
+// Settings tabs: Profiles · Data pipeline (sources and every step: tracking,
+// calibration, analysis) · System (recording too). Acquiring is the sources' group of settings,
+// shown in the pipeline when the source box is selected. Calibrations run in the Calibrate tab.
+enum class Tab { Main, Acquiring, Processing, Recording, System };
+constexpr Tab kShownTabs[] = {Tab::Main, Tab::Processing, Tab::System};
+constexpr const char* kShownTabNames[] = {"Profiles", "Data pipeline", "System"};
+
+struct Section {
+  const char* prefix;
+  const char* title;
+  const char* description;
+  bool plugin;  // a plugin's settings: labeled with the plugin
+  Tab tab;
+};
+const Section kSections[] = {
+    {"pipeline.face.mediapipe.", "Face", "The face, the head pose and where each eye is, from a webcam.", true, Tab::Processing},
+    {"pipeline.head.fixed.", "Head fixed", "The head's pose and distance, for a head that doesn't move.", true, Tab::Processing},
+    {"pipeline.iris.", "Iris", "The iris and the eyelids in each eye image.", true, Tab::Processing},
+    {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true, Tab::Processing},
+    {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Processing},
+    {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Processing},
+    {"pipeline.", "Pipeline", "", true, Tab::Processing},
+    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Processing},
+    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
+    {"analysis.", "Analysis", "", true, Tab::Processing},
+    {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
+    {"calibration.eye.", "Gaze (eye model)", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
+    {"calibration.gaze.", "Gaze (polynomial)", "The polynomial calibration's targets and timing.", true, Tab::Processing},
+    {"calibration.gain.", "Gaze (fixed gain)", "Pixels per degree, and the center look.", true, Tab::Processing},
+    {"calibration.head.", "Head reference", "", true, Tab::Processing},
+    {"calibration.", "Calibration", "", true, Tab::Processing},
+    {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
+    {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras. "
+              "Hidden when a step finds the eyes every frame (a webcam's face step).", false, Tab::Acquiring},
+    {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true, Tab::Acquiring},
+    {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
+    {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Acquiring},
+    {"source.spinnaker.", "FLIR cameras",
+     "FLIR cameras (Spinnaker): one, or two wired so one triggers the other. Size and rate apply at Start; position, "
+     "exposure and gain move live.",
+     true, Tab::Acquiring},
+    {"source.", "Source", "", true, Tab::Acquiring},
+    {"recording.", "Recording", "What a recording saves, and where.", false, Tab::Recording},
+    {"engine.", "Engine", "Memory and timing of the processing threads.", false, Tab::System},
+    {"profiles.", "Profiles", "Where your own profiles are saved.", false, Tab::System},
+    {"remote.", "Remote control", "Network and shared-memory access. Changes apply after restarting.", false, Tab::System},
+    {"ui.", "Interface", "How this window shows things.", false, Tab::System},
+    {"", "Other", "", false, Tab::System},
+};
+
+const Section& section_of(const std::string& path) {
+  for (const auto& s : kSections) {
+    if (path.rfind(s.prefix, 0) == 0) return s;
+  }
+  return kSections[std::size(kSections) - 1];
+}
+
+std::string format_duration(double seconds) {
+  const int s = static_cast<int>(seconds);
+  char buf[32];
+  if (s >= 3600) {
+    std::snprintf(buf, sizeof buf, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+  } else {
+    std::snprintf(buf, sizeof buf, "%02d:%02d", s / 60, s % 60);
+  }
+  return buf;
+}
+
+/// The app's own preferences (not part of any profile): the usual per-user folder.
+fs::path preferences_file() {
+  fs::path base;
+#if defined(_WIN32)
+  if (const char* appdata = std::getenv("APPDATA")) base = fs::path(appdata) / "OpenIris2";
+#elif defined(__APPLE__)
+  if (const char* home = std::getenv("HOME")) base = fs::path(home) / "Library" / "Application Support" / "OpenIris2";
+#else
+  if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg) {
+    base = fs::path(xdg) / "OpenIris2";
+  } else if (const char* home = std::getenv("HOME")) {
+    base = fs::path(home) / ".config" / "OpenIris2";
+  }
+#endif
+  return base.empty() ? fs::path() : base / "preferences.json";
+}
+
+oi::Json read_preferences() {
+  const fs::path file = preferences_file();
+  std::ifstream in(file);
+  if (!in) return oi::Json::object();
+  oi::Json j = oi::Json::parse(in, nullptr, false);
+  return j.is_object() ? j : oi::Json::object();
+}
+
+void write_preferences(const oi::Json& j) {
+  const fs::path file = preferences_file();
+  if (file.empty()) return;
+  std::error_code ec;
+  fs::create_directories(file.parent_path(), ec);
+  std::ofstream out(file);
+  if (out) out << j.dump(2) << '\n';
+}
+
+bool is_video_file(const fs::path& p) {
+  std::string ext = p.extension().string();
+  for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return ext == ".mp4" || ext == ".avi" || ext == ".mov" || ext == ".mkv" || ext == ".m4v";
+}
+
+const char* eye_name(oi::Eye e) { return e == oi::Eye::Left ? "Left eye" : "Right eye"; }
+const char* eye_suffix(oi::Eye e) { return e == oi::Eye::Left ? ".left" : ".right"; }
+ImU32 eye_color(oi::Eye e) { return e == oi::Eye::Left ? col::kLeft : col::kRight; }
+
+/// The part of a frame an eye region covers, clipped to the frame (width 0: the whole frame).
+oi::Rect visible_region(const oi::Frame& f, const oi::Rect& region) {
+  const oi::Rect& roi = f.info().roi;
+  oi::Rect r = region;
+  if (r.width <= 0 || r.height <= 0) return roi;
+  const int x0 = std::max(r.x, roi.x);
+  const int y0 = std::max(r.y, roi.y);
+  const int x1 = std::min(r.x + r.width, roi.x + roi.width);
+  const int y1 = std::min(r.y + r.height, roi.y + roi.height);
+  if (x1 <= x0 || y1 <= y0) return roi;
+  return oi::Rect{x0, y0, x1 - x0, y1 - y0};
+}
+
+/// A Monitor panel (UI-SPEC 6.1): one measure, its own axis.
+/// The Head panel's lines.
+constexpr const char* kHeadNames[] = {"yaw", "pitch", "roll"};
+constexpr ImU32 kHeadColors[] = {col::kAccent, col::kGood, col::kWarn};
+
+/// A saccade or blink, as a span on the traces.
+struct Span {
+  double t0;
+  double t1;
+  bool blink;
+  int eye;  // 0 left, 1 right
+};
+/// An event from another program, as a tick on the traces.
+struct Tick {
+  double t;
+  std::string text;
+};
+
+// ---- The app ----
+
+enum class SourceKind { Synthetic, Samples, Video, Recording, Webcam, Spinnaker };
+enum class View { Eyes, Cameras, Monitor, Calibrate };
+
+class App {
+ public:
+  /// `connect`: "host:port" of an engine elsewhere (ENGINE-SPEC 4); empty: the app runs its own.
+  explicit App(const std::string& connect = {}) {
+    if (connect.empty()) {
+      engine_ = std::make_unique<oi::Engine>();
+      tracker_ = &engine_->tracker();
+      client_ = std::make_unique<oi::LocalClient>(*engine_);
+    } else {
+      std::string host;
+      std::uint16_t port = 0;
+      if (!oi::RemoteClient::parse_address(connect, host, port)) throw std::invalid_argument("not an address: " + connect);
+      client_ = std::make_unique<oi::RemoteClient>(host, port);
+    }
+    session_[0] = 0;  // empty, like the participant: the hint says "session", the default name
+
+    // How the Eyes view orders the eyes (UI-SPEC 5.1). A setting, so a profile can keep it.
+    // Declared by the interface, which owns it (settings.declare, ENGINE-SPEC 5.5).
+    oi::ParamDesc eye_order;
+    eye_order.path = "ui.eye_order";
+    eye_order.type = oi::ParamType::Choice;
+    eye_order.default_value = std::string("facing the subject");
+    eye_order.choices = {"facing the subject", "by name"};
+    eye_order.help = "Eyes view: 'facing the subject' shows the right eye on the left of the screen, "
+                     "as if looking at the subject; 'by name' shows the left eye on the left.";
+    client_->declare(eye_order);
+
+    // Remote control (spec 14): the engine opens its channels, localhost only unless the settings
+    // say otherwise.
+    if (engine_) engine_->start_channels();
+  }
+
+  /// The engine is in this process (not --connect).
+  [[nodiscard]] bool local() const { return client_->local(); }
+
+  /// What the engine can do (engine.describe): video files, face tracking, the sample videos. Video
+  /// files default to the sample videos, wherever they are. Read once the engine can be reached.
+  void read_capabilities() {
+    const oi::Json caps = client_->query("engine.describe")->at("capabilities");
+    video_files_ = caps.value("video_files", false);
+    face_tracking_ = caps.value("face_tracking", false);
+    spinnaker_ = caps.value("spinnaker", false);
+    const auto samples = caps.value("sample_videos", std::vector<std::string>{});
+    if (samples.size() == 2) {
+      std::snprintf(video_left_, sizeof video_left_, "%s", samples[0].c_str());
+      std::snprintf(video_right_, sizeof video_right_, "%s", samples[1].c_str());
+    }
+    have_samples_ = samples.size() == 2 && video_files_;
+    capabilities_read_ = true;
+    if (!pending_profile_.empty()) load_profile_ui(std::exchange(pending_profile_, std::string()));
+  }
+
+  /// Until a remote engine has been reached once: where it is, and why it isn't yet.
+  void draw_connecting() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->WorkPos);
+    ImGui::SetNextWindowSize(vp->WorkSize);
+    ImGui::SetNextWindowViewport(vp->ID);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kBackground);
+    ImGui::Begin("##connecting", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    const std::string title = "Connecting to " + client_->address() + "…";
+    empty_state(title.c_str(), true);
+    const std::string why = client_->connection_message();
+    if (!why.empty() && why != "connecting") {
+      const ImVec2 ts = ImGui::CalcTextSize(why.c_str());
+      ImGui::SetCursorPos(ImVec2((vp->WorkSize.x - ts.x) * 0.5f, vp->WorkSize.y * 0.62f));
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", why.c_str());
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+  }
+
+  /// Loads the profile used last time (UI-SPEC 4), in the background like choosing it by hand,
+  /// and from then on remembers the loaded profile.
+  void restore_last_profile() {
+    remember_profile_ = true;
+    const oi::Json prefs = read_preferences();
+    const std::string name = prefs.value("last_profile", std::string());
+    remembered_profile_ = name;
+    if (name.empty()) return;
+    in_background("Loading " + name + "…", [this, name] {
+      try {
+        const auto problems = load_profile_command(name);
+        if (!problems.empty()) notify("Profile loaded, but some settings didn't apply: " + problems[0], true);
+      } catch (const std::exception& e) {
+        notify("Couldn't load the last profile, \"" + name + "\": " + e.what(), true);
+      }
+    });
+  }
+
+  void draw() {
+    client_->poll();  // replies to commands, and fresh state for this frame
+    if (!capabilities_read_) {
+      // A remote engine not reached yet: nothing to show but that.
+      if (client_->connection() != oi::Client::Connection::Ready) {
+        draw_connecting();
+        return;
+      }
+      read_capabilities();
+    }
+    stats_ = client_->status();
+    if (remember_profile_ && !busy_) {
+      const std::string current = current_profile();
+      if (!current.empty() && current != remembered_profile_) {
+        remembered_profile_ = current;
+        oi::Json prefs = read_preferences();
+        prefs["last_profile"] = current;
+        write_preferences(prefs);
+      }
+    }
+    // A non-looping run (offline processing) ended: stop, which closes its session.
+    if (stats_.finished && running()) {
+      const std::string folder = stats_.recording_folder;
+      run("tracking.stop");
+      notify(folder.empty() ? "Finished: every frame processed." : "Finished. Session saved in " + folder);
+      if (!folder.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", folder.c_str());
+    }
+    // Recording timer and the folder to play back afterwards.
+    if (stats_.recording && !was_recording_) last_recording_ = stats_.recording_folder;
+    if (!stats_.recording && was_recording_ && !last_recording_.empty()) {
+      std::snprintf(recording_folder_, sizeof recording_folder_, "%s", last_recording_.c_str());
+      notify("Recording saved in " + last_recording_);
+    }
+    was_recording_ = stats_.recording;
+    if (stats_.source != last_source_) {
+      last_source_ = stats_.source;
+      source_choice_ = kind_of(stats_.source);
+    }
+    // Starting tracking opens Adjust · Eyes (UI-SPEC 3).
+    const bool tracking_now = !idle();
+    if (tracking_now && !was_tracking_ && view_request_ < 0) view_ = View::Eyes;
+    if (view_request_ >= 0) {
+      view_ = static_cast<View>(view_request_);
+      view_request_ = -1;
+    }
+    was_tracking_ = tracking_now;
+    if (forced_view_ >= 0 && tracking_now && !forced_applied_) {
+      view_ = static_cast<View>(forced_view_);
+      forced_applied_ = true;
+    }
+    handle_shortcuts();
+    draw_quit_dialog();
+
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const ImVec2 origin = vp->WorkPos;
+    const ImVec2 size = vp->WorkSize;
+    const float top_h = 60.0f;
+    // At least the minimum window size (32), or the bar is taller than its space and, with
+    // multi-viewports, pokes out of the main window and becomes a window of its own.
+    const float status_h = std::max(30.0f, ImGui::GetStyle().WindowMinSize.y);
+    const ImGuiWindowFlags fixed = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
+
+    ImGui::SetNextWindowPos(origin);
+    ImGui::SetNextWindowSize(ImVec2(size.x, top_h));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 0));
+    ImGui::SetNextWindowViewport(vp->ID);  // always part of the main window
+    ImGui::Begin("##top", nullptr, fixed | ImGuiWindowFlags_NoScrollbar);
+    draw_top_bar(top_h);
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+
+    ImGui::SetNextWindowPos(ImVec2(origin.x, origin.y + top_h));
+    ImGui::SetNextWindowSize(ImVec2(size.x, size.y - top_h - status_h));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kBackground);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 14));
+    ImGui::SetNextWindowViewport(vp->ID);  // always part of the main window
+    ImGui::Begin("##body", nullptr, fixed | ImGuiWindowFlags_NoScrollbar);
+    if (idle()) {
+      draw_setup();
+    } else {
+      draw_tracking();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+
+    ImGui::SetNextWindowPos(ImVec2(origin.x, origin.y + size.y - status_h));
+    ImGui::SetNextWindowSize(ImVec2(size.x, status_h));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 0));
+    ImGui::SetNextWindowViewport(vp->ID);  // always part of the main window
+    ImGui::Begin("##status", nullptr, fixed | ImGuiWindowFlags_NoScrollbar);
+    draw_status_bar(status_h);
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+
+    if (show_details_) draw_details_window();
+    if (show_settings_) draw_settings_window();
+    if (show_help_) draw_help_window();
+    if (show_latency_) draw_latency_window();
+    poll_log();
+    if (show_log_) draw_log_window();
+    if (running() && target_window_) draw_target_window();
+    draw_toasts(ImVec2(origin.x + size.x, origin.y + size.y - status_h));
+  }
+
+  /// Files or a folder dropped on the window (used in Setup).
+  void on_drop(const std::vector<std::string>& paths) {
+    if (!local()) {
+      notify("The engine is on " + client_->address() + ": files dropped here are on this computer. Type a path there.", true);
+      return;
+    }
+    if (!idle()) {
+      notify("Stop tracking to change the source.", true);
+      return;
+    }
+    std::vector<std::string> videos;
+    for (const auto& p : paths) {
+      std::error_code ec;
+      if (fs::is_directory(p, ec)) {
+        std::snprintf(recording_folder_, sizeof recording_folder_, "%s", p.c_str());
+        source_choice_ = SourceKind::Recording;
+        notify("Recording folder set. Press Use to play it, or Process to track it again.");
+        return;
+      }
+      if (is_video_file(p)) videos.push_back(p);
+    }
+    if (videos.empty()) {
+      notify("Drop video files (.mp4, .avi, .mov) or a recording folder.", true);
+      return;
+    }
+    std::sort(videos.begin(), videos.end());
+    std::snprintf(video_left_, sizeof video_left_, "%s", videos[0].c_str());
+    std::snprintf(video_right_, sizeof video_right_, "%s", videos.size() > 1 ? videos[1].c_str() : "");
+    source_choice_ = SourceKind::Video;
+    notify(videos.size() > 1 ? "Video files set: left and right." : "Video file set (one camera).");
+  }
+
+  // For --smoke and screenshots.
+  void command(const std::string& name, const oi::Json& params = oi::Json::object()) { run(name, params); }
+  void load_profile(const std::string& name) {
+    if (!capabilities_read_) {
+      pending_profile_ = name;  // a remote engine not reached yet: once it is
+      return;
+    }
+    load_profile_ui(name);
+  }
+  /// The engine has been reached (at once for the app's own).
+  [[nodiscard]] bool ready() const { return capabilities_read_; }
+  void select_view(int view) {
+    view_request_ = view;
+    forced_view_ = view;  // screenshots: keep it even when tracking starts later
+  }
+  /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use. A
+  /// setting's (base) path, or a preview shorthand ("edge-band"): the first subject setting in use
+  /// that declares it.
+  void force_preview(const std::string& which) { forced_preview_ = which; }
+  void mock_calibration() { mock_calibration_ = true; }
+  void target_window(bool on) { target_window_ = on; }
+  void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
+  void show_profiles() { open_settings(0); }
+  void show_settings(int tab) { open_settings(tab); }
+  /// The window is asked to close (UI-SPEC 7): true if it may. With changes to the profile not
+  /// saved, it asks first (Save, Quit without saving, Cancel) and says no for now.
+  bool may_quit() {
+    if (quit_confirmed_) return true;
+    if (unsaved_changes().empty()) return true;
+    quit_dialog_ = true;
+    return false;
+  }
+  /// The user chose in the dialog to quit.
+  [[nodiscard]] bool quit_now() const { return quit_confirmed_; }
+  void show_quit_dialog() { quit_dialog_ = true; }
+  /// Selects a box in the Data pipeline (--step, for screenshots).
+  void select_step(const std::string& id) { selected_step_ = id; }
+  void open_step_help() { open_step_help_ = true; }
+  /// Fills the settings search box (--search, for screenshots).
+  void search_settings(const std::string& text) { std::snprintf(settings_filter_, sizeof settings_filter_, "%s", text.c_str()); }
+  void show_help(const std::string& page = {}) {
+    show_help_ = true;
+    if (!page.empty()) help_selected_ = page;
+  }
+  void show_log() { show_log_ = true; }
+  [[nodiscard]] std::string last_error() {
+    std::lock_guard lock(error_mutex_);
+    return error_;
+  }
+  [[nodiscard]] oi::Json status() const {
+    try {
+      return client_->call("status");
+    } catch (const std::exception& e) {
+      return {{"error", e.what()}};
+    }
+  }
+
+  void shutdown() {
+    if (worker_.joinable()) worker_.join();
+    if (latency_thread_.joinable()) latency_thread_.join();
+    if (spinnaker_thread_.joinable()) spinnaker_thread_.join();
+    client_.reset();                   // waits for a command it's running
+    if (engine_) engine_->shutdown();  // the channels close, then tracking stops
+    for (auto& t : textures_) t.release();
+    for (auto& t : tints_) t.release();
+  }
+
+ private:
+  struct Toast {
+    std::string text;
+    bool error;
+    double time;
+  };
+  struct LatencyView {
+    bool done = false;
+    std::string error;
+    double truth = 0;
+    oi::LatencyResult r;
+  };
+  /// The subject parameter in use, whose preview the Eyes view draws on its eye's image.
+  struct ShownPreview {
+    int eye = -1;
+    std::string path;  // the setting, with its eye's suffix
+  };
+  /// A region being dragged in the Cameras view.
+  /// An eye region being dragged in the Cameras view.
+  struct Drag {
+    int eye = -1;  // the eye whose region moves, or -1
+    int mode = 0;      // 0 move, 1-4 corners (top-left, top-right, bottom-left, bottom-right)
+    ImVec2 mouse0;
+    oi::Rect rect0;
+    float scale = 1;
+    int camera = -1;
+    oi::Rect bounds;     // where it must stay
+    std::string prefix;  // its settings: prefix + x, y, width, height
+  };
+
+  // ---- Commands and notices ----
+
+  [[nodiscard]] bool running() const { return stats_.state == oi::State::Tracking || stats_.state == oi::State::Recording; }
+  [[nodiscard]] bool idle() const { return stats_.state == oi::State::Idle || stats_.state == oi::State::Error; }
+
+  // ---- What the engine says, through the client (ENGINE-SPEC 5) ----
+
+  [[nodiscard]] oi::Json pipeline_config() { return client_->query("pipeline.list")->at("in_use"); }
+  [[nodiscard]] oi::Json analysis_config() { return client_->query("analysis.list")->at("running"); }
+  [[nodiscard]] oi::Json calibration_config() { return client_->query("calibration.list")->at("in_use"); }
+  [[nodiscard]] oi::Json calibration_list() { return *client_->query("calibration.list"); }
+  [[nodiscard]] oi::Json calibration_status() { return *client_->query("calibration.status"); }
+  [[nodiscard]] oi::Json source_contract() { return *client_->query("source.describe"); }
+  [[nodiscard]] std::vector<std::string> record_outputs() {
+    return client_->query("recording.outputs")->at("outputs").get<std::vector<std::string>>();
+  }
+  [[nodiscard]] std::vector<oi::ProfileInfo> profiles() {
+    std::vector<oi::ProfileInfo> out;
+    const auto list = client_->query("profile.list");  // held: a command elsewhere may replace it
+    for (const auto& p : *list) {
+      out.push_back({p.value("name", std::string()), p.value("description", std::string()), p.value("built_in", false), {}});
+    }
+    return out;
+  }
+  [[nodiscard]] std::string current_profile() { return client_->query("profile.status")->value("current", std::string()); }
+  [[nodiscard]] std::vector<std::string> unsaved_changes() {
+    return client_->query("profile.status")->at("unsaved").get<std::vector<std::string>>();
+  }
+  [[nodiscard]] std::vector<std::string> adjust_parameters() {
+    return client_->query("profile.status")->at("adjust").get<std::vector<std::string>>();
+  }
+  [[nodiscard]] std::vector<std::string> monitor_panels() {
+    return client_->query("profile.status")->at("monitor_panels").get<std::vector<std::string>>();
+  }
+  void set_monitor_panels(const std::vector<std::string>& panels) { run("monitor.panels", {{"panels", panels}}); }
+  [[nodiscard]] std::vector<std::string> produced_outputs() {
+    return client_->query("outputs.produced")->at("outputs").get<std::vector<std::string>>();
+  }
+  /// The engine's JSON-RPC channel is open (engine.describe), and how many programs use it (status).
+  [[nodiscard]] bool json_rpc_open() {
+    const auto engine = client_->query("engine.describe");
+    for (const auto& e : engine->at("endpoints")) {
+      if (e.value("name", "") == "JSON-RPC (TCP)") return e.value("ok", false);
+    }
+    return false;
+  }
+  [[nodiscard]] std::size_t remote_clients() { return client_->query("status")->value("clients", std::size_t{0}); }
+  [[nodiscard]] std::size_t record_column_count() { return client_->query("recording.columns")->at("columns").size(); }
+  /// The source's cameras (source.describe): name, sensor size, rate.
+  [[nodiscard]] std::vector<oi::CameraInfo> cameras() {
+    std::vector<oi::CameraInfo> out;
+    const auto source = client_->query("source.describe");
+    for (const auto& c : source->at("cameras")) {
+      oi::CameraInfo info;
+      info.name = c.value("name", std::string());
+      info.width = c.value("width", 0);
+      info.height = c.value("height", 0);
+      info.frame_rate = c.value("frame_rate", 0.0);
+      out.push_back(std::move(info));
+    }
+    return out;
+  }
+  /// Where each eye is (source.describe): its camera and region.
+  [[nodiscard]] std::array<oi::EyeRegion, oi::kEyeCount> eye_mapping() {
+    std::array<oi::EyeRegion, oi::kEyeCount> m{};
+    const auto source = client_->query("source.describe");
+    for (const auto& e : source->at("eyes")) {
+      const int i = e.value("eye", "") == "right" ? 1 : 0;
+      oi::EyeRegion& r = m[static_cast<std::size_t>(i)];
+      r.camera = e.value("camera", -1);
+      const oi::Json& g = e.at("region");
+      r.region = {g.value("x", 0), g.value("y", 0), g.value("width", 0), g.value("height", 0)};
+      if (e.contains("corners")) {
+        r.corners.set = true;
+        r.corners.xy = e["corners"].get<std::array<double, 8>>();
+      }
+    }
+    return m;
+  }
+  /// A Monitor panel (UI-SPEC 6.1): a built-in kind, or any output by its ID.
+  struct PanelInfo {
+    std::string id, title, units, help, output;
+    bool kind = false;  // a built-in kind (horizontal, head…)
+  };
+  /// The built-in kinds, from the engine (monitor.panels).
+  [[nodiscard]] std::vector<PanelInfo> panel_kinds() {
+    std::vector<PanelInfo> out;
+    const auto list = client_->query("monitor.panels");
+    for (const auto& k : list->value("kinds", oi::Json::array())) {
+      out.push_back({k.value("id", ""), k.value("title", ""), k.value("units", ""), k.value("help", ""), k.value("output", ""), true});
+    }
+    return out;
+  }
+  /// A panel by ID: a kind, or a measure the engine's build defines; nothing for anything else.
+  [[nodiscard]] std::optional<PanelInfo> panel_info(const std::string& id) {
+    for (auto& k : panel_kinds()) {
+      if (k.id == id) return k;
+    }
+    const oi::Json* d = output_definition(id);
+    if (!d || d->value("kind", "") != "measure") return std::nullopt;
+    return PanelInfo{id, d->value("name", id), "", d->value("description", std::string()), id, false};
+  }
+
+  /// A plugin the engine has: its name and what it does.
+  struct PluginChoice {
+    std::string name;
+    std::string description;
+  };
+  /// The stages that can fill a pipeline slot ("pupil"…, or "frameset"), from the engine.
+  [[nodiscard]] std::vector<PluginChoice> stages_for(const std::string& slot) {
+    std::vector<PluginChoice> out;
+    const auto list = client_->query("pipeline.list");
+    const oi::Json& available = list->at("available");
+    if (!available.contains(slot)) return out;
+    for (const auto& st : available.at(slot)) out.push_back({st.value("name", std::string()), st.value("description", std::string())});
+    return out;
+  }
+  /// The plugins of a kind in the engine's build ("calibration", "analysis"…).
+  [[nodiscard]] std::vector<PluginChoice> plugins_of_kind(const std::string& kind) {
+    std::vector<PluginChoice> out;
+    for (const auto& p : catalog()) {
+      if (p.value("kind", "") == kind) out.push_back({p.value("id", std::string()), p.value("description", std::string())});
+    }
+    return out;
+  }
+
+  /// Loads a profile (profile.load); returns the settings that couldn't be applied. Throws if it
+  /// can't load.
+  std::vector<std::string> load_profile_command(const std::string& name) {
+    return client_->call("profile.load", {{"name", name}}).at("problems").get<std::vector<std::string>>();
+  }
+
+  bool run(const std::string& name, const oi::Json& params = oi::Json::object()) {
+    try {
+      client_->call(name, params);
+      std::lock_guard lock(error_mutex_);
+      error_.clear();
+      return true;
+    } catch (const std::exception& e) {
+      {
+        std::lock_guard lock(error_mutex_);
+        error_ = e.what();
+      }
+      notify(e.what(), true);
+      return false;
+    }
+  }
+
+  bool can(const std::string& command) { return client_->available(command); }
+  bool can_start() { return can("tracking.start") && !busy_; }
+
+  // Callable from background tasks too.
+  void notify(const std::string& text, bool error = false) {
+    std::lock_guard lock(toast_mutex_);
+    if (!toasts_.empty() && toasts_.back().text == text) {
+      toasts_.back().time = oi::now();
+      return;
+    }
+    toasts_.push_back({text, error, oi::now()});
+    if (toasts_.size() > 4) toasts_.erase(toasts_.begin());
+  }
+
+  void set_setting(const std::string& path, const oi::Value& v) {
+    client_->set(path, v, [this](const oi::Client::Reply& r) {
+      if (!r.ok) notify(r.error, true);
+    });
+  }
+  /// Back to the profile's value, or the default (settings.reset).
+  void reset_setting(const std::string& path) {
+    client_->reset(path, [this](const oi::Client::Reply& r) {
+      if (!r.ok) notify(r.error, true);
+    });
+  }
+
+  [[nodiscard]] oi::Value value_of(const std::string& path) {
+    const oi::Value* v = client_->settings()->value(path);
+    return v ? *v : oi::Value{};
+  }
+  [[nodiscard]] double number(const std::string& path) {
+    const oi::Value v = value_of(path);
+    if (const auto* d = std::get_if<double>(&v)) return *d;
+    if (const auto* i = std::get_if<std::int64_t>(&v)) return static_cast<double>(*i);
+    return 0;
+  }
+
+  void load_profile_ui(const std::string& name) {
+    try {
+      const auto problems = load_profile_command(name);
+      if (problems.empty()) {
+        notify("Profile loaded: " + name);
+      } else {
+        notify("Profile loaded, but some settings didn't apply: " + problems[0], true);
+      }
+    } catch (const std::exception& e) {
+      notify(e.what(), true);
+    }
+  }
+
+  /// Runs slow work (decoding videos) off the UI thread, so the window stays responsive.
+  void in_background(const std::string& what, std::function<void()> work) {
+    if (busy_) return;
+    if (worker_.joinable()) worker_.join();
+    {
+      std::lock_guard lock(busy_mutex_);
+      busy_text_ = what;
+    }
+    busy_ = true;
+    worker_ = std::thread([this, work = std::move(work)] {
+      work();
+      busy_ = false;
+    });
+  }
+
+  [[nodiscard]] std::string busy_text() {
+    std::lock_guard lock(busy_mutex_);
+    return busy_text_;
+  }
+
+  static SourceKind kind_of(const std::string& name) {
+    if (name == "samples") return SourceKind::Samples;
+    if (name == "video") return SourceKind::Video;
+    if (name == "recording") return SourceKind::Recording;
+    if (name == "webcam") return SourceKind::Webcam;
+    if (name == "spinnaker") return SourceKind::Spinnaker;
+    return SourceKind::Synthetic;
+  }
+
+  static std::string source_title(const std::string& name) {
+    if (name == "synthetic") return "synthetic eyes";
+    if (name == "samples") return "sample videos (looping)";
+    if (name == "video") return "video files";
+    if (name == "recording") return "recorded session";
+    if (name == "webcam") return "webcam";
+    if (name == "spinnaker") return "FLIR cameras";
+    return name;
+  }
+
+  /// Starts tracking in the background (UI-SPEC 4): opening a camera can take seconds (and macOS
+  /// may ask for access the first time); the window shows "Starting…" with a spinner meanwhile.
+  void start_tracking() {
+    if (busy_) return;
+    in_background(starting_text(), [this] { run("tracking.start"); });
+  }
+
+  /// What Start is doing while the first frames don't show yet.
+  std::string starting_text() const {
+    if (stats_.source == "webcam") return "Starting the camera…";
+    if (stats_.source == "samples") return "Loading the sample videos…";
+    return "Starting…";
+  }
+
+  void toggle_tracking() {
+    if (can_start()) {
+      start_tracking();
+    } else if (can("tracking.stop")) {
+      run("tracking.stop");
+    }
+  }
+
+  void toggle_recording() {
+    if (can("recording.start")) {
+      run("recording.start", {{"name", std::string(session_)}});
+    } else if (can("recording.stop")) {
+      run("recording.stop");
+    }
+  }
+
+  // Keys (UI-SPEC 9): Enter, R, Space, arrows. Nothing for tabs or events.
+  void handle_shortcuts() {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput || ImGui::IsAnyItemActive()) return;
+    // During a calibration the subject may be at the keyboard: only Esc (stop) does anything.
+    if (calibration_status().value("active", false)) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+      if (stats_.seekable && running()) {
+        run(stats_.paused ? "playback.play" : "playback.pause");
+      } else {
+        toggle_tracking();
+      }
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) toggle_tracking();
+    if (ImGui::IsKeyPressed(ImGuiKey_R, false)) toggle_recording();
+    if (stats_.seekable && running()) {
+      if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) run("playback.step", {{"frames", -1}});
+      if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) run("playback.step", {{"frames", 1}});
+    }
+  }
+
+  // ---- Top bar (UI-SPEC 7) ----
+
+  void draw_top_bar(float h) {
+    const float fh = ImGui::GetFrameHeight();
+    const float big = 36.0f;
+    ImGui::SetCursorPosY((h - 22.0f) * 0.5f);
+    {
+      const ImVec2 p = ImGui::GetCursorScreenPos();
+      ui::draw_icon(ImGui::GetWindowDrawList(), Icon::Eye, ImVec2(p.x + 11, p.y + 11), 22, col::kAccent);
+      ImGui::Dummy(ImVec2(22, 22));
+    }
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY((h - ImGui::GetFontSize() * 18.0f / 15.0f) * 0.5f);
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::TextUnformatted("OpenIris 2");
+    ImGui::PopFont();
+
+    ImGui::SameLine(0, 18);
+    ImGui::SetCursorPosY((h - fh) * 0.5f);
+    const oi::State state = stats_.state;
+    ImU32 dot = col::kTextFaint;
+    const char* label = "Idle";
+    bool pulsing = false;
+    switch (state) {
+      case oi::State::Idle: break;
+      case oi::State::Starting: dot = col::kWarn; label = "Starting…"; break;
+      case oi::State::Tracking: dot = col::kGood; label = stats_.paused ? "Paused" : "Tracking"; break;
+      case oi::State::Recording: dot = col::kRecord; label = "Recording"; pulsing = true; break;
+      case oi::State::Calibrating: dot = col::kAccent; label = "Calibrating"; break;
+      case oi::State::Stopping: dot = col::kWarn; label = "Stopping…"; break;
+      case oi::State::Error: dot = col::kBad; label = "Error"; break;
+    }
+    ui::pill(label, dot, pulsing);
+    // While tracking, the profile and source are shown as plain text, not controls (UI-SPEC 3).
+    if (!idle()) {
+      ImGui::SameLine(0, 14);
+      ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
+      const std::string profile = current_profile();
+      const std::string what = (profile.empty() ? std::string() : profile + "  ·  ") + source_title(stats_.source);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", what.c_str());
+    }
+
+    const float actions_w = 130 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
+    const float center_x = std::max(ImGui::GetCursorPosX() + 24, (ImGui::GetWindowWidth() - actions_w) * 0.5f);
+    ImGui::SameLine(center_x);
+    ImGui::SetCursorPosY((h - big) * 0.5f);
+    if (running() || state == oi::State::Stopping) {
+      if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Neutral, can("tracking.stop"), big, 130)) run("tracking.stop");
+      if (ImGui::IsItemHovered()) ui::tooltip("Stop tracking (Enter)");
+    } else {
+      if (ui::icon_button("start", Icon::Play, state == oi::State::Starting ? "Starting…" : "Start", Tone::Primary,
+                          can_start(), big, 130)) {
+        start_tracking();
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Start tracking with the current source and settings (Space or Enter)");
+    }
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY((h - big) * 0.5f);
+    if (stats_.recording) {
+      if (ui::icon_button("recstop", Icon::Stop, "Stop recording", Tone::Danger, can("recording.stop"), big, 150)) {
+        run("recording.stop");
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Stop recording (R). Saved in\n%s", stats_.recording_folder.c_str());
+    } else {
+      if (ui::icon_button("rec", Icon::Record, "Record", Tone::Neutral, can("recording.start"), big, 150)) {
+        run("recording.start", {{"name", std::string(session_)}});
+      }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip(running() ? "Record a session (R)" : "Start tracking first, then record (R)");
+      }
+      const ImVec2 a = ImGui::GetItemRectMin();
+      const ImVec2 b = ImGui::GetItemRectMax();
+      if (can("recording.start")) {
+        const float isz = std::round(big * 0.36f);
+        const float content = isz + big * 0.25f + ImGui::CalcTextSize("Record").x;
+        const float x = a.x + ((b.x - a.x) - content) * 0.5f + isz * 0.5f;
+        ui::draw_icon(ImGui::GetWindowDrawList(), Icon::Record, ImVec2(x, (a.y + b.y) * 0.5f), isz, col::kRecord);
+      }
+    }
+    // Who and what is recorded (UI-SPEC 7): the folder is participant_session_time.
+    ImGui::SameLine(0, 10);
+    ImGui::SetCursorPosY((h - fh) * 0.5f);
+    ImGui::BeginDisabled(stats_.recording);
+    {
+      const oi::Value pv = value_of("recording.participant");
+      char participant[128];
+      std::snprintf(participant, sizeof participant, "%s",
+                    std::holds_alternative<std::string>(pv) ? std::get<std::string>(pv).c_str() : "");
+      ImGui::SetNextItemWidth(120);
+      if (ImGui::InputTextWithHint("##participant", "participant", participant, sizeof participant)) {
+        set_setting("recording.participant", std::string(participant));
+      }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("Who is recorded, e.g. P012. Starts the recording's folder name, and is saved with it.");
+    }
+    ImGui::SameLine(0, 6);
+    ImGui::SetCursorPosY((h - fh) * 0.5f);
+    ImGui::SetNextItemWidth(140);
+    ImGui::InputTextWithHint("##session", "session", session_, sizeof session_);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("Name of the next recording, e.g. baseline. The folder is participant_session_date-time.");
+    }
+    if (stats_.recording) {
+      ImGui::SameLine(0, 12);
+      ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
+      ImGui::PushFont(ui::fonts().mono);
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kRecord);
+      // From when the engine started recording, on its clock (ENGINE-SPEC 7.2).
+      const double engine_now = client_->now();
+      const double started = std::isnan(stats_.recording_started) ? engine_now : stats_.recording_started;
+      ImGui::TextUnformatted(format_duration(engine_now - started).c_str());
+      ImGui::PopStyleColor();
+      ImGui::PopFont();
+    }
+
+    char rate[32];
+    char lat[32];
+    std::snprintf(rate, sizeof rate, running() ? "%.0f Hz" : "–", stats_.live_rate);
+    if (running() && stats_.latency.count > 0) {
+      std::snprintf(lat, sizeof lat, "%.2f ms", stats_.latency.median * 1e3);
+    } else {
+      std::snprintf(lat, sizeof lat, "–");
+    }
+    const float col_w = 92;
+    const float menu_w = 40;
+    ImGui::SameLine(ImGui::GetWindowWidth() - 2 * col_w - menu_w - 16 - 12);
+    metric("Rate", rate, col_w, h, "Samples per second published by the live path.");
+    ImGui::SameLine(0, 0);
+    metric("Latency", lat, col_w, h, "Median time from a frame's arrival to its sample being published.");
+    ImGui::SameLine(0, 12);
+    draw_main_menu(h, menu_w);
+  }
+
+  void metric(const char* name, const char* value, float w, float h, const char* help) {
+    ImGui::BeginGroup();
+    const float total = ImGui::GetFontSize() * (13.0f + 18.0f) / 15.0f + 2;
+    ImGui::SetCursorPosY((h - total) * 0.5f);
+    ImGui::PushFont(ui::fonts().small);
+    ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
+    ImGui::TextUnformatted(name);
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 6);
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::TextUnformatted(value);
+    ImGui::PopFont();
+    ImGui::EndGroup();
+    if (ImGui::IsItemHovered()) ui::tooltip("%s", help);
+    const float used = ImGui::GetItemRectSize().x;
+    if (used < w) {
+      ImGui::SameLine(0, 0);
+      ImGui::Dummy(ImVec2(w - used, 1));
+    }
+  }
+
+  // ---- Setup (UI-SPEC 4) ----
+
+  /// The start screen (UI-SPEC 4): only the profile, then Start. Everything else (source, all
+  /// settings) is in the Advanced window; profiles are managed in their own window.
+  void draw_setup() {
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float w = std::min(520.0f, avail.x - 40);
+    ImGui::SetCursorPos(ImVec2((avail.x - w) * 0.5f + ImGui::GetStyle().WindowPadding.x, avail.y * 0.22f));
+    ImGui::BeginChild("##start", ImVec2(w, 0), ImGuiChildFlags_AutoResizeY);
+    ui::begin_card("profile");
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::TextUnformatted("Choose a profile");
+    ImGui::PopFont();
+    ui::caption("A ready-made setup: source, pipeline, settings and Monitor panels.");
+    ImGui::Spacing();
+    const auto list = profiles();
+    const std::string current = current_profile();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::BeginDisabled(busy_);
+    if (ImGui::BeginCombo("##profiles", current.empty() ? "Default setup (synthetic eyes)" : current.c_str())) {
+      bool any_user = false;
+      for (int pass = 0; pass < 2; ++pass) {
+        for (const auto& p : list) {
+          if (p.built_in != (pass == 0)) continue;
+          if (pass == 1 && !any_user) {
+            ui::group_header("Yours");
+            any_user = true;
+          }
+          if (ImGui::Selectable(p.name.c_str(), p.name == current)) {
+            in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+          }
+          if (ImGui::IsItemHovered() && !p.description.empty()) ui::tooltip("%s", p.description.c_str());
+        }
+      }
+      ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    for (const auto& p : list) {
+      if (p.name == current && !p.description.empty()) ui::caption("%s", p.description.c_str());
+    }
+    ImGui::Spacing();
+    ui::dot_text(busy_ ? col::kWarn : col::kTextFaint, "%s", busy_ ? busy_text().c_str() : ("Source: " + source_title(stats_.source)).c_str());
+    ImGui::Spacing();
+    ImGui::Spacing();
+    if (ui::icon_button("bigstart", Icon::Play, "Start", Tone::Primary, can_start(), 44, ImGui::GetContentRegionAvail().x)) {
+      start_tracking();
+    }
+    ImGui::Spacing();
+    const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    (void)half;
+    if (ui::icon_button("settings_idle", Icon::None, "Settings…", Tone::Neutral, true, 0, ImGui::GetContentRegionAvail().x)) {
+      open_settings(static_cast<int>(Tab::Acquiring));
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("The profile, the sources, the processing steps (tracking, calibration, analysis), recording and system.");
+    ui::end_card();
+    ImGui::EndChild();
+  }
+
+  /// Profiles (UI-SPEC 4): load, save the current setup, rename, delete. Built-in profiles are
+  /// read-only.
+  void draw_profile_tab() {
+    {
+      const auto list = profiles();
+      const std::string current = current_profile();
+      if (selected_profile_.empty()) selected_profile_ = current;
+      const float buttons_h = ImGui::GetFrameHeightWithSpacing() * 2 + 12;
+      ImGui::BeginChild("##list", ImVec2(0, ImGui::GetContentRegionAvail().y - buttons_h), ImGuiChildFlags_FrameStyle);
+      for (int pass = 0; pass < 2; ++pass) {
+        ui::group_header(pass == 0 ? "Built in" : "Yours", pass == 0);
+        bool any = false;
+        for (const auto& p : list) {
+          if (p.built_in != (pass == 0)) continue;
+          any = true;
+          std::string label = p.name + (p.name == current ? "   (loaded)" : "");
+          if (ImGui::Selectable(label.c_str(), p.name == selected_profile_)) selected_profile_ = p.name;
+          if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0) && idle()) {
+            in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+          }
+          if (!p.description.empty()) {
+            ImGui::Indent(12);
+            ui::caption("%s", p.description.c_str());
+            ImGui::Unindent(12);
+          }
+        }
+        if (!any) ui::caption(pass == 0 ? "None." : "None yet: save the current setup to make one.");
+      }
+      ImGui::EndChild();
+
+      bool built_in = false;
+      bool exists = false;
+      for (const auto& p : list) {
+        if (p.name == selected_profile_) {
+          exists = true;
+          built_in = p.built_in;
+        }
+      }
+      ImGui::Spacing();
+      if (ui::icon_button("load", Icon::Play, "Load", Tone::Primary, exists && idle() && !busy_, 0, 110)) {
+        in_background("Loading " + selected_profile_ + "…", [this, name = selected_profile_] { load_profile_ui(name); });
+      }
+      if (!idle() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("Stop tracking to load a profile.");
+      ImGui::SameLine();
+      // Editing a profile: load it, change settings in the other tabs, Save (UI-SPEC 4).
+      bool current_built_in = current.empty();
+      for (const auto& p : list) {
+        if (p.name == current && p.built_in) current_built_in = true;
+      }
+      const std::string save_label = current.empty() ? std::string("Save") : "Save \"" + current + "\"";
+      if (ui::icon_button("save", Icon::None, save_label.c_str(), Tone::Neutral, !current_built_in)) {
+        if (run("profile.save", {{"name", current}})) notify("Profile saved: " + current);
+      }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip(current_built_in ? "Built-in profiles are read-only: Save as… a new name."
+                                     : "Save the current settings into the loaded profile.");
+      }
+      ImGui::SameLine();
+      if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral)) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s", current.empty() || built_in ? "My profile" : current.c_str());
+        ImGui::OpenPopup("Save as");
+      }
+      ImGui::SameLine();
+      if (ui::icon_button("rename", Icon::None, "Rename…", Tone::Neutral, exists && !built_in)) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s", selected_profile_.c_str());
+        ImGui::OpenPopup("Rename");
+      }
+      ImGui::SameLine();
+      if (ui::icon_button("delete", Icon::None, "Delete…", Tone::Ghost, exists && !built_in)) ImGui::OpenPopup("Delete");
+      if (built_in && exists) ui::caption("Built-in profiles can't be changed: save a copy under a new name.");
+
+      auto name_popup = [&](const char* id, const char* action, const std::function<void(const std::string&)>& done) {
+        if (!ImGui::BeginPopup(id)) return;
+        ImGui::TextUnformatted("Profile name");
+        ImGui::SetNextItemWidth(260);
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
+        if (ui::icon_button("ok", Icon::None, action, Tone::Primary, profile_name_[0] != 0) || (enter && profile_name_[0])) {
+          done(profile_name_);
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+      };
+      name_popup("Save as", "Save", [&](const std::string& name) {
+        if (run("profile.save", {{"name", name}})) {
+          notify("Profile saved: " + name);
+          selected_profile_ = name;
+        }
+      });
+      name_popup("Rename", "Rename", [&](const std::string& name) {
+        if (run("profile.rename", {{"name", selected_profile_}, {"new_name", name}})) {
+          notify("Profile renamed: " + name);
+          selected_profile_ = name;
+        }
+      });
+      if (ImGui::BeginPopup("Delete")) {
+        ImGui::Text("Delete \"%s\"? Its file is removed.", selected_profile_.c_str());
+        if (ui::icon_button("yes", Icon::None, "Delete", Tone::Danger)) {
+          if (run("profile.delete", {{"name", selected_profile_}})) notify("Profile deleted: " + selected_profile_);
+          selected_profile_.clear();
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+      }
+    }
+  }
+
+  void draw_source_card() {
+    ui::begin_card("source");
+    ui::card_title("Sources");
+    ui::caption("Where the images come from. You can also drop videos or a recording folder on the window.");
+    ImGui::Spacing();
+    const SourceKind current_kind = kind_of(stats_.source);
+    struct Option {
+      SourceKind kind;
+      const char* title;
+      const char* description;
+      bool available;
+    };
+    const bool videos = video_files_;
+    const Option options[] = {
+        {SourceKind::Synthetic, "Synthetic eyes", "Simulated cameras with exact ground truth", true},
+        {SourceKind::Samples, "Sample videos", have_samples_ ? "Real eyes, looping like live cameras" : "Not found on this computer", have_samples_},
+        {SourceKind::Video, "Video files", videos ? "One file per camera; pause and seek" : "Needs a build with OpenCV", videos},
+        {SourceKind::Recording, "Recorded session", "Play back or re-process a recording", true},
+        {SourceKind::Webcam, "Webcam",
+         !videos                         ? "Needs a build with OpenCV"
+         : face_tracking_                ? "A camera filming the face: face, eyes, irises, head pose"
+                                         : "A camera on this computer (this build can't track faces)",
+         videos},
+        {SourceKind::Spinnaker, "FLIR cameras",
+         spinnaker_ ? "Spinnaker: one camera, or two triggered together"
+                                   : "Needs the Spinnaker SDK (docs/hardware.md)",
+         spinnaker_},
+    };
+    // One dropdown, however many sources there are; the chosen one's own settings follow.
+    const Option* chosen = &options[0];
+    for (const auto& o : options) {
+      if (o.kind == source_choice_) chosen = &o;
+    }
+    auto choose = [&](const Option& o) {
+      const bool active = o.kind == current_kind;
+      source_choice_ = o.kind;
+      if (active) return;
+      // Sources that need nothing more switch at once; files and folders wait for Use below.
+      if (o.kind == SourceKind::Synthetic) run("source.synthetic");
+      if (o.kind == SourceKind::Webcam && run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
+      if (o.kind == SourceKind::Spinnaker && run("source.spinnaker")) {
+        notify("FLIR cameras chosen: they open when you press Start.");
+        list_spinnaker();
+      }
+      if (o.kind == SourceKind::Samples && run("source.samples")) {
+        notify("Sample videos chosen: they load when you press Start, then loop until you stop.");
+      }
+    };
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::BeginDisabled(busy_);
+    if (ImGui::BeginCombo("##source", chosen->title, ImGuiComboFlags_HeightLarge)) {
+      for (const auto& o : options) {
+        ImGui::PushID(o.title);
+        ImGui::BeginDisabled(!o.available);
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        const float row_h = ImGui::GetTextLineHeight() * 2.3f;
+        if (ImGui::Selectable("##o", o.kind == source_choice_, 0, ImVec2(0, row_h))) choose(o);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddText(ImVec2(p0.x + 4, p0.y + 1), o.available ? col::kText : col::kTextFaint, o.title);
+        if (o.kind == current_kind) {
+          const float tw = ImGui::CalcTextSize(o.title).x;
+          dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale,
+                      ImVec2(p0.x + tw + 14, p0.y + 3), col::kAccent, "IN USE");
+        }
+        dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale,
+                    ImVec2(p0.x + 4, p0.y + ImGui::GetTextLineHeight() + 2), col::kTextDim, o.description);
+        ImGui::EndDisabled();
+        ImGui::PopID();
+      }
+      ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    ui::caption("%s%s", chosen->description, chosen->kind == current_kind ? " · in use" : "");
+    if (busy_) {
+      ImGui::Spacing();
+      ui::dot_text(col::kWarn, "%s", busy_text().c_str());
+    }
+    ImGui::Spacing();
+    draw_source_details();
+    ImGui::Spacing();
+    ui::end_card();
+  }
+
+  void draw_source_details() {
+    ImGui::BeginDisabled(busy_);
+    switch (source_choice_) {
+      case SourceKind::Synthetic:
+      case SourceKind::Samples:
+        break;
+      case SourceKind::Video: {
+        ImGui::TextUnformatted("Left eye");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##left", "path to a video file", video_left_, sizeof video_left_);
+        ImGui::TextUnformatted("Right eye");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##right", "optional", video_right_, sizeof video_right_);
+        std::vector<std::string> files;
+        if (video_left_[0]) files.emplace_back(video_left_);
+        if (video_right_[0]) files.emplace_back(video_right_);
+        const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+        if (ui::icon_button("usevid", Icon::Play, "Use", Tone::Primary, !files.empty(), 0, w)) {
+          if (run("source.video", {{"files", files}})) notify("Video files loaded. Press Start.");
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("Play the videos in a loop as the cameras. You can pause and seek.");
+        ImGui::SameLine();
+        if (ui::icon_button("procvid", Icon::StepForward, "Process", Tone::Neutral, !files.empty(), 0, w)) {
+          if (run("processing.run", {{"files", files}, {"name", "processed"}})) notify("Processing every frame…");
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("Track every frame from start to end, as fast as possible, into a new session.");
+        break;
+      }
+      case SourceKind::Recording: {
+        ImGui::TextUnformatted("Session folder");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##folder", "path to a recording folder", recording_folder_, sizeof recording_folder_);
+        ui::caption("The last recording is filled in for you.");
+        const bool have = recording_folder_[0] != 0;
+        const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+        if (ui::icon_button("userec", Icon::Play, "Use", Tone::Primary, have, 0, w)) {
+          if (run("source.recording", {{"folder", std::string(recording_folder_)}})) notify("Recording loaded. Press Start.");
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("Play the recording as the cameras. You can pause and seek.");
+        ImGui::SameLine();
+        if (ui::icon_button("procrec", Icon::StepForward, "Process", Tone::Neutral, have, 0, w)) {
+          if (run("processing.run", {{"folder", std::string(recording_folder_)}, {"name", "processed"}})) {
+            notify("Processing every frame…");
+          }
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("Track every frame again with the current settings, into a new session.");
+        break;
+      }
+      case SourceKind::Webcam: {
+        if (kind_of(stats_.source) != SourceKind::Webcam) {
+          if (ui::icon_button("usecam", Icon::Play, "Use", Tone::Primary, true, 0, ImGui::GetContentRegionAvail().x)) {
+            if (run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
+          }
+        }
+        ui::caption("Which camera, and the image size, are its settings below. It opens when you press Start.");
+        ui::caption("The operating system may ask for permission to use the camera.");
+        break;
+      }
+      case SourceKind::Spinnaker: {
+        if (kind_of(stats_.source) != SourceKind::Spinnaker) {
+          if (ui::icon_button("usespin", Icon::Play, "Use", Tone::Primary, spinnaker_, 0,
+                              ImGui::GetContentRegionAvail().x)) {
+            if (run("source.spinnaker")) notify("FLIR cameras chosen: they open when you press Start.");
+            list_spinnaker();
+          }
+        }
+        // The cameras connected now (listing takes the Spinnaker system briefly: only while
+        // stopped, and on demand).
+        oi::Json found;
+        {
+          std::lock_guard lock(spinnaker_mutex_);
+          found = spinnaker_found_;
+        }
+        if (spinnaker_listing_) {
+          ui::caption("Looking for FLIR cameras…");
+        } else if (found.is_null()) {
+          ui::caption("Connected cameras: not looked for yet.");
+        } else if (found.empty()) {
+          ui::dot_text(col::kWarn, "No FLIR camera found. Check the USB cable (docs/hardware.md).");
+        } else {
+          for (const auto& cam : found) {
+            ui::dot_text(col::kGood, "%s · serial %s", cam.value("model", "").c_str(), cam.value("serial", "").c_str());
+          }
+        }
+        if (ui::icon_button("listspin", Icon::None, "Look for cameras", Tone::Ghost, idle() && spinnaker_)) {
+          list_spinnaker();
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("Lists the FLIR cameras connected now, with their serial numbers (only while stopped).");
+        ui::caption("How many cameras, the frame rate and each camera's serial are its settings below. They open when you "
+                    "press Start.");
+        break;
+      }
+    }
+    ImGui::EndDisabled();
+  }
+
+  /// Lists the FLIR cameras connected (spinnaker.list), in the background: it takes the Spinnaker
+  /// system for a moment.
+  void list_spinnaker() {
+    if (!spinnaker_ || !idle() || spinnaker_listing_) return;
+    if (spinnaker_thread_.joinable()) spinnaker_thread_.join();
+    spinnaker_listing_ = true;
+    spinnaker_thread_ = std::thread([this] {
+      oi::Json cams = oi::Json::array();
+      try {
+        cams = client_->call("spinnaker.list").value("cameras", oi::Json::array());
+      } catch (const std::exception&) {
+      }
+      std::lock_guard lock(spinnaker_mutex_);
+      spinnaker_found_ = cams;
+      spinnaker_listing_ = false;
+    });
+  }
+
+  /// Tools (top bar): occasional procedures, each in its own window.
+  /// The ☰ menu (UI-SPEC 7): settings and occasional tools, from every screen and tab.
+  void draw_main_menu(float h, float w) {
+    ImGui::SetCursorPosY((h - w) * 0.5f);
+    if (ui::icon_button("menu", Icon::Menu, nullptr, show_settings_ ? Tone::Primary : Tone::Ghost, true, w)) {
+      ImGui::OpenPopup("##mainmenu");
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("Settings and profiles, help and tools");
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y + 6), ImGuiCond_Appearing, ImVec2(1, 0));
+    if (ImGui::BeginPopup("##mainmenu")) {
+      if (ImGui::MenuItem("Settings…", nullptr, show_settings_)) {
+        if (show_settings_) {
+          show_settings_ = false;
+        } else {
+          open_settings(settings_last_tab_ >= 0 ? settings_last_tab_ : static_cast<int>(idle() ? Tab::Acquiring : Tab::Processing));
+        }
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Profiles, the data pipeline, recording and system settings.");
+      ImGui::Separator();
+      if (ImGui::MenuItem("Plugins help…", nullptr, show_help_)) show_help_ = true;
+      if (ImGui::IsItemHovered()) ui::tooltip("Every plugin: what it does, what it reads and produces, its settings.");
+      if (ImGui::MenuItem("Log…", log_has_new_error() ? "error" : nullptr, show_log_)) show_log_ = true;
+      if (ImGui::IsItemHovered()) ui::tooltip("What happened in this run: state changes, commands, settings, warnings and errors.");
+      if (ImGui::MenuItem("Latency test…", nullptr, show_latency_)) show_latency_ = true;
+      if (ImGui::IsItemHovered()) ui::tooltip("Closed-loop latency of the whole system (Anderson, Cooper & Otero-Millan, 2026).");
+      ImGui::MenuItem("Camera calibration", "later", false, false);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip("Intrinsics and illuminator geometry: comes with real cameras and the 3D eye model.");
+      }
+      ImGui::Separator();
+      if (ImGui::MenuItem("Details", nullptr, show_details_)) show_details_ = !show_details_;
+      if (ImGui::IsItemHovered()) ui::tooltip("Engine statistics, connections and the event log.");
+      ImGui::EndPopup();
+    }
+  }
+
+  // ---- Quitting with unsaved changes (UI-SPEC 7) ----
+
+  /// A change for people: "Webcam · Camera", "Data pipeline steps".
+  static std::string change_label(const std::string& what) {
+    static const std::pair<const char*, const char*> kParts[] = {
+        {"pipeline", "Data pipeline steps"}, {"source", "The source"},      {"analysis", "Steps on the samples"},
+        {"calibration", "Calibrations"},      {"record", "What recordings keep"}, {"monitor", "Monitor panels"},
+        {"adjust", "Adjust parameters"}};
+    for (const auto& [key, label] : kParts) {
+      if (what == key) return label;
+    }
+    const Section& sec = section_of(what);
+    const std::string prefix = sec.prefix;
+    return std::string(sec.title) + " · " + humanize(what.rfind(prefix, 0) == 0 ? what.substr(prefix.size()) : what);
+  }
+
+  void draw_quit_dialog() {
+    if (quit_dialog_) {
+      quit_dialog_ = false;
+      quit_changes_ = unsaved_changes();
+      const std::string current = current_profile();
+      bool built_in = current.empty();
+      for (const auto& p : profiles()) {
+        if (p.name == current) built_in = p.built_in;
+      }
+      quit_built_in_ = built_in;
+      std::snprintf(profile_name_, sizeof profile_name_, "%s", built_in ? "My profile" : current.c_str());
+      ImGui::OpenPopup("Save changes?");
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.4f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(520, 0));
+    if (!ImGui::BeginPopupModal("Save changes?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
+    const std::string current = current_profile();
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::TextUnformatted("Save your changes before quitting?");
+    ImGui::PopFont();
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    if (current.empty()) {
+      ImGui::TextUnformatted("These changes aren't in any profile yet:");
+    } else {
+      ImGui::Text("Changed since \"%s\" was %s:", current.c_str(), "loaded or saved");
+    }
+    const std::size_t shown = std::min<std::size_t>(quit_changes_.size(), 6);
+    for (std::size_t i = 0; i < shown; ++i) {
+      ImGui::Bullet();
+      ImGui::TextUnformatted(change_label(quit_changes_[i]).c_str());
+    }
+    if (quit_changes_.size() > shown) ui::caption("and %d more", static_cast<int>(quit_changes_.size() - shown));
+    ImGui::Spacing();
+    if (quit_built_in_) {
+      ui::caption(current.empty() ? "Save them as a profile to have them next time."
+                                  : "\"%s\" is built in and can't be changed: save them as a new profile.",
+                  current.c_str());
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Profile name");
+      ImGui::SameLine(0, 12);
+      ImGui::SetNextItemWidth(-1);
+      if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+      ImGui::InputText("##quitname", profile_name_, sizeof profile_name_);
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    const std::string save_label = quit_built_in_ ? "Save as new profile" : "Save \"" + current + "\"";
+    if (ui::icon_button("quitsave", Icon::None, save_label.c_str(), Tone::Primary, !quit_built_in_ || profile_name_[0] != 0)) {
+      const std::string name = quit_built_in_ ? std::string(profile_name_) : current;
+      if (run("profile.save", {{"name", name}})) {
+        quit_confirmed_ = true;
+        ImGui::CloseCurrentPopup();
+      }
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("quitdiscard", Icon::None, "Quit without saving", Tone::Neutral)) {
+      quit_confirmed_ = true;
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("quitcancel", Icon::None, "Cancel", Tone::Ghost) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
+
+  // ---- Log (UI-SPEC 7) ----
+  // This run's log (spec 19.1): what the file in the logs folder holds, newest at the bottom.
+
+  /// Reads the recent log lines, at most a few times a second (4 Hz while the window is open,
+  /// once a second otherwise, for the status bar's error badge).
+  void poll_log() {
+    const double t = oi::now();
+    if (t - log_polled_ < (show_log_ ? 0.25 : 1.0)) return;
+    log_polled_ = t;
+    if (!local()) {
+      // The engine's log, read through the engine (log.recent); this app's own stays in its file.
+      client_->run("log.recent", {{"lines", 1000}}, [this](const oi::Client::Reply& r) {
+        if (r.ok) set_log_lines(r.result.value("lines", std::vector<std::string>{}));
+      });
+      return;
+    }
+    set_log_lines(oi::recent_log_lines(1000));
+  }
+
+  void set_log_lines(std::vector<std::string> lines) {
+    log_lines_ = std::move(lines);
+    // The newest error line: the badge shows until the window has been opened since it appeared.
+    for (auto it = log_lines_.rbegin(); it != log_lines_.rend(); ++it) {
+      if (log_level_of(*it) == 2) {
+        log_newest_error_ = *it;
+        break;
+      }
+    }
+    if (show_log_) log_seen_error_ = log_newest_error_;
+  }
+
+  /// 0 info or debug, 1 warning, 2 error (a crash report counts as an error).
+  static int log_level_of(const std::string& line) {
+    if (line.find("  ERROR  ") != std::string::npos || line.rfind("*** CRASH", 0) == 0) return 2;
+    if (line.find("  WARNING  ") != std::string::npos) return 1;
+    return 0;
+  }
+
+  [[nodiscard]] bool log_has_new_error() const { return !log_newest_error_.empty() && log_newest_error_ != log_seen_error_; }
+
+  /// Shows a file in Finder or Explorer (or opens its folder on Linux), without waiting.
+  static void reveal_in_file_manager(const fs::path& file) {
+    if (file.empty()) return;
+#if defined(__APPLE__)
+    const std::string cmd = "open -R \"" + file.string() + "\"";
+#elif defined(_WIN32)
+    const std::string cmd = "explorer /select,\"" + file.string() + "\"";
+#else
+    const std::string cmd = "xdg-open \"" + file.parent_path().string() + "\"";
+#endif
+    std::thread([cmd] { [[maybe_unused]] const int r = std::system(cmd.c_str()); }).detach();
+  }
+
+  void draw_log_window() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(820, 420), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + 40, vp->WorkPos.y + vp->WorkSize.y - 460), ImGuiCond_FirstUseEver);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    if (ImGui::Begin("Log", &show_log_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+      // Tools: filter, warnings and errors only, copy, the folder.
+      ImGui::SetNextItemWidth(220);
+      ImGui::InputTextWithHint("##filter", "Filter", log_filter_, sizeof log_filter_);
+      ImGui::SameLine(0, 12);
+      ImGui::Checkbox("Warnings and errors only", &log_problems_only_);
+      const std::string filter = log_filter_;
+      auto lower = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+      };
+      const std::string needle = lower(filter);
+      std::vector<const std::string*> shown;
+      for (const auto& l : log_lines_) {
+        if (log_problems_only_ && log_level_of(l) == 0) continue;
+        if (!needle.empty() && lower(l).find(needle) == std::string::npos) continue;
+        shown.push_back(&l);
+      }
+      ImGui::SameLine(0, 12);
+      if (ui::icon_button("copy", Icon::None, "Copy all", Tone::Neutral)) {
+        std::string all;
+        for (const auto* l : shown) all += *l + "\n";
+        ImGui::SetClipboardText(all.c_str());
+        notify(std::to_string(shown.size()) + " log lines copied.");
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Copies the lines shown (with the filter applied).");
+      ImGui::SameLine(0, 8);
+      const fs::path path = local() ? oi::log_path() : fs::path();  // the engine's is on its computer
+      if (ui::icon_button("folder", Icon::Folder, "Open log folder", Tone::Neutral, !path.empty())) reveal_in_file_manager(path);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip("%s", path.empty() ? "No log file in this run." : "Shows this run's log file. One file per run; the last 30 are kept.");
+      }
+      ui::caption("%s · %zu of %zu lines%s", path.empty() ? "not written to a file" : path.string().c_str(), shown.size(),
+                  log_lines_.size(), log_lines_.size() >= 1000 ? " (the last 1000; the file has them all)" : "");
+
+      // The lines, newest at the bottom; it follows new lines while scrolled to the end.
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kBackground);
+      ImGui::BeginChild("##lines", ImVec2(0, 0), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+      ImGui::PushFont(ui::fonts().mono);
+      const bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4;
+      ImGuiListClipper clip;
+      clip.Begin(static_cast<int>(shown.size()));
+      while (clip.Step()) {
+        for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
+          const std::string& l = *shown[static_cast<std::size_t>(i)];
+          const int level = log_level_of(l);
+          ImGui::PushStyleColor(ImGuiCol_Text, col::vec(level == 2 ? col::kBad : level == 1 ? col::kWarn : col::kTextDim));
+          ImGui::TextUnformatted(l.c_str());
+          ImGui::PopStyleColor();
+        }
+      }
+      if (shown.empty()) ui::caption("%s", log_lines_.empty() ? "Nothing logged yet." : "No lines match.");
+      if (at_end && shown.size() != log_shown_count_) ImGui::SetScrollHereY(1.0f);
+      log_shown_count_ = shown.size();
+      ImGui::PopFont();
+      ImGui::EndChild();
+      ImGui::PopStyleColor();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+  }
+
+  void draw_latency_window() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(440, 0), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + 120), ImGuiCond_FirstUseEver,
+                            ImVec2(0.5f, 0));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    if (ImGui::Begin("Latency test", &show_latency_,
+                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
+      draw_latency_body();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+  }
+
+  void draw_latency_body() {
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 400);
+    ui::caption("Closed-loop latency after Anderson, Cooper & Otero-Millan (2026). For now on a simulated camera "
+                "and display, whose true latency is known.");
+    ImGui::Spacing();
+    if (ImGui::BeginTable("lat", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(400, 0))) {
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Display rate");
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::InputDouble("##hz", &latency_display_hz_, 0, 0, "%.0f Hz");
+      ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Added delay");
+      ImGui::TableNextColumn();
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::InputDouble("##delay", &latency_added_ms_, 0, 0, "%.1f ms");
+      ImGui::EndTable();
+    }
+    const bool running_test = latency_running_.load();
+    if (ui::icon_button("runlat", Icon::Play, running_test ? "Running…" : "Run test (6 s)", Tone::Primary,
+                        !running_test && !busy_ && idle() && tracker_ != nullptr, 0, 400)) {
+      start_latency_test();
+    }
+    if (!idle() && !running_test) ui::caption("Stop tracking first: the test runs its own simulated loop.");
+    if (!tracker_) ui::caption("Connected to another engine: the test runs only with the engine in this app.");
+    std::lock_guard lock(latency_mutex_);
+    if (latency_view_.done) {
+      ImGui::Spacing();
+      if (!latency_view_.error.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, col::kBad);
+        ImGui::TextWrapped("%s", latency_view_.error.c_str());
+        ImGui::PopStyleColor();
+      } else if (ImGui::BeginTable("latres", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg, ImVec2(400, 0))) {
+        const auto& r = latency_view_.r;
+        auto row = [](const char* name, const char* fmt, double value, bool strong = false) {
+          ImGui::TableNextColumn();
+          ImGui::TextColored(col::vec(col::kTextDim), "%s", name);
+          ImGui::TableNextColumn();
+          ImGui::PushFont(ui::fonts().mono);
+          ImGui::TextColored(col::vec(strong ? col::kText : col::kTextDim), fmt, value);
+          ImGui::PopFont();
+        };
+        row("True latency", "%.2f ms", latency_view_.truth * 1e3);
+        row("Measured (median)", "%.2f ms", r.median * 1e3, true);
+        row("  sd", "%.2f ms", r.sd * 1e3);
+        row("  95th percentile", "%.2f ms", r.p95 * 1e3);
+        row("Alignment", "%.2f ms", r.alignment * 1e3);
+        row("Velocity-based", "%.2f ms", r.velocity_median * 1e3);
+        row("Display updates", "%.0f", static_cast<double>(r.updates));
+        ImGui::EndTable();
+      }
+    }
+    ImGui::PopTextWrapPos();
+  }
+
+  void start_latency_test() {
+    if (latency_thread_.joinable()) latency_thread_.join();
+    latency_running_ = true;
+    {
+      std::lock_guard lock(latency_mutex_);
+      latency_view_ = {};
+    }
+    latency_thread_ = std::thread([this, hz = latency_display_hz_, added = latency_added_ms_] {
+      oi::LatencySimulation sim;
+      sim.display_rate = std::max(10.0, hz);
+      sim.added_delay = std::max(0.0, added) / 1000.0;
+      LatencyView view;
+      try {
+        if (!tracker_) throw std::runtime_error("it runs only with the engine in this app");
+        view.r = oi::run_latency_simulation(*tracker_, sim, 6.0, &view.truth);
+      } catch (const std::exception& e) {
+        view.error = std::string("Latency test failed: ") + e.what();
+      }
+      view.done = true;
+      std::lock_guard lock(latency_mutex_);
+      latency_view_ = view;
+      latency_running_ = false;
+    });
+  }
+
+  // ---- The full settings list (Setup, and Advanced in Adjust) ----
+
+  /// Whether a setting belongs to something in use. Settings stay declared after their source or
+  /// stage is replaced (they keep their values), but the interface shows only those in use: the
+  /// current source's cameras and settings, the stages in the pipeline, the analysis plugins that
+  /// run.
+  bool in_use(const std::string& path) {
+    auto starts = [&](const std::string& p) { return path.rfind(p, 0) == 0; };
+    const int n_cameras = static_cast<int>(cameras().size());
+    auto camera_ok = [&](const std::string& rest) {
+      // "camera<N>." or "<N>.": the camera must exist.
+      std::size_t i = rest.rfind("camera", 0) == 0 ? 6 : 0;
+      std::size_t j = i;
+      while (j < rest.size() && std::isdigit(static_cast<unsigned char>(rest[j]))) ++j;
+      if (j == i || j >= rest.size() || rest[j] != '.') return true;
+      return std::stoi(rest.substr(i, j - i)) < n_cameras;
+    };
+    if (starts("cameras.")) return camera_ok(path.substr(8));
+    if (starts("eyes.")) {
+      // Each eye's region, set by hand: only when no step in use finds the regions every frame
+      // (a face stage's "views" replace them).
+      const oi::Json cfg = pipeline_config();
+      if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
+        for (const auto& st : cfg["frameset"]) {
+          const oi::Json* e = st.is_string() ? catalog_entry(st.get<std::string>()) : nullptr;
+          if (!e) continue;
+          for (const auto& o : (*e)["outputs"]) {
+            if (o.value("id", "") == "views") return false;
+          }
+        }
+      }
+      return true;
+    }
+    if (starts("source.")) {
+      const std::string own = "source." + stats_.source + ".";
+      if (!starts(own)) return false;
+      return camera_ok(path.substr(own.size()));
+    }
+    if (starts("pipeline.")) {
+      const oi::Json cfg = pipeline_config();
+      for (const auto& [slot, stage] : cfg.items()) {
+        if (stage.is_string() && starts("pipeline." + slot + ".")) return true;
+        if (stage.is_array()) {
+          for (const auto& st : stage) {
+            if (st.is_string() && starts("pipeline." + st.get<std::string>() + ".")) return true;
+          }
+        }
+      }
+      // The pupil stages share pipeline.pupil.*: in use with either of them.
+      if (starts("pipeline.pupil.") && (cfg.contains("pupil") || cfg.contains("pupil_approx"))) return true;
+      return false;
+    }
+    if (starts("calibration.display.")) return true;
+    if (starts("calibration.")) {
+      // A calibration plugin in use declares it (gaze.eye_model's are calibration.eye.*).
+      for (const auto& r : calibration_config()) {
+        const oi::Json* e = r.is_string() ? catalog_entry(r.get<std::string>()) : nullptr;
+        if (!e || !e->contains("settings")) continue;
+        for (const auto& st : (*e)["settings"]) {
+          if (st.value("path", "") == path) return true;
+        }
+      }
+      return false;
+    }
+    if (starts("analysis.")) {
+      const std::string rest = path.substr(9);
+      const std::string key = rest.substr(0, rest.find('.'));
+      for (const auto& r : analysis_config()) {
+        if (r.is_string() && r.get<std::string>().rfind(key + ".", 0) == 0) return true;
+      }
+      return false;
+    }
+    return true;
+  }
+
+  /// The settings of one tab, or of all of them (no tab).
+  void draw_settings_list(std::optional<Tab> tab = std::nullopt, std::optional<Tab> also = std::nullopt) {
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputTextWithHint("##filter", "Search settings…", settings_filter_, sizeof settings_filter_);
+    ImGui::Spacing();
+    const auto descs = client_->settings()->descriptors();
+    const auto snap = client_->settings()->snapshot();
+    std::string filter = settings_filter_;
+    for (char& c : filter) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
+    std::map<int, std::vector<int>> by_section;
+    for (int i = 0; i < static_cast<int>(descs.size()); ++i) {
+      const auto& d = descs[static_cast<std::size_t>(i)];
+      if (!filter.empty()) {
+        std::string hay = d.path + " " + d.label + " " + d.help;
+        for (char& c : hay) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (hay.find(filter) == std::string::npos) continue;
+      }
+      const Section& s = section_of(d.path);
+      if (tab && s.tab != *tab && !(also && s.tab == *also)) continue;
+      if (!in_use(d.path)) continue;
+      by_section[static_cast<int>(&s - kSections)].push_back(i);
+    }
+    if (by_section.empty()) ui::caption("No setting matches \"%s\".", settings_filter_);
+    for (const auto& [index, items] : by_section) {
+      const Section& s = kSections[index];
+      // A plugin's section says which plugin it belongs to.
+      std::string title = s.title;
+      if (s.plugin) {
+        const std::string prefix = s.prefix;
+        std::string plugin;
+        if (prefix.rfind("pipeline.", 0) == 0) {
+          const std::string slot = prefix.substr(9, prefix.size() - 10);
+          const oi::Json in_use = pipeline_config();
+          if (in_use.contains(slot) && in_use[slot].is_string()) plugin = in_use[slot].get<std::string>();
+          // Frame-set stages (a list) are named in their own prefix.
+          if (in_use.contains("frameset") && in_use["frameset"].is_array()) {
+            for (const auto& st : in_use["frameset"]) {
+              if (st.is_string() && st.get<std::string>() == slot) plugin = slot;
+            }
+          }
+        } else if (prefix.rfind("analysis.", 0) == 0) {
+          const std::string key = prefix.substr(9, prefix.size() - 10);
+          const auto analysis = client_->query("analysis.list");
+          for (const auto& a : analysis->at("available")) {
+            const std::string name = a.value("name", "");
+            if (name.rfind(key + ".", 0) == 0) plugin = name;
+          }
+        } else if (prefix.rfind("source.", 0) == 0 && prefix.size() > 7) {
+          plugin = "source." + prefix.substr(7, prefix.size() - 8);
+        }
+        if (!plugin.empty()) title += "  ·  " + plugin;
+      }
+      title += "###" + std::string(s.title);  // keep the id when the plugin changes
+      ImGui::PushStyleColor(ImGuiCol_Header, col::kField);
+      ImGui::PushStyleColor(ImGuiCol_HeaderHovered, col::kFieldHover);
+      ImGui::PushStyleColor(ImGuiCol_HeaderActive, col::kFieldActive);
+      // Open when searching, or when it's the tab's only section.
+      const bool open_first = !filter.empty() || by_section.size() == 1;
+      const bool open = ImGui::CollapsingHeader(title.c_str(), open_first ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+      ImGui::PopStyleColor(3);
+      if (!open) continue;
+      if (s.description[0]) ui::caption("%s", s.description);
+      ImGui::PushID(s.title);
+      if (ImGui::BeginTable("##rows", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+        for (int i : items) {
+          if (i >= snap->size()) continue;
+          const auto& d = descs[static_cast<std::size_t>(i)];
+          std::string label = d.path.substr(std::string(s.prefix).size());
+          if (label.empty()) label = d.path;
+          draw_setting_row(d, snap->value(i), humanize(label));
+        }
+        ImGui::EndTable();
+      }
+      ImGui::PopID();
+      ImGui::Spacing();
+    }
+  }
+
+  /// One setting as a table row: label, control. Returns true while the control is hovered or in
+  /// use (for the Eyes view's preview).
+  bool draw_setting_row(const oi::ParamDesc& d, const oi::Value& v, const std::string& label) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    const bool locked = !d.dynamic && !idle();
+    // "Changed" compares with what reset goes back to: the profile's value, or the default.
+    const oi::Value reset = reset_value(d);
+    const bool modified = !(v == reset);
+    ImGui::AlignTextToFramePadding();
+    if (modified) {
+      const ImVec2 p = ImGui::GetCursorScreenPos();
+      ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x - 7, p.y + ImGui::GetFrameHeight() * 0.5f), 2.5f, col::kAccent);
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, locked ? col::kTextFaint : col::kTextDim);
+    ImGui::TextUnformatted(label.c_str());
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) setting_tooltip(d, locked, modified, reset);
+    if (!d.dynamic && d.path.rfind("remote.", 0) == 0) {
+      // Remote control is read when the app starts: a change waits for the next launch.
+      ImGui::SameLine(0, 8);
+      ImGui::PushFont(ui::fonts().small);
+      ImGui::TextColored(col::vec(col::kTextFaint), "after restart");
+      ImGui::PopFont();
+      if (ImGui::IsItemHovered()) ui::tooltip("Read when OpenIris 2 starts: quit and open it again to apply.");
+    }
+    ImGui::TableNextColumn();
+    const bool engaged = draw_setting_control(d, v, locked, modified, reset);
+    return engaged;
+  }
+
+  [[nodiscard]] oi::Value reset_value(const oi::ParamDesc& d) const { return client_->settings()->reset_value(d.path); }
+
+  bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
+    ImGui::PushID(d.path.c_str());
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width());
+    ImGui::BeginDisabled(locked);
+    bool changed = false;
+    oi::Value nv = v;
+    char fmt[64];
+    switch (d.type) {
+      case oi::ParamType::Double: {
+        double x = std::get<double>(v);
+        const double span = d.max - d.min;
+        const char* digits = span >= 100 ? "%.0f" : span >= 10 ? "%.1f" : "%.2f";
+        std::snprintf(fmt, sizeof fmt, "%s%s%s", digits, d.units.empty() ? "" : " ", d.units.c_str());
+        if (d.min < d.max) {
+          changed = ImGui::SliderScalar("##v", ImGuiDataType_Double, &x, &d.min, &d.max, fmt);
+        } else {
+          changed = ImGui::InputDouble("##v", &x, 0, 0, fmt);
+        }
+        nv = x;
+        break;
+      }
+      case oi::ParamType::Int: {
+        int x = static_cast<int>(std::get<std::int64_t>(v));
+        std::snprintf(fmt, sizeof fmt, "%%d%s%s", d.units.empty() ? "" : " ", d.units.c_str());
+        if (d.min < d.max && d.max - d.min <= 100000) {
+          changed = ImGui::SliderInt("##v", &x, static_cast<int>(d.min), static_cast<int>(d.max), fmt);
+        } else {
+          changed = ImGui::InputInt("##v", &x);
+        }
+        nv = static_cast<std::int64_t>(x);
+        break;
+      }
+      case oi::ParamType::Bool: {
+        bool x = std::get<bool>(v);
+        changed = ImGui::Checkbox("##v", &x);
+        nv = x;
+        break;
+      }
+      case oi::ParamType::Choice: {
+        const std::string& cur = std::get<std::string>(v);
+        if (ImGui::BeginCombo("##v", cur.c_str())) {
+          for (const auto& c : d.choices) {
+            if (ImGui::Selectable(c.c_str(), c == cur)) {
+              nv = c;
+              changed = true;
+            }
+          }
+          ImGui::EndCombo();
+        }
+        break;
+      }
+      case oi::ParamType::Text: {
+        char buf[512];
+        std::snprintf(buf, sizeof buf, "%s", std::get<std::string>(v).c_str());
+        if (ImGui::InputText("##v", buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue)) {
+          nv = std::string(buf);
+          changed = true;
+        }
+        break;
+      }
+    }
+    // Interactive edits (spec 13.4): values apply live, only start and end are logged.
+    if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
+    if (changed) set_setting(d.path, nv);
+    if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
+    const bool engaged = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
+      setting_tooltip(d, locked, modified, reset);
+    }
+    if (ImGui::BeginPopupContextItem("reset")) {
+      ImGui::BeginDisabled(!modified || locked);
+      const std::string item = "Reset to " + value_text(reset);
+      if (ImGui::MenuItem(item.c_str())) reset_setting(d.path);
+      ImGui::EndDisabled();
+      ImGui::EndPopup();
+    }
+    // A small reset button at the end of the row, when the value differs.
+    const std::string help = "Reset to " + value_text(reset) + (d.units.empty() ? "" : " " + d.units);
+    if (ui::reset_button("##reset", modified && !locked, help.c_str())) reset_setting(d.path);
+    ImGui::PopID();
+    return engaged;
+  }
+
+  static std::string value_text(const oi::Value& v) {
+    if (const auto* d = std::get_if<double>(&v)) {
+      char b[32];
+      std::snprintf(b, sizeof b, "%g", *d);
+      return b;
+    }
+    if (const auto* i = std::get_if<std::int64_t>(&v)) return std::to_string(*i);
+    if (const auto* b = std::get_if<bool>(&v)) return *b ? "on" : "off";
+    if (const auto* s = std::get_if<std::string>(&v)) return *s;
+    return {};
+  }
+
+  static void setting_tooltip(const oi::ParamDesc& d, bool locked, bool modified, const oi::Value& reset) {
+    std::string text = d.help.empty() ? humanize(d.path) : d.help;
+    if (!d.units.empty()) text += "\nUnits: " + d.units;
+    if (modified) text += "\nProfile value: " + value_text(reset) + " (the arrow at the right, or right-click, resets it)";
+    if (locked) text += "\nRead when tracking starts: stop tracking to change it.";
+    text += "\n" + d.path;
+    ui::tooltip("%s", text.c_str());
+  }
+
+  // ---- Calibrate (UI-SPEC 5.4) ----
+  // The procedures of the calibration plugins in use, the models in effect, and where the eyes
+  // look on the targets. Targets are shown full screen (draw_target_window), on a second screen
+  // when there is one; a stimulus program can show them instead (calibration.status, events).
+
+  void draw_calibrate_header() {
+    const oi::Json st = calibration_status();
+    if (!st.value("active", false)) return;
+    ImGui::SameLine(0, 24);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3);
+    ui::pill(("Calibrating: " + st.value("name", std::string())).c_str(), col::kAccent, true);
+  }
+
+  /// A short summary of a model's quality, for people.
+  static std::string quality_text(const oi::Json& q) {
+    char buf[128];
+    if (q.contains("error_deg") && q["error_deg"].is_object() && !q["error_deg"].empty()) {
+      std::string out = "error";
+      for (const auto& [eye, v] : q["error_deg"].items()) {
+        std::snprintf(buf, sizeof buf, " %.2f° %s,", v.get<double>(), eye.c_str());
+        out += buf;
+      }
+      out.pop_back();
+      return out;
+    }
+    if (q.contains("spread_deg")) {
+      std::snprintf(buf, sizeof buf, "moved %.1f° while collecting", q["spread_deg"].get<double>());
+      return buf;
+    }
+    return {};
+  }
+
+  void draw_calibrate() {
+    const oi::Json list = calibration_list();
+    const oi::Json status = calibration_status();
+    const bool active = status.value("active", false);
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float left_w = std::clamp(avail.x * 0.36f, 340.0f, 470.0f);
+    std::vector<FlowNode> nodes = flow_nodes();
+
+    ImGui::BeginChild("##calleft", ImVec2(left_w, 0));
+    // Procedures, in the order their models are needed.
+    ui::begin_card("procedures");
+    ui::card_title("Procedures");
+    if (list["plugins"].empty()) {
+      ImGui::PushTextWrapPos(0);
+      ui::caption("No calibration plugins in this profile: add one in Settings · Processing.");
+      ImGui::PopTextWrapPos();
+    }
+    const oi::Json result = status.value("result", oi::Json());
+    for (const auto& p : list["plugins"]) {
+      const std::string pname = p["name"];
+      const oi::Json* entry = catalog_entry(pname);
+      for (const auto& proc : p["procedures"]) {
+        const std::string pid = proc["id"];
+        ImGui::PushID((pname + "/" + pid).c_str());
+        ImGui::Text("%s", proc.value("name", pid).c_str());
+        ImGui::SameLine(0, 8);
+        ui::caption("%s", entry ? entry->value("name", pname).c_str() : pname.c_str());
+        ImGui::PushTextWrapPos(0);
+        const std::size_t n = proc["targets"].size();
+        ui::caption("%s %s", proc.value("description", "").c_str(),
+                    n > 1 ? (std::to_string(n) + " targets.").c_str() : "");
+        // What it makes, and what it needs that nothing tracks.
+        std::vector<std::string> missing;
+        std::string makes;
+        if (entry && entry->contains("procedures")) {
+          for (const auto& pc : (*entry)["procedures"]) {
+            if (pc.value("id", "") != pid) continue;
+            for (const auto& o : pc["outputs"]) makes += (makes.empty() ? "" : ", ") + output_name(o.value("id", ""));
+            for (const auto& i : pc["inputs"]) {
+              const std::string id = i.value("id", "");
+              if (i.value("required", true) && !produced_before(nodes, id, 1000, 1)) missing.push_back(id);
+            }
+          }
+        }
+        if (!makes.empty()) ui::caption("Makes: %s.", makes.c_str());
+        // Targets the screen can't show (a laptop at 60 cm shows about ±9° vertically).
+        double reach_h = 0, reach_v = 0;
+        for (const auto& t : proc["targets"]) {
+          reach_h = std::max(reach_h, std::abs(t[0].get<double>()));
+          reach_v = std::max(reach_v, std::abs(t[1].get<double>()));
+        }
+        const TargetScreen scr = target_screen();
+        const bool off_screen = scr.index >= 0 && (reach_h > scr.half_h_deg || reach_v > scr.half_v_deg);
+        if (off_screen) {
+          ImGui::TextColored(col::vec(col::kWarn), "Some targets are off the screen: they reach ±%.0f° × ±%.0f°, the screen shows ±%.1f° × ±%.1f°.",
+                             reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
+          // A grid's size is its amplitude setting: offer to fit it.
+          const char* amplitude = pname == "gaze.poly"                            ? "calibration.gaze.amplitude"
+                                  : pname == "gaze.eye_model" && pid == "grid" ? "calibration.eye.amplitude"
+                                                                                  : nullptr;
+          if (amplitude) {
+            const double fit = std::floor(std::min(scr.half_h_deg, scr.half_v_deg) * 0.95);
+            char lab[64];
+            std::snprintf(lab, sizeof lab, "Fit to the screen (±%.0f°)", fit);
+            if (ui::icon_button("fit", Icon::None, lab, Tone::Neutral, fit >= 1)) set_setting(amplitude, fit);
+            if (ImGui::IsItemHovered()) ui::tooltip("Sets the targets' amplitude. Or sit farther: set the distance below.");
+          }
+        }
+        for (const auto& m : missing) {
+          ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which nothing in this profile tracks.%s",
+                             output_name(m).c_str(), producer_hint(m, 1000).c_str());
+        }
+        ImGui::PopTextWrapPos();
+        const bool mine = active && status.value("plugin", "") == pname && status.value("procedure", "") == pid;
+        if (mine) {
+          char label[96];
+          std::snprintf(label, sizeof label, "Target %d of %d · %s", status.value("target", 0) + 1, status.value("targets", 0),
+                        status.value("phase", "").c_str());
+          ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
+          ImGui::ProgressBar(status.value("progress", 0.0f), ImVec2(-90, ImGui::GetFrameHeight()), label);
+          ImGui::PopStyleColor();
+          ImGui::SameLine();
+          if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Danger, true, 0, 82)) run("calibration.stop");
+        } else {
+          const bool can = !active && missing.empty();
+          if (ui::icon_button("run", Icon::Play, "Run", can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
+            run("calibration.start", {{"plugin", pname}, {"procedure", pid}});
+          }
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ui::tooltip("%s", active ? "Another procedure is running." : !missing.empty() ? "Something it needs isn't tracked."
+                                                                                           : "Shows the targets and fits when done. Esc stops.");
+          }
+        }
+        if (result.is_object() && result.value("plugin", "") == pname && result.value("procedure", "") == pid) {
+          const bool ok = result.value("ok", false);
+          ImGui::PushTextWrapPos(0);
+          ImGui::TextColored(col::vec(ok ? col::kGood : col::kWarn), "%s%s: %s", ok ? "Done" : "Not fitted",
+                             result.contains("time") ? (" " + result.value("time", "")).c_str() : "",
+                             result.value("message", "").c_str());
+          ImGui::PopTextWrapPos();
+        }
+        ImGui::PopID();
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+      }
+    }
+    ui::end_card();
+    ImGui::Spacing();
+
+    // The models in effect.
+    ui::begin_card("models");
+    ui::card_title("Models in effect");
+    if (list["models"].empty()) {
+      ImGui::PushTextWrapPos(0);
+      ui::caption("None yet. Calibrated data (gaze in degrees, the head relative to rest) appears once a procedure has fitted its model.");
+      ImGui::PopTextWrapPos();
+    }
+    for (const auto& m : list["models"]) {
+      const std::string id = m.value("id", "");
+      ImGui::PushID(id.c_str());
+      ui::dot_text(m.value("source", "") == "fitted" ? col::kGood : col::kTextDim, "%s", output_name(id).c_str());
+      ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - ui::reset_button_width());
+      if (ui::reset_button("reset", true, "Forget this model: its calibrated data stops until it's fitted again.")) {
+        run("models.reset", {{"id", id}});
+      }
+      const std::string q = quality_text(m.value("quality", oi::Json::object()));
+      ui::caption("%s %s · %s%s%s", m.value("source", "").c_str(), m.value("time", "").c_str(), m.value("by", "").c_str(),
+                  q.empty() ? "" : " · ", q.c_str());
+      ImGui::PopID();
+    }
+    ui::end_card();
+    ImGui::Spacing();
+
+    // Where the targets are shown.
+    ui::begin_card("display");
+    ui::card_title("Targets are shown on");
+    const TargetScreen screen = target_screen();
+    if (screen.index >= 0) {
+      ui::caption("Screen %d of %d · %.0f × %.0f · %.0f mm wide%s", screen.index + 1, screen.count, screen.size.x, screen.size.y,
+                  screen.width_mm, screen.same_as_window ? " · this window's screen: it covers it while calibrating" : "");
+      ui::caption("At %.0f mm it shows targets up to ±%.1f° horizontally and ±%.1f° vertically.", screen.distance_mm,
+                  screen.half_h_deg, screen.half_v_deg);
+    }
+    {
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
+      if (ImGui::BeginTable("##display", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+        for (const char* path : {"calibration.display.monitor", "calibration.display.distance", "calibration.display.width"}) {
+          const int i = client_->settings()->index_of(path);
+          if (i >= 0) draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), humanize(std::string(path).substr(20)));
+        }
+        ImGui::EndTable();
+      }
+    }
+    ImGui::PushTextWrapPos(0);
+    ui::caption("A stimulus program can show the targets itself: they're in calibration.status and the events.");
+    ImGui::PopTextWrapPos();
+    ui::end_card();
+    ImGui::EndChild();
+
+    ImGui::SameLine(0, 16);
+    ImGui::BeginChild("##calright");
+    draw_gaze_field(list, status);
+    ImGui::EndChild();
+  }
+
+  /// Where the eyes look, in degrees, over the targets of the gaze procedure: the targets as
+  /// rings (the one shown filled), each eye's gaze with a short trail.
+  void draw_gaze_field(const oi::Json& list, const oi::Json& status) {
+    // The targets: the procedure running, or the first with several targets.
+    std::vector<std::pair<double, double>> targets;
+    for (const auto& p : list["plugins"]) {
+      for (const auto& proc : p["procedures"]) {
+        const bool running = status.value("active", false) && status.value("plugin", "") == p.value("name", "") &&
+                             status.value("procedure", "") == proc.value("id", "");
+        if (proc["targets"].size() > 1 && (targets.empty() || running)) {
+          targets.clear();
+          for (const auto& t : proc["targets"]) targets.emplace_back(t[0].get<double>(), t[1].get<double>());
+        }
+      }
+    }
+    double extent = 10;
+    for (const auto& [h, v] : targets) extent = std::max({extent, std::abs(h), std::abs(v)});
+    extent *= 1.4;
+
+    ui::begin_card("gazefield", ImGui::GetContentRegionAvail().y);
+    ui::card_title("Gaze");
+    // The last 0.4 s of each eye's gaze, from the traces (on the engine's clock).
+    const oi::Traces traces = client_->trace_since(client_->now() - 0.4, 200);
+    struct TrailPoint {
+      float gaze_h[2];
+      float gaze_v[2];
+    };
+    std::vector<TrailPoint> trail(traces.t.size(), TrailPoint{{NAN, NAN}, {NAN, NAN}});
+    for (int e = 0; e < 2; ++e) {
+      const auto* h = traces.column(e == 0 ? "left_gaze_angles_h" : "right_gaze_angles_h");
+      const auto* v = traces.column(e == 0 ? "left_gaze_angles_v" : "right_gaze_angles_v");
+      for (std::size_t i = 0; h && v && i < trail.size(); ++i) {
+        trail[i].gaze_h[e] = (*h)[i];
+        trail[i].gaze_v[e] = (*v)[i];
+      }
+    }
+    bool calibrated = false;
+    for (const auto& p : trail) calibrated = calibrated || !std::isnan(p.gaze_h[0]) || !std::isnan(p.gaze_h[1]);
+    ImGui::SameLine(0, 16);
+    ui::dot_text(col::kLeft, "left");
+    ImGui::SameLine(0, 12);
+    ui::dot_text(col::kRight, "right");
+    if (calibrated && !trail.empty()) {
+      const auto& last = trail.back();
+      ImGui::SameLine(0, 24);
+      ui::caption("left %+.1f°, %+.1f°   right %+.1f°, %+.1f°", last.gaze_h[0], last.gaze_v[0], last.gaze_h[1], last.gaze_v[1]);
+    }
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float side = std::max(100.0f, std::min(avail.x, avail.y) - 8);
+    const ImVec2 p0(ImGui::GetCursorScreenPos().x + (avail.x - side) * 0.5f, ImGui::GetCursorScreenPos().y);
+    const ImVec2 c(p0.x + side * 0.5f, p0.y + side * 0.5f);
+    const float scale = side * 0.5f / static_cast<float>(extent);
+    auto at = [&](double h, double v) { return ImVec2(c.x + static_cast<float>(h) * scale, c.y - static_cast<float>(v) * scale); };
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p0, ImVec2(p0.x + side, p0.y + side), col::kField, 6);
+    // A grid every 5°.
+    for (double g = -std::floor(extent / 5) * 5; g <= extent; g += 5) {
+      const ImU32 gc = g == 0 ? col::kTextFaint : col::kBorder;
+      dl->AddLine(at(g, -extent), at(g, extent), gc);
+      dl->AddLine(at(-extent, g), at(extent, g), gc);
+      if (g != 0 && std::fmod(std::abs(g), 10) == 0) {
+        char lab[16];
+        std::snprintf(lab, sizeof lab, "%+.0f°", g);
+        dl->AddText(ImVec2(at(g, 0).x + 3, c.y + 2), col::kTextFaint, lab);
+      }
+    }
+    // What the target screen can show, dashed: targets outside it can't be seen.
+    {
+      const TargetScreen scr = target_screen();
+      if (scr.index >= 0) {
+        const ImVec2 a = at(-std::min(scr.half_h_deg, extent), std::min(scr.half_v_deg, extent));
+        const ImVec2 b = at(std::min(scr.half_h_deg, extent), -std::min(scr.half_v_deg, extent));
+        dashed_rect(dl, a, b, col::kTextFaint);
+        dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale, ImVec2(a.x + 4, a.y + 3),
+                    col::kTextFaint, "the screen");
+      }
+    }
+    // Targets.
+    const bool active = status.value("active", false);
+    const int shown = active ? status.value("target", -1) : -1;
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+      const ImVec2 tp = at(targets[i].first, targets[i].second);
+      if (static_cast<int>(i) == shown) {
+        dl->AddCircleFilled(tp, 9, col::kAccent);
+        dl->AddCircle(tp, 15, col::kAccent, 0, 1.5f);
+      } else {
+        dl->AddCircle(tp, 8, col::kTextDim, 0, 1.5f);
+      }
+    }
+    // Gaze, with a trail.
+    for (int e = 0; e < 2; ++e) {
+      const ImU32 ec = e == 0 ? col::kLeft : col::kRight;
+      ImVec2 prev(NAN, NAN);
+      for (const auto& p : trail) {
+        if (std::isnan(p.gaze_h[e]) || std::isnan(p.gaze_v[e])) {
+          prev = ImVec2(NAN, NAN);
+          continue;
+        }
+        const ImVec2 q = at(std::clamp<double>(p.gaze_h[e], -extent, extent), std::clamp<double>(p.gaze_v[e], -extent, extent));
+        if (!std::isnan(prev.x)) dl->AddLine(prev, q, (ec & 0x00FFFFFF) | (110u << 24), 1.5f);
+        prev = q;
+      }
+      if (!std::isnan(prev.x)) dl->AddCircleFilled(prev, 6, ec);
+    }
+    if (!calibrated) {
+      const char* msg = "Not calibrated: run a gaze procedure.";
+      const ImVec2 ts = ImGui::CalcTextSize(msg);
+      dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y + side * 0.25f), col::kTextDim, msg);
+    }
+    ImGui::Dummy(ImVec2(avail.x, side));
+    ui::end_card();
+  }
+
+  /// The screen the targets go on: the one chosen, or a screen other than this window's.
+  struct TargetScreen {
+    int index = -1;
+    int count = 0;
+    ImVec2 pos, size;
+    double width_mm = 0;
+    double distance_mm = 600;
+    double half_h_deg = 0, half_v_deg = 0;  // how far a target can be from the center and still show
+    bool same_as_window = false;
+  };
+  TargetScreen target_screen() {
+    TargetScreen t;
+    const ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
+    t.count = pio.Monitors.Size;
+    if (t.count == 0) return t;
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const ImVec2 wc(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f);
+    auto contains = [&](int i) {
+      const auto& m = pio.Monitors[i];
+      return wc.x >= m.MainPos.x && wc.x < m.MainPos.x + m.MainSize.x && wc.y >= m.MainPos.y && wc.y < m.MainPos.y + m.MainSize.y;
+    };
+    const int want = static_cast<int>(number("calibration.display.monitor"));
+    if (want >= 1 && want <= t.count) {
+      t.index = want - 1;
+    } else {
+      t.index = 0;
+      for (int i = 0; i < t.count; ++i) {
+        if (!contains(i)) {
+          t.index = i;
+          break;
+        }
+        if (i == 0) t.index = 0;
+      }
+    }
+    t.same_as_window = contains(t.index);
+    t.pos = pio.Monitors[t.index].MainPos;
+    t.size = pio.Monitors[t.index].MainSize;
+    // The physical width: the setting, or what the screen reports (GLFW lists screens in the same
+    // order as Dear ImGui), or 0.25 mm per point.
+    t.width_mm = number("calibration.display.width");
+    if (t.width_mm <= 0) {
+      int n = 0;
+      GLFWmonitor** mons = glfwGetMonitors(&n);
+      int wmm = 0, hmm = 0;
+      if (mons && t.index < n) glfwGetMonitorPhysicalSize(mons[t.index], &wmm, &hmm);
+      t.width_mm = wmm > 0 ? wmm : t.size.x * 0.25;
+    }
+    // The angles the screen covers at the viewing distance, less the target's radius (25 points).
+    t.distance_mm = std::max(1.0, number("calibration.display.distance"));
+    const double mm_per_pt = t.width_mm / t.size.x;
+    constexpr double kRad = 180.0 / 3.14159265358979323846;
+    t.half_h_deg = std::atan((t.size.x * 0.5 - 25) * mm_per_pt / t.distance_mm) * kRad;
+    t.half_v_deg = std::atan((t.size.y * 0.5 - 25) * mm_per_pt / t.distance_mm) * kRad;
+    return t;
+  }
+
+  /// The targets, full screen, while a procedure runs: a bullseye that shrinks while the eye gets
+  /// there, then holds while samples are collected. Esc stops.
+  void draw_target_window() {
+    const oi::Json st = calibration_status();
+    if (!st.value("active", false)) {
+      target_shown_ = -1;
+      return;
+    }
+    const TargetScreen screen = target_screen();
+    if (screen.index < 0) return;
+    const int k = st.value("target", 0);
+    if (k != target_shown_) {
+      target_shown_ = k;
+      target_since_ = oi::now();
+    }
+    ImGui::SetNextWindowPos(screen.pos);
+    ImGui::SetNextWindowSize(screen.size);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::vec(col::rgb(0x7F7F7F)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+    if (ImGui::Begin("Calibration targets", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
+                         ImGuiWindowFlags_NoDocking)) {
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      const double distance = number("calibration.display.distance");
+      const double px_per_mm = screen.size.x / screen.width_mm;
+      constexpr double kDeg = 3.14159265358979323846 / 180.0;
+      const double h = st["at"][0].get<double>(), v = st["at"][1].get<double>();
+      const ImVec2 c(screen.pos.x + screen.size.x * 0.5f + static_cast<float>(std::tan(h * kDeg) * distance * px_per_mm),
+                     screen.pos.y + screen.size.y * 0.5f - static_cast<float>(std::tan(v * kDeg) * distance * px_per_mm));
+      const float shrink = std::clamp(static_cast<float>(oi::now() - target_since_) / 0.4f, 0.0f, 1.0f);
+      const float r = 22.0f - 12.0f * shrink;
+      const bool inside = c.x >= screen.pos.x && c.x < screen.pos.x + screen.size.x && c.y >= screen.pos.y &&
+                          c.y < screen.pos.y + screen.size.y;
+      if (inside) {
+        dl->AddCircleFilled(c, r, IM_COL32(255, 255, 255, 255), 48);
+        dl->AddCircleFilled(c, 3.0f, IM_COL32(0, 0, 0, 255), 16);
+      } else {
+        // Never a silently empty screen: say where the target would be, and how to fix it.
+        const ImVec2 mid(screen.pos.x + screen.size.x * 0.5f, screen.pos.y + screen.size.y * 0.5f);
+        char msg[160];
+        std::snprintf(msg, sizeof msg, "Target %d at (%.0f°, %.0f°) is off this screen. Esc stops; then fit the targets in Calibrate.",
+                      k + 1, h, v);
+        const ImVec2 ts = ImGui::CalcTextSize(msg);
+        dl->AddText(ImVec2(mid.x - ts.x * 0.5f, mid.y - ts.y * 0.5f), IM_COL32(30, 30, 30, 255), msg);
+      }
+      char buf[96];
+      std::snprintf(buf, sizeof buf, "%s · target %d of %d · Esc stops", st.value("name", "").c_str(), k + 1, st.value("targets", 0));
+      dl->AddText(ImVec2(screen.pos.x + 16, screen.pos.y + screen.size.y - 28), IM_COL32(90, 90, 90, 255), buf);
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) run("calibration.stop");
+  }
+
+  // ---- Tracking: Adjust and Monitor (UI-SPEC 3) ----
+
+  void draw_tracking() {
+    const char* tabs[] = {"Adjust", "Monitor", "Calibrate"};
+    int tab = view_ == View::Monitor ? 1 : view_ == View::Calibrate ? 2 : 0;
+    ImGui::PushFont(ui::fonts().body);
+    if (ui::segmented("tabs", tabs, 3, &tab, 34)) {
+      view_ = tab == 1 ? View::Monitor : tab == 2 ? View::Calibrate : last_adjust_view_;
+    }
+    ImGui::PopFont();
+    if (view_ == View::Calibrate) {
+      draw_calibrate_header();
+    } else if (view_ != View::Monitor) {
+      ImGui::SameLine(0, 24);
+      const char* views[] = {"Eyes", "Cameras"};
+      int v = view_ == View::Cameras ? 1 : 0;
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (34 - ImGui::GetFrameHeight()) * 0.5f);
+      if (ui::segmented("views", views, 2, &v)) view_ = v == 1 ? View::Cameras : View::Eyes;
+      last_adjust_view_ = view_;
+      if (stats_.recording) {
+        ImGui::SameLine(0, 24);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3);
+        ui::pill("Recording: changes are logged", col::kRecord, true);
+      }
+    } else {
+      draw_monitor_header();
+    }
+    ImGui::Spacing();
+
+    const bool playback = stats_.seekable && running();
+    const float playback_h = playback ? ImGui::GetFrameHeight() + 26 : 0;
+    const float body_h = ImGui::GetContentRegionAvail().y - (playback ? playback_h + ImGui::GetStyle().ItemSpacing.y : 0);
+    ImGui::BeginChild("##view", ImVec2(0, body_h), ImGuiChildFlags_None, view_ == View::Eyes ? 0 : ImGuiWindowFlags_NoScrollbar);
+    // The newest sample and the frames it was measured on: overlays sit on their own frame.
+    const oi::Display display = client_->display();
+    const std::vector<oi::FrameRef>& frames = display.frames;
+    if (frames.empty() || !running()) {
+      // Waiting for the first frames (a camera opening): a spinner and what's happening.
+      const std::string text = busy_ ? busy_text() : starting_text();
+      empty_state(text.c_str(), true);
+    } else if (view_ == View::Eyes) {
+      draw_eyes_view(frames, display.sample);
+    } else if (view_ == View::Cameras) {
+      draw_cameras_view(frames, display.sample);
+    } else if (view_ == View::Calibrate) {
+      draw_calibrate();
+    } else {
+      draw_monitor(frames, display.sample);
+    }
+    ImGui::EndChild();
+    if (playback) {
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+      ImGui::BeginChild("playback", ImVec2(0, playback_h), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+      draw_playback();
+      ImGui::EndChild();
+      ImGui::PopStyleColor();
+    }
+  }
+
+  static void empty_state(const char* title, bool waiting = false) {
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    if (waiting) {
+      const ImVec2 p = ImGui::GetCursorScreenPos();
+      ui::spinner(ImGui::GetWindowDrawList(), ImVec2(p.x + avail.x * 0.5f, p.y + avail.y * 0.45f - 40), 18, col::kAccent);
+    }
+    ImGui::PushFont(ui::fonts().large);
+    const ImVec2 ts = ImGui::CalcTextSize(title);
+    ImGui::SetCursorPos(ImVec2((avail.x - ts.x) * 0.5f, avail.y * 0.45f));
+    ImGui::TextColored(col::vec(col::kTextDim), "%s", title);
+    ImGui::PopFont();
+  }
+
+  // ---- Adjust · Eyes (UI-SPEC 5.1) ----
+
+  void draw_eyes_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
+    const auto mapping = eye_mapping();
+    const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
+    const oi::Eye order[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
+    const float gap = 16;
+    const float col_w = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
+    const float img_h = std::clamp(ImGui::GetContentRegionAvail().y * 0.52f, 200.0f, col_w * 0.75f);
+    ShownPreview next_preview;
+
+    for (int k = 0; k < 2; ++k) {
+      const oi::Eye eye = order[k];
+      const int e = oi::index(eye);
+      if (k > 0) ImGui::SameLine(0, gap);
+      ImGui::PushID(e);
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+      ImGui::BeginChild("##eye", ImVec2(col_w, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+      ImGui::PopStyleColor();
+      // Image of the eye's region.
+      const auto& m = mapping[static_cast<std::size_t>(e)];
+      const oi::Frame* f = m.camera >= 0 && m.camera < static_cast<int>(frames.size()) && frames[static_cast<std::size_t>(m.camera)]
+                               ? frames[static_cast<std::size_t>(m.camera)].get()
+                               : nullptr;
+      const ImVec2 box(ImGui::GetContentRegionAvail().x, img_h);
+      const ImVec2 box0 = ImGui::GetCursorScreenPos();
+      ImGui::Dummy(box);
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      const EyeOutputs er = sample ? eye_outputs(*sample, eye) : EyeOutputs{};
+      const EyeOutputs* resampled = nullptr;
+      if (er.tracked && er.resampled() && er.camera >= 0 && er.camera < static_cast<int>(frames.size()) &&
+          frames[static_cast<std::size_t>(er.camera)]) {
+        resampled = &er;
+      }
+      if (resampled) {
+        // A webcam: the level, fixed-scale eye image that follows the head (UI-SPEC 5.1).
+        if (textures_.size() < frames.size()) textures_.resize(frames.size());
+        const oi::Frame& cf = *frames[static_cast<std::size_t>(resampled->camera)];
+        textures_[static_cast<std::size_t>(resampled->camera)].update(cf);
+        draw_resampled_eye(dl, textures_[static_cast<std::size_t>(resampled->camera)], cf, *resampled, box0, box);
+        const float side = std::min(box.x, box.y);
+        const ImVec2 q0(box0.x + (box.x - side) * 0.5f, box0.y + (box.y - side) * 0.5f);
+        chip(ImVec2(q0.x + 10, q0.y + 10), eye_name(eye), eye_color(eye));
+        if (!resampled->iris.good()) chip(ImVec2(q0.x + 10, q0.y + 40), "Iris not found", col::kWarn);
+      } else if (f) {
+        if (textures_.size() < frames.size()) textures_.resize(frames.size());
+        textures_[static_cast<std::size_t>(m.camera)].update(*f);
+        const oi::Rect r = visible_region(*f, m.region);
+        const oi::Rect& roi = f->info().roi;
+        const float scale = std::min(box.x / static_cast<float>(r.width), box.y / static_cast<float>(r.height));
+        const ImVec2 sz(static_cast<float>(r.width) * scale, static_cast<float>(r.height) * scale);
+        const ImVec2 p0(box0.x + (box.x - sz.x) * 0.5f, box0.y + (box.y - sz.y) * 0.5f);
+        const ImVec2 p1(p0.x + sz.x, p0.y + sz.y);
+        const ImVec2 uv0(static_cast<float>(r.x - roi.x) / static_cast<float>(f->width()),
+                         static_cast<float>(r.y - roi.y) / static_cast<float>(f->height()));
+        const ImVec2 uv1(static_cast<float>(r.x - roi.x + r.width) / static_cast<float>(f->width()),
+                         static_cast<float>(r.y - roi.y + r.height) / static_cast<float>(f->height()));
+        dl->AddImageRounded(textures_[static_cast<std::size_t>(m.camera)].im(), p0, p1, uv0, uv1, IM_COL32_WHITE, 8);
+        // Preview of the parameter in use (from the previous frame's controls).
+        if (preview_.eye == e) draw_preview(dl, *f, r, p0, scale, eye, sample);
+        if (er.tracked) draw_overlay(p0, scale, r, er);
+        if (er.tracked && !er.pupil.good()) chip(ImVec2(p0.x + 10, p0.y + 40), "Pupil not found", col::kWarn);
+        chip(ImVec2(p0.x + 10, p0.y + 10), eye_name(eye), eye_color(eye));
+      } else {
+        const char* t = "No camera shows this eye. See Cameras.";
+        const ImVec2 ts = ImGui::CalcTextSize(t);
+        dl->AddText(ImVec2(box0.x + (box.x - ts.x) * 0.5f, box0.y + box.y * 0.5f), col::kTextFaint, t);
+      }
+      ImGui::Spacing();
+
+      // Subject parameters for this eye (UI-SPEC 5.3).
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
+      if (ImGui::BeginTable("##subject", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.38f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.62f);
+        for (const auto& path : adjust_parameters()) {
+          if (!in_use(path)) continue;
+          // Per-eye settings: this eye's value. Others (added by a profile): shared by both eyes.
+          int idx = client_->settings()->index_of(path + eye_suffix(eye));
+          const bool shared = idx < 0;
+          if (shared) continue;  // shown once, below both eyes
+          if (idx < 0 || idx >= snap->size()) continue;
+          const auto& d = descs[static_cast<std::size_t>(idx)];
+          std::string label = path.substr(path.rfind('.') + 1);
+          if (path.rfind("pipeline.glints.", 0) == 0) label = "glint " + label;
+          if (path.rfind("pipeline.pupil.", 0) == 0) label = "pupil " + label;
+          if (path.rfind("pipeline.iris.", 0) == 0 && label == "diameter") label = "iris " + label;
+          label = humanize(label) + (shared ? " (both eyes)" : "");
+          if (draw_setting_row(d, snap->value(idx), label) && !d.preview.empty()) {
+            next_preview = {e, d.path};
+          }
+        }
+        ImGui::EndTable();
+      }
+      ImGui::Spacing();
+      const oi::Eye other = eye == oi::Eye::Left ? oi::Eye::Right : oi::Eye::Left;
+      const std::string copy = std::string("Copy to ") + (other == oi::Eye::Left ? "left eye" : "right eye");
+      if (ui::icon_button("copy", Icon::None, copy.c_str(), Tone::Ghost)) copy_subject_parameters(eye, other);
+      if (ImGui::IsItemHovered()) ui::tooltip("Give the other eye the same subject parameters as this one.");
+      ImGui::EndChild();
+      ImGui::PopID();
+    }
+    // Subject parameters that aren't per eye (a webcam's face settings): once, below both eyes.
+    {
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
+      std::vector<int> shared;
+      for (const auto& path : adjust_parameters()) {
+        if (!in_use(path) || client_->settings()->index_of(path + ".left") >= 0) continue;
+        const int idx = client_->settings()->index_of(path);
+        if (idx >= 0 && idx < snap->size()) shared.push_back(idx);
+      }
+      if (!shared.empty()) {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+        ImGui::BeginChild("##shared", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+        ImGui::PopStyleColor();
+        if (ImGui::BeginTable("##sharedrows", 2, ImGuiTableFlags_SizingStretchProp)) {
+          ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.19f);
+          ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.81f);
+          for (int idx : shared) {
+            const auto& d = descs[static_cast<std::size_t>(idx)];
+            draw_setting_row(d, snap->value(idx), humanize(d.path.substr(d.path.rfind('.') + 1)));
+          }
+          ImGui::EndTable();
+        }
+        ImGui::EndChild();
+      }
+    }
+    preview_ = next_preview;
+    if (!forced_preview_.empty() && preview_.eye < 0) preview_ = forced_preview(oi::Eye::Right);
+
+  }
+
+  /// Advanced settings (UI-SPEC 5.5): a window of its own, so the eyes stay in view.
+  /// Settings (UI-SPEC 4, 5.5): one window, three tabs. Profile: load, save, rename, delete.
+  /// OpenIris: which plugins are in use (source, pipeline, analysis) and OpenIris's own settings.
+  /// Plugins: each plugin's settings. It can be moved out of the main window.
+  void draw_settings_window() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    // Wide enough for every tab's name and a few columns of the Tracking diagram.
+    const float settings_w = std::min(1320.0f, vp->WorkSize.x - 40);
+    ImGui::SetNextWindowSize(ImVec2(settings_w, vp->WorkSize.y * 0.86f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - settings_w - 20, vp->WorkPos.y + 70), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(620, 300), ImVec2(FLT_MAX, FLT_MAX));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    if (ImGui::Begin("Settings", &show_settings_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+      if (ImGui::BeginTabBar("##settings", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
+        for (std::size_t k = 0; k < std::size(kShownTabs); ++k) {
+          const int i = static_cast<int>(kShownTabs[k]);
+          // The sources are part of the pipeline: asking for them opens it.
+          const int asked = settings_tab_request_ == static_cast<int>(Tab::Acquiring)   ? static_cast<int>(Tab::Processing)
+                            : settings_tab_request_ == static_cast<int>(Tab::Recording) ? static_cast<int>(Tab::System)
+                                                                                       : settings_tab_request_;
+          const ImGuiTabItemFlags f = asked == i ? ImGuiTabItemFlags_SetSelected : 0;
+          if (!ImGui::BeginTabItem(kShownTabNames[k], nullptr, f)) continue;
+          settings_last_tab_ = i;
+          ImGui::BeginChild("##tab");
+          draw_settings_tab(kShownTabs[k]);
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+        settings_tab_request_ = -1;
+        ImGui::EndTabBar();
+      }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+  }
+
+  void open_settings(int tab) {
+    show_settings_ = true;
+    settings_tab_request_ = tab;
+    if (tab == static_cast<int>(Tab::Acquiring)) selected_step_ = "camera";  // the source's box
+  }
+
+  void draw_settings_tab(Tab tab) {
+    const bool can_change = idle() && !busy_;
+    switch (tab) {
+      case Tab::Main:
+        draw_profile_tab();
+        return;
+      case Tab::Acquiring:
+      case Tab::Processing:
+        draw_tracking_steps(can_change);
+        return;
+      case Tab::Recording:
+      case Tab::System:
+        // Recording's settings first: what it saves and where; then the engine, remote control…
+        draw_settings_list(Tab::System, Tab::Recording);
+        return;
+    }
+  }
+
+  /// The plugin catalog of the engine's build (plugins.describe), read once.
+  const oi::Json& catalog() {
+    if (plugin_catalog_.is_null()) plugin_catalog_ = client_->query("plugins.describe")->at("plugins");
+    return plugin_catalog_;
+  }
+  /// The kinds of plugins, in the order frames go through them, with what each means.
+  const oi::Json& kinds() {
+    if (plugin_kinds_.is_null()) plugin_kinds_ = client_->query("plugins.describe")->at("kinds");
+    return plugin_kinds_;
+  }
+  /// The engine's output definitions (outputs.describe), read once.
+  const oi::Json& output_definitions() {
+    if (output_definitions_.is_null()) {
+      output_definitions_ = client_->query("outputs.describe")->at("definitions");
+      if (!output_definitions_.is_array()) output_definitions_ = oi::Json::array();
+    }
+    return output_definitions_;
+  }
+  const oi::Json* kind_entry(const std::string& kind) {
+    for (const auto& k : kinds()) {
+      if (k.value("kind", "") == kind) return &k;
+    }
+    return nullptr;
+  }
+  const oi::Json* catalog_entry(const std::string& id) {
+    for (const auto& p : catalog()) {
+      if (p.value("id", "") == id) return &p;
+    }
+    return nullptr;
+  }
+
+  /// A pipeline step, as people think of it (UI-SPEC 4): what it does, not its slot's name.
+  struct Step {
+    const char* slot;
+    const char* title;
+    const char* description;
+  };
+  static constexpr Step kSteps[] = {
+      {"pupil_approx", "Find the pupil roughly", "A quick, coarse search that tells the next steps where to look."},
+      {"eyelids", "Find the eyelids", "Where the lids are, so the next steps ignore what they cover."},
+      {"glints", "Find the glints", "Corneal reflections of the lights: bright spots near the pupil."},
+      {"pupil", "Measure the pupil", "The pupil's center and shape, with sub-pixel accuracy."},
+      {"iris", "Measure the iris", "The iris's center and edge (with a webcam, also the eyelids and blinks)."},
+      {"torsion", "Measure torsion", "How far the eye is rotated around its line of sight."},
+      {"extras", "Extra measures", "Anything else measured on the eye image."},
+  };
+
+  // ---- The pipeline as a data flow (UI-SPEC 4) ----
+  // Plugins declare what they read and produce by ID (PLUGINS-SPEC 2), so the connections follow
+  // from which plugins are in use: nobody draws them by hand.
+
+  /// What the core hands to plugins itself: no plugin has to produce it.
+  /// What the core itself produces, outside any box: the targets it shows while a calibration
+  /// procedure runs (Calibrate tab). Everything else comes from the source's or a plugin's contract.
+  static bool core_produced(const std::string& id) { return id == "targets"; }
+
+  /// The outputs a recording can keep or leave out (PLUGINS-SPEC 3.8): every measure (columns, and
+  /// geometry in the shapes file), and the views' corners. Events and models are always kept.
+  bool recordable(const std::string& id) {
+    if (id == "views") return true;
+    const oi::Json* d = output_definition(id);
+    return d && d->value("kind", "") == "measure";
+  }
+  /// Whether recordings keep an output: the record list (PLUGINS-SPEC 3.8); events and models are
+  /// always kept.
+  bool recorded(const std::string& id) {
+    if (id.rfind("event/", 0) == 0 || is_model(id)) return true;
+    return recordable(id) && oi::record_list_has(record_outputs(), id);
+  }
+  /// Records an output or stops recording it (from the next recording). A list that was
+  /// everything ("*") becomes the explicit list of what the plugins in use produce, less this one.
+  void set_recorded(const std::string& id, bool on) {
+    std::vector<std::string> list;
+    std::set<std::string> all;
+    for (const auto& o : produced_outputs()) {
+      if (recordable(o)) all.insert(o);
+    }
+    for (const auto& o : all) {
+      const bool keep = o == id ? on : oi::record_list_has(record_outputs(), o);
+      if (keep) list.push_back(o);
+    }
+    if (list.size() == all.size()) list = {"*"};
+    run("recording.outputs", {{"outputs", list}});
+  }
+
+  /// Sinks (PLUGINS-SPEC 3.8, consumers): where outputs go. Drawn as boxes at the end of the
+  /// diagram, without lines (too many); each output has a dot of the color of each sink that takes it.
+  struct Sink {
+    const char* id;
+    const char* name;
+    ImU32 color;
+    const char* help;
+  };
+  static const std::vector<Sink>& sinks() {
+    static const std::vector<Sink> s = {
+        {"recording", "Samples file", col::kRecord,
+         "A recording's samples: one row per frame, a column per measure kept (and the pupil outlines in the "
+         "shapes file)."},
+        {"events", "Events file", col::rgb(0xFF6FB5),
+         "A recording's events, in their own file with their time: saccades, blinks, calibration steps, commands, "
+         "settings changes, and what stimulus programs send. Always kept."},
+        {"video", "Camera videos", col::rgb(0x2EC4B6),
+         "Each camera's frames, compressed losslessly, while recording: what lets a session be tracked again."},
+        {"monitor", "Monitor", col::kGood, "What the Monitor tab's panels plot."},
+        {"remote", "Remote clients", col::rgb(0xB17DFF),
+         "Programs connected through JSON-RPC or shared memory: every measure and event, as samples and events."},
+    };
+    return s;
+  }
+  /// Whether a sink takes an output. `from_source`: the source's output (camera videos record the
+  /// cameras' frames, not eye images a step cuts out of them).
+  bool sink_takes(const std::string& sink, const std::string& id, bool from_source = false) {
+    if (sink == "recording") return recorded(id) && id.rfind("event/", 0) != 0;
+    if (sink == "events") return id.rfind("event/", 0) == 0;
+    if (sink == "video") {
+      const oi::Value v = value_of("recording.raw_video");
+      const auto* on = std::get_if<bool>(&v);
+      return on && *on && from_source && (id.rfind("frame/", 0) == 0 || id == "image");
+    }
+    if (sink == "remote") return (id.rfind("oi/", 0) == 0 && !is_model(id)) || id.rfind("event/", 0) == 0 || id == "views";
+    if (sink == "monitor") {
+      const auto panels = monitor_panels();
+      for (const auto& p : panels) {
+        const auto k = panel_info(p);
+        if (k && id == k->output) return true;
+      }
+      // Saccades and blinks are shaded on every panel.
+      return !panels.empty() && (id.rfind("event/saccade", 0) == 0 || id.rfind("event/blink", 0) == 0);
+    }
+    return false;
+  }
+
+  /// A model (PLUGINS-SPEC 8.2): slow, fitted now and then, read as last fitted.
+  static bool is_model(const std::string& id) { return id.rfind("oi/model/", 0) == 0; }
+
+  /// A name people read for an output ID.
+  std::string output_name(const std::string& id) {
+    if (const oi::Json* d = output_definition(id)) return d->value("name", id);
+    if (id.rfind("frame/", 0) == 0) return "Whole frame (" + id.substr(6) + ")";  // a view a plugin added
+    if (is_model(id)) return humanize(id.substr(9)) + " model";
+    if (id.rfind("event/", 0) == 0) return humanize(id.substr(6));
+    return humanize(id);
+  }
+
+  struct FlowPort {
+    std::string id;
+    bool required = true;
+  };
+  enum class FlowKind { Camera, FrameSet, Eye, Calibrated, Analysis };
+  struct FlowNode {
+    std::string id;  // plugin ID; "camera" for the cameras
+    std::string name;
+    FlowKind kind = FlowKind::Eye;
+    std::string slot;  // eye steps
+    int order = 0;     // when it runs: cameras, frame-set stages, eye slots, calibrated data, analysis
+    int lane = 0;      // 0: every frame; 1: during calibration (a procedure)
+    bool placeholder = false;  // --mock-calibration: not a real plugin
+    std::vector<FlowPort> inputs, outputs;
+    std::map<std::string, std::string> model_state;  // model input → "fitted 10:42", "default", "none yet"
+    int column = 0;
+    ImVec2 pos, size;
+  };
+
+  FlowNode flow_node(const std::string& id, FlowKind kind, int order, const std::string& slot = "") {
+    FlowNode n;
+    n.id = id;
+    n.kind = kind;
+    n.order = order;
+    n.slot = slot;
+    const oi::Json* e = catalog_entry(id);
+    n.name = e ? e->value("name", id) : id;
+    if (e) {
+      for (const auto& i : e->value("inputs", oi::Json::array())) n.inputs.push_back({i.value("id", ""), i.value("required", true)});
+      for (const auto& o : e->value("outputs", oi::Json::array())) n.outputs.push_back({o.value("id", ""), true});
+    }
+    return n;
+  }
+
+  static int slot_order(const std::string& slot) {
+    for (int i = 0; i < static_cast<int>(std::size(kSteps)); ++i) {
+      if (slot == kSteps[i].slot) return 2 + i;
+    }
+    return 2 + static_cast<int>(std::size(kSteps));
+  }
+
+  /// The calibration plugins in use: the every-frame part on top (calibrated data), each procedure
+  /// in the bottom lane. Model inputs show their state from the model store.
+  void add_calibration_nodes(std::vector<FlowNode>& nodes) {
+    int procedures = 0;
+    std::map<std::string, std::string> state;
+    for (const auto& m : calibration_list()["models"]) {
+      const std::string src = m.value("source", "");
+      state[m.value("id", "")] = src == "fitted" ? "fitted " + m.value("time", "") : src;
+    }
+    for (const auto& c : calibration_config()) {
+      if (!c.is_string()) continue;
+      const std::string name = c.get<std::string>();
+      FlowNode top = flow_node(name, FlowKind::Calibrated, 60);
+      for (const auto& in : top.inputs) {
+        if (is_model(in.id)) top.model_state[in.id] = state.count(in.id) ? state[in.id] : "none yet";
+      }
+      nodes.push_back(top);
+      const oi::Json* e = catalog_entry(name);
+      if (!e || !e->contains("procedures")) continue;
+      for (const auto& pc : (*e)["procedures"]) {
+        ++procedures;
+        FlowNode b;
+        b.id = name + "#" + pc.value("id", "");
+        b.name = pc.value("name", b.id);
+        b.kind = FlowKind::Calibrated;
+        b.lane = 1;
+        for (const auto& i : pc["inputs"]) b.inputs.push_back({i.value("id", ""), i.value("required", true)});
+        for (const auto& o : pc["outputs"]) b.outputs.push_back({o.value("id", ""), true});
+        nodes.push_back(std::move(b));
+      }
+    }
+    // Where the targets are shown: the procedures' targets come from it. Part of calibration, not
+    // of the source (PLUGINS-SPEC 8.5: what the subject looks at).
+    if (procedures > 0) {
+      FlowNode d;
+      d.id = "display";
+      d.name = "Target display";
+      d.kind = FlowKind::Calibrated;
+      d.lane = 1;
+      d.outputs.push_back({"targets", true});
+      nodes.push_back(std::move(d));
+    }
+  }
+
+  /// Placeholder calibration plugins (--mock-calibration, UI-SPEC 4), to see how calibration
+  /// reads in the diagram before the calibration core exists. Not real plugins.
+  void add_placeholders(std::vector<FlowNode>& nodes) {
+    auto node = [&](const char* id, const char* name, FlowKind kind, int order, int lane,
+                    std::vector<FlowPort> in, std::vector<FlowPort> out) {
+      FlowNode n;
+      n.id = id;
+      n.name = name;
+      n.kind = kind;
+      n.order = order;
+      n.lane = lane;
+      n.placeholder = true;
+      n.inputs = std::move(in);
+      n.outputs = std::move(out);
+      nodes.push_back(std::move(n));
+      return static_cast<int>(nodes.size()) - 1;
+    };
+    // The 3D eye model, fitted from pupil outlines while the eye looks around.
+    node("eyemodel.fit", "Eye model fit", FlowKind::Calibrated, 0, 1,
+         {{"oi/pupil/contour", true}, {"oi/glints/points", false}}, {{"oi/model/eye", true}});
+    // Torsion: every frame against a reference image it captures itself, unwrapped with the eye model.
+    // The real torsion.iris (a wrapper, PLUGINS-SPEC 8.5) takes this placeholder's place when it's in
+    // the pipeline.
+    bool real_torsion = false;
+    for (const auto& n : nodes) real_torsion = real_torsion || n.id == "torsion.iris";
+    if (!real_torsion) {
+      node("torsion.iris.mock", "Torsion (iris pattern)", FlowKind::Eye, slot_order("torsion"), 0,
+           {{"image", true}, {"oi/model/eye", true}, {"oi/model/torsion_reference", true}}, {{"oi/torsion/angle", true}});
+    }
+    node("torsion.iris.reference", "Set torsion reference", FlowKind::Eye, 0, 1,
+                               {{"image", true}, {"oi/model/eye", true}}, {{"oi/model/torsion_reference", true}});
+    // A step working on calibrated data, as most analysis will.
+    node("fixations.gaze", "Fixations (gaze)", FlowKind::Analysis, 101, 0, {{"oi/gaze/angles", true}},
+         {{"event/fixation_start", true}, {"event/fixation_end", true}});
+    for (auto& n : nodes) {
+      if (n.id == "torsion.iris.reference") n.model_state = {{"oi/model/eye", "fitted 10:42"}};
+      if (n.id == "torsion.iris.mock" || n.id == "torsion.iris") {
+        n.model_state = {{"oi/model/eye", "fitted 10:42"}, {"oi/model/torsion_reference", "none yet"}};
+      }
+    }
+  }
+
+  /// Whether `from` feeds `to` through `id`. Backward lines (a model, or anything from a step that
+  /// runs later, such as an analysis prediction) carry the last value.
+  static bool feeds(const FlowNode& from, const FlowNode& to, const std::string& id) {
+    if (&from == &to) return false;
+    bool out = false, in = false;
+    for (const auto& o : from.outputs) out = out || o.id == id;
+    for (const auto& i : to.inputs) in = in || i.id == id;
+    if (!out || !in) return false;
+    return true;
+  }
+  /// A line that carries the last value rather than this frame's: models, and outputs of steps
+  /// that run after the one reading them.
+  static bool backward(const FlowNode& from, const FlowNode& to, const std::string& id) {
+    if (is_model(id)) return true;
+    return from.lane == 0 && to.lane == 0 && from.order >= to.order && from.kind != FlowKind::Camera;
+  }
+
+  /// The plugins in use, in the order they run, with the cameras first, placed in columns.
+  std::vector<FlowNode> flow_nodes() {
+    std::vector<FlowNode> nodes;
+    FlowNode cam;
+    cam.id = "camera";
+    cam.name = humanize(source_title(stats_.source));  // the source: synthetic eyes, webcam…
+    cam.kind = FlowKind::Camera;
+    nodes.push_back(cam);
+    const oi::Json cfg = pipeline_config();
+    if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
+      for (const auto& st : cfg["frameset"]) {
+        if (st.is_string()) nodes.push_back(flow_node(st.get<std::string>(), FlowKind::FrameSet, 1));
+      }
+    }
+    for (const auto& step : kSteps) {
+      if (cfg.contains(step.slot) && cfg[step.slot].is_string()) {
+        nodes.push_back(flow_node(cfg[step.slot].get<std::string>(), FlowKind::Eye, slot_order(step.slot), step.slot));
+      }
+    }
+    add_calibration_nodes(nodes);
+    for (const auto& a : analysis_config()) {
+      if (a.is_string()) nodes.push_back(flow_node(a.get<std::string>(), FlowKind::Analysis, 100));
+    }
+    if (mock_calibration_) add_placeholders(nodes);
+    // The source's outputs: its contract, from its cameras and what each sees.
+    const oi::Json source = source_contract();
+    for (const auto& o : source["outputs"]) nodes[0].outputs.push_back({o.value("id", ""), true});
+
+    // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
+    // later) don't count; a model from a procedure does, so the procedure sits before the plugin
+    // that uses its model and every line from the bottom lane goes up and to the right.
+    const std::size_t count = nodes.size();
+    for (int pass = 0; pass < 32; ++pass) {
+      bool changed = false;
+      for (std::size_t k = 1; k < count; ++k) {
+        int c = std::max(1, nodes[k].column);
+        for (std::size_t j = 0; j < count; ++j) {
+          for (const auto& in : nodes[k].inputs) {
+            if (!feeds(nodes[j], nodes[k], in.id)) continue;
+            if (backward(nodes[j], nodes[k], in.id) && !(is_model(in.id) && nodes[j].lane == 1)) continue;
+            c = std::max(c, nodes[j].column + 1);
+          }
+        }
+        if (c != nodes[k].column) {
+          nodes[k].column = c;
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+    return nodes;
+  }
+
+  /// Whether something produces `id` for a box that runs at `order` in `lane`: a step before it,
+  /// any step for a procedure (it collects what's tracked), any plugin for a model.
+  static bool produced_before(const std::vector<FlowNode>& nodes, const std::string& id, int order, int lane = 0) {
+    if (core_produced(id)) return true;
+    for (const auto& n : nodes) {
+      if (!(n.kind == FlowKind::Camera || n.order < order || lane == 1 || is_model(id))) continue;
+      for (const auto& o : n.outputs) {
+        if (o.id == id) return true;
+      }
+    }
+    return false;
+  }
+
+  /// The required inputs nothing before it produces.
+  static std::vector<std::string> missing_inputs(const std::vector<FlowNode>& nodes, const std::vector<FlowPort>& inputs,
+                                                 int order, int lane = 0) {
+    std::vector<std::string> missing;
+    for (const auto& i : inputs) {
+      if (i.required && !produced_before(nodes, i.id, order, lane)) missing.push_back(i.id);
+    }
+    return missing;
+  }
+
+  static void dashed_line(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float thickness) {
+    const float len = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+    const int dashes = std::max(1, static_cast<int>(len / 8));
+    for (int i = 0; i < dashes; i += 2) {
+      const float t0 = static_cast<float>(i) / dashes, t1 = std::min(1.0f, static_cast<float>(i + 1) / dashes);
+      dl->AddLine(ImVec2(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0),
+                  ImVec2(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1), col, thickness);
+    }
+  }
+  static void dashed_bezier(ImDrawList* dl, ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, ImU32 col, float thickness) {
+    constexpr int kSteps = 40;
+    auto at = [&](float t) {
+      const float u = 1 - t;
+      return ImVec2(u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+                    u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y);
+    };
+    for (int i = 0; i < kSteps; i += 2) {
+      dl->AddLine(at(static_cast<float>(i) / kSteps), at(static_cast<float>(i + 1) / kSteps), col, thickness);
+    }
+  }
+  static void dashed_rect(ImDrawList* dl, ImVec2 p0, ImVec2 p1, ImU32 col) {
+    dashed_line(dl, p0, ImVec2(p1.x, p0.y), col, 1.2f);
+    dashed_line(dl, ImVec2(p1.x, p0.y), p1, col, 1.2f);
+    dashed_line(dl, p1, ImVec2(p0.x, p1.y), col, 1.2f);
+    dashed_line(dl, ImVec2(p0.x, p1.y), p0, col, 1.2f);
+  }
+
+  /// The diagram: each plugin a box, a line from each output to whatever reads it. Two lanes:
+  /// every frame on top, procedures (during calibration) below, under the plugin they belong to.
+  /// Lines that carry the last value (models, predictions) are dashed. Recorded outputs have a
+  /// red dot; inputs nothing produces are amber. Clicking a box goes to its card.
+  void draw_flow_diagram(std::vector<FlowNode>& nodes) {
+    ImFont* small = ui::fonts().small;
+    ImFont* body = ui::fonts().body;
+    // Fonts are rasterized larger on Retina screens; this is their size on screen.
+    const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
+    const float body_px = body->FontSize * ImGui::GetIO().FontGlobalScale;
+    const float row = small_px + 5;
+    const float gap_x = 26, gap_y = 12, pad = 8;
+    int columns = 1;
+    bool procedures = false;
+    for (const auto& n : nodes) {
+      columns = std::max(columns, n.column + 1);
+      procedures = procedures || n.lane == 1;
+    }
+    const float avail = ImGui::GetContentRegionAvail().x;
+    // One more column at the end for the sinks.
+    const int sink_col = columns;
+    const int all_cols = columns + 1;
+    const float width = std::clamp((avail - gap_x * (all_cols - 1) - 2) / all_cols, 120.0f, 210.0f);
+    const float lane_label = procedures ? small_px + 8 : 0;
+    auto title_h = [&](const FlowNode& n) {
+      return body->CalcTextSizeA(body_px, FLT_MAX, width - 2 * pad, n.name.c_str()).y;
+    };
+
+    // Sizes and places: the top lane, then the procedures under it.
+    float lane_h[2] = {0, 0};
+    for (int lane = 0; lane < 2; ++lane) {
+      std::vector<float> column_y(static_cast<std::size_t>(columns), 0.0f);
+      for (auto& n : nodes) {
+        if (n.lane != lane) continue;
+        const float rows = static_cast<float>(n.inputs.size() + n.outputs.size());
+        n.size = ImVec2(width, pad + title_h(n) + 4 + rows * row + pad);
+        float& y = column_y[static_cast<std::size_t>(n.column)];
+        n.pos = ImVec2(n.column * (width + gap_x), y);
+        y += n.size.y + gap_y;
+        lane_h[lane] = std::max(lane_h[lane], y);
+      }
+    }
+    // The sinks: what each takes, among the outputs drawn.
+    struct SinkBox {
+      const Sink* sink;
+      std::vector<std::string> takes;
+      ImVec2 pos, size;
+    };
+    std::vector<SinkBox> sink_boxes;
+    {
+      float y = 0;
+      for (const auto& sk : sinks()) {
+        SinkBox b{&sk, {}, {}, {}};
+        for (const auto& n : nodes) {
+          for (const auto& o : n.outputs) {
+            if (sink_takes(sk.id, o.id, n.kind == FlowKind::Camera) && std::find(b.takes.begin(), b.takes.end(), o.id) == b.takes.end()) {
+              b.takes.push_back(o.id);
+            }
+          }
+        }
+        b.pos = ImVec2(sink_col * (width + gap_x), y);
+        // Compact: the dots on the outputs say what goes where; the list is in its card.
+        const bool two = std::string(sk.id) == "recording" || std::string(sk.id) == "events";
+        b.size = ImVec2(width, pad + body_px + 4 + (two ? 2 : 1) * row + pad);
+        y += b.size.y + gap_y;
+        lane_h[0] = std::max(lane_h[0], y);
+        sink_boxes.push_back(std::move(b));
+      }
+    }
+    const float bottom_y = lane_label + lane_h[0] + 26 + lane_label;
+    for (auto& n : nodes) n.pos.y += n.lane == 0 ? lane_label : bottom_y;
+    for (auto& b : sink_boxes) b.pos.y += lane_label;
+    const float height = procedures ? bottom_y + lane_h[1] : lane_h[0];
+    const float total_w = all_cols * width + (all_cols - 1) * gap_x;
+
+    ImGui::BeginChild("##flow", ImVec2(0, height + ImGui::GetStyle().ScrollbarSize), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_HorizontalScrollbar);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    auto input_at = [&](const FlowNode& n, std::size_t i) {
+      return ImVec2(origin.x + n.pos.x, origin.y + n.pos.y + pad + title_h(n) + 4 + (i + 0.5f) * row);
+    };
+    auto output_at = [&](const FlowNode& n, std::size_t i) {
+      return ImVec2(origin.x + n.pos.x + n.size.x,
+                    origin.y + n.pos.y + pad + title_h(n) + 4 + (n.inputs.size() + i + 0.5f) * row);
+    };
+
+    // Lane labels.
+    if (procedures) {
+      dl->AddText(small, small_px, origin, col::kTextFaint, "EVERY FRAME");
+      const float y = origin.y + bottom_y - lane_label - 13;
+      dashed_line(dl, ImVec2(origin.x, y), ImVec2(origin.x + total_w, y), col::kBorder, 1.0f);
+      dl->AddText(small, small_px, ImVec2(origin.x, origin.y + bottom_y - lane_label), col::kTextFaint,
+                  "DURING CALIBRATION  (started and stopped in the Calibrate tab)");
+    }
+
+    // Which box the mouse is over, to light up its lines.
+    int hovered = -1;
+    for (std::size_t k = 0; k < nodes.size(); ++k) {
+      ImGui::SetCursorScreenPos(ImVec2(origin.x + nodes[k].pos.x, origin.y + nodes[k].pos.y));
+      ImGui::PushID(static_cast<int>(k));
+      if (ImGui::InvisibleButton("##node", nodes[k].size) && !nodes[k].placeholder) {
+        // Select it: its card shows in the column at the side (a procedure: its plugin's card).
+        const std::string id = nodes[k].id.substr(0, nodes[k].id.find('#'));
+        selected_step_ = selected_step_ == id ? std::string() : id;
+      }
+      if (ImGui::IsItemHovered()) {
+        hovered = static_cast<int>(k);
+        const FlowNode& n = nodes[k];
+        if (n.placeholder) {
+          ui::tooltip("%s\nA placeholder (--mock-calibration): no such plugin yet.%s", n.id.c_str(),
+                      n.lane == 1 ? "\nRuns only during a calibration, from the Calibrate tab." : "");
+        } else if (n.id == "display") {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          ui::tooltip("Where calibration targets are shown, and the screen's size and distance.\nClick: its settings, at the side.");
+        } else if (n.lane == 1) {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          ui::tooltip("%s\nRuns during a calibration: start it in the Calibrate tab, while tracking.\nClick: its plugin's settings, at the side.",
+                      n.id.c_str());
+        } else {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          ui::tooltip("%s\nClick: its settings, at the side.", n.kind == FlowKind::Camera ? "camera" : n.id.c_str());
+        }
+      }
+      ImGui::PopID();
+    }
+
+    // Lines, under the boxes.
+    for (std::size_t k = 1; k < nodes.size(); ++k) {
+      const FlowNode& to = nodes[k];
+      for (std::size_t i = 0; i < to.inputs.size(); ++i) {
+        for (std::size_t j = 0; j < nodes.size(); ++j) {
+          const FlowNode& from = nodes[j];
+          const std::string& id = to.inputs[i].id;
+          if (!feeds(from, to, id)) continue;
+          if (to.lane == 0 && from.lane == 0 && !backward(from, to, id) && from.order >= to.order &&
+              from.kind != FlowKind::Camera) {
+            continue;
+          }
+          const bool lit = hovered == static_cast<int>(k) || hovered == static_cast<int>(j);
+          const ImU32 c = lit ? col::kAccent : col::rgb(0x8B94A3, 110);
+          const float th = lit ? 2.0f : 1.3f;
+          const bool back = backward(from, to, id);
+          std::size_t o = 0;
+          while (o < from.outputs.size() && from.outputs[o].id != id) ++o;
+          const ImVec2 a = output_at(from, o), b = input_at(to, i);
+          if (b.x > a.x + 4) {
+            const float dx = std::max(20.0f, (b.x - a.x) * 0.5f);
+            if (back) dashed_bezier(dl, a, ImVec2(a.x + dx, a.y), ImVec2(b.x - dx, b.y), b, c, th);
+            else dl->AddBezierCubic(a, ImVec2(a.x + dx, a.y), ImVec2(b.x - dx, b.y), b, c, th);
+          } else {
+            // Going back to the left: out to the right, under the lane, and in from the left.
+            const float under = origin.y + lane_label + lane_h[0] + 6;
+            const ImVec2 a1(a.x + 14, a.y), b1(b.x - 14, b.y);
+            dashed_bezier(dl, a, ImVec2(a.x + 30, a.y), ImVec2(a1.x + 10, under), ImVec2(a1.x - 20, under), c, th);
+            dashed_line(dl, ImVec2(a1.x - 20, under), ImVec2(b1.x + 20, under), c, th);
+            dashed_bezier(dl, ImVec2(b1.x + 20, under), ImVec2(b1.x - 10, under), ImVec2(b.x - 30, b.y), b, c, th);
+          }
+        }
+      }
+    }
+
+    // Boxes.
+    for (std::size_t k = 0; k < nodes.size(); ++k) {
+      const FlowNode& n = nodes[k];
+      const ImVec2 p0(origin.x + n.pos.x, origin.y + n.pos.y), p1(p0.x + n.size.x, p0.y + n.size.y);
+      const auto missing = missing_inputs(nodes, n.inputs, n.order, n.lane);
+      const bool hot = hovered == static_cast<int>(k);
+      const bool selected = !selected_step_.empty() && n.id.substr(0, n.id.find('#')) == selected_step_;
+      dl->AddRectFilled(p0, p1, selected ? col::kFieldActive : n.lane == 1 ? col::kCard : col::kField, 6);
+      const ImU32 border = hot || selected ? col::kAccent : !missing.empty() ? col::kWarn : n.lane == 1 ? col::kTextFaint : col::kBorder;
+      if (n.lane == 1) dashed_rect(dl, p0, p1, border);
+      else dl->AddRect(p0, p1, border, 6, 0, selected ? 2.5f : hot || !missing.empty() ? 1.5f : 1.0f);
+      dl->AddText(body, body_px, ImVec2(p0.x + pad, p0.y + pad), n.placeholder ? col::kTextDim : col::kText,
+                  n.name.c_str(), nullptr, width - 2 * pad);
+      dl->PushClipRect(p0, p1, true);
+      for (std::size_t i = 0; i < n.inputs.size(); ++i) {
+        const ImVec2 at = input_at(n, i);
+        const std::string& id = n.inputs[i].id;
+        const bool lacking = !produced_before(nodes, id, n.order, n.lane) && id != "targets";
+        std::string label = output_name(id);
+        ImU32 c = lacking && n.inputs[i].required ? col::kWarn : lacking ? col::kTextFaint : col::kTextDim;
+        if (lacking) {
+          label += n.inputs[i].required ? " (missing)" : " (optional)";
+        } else if (auto s = n.model_state.find(id); s != n.model_state.end()) {
+          label += " · " + s->second;
+          if (s->second.rfind("none", 0) == 0) c = col::kWarn;
+        }
+        dl->AddText(small, small_px, ImVec2(at.x + 9, at.y - small_px * 0.5f), c, label.c_str());
+      }
+      for (std::size_t o = 0; o < n.outputs.size(); ++o) {
+        const ImVec2 at = output_at(n, o);
+        const std::string& id = n.outputs[o].id;
+        bool used = false;
+        for (std::size_t j = 0; j < nodes.size() && !used; ++j) {
+          if (j != k) used = feeds(n, nodes[j], id);
+        }
+        const std::string label = output_name(id);
+        const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, label.c_str()).x;
+        // A dot for each sink that takes it, in the sink's color. Recording's can be clicked: a
+        // filled dot is recorded, a ring could be and isn't.
+        float dx = at.x - 9 - w - 7;
+        for (auto it = sinks().rbegin(); it != sinks().rend(); ++it) {
+          const bool rec = std::string(it->id) == "recording";
+          const bool takes = sink_takes(it->id, id, n.kind == FlowKind::Camera);
+          const bool can = rec && recordable(id);
+          if (!takes && !can) continue;
+          used = used || takes;
+          const ImVec2 c(dx, at.y);
+          if (takes) dl->AddCircleFilled(c, 3, it->color);
+          else dl->AddCircle(c, 3, it->color, 0, 1.2f);
+          if (can) {
+            const ImVec2 m = ImGui::GetMousePos();
+            if (std::abs(m.x - c.x) < 6 && std::abs(m.y - c.y) < 6 && ImGui::IsWindowHovered()) {
+              ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+              ui::tooltip("%s: %s recordings.\nClick to %s it (from the next recording).", output_name(id).c_str(),
+                          takes ? "kept in" : "left out of", takes ? "leave out" : "keep");
+              if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) set_recorded(id, !takes);
+            }
+          }
+          dx -= 8;
+        }
+        dl->AddText(small, small_px, ImVec2(at.x - 9 - w, at.y - small_px * 0.5f),
+                    used ? col::kTextDim : col::kTextFaint, label.c_str());
+      }
+      dl->PopClipRect();
+      // Ports on the edges.
+      for (std::size_t i = 0; i < n.inputs.size(); ++i) {
+        const bool lacking = n.inputs[i].required && n.inputs[i].id != "targets" &&
+                             !produced_before(nodes, n.inputs[i].id, n.order, n.lane);
+        dl->AddCircleFilled(input_at(n, i), 3.5f, lacking ? col::kWarn : col::kTextDim);
+      }
+      for (std::size_t o = 0; o < n.outputs.size(); ++o) dl->AddCircleFilled(output_at(n, o), 3.5f, col::kTextDim);
+    }
+    // Sinks: what each takes, listed; no lines (one per output would be too many).
+    for (const auto& b : sink_boxes) {
+      const ImVec2 p0(origin.x + b.pos.x, origin.y + b.pos.y), p1(p0.x + b.size.x, p0.y + b.size.y);
+      const std::string sid = std::string("sink:") + b.sink->id;
+      ImGui::SetCursorScreenPos(p0);
+      ImGui::PushID(sid.c_str());
+      if (ImGui::InvisibleButton("##sink", b.size)) selected_step_ = selected_step_ == sid ? std::string() : sid;
+      const bool hot = ImGui::IsItemHovered();
+      if (hot) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ui::tooltip("%s\nClick: what it takes, and its settings, at the side.", b.sink->help);
+      }
+      ImGui::PopID();
+      const bool selected = selected_step_ == sid;
+      dl->AddRectFilled(p0, p1, selected ? col::kFieldActive : col::kCard, 6);
+      dl->AddRect(p0, p1, hot || selected ? col::kAccent : col::kBorder, 6, 0, selected ? 2.5f : 1.0f);
+      dl->AddRectFilled(p0, ImVec2(p0.x + 4, p1.y), b.sink->color, 6, ImDrawFlags_RoundCornersLeft);
+      dl->AddCircleFilled(ImVec2(p0.x + pad + 5, p0.y + pad + body_px * 0.5f), 4, b.sink->color);
+      dl->AddText(body, body_px, ImVec2(p0.x + pad + 14, p0.y + pad), col::kText, b.sink->name);
+      dl->PushClipRect(p0, p1, true);
+      int measures = 0, events = 0;
+      for (const auto& id : b.takes) (id.rfind("event/", 0) == 0 ? events : measures) += 1;
+      char what[64];
+      std::string what2;  // a second line, in the boxes that have one
+      const std::string sid_name = b.sink->id;
+      auto plural = [](int n) { return n == 1 ? "" : "s"; };
+      if (sid_name == "recording") {
+        // The columns the samples file will have: timing, and those of the outputs kept.
+        const int columns = static_cast<int>(record_column_count());
+        std::snprintf(what, sizeof what, "%d output%s", measures, plural(measures));
+        what2 = std::to_string(columns) + " columns";
+      } else if (sid_name == "events") {
+        std::snprintf(what, sizeof what, "%d event type%s", events, plural(events));
+        what2 = "and the log";
+      } else if (sid_name == "video") {
+        const int cams = static_cast<int>(cameras().size());
+        std::snprintf(what, sizeof what, "%s", b.takes.empty() ? "off" : (std::to_string(cams) + (cams == 1 ? " camera" : " cameras")).c_str());
+      } else {
+        std::snprintf(what, sizeof what, "%d output%s, %d event%s", measures, plural(measures), events, plural(events));
+      }
+      const bool none = b.takes.empty() && sid_name != "events";
+      dl->AddText(small, small_px, ImVec2(p0.x + pad + 14, p0.y + pad + body_px + 6), none ? col::kTextFaint : col::kTextDim,
+                  none ? "nothing" : what);
+      if (!what2.empty()) {
+        dl->AddText(small, small_px, ImVec2(p0.x + pad + 14, p0.y + pad + body_px + 6 + row), col::kTextDim, what2.c_str());
+      }
+      dl->PopClipRect();
+    }
+    ImGui::SetCursorScreenPos(origin);
+    ImGui::Dummy(ImVec2(total_w, height));
+    ImGui::EndChild();
+
+    // Legend.
+    ImDrawList* wl = ImGui::GetWindowDrawList();
+    auto key = [&](ImU32 dot, const char* text) {
+      const ImVec2 p = ImGui::GetCursorScreenPos();
+      wl->AddCircleFilled(ImVec2(p.x + 4, p.y + ImGui::GetTextLineHeight() * 0.5f), 3.5f, dot);
+      ImGui::Dummy(ImVec2(10, 0));
+      ImGui::SameLine(0, 4);
+      ui::caption("%s", text);
+      ImGui::SameLine(0, 16);
+    };
+    ImGui::PushFont(small);
+    for (const auto& sk : sinks()) key(sk.color, sk.name);
+    key(col::kWarn, "missing: nothing produces it");
+    ImGui::TextColored(col::vec(col::kTextFaint), "dim: not used    dashed: the last value (models, predictions)");
+    ImGui::PopFont();
+  }
+
+  /// Tracking tab (UI-SPEC 4): the data flow on the left; at the side, the card of the box
+  /// selected (what it does, the plugin doing it, its settings), or Add a step. The diagram never
+  /// moves when a box is clicked.
+  void draw_tracking_steps(bool can_change) {
+    const oi::Json cfg = pipeline_config();
+    std::vector<FlowNode> nodes = flow_nodes();
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float side_w = std::clamp(avail.x * 0.34f, 300.0f, 430.0f);
+    ImGui::BeginChild("##diagram", ImVec2(avail.x - side_w - 14, 0));
+    if (!idle()) {
+      // What can change now (UI-SPEC 4): settings apply live; the steps and the source don't.
+      ImGui::PushTextWrapPos(0);
+      ui::dot_text(col::kAccent, "%s", stats_.recording ? "Recording: steps and the source change when stopped."
+                                                       : "Tracking: steps and the source change when stopped.");
+      ImGui::PopTextWrapPos();
+      ImGui::Spacing();
+    }
+    draw_flow_diagram(nodes);
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!can_change);
+    if (ui::icon_button("addstep", Icon::Plus, "Add a step", selected_step_ == "#add" ? Tone::Primary : Tone::Neutral)) {
+      selected_step_ = selected_step_ == "#add" ? std::string() : "#add";
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine(0, 12);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4);
+    ui::caption("Click a box for its settings.");
+    ImGui::EndChild();
+    ImGui::SameLine(0, 14);
+    ImGui::BeginChild("##side", ImVec2(0, 0));
+    bool drew = false;
+    auto want = [&](const std::string& id) {
+      const bool w = id == selected_step_;
+      drew = drew || w;
+      return w;
+    };
+
+    std::vector<std::string> shown;  // settings already in an earlier card (the pupil stages share theirs)
+    int number = 0;
+    auto circled = [](int n) {
+      static const char* digits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
+      return n >= 1 && n <= 9 ? digits[n - 1] : "·";
+    };
+    // A step whose plugin needs something nothing before it produces.
+    auto missing_note = [&](const std::string& id) {
+      for (const auto& n : nodes) {
+        if (n.id != id || n.kind == FlowKind::Camera) continue;
+        for (const auto& m : missing_inputs(nodes, n.inputs, n.order)) {
+          ImGui::PushTextWrapPos(0);
+          ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which no step before it produces.%s", output_name(m).c_str(),
+                             producer_hint(m, n.order).c_str());
+          ImGui::PopTextWrapPos();
+        }
+      }
+    };
+    std::vector<std::string> frameset;
+    if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
+      for (const auto& st : cfg["frameset"]) {
+        if (st.is_string()) frameset.push_back(st.get<std::string>());
+      }
+    }
+
+    // The source: which one, its own settings, what each camera sees and the camera controls.
+    if (want("camera")) {
+      ImGui::BeginDisabled(!can_change);
+      draw_source_card();
+      ImGui::EndDisabled();
+      ImGui::Spacing();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("What each camera sees, where the eyes are, and the camera controls: easiest in Adjust · Cameras.");
+      ImGui::PopTextWrapPos();
+      draw_settings_list(Tab::Acquiring);
+    }
+
+    // Whole-frame steps first (a webcam's face tracking).
+    for (const auto& id : frameset) {
+      const oi::Json* entry = catalog_entry(id);
+      ++number;
+      if (!want(id)) continue;
+      ImGui::PushID(id.c_str());
+      ui::begin_card("step");
+      ImGui::PushFont(ui::fonts().title);
+      ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
+      ImGui::PopFont();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
+      ImGui::PopTextWrapPos();
+      ui::caption("Works on the whole frame, before the eye steps.");
+      missing_note(id);
+      ImGui::BeginDisabled(!can_change);
+      if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
+        oi::Json rest = oi::Json::array();
+        for (const auto& other : frameset) {
+          if (other != id) rest.push_back(other);
+        }
+        run("pipeline.frameset", {{"stages", rest}});
+      }
+      ImGui::EndDisabled();
+      draw_step_settings(entry, shown, "pipeline." + id + ".");
+      draw_step_help(entry);
+      ui::end_card();
+      ImGui::PopID();
+      ImGui::Spacing();
+    }
+
+    // The eye steps in use.
+    for (const auto& step : kSteps) {
+      if (!cfg.contains(step.slot) || !cfg[step.slot].is_string()) continue;
+      const std::string id = cfg[step.slot].get<std::string>();
+      const oi::Json* entry = catalog_entry(id);
+      ++number;
+      if (!want(id)) continue;
+      ImGui::PushID(step.slot);
+      ui::begin_card("step");
+      ImGui::PushFont(ui::fonts().title);
+      ImGui::Text("%s  %s", circled(number), step.title);
+      ImGui::PopFont();
+      ui::caption("%s", step.description);
+      missing_note(id);
+      ImGui::Spacing();
+      // Which plugin does it: a choice only when another plugin can do this step.
+      const int choices = static_cast<int>(stages_for(step.slot).size());
+      const std::string plugin_name = entry ? entry->value("name", id) : id;
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Plugin");
+      ImGui::SameLine(0, 12);
+      if (choices > 1) {
+        ImGui::SetNextItemWidth(260);
+        ImGui::BeginDisabled(!can_change);
+        if (ImGui::BeginCombo("##by", plugin_name.c_str())) {
+          for (const auto& st : stages_for(step.slot)) {
+            const oi::Json* e = catalog_entry(st.name);
+            if (ImGui::Selectable(e ? e->value("name", st.name).c_str() : st.name.c_str(), st.name == id)) {
+              run("pipeline.set", {{"slot", step.slot}, {"stage", st.name}});
+            }
+            if (ImGui::IsItemHovered()) ui::tooltip("%s\n%s", e ? e->value("user", "").c_str() : st.description.c_str(), st.name.c_str());
+          }
+          ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+      } else {
+        ImGui::TextUnformatted(plugin_name.c_str());
+      }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && entry) {
+        ui::tooltip("%s\n%s", entry->value("user", "").c_str(), id.c_str());
+      }
+      ImGui::BeginDisabled(!can_change);
+      if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
+        run("pipeline.set", {{"slot", step.slot}, {"stage", ""}});
+      }
+      ImGui::EndDisabled();
+      draw_step_settings(entry, shown, std::string("pipeline.") + step.slot + ".");
+      draw_step_help(entry);
+      ui::end_card();
+      ImGui::PopID();
+      ImGui::Spacing();
+    }
+    // Where calibration targets are shown: the screen, its size and distance (not the source's).
+    if (want("display")) {
+      ui::begin_card("step");
+      ImGui::PushFont(ui::fonts().title);
+      ImGui::Text("Target display");
+      ImGui::PopFont();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("Where the calibration targets are shown, and how big and far the screen is, so targets can be "
+                  "placed in degrees. A stimulus program can show the targets itself: they're in calibration.status "
+                  "and the events. Also in the Calibrate tab.");
+      ImGui::PopTextWrapPos();
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
+      if (ImGui::BeginTable("##display", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+        for (int i = 0; i < static_cast<int>(descs.size()) && i < snap->size(); ++i) {
+          const auto& d = descs[static_cast<std::size_t>(i)];
+          if (d.path.rfind("calibration.display.", 0) != 0) continue;
+          draw_setting_row(d, snap->value(i), humanize(d.path.substr(20)));
+        }
+        ImGui::EndTable();
+      }
+      ui::end_card();
+      ImGui::Spacing();
+    }
+
+    // Calibrations: their every-frame part gives calibrated data; their procedures run in the
+    // Calibrate tab.
+    const oi::Json calibrations = calibration_config();
+    for (const auto& c : calibrations) {
+      if (!c.is_string()) continue;
+      const std::string id = c.get<std::string>();
+      const oi::Json* entry = catalog_entry(id);
+      ++number;
+      if (!want(id)) continue;
+      ImGui::PushID(id.c_str());
+      ui::begin_card("step");
+      ImGui::PushFont(ui::fonts().title);
+      ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
+      ImGui::PopFont();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
+      if (entry && entry->contains("procedures")) {
+        std::string procs;
+        for (const auto& pc : (*entry)["procedures"]) procs += (procs.empty() ? "" : ", ") + pc.value("name", "");
+        ui::caption("Calibrated by: %s, in the Calibrate tab while tracking.", procs.c_str());
+      }
+      ImGui::PopTextWrapPos();
+      missing_note(id);
+      ImGui::BeginDisabled(!can_change);
+      if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
+        oi::Json rest = oi::Json::array();
+        for (const auto& other : calibrations) {
+          if (other != c) rest.push_back(other);
+        }
+        run("calibration.set", {{"plugins", rest}});
+      }
+      ImGui::EndDisabled();
+      draw_step_settings(entry, shown, "calibration.");
+      draw_step_help(entry);
+      ui::end_card();
+      ImGui::PopID();
+      ImGui::Spacing();
+    }
+
+    // Steps on the samples (analysis plugins): steps like the others.
+    oi::Json running = oi::Json::array();
+    for (const auto& a : analysis_config()) {
+      if (a.is_string()) running.push_back(a);
+    }
+    for (const auto& a : running) {
+      const std::string id = a.get<std::string>();
+      const oi::Json* entry = catalog_entry(id);
+      ++number;
+      if (!want(id)) continue;
+      ImGui::PushID(id.c_str());
+      ui::begin_card("step");
+      ImGui::PushFont(ui::fonts().title);
+      ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
+      ImGui::PopFont();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
+      ImGui::PopTextWrapPos();
+      missing_note(id);
+      ImGui::BeginDisabled(!can_change);
+      if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
+        oi::Json rest = oi::Json::array();
+        for (const auto& other : running) {
+          if (other != a) rest.push_back(other);
+        }
+        run("analysis.set", {{"plugins", rest}});
+      }
+      ImGui::EndDisabled();
+      draw_step_settings(entry, shown, "analysis." + id + ".");
+      draw_step_help(entry);
+      ui::end_card();
+      ImGui::PopID();
+      ImGui::Spacing();
+    }
+    // A sink: what it takes, and its settings.
+    for (const auto& sk : sinks()) {
+      if (!want(std::string("sink:") + sk.id)) continue;
+      ui::begin_card("sink");
+      ImGui::PushFont(ui::fonts().title);
+      ui::dot_text(sk.color, "%s", sk.name);
+      ImGui::PopFont();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("%s", sk.help);
+      std::string takes;
+      for (const auto& n : nodes) {
+        for (const auto& o : n.outputs) {
+          const std::string name = output_name(o.id);
+          if (sink_takes(sk.id, o.id, n.kind == FlowKind::Camera) && takes.find(name) == std::string::npos) takes += (takes.empty() ? "" : ", ") + name;
+        }
+      }
+      if (std::string(sk.id) != "recording") ui::caption("Takes: %s.", takes.empty() ? "nothing yet" : takes.c_str());
+      if (std::string(sk.id) == "recording") {
+        ImGui::PopTextWrapPos();
+        // What it keeps: one switch per output it can keep (also the red dots in the diagram).
+        ui::group_header("Keeps", true);
+        std::vector<std::string> seen;
+        for (const auto& n : nodes) {
+          for (const auto& o : n.outputs) {
+            if (!recordable(o.id) || std::find(seen.begin(), seen.end(), o.id) != seen.end()) continue;
+            seen.push_back(o.id);
+            bool on = recorded(o.id);
+            ImGui::PushID(o.id.c_str());
+            if (ImGui::Checkbox(output_name(o.id).c_str(), &on)) set_recorded(o.id, on);
+            if (ImGui::IsItemHovered()) ui::tooltip("%s, from %s", o.id.c_str(), n.name.c_str());
+            ImGui::PopID();
+          }
+        }
+        if (seen.empty()) ui::caption("Nothing in this pipeline yet.");
+        ImGui::PushTextWrapPos(0);
+        ui::caption("Always kept: frame timing and the models (events go to the events file). Changes apply from "
+                    "the next recording and are saved with the profile.%s",
+                    stats_.recording ? " A recording is running: it keeps what it started with." : "");
+      } else if (std::string(sk.id) == "events") {
+        ui::caption("File: <session>_events.tsv, one line per event: host time, frame number, source, message.");
+      } else if (std::string(sk.id) == "video") {
+        ui::caption("Off, a session can't be tracked again offline; on, it takes the most disk space.");
+      } else if (std::string(sk.id) == "monitor") {
+        ui::caption("Add, remove and order its panels in the Monitor tab (+ Add panel).");
+      } else {
+        ui::caption("Network and shared-memory settings: System · Remote control. The Lab Streaming Layer bridge "
+                    "(openiris2-lsl) is one of these clients.");
+      }
+      ImGui::PopTextWrapPos();
+      ui::end_card();
+      if (std::string(sk.id) == "recording" || std::string(sk.id) == "video") {
+        // Its own settings: the camera videos' switch and compression, or the rest of recording's.
+        const bool video = std::string(sk.id) == "video";
+        const auto descs = client_->settings()->descriptors();
+        const auto snap = client_->settings()->snapshot();
+        ImGui::Spacing();
+        if (ImGui::BeginTable("##sinksettings", 2, ImGuiTableFlags_SizingStretchProp)) {
+          ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+          ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+          for (int i = 0; i < static_cast<int>(descs.size()); ++i) {
+            const auto& d = descs[static_cast<std::size_t>(i)];
+            if (d.path.rfind("recording.", 0) != 0) continue;
+            const bool video_setting = d.path == "recording.raw_video" || d.path == "recording.compression_level";
+            if (video != video_setting) continue;
+            if (d.path == "recording.shapes") continue;  // it's the Pupil contour switch above
+            draw_setting_row(d, snap->value(i), humanize(d.path.substr(10)));
+          }
+          ImGui::EndTable();
+        }
+      }
+    }
+    if (selected_step_ == "#add") {
+      draw_add_step(nodes, frameset, can_change);
+      drew = true;
+    }
+    if (!drew) {
+      // Nothing selected (or what was selected was removed).
+      selected_step_.clear();
+      ui::begin_card("hint");
+      ImGui::PushTextWrapPos(0);
+      ui::card_title(number == 0 ? "No steps yet" : "Each box is a step");
+      ui::caption("%s", number == 0 ? "The pipeline is empty: add a step." :
+                  "Click one to see what it does, choose the plugin doing it, and change its settings here. "
+                  "Add a step lists what can be added, and what each needs first.");
+      ImGui::PopTextWrapPos();
+      ImGui::BeginDisabled(!can_change);
+      if (ui::icon_button("addstep2", Icon::Plus, "Add a step", Tone::Neutral)) selected_step_ = "#add";
+      ImGui::EndDisabled();
+      ui::end_card();
+    }
+    ImGui::EndChild();
+  }
+
+  /// "Add Face (MediaPipe) first.": the plugins that could run before `order` and produce `id`.
+  std::string producer_hint(const std::string& id, int order) {
+    std::string names;
+    for (const auto& c : add_candidates()) {
+      if (c.order >= order) continue;
+      for (const auto& o : c.outputs) {
+        if (o.id == id) names += (names.empty() ? "" : " or ") + c.name;
+      }
+    }
+    return names.empty() ? "" : " Add " + names + " first.";
+  }
+
+  /// Every plugin that could be added: frame-set stages not in use, and the stages of empty slots.
+  std::vector<FlowNode> add_candidates() {
+    const oi::Json cfg = pipeline_config();
+    std::vector<FlowNode> out;
+    for (const auto& st : stages_for("frameset")) {
+      bool used = false;
+      if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
+        for (const auto& x : cfg["frameset"]) used = used || (x.is_string() && x.get<std::string>() == st.name);
+      }
+      if (!used) out.push_back(flow_node(st.name, FlowKind::FrameSet, 1));
+    }
+    for (const auto& step : kSteps) {
+      if (cfg.contains(step.slot) && cfg[step.slot].is_string()) continue;
+      for (const auto& st : stages_for(step.slot)) {
+        out.push_back(flow_node(st.name, FlowKind::Eye, slot_order(step.slot), step.slot));
+      }
+    }
+    const oi::Json in_use = calibration_config();
+    for (const auto& c : plugins_of_kind("calibration")) {
+      bool used = false;
+      for (const auto& r : in_use) used = used || (r.is_string() && r.get<std::string>() == c.name);
+      if (used) continue;
+      FlowNode n = flow_node(c.name, FlowKind::Calibrated, 60);
+      // Its own procedures make its models: they aren't something to add first.
+      std::vector<FlowPort> inputs;
+      for (const auto& i : n.inputs) {
+        if (!is_model(i.id)) inputs.push_back(i);
+      }
+      n.inputs = inputs;
+      out.push_back(std::move(n));
+    }
+    const oi::Json running = analysis_config();
+    for (const auto& a : plugins_of_kind("analysis")) {
+      bool used = false;
+      for (const auto& r : running) used = used || (r.is_string() && r.get<std::string>() == a.name);
+      if (!used) out.push_back(flow_node(a.name, FlowKind::Analysis, 100));
+    }
+    return out;
+  }
+
+  /// Adding a step, apart from the steps in use: what can be added now, and what can't yet and why.
+  void draw_add_step(const std::vector<FlowNode>& nodes, const std::vector<std::string>& frameset, bool can_change) {
+    const std::vector<FlowNode> candidates = add_candidates();
+    ui::begin_card("addstep");
+    ui::card_title("Add a step");
+    if (candidates.empty()) {
+      ui::caption("Every step this build has is in use.");
+      ui::end_card();
+      return;
+    }
+    // Sources: there's one now, changed from its box; another alongside it (a head sensor next to
+    // the eye cameras) needs the core to keep sources in step.
+    ui::group_header("Sources", true);
+    ImGui::PushTextWrapPos(0);
+    ui::caption("The source now: %s. To use another, click its box.", source_title(stats_.source).c_str());
+    ImGui::PopTextWrapPos();
+    if (ui::icon_button("srcsel", Icon::None, "Change the source", Tone::Neutral)) selected_step_ = "camera";
+    ImGui::SameLine(0, 8);
+    ImGui::BeginDisabled();
+    ui::icon_button("addsource", Icon::Plus, "Add a source", Tone::Ghost);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("Later: another source alongside this one, such as a head sensor (IMU) next to the eye cameras. "
+                  "It needs the core to keep the sources in step.");
+    }
+    ImGui::Spacing();
+    ui::group_header("Sinks");
+    ImGui::PushTextWrapPos(0);
+    ui::caption("Recording, Monitor and Remote clients are always there. Adding others (a Lab Streaming Layer outlet "
+                "in the app), removing them, and choosing what each takes come later.");
+    ImGui::PopTextWrapPos();
+    ImGui::BeginDisabled();
+    ui::icon_button("addsink", Icon::Plus, "Add a sink", Tone::Ghost);
+    ImGui::EndDisabled();
+    ImGui::Spacing();
+    auto add = [&](const FlowNode& c) {
+      if (c.kind == FlowKind::FrameSet) {
+        oi::Json list = oi::Json::array();
+        for (const auto& f : frameset) list.push_back(f);
+        list.push_back(c.id);
+        run("pipeline.frameset", {{"stages", list}});
+      } else if (c.kind == FlowKind::Analysis) {
+        oi::Json list = analysis_config();
+        list.push_back(c.id);
+        run("analysis.set", {{"plugins", list}});
+      } else if (c.kind == FlowKind::Calibrated) {
+        oi::Json list = calibration_config();
+        list.push_back(c.id);
+        run("calibration.set", {{"plugins", list}});
+      } else {
+        run("pipeline.set", {{"slot", c.slot}, {"stage", c.id}});
+      }
+    };
+    auto what_for = [&](const FlowNode& c) -> std::string {
+      if (c.kind == FlowKind::FrameSet) return "Whole frame";
+      if (c.kind == FlowKind::Analysis) return "On the samples";
+      if (c.kind == FlowKind::Calibrated) return "Calibration";
+      for (const auto& s : kSteps) {
+        if (c.slot == s.slot) return s.title;
+      }
+      return c.slot;
+    };
+    // Each row: what it is and why it can't be added yet, then its Add button.
+    auto row = [&](const FlowNode& c, const std::vector<std::string>& missing) {
+      ImGui::PushID(c.id.c_str());
+      const oi::Json* e = catalog_entry(c.id);
+      if (ImGui::BeginTable("##row", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("add", ImGuiTableColumnFlags_WidthFixed, 90);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::Text("%s", c.name.c_str());
+        ImGui::SameLine(0, 8);
+        ui::caption("%s", what_for(c).c_str());
+        ImGui::PushTextWrapPos(0);
+        if (e) ui::caption("%s", e->value("user", "").c_str());
+        for (const auto& m : missing) {
+          ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which no step before it produces.%s",
+                             output_name(m).c_str(), producer_hint(m, c.order).c_str());
+        }
+        ImGui::PopTextWrapPos();
+        ImGui::TableNextColumn();
+        ImGui::BeginDisabled(!can_change || !missing.empty());
+        if (ui::icon_button("add", Icon::Plus, "Add", missing.empty() ? Tone::Primary : Tone::Neutral, true, 0, 84)) add(c);
+        ImGui::EndDisabled();
+        ImGui::EndTable();
+      }
+      ImGui::PopID();
+      ImGui::Spacing();
+    };
+    bool any_ready = false, any_blocked = false;
+    for (const auto& c : candidates) {
+      if (missing_inputs(nodes, c.inputs, c.order).empty()) any_ready = true;
+      else any_blocked = true;
+    }
+    if (any_ready) {
+      ui::group_header("Can be added");
+      for (const auto& c : candidates) {
+        const auto m = missing_inputs(nodes, c.inputs, c.order);
+        if (m.empty()) row(c, m);
+      }
+    }
+    if (any_blocked) {
+      ui::group_header("Needs something first");
+      for (const auto& c : candidates) {
+        const auto m = missing_inputs(nodes, c.inputs, c.order);
+        if (!m.empty()) row(c, m);
+      }
+    }
+    ui::caption("Another plugin for a step in use: choose it in the step's \"Plugin\".");
+    ui::end_card();
+  }
+
+  /// About a step, at the bottom of its card (Settings · Data pipeline): collapsed at first; open,
+  /// a box that scrolls past a height, with what kind of plugin it is, what it reads and produces
+  /// (outputs open their definitions), and how it works. The rest is in Plugins help.
+  void draw_step_help(const oi::Json* entry) {
+    if (!entry) return;
+    const std::string id = entry->value("id", "");
+    ImGui::Spacing();
+    if (open_step_help_) ImGui::SetNextItemOpen(true, ImGuiCond_Once);  // --step-help, for screenshots
+    if (!ImGui::CollapsingHeader("About this step")) return;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, 360));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+    ImGui::BeginChild("##stephelp", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleColor();
+    const std::string kind = entry->value("kind", "");
+    const oi::Json* k = kind_entry(kind);
+    ImGui::PushFont(ui::fonts().mono);
+    ImGui::TextColored(col::vec(col::kTextDim), "%s", id.c_str());
+    ImGui::PopFont();
+    if (k) {
+      ImGui::SameLine(0, 12);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", k->value("one", kind).c_str());
+      ImGui::SameLine(0, 12);
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+      if (ImGui::Selectable("What's this?", false, 0, ImVec2(ImGui::CalcTextSize("What's this?").x, 0))) show_help("kind:" + kind);
+      ImGui::PopStyleColor();
+      if (ImGui::IsItemHovered()) ui::tooltip("%s: %s. Opens Plugins help.", k->value("name", kind).c_str(), k->value("short", "").c_str());
+    }
+    std::string& open_output = step_help_output_[id];
+    draw_plugin_io(*entry, open_output);
+    const std::string dev = entry->value("developer", "");
+    if (!dev.empty()) {
+      ImGui::Spacing();
+      ui::card_title("How it works");
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", dev.c_str());
+      ImGui::PopTextWrapPos();
+    }
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+    if (ImGui::Selectable("All plugins: Plugins help", false, 0, ImVec2(ImGui::CalcTextSize("All plugins: Plugins help").x, 0))) {
+      show_help(id);
+    }
+    ImGui::PopStyleColor();
+    ImGui::EndChild();
+  }
+
+  /// A step's settings, inside its card. Per-eye subject parameters are set in Adjust, so they're
+  /// only named here.
+  void draw_step_settings(const oi::Json* entry, std::vector<std::string>& shown, const std::string& own_prefix) {
+    if (!entry || !entry->contains("settings")) return;
+    // A setting named after another step in use belongs in that step's card (the pupil stages
+    // share pipeline.pupil.*: it goes to "Measure the pupil").
+    const oi::Json cfg = pipeline_config();
+    auto belongs_elsewhere = [&](const std::string& path) {
+      if (path.rfind(own_prefix, 0) == 0) return false;
+      for (const auto& [slot, stage] : cfg.items()) {
+        if (stage.is_string() && path.rfind("pipeline." + slot + ".", 0) == 0) return true;
+      }
+      return false;
+    };
+    const auto descs = client_->settings()->descriptors();
+    const auto snap = client_->settings()->snapshot();
+    std::vector<std::string> per_eye;
+    bool any = false;
+    for (const auto& st : (*entry)["settings"]) {
+      const std::string path = st.value("path", "");
+      if (std::find(shown.begin(), shown.end(), path) != shown.end() || belongs_elsewhere(path)) continue;
+      shown.push_back(path);
+      if (st.value("per_eye", false)) {
+        per_eye.push_back(humanize(path.substr(path.rfind('.') + 1)));
+        continue;
+      }
+      const int idx = client_->settings()->index_of(path);
+      if (idx < 0 || idx >= snap->size()) continue;
+      if (!any) {
+        ImGui::Spacing();
+        if (!ImGui::BeginTable("##stepsettings", 2, ImGuiTableFlags_SizingStretchProp)) return;
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+        any = true;
+      }
+      draw_setting_row(descs[static_cast<std::size_t>(idx)], snap->value(idx), humanize(path.substr(path.rfind('.') + 1)));
+    }
+    if (any) ImGui::EndTable();
+    if (!per_eye.empty()) {
+      std::string list;
+      for (const auto& n : per_eye) list += (list.empty() ? "" : ", ") + n;
+      ui::caption("Per eye, in Adjust · Eyes: %s.", list.c_str());
+    }
+  }
+
+  /// The stage in each pipeline slot (only while idle: it rebuilds the pipeline).
+  void draw_pipeline_choice() {
+    if (ImGui::BeginTable("##pipeline", 2, ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.35f);
+      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
+      const oi::Json in_use = pipeline_config();
+      std::vector<std::string> slots;
+      for (const auto& step : kSteps) {
+        if (!stages_for(step.slot).empty()) slots.emplace_back(step.slot);
+      }
+      for (const auto& slot : slots) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", humanize(slot).c_str());
+        ImGui::TableNextColumn();
+        const std::string cur = in_use.contains(slot) ? in_use[slot].get<std::string>() : std::string();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::PushID(slot.c_str());
+        if (ImGui::BeginCombo("##stage", cur.empty() ? "(none)" : cur.c_str())) {
+          if (ImGui::Selectable("(none)", cur.empty())) run("pipeline.set", {{"slot", slot}, {"stage", ""}});
+          for (const auto& st : stages_for(slot)) {
+            if (ImGui::Selectable(st.name.c_str(), st.name == cur)) run("pipeline.set", {{"slot", slot}, {"stage", st.name}});
+            if (ImGui::IsItemHovered() && !st.description.empty()) ui::tooltip("%s", st.description.c_str());
+          }
+          ImGui::EndCombo();
+        }
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
+  }
+
+  /// Help (Tools → Plugins help…): every plugin in this build, what it does, what it reads and
+  /// produces, and its settings (PLUGINS-SPEC 10); what each kind of plugin is, and how they fit
+  /// together. Outputs open their definition. help_selected_: a plugin ID, "kind:<kind>", or
+  /// "about" (the overview).
+  void draw_help_window() {
+    if (help_selected_.empty()) help_selected_ = "about";
+    catalog();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(900, vp->WorkSize.y * 0.8f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + 70), ImGuiCond_FirstUseEver,
+                            ImVec2(0.5f, 0));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    if (ImGui::Begin("Plugins help", &show_help_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+      // Left: the overview, then the plugins, grouped by kind in the order frames go through them.
+      // A kind's header opens what that kind is.
+      ImGui::BeginChild("##list", ImVec2(250, 0), ImGuiChildFlags_FrameStyle);
+      if (ImGui::Selectable("About plugin types", help_selected_ == "about")) select_help("about");
+      for (const auto& k : kinds()) {
+        const std::string kind = k.value("kind", "");
+        if (ui::group_header_button(k.value("name", kind).c_str(), false, help_selected_ == "kind:" + kind)) {
+          select_help("kind:" + kind);
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("%s. Click: what these are.", k.value("short", "").c_str());
+        for (const auto& p : plugin_catalog_) {
+          if (p.value("kind", "") == kind) help_list_item(p);
+        }
+      }
+      ImGui::Spacing();
+      ui::dot_text(col::kGood, "%s", "in use");
+      ImGui::EndChild();
+      ImGui::SameLine(0, 16);
+
+      // Right: the overview, a kind, or the selected plugin.
+      ImGui::BeginChild("##detail", ImVec2(0, 0));
+      if (help_selected_ == "about") {
+        draw_help_overview();
+      } else if (help_selected_.rfind("kind:", 0) == 0) {
+        if (const oi::Json* k = kind_entry(help_selected_.substr(5))) draw_kind_help(*k);
+      } else {
+        for (const auto& p : plugin_catalog_) {
+          if (p.value("id", "") == help_selected_) draw_plugin_help(p);
+        }
+      }
+      ImGui::EndChild();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+  }
+
+  void select_help(const std::string& what) {
+    help_selected_ = what;
+    help_output_.clear();
+  }
+
+  /// A plugin in a help list: its name, a dot when it's in use; click to open it.
+  void help_list_item(const oi::Json& p) {
+    const std::string id = p.value("id", "");
+    const bool used = plugin_in_use(id, p);
+    ImGui::PushID(id.c_str());
+    if (ImGui::Selectable(p.value("name", id).c_str(), id == help_selected_)) select_help(id);
+    if (used) {
+      const ImVec2 b = ImGui::GetItemRectMax();
+      const ImVec2 a = ImGui::GetItemRectMin();
+      ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(b.x - 10, (a.y + b.y) * 0.5f), 3.5f, col::kGood);
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip(used ? "%s (in use)" : "%s", id.c_str());
+    ImGui::PopID();
+  }
+
+  /// The overview: the order frames go through the plugins, and what each kind is.
+  void draw_help_overview() {
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::TextUnformatted("Plugins");
+    ImGui::PopFont();
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(
+        "Everything OpenIris 2 measures is done by plugins. A frame goes through them in this order, and each "
+        "plugin says what it reads and what it produces, by name (oi/pupil/center: the pupil's center). A "
+        "profile's plugins have to fit together: what one reads, a plugin before it must produce.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    // The order, as a line of steps (on two lines when the window is narrow).
+    {
+      std::vector<std::string> steps{"Source"};
+      for (const auto& k : kinds()) steps.push_back(k.value("name", ""));
+      steps.push_back("recording, remote clients, the screen");
+      const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+      for (std::size_t i = 0; i < steps.size(); ++i) {
+        if (i > 0) {
+          ImGui::SameLine(0, 6);
+          ImGui::TextColored(col::vec(col::kTextFaint), "%s", ">");
+          const float need = 6 + ImGui::CalcTextSize(steps[i].c_str()).x;
+          if (ImGui::GetItemRectMax().x + need < right) ImGui::SameLine(0, 6);
+        }
+        const bool kind = i > 0 && i + 1 < steps.size();
+        ImGui::TextColored(col::vec(kind ? col::kText : col::kTextDim), "%s", steps[i].c_str());
+      }
+    }
+    ImGui::Spacing();
+    ImGui::Spacing();
+    for (const auto& k : kinds()) {
+      const std::string kind = k.value("kind", "");
+      ImGui::PushID(kind.c_str());
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+      if (ImGui::Selectable(k.value("name", kind).c_str(), false, 0, ImVec2(ImGui::CalcTextSize(k.value("name", kind).c_str()).x, 0))) {
+        select_help("kind:" + kind);
+      }
+      ImGui::PopStyleColor();
+      ImGui::SameLine(0, 10);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", k.value("short", "").c_str());
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(k.value("user", "").c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopID();
+      ImGui::Spacing();
+    }
+    ui::card_title("Sources");
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(
+        "The frames come from a source: cameras, a webcam, video files, a recorded session, or synthetic eyes. "
+        "You choose it in Setup; what each camera sees decides which eye it tracks. Sources aren't listed here "
+        "yet.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ui::caption("A plugin's page lists what it reads and produces; click an output for its definition. A green dot: "
+                "in use in this profile.");
+  }
+
+  /// What a kind of plugin is, and the plugins of that kind in this build.
+  void draw_kind_help(const oi::Json& k) {
+    const std::string kind = k.value("kind", "");
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::TextUnformatted(k.value("name", kind).c_str());
+    ImGui::PopFont();
+    ImGui::TextColored(col::vec(col::kTextDim), "%s", k.value("short", "").c_str());
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(k.value("user", "").c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ui::card_title("In this build");
+    int n = 0;
+    for (const auto& p : plugin_catalog_) {
+      if (p.value("kind", "") != kind) continue;
+      ++n;
+      help_list_item(p);
+      ImGui::SameLine(0, 12);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", p.value("description", "").c_str());
+      ImGui::PopTextWrapPos();
+    }
+    if (n == 0) ui::caption("None.");
+    const std::string dev = k.value("developer", "");
+    if (!dev.empty()) {
+      ImGui::Spacing();
+      if (ImGui::CollapsingHeader("How it works (for developers)")) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(dev.c_str());
+        ImGui::PopTextWrapPos();
+      }
+    }
+  }
+
+  bool plugin_in_use(const std::string& id, const oi::Json& p) {
+    const oi::Json cfg = pipeline_config();
+    if (p.value("kind", "") == "analysis" || p.value("kind", "") == "calibration") {
+      const oi::Json list = p.value("kind", "") == "analysis" ? analysis_config() : calibration_config();
+      for (const auto& r : list) {
+        if (r.is_string() && r.get<std::string>() == id) return true;
+      }
+      return false;
+    }
+    for (const auto& [slot, stage] : cfg.items()) {
+      if (stage.is_string() && stage.get<std::string>() == id) return true;
+      if (stage.is_array()) {
+        for (const auto& st : stage) {
+          if (st.is_string() && st.get<std::string>() == id) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  const oi::Json* output_definition(const std::string& id) {
+    for (const auto& d : output_definitions()) {
+      if (d.value("id", "") == id) return &d;
+    }
+    return nullptr;
+  }
+
+  /// What a plugin reads and produces (PLUGINS-SPEC 2); clicking an output shows its definition
+  /// below (`open_output`: the one shown).
+  void draw_plugin_io(const oi::Json& p, std::string& open_output) {
+    // What it reads and produces; an output opens its definition.
+    auto io_table = [&](const char* title, const oi::Json& items, bool inputs) {
+      ImGui::Spacing();
+      ui::card_title(title);
+      if (!items.is_array() || items.empty()) {
+        ui::caption("Nothing declared.");
+        return;
+      }
+      if (!ImGui::BeginTable(title, inputs ? 3 : 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) return;
+      // Fixed proportions: in a narrow card the notes would otherwise wrap a word per line.
+      ImGui::TableSetupColumn("id", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+      if (inputs) ImGui::TableSetupColumn("required", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("required").x + 6);
+      ImGui::TableSetupColumn("note", ImGuiTableColumnFlags_WidthStretch, 0.55f);
+      for (const auto& it : items) {
+        const std::string oid = it.value("id", "");
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        const oi::Json* def = output_definition(oid);
+        ImGui::PushFont(ui::fonts().mono);
+        if (def) {
+          ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+          if (ImGui::Selectable(oid.c_str(), open_output == oid, ImGuiSelectableFlags_None, ImVec2(0, 0))) {
+            open_output = open_output == oid ? std::string() : oid;
+          }
+          ImGui::PopStyleColor();
+        } else {
+          ImGui::TextUnformatted(oid.c_str());
+        }
+        ImGui::PopFont();
+        if (def && ImGui::IsItemHovered()) ui::tooltip("%s: %s", def->value("name", oid).c_str(), def->value("user", "").c_str());
+        if (inputs) {
+          ImGui::TableNextColumn();
+          const bool required = it.value("required", true);
+          ImGui::TextColored(col::vec(required ? col::kText : col::kTextDim), required ? "required" : "can use");
+        }
+        ImGui::TableNextColumn();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", it.value("note", "").c_str());
+        ImGui::PopTextWrapPos();
+      }
+      ImGui::EndTable();
+    };
+    io_table("Reads", p.value("inputs", oi::Json::array()), true);
+    io_table("Produces", p.value("outputs", oi::Json::array()), false);
+
+    // The definition of the output clicked.
+    if (!open_output.empty()) {
+      if (const oi::Json* def = output_definition(open_output)) {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+        ImGui::BeginChild("##def", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+        ImGui::PopStyleColor();
+        ImGui::Text("%s", def->value("name", open_output).c_str());
+        ImGui::SameLine(0, 10);
+        ImGui::PushFont(ui::fonts().mono);
+        ImGui::TextColored(col::vec(col::kTextDim), "%s  (%s, %s)", open_output.c_str(), def->value("kind", "").c_str(),
+                           def->value("status", "").c_str());
+        ImGui::PopFont();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(def->value("user", "").c_str());
+        ui::caption("%s", def->value("developer", "").c_str());
+        ImGui::PopTextWrapPos();
+        if (def->contains("fields") && (*def)["fields"].is_array() &&
+            ImGui::BeginTable("##fields", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+          for (const auto& f : (*def)["fields"]) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(f.value("name", f.value("id", "")).c_str());
+            ImGui::TableNextColumn();
+            ImGui::PushFont(ui::fonts().mono);
+            ImGui::TextColored(col::vec(col::kTextDim), "%s", f.value("type", "").c_str());
+            ImGui::PopFont();
+            ImGui::TableNextColumn();
+            ImGui::TextColored(col::vec(col::kTextDim), "%s", f.value("units", "").c_str());
+          }
+          ImGui::EndTable();
+        }
+        ImGui::EndChild();
+      }
+    }
+
+  }
+
+  void draw_plugin_help(const oi::Json& p) {
+    const std::string id = p.value("id", "");
+    ImGui::PushFont(ui::fonts().large);
+    ImGui::TextUnformatted(p.value("name", id).c_str());
+    ImGui::PopFont();
+    const std::string kind = p.value("kind", "");
+    const oi::Json* k = kind_entry(kind);
+    std::string where = k ? k->value("one", kind) : kind;
+    if (p.contains("slot")) where += ", slot " + p["slot"].get<std::string>();
+    if (p.contains("causal")) where += p["causal"].get<bool>() ? ", works live" : ", needs the whole recording";
+    ImGui::PushFont(ui::fonts().mono);
+    ImGui::TextColored(col::vec(col::kTextDim), "%s", id.c_str());
+    ImGui::PopFont();
+    ImGui::SameLine(0, 12);
+    ImGui::TextColored(col::vec(col::kTextDim), "%s%s", where.c_str(), plugin_in_use(id, p) ? "  ·  in use" : "");
+    if (k) {
+      // What this kind of plugin is: its own page.
+      ImGui::SameLine(0, 12);
+      const std::string link = "What's this?";
+      ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+      if (ImGui::Selectable(link.c_str(), false, 0, ImVec2(ImGui::CalcTextSize(link.c_str()).x, 0))) select_help("kind:" + kind);
+      ImGui::PopStyleColor();
+      if (ImGui::IsItemHovered()) ui::tooltip("%s: %s.", k->value("name", kind).c_str(), k->value("short", "").c_str());
+    }
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(p.value("user", "").c_str());
+    ImGui::PopTextWrapPos();
+
+    draw_plugin_io(p, help_output_);
+
+    // Settings.
+    ImGui::Spacing();
+    ui::card_title("Settings");
+    const oi::Json settings = p.value("settings", oi::Json::array());
+    if (settings.empty()) {
+      ui::caption("None.");
+    } else if (ImGui::BeginTable("##settings", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+      ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.32f);
+      ImGui::TableSetupColumn("default", ImGuiTableColumnFlags_WidthStretch, 0.2f);
+      ImGui::TableSetupColumn("help", ImGuiTableColumnFlags_WidthStretch, 0.48f);
+      for (const auto& st : settings) {
+        const std::string path = st.value("path", "");
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(humanize(path.substr(path.rfind('.') + 1)).c_str());
+        std::string tags;
+        if (st.value("per_eye", false)) tags += "per eye";
+        if (st.value("role", "") == "subject") tags += std::string(tags.empty() ? "" : " · ") + "in Adjust";
+        if (!st.value("live", true)) tags += std::string(tags.empty() ? "" : " · ") + "while idle";
+        const std::string preview = st.contains("preview") ? preview_words(st["preview"], output_definitions()) : std::string();
+        if (!preview.empty()) tags += std::string(tags.empty() ? "" : " · ") + "preview";
+        if (!tags.empty()) ui::caption("%s", tags.c_str());
+        if (ImGui::IsItemHovered()) ui::tooltip("%s%s%s", path.c_str(), preview.empty() ? "" : "\n", preview.c_str());
+        ImGui::TableNextColumn();
+        std::string def = st.contains("default") ? (st["default"].is_string() ? st["default"].get<std::string>() : st["default"].dump()) : "";
+        const std::string units = st.value("units", "");
+        if (!units.empty()) def += " " + units;
+        ImGui::PushFont(ui::fonts().mono);
+        ImGui::TextUnformatted(def.c_str());
+        ImGui::PopFont();
+        ImGui::TableNextColumn();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", st.value("help", "").c_str());
+        ImGui::PopTextWrapPos();
+      }
+      ImGui::EndTable();
+    }
+
+    // For developers: how it works.
+    const std::string dev = p.value("developer", "");
+    if (!dev.empty()) {
+      ImGui::Spacing();
+      if (ImGui::CollapsingHeader("How it works (for developers)")) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(dev.c_str());
+        ImGui::PopTextWrapPos();
+      }
+    }
+  }
+
+  /// Frame-set stages in use (they see all of a frame set at once: a webcam's face tracking).
+  void draw_frameset_stages() {
+    const oi::Json in_use = pipeline_config();
+    if (!in_use.contains("frameset") || !in_use["frameset"].is_array() || in_use["frameset"].empty()) return;
+    std::string names;
+    for (const auto& st : in_use["frameset"]) names += (names.empty() ? "" : ", ") + st.get<std::string>();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(col::vec(col::kTextDim), "Whole frame");
+    ImGui::SameLine(0, 16);
+    ImGui::TextUnformatted(names.c_str());
+    if (ImGui::IsItemHovered()) ui::tooltip("Stages that work on whole frames before the eye stages (set by the profile).");
+  }
+
+  /// Which analysis plugins run (only while idle).
+  /// What the interface draws for an eye, read from the frame's sample through the core outputs'
+  /// types (PLUGINS-SPEC 3.10): each output is empty when no plugin in use provides it. Points into
+  /// the sample: keep its SampleRef while using this.
+  struct EyeOutputs {
+    bool tracked = false;
+    int camera = -1;
+    const oi::ViewInfo* view = nullptr;
+    oi::Output<oi::out::PupilCenter> pupil;
+    oi::Output<oi::out::PupilSize> size;
+    oi::Output<oi::out::PupilContour> contour;
+    oi::Output<oi::out::GlintsPoints> glints;
+    oi::Output<oi::out::IrisCenter> iris;
+    oi::Output<oi::out::IrisEllipse> iris_ellipse;
+    oi::Output<oi::out::EyelidsOutline> outline;
+    /// The view is a quadrilateral a stage gave (a webcam's eye region): its image is resampled.
+    [[nodiscard]] bool resampled() const { return view && view->corners.set; }
+  };
+
+  static EyeOutputs eye_outputs(const oi::SampleBlock& s, oi::Eye eye) {
+    EyeOutputs o;
+    const int v = s.layout().view_of(eye);
+    if (v < 0) return o;
+    o.view = &s.info.views[static_cast<std::size_t>(v)];
+    o.tracked = o.view->tracked;
+    o.camera = o.view->camera;
+    o.pupil = s.read<oi::out::PupilCenter>(v);
+    o.size = s.read<oi::out::PupilSize>(v);
+    o.contour = s.read<oi::out::PupilContour>(v);
+    o.glints = s.read<oi::out::GlintsPoints>(v);
+    o.iris = s.read<oi::out::IrisCenter>(v);
+    o.iris_ellipse = s.read<oi::out::IrisEllipse>(v);
+    o.outline = s.read<oi::out::EyelidsOutline>(v);
+    return o;
+  }
+
+  /// A view's quadrilateral as a rotated square (exact when it is one), for drawing.
+  static oi::RotatedSquare view_square(const oi::Corners& c) {
+    return {(c.x(0) + c.x(1) + c.x(2) + c.x(3)) / 4, (c.y(0) + c.y(1) + c.y(2) + c.y(3)) / 4,
+            std::hypot(c.x(1) - c.x(0), c.y(1) - c.y(0)), std::atan2(c.y(1) - c.y(0), c.x(1) - c.x(0))};
+  }
+
+  /// The face found on a camera (UI-SPEC 5.2): outline, search square, eye squares, score.
+  template <class ToScreen>
+  void draw_face_overlay(ImDrawList* dl, const oi::SampleBlock& sample, int camera, const ToScreen& to_screen) {
+    auto square = [&](const oi::RotatedSquare& sq, ImU32 color, float thickness) {
+      ImVec2 pts[4];
+      const float c[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+      for (int i = 0; i < 4; ++i) {
+        const oi::Point2 p = sq.to_image({c[i][0], c[i][1]}, 1);
+        pts[i] = to_screen(p.x, p.y);
+      }
+      dl->AddPolyline(pts, 4, color, ImDrawFlags_Closed, thickness);
+    };
+    const auto face = sample.read<oi::out::FaceDetection>();
+    const bool here = face && !std::isnan(face->camera) && static_cast<int>(face->camera) == camera;
+    if (here) {
+      if (!std::isnan(face->search_size)) {
+        const double angle = std::isnan(face->search_angle) ? 0.0 : face->search_angle;
+        square({face->search_center.x, face->search_center.y, face->search_size, angle}, IM_COL32(255, 255, 255, 70), 1.0f);
+      }
+      if (face->outline.count > 2) {
+        std::vector<ImVec2> pts;
+        for (int i = 0; i < face->outline.count; ++i) {
+          const oi::Point& q = face->outline.points[static_cast<std::size_t>(i)];
+          pts.push_back(to_screen(q.x, q.y));
+        }
+        dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), IM_COL32(52, 211, 153, 220), ImDrawFlags_Closed, 1.5f);
+        char label[48];
+        std::snprintf(label, sizeof label, "Face %.0f%%", face->score * 100);
+        chip(ImVec2(pts[0].x, pts[0].y - 30), label, col::kGood);
+      }
+    }
+    for (oi::Eye eye : oi::kEyes) {
+      const EyeOutputs er = eye_outputs(sample, eye);
+      if (!er.tracked || er.camera != camera || !er.resampled()) continue;
+      // The eye's region: its four corners (any quadrilateral).
+      const oi::Corners& k = er.view->corners;
+      ImVec2 pts[4];
+      for (int i = 0; i < 4; ++i) pts[i] = to_screen(k.x(i), k.y(i));
+      dl->AddPolyline(pts, 4, eye_color(eye), ImDrawFlags_Closed, 2.0f);
+      if (er.iris.good()) dl->AddCircleFilled(to_screen(er.iris->center.x, er.iris->center.y), 2.5f, eye_color(eye));
+    }
+    if (here && face.status() != oi::Status::Good) {
+      const ImVec2 p = to_screen(8, 8);
+      chip(ImVec2(p.x, p.y), "No face", col::kWarn);
+    }
+  }
+
+  /// An eye image a stage resampled from the camera image (a rotated square, EyeView), drawn as a
+  /// textured quad, with the iris and the eyelid outline over it.
+  void draw_resampled_eye(ImDrawList* dl, const Texture& tex, const oi::Frame& f, const EyeOutputs& er, ImVec2 box0,
+                          ImVec2 box) {
+    const int px = er.view->display_pixels > 0 ? er.view->display_pixels : 128;
+    const oi::RotatedSquare sq = view_square(er.view->corners);
+    const oi::Rect& roi = f.info().roi;
+    const float side = std::min(box.x, box.y);
+    const ImVec2 q0(box0.x + (box.x - side) * 0.5f, box0.y + (box.y - side) * 0.5f);
+    // Corners of the square: the outer edges of the resampled pixels.
+    const float lo = -0.5f;
+    const float hi = static_cast<float>(px) - 0.5f;
+    auto uv = [&](float u, float v) {
+      const oi::Point2 p = sq.to_image({u, v}, px);
+      return ImVec2(static_cast<float>((p.x - roi.x + 0.5) / f.width()), static_cast<float>((p.y - roi.y + 0.5) / f.height()));
+    };
+    dl->AddRectFilled(q0, ImVec2(q0.x + side, q0.y + side), col::kField, 8);
+    dl->AddImageQuad(tex.im(), q0, ImVec2(q0.x + side, q0.y), ImVec2(q0.x + side, q0.y + side), ImVec2(q0.x, q0.y + side),
+                     uv(lo, lo), uv(hi, lo), uv(hi, hi), uv(lo, hi));
+    // Image coordinates to screen: invert the square's affine map.
+    const auto m = sq.transform(px);
+    const double det = m[0] * m[4] - m[1] * m[3];
+    if (std::abs(det) < 1e-12) return;
+    const float scale = side / static_cast<float>(px);
+    auto to_screen = [&](double x, double y) {
+      const double dx = x - m[2];
+      const double dy = y - m[5];
+      const double u = (m[4] * dx - m[1] * dy) / det;
+      const double v = (-m[3] * dx + m[0] * dy) / det;
+      return ImVec2(q0.x + static_cast<float>((u + 0.5) * scale), q0.y + static_cast<float>((v + 0.5) * scale));
+    };
+    const float image_to_screen = static_cast<float>(side / sq.size);
+    const ImU32 green = IM_COL32(52, 211, 153, 255);
+    if (er.outline && er.outline->outline.count > 2) {
+      std::vector<ImVec2> pts;
+      for (int i = 0; i < er.outline->outline.count; ++i) {
+        const oi::Point& q = er.outline->outline.points[static_cast<std::size_t>(i)];
+        pts.push_back(to_screen(q.x, q.y));
+      }
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), IM_COL32(255, 255, 255, 170), ImDrawFlags_Closed, 1.5f);
+    }
+    if (er.iris.good()) {
+      const ImVec2 c = to_screen(er.iris->center.x, er.iris->center.y);
+      const double radius = er.iris_ellipse ? er.iris_ellipse->ellipse.major / 2 : oi::kNaN;
+      if (!std::isnan(radius)) {
+        dl->AddCircle(c, static_cast<float>(radius) * image_to_screen, IM_COL32(0, 0, 0, 110), 0, 4.0f);
+        dl->AddCircle(c, static_cast<float>(radius) * image_to_screen, green, 0, 2.0f);
+      }
+      dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), green, 1.5f);
+      dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), green, 1.5f);
+    }
+  }
+
+  void copy_subject_parameters(oi::Eye from, oi::Eye to) {
+    int n = 0;
+    for (const auto& path : adjust_parameters()) {
+      const std::string src = path + eye_suffix(from);
+      if (client_->settings()->index_of(src) < 0) continue;
+      set_setting(path + eye_suffix(to), value_of(src));
+      ++n;
+    }
+    notify(std::to_string(n) + " parameters copied to the " + (to == oi::Eye::Left ? "left eye." : "right eye."));
+  }
+
+  /// The setting --preview names, on an eye: a setting's path, or the first subject setting in use
+  /// whose preview is that shorthand.
+  ShownPreview forced_preview(oi::Eye eye) {
+    const auto settings = client_->settings();
+    if (settings->index_of(forced_preview_ + eye_suffix(eye)) >= 0) return {oi::index(eye), forced_preview_ + eye_suffix(eye)};
+    oi::Preview wanted;
+    try {
+      wanted = oi::Preview(forced_preview_);
+    } catch (const std::invalid_argument&) {
+      return {};
+    }
+    const auto snap = settings->snapshot();
+    for (const auto& base : adjust_parameters()) {
+      const int idx = settings->index_of(base + eye_suffix(eye));
+      if (!in_use(base) || idx < 0 || idx >= snap->size()) continue;
+      if (snap->desc(idx).preview == wanted.resolved(base)) return {oi::index(eye), base + eye_suffix(eye)};
+    }
+    return {};
+  }
+
+  /// Draws what the parameter in use does, on the eye image (UI-SPEC 5.3), from the preview its
+  /// setting declares (UI-SPEC 8.2): a tint of the pixels a gray level selects, a circle, or the
+  /// two circles of a range.
+  void draw_preview(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye,
+                    const oi::SampleRef& sample) {
+    const auto settings = client_->settings();
+    const auto snap = settings->snapshot();
+    const int idx = settings->index_of(preview_.path);
+    if (idx < 0 || idx >= snap->size()) return;
+    const oi::ParamDesc& d = snap->desc(idx);
+    const oi::Preview& pv = d.preview;
+    using Kind = oi::Preview::Kind;
+    using Test = oi::Preview::Test;
+    // A value it draws: the setting itself, or another (this eye's, if per eye).
+    auto value = [&](const std::string& setting) {
+      if (setting.empty()) return number(d.path);
+      const std::string mine = setting + eye_suffix(eye);
+      return number(settings->index_of(mine) >= 0 ? mine : setting);
+    };
+    const ImU32 color = IM_COL32((pv.color >> 24) & 0xFF, (pv.color >> 16) & 0xFF, (pv.color >> 8) & 0xFF, pv.color & 0xFF);
+    if (pv.kind == Kind::Tint) {
+      // Tint the pixels the gray level selects.
+      const double level = value(pv.level);
+      const double width = pv.test == Test::Band ? value(pv.width) : 0;
+      Texture& t = tints_[static_cast<std::size_t>(oi::index(eye))];
+      t.rgba.assign(static_cast<std::size_t>(r.width) * static_cast<std::size_t>(r.height) * 4, 0);
+      const oi::Rect& roi = f.info().roi;
+      const ImVec4 c = ImGui::ColorConvertU32ToFloat4(color);
+      for (int y = 0; y < r.height; ++y) {
+        const std::uint8_t* src = f.row(r.y - roi.y + y) + (r.x - roi.x);
+        std::uint8_t* dst = t.rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.width) * 4;
+        for (int x = 0; x < r.width; ++x) {
+          const double v = src[x];
+          const bool on = pv.test == Test::Below ? v < level : pv.test == Test::Above ? v >= level : std::abs(v - level) <= width;
+          if (!on) continue;
+          dst[4 * x] = static_cast<std::uint8_t>(c.x * 255);
+          dst[4 * x + 1] = static_cast<std::uint8_t>(c.y * 255);
+          dst[4 * x + 2] = static_cast<std::uint8_t>(c.z * 255);
+          dst[4 * x + 3] = static_cast<std::uint8_t>(c.w * 255);
+        }
+      }
+      t.upload(r.width, r.height);
+      dl->AddImage(t.im(), p0, ImVec2(p0.x + static_cast<float>(r.width) * scale, p0.y + static_cast<float>(r.height) * scale));
+      return;
+    }
+    if (pv.kind != Kind::Circle && pv.kind != Kind::Range) return;
+    // Circles: around the point output it names (the pupil), else the image's center.
+    ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
+    if (sample && !pv.center.empty()) {
+      if (const auto pc = oi::read_point(*sample, pv.center, eye)) {
+        c = ImVec2(p0.x + static_cast<float>((pc->x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc->y - r.y + 0.5) * scale));
+      }
+    }
+    auto circle = [&](const oi::Preview::Circle& k, ImU32 col, float thickness) {
+      const double v = value(k.setting);
+      const double radius = k.size == oi::Preview::Size::Area       ? std::sqrt(v / 3.14159265)
+                            : k.size == oi::Preview::Size::Diameter ? v * 0.5
+                                                                    : v;
+      if (radius > 0) dl->AddCircle(c, static_cast<float>(radius * scale), col, 0, thickness);
+    };
+    if (pv.kind == Kind::Circle) {
+      circle(pv.circle, color, 2.0f);
+      return;
+    }
+    // A range: the end in use bold, the other faint.
+    const ImU32 faint = (color & ~IM_COL32_A_MASK) | (((color >> IM_COL32_A_SHIFT) & 0xFF) * 110 / 255) << IM_COL32_A_SHIFT;
+    for (const oi::Preview::Circle* end : {&pv.min, &pv.max}) {
+      const bool mine = end->setting.empty();
+      circle(*end, mine ? color : faint, mine ? 2.5f : 1.2f);
+    }
+  }
+
+  // ---- Adjust · Cameras (UI-SPEC 5.2) ----
+
+  /// Where a camera's controls live, if the source has them (UI-SPEC 5.2):
+  /// source.<name>.camera<N>.roi.x|y|width|height, .exposure, .gain.
+  std::string camera_prefix(int camera) {
+    const std::string p = "source." + stats_.source + ".camera" + std::to_string(camera) + ".";
+    return client_->settings()->index_of(p + "roi.x") >= 0 || client_->settings()->index_of(p + "exposure") >= 0 ? p : std::string();
+  }
+
+  void draw_cameras_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
+    const auto mapping = eye_mapping();
+    const auto cams = cameras();
+    // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it.
+    const std::size_t n = frames.size();
+    const float gap = 28;  // more than two grab margins, so neighbors don't overlap
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float controls_h = ImGui::GetTextLineHeightWithSpacing() * 2 + 5 * ImGui::GetFrameHeightWithSpacing() + 40;
+    const float cell_w = (avail.x - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
+    const float cell_h = std::max(120.0f, avail.y - controls_h);
+    if (textures_.size() < n) textures_.resize(n);
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    for (std::size_t c = 0; c < n; ++c) {
+      if (!frames[c]) continue;
+      const oi::Frame& f = *frames[c];
+      textures_[c].update(f);
+      const oi::Rect& roi = f.info().roi;
+      const int sensor_w = c < cams.size() && cams[c].width > 0 ? cams[c].width : roi.x + roi.width;
+      const int sensor_h = c < cams.size() && cams[c].height > 0 ? cams[c].height : roi.y + roi.height;
+      const oi::Rect sensor{0, 0, sensor_w, sensor_h};
+      const std::string prefix = camera_prefix(static_cast<int>(c));
+      const bool has_roi = !prefix.empty() && client_->settings()->index_of(prefix + "roi.x") >= 0;
+      if (c > 0) ImGui::SameLine(0, gap);
+      ImGui::BeginGroup();
+      ImGui::PushID(static_cast<int>(c));
+      const float scale = std::min(cell_w / static_cast<float>(sensor_w), cell_h / static_cast<float>(sensor_h));
+      const ImVec2 sz(static_cast<float>(sensor_w) * scale, static_cast<float>(sensor_h) * scale);
+      const ImVec2 cell0 = ImGui::GetCursorScreenPos();
+      const ImVec2 p0(cell0.x + (cell_w - sz.x) * 0.5f, cell0.y);
+      // The clickable area reaches a little past the image, so corner handles on its edge can be
+      // grabbed anywhere on the handle, not just on the half inside the image.
+      const float margin = 12.0f;
+      ImGui::SetCursorScreenPos(ImVec2(p0.x - margin, p0.y - margin));
+      ImGui::InvisibleButton("##frame", ImVec2(sz.x + 2 * margin, sz.y + 2 * margin));
+      const bool active = ImGui::IsItemActive();
+      const bool activated = ImGui::IsItemActivated();
+      const bool hovered = ImGui::IsItemHovered();
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      auto to_screen = [&](double x, double y) {
+        return ImVec2(p0.x + static_cast<float>(x * scale), p0.y + static_cast<float>(y * scale));
+      };
+      // The sensor (dark where the camera doesn't send), then the frame at its ROI.
+      dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), col::kField, 8);
+      const ImVec2 q0 = to_screen(roi.x, roi.y);
+      const ImVec2 q1 = to_screen(roi.x + roi.width, roi.y + roi.height);
+      dl->AddImageRounded(textures_[c].im(), q0, q1, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE,
+                          roi.width == sensor_w && roi.height == sensor_h ? 8.0f : 2.0f);
+
+      auto handles = [&](ImVec2 a, ImVec2 b, ImU32 color, float thickness) {
+        dl->AddRect(a, b, color, 3, 0, thickness);
+        const ImVec2 corners[4] = {a, ImVec2(b.x, a.y), ImVec2(a.x, b.y), b};
+        for (const auto& k : corners) dl->AddRectFilled(ImVec2(k.x - 5, k.y - 5), ImVec2(k.x + 5, k.y + 5), color, 2);
+      };
+      // Corners first (12 px around each), then inside.
+      auto hit = [&](ImVec2 a, ImVec2 b) {
+        const ImVec2 corners[4] = {a, ImVec2(b.x, a.y), ImVec2(a.x, b.y), b};
+        for (int i = 0; i < 4; ++i) {
+          if (std::abs(mouse.x - corners[i].x) <= 12 && std::abs(mouse.y - corners[i].y) <= 12) return i + 1;
+        }
+        return mouse.x > a.x && mouse.x < b.x && mouse.y > a.y && mouse.y < b.y ? 0 : -1;
+      };
+      int hover_mode = -1;
+      // The camera ROI: an outline on the sensor. It's moved with the buttons below, not dragged:
+      // what's outside it can't be seen (UI-SPEC 5.2).
+      if (has_roi && (roi.width != sensor_w || roi.height != sensor_h)) {
+        dl->AddRect(q0, q1, IM_COL32(255, 255, 255, 140), 2, 0, 1.0f);
+        chip(ImVec2(q0.x + 6, q1.y - 28), "Camera ROI", 0);
+      }
+      // A camera that sees the face: the face outline, where it was searched for, and the square
+      // each eye image was taken from. Its eyes are found on every frame, so no regions to drag.
+      const oi::Value sees_v = value_of("cameras." + std::to_string(c) + ".sees");
+      const bool face_camera = std::holds_alternative<std::string>(sees_v) && std::get<std::string>(sees_v) == "face";
+      if (face_camera && sample) {
+        dl->PushClipRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), true);  // the search square can reach past the image
+        draw_face_overlay(dl, *sample, static_cast<int>(c), to_screen);
+        dl->PopClipRect();
+      }
+      // The eye regions: drag to move, a corner to resize.
+      for (oi::Eye eye : oi::kEyes) {
+        const int e = oi::index(eye);
+        const auto& m = mapping[static_cast<std::size_t>(e)];
+        if (m.camera != static_cast<int>(c) || face_camera) continue;
+        const oi::Rect r = visible_region(f, m.region);
+        const ImVec2 a = to_screen(r.x, r.y);
+        const ImVec2 b = to_screen(r.x + r.width, r.y + r.height);
+        handles(a, b, eye_color(eye), drag_.eye == e ? 3.0f : 2.0f);
+        chip(ImVec2(a.x + 8, a.y + 8), eye_name(eye), eye_color(eye));
+        if (hovered && drag_.eye < 0 && hover_mode < 0) hover_mode = hit(a, b);
+        if (activated && drag_.eye < 0) {
+          const int mode = hit(a, b);
+          if (mode >= 0) {
+            make_custom(mapping, frames);
+            drag_ = {};
+            drag_.eye = e;
+            drag_.mode = mode;
+            drag_.mouse0 = mouse;
+            drag_.rect0 = r;
+            drag_.scale = scale;
+            drag_.camera = static_cast<int>(c);
+            drag_.bounds = roi;  // an eye region stays within what the camera sends
+            drag_.prefix = std::string("eyes.") + oi::to_string(eye) + ".";
+            begin_drag_edit();
+          }
+        }
+      }
+      if (active && drag_.eye >= 0 && drag_.camera == static_cast<int>(c)) update_drag();
+      // The cursor says what a drag will do.
+      const int mode = drag_.eye >= 0 && drag_.camera == static_cast<int>(c) ? drag_.mode : hover_mode;
+      if (mode == 0) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+      if (mode == 1 || mode == 4) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
+      if (mode == 2 || mode == 3) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNESW);
+
+      // Information and controls: first, what this camera sees (UI-SPEC 5.2).
+      ImGui::SetCursorScreenPos(ImVec2(cell0.x, p0.y + sz.y + 8));
+      ImGui::AlignTextToFramePadding();
+      ImGui::Text("Camera %zu", c);
+      ImGui::SameLine(0, 10);
+      ImGui::TextColored(col::vec(col::kTextDim), "sees");
+      ImGui::SameLine();
+      {
+        const std::string path = "cameras." + std::to_string(c) + ".sees";
+        const oi::Value v = value_of(path);
+        const std::string sees = std::holds_alternative<std::string>(v) ? std::get<std::string>(v) : std::string();
+        ImGui::SetNextItemWidth(130);
+        if (ImGui::BeginCombo("##sees", sees.c_str())) {
+          const auto engine = client_->query("engine.describe");
+          for (const auto& v : engine->at("camera_views")) {
+            const std::string view = v.get<std::string>();
+            if (ImGui::Selectable(view.c_str(), view == sees)) set_setting(path, view);
+          }
+          ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip("What this camera sees. Eyes are tracked; other views (scene, retina…) are recorded. Plugins can "
+                      "add views.");
+        }
+      }
+      ImGui::SameLine(0, 14);
+      ImGui::TextColored(col::vec(col::kTextDim), "frame %d × %d of %d × %d, %.0f Hz", roi.width, roi.height, sensor_w,
+                         sensor_h, c < cams.size() ? cams[c].frame_rate : 0.0);
+      if (f.info().lines >= 0) {
+        // The camera's input lines at the end of exposure (FLIR cameras): to check a sync input.
+        const bool high = (f.info().lines & 1) != 0;
+        ImGui::SameLine(0, 14);
+        ui::dot_text(high ? col::kGood : col::kTextFaint, "line 0 %s", high ? "high" : "low");
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip("Input line 0 (black wire) at the end of this frame's exposure: free for a sync signal from a "
+                      "stimulus computer. Recorded in the frames file (lines column). Wiring: docs/hardware.md.");
+        }
+      }
+      if (has_roi) draw_roi_controls(static_cast<int>(c), prefix + "roi.", roi, sensor, cell_w);
+      if (!prefix.empty()) {
+        const auto descs = client_->settings()->descriptors();
+        const auto snap = client_->settings()->snapshot();
+        if (ImGui::BeginTable("##camctl", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(cell_w, 0))) {
+          ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.3f);
+          ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+          for (const char* key : {"exposure", "gain"}) {
+            const int i = client_->settings()->index_of(prefix + key);
+            if (i >= 0 && i < snap->size()) draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), humanize(key));
+          }
+          ImGui::EndTable();
+        }
+      } else {
+        ui::caption("%s", fs::path(c < cams.size() ? cams[c].name : "").filename().string().c_str());
+      }
+      ImGui::PopID();
+      ImGui::EndGroup();
+    }
+    if (drag_.eye >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      for (const char* part : {"x", "y", "width", "height"}) client_->end_edit(drag_.prefix + part);
+      drag_ = {};
+    }
+    ImGui::Spacing();
+    // The hint applies only to cameras with regions to drag (not a face camera: it finds the eyes).
+    bool any_regions = false;
+    for (std::size_t c = 0; c < frames.size(); ++c) {
+      const oi::Value v = value_of("cameras." + std::to_string(c) + ".sees");
+      if (!(std::holds_alternative<std::string>(v) && std::get<std::string>(v) == "face")) any_regions = true;
+    }
+    if (any_regions) {
+      ui::caption("Drag an eye region to move it, a corner to resize it. Move a camera's ROI with its arrows, or Center eye.");
+    }
+  }
+
+  /// A camera's hardware ROI (UI-SPEC 5.2): arrows to move it, Center eye, Full sensor, and its size.
+  void draw_roi_controls(int camera, const std::string& p, const oi::Rect& roi, const oi::Rect& sensor, float width) {
+    auto set_roi = [&](int x, int y, int w, int h) {
+      w = std::clamp(w, 16, sensor.width);
+      h = std::clamp(h, 16, sensor.height);
+      set_setting(p + "x", static_cast<std::int64_t>(std::clamp(x, 0, sensor.width - w)));
+      set_setting(p + "y", static_cast<std::int64_t>(std::clamp(y, 0, sensor.height - h)));
+      set_setting(p + "width", static_cast<std::int64_t>(w));
+      set_setting(p + "height", static_cast<std::int64_t>(h));
+    };
+    const float bs = ImGui::GetFrameHeight();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(col::vec(col::kTextDim), "ROI");
+    ImGui::SameLine(0, 12);
+    // Arrows: the image follows live, so you see where the ROI goes.
+    const int step = roi_step_;
+    const struct {
+      const char* id;
+      Icon icon;
+      int dx, dy;
+      const char* help;
+    } arrows[] = {{"left", Icon::Left, -step, 0, "Move the ROI left"},
+                  {"up", Icon::Up, 0, -step, "Move the ROI up"},
+                  {"down", Icon::Down, 0, step, "Move the ROI down"},
+                  {"right", Icon::Right, step, 0, "Move the ROI right"}};
+    for (const auto& a : arrows) {
+      if (ui::icon_button(a.id, a.icon, nullptr, Tone::Neutral, true, bs)) set_roi(roi.x + a.dx, roi.y + a.dy, roi.width, roi.height);
+      if (ImGui::IsItemHovered()) ui::tooltip("%s by %d px", a.help, step);
+      ImGui::SameLine(0, 4);
+    }
+    ImGui::SameLine(0, 8);
+    ImGui::SetNextItemWidth(80);
+    char cur[16];
+    std::snprintf(cur, sizeof cur, "%d px", step);
+    if (ImGui::BeginCombo("##step", cur)) {
+      for (int s : {2, 8, 32}) {
+        char l[16];
+        std::snprintf(l, sizeof l, "%d px", s);
+        if (ImGui::Selectable(l, s == step)) roi_step_ = s;
+      }
+      ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("How far each arrow moves the ROI.");
+    ImGui::SameLine(0, 12);
+    if (ui::icon_button("center", Icon::Eye, "Center eye", Tone::Primary, true)) {
+      run("camera.center_roi", {{"camera", camera}});
+    }
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("Move the ROI so the eye is in its middle. The camera looks at its whole sensor for a moment to "
+                  "find the eye, if it can.");
+    }
+    const bool full = roi.width == sensor.width && roi.height == sensor.height;
+    ImGui::SameLine(0, 8);
+    if (ui::icon_button("full", Icon::None, "Full sensor", Tone::Ghost, !full)) set_roi(0, 0, sensor.width, sensor.height);
+    // Size.
+    if (ImGui::BeginTable("##roisize", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(width, 0))) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.3f);
+      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+      for (int k = 0; k < 2; ++k) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(col::vec(col::kTextDim), k == 0 ? "ROI width" : "ROI height");
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width());
+        int v = k == 0 ? roi.width : roi.height;
+        ImGui::PushID(k);
+        // Resizing keeps the ROI's center where it is.
+        if (ImGui::SliderInt("##size", &v, 16, k == 0 ? sensor.width : sensor.height, "%d px")) {
+          if (k == 0) {
+            set_roi(roi.x + (roi.width - v) / 2, roi.y, v, roi.height);
+          } else {
+            set_roi(roi.x, roi.y + (roi.height - v) / 2, roi.width, v);
+          }
+        }
+        const int full = k == 0 ? sensor.width : sensor.height;
+        if (ui::reset_button("##reset", v != full, k == 0 ? "Reset to the sensor's full width" : "Reset to the sensor's full height")) {
+          if (k == 0) {
+            set_roi(0, roi.y, full, roi.height);
+          } else {
+            set_roi(roi.x, 0, roi.width, full);
+          }
+        }
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
+  }
+
+  void begin_drag_edit() {
+    for (const char* part : {"x", "y", "width", "height"}) client_->begin_edit(drag_.prefix + part);
+  }
+
+  /// Writes each eye's current region into its settings, so dragging starts from what's shown
+  /// (a region of all zeros means "as the source says" or "half the image").
+  void make_custom(const std::array<oi::EyeRegion, oi::kEyeCount>& mapping, const std::vector<oi::FrameRef>& frames) {
+    for (oi::Eye eye : oi::kEyes) {
+      const auto& m = mapping[static_cast<std::size_t>(oi::index(eye))];
+      if (m.camera < 0 || m.camera >= static_cast<int>(frames.size()) || !frames[static_cast<std::size_t>(m.camera)]) continue;
+      const std::string p = std::string("eyes.") + oi::to_string(eye) + ".";
+      if (number(p + "width") > 0 && number(p + "height") > 0) continue;
+      const oi::Rect r = visible_region(*frames[static_cast<std::size_t>(m.camera)], m.region);
+      set_setting(p + "x", static_cast<std::int64_t>(r.x));
+      set_setting(p + "y", static_cast<std::int64_t>(r.y));
+      set_setting(p + "width", static_cast<std::int64_t>(r.width));
+      set_setting(p + "height", static_cast<std::int64_t>(r.height));
+    }
+  }
+
+  void update_drag() {
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const int dx = static_cast<int>(std::lround((mouse.x - drag_.mouse0.x) / drag_.scale));
+    const int dy = static_cast<int>(std::lround((mouse.y - drag_.mouse0.y) / drag_.scale));
+    const oi::Rect& bounds = drag_.bounds;
+    int x0 = drag_.rect0.x;
+    int y0 = drag_.rect0.y;
+    int x1 = x0 + drag_.rect0.width;
+    int y1 = y0 + drag_.rect0.height;
+    if (drag_.mode == 0) {
+      const int mx = std::clamp(dx, bounds.x - x0, bounds.x + bounds.width - x1);
+      const int my = std::clamp(dy, bounds.y - y0, bounds.y + bounds.height - y1);
+      x0 += mx;
+      x1 += mx;
+      y0 += my;
+      y1 += my;
+    } else {
+      const int min_size = 16;
+      if (drag_.mode == 1 || drag_.mode == 3) x0 = std::clamp(x0 + dx, bounds.x, x1 - min_size);
+      if (drag_.mode == 2 || drag_.mode == 4) x1 = std::clamp(x1 + dx, x0 + min_size, bounds.x + bounds.width);
+      if (drag_.mode == 1 || drag_.mode == 2) y0 = std::clamp(y0 + dy, bounds.y, y1 - min_size);
+      if (drag_.mode == 3 || drag_.mode == 4) y1 = std::clamp(y1 + dy, y0 + min_size, bounds.y + bounds.height);
+    }
+    set_setting(drag_.prefix + "x", static_cast<std::int64_t>(x0));
+    set_setting(drag_.prefix + "y", static_cast<std::int64_t>(y0));
+    set_setting(drag_.prefix + "width", static_cast<std::int64_t>(x1 - x0));
+    set_setting(drag_.prefix + "height", static_cast<std::int64_t>(y1 - y0));
+  }
+
+  // ---- Monitor (UI-SPEC 6) ----
+
+  void draw_monitor_header() {
+    ImGui::SameLine(0, 24);
+    const float y = ImGui::GetCursorPosY() + (34 - ImGui::GetFrameHeight()) * 0.5f;
+    ImGui::SetCursorPosY(y);
+    legend_toggle("Left eye", col::kLeft, &show_left_);
+    ImGui::SameLine(0, 8);
+    ImGui::SetCursorPosY(y);
+    legend_toggle("Right eye", col::kRight, &show_right_);
+
+    const float right_w = 90 + 130 + 12;
+    ImGui::SameLine(ImGui::GetWindowWidth() - right_w - ImGui::GetStyle().WindowPadding.x);
+    ImGui::SetCursorPosY(y);
+    if (ui::icon_button("addpanel", Icon::Plus, "Add panel", Tone::Neutral, true, 0, 130)) ImGui::OpenPopup("Add panel");
+    if (ImGui::BeginPopup("Add panel")) {
+      const auto panels = monitor_panels();
+      auto offer = [&](const PanelInfo& k) {
+        if (std::find(panels.begin(), panels.end(), k.id) != panels.end()) return false;
+        if (ImGui::Selectable(k.title.c_str())) {
+          auto p = panels;
+          p.push_back(k.id);
+          set_monitor_panels(p);
+        }
+        if (ImGui::IsItemHovered() && !k.help.empty()) ui::tooltip("%s", k.help.c_str());
+        return true;
+      };
+      bool any = false;
+      for (const auto& k : panel_kinds()) any = offer(k) || any;
+      // Any other measure being produced: a panel of its own, one line per number (UI-SPEC 6.1).
+      bool header = false;
+      for (const auto& id : produced_outputs()) {
+        const auto k = panel_info(id);
+        if (!k || k->kind) continue;
+        bool plotted = false;  // a kind already plots it
+        for (const auto& kind : panel_kinds()) plotted = plotted || kind.output == id;
+        if (plotted || std::find(panels.begin(), panels.end(), id) != panels.end()) continue;
+        if (!header) {
+          ImGui::Separator();
+          ImGui::TextDisabled("Other outputs");
+          header = true;
+        }
+        any = offer(*k) || any;
+      }
+      if (!any) ImGui::TextDisabled("Every available panel is shown.");
+      ImGui::Separator();
+      ImGui::TextDisabled("Outputs appear here when a step produces them.");
+      ImGui::EndPopup();
+    }
+    ImGui::SameLine(0, 12);
+    ImGui::SetCursorPosY(y);
+    ImGui::SetNextItemWidth(90);
+    char current[16];
+    std::snprintf(current, sizeof current, "%.0f s", trace_window_);
+    if (ImGui::BeginCombo("##window", current)) {
+      for (double w : {2.0, 5.0, 10.0}) {
+        char l[16];
+        std::snprintf(l, sizeof l, "%.0f s", w);
+        if (ImGui::Selectable(l, w == trace_window_)) trace_window_ = w;
+      }
+      ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("How much time the panels show.");
+  }
+
+  void collect_events(double t_now, double window, std::vector<Span>& spans, std::vector<Tick>& ticks) {
+    const auto events = client_->recent_events();
+    std::array<double, 4> open{NAN, NAN, NAN, NAN};  // saccade L, R, blink L, R: start times
+    for (const auto& ev : events) {
+      const double when = std::isnan(ev.happened) ? ev.time : ev.happened;
+      if (when < t_now - window - 2) continue;
+      const bool saccade = ev.type.rfind("saccade_", 0) == 0;
+      const bool blink = ev.type.rfind("blink_", 0) == 0;
+      if (saccade || blink) {
+        if (!ev.data.is_object()) continue;
+        const int eye = ev.data.value("eye", "left") == "right" ? 1 : 0;
+        const std::size_t slot = static_cast<std::size_t>((blink ? 2 : 0) + eye);
+        if (ev.type.size() > 6 && ev.type.compare(ev.type.size() - 6, 6, "_start") == 0) {
+          open[slot] = when;  // its onset, on the host clock
+        } else {
+          // From its start (or, without one in view, its duration back), to when it ended.
+          const double start = !std::isnan(open[slot]) ? open[slot] : when - ev.data.value("duration_s", 0.0);
+          spans.push_back({start, when, blink, eye});
+          open[slot] = NAN;
+        }
+        continue;
+      }
+      // Events from other programs (event.add): ticks. Not the engine's own bookkeeping.
+      if (ev.source == "state" || ev.source == "settings" || ev.source == "command" || ev.source == "core") continue;
+      if (ev.source.find('.') != std::string::npos) continue;  // analysis plugins
+      ticks.push_back({when, ev.message});
+    }
+    // Still going: up to now. A start whose end never came (the pupil was lost, the video looped)
+    // is dropped after a while instead of shading everything after it.
+    for (std::size_t i = 0; i < open.size(); ++i) {
+      const double max_open = i >= 2 ? 2.0 : 0.5;
+      if (!std::isnan(open[i]) && t_now - open[i] < max_open) spans.push_back({open[i], t_now, i >= 2, static_cast<int>(i % 2)});
+    }
+  }
+
+  void draw_monitor(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float thumbs_w = std::clamp(avail.x * 0.2f, 200.0f, 300.0f);
+    const float gap = 16;
+
+    // Data.
+    // The traces (ENGINE-SPEC 5.10): the columns the panels plot, on the engine's clock.
+    const double t_now = client_->now();
+    const double window = trace_window_;
+    const oi::Traces traces = client_->trace_since(t_now - window, 2000);
+    const std::size_t n = traces.t.size();
+    std::vector<double> t(n);
+    for (std::size_t i = 0; i < n; ++i) t[i] = traces.t[i] - t_now;
+    auto column = [&](const std::string& name) {  // as doubles for ImPlot; NaN where not kept
+      std::vector<double> out(n, NAN);
+      if (const auto* c = traces.column(name)) {
+        for (std::size_t i = 0; i < n; ++i) out[i] = (*c)[i];
+      }
+      return out;
+    };
+    auto per_eye = [&](const char* field) {
+      return std::array<std::vector<double>, 2>{column(std::string("left_") + field), column(std::string("right_") + field)};
+    };
+    const auto x = per_eye("pupil_center_x"), y = per_eye("pupil_center_y"), d = per_eye("pupil_size_diameter");
+    const auto gh = per_eye("gaze_angles_h"), gv = per_eye("gaze_angles_v");
+    const std::array<std::vector<double>, 3> head = {column("head_yaw"), column("head_pitch"), column("head_roll")};
+    std::array<std::vector<double>, 2> v;  // speed, from the position
+    for (int e = 0; e < 2; ++e) {
+      v[e].assign(n, NAN);
+      for (std::size_t i = 1; i < n; ++i) {
+        if (traces.t[i] > traces.t[i - 1]) {
+          v[e][i] = std::hypot(x[e][i] - x[e][i - 1], y[e][i] - y[e][i - 1]) / (traces.t[i] - traces.t[i - 1]);
+        }
+      }
+    }
+    // What each panel plots, from the engine (panels of any output).
+    const auto panel_list = client_->query("monitor.panels");
+    std::vector<Span> spans;
+    std::vector<Tick> ticks;
+    collect_events(t_now, window, spans, ticks);
+
+    // Panels.
+    auto panels = monitor_panels();
+    ImGui::BeginChild("##panels", ImVec2(avail.x - thumbs_w - gap, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+    if (panels.empty()) {
+      empty_state("No panels: add one with + Add panel.");
+    }
+    const float ph = panels.empty() ? 0 : std::max(120.0f, (ImGui::GetContentRegionAvail().y - 8 * static_cast<float>(panels.size() - 1)) /
+                                                               static_cast<float>(panels.size()));
+    int move_from = -1;
+    int move_to = -1;
+    int remove = -1;
+    for (std::size_t pi = 0; pi < panels.size(); ++pi) {
+      const auto k = panel_info(panels[pi]);
+      if (!k) continue;
+      const bool last = pi + 1 == panels.size();
+      const std::array<std::vector<double>, 2>& data =
+          panels[pi] == "horizontal" ? x : panels[pi] == "vertical" ? y : panels[pi] == "size" ? d
+          : panels[pi] == "gaze_h"   ? gh : panels[pi] == "gaze_v" ? gv : v;
+      // A panel of any output: one line per number it has.
+      std::vector<std::string> lines;
+      if (!k->kind && panel_list->contains("columns") && panel_list->at("columns").contains(panels[pi])) {
+        lines = panel_list->at("columns").at(panels[pi]).get<std::vector<std::string>>();
+      }
+      ImGui::PushID(static_cast<int>(pi));
+      // Header: title and units, then up, down, remove on the right.
+      const float bs = 22;
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(k->title.c_str());
+      if (ImGui::IsItemHovered() && !k->help.empty()) ui::tooltip("%s", k->help.c_str());
+      ImGui::SameLine(0, 6);
+      ImGui::TextColored(col::vec(col::kTextFaint), "%s", k->units.c_str());
+      if (panels[pi] == "head") {
+        for (int h = 0; h < 3; ++h) {
+          ImGui::SameLine(0, 14);
+          ui::dot_text(kHeadColors[h], "%s", kHeadNames[h]);
+        }
+      }
+      ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - 3 * (bs + 4));
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetFrameHeight() - bs) * 0.5f);
+      if (ui::icon_button("up", Icon::Up, nullptr, Tone::Ghost, pi > 0, bs)) {
+        move_from = static_cast<int>(pi);
+        move_to = static_cast<int>(pi) - 1;
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Move up");
+      ImGui::SameLine(0, 4);
+      if (ui::icon_button("down", Icon::Down, nullptr, Tone::Ghost, !last, bs)) {
+        move_from = static_cast<int>(pi);
+        move_to = static_cast<int>(pi) + 1;
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Move down");
+      ImGui::SameLine(0, 4);
+      if (ui::icon_button("remove", Icon::Close, nullptr, Tone::Ghost, true, bs)) remove = static_cast<int>(pi);
+      if (ImGui::IsItemHovered()) ui::tooltip("Remove this panel");
+
+      const float plot_h = ph - ImGui::GetFrameHeightWithSpacing();
+      const ImPlotFlags pf = ImPlotFlags_NoTitle | ImPlotFlags_NoMouseText | ImPlotFlags_NoLegend | ImPlotFlags_NoMenus;
+      if (ImPlot::BeginPlot("##p", ImVec2(-1, plot_h), pf)) {
+        ImPlot::SetupAxes(last ? "seconds" : nullptr, nullptr, last ? 0 : ImPlotAxisFlags_NoTickLabels,
+                          ImPlotAxisFlags_AutoFit | ImPlotAxisFlags_RangeFit);
+        ImPlot::SetupAxisLimits(ImAxis_X1, -window, 0, ImPlotCond_Always);
+        // Saccades and blinks as shaded spans, events from programs as ticks.
+        ImDrawList* dl = ImPlot::GetPlotDrawList();
+        const ImVec2 pp = ImPlot::GetPlotPos();
+        const ImVec2 ps = ImPlot::GetPlotSize();
+        ImPlot::PushPlotClipRect();
+        for (const auto& sp : spans) {
+          if ((sp.eye == 0 && !show_left_) || (sp.eye == 1 && !show_right_)) continue;
+          const float x0 = ImPlot::PlotToPixels(sp.t0 - t_now, 0).x;
+          const float x1 = std::max(x0 + 1.0f, ImPlot::PlotToPixels(sp.t1 - t_now, 0).x);
+          // Saccades: a light band (both eyes usually together); blinks: a darker one.
+          const ImU32 c = sp.blink ? IM_COL32(0, 0, 0, 90) : IM_COL32(255, 255, 255, 16);
+          dl->AddRectFilled(ImVec2(x0, pp.y), ImVec2(x1, pp.y + ps.y), c);
+        }
+        for (const auto& tk : ticks) {
+          const float px = ImPlot::PlotToPixels(tk.t - t_now, 0).x;
+          dl->AddLine(ImVec2(px, pp.y), ImVec2(px, pp.y + ps.y), col::rgb(0xF5A524, 170), 1.2f);
+          if (pi == 0) dl->AddText(ImVec2(px + 4, pp.y + 4), col::kWarn, tk.text.c_str());
+        }
+        ImPlot::PopPlotClipRect();
+        if (panels[pi] == "head") {
+          // One head: yaw, pitch and roll, not one line per eye.
+          for (int h = 0; h < 3; ++h) {
+            ImPlot::SetNextLineStyle(col::vec(kHeadColors[h]));
+            ImPlot::PlotLine(kHeadNames[h], t.data(), head[static_cast<std::size_t>(h)].data(), static_cast<int>(n));
+          }
+        } else if (!k->kind) {
+          // Each of the output's numbers: the eyes in their colors, others in turn.
+          int other = 0;
+          for (const auto& name : lines) {
+            const bool left = name.rfind("left_", 0) == 0;
+            const bool right = name.rfind("right_", 0) == 0;
+            if ((left && !show_left_) || (right && !show_right_)) continue;
+            const std::vector<double> values = column(name);
+            ImPlot::SetNextLineStyle(col::vec(left ? col::kLeft : right ? col::kRight : kHeadColors[other++ % 3]));
+            ImPlot::PlotLine(name.c_str(), t.data(), values.data(), static_cast<int>(n));
+          }
+        } else {
+          for (int e = 0; e < 2; ++e) {
+            if ((e == 0 && !show_left_) || (e == 1 && !show_right_)) continue;
+            ImPlot::SetNextLineStyle(col::vec(e == 0 ? col::kLeft : col::kRight));
+            ImPlot::PlotLine(e == 0 ? "left" : "right", t.data(), data[e].data(), static_cast<int>(n));
+          }
+        }
+        ImPlot::EndPlot();
+      }
+      ImGui::PopID();
+    }
+    if (move_from >= 0) {
+      std::swap(panels[static_cast<std::size_t>(move_from)], panels[static_cast<std::size_t>(move_to)]);
+      set_monitor_panels(panels);
+    } else if (remove >= 0) {
+      panels.erase(panels.begin() + remove);
+      set_monitor_panels(panels);
+    }
+    ImGui::EndChild();
+
+    // Camera thumbnails: click one to open Adjust.
+    ImGui::SameLine(0, gap);
+    ImGui::BeginChild("##thumbs", ImVec2(0, 0));
+    if (textures_.size() < frames.size()) textures_.resize(frames.size());
+    for (std::size_t c = 0; c < frames.size(); ++c) {
+      if (!frames[c]) continue;
+      const oi::Frame& f = *frames[c];
+      textures_[c].update(f);
+      const float w = ImGui::GetContentRegionAvail().x;
+      const float scale = w / static_cast<float>(f.width());
+      const ImVec2 sz(w, static_cast<float>(f.height()) * scale);
+      const ImVec2 p0 = ImGui::GetCursorScreenPos();
+      ImGui::PushID(static_cast<int>(c));
+      if (ImGui::InvisibleButton("##thumb", sz)) view_ = last_adjust_view_;
+      const bool hovered = ImGui::IsItemHovered();
+      ImGui::PopID();
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      dl->AddImageRounded(textures_[c].im(), p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 6);
+      if (sample) {
+        for (oi::Eye eye : oi::kEyes) {
+          const EyeOutputs er = eye_outputs(*sample, eye);
+          if (er.tracked && er.camera == static_cast<int>(c)) draw_overlay(p0, scale, f.info().roi, er);
+        }
+      }
+      if (hovered) {
+        dl->AddRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), col::kAccent, 6, 0, 2);
+        ui::tooltip("Open Adjust");
+      }
+      ImGui::Spacing();
+    }
+    ImGui::EndChild();
+  }
+
+  static void legend_toggle(const char* label, ImU32 c, bool* on) {
+    const float h = ImGui::GetFrameHeight();
+    const ImVec2 ts = ImGui::CalcTextSize(label);
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    ImGui::PushID(label);
+    if (ImGui::InvisibleButton("##t", ImVec2(ts.x + 30, h))) *on = !*on;
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::PopID();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, ImVec2(a.x + ts.x + 30, a.y + h), hovered ? col::kFieldHover : col::kField, 6);
+    const ImVec2 sw(a.x + 9, a.y + h * 0.5f - 1.5f);
+    dl->AddRectFilled(sw, ImVec2(sw.x + 12, sw.y + 3), *on ? c : col::kTextFaint, 1.5f);
+    dl->AddText(ImVec2(a.x + 26, a.y + (h - ts.y) * 0.5f), *on ? col::kText : col::kTextFaint, label);
+    if (hovered) ui::tooltip(*on ? "Click to hide" : "Click to show");
+  }
+
+  // ---- Shared drawing ----
+
+  /// A small dark label over an image, with an optional colored dot.
+  static void chip(ImVec2 at, const char* text, ImU32 dot, ImFont* font = nullptr) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (!font) font = ui::fonts().small;
+    ImGui::PushFont(font);
+    const ImVec2 ts = ImGui::CalcTextSize(text);
+    const float fs = ImGui::GetFontSize();
+    ImGui::PopFont();
+    const float dot_w = dot ? 14.0f : 0.0f;
+    const ImVec2 b(at.x + ts.x + dot_w + 16, at.y + ts.y + 8);
+    dl->AddRectFilled(at, b, IM_COL32(10, 12, 16, 190), (b.y - at.y) * 0.5f);
+    if (dot) dl->AddCircleFilled(ImVec2(at.x + 12, (at.y + b.y) * 0.5f), 3.5f, dot);
+    dl->AddText(font, fs, ImVec2(at.x + 8 + dot_w, at.y + 4), col::kText, text);
+  }
+
+  /// The tracking result over an image whose top-left pixel is `origin` (full-sensor coordinates).
+  static void draw_overlay(ImVec2 p0, float scale, const oi::Rect& origin, const EyeOutputs& eye) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    auto to_screen = [&](double x, double y) {
+      // +0.5: pixel centers are at integer coordinates (spec 9.1).
+      return ImVec2(p0.x + static_cast<float>((x - origin.x + 0.5) * scale), p0.y + static_cast<float>((y - origin.y + 0.5) * scale));
+    };
+    if (eye.glints) {
+      for (int g = 0; g < eye.glints->glints.count; ++g) {
+        const auto& gl = eye.glints->glints.items[static_cast<std::size_t>(g)];
+        const float r = std::max(4.0f, static_cast<float>(gl.size * scale * 0.5 + 3.0));
+        dl->AddCircle(to_screen(gl.position.x, gl.position.y), r, IM_COL32(255, 214, 10, 230), 0, 1.5f);
+      }
+    }
+    if (!eye.pupil.good()) return;
+    const double cx = eye.pupil->center.x, cy = eye.pupil->center.y;
+    const ImU32 green = IM_COL32(52, 211, 153, 255);
+    const ImU32 shadow = IM_COL32(0, 0, 0, 110);
+    const ImU32 red = IM_COL32(248, 113, 113, 255);
+    if (eye.contour && eye.contour->contour.count > 0) {
+      // The radial contour around its origin: radius i at 2π i / n, gaps where unseen.
+      const auto& k = eye.contour->contour;
+      const int n = k.count;
+      const double ox = k.origin.x, oy = k.origin.y;
+      auto angle = [n](int i) { return 2.0 * 3.14159265358979323846 * i / n; };
+      for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < n; ++i) {
+          const int j = (i + 1) % n;
+          const float ri = k.radii[static_cast<std::size_t>(i)];
+          const float rj = k.radii[static_cast<std::size_t>(j)];
+          if (std::isnan(ri) || std::isnan(rj)) continue;
+          dl->AddLine(to_screen(ox + ri * std::cos(angle(i)), oy + ri * std::sin(angle(i))),
+                      to_screen(ox + rj * std::cos(angle(j)), oy + rj * std::sin(angle(j))), pass == 0 ? shadow : green,
+                      pass == 0 ? 4.0f : 2.0f);
+        }
+      }
+      const double r = eye.size ? eye.size->diameter / 2.0 : oi::kNaN;
+      for (int i = 0; i < n && !std::isnan(r); ++i) {
+        if (!std::isnan(k.radii[static_cast<std::size_t>(i)])) continue;
+        dl->AddCircleFilled(to_screen(ox + r * std::cos(angle(i)), oy + r * std::sin(angle(i))), 2.5f, red);
+      }
+    }
+    const ImVec2 c = to_screen(cx, cy);
+    dl->AddLine(ImVec2(c.x - 7, c.y), ImVec2(c.x + 7, c.y), green, 1.5f);
+    dl->AddLine(ImVec2(c.x, c.y - 7), ImVec2(c.x, c.y + 7), green, 1.5f);
+  }
+
+  void draw_playback() {
+    const float fh = ImGui::GetFrameHeight();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 1);
+    if (ui::icon_button("back", Icon::StepBack, nullptr, Tone::Ghost, true, fh)) run("playback.step", {{"frames", -1}});
+    if (ImGui::IsItemHovered()) ui::tooltip("Previous frame (←)");
+    ImGui::SameLine(0, 4);
+    if (stats_.paused) {
+      if (ui::icon_button("play", Icon::Play, nullptr, Tone::Primary, true, fh)) run("playback.play");
+      if (ImGui::IsItemHovered()) ui::tooltip("Play (Space)");
+    } else {
+      if (ui::icon_button("pause", Icon::Pause, nullptr, Tone::Neutral, true, fh)) run("playback.pause");
+      if (ImGui::IsItemHovered()) ui::tooltip("Pause (Space). While paused, changing a setting re-processes the frame.");
+    }
+    ImGui::SameLine(0, 4);
+    if (ui::icon_button("fwd", Icon::StepForward, nullptr, Tone::Ghost, true, fh)) run("playback.step", {{"frames", 1}});
+    if (ImGui::IsItemHovered()) ui::tooltip("Next frame (→)");
+    ImGui::SameLine(0, 12);
+    char counter[64];
+    std::snprintf(counter, sizeof counter, "%lld / %lld", static_cast<long long>(stats_.position),
+                  static_cast<long long>(std::max<std::int64_t>(0, stats_.frame_count - 1)));
+    ImGui::PushFont(ui::fonts().mono);
+    const float cw = ImGui::CalcTextSize("000000 / 000000").x;
+    ImGui::PopFont();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - cw - 12);
+    int pos = static_cast<int>(stats_.position);
+    const int max_pos = static_cast<int>(std::max<std::int64_t>(0, stats_.frame_count - 1));
+    ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 14);
+    if (ImGui::SliderInt("##seek", &pos, 0, max_pos, "")) run("playback.seek", {{"position", pos}});
+    ImGui::PopStyleVar();
+    ImGui::SameLine(0, 12);
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushFont(ui::fonts().mono);
+    ImGui::TextColored(col::vec(col::kTextDim), "%s", counter);
+    ImGui::PopFont();
+  }
+
+  // ---- Status bar and details ----
+
+  void draw_status_bar(float h) {
+    const auto& s = stats_;
+    ImGui::PushFont(ui::fonts().small);
+    const float y = (h - ImGui::GetTextLineHeight()) * 0.5f;
+    std::uint64_t gaps = 0;
+    for (auto g : s.camera_gaps) gaps += g;
+    const std::uint64_t dropped = gaps + s.pool_exhausted + s.recorder.framesets_dropped;
+    auto item = [&](ImU32 dot, const char* text, const char* help) {
+      ImGui::SetCursorPosY(y);
+      ui::dot_text(dot, "%s", text);
+      if (ImGui::IsItemHovered()) ui::tooltip("%s", help);
+      ImGui::SameLine(0, 22);
+    };
+    char buf[128];
+    if (!local()) {
+      // Where the engine is, and whether it can be reached (ENGINE-SPEC 6.3).
+      const bool ready = client_->connection() == oi::Client::Connection::Ready;
+      std::snprintf(buf, sizeof buf, ready ? "Engine: %s" : "Connection lost: %s, reconnecting", client_->address().c_str());
+      item(ready ? col::kGood : col::kBad, buf,
+           ready ? "This window controls an engine on another computer (or in another program)."
+                 : client_->connection_message().c_str());
+    }
+    std::snprintf(buf, sizeof buf, "Source: %s", source_title(s.source).c_str());
+    item(running() ? col::kGood : col::kTextFaint, buf, "Where the images come from. Change it in Setup.");
+    if (running()) {
+      const double p999 = s.latency.p999 * 1e3;
+      const ImU32 lat_col = std::isnan(p999) ? col::kTextFaint : p999 < 2 ? col::kGood : p999 < 5 ? col::kWarn : col::kBad;
+      std::snprintf(buf, sizeof buf, "Latency 99.9%%: %.2f ms", p999);
+      item(lat_col, buf, "Frame arrival to sample published, for 99.9% of the last 10 000 samples. Target: under 2 ms.");
+      std::snprintf(buf, sizeof buf, "Dropped: %llu", static_cast<unsigned long long>(dropped));
+      item(dropped == 0 ? col::kGood : col::kBad, buf,
+           "Frames lost anywhere: missing from a camera, no free memory, or not recorded. Should stay 0.");
+      std::snprintf(buf, sizeof buf, "Pipeline: %.2f ms", s.process_time_median * 1e3);
+      item(col::kTextFaint, buf, "Median processing time per frame set (both eyes).");
+    }
+    if (s.recording) {
+      const double ratio =
+          s.recorder.stored_bytes ? static_cast<double>(s.recorder.raw_bytes) / static_cast<double>(s.recorder.stored_bytes) : 0;
+      std::snprintf(buf, sizeof buf, "Recorded %llu frames (%.1fx compression)",
+                    static_cast<unsigned long long>(s.recorder.framesets_written), ratio);
+      item(col::kRecord, buf, s.recording_folder.c_str());
+    }
+    if (json_rpc_open()) {
+      const std::size_t clients = remote_clients();
+      std::snprintf(buf, sizeof buf, "%zu remote client%s", clients, clients == 1 ? "" : "s");
+      item(clients > 0 ? col::kAccent : col::kTextFaint, buf, "Programs connected through JSON-RPC. See Details.");
+    }
+    if (log_has_new_error()) {
+      ImGui::SetCursorPosY(y);
+      ui::dot_text(col::kBad, "Error · see the log");
+      if (ImGui::IsItemHovered()) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ui::tooltip("%s\nClick to open the log.", log_newest_error_.c_str());
+      }
+      if (ImGui::IsItemClicked()) show_log_ = true;
+      ImGui::SameLine(0, 22);
+    }
+    const char* label = show_details_ ? "Hide details" : "Details";
+    const float bw = ImGui::CalcTextSize(label).x + 20;
+    ImGui::SameLine(ImGui::GetWindowWidth() - bw - 12);
+    ImGui::SetCursorPosY((h - 22) * 0.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 3));
+    ImGui::PushStyleColor(ImGuiCol_Button, col::rgb(0, 0));
+    if (ImGui::Button(label)) show_details_ = !show_details_;
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
+  }
+
+  void draw_details_window() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(580, 480), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x - 600, vp->WorkPos.y + vp->WorkSize.y - 520),
+                            ImGuiCond_FirstUseEver);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    if (ImGui::Begin("Details", &show_details_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+      const auto& s = stats_;
+      if (ImGui::BeginTabBar("##det")) {
+        if (ImGui::BeginTabItem("Engine")) {
+          std::uint64_t grabbed = 0;
+          std::uint64_t gaps = 0;
+          for (auto g : s.grabbed) grabbed += g;
+          for (auto g : s.camera_gaps) gaps += g;
+          if (ImGui::BeginTable("eng", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+            auto row = [](const char* name, const char* fmt, auto... args) {
+              ImGui::TableNextColumn();
+              ImGui::TextColored(col::vec(col::kTextDim), "%s", name);
+              ImGui::TableNextColumn();
+              ImGui::PushFont(ui::fonts().mono);
+              ImGui::Text(fmt, args...);
+              ImGui::PopFont();
+            };
+            auto ull = [](std::uint64_t v) { return static_cast<unsigned long long>(v); };
+            row("Live rate", "%.0f Hz", s.live_rate);
+            row("Frame sets", "%.0f Hz", s.frameset_rate);
+            row("Frames grabbed", "%llu", ull(grabbed));
+            row("Camera gaps", "%llu", ull(gaps));
+            row("Unpaired frames", "%llu", ull(s.unpaired));
+            row("Live skipped", "%llu", ull(s.live_skipped));
+            row("Frame pool", "%zu / %zu in use", s.pool_in_use, s.pool_capacity);
+            row("Pool exhausted", "%llu", ull(s.pool_exhausted));
+            row("Latency median", "%.3f ms", s.latency.median * 1e3);
+            row("Latency 99%", "%.3f ms", s.latency.p99 * 1e3);
+            row("Latency 99.9%", "%.3f ms", s.latency.p999 * 1e3);
+            row("Latency max", "%.3f ms", s.latency.max * 1e3);
+            row("Pipeline (median)", "%.3f ms", s.process_time_median * 1e3);
+            if (s.recording) {
+              row("Recorded", "%llu", ull(s.recorder.framesets_written));
+              row("Not recorded", "%llu", ull(s.recorder.framesets_dropped));
+              row("Recorder queue", "%zu (peak %zu of %zu)", s.recorder.queue_depth, s.recorder.queue_peak,
+                  s.recorder.queue_capacity);
+            }
+            ImGui::EndTable();
+          }
+          ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Connections")) {
+          ui::caption("Other programs (MATLAB, Python, stimulus software) can control OpenIris and read samples here.");
+          if (ImGui::BeginTable("ep", 2, ImGuiTableFlags_SizingStretchProp)) {
+            const auto engine = client_->query("engine.describe");
+            for (const auto& e : engine->at("endpoints")) {
+              ImGui::TableNextColumn();
+              ui::dot_text(e.value("ok", false) ? col::kGood : col::kTextFaint, "%s", e.value("name", "").c_str());
+              ImGui::TableNextColumn();
+              ImGui::PushFont(ui::fonts().mono);
+              ImGui::TextColored(col::vec(col::kTextDim), "%s", e.value("address", "").c_str());
+              ImGui::PopFont();
+            }
+            ImGui::EndTable();
+          }
+          if (json_rpc_open()) {
+            const std::size_t clients = remote_clients();
+            ui::caption("%zu client%s connected.", clients, clients == 1 ? "" : "s");
+          }
+          ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Events")) {
+          const auto events = client_->recent_events();
+          ImGui::BeginChild("evlog");
+          ImGui::PushFont(ui::fonts().mono);
+          for (auto it = events.rbegin(); it != events.rend() && it - events.rbegin() < 200; ++it) {
+            ImGui::TextColored(col::vec(col::kTextFaint), "%9.3f", it->time);
+            ImGui::SameLine();
+            ImGui::TextColored(col::vec(col::kAccent), "%-10s", it->source.c_str());
+            ImGui::SameLine();
+            const std::string text = it->data.is_null() ? it->message : it->message + " " + it->data.dump();
+            ImGui::TextUnformatted(text.c_str());
+          }
+          ImGui::PopFont();
+          ImGui::EndChild();
+          ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+      }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+  }
+
+  void draw_toasts(ImVec2 corner) {
+    std::lock_guard lock(toast_mutex_);
+    const double now = oi::now();
+    toasts_.erase(std::remove_if(toasts_.begin(), toasts_.end(),
+                                 [&](const Toast& t) { return now - t.time > (t.error ? 8.0 : 4.0); }),
+                  toasts_.end());
+    float y = corner.y - 14;
+    for (int i = static_cast<int>(toasts_.size()) - 1; i >= 0; --i) {
+      const Toast& t = toasts_[static_cast<std::size_t>(i)];
+      const double age = now - t.time;
+      const double life = t.error ? 8.0 : 4.0;
+      const float alpha = static_cast<float>(std::min({1.0, age * 6.0, (life - age) * 2.0}));
+      ImGui::SetNextWindowPos(ImVec2(corner.x - 16, y), ImGuiCond_Always, ImVec2(1, 1));
+      ImGui::SetNextWindowBgAlpha(0.97f * alpha);
+      ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(420, 400));
+      ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+      ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+      ImGui::PushStyleColor(ImGuiCol_Border, t.error ? col::rgb(0xE5484D, 150) : col::kBorder);
+      char id[32];
+      std::snprintf(id, sizeof id, "##toast%d", i);
+      ImGui::Begin(id, nullptr,
+                   ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                       ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+      ui::dot_text(t.error ? col::kBad : col::kGood, "%s", "");
+      ImGui::SameLine(0, 4);
+      ImGui::PushTextWrapPos(380);
+      ImGui::TextUnformatted(t.text.c_str());
+      ImGui::PopTextWrapPos();
+      if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(0)) toasts_[static_cast<std::size_t>(i)].time = now - life;
+      y -= ImGui::GetWindowHeight() + 8;
+      ImGui::End();
+      ImGui::PopStyleColor(2);
+      ImGui::PopStyleVar(2);
+    }
+  }
+
+  // The app runs its own engine (ENGINE-SPEC 4): the tracker and its channels; none with --connect.
+  std::unique_ptr<oi::Engine> engine_;
+  // Only the simulated latency test still drives the tracker directly (left as it is for now): no
+  // test when connected to another engine.
+  oi::Tracker* tracker_ = nullptr;
+  // What the interface talks to (ENGINE-SPEC 6): everything it shows and does goes through it.
+  std::unique_ptr<oi::Client> client_;
+  bool capabilities_read_ = false;  // engine.describe read: the engine was reached
+  std::string pending_profile_;     // --profile, for a remote engine not reached yet
+  std::thread latency_thread_;
+  std::mutex latency_mutex_;
+  std::atomic<bool> latency_running_{false};
+  LatencyView latency_view_;
+  double latency_display_hz_ = 144;
+  double latency_added_ms_ = 0;
+  oi::TrackerStats stats_;
+  std::vector<CameraTexture> textures_;
+  std::array<Texture, 2> tints_;
+  std::vector<Toast> toasts_;
+  std::mutex toast_mutex_;
+  std::string error_;
+  std::mutex error_mutex_;
+  std::thread worker_;
+  std::atomic<bool> busy_{false};
+  std::mutex busy_mutex_;
+  std::string busy_text_;
+  std::string last_source_;
+  std::string last_recording_;
+  bool was_recording_ = false;
+  bool was_tracking_ = false;
+  bool have_samples_ = false;
+  SourceKind source_choice_ = SourceKind::Synthetic;
+  View view_ = View::Eyes;
+  View last_adjust_view_ = View::Eyes;
+  int view_request_ = -1;
+  int forced_view_ = -1;
+  bool forced_applied_ = false;
+  ShownPreview preview_;
+  std::string forced_preview_;
+  Drag drag_;
+  int roi_step_ = 8;  // Cameras view: how far the ROI arrows move it, px
+  bool show_details_ = false;
+  bool show_settings_ = false;
+  bool show_help_ = false;
+  oi::Json plugin_catalog_;      // plugins.describe, read once
+  bool video_files_ = false;     // the engine can play video files (engine.describe)
+  bool face_tracking_ = false;   // the engine can track faces
+  bool spinnaker_ = false;       // the engine has the Spinnaker SDK (FLIR cameras)
+  oi::Json plugin_kinds_;        // plugin_kinds(), read once
+  oi::Json output_definitions_;  // docs/outputs/**/*.json, compiled in
+  std::string help_selected_;
+  std::string help_output_;      // the output whose definition is shown
+  bool remember_profile_ = false;  // off in smoke and screenshot runs
+  std::string remembered_profile_;
+  int settings_tab_request_ = -1;
+  std::mutex spinnaker_mutex_;
+  oi::Json spinnaker_found_;  // spinnaker.list's cameras; null until looked for
+  std::atomic<bool> spinnaker_listing_{false};
+  std::thread spinnaker_thread_;
+  bool quit_dialog_ = false;     // open the "Save changes?" dialog next frame
+  bool quit_confirmed_ = false;  // the user chose to quit (saved or not)
+  bool quit_built_in_ = false;   // the profile can't be saved over: save as a new one
+  std::vector<std::string> quit_changes_;
+  bool mock_calibration_ = false;  // --mock-calibration: placeholder calibration plugins in the diagram
+  std::string selected_step_;  // Tracking: the box whose card shows at the side ("#add": Add a step)
+  std::map<std::string, std::string> step_help_output_;  // per step: the output whose definition is open
+  bool open_step_help_ = false;  // --step-help: "About this step" open at first
+  bool target_window_ = true;  // smoke runs: off unless --target-window (it covers a screen)
+  int target_shown_ = -1;     // the calibration target on screen, and since when
+  double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
+  int settings_last_tab_ = -1;
+  std::string selected_profile_;
+  bool show_latency_ = false;
+  bool show_log_ = false;
+  std::vector<std::string> log_lines_;  // this run's recent log lines (poll_log)
+  double log_polled_ = -1e9;
+  std::string log_newest_error_, log_seen_error_;  // the error badge: newest error line, and the one seen
+  char log_filter_[128] = "";
+  bool log_problems_only_ = false;
+  std::size_t log_shown_count_ = 0;
+  bool show_left_ = true;
+  bool show_right_ = true;
+  double trace_window_ = 5;
+  char video_left_[512] = {};
+  char video_right_[512] = {};
+  char recording_folder_[512] = {};
+  char session_[128] = {};
+  char profile_name_[128] = "My profile";
+  char settings_filter_[128] = {};
+};
+
+App* g_app = nullptr;
+
+void glfw_error(int code, const char* message) { std::fprintf(stderr, "GLFW error %d: %s\n", code, message); }
+
+void glfw_drop(GLFWwindow*, int count, const char** paths) {
+  if (!g_app) return;
+  std::vector<std::string> list(paths, paths + count);
+  g_app->on_drop(list);
+}
+
+// Saves the framebuffer as a binary PPM (convertible with any image tool).
+void save_screenshot(const std::string& path, int w, int h) {
+  std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+  FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) return;
+  std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+  for (int y = h - 1; y >= 0; --y) std::fwrite(px.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 3, 1, static_cast<std::size_t>(w) * 3, f);
+  std::fclose(f);
+}
+
+}  // namespace
+
+// Usage: openiris2 [--smoke SECONDS] [--videos | --profile NAME] [--idle] [--view N] [--screenshot FILE.ppm]
+//   --smoke       start tracking automatically, quit after SECONDS, print the status (for tests)
+//   --videos      with --smoke: use the sample videos (looping) instead of synthetic eyes
+//   --profile     load this profile first
+//   --idle        with --smoke: don't start tracking (to see Setup)
+//   --view N      while tracking: 0 Adjust · Eyes, 1 Adjust · Cameras, 2 Monitor
+//   --preview K   in Eyes, show a parameter's preview on the right eye: a setting's path, or a preview
+//                 shorthand (threshold-below…) for the first subject setting that declares it
+//   --advanced    open Settings at the Hardware tab
+//   --profiles    open Settings at the Profile tab
+//   --help-window open the Plugins help window
+//   --help-page P open it at a page: a plugin ID, "kind:eye_stage"…, or "about"
+//   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
+//                 3 and 4 System)
+//   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add")
+//   --step-help   with --step: open its "About this step"
+//   --search T    with --settings: fill the settings search box
+//   --run C J     with --smoke: run command C with JSON parameters J, before starting
+//   --set P=V     with --smoke: change a setting once started (V as JSON, else text)
+//   --quit-dialog with --smoke: show the "Save changes?" dialog once started
+//   --screenshot  with --smoke: save the last frame drawn
+//   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
+int main(int argc, char** argv) {
+  oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.log
+  double smoke = 0;
+  bool videos = false;
+  bool stay_idle = false;
+  std::string screenshot;
+  std::string profile;
+  std::string connect;  // --connect HOST:PORT: an engine elsewhere
+  int view = -1;
+  std::string preview;
+  bool advanced = false;
+  bool profiles_window = false;
+  int settings_tab = -1;
+  std::string step;
+  std::string search;
+  std::vector<std::string> sets;  // --set PATH=VALUE
+  std::vector<std::pair<std::string, std::string>> runs;  // --run COMMAND JSON
+  bool quit_dialog = false;
+  bool mock_calibration = false;
+  bool calibrate = false;  // smoke: run the gaze calibration once tracking
+  bool target_window = false;
+  bool help_window = false;
+  bool step_help = false;  // --step-help
+  std::string help_page;  // --help-page: a plugin ID, "kind:<kind>" or "about"
+  bool log_window = false;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--smoke" && i + 1 < argc) smoke = std::atof(argv[++i]);
+    else if (a == "--videos") videos = true;
+    else if (a == "--idle") stay_idle = true;
+    else if (a == "--profile" && i + 1 < argc) profile = argv[++i];
+    else if (a == "--connect" && i + 1 < argc) connect = argv[++i];
+    else if (a == "--view" && i + 1 < argc) view = std::atoi(argv[++i]);
+    else if (a == "--preview" && i + 1 < argc) preview = argv[++i];
+    else if (a == "--advanced") advanced = true;
+    else if (a == "--profiles") profiles_window = true;
+    else if (a == "--settings" && i + 1 < argc) settings_tab = std::atoi(argv[++i]);
+    else if (a == "--step" && i + 1 < argc) step = argv[++i];
+    else if (a == "--search" && i + 1 < argc) search = argv[++i];
+    else if (a == "--set" && i + 1 < argc) sets.push_back(argv[++i]);
+    else if (a == "--run" && i + 2 < argc) {
+      runs.emplace_back(argv[i + 1], argv[i + 2]);
+      i += 2;
+    }
+    else if (a == "--quit-dialog") quit_dialog = true;
+    else if (a == "--help-window") help_window = true;
+    else if (a == "--step-help") step_help = true;
+    else if (a == "--help-page" && i + 1 < argc) {
+      help_window = true;
+      help_page = argv[++i];
+    }
+    else if (a == "--log-window") log_window = true;
+    else if (a == "--mock-calibration") mock_calibration = true;
+    else if (a == "--calibrate") calibrate = true;
+    else if (a == "--target-window") target_window = true;
+    else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
+  }
+  glfwSetErrorCallback(glfw_error);
+  if (!glfwInit()) return 1;
+#if defined(__APPLE__)
+  const char* glsl = "#version 150";
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+  glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+#else
+  const char* glsl = "#version 130";
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+#endif
+  GLFWwindow* window = glfwCreateWindow(1440, 900, "OpenIris 2", nullptr, nullptr);
+  if (!window) return 1;
+  glfwSetWindowSizeLimits(window, 1000, 640, GLFW_DONT_CARE, GLFW_DONT_CARE);
+  glfwMakeContextCurrent(window);
+  glfwSwapInterval(1);
+
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImPlot::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  // Floating windows (Advanced settings, Profiles, Details, Tools) can be moved out of the main
+  // window, onto another screen (UI-SPEC 9).
+  io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+
+  // Sharp text on every screen. macOS: windows are in points and the framebuffer in pixels, so
+  // glyphs are rendered at the pixel ratio and shown at 1/ratio. Windows and Linux: the window is
+  // in pixels, so everything is scaled up by the monitor's content scale.
+  float raster = 1.0f;
+  float scale = 1.0f;
+  {
+    int ww = 0;
+    int fw = 0;
+    int h = 0;
+    glfwGetWindowSize(window, &ww, &h);
+    glfwGetFramebufferSize(window, &fw, &h);
+    float sx = 1.0f;
+    float sy = 1.0f;
+    glfwGetWindowContentScale(window, &sx, &sy);
+#if defined(__APPLE__)
+    raster = ww > 0 ? std::max(1.0f, static_cast<float>(fw) / static_cast<float>(ww)) : 1.0f;
+#else
+    scale = std::max(1.0f, sx);
+#endif
+  }
+  ui::load_fonts(raster, scale);
+  ui::apply_theme(scale);
+  ImGui_ImplGlfw_InitForOpenGL(window, true);
+  ImGui_ImplOpenGL3_Init(glsl);
+
+  int exit_code = 0;
+  {
+    App app(connect);
+    g_app = &app;
+    glfwSetDropCallback(window, glfw_drop);
+    if (!profile.empty()) app.load_profile(profile);
+    // The profile used last time; not in smoke runs, which mustn't change what the user sees.
+    // The profile used last time: only for the app's own engine; one it connects to stays as it is.
+    if (smoke <= 0 && profile.empty() && app.local()) app.restore_last_profile();
+    if (!preview.empty()) app.force_preview(preview);
+    if (mock_calibration) app.mock_calibration();
+    if (smoke > 0) app.target_window(target_window);
+    if (advanced) app.show_advanced();
+    if (profiles_window) app.show_profiles();
+    if (settings_tab >= 0) app.show_settings(settings_tab);
+    if (!step.empty()) app.select_step(step);
+    if (step_help) app.open_step_help();
+    if (!search.empty()) app.search_settings(search);
+    if (help_window) app.show_help(help_page);
+    if (log_window) app.show_log();
+    const double t_start = oi::now();
+    bool started = false;
+    while (!glfwWindowShouldClose(window)) {
+      if (smoke > 0) {
+        const double t = oi::now() - t_start;
+        if (!started && t > 0.3 && app.ready()) {
+          started = true;
+          if (videos) app.command("source.samples");
+          for (const auto& [name, params] : runs) {
+            const oi::Json p = oi::Json::parse(params, nullptr, false);
+            app.command(name, p.is_object() ? p : oi::Json::object());
+          }
+          if (!stay_idle) app.command("tracking.start");
+          if (calibrate) app.command("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+          if (view >= 0) app.select_view(view);
+          for (const auto& kv : sets) {
+            const auto eq = kv.find('=');
+            if (eq == std::string::npos) continue;
+            oi::Json value = oi::Json::parse(kv.substr(eq + 1), nullptr, false);
+            if (value.is_discarded()) value = kv.substr(eq + 1);
+            app.command("settings.set", {{"path", kv.substr(0, eq)}, {"value", value}});
+          }
+          if (quit_dialog) app.show_quit_dialog();
+          if (!app.last_error().empty()) {
+            std::fprintf(stderr, "smoke: %s\n", app.last_error().c_str());
+            exit_code = 1;
+          }
+        }
+        if (t > smoke) glfwSetWindowShouldClose(window, 1);
+      }
+      glfwPollEvents();
+      // Closing (the window's button, Cmd+Q): with unsaved changes, ask first.
+      if (glfwWindowShouldClose(window) && smoke <= 0 && !app.may_quit()) glfwSetWindowShouldClose(window, 0);
+      ImGui_ImplOpenGL3_NewFrame();
+      ImGui_ImplGlfw_NewFrame();
+      ImGui::NewFrame();
+      app.draw();
+      if (app.quit_now()) glfwSetWindowShouldClose(window, 1);
+      ImGui::Render();
+      int w = 0;
+      int h = 0;
+      glfwGetFramebufferSize(window, &w, &h);
+      glViewport(0, 0, w, h);
+      const ImVec4 bg = col::vec(col::kBackground);
+      glClearColor(bg.x, bg.y, bg.z, 1.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+      if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+        GLFWwindow* main_context = glfwGetCurrentContext();
+        ImGui::UpdatePlatformWindows();
+        ImGui::RenderPlatformWindowsDefault();
+        glfwMakeContextCurrent(main_context);
+      }
+      if (!screenshot.empty() && glfwWindowShouldClose(window)) save_screenshot(screenshot, w, h);
+      glfwSwapBuffers(window);
+    }
+    if (smoke > 0) std::printf("%s\n", app.status().dump(2).c_str());
+    g_app = nullptr;
+    app.shutdown();
+  }
+
+  ImGui_ImplOpenGL3_Shutdown();
+  ImGui_ImplGlfw_Shutdown();
+  ImPlot::DestroyContext();
+  ImGui::DestroyContext();
+  glfwDestroyWindow(window);
+  glfwTerminate();
+  return exit_code;
+}

@@ -1,0 +1,32 @@
+{
+  "id": "oi/head/orientation",
+  "name": "Head orientation",
+  "kind": "measure",
+  "scope": "frame",
+  "status": "proposed",
+  "user": "Which way the head is turned and tilted.",
+  "developer": "Head orientation in the world/rig frame of SPEC 9.2 (x forward, y left, z up), as a unit quaternion (w, x, y, z) and as Euler angles for plotting. Euler angles default to the sequence ZYX (yaw, then pitch, then roll); a profile can choose another. From an IMU, a head tracker or a face stage.",
+  "fields": [
+    {
+      "id": "quaternion",
+      "name": "Head orientation",
+      "type": "quaternion"
+    },
+    {
+      "id": "euler",
+      "name": "Head angles",
+      "type": "euler",
+      "units": "deg",
+      "sequence": {
+        "setting": "euler_sequence",
+        "default": "ZYX"
+      },
+      "signs": "right_hand",
+      "axis_names": {
+        "z": "Yaw",
+        "y": "Pitch",
+        "x": "Roll"
+      }
+    }
+  ]
+}

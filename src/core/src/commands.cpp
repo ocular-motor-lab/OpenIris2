@@ -1,0 +1,90 @@
+#include "openiris/commands.hpp"
+#include "openiris/log.hpp"
+
+#include <algorithm>
+
+namespace oi {
+
+void CommandRegistry::add(CommandDesc desc) {
+  std::lock_guard lock(mutex_);
+  auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == desc.name; });
+  if (it != commands_.end()) {
+    *it = std::move(desc);
+  } else {
+    commands_.push_back(std::move(desc));
+  }
+}
+
+namespace {
+thread_local const Caller* t_caller = nullptr;  // set while a command runs on this thread
+const Caller kNoCaller{};
+}  // namespace
+
+const Caller& CommandRegistry::caller() { return t_caller ? *t_caller : kNoCaller; }
+
+Json CommandRegistry::invoke(const std::string& name, const Json& params, const Caller& caller) {
+  CommandDesc command;
+  Logger logger;
+  {
+    std::lock_guard lock(mutex_);
+    auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == name; });
+    if (it == commands_.end()) throw CommandError("unknown command " + name);
+    command = *it;
+    logger = logger_;
+  }
+  State s = states_.state();
+  if (!command.allowed.contains(s)) {
+    const std::string why = name + " isn't allowed while " + to_string(s) + " (allowed: " + command.allowed.describe() + ")";
+    log_warning("command", name + " refused: " + why);
+    throw CommandError(why);
+  }
+  // Queries asked without parameters change nothing: not logged (an interface asks every frame).
+  const bool just_asking = command.query && (params.is_null() || params.empty());
+  if (logger && !just_asking) logger(name, params);
+  // The caller, for the command (restored after: a command may run another).
+  struct Scope {
+    const Caller* saved;
+    explicit Scope(const Caller* c) : saved(t_caller) { t_caller = c; }
+    ~Scope() { t_caller = saved; }
+  } scope(&caller);
+  try {
+    return command.run(params);
+  } catch (const CommandError& e) {
+    log_warning("command", name + " refused: " + e.what());  // usually the user's mistake, still worth seeing
+    throw;
+  } catch (const std::exception& e) {
+    log_error("command", name + " failed: " + e.what());
+    throw CommandError(name + " failed: " + e.what());
+  }
+}
+
+bool CommandRegistry::is_query(const std::string& name) const {
+  std::lock_guard lock(mutex_);
+  auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == name; });
+  return it != commands_.end() && it->query;
+}
+
+void CommandRegistry::set_queries(const std::vector<std::string>& names) {
+  std::lock_guard lock(mutex_);
+  for (auto& c : commands_) {
+    if (std::find(names.begin(), names.end(), c.name) != names.end()) c.query = true;
+  }
+}
+
+bool CommandRegistry::available(const std::string& name) const {
+  std::lock_guard lock(mutex_);
+  auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == name; });
+  return it != commands_.end() && it->allowed.contains(states_.state());
+}
+
+std::vector<CommandDesc> CommandRegistry::list() const {
+  std::lock_guard lock(mutex_);
+  return commands_;
+}
+
+void CommandRegistry::set_logger(Logger logger) {
+  std::lock_guard lock(mutex_);
+  logger_ = std::move(logger);
+}
+
+}  // namespace oi

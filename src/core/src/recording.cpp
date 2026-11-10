@@ -1,0 +1,1026 @@
+#include "openiris/recording.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <functional>
+#include <iomanip>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <stdexcept>
+
+#include <zstd.h>
+
+#include "openiris/clock.hpp"
+
+namespace oi {
+
+namespace fs = std::filesystem;
+
+// ---------------------------------------------------------------------------------------------
+// .oivid
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr char kOividMagic[8] = {'O', 'I', 'V', 'I', 'D', '0', '0', '1'};
+constexpr std::uint32_t kOividVersion = 1;
+constexpr std::uint32_t kCompressionZstd = 1;
+constexpr std::uint32_t kRecordMagic = 0x314D5246;  // "FRM1"
+constexpr std::size_t kHeaderSize = 64;
+constexpr std::size_t kRecordHeaderSize = 4 + 8 + 8 + 8 + 8 + 16 + 8 + 4 + 4;
+
+template <class T>
+void put(std::uint8_t*& p, T v) {
+  std::memcpy(p, &v, sizeof(T));
+  p += sizeof(T);
+}
+template <class T>
+T get(const std::uint8_t*& p) {
+  T v;
+  std::memcpy(&v, p, sizeof(T));
+  p += sizeof(T);
+  return v;
+}
+
+}  // namespace
+
+OividWriter::OividWriter(const fs::path& file, const OividHeader& header, int compression_level)
+    : out_(file, std::ios::binary | std::ios::trunc), level_(compression_level) {
+  if (!out_) throw std::runtime_error("can't create " + file.string());
+  std::uint8_t h[kHeaderSize] = {};
+  std::uint8_t* p = h;
+  std::memcpy(p, kOividMagic, 8);
+  p += 8;
+  put<std::uint32_t>(p, kOividVersion);
+  put<std::uint32_t>(p, static_cast<std::uint32_t>(header.camera));
+  put<std::uint32_t>(p, static_cast<std::uint32_t>(header.max_width));
+  put<std::uint32_t>(p, static_cast<std::uint32_t>(header.max_height));
+  put<std::uint32_t>(p, static_cast<std::uint32_t>(header.role));
+  put<std::uint32_t>(p, kCompressionZstd);
+  out_.write(reinterpret_cast<const char*>(h), kHeaderSize);
+  cctx_ = ZSTD_createCCtx();
+}
+
+OividWriter::~OividWriter() {
+  close();
+  ZSTD_freeCCtx(static_cast<ZSTD_CCtx*>(cctx_));
+}
+
+void OividWriter::write(const Frame& frame) {
+  const std::size_t raw = static_cast<std::size_t>(frame.width()) * static_cast<std::size_t>(frame.height());
+  const std::size_t bound = ZSTD_compressBound(raw);
+  buffer_.resize(kRecordHeaderSize + bound);
+  std::uint8_t* dst = buffer_.data() + kRecordHeaderSize;
+  std::size_t size;
+  if (frame.stride() == frame.width()) {
+    size = ZSTD_compressCCtx(static_cast<ZSTD_CCtx*>(cctx_), dst, bound, frame.data(), raw, level_);
+  } else {
+    std::vector<std::uint8_t> packed(raw);
+    for (int y = 0; y < frame.height(); ++y) {
+      std::memcpy(packed.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(frame.width()), frame.row(y),
+                  static_cast<std::size_t>(frame.width()));
+    }
+    size = ZSTD_compressCCtx(static_cast<ZSTD_CCtx*>(cctx_), dst, bound, packed.data(), raw, level_);
+  }
+  if (ZSTD_isError(size)) throw std::runtime_error(std::string("zstd: ") + ZSTD_getErrorName(size));
+  const FrameInfo& i = frame.info();
+  std::uint8_t* p = buffer_.data();
+  put<std::uint32_t>(p, kRecordMagic);
+  put<std::uint64_t>(p, i.frame_number);
+  put<double>(p, i.hw_timestamp);
+  put<double>(p, i.host_timestamp);
+  put<std::int64_t>(p, i.source_position);
+  put<std::int32_t>(p, i.roi.x);
+  put<std::int32_t>(p, i.roi.y);
+  put<std::int32_t>(p, i.roi.width);
+  put<std::int32_t>(p, i.roi.height);
+  put<std::int32_t>(p, frame.width());
+  put<std::int32_t>(p, frame.height());
+  put<std::uint32_t>(p, static_cast<std::uint32_t>(size));
+  put<std::uint32_t>(p, 0);
+  out_.write(reinterpret_cast<const char*>(buffer_.data()), static_cast<std::streamsize>(kRecordHeaderSize + size));
+  ++frames_;
+  raw_bytes_ += raw;
+  stored_bytes_ += kRecordHeaderSize + size;
+}
+
+void OividWriter::close() {
+  if (out_.is_open()) {
+    out_.flush();
+    out_.close();
+  }
+}
+
+OividReader::OividReader(const fs::path& file) : in_(file, std::ios::binary) {
+  if (!in_) throw std::runtime_error("can't open " + file.string());
+  std::uint8_t h[kHeaderSize];
+  if (!in_.read(reinterpret_cast<char*>(h), kHeaderSize) || std::memcmp(h, kOividMagic, 8) != 0) {
+    throw std::runtime_error(file.string() + " isn't an OpenIris frame file");
+  }
+  const std::uint8_t* p = h + 8;
+  const auto version = get<std::uint32_t>(p);
+  if (version != kOividVersion) throw std::runtime_error(file.string() + ": unsupported version");
+  header_.camera = static_cast<int>(get<std::uint32_t>(p));
+  header_.max_width = static_cast<int>(get<std::uint32_t>(p));
+  header_.max_height = static_cast<int>(get<std::uint32_t>(p));
+  header_.role = static_cast<FrameRole>(get<std::uint32_t>(p));
+
+  // Index the frames: read each record header and skip its pixels.
+  in_.seekg(0, std::ios::end);
+  const auto end = static_cast<std::uint64_t>(in_.tellg());
+  std::uint64_t pos = kHeaderSize;
+  std::uint8_t rh[kRecordHeaderSize];
+  while (pos + kRecordHeaderSize <= end) {
+    in_.seekg(static_cast<std::streamoff>(pos));
+    if (!in_.read(reinterpret_cast<char*>(rh), kRecordHeaderSize)) break;
+    const std::uint8_t* q = rh;
+    if (get<std::uint32_t>(q) != kRecordMagic) break;
+    OividRecord r;
+    r.info.camera = header_.camera;
+    r.info.role = header_.role;
+    r.info.frame_number = get<std::uint64_t>(q);
+    r.info.hw_timestamp = get<double>(q);
+    r.info.host_timestamp = get<double>(q);
+    r.info.source_position = get<std::int64_t>(q);
+    r.info.roi.x = get<std::int32_t>(q);
+    r.info.roi.y = get<std::int32_t>(q);
+    r.info.roi.width = get<std::int32_t>(q);
+    r.info.roi.height = get<std::int32_t>(q);
+    r.width = get<std::int32_t>(q);
+    r.height = get<std::int32_t>(q);
+    r.compressed = get<std::uint32_t>(q);
+    r.offset = pos + kRecordHeaderSize;
+    if (r.offset + r.compressed > end) break;  // truncated last frame (crash): ignore it
+    records_.push_back(r);
+    pos = r.offset + r.compressed;
+  }
+  in_.clear();
+  dctx_ = ZSTD_createDCtx();
+}
+
+OividReader::~OividReader() { ZSTD_freeDCtx(static_cast<ZSTD_DCtx*>(dctx_)); }
+
+void OividReader::read(std::size_t i, Frame& frame) {
+  const OividRecord& r = records_.at(i);
+  buffer_.resize(r.compressed);
+  in_.seekg(static_cast<std::streamoff>(r.offset));
+  if (!in_.read(reinterpret_cast<char*>(buffer_.data()), r.compressed)) throw std::runtime_error("read error");
+  frame.resize(r.width, r.height);
+  const std::size_t raw = static_cast<std::size_t>(r.width) * static_cast<std::size_t>(r.height);
+  const std::size_t n = ZSTD_decompressDCtx(static_cast<ZSTD_DCtx*>(dctx_), frame.mutable_data(), raw,
+                                            buffer_.data(), buffer_.size());
+  if (ZSTD_isError(n) || n != raw) throw std::runtime_error("corrupt frame in recording");
+  frame.mutable_info() = r.info;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sample columns (PLUGINS-SPEC 3.8, 3.10): from the layout's field table and the record list
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+void append_number(std::string& out, double v, int decimals) {
+  if (std::isnan(v)) {
+    out += "NaN";
+    return;
+  }
+  char buf[64];
+  std::snprintf(buf, sizeof buf, "%.*f", decimals, v);
+  out += buf;
+}
+
+void append_integer(std::string& out, long long v) {
+  char buf[32];
+  std::snprintf(buf, sizeof buf, "%lld", v);
+  out += buf;
+}
+
+/// Decimals worth writing for a unit: a hundredth of a pixel is noise; microseconds matter.
+int decimals_for(const std::string& units) {
+  if (units == "px") return 4;
+  if (units == "px\u00b2" || units == "mm\u00b2") return 2;
+  if (units == "deg") return 4;
+  if (units == "mm" || units == "ms") return 3;
+  return 6;
+}
+
+std::string clean_text(std::string s) {
+  for (char& c : s) {
+    if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+  }
+  return s;
+}
+
+std::string iso_now() {
+  const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+  std::tm tm{};
+#if defined(_WIN32)
+  localtime_s(&tm, &t);
+#else
+  localtime_r(&t, &tm);
+#endif
+  std::ostringstream s;
+  s << std::put_time(&tm, "%Y-%m-%dT%H:%M:%S");
+  return s.str();
+}
+
+nlohmann::json conventions() {
+  return {
+      {"image_coordinates",
+       "pixels, full-sensor; origin top-left; x right, y down; pixel centers at integers (OpenCV)"},
+      {"angles_in_image", "degrees from +x toward +y (clockwise as displayed)"},
+      {"head_frame", "right-handed; x forward, y left, z up; mm (Haslwanter 1995)"},
+      {"quaternion_order", "w, x, y, z (w first), in the head frame"},
+      {"fick_signs", "positive = rightward, upward, clockwise, from the subject's point of view"},
+      {"right_hand_rule_note",
+       "a right-handed rotation about z (up) moves the gaze to the subject's LEFT; Fick signs differ"},
+      {"radial_shape",
+       "pupil radius r(theta) at N equally spaced angles from the area centroid, theta from +x toward +y; "
+       "NaN where the edge wasn't seen"},
+      {"missing_values", "NaN"},
+  };
+}
+
+
+/// The column name of a field path: "glints[1].position.x" -> "glints_2_position_x" (items from 1).
+std::vector<std::string> path_parts(const std::string& path) {
+  std::vector<std::string> parts;
+  std::string cur;
+  for (std::size_t i = 0; i <= path.size(); ++i) {
+    const char c = i < path.size() ? path[i] : '.';
+    if (c == '.') {
+      if (!cur.empty()) parts.push_back(cur);
+      cur.clear();
+    } else {
+      cur += c;
+    }
+  }
+  return parts;
+}
+
+}  // namespace
+
+std::string column_name(const OutputDef& output, int eye, const std::string& field_path, int view_rank) {
+  // The ID's segments, without the oi/ library: pupil, center.
+  std::vector<std::string> id;
+  {
+    std::string cur;
+    for (std::size_t i = 0; i <= output.id.size(); ++i) {
+      const char c = i < output.id.size() ? output.id[i] : '/';
+      if (c == '/') {
+        id.push_back(cur);
+        cur.clear();
+      } else {
+        cur += c;
+      }
+    }
+  }
+  if (!id.empty() && id.front() == "oi") id.erase(id.begin());
+  std::string name;
+  auto add = [&](const std::string& part) {
+    if (part.empty()) return;
+    if (!name.empty()) name += '_';
+    name += part;
+  };
+  if (eye >= 0) {
+    add(to_string(static_cast<Eye>(eye)));
+    if (view_rank > 0) add(std::to_string(view_rank + 1));
+  }
+  for (const auto& s : id) add(s);
+  auto parts = path_parts(field_path);
+  if (!parts.empty()) {
+    // The first part is the field: left out when it repeats the facet or the family. A list
+    // item keeps its number: glints[1] -> 2.
+    std::string& first = parts.front();
+    std::string item;
+    if (const auto b = first.find('['); b != std::string::npos) {
+      item = std::to_string(std::stoi(first.substr(b + 1)) + 1);
+      first = first.substr(0, b);
+    }
+    const std::string facet = id.empty() ? "" : id.back();
+    const std::string family = id.size() >= 2 ? id[id.size() - 2] : "";
+    if (first != facet && first != family) add(first);
+    add(item);
+    for (std::size_t i = 1; i < parts.size(); ++i) {
+      std::string p = parts[i];
+      if (const auto b = p.find('['); b != std::string::npos) {
+        add(p.substr(0, b));
+        add(std::to_string(std::stoi(p.substr(b + 1)) + 1));
+      } else {
+        add(p);
+      }
+    }
+  }
+  return name;
+}
+
+bool record_list_has(const std::vector<std::string>& list, const std::string& output) {
+  for (const auto& p : list) {
+    if (p == output) return true;
+    if (!p.empty() && p.back() == '*' && output.compare(0, p.size() - 1, p, 0, p.size() - 1) == 0) return true;
+  }
+  return false;
+}
+
+SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::string>& record_list,
+                         const nlohmann::json& settings, bool view_corners) {
+  // Timing: every recording has it.
+  auto timing = [&](Kind kind, const char* name, const char* units, const char* description) {
+    columns_.push_back({name, units, description, "", "", -1});
+    Cell cell;
+    cell.kind = kind;
+    cells_.push_back(cell);
+  };
+  timing(Kind::FrameNumber, "frame_number", "", "Frame number from the camera(s); gaps are dropped frames.");
+  timing(Kind::SourcePosition, "source_position", "", "Position in the played file, -1 when live.");
+  timing(Kind::HwTimestamp, "hw_timestamp", "s", "Camera clock.");
+  timing(Kind::HostTime, "host_time", "s", "Host clock when the frames arrived.");
+  timing(Kind::Latency, "latency", "s", "From arrival to the sample being published.");
+  timing(Kind::SettingsVersion, "settings_version", "", "Version of the settings that produced this row.");
+
+  // How many items a list has: as its size setting says (under its producer's prefix), else all.
+  auto list_size = [&](const FieldDef& list, const std::string& prefix) {
+    int n = list.capacity;
+    if (!list.size_setting.empty()) {
+      n = list.size_default;
+      const auto it = settings.find(prefix + list.size_setting);
+      if (it != settings.end() && it->is_number()) n = it->get<int>();
+    }
+    return std::clamp(n, 0, list.capacity);
+  };
+  // The rank of a view among its eye's views (0: the first), for names when an eye has several.
+  auto view_rank = [&](int view) {
+    int rank = 0;
+    for (int v = 0; v < view; ++v) rank += layout.view_eye(v) == layout.view_eye(view) ? 1 : 0;
+    return rank;
+  };
+  auto describe = [](const FieldColumn& c) {
+    std::string d = c.output->name;
+    if (!c.field) return d;
+    d += ": " + c.field->name;
+    // Which part of the field: the x of a point, a list's count.
+    if (const auto dot = c.path.rfind('.'); dot != std::string::npos && c.path.substr(dot + 1) != c.field->id) {
+      d += " (" + c.path.substr(dot + 1) + ")";
+    }
+    if (c.item >= 0) d += ", item " + std::to_string(c.item + 1);
+    if (!c.field->units.empty() && c.field->type == FieldType::Number) d += ", " + c.field->units;
+    return d;
+  };
+
+  for (const FieldColumn& c : layout.field_table()) {
+    if (!record_list_has(record_list, c.output->id)) continue;
+    const SampleLayout::Entry* entry = layout.entry(c.output->index);
+    const std::string& prefix = layout.producer_prefixes().at(static_cast<std::size_t>(entry->producer));
+    const int rank = c.output->scope == Scope::View ? view_rank(c.instance) : 0;
+    Cell cell;
+    cell.column = c;
+    Column col{column_name(*c.output, c.eye, c.path, rank), c.units, describe(c), c.output->id, c.path, c.eye};
+    if (c.path == "held") continue;  // shown in the status
+    if (c.path == "status") {
+      cell.kind = Kind::Status;
+      cell.view = c.output->scope == Scope::View ? c.instance
+                  : c.output->scope == Scope::Eye ? layout.view_of(static_cast<Eye>(c.instance))
+                                                  : -1;
+      col.description = c.output->name + ": status (good, no_pupil, blink, held, not_tracked…)";
+    } else if (c.path == "quality") {
+      if (c.output->quality.empty()) continue;
+      cell.kind = Kind::Number;
+      cell.decimals = 3;
+      col.description = c.output->name + ": quality. " + c.output->quality;
+    } else {
+      if (!c.field) continue;
+      const FieldType t = c.field->type;
+      if (t == FieldType::Radial || t == FieldType::Profile || t == FieldType::Polygon) continue;  // the shapes file
+      if (c.list && c.item >= list_size(*c.list, prefix)) continue;
+      if (c.length > 1) continue;
+      if (c.scalar == ScalarType::Int32 && t == FieldType::List) {
+        cell.kind = Kind::Count;
+      } else if (t == FieldType::Label) {
+        cell.kind = Kind::Label;
+      } else {
+        cell.kind = Kind::Number;
+        cell.decimals = decimals_for(c.units);
+      }
+    }
+    columns_.push_back(std::move(col));
+    cells_.push_back(std::move(cell));
+  }
+
+  // The views' corners, when a stage gives the views (a face stage's eye regions, PLUGINS-SPEC 4.1).
+  if (view_corners && record_list_has(record_list, "views")) {
+    static constexpr const char* kCorner[] = {"top-left", "top-right", "bottom-right", "bottom-left"};
+    for (int v = 0; v < layout.view_count(); ++v) {
+      const int eye = index(layout.view_eye(v));
+      const int rank = view_rank(v);
+      for (int i = 0; i < 8; ++i) {
+        const std::string part = std::string(i % 2 == 0 ? "x" : "y") + std::to_string(i / 2);
+        std::string name = to_string(static_cast<Eye>(eye));
+        if (rank > 0) name += "_" + std::to_string(rank + 1);
+        columns_.push_back({name + "_view_" + part, "px",
+                            std::string("Eye region corner ") + std::to_string(i / 2) + " (" + kCorner[i / 2] +
+                                " of the eye image), full-sensor pixels, outer pixel edges; NaN unless a stage set it.",
+                            "views", part, eye});
+        Cell cell;
+        cell.kind = Kind::ViewCorner;
+        cell.view = v;
+        cell.decimals = i;  // which coordinate
+        cells_.push_back(cell);
+      }
+    }
+  }
+
+  for (const auto& c : columns_) json_keys_.push_back(nlohmann::json(c.name).dump() + ":");
+
+  // Shapes: the geometry fields of the recorded outputs.
+  for (const auto& e : layout.entries()) {
+    if (!record_list_has(record_list, e.def->id)) continue;
+    for (int i = 0; i < e.count; ++i) {
+      const int eye = e.def->scope == Scope::View ? index(layout.view_eye(i)) : e.def->scope == Scope::Eye ? i : -1;
+      const int rank = e.def->scope == Scope::View ? view_rank(i) : 0;
+      for (const FieldDef& f : e.def->fields) {
+        if (f.type != FieldType::Radial && f.type != FieldType::Profile && f.type != FieldType::Polygon) continue;
+        ShapeField sf;
+        sf.index = static_cast<int>(shapes_.size());
+        sf.name = column_name(*e.def, eye, f.id, rank);
+        sf.output = e.def->id;
+        sf.field = f.id;
+        sf.eye = eye;
+        sf.type = f.type;
+        sf.units = f.units;
+        sf.offset = e.offset + static_cast<std::size_t>(i) * e.stride + sizeof(SlotHeader) + f.offset;
+        sf.def = &f;
+        shapes_.push_back(std::move(sf));
+      }
+    }
+  }
+}
+
+SampleTable::Value SampleTable::value(std::size_t k, const SampleBlock& s) const {
+  const SampleInfo& in = s.info;
+  const Cell& c = cells_[k];
+  Value v;
+  auto integer = [&](double x) {
+    v.type = Value::Type::Integer;
+    v.number = x;
+  };
+  auto number = [&](double x, int decimals) {
+    v.type = Value::Type::Number;
+    v.number = x;
+    v.decimals = decimals;
+  };
+  switch (c.kind) {
+    case Kind::FrameNumber: integer(static_cast<double>(in.frame_number)); break;
+    case Kind::SourcePosition: integer(static_cast<double>(in.source_position)); break;
+    case Kind::HwTimestamp: number(in.hw_timestamp, 6); break;
+    case Kind::HostTime: number(in.times.arrival, 6); break;
+    case Kind::Latency: number(in.times.latency(), 6); break;
+    case Kind::SettingsVersion: integer(static_cast<double>(in.settings_version)); break;
+    case Kind::Status: {
+      v.type = Value::Type::Text;
+      if (c.view >= 0 && !in.views[static_cast<std::size_t>(c.view)].tracked) {
+        v.text = "not_tracked";
+        v.number = kStatusNotTracked;
+        break;
+      }
+      const auto* h = reinterpret_cast<const SlotHeader*>(s.data() + c.column.offset);
+      v.text = h->held ? "held" : to_string(h->status);
+      v.number = h->held ? kStatusHeld : static_cast<double>(static_cast<std::uint8_t>(h->status));
+      break;
+    }
+    case Kind::Number: number(read_number(s, c.column), c.decimals); break;
+    case Kind::Count: integer(read_number(s, c.column)); break;
+    case Kind::Label: {
+      const double x = read_number(s, c.column);
+      if (std::isnan(x) || x < 0) break;  // no label: empty
+      const auto i = static_cast<std::size_t>(x);
+      if (c.column.field && !c.column.field->values.empty()) {
+        if (i < c.column.field->values.size()) {
+          v.type = Value::Type::Text;
+          v.text = c.column.field->values[i].c_str();
+          v.number = x;
+        }
+      } else {
+        integer(x);
+      }
+      break;
+    }
+    case Kind::ViewCorner: {
+      const Corners& corners = in.views[static_cast<std::size_t>(c.view)].corners;
+      number(corners.set ? corners.xy[static_cast<std::size_t>(c.decimals)] : kNaN, 2);
+      break;
+    }
+  }
+  return v;
+}
+
+void SampleTable::row(const SampleBlock& s, std::string& out) const {
+  out.clear();
+  for (std::size_t k = 0; k < cells_.size(); ++k) {
+    if (k > 0) out += '\t';
+    const Value v = value(k, s);
+    switch (v.type) {
+      case Value::Type::Number: append_number(out, v.number, v.decimals); break;
+      case Value::Type::Integer: append_integer(out, static_cast<long long>(v.number)); break;
+      case Value::Type::Text: out += v.text; break;
+      case Value::Type::Empty: break;
+    }
+  }
+}
+
+void SampleTable::json(const SampleBlock& s, std::string& out) const {
+  out.clear();
+  out += '{';
+  for (std::size_t k = 0; k < cells_.size(); ++k) {
+    if (k > 0) out += ',';
+    out += json_keys_[k];
+    const Value v = value(k, s);
+    switch (v.type) {
+      case Value::Type::Number:
+        if (std::isnan(v.number) || std::isinf(v.number)) {
+          out += "null";
+        } else {
+          append_number(out, v.number, v.decimals);
+        }
+        break;
+      case Value::Type::Integer: append_integer(out, static_cast<long long>(v.number)); break;
+      case Value::Type::Text:
+        out += '"';
+        out += v.text;  // status names and label values: plain words
+        out += '"';
+        break;
+      case Value::Type::Empty: out += "null"; break;
+    }
+  }
+  out += '}';
+}
+
+void SampleTable::numbers(const SampleBlock& s, double* out) const {
+  for (std::size_t k = 0; k < cells_.size(); ++k) out[k] = value(k, s).number;
+}
+
+const std::vector<std::string>& default_stream_outputs() {
+  static const std::vector<std::string> outputs{"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles", "oi/head/orientation"};
+  return outputs;
+}
+
+void SampleTable::write_shapes(const SampleBlock& s, std::ostream& out) const {
+  std::vector<float> values;  // reused by the caller's thread only
+  for (const ShapeField& sf : shapes_) {
+    const std::byte* p = s.data() + sf.offset;
+    std::int32_t count = 0;
+    std::memcpy(&count, p + sf.def->count_offset, sizeof count);
+    count = std::clamp(count, 0, sf.def->capacity);
+    if (count == 0) continue;
+    values.clear();
+    if (sf.type == FieldType::Radial) {
+      Point origin;
+      std::memcpy(&origin, p, sizeof origin);  // a radial's origin comes first
+      values.push_back(static_cast<float>(origin.x));
+      values.push_back(static_cast<float>(origin.y));
+      for (int i = 0; i < count; ++i) {
+        float r;
+        std::memcpy(&r, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof r, sizeof r);
+        values.push_back(r);
+      }
+    } else if (sf.type == FieldType::Profile) {
+      for (int i = 0; i < count; ++i) {
+        float h;
+        std::memcpy(&h, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof h, sizeof h);
+        values.push_back(h);
+      }
+    } else {
+      for (int i = 0; i < count; ++i) {
+        Point q;
+        std::memcpy(&q, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof q, sizeof q);
+        values.push_back(static_cast<float>(q.x));
+        values.push_back(static_cast<float>(q.y));
+      }
+    }
+    const std::uint64_t frame = s.info.frame_number;
+    const auto shape = static_cast<std::uint16_t>(sf.index);
+    const auto n = static_cast<std::uint16_t>(values.size());
+    out.write(reinterpret_cast<const char*>(&frame), 8);
+    out.write(reinterpret_cast<const char*>(&shape), 2);
+    out.write(reinterpret_cast<const char*>(&n), 2);
+    out.write(reinterpret_cast<const char*>(values.data()), static_cast<std::streamsize>(values.size() * sizeof(float)));
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Recorder
+// ---------------------------------------------------------------------------------------------
+
+Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohmann::json& settings,
+                   const nlohmann::json& extra)
+    : config_(std::move(config)), frames_(config_.queue_frames), data_(kRecorderDataQueue) {
+  if (!config_.layout) throw std::invalid_argument("Recorder: no sample layout");
+  table_.emplace(*config_.layout, config_.outputs, settings, config_.view_corners);
+  fs::create_directories(config_.folder);
+  const auto base = config_.folder / config_.name;
+  auto path = [&](const std::string& suffix) { return fs::path(base.string() + suffix); };
+
+  samples_.open(path("_samples.tsv"));
+  events_.open(path("_events.tsv"));
+  frames_tsv_.open(path("_frames.tsv"));
+  if (!samples_ || !events_ || !frames_tsv_) throw std::runtime_error("can't create files in " + config_.folder.string());
+
+  {
+    std::string header;
+    for (const auto& c : table_->columns()) {
+      if (!header.empty()) header += '\t';
+      header += c.name;
+    }
+    samples_ << header << '\n';
+  }
+  events_ << "host_time\thappened_time\tframe_number\tsource\ttype\tmessage\tdata\n";
+  frames_tsv_ << "camera\tframe_number\tsource_position\thw_timestamp\thost_time\troi_x\troi_y\twidth\theight\tlines\n";
+
+  if (config_.shapes && !table_->shapes().empty()) {
+    shapes_.open(path("_shapes.bin"), std::ios::binary);
+    const char magic[8] = {'O', 'I', 'S', 'H', 'P', '0', '0', '2'};
+    shapes_.write(magic, 8);
+    const std::uint32_t version = 2;
+    shapes_.write(reinterpret_cast<const char*>(&version), 4);
+  }
+
+  const auto cams = source.cameras();
+  nlohmann::json cam_json = nlohmann::json::array();
+  for (std::size_t i = 0; i < cams.size(); ++i) {
+    cam_json.push_back({{"index", i},
+                        {"name", cams[i].name},
+                        {"role", to_string(cams[i].role)},
+                        {"width", cams[i].width},
+                        {"height", cams[i].height},
+                        {"frame_rate", cams[i].frame_rate}});
+    if (config_.raw_video) {
+      OividHeader h;
+      h.camera = static_cast<int>(i);
+      h.max_width = cams[i].width;
+      h.max_height = cams[i].height;
+      h.role = cams[i].role;
+      writers_.push_back(std::make_unique<OividWriter>(path("_cam" + std::to_string(i) + ".oivid"), h,
+                                                       config_.compression_level));
+    }
+  }
+  const auto mapping = config_.eyes ? *config_.eyes : source.eye_mapping();
+  nlohmann::json eyes = nlohmann::json::object();
+  for (Eye e : kEyes) {
+    const auto& r = mapping[static_cast<std::size_t>(index(e))];
+    eyes[to_string(e)] = {{"camera", r.camera},
+                          {"region", {r.region.x, r.region.y, r.region.width, r.region.height}}};
+  }
+  const auto caps = source.capabilities();
+
+  nlohmann::json columns = nlohmann::json::array();
+  for (const auto& c : table_->columns()) {
+    columns.push_back({{"name", c.name}, {"units", c.units}, {"description", c.description}});
+    if (!c.output.empty()) {
+      columns.back()["output"] = c.output;
+      columns.back()["field"] = c.field;
+    }
+    if (c.eye >= 0) columns.back()["eye"] = to_string(static_cast<Eye>(c.eye));
+  }
+  nlohmann::json shapes = nlohmann::json::array();
+  if (shapes_.is_open()) {
+    for (const auto& sf : table_->shapes()) {
+      const char* values = sf.type == FieldType::Radial    ? "origin x, origin y, then the radii at equally spaced angles from +x toward +y"
+                           : sf.type == FieldType::Profile ? "the heights at the fixed columns"
+                                                           : "x, y of each point";
+      nlohmann::json j = {{"index", sf.index}, {"name", sf.name}, {"output", sf.output}, {"field", sf.field},
+                          {"type", to_string(sf.type)}, {"units", sf.units}, {"values", values}};
+      if (sf.eye >= 0) j["eye"] = to_string(static_cast<Eye>(sf.eye));
+      shapes.push_back(std::move(j));
+    }
+  }
+
+  sidecar_ = {
+      {"software", {{"name", "OpenIris 2"}, {"version", "0.1.0"}}},
+      {"session", config_.name},
+      {"started", iso_now()},
+      {"conventions", conventions()},
+      {"source",
+       {{"name", source.name()},
+        {"cameras", cam_json},
+        {"eyes", eyes},
+        {"capabilities",
+         {{"seekable", caps.seekable},
+          {"hardware_timestamps", caps.hardware_timestamps},
+          {"provides_measures", caps.provides_measures}}}}},
+      {"columns", columns},
+      {"column_names",
+       "eye, output ID without oi/, field path; a field named like its facet or family left out; list items from 1 "
+       "(PLUGINS-SPEC 3.10)"},
+      {"shapes", shapes},
+      {"settings", settings},
+      {"files",
+       {{"samples", config_.name + "_samples.tsv"},
+        {"events", config_.name + "_events.tsv"},
+        {"frames", config_.name + "_frames.tsv"},
+        {"shapes", shapes_.is_open() ? nlohmann::json(config_.name + "_shapes.bin") : nlohmann::json(nullptr)},
+        {"raw_video_format",
+         "OpenIris frame file (.oivid): one file per camera, each frame compressed with zstd, see docs/file-formats.md"}}},
+  };
+  sidecar_["record"] = {{"outputs", config_.outputs}};
+  for (const auto& [k, v] : extra.items()) sidecar_[k] = v;
+  write_sidecar(false);
+
+  video_thread_ = std::thread([this] { video_loop(); });
+  data_thread_ = std::thread([this] { data_loop(); });
+}
+
+Recorder::~Recorder() { close(); }
+
+void Recorder::push(const FrameSet& set) {
+  if (writers_.empty()) return;
+  if (frames_.try_push(set)) {
+    queued_.fetch_add(1, std::memory_order_relaxed);
+  } else {
+    dropped_.fetch_add(1, std::memory_order_relaxed);
+  }
+}
+
+void Recorder::push(SampleRef sample) {
+  DataItem item;
+  item.sample = std::move(sample);
+  push_item(std::move(item));
+}
+
+void Recorder::push(const Event& event) {
+  DataItem item;
+  item.is_event = true;
+  item.event = event;
+  push_item(std::move(item));
+}
+
+void Recorder::push_item(DataItem item) {
+  const bool queued = config_.wait_for_room ? data_.push(std::move(item)) : data_.try_push(std::move(item));
+  if (!queued) data_dropped_.fetch_add(1, std::memory_order_relaxed);
+}
+
+void Recorder::video_loop() {
+  configure_current_thread("oi-record-video", ThreadPriority::High);
+  std::string line;
+  while (auto set = frames_.pop()) {
+    for (int c = 0; c < set->camera_count && c < static_cast<int>(writers_.size()); ++c) {
+      const FrameRef& f = set->frame(c);
+      if (!f) continue;
+      writers_[static_cast<std::size_t>(c)]->write(*f);
+      const FrameInfo& i = f->info();
+      char buf[256];
+      std::snprintf(buf, sizeof buf, "%d\t%llu\t%lld\t%.6f\t%.6f\t%d\t%d\t%d\t%d\t%d\n", c,
+                    static_cast<unsigned long long>(i.frame_number), static_cast<long long>(i.source_position),
+                    i.hw_timestamp, i.host_timestamp, i.roi.x, i.roi.y, f->width(), f->height(), static_cast<int>(i.lines));
+      frames_tsv_ << buf;
+    }
+    written_.fetch_add(1, std::memory_order_relaxed);
+  }
+}
+
+void Recorder::data_loop() {
+  configure_current_thread("oi-record-data", ThreadPriority::Normal);
+  std::string row;
+  while (auto item = data_.pop()) {
+    if (item->is_event) {
+      const Event& e = item->event;
+      char buf[96];
+      std::snprintf(buf, sizeof buf, "%.6f\t%.6f\t%llu\t", e.time, std::isnan(e.happened) ? e.time : e.happened,
+                    static_cast<unsigned long long>(e.frame_number));
+      events_ << buf << clean_text(e.source) << '\t' << clean_text(e.type) << '\t' << clean_text(e.message) << '\t'
+              << (e.data.is_null() ? std::string() : clean_text(e.data.dump())) << '\n';
+      events_written_.fetch_add(1, std::memory_order_relaxed);
+      continue;
+    }
+    if (!item->sample) continue;
+    const SampleBlock& s = *item->sample;
+    table_->row(s, row);
+    samples_ << row << '\n';
+    if (shapes_.is_open()) table_->write_shapes(s, shapes_);
+    item->sample.reset();  // back to the live path's pool now, not when the slot is reused
+    samples_written_.fetch_add(1, std::memory_order_relaxed);
+  }
+}
+
+void Recorder::close() {
+  if (closed_) return;
+  closed_ = true;
+  frames_.close();
+  data_.close();
+  if (video_thread_.joinable()) video_thread_.join();
+  if (data_thread_.joinable()) data_thread_.join();
+  for (auto& w : writers_) w->close();
+  samples_.close();
+  events_.close();
+  frames_tsv_.close();
+  if (shapes_.is_open()) shapes_.close();
+  write_sidecar(true);
+}
+
+RecorderStats Recorder::stats() const {
+  RecorderStats s;
+  s.framesets_queued = queued_.load();
+  s.framesets_written = written_.load();
+  s.framesets_dropped = dropped_.load();
+  s.samples_written = samples_written_.load();
+  s.events_written = events_written_.load();
+  s.data_dropped = data_dropped_.load();
+  for (const auto& w : writers_) {
+    s.raw_bytes += w->raw_bytes();
+    s.stored_bytes += w->stored_bytes();
+  }
+  s.queue_depth = frames_.size();
+  s.queue_peak = frames_.peak();
+  s.queue_capacity = frames_.capacity();
+  return s;
+}
+
+void Recorder::write_sidecar(bool final) {
+  if (final) {
+    const auto st = stats();
+    sidecar_["finished"] = iso_now();
+    sidecar_["summary"] = {
+        {"framesets_recorded", st.framesets_written},
+        {"framesets_dropped_by_recording", st.framesets_dropped},
+        {"samples", st.samples_written},
+        {"events", st.events_written},
+        {"data_items_dropped", data_dropped_.load()},
+        {"raw_bytes", st.raw_bytes},
+        {"stored_bytes", st.stored_bytes},
+        {"compression_ratio", st.stored_bytes > 0 ? static_cast<double>(st.raw_bytes) / static_cast<double>(st.stored_bytes) : 0.0},
+        {"recording_queue_peak", st.queue_peak},
+    };
+  }
+  std::ofstream out(config_.folder / (config_.name + "_samples.json"));
+  out << sidecar_.dump(2) << '\n';
+}
+
+std::string session_name(const fs::path& folder) {
+  for (const auto& entry : fs::directory_iterator(folder)) {
+    const std::string f = entry.path().filename().string();
+    const std::string suffix = "_samples.json";
+    if (f.size() > suffix.size() && f.compare(f.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      return f.substr(0, f.size() - suffix.size());
+    }
+  }
+  throw std::runtime_error("no OpenIris 2 session in " + folder.string());
+}
+
+// ---------------------------------------------------------------------------------------------
+// A recorded session as a seekable source
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+class RecordingSource : public FrameSource {
+ public:
+  RecordingSource(const fs::path& folder, bool loop) : loop_(loop) {
+    const std::string name = session_name(folder);
+    for (int i = 0; i < kMaxCameras; ++i) {
+      const fs::path f = folder / (name + "_cam" + std::to_string(i) + ".oivid");
+      if (!fs::exists(f)) break;
+      cams_.push_back(std::make_unique<Cam>(f));
+    }
+    if (cams_.empty()) throw std::runtime_error("no raw video in " + folder.string());
+    // Positions follow camera 0's frames; other cameras are matched by frame number.
+    for (std::size_t c = 1; c < cams_.size(); ++c) {
+      for (std::size_t i = 0; i < cams_[c]->reader.size(); ++i) {
+        cams_[c]->by_number[cams_[c]->reader.record(i).info.frame_number] = i;
+      }
+    }
+    count_ = static_cast<std::int64_t>(cams_[0]->reader.size());
+    if (count_ >= 2) {
+      const double t0 = cams_[0]->reader.record(0).info.hw_timestamp;
+      const double t1 = cams_[0]->reader.record(static_cast<std::size_t>(count_ - 1)).info.hw_timestamp;
+      if (t1 > t0) rate_ = static_cast<double>(count_ - 1) / (t1 - t0);
+    }
+    // The eye mapping is kept in the sidecar; v1 records whole frames, one eye per camera.
+    std::ifstream in(folder / (name + "_samples.json"));
+    nlohmann::json side = nlohmann::json::parse(in, nullptr, false);
+    for (Eye e : kEyes) {
+      auto& r = mapping_[static_cast<std::size_t>(index(e))];
+      r.camera = -1;
+      if (side.is_object() && side.contains("source") && side["source"].contains("eyes")) {
+        const auto& j = side["source"]["eyes"][to_string(e)];
+        if (j.is_object()) {
+          r.camera = j.value("camera", -1);
+          if (j.contains("region") && j["region"].size() == 4) {
+            r.region = Rect{j["region"][0], j["region"][1], j["region"][2], j["region"][3]};
+          }
+        }
+      }
+      if (r.camera >= static_cast<int>(cams_.size())) r.camera = -1;
+    }
+  }
+
+  [[nodiscard]] std::string name() const override { return "recording"; }
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    std::vector<CameraInfo> out;
+    for (const auto& c : cams_) {
+      out.push_back({"recorded camera " + std::to_string(c->reader.header().camera), c->reader.header().role,
+                     c->reader.header().max_width, c->reader.header().max_height, rate_});
+    }
+    return out;
+  }
+  [[nodiscard]] Capabilities capabilities() const override {
+    Capabilities caps;
+    caps.seekable = true;
+    caps.hardware_timestamps = true;
+    return caps;
+  }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return mapping_; }
+
+  void start(Pacing pacing) override {
+    FrameSource::start(pacing);
+    stopping_ = false;
+    for (auto& c : cams_) {
+      c->emitted = 0;
+      c->next_due = 0.0;
+    }
+  }
+  void stop() override { stopping_ = true; }
+
+  bool grab(int camera, Frame& frame) override {
+    if (stopping_ || camera < 0 || camera >= static_cast<int>(cams_.size())) return false;
+    Cam& c = *cams_[static_cast<std::size_t>(camera)];
+    const bool is_paused = paused_.load();
+    if (pacing_ == Pacing::RealTime || is_paused) {
+      const double period = is_paused ? 1.0 / 30.0 : 1.0 / rate_;
+      if (c.next_due == 0.0 || c.next_due < now() - 0.5) c.next_due = now();
+      sleep_until(c.next_due);
+      c.next_due += period;
+      if (stopping_) return false;
+    }
+    std::lock_guard lock(c.mutex);
+    // Read again: a pause (and seek) may have come while this thread slept. With the value from
+    // before the sleep, a paused source would move on one frame.
+    const bool hold = paused_.load();
+    if (c.seek_generation != seek_generation_.load()) {
+      c.seek_generation = seek_generation_.load();
+      c.position = seek_target_.load();
+    }
+    std::int64_t pos = c.position;
+    if (pos >= count_) {
+      if (!loop_) return false;
+      pos = 0;
+    }
+    // Camera 0 defines positions; others use the frame with the same frame number.
+    std::size_t idx = static_cast<std::size_t>(pos);
+    if (camera > 0) {
+      const auto fn = cams_[0]->reader.record(static_cast<std::size_t>(pos)).info.frame_number;
+      auto it = c.by_number.lower_bound(fn);
+      if (it == c.by_number.end()) it = std::prev(c.by_number.end());
+      idx = it->second;
+    }
+    c.reader.read(idx, frame);
+    auto& info = frame.mutable_info();
+    info.source_position = pos;
+    info.frame_number = c.emitted++;
+    info.host_timestamp = now();
+    if (!hold) c.position = pos + 1;
+    if (camera == 0) position_.store(pos);
+    return true;
+  }
+
+  [[nodiscard]] std::int64_t frame_count() const override { return count_; }
+  [[nodiscard]] std::int64_t position() const override { return position_.load(); }
+  void seek(std::int64_t pos) override {
+    seek_target_.store(std::clamp<std::int64_t>(pos, 0, std::max<std::int64_t>(0, count_ - 1)));
+    seek_generation_.fetch_add(1);
+  }
+  void set_paused(bool p) override { paused_.store(p); }
+  [[nodiscard]] bool paused() const override { return paused_.load(); }
+  void set_looping(bool looping) override { loop_ = looping; }
+
+ private:
+  struct Cam {
+    explicit Cam(const fs::path& f) : reader(f) {}
+    OividReader reader;
+    std::map<std::uint64_t, std::size_t> by_number;
+    std::int64_t position = 0;
+    std::uint64_t emitted = 0;
+    std::uint64_t seek_generation = 0;
+    double next_due = 0.0;
+    std::mutex mutex;
+  };
+  std::vector<std::unique_ptr<Cam>> cams_;
+  std::array<EyeRegion, kEyeCount> mapping_{};
+  std::int64_t count_ = 0;
+  double rate_ = 30.0;
+  bool loop_ = true;
+  std::atomic<bool> stopping_{false};
+  std::atomic<bool> paused_{false};
+  std::atomic<std::int64_t> position_{0};
+  std::atomic<std::int64_t> seek_target_{0};
+  std::atomic<std::uint64_t> seek_generation_{0};
+};
+
+}  // namespace
+
+FrameSourcePtr make_recording_source(const fs::path& session_folder, bool loop) {
+  return std::make_unique<RecordingSource>(session_folder, loop);
+}
+
+}  // namespace oi

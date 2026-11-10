@@ -1,0 +1,18 @@
+{
+  "id": "oi/torsion/angle",
+  "name": "Torsion",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "How much the eye has rotated around its line of sight.",
+  "developer": "Rotation of the iris pattern relative to the reference image (a model, PLUGINS-SPEC 3.3), in image coordinates: positive = clockwise as displayed. The camera may be mirrored, so raw values follow the image; the calibrated sign is in oi/gaze/eye_orientation (SPEC 10.6).",
+  "fields": [
+    {
+      "id": "angle",
+      "name": "Torsion",
+      "type": "number",
+      "units": "deg",
+      "help": "Positive = clockwise as displayed."
+    }
+  ]
+}

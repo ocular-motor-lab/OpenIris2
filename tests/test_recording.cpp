@@ -1,0 +1,245 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <set>
+#include <sstream>
+
+#include "openiris/recording.hpp"
+#include "openiris/settings.hpp"
+#include "openiris/synthetic.hpp"
+
+using namespace oi;
+namespace fs = std::filesystem;
+
+namespace {
+
+void remove_folder(const fs::path& p) {
+  std::error_code ec;
+  fs::remove_all(p, ec);  // a reader still open on Windows mustn't fail the test
+}
+
+fs::path temp_folder(const std::string& name) {
+  static std::mt19937_64 rng(std::random_device{}());
+  fs::path p = fs::temp_directory_path() / ("openiris2-test-" + name + "-" + std::to_string(rng()));
+  fs::create_directories(p);
+  return p;
+}
+
+}  // namespace
+
+TEST_CASE("frame files round-trip losslessly with their info") {
+  const fs::path dir = temp_folder("oivid");
+  const fs::path file = dir / "cam0.oivid";
+  FramePool pool(2, 64, 48);
+  SyntheticParams p;
+  p.width = 64;
+  p.height = 48;
+  p.pupil_radius = 8;
+  {
+    OividWriter w(file, OividHeader{0, 64, 48, FrameRole::Eye});
+    for (int i = 0; i < 5; ++i) {
+      FrameRef f = pool.acquire();
+      f.writable()->resize(64, 48);
+      render_synthetic_eye(*f.writable(), synthetic_truth(Eye::Left, i * 0.01, p), 2.0, static_cast<std::uint64_t>(i));
+      auto& info = f.writable()->mutable_info();
+      info.frame_number = 100 + static_cast<std::uint64_t>(i);
+      info.hw_timestamp = i * 0.001;
+      info.roi = Rect{10, 20, 64, 48};
+      w.write(*f);
+    }
+  }
+  {
+  OividReader r(file);
+  REQUIRE(r.size() == 5);
+  REQUIRE(r.header().max_width == 64);
+  FrameRef a = pool.acquire();
+  FrameRef b = pool.acquire();
+  r.read(3, *a.writable());
+  REQUIRE(a->info().frame_number == 103);
+  REQUIRE(a->info().roi == Rect{10, 20, 64, 48});
+  // Same pixels as a fresh render of frame 3.
+  b.writable()->resize(64, 48);
+  render_synthetic_eye(*b.writable(), synthetic_truth(Eye::Left, 3 * 0.01, p), 2.0, 3);
+  for (int y = 0; y < 48; ++y)
+    for (int x = 0; x < 64; ++x) REQUIRE(a->at(x, y) == b->at(x, y));
+  }
+  remove_folder(dir);
+}
+
+TEST_CASE("a frame file cut short by a crash still reads up to the last complete frame") {
+  const fs::path dir = temp_folder("crash");
+  const fs::path file = dir / "cam0.oivid";
+  FramePool pool(1, 32, 32);
+  {
+    OividWriter w(file, OividHeader{0, 32, 32, FrameRole::Eye});
+    for (int i = 0; i < 3; ++i) {
+      FrameRef f = pool.acquire();
+      f.writable()->resize(32, 32);
+      for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 32; ++x) f.writable()->mutable_row(y)[x] = static_cast<std::uint8_t>(x * y + i);
+      w.write(*f);
+    }
+  }
+  fs::resize_file(file, fs::file_size(file) - 5);  // the last frame is now incomplete
+  {
+    OividReader r(file);
+    REQUIRE(r.size() == 2);
+  }
+  remove_folder(dir);
+}
+
+namespace {
+
+// A layout with every output type of the build, each from one plugin ("test.all", settings under
+// "test."), for two views.
+SampleLayoutPtr every_output() {
+  PluginDeclaration all;
+  all.plugin = "test.all";
+  all.prefix = "test.";
+  for (const OutputDef* d : OutputCatalog::instance().all()) all.provides.push_back({d, ""});
+  return SampleLayout::build({all}, {Eye::Left, Eye::Right});
+}
+
+bool has_column(const SampleTable& t, const std::string& name) {
+  for (const auto& c : t.columns()) {
+    if (c.name == name) return true;
+  }
+  return false;
+}
+
+std::size_t column_index(const SampleTable& t, const std::string& name) {
+  for (std::size_t i = 0; i < t.columns().size(); ++i) {
+    if (t.columns()[i].name == name) return i;
+  }
+  FAIL("no column " << name);
+  return 0;
+}
+
+std::vector<std::string> cells(const std::string& row) {
+  std::vector<std::string> out(1);
+  for (char c : row) {
+    if (c == '\t') {
+      out.emplace_back();
+    } else {
+      out.back() += c;
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("column names follow the output IDs") {
+  using namespace oi::out;
+  CHECK(column_name(PupilCenter::def(), 0, "center.x") == "left_pupil_center_x");
+  CHECK(column_name(PupilCenter::def(), 1, "status") == "right_pupil_center_status");
+  CHECK(column_name(PupilSize::def(), 0, "area") == "left_pupil_size_area");
+  CHECK(column_name(PupilApproxCenter::def(), 0, "center.y") == "left_pupil_approx_center_y");
+  CHECK(column_name(GlintsPoints::def(), 0, "glints[1].position.x") == "left_glints_points_2_position_x");
+  CHECK(column_name(GlintsPoints::def(), 0, "glints.count") == "left_glints_points_count");
+  CHECK(column_name(IrisEllipse::def(), 0, "ellipse.major") == "left_iris_ellipse_major");
+  CHECK(column_name(EyelidsOpening::def(), 0, "opening") == "left_eyelids_opening");
+  CHECK(column_name(EyelidsOpening::def(), 0, "upper") == "left_eyelids_opening_upper");
+  CHECK(column_name(GazeAngles::def(), 1, "h") == "right_gaze_angles_h");
+  CHECK(column_name(HeadOrientation::def(), -1, "euler.z") == "head_orientation_euler_z");
+  CHECK(column_name(HeadPosition::def(), -1, "position.x") == "head_position_x");
+  CHECK(column_name(HeadRelative::def(), -1, "euler.x") == "head_relative_euler_x");
+  CHECK(column_name(PupilCenter::def(), 0, "center.x", 1) == "left_2_pupil_center_x");  // a second view of the eye
+}
+
+TEST_CASE("every output's columns have names of their own") {
+  const auto layout = every_output();
+  const SampleTable t(*layout, {"*"}, nlohmann::json::object());
+  std::set<std::string> names;
+  for (const auto& c : t.columns()) {
+    INFO(c.name);
+    REQUIRE(names.insert(c.name).second);
+  }
+  for (const auto& sf : t.shapes()) REQUIRE(names.insert(sf.name).second);
+  CHECK(has_column(t, "left_pupil_center_quality"));     // the pupil center says what its quality means
+  CHECK_FALSE(has_column(t, "left_pupil_size_quality"));  // the size doesn't
+  CHECK_FALSE(has_column(t, "left_pupil_contour_radii"));  // geometry goes to the shapes file
+  CHECK(t.shapes().size() >= 2);
+}
+
+TEST_CASE("every sample row has one value per column") {
+  const auto layout = every_output();
+  const SampleTable t(*layout, {"*"}, nlohmann::json::object());
+  auto s = SampleBlock::make(layout);
+  s->info.frame_number = 7;
+  std::string row;
+  t.row(*s, row);
+  REQUIRE(cells(row).size() == t.columns().size());
+  REQUIRE(row.rfind("7\t", 0) == 0);
+  REQUIRE(row.find("NaN") != std::string::npos);
+}
+
+TEST_CASE("the record list, list sizes, and what the status says") {
+  // A pupil stage and a glints stage, as in a profile; glints sized by their setting.
+  Settings settings;
+  Declarations pupil(settings, "pipeline.pupil.", "test.pupil", 0);
+  const auto center = pupil.provide<out::PupilCenter>();
+  const auto contour = pupil.provide<out::PupilContour>();
+  Declarations glints(settings, "pipeline.glints.", "test.glints", 1);
+  const auto points = glints.provide<out::GlintsPoints>();
+  const auto layout = SampleLayout::build({pupil.take(), glints.take()}, {Eye::Left, Eye::Right});
+
+  const SampleTable only_pupil(*layout, {"oi/pupil/*"}, nlohmann::json::object());
+  CHECK(has_column(only_pupil, "left_pupil_center_x"));
+  CHECK_FALSE(has_column(only_pupil, "left_glints_points_count"));
+  CHECK(has_column(only_pupil, "hw_timestamp"));  // timing: always
+
+  const SampleTable t(*layout, {"*"}, {{"pipeline.glints.max_count", 3}});
+  CHECK(has_column(t, "left_glints_points_3_position_x"));
+  CHECK_FALSE(has_column(t, "left_glints_points_4_position_x"));
+  CHECK(has_column(t, "left_glints_points_1_purkinje"));
+
+  auto first = SampleBlock::make(layout);
+  first->info.frame_number = 10;
+  first->info.views[0].tracked = true;  // the right eye's view has no frame
+  first->set(center, 0, {.center = {1.5, 2.5}}, Status::Good, 0.75);
+  auto& g = first->write(points, 0, Status::Good);
+  g.glints.count = 1;
+  g.glints.items[0].position = {3, 4};
+  g.glints.items[0].purkinje = 0;
+  std::string row;
+  t.row(*first, row);
+  auto c = cells(row);
+  CHECK(c[column_index(t, "left_pupil_center_status")] == "good");
+  CHECK(c[column_index(t, "left_pupil_center_x")] == "1.5000");
+  CHECK(c[column_index(t, "left_pupil_center_quality")] == "0.750");
+  CHECK(c[column_index(t, "right_pupil_center_status")] == "not_tracked");
+  CHECK(c[column_index(t, "left_glints_points_count")] == "1");
+  CHECK(c[column_index(t, "left_glints_points_1_purkinje")] == "P1");
+  CHECK(c[column_index(t, "left_glints_points_1_source")].empty());  // no label
+  CHECK(c[column_index(t, "left_glints_points_2_position_x")] == "NaN");  // beyond the count
+
+  auto second = SampleBlock::make(layout);
+  second->info.frame_number = 11;
+  second->info.views[0].tracked = true;
+  second->hold(center, 0, *first);
+  t.row(*second, row);
+  c = cells(row);
+  CHECK(c[column_index(t, "left_pupil_center_status")] == "held");
+  CHECK(c[column_index(t, "left_pupil_center_x")] == "1.5000");
+
+  // Shapes: the contour, as origin x, origin y, then the radii.
+  auto& r = first->write(contour, 0, Status::Good);
+  r.contour.origin = {50, 60};
+  r.contour.count = 4;
+  for (int i = 0; i < 4; ++i) r.contour.radii[static_cast<std::size_t>(i)] = 10.0F + static_cast<float>(i);
+  std::ostringstream shapes;
+  t.write_shapes(*first, shapes);
+  const std::string bytes = shapes.str();
+  REQUIRE(bytes.size() == 8 + 2 + 2 + 6 * sizeof(float));
+  std::uint16_t n = 0;
+  std::memcpy(&n, bytes.data() + 10, 2);
+  CHECK(n == 6);
+  float values[6];
+  std::memcpy(values, bytes.data() + 12, sizeof values);
+  CHECK(values[0] == 50.0F);
+  CHECK(values[5] == 13.0F);
+}

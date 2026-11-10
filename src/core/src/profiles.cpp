@@ -1,0 +1,136 @@
+#include "openiris/profiles.hpp"
+
+#include <algorithm>
+
+namespace oi {
+
+const std::vector<nlohmann::json>& built_in_profiles() {
+  static const std::vector<nlohmann::json> profiles = {
+      {
+          {"openiris2_profile", 1},
+          {"name", "Synthetic eyes, 1000 Hz"},
+          {"description", "Two synthetic cameras with exact ground truth, at the headline rate."},
+          {"source", {{"type", "synthetic"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"calibration", {"gaze.eye_model"}},
+          // Synthetic eyes turn the pupil 150 px per unit sine: a typical eye (10.4 mm) at this pixel size.
+          {"settings",
+           {{"source.synthetic.frame_rate", 1000.0}, {"source.synthetic.noise", 2.0}, {"calibration.eye.mm_per_px", 0.0693}}},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Synthetic eyes, 250 Hz, noisy"},
+          {"description", "A lower rate with strong sensor noise and large eye movements: a harder case."},
+          {"source", {{"type", "synthetic"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"calibration", {"gaze.eye_model"}},
+          {"settings",
+           {{"source.synthetic.frame_rate", 250.0}, {"source.synthetic.noise", 8.0}, {"source.synthetic.motion", 2.0},
+            {"calibration.eye.mm_per_px", 0.0693}}},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Sample eye videos"},
+          {"description",
+           "Real eyes: the sample videos from the OpenIris repository, looping like live cameras (100 Hz)."},
+          {"source", {{"type", "samples"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"calibration", {"gaze.eye_model"}},
+          {"settings", nlohmann::json::object()},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Webcam"},
+          {"description",
+           "A webcam filming the face: face, eyes, irises and head pose (MediaPipe's networks). The iris "
+           "stands in for the pupil. Much less precise than an infrared eye tracker."},
+          {"source", {{"type", "webcam"}, {"index", 0}}},
+          {"pipeline", {{"frameset", {"face.mediapipe"}}, {"iris", "iris.mediapipe"}}},
+          // The polynomial until the eye model reads the view's scale (a webcam's changes with the
+          // distance) and the eye corners (PLUGINS-SPEC 8.5).
+          {"calibration", {"head.reference", "gaze.poly"}},
+          {"settings", nlohmann::json::object()},
+          {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
+          // Adjust shows the face and iris stages' settings, not the infrared pupil and glint thresholds.
+          {"adjust",
+           {{"add", {"pipeline.iris.blink_ratio", "pipeline.face.mediapipe.min_score",
+                     "pipeline.face.mediapipe.field_of_view"}},
+            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
+                      "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Latency test"},
+          {"description",
+           "Pupil only, no filtering (spec 17.2). In v1 with synthetic eyes; with a camera from v2."},
+          {"source", {{"type", "synthetic"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}}},
+          {"calibration", nlohmann::json::array()},
+          {"settings", {{"pipeline.pupil.angles", 16}, {"source.synthetic.glint", false}}},
+      },
+  };
+  return profiles;
+}
+
+std::string profile_file_name(const std::string& name) {
+  if (name.empty() || name.find_first_of("/\\:") != std::string::npos || name == "." || name == "..") return {};
+  return name + ".json";
+}
+
+std::vector<std::string> validate_profile(const nlohmann::json& p) {
+  std::vector<std::string> problems;
+  if (!p.is_object()) return {"a profile must be a JSON object"};
+  if (!p.contains("openiris2_profile")) problems.emplace_back("missing \"openiris2_profile\" (format version)");
+  if (!p.contains("name") || !p["name"].is_string() || p["name"].get<std::string>().empty()) {
+    problems.emplace_back("missing \"name\"");
+  }
+  if (p.contains("source")) {
+    const auto& s = p["source"];
+    const std::string type = s.value("type", "");
+    if (type == "video") {
+      if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) problems.emplace_back("video source needs \"files\"");
+    } else if (type == "recording") {
+      if (!s.contains("folder") || !s["folder"].is_string()) problems.emplace_back("recording source needs \"folder\"");
+    } else if (type != "synthetic" && type != "webcam" && type != "samples" && type != "spinnaker") {
+      problems.push_back("unknown source type \"" + type + "\"");
+    }
+  }
+  if (p.contains("pipeline")) {
+    const auto& pl = p["pipeline"];
+    if (!pl.is_object()) {
+      problems.emplace_back("\"pipeline\" must be an object");
+    } else {
+      for (const auto& [slot, stage] : pl.items()) {
+        const bool list = stage.is_array() && std::all_of(stage.begin(), stage.end(), [](const auto& x) { return x.is_string(); });
+        if (slot == "frameset" ? !list : !stage.is_string()) {
+          problems.push_back(slot == "frameset" ? "\"pipeline\": \"frameset\" must be a list of stage names"
+                                                : "\"pipeline\": \"" + slot + "\" must be a stage name");
+        }
+      }
+    }
+  }
+  if (p.contains("settings") && !p["settings"].is_object()) problems.emplace_back("\"settings\" must be an object");
+  if (p.contains("analysis") && !p["analysis"].is_array()) problems.emplace_back("\"analysis\" must be a list");
+  if (p.contains("calibration") && !p["calibration"].is_array()) problems.emplace_back("\"calibration\" must be a list");
+  if (p.contains("record") && (!p["record"].is_object() || (p["record"].contains("outputs") && !p["record"]["outputs"].is_array()))) {
+    problems.emplace_back("\"record\" must be an object with an \"outputs\" list");
+  }
+  auto string_list = [](const nlohmann::json& j) {
+    return j.is_array() && std::all_of(j.begin(), j.end(), [](const auto& x) { return x.is_string(); });
+  };
+  if (p.contains("adjust")) {
+    const auto& a = p["adjust"];
+    if (!a.is_object() || (a.contains("add") && !string_list(a["add"])) || (a.contains("hide") && !string_list(a["hide"]))) {
+      problems.emplace_back("\"adjust\" must be {\"add\": [paths], \"hide\": [paths]}");
+    }
+  }
+  if (p.contains("monitor")) {
+    const auto& m = p["monitor"];
+    if (!m.is_object() || (m.contains("panels") && !string_list(m["panels"]))) {
+      problems.emplace_back("\"monitor\" must be {\"panels\": [names]}");
+    }
+  }
+  return problems;
+}
+
+}  // namespace oi

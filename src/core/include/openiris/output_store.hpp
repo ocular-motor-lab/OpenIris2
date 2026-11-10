@@ -1,0 +1,505 @@
+// The output store (PLUGINS-SPEC 3.10): how outputs are held while tracking.
+//
+//   declare      each plugin lists what it provides and reads (Declarations), getting handles
+//   load         SampleLayout::build checks the declarations (one producer per output, every input
+//                produced earlier) and gives each output instance a slot in a block of memory
+//   every frame  a SampleBlock from the SamplePool, cleared; plugins write and read through their
+//                handles (no names, no locks, no allocation); then it's shared by reference
+//   consumers    read any output by type, or every field through the layout's field table
+//
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "openiris/frameset.hpp"
+#include "openiris/outputs.hpp"  // generated from docs/outputs
+#include "openiris/sample.hpp"   // StageTimes
+
+namespace oi {
+
+class Settings;
+
+/// The output definition files of this build (docs/outputs and any other library), as written: a
+/// JSON array, one definition per output (PLUGINS-SPEC 11.1). What outputs.describe returns.
+const nlohmann::json& output_definitions();
+
+/// The output types of this build, by ID.
+class OutputCatalog {
+ public:
+  static const OutputCatalog& instance();
+  /// nullptr if no definition has this ID.
+  [[nodiscard]] const OutputDef* find(std::string_view id) const;
+  [[nodiscard]] const std::vector<const OutputDef*>& all() const { return generated_outputs(); }
+
+ private:
+  OutputCatalog() = default;
+};
+
+/// A type generated from a definition file (oi::out::PupilCenter…).
+template <class T>
+concept OutputType = requires {
+  { T::kIndex } -> std::convertible_to<int>;
+  { T::def() } -> std::same_as<const OutputDef&>;
+};
+
+/// What the core keeps with every output instance in a sample, before its value.
+struct SlotHeader {
+  Status status = Status::NotMeasured;
+  bool held = false;           ///< Repeated from an earlier frame (PLUGINS-SPEC 3.1).
+  std::uint16_t producer = kNoProducer;  ///< The plugin that wrote it (its place in the layout).
+  float quality = std::numeric_limits<float>::quiet_NaN();  ///< 0 to 1, when the plugin can tell.
+  std::uint64_t source_frame = 0;  ///< The frame the value was measured on (an earlier one when held).
+
+  static constexpr std::uint16_t kNoProducer = 0xFFFF;
+};
+static_assert(sizeof(SlotHeader) == 16, "the slot header is 16 bytes");
+
+/// A plugin's right to write an output: given only by Declarations::provide().
+template <OutputType T>
+class Out {
+ public:
+  Out() = default;
+  [[nodiscard]] bool declared() const { return producer_ >= 0; }
+  [[nodiscard]] int producer() const { return producer_; }
+
+ private:
+  friend class Declarations;
+  explicit Out(int producer) : producer_(producer) {}
+  int producer_ = -1;
+};
+
+/// A plugin's input: given by Declarations::require() or can_use().
+template <OutputType T>
+class In {
+ public:
+  In() = default;
+  [[nodiscard]] bool declared() const { return declared_; }
+  [[nodiscard]] bool required() const { return required_; }
+
+ private:
+  friend class Declarations;
+  explicit In(bool required) : declared_(true), required_(required) {}
+  bool declared_ = false;
+  bool required_ = false;
+};
+
+/// One output a plugin provides or reads, with why (for the help).
+struct DeclaredOutput {
+  const OutputDef* def = nullptr;
+  std::string note;
+};
+struct DeclaredInput {
+  const OutputDef* def = nullptr;
+  bool required = true;  ///< false: "can use", read when something provides it.
+  std::string note;
+};
+/// Something named by ID that isn't in the sample: what the core and the source hand on (`image`,
+/// `frame/face`, `views`), models, events.
+struct DeclaredItem {
+  std::string id;
+  std::string note;
+  bool required = true;  ///< For what's read: false when used only if there.
+};
+
+/// A procedure a plugin offers (PLUGINS-SPEC 8), for the help: what it reads while it runs and the
+/// models it fits.
+struct DeclaredProcedure {
+  std::string id;    ///< "grid"
+  std::string name;  ///< "Fit gaze model"
+  std::string user;  ///< What the subject does.
+  std::vector<DeclaredItem> inputs;
+  std::vector<DeclaredItem> outputs;
+};
+
+/// Everything one plugin declared: its contract (PLUGINS-SPEC 2, 3.10).
+struct PluginDeclaration {
+  std::string plugin;     ///< "pupil.centroid"
+  std::string prefix;     ///< Where its settings are: "pipeline.pupil."
+  bool analysis = false;  ///< Runs after the sample is published; its outputs complete it.
+  std::string name;       ///< Display name: "Pupil (centroid)"
+  std::string user;       ///< For users: what it does and when to use it (PLUGINS-SPEC 11.2).
+  std::string developer;  ///< For developers: how it works, assumptions.
+  std::vector<DeclaredOutput> provides;
+  std::vector<DeclaredInput> inputs;
+  std::vector<DeclaredItem> uses;   ///< Read from the core or the source: `image`, `frame/face`, `views`.
+  std::vector<DeclaredItem> gives;  ///< Handed on outside the sample: `views` (a face stage's eye regions).
+  std::vector<DeclaredItem> models_read;
+  std::vector<DeclaredItem> events;
+  std::vector<DeclaredProcedure> procedures;
+};
+
+/// What a plugin's declare() is given: settings, as before, and the outputs it provides and reads.
+/// `producer` is the plugin's place in the order plugins run (the layout's producer index).
+class Declarations {
+ public:
+  Declarations(Settings& settings, std::string prefix, std::string plugin, int producer, bool analysis = false);
+
+  [[nodiscard]] Settings& settings() { return settings_; }
+  /// Where this plugin's settings go: "pipeline.pupil."…
+  [[nodiscard]] const std::string& prefix() const { return prefix_; }
+
+  template <OutputType T>
+  Out<T> provide(std::string note = {}) {
+    declaration_.provides.push_back({&T::def(), std::move(note)});
+    return Out<T>(producer_);
+  }
+  template <OutputType T>
+  In<T> require(std::string note = {}) {
+    declaration_.inputs.push_back({&T::def(), true, std::move(note)});
+    return In<T>(true);
+  }
+  template <OutputType T>
+  In<T> can_use(std::string note = {}) {
+    declaration_.inputs.push_back({&T::def(), false, std::move(note)});
+    return In<T>(false);
+  }
+  /// Display name and the two descriptions (PLUGINS-SPEC 11.2).
+  void describe(std::string name, std::string user, std::string developer) {
+    declaration_.name = std::move(name);
+    declaration_.user = std::move(user);
+    declaration_.developer = std::move(developer);
+  }
+  void uses(std::string id, std::string note = {}, bool required = true) {
+    declaration_.uses.push_back({std::move(id), std::move(note), required});
+  }
+  void gives(std::string id, std::string note = {}) { declaration_.gives.push_back({std::move(id), std::move(note)}); }
+  void reads_model(std::string id, std::string note = {}) {
+    declaration_.models_read.push_back({std::move(id), std::move(note)});
+  }
+  void emits(std::string id, std::string note = {}) { declaration_.events.push_back({std::move(id), std::move(note)}); }
+  void procedure(DeclaredProcedure p) { declaration_.procedures.push_back(std::move(p)); }
+
+  [[nodiscard]] const PluginDeclaration& declaration() const { return declaration_; }
+  [[nodiscard]] PluginDeclaration take() { return std::move(declaration_); }
+
+ private:
+  Settings& settings_;
+  std::string prefix_;
+  int producer_;
+  PluginDeclaration declaration_;
+};
+
+/// A profile whose declarations don't fit together: every problem found, one per line.
+class LayoutError : public std::runtime_error {
+ public:
+  explicit LayoutError(std::vector<std::string> problems);
+  [[nodiscard]] const std::vector<std::string>& problems() const { return problems_; }
+
+ private:
+  std::vector<std::string> problems_;
+};
+
+/// How a value is stored, for consumers that read fields without knowing their type.
+enum class ScalarType : std::uint8_t { Float64, Float32, Int32, Status, Bool };
+
+/// One field of one output instance, down to its numbers: a row of the layout's field table.
+struct FieldColumn {
+  const OutputDef* output = nullptr;
+  const FieldDef* field = nullptr;  ///< The field (or list item field) it belongs to; nullptr for the header's.
+  int instance = 0;   ///< Which view, eye (0 left, 1 right), or 0 for the frame set.
+  int eye = -1;       ///< The eye it's about; -1 for frame-set outputs.
+  bool analysis = false;  ///< Written by an analysis plugin: there when the sample is complete.
+  std::string path;   ///< "status", "quality", "center.x", "glints[1].position.x", "contour.radii"
+  std::string units;
+  ScalarType scalar = ScalarType::Float64;
+  std::size_t offset = 0;  ///< In the block.
+  int length = 1;          ///< > 1: an array of that many values (radii, heights, x and y of points).
+  /// For arrays and list items: where the count in use is (Int32), or -1. A list item i is in
+  /// use while i < count; an array's values beyond count (x2 for points) are unused.
+  std::ptrdiff_t count_offset = -1;
+  int item = -1;  ///< For a list item's field: which item.
+  const FieldDef* list = nullptr;  ///< For a list item's field: the list.
+};
+
+/// Frees memory allocated for blocks (aligned to a cache line).
+struct AlignedBytesFree {
+  void operator()(std::byte* p) const;
+};
+
+/// Where each output of a profile lives in a sample (PLUGINS-SPEC 3.10). Built once, when the
+/// profile loads; immutable afterwards, and shared by every block made with it.
+class SampleLayout {
+ public:
+  struct Entry {
+    const OutputDef* def = nullptr;
+    int producer = -1;       ///< Index into producers().
+    bool analysis = false;
+    std::size_t offset = 0;  ///< Of instance 0's header.
+    std::size_t stride = 0;  ///< Between instances.
+    int count = 0;           ///< Instances: views, eyes, or 1.
+  };
+
+  /// Checks the declarations of a profile's plugins, given in the order they run (frame-set
+  /// stages, eye stages by slot, calibration, analysis), and lays out what they provide for
+  /// `view_eyes.size()` views (each view's eye). Throws LayoutError with every problem found.
+  static std::shared_ptr<const SampleLayout> build(const std::vector<PluginDeclaration>& plugins,
+                                                   std::vector<Eye> view_eyes);
+
+  [[nodiscard]] std::size_t size() const { return size_; }  ///< Bytes per block.
+  [[nodiscard]] const std::vector<Entry>& entries() const { return entries_; }
+  /// The entry of an output type, or nullptr if no plugin of the profile provides it.
+  [[nodiscard]] const Entry* entry(int output_index) const {
+    if (output_index < 0 || output_index >= static_cast<int>(by_index_.size())) return nullptr;
+    const int e = by_index_[static_cast<std::size_t>(output_index)];
+    return e < 0 ? nullptr : &entries_[static_cast<std::size_t>(e)];
+  }
+  [[nodiscard]] const std::vector<std::string>& producers() const { return producers_; }
+  /// Where each producer's settings are ("pipeline.glints."): sizes set by a setting are found there.
+  [[nodiscard]] const std::vector<std::string>& producer_prefixes() const { return prefixes_; }
+  [[nodiscard]] int view_count() const { return static_cast<int>(view_eyes_.size()); }
+  [[nodiscard]] Eye view_eye(int view) const { return view_eyes_.at(static_cast<std::size_t>(view)); }
+  /// The first view of an eye, or -1 if the eye has none.
+  [[nodiscard]] int view_of(Eye eye) const {
+    for (std::size_t v = 0; v < view_eyes_.size(); ++v) {
+      if (view_eyes_[v] == eye) return static_cast<int>(v);
+    }
+    return -1;
+  }
+  /// How many instances an output of this scope has.
+  [[nodiscard]] int instances(Scope scope) const;
+  /// Every field of every output instance, in layout order: status, held, quality, then the
+  /// fields, flattened to numbers.
+  [[nodiscard]] const std::vector<FieldColumn>& field_table() const { return field_table_; }
+  /// An empty block (every slot not measured, every field NaN or empty), copied to clear one.
+  [[nodiscard]] const std::byte* blank() const { return blank_.get(); }
+
+  ~SampleLayout();
+  SampleLayout(const SampleLayout&) = delete;
+  SampleLayout& operator=(const SampleLayout&) = delete;
+
+ private:
+  SampleLayout() = default;
+  void make_field_table();
+
+  std::vector<Entry> entries_;
+  std::vector<int> by_index_;  // output index → entry, -1 if not laid out
+  std::vector<std::string> producers_;
+  std::vector<std::string> prefixes_;
+  std::vector<Eye> view_eyes_;
+  std::size_t size_ = 0;
+  std::unique_ptr<std::byte, AlignedBytesFree> blank_;
+  std::vector<FieldColumn> field_table_;
+};
+
+using SampleLayoutPtr = std::shared_ptr<const SampleLayout>;
+
+/// What a slot holds, read through an input handle: its value and its header. Empty (false) when
+/// the profile has no plugin that provides the output (a "can use" input).
+template <OutputType T>
+struct Output {
+  const T* value = nullptr;
+  const SlotHeader* header = nullptr;
+
+  explicit operator bool() const { return value != nullptr; }
+  [[nodiscard]] bool good() const { return header && header->status == Status::Good; }
+  [[nodiscard]] Status status() const { return header ? header->status : Status::NotMeasured; }
+  const T* operator->() const { return value; }
+  const T& operator*() const { return *value; }
+};
+
+inline constexpr int kMaxViews = 8;
+
+/// What the core knows about a view on a frame (PLUGINS-SPEC 4.1): which camera, which part of
+/// it, and when that camera's frame was taken.
+struct ViewInfo {
+  bool tracked = false;  ///< The view has a camera and a frame this time.
+  int camera = -1;
+  Rect region;      ///< The part of the camera image looked at, full-sensor coordinates.
+  Corners corners;  ///< When the view is a quadrilateral (a face stage's eye region).
+  std::uint64_t frame_number = 0;
+  double hw_timestamp = kNaN;
+  int display_pixels = 0;  ///< Size its image is shown at, when a stage resamples it; 0: as is.
+};
+
+/// What's known about a sample besides its outputs.
+struct SampleInfo {
+  std::uint64_t sequence = 0;
+  std::uint64_t frame_number = 0;
+  std::int64_t source_position = -1;
+  double hw_timestamp = kNaN;
+  StageTimes times;
+  std::uint64_t settings_version = 0;
+  /// The samples jumped before this one: a seek, a looping file starting again, a camera's frame
+  /// numbers starting again. Plugins that keep state across frames have been reset.
+  bool discontinuity = false;
+  std::array<ViewInfo, kMaxViews> views{};
+};
+
+class SamplePool;
+
+/// One frame's outputs, laid out by a SampleLayout. Owned by a SamplePool, or standalone.
+class SampleBlock {
+ public:
+  SampleInfo info;
+
+  /// A standalone block, outside any pool: empty, or a copy of another (a calibration keeps the
+  /// samples it collected; tests make their own).
+  static std::unique_ptr<SampleBlock> make(SampleLayoutPtr layout);
+  static std::unique_ptr<SampleBlock> copy_of(const SampleBlock& other);
+
+  [[nodiscard]] const SampleLayout& layout() const { return *layout_; }
+  [[nodiscard]] const SampleLayoutPtr& layout_ptr() const { return layout_; }
+  [[nodiscard]] const std::byte* data() const { return data_; }
+
+  /// Reads an input.
+  template <OutputType T>
+  [[nodiscard]] Output<T> get(In<T>, int instance = 0) const {
+    return read<T>(instance);
+  }
+  /// Reads any output (consumers: the interface, the recorder).
+  template <OutputType T>
+  [[nodiscard]] Output<T> read(int instance = 0) const {
+    const SampleLayout::Entry* e = layout_->entry(T::kIndex);
+    if (!e || instance < 0 || instance >= e->count) return {};
+    const std::byte* p = data_ + e->offset + static_cast<std::size_t>(instance) * e->stride;
+    return {std::launder(reinterpret_cast<const T*>(p + sizeof(SlotHeader))), std::launder(reinterpret_cast<const SlotHeader*>(p))};
+  }
+
+  /// Reads any output for an eye: a per-view output from the eye's (first) view, a per-eye output
+  /// for the eye, a frame-set output as is. Empty when the eye has no view.
+  template <OutputType T>
+  [[nodiscard]] Output<T> read(Eye eye) const {
+    if constexpr (T::kScope == Scope::View) {
+      return read<T>(layout_->view_of(eye));
+    } else if constexpr (T::kScope == Scope::Eye) {
+      return read<T>(index(eye));
+    } else {
+      return read<T>(0);
+    }
+  }
+  /// The core's record of an eye's (first) view on this frame, or nullptr if the eye has none.
+  [[nodiscard]] const ViewInfo* view_info(Eye eye) const {
+    const int v = layout_->view_of(eye);
+    return v < 0 ? nullptr : &info.views[static_cast<std::size_t>(v)];
+  }
+
+  /// Marks an output instance as measured on this frame (status, quality, producer) and returns
+  /// its value to fill. Only the plugin that provides it can: a handle from another plugin, or
+  /// one for an output the layout doesn't have, throws std::logic_error.
+  template <OutputType T>
+  T& write(Out<T> out, int instance, Status status, double quality = kNaN) {
+    std::byte* p = slot(T::kIndex, out.producer(), instance);
+    auto* h = std::launder(reinterpret_cast<SlotHeader*>(p));
+    h->status = status;
+    h->held = false;
+    h->producer = static_cast<std::uint16_t>(out.producer());
+    h->quality = static_cast<float>(quality);
+    h->source_frame = info.frame_number;
+    return *std::launder(reinterpret_cast<T*>(p + sizeof(SlotHeader)));
+  }
+  template <OutputType T>
+  void set(Out<T> out, int instance, const T& value, Status status, double quality = kNaN) {
+    write(out, instance, status, quality) = value;
+  }
+  /// Repeats an output instance from an earlier sample of the same layout, marked held, with the
+  /// frame it was measured on (PLUGINS-SPEC 3.1, 6.3).
+  template <OutputType T>
+  void hold(Out<T> out, int instance, const SampleBlock& earlier) {
+    hold_slot(T::kIndex, out.producer(), instance, earlier);
+  }
+
+  /// Back to empty: every slot not measured, every field NaN, the info reset.
+  void clear();
+
+ private:
+  friend class SamplePool;
+  friend class SampleRef;
+  friend void write_number(SampleBlock& block, const FieldColumn& column, int i, double value);
+  std::byte* slot(int index, int producer, int instance);
+  void hold_slot(int index, int producer, int instance, const SampleBlock& earlier);
+
+  SampleLayoutPtr layout_;
+  std::byte* data_ = nullptr;
+  std::unique_ptr<std::byte, AlignedBytesFree> own_;  // standalone blocks: their memory
+  std::atomic<int> refs_{0};
+  SamplePool* pool_ = nullptr;
+};
+
+/// A counted reference to a block, like FrameRef: the last one returns it to its pool.
+class SampleRef {
+ public:
+  SampleRef() = default;
+  SampleRef(const SampleRef& other) : block_(other.block_) { retain(); }
+  SampleRef(SampleRef&& other) noexcept : block_(other.block_) { other.block_ = nullptr; }
+  SampleRef& operator=(const SampleRef& other);
+  SampleRef& operator=(SampleRef&& other) noexcept;
+  ~SampleRef() { release(); }
+  /// Shares a standalone block (SampleBlock::make): the last reference deletes it. A remote client
+  /// hands out the samples it rebuilds like the engine's own.
+  static SampleRef adopt(std::unique_ptr<SampleBlock> block) { return SampleRef(block.release()); }
+
+  [[nodiscard]] const SampleBlock* get() const { return block_; }
+  const SampleBlock* operator->() const { return block_; }
+  const SampleBlock& operator*() const { return *block_; }
+  explicit operator bool() const { return block_ != nullptr; }
+  /// Writable access, for the live path filling the block (before it's shared).
+  [[nodiscard]] SampleBlock* writable() const { return block_; }
+  [[nodiscard]] int use_count() const { return block_ ? block_->refs_.load() : 0; }
+  void reset() {
+    release();
+    block_ = nullptr;
+  }
+
+ private:
+  friend class SamplePool;
+  explicit SampleRef(SampleBlock* block) : block_(block) { retain(); }
+  void retain() const {
+    if (block_) block_->refs_.fetch_add(1, std::memory_order_relaxed);
+  }
+  void release();
+
+  SampleBlock* block_ = nullptr;
+};
+
+/// Preallocated blocks of one layout: getting one never allocates.
+class SamplePool {
+ public:
+  SamplePool(SampleLayoutPtr layout, std::size_t count);
+  ~SamplePool();
+  SamplePool(const SamplePool&) = delete;
+  SamplePool& operator=(const SamplePool&) = delete;
+
+  /// A cleared block, or an empty reference if every block is in use.
+  [[nodiscard]] SampleRef acquire();
+  [[nodiscard]] std::size_t capacity() const { return blocks_.size(); }
+  [[nodiscard]] std::size_t available() const;
+  [[nodiscard]] const SampleLayout& layout() const { return *layout_; }
+
+ private:
+  friend class SampleRef;
+  void give_back(SampleBlock* block);
+
+  SampleLayoutPtr layout_;
+  std::size_t stride_ = 0;
+  std::byte* memory_ = nullptr;
+  std::vector<std::unique_ptr<SampleBlock>> blocks_;
+  mutable std::mutex mutex_;
+  std::vector<SampleBlock*> free_;
+};
+
+/// A field table entry's value as a number (element i of an array): NaN for an unused list item
+/// or array element; a status as its number; a label as its index.
+double read_number(const SampleBlock& block, const FieldColumn& column, int i = 0);
+/// The opposite: writes a field table number into a block (a remote client rebuilding a sample,
+/// ENGINE-SPEC 5.9). NaN in an integer is 0.
+void write_number(SampleBlock& block, const FieldColumn& column, int i, double value);
+
+/// A point output for an eye, by ID ("oi/pupil/center"): its first point field, or its first
+/// ellipse's center. For readers that know only the ID, such as a setting's preview (UI-SPEC 8.2).
+/// Empty when no plugin of the profile provides it, or it isn't measured (status not good).
+std::optional<Point> read_point(const SampleBlock& block, std::string_view id, Eye eye);
+
+}  // namespace oi

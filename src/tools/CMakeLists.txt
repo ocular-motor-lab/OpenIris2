@@ -1,0 +1,29 @@
+add_executable(openiris2-bench bench.cpp)
+target_link_libraries(openiris2-bench PRIVATE openiris::core openiris_warnings)
+
+add_executable(openiris2-process process.cpp)
+target_link_libraries(openiris2-process PRIVATE openiris::core openiris_warnings)
+
+add_executable(openiris2-serve serve.cpp)
+target_link_libraries(openiris2-serve PRIVATE openiris::core openiris::remote openiris_warnings)
+
+add_executable(openiris2-latency latency.cpp)
+target_link_libraries(openiris2-latency PRIVATE openiris::core openiris_warnings)
+
+if(OPENIRIS_WITH_LSL)
+  # Links only liblsl, the C shared-memory reader and a JSON parser: not the engine, whose Asio
+  # collides with liblsl's.
+  add_library(openiris_lsl_bridge STATIC lsl_bridge.cpp)
+  target_link_libraries(openiris_lsl_bridge PUBLIC lsl nlohmann_json::nlohmann_json)
+  if(WIN32)
+    target_link_libraries(openiris_lsl_bridge PUBLIC ws2_32)
+  endif()
+  add_executable(openiris2-lsl lsl.cpp)
+  target_link_libraries(openiris2-lsl PRIVATE openiris_lsl_bridge)
+endif()
+
+add_executable(openiris2-webcam webcam.cpp)
+target_link_libraries(openiris2-webcam PRIVATE openiris::core openiris_warnings)
+
+add_executable(openiris2-spinnaker spinnaker.cpp)
+target_link_libraries(openiris2-spinnaker PRIVATE openiris::core openiris_warnings)

@@ -1,0 +1,167 @@
+# File formats
+
+A recording is a folder (spec 15). Everything is written while recording, appended as it goes,
+so a crash loses at most the last moments. The JSON sidecar is written when recording starts and
+rewritten with a summary when it stops.
+
+```
+<name>_<date-time>/
+  <name>_samples.tsv     one row per tracked frame set
+  <name>_samples.json    sidecar: columns, shapes, units, conventions, settings, source, summary
+  <name>_events.tsv      events: messages, commands, settings edits
+  <name>_frames.tsv      timing of every recorded frame, per camera
+  <name>_shapes.bin      geometry: contours, outlines (optional, recording.shapes)
+  <name>_cam0.oivid      raw frames of camera 0 (one file per camera)
+  <name>_cam1.oivid
+```
+
+All binary values are little-endian (every supported platform is).
+
+## Samples: `_samples.tsv`
+
+Tab-separated text with a header row. Missing values are `NaN`. The columns come from the outputs
+the session's plugins produce ([PLUGINS-SPEC 3.10](spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)):
+their names, units and descriptions are listed in the sidecar (`columns`, each with its `output`,
+`field` and `eye`), made from the same definitions as the file, so they always agree. A profile's
+record list (`record.outputs`, also in the sidecar) can leave outputs out, and then their columns
+are absent; outputs no plugin produces have no columns. Read columns by name, never by position.
+
+**Names come from the output's ID** (decided 2026-11-09): the eye (`left_`, `right_`) for per-view
+and per-eye outputs, the ID without `oi/`, then the field and its part; a field named like its
+facet or family is left out, and list items are numbered from 1.
+
+| Output, field | Column |
+|---|---|
+| `oi/pupil/center`, `center.x` | `left_pupil_center_x` |
+| `oi/pupil/size`, `area` | `left_pupil_size_area` |
+| `oi/glints/points`, item 2's `position.x` | `left_glints_points_2_position_x` |
+| `oi/gaze/angles`, `h` | `left_gaze_angles_h` |
+| `oi/head/orientation`, `euler.z` | `head_orientation_euler_z` |
+
+- Timing, always: `frame_number`, `source_position`, `hw_timestamp` (camera clock, s), `host_time`
+  (host clock when the frames arrived, s), `latency` (arrival to published, s), `settings_version`.
+- For each output and eye: `…_status` (`good`, `no_pupil`, `blink`, `no_face`…; `held` when the
+  value is repeated from an earlier frame; `not_tracked` when the eye's camera had no frame), then
+  `…_quality` when the output's definition says what its quality means (the pupil center: the
+  fraction of its edge seen), then its fields, in the units of its definition.
+- Lists (glints) have as many items as their size setting says (`pipeline.glints.max_count`),
+  `…_count` items in use, the others `NaN`. Labels (a glint's Purkinje image) are text, empty when
+  unknown.
+- Geometry (contours, outlines) goes to the shapes file, not to columns.
+- With a face stage, each eye's region as four corners: `left_view_x0`, `left_view_y0` … `left_view_x3`,
+  `left_view_y3` (the top-left, top-right, bottom-right and bottom-left of the eye image).
+- Head angles are right-hand Euler angles about the axes of SPEC 9.2 (`euler_z` is yaw, positive
+  to the subject's **left**); the sidecar's conventions say so.
+
+Reading:
+
+```matlab
+T = readtable('session_samples.tsv', 'FileType', 'text', 'Delimiter', '\t');
+```
+
+```python
+import pandas as pd
+T = pd.read_csv('session_samples.tsv', sep='\t')
+```
+
+## Events: `_events.tsv`
+
+`host_time` (when it was logged or decided), `happened_time` (when it happened, host clock: earlier
+for an event found after the fact, a saccade's onset; the same as `host_time` for messages),
+`frame_number` (the sample it was found on; the latest frame for messages), `source` (`ui`,
+`remote`, `settings`, `command`, `core`, a plugin…), `type` (a plugin's event type,
+`saccade_start`; empty for messages), `message`, `data` (a plugin's event fields as JSON:
+`{"eye": "left", "onset_t": 4.5, …}`; empty for messages). Settings edits appear as
+`edit started <path>` and `edit finished <path> = <value>` (spec 13.4).
+
+**Spans** (saccades, blinks) are a start and an end event. Every start gets an end: when one is cut
+short, its end says why in `ended`: `lost` (the pupil was lost), `too_long` (a blink longer than
+its maximum), `interrupted` (tracking stopped, or the samples jumped: a seek).
+
+Before 2026-11-09 the columns were `host_time`, `frame_number`, `source`, `message` (a plugin's
+type and fields in the message, `saccade_start {…}`).
+
+## Frame timing: `_frames.tsv`
+
+One row per camera per recorded frame: `camera`, `frame_number`, `source_position`,
+`hw_timestamp`, `host_time`, `roi_x`, `roi_y`, `width`, `height`, `lines`. Gaps in `frame_number`
+are frames the camera dropped. `lines` is the state of the camera's digital input lines at the end
+of the exposure, bit i for line i (FLIR cameras; line 0 is free for a sync signal, see
+[hardware.md](hardware.md)), or -1 if the camera doesn't report them.
+
+## Shapes: `_shapes.bin`
+
+Geometry fields of the recorded outputs (PLUGINS-SPEC 3.7): radial contours (the pupil's r(θ)),
+profiles, polygons (an eye's outline). The sidecar's `shapes` lists them: each with its `index`,
+`name` (as a column would be named, `left_pupil_contour`), `output`, `field`, `eye`, `type`,
+`units` and what its values are. A record is written for each shape whose count isn't 0.
+
+```
+header:  8 bytes  "OISHP002"
+         uint32   version (2)
+records: uint64   frame_number
+         uint16   shape (index in the sidecar's shapes)
+         uint16   N, the number of values
+         float32  values[N]
+```
+
+- **Radial:** origin x, origin y, then the radii at equally spaced angles: radius i at θᵢ = 2π i /
+  (N − 2), from +x toward +y, `NaN` where the edge wasn't seen. The edge point is
+  (x₀ + rᵢ cos θᵢ, y₀ + rᵢ sin θᵢ).
+- **Profile:** the heights at the profile's fixed columns.
+- **Polygon:** x, y of each point.
+
+Version 1 (sessions before 2026-11-09) held only the pupil's radii: `uint64 frame_number, uint8
+eye, uint8 reserved, uint16 N, float32 radius[N]`, around the pupil centroid of the samples file.
+
+## Raw frames: `.oivid`
+
+One file per camera. Each frame is compressed on its own with zstd (lossless), so the file can be
+written fast enough at 1000 Hz, read from any frame, and read up to the last complete frame after
+a crash. Conversion to FFV1/MKV (spec 15.4) comes later.
+
+```
+header (64 bytes):
+  char[8]  "OIVID001"
+  uint32   version (1)
+  uint32   camera index
+  uint32   maximum width
+  uint32   maximum height
+  uint32   role (0 eye, 1 scene, 2 retina, 3 other)
+  uint32   compression (1 = zstd)
+  …        zero padding to 64 bytes
+
+each frame (68-byte header, then the pixels):
+  uint32   magic "FRM1" (0x314D5246)
+  uint64   frame_number
+  float64  hw_timestamp (s)
+  float64  host_timestamp (s)
+  int64    source_position (-1 if live)
+  int32    roi x, roi y, roi width, roi height
+  int32    width, height
+  uint32   compressed size (bytes)
+  uint32   reserved
+  bytes    zstd-compressed 8-bit grayscale pixels, width × height, rows top to bottom
+```
+
+To find a frame, read the 68-byte headers in order, skipping each frame's pixels. A last frame
+whose pixels are cut short is ignored.
+
+Python reader (needs the `zstandard` package):
+
+```python
+import struct, numpy as np, zstandard
+def read_oivid(path):
+    d = zstandard.ZstdDecompressor()
+    with open(path, 'rb') as f:
+        assert f.read(8) == b'OIVID001'
+        f.seek(64)
+        while True:
+            h = f.read(68)
+            if len(h) < 68: break
+            magic, n, hw, host, pos, rx, ry, rw, rh, w, h_, size, _ = struct.unpack('<IQddqiiiiiiII', h)
+            data = f.read(size)
+            if len(data) < size: break
+            img = np.frombuffer(d.decompress(data, max_output_size=w * h_), np.uint8).reshape(h_, w)
+            yield n, hw, img
+```

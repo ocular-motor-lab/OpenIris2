@@ -1,0 +1,290 @@
+// Declared settings (spec 13.3, 13.4).
+//
+// Each setting is declared once: path, type, default, range, units, help, static or dynamic. The
+// UI builds its forms from the declarations; profiles, the remote API and the logs use the path.
+// Processing reads an immutable snapshot at the start of each frame, so a change applies at the
+// next frame boundary, with no locks on the hot path and nothing half-applied.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <map>
+#include <optional>
+#include <shared_mutex>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include <nlohmann/json_fwd.hpp>
+
+namespace oi {
+
+enum class ParamType : std::uint8_t { Bool, Int, Double, Choice, Text };
+
+using Value = std::variant<bool, std::int64_t, double, std::string>;
+
+/// Where the UI shows a setting (UI-SPEC 8.2): subject parameters are the few that change from
+/// subject to subject, shown per eye in the Adjust tab; everything else is advanced.
+enum class ParamRole : std::uint8_t { Advanced, Subject };
+
+/// What the interface draws on an eye's image while a setting is hovered or changed (UI-SPEC 8.2,
+/// PLUGINS-SPEC 10): one of a few primitives with parameters, so a plugin describes its own
+/// preview and any interface (the app, a remote client, the help) draws or shows it the same way.
+///
+/// - Tint: the pixels a gray level selects: darker than it, at least as bright, or within a band
+///   of half-width `width` around it.
+/// - Circle: the setting as a circle's radius, diameter or area.
+/// - Range: the smallest and largest circle of a range set by two settings (each a radius,
+///   diameter or area). The end that is the setting in use is drawn bold, the other faint.
+///
+/// A value is a setting, by path, or the setting itself when empty. A path without a dot is a
+/// sibling, under the same prefix (Settings::declare makes it a full path). A per-eye setting is
+/// named by its base path and read for the eye shown. Circles are centered on a point output
+/// (`center`, its first point or ellipse field), else on the image's center.
+struct Preview {
+  enum class Kind : std::uint8_t { None, Tint, Circle, Range };
+  enum class Test : std::uint8_t { Below, Above, Band };
+  enum class Size : std::uint8_t { Radius, Diameter, Area };
+  /// A circle's size: a setting (empty: the setting itself), and what it is of the circle.
+  struct Circle {
+    std::string setting;
+    Size size = Size::Radius;
+    bool operator==(const Circle&) const = default;
+  };
+
+  /// The colors of the shorthands, as 0xRRGGBBAA.
+  static constexpr std::uint32_t kBlue = 0x4C8DFFFFu;
+  static constexpr std::uint32_t kYellow = 0xFFD60AFFu;
+  static constexpr std::uint32_t kCyan = 0x34D3EBFFu;
+  static constexpr std::uint32_t with_alpha(std::uint32_t rgba, std::uint32_t a) { return (rgba & 0xFFFFFF00u) | (a & 0xFFu); }
+
+  Kind kind = Kind::None;
+  Test test = Test::Below;  ///< Tint.
+  std::string level;        ///< Tint: the gray level's setting (empty: this one).
+  std::string width;        ///< Tint, Band: the half-width's setting (empty: this one).
+  Circle circle;            ///< Circle.
+  Circle min, max;          ///< Range.
+  std::string center;       ///< Circle, Range: a point output's ID ("oi/pupil/center"); empty: the image's center.
+  std::uint32_t color = 0;  ///< 0xRRGGBBAA.
+
+  Preview() = default;
+  /// A shorthand (UI-SPEC 8.2): "threshold-below", "threshold-above", "edge-band" (around the
+  /// sibling `threshold`), "size-area" and "size-radius" (the range of the siblings `min_area`
+  /// and `max_radius`, around the pupil), "iris-diameter" (a circle that wide around the pupil);
+  /// empty: none. Throws std::invalid_argument for any other name.
+  Preview(const char* shorthand);         // NOLINT(google-explicit-constructor): d.preview = "edge-band"
+  Preview(const std::string& shorthand);  // NOLINT(google-explicit-constructor)
+
+  static Preview tint(Test test, std::string level = {}, std::string width = {}, std::uint32_t color = 0);
+  static Preview tint_below(std::string level = {}) { return tint(Test::Below, std::move(level), {}, with_alpha(kBlue, 130)); }
+  static Preview tint_above(std::string level = {}) { return tint(Test::Above, std::move(level), {}, with_alpha(kYellow, 150)); }
+  /// The pixels within this setting (or `width`) of `around`.
+  static Preview tint_band(std::string around, std::string width = {}) {
+    return tint(Test::Band, std::move(around), std::move(width), with_alpha(kCyan, 150));
+  }
+  static Preview circle_of(Size size, std::string center = {}, std::uint32_t color = kCyan, std::string setting = {});
+  static Preview range(Circle min, Circle max, std::string center = {}, std::uint32_t color = kBlue);
+
+  [[nodiscard]] bool empty() const { return kind == Kind::None; }
+  /// Sibling names made full paths, for a setting at `path` (its base path if per eye).
+  [[nodiscard]] Preview resolved(const std::string& path) const;
+  bool operator==(const Preview&) const = default;
+};
+
+const char* to_string(Preview::Test test);
+const char* to_string(Preview::Size size);
+/// As JSON for the plugin catalog, settings named by path, this setting's omitted: {"tint":
+/// "below"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
+/// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}; "color" as
+/// "#RRGGBBAA". Null when empty.
+nlohmann::json to_json(const Preview& p);
+/// The opposite, for a remote interface: a preview from that JSON (empty for null).
+Preview preview_from_json(const nlohmann::json& j);
+
+struct ParamDesc {
+  std::string path;   ///< e.g. "pipeline.pupil.threshold"
+  std::string label;  ///< Short name for the UI. Defaults to the last part of the path.
+  ParamType type = ParamType::Double;
+  Value default_value = 0.0;
+  double min = 0.0;   ///< For Int and Double.
+  double max = 0.0;   ///< For Int and Double; min == max means no range.
+  std::string units;
+  std::string help;
+  bool dynamic = true;               ///< false: can change only while not tracking.
+  std::vector<std::string> choices;  ///< For Choice: the allowed values (stored as Text).
+  /// Optional extra check: returns an error message, or empty if the value is fine.
+  std::function<std::string(const Value&)> check;
+  ParamRole role = ParamRole::Advanced;
+  /// What the UI draws on the eye image while the value changes (UI-SPEC 8.2): a Preview, or one
+  /// of its shorthands ("threshold-below"…).
+  Preview preview;
+  /// Per-eye settings (UI-SPEC 8.1): declared once as `base`, stored as base + ".left" and
+  /// base + ".right". `eye` is 0 (left) or 1 (right); -1 for ordinary settings.
+  std::string base;
+  int eye = -1;
+};
+
+/// A typed handle to a declared setting, resolved once; reading through it is an index lookup.
+template <class T>
+struct Param {
+  int index = -1;
+};
+
+/// A per-eye setting: one index per eye (0 left, 1 right).
+template <class T>
+struct EyeParam {
+  std::array<int, 2> index{-1, -1};
+  [[nodiscard]] Param<T> operator[](int eye) const { return Param<T>{index[static_cast<std::size_t>(eye)]}; }
+};
+
+class SettingsSnapshot {
+ public:
+  [[nodiscard]] std::uint64_t version() const { return version_; }
+  /// Changes when settings are declared (the schema); not when values change.
+  [[nodiscard]] std::uint64_t schema() const { return schema_; }
+  [[nodiscard]] const Value& value(int index) const;
+  [[nodiscard]] const ParamDesc& desc(int index) const;
+  [[nodiscard]] int size() const { return static_cast<int>(values_.size()); }
+  /// Every declared setting, in the order of the values (shared between snapshots of one schema).
+  [[nodiscard]] const std::vector<ParamDesc>& descriptors() const { return *descs_; }
+  [[nodiscard]] const std::shared_ptr<const std::vector<ParamDesc>>& descriptors_ptr() const { return descs_; }
+
+  [[nodiscard]] bool get(Param<bool> p) const { return std::get<bool>(value(p.index)); }
+  [[nodiscard]] std::int64_t get(Param<std::int64_t> p) const { return std::get<std::int64_t>(value(p.index)); }
+  [[nodiscard]] int get(Param<int> p) const { return static_cast<int>(std::get<std::int64_t>(value(p.index))); }
+  [[nodiscard]] double get(Param<double> p) const { return std::get<double>(value(p.index)); }
+  [[nodiscard]] const std::string& get(Param<std::string> p) const { return std::get<std::string>(value(p.index)); }
+
+ private:
+  friend class Settings;
+  std::uint64_t version_ = 0;
+  std::uint64_t schema_ = 0;
+  std::shared_ptr<const std::vector<ParamDesc>> descs_;
+  std::vector<Value> values_;
+};
+
+using SettingsSnapshotPtr = std::shared_ptr<const SettingsSnapshot>;
+
+/// Who changed a setting. Logged with every change.
+enum class ChangeOrigin : std::uint8_t { Ui, Remote, Profile, Code };
+/// "interface", "remote", "profile", "code".
+const char* to_string(ChangeOrigin origin);
+const char* to_string(ParamType type);
+
+/// What changed in the settings (ENGINE-SPEC 5.5), for listeners: values, or the declarations.
+struct SettingsChange {
+  std::uint64_t version = 0;  ///< The snapshot's after the change.
+  bool schema = false;        ///< Settings were declared.
+  ChangeOrigin origin = ChangeOrigin::Code;
+  std::vector<std::pair<std::string, Value>> values;  ///< Paths whose values changed, with the new values.
+};
+
+/// A setting's declaration as JSON (ENGINE-SPEC 5.5): path, label, type, default, units, help,
+/// live, role; range, choices, preview, and per-eye base and eye when there are some.
+nlohmann::json describe(const ParamDesc& d);
+/// A declaration from that JSON (path and type required; the check isn't read). Throws
+/// std::invalid_argument when it isn't one.
+ParamDesc param_from_json(const nlohmann::json& j);
+
+class Settings {
+ public:
+  /// Called with a message for the event log: edits finished, remote changes (spec 13.4).
+  using EventSink = std::function<void(const std::string& message)>;
+  /// Asked before a static setting changes: true if static settings may change now.
+  using StaticGate = std::function<bool()>;
+
+  Settings();
+  ~Settings();
+
+  /// Declares a setting and returns its index. Declaring the same path again returns the
+  /// existing index (the type must match).
+  int declare(ParamDesc desc);
+  /// Declares a per-eye setting: desc.path + ".left" and + ".right", with the same default.
+  /// Setting desc.path itself sets both eyes (UI-SPEC 8.1).
+  std::array<int, 2> declare_per_eye(ParamDesc desc);
+  template <class T>
+  EyeParam<T> declare_per_eye_param(ParamDesc desc) {
+    return EyeParam<T>{declare_per_eye(std::move(desc))};
+  }
+  int declare_double(std::string path, double def, double min, double max, std::string units,
+                     std::string help, bool dynamic = true);
+  int declare_int(std::string path, std::int64_t def, std::int64_t min, std::int64_t max,
+                  std::string units, std::string help, bool dynamic = true);
+  int declare_bool(std::string path, bool def, std::string help, bool dynamic = true);
+  int declare_choice(std::string path, std::string def, std::vector<std::string> choices,
+                     std::string help, bool dynamic = true);
+  int declare_text(std::string path, std::string def, std::string help, bool dynamic = true);
+
+  template <class T>
+  [[nodiscard]] Param<T> param(const std::string& path) const {
+    return Param<T>{index_of(path)};
+  }
+  [[nodiscard]] int index_of(const std::string& path) const;  ///< -1 if not declared.
+
+  /// Changes a setting. Returns an empty string on success, or why the value was rejected. The
+  /// path of a per-eye setting without ".left" or ".right" changes both eyes.
+  std::string set(const std::string& path, const Value& value, ChangeOrigin origin = ChangeOrigin::Code);
+  /// Same, converting from JSON (numbers, booleans, strings).
+  std::string set_json(const std::string& path, const nlohmann::json& value, ChangeOrigin origin);
+
+  /// Marks the start and end of an interactive edit (a dragged slider). Values set in between
+  /// apply live, but only the start and the final value are logged (spec 13.4).
+  void begin_edit(const std::string& path);
+  void end_edit(const std::string& path);
+
+  [[nodiscard]] SettingsSnapshotPtr snapshot() const;
+  [[nodiscard]] std::vector<ParamDesc> descriptors() const;
+
+  void set_event_sink(EventSink sink);
+  void set_static_gate(StaticGate gate);
+  /// Log every change, not just remote ones (true while recording).
+  void set_logging(bool on);
+  /// The paths being edited interactively (begin_edit without end_edit yet).
+  [[nodiscard]] std::vector<std::string> editing() const;
+
+  /// Called after every change (values or declarations), outside the settings' lock, on the
+  /// thread that made it. Keep it short, and don't change settings from it. Returns an id for
+  /// remove_change_listener.
+  using ChangeListener = std::function<void(const SettingsChange&)>;
+  int on_change(ChangeListener listener);
+  /// After it returns, that listener is never called again.
+  void remove_change_listener(int id);
+
+  /// Resets every setting to its default, except those for which `keep(path)` is true.
+  void reset_to_defaults(const std::function<bool(const std::string&)>& keep = {});
+
+  /// All values, as a flat {path: value} object (for sidecars and profiles).
+  [[nodiscard]] nlohmann::json to_json() const;
+  /// Applies values from a flat {path: value} object. Unknown paths are reported, not fatal.
+  std::vector<std::string> load_json(const nlohmann::json& values, ChangeOrigin origin);
+  [[nodiscard]] static nlohmann::json value_to_json(const Value& v);
+
+ private:
+  std::string validate(const ParamDesc& d, Value& v) const;
+  void publish_locked();
+  void log(const std::string& message);
+  void notify(const SettingsChange& change);
+
+  mutable std::mutex mutex_;
+  std::shared_ptr<const std::vector<ParamDesc>> descs_;
+  std::vector<Value> values_;
+  std::uint64_t version_ = 0;
+  SettingsSnapshotPtr snapshot_;
+  EventSink sink_;
+  StaticGate static_gate_;
+  bool logging_ = false;
+  std::vector<std::string> editing_;  ///< Paths being edited interactively.
+  std::uint64_t schema_ = 0;
+  // Listeners are called with listeners_mutex_ held shared; removing one takes it exclusively.
+  mutable std::shared_mutex listeners_mutex_;
+  std::map<int, ChangeListener> listeners_;
+  int next_listener_ = 1;
+};
+
+std::string to_display_string(const Value& v);
+
+}  // namespace oi

@@ -1,0 +1,195 @@
+#include "openiris/plugin_catalog.hpp"
+
+#include <set>
+
+#include "openiris/analysis.hpp"
+#include "openiris/calibration.hpp"
+#include "openiris/output_store.hpp"
+#include "openiris/pipeline.hpp"
+#include "openiris/settings.hpp"
+
+namespace oi {
+
+namespace {
+
+using Json = nlohmann::json;
+
+Json value_json(const Value& v) {
+  return std::visit([](const auto& x) { return Json(x); }, v);
+}
+
+/// The settings a plugin declares, read from a scratch Settings object. Per-eye settings appear
+/// once, under their base path.
+Json settings_json(const Settings& s) {
+  Json out = Json::array();
+  std::set<std::string> seen;
+  for (const auto& d : s.descriptors()) {
+    const std::string path = d.base.empty() ? d.path : d.base;
+    if (!seen.insert(path).second) continue;
+    Json j = {{"path", path},
+              {"default", value_json(d.default_value)},
+              {"units", d.units},
+              {"help", d.help},
+              {"per_eye", !d.base.empty()},
+              {"role", d.role == ParamRole::Subject ? "subject" : "advanced"},
+              {"live", d.dynamic}};
+    if (d.min < d.max) j["range"] = {d.min, d.max};
+    if (!d.choices.empty()) j["choices"] = d.choices;
+    if (!d.preview.empty()) j["preview"] = to_json(d.preview);  // UI-SPEC 8.2
+    out.push_back(std::move(j));
+  }
+  return out;
+}
+
+Json item_json(const DeclaredItem& i, bool with_required) {
+  Json j = {{"id", i.id}, {"note", i.note}};
+  if (with_required) j["required"] = i.required;
+  return j;
+}
+
+/// A plugin as it declares itself: descriptions, what it reads (from the sample, the core, models)
+/// and what it produces (outputs, what it hands on, events), its procedures and its settings.
+Json declaration_json(const std::string& id, const std::string& kind, const std::string& description,
+                      const PluginDeclaration& d, const Settings& settings) {
+  Json in = Json::array();
+  for (const auto& u : d.uses) in.push_back(item_json(u, true));
+  for (const auto& i : d.inputs) in.push_back({{"id", i.def->id}, {"required", i.required}, {"note", i.note}});
+  for (const auto& m : d.models_read) in.push_back(item_json(m, true));
+  Json out = Json::array();
+  for (const auto& o : d.provides) out.push_back({{"id", o.def->id}, {"note", o.note}});
+  for (const auto& g : d.gives) out.push_back(item_json(g, false));
+  for (const auto& e : d.events) out.push_back(item_json(e, false));
+  Json j = {{"id", id},
+            {"kind", kind},
+            {"description", description},
+            {"name", d.name.empty() ? id : d.name},
+            {"user", d.user.empty() ? description : d.user},
+            {"developer", d.developer},
+            {"inputs", in},
+            {"outputs", out},
+            {"settings", settings_json(settings)}};
+  if (!d.procedures.empty()) {
+    Json procs = Json::array();
+    for (const auto& p : d.procedures) {
+      Json pin = Json::array();
+      for (const auto& i : p.inputs) pin.push_back(item_json(i, true));
+      Json pout = Json::array();
+      for (const auto& o : p.outputs) pout.push_back(item_json(o, false));
+      procs.push_back({{"id", p.id}, {"name", p.name}, {"user", p.user}, {"inputs", pin}, {"outputs", pout}});
+    }
+    j["procedures"] = procs;
+  }
+  return j;
+}
+
+}  // namespace
+
+Json plugin_kinds() {
+  return Json::array({
+      {{"kind", "frame_set_stage"},
+       {"name", "Whole-frame stages"},
+       {"one", "Whole-frame stage"},
+       {"short", "Whole frames, before the eyes"},
+       {"user",
+        "Work on whole camera frames, once per frame, before anything looks at a single eye: finding the face "
+        "and where each eye is in a webcam's image, or giving what a setup doesn't measure (a head that doesn't "
+        "move). They can say where each eye is, for the eye stages after them. A profile runs any number of them, "
+        "in the order it lists them."},
+       {"developer",
+        "FrameSetStage, scope frame set (PLUGINS-SPEC 4.2): process(FrameSet&, settings, SampleBlock&) on the live "
+        "thread, before the eye stages. It may set each view's region (set.eyes: the `views` it gives) and writes "
+        "its outputs, per frame or per view, through its handles. One instance per run: it may keep state across "
+        "frames; reset() when tracking starts and when the samples jump (a seek)."}},
+      {{"kind", "eye_stage"},
+       {"name", "Eye stages"},
+       {"one", "Eye stage"},
+       {"short", "One eye's image"},
+       {"user",
+        "Work on one eye's image: the pupil, the reflections of the lights (glints), the iris and the eyelids. "
+        "Each fills a slot, and the slots run in order (pupil first pass, eyelids, glints, pupil, iris, torsion, "
+        "extras), for each eye, both eyes at the same time. A profile chooses one stage per slot, or none."},
+       {"developer",
+        "Stage, scope one view (PLUGINS-SPEC 4.2, 6): process(ViewContext&) gets the view's image, the settings "
+        "and the frame's sample, read and written through the handles declare() gave it. One instance per view, "
+        "so it may keep state across frames; reset() when tracking starts and when the samples jump."}},
+      {{"kind", "calibration"},
+       {"name", "Calibration"},
+       {"one", "Calibration plugin"},
+       {"short", "Measures to degrees"},
+       {"user",
+        "Turn what the stages measure into calibrated data (where each eye looks, in degrees; the head relative "
+        "to looking straight ahead) with models fitted by a procedure you run from the Calibrate tab (look at "
+        "targets, look straight ahead). Once fitted, applied to every sample as it's tracked."},
+       {"developer",
+        "CalibrationPlugin (PLUGINS-SPEC 8): its procedures show targets while the core collects tagged samples; "
+        "fit() makes models (oi/model/…), kept in the model store; apply() runs on every sample on the live "
+        "thread, after the eye stages, reading the models in effect and writing calibrated outputs."}},
+      {{"kind", "analysis"},
+       {"name", "Analysis"},
+       {"one", "Analysis plugin"},
+       {"short", "Samples over time"},
+       {"user",
+        "Look at the samples over time, both eyes together, and report events: a saccade started, a blink "
+        "ended. Live, so a stimulus program can react, and in the recording's events file. They never delay "
+        "tracking: they run on a thread of their own."},
+       {"developer",
+        "AnalysisPlugin (PLUGINS-SPEC 7): process(const SampleBlock&) for every sample, on the analysis thread; "
+        "events with their type, fields and when they happened (PLUGINS-SPEC 3.9); close_spans() ends what's "
+        "going on, so every start gets an end. Causal ones run live; the others only offline."}},
+  });
+}
+
+Json describe_plugins(const std::string& id) {
+  Json all = Json::array();
+
+  for (const auto& info : FrameSetStageRegistry::instance().stages()) {
+    if (!id.empty() && info.name != id) continue;
+    auto stage = info.create();
+    if (!stage) continue;
+    Settings scratch;
+    Declarations d(scratch, "pipeline." + info.name + ".", info.name, 0);
+    stage->declare(d);
+    all.push_back(declaration_json(info.name, "frame_set_stage", info.description, d.declaration(), scratch));
+  }
+
+  // Eye stages in slot order, so the help reads in the order frames go through them.
+  for (int slot = 0; slot < kSlotCount; ++slot) {
+    for (const auto& info : StageRegistry::instance().stages()) {
+      if (static_cast<int>(info.slot) != slot) continue;
+      if (!id.empty() && info.name != id) continue;
+      auto stage = info.create();
+      if (!stage) continue;
+      Settings scratch;
+      Declarations d(scratch, slot_prefix(info.slot), info.name, 0);
+      stage->declare(d);
+      Json j = declaration_json(info.name, "eye_stage", info.description, d.declaration(), scratch);
+      j["slot"] = to_string(info.slot);
+      all.push_back(std::move(j));
+    }
+  }
+
+  for (const auto& info : CalibrationRegistry::instance().plugins()) {
+    if (!id.empty() && info.name != id) continue;
+    auto plugin = info.create();
+    if (!plugin) continue;
+    Settings scratch;
+    Declarations d(scratch, "calibration." + info.name + ".", info.name, 0);
+    plugin->declare(d);
+    all.push_back(declaration_json(info.name, "calibration", info.description, d.declaration(), scratch));
+  }
+
+  for (const auto& info : AnalysisRegistry::instance().plugins()) {
+    if (!id.empty() && info.name != id) continue;
+    auto plugin = info.create();
+    if (!plugin) continue;
+    Settings scratch;
+    Declarations d(scratch, "analysis." + info.name + ".", info.name, 0, true);
+    plugin->declare(d);
+    Json j = declaration_json(info.name, "analysis", info.description, d.declaration(), scratch);
+    j["causal"] = plugin->causal();
+    all.push_back(std::move(j));
+  }
+  return all;
+}
+
+}  // namespace oi

@@ -1,0 +1,17 @@
+{
+  "id": "oi/head/position",
+  "name": "Head position",
+  "kind": "measure",
+  "scope": "frame",
+  "status": "proposed",
+  "user": "Where the head is.",
+  "developer": "Head position in the reference frame of SPEC 9.2.",
+  "fields": [
+    {
+      "id": "position",
+      "name": "Head position",
+      "type": "vector3",
+      "units": "mm"
+    }
+  ]
+}

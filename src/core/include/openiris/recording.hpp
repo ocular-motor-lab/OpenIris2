@@ -1,0 +1,288 @@
+// Recordings (spec 15).
+//
+// A session is a folder:
+//   <name>_samples.tsv     one row per tracked frame: timing, then the recorded outputs' columns,
+//                          named from their IDs (PLUGINS-SPEC 3.10)
+//   <name>_samples.json    sidecar: columns, shapes, units, conventions, settings, source, summary
+//   <name>_events.tsv      messages, commands, settings edits
+//   <name>_frames.tsv      timing of every recorded frame, per camera
+//   <name>_shapes.bin      geometry (contours, outlines), when enabled
+//   <name>_cam<i>.oivid    raw frames, one file per camera
+//
+// Raw video in v1 is an OpenIris frame file (.oivid): each frame compressed on its own with zstd
+// (lossless and fast enough to keep up with recording), preceded by a small header with its
+// frame number and timestamps. A crash loses at most the frame being written. Conversion to
+// FFV1/MKV (spec 15.4) comes later.
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "openiris/frameset.hpp"
+#include "openiris/output_store.hpp"
+#include "openiris/queue.hpp"
+#include "openiris/sample.hpp"
+#include "openiris/source.hpp"
+
+namespace oi {
+
+// ---- Raw frame files (.oivid) ----
+
+struct OividHeader {
+  int camera = 0;
+  int max_width = 0;
+  int max_height = 0;
+  FrameRole role = FrameRole::Eye;
+};
+
+/// One frame record, as stored.
+struct OividRecord {
+  FrameInfo info;
+  int width = 0;
+  int height = 0;
+  std::uint64_t offset = 0;      ///< Of the compressed pixels in the file.
+  std::uint32_t compressed = 0;  ///< Bytes.
+};
+
+class OividWriter {
+ public:
+  OividWriter(const std::filesystem::path& file, const OividHeader& header, int compression_level = 1);
+  ~OividWriter();
+  void write(const Frame& frame);
+  void close();
+  // Read from other threads (statistics) while the recording thread writes.
+  [[nodiscard]] std::uint64_t frames() const { return frames_.load(std::memory_order_relaxed); }
+  [[nodiscard]] std::uint64_t raw_bytes() const { return raw_bytes_.load(std::memory_order_relaxed); }
+  [[nodiscard]] std::uint64_t stored_bytes() const { return stored_bytes_.load(std::memory_order_relaxed); }
+
+ private:
+  std::ofstream out_;
+  int level_;
+  void* cctx_ = nullptr;
+  std::vector<std::uint8_t> buffer_;
+  std::atomic<std::uint64_t> frames_{0};
+  std::atomic<std::uint64_t> raw_bytes_{0};
+  std::atomic<std::uint64_t> stored_bytes_{0};
+};
+
+class OividReader {
+ public:
+  /// Opens a file and indexes its frames (a truncated last frame is ignored).
+  explicit OividReader(const std::filesystem::path& file);
+  ~OividReader();
+  [[nodiscard]] const OividHeader& header() const { return header_; }
+  [[nodiscard]] std::size_t size() const { return records_.size(); }
+  [[nodiscard]] const OividRecord& record(std::size_t i) const { return records_.at(i); }
+  /// Decompresses frame i into `frame` (pixels and info).
+  void read(std::size_t i, Frame& frame);
+
+ private:
+  std::ifstream in_;
+  OividHeader header_;
+  std::vector<OividRecord> records_;
+  void* dctx_ = nullptr;
+  std::vector<std::uint8_t> buffer_;
+};
+
+// ---- Columns of the samples file ----
+
+struct Column {
+  std::string name;  ///< "left_pupil_center_x"
+  std::string units;
+  std::string description;
+  /// The output it records (PLUGINS-SPEC 3.8), e.g. "oi/pupil/center"; empty for timing columns,
+  /// which every recording has.
+  std::string output;
+  std::string field;  ///< The output's field it comes from: "center.x", "status"…
+  int eye = -1;       ///< 0 left, 1 right; -1 for timing and frame-set outputs.
+};
+
+/// The column name of an output's field (PLUGINS-SPEC 3.10, decided 2026-11-09): the eye (for
+/// per-view and per-eye outputs; `view_rank` > 0 numbers further views of an eye), the ID without
+/// "oi/", then the field's path, leaving out a field named like the output's facet or family,
+/// and numbering list items from 1: left_pupil_center_x, left_pupil_size_area,
+/// left_glints_points_2_position_x, head_orientation_euler_z.
+std::string column_name(const OutputDef& output, int eye, const std::string& field_path, int view_rank = 0);
+
+/// A geometry field (radial, profile, polygon) of a recorded output instance: written to the
+/// shapes file, not as columns (PLUGINS-SPEC 3.7).
+struct ShapeField {
+  int index = 0;     ///< Its number in the shapes file's records.
+  std::string name;  ///< Named as a column would be: "left_pupil_contour".
+  std::string output;
+  std::string field;
+  int eye = -1;
+  FieldType type = FieldType::Radial;
+  std::string units;
+  std::size_t offset = 0;  ///< Of the field in the block.
+  const FieldDef* def = nullptr;
+};
+
+/// The samples file of a profile (PLUGINS-SPEC 3.8, 3.10): its columns, from the layout's field
+/// table and the record list, and its shapes. Timing columns first; then, for each recorded
+/// output instance, its status ("held" when repeated, "not_tracked" when its view has no frame),
+/// its quality when the definition says what it means, and its fields. A list has as many items
+/// as the setting that sizes it says (`settings`: the flat {path: value} of the settings).
+class SampleTable {
+ public:
+  /// `view_corners`: a stage gives the views (a face stage): their corners get columns too,
+  /// when "views" is on the record list.
+  SampleTable(const SampleLayout& layout, const std::vector<std::string>& record_list, const nlohmann::json& settings,
+              bool view_corners = false);
+
+  [[nodiscard]] const std::vector<Column>& columns() const { return columns_; }
+  [[nodiscard]] const std::vector<ShapeField>& shapes() const { return shapes_; }
+  /// One tab-separated row (no newline).
+  void row(const SampleBlock& sample, std::string& out) const;
+  /// One flat JSON object, keyed by the column names, NaN as null (remote clients, PLUGINS-SPEC
+  /// 3.8). Reuses `out`'s memory: no allocation once it has grown.
+  void json(const SampleBlock& sample, std::string& out) const;
+  /// The row as numbers, one per column (shared memory): a status as its code (kStatusHeld,
+  /// kStatusNotTracked), a label as its index; NaN when missing.
+  void numbers(const SampleBlock& sample, double* out) const;
+  /// The sample's shapes, as records of the shapes file (docs/file-formats.md).
+  void write_shapes(const SampleBlock& sample, std::ostream& out) const;
+
+ private:
+  struct Value {
+    enum class Type : std::uint8_t { Number, Integer, Text, Empty } type = Type::Empty;
+    double number = kNaN;  ///< Also for Text: a status's code, a label's index.
+    const char* text = "";
+    int decimals = 6;
+  };
+  [[nodiscard]] Value value(std::size_t k, const SampleBlock& s) const;
+
+  enum class Kind : std::uint8_t {
+    FrameNumber, SourcePosition, HwTimestamp, HostTime, Latency, SettingsVersion, Status, Number, Label, Count, ViewCorner
+  };
+  struct Cell {
+    Kind kind = Kind::Number;
+    FieldColumn column;
+    int decimals = 4;
+    int view = -1;  ///< Status: the view whose frame it needs.
+  };
+  std::vector<Column> columns_;
+  std::vector<Cell> cells_;
+  std::vector<ShapeField> shapes_;
+  std::vector<std::string> json_keys_;  // "\"name\":" per column
+};
+
+/// Status codes where a status is a number (shared memory): the Status values (0 not_measured,
+/// 1 good, 2 no_pupil, 3 blink, 4 out_of_roi, 5 skipped, 6 failed, 7 no_face), and these two.
+inline constexpr double kStatusHeld = 100;
+inline constexpr double kStatusNotTracked = 101;
+
+/// What a stream sends when its client names no outputs (decided 2026-11-09): the pupil's center
+/// and size, the gaze angles, the head's orientation, when the plugins produce them.
+const std::vector<std::string>& default_stream_outputs();
+
+/// Whether an output is on a record list: IDs, or prefixes ending in "*" ("oi/pupil/*", "*").
+[[nodiscard]] bool record_list_has(const std::vector<std::string>& list, const std::string& output);
+
+/// Samples and events waiting to be written: 10 s at 1000 Hz. The samples are the live path's own
+/// (shared), so its pool has room for a full queue.
+inline constexpr std::size_t kRecorderDataQueue = 10000;
+
+// ---- The recorder ----
+
+struct RecorderStats {
+  std::uint64_t framesets_queued = 0;
+  std::uint64_t framesets_written = 0;
+  std::uint64_t framesets_dropped = 0;  ///< Recording queue full: must stay 0 (spec 6).
+  std::uint64_t samples_written = 0;
+  std::uint64_t events_written = 0;
+  std::uint64_t data_dropped = 0;  ///< Samples or events not written (their queue was full): must stay 0.
+  std::uint64_t raw_bytes = 0;
+  std::uint64_t stored_bytes = 0;
+  std::size_t queue_depth = 0;
+  std::size_t queue_peak = 0;
+  std::size_t queue_capacity = 0;
+};
+
+struct RecorderConfig {
+  std::filesystem::path folder;  ///< The session folder (created).
+  std::string name;              ///< File name prefix.
+  bool raw_video = true;
+  bool shapes = true;
+  /// The outputs recorded (the profile's record list, PLUGINS-SPEC 3.8): only their columns are
+  /// written. Timing columns always are.
+  std::vector<std::string> outputs = {"*"};
+  /// How the samples are laid out: the profile's outputs (only produced outputs have columns).
+  SampleLayoutPtr layout;
+  bool view_corners = false;  ///< A stage gives the views: record their corners (with "views" listed).
+  /// Offline (as fast as possible): a full queue makes the caller wait instead of dropping, so
+  /// nothing is lost when processing outruns the disk.
+  bool wait_for_room = false;
+  int compression_level = 1;     ///< zstd level.
+  std::size_t queue_frames = 4000;
+  std::optional<std::array<EyeRegion, kEyeCount>> eyes;  ///< The eye mapping used, if not the source's.
+};
+
+class Recorder {
+ public:
+  /// Creates the folder and files and writes the first sidecar (so even a crash leaves one).
+  Recorder(RecorderConfig config, const FrameSource& source, const nlohmann::json& settings,
+           const nlohmann::json& extra);
+  ~Recorder();
+
+  /// Queues a FrameSet's frames. Never blocks the caller; a full queue counts a drop.
+  void push(const FrameSet& set);
+  /// Queues a sample (shared, not copied) or an event. A full queue counts a drop, or waits with
+  /// wait_for_room.
+  void push(SampleRef sample);
+  void push(const Event& event);
+
+  /// Writes everything queued, closes the files, and rewrites the sidecar with a summary.
+  void close();
+
+  [[nodiscard]] RecorderStats stats() const;
+  [[nodiscard]] const std::filesystem::path& folder() const { return config_.folder; }
+
+ private:
+  void video_loop();
+  void data_loop();
+  void write_sidecar(bool final);
+
+  RecorderConfig config_;
+  nlohmann::json sidecar_;
+  std::vector<std::unique_ptr<OividWriter>> writers_;
+  std::optional<SampleTable> table_;  // the samples file's columns and shapes
+  BoundedQueue<FrameSet> frames_;
+  struct DataItem {
+    bool is_event = false;
+    SampleRef sample;
+    Event event;
+  };
+  void push_item(DataItem item);
+  BoundedQueue<DataItem> data_;
+  std::ofstream samples_;
+  std::ofstream events_;
+  std::ofstream frames_tsv_;
+  std::ofstream shapes_;
+  std::thread video_thread_;
+  std::thread data_thread_;
+  std::atomic<std::uint64_t> queued_{0};
+  std::atomic<std::uint64_t> written_{0};
+  std::atomic<std::uint64_t> dropped_{0};
+  std::atomic<std::uint64_t> samples_written_{0};
+  std::atomic<std::uint64_t> events_written_{0};
+  std::atomic<std::uint64_t> data_dropped_{0};
+  bool closed_ = false;
+};
+
+/// A recorded session as a seekable frame source (spec 16).
+FrameSourcePtr make_recording_source(const std::filesystem::path& session_folder, bool loop = true);
+
+/// Finds the session name (file prefix) in a session folder.
+std::string session_name(const std::filesystem::path& session_folder);
+
+}  // namespace oi

@@ -1,0 +1,148 @@
+# Output definitions
+
+Each file here defines one **output**: a small, named piece of data that plugins produce and use,
+such as the pupil's center or the glints. Producers and consumers refer to it by its ID, never to
+each other. The rules are in [PLUGINS-SPEC.md](../spec/PLUGINS-SPEC.md) (sections 3 and 10).
+
+**Status: proposed.** These are the first drafts of the core outputs. The code doesn't read them
+yet (only the in-app help shows them); the build will generate the C++ structs plugins write
+through, and the layout of each sample, from them ([PLUGINS-SPEC 3.10](../spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)). The gaze
+outputs are marked `draft`: they depend on the calibration design.
+
+## Core outputs (`oi/`)
+
+Defined and maintained by OpenIris 2: standard columns in every recording, built-in support in the
+interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs)).
+
+| ID | Name | Fields |
+|---|---|---|
+| [`oi/pupil_approx/center`](oi/pupil_approx/center.json) | Approximate pupil center | center (point) |
+| [`oi/pupil_approx/size`](oi/pupil_approx/size.json) | Approximate pupil size | area, diameter |
+| [`oi/pupil/center`](oi/pupil/center.json) | Pupil center | center (point) |
+| [`oi/pupil/size`](oi/pupil/size.json) | Pupil size | area, diameter |
+| [`oi/pupil/contour`](oi/pupil/contour.json) | Pupil contour | contour (radial, 32 angles) |
+| [`oi/pupil/ellipse`](oi/pupil/ellipse.json) | Pupil ellipse | ellipse |
+| [`oi/glints/points`](oi/glints/points.json) | Glints | list of: position, size, light, Purkinje image |
+| [`oi/eyelids/opening`](oi/eyelids/opening.json) | Eye opening | upper, lower, opening |
+| [`oi/eyelids/outline`](oi/eyelids/outline.json) | Eye outline | outline (polygon), width, height |
+| [`oi/eyelids/profile`](oi/eyelids/profile.json) | Eyelid shape | upper, lower (profiles, 16 columns) |
+| [`oi/eyelids/landmarks`](oi/eyelids/landmarks.json) | Eye landmarks | inner and outer corner, lid extremes (points) |
+| [`oi/iris/center`](oi/iris/center.json) | Iris center | center (point) |
+| [`oi/iris/ellipse`](oi/iris/ellipse.json) | Iris ellipse | ellipse |
+| [`oi/iris/contour`](oi/iris/contour.json) | Iris contour | contour (radial, 32 angles) |
+| [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates) |
+| [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion; Euler angles (yaw, pitch, roll) |
+| [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
+| [`oi/gaze/eye_orientation`](oi/gaze/eye_orientation.json) | Eye orientation | quaternion; Euler angles (Fick by default) *(draft)* |
+| [`oi/gaze/direction`](oi/gaze/direction.json) | Gaze direction | direction (unit vector) *(draft)* |
+| [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm and px *(draft)* |
+| [`oi/face/detection`](oi/face/detection.json) | Face | camera, score, outline (polygon), search region, time *(draft)* |
+
+## What sources and the core hand on
+
+Not measures: the images and timing every plugin works from. A source produces them according
+to what each camera sees (`cameras.N.sees`); the core makes eye images from eye regions and
+shows calibration targets. The diagram in Settings · Data pipeline draws them like any output.
+
+| ID | Name | Produced by |
+|---|---|---|
+| [`image`](image.json) | Eye image | a camera that sees an eye; or the core, from eye regions |
+| [`frame/face`](frame/face.json) | Whole frame (face) | a camera that sees the face |
+| [`frame/scene`](frame/scene.json), [`frame/retina`](frame/retina.json) | Whole frame | a camera that sees the scene, the retina |
+| [`samples`](samples.json) | Timestamps | every camera |
+| [`views`](views.json) | Eye regions | a face stage |
+| [`targets`](targets.json) | Target positions | the core, during a calibration procedure |
+
+## File format
+
+```json
+{
+  "id": "oi/pupil/center",
+  "name": "Pupil center",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "Where the center of the pupil is in the image.",
+  "developer": "Area centroid of the pupil region (SPEC 10.2), image coordinates (SPEC 9.1).",
+  "fields": [
+    {"id": "center", "name": "Pupil center", "type": "point", "units": "px"}
+  ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | Unique and stable: `library/family/facet`. Changing the fields means a new ID. |
+| `name` | Display name, for people; can be reworded freely. |
+| `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 8.2), `image`, `region`, `timing`, `stimulus` (what sources and the core hand on; no fields yet). |
+| `quality` | Optional: what the output's quality (0 to 1) means, when its producers give one; the recording then has a quality column for it. |
+| `scope` | Measures: where the output lives, so how many there are in each sample (PLUGINS-SPEC 3.10). `view`: one per view, in that camera's image coordinates (pupil, glints, iris, eyelids, raw torsion). `eye`: one per eye (gaze). `frame`: one per frame set (head). |
+| `status` | `draft` (still being designed), `proposed` (ready for review), `stable` (in use; fields frozen). |
+| `user` | What it is, in plain words, for users. |
+| `developer` | The exact definition, conventions and references, for plugin authors. |
+| `fields` | The data, each with `id`, `name`, `type`, and optional `units` and `help`. |
+
+**Every output also has a status and a quality** (SPEC 10.7), added by the core; they're not
+listed as fields. A recording has a status column for each output, and a quality column for those
+whose definition says what their quality means (`quality`).
+
+### Field types
+
+| Type | Contents | Recorded as |
+|---|---|---|
+| `number` | one value | one column |
+| `label` | a short text from an optional list of `values` | one column, or the sidecar when fixed for the session |
+| `point` | x, y | `_x`, `_y` columns |
+| `vector3` | x, y, z | `_x`, `_y`, `_z` columns |
+| `quaternion` | w, x, y, z (unit) | `_w`, `_x`, `_y`, `_z` columns |
+| `euler` | three angles, about the z, y and x axes, applied in the order of the `sequence` | `_z`, `_y`, `_x` columns |
+| `ellipse` | center, major and minor axes (full lengths), angle | 5 columns |
+| `radial` | origin and N radii at equally spaced angles, NaN where unseen | the shapes file |
+| `profile` | N heights at fixed columns, NaN where unseen | the shapes file |
+| `polygon` | up to N points and a count | the shapes file |
+| `list` | up to `max` items, each with the `item` fields | numbered columns (`glint1_x`…), NaN when unused |
+
+### Euler angles
+
+An `euler` field holds three angles, **each named by the axis it rotates about**: `z`, `y`, `x` in
+the frame of SPEC 9.2 (x forward, y left, z up). Never by its place in the order: "the first
+angle" means horizontal in one convention and vertical in another.
+
+- **`sequence`** says the order, in the standard notation (SciPy, MATLAB): three axis letters,
+  uppercase for intrinsic rotations (each about the axes after the previous one, like a gimbal),
+  lowercase for extrinsic (about the fixed axes).
+
+  | Convention | `sequence` | Order |
+  |---|---|---|
+  | Fick (default for eyes) | `ZYX` | horizontal (z), then vertical (y), then torsion (x) |
+  | Helmholtz | `YZX` | vertical (y), then horizontal (z), then torsion (x) |
+  | Yaw, pitch, roll (default for heads) | `ZYX` | yaw (z), then pitch (y), then roll (x) |
+
+  The column `_z` is the horizontal angle in both Fick and Helmholtz; only its value differs, at
+  large eccentric positions.
+- A profile can choose the sequence (the setting named in the file); the recording's sidecar
+  states it. The quaternion is always there too, so readers can convert to any other sequence.
+- **`signs`:** `subject` (positive = rightward, upward and clockwise as seen by the subject, SPEC
+  9.3) or `right_hand` (the right-hand rule about each axis). They differ for z and y: a
+  right-handed rotation about z (up) turns the eye to the subject's left.
+- **`axis_names`** give the display names, such as Horizontal, Vertical, Torsion, or Yaw, Pitch, Roll.
+
+Sizes and choices that depend on a setting (`length` for radial and profile, `max` for lists and
+polygons, `sequence` for Euler angles) name the setting and its default. A size also gives its
+`capacity`, the most a sample has room for (and the size of the generated C++ type):
+`{"setting": "angles", "default": 32, "capacity": 128}`. They're fixed for a whole session.
+
+### Columns
+
+In recordings, a field's columns are named from its output's ID (decided 2026-11-09): the eye
+(`left_`, `right_`) for per-view and per-eye outputs, the ID without `oi/`, then the field and its
+part; a field named like its facet or family is left out, list items are numbered from 1:
+`left_pupil_center_x`, `left_pupil_size_area`, `left_glints_points_2_position_x`,
+`head_orientation_euler_z`. See [file-formats.md](../file-formats.md#samples-_samplestsv).
+**[open]** names with several views per eye: for now the second view of an eye is `left_2_…`.
+
+## Not here yet
+
+- **Face**: `oi/face/detection` is a draft for the webcam case; not decided whether it, or face landmarks, become core.
+- **Images** (masks, eye crops) and **models** (calibration, eye model, torsion reference):
+  their definition format comes later.

@@ -1,0 +1,115 @@
+# Building OpenIris 2
+
+You need a C++20 compiler (Visual Studio 2022, Clang 15+, GCC 12+) and CMake 3.24 or later. The
+small dependencies (Dear ImGui, ImPlot, GLFW, zstd, nlohmann/json, Asio, Catch2, liblsl) are
+downloaded by CMake the first time you configure; they're listed with their hashes in
+`cmake/deps.txt`.
+
+To build without internet (or when GitHub's downloads are failing), fetch the archives once with
+`scripts/fetch-deps.sh`: it saves them to `.deps-cache`, which CMake then uses.
+
+OpenCV is optional: with it, OpenIris 2 can play video files and use webcams; with its `dnn` and
+`calib3d` modules too, it tracks faces (the Webcam profile). Without it, everything else works.
+
+## macOS
+
+```bash
+brew install cmake ninja opencv   # opencv optional
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+Without Homebrew, CMake and Ninja can be installed with `pip install --user cmake ninja`, and a
+minimal OpenCV built from source (see below).
+
+## Linux
+
+```bash
+sudo apt install cmake ninja-build libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev \
+  libxcursor-dev libxi-dev libopencv-dev   # libopencv-dev optional
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+## Windows
+
+With Visual Studio 2022 (Desktop development with C++), from a developer prompt:
+
+```bat
+cmake -S . -B build -A x64
+cmake --build build --config Release
+```
+
+For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=...`.
+
+## Running
+
+```bash
+open build/bin/OpenIris2.app                # the user interface (macOS; Windows: build\bin\Release\openiris2.exe, Linux: build/bin/openiris2)
+open build/bin/OpenIris2.app --args --connect 192.168.1.20:9010   # the interface for an engine on another computer
+build/bin/openiris2-bench --seconds 10    # performance targets with synthetic eyes
+build/bin/openiris2-process SESSION_DIR   # track a recording again, as fast as possible
+build/bin/openiris2-process left.mp4 right.mp4 --output DIR
+ctest --test-dir build --output-on-failure      # the tests
+```
+
+`openiris2-bench --record DIR` also records, to check that recording keeps up at full rate.
+`openiris2-process` accepts `--settings FILE.json` (from `settings.save` or a profile's values).
+
+Each run writes a log to `~/Documents/OpenIris2/logs/` (spec 19.1): errors, commands, state
+changes and, after a crash, a crash report with a backtrace. Send the newest file along with any
+bug report.
+
+The app opens without a terminal window: on macOS it's an app bundle with the OpenIris icon,
+which asks for camera access in its own name; on Windows it's a GUI program. Its messages go to the
+log. To pass it options, run the program inside the bundle on macOS,
+`build/bin/OpenIris2.app/Contents/MacOS/OpenIris2 --smoke 5`; on Windows its printed output isn't
+shown, so read the log.
+
+`openiris2 --smoke 5 --screenshot out.ppm` starts tracking synthetic eyes, quits after 5 s, prints
+the engine's statistics and saves a screenshot: a quick check that the whole application works.
+
+## Real-time tips
+
+For the lowest, steadiest latency on a lab machine:
+
+- Exclude the data folder from indexing (Spotlight on macOS, Windows Search): indexers wake up on
+  every recorded file and compete for the CPU. While measuring on the reference machine, background
+  indexing at about 180% CPU raised the 99.9th-percentile latency from about 0.25 ms to 1–3 ms.
+- Keep the machine on power, with sleep and screen savers off.
+- Close other heavy applications. The live threads spin briefly while waiting for frames
+  (`engine.live_spin`), which needs a few free cores; with fewer than 6 cores OpenIris 2 doesn't
+  spin.
+
+## Sanitizers
+
+The tests also run under ThreadSanitizer (data races) and AddressSanitizer + UBSan (memory errors,
+undefined behavior), in CI on Linux. Locally:
+
+```bash
+cmake -S . -B build-tsan -G Ninja -DOPENIRIS_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_CXX_FLAGS=-fsanitize=thread -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+cmake --build build-tsan
+OI_TEST_TIME_SCALE=15 ctest --test-dir build-tsan --output-on-failure
+```
+
+`OI_TEST_TIME_SCALE` stretches the tests' time limits for slow builds and slow machines.
+
+## A minimal OpenCV from source
+
+Only the modules OpenIris 2 uses. `dnn` and `calib3d` (and the modules they need) are for face
+tracking with a webcam; leave them out of `BUILD_LIST` for video files only.
+
+```bash
+git clone --depth 1 --branch 4.10.0 https://github.com/opencv/opencv.git
+cmake -S opencv -B opencv-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=$HOME/.local/opencv \
+  -DBUILD_LIST=core,imgproc,imgcodecs,videoio,dnn,calib3d,features2d,flann \
+  -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF \
+  -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_PROTOBUF=ON -DBUILD_PROTOBUF=ON -DOPENCV_DNN_OPENCL=OFF
+cmake --build opencv-build && cmake --install opencv-build
+cmake -S . -B build -DOpenCV_DIR=$HOME/.local/opencv/lib/cmake/opencv4
+```
+
+On macOS, OpenCV reads videos through AVFoundation; on Linux and Windows it needs FFmpeg
+(`-DWITH_FFMPEG=ON` with FFmpeg installed, or a packaged OpenCV that includes it).

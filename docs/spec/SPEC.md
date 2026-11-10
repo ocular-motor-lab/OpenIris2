@@ -109,6 +109,12 @@ These settle most design arguments.
 v1 deliberately proves the architecture before any SDK gets in the way. Synthetic eyes and videos
 are enough to build and test everything except camera drivers.
 
+**Implemented ahead of schedule** (on the `v1-core` branch): from v2, the remote API (JSON-RPC,
+UDP push, shared memory), the OpenIris text protocol, Python, MATLAB and C clients, the LSL bridge,
+webcams with face tracking (MediaPipe's face, face mesh and iris networks through OpenCV's DNN
+module, as a frame-set stage: face, eyes, irises, eyelids, head pose; [PLUGINS-SPEC 4](PLUGINS-SPEC.md#4-views-and-scopes))
+and the latency test's analyses on a simulated loop; from v3, glint detection and analysis plugins (saccades, blinks).
+
 ## 6. Performance targets
 
 | | Target |
@@ -176,21 +182,60 @@ skip.
 | Thread | Job | Priority |
 |---|---|---|
 | One per camera | Get frames from the SDK into the pool | Highest, pinned to a core (where the OS allows it) |
-| Pairing | Group frames that belong to the same moment into a FrameSet (by frame number or timestamp) | High |
+| Sync | Group the frames of all synchronized cameras that belong to the same moment into a FrameSet (by frame number or timestamp) | High |
 | Live processing | Run the pipeline on the newest FrameSet, eyes in parallel, and publish the sample | Highest, pinned to cores |
 | Recording | Write raw frames, then samples, events and auxiliary data | High, never blocks the cameras |
 | Consumers | UI, traces, calibration, analysis plugins, LSL, remote clients, each with its own queue | Normal (causal analysis plugins feeding live events: high) |
 
 Rules:
 
+- **Synchronized cameras share one frame rate.** The cameras tracked together (eye cameras, a face
+  camera) form one synchronized group, ideally on a shared hardware trigger: the sync thread waits
+  for a frame from each, and a FrameSet holds one frame per camera. Tracking refuses to start if
+  their reported rates differ by more than 1%, rather than throwing away most frames of the faster
+  cameras as unmatched. Cameras at other rates (a scene camera, a retina camera) will run **free**:
+  outside the group, recorded with their own timestamps and matched to the samples by time through
+  the shared clock, like auxiliary sensors, and given to a stage as its latest frame when one asks.
+  Until free cameras exist, every camera of a source is in the group.
+- **Matching frames into a FrameSet.** Each camera's timestamps are mapped to the host clock (an
+  offset and a drift rate, fitted continuously). By default the sync thread matches by **time**: for
+  each frame of a leader camera, the other cameras' frames nearest in time, within half a frame
+  period. Free-running cameras drift apart by tens of parts per million (at 500 Hz and 50 ppm, a
+  whole frame every 40 s or so); when one gains a frame, that frame has no partner and is dropped
+  from the live path, counted as unmatched (it is still recorded). This works for realistic rigs:
+  fast cameras stamp frames with their own clock (microseconds of error), and cameras without
+  timestamps (webcams) are slow enough that arrival-time jitter of a millisecond or two is well
+  inside half a period. When the source (or the profile) says the cameras are on a **hardware
+  trigger**, frame numbers are trusted instead: exact from the first frame, before the clock fit has
+  settled. The timestamps are then a check: frames the numbers pair but whose times differ by more
+  than a frame period are reported (a miswired trigger, a camera that missed one). The frames of a
+  set without a trigger can be up to half a period apart; each keeps its own timestamp, recorded,
+  so analyses that need it (vergence) can interpolate. Today only matching by frame number is
+  built (triggered and synthetic cameras); matching by time comes with the first camera pair
+  without a trigger.
 - **Nothing slow sits on the live path.** The sample is published first. Recording, the UI and
-  calibration read it afterwards.
+  calibration read it afterwards. On the live thread after the pipeline there are only the live
+  listeners (shared memory, the UDP push: microseconds each, never waiting) and hand-offs: a copy
+  of the sample into the recorder's queue and the analysis plugins' queue, and into fixed-size
+  histories for the UI. Analysis plugins run on their own thread. In real time a full queue drops
+  the sample (counted, `analysis_dropped`) instead of making the live thread wait; offline it waits,
+  so every sample is analysed.
+- **No allocation while running.** Frames come from the pool; every queue and history (ingest,
+  sync, live, recording, analysis, traces, latency windows) is a ring allocated when tracking
+  starts. Plugins that make images (masks, eye crops) allocate their buffers when the pipeline is
+  built.
 - **Parallelize within a frame, not across frames.** The live path makes each frame as fast as
   possible (both eyes in parallel) and doesn't put frames back in order.
 - **Offline mode** may process several frames at once for throughput, with a single thread that puts
   results back in order and is the only one to hand them on.
 - **Operating system tuning:** Windows MMCSS, Linux `SCHED_FIFO` with isolated cores, macOS
   time-constraint threads. The UI redraws at about 60 Hz on other cores.
+- **Spinning before sleeping:** while waiting for a frame, the live threads spin for a short time
+  (setting `engine.live_spin`, 2 ms by default) before sleeping. Waking a sleeping thread can take
+  milliseconds when its core has gone idle; v1 measurements showed 99.9th-percentile latency drop
+  from 8.8 ms to under 0.5 ms with spinning. Offline processing doesn't spin, nor do machines with
+  fewer than 6 cores, and spin loops yield the core regularly: on Windows CI (4 cores), spinning
+  high-priority threads starved the others and stopping hung.
 
 ### 7.4 State machine
 
@@ -218,7 +263,7 @@ can run in one process (for example in tests, or batch processing next to a live
 
 | Type | Contents |
 |---|---|
-| **Frame** | Pixels (read-only, from the pool), camera ID, **role**, frame number, hardware timestamp, host arrival timestamp, ROI |
+| **Frame** | Pixels (read-only, from the pool) in a **pixel format** ([8.1](#81-pixels-and-color)), camera ID, **role**, frame number, hardware timestamp, host arrival timestamp, ROI |
 | **FrameSet** | The frames that belong to the same moment, plus a **mapping from eyes to regions of those frames** |
 | **Sample** | Per-eye measures ([10](#10-measures)), calibrated eye orientation and gaze, head data, status and quality, per-stage timestamps, settings version, derived signals from analysis plugins. Measures come from the pipeline or **directly from the source** (see [22.1](#221-fpgas-and-smart-cameras)). |
 | **Event** | A timestamped message from the stimulus program, the UI, a plugin, an analysis plugin (saccade, blink…) or the core (for example a settings edit) |
@@ -235,6 +280,39 @@ The eye mapping replaces OpenIris's "one camera = one eye" model. It supports:
 - two cameras, one per eye;
 - two cameras on one eye (3D);
 - the latency test, where one camera sees two "pupils" on a screen.
+
+### 8.1 Pixels and color
+
+OpenIris 2 handles **color as well as monochrome** cameras: webcams, color machine-vision cameras,
+scene cameras, color videos (including for pose tools such as DeepLabCut). Infrared eye cameras,
+the common case, stay monochrome and pay nothing for this.
+
+- **Every frame has a pixel format.** At first:
+  - **`gray8`:** 8-bit monochrome. The default, and what infrared cameras give.
+  - **`yuv420`:** 8-bit color as planar YUV 4:2:0 (I420): a full-resolution **luminance (Y)
+    plane** plus two quarter-size color planes (U, V). 1.5 bytes per pixel.
+- **Luminance is always there, for free.** Every format has a full-resolution 8-bit luminance
+  plane, and that is what a frame's pixels are by default. A stage that works in gray (pupil,
+  glints, most eye stages) reads it the same way from any camera, with no conversion and no copy.
+- **Color is there when wanted.** A stage that needs color (a neural network trained on color
+  images) declares it, reads the color planes, and converts only the region it uses (an eye or a
+  face, not the whole frame). On a monochrome camera such a stage either works from luminance or
+  the profile is refused when it loads, as the stage declares ([12.3](#123-rules)).
+- **Why YUV 4:2:0:** it's what color cameras and webcams deliver (directly, or by decoding MJPEG),
+  so it usually costs no conversion; it's half the size of RGB, which matters for recording; its Y
+  plane is the gray image; and it's the native input of the standard video codecs (FFV1, H.264),
+  so recordings convert to standard files without a color conversion.
+- **Sources convert anything else once, on capture,** to a supported format (packed RGB or BGR,
+  YUYV, MJPEG). Formats that are worth keeping as they are can be added later without changing
+  stages, as long as they offer a luminance plane: **`gray16`** (cameras with more than 8 bits)
+  and **`bayer8`** (raw color sensors, converted to color only on demand) are the likely next ones.
+  **[open]** whether and when.
+- **The pool** sizes frames by format ([7.2](#72-frame-pool)); a color frame is still one block
+  from the pool, read-only once captured.
+- **Recordings keep the format** ([15.4](#154-video)): a color camera records in color, and the
+  sidecar and frame files say which format each camera used. A profile may choose to record a
+  color camera in gray to save space.
+- **The interface** shows color frames in color.
 
 ## 9. Coordinate conventions
 
@@ -271,8 +349,11 @@ research (Haslwanter 1995), shared with robotics (ROS).
 
 - **Quaternions** are the primary representation of eye and head orientation: **(w, x, y, z)**,
   **w first**, in the named frame. They're unambiguous and have no gimbal lock.
-- **Fick angles** H, V, T in degrees are provided as well, because they're what labs analyze.
-  **Positive = rightward, upward and clockwise, from the subject's point of view.**
+- **Euler angles** in degrees are provided as well, because they're what labs analyze: **Fick by
+  default** (sequence `ZYX`: horizontal, vertical, torsion), or another sequence chosen by the
+  profile (Helmholtz `YZX`…), stated in the sidecar. Each angle is named by the axis it rotates
+  about (z, y, x), never by its place in the order. **Positive = rightward, upward and clockwise,
+  from the subject's point of view.** See [outputs/README.md](../outputs/README.md#euler-angles).
 - **Gaze direction** is a unit vector in the head frame. There's no separate "up" vector: it follows
   from the quaternion.
 - **Transforms** between frames are 4×4 matrices in calibration files, named by direction, for
@@ -425,6 +506,9 @@ A pipeline processes the image of one eye. It follows a **fixed sequence of slot
 
 ## 12. Plugins
 
+The plugin contracts are detailed in [PLUGINS-SPEC.md](PLUGINS-SPEC.md), which also lists where it
+changes sections 10 to 12.
+
 ### 12.1 Types
 
 | Type | Provides | Requires |
@@ -548,16 +632,18 @@ Every action is a command declared once:
 
 Every front end dispatches through the registry: UI buttons, keyboard shortcuts, remote clients.
 Plugins register their own commands (move camera, LED on). Settings are commands too
-(`settings.get`, `settings.set`). Every command is logged with a timestamp.
+(`settings.get`, `settings.set`). Every command is logged with a timestamp, except queries, which
+change nothing (`pipeline.list`, `status`…), so an interface can ask for them every frame
+([ENGINE-SPEC 6.1](ENGINE-SPEC.md#61-what-the-app-sees)).
 
 ### 14.2 Protocols
 
 | Channel | Use |
 |---|---|
 | **JSON-RPC 2.0** over TCP (one message per line) and WebSocket | Commands, replies, and notifications pushed from the server (state changes, settings changes, errors) |
-| **Shared memory** | Live samples and events on the same computer, with small MATLAB, Python and C clients. Microseconds of latency. |
+| **Shared memory** | Live samples on the same computer: a named ring of fixed 80-byte records, written by the live thread; readers check a counter before and after copying, so they never block the writer or accept a torn record. Python and C readers. Microseconds of latency. |
 | **UDP push** | Live samples and events over the network, one packet per sample |
-| **LSL** | Logging and sync with other devices. Not for gaze-contingent control. |
+| **LSL** | Logging and sync with other devices. Not for gaze-contingent control. A separate program, `openiris2-lsl`, reads the shared-memory channel and publishes it: liblsl bundles its own copy of the networking library, and the two copies crashed in one program. |
 | **Legacy adapter** | Translates OpenIris's text protocol (`STARTRECORDING`…) so existing scripts keep working |
 
 The stimulus program sometimes runs on the same computer as OpenIris 2 and sometimes on another
@@ -630,6 +716,13 @@ recover them.
 - Optional lossy H.264/HEVC (GPU encoding) for long sessions.
 - `frames.tsv` holds the frame number and timestamps of every frame. They're never inferred from a
   frame's position in the video.
+- **In v1,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
+  compressed on its own with zstd, with its frame number and timestamps. It's lossless, keeps up at
+  1000 Hz on one core, can be read from any frame, and survives a crash up to the last complete
+  frame. Its layout is documented in [docs/file-formats.md](../file-formats.md). Conversion to
+  FFV1/MKV comes later.
+- **Frames are recorded in their pixel format** ([8.1](#81-pixels-and-color)): `gray8` as one
+  plane, `yuv420` as its three planes, which map directly to the codecs' `gray` and `yuv420p`.
 
 ### 15.5 Checks and warnings
 
@@ -688,12 +781,18 @@ display. No extra hardware is needed. It needs a real camera, so it arrives in v
 
 ## 18. User interface
 
-- **Dear ImGui + ImPlot**, in the same process as the core. Part of v1.
+The interface is detailed in its own document, [UI-SPEC.md](UI-SPEC.md): Setup while idle, then
+Adjust and Monitor tabs while tracking, per-eye subject parameters, and configurable trace panels.
+
+- **Dear ImGui + ImPlot**, a client of the engine: in the same process (the default), or connected
+  to an engine on another computer through the remote API, with the same code. How is in
+  [ENGINE-SPEC.md](ENGINE-SPEC.md). Part of v1.
 - Camera views with overlays drawn by each slot. Live traces at full rate. Settings forms built from
   the declarations. Calibration views. Status: frame rates, drops, buffer levels, latency.
 - **Plugins add their own panels** with a single draw function.
 - The UI runs every action through the command registry, so everything the UI does can also be done
-  remotely.
+  remotely, and reads everything it shows from commands and notifications, so everything it sees can
+  be seen remotely.
 - The core can run without the UI (headless), controlled remotely.
 
 ## 19. Technology
@@ -713,6 +812,24 @@ display. No extra hardware is needed. It needs a real camera, so it arrives in v
 
 **[open]** License. OpenIris is AGPL-3.0, which IPIRA (UC Berkeley's technology transfer office)
 didn't favor. Options discussed: BSD-3-Clause, MPL-2.0, LGPL-3.0. To be decided with IPIRA.
+
+### 19.1 Log
+
+Every run of the program (and of the long-running tools) writes a **log**: one text file per run,
+`<data folder>/logs/<program>_<date>_<time>.log`, the newest 30 kept. It's separate from
+recordings and written whether or not anything is recorded, so what went wrong can be read
+afterwards.
+
+- **What goes in:** errors and warnings, state changes, commands (and refused or failed ones, with
+  the reason), settings edits, calibration steps, remote connections. Not samples, nor analysis
+  events (saccades, blinks): those are data, in recordings.
+- **Each line:** local time to the millisecond, the thread, the level, the source, the message.
+- **Crashes:** a fatal signal or an uncaught exception adds a crash report (what happened, in which
+  thread, and a backtrace) before the program ends; the operating system then writes its own report
+  too. Each line is flushed as it's written, so a crash loses nothing logged before it.
+- **Never per frame on the live thread:** logging takes a lock and writes a line.
+- The command `log.recent` returns where the log is and its last lines, for the interface and
+  remote clients.
 
 ## 20. Testing
 
@@ -784,8 +901,28 @@ already say what they are ([8](#8-data-model)), so this needs no special case:
   - a calibration type that maps eye orientation to scene-camera coordinates (gaze on the world);
   - optional scene processing as plugins (markers, objects).
 - Head-mounted rigs usually carry an IMU, which is already an auxiliary sensor.
-- Scene video is often large and color. Its compression is chosen separately from the eye videos
+- Scene video is often large and color ([8.1](#81-pixels-and-color)). Its compression is chosen separately from the eye videos
   (for example H.264/HEVC), since lossless isn't usually needed there.
+
+### 22.4 Retinal images
+
+Some systems track the eye from images of the retina instead of the front of the eye: fundus
+cameras, scanning laser ophthalmoscopes (SLO, TSLO, AOSLO). Eye movements are measured by
+registering each image against a reference. The design keeps this possible:
+
+- **Frames have a `retina` role** ([8](#8-data-model)), recorded like any other.
+- **A second pipeline layout for retinal frames,** next to the one for the front of the eye
+  ([11](#11-pipelines)): reference image → registration (translation, rotation) → extras. The slot
+  idea stays the same; only the list of slots differs. A profile picks the layout per frame role.
+- **Retinal measures** join the core list when the first retinal stage is written: retinal
+  displacement (x, y, in px and degrees), rotation (torsion), registration quality (for example the
+  correlation peak).
+- **Faster than the frame rate:** scanning systems build each frame line by line, so registering
+  strips of a frame gives several samples per frame (for example 30 Hz frames → 960 Hz
+  samples). A stage may therefore produce more than one sample per FrameSet, each with its own
+  timestamp. The data model allows it; the recorder writes one row per sample.
+- **Calibration** maps retinal displacement to eye rotation from the optics (degrees per pixel),
+  usually without a gaze calibration.
 
 ## 23. Open questions
 
@@ -795,3 +932,4 @@ already say what they are ([8](#8-data-model)), so this needs no special case:
    [10.5](#105-eyelids).
 3. **Shapes file format.** See [15.1](#151-session-folder).
 4. **License,** with IPIRA. See [19](#19-technology).
+5. **More pixel formats** (`gray16`, `bayer8`): whether and when. See [8.1](#81-pixels-and-color).

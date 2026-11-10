@@ -1,0 +1,46 @@
+add_executable(openiris_tests
+  test_analysis.cpp
+  test_calibration.cpp
+  test_client.cpp
+  test_engine.cpp
+  test_eye_model.cpp
+  test_face.cpp
+  test_frame.cpp
+  test_golden.cpp
+  test_log.cpp
+  test_latency.cpp
+  test_output_store.cpp
+  test_sample_codec.cpp
+  test_settings.cpp
+  test_shm.cpp
+  test_shm_c.c
+  test_state_commands.cpp
+  test_plugin_catalog.cpp
+  test_pupil.cpp
+  test_profiles.cpp
+  test_recording.cpp
+  test_remote.cpp
+  test_remote_client.cpp
+  test_tracker.cpp
+  test_video.cpp)
+target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris::client openiris_asio openiris_zstd openiris_warnings
+  Catch2::Catch2WithMain)
+
+target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  target_compile_definitions(openiris_tests PRIVATE
+    OPENIRIS_TEST_PYTHON="${Python3_EXECUTABLE}"
+    OPENIRIS_PYTHON_CLIENT_DIR="${CMAKE_SOURCE_DIR}/clients/python")
+endif()
+
+include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
+catch_discover_tests(openiris_tests)
+
+if(OPENIRIS_WITH_LSL)
+  # A separate program: liblsl can't share one with the engine's networking.
+  add_executable(openiris_lsl_tests test_lsl_bridge.cpp)
+  target_link_libraries(openiris_lsl_tests PRIVATE openiris_lsl_bridge Catch2::Catch2WithMain)
+  catch_discover_tests(openiris_lsl_tests)
+endif()

@@ -1,0 +1,18 @@
+{
+  "id": "oi/pupil_approx/center",
+  "name": "Approximate pupil center",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "A rough first estimate of where the pupil is, used by the stages that follow.",
+  "developer": "Coarse center from the first pupil pass (slot 1), image coordinates. Later stages use it to limit their search; it is not the measured pupil position (SPEC 11.1).",
+  "fields": [
+    {
+      "id": "center",
+      "name": "Approximate center",
+      "type": "point",
+      "units": "px",
+      "help": "Image coordinates; pixel centers are at integers (SPEC 9.1)."
+    }
+  ]
+}
