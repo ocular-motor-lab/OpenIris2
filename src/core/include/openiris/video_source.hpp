@@ -20,7 +20,8 @@ FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loo
 /// A webcam or other camera OpenCV can open (spec 5, v2), by index, showing the left eye (or one
 /// camera seeing both eyes, with an eye mapping set later). Frames are timestamped on arrival:
 /// webcams don't provide hardware timestamps. Not yet tested with a real camera.
-/// Sample videos as live cameras (spec 16, v1): the files are decoded once into memory and played
+/// Sample videos as live cameras (spec 16, v1): choosing them only reads each file's size and rate;
+/// when tracking starts (open()) they're decoded into memory, once, and played
 /// in an endless loop at `frame_rate` (0: the files' own rate), with continuous frame numbers and
 /// timestamps, like a camera that never stops. Not seekable. Memory is capped: very long videos
 /// play only their first part. Its setting: source.samples.frame_rate.

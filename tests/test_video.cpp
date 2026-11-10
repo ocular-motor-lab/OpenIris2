@@ -128,6 +128,39 @@ TEST_CASE("sample videos: found, loaded into memory, and looped like a live came
   REQUIRE(length > 100);  // it wrapped: the loop restarted at the first frame
 }
 
+TEST_CASE("sample videos: choosing them only reads their sizes; Start decodes them") {
+  if (!have_videos()) SKIP("needs OpenCV and the sample videos");
+  // Copies, so the test can take them away once they're chosen.
+  const fs::path dir = fs::temp_directory_path() /
+                       ("openiris_samples_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  fs::create_directories(dir);
+  std::vector<std::string> copies;
+  for (const auto& f : files()) {
+    const fs::path to = dir / fs::path(f).filename();
+    fs::copy_file(f, to);
+    copies.push_back(to.string());
+  }
+  Tracker t;
+  t.commands().invoke("source.samples", {{"files", copies}});
+  REQUIRE(t.source()->name() == "samples");
+  // The sizes are known before Start (the Setup tab shows them).
+  const auto cams = t.source()->cameras();
+  REQUIRE(cams.size() == 2);
+  REQUIRE(cams[0].width > 0);
+  REQUIRE(cams[0].height > 0);
+  REQUIRE(cams[0].frame_rate > 0);
+  // Nothing was decoded yet: without the files, Start fails, saying which one is missing.
+  fs::remove_all(dir);
+  std::string error;
+  try {
+    t.commands().invoke("tracking.start");
+  } catch (const CommandError& e) {
+    error = e.what();
+  }
+  REQUIRE(error.find("can't open video") != std::string::npos);
+  REQUIRE(t.state() == State::Idle);
+}
+
 TEST_CASE("sample videos: tracked live in real time, past the end of the loop") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   Tracker t;

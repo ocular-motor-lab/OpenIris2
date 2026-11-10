@@ -884,8 +884,14 @@ class App {
   /// may ask for access the first time); the window shows "Starting…" with a spinner meanwhile.
   void start_tracking() {
     if (busy_) return;
-    const bool camera = stats_.source == "webcam";
-    in_background(camera ? "Starting the camera…" : "Starting…", [this] { run("tracking.start"); });
+    in_background(starting_text(), [this] { run("tracking.start"); });
+  }
+
+  /// What Start is doing while the first frames don't show yet.
+  std::string starting_text() const {
+    if (stats_.source == "webcam") return "Starting the camera…";
+    if (stats_.source == "samples") return "Loading the sample videos…";
+    return "Starting…";
   }
 
   void toggle_tracking() {
@@ -1295,10 +1301,8 @@ class App {
         notify("FLIR cameras chosen: they open when you press Start.");
         list_spinnaker();
       }
-      if (o.kind == SourceKind::Samples) {
-        in_background("Loading the sample videos…", [this] {
-          if (run("source.samples")) notify("Sample videos loaded. They loop until you stop.");
-        });
+      if (o.kind == SourceKind::Samples && run("source.samples")) {
+        notify("Sample videos chosen: they load when you press Start, then loop until you stop.");
       }
     };
     ImGui::SetNextItemWidth(-FLT_MIN);
@@ -2551,7 +2555,7 @@ class App {
     const std::vector<oi::FrameRef>& frames = display.frames;
     if (frames.empty() || !running()) {
       // Waiting for the first frames (a camera opening): a spinner and what's happening.
-      const std::string text = busy_ ? busy_text() : std::string(stats_.source == "webcam" ? "Starting the camera…" : "Starting…");
+      const std::string text = busy_ ? busy_text() : starting_text();
       empty_state(text.c_str(), true);
     } else if (view_ == View::Eyes) {
       draw_eyes_view(frames, display.sample);

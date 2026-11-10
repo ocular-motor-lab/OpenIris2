@@ -175,20 +175,37 @@ class VideoSource : public FrameSource {
 /// Sample videos decoded into memory and looped forever, like a live camera.
 class SampleLoopSource : public FrameSource {
  public:
+  // Choosing the sample videos (a profile, the source list, the app restoring the last profile)
+  // only reads each file's size and rate: the decoding waits for Start (open()), like a camera.
   SampleLoopSource(const std::vector<std::string>& files, double frame_rate) : requested_rate_(frame_rate) {
     if (files.empty() || files.size() > 2) throw std::invalid_argument("sample videos: give one or two files");
+    cams_.resize(files.size());
+    for (std::size_t i = 0; i < files.size(); ++i) {
+      cv::VideoCapture cap;
+      if (!cap.open(files[i])) throw std::runtime_error("can't open video " + files[i]);
+      cams_[i].file = files[i];
+      cams_[i].width = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
+      cams_[i].height = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
+      if (i == 0) file_rate_ = cap.get(cv::CAP_PROP_FPS);
+    }
+    if (file_rate_ <= 0.0 || file_rate_ > 10000.0) file_rate_ = 30.0;
+    rate_ = requested_rate_ > 0 ? requested_rate_ : file_rate_;
+  }
+
+  // Decodes the files into memory, the first time tracking starts; later starts reuse them.
+  void open() override {
+    if (length_ > 0) return;
     // Cap memory: very long videos keep only their first part.
     constexpr std::size_t kMaxBytes = std::size_t{1} << 30;
-    const std::size_t per_camera = kMaxBytes / files.size();
+    const std::size_t per_camera = kMaxBytes / cams_.size();
     // Each file is decoded on its own thread: loading takes half as long.
-    cams_.resize(files.size());
-    std::vector<std::string> errors(files.size());
-    std::vector<double> rates(files.size(), 0.0);
+    std::vector<Cam> loaded(cams_.size());
+    std::vector<std::string> errors(cams_.size());
     std::vector<std::thread> loaders;
-    for (std::size_t i = 0; i < files.size(); ++i) {
+    for (std::size_t i = 0; i < cams_.size(); ++i) {
       loaders.emplace_back([&, i] {
         try {
-          rates[i] = load(files[i], per_camera, cams_[i]);
+          load(cams_[i].file, per_camera, loaded[i]);
         } catch (const std::exception& e) {
           errors[i] = e.what();
         }
@@ -198,19 +215,22 @@ class SampleLoopSource : public FrameSource {
     for (const auto& e : errors) {
       if (!e.empty()) throw std::runtime_error(e);
     }
-    file_rate_ = rates[0];
-    if (file_rate_ <= 0.0 || file_rate_ > 10000.0) file_rate_ = 30.0;
     // Both cameras loop together: use the shorter length.
-    std::size_t n = cams_[0].frames.size();
-    for (const auto& c : cams_) n = std::min(n, c.frames.size());
-    for (auto& c : cams_) c.frames.resize(n);
+    std::size_t n = loaded[0].frames.size();
+    for (const auto& c : loaded) n = std::min(n, c.frames.size());
+    for (auto& c : loaded) c.frames.resize(n);
+    std::lock_guard lock(cams_mutex_);  // the sizes may differ from what the files' headers said
+    cams_ = std::move(loaded);
     length_ = n;
-    rate_ = requested_rate_ > 0 ? requested_rate_ : file_rate_;
   }
+
+  // Keeps the decoded frames: they hold no hardware, and the next Start needn't decode again.
+  void close() override {}
 
   [[nodiscard]] std::string name() const override { return "samples"; }
 
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    std::lock_guard lock(cams_mutex_);
     std::vector<CameraInfo> out;
     for (const auto& c : cams_) out.push_back({c.file, FrameRole::Eye, c.width, c.height, rate_});
     return out;
@@ -230,6 +250,7 @@ class SampleLoopSource : public FrameSource {
   }
 
   void start(Pacing pacing) override {
+    open();  // the engine has opened it already; anyone else starting it directly hasn't
     FrameSource::start(pacing);
     if (settings_) {
       const int i = settings_->index_of("source.samples.frame_rate");
@@ -283,12 +304,11 @@ class SampleLoopSource : public FrameSource {
     std::uint64_t emitted = 0;  // touched only by this camera's thread
   };
 
-  /// Decodes a file into `cam`, up to `max_bytes` of pixels. Returns its frame rate.
-  static double load(const std::string& file, std::size_t max_bytes, Cam& cam) {
+  /// Decodes a file into `cam` (empty), up to `max_bytes` of pixels.
+  static void load(const std::string& file, std::size_t max_bytes, Cam& cam) {
     cv::VideoCapture cap;
     if (!cap.open(file)) throw std::runtime_error("can't open video " + file);
     cam.file = file;
-    const double rate = cap.get(cv::CAP_PROP_FPS);
     cv::Mat bgr;
     cv::Mat gray;
     std::size_t bytes = 0;
@@ -316,10 +336,9 @@ class SampleLoopSource : public FrameSource {
       bytes += n;
     }
     if (cam.frames.empty()) throw std::runtime_error("no frames in video " + file);
-    return rate;
   }
 
-
+  mutable std::mutex cams_mutex_;  // cameras() may be asked while open() decodes
   std::vector<Cam> cams_;
   std::size_t length_ = 0;
   double requested_rate_ = 0.0;
