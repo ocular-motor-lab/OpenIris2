@@ -272,8 +272,8 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 
 ### Dual Purkinje imaging (DPI)
 
-**For users:** three stages for a DPI tracker, used by the built-in profiles *DPI rig* and
-*Synthetic eyes, DPI* (try them with no DPI camera):
+**For users:** three stages for a DPI tracker, used by the built-in profiles *DPI rig*,
+*Synthetic eyes, DPI* and *Rendered eyes, DPI* (the last two need no DPI camera):
 `glints.p1` finds P1 (the corneal reflection), `pupil.hull` the pupil, and `dpi.p4` finds P4 (the
 dim reflection from the back of the lens, seen through the pupil) and the DPI signal P4 − P1, which
 follows the eye's rotation and ignores small shifts. The method is **Ryan Ressmeyer's**
@@ -298,8 +298,10 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 | `pipeline.dpi.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
 | `pipeline.glints.p1.roi_radius` (**per eye**) | 40 px | 1–200 | Half-width of the square where P1 is measured. |
 | `pipeline.glints.p1.min_diameter` | 5 px | 0–100 | Narrower spots aren't P1. |
+| `pipeline.glints.p1.rough` | largest | largest, all | Where P1's rough position is: in the largest bright region, or the centroid of all of them (Ryan's rule; another bright reflection pulls it away). |
 | `pipeline.extras.dpi.p4.roi_radius` (**per eye**) | 15 px | 1–200 | Half-width of the square where P4 is measured. |
 | `pipeline.extras.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
+| `pipeline.extras.dpi.p4.max_diameter` | 0 px (none) | 0–100 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
 | `pipeline.extras.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. |
 | `pipeline.extras.dpi.p4.p1_exclusion` | 40 px | 0–200 | Pixels this close to P1 are left out of P4's search. |
 
