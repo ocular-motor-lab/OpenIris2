@@ -2582,7 +2582,8 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   const Json playing_values = playing ? describes_source_values() : Json();
   // Layers (spec 13.2): defaults, then the profile.
   settings_.reset_to_defaults(is_machine_setting);
-  Json values = profile.value("settings", Json::object());
+  // A profile written before a setting was renamed still sets it (and doesn't look changed).
+  Json values = with_current_setting_paths(profile.value("settings", Json::object()));
   for (auto it = values.begin(); it != values.end();) {
     if (is_machine_setting(it.key())) it = values.erase(it);
     else ++it;

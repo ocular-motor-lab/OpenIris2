@@ -759,8 +759,8 @@ cornea's 5.7 mm offset for the vector), seen orthographically from the camera's 
 (azimuth, elevation, image roll, through a mirror or not); kappa is an offset of the Fick angles
 (5° nasal). The pixel size at the eye comes from the iris's width in the image when a step gives
 it (`oi/iris/size`: `iris.manual`, typed in below each eye in Adjust, with a circle to match; the
-iris's true width, `calibration.eye.iris_mm`, is 11.7 mm), else from a setting
-(`calibration.eye.mm_per_px`); the camera's direction is a setting too. One target places the eye
+iris's true width, `calibration.gaze.eye_model.iris_mm`, is 11.7 mm), else from a setting
+(`calibration.gaze.eye_model.mm_per_px`); the camera's direction is a setting too. One target places the eye
 in the image, keeping what a grid fitted (so it re-zeroes after the camera moved) or starting from
 typical values with that pixel size, which sets the eye's size in the image. It is the default
 calibration (the webcam profile keeps `gaze.poly` until the eye model reads the view's scale and
@@ -1052,6 +1052,8 @@ OpenIris 2 stage.
 | 2026-11-09 | A slow stage runs inline like any other; if the pipeline is slower than the camera, tracking skips frames (counted) and the recording keeps them all. No background stages for now. |
 | 2026-11-10 | Plugins are modules loaded when a program starts (from `OPENIRIS_PLUGINS`, next to the program, then the user's plugins folder), or built in for tests and packages; one `OI_PLUGIN` registration either way. The core is a shared library and keeps the engine, the basic sources, the infrared stages and the basic calibrations ([17](#17-loading-plugins)). |
 | 2026-11-10 | A module is refused unless it was built for the same plugin API, the same core headers (a fingerprint) and the same compiler; the reason goes to the log and `plugins.describe`. |
+| 2026-11-10 | A plugin's settings are named after where it fits and what it is: an eye stage under its slot (`pipeline.pupil.`, shared by the stages that can fill it), any other plugin under its ID (`pipeline.face.mediapipe.`, `calibration.gaze.eye_model.`, `analysis.saccades.velocity.`), the prefix `declare()` is given, so plugins written apart can't collide. Names used before (`calibration.eye.grid`) still work in profiles, recordings and commands. |
+| 2026-11-10 | Installed copies load plugins at run time: the package carries its modules (`Contents/PlugIns` in the app), and a plugin can be added to the user's plugins folder without rebuilding ([17.5](#175-where-plugins-are-looked-for)). |
 | 2026-11-10 | A profile that names something no loaded plugin provides fails to load, naming what's missing; nothing is left out quietly. Recordings list the modules that were loaded. |
 
 ## 15. Open questions
@@ -1078,13 +1080,6 @@ OpenIris 2 stage.
    the calibration. Warn when the head (from the face stage's pose) moves away from where it was,
    or include the head pose in the fit; and whether an eye model can be backtracked from the fit
    ([16.4](#164-calibration-by-regression-on-features)).
-10. **Setting names** ([17](#17-loading-plugins)): eye stages keep their settings under their slot
-   (`pipeline.pupil.`, shared by the stages that can fill it), frame-set stages under their ID
-   (`pipeline.face.mediapipe.`), but calibrations and analysis plugins under short family names
-   they choose themselves (`calibration.eye.` for `gaze.eye_model`, `calibration.gaze.` for
-   `gaze.poly`, `analysis.saccades.` for `saccades.velocity`), not the prefix they're given. With
-   plugins written apart, two could pick the same name. Rename them to `calibration.<ID>.` and
-   `analysis.<ID>.`, with old profiles' names translated when they load?
 
 ## 16. Learned models
 
@@ -1301,8 +1296,12 @@ A plugin can be missing: not built (no SDK), refused (17.4), or removed. Then:
   didn't load: *"unknown frame-set stage "eyes.saccadejs": no plugin loaded provides it (didn't
   load: saccadejs, built for another version of the core)"*. Nothing is left out quietly: a
   profile that detects saccades doesn't run without its saccades.
-- **Settings** belong to the plugin that declares them: without it they aren't declared, and a
-  profile's values for them are kept in the profile file, untouched.
+- **Settings** belong to the plugin that declares them, named after it (the prefix `declare()` is
+  given: `calibration.gaze.eye_model.grid`; an eye stage's under its slot, `pipeline.pupil.`):
+  without the plugin they aren't declared, and a profile's values for them are kept in the profile
+  file, untouched. Names used before the rule (`calibration.eye.grid`, `analysis.saccades.threshold`)
+  still work: profiles, recordings and commands that use them set the same settings
+  (`current_setting_path()`, `openiris/settings.hpp`).
 - **Recordings** list the modules that were loaded (`plugins` in the sidecar: name, version, file,
   the core build they were built with), next to the program's build and the model files. A
   recording made with a plugin plays back without it (its samples are data); reprocessing it

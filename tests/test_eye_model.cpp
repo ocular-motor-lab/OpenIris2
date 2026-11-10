@@ -58,7 +58,7 @@ struct Bench {
     center = stage.provide<out::PupilCenter>();
     glints = stage.provide<out::GlintsPoints>();
     iris = stage.provide<out::IrisSize>();
-    Declarations eye(settings, "calibration.eye_model.", "gaze.eye_model", 1);
+    Declarations eye(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
     plugin->declare(eye);
     layout = SampleLayout::build({stage.take(), eye.take()}, {Eye::Left, Eye::Right});
   }
@@ -242,8 +242,8 @@ TEST_CASE("a grid fits the eye and the camera, corrects what's left, and one tar
   for (const bool glints : {false, true}) {
     INFO((glints ? "pupil-to-glint vector" : "pupil"));
     Bench bench;
-    bench.settings.set("calibration.eye.use_glints", glints);
-    bench.settings.set("calibration.eye.camera_elevation", -15.0);  // roughly where it is
+    bench.settings.set("calibration.gaze.eye_model.use_glints", glints);
+    bench.settings.set("calibration.gaze.eye_model.camera_elevation", -15.0);  // roughly where it is
     // Not a typical eye, a camera below and to the side, and a pixel size the settings don't know.
     Subject subject;
     subject.glints = glints;
@@ -304,9 +304,9 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   Tracker t;
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
   // Synthetic eyes turn the pupil 150 px per unit sine: a typical eye at this pixel size.
-  t.commands().invoke("settings.set", {{"path", "calibration.eye.mm_per_px"}, {"value", 10.4 / 150}});
-  t.commands().invoke("settings.set", {{"path", "calibration.eye.settle"}, {"value", 0.3}});
-  t.commands().invoke("settings.set", {{"path", "calibration.eye.collect"}, {"value", 0.25}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.mm_per_px"}, {"value", 10.4 / 150}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
 
@@ -355,11 +355,11 @@ TEST_CASE("the iris's width typed in: the eye model gets the pixel size from it,
   REQUIRE(t.plugin_problems().empty());
   // A wrong pixel size; synthetic eyes turn the pupil 150 px per unit sine, a typical eye (10.4 mm)
   // at 0.0693 mm/px, where a typical iris (11.7 mm) is 168.8 px wide.
-  t.commands().invoke("settings.set", {{"path", "calibration.eye.mm_per_px"}, {"value", 0.1}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.mm_per_px"}, {"value", 0.1}});
   t.commands().invoke("settings.set", {{"path", "pipeline.iris.diameter.left"}, {"value", 11.7 / (10.4 / 150)}});
   t.commands().invoke("settings.set", {{"path", "pipeline.iris.diameter.right"}, {"value", 11.7 / (10.4 / 150)}});
-  t.commands().invoke("settings.set", {{"path", "calibration.eye.settle"}, {"value", 0.3}});
-  t.commands().invoke("settings.set", {{"path", "calibration.eye.collect"}, {"value", 0.25}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   {
@@ -397,8 +397,8 @@ TEST_CASE("the eye model lists its settings, so the interface shows them") {
   REQUIRE(plugin.size() == 1);
   std::set<std::string> paths;
   for (const auto& st : plugin[0]["settings"]) paths.insert(st.value("path", ""));
-  CHECK(paths.count("calibration.eye.mm_per_px"));
-  CHECK(paths.count("calibration.eye.iris_mm"));
+  CHECK(paths.count("calibration.gaze.eye_model.mm_per_px"));
+  CHECK(paths.count("calibration.gaze.eye_model.iris_mm"));
   const auto iris = describe_plugins("iris.manual");
   REQUIRE(iris.size() == 1);
   CHECK(iris[0]["slot"] == "iris");

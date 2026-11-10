@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/profiles.hpp"
+#include "openiris/settings.hpp"
 #include "openiris/video_source.hpp"
 #include "openiris/tracker.hpp"
 
@@ -219,6 +220,45 @@ TEST_CASE("a profile keeps the FLIR cameras: listed, and loaded back with their 
     CHECK(values["source.spinnaker.frame_rate"] == 500.0);
     CHECK(values["source.spinnaker.camera0.serial"] == "23022685");
     CHECK(values["source.spinnaker.camera1.serial"] == "23022672");
+  }
+  remove_folder(dir);
+}
+
+TEST_CASE("settings renamed after their plugin: the old names still work, in profiles and by name") {
+  // A calibration's and an analysis plugin's settings are named after the plugin (PLUGINS-SPEC 17.7).
+  REQUIRE(current_setting_path("calibration.eye.settle") == "calibration.gaze.eye_model.settle");
+  REQUIRE(current_setting_path("calibration.gaze.settle") == "calibration.gaze.poly.settle");
+  REQUIRE(current_setting_path("calibration.gaze.eye_model.settle") == "calibration.gaze.eye_model.settle");
+  REQUIRE(current_setting_path("analysis.saccades.threshold") == "analysis.saccades.velocity.threshold");
+  REQUIRE(current_setting_path("pipeline.pupil.threshold") == "pipeline.pupil.threshold");
+
+  const fs::path dir = temp_folder("renamed");
+  {
+    Tracker t;
+    t.settings().set("profiles.folder", dir.string());
+    // Every calibration and analysis setting is under its plugin's ID.
+    for (const auto& d : t.settings().descriptors()) {
+      for (const char* kind : {"calibration.", "analysis."}) {
+        if (d.path.rfind(kind, 0) != 0 || d.path.rfind("calibration.display.", 0) == 0) continue;
+        INFO(d.path);
+        const bool named = d.path.rfind("calibration.gaze.", 0) == 0 || d.path.rfind("calibration.head.reference.", 0) == 0 ||
+                           d.path.rfind("analysis.saccades.velocity.", 0) == 0 || d.path.rfind("analysis.blinks.status.", 0) == 0;
+        REQUIRE(named);
+        REQUIRE(current_setting_path(d.path) == d.path);  // no current name is an old one
+      }
+    }
+    // By name, from a script.
+    REQUIRE(t.settings().set("analysis.saccades.threshold", 250.0).empty());
+    REQUIRE(setting(t, "analysis.saccades.velocity.threshold") == 250.0);
+    REQUIRE(t.settings().index_of("analysis.saccades.threshold") == t.settings().index_of("analysis.saccades.velocity.threshold"));
+
+    // A profile saved before the rename loads, and isn't changed by loading.
+    std::ofstream(dir / "before.json") << R"({"openiris2_profile": 1, "name": "Before",
+      "settings": {"analysis.saccades.threshold": 222, "analysis.blinks.min_duration": 0.05}})";
+    REQUIRE(t.load_profile("Before").empty());
+    REQUIRE(setting(t, "analysis.saccades.velocity.threshold") == 222.0);
+    REQUIRE(setting(t, "analysis.blinks.status.min_duration") == 0.05);
+    REQUIRE(t.commands().invoke("profile.status")["unsaved"].empty());
   }
   remove_folder(dir);
 }

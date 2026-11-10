@@ -59,11 +59,11 @@ class SaccadeDetector : public AnalysisPlugin {
                "Causal velocity threshold on the pupil center; the onset is walked back to where speed rose above the "
                "recent baseline. In pixels until calibration exists.");
     Settings& s = d.settings();
-    threshold_ = Param<double>{s.declare_double("analysis.saccades.threshold", 300, 10, 100000, "px/s",
+    threshold_ = Param<double>{s.declare_double(d.prefix() + "threshold", 300, 10, 100000, "px/s",
                                                 "Speed above which the eye is in a saccade (pixels until calibration).")};
-    min_duration_ = Param<double>{s.declare_double("analysis.saccades.min_duration", 0.006, 0, 0.1, "s",
+    min_duration_ = Param<double>{s.declare_double(d.prefix() + "min_duration", 0.006, 0, 0.1, "s",
                                                    "Shorter movements above the threshold are discarded as noise.")};
-    window_ = Param<double>{s.declare_double("analysis.saccades.window", 0.003, 0.0005, 0.05, "s",
+    window_ = Param<double>{s.declare_double(d.prefix() + "window", 0.003, 0.0005, 0.05, "s",
                                              "Time over which speed is measured.")};
     center_ = d.require<out::PupilCenter>("Per eye.");
     d.uses("samples", "Hardware timestamps.");
@@ -202,9 +202,9 @@ class BlinkDetector : public AnalysisPlugin {
                "Causal: a blink is a run of samples whose pupil status isn't good, between a minimum and a maximum "
                "duration.");
     Settings& s = d.settings();
-    min_duration_ = Param<double>{s.declare_double("analysis.blinks.min_duration", 0.02, 0, 2, "s",
+    min_duration_ = Param<double>{s.declare_double(d.prefix() + "min_duration", 0.02, 0, 2, "s",
                                                    "The pupil must be lost this long to count as a blink.")};
-    max_duration_ = Param<double>{s.declare_double("analysis.blinks.max_duration", 1.0, 0.05, 10, "s",
+    max_duration_ = Param<double>{s.declare_double(d.prefix() + "max_duration", 1.0, 0.05, 10, "s",
                                                    "Longer losses aren't reported as blinks.")};
     center_ = d.require<out::PupilCenter>("Its status, per eye.");
     d.emits("event/blink_start");

@@ -171,14 +171,14 @@ class GazePolyCalibration : public CalibrationPlugin {
                "pupil-glint vector) at each target to the target's angles; least squares on normalized inputs. "
                "Applied every sample.");
     Settings& s = d.settings();
-    grid_ = Param<int>{s.declare_int("calibration.gaze.grid", 3, 3, 7, "",
+    grid_ = Param<int>{s.declare_int(d.prefix() + "grid", 3, 3, 7, "",
                                      "Targets per row and column: 3 gives 9 targets, 5 gives 25.")};
-    amplitude_ = Param<double>{s.declare_double("calibration.gaze.amplitude", 10, 1, 40, "deg",
+    amplitude_ = Param<double>{s.declare_double(d.prefix() + "amplitude", 10, 1, 40, "deg",
                                                 "How far the outer targets are from the center.")};
-    settle_ = Param<double>{s.declare_double("calibration.gaze.settle", 0.6, 0.05, 5, "s",
+    settle_ = Param<double>{s.declare_double(d.prefix() + "settle", 0.6, 0.05, 5, "s",
                                              "After a target appears, time for the eye to get there before collecting.")};
-    collect_ = Param<double>{s.declare_double("calibration.gaze.collect", 0.8, 0.05, 10, "s", "Collected per target.")};
-    use_glints_ = Param<bool>{s.declare_bool("calibration.gaze.use_glints", false,
+    collect_ = Param<double>{s.declare_double(d.prefix() + "collect", 0.8, 0.05, 10, "s", "Collected per target.")};
+    use_glints_ = Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
                                              "Use the pupil-to-glint vector instead of the pupil center: tolerates small "
                                              "movements of the camera relative to the head.")};
     center_ = d.require<out::PupilCenter>("Per eye.");
@@ -389,15 +389,15 @@ class GazeGainCalibration : public CalibrationPlugin {
                "median pupil center while the subject looks at the center target. Ignores the sine of the rotation "
                "and any cross terms: good within about 10 degrees.");
     Settings& s = d.settings();
-    gain_h_ = Param<double>{s.declare_double("calibration.gain.horizontal", 10, 0.1, 1000, "px/deg",
+    gain_h_ = Param<double>{s.declare_double(d.prefix() + "horizontal", 10, 0.1, 1000, "px/deg",
                                              "Pupil movement in the image per degree of horizontal eye rotation.")};
-    gain_v_ = Param<double>{s.declare_double("calibration.gain.vertical", 10, 0.1, 1000, "px/deg",
+    gain_v_ = Param<double>{s.declare_double(d.prefix() + "vertical", 10, 0.1, 1000, "px/deg",
                                              "Pupil movement in the image per degree of vertical eye rotation.")};
-    mirror_ = Param<bool>{s.declare_bool("calibration.gain.mirror", false,
+    mirror_ = Param<bool>{s.declare_bool(d.prefix() + "mirror", false,
                                          "The image is mirrored: the pupil moves left in the image when the eye turns "
                                          "to the subject's right (a camera in front of the subject, not through a "
                                          "mirror).")};
-    collect_ = Param<double>{s.declare_double("calibration.gain.collect", 0.8, 0.1, 5, "s",
+    collect_ = Param<double>{s.declare_double(d.prefix() + "collect", 0.8, 0.1, 5, "s",
                                               "How long the pupil is averaged at the center target.")};
     center_ = d.require<out::PupilCenter>("Per eye.");
     d.reads_model("oi/model/gaze_center", "Where the pupil is looking straight ahead.");
@@ -518,7 +518,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
                "camera that sees the face, or Head fixed.",
                "The median head yaw, pitch and roll over the collection period is the reference; applied by "
                "subtracting the angles (good for small rotations).");
-    collect_ = Param<double>{d.settings().declare_double("calibration.head.collect", 0.5, 0.1, 5, "s",
+    collect_ = Param<double>{d.settings().declare_double(d.prefix() + "collect", 0.5, 0.1, 5, "s",
                                                          "How long the head is averaged while looking straight ahead.")};
     orientation_ = d.require<out::HeadOrientation>("From a face stage, or Head fixed.");
     d.reads_model("oi/model/head_reference", "The reference.");

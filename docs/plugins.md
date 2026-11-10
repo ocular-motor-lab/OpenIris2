@@ -275,9 +275,9 @@ rose above the recent baseline. In pixels until calibration exists.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `analysis.saccades.threshold` | 300 px/s | 10–100 000 | Speed above which the eye is in a saccade. |
-| `analysis.saccades.min_duration` | 0.006 s | 0–0.1 | Shorter movements above the threshold are discarded as noise. |
-| `analysis.saccades.window` | 0.003 s | 0.0005–0.05 | Time over which speed is measured. |
+| `analysis.saccades.velocity.threshold` | 300 px/s | 10–100 000 | Speed above which the eye is in a saccade. |
+| `analysis.saccades.velocity.min_duration` | 0.006 s | 0–0.1 | Shorter movements above the threshold are discarded as noise. |
+| `analysis.saccades.velocity.window` | 0.003 s | 0.0005–0.05 | Time over which speed is measured. |
 
 ### blinks.status
 
@@ -294,8 +294,8 @@ minimum and a maximum duration.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `analysis.blinks.min_duration` | 0.02 s | 0–2 | The pupil must be lost this long to count as a blink. |
-| `analysis.blinks.max_duration` | 1.0 s | 0.05–10 | Longer losses aren't reported as blinks. |
+| `analysis.blinks.status.min_duration` | 0.02 s | 0–2 | The pupil must be lost this long to count as a blink. |
+| `analysis.blinks.status.max_duration` | 1.0 s | 0.05–10 | Longer losses aren't reported as blinks. |
 
 ---
 
@@ -316,16 +316,16 @@ minimum and a maximum duration.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `calibration.eye.mm_per_px` | 0.07 mm/px | 0.001–2 | Size of a pixel at the eye, to start from, when no step gives the iris's size: the iris's width (about 11.7 mm) divided by its width in pixels. A grid calibration corrects it. |
-| `calibration.eye.iris_mm` | 11.7 mm | 8–16 | The iris's true width, for the pixel size at the eye when a step gives its width in the image (Iris size): about 11.7 mm in adults. |
-| `calibration.eye.direct_view` | off |  | The camera sees the eye directly, not through a mirror: the pupil moves left in the image when the eye turns to the subject's right. |
-| `calibration.eye.camera_azimuth` | 0 deg | -60–60 | Where the camera is, seen from the eye: positive to the subject's right. |
-| `calibration.eye.camera_elevation` | 0 deg | -60–60 | Where the camera is, seen from the eye: positive above (a camera below the eye, looking up, is negative). |
-| `calibration.eye.use_glints` | off |  | Use the pupil-to-glint vector instead of the pupil: follows the camera moving relative to the head (a headset slipping). |
-| `calibration.eye.grid` | 3 | 3–7 | Targets per row and column of the grid: 3 gives 9 targets, 5 gives 25. |
-| `calibration.eye.amplitude` | 10 deg | 1–40 | How far the grid's outer targets are from the center. |
-| `calibration.eye.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
-| `calibration.eye.collect` | 0.8 s | 0.05–10 | Collected per target. |
+| `calibration.gaze.eye_model.mm_per_px` | 0.07 mm/px | 0.001–2 | Size of a pixel at the eye, to start from, when no step gives the iris's size: the iris's width (about 11.7 mm) divided by its width in pixels. A grid calibration corrects it. |
+| `calibration.gaze.eye_model.iris_mm` | 11.7 mm | 8–16 | The iris's true width, for the pixel size at the eye when a step gives its width in the image (Iris size): about 11.7 mm in adults. |
+| `calibration.gaze.eye_model.direct_view` | off |  | The camera sees the eye directly, not through a mirror: the pupil moves left in the image when the eye turns to the subject's right. |
+| `calibration.gaze.eye_model.camera_azimuth` | 0 deg | -60–60 | Where the camera is, seen from the eye: positive to the subject's right. |
+| `calibration.gaze.eye_model.camera_elevation` | 0 deg | -60–60 | Where the camera is, seen from the eye: positive above (a camera below the eye, looking up, is negative). |
+| `calibration.gaze.eye_model.use_glints` | off |  | Use the pupil-to-glint vector instead of the pupil: follows the camera moving relative to the head (a headset slipping). |
+| `calibration.gaze.eye_model.grid` | 3 | 3–7 | Targets per row and column of the grid: 3 gives 9 targets, 5 gives 25. |
+| `calibration.gaze.eye_model.amplitude` | 10 deg | 1–40 | How far the grid's outer targets are from the center. |
+| `calibration.gaze.eye_model.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
+| `calibration.gaze.eye_model.collect` | 0.8 s | 0.05–10 | Collected per target. |
 
 ### gaze.poly
 
@@ -342,11 +342,11 @@ minimum and a maximum duration.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `calibration.gaze.grid` | 3 | 3–7 | Targets per row and column: 3 gives 9 targets, 5 gives 25. |
-| `calibration.gaze.amplitude` | 10 deg | 1–40 | How far the outer targets are from the center. |
-| `calibration.gaze.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
-| `calibration.gaze.collect` | 0.8 s | 0.05–10 | Collected per target. |
-| `calibration.gaze.use_glints` | off |  | Use the pupil-to-glint vector instead of the pupil center: tolerates small movements of the camera relative to the head. |
+| `calibration.gaze.poly.grid` | 3 | 3–7 | Targets per row and column: 3 gives 9 targets, 5 gives 25. |
+| `calibration.gaze.poly.amplitude` | 10 deg | 1–40 | How far the outer targets are from the center. |
+| `calibration.gaze.poly.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
+| `calibration.gaze.poly.collect` | 0.8 s | 0.05–10 | Collected per target. |
+| `calibration.gaze.poly.use_glints` | off |  | Use the pupil-to-glint vector instead of the pupil center: tolerates small movements of the camera relative to the head. |
 
 ### gaze.gain
 
@@ -363,10 +363,10 @@ minimum and a maximum duration.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `calibration.gain.horizontal` | 10 px/deg | 0.1–1000 | Pupil movement in the image per degree of horizontal eye rotation. |
-| `calibration.gain.vertical` | 10 px/deg | 0.1–1000 | Pupil movement in the image per degree of vertical eye rotation. |
-| `calibration.gain.mirror` | off |  | The image is mirrored: the pupil moves left in the image when the eye turns to the subject's right (a camera in front of the subject, not through a mirror). |
-| `calibration.gain.collect` | 0.8 s | 0.1–5 | How long the pupil is averaged at the center target. |
+| `calibration.gaze.gain.horizontal` | 10 px/deg | 0.1–1000 | Pupil movement in the image per degree of horizontal eye rotation. |
+| `calibration.gaze.gain.vertical` | 10 px/deg | 0.1–1000 | Pupil movement in the image per degree of vertical eye rotation. |
+| `calibration.gaze.gain.mirror` | off |  | The image is mirrored: the pupil moves left in the image when the eye turns to the subject's right (a camera in front of the subject, not through a mirror). |
+| `calibration.gaze.gain.collect` | 0.8 s | 0.1–5 | How long the pupil is averaged at the center target. |
 
 ### head.reference
 
@@ -383,7 +383,7 @@ minimum and a maximum duration.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `calibration.head.collect` | 0.5 s | 0.1–5 | How long the head is averaged while looking straight ahead. |
+| `calibration.head.reference.collect` | 0.5 s | 0.1–5 | How long the head is averaged while looking straight ahead. |
 
 ### gaze.ridge
 
@@ -406,12 +406,12 @@ and leave-one-target-out, mm and degrees.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `calibration.ridge.targets` | 13 | 9, 13, 25 | 3 × 3, 3 × 3 and 4 between (SaccadeJS), or 5 × 5. |
-| `calibration.ridge.amplitude` | 10 deg | 1–40 | How far the outer targets are from the center. |
-| `calibration.ridge.settle` | 1.0 s | 0.05–5 | After a target appears, before collecting. |
-| `calibration.ridge.collect` | 0.5 s | 0.05–10 | Collected per target. |
-| `calibration.ridge.lambda` | 3 | 0.001–1000 | Ridge penalty. |
-| `calibration.ridge.weighting` | model | model, uniform | Weight frames by the network's rating, or equally. |
+| `calibration.gaze.ridge.targets` | 13 | 9, 13, 25 | 3 × 3, 3 × 3 and 4 between (SaccadeJS), or 5 × 5. |
+| `calibration.gaze.ridge.amplitude` | 10 deg | 1–40 | How far the outer targets are from the center. |
+| `calibration.gaze.ridge.settle` | 1.0 s | 0.05–5 | After a target appears, before collecting. |
+| `calibration.gaze.ridge.collect` | 0.5 s | 0.05–10 | Collected per target. |
+| `calibration.gaze.ridge.lambda` | 3 | 0.001–1000 | Ridge penalty. |
+| `calibration.gaze.ridge.weighting` | model | model, uniform | Weight frames by the network's rating, or equally. |
 
 ---
 

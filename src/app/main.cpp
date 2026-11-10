@@ -191,14 +191,15 @@ const Section kSections[] = {
     {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Processing},
     {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Processing},
     {"pipeline.", "Pipeline", "", true, Tab::Processing},
-    {"analysis.saccades.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Processing},
-    {"analysis.blinks.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
+    {"analysis.saccades.velocity.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Processing},
+    {"analysis.blinks.status.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
     {"analysis.", "Analysis", "", true, Tab::Processing},
     {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
-    {"calibration.eye.", "Gaze (eye model)", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
-    {"calibration.gaze.", "Gaze (polynomial)", "The polynomial calibration's targets and timing.", true, Tab::Processing},
-    {"calibration.gain.", "Gaze (fixed gain)", "Pixels per degree, and the center look.", true, Tab::Processing},
-    {"calibration.head.", "Head reference", "", true, Tab::Processing},
+    {"calibration.gaze.eye_model.", "Gaze (eye model)", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
+    {"calibration.gaze.poly.", "Gaze (polynomial)", "The polynomial calibration's targets and timing.", true, Tab::Processing},
+    {"calibration.gaze.gain.", "Gaze (fixed gain)", "Pixels per degree, and the center look.", true, Tab::Processing},
+    {"calibration.gaze.ridge.", "Gaze on the screen (webcam)", "The targets, their timing, and the fit's penalty.", true, Tab::Processing},
+    {"calibration.head.reference.", "Head reference", "", true, Tab::Processing},
     {"calibration.", "Calibration", "", true, Tab::Processing},
     {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
     {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras. "
@@ -1978,7 +1979,7 @@ class App {
     }
     if (starts("calibration.display.")) return true;
     if (starts("calibration.")) {
-      // A calibration plugin in use declares it (gaze.eye_model's are calibration.eye.*).
+      // A calibration plugin in use declares it (gaze.eye_model's are calibration.gaze.eye_model.*).
       for (const auto& r : calibration_config()) {
         const oi::Json* e = r.is_string() ? catalog_entry(r.get<std::string>()) : nullptr;
         if (!e || !e->contains("settings")) continue;
@@ -2040,13 +2041,9 @@ class App {
               if (st.is_string() && st.get<std::string>() == slot) plugin = slot;
             }
           }
-        } else if (prefix.rfind("analysis.", 0) == 0) {
-          const std::string key = prefix.substr(9, prefix.size() - 10);
-          const auto analysis = client_->query("analysis.list");
-          for (const auto& a : analysis->at("available")) {
-            const std::string name = a.value("name", "");
-            if (name.rfind(key + ".", 0) == 0) plugin = name;
-          }
+        } else if (prefix.rfind("analysis.", 0) == 0 || prefix.rfind("calibration.", 0) == 0) {
+          // Named after the plugin: analysis.saccades.velocity., calibration.gaze.eye_model.
+          plugin = prefix.substr(prefix.find('.') + 1, prefix.size() - prefix.find('.') - 2);
         } else if (prefix.rfind("source.", 0) == 0 && prefix.size() > 7) {
           plugin = "source." + prefix.substr(7, prefix.size() - 8);
         }
@@ -2316,8 +2313,8 @@ class App {
           ImGui::TextColored(col::vec(col::kWarn), "Some targets are off the screen: they reach ±%.0f° × ±%.0f°, the screen shows ±%.1f° × ±%.1f°.",
                              reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
           // A grid's size is its amplitude setting: offer to fit it.
-          const char* amplitude = pname == "gaze.poly"                            ? "calibration.gaze.amplitude"
-                                  : pname == "gaze.eye_model" && pid == "grid" ? "calibration.eye.amplitude"
+          const char* amplitude = pname == "gaze.poly"                            ? "calibration.gaze.poly.amplitude"
+                                  : pname == "gaze.eye_model" && pid == "grid" ? "calibration.gaze.eye_model.amplitude"
                                                                                   : nullptr;
           if (amplitude) {
             const double fit = std::floor(std::min(scr.half_h_deg, scr.half_v_deg) * 0.95);

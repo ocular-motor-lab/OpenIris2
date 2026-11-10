@@ -87,8 +87,8 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   Tracker t;
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.poly"})}});
   // Short phases, so the test is quick: the synthetic subject gets to a target in 0.15 s.
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.settle"}, {"value", 0.3}});
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.collect"}, {"value", 0.25}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.poly.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.poly.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
 
@@ -227,8 +227,8 @@ TEST_CASE("gaze from a fixed gain: one look at the center, then degrees") {
   Tracker t;
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.gain"})}});
   // Synthetic eyes: 150 px per radian near the center.
-  t.commands().invoke("settings.set", {{"path", "calibration.gain.horizontal"}, {"value", 150.0 * 3.14159265358979323846 / 180.0}});
-  t.commands().invoke("settings.set", {{"path", "calibration.gain.vertical"}, {"value", 150.0 * 3.14159265358979323846 / 180.0}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.gain.horizontal"}, {"value", 150.0 * 3.14159265358979323846 / 180.0}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.gain.vertical"}, {"value", 150.0 * 3.14159265358979323846 / 180.0}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   t.commands().invoke("calibration.start", {{"plugin", "gaze.gain"}, {"procedure", "center"}});

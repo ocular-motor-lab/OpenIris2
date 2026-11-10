@@ -15,7 +15,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"calibration", {"gaze.eye_model"}},
           // Synthetic eyes turn the pupil 150 px per unit sine: a typical eye (10.4 mm) at this pixel size.
           {"settings",
-           {{"source.synthetic.frame_rate", 1000.0}, {"source.synthetic.noise", 2.0}, {"calibration.eye.mm_per_px", 0.0693}}},
+           {{"source.synthetic.frame_rate", 1000.0}, {"source.synthetic.noise", 2.0}, {"calibration.gaze.eye_model.mm_per_px", 0.0693}}},
       },
       {
           {"openiris2_profile", 1},
@@ -26,7 +26,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"calibration", {"gaze.eye_model"}},
           {"settings",
            {{"source.synthetic.frame_rate", 250.0}, {"source.synthetic.noise", 8.0}, {"source.synthetic.motion", 2.0},
-            {"calibration.eye.mm_per_px", 0.0693}}},
+            {"calibration.gaze.eye_model.mm_per_px", 0.0693}}},
       },
       {
           {"openiris2_profile", 1},
