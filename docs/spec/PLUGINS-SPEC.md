@@ -1145,7 +1145,7 @@ in training. So a learned stage reproduces its authors' preprocessing **in their
 rounding than the x86 OpenCV SaccadeJS trained with (up to tens of gray levels apart after CLAHE),
 so `eyes.saccadejs` writes the x86 arithmetic out (ported from SaccadeJS's `crop.ts`), and the
 sources convert color to gray in OpenCV's x86 BT.601 arithmetic on every platform. Tests check it
-byte for byte against the authors' reference images (`tests/data/saccadejs`). The face mesh that
+byte for byte against the authors' reference images (`plugins/saccadejs/tests/data`). The face mesh that
 finds the eyes is a port too; the crop it gives can differ slightly from SaccadeJS's in a browser,
 which only a comparison on the same video can measure.
 

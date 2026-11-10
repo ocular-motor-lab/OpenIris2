@@ -1,6 +1,6 @@
 # SaccadeJS eye network
 
-Webcam gaze in the `eyes.saccadejs` stage (`src/core/src/stages_saccadejs.cpp`) uses the eye network
+Webcam gaze in the `eyes.saccadejs` stage (the [saccadejs plugin](../../plugins/saccadejs/README.md)) uses the eye network
 of [SaccadeJS](https://saccade.jspsych.org) by Josh de Leeuw and contributors, licensed under the MIT
 License (copy in `LICENSE-MIT.txt`). It runs with ONNX Runtime (it needs an operation OpenCV's DNN
 module doesn't have). The file is unchanged: its SHA-256 identifies it, and recordings name it.
@@ -26,3 +26,11 @@ and mean nothing:
 
 From SaccadeJS's `packages/core/src/crop.ts`. Its published version: the [model
 page](https://saccade.jspsych.org/models/).
+
+## Where OpenIris 2 looks for it
+
+In the `saccadejs` folder of the first models folder that has it, through the one lookup every
+plugin uses ([PLUGINS-SPEC 17.6](../../docs/spec/PLUGINS-SPEC.md#176-models-next-to-the-program-or-the-plugin)):
+`$OPENIRIS_MODELS`, the copy installed with the program, `models` next to each plugins folder,
+`./models`, then this folder of the source tree. The stage's setting `model_file` names another
+file instead.

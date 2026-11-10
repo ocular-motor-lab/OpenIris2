@@ -112,7 +112,7 @@ of releases ([5.1](#51-version-numbers)).
 Milestone 1 deliberately proves the architecture before any SDK gets in the way. Synthetic eyes and videos
 are enough to build and test everything except camera drivers.
 
-**Implemented ahead of schedule** (on the `v1-core` branch): from milestone 2, the remote API (JSON-RPC,
+**Implemented ahead of schedule** (on `main`): from milestone 2, the remote API (JSON-RPC,
 UDP push, shared memory), the OpenIris text protocol, Python, MATLAB and C clients, the LSL bridge,
 webcams with face tracking (MediaPipe's face, face mesh and iris networks through OpenCV's DNN
 module, as a frame-set stage: face, eyes, irises, eyelids, head pose; [PLUGINS-SPEC 4](PLUGINS-SPEC.md#4-views-and-scopes))

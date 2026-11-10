@@ -1,0 +1,54 @@
+# Plugins
+
+Everything OpenIris 2 can do beyond its core is a plugin: one folder here each, with its code, its
+tests and a README. Each is built as a module (`openiris-<name>.dylib`, `.dll` or `.so`, in
+`build/bin/plugins`) that every OpenIris 2 program loads when it starts, so the core stays small and
+a missing dependency (a camera's SDK, ONNX Runtime) leaves out only the plugin that needs it. The
+design is in [PLUGINS-SPEC 17](../docs/spec/PLUGINS-SPEC.md#17-loading-plugins); what each plugin
+reads, produces and lets you set is in [docs/plugins.md](../docs/plugins.md), or from the program
+itself: `openiris2 --describe`.
+
+| Plugin | Gives | Needs |
+|---|---|---|
+| [`mediapipe`](mediapipe/README.md) | `face.mediapipe` (frame-set stage), `iris.mediapipe` (iris slot): webcams | OpenCV's `dnn` and `calib3d` modules |
+| [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage), `gaze.ridge` (calibration): webcam gaze on the screen | ONNX Runtime |
+| [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (FLIR / Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
+
+The core keeps the engine, the basic sources (synthetic eyes, video files, webcams, recordings),
+the infrared pupil and glint stages, the basic calibrations and the saccade and blink detection
+([PLUGINS-SPEC 17.1](../docs/spec/PLUGINS-SPEC.md#171-what-stays-in-the-core)).
+
+## Writing a plugin
+
+A folder with a `CMakeLists.txt`, added to the list in [CMakeLists.txt](CMakeLists.txt):
+
+```cmake
+oi_add_plugin(myplugin
+  ENTRY plugin.cpp                  # the file with OI_PLUGIN
+  SOURCES my_stage.cpp              # its code
+  LIBRARIES some::dependency        # what it links
+  INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}
+  TESTS tests/test_my_stage.cpp)    # compiled into openiris_tests
+```
+
+and one registration, in `plugin.cpp`, which registers its pieces exactly as the core does:
+
+```cpp
+#include "openiris/plugin.hpp"
+#include "openiris/pipeline.hpp"
+
+OI_PLUGIN(myplugin, OI_CORE_VERSION, "What it does, in one line") {
+  oi::StageRegistry::instance().add({"pupil.mine", oi::Slot::Pupil, "My pupil stage.",
+                                     [] { return std::make_unique<MyPupilStage>(); }});
+}
+```
+
+A plugin can register sources (`SourceRegistry`), frame-set and eye stages (`FrameSetStageRegistry`,
+`StageRegistry`), calibrations (`CalibrationRegistry`) and analysis plugins (`AnalysisRegistry`);
+each declares its settings, inputs and outputs in `declare()` ([PLUGINS-SPEC 3.10](../docs/spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)).
+Its outputs must be defined in the core's library (`docs/outputs`) or in its own `outputs` folder,
+which the build compiles into the core. Its models go in `models/<plugin>/`, found with
+`model_folders()`. Its log lines use its stage's or source's ID as their source.
+
+Tests: the plugin's code is linked into `openiris_tests`, so its tests can call its pieces; the
+stages and sources themselves come from the loaded module (`load_plugins()`), as in the programs.

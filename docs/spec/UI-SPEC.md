@@ -1,6 +1,6 @@
 # OpenIris 2: user interface specification
 
-**Status:** decisions from 2026-11-08, implemented on the `v1-core` branch (calibration not yet).
+**Status:** decisions from 2026-11-08, implemented on `main` (calibration not yet).
 Items marked **[open]** still need a decision.
 
 This document details the user interface of OpenIris 2. It extends section
