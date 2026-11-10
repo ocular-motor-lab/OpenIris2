@@ -67,9 +67,11 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 
 }  // namespace
 
-TEST_CASE("dpi on rendered eyes: P1's rough search isn't pulled away by a saturated P4", "[rendered]") {
-  // At full brightness P4 (and P3) saturate as P1 does. The centroid of every bright pixel (Ryan's
-  // rule) then lands between them and the square misses P1; the largest bright region is P1.
+TEST_CASE("dpi on rendered eyes: at full brightness, P1's rough search finds P1", "[rendered]") {
+  // At the renderer's default exposure P1 saturates, and P4 and P3 saturate in their centers: with
+  // P3 away, the largest bright region is still P1. (Ryan's rule, the centroid of every bright
+  // pixel, is pulled toward P4 too, but here not far enough to miss P1; a synthetic test shows the
+  // case where it does.)
   RenderedEyeParams p = dpi_setup();
   for (auto& c : p.cameras) c.roi = Rect{116, 80, 432, 288};
   Rendered r;
@@ -88,9 +90,9 @@ TEST_CASE("dpi on rendered eyes: P1's rough search isn't pulled away by a satura
     const PurkinjeImage& t1 = truth.purkinje[0][0];
     const PurkinjeImage& t3 = truth.purkinje[0][2];
     const PurkinjeImage& t4 = truth.purkinje[0][3];
-    // Frames with P4 saturated inside the search circle and P3 outside it: P3 can be larger than
-    // P1 at this brightness, which no rule based on brightness tells apart (the profile darkens
-    // the image so that only P1 saturates).
+    // Frames with P4 saturated inside the search circle and P3 outside it: P3 is wider than P1, so
+    // at this brightness its saturated center can be larger than P1's, which no rule based on
+    // brightness tells apart (the profile halves the exposure so that only P1 saturates).
     if (!t1.visible || !t4.visible) continue;
     if (std::hypot(t4.x - truth.pupil_x, t4.y - truth.pupil_y) > 100) continue;
     if (t3.visible && std::hypot(t3.x - truth.pupil_x, t3.y - truth.pupil_y) < 115) continue;
@@ -108,7 +110,6 @@ TEST_CASE("dpi on rendered eyes: P1's rough search isn't pulled away by a satura
   }
   INFO(n << " frames: missed with all " << all_missed << ", with largest " << largest_missed);
   REQUIRE(n >= 5);
-  CHECK(all_missed > 0);  // the problem is real
   CHECK(largest_missed == 0);
 }
 

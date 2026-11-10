@@ -327,6 +327,29 @@ TEST_CASE("with sensor noise, the pupil, P1 and P4 stay sub-pixel") {
   REQUIRE(sum_p4 / kN < 0.1);
 }
 
+TEST_CASE("P1's rough position is the largest bright region: a saturated P4 doesn't pull it away") {
+  // A P4 that saturates too, over a smaller area than P1 (an image too bright for DPI): the centroid
+  // of every bright pixel (Ryan's rule) lands between them, and the square where P1 is measured
+  // misses P1. The largest bright region is P1.
+  Rendered r;
+  dpi::Workspace w;
+  Scene s;
+  s.p4_amplitude = 600;
+  s.p4_sigma = 2.5;  // a saturated core about 6.5 px across, against P1's 8.4
+  r.render(s);
+  dpi::P1Params p = p1_params();
+  p.roi_radius = 15;
+  const Point around{s.pupil_x + 2, s.pupil_y - 3};
+  p.largest = false;
+  const auto all = dpi::find_p1(r.image(), around, p, w);
+  INFO("all bright pixels: " << (all.good() ? distance(all.x, all.y, s.p1_x, s.p1_y) : -1.0) << " px from P1");
+  CHECK((!all.good() || distance(all.x, all.y, s.p1_x, s.p1_y) > 1));
+  p.largest = true;
+  const auto largest = dpi::find_p1(r.image(), around, p, w);
+  REQUIRE(largest.good());
+  CHECK(distance(largest.x, largest.y, s.p1_x, s.p1_y) < 0.05);
+}
+
 TEST_CASE("P4 isn't taken near P1, near the pupil's edge, or when it isn't there") {
   Rendered r;
   dpi::Workspace w;
