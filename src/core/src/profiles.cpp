@@ -58,7 +58,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"pipeline",
            {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
             {"extras", "dpi.p4"}}},
-          {"calibration", nlohmann::json::array()},
+          // P4 − P1 to degrees, like the other DPI profiles.
+          {"calibration", {"gaze.dpi"}},
           {"settings",
            {{"source.rendered.setup", "dpi"}, {"source.rendered.lights", "one"}, {"source.rendered.frame_rate", 100.0},
             // The pupil (about 190 px across at 39 px/mm) fits in this region wherever it moves, at ±8° too

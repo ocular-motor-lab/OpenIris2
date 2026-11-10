@@ -167,7 +167,8 @@ is then dark (about 20 gray levels, the pupil about 4; pupil threshold 13). Sear
 just above the largest pupil, keeps the lashes out of the hull. P3 stays as bright as P4 and
 wanders across the pupil with the gaze, closer to P1 than P4 on some frames and farther on others,
 so no P1 exclusion separates them; it's wider than P4 (about 10 px against 5), so P4's maximum
-width (7 px) sets it aside, and the exclusion (20 px) only covers P1 and P2.
+width (7 px) sets it aside, and the exclusion (20 px) only covers P1 and P2. Calibration:
+`gaze.dpi`, as the rig's.
 
 ## 7. Differences from Ryan's plugin
 
@@ -258,11 +259,12 @@ To check on a real rig:
    Not profiled yet.
 4. **Failure cases:** P4 near the pupil edge, P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
-5. **Calibration:** "DPI rig" and "Synthetic eyes, DPI" use `gaze.dpi`, this plugin's calibration
+5. **Calibration:** the three DPI profiles use `gaze.dpi`, this plugin's calibration
    ([PLUGINS-SPEC 8.6](PLUGINS-SPEC.md#86-one-regression-for-gaze)): P4 − P1 to degrees, linear
    (gain, offset, rotation) or second order, whichever predicts left-out targets better; 9 targets
-   at ±8°. On the synthetic eyes, 0.08–0.12° on left-out targets. Real data will tell which order
-   wins and how far P4 stays visible. Ryan's calibrates outside the tracker.
+   at ±8°. On left-out targets: 0.08–0.12° on the synthetic eyes, 0.10–0.13° on the rendered eyes.
+   Real data will tell which order wins and how far P4 stays visible. Ryan's calibrates outside
+   the tracker.
 6. **P4's maximum width** on real images, where P3 is large and dim; and whether a rig needs it.
 
 ## 9. Open questions

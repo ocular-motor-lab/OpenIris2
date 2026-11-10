@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <string>
 #include <vector>
 
-
 #include "dpi.hpp"
+#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/source.hpp"
@@ -49,6 +51,19 @@ struct Rendered {
     render_rendered_eye(f, p, camera, s, roi, seed);
   }
 };
+
+bool wait_for(const std::function<bool()>& done, double seconds) {
+  const double end = now() + seconds;
+  while (now() < end) {
+    if (done()) return true;
+    sleep_until(now() + 0.01);
+  }
+  return done();
+}
+
+void set(Tracker& t, const std::string& path, const Json& value) {
+  t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
+}
 
 }  // namespace
 
@@ -147,4 +162,42 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   REQUIRE(compared >= 12);
   WARN("rendered DPI eyes, tracked with their profile: pupil within " << worst_pupil << " px, P1 within " << worst1
                                                                        << " px, P4 within " << worst4 << " px of the truth");
+}
+
+TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates P4 - P1 with the profile", "[rendered]") {
+  // The rendered eyes look at each target (0.15 s after it appears) and hold still on it, so the
+  // fit's error on left-out targets and the gaze on a new target say how well P4 - P1 follows the
+  // eye's rotation through the profile's stages.
+  Tracker t;
+  REQUIRE(t.load_profile("Rendered eyes, DPI").empty());  // calibrated by gaze.dpi
+  REQUIRE(t.plugin_problems().empty());
+  set(t, "calibration.gaze.dpi.settle", 0.3);
+  set(t, "calibration.gaze.dpi.collect", 0.3);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "grid"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+  const Json result = t.calibration_status()["result"];
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+  WARN("gaze.dpi on rendered eyes: " << result["message"].get<std::string>());
+  const auto model = t.models().get("oi/model/gaze_dpi");
+  REQUIRE(model);
+  for (const char* eye : {"left", "right"}) {
+    INFO(eye << " eye: " << model->quality.dump());
+    CHECK(model->quality[std::string(eye) + "_left_out_deg"].get<double>() < 0.3);
+  }
+  t.source()->show_target(true, 4.0, -3.0);
+  sleep_until(now() + 0.5);
+  const auto s = t.latest_sample();
+  REQUIRE(s);
+  for (const Eye eye : kEyes) {
+    INFO(to_string(eye) << " eye");
+    const auto gaze = s->read<out::GazeAngles>(eye);
+    REQUIRE(gaze.good());
+    INFO("gaze " << gaze->h << ", " << gaze->v << " deg");
+    CHECK(std::abs(gaze->h - 4.0) < 0.5);
+    CHECK(std::abs(gaze->v + 3.0) < 0.5);
+  }
+  t.commands().invoke("tracking.stop");
 }
