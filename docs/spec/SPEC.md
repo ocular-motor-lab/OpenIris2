@@ -858,7 +858,9 @@ afterwards.
 ## 20. Testing
 
 - **Synthetic eyes** with known ground truth (pupil shape, glints, torsion), for the accuracy of each
-  slot.
+  slot. Two kinds: flat drawings, fast enough for the headline rates (`source.synthetic`), and
+  **rendered eyes**, a physical eye model ray traced with refraction, P1 to P4, a textured iris,
+  lids and lashes ([RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md), `source.rendered`).
 - **Regression tests** on sample videos: results must not change unexpectedly.
 - **Every built-in profile** runs in CI on synthetic eyes and sample videos.
 - **Timing tests:** latency and drop counters under load, at the target rates.

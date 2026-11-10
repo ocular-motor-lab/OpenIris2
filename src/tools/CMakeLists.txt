@@ -27,3 +27,6 @@ target_link_libraries(openiris2-webcam PRIVATE openiris::core openiris_warnings)
 
 add_executable(openiris2-spinnaker spinnaker.cpp)
 target_link_libraries(openiris2-spinnaker PRIVATE openiris::core openiris_warnings)
+
+add_executable(openiris2-render render.cpp)
+target_link_libraries(openiris2-render PRIVATE openiris::core openiris_warnings)

@@ -20,6 +20,7 @@
 #include <sstream>
 
 #include "openiris/clock.hpp"
+#include "openiris/rendered_eye.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/video_source.hpp"
@@ -1974,6 +1975,7 @@ Json Tracker::stats_json() const {
 FrameSourcePtr Tracker::make_source(const Json& spec) const {
   const std::string type = spec.value("type", "synthetic");
   if (type == "synthetic") return std::make_unique<SyntheticEyeSource>();
+  if (type == "rendered") return std::make_unique<RenderedEyeSource>();
   if (type == "video") return make_video_source(spec.at("files").get<std::vector<std::string>>(), spec.value("loop", true));
   if (type == "samples") {
     // Without files: the sample videos, wherever they are.
@@ -2429,6 +2431,14 @@ void Tracker::register_commands() {
                    use_source(make_source(spec));
                    set_source_spec(spec);
                    return Json{{"source", "synthetic"}};
+                 }});
+  commands_.add({"source.rendered",
+                 "Use rendered eyes: a physical eye model, ray traced, with exact ground truth (RENDERED-EYE-SPEC).",
+                 idle, [this](const Json&) {
+                   const Json spec = {{"type", "rendered"}};
+                   use_source(make_source(spec));
+                   set_source_spec(spec);
+                   return Json{{"source", "rendered"}};
                  }});
   commands_.add({"source.video", "Use video files: {\"files\": [left, right]}.", idle, [this](const Json& p) {
                    const Json spec = {{"type", "video"}, {"files", p.at("files")}, {"loop", p.value("loop", true)}};

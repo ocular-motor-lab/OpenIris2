@@ -42,6 +42,7 @@ add_library(openiris_core STATIC
   src/plugin_catalog.cpp
   src/profiles.cpp
   src/recording.cpp
+  src/rendered_eye.cpp
   src/settings.cpp
   src/spinnaker_source.cpp
   src/stages_face.cpp

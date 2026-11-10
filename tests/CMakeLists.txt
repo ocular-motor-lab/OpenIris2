@@ -19,6 +19,7 @@ add_executable(openiris_tests
   test_pupil.cpp
   test_profiles.cpp
   test_recording.cpp
+  test_rendered_eye.cpp
   test_remote.cpp
   test_remote_client.cpp
   test_saccadejs.cpp

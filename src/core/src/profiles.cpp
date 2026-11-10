@@ -30,6 +30,25 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
+          {"name", "Rendered eyes, ray traced"},
+          {"description",
+           "A physical eye model (Le Grand's eye, iris, lids, lashes) seen through goggles under an infrared LED, "
+           "ray traced, with exact ground truth: the pupil through the cornea, P1 to P4, torsion. 60 Hz."},
+          {"source", {{"type", "rendered"}}},
+          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"calibration", {"gaze.eye_model"}},
+          // A 320 x 240 region on each eye (4 times faster to render), below the upper lashes, which
+          // are as dark as the pupil. The calibration starts from the goggles' geometry.
+          {"settings",
+           {{"source.rendered.frame_rate", 60.0},
+            {"source.rendered.camera0.roi.x", 140}, {"source.rendered.camera0.roi.y", 150},
+            {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
+            {"source.rendered.camera1.roi.x", 180}, {"source.rendered.camera1.roi.y", 150},
+            {"source.rendered.camera1.roi.width", 320}, {"source.rendered.camera1.roi.height", 240},
+            {"calibration.eye.mm_per_px", 0.045}, {"calibration.eye.camera_elevation", -10.0}}},
+      },
+      {
+          {"openiris2_profile", 1},
           {"name", "Sample eye videos"},
           {"description",
            "Real eyes: the sample videos from the OpenIris repository, looping like live cameras (100 Hz)."},
@@ -108,7 +127,7 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
       if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) problems.emplace_back("video source needs \"files\"");
     } else if (type == "recording") {
       if (!s.contains("folder") || !s["folder"].is_string()) problems.emplace_back("recording source needs \"folder\"");
-    } else if (type != "synthetic" && type != "webcam" && type != "samples" && type != "spinnaker") {
+    } else if (type != "synthetic" && type != "rendered" && type != "webcam" && type != "samples" && type != "spinnaker") {
       problems.push_back("unknown source type \"" + type + "\"");
     }
   }
