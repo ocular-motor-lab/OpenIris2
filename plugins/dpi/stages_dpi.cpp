@@ -25,6 +25,8 @@ constexpr int kMinDarkPixels = 10;
 /// pupil (a reflection on its border, an eyelash): the pupil's own edge is unseen there. Points on
 /// a seen edge are within a fraction of a pixel of the hull.
 constexpr double kNotch = 1.0;
+/// How many spots P4's search sets aside as too wide before giving up.
+constexpr int kMaxP4Tries = 4;
 
 Rect clip(const Rect& r, const Rect& bounds) {
   const int x0 = std::max(r.x, bounds.x);
@@ -458,6 +460,9 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
 
   const bool has_p1 = finite(p1);
   const double exclusion2 = p.p1_exclusion * p.p1_exclusion;
+  // Spots set aside as too wide (P3): discs that are left out like P1's.
+  std::array<std::array<double, 3>, kMaxP4Tries> rejected{};
+  int n_rejected = 0;
   auto in_mask = [&](int x, int y) {
     const double dx = x - pupil.center.x;
     const double dy = y - pupil.center.y;
@@ -469,25 +474,35 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
       const double py = y - p1.y;
       if (px * px + py * py <= exclusion2) return false;
     }
+    for (int k = 0; k < n_rejected; ++k) {
+      const auto& d = rejected[static_cast<std::size_t>(k)];
+      if ((x - d[0]) * (x - d[0]) + (y - d[1]) * (y - d[1]) <= d[2] * d[2]) return false;
+    }
     return true;
   };
 
-  // Rough position: the brightest pixel left.
-  float best = -1;
-  int bx = 0, by = 0;
-  for (int y = box.y; y < box.y + box.height; ++y) {
-    for (int x = box.x; x < box.x + box.width; ++x) {
-      const float v = sm.at(x, y);
-      if (v > best && in_mask(x, y)) {
-        best = v;
-        bx = x;
-        by = y;
+  const int r = std::max(1, static_cast<int>(std::lround(p.roi_radius)));
+  for (int attempt = 0; attempt < kMaxP4Tries; ++attempt) {
+    // Rough position: the brightest pixel left.
+    float best = -1;
+    int bx = 0, by = 0;
+    for (int y = box.y; y < box.y + box.height; ++y) {
+      for (int x = box.x; x < box.x + box.width; ++x) {
+        const float v = sm.at(x, y);
+        if (v > best && in_mask(x, y)) {
+          best = v;
+          bx = x;
+          by = y;
+        }
       }
     }
+    if (best < 0) return failed;
+    Spot spot = measure_spot(sm, square(bx, by, r, box), p.background, p.min_diameter, in_mask);
+    if (!spot.good() || p.max_diameter <= 0 || spot.major <= p.max_diameter) return spot;
+    // Too wide for P4: leave it out, with a margin, and look again.
+    rejected[static_cast<std::size_t>(n_rejected++)] = {spot.x, spot.y, 0.5 * spot.major + 2.0};
   }
-  if (best < 0) return failed;
-  const int r = std::max(1, static_cast<int>(std::lround(p.roi_radius)));
-  return measure_spot(sm, square(bx, by, r, box), p.background, p.min_diameter, in_mask);
+  return failed;
 }
 
 }  // namespace dpi
@@ -708,7 +723,8 @@ class DpiP4Stage : public Stage {
                            "out p1_exclusion around P1: the brightest smoothed pixel, then the centroid and second "
                            "moments of the brightness above the pupil threshold in a square of half-width roi_radius "
                            "around it. Failed when the spot's narrowest width is below min_diameter, or without P1 "
-                           "(P1 could be taken for P4). ") +
+                           "(P1 could be taken for P4). With max_diameter, a wider spot (P3) is set aside and the "
+                           "next brightest tried. ") +
                    kCredit);
     Settings& s = d.settings();
     background_ = declare_pupil_threshold(s);
@@ -719,6 +735,10 @@ class DpiP4Stage : public Stage {
                               "dpi/p4");
     min_diameter_ = Param<double>{s.declare_double("pipeline.extras.dpi.p4.min_diameter", 0.5, 0, 50, "px",
                                                    "A spot narrower than this isn't P4 (0: any).")};
+    max_diameter_ = Param<double>{s.declare_double(
+        "pipeline.extras.dpi.p4.max_diameter", 0, 0, 100, "px",
+        "A brighter spot wider than this isn't P4 (P3, the reflection from the front of the lens, is larger): it's "
+        "set aside and the next brightest tried. 0: no limit, the brightest is P4 (Ryan's rule).")};
     edge_margin_ = Param<double>{
         s.declare_double("pipeline.extras.dpi.p4.edge_margin", 3, 0, 50, "px",
                          "P4 is searched this far inside the pupil's edge, so bright iris pixels there don't count.")};
@@ -740,6 +760,7 @@ class DpiP4Stage : public Stage {
     p.background = v.settings.get(background_[e]);
     p.roi_radius = v.settings.get(roi_[e]);
     p.min_diameter = v.settings.get(min_diameter_);
+    p.max_diameter = v.settings.get(max_diameter_);
     p.edge_margin = v.settings.get(edge_margin_);
     p.p1_exclusion = v.settings.get(p1_exclusion_);
     p.blur = v.settings.get(blur_);
@@ -777,6 +798,7 @@ class DpiP4Stage : public Stage {
   Param<int> blur_;
   EyeParam<double> roi_;
   Param<double> min_diameter_;
+  Param<double> max_diameter_;
   Param<double> edge_margin_;
   Param<double> p1_exclusion_;
   In<out::dpi::P1> p1_;

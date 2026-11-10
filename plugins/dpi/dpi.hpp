@@ -90,6 +90,9 @@ struct P4Params {
   double background = 30;    ///< Brightness above this counts (the pupil threshold).
   double roi_radius = 15;    ///< Half-width of the square where P4 is measured, px.
   double min_diameter = 0.5; ///< Narrowest width of a real P4, px.
+  /// Widest P4, px (0: no limit, Ryan's rule). A brighter spot that's wider (P3, the reflection
+  /// from the front of the lens, is larger than P4) is set aside and the next brightest tried.
+  double max_diameter = 0;
   double edge_margin = 3;    ///< The pupil is shrunk by this much, px.
   double p1_exclusion = 40;  ///< Pixels this close to P1 are ignored, px.
   int blur = 2;
@@ -119,7 +122,8 @@ Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& 
 
 /// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin
 /// and away from `p1` (ignored when NaN), then measured in a square around it on the pixels of
-/// that same mask. Failed when the mask is empty, nothing is brighter than the background, or its
+/// that same mask. With a maximum diameter, a spot wider than it is set aside and the next brightest
+/// tried (a few times). Failed when the mask is empty, nothing is brighter than the background, or its
 /// narrowest width is below min_diameter.
 Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, Workspace& w);
 

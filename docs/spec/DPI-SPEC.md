@@ -127,6 +127,7 @@ every view's scale). **Subject** settings are per eye and shown in Adjust; the r
 | `pipeline.glints.p1.rough` | (new) | largest | advanced | `glints.p1`: where P1's rough position is (7) |
 | `pipeline.extras.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4` |
 | `pipeline.extras.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
+| `pipeline.extras.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
 | `pipeline.extras.dpi.p4.edge_margin` | PupilMaskErodeRadius | 3 px | advanced | `dpi.p4` |
 | `pipeline.extras.dpi.p4.p1_exclusion` | (P1RoiRadius) | 40 px | advanced | `dpi.p4` |
 
@@ -143,7 +144,8 @@ quick settings.
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
 - **Pipeline:** `pupil.centroid.approx` → `glints.p1` → `pupil.hull` → `dpi.p4`.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
-- **Calibration:** none yet (see 8).
+- **Calibration:** none yet. A general calibration (N signals, one regression) is being designed;
+  DPI's will be one of its presets (8).
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
 - **Adjust** hides the pupil stage's softness and maximum radius, which no DPI stage uses.
 
@@ -158,13 +160,15 @@ profiles (ordinary infrared trackers rarely see it), so their results don't chan
 
 **"Rendered eyes, DPI"**, with exact ground truth: the rendered-eye plugin's DPI setup (ray-traced
 eyes, a camera straight ahead at about 39 px/mm, one LED), so P1 to P4 come from the cornea and the
-lens as in a real eye. 100 Hz on a 432 × 288 region per eye, which holds the pupil (about 190 px
-across) wherever it moves. With the renderer's default brightness P3 and P4 saturate like P1, which
-Ryan's method doesn't expect, so the profile shortens the cameras' exposure (0.16 ms) until only P1
-saturates: the iris is then dark (about 20 gray levels, the pupil about 4; pupil threshold 13).
-Search radius 110 px, just above the largest pupil, keeps the lashes out of the hull; a P1
-exclusion of 55 px leaves out P2 and P3 (within 55 px of P1 in this setup) but not P4 (more than
-62 px away).
+lens as in a real eye, and the eyes look at calibration targets. 100 Hz on a 432 × 336 region
+per eye, which holds the pupil (about 190 px across) wherever it moves, at ±8° too.
+With the renderer's default brightness P3 and P4 saturate like P1, which Ryan's method doesn't
+expect, so the profile shortens the cameras' exposure (0.16 ms) until only P1 saturates: the iris
+is then dark (about 20 gray levels, the pupil about 4; pupil threshold 13). Search radius 110 px,
+just above the largest pupil, keeps the lashes out of the hull. P3 stays as bright as P4 and
+wanders across the pupil with the gaze, closer to P1 than P4 on some frames and farther on others,
+so no P1 exclusion separates them; it's wider than P4 (about 10 px against 5), so P4's maximum
+width (7 px) sets it aside, and the exclusion (20 px) only covers P1 and P2.
 
 ## 7. Differences from Ryan's plugin
 
@@ -197,6 +201,11 @@ Changed, on purpose:
 - **No pupil, no P4:** with no pupil found, P4 takes the pupil's status (`no_pupil`…). Ryan's
   searched the whole circle instead.
 - **No pupil, P1 anyway:** without a rough pupil center, P1 is searched in the whole eye region.
+- **P4 can have a maximum width** (`pipeline.extras.dpi.p4.max_diameter`, 0 by default: none, as
+  Ryan's). Ryan's P4 is the brightest pixel in the pupil, and his wiki warns that anything brighter
+  is taken for P4. P3, the reflection from the front of the lens, is larger than P4: with a maximum
+  width, a brightest spot wider than it is set aside and the next brightest tried (up to four
+  times). On the rendered eyes, where P3 is as bright as P4, this is what makes P4 reliable.
 - **Smoothing:** a binomial kernel of the same width (radius 2: [1 4 6 4 1]/16, σ = 1 px against
   OpenCV's 1.1 px), with no OpenCV needed. P1's rough search uses block averages of the smoothed
   image, as his downsampling does: without the smoothing, one noisy pixel at the threshold pulled the
@@ -230,11 +239,12 @@ small eyes (a P1 under 3 px across, smoothed below a 245 threshold); they assume
 5 px across.
 
 On the rendered eyes (profile "Rendered eyes, DPI", `plugins/dpi/tests/test_dpi_rendered.cpp`),
-the stages alone on 240 images (1.2 s of movements, both eyes): pupil within 0.41 px of the true
-centroid seen through the cornea, P1 within 0.16 px (mean 0.08), P4 within 0.065 px (mean 0.02),
-none missed; through the tracker with the profile, the same within 0.35, 0.15 and 0.05 px. In
-these images P3 is as sharp as P1 and P4 (the renderer's camera is a pinhole); a real
-high-magnification camera focused on the pupil would blur it.
+the stages alone on 240 images (1.2 s of movements, both eyes): pupil within 0.45 px of the true
+centroid seen through the cornea, P1 within 0.16 px, P4 within 0.06 px, none missed; at the 18
+target positions of a ±8° and a ±5° grid, P4 within 0.05 px. Through the tracker with the profile,
+the same within 0.35, 0.15 and 0.05 px. In these images P3
+is as sharp as P1 and P4 (the renderer's camera is a pinhole); a real high-magnification camera
+focused on the pupil would blur it.
 
 To check on a real rig:
 
@@ -249,8 +259,10 @@ To check on a real rig:
    Not profiled yet.
 4. **Failure cases:** P4 near the pupil edge, P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
-5. **Calibration:** a DPI calibration (P4 − P1 to degrees: gain, offset, rotation, maybe a
-   polynomial) as a calibration plugin requiring `dpi/p4_p1`. Ryan's does this outside the tracker.
+5. **Calibration:** P4 − P1 to degrees (gain, offset, rotation, maybe a polynomial), from the
+   general calibration being designed (one regression of N signals); Ryan's does this outside the
+   tracker.
+6. **P4's maximum width** on real images, where P3 is large and dim; and whether a rig needs it.
 
 ## 9. Open questions
 

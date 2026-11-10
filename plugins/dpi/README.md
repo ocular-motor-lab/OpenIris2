@@ -12,7 +12,8 @@ code copied:
 | `dpi.p4` | extras | P4, the reflection from the back of the lens (`dpi/p4`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
 
 It needs nothing beyond the core. The built-in profiles "DPI rig" (Teledyne cameras, through the
-[spinnaker](../spinnaker/README.md) plugin) and "Synthetic eyes, DPI" (no camera needed) use it.
+[spinnaker](../spinnaker/README.md) plugin), "Synthetic eyes, DPI" and "Rendered eyes, DPI" (no camera
+needed; the last with the [rendered](../rendered/README.md) plugin's ray-traced eyes) use it.
 The method, its settings and what differs from Ryan's plugin are in
 [DPI-SPEC](../../docs/spec/DPI-SPEC.md). Not yet checked on real DPI images.
 
@@ -25,3 +26,4 @@ him, should be confirmed before OpenIris 2 is published.
 | `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the three stages |
 | `outputs/dpi/` | the definitions of `dpi/p1`, `dpi/p4`, `dpi/p4_p1` (compiled into the core) |
 | `tests/test_dpi.cpp` | tests on synthetic DPI images with known positions |
+| `tests/test_dpi_rendered.cpp` | tests on the rendered eyes' DPI setup, against their exact truth (built with the rendered plugin) |

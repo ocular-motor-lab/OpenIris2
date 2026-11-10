@@ -300,6 +300,7 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 | `pipeline.glints.p1.rough` | largest | largest, all | Where P1's rough position is: in the largest bright region, or the centroid of all of them (Ryan's rule; another bright reflection pulls it away). |
 | `pipeline.extras.dpi.p4.roi_radius` (**per eye**) | 15 px | 1–200 | Half-width of the square where P4 is measured. |
 | `pipeline.extras.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
+| `pipeline.extras.dpi.p4.max_diameter` | 0 px (none) | 0–100 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
 | `pipeline.extras.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. |
 | `pipeline.extras.dpi.p4.p1_exclusion` | 40 px | 0–200 | Pixels this close to P1 are left out of P4's search. |
 
