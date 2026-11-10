@@ -1138,6 +1138,21 @@ class App {
     ImGui::EndPopup();
   }
 
+  /// `text` shortened at its end with "…" to fit `width` (whole UTF-8 characters).
+  static std::string fit_text(const std::string& text, float width) {
+    if (ImGui::CalcTextSize(text.c_str()).x <= width) return text;
+    std::string t = text;
+    while (!t.empty()) {
+      // One whole character off the end: its continuation bytes, then its first byte.
+      while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) t.pop_back();
+      if (!t.empty()) t.pop_back();
+      while (!t.empty() && t.back() == ' ') t.pop_back();
+      const std::string candidate = t + "…";
+      if (ImGui::CalcTextSize(candidate.c_str()).x <= width) return candidate;
+    }
+    return "…";
+  }
+
   void draw_top_bar(float h) {
     const float fh = ImGui::GetFrameHeight();
     const float big = 36.0f;
@@ -1169,17 +1184,24 @@ class App {
       case oi::State::Error: dot = col::kBad; label = "Error"; break;
     }
     ui::pill(label, dot, pulsing);
-    // While tracking, the profile and source are shown as plain text, not controls (UI-SPEC 3).
+    const float actions_w = 130 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
+    const float centered_x = (ImGui::GetWindowWidth() - actions_w) * 0.5f;
+    // While tracking, the profile and source are shown as plain text, not controls (UI-SPEC 3),
+    // shortened with "…" to the room left of the buttons (all of it when hovered).
+    float text_end = 0;
     if (!idle()) {
       ImGui::SameLine(0, 14);
       ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
       const std::string profile = current_profile();
       const std::string what = (profile.empty() ? std::string() : profile + "  ·  ") + source_line();
-      ImGui::TextColored(col::vec(col::kTextDim), "%s", what.c_str());
+      const float text_x = ImGui::GetCursorPosX();
+      const float room = std::max(40.0f, centered_x - 24 - text_x);
+      const std::string shown = fit_text(what, room);
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", shown.c_str());
+      if (shown != what && ImGui::IsItemHovered()) ui::tooltip("%s", what.c_str());
+      text_end = text_x + ImGui::CalcTextSize(shown.c_str()).x;
     }
-
-    const float actions_w = 130 + 10 + 150 + 10 + 120 + 6 + 140 + 90;
-    const float center_x = std::max(ImGui::GetCursorPosX() + 24, (ImGui::GetWindowWidth() - actions_w) * 0.5f);
+    const float center_x = std::max(text_end + 24, centered_x);
     ImGui::SameLine(center_x);
     ImGui::SetCursorPosY((h - big) * 0.5f);
     if (running() || state == oi::State::Stopping) {
