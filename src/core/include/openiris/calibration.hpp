@@ -135,6 +135,13 @@ class CalibrationRegistry {
 void register_builtin_calibrations();
 /// "gaze.eye_model": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
 void register_eye_model_calibration();
+/// "gaze.ridge": gaze on the screen from a feature vector (SaccadeJS), in calibration_ridge.cpp.
+void register_ridge_calibration();
+/// gaze.ridge's solver, for tests: weighted ridge without intercept, (Xᵀ W X + λ I) k = Xᵀ W t, one
+/// row per embedding, weights used as sqrt(w + 1e-7) as SaccadeJS does. False if it can't solve.
+bool ridge_kernels(const std::vector<std::vector<float>>& embeddings, const std::vector<double>& weights,
+                   const std::vector<double>& x, const std::vector<double>& y, double lambda, std::vector<double>& kx,
+                   std::vector<double>& ky);
 
 /// The targets of an n × n grid (n odd) spanning ±amplitude degrees, center first.
 std::vector<Target> grid_targets(int n, double amplitude);

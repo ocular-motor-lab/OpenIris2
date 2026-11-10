@@ -7,12 +7,13 @@
 //   <name>_events.tsv      messages, commands, settings edits
 //   <name>_frames.tsv      timing of every recorded frame, per camera
 //   <name>_shapes.bin      geometry (contours, outlines), when enabled
-//   <name>_cam<i>.oivid    raw frames, one file per camera
+//   <name>_cam<i>.oivid    raw frames, one file per camera (or .mkv, .mp4: recording.video_format)
 //
-// Raw video in milestone 1 is an OpenIris frame file (.oivid): each frame compressed on its own with zstd
+// Raw video is by default an OpenIris frame file (.oivid): each frame compressed on its own with zstd
 // (lossless and fast enough to keep up with recording), preceded by a small header with its
-// frame number and timestamps. A crash loses at most the frame being written. Conversion to
-// FFV1/MKV (spec 15.4) comes later.
+// frame number and timestamps. A crash loses at most the frame being written. A recording can
+// also go straight to a standard video (FFV1 .mkv, H.264 .mp4) through ffmpeg, and
+// openiris2-convert converts between them afterwards (camera_video.hpp, spec 15.4).
 #pragma once
 
 #include <atomic>
@@ -27,6 +28,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/camera_video.hpp"
 #include "openiris/frameset.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/queue.hpp"
@@ -53,16 +55,16 @@ struct OividRecord {
   std::uint32_t compressed = 0;  ///< Bytes.
 };
 
-class OividWriter {
+class OividWriter : public FrameWriter {
  public:
   OividWriter(const std::filesystem::path& file, const OividHeader& header, int compression_level = 1);
-  ~OividWriter();
-  void write(const Frame& frame);
-  void close();
+  ~OividWriter() override;
+  void write(const Frame& frame) override;
+  void close() override;
   // Read from other threads (statistics) while the recording thread writes.
-  [[nodiscard]] std::uint64_t frames() const { return frames_.load(std::memory_order_relaxed); }
-  [[nodiscard]] std::uint64_t raw_bytes() const { return raw_bytes_.load(std::memory_order_relaxed); }
-  [[nodiscard]] std::uint64_t stored_bytes() const { return stored_bytes_.load(std::memory_order_relaxed); }
+  [[nodiscard]] std::uint64_t frames() const override { return frames_.load(std::memory_order_relaxed); }
+  [[nodiscard]] std::uint64_t raw_bytes() const override { return raw_bytes_.load(std::memory_order_relaxed); }
+  [[nodiscard]] std::uint64_t stored_bytes() const override { return stored_bytes_.load(std::memory_order_relaxed); }
 
  private:
   std::ofstream out_;
@@ -212,6 +214,9 @@ struct RecorderConfig {
   std::filesystem::path folder;  ///< The session folder (created).
   std::string name;              ///< File name prefix.
   bool raw_video = true;
+  /// The camera videos' format: .oivid, or a standard video written through ffmpeg.
+  VideoFormat video_format = VideoFormat::Oivid;
+  std::filesystem::path ffmpeg;  ///< Empty: find_ffmpeg().
   bool shapes = true;
   /// The outputs recorded (the profile's record list, PLUGINS-SPEC 3.8): only their columns are
   /// written. Timing columns always are.
@@ -254,7 +259,7 @@ class Recorder {
 
   RecorderConfig config_;
   nlohmann::json sidecar_;
-  std::vector<std::unique_ptr<OividWriter>> writers_;
+  std::vector<std::unique_ptr<FrameWriter>> writers_;
   std::optional<SampleTable> table_;  // the samples file's columns and shapes
   BoundedQueue<FrameSet> frames_;
   struct DataItem {

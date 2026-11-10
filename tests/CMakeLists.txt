@@ -1,6 +1,7 @@
 add_executable(openiris_tests
   test_analysis.cpp
   test_calibration.cpp
+  test_camera_video.cpp
   test_client.cpp
   test_engine.cpp
   test_eye_model.cpp
@@ -22,12 +23,16 @@ add_executable(openiris_tests
   test_recording.cpp
   test_remote.cpp
   test_remote_client.cpp
+  test_saccadejs.cpp
   test_tracker.cpp
   test_video.cpp)
 target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris::client openiris_asio openiris_zstd openiris_warnings
   Catch2::Catch2WithMain)
 
 target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+if(OPENIRIS_HAVE_ONNXRUNTIME AND OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
+  target_compile_definitions(openiris_tests PRIVATE OPENIRIS_TEST_HAVE_ONNXRUNTIME)
+endif()
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

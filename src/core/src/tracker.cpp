@@ -122,8 +122,12 @@ Tracker::Tracker() {
   settings_.declare_double("calibration.display.width", 0, 0, 5000, "mm",
                            "The screen's visible width (0: as the screen reports it).");
   settings_.declare_bool("recording.raw_video", true, "Record the raw frames of every camera.");
+  settings_.declare_choice("recording.video_format", "oivid", {"oivid", "mkv", "mp4"},
+                           "The camera videos' format. oivid: lossless and fastest, OpenIris's own. mkv: FFV1, lossless "
+                           "and standard (Python, VLC). mp4: H.264, lossy, opens everywhere (MATLAB, QuickTime). mkv and "
+                           "mp4 need ffmpeg and must keep up with the cameras; openiris2-convert converts afterwards.");
   settings_.declare_bool("recording.shapes", true, "Record the pupil radial shapes.");
-  settings_.declare_int("recording.compression_level", 1, 1, 19, "", "zstd level for raw frames (1 is fastest).");
+  settings_.declare_int("recording.compression_level", 1, 1, 19, "", "zstd level for .oivid raw frames (1 is fastest).");
 
   settings_.set_static_gate([this] {
     const State s = states_.state();
@@ -1563,6 +1567,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   cfg.folder = base;
   for (int n = 2; fs::exists(cfg.folder); ++n) cfg.folder = fs::path(base.string() + "-" + std::to_string(n));
   cfg.raw_video = flag("recording.raw_video");
+  cfg.video_format = parse_video_format(text("recording.video_format")).value_or(VideoFormat::Oivid);
   cfg.shapes = flag("recording.shapes");
   cfg.outputs = record_outputs();
   {

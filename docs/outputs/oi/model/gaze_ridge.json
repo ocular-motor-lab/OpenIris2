@@ -1,0 +1,15 @@
+{
+  "id": "oi/model/gaze_ridge",
+  "name": "Gaze from the eye embedding",
+  "kind": "model",
+  "status": "draft",
+  "user": "What a webcam calibration learned: how the network's numbers for this subject map to where they look on the screen.",
+  "developer": "Ridge regression (PLUGINS-SPEC 16.4) from oi/eyes/embedding to the targets' positions on the screen (mm from its center), no intercept (the screen's center is the zero), every frame one example, weighted by the frame's quality ('model') or not ('uniform'). Values: dim, lambda, weighting, the two kernels (x and y, one coefficient per number), the viewing distance used to place the targets, and the network it was fitted on (name, version, SHA-256): applied only to that network's numbers. Quality: RMS error at the targets, and leave-one-target-out error (each target predicted by a fit without it), mm and deg. As SaccadeJS (de Leeuw et al.) fits it, fit 'frames'. Written by gaze.ridge's grid procedure.",
+  "fields": [
+    {
+      "id": "kernels",
+      "name": "Ridge kernels",
+      "type": "object"
+    }
+  ]
+}

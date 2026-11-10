@@ -1,5 +1,6 @@
 #include "openiris/recording.hpp"
 #include "openiris/version.hpp"
+#include "openiris/model_files.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -26,6 +27,17 @@ namespace fs = std::filesystem;
 // ---------------------------------------------------------------------------------------------
 
 namespace {
+
+// The learned model files in use (PLUGINS-SPEC 16.2): which weights made this data.
+nlohmann::json model_files_json() {
+  nlohmann::json out = nlohmann::json::array();
+  for (const auto& f : model_files()) {
+    out.push_back({{"plugin", f.plugin}, {"name", f.name}, {"version", f.version}, {"sha256", f.sha256},
+                   {"file", f.file}, {"runtime", f.runtime}});
+  }
+  return out;
+}
+
 
 constexpr char kOividMagic[8] = {'O', 'I', 'V', 'I', 'D', '0', '0', '1'};
 constexpr std::uint32_t kOividVersion = 1;
@@ -395,7 +407,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     } else {
       if (!c.field) continue;
       const FieldType t = c.field->type;
-      if (t == FieldType::Radial || t == FieldType::Profile || t == FieldType::Polygon) continue;  // the shapes file
+      if (t == FieldType::Radial || t == FieldType::Profile || t == FieldType::Vector || t == FieldType::Polygon) continue;  // the shapes file
       if (c.list && c.item >= list_size(*c.list, prefix)) continue;
       if (c.length > 1) continue;
       if (c.scalar == ScalarType::Int32 && t == FieldType::List) {
@@ -443,7 +455,10 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
       const int eye = e.def->scope == Scope::View ? index(layout.view_eye(i)) : e.def->scope == Scope::Eye ? i : -1;
       const int rank = e.def->scope == Scope::View ? view_rank(i) : 0;
       for (const FieldDef& f : e.def->fields) {
-        if (f.type != FieldType::Radial && f.type != FieldType::Profile && f.type != FieldType::Polygon) continue;
+        if (f.type != FieldType::Radial && f.type != FieldType::Profile && f.type != FieldType::Vector &&
+            f.type != FieldType::Polygon) {
+          continue;
+        }
         ShapeField sf;
         sf.index = static_cast<int>(shapes_.size());
         sf.name = column_name(*e.def, eye, f.id, rank);
@@ -587,7 +602,7 @@ void SampleTable::write_shapes(const SampleBlock& s, std::ostream& out) const {
         std::memcpy(&r, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof r, sizeof r);
         values.push_back(r);
       }
-    } else if (sf.type == FieldType::Profile) {
+    } else if (sf.type == FieldType::Profile || sf.type == FieldType::Vector) {
       for (int i = 0; i < count; ++i) {
         float h;
         std::memcpy(&h, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof h, sizeof h);
@@ -657,7 +672,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
                         {"width", cams[i].width},
                         {"height", cams[i].height},
                         {"frame_rate", cams[i].frame_rate}});
-    if (config_.raw_video) {
+    if (config_.raw_video && config_.video_format == VideoFormat::Oivid) {
       OividHeader h;
       h.camera = static_cast<int>(i);
       h.max_width = cams[i].width;
@@ -665,6 +680,18 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
       h.role = cams[i].role;
       writers_.push_back(std::make_unique<OividWriter>(path("_cam" + std::to_string(i) + ".oivid"), h,
                                                        config_.compression_level));
+    } else if (config_.raw_video) {
+      FfmpegWriterOptions o;
+      o.format = config_.video_format;
+      o.width = cams[i].width;
+      o.height = cams[i].height;
+      o.frame_rate = cams[i].frame_rate;
+      o.ffmpeg = config_.ffmpeg;
+      o.live = true;
+      o.title = config_.name + " camera " + std::to_string(i);
+      o.comment = "OpenIris 2 (" + build_id() + "). Frame i of this video (from 0) is camera " + std::to_string(i) +
+                  "'s i-th row in " + config_.name + "_frames.tsv, with its frame number and timestamps.";
+      writers_.push_back(std::make_unique<FfmpegWriter>(path("_cam" + std::to_string(i) + video_extension(o.format)), o));
     }
   }
   const auto mapping = config_.eyes ? *config_.eyes : source.eye_mapping();
@@ -690,6 +717,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
     for (const auto& sf : table_->shapes()) {
       const char* values = sf.type == FieldType::Radial    ? "origin x, origin y, then the radii at equally spaced angles from +x toward +y"
                            : sf.type == FieldType::Profile ? "the heights at the fixed columns"
+                           : sf.type == FieldType::Vector  ? "the values, in order"
                                                            : "x, y of each point";
       nlohmann::json j = {{"index", sf.index}, {"name", sf.name}, {"output", sf.output}, {"field", sf.field},
                           {"type", to_string(sf.type)}, {"units", sf.units}, {"values", values}};
@@ -701,6 +729,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   sidecar_ = {
       {"software", {{"name", "OpenIris 2"}, {"version", std::string(version())}, {"commit", std::string(git_commit())},
                     {"dirty", built_dirty()}, {"build", build_id()}}},
+      {"model_files", model_files_json()},
       {"session", config_.name},
       {"started", iso_now()},
       {"conventions", conventions()},
@@ -723,8 +752,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
         {"events", config_.name + "_events.tsv"},
         {"frames", config_.name + "_frames.tsv"},
         {"shapes", shapes_.is_open() ? nlohmann::json(config_.name + "_shapes.bin") : nlohmann::json(nullptr)},
-        {"raw_video_format",
-         "OpenIris frame file (.oivid): one file per camera, each frame compressed with zstd, see docs/file-formats.md"}}},
+        {"raw_video_format", video_format_description(config_.video_format)}}},
   };
   sidecar_["record"] = {{"outputs", config_.outputs}};
   for (const auto& [k, v] : extra.items()) sidecar_[k] = v;
@@ -843,6 +871,7 @@ void Recorder::write_sidecar(bool final) {
   if (final) {
     const auto st = stats();
     sidecar_["finished"] = iso_now();
+    sidecar_["model_files"] = model_files_json();  // networks loaded on the first frames, after the start
     sidecar_["summary"] = {
         {"framesets_recorded", st.framesets_written},
         {"framesets_dropped_by_recording", st.framesets_dropped},
@@ -854,6 +883,9 @@ void Recorder::write_sidecar(bool final) {
         {"compression_ratio", st.stored_bytes > 0 ? static_cast<double>(st.raw_bytes) / static_cast<double>(st.stored_bytes) : 0.0},
         {"recording_queue_peak", st.queue_peak},
     };
+    for (const auto& w : writers_) {
+      if (!w->error().empty()) sidecar_["summary"]["video_errors"].push_back(w->error());
+    }
   }
   std::ofstream out(config_.folder / (config_.name + "_samples.json"));
   out << sidecar_.dump(2) << '\n';
@@ -885,7 +917,10 @@ class RecordingSource : public FrameSource {
       if (!fs::exists(f)) break;
       cams_.push_back(std::make_unique<Cam>(f));
     }
-    if (cams_.empty()) throw std::runtime_error("no raw video in " + folder.string());
+    if (cams_.empty()) {
+      throw std::runtime_error("no raw video (.oivid) in " + folder.string() +
+                               ": a session recorded as .mkv or .mp4 plays after openiris2-convert --to oivid");
+    }
     // Positions follow camera 0's frames; other cameras are matched by frame number.
     for (std::size_t c = 1; c < cams_.size(); ++c) {
       for (std::size_t i = 0; i < cams_[c]->reader.size(); ++i) {

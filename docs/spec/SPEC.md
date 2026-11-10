@@ -743,8 +743,12 @@ recover them.
 - **In milestone 1,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
   compressed on its own with zstd, with its frame number and timestamps. It's lossless, keeps up at
   1000 Hz on one core, can be read from any frame, and survives a crash up to the last complete
-  frame. Its layout is documented in [docs/file-formats.md](../file-formats.md). Conversion to
-  FFV1/MKV comes later.
+  frame. Its layout is documented in [docs/file-formats.md](../file-formats.md).
+- **Standard videos** (done 2026-11-09): `openiris2-convert` writes FFV1/MKV and H.264/MP4 from the
+  `.oivid` files (and `.oivid` back from them), and `recording.video_format` records straight to
+  either. Both run the ffmpeg program rather than linking its libraries: nothing to build or ship,
+  and any ffmpeg build works. A video's frame i is its camera's i-th row in `frames.tsv`. MP4
+  because MATLAB on macOS and QuickTime can't read FFV1.
 - **Frames are recorded in their pixel format** ([8.1](#81-pixels-and-color)): `gray8` as one
   plane, `yuv420` as its three planes, which map directly to the codecs' `gray` and `yuv420p`.
 
@@ -848,6 +852,8 @@ blinks) aren't: the processing profile's analysis plugins find them again.
 - A video or a recording is a **seekable** frame source: play, pause, seek, step.
 - A video or a recording is processed as it was live: what the source delivered (after its flips,
   eye split, post-processing) is what was recorded, and is what's replayed.
+- A recording plays from its `.oivid` frame files. One recorded as `.mkv` or `.mp4`
+  ([15.4](#154-video)) plays after `openiris2-convert --to oivid`; the message says so.
 - A jump (a seek, a step other than one frame on, a file starting again) resets the stages that
   keep state, and the sample says so.
 

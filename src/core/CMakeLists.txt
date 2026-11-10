@@ -32,11 +32,13 @@ add_library(openiris_core STATIC
   src/output_store.cpp
   src/analysis.cpp
   src/calibration.cpp
+  src/camera_video.cpp
   src/commands.cpp
   src/frame.cpp
   src/frameset.cpp
   src/latency.cpp
   src/log.cpp
+  src/model_files.cpp
   src/pipeline.cpp
   src/playback.cpp
   src/plugin_catalog.cpp
@@ -50,6 +52,7 @@ add_library(openiris_core STATIC
   src/stages_pupil.cpp
   src/stages_torsion.cpp
   src/calibration_eye.cpp
+  src/calibration_ridge.cpp
   src/state.cpp
   src/synthetic.cpp
   src/thread_util.cpp
@@ -89,6 +92,17 @@ endif()
 
 if(WIN32)
   target_link_libraries(openiris_core PRIVATE winmm)
+endif()
+
+# Learned models through ONNX Runtime (PLUGINS-SPEC 16): SaccadeJS's eye network, which also needs
+# OpenCV (resize, CLAHE). Without them the stage registers nothing.
+target_sources(openiris_core PRIVATE src/stages_saccadejs.cpp)
+if(OPENIRIS_HAVE_ONNXRUNTIME AND OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
+  target_compile_definitions(openiris_core PRIVATE OPENIRIS_HAVE_ONNXRUNTIME)
+  target_link_libraries(openiris_core PUBLIC onnxruntime::onnxruntime)
+  if(NOT (TARGET opencv_dnn AND TARGET opencv_calib3d))  # else defined above, with face tracking
+    target_compile_definitions(openiris_core PRIVATE OPENIRIS_MODELS_DIR="${PROJECT_SOURCE_DIR}/models")
+  endif()
 endif()
 
 # FLIR / Teledyne cameras (spinnaker_source.cpp): only with the Spinnaker SDK installed, which is

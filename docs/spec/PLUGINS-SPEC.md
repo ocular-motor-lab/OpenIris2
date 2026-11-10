@@ -25,6 +25,7 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 13. [Changes to the main specification](#13-changes-to-the-main-specification)
 14. [Decisions](#14-decisions)
 15. [Open questions](#15-open-questions)
+16. [Learned models](#16-learned-models)
 
 ---
 
@@ -1041,6 +1042,12 @@ OpenIris 2 stage.
 | 2026-11-09 | The iris's width in the image (`oi/iris/size`) gives the pixel size at the eye (the iris is about 11.7 mm in adults); `iris.manual` lets it be typed in per eye, and the one-target calibration uses it for the eye's size in the image. |
 | 2026-11-09 | A setting's preview is declared as data (a tint, a circle or a range; values from settings by path; circles centered on a point output), not drawn by code that knows the setting; the old kind names are shorthands. |
 | 2026-11-09 | Calibration targets are shown in one of three places: on the tracking computer, on a remote interface's computer (in the OpenIris app), or by a separate program that talks to the calibration over the remote API ([8.3](#83-targets-and-presenters), [ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)). |
+| 2026-11-09 | Learned models run with ONNX Runtime, the same on every platform (prebuilt per platform, hash-pinned), on the CPU by default for repeatable numbers; accelerators (CoreML) are a choice that's recorded ([16](#16-learned-models)). |
+| 2026-11-09 | Every learned model file is recorded with its SHA-256, the published release it matches and what ran it (`model_files` in the sidecar, and the log). |
+| 2026-11-09 | Feature vectors (a network's embedding) are outputs of a new field type, `vector`; their meaning comes only from the network that made them, and a calibration fitted on one network's numbers refuses another's. |
+| 2026-11-09 | Webcam gaze from SaccadeJS (de Leeuw et al.): `eyes.saccadejs` (the network) and `gaze.ridge` (a ridge map to the screen, no eye model): gaze on the screen for both eyes together (`oi/gaze/binocular_screen_point`), the simplest version; an eye model may be backtracked from the fit later. |
+| 2026-11-09 | A learned model's preprocessing is reproduced exactly, in the arithmetic it was trained with (OpenCV's x86 resize, CLAHE and gray conversion, written out), and checked byte for byte against its authors' reference data. |
+| 2026-11-09 | A slow stage runs inline like any other; if the pipeline is slower than the camera, tracking skips frames (counted) and the recording keeps them all. No background stages for now. |
 
 ## 15. Open questions
 
@@ -1062,3 +1069,78 @@ OpenIris 2 stage.
    be added there.
 8. **Binocular gaze on the screen:** whether the screen projection also gives one point from both
    eyes (where the lines of sight cross, or their average), and how it reports vergence.
+9. **Gaze from a feature map and the head:** `gaze.ridge` is valid only for the head position of
+   the calibration. Warn when the head (from the face stage's pose) moves away from where it was,
+   or include the head pose in the fit; and whether an eye model can be backtracked from the fit
+   ([16.4](#164-calibration-by-regression-on-features)).
+
+## 16. Learned models
+
+**Status:** 2026-11-09. Implemented for SaccadeJS's eye network (`eyes.saccadejs`, `gaze.ridge`);
+the MediaPipe networks of the webcam stages predate it and run with OpenCV's DNN module.
+
+A pure machine-learning method looks different from a geometric one: a network, trained once,
+turns a picture into numbers that mean nothing by themselves, and a fit on each subject turns those
+numbers into something measured. Four things follow for plugins.
+
+### 16.1 Running networks
+
+- **ONNX Runtime** runs them, with the same interface on Windows, macOS and Linux: Microsoft's
+  prebuilt library for each platform, pinned by hash in `cmake/deps.txt`, shipped with the
+  program. OpenCV's DNN module stays for the MediaPipe networks, which it runs; it can't run every
+  network (SaccadeJS's uses an operation only ONNX Runtime has).
+- **What computes is a choice, and part of the method.** The CPU is the default: the same numbers
+  everywhere, offline and live. Accelerators (CoreML on macOS: the GPU or Neural Engine; later
+  DirectML, CUDA) compute in lower precision, so their numbers differ slightly; choosing one is a
+  stage setting, and it's recorded (16.2).
+- **A bounded thread budget** per network (a setting, 4 by default), so it doesn't take the cores
+  of the cameras and the live thread.
+- **Speed:** a stage runs inline like any other ([6.3](#63-rates-are-internal)). SaccadeJS's
+  network takes about 30 ms per frame on an M2 Pro with 4 threads: about a webcam's 30 Hz. On a
+  slower machine tracking skips frames (counted); the recording keeps every frame, and processing
+  it offline computes every one.
+
+### 16.2 Model files are data
+
+The weights decide the numbers as much as the code does. Every plugin that loads a model file
+notes it (`openiris/model_files.hpp`): what it is, its **SHA-256**, the published release it
+matches (from the release list shipped with it, as SaccadeJS's `releases.json`), the file's path
+and what runs it ("ONNX Runtime 1.31.1, CPU, 4 threads"). Recordings write the list into the
+sidecar (`model_files`), and the log gets a line, next to the program's build
+([SPEC 5.1](SPEC.md#51-version-numbers)). Model files ship in `models/`, each with its license and
+a README saying where it came from.
+
+### 16.3 Feature outputs
+
+- A network's **embedding** is an output like any other, of the field type `vector` (up to N
+  numbers, a count; recorded in the shapes file): `oi/eyes/embedding`, 128 numbers per frame for
+  SaccadeJS. Its **quality** is the network's own rating of the frame (0 to 1, low in a blink).
+- **Its meaning depends only on the network.** The same ID from another network is a different
+  space: a consumer fitted on it (a calibration model) records the network's SHA-256 and refuses
+  another's numbers. Its length can differ between networks, but not within a session.
+- **Binocular outputs:** a picture spanning both eyes gives one output per frame set (scope
+  `frame`), not one per eye; so does whatever is fitted on it (`oi/gaze/binocular_screen_point`).
+
+### 16.4 Calibration by regression on features
+
+`gaze.ridge` maps a feature vector straight to where the targets were **on the screen** (mm from
+its center, from the viewing distance): no model of the eye, no angles. As SaccadeJS fits it:
+ridge regression without intercept (the screen's center is the zero), every frame one example
+weighted by its quality, penalty 3, 13 targets. Its quality is reported both on the frames fitted
+and **for each target predicted by a fit without it** (leave-one-target-out), the honest number.
+It's valid for the network, the screen distance and the head position of the calibration. Later:
+warn when the head moves away (the face stage measures the head's pose), and backtrack an eye
+model from the fit ([15](#15-open-questions), 9).
+
+### 16.5 Preparing the input exactly
+
+A network gives numbers that look fine and mean nothing when its input isn't prepared exactly as
+in training. So a learned stage reproduces its authors' preprocessing **in their arithmetic**, not
+"the same algorithm": OpenCV on ARM resizes, equalizes (CLAHE) and converts to gray with different
+rounding than the x86 OpenCV SaccadeJS trained with (up to tens of gray levels apart after CLAHE),
+so `eyes.saccadejs` writes the x86 arithmetic out (ported from SaccadeJS's `crop.ts`), and the
+sources convert color to gray in OpenCV's x86 BT.601 arithmetic on every platform. Tests check it
+byte for byte against the authors' reference images (`tests/data/saccadejs`). The face mesh that
+finds the eyes is a port too; the crop it gives can differ slightly from SaccadeJS's in a browser,
+which only a comparison on the same video can measure.
+
