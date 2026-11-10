@@ -51,26 +51,26 @@ TEST_CASE("grid targets: center first, then rows from the top, spanning the ampl
 TEST_CASE("the model store replaces, clears and counts versions") {
   ModelStore store;
   const auto v0 = store.version();
-  store.set({"oi/model/gaze", "fitted", "test", kNaN, "", {{"a", 1}}, {}});
+  store.set({"oi/model/gaze_regression", "fitted", "test", kNaN, "", {{"a", 1}}, {}});
   CHECK(store.version() > v0);
-  REQUIRE(store.get("oi/model/gaze"));
-  CHECK(store.get("oi/model/gaze")->values["a"] == 1);
-  store.set({"oi/model/gaze", "fitted", "test", kNaN, "", {{"a", 2}}, {}});
-  CHECK(store.get("oi/model/gaze")->values["a"] == 2);
+  REQUIRE(store.get("oi/model/gaze_regression"));
+  CHECK(store.get("oi/model/gaze_regression")->values["a"] == 1);
+  store.set({"oi/model/gaze_regression", "fitted", "test", kNaN, "", {{"a", 2}}, {}});
+  CHECK(store.get("oi/model/gaze_regression")->values["a"] == 2);
   CHECK(store.all().size() == 1);
-  store.clear("oi/model/gaze");
-  CHECK_FALSE(store.get("oi/model/gaze"));
+  store.clear("oi/model/gaze_regression");
+  CHECK_FALSE(store.get("oi/model/gaze_regression"));
 }
 
 TEST_CASE("calibration plugins describe their procedures in the catalog") {
   Tracker t;  // registers the built-in plugins
-  const auto gaze = describe_plugins("gaze.poly");
+  const auto gaze = describe_plugins("gaze.regression");
   REQUIRE(gaze.size() == 1);
   CHECK(gaze[0]["kind"] == "calibration");
   REQUIRE(gaze[0].contains("procedures"));
-  CHECK(gaze[0]["procedures"][0]["outputs"][0]["id"] == "oi/model/gaze");
+  CHECK(gaze[0]["procedures"][0]["outputs"][0]["id"] == "oi/model/gaze_regression");
   bool reads_model = false;
-  for (const auto& i : gaze[0]["inputs"]) reads_model = reads_model || i["id"] == "oi/model/gaze";
+  for (const auto& i : gaze[0]["inputs"]) reads_model = reads_model || i["id"] == "oi/model/gaze_regression";
   CHECK(reads_model);
 }
 
@@ -85,10 +85,10 @@ TEST_CASE("a procedure needs tracking, and a plugin in use") {
 
 TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") {
   Tracker t;
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.poly"})}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.regression"})}});
   // Short phases, so the test is quick: the synthetic subject gets to a target in 0.15 s.
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.poly.settle"}, {"value", 0.3}});
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.poly.collect"}, {"value", 0.25}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.regression.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.regression.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
 
@@ -99,7 +99,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
     CHECK_FALSE(s->read<out::GazeAngles>(Eye::Left).good());
   }
 
-  const Json started = t.commands().invoke("calibration.start", {{"plugin", "gaze.poly"}, {"procedure", "grid"}});
+  const Json started = t.commands().invoke("calibration.start", {{"plugin", "gaze.regression"}, {"procedure", "grid"}});
   CHECK(started["active"] == true);
   CHECK(started["targets"] == 9);
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
@@ -107,14 +107,14 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
 
-  const auto model = t.models().get("oi/model/gaze");
+  const auto model = t.models().get("oi/model/gaze_regression");
   REQUIRE(model);
   CHECK(model->source == "fitted");
   CHECK(!model->wall_time.empty());
   for (const char* eye : {"left", "right"}) {
     INFO(eye);
-    // A quadratic on a sine mapping: small but not zero.
-    CHECK(model->quality["error_deg"][eye].get<double>() < 0.3);
+    // On targets left out of the fit: small but not zero.
+    CHECK(model->quality[std::string(eye) + "_left_out_deg"].get<double>() < 0.3);
   }
 
   // The subject now looks somewhere new: the calibrated gaze says where.
@@ -131,8 +131,8 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   }
 
   // Forgetting the model stops the calibrated data.
-  t.commands().invoke("models.reset", {{"id", "oi/model/gaze"}});
-  CHECK_FALSE(t.models().get("oi/model/gaze"));
+  t.commands().invoke("models.reset", {{"id", "oi/model/gaze_regression"}});
+  CHECK_FALSE(t.models().get("oi/model/gaze_regression"));
   t.commands().invoke("tracking.stop");
 }
 

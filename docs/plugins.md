@@ -32,9 +32,8 @@ source ─► frame-set stages ─► eye stages, per eye, in slot order ─► 
 | [`face.mediapipe`](#facemediapipe) | frame-set stage | the whole frame | head pose, face, landmarks, eye regions (four corners) | mediapipe |
 | [`eyes.saccadejs`](#eyessaccadejs) | frame-set stage | the whole frame, face landmarks | eye embedding (128 numbers, both eyes), frame usability | saccadejs |
 | [`head.fixed`](#headfixed) | frame-set stage | settings | head pose of a head that doesn't move | core |
-| [`gaze.ridge`](#gazeridge) | calibration | eye embedding, targets | gaze on the screen, both eyes (mm) | saccadejs |
 | [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), targets | gaze angles, direction, eye orientation | core |
-| [`gaze.poly`](#gazepoly) | calibration | pupil (or pupil-glint), targets | gaze angles | core |
+| [`gaze.regression`](#gazeregression) | calibration | any measured inputs (pupil, glint, P4 − P1, eye embedding), targets | gaze angles and screen point, per eye or both eyes | core |
 | [`gaze.gain`](#gazegain) | calibration | pupil, one target | gaze angles | core |
 | [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage, slot *pupil approx* | eye image | approximate pupil center | core |
@@ -85,7 +84,7 @@ level with the eye's corners, 2.3 eye widths wide, smoothed with a One Euro filt
 
 **For users:** webcam gaze with [SaccadeJS](https://saccade.jspsych.org)'s eye network (de Leeuw et
 al.): a picture of both eyes becomes 128 numbers that describe how they look, and a calibration on
-targets ([`gaze.ridge`](#gazeridge)) turns them into where the subject looks on the screen. Comes
+targets ([`gaze.regression`](#gazeregression), its `embedding` preset) turns them into where the subject looks on the screen. Comes
 after [`face.mediapipe`](#facemediapipe), which finds the eyes. The profile **Webcam (SaccadeJS)**
 has both. Needs a build with ONNX Runtime (the default) and OpenCV.
 
@@ -407,37 +406,16 @@ change.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `calibration.regression.preset` | pupil | | What goes in. Applies while idle. |
-| `calibration.regression.inputs` | `oi/pupil/center:center@` | | With the custom preset: `output:field`, comma separated; `@` a position in the eye image, `?` optional. |
-| `calibration.regression.order` | preset | preset, choose, linear, second | The model's order. |
-| `calibration.regression.lambda` | 0 | 0–10⁶ | Ridge penalty (0: the preset's, or chosen). |
-| `calibration.regression.targets` | preset | preset, 9, 13, 25 | How many targets. |
-| `calibration.regression.amplitude` | 0 deg | 0–40 | How far the outer targets are (0: the preset's). |
-| `calibration.regression.settle`, `collect` | 0 s | 0–5, 0–10 | Per target (0: the preset's). |
-| `calibration.regression.invariance` | −1 mm | −1–20 | A shift of the eye image by up to this isn't gaze (−1: the preset's; 0: off). |
-| `calibration.regression.mm_per_px` | 0.05 | 0.001–1 | The image's scale at the eye, for the invariance. |
-| `calibration.regression.weighting` | quality | quality, uniform | Weight frames by their inputs' quality. |
-
-### gaze.poly
-
-**For users:** Where each eye looks, in degrees, after the subject looks at a grid of targets. The standard calibration for a head-fixed setup.
-
-**For developers:** Second-order polynomial (1, x, y, xy, x², y²) per eye and axis, from the median pupil center (or pupil-glint vector) at each target to the target's angles; least squares on normalized inputs. Applied every sample.
-
-| | |
-|---|---|
-| **From** | the core |
-| **Reads** | `oi/pupil/center`: per eye · `oi/glints/points` (if there): with use_glints: the pupil-to-glint vector · `oi/model/gaze`: the fitted polynomial |
-| **Produces** | `oi/gaze/angles`: horizontal and vertical angle per eye (Fick), deg |
-| **Procedures** | Fit gaze model (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| `calibration.gaze.poly.grid` | 3 | 3–7 | Targets per row and column: 3 gives 9 targets, 5 gives 25. |
-| `calibration.gaze.poly.amplitude` | 10 deg | 1–40 | How far the outer targets are from the center. |
-| `calibration.gaze.poly.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
-| `calibration.gaze.poly.collect` | 0.8 s | 0.05–10 | Collected per target. |
-| `calibration.gaze.poly.use_glints` | off |  | Use the pupil-to-glint vector instead of the pupil center: tolerates small movements of the camera relative to the head. |
+| `calibration.gaze.regression.preset` | pupil | | What goes in. Applies while idle. |
+| `calibration.gaze.regression.inputs` | `oi/pupil/center:center@` | | With the custom preset: `output:field`, comma separated; `@` a position in the eye image, `?` optional. |
+| `calibration.gaze.regression.order` | preset | preset, choose, linear, second | The model's order. |
+| `calibration.gaze.regression.lambda` | 0 | 0–10⁶ | Ridge penalty (0: the preset's, or chosen). |
+| `calibration.gaze.regression.targets` | preset | preset, 9, 13, 25 | How many targets. |
+| `calibration.gaze.regression.amplitude` | 0 deg | 0–40 | How far the outer targets are (0: the preset's). |
+| `calibration.gaze.regression.settle`, `collect` | 0 s | 0–5, 0–10 | Per target (0: the preset's). |
+| `calibration.gaze.regression.invariance` | −1 mm | −1–20 | A shift of the eye image by up to this isn't gaze (−1: the preset's; 0: off). |
+| `calibration.gaze.regression.mm_per_px` | 0.05 | 0.001–1 | The image's scale at the eye, for the invariance. |
+| `calibration.gaze.regression.weighting` | quality | quality, uniform | Weight frames by their inputs' quality. |
 
 ### gaze.gain
 
@@ -475,36 +453,6 @@ change.
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `calibration.head.reference.collect` | 0.5 s | 0.1–5 | How long the head is averaged while looking straight ahead. |
-
-### gaze.ridge
-
-**For users:** where the subject looks **on the screen**, from [`eyes.saccadejs`](#eyessaccadejs)'s
-numbers, after they look at 13 targets (Calibrate tab). No model of the eye: it's valid for the
-screen distance (`calibration.display.distance`) and while the head stays where it was during the
-calibration. The calibration says its error on targets left out of the fit: the one to report.
-
-**For developers:** SaccadeJS's fit: ridge regression from the embedding to the targets' positions
-on the screen (mm from its center), no intercept, every frame one example weighted by its quality
-(`weighting`: model or uniform), penalty `lambda` (3). Model `oi/model/gaze_ridge`, which records
-the network's SHA-256 and isn't applied to another network's numbers. Errors: RMS over the frames,
-and leave-one-target-out, mm and degrees.
-
-| | |
-|---|---|
-| **From** | the [saccadejs](../plugins/saccadejs/README.md) plugin |
-| **Reads** | `oi/eyes/embedding`; during the procedure, the targets |
-| **Produces** | `oi/gaze/binocular_screen_point`: one point for both eyes, mm from the screen's center (x right, y up) |
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| `calibration.gaze.ridge.targets` | 13 | 9, 13, 25 | 3 × 3, 3 × 3 and 4 between (SaccadeJS), or 5 × 5. |
-| `calibration.gaze.ridge.amplitude` | 10 deg | 1–40 | How far the outer targets are from the center. |
-| `calibration.gaze.ridge.settle` | 1.0 s | 0.05–5 | After a target appears, before collecting. |
-| `calibration.gaze.ridge.collect` | 0.5 s | 0.05–10 | Collected per target. |
-| `calibration.gaze.ridge.lambda` | 3 | 0.001–1000 | Ridge penalty. |
-| `calibration.gaze.ridge.weighting` | model | model, uniform | Weight frames by the network's rating, or equally. |
-
----
 
 ## Sources
 

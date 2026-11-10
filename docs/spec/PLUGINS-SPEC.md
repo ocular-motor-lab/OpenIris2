@@ -620,8 +620,8 @@ core stays simple.
 **Status:** draft from the 2026-11-08 discussion. A first slice is implemented
 (`calibration.hpp`): calibration plugins with procedures and an every-sample `apply()`, a model
 store, the commands `calibration.list/set/start/stop/status` and `models.list/reset`, and two
-plugins, `gaze.poly` (a 9-point polynomial from the pupil to gaze in degrees) and
-`head.reference`. Not yet: the eye model, models read by tracking stages, presenters other than
+plugins, `gaze.poly` (a 9-point polynomial from the pupil to gaze in degrees; since 2026-11-10
+`gaze.regression`'s pupil preset, [8.6](#86-one-regression-for-gaze)) and `head.reference`. Not yet: the eye model, models read by tracking stages, presenters other than
 the interface's window, validation, and saving models to their own file (they're in the
 recording's metadata and events). Details are still open ([15](#15-open-questions)). The basic
 sets this is heading for, with an eye model, are in [8.5](#85-the-basic-sets); of them, the eye
@@ -763,8 +763,8 @@ iris's true width, `calibration.gaze.eye_model.iris_mm`, is 11.7 mm), else from 
 (`calibration.gaze.eye_model.mm_per_px`); the camera's direction is a setting too. One target places the eye
 in the image, keeping what a grid fitted (so it re-zeroes after the camera moved) or starting from
 typical values with that pixel size, which sets the eye's size in the image. It is the default
-calibration (the webcam profile keeps `gaze.poly` until the eye model reads the view's scale and
-the eye corners). A grid fits the pupil's distance, the camera's direction and kappa (Levenberg-Marquardt,
+calibration (the webcam profile uses `gaze.regression` on the iris center until the eye model reads
+the view's scale and the eye corners). A grid fits the pupil's distance, the camera's direction and kappa (Levenberg-Marquardt,
 typical values as priors, the eye's place free), then the correction: second order from 9 targets,
 linear from 3. On synthetic eyes, the model alone is within 0.1° on a ±10° grid; with the
 correction, 0.06°. Not yet: the screen, the head's pose (targets are angles from straight ahead),
@@ -819,14 +819,14 @@ of what surrounds them:
   through a source that outputs measures directly ([9](#9-frame-sources)).
 
 `gaze.gain` and `head.reference` stay until the eye model and the head pose box exist; the new sets
-replace them. `gaze.poly` becomes a preset of `gaze.regression` ([8.6](#86-one-regression-for-gaze)).
+replace them. `gaze.regression` ([8.6](#86-one-regression-for-gaze)) replaced `gaze.poly`.
 
 ### 8.6 One regression for gaze
 
 **Status:** design agreed 2026-11-10. Implemented (`calibration_regression.cpp`, `regression.hpp`):
 the presets, fit and choice, the invariance, fallbacks, drift checks, angles and screen points.
-Not yet: the old names as aliases (`gaze.poly`, `gaze.ridge` are still their own plugins), the
-fixate-and-move block, the left-out error over moving frames, the warning when the eye moved past
+`gaze.poly` and `gaze.ridge` are deleted, without aliases: their presets are `pupil` and
+`embedding`. Not yet: the fixate-and-move block, the left-out error over moving frames, the warning when the eye moved past
 the invariance's range, and the Calibrate tab's input list.
 
 Every gaze calibration that isn't a physical model is a regression: some measured signals in
@@ -842,7 +842,7 @@ changed only while idle (it changes what the pipeline must produce).
 
 **Model.** Ridge regression, one per output coordinate, on the inputs' standardized numbers, with an
 unpenalized intercept. Two orders are fitted, linear and second order (squares and cross terms, what
-`gaze.poly` used), and the penalty λ is chosen over a range: the order and λ kept are those that
+the old `gaze.poly` used), and the penalty λ is chosen over a range: the order and λ kept are those that
 best predict **targets left out** of the fit (leave-one-target-out), and that error is the
 calibration's reported quality. A preset can fix the order and λ (the SaccadeJS preset keeps λ = 3
 and no intercept, its published method). Frames are the examples, weighted by their inputs'
@@ -894,16 +894,19 @@ eyes).
 **The model records** each input by output ID and field, with that output definition's hash (and
 a network's SHA-256 for learned features); the preset, order and λ chosen, the errors, the
 invariances and their range, the fallback models, and every drift check (time, offset, error).
-A model whose inputs' definitions or network changed isn't applied, as `gaze.ridge` does now.
+A model whose inputs' definitions or network changed isn't applied.
 
-**Presets** (the old names stay, as aliases that load them, in profiles and old recordings):
+**Presets** (they replace `gaze.poly` and `gaze.ridge`, deleted 2026-11-10 without aliases: a
+profile that names them fails to load as for a missing plugin, [17.7](#177-when-a-plugin-is-missing),
+and a recording made with them reprocesses at its own commit):
 
 | Preset | Inputs | Model |
 |---|---|---|
-| `gaze.poly` | pupil; optional: the first glint | second order, λ chosen; 9 targets |
-| `gaze.ridge` (SaccadeJS) | the eye embedding (both eyes) | linear, λ = 3, no intercept, frames weighted by the network's rating; 13 targets |
-| DPI | `dpi/p4_p1` (P4 − P1, per eye: already unchanged by a shift of the eye image, so no invariance or head term is needed) | order and λ chosen (affine, as Ryan's gains and rotation, or second order; second order wins on the rendered eyes, 0.08–0.09° at the targets); 3 × 3 targets at ±8° (P4 hides behind the iris beyond about ±10°) |
-| pupil and glints, free head | pupil, P1 (and more glints); optional: head pose | order and λ chosen; with the fixate-and-move block |
+| `pupil` (was `gaze.poly`) | the pupil | order and λ chosen; 9 targets |
+| `pupil and glint` (was `gaze.poly`'s `use_glints`) | pupil; optional: the first glint | order and λ chosen; invariance ±3 mm; 9 targets |
+| `embedding` (was `gaze.ridge`, SaccadeJS) | the eye embedding (both eyes) | linear, λ = 3, no intercept, frames weighted by the network's rating; 13 targets |
+| `dpi` | `dpi/p4_p1` (P4 − P1, per eye: already unchanged by a shift of the eye image, so no invariance or head term is needed) | order and λ chosen (affine, as Ryan's gains and rotation, or second order; second order wins on the rendered eyes, 0.08–0.09° at the targets); 3 × 3 targets at ±8° (P4 hides behind the iris beyond about ±10°) |
+| pupil and glints, free head (not yet) | pupil, P1 (and more glints); optional: head pose | order and λ chosen; with the fixate-and-move block |
 
 `gaze.gain` (a fixed gain and one look at the center) and `gaze.eye_model` (a physical model with
 population priors) stay separate plugins; the eye model's correction after the model reuses the
@@ -1154,6 +1157,7 @@ OpenIris 2 stage.
 | 2026-11-10 | Drift checks (one target between blocks) re-zero the map and report how far gaze was off, by default; adding their frames to a refit is a profile option. |
 | 2026-11-10 | A missing optional input uses a fallback model fitted without it, and the sample says so; a missing required one gives no gaze on that frame. |
 | 2026-11-10 | The regression outputs gaze angles (per eye, or one for both eyes when an input covers both), and the screen point when the viewing geometry is a screen. |
+| 2026-11-10 | `gaze.poly` and `gaze.ridge` deleted, without aliases (the user): `gaze.regression`'s `pupil` and `embedding` presets replace them. A profile naming them fails to load as for any missing plugin; a recording made with them reprocesses at its own commit. A calibration's static settings declare it again when they change, so a preset can change what it reads. |
 
 ## 15. Open questions
 
@@ -1181,7 +1185,8 @@ OpenIris 2 stage.
 
 ## 16. Learned models
 
-**Status:** 2026-11-09. Implemented for SaccadeJS's eye network (`eyes.saccadejs`, `gaze.ridge`);
+**Status:** 2026-11-09. Implemented for SaccadeJS's eye network (`eyes.saccadejs`, and since
+2026-11-10 `gaze.regression`'s `embedding` preset in place of `gaze.ridge`);
 the MediaPipe networks of the webcam stages predate it and run with OpenCV's DNN module.
 
 A pure machine-learning method looks different from a geometric one: a network, trained once,
@@ -1228,14 +1233,16 @@ a README saying where it came from.
 
 ### 16.4 Calibration by regression on features
 
-`gaze.ridge` maps a feature vector straight to where the targets were **on the screen** (mm from
+`gaze.ridge` mapped a feature vector straight to where the targets were **on the screen** (mm from
 its center, from the viewing distance): no model of the eye, no angles. As SaccadeJS fits it:
 ridge regression without intercept (the screen's center is the zero), every frame one example
 weighted by its quality, penalty 3, 13 targets. Its quality is reported both on the frames fitted
 and **for each target predicted by a fit without it** (leave-one-target-out), the honest number.
-It's valid for the network, the screen distance and the head position of the calibration. It
-becomes a preset of the general regression ([8.6](#86-one-regression-for-gaze)), which adds head
-pose as an input when the calibration varied it, and a warning when the head moves away otherwise.
+It's valid for the network, the screen distance and the head position of the calibration. Since
+2026-11-10 it's `gaze.regression`'s `embedding` preset ([8.6](#86-one-regression-for-gaze)), the
+same fit in degrees from straight ahead (the screen point is their projection at the display's
+distance); head pose as an input when the calibration varied it, and a warning when the head moves
+away otherwise, are still to come.
 Later: backtrack an eye model from the fit ([15](#15-open-questions), 9).
 
 ### 16.5 Preparing the input exactly
@@ -1274,7 +1281,7 @@ brings a dependency of its own beyond OpenCV's basic modules:
 | The engine: frame pool, sync, the live path, state, commands, settings, profiles, the output store and sample layout, recording and replay, the log, versions, the remote API (`src/remote`) | Everything else is built on it |
 | The frame source interface and the basic sources: synthetic eyes, video files and the sample videos, webcams, recordings | Milestone 1 runs on them, and tests need them; their one optional dependency, OpenCV's video module, is the core's |
 | The infrared stages: `pupil.centroid` and its first pass, `glints.blob`, `head.fixed`, `iris.manual`, `torsion.iris` | A plain build still tracks, and they are the reference for the live path's speed |
-| The basic calibrations: `gaze.eye_model` (the default), `gaze.poly`, `gaze.gain`, `head.reference` | The basic sets ([8.5](#85-the-basic-sets)) |
+| The basic calibrations: `gaze.eye_model` (the default), `gaze.regression`, `gaze.gain`, `head.reference` | The basic sets ([8.5](#85-the-basic-sets)) |
 | The basic analysis: `saccades.velocity`, `blinks.status` | The engine's default analysis: a missing module would otherwise drop saccade events from every profile, or stop every profile from loading ([17.7](#177-when-a-plugin-is-missing)); no dependency |
 | The registries of every kind of plugin, the analysis thread, the plugin catalog (`plugins.describe`) and the loader | They're what plugins plug into |
 
@@ -1283,7 +1290,7 @@ The rest are plugins, each in its own folder of `plugins/`:
 | Plugin | Gives | Needs |
 |---|---|---|
 | `mediapipe` | `face.mediapipe` (frame-set stage), `iris.mediapipe` (iris slot): webcams | OpenCV's dnn and calib3d modules |
-| `saccadejs` | `eyes.saccadejs` (frame-set stage) and `gaze.ridge` (calibration): webcam gaze on the screen | ONNX Runtime |
+| `saccadejs` | `eyes.saccadejs` (frame-set stage): webcam gaze on the screen, with `gaze.regression`'s embedding preset | ONNX Runtime |
 | `spinnaker` | the `spinnaker` source (Teledyne cameras) and `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
 
 Every kind of plugin works from a module: sources, frame-set and eye stages, calibrations (the

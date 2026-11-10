@@ -6,7 +6,9 @@
 
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <functional>
+#include <random>
 #include <thread>
 
 #include "openiris/calibration.hpp"
@@ -45,8 +47,8 @@ Json run_procedure(Tracker& t, const std::string& procedure) {
 TEST_CASE("gaze.regression, pupil preset: synthetic eyes calibrated in the tracker, then a drift check") {
   Tracker t;
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.regression"})}});
-  set(t, "calibration.regression.settle", 0.3);
-  set(t, "calibration.regression.collect", 0.25);
+  set(t, "calibration.gaze.regression.settle", 0.3);
+  set(t, "calibration.gaze.regression.collect", 0.25);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   const Json result = run_procedure(t, "grid");
@@ -93,10 +95,9 @@ TEST_CASE("gaze.regression, dpi preset: P4 - P1 on the DPI synthetic eyes") {
   Tracker t;
   REQUIRE(t.load_profile("Synthetic eyes, DPI").empty());
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.regression"})}});
-  set(t, "calibration.regression.preset", "dpi");
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.regression"})}});  // re-declared with its inputs
-  set(t, "calibration.regression.settle", 0.3);
-  set(t, "calibration.regression.collect", 0.3);
+  set(t, "calibration.gaze.regression.preset", "dpi");  // declared again: it reads dpi/p4_p1 now
+  set(t, "calibration.gaze.regression.settle", 0.3);
+  set(t, "calibration.gaze.regression.collect", 0.3);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   const Json result = run_procedure(t, "grid");
@@ -117,6 +118,35 @@ TEST_CASE("gaze.regression, dpi preset: P4 - P1 on the DPI synthetic eyes") {
   t.commands().invoke("tracking.stop");
 }
 
+TEST_CASE("gaze.regression: a preset chosen in Settings or by a profile changes what it reads") {
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / ("openiris2-test-regression-" + std::to_string(std::random_device{}()));
+  fs::create_directories(dir);
+  auto reads = [](Tracker& t) {
+    std::vector<std::string> ids;
+    for (const auto& d : t.declarations()) {
+      if (d.plugin != "gaze.regression") continue;
+      for (const auto& in : d.inputs) ids.push_back(in.def->id);
+    }
+    return ids;
+  };
+  {
+    Tracker t;
+    t.settings().set("profiles.folder", dir.string());
+    t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.regression"})}});
+    CHECK(reads(t) == std::vector<std::string>{"oi/pupil/center"});
+    set(t, "calibration.gaze.regression.preset", "pupil and glint");
+    CHECK(reads(t) == std::vector<std::string>{"oi/pupil/center", "oi/glints/points"});
+    t.save_profile("Regression preset");
+  }
+  Tracker t;
+  t.settings().set("profiles.folder", dir.string());
+  REQUIRE(t.load_profile("Regression preset").empty());
+  CHECK(reads(t) == std::vector<std::string>{"oi/pupil/center", "oi/glints/points"});
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
 TEST_CASE("gaze.regression, pupil and glint: a camera slip isn't gaze, and a lost glint falls back") {
   register_builtin_calibrations();
   Settings settings;
@@ -126,12 +156,12 @@ TEST_CASE("gaze.regression, pupil and glint: a camera slip isn't gaze, and a los
   auto plugin = CalibrationRegistry::instance().create("gaze.regression");
   REQUIRE(plugin);
   {
-    Declarations first(settings, "calibration.", "gaze.regression", 1);
+    Declarations first(settings, "calibration.gaze.regression.", "gaze.regression", 1);
     plugin->declare(first);  // declares the settings, so the preset can be chosen
   }
-  REQUIRE(settings.set("calibration.regression.preset", std::string("pupil and glint")).empty());
-  REQUIRE(settings.set("calibration.regression.mm_per_px", 0.05).empty());  // 3 mm: 60 px
-  Declarations cd(settings, "calibration.", "gaze.regression", 1);
+  REQUIRE(settings.set("calibration.gaze.regression.preset", std::string("pupil and glint")).empty());
+  REQUIRE(settings.set("calibration.gaze.regression.mm_per_px", 0.05).empty());  // 3 mm: 60 px
+  Declarations cd(settings, "calibration.gaze.regression.", "gaze.regression", 1);
   plugin->declare(cd);
   const auto layout = SampleLayout::build({net.take(), cd.take()}, {Eye::Left, Eye::Right});
   const auto snap = settings.snapshot();

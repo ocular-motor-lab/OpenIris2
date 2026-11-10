@@ -815,21 +815,21 @@ TEST_CASE("plugins that don't fit together: tracking doesn't start, and says why
   Tracker t;
   REQUIRE(t.plugin_problems().empty());
   // Two plugins that provide the gaze: a profile can have only one.
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.poly", "gaze.gain"})}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.regression", "gaze.gain"})}});
   REQUIRE(t.plugin_problems() ==
-          std::vector<std::string>{"oi/gaze/angles is provided by both gaze.poly and gaze.gain: a profile can have only one"});
+          std::vector<std::string>{"oi/gaze/angles is provided by both gaze.regression and gaze.gain: a profile can have only one"});
   try {
     t.commands().invoke("tracking.start");
     FAIL("tracking started");
   } catch (const CommandError& e) {
-    CHECK(std::string(e.what()).find("provided by both gaze.poly and gaze.gain") != std::string::npos);
+    CHECK(std::string(e.what()).find("provided by both gaze.regression and gaze.gain") != std::string::npos);
   }
   REQUIRE(t.state() != State::Tracking);
   // Changing one slot at a time is allowed: the problem is noted, and tracking waits for the fix.
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.poly"})}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.regression"})}});
   t.set_pipeline_stage("pupil", "");
   REQUIRE(t.plugin_problems() ==
-          std::vector<std::string>{"gaze.poly needs oi/pupil/center: no plugin in the profile provides it",
+          std::vector<std::string>{"gaze.regression needs oi/pupil/center: no plugin in the profile provides it",
                                    "saccades.velocity needs oi/pupil/center: no plugin in the profile provides it",
                                    "blinks.status needs oi/pupil/center: no plugin in the profile provides it"});
   t.set_pipeline_stage("pupil", "pupil.centroid");
@@ -839,7 +839,7 @@ TEST_CASE("plugins that don't fit together: tracking doesn't start, and says why
   CHECK(std::find(produced.begin(), produced.end(), "oi/pupil/contour") != produced.end());
   CHECK(std::find(produced.begin(), produced.end(), "oi/gaze/angles") != produced.end());
   CHECK(std::find(produced.begin(), produced.end(), "oi/iris/center") == produced.end());
-  REQUIRE(t.declarations().size() == 6);  // 3 stages, gaze.poly, saccades, blinks
+  REQUIRE(t.declarations().size() == 6);  // 3 stages, gaze.regression, saccades, blinks
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 10; }, 5.0));
   t.commands().invoke("tracking.stop");

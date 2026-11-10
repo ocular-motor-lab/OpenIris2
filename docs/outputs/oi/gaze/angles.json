@@ -5,7 +5,7 @@
   "scope": "eye",
   "status": "draft",
   "user": "Where the eye looks, in degrees from straight ahead: horizontal (right positive) and vertical (up positive).",
-  "developer": "Fick angles H and V of the line of sight (SPEC 10.8), from a gaze calibration's model. A 2D calibration (gaze.poly) gives them directly; a 3D one would derive them from the eye's orientation.",
+  "developer": "Fick angles H and V of the line of sight (SPEC 10.8), from a gaze calibration's model. A regression (gaze.regression) gives them directly; a 3D one (gaze.eye_model) derives them from the eye's orientation.",
   "fields": [
     {
       "id": "h",

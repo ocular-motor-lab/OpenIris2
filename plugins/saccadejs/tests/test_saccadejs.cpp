@@ -1,4 +1,5 @@
-// The saccadejs plugin: SaccadeJS's eye network and its calibration (PLUGINS-SPEC 16), checked
+// The saccadejs plugin: SaccadeJS's eye network, and gaze.regression's embedding preset on its
+// numbers (PLUGINS-SPEC 16), checked
 // against SaccadeJS's own reference data (data/: from jspsych/saccadejs, MIT; made with OpenCV in
 // Python, the training pipeline's preprocessing), and end to end on a face photo and synthetic
 // embeddings. The plugin's pieces are linked into the tests; the stage and the calibration come
@@ -57,39 +58,6 @@ Json read_json(const fs::path& p) {
 }
 
 }  // namespace
-
-TEST_CASE("gaze.ridge's solver gives SaccadeJS's kernel on its reference case") {
-  const Json c = read_json(kData / "ridge_case.json");
-  std::vector<std::vector<float>> e;
-  std::vector<double> w, x, y;
-  for (std::size_t i = 0; i < c["embeddings"].size(); ++i) {
-    e.push_back(c["embeddings"][i].get<std::vector<float>>());
-    w.push_back(c["weights"][i].get<double>());
-    // SaccadeJS fits screen fractions minus the center; ours fits positions from the center.
-    x.push_back(c["coords"][i][0].get<double>() - c["center"].get<double>());
-    y.push_back(c["coords"][i][1].get<double>() - c["center"].get<double>());
-  }
-  std::vector<double> kx, ky;
-  REQUIRE(ridge_kernels(e, w, x, y, c["lambda"].get<double>(), kx, ky));
-  REQUIRE(kx.size() == 128);
-  double worst = 0;
-  for (std::size_t i = 0; i < 128; ++i) {
-    worst = std::max(worst, std::abs(kx[i] - c["kernel"][i][0].get<double>()));
-    worst = std::max(worst, std::abs(ky[i] - c["kernel"][i][1].get<double>()));
-  }
-  REQUIRE(worst < 1e-5);
-  // And its predictions on new embeddings.
-  for (std::size_t p = 0; p < c["probes"].size(); ++p) {
-    const auto probe = c["probes"][p].get<std::vector<float>>();
-    double gx = 0, gy = 0;
-    for (std::size_t i = 0; i < 128; ++i) {
-      gx += probe[i] * kx[i];
-      gy += probe[i] * ky[i];
-    }
-    REQUIRE(gx + 0.5 == Approx(c["predictions"][p][0].get<double>()).margin(1e-5));
-    REQUIRE(gy + 0.5 == Approx(c["predictions"][p][1].get<double>()).margin(1e-5));
-  }
-}
 
 TEST_CASE("the strip is prepared exactly as SaccadeJS's training pipeline (its reference images)") {
   const Json cases = read_json(kData / "cases.json");
@@ -225,15 +193,20 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   REQUIRE_FALSE(empty->read<out::EyesEmbedding>().good());
 }
 
-TEST_CASE("gaze.ridge learns a map from embeddings to the screen, and checks it on targets left out") {
+TEST_CASE("gaze.regression's embedding preset learns a map from embeddings to the screen, checked on targets left out") {
   load_plugins();
   Settings settings;
   // A stand-in for the network: it provides the embedding.
   Declarations net(settings, "pipeline.test.", "test.embedding", 0);
   const auto embedding = net.provide<out::EyesEmbedding>();
-  auto plugin = CalibrationRegistry::instance().create("gaze.ridge");
+  auto plugin = CalibrationRegistry::instance().create("gaze.regression");
   REQUIRE(plugin);
-  Declarations cd(settings, "calibration.gaze.ridge.", "gaze.ridge", 1);
+  {
+    Declarations first(settings, "calibration.gaze.regression.", "gaze.regression", 1);
+    plugin->declare(first);  // declares the settings, so the preset can be chosen
+  }
+  REQUIRE(settings.set("calibration.gaze.regression.preset", std::string("embedding")).empty());
+  Declarations cd(settings, "calibration.gaze.regression.", "gaze.regression", 1);
   plugin->declare(cd);
   const auto layout = SampleLayout::build({net.take(), cd.take()}, {Eye::Left, Eye::Right});
   // The Monitor plots it: a panel of the output, its point's two numbers (the webcam gaze profile
@@ -242,7 +215,10 @@ TEST_CASE("gaze.ridge learns a map from embeddings to the screen, and checks it 
           std::vector<std::string>{"gaze_binocular_screen_point_point_x", "gaze_binocular_screen_point_point_y"});
   bool shown = false;
   for (const auto& p : built_in_profiles()) {
-    if (p.value("name", "") == "Webcam (SaccadeJS)") shown = p["monitor"]["panels"][0] == "oi/gaze/binocular_screen_point";
+    if (p.value("name", "") == "Webcam (SaccadeJS)") {
+      shown = p["monitor"]["panels"][0] == "oi/gaze/binocular_screen_point" &&
+              p["calibration"][0] == "gaze.regression" && p["settings"]["calibration.gaze.regression.preset"] == "embedding";
+    }
   }
   REQUIRE(shown);
   const auto snap = settings.snapshot();
@@ -265,7 +241,7 @@ TEST_CASE("gaze.ridge learns a map from embeddings to the screen, and checks it 
     }
   };
   const auto procs = plugin->procedures(*snap);
-  REQUIRE(procs.size() == 1);
+  REQUIRE(procs[0].id == "grid");
   REQUIRE(procs[0].targets.size() == 13);  // SaccadeJS's 13 by default
   std::vector<TaggedSample> collected;
   for (std::size_t k = 0; k < procs[0].targets.size(); ++k) {
@@ -283,10 +259,10 @@ TEST_CASE("gaze.ridge learns a map from embeddings to the screen, and checks it 
   REQUIRE(r.ok);
   REQUIRE(r.models.size() == 1);
   const Model& m = r.models[0];
-  REQUIRE(m.id == "oi/model/gaze_ridge");
-  REQUIRE(m.values["dim"] == kDim);
-  REQUIRE(m.values["weighting"] == "model");
-  REQUIRE(m.quality["leave_one_out_error_deg"].get<double>() < 1.0);
+  REQUIRE(m.id == "oi/model/gaze_regression");
+  REQUIRE(m.values["preset"] == "embedding");
+  REQUIRE(m.values["inputs"][0]["output"] == "oi/eyes/embedding");
+  REQUIRE(m.quality["both_left_out_deg"].get<double>() < 1.0);
   models.set(m);
 
   // Applied: a new look lands where it should.

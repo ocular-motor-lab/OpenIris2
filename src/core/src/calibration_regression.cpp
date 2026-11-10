@@ -86,7 +86,7 @@ const std::vector<Preset>& presets() {
   static const std::vector<Preset> list = [] {
     std::vector<Preset> p;
     {
-      Preset x;  // gaze.poly's: the pupil, second order when it helps
+      Preset x;  // the pupil, second order when it helps
       x.name = "pupil";
       x.inputs = parse_inputs("oi/pupil/center:center@");
       p.push_back(x);
@@ -106,7 +106,7 @@ const std::vector<Preset>& presets() {
       p.push_back(x);
     }
     {
-      Preset x;  // SaccadeJS's method (gaze.ridge): linear, λ 3, no intercept, frames weighted
+      Preset x;  // SaccadeJS's method: linear, λ 3, no intercept, frames weighted
       x.name = "embedding";
       x.inputs = parse_inputs("oi/eyes/embedding:values");
       x.options.orders = {1};
@@ -261,7 +261,7 @@ class GazeRegression : public CalibrationPlugin {
                "points is declared not to change gaze (shifted copies of every frame, invariance mm). Optional inputs "
                "get fallback models fitted without them. Drift checks re-zero the map and report how far off it was.");
     Settings& s = d.settings();
-    const std::string p = "calibration.regression.";
+    const std::string p = d.prefix();
     std::vector<std::string> names;
     for (const auto& x : presets()) names.push_back(x.name);
     names.push_back("custom");
