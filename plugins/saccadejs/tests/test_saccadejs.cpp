@@ -17,9 +17,11 @@
 #include "openiris/app_folders.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/model_files.hpp"
+#include "openiris/monitor.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin_loader.hpp"
+#include "openiris/profiles.hpp"
 #include "openiris/video_source.hpp"
 #include "saccadejs.hpp"
 
@@ -234,6 +236,15 @@ TEST_CASE("gaze.ridge learns a map from embeddings to the screen, and checks it 
   Declarations cd(settings, "calibration.", "gaze.ridge", 1);
   plugin->declare(cd);
   const auto layout = SampleLayout::build({net.take(), cd.take()}, {Eye::Left, Eye::Right});
+  // The Monitor plots it: a panel of the output, its point's two numbers (the webcam gaze profile
+  // shows it first).
+  REQUIRE(panel_columns("oi/gaze/binocular_screen_point", layout.get(), Json::object()) ==
+          std::vector<std::string>{"gaze_binocular_screen_point_point_x", "gaze_binocular_screen_point_point_y"});
+  bool shown = false;
+  for (const auto& p : built_in_profiles()) {
+    if (p.value("name", "") == "Webcam (SaccadeJS)") shown = p["monitor"]["panels"][0] == "oi/gaze/binocular_screen_point";
+  }
+  REQUIRE(shown);
   const auto snap = settings.snapshot();
 
   // Embeddings that are a fixed linear function of where the subject looks, plus a little noise:
