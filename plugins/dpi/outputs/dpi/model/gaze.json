@@ -1,0 +1,15 @@
+{
+  "id": "dpi/model/gaze",
+  "name": "DPI gaze model",
+  "kind": "model",
+  "status": "draft",
+  "user": "What a DPI calibration learned: how the DPI signal P4 − P1 maps to where each eye looks.",
+  "developer": "Per eye: the fit (affine: 1, x, y; quadratic: also xy, x², y²), the normalization of P4 − P1 (mx, my, scale) and the coefficients for h and v (6 each; an affine fit's last three are 0), and the number of targets. Quality: RMS and maximum error at the targets, deg. Written by gaze.dpi's grid procedure (DPI-SPEC 9).",
+  "fields": [
+    {
+      "id": "coefficients",
+      "name": "Fit",
+      "type": "object"
+    }
+  ]
+}

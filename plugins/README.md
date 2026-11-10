@@ -10,7 +10,7 @@ itself: `openiris2 --describe`.
 
 | Plugin | Gives | Needs |
 |---|---|---|
-| [`dpi`](dpi/README.md) | `glints.p1` (glints slot), `pupil.hull` (pupil slot), `dpi.p4` (extras): dual Purkinje imaging, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`) | nothing beyond the core |
+| [`dpi`](dpi/README.md) | `glints.p1` (glints slot), `pupil.hull` (pupil slot), `dpi.p4` (extras), `gaze.dpi` (calibration): dual Purkinje imaging, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`) and model (`dpi/model/gaze`) | nothing beyond the core |
 | [`mediapipe`](mediapipe/README.md) | `face.mediapipe` (frame-set stage), `iris.mediapipe` (iris slot): webcams | OpenCV's `dnn` and `calib3d` modules |
 | [`rendered`](rendered/README.md) | the `rendered` source (eyes ray traced from a physical eye model, with exact ground truth), `openiris2-render` | — |
 | [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage), `gaze.ridge` (calibration): webcam gaze on the screen | ONNX Runtime |

@@ -9,6 +9,7 @@
 
 
 #include "dpi.hpp"
+#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/source.hpp"
@@ -147,4 +148,48 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   REQUIRE(compared >= 12);
   WARN("rendered DPI eyes, tracked with their profile: pupil within " << worst_pupil << " px, P1 within " << worst1
                                                                        << " px, P4 within " << worst4 << " px of the truth");
+}
+
+TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates on targets, and gaze is where the eyes look", "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Rendered eyes, DPI").empty());
+  // Short phases: the rendered subject gets to a target in 0.15 s.
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.dpi.settle"}, {"value", 0.35}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.dpi.collect"}, {"value", 0.3}});
+  t.commands().invoke("tracking.start");
+  double start = now();
+  while (t.stats().live_processed < 20 && now() - start < 60) sleep_until(now() + 0.05);
+  REQUIRE(t.stats().live_processed >= 20);
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "grid"}});
+  start = now();
+  while (t.calibration_status()["active"] == true && now() - start < 90) sleep_until(now() + 0.1);
+  const nlohmann::json result = t.calibration_status()["result"];
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+  const auto model = t.models().get("dpi/model/gaze");
+  REQUIRE(model);
+  double fit_error = 0;
+  for (const char* eye : {"left", "right"}) fit_error = std::max(fit_error, model->quality["error_deg"][eye].get<double>());
+  CHECK(fit_error < 0.1);
+  // New places to look, between the targets (±8°): gaze is where the eyes look.
+  double worst = 0;
+  for (const auto [h, v] : {std::pair{4.0, -3.0}, {-5.0, 2.0}, {1.5, 6.0}}) {
+    t.source()->show_target(true, h, v);
+    sleep_until(now() + 0.5);
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    for (const Eye eye : kEyes) {
+      INFO(to_string(eye) << " eye, target " << h << ", " << v);
+      const auto gaze = s->read<out::GazeAngles>(eye);
+      REQUIRE(gaze.good());
+      const double err = std::hypot(gaze->h - h, gaze->v - v);
+      INFO("gaze " << gaze->h << ", " << gaze->v << ": " << err << " deg off");
+      CHECK(err < 0.4);  // a quadratic on 9 targets, between them: about 0.2° measured
+      worst = std::max(worst, err);
+    }
+  }
+  t.source()->show_target(false, 0, 0);
+  t.commands().invoke("tracking.stop");
+  WARN("rendered DPI eyes calibrated with gaze.dpi: fit error " << fit_error << " deg at the targets, within " << worst
+                                                                  << " deg elsewhere");
 }

@@ -144,8 +144,7 @@ quick settings.
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
 - **Pipeline:** `pupil.centroid.approx` → `glints.p1` → `pupil.hull` → `dpi.p4`.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
-- **Calibration:** none yet. A general calibration (N signals, one regression) is being designed;
-  DPI's will be one of its presets (8).
+- **Calibration:** `gaze.dpi` (9): gaze in degrees from P4 − P1, on a grid of targets.
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
 - **Adjust** hides the pupil stage's softness and maximum radius, which no DPI stage uses.
 
@@ -155,20 +154,21 @@ pupil's center that moves almost as much as the pupil, while P1 moves half as mu
 follows the eye's rotation (the synthetic eyes don't shift). The eyes are small (pupil radius 28 px, spots
 about 3 px across, 25 px apart), so the profile sets smaller values than Ryan's: search radius
 80 px, smoothing 1 px, P1 threshold 200 and minimum 1 px, P1 square 8 px, P4 square 6 px, P1
-exclusion 8 px. Same pipeline, Monitor and Adjust as the rig's. P4 is off in the other synthetic
+exclusion 8 px. Same pipeline, calibration, Monitor and Adjust as the rig's. P4 is off in the other synthetic
 profiles (ordinary infrared trackers rarely see it), so their results don't change.
 
 **"Rendered eyes, DPI"**, with exact ground truth: the rendered-eye plugin's DPI setup (ray-traced
 eyes, a camera straight ahead at about 39 px/mm, one LED), so P1 to P4 come from the cornea and the
-lens as in a real eye, and the eyes look at calibration targets. 100 Hz on a 432 × 336 region
-per eye, which holds the pupil (about 190 px across) wherever it moves, at ±8° too.
+lens as in a real eye, and the eyes look at the calibration targets. 100 Hz on a 432 × 336 region
+per eye, which holds the pupil (about 190 px across) wherever it moves, targets at ±8° included.
 With the renderer's default brightness P3 and P4 saturate like P1, which Ryan's method doesn't
 expect, so the profile shortens the cameras' exposure (0.16 ms) until only P1 saturates: the iris
 is then dark (about 20 gray levels, the pupil about 4; pupil threshold 13). Search radius 110 px,
 just above the largest pupil, keeps the lashes out of the hull. P3 stays as bright as P4 and
 wanders across the pupil with the gaze, closer to P1 than P4 on some frames and farther on others,
 so no P1 exclusion separates them; it's wider than P4 (about 10 px against 5), so P4's maximum
-width (7 px) sets it aside, and the exclusion (20 px) only covers P1 and P2.
+width (7 px) sets it aside, and the exclusion (20 px) only covers P1 and P2. Calibration `gaze.dpi`,
+as the other DPI profiles.
 
 ## 7. Differences from Ryan's plugin
 
@@ -242,7 +242,8 @@ On the rendered eyes (profile "Rendered eyes, DPI", `plugins/dpi/tests/test_dpi_
 the stages alone on 240 images (1.2 s of movements, both eyes): pupil within 0.45 px of the true
 centroid seen through the cornea, P1 within 0.16 px, P4 within 0.06 px, none missed; at the 18
 target positions of a ±8° and a ±5° grid, P4 within 0.05 px. Through the tracker with the profile,
-the same within 0.35, 0.15 and 0.05 px. In these images P3
+the same within 0.35, 0.15 and 0.05 px. Calibrated with `gaze.dpi` (9 targets, ±8°): 0.08–0.09°
+RMS at the targets, about 0.2° (up to 0.24°) at new positions between them. In these images P3
 is as sharp as P1 and P4 (the renderer's camera is a pinhole); a real high-magnification camera
 focused on the pupil would blur it.
 
@@ -259,12 +260,29 @@ To check on a real rig:
    Not profiled yet.
 4. **Failure cases:** P4 near the pupil edge, P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
-5. **Calibration:** P4 − P1 to degrees (gain, offset, rotation, maybe a polynomial), from the
-   general calibration being designed (one regression of N signals); Ryan's does this outside the
-   tracker.
+5. **Calibration:** `gaze.dpi` on a real subject, its quadratic against the affine fit, and how many
+   targets DPI's curvature needs over the range P4 stays visible (about ±10°).
 6. **P4's maximum width** on real images, where P3 is large and dim; and whether a rig needs it.
 
-## 9. Open questions
+## 9. Calibration: `gaze.dpi`
+
+DPI measures rotation as P4 − P1 in image pixels; a calibration turns it into degrees. Ryan's
+setup does it outside the tracker (OpenIrisDAC: a gain, an offset and a rotation per channel).
+Here it's a calibration plugin of the dpi plugin, `gaze.dpi`, in every DPI profile:
+
+- **Reads** `dpi/p4_p1` per eye; **provides** `oi/gaze/angles` (Fick h and v, deg), so the
+  Monitor's gaze panels, recordings and remote clients get DPI gaze like any other.
+- **Procedure** `grid`: targets on an n × n grid (3 by default, ±8°: P4 hides behind the iris
+  beyond about 10°); per target, the median P4 − P1 (robust to blinks and the eye arriving late).
+- **Fit** (setting `fit`), per eye and axis, least squares on normalized inputs: `quadratic` (1, x,
+  y, xy, x², y², as `gaze.poly` does for the pupil; at least 6 targets), the default, for the DPI
+  signal's curvature over larger angles; or `affine` (1, x, y: gain, offset and rotation, as
+  Ryan's; at least 4 targets).
+- **Model** `dpi/model/gaze` (defined in `plugins/dpi/outputs/dpi/model/`): the fit, the
+  normalization and the coefficients per eye; quality, the RMS and largest error at the targets.
+- **Applied** every sample: no gaze when P4 − P1 isn't good (its status passes through).
+
+## 10. Open questions
 
 1. Whether `dpi/p1` should exist at all, given P1 is also written as a glint labeled `P1`
    (`oi/glints/points`). Kept for now: DPI consumers get a pair of facets with the same fields, and

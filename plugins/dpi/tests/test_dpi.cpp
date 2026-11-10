@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <random>
 
@@ -17,6 +18,8 @@
 #include "openiris/profiles.hpp"
 #include "openiris/source.hpp"
 #include "openiris/synthetic.hpp"
+#include "openiris/calibration.hpp"
+#include "openiris/clock.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -610,6 +613,123 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
   CHECK(sum_p4 / n < 0.15);
   // P4 - P1 follows the eye's rotation: it moves by 0.4 of the pupil's movement.
   CHECK(max_dx - min_dx > 10);
+}
+
+namespace {
+
+bool wait_until(const std::function<bool()>& done, double seconds) {
+  const double end = now() + seconds;
+  while (now() < end) {
+    if (done()) return true;
+    sleep_until(now() + 0.02);
+  }
+  return done();
+}
+
+}  // namespace
+
+TEST_CASE("gaze.dpi: a grid of targets on the synthetic DPI eyes gives gaze in degrees from P4 - P1") {
+  Tracker t;
+  REQUIRE(t.load_profile("Synthetic eyes, DPI").empty());
+  REQUIRE(t.plugin_problems().empty());
+  // Short phases, so the test is quick: the synthetic subject gets to a target in 0.15 s.
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.dpi.settle"}, {"value", 0.3}});
+  t.commands().invoke("settings.set", {{"path", "calibration.gaze.dpi.collect"}, {"value", 0.25}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_until([&] { return t.stats().live_processed > 100; }, 10.0));
+  {
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    CHECK_FALSE(s->read<out::GazeAngles>(Eye::Left).good());  // not calibrated yet
+  }
+  const Json started = t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "grid"}});
+  CHECK(started["targets"] == 9);
+  REQUIRE(wait_until([&] { return t.calibration_status()["active"] == false; }, 30.0));
+  const Json result = t.calibration_status()["result"];
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+  const auto model = t.models().get("dpi/model/gaze");
+  REQUIRE(model);
+  for (const char* eye : {"left", "right"}) {
+    INFO(eye);
+    CHECK(model->values[eye]["fit"] == "quadratic");
+    CHECK(model->quality["error_deg"][eye].get<double>() < 0.3);
+  }
+  // The subject looks somewhere new: the calibrated gaze says where.
+  t.source()->show_target(true, 6.0, -4.0);
+  sleep_until(now() + 0.4);
+  const auto s = t.latest_sample();
+  REQUIRE(s);
+  for (const Eye eye : kEyes) {
+    INFO(to_string(eye));
+    const auto gaze = s->read<out::GazeAngles>(eye);
+    REQUIRE(gaze.good());
+    CHECK(gaze->h == Approx(6.0).margin(0.5));
+    CHECK(gaze->v == Approx(-4.0).margin(0.5));
+  }
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("gaze.dpi: an affine fit needs fewer targets, and too few targets fail clearly") {
+  load_plugins();
+  auto plugin = CalibrationRegistry::instance().create("gaze.dpi");
+  REQUIRE(plugin);
+  REQUIRE(CalibrationRegistry::instance().plugin_of("gaze.dpi") == "dpi");
+  Settings settings;
+  // A stand-in for dpi.p4 first (it runs before the calibration), then the calibration.
+  Declarations producer(settings, "pipeline.extras.dpi.p4.", "dpi.p4", 0);
+  const auto out_signal = producer.provide<out::dpi::P4P1>();
+  Declarations d(settings, "calibration.gaze.dpi.", "gaze.dpi", 1);
+  plugin->declare(d);
+  const auto layout = SampleLayout::build({producer.take(), d.take()}, {Eye::Left, Eye::Right});
+  // P4 - P1 = gain x rotation x angle + offset, for each eye: exactly what an affine fit undoes.
+  REQUIRE(settings.set("calibration.gaze.dpi.fit", std::string("affine")).empty());
+  const auto snap = settings.snapshot();
+  const double c = std::cos(0.2), sn = std::sin(0.2);
+  auto signal_for = [&](Target at, double& x, double& y) {
+    x = 3.0 * (c * at.h - sn * at.v) + 12.0;
+    y = -2.5 * (sn * at.h + c * at.v) - 7.0;
+  };
+  std::vector<TaggedSample> samples;
+  const auto targets = grid_targets(3, 8.0);
+  for (int k = 0; k < static_cast<int>(targets.size()); ++k) {
+    for (int rep = 0; rep < 4; ++rep) {
+      auto block = SampleBlock::make(layout);
+      for (const Eye eye : kEyes) {
+        const int view = layout->view_of(eye);
+        block->info.views[static_cast<std::size_t>(view)].tracked = true;
+        double x, y;
+        signal_for(targets[static_cast<std::size_t>(k)], x, y);
+        block->set(out_signal, view, {.p4_p1 = {x, y}}, Status::Good);
+      }
+      samples.push_back({k, targets[static_cast<std::size_t>(k)], std::shared_ptr<const SampleBlock>(std::move(block))});
+    }
+  }
+  ModelStore models;
+  const FitResult r = plugin->fit("grid", samples, models, *snap);
+  INFO(r.message);
+  REQUIRE(r.ok);
+  REQUIRE(r.models.size() == 1);
+  CHECK(r.models[0].values["left"]["fit"] == "affine");
+  CHECK(r.models[0].quality["error_deg"]["left"].get<double>() < 1e-9);
+  // Applied: a new signal gives the angles back.
+  models.set(r.models[0]);
+  auto block = SampleBlock::make(layout);
+  const int view = layout->view_of(Eye::Right);
+  block->info.views[static_cast<std::size_t>(view)].tracked = true;
+  double x, y;
+  signal_for({-3.0, 5.0}, x, y);
+  block->set(out_signal, view, {.p4_p1 = {x, y}}, Status::Good);
+  plugin->apply(*block, models, *snap);
+  const auto gaze = block->read<out::GazeAngles>(Eye::Right);
+  REQUIRE(gaze.good());
+  CHECK(gaze->h == Approx(-3.0).margin(1e-9));
+  CHECK(gaze->v == Approx(5.0).margin(1e-9));
+  // Three targets aren't enough for an affine fit (four), let alone a quadratic one (six).
+  std::vector<TaggedSample> few(samples.begin(), samples.begin() + 12);
+  const FitResult bad = plugin->fit("grid", few, models, *snap);
+  CHECK_FALSE(bad.ok);
+  CHECK(bad.message.find("too few targets") != std::string::npos);
 }
 
 // Not run by ctest (hidden): `openiris_tests "[.timing]"` prints the time per eye image.

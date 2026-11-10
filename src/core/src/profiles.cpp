@@ -58,11 +58,11 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"pipeline",
            {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
             {"extras", "dpi.p4"}}},
-          {"calibration", nlohmann::json::array()},
+          {"calibration", {"gaze.dpi"}},
           {"settings",
            {{"source.rendered.setup", "dpi"}, {"source.rendered.lights", "one"}, {"source.rendered.frame_rate", 100.0},
-            // The pupil (about 190 px across at 39 px/mm) fits in this region wherever it moves, at ±8° too
-            // (for a calibration's targets).
+            // The pupil (about 190 px across at 39 px/mm) fits in this region wherever it moves, calibration
+            // targets at ±8° included.
             {"source.rendered.camera0.roi.x", 116}, {"source.rendered.camera0.roi.y", 64},
             {"source.rendered.camera0.roi.width", 432}, {"source.rendered.camera0.roi.height", 336},
             {"source.rendered.camera1.roi.x", 116}, {"source.rendered.camera1.roi.y", 64},
@@ -140,8 +140,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"pipeline",
            {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
             {"extras", "dpi.p4"}}},
-          // No calibration yet: a DPI calibration (P4 − P1 to degrees) is still to be written (DPI-SPEC 8).
-          {"calibration", nlohmann::json::array()},
+          // Gaze in degrees from P4 − P1, fitted on a grid of targets (DPI-SPEC 9).
+          {"calibration", {"gaze.dpi"}},
           // Ryan's defaults (DPI-SPEC 5); the rest are the stages' own.
           {"settings",
            {{"source.spinnaker.frame_rate", 500.0}, {"pipeline.pupil.threshold", 30.0},
@@ -160,7 +160,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"pipeline",
            {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
             {"extras", "dpi.p4"}}},
-          {"calibration", nlohmann::json::array()},
+          {"calibration", {"gaze.dpi"}},
           // The synthetic glint (P1) is about 3 px across and P4 about 3 px, 25 px apart: smaller
           // windows, less smoothing and a lower P1 threshold than Ryan's defaults for a real rig.
           {"settings",

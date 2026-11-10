@@ -33,6 +33,7 @@ source ─► frame-set stages ─► eye stages, per eye, in slot order ─► 
 | [`eyes.saccadejs`](#eyessaccadejs) | frame-set stage | the whole frame, face landmarks | eye embedding (128 numbers, both eyes), frame usability | saccadejs |
 | [`head.fixed`](#headfixed) | frame-set stage | settings | head pose of a head that doesn't move | core |
 | [`gaze.ridge`](#gazeridge) | calibration | eye embedding, targets | gaze on the screen, both eyes (mm) | saccadejs |
+| [`gaze.dpi`](#gazedpi) | calibration | P4 − P1, targets | gaze angles | dpi |
 | [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), targets | gaze angles, direction, eye orientation | core |
 | [`gaze.poly`](#gazepoly) | calibration | pupil (or pupil-glint), targets | gaze angles | core |
 | [`gaze.gain`](#gazegain) | calibration | pupil, one target | gaze angles | core |
@@ -433,6 +434,27 @@ minimum and a maximum duration.
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `calibration.head.reference.collect` | 0.5 s | 0.1–5 | How long the head is averaged while looking straight ahead. |
+
+### gaze.dpi
+
+**For users:** Where each eye looks, in degrees, from the DPI signal P4 − P1, after the subject looks at a grid of targets. For dual Purkinje (DPI) trackers; the calibration of the DPI profiles.
+
+**For developers:** Per eye and axis, a fit from the median P4 − P1 (`dpi/p4_p1`) at each target to the target's angles, least squares on normalized inputs: quadratic (1, x, y, xy, x², y², as `gaze.poly`) or affine (gain, offset and rotation, as Ryan Ressmeyer's setup applies them outside the tracker). Applied every sample. See [DPI-SPEC 9](spec/DPI-SPEC.md#9-calibration-gazedpi).
+
+| | |
+|---|---|
+| **From** | the `dpi` plugin |
+| **Reads** | `dpi/p4_p1`: per eye, the DPI signal · `dpi/model/gaze`: the fitted map |
+| **Produces** | `oi/gaze/angles`: horizontal and vertical angle per eye (Fick), deg |
+| **Procedures** | Fit DPI gaze model (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `calibration.gaze.dpi.fit` | quadratic | quadratic, affine | quadratic: 6 terms per axis, for the DPI signal's curvature (at least 6 targets); affine: gain, offset and rotation (at least 4). |
+| `calibration.gaze.dpi.grid` | 3 | 3–7 | Targets per row and column. |
+| `calibration.gaze.dpi.amplitude` | 8 deg | 1–20 | How far the outer targets are from the center (P4 hides behind the iris beyond about 10°). |
+| `calibration.gaze.dpi.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
+| `calibration.gaze.dpi.collect` | 0.8 s | 0.05–10 | Collected per target. |
 
 ### gaze.ridge
 

@@ -4,6 +4,7 @@
 #include "dpi.hpp"
 #include "openiris/plugin.hpp"
 
-OI_PLUGIN(dpi, OI_CORE_VERSION, "Dual Purkinje imaging: P1, the pupil, P4 and P4 − P1 (Ryan Ressmeyer's method)") {
+OI_PLUGIN(dpi, OI_CORE_VERSION, "Dual Purkinje imaging: P1, the pupil, P4, P4 − P1 and gaze from it (Ryan Ressmeyer's method)") {
   oi::register_dpi_stages();
+  oi::register_dpi_calibration();
 }
