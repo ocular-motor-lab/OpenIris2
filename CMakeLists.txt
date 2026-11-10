@@ -1,4 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
+# A library that several of our libraries link (the core) goes on a program's link line once, where
+# the linker allows it, instead of once per library: Apple's linker warned "ignoring duplicate
+# libraries" (CMake 3.29 and 3.31; older CMake ignores this).
+foreach(_policy CMP0156 CMP0179)
+  if(POLICY ${_policy})
+    cmake_policy(SET ${_policy} NEW)
+  endif()
+endforeach()
 
 project(OpenIris2 VERSION 0.1.0 LANGUAGES C CXX)
 

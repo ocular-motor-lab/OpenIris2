@@ -288,7 +288,7 @@ Capabilities SyntheticEyeSource::capabilities() const {
 }
 
 std::array<EyeRegion, kEyeCount> SyntheticEyeSource::eye_mapping() const {
-  return {EyeRegion{0, {}}, EyeRegion{1, {}}};
+  return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
 }
 
 void SyntheticEyeSource::declare_settings(Settings& settings) {
