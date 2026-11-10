@@ -1,6 +1,7 @@
 // openiris2-spinnaker: checks FLIR cameras (Spinnaker SDK) without the user interface. Lists the
 // cameras, tracks with them for a few seconds and prints what came in: frame rate, frames the
 // cameras dropped, frames without a partner (two cameras: a trigger problem), and the input lines.
+// It uses the spinnaker plugin as the app does, through the engine's commands.
 //
 //   openiris2-spinnaker [--cameras 1|2] [--rate HZ] [--seconds S] [--width W --height H] [--record DIR]
 #include <chrono>
@@ -11,7 +12,8 @@
 #include <thread>
 
 #include "openiris/log.hpp"
-#include "openiris/spinnaker.hpp"
+#include "openiris/plugin_loader.hpp"
+#include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -35,16 +37,18 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  if (!spinnaker_available()) {
-    std::fprintf(stderr, "no Spinnaker: install the Spinnaker SDK (and build again, if this build was made without it)\n");
-    return 1;
-  }
-  const auto found = list_spinnaker_cameras();
-  std::printf("%zu Spinnaker camera(s):\n", found.size());
-  for (const auto& c : found) std::printf("  %s, serial %s\n", c.model.c_str(), c.serial.c_str());
-  if (found.empty()) return 1;
   try {
-    Tracker t;
+    Tracker t;  // loads the plugins
+    if (SourceRegistry::instance().find("spinnaker") == nullptr) {
+      std::fprintf(stderr, "no Spinnaker: the spinnaker plugin isn't loaded%s\n", plugins_not_loaded_note().c_str());
+      return 1;
+    }
+    const Json found = t.commands().invoke("spinnaker.list").value("cameras", Json::array());
+    std::printf("%zu Spinnaker camera(s):\n", found.size());
+    for (const auto& c : found) {
+      std::printf("  %s, serial %s\n", c.value("model", "").c_str(), c.value("serial", "").c_str());
+    }
+    if (found.empty()) return 1;
     t.commands().invoke("source.spinnaker");
     auto set = [&](const std::string& path, const Json& v) { t.commands().invoke("settings.set", {{"path", path}, {"value", v}}); };
     set("source.spinnaker.cameras", cameras > 0 ? cameras : (found.size() >= 2 ? 2 : 1));

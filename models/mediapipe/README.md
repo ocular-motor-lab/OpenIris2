@@ -1,6 +1,6 @@
 # MediaPipe networks for face tracking
 
-Face tracking with a webcam (the `face.mediapipe` stage, `src/core/src/stages_face.cpp`) uses three
+Face tracking with a webcam (the `face.mediapipe` stage of the [mediapipe plugin](../../plugins/mediapipe/README.md)) uses three
 neural networks from Google's [MediaPipe](https://github.com/google-ai-edge/mediapipe), licensed
 under the Apache License 2.0 (copy in `LICENSE-Apache-2.0.txt`). They run with OpenCV's DNN
 module. These are the files of OpenIris (`source/BasicPlugins/Webcam/Models`), modified from the
@@ -28,6 +28,7 @@ the outputs were checked against ONNX Runtime.
 
 ## Where OpenIris 2 looks for them
 
-`$OPENIRIS_MODELS/mediapipe`, then the copy installed with the program (inside `OpenIris2.app` on
-macOS, next to the program on Windows and Linux: see `docs/building.md`, "Packages"), then
-`./models/mediapipe`, then this folder of the source tree.
+In the `mediapipe` folder of the first models folder that has them, through the one lookup every
+plugin uses ([PLUGINS-SPEC 17.6](../../docs/spec/PLUGINS-SPEC.md#176-models-next-to-the-program-or-the-plugin)):
+`$OPENIRIS_MODELS`, the copy installed with the program, `models` next to each plugins folder,
+`./models`, then this folder of the source tree.

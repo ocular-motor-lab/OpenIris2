@@ -5,21 +5,9 @@
 // - a camera left acquiring by a program that crashed is stopped before it's configured;
 // - enough stream buffers that a frame isn't overwritten while it waits;
 // - when tracking stops, the cameras go back to free running, so SpinView finds them working.
-#include "openiris/spinnaker.hpp"
+#include "spinnaker.hpp"
 
 #include <stdexcept>
-
-#if !defined(OPENIRIS_HAVE_SPINNAKER)
-
-namespace oi {
-bool spinnaker_available() { return false; }
-FrameSourcePtr make_spinnaker_source() {
-  throw std::runtime_error("this build of OpenIris 2 has no Spinnaker support: install the Spinnaker SDK and build again");
-}
-std::vector<SpinnakerCameraInfo> list_spinnaker_cameras() { return {}; }
-}  // namespace oi
-
-#else
 
 #include <algorithm>
 #include <array>
@@ -27,10 +15,6 @@ std::vector<SpinnakerCameraInfo> list_spinnaker_cameras() { return {}; }
 #include <cmath>
 #include <cstring>
 #include <mutex>
-
-#if defined(__APPLE__)
-#include <dlfcn.h>
-#endif
 
 #include "Spinnaker.h"
 #include "SpinGenApi/SpinnakerGenApi.h"
@@ -48,18 +32,6 @@ constexpr const char* kTriggerLine = "Line2";  // red wire: the leader's exposur
 constexpr const char* kStrobeLine = "Line1";   // white wire
 constexpr const char* kInputLine = "Line0";    // black wire: free for a sync input
 constexpr int kStreamBuffers = 200;            // ~0.4 s at 500 Hz: frames waiting are never overwritten
-
-// On macOS, libSpinnaker is linked weakly (src/core/CMakeLists.txt): on a Mac without the SDK the
-// programs still start, but Spinnaker's functions are missing, and nothing may call them.
-bool sdk_loaded() {
-#if defined(__APPLE__)
-  // Spinnaker::System::GetInstance(), by its C++ symbol name.
-  static const bool loaded = dlsym(RTLD_DEFAULT, "_ZN9Spinnaker6System11GetInstanceEv") != nullptr;
-  return loaded;
-#else
-  return true;
-#endif
-}
 
 std::string text_of(const Spinnaker::GenICam::gcstring& s) { return std::string(s.c_str()); }
 
@@ -605,18 +577,12 @@ class SpinnakerSource : public FrameSource {
 
 }  // namespace
 
-bool spinnaker_available() { return sdk_loaded(); }
+bool spinnaker_available() { return true; }
 
-FrameSourcePtr make_spinnaker_source() {
-  if (!sdk_loaded()) {
-    throw std::runtime_error("FLIR cameras need Teledyne's Spinnaker SDK, which isn't installed on this computer");
-  }
-  return std::make_unique<SpinnakerSource>();
-}
+FrameSourcePtr make_spinnaker_source() { return std::make_unique<SpinnakerSource>(); }
 
 std::vector<SpinnakerCameraInfo> list_spinnaker_cameras() {
   std::vector<SpinnakerCameraInfo> out;
-  if (!sdk_loaded()) return out;
   try {
     SystemHandle system;
     Spinnaker::CameraList list = system->GetCameras();
@@ -632,5 +598,3 @@ std::vector<SpinnakerCameraInfo> list_spinnaker_cameras() {
 }
 
 }  // namespace oi
-
-#endif

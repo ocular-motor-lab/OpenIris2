@@ -6,6 +6,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/plugin_loader.hpp"
 #include "openiris/settings.hpp"
 
 namespace oi {
@@ -39,6 +40,14 @@ Json settings_json(const Settings& s) {
     out.push_back(std::move(j));
   }
   return out;
+}
+
+std::string registered_by(const std::string& kind, const std::string& id) {
+  if (kind == "frame_set_stage") return FrameSetStageRegistry::instance().plugin_of(id);
+  if (kind == "eye_stage") return StageRegistry::instance().plugin_of(id);
+  if (kind == "calibration") return CalibrationRegistry::instance().plugin_of(id);
+  if (kind == "analysis") return AnalysisRegistry::instance().plugin_of(id);
+  return {};
 }
 
 Json item_json(const DeclaredItem& i, bool with_required) {
@@ -140,6 +149,7 @@ Json plugin_kinds() {
 }
 
 Json describe_plugins(const std::string& id) {
+  load_plugins();
   Json all = Json::array();
 
   for (const auto& info : FrameSetStageRegistry::instance().stages()) {
@@ -189,6 +199,9 @@ Json describe_plugins(const std::string& id) {
     j["causal"] = plugin->causal();
     all.push_back(std::move(j));
   }
+
+  // Which plugin registered each: "core", or a module's name (PLUGINS-SPEC 17).
+  for (auto& j : all) j["plugin"] = registered_by(j.value("kind", ""), j.value("id", ""));
   return all;
 }
 

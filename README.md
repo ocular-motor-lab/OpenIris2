@@ -8,7 +8,7 @@ calibrations.
 OpenIris 2 is a redesign of [OpenIris](https://github.com/ocular-motor-lab/OpenIris) in C++. It
 targets Windows, Linux and macOS.
 
-**Status:** version 0.1.0, before a first release ([version numbers](docs/spec/SPEC.md#51-version-numbers)), in development on the `v1-core` branch: milestone 1 in progress, with parts of milestones 2 and 3. See the [specification](docs/spec/SPEC.md), the [user interface specification](docs/spec/UI-SPEC.md), the [plugin contracts](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
+**Status:** version 0.1.0, before a first release ([version numbers](docs/spec/SPEC.md#51-version-numbers)), in development on `main`: milestone 1 in progress, with parts of milestones 2 and 3. See the [specification](docs/spec/SPEC.md), the [user interface specification](docs/spec/UI-SPEC.md), the [plugin contracts](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
 
 Milestone 1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
 looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
@@ -28,24 +28,28 @@ and head pose with MediaPipe's networks (the Webcam profile), and FLIR cameras t
 | **Milestone 2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, latency test analyses (validated on a simulated loop), webcams with face tracking (face, eyes, irises, head pose) | Spinnaker cameras (one, or two triggered together: tested at 500 Hz), the latency test on a real camera |
 | **Milestone 3** | Glint detection, analysis plugins (saccade and blink detection, live and offline) | Calibration and the 3D eye model, iris, eyelids, torsion, DPI |
 
-Reliability: 73 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan, CI on Windows,
-Linux and macOS.
+Reliability: 210 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan. The workflow
+that runs them on Windows, Linux and macOS (`.github/workflows`) is switched off for now: run
+`ctest` before committing.
 
 ## Project layout
 
 | Folder | What's in it |
 |---|---|
-| `src/core/` | the engine: cameras, tracking, recording, plugins, settings |
-| `src/app/` | the program with the user interface |
+| `src/core/` | the core: the engine (cameras, tracking, recording, settings, profiles), the basic sources (synthetic eyes, video files, webcams, recordings), the infrared pupil and glint stages, the basic calibrations and analysis, and the plugin loader |
+| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `mediapipe` (webcam face tracking), `saccadejs` (webcam gaze), `spinnaker` (FLIR cameras). Each is a module the programs load when they start ([plugins/README.md](plugins/README.md)) |
 | `src/remote/` | remote control and streaming to other programs |
-| `src/tools/` | command-line programs (benchmark, webcam check, batch processing…) |
-| `tests/` | automated tests |
+| `src/client/` | what the interface talks to: the engine in the same program, or one on another computer |
+| `src/app/` | the program with the user interface |
+| `src/tools/` | command-line programs (benchmark, batch processing, conversion, latency test, webcam check…) |
+| `tests/` | the core's tests; a plugin's tests are in its folder |
 | `clients/` | code for other programs to talk to OpenIris (MATLAB, Python, C) |
-| `models/` | neural-network files (MediaPipe, for webcams) |
-| `docs/` | user documentation; `docs/spec/` the specifications; `docs/outputs/` the definitions of plugin outputs |
-| `cmake/`, `scripts/`, `.github/` | building and continuous integration |
+| `models/` | learned models, one folder per plugin that uses them (`mediapipe`, `saccadejs`), each with its license |
+| `docs/` | user documentation; `docs/spec/` the specifications; `docs/outputs/` the definitions of outputs (`oi/`, the core library) |
+| `cmake/`, `scripts/`, `.github/` | building, checks (`scripts/check-links.py`), and the CI workflow (switched off) |
 
-Building creates `build/` (not in git, safe to delete): every program ends up in `build/bin/`.
+Building creates `build/` (not in git, safe to delete): every program ends up in `build/bin/`, the
+plugins in `build/bin/plugins/`.
 
 ## Quick start
 

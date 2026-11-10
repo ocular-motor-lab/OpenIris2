@@ -10,3 +10,9 @@ glfw|https://github.com/glfw/glfw/archive/refs/tags/3.4.tar.gz|c038d34200234d071
 imgui|https://github.com/ocornut/imgui/archive/refs/tags/v1.91.5-docking.tar.gz|f66c5d1b28fed044bd8dffa3882b4d1b29b2dbd1167fabe3d9d2219081e81cd8
 implot|https://github.com/epezent/implot/archive/refs/tags/v0.16.tar.gz|961df327d8a756304d1b0a67316eebdb1111d13d559f0d3415114ec0eb30abd1
 Catch2|https://github.com/catchorg/Catch2/archive/refs/tags/v3.7.1.tar.gz|c991b247a1a0d7bb9c39aa35faf0fe9e19764213f28ffba3109388e62ee0269c
+# ONNX Runtime (runs learned models, PLUGINS-SPEC 16): Microsoft's prebuilt library, one archive per
+# platform; only the one for this computer is downloaded.
+onnxruntime-osx-arm64|https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-osx-arm64-1.31.1.tgz|2e1344a1926ee50eb25b38153cb6992c3567515aef0e677a1a520a1798896d6f
+onnxruntime-linux-x64|https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-linux-x64-1.31.1.tgz|c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9
+onnxruntime-linux-aarch64|https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-linux-aarch64-1.31.1.tgz|5317505e2da99be65f8e2775ba3c2afd6d2961fd78aba1bd8f56159f48820c78
+onnxruntime-win-x64|https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-win-x64-1.31.1.zip|5869e26bb25314375f2d5ef1877e3ea06b1543d6c710e6e4a1ec2f7177ab4b2c

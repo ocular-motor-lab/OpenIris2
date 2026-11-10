@@ -60,9 +60,27 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
+          {"name", "Webcam (SaccadeJS)"},
+          {"description",
+           "A webcam filming the face, with SaccadeJS's eye network (de Leeuw et al.): a picture of both eyes "
+           "becomes 128 numbers, and a calibration on targets maps them to where the subject looks on the "
+           "screen. No model of the eye: gaze on the screen, for this distance and head position."},
+          {"source", {{"type", "webcam"}, {"index", 0}}},
+          {"pipeline", {{"frameset", {"face.mediapipe", "eyes.saccadejs"}}, {"iris", "iris.mediapipe"}}},
+          {"calibration", {"gaze.ridge"}},
+          {"settings", nlohmann::json::object()},
+          // Gaze on the screen first: what this profile is for, once calibrated (both eyes, mm).
+          {"monitor", {{"panels", {"oi/gaze/binocular_screen_point", "horizontal", "vertical", "head"}}}},
+          {"adjust",
+           {{"add", {"pipeline.face.mediapipe.min_score", "pipeline.face.mediapipe.field_of_view"}},
+            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
+                      "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
+      },
+      {
+          {"openiris2_profile", 1},
           {"name", "Latency test"},
           {"description",
-           "Pupil only, no filtering (spec 17.2). In v1 with synthetic eyes; with a camera from v2."},
+           "Pupil only, no filtering (spec 17.2). In milestone 1 with synthetic eyes; with a camera from milestone 2."},
           {"source", {{"type", "synthetic"}}},
           {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}}},
           {"calibration", nlohmann::json::array()},

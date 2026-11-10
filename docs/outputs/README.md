@@ -4,10 +4,16 @@ Each file here defines one **output**: a small, named piece of data that plugins
 such as the pupil's center or the glints. Producers and consumers refer to it by its ID, never to
 each other. The rules are in [PLUGINS-SPEC.md](../spec/PLUGINS-SPEC.md) (sections 3 and 10).
 
-**Status: proposed.** These are the first drafts of the core outputs. The code doesn't read them
-yet (only the in-app help shows them); the build will generate the C++ structs plugins write
-through, and the layout of each sample, from them ([PLUGINS-SPEC 3.10](../spec/PLUGINS-SPEC.md#310-at-run-time-the-sample)). The gaze
-outputs are marked `draft`: they depend on the calibration design.
+**Status: in use.** The build generates the C++ structs plugins write through, and the layout of
+each sample, from these files ([PLUGINS-SPEC 3.10](../spec/PLUGINS-SPEC.md#310-at-run-time-the-sample));
+recordings take their column descriptions from them. The outputs marked `draft` may still change
+with the calibration design.
+
+**Where they are:** the core's library (`oi/`) and what the core and the sources hand on (`frame/`,
+`image`, `samples`, `targets`, `views`) are here. A plugin's own outputs, in a library of its own
+that no other plugin shares, go in its folder, `plugins/<name>/outputs/<library>/…`; the build
+compiles them into the core with these, so recordings of them can be read without the plugin
+([PLUGINS-SPEC 17.1](../spec/PLUGINS-SPEC.md#171-what-stays-in-the-core)).
 
 ## Core outputs (`oi/`)
 
@@ -37,6 +43,10 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/gaze/direction`](oi/gaze/direction.json) | Gaze direction | direction (unit vector) *(draft)* |
 | [`oi/gaze/screen_point`](oi/gaze/screen_point.json) | Gaze on the screen | point in mm and px *(draft)* |
 | [`oi/face/detection`](oi/face/detection.json) | Face | camera, score, outline (polygon), search region, time *(draft)* |
+| [`oi/model/gaze_ridge`](oi/model/gaze_ridge.json) | Gaze from the eye embedding (model) | the ridge kernels, the network they belong to *(draft)* |
+| [`oi/face/landmarks`](oi/face/landmarks.json) | Face landmarks | points (polygon, up to 478, MediaPipe's numbering) *(draft)* |
+| [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
+| [`oi/gaze/binocular_screen_point`](oi/gaze/binocular_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(draft)* |
 
 ## What sources and the core hand on
 
@@ -99,6 +109,7 @@ whose definition says what their quality means (`quality`).
 | `ellipse` | center, major and minor axes (full lengths), angle | 5 columns |
 | `radial` | origin and N radii at equally spaced angles, NaN where unseen | the shapes file |
 | `profile` | N heights at fixed columns, NaN where unseen | the shapes file |
+| `vector` | up to N numbers and a count, no geometry: a feature vector such as a network's embedding, whose meaning comes from the model that made it | the shapes file |
 | `polygon` | up to N points and a count | the shapes file |
 | `list` | up to `max` items, each with the `item` fields | numbered columns (`glint1_x`…), NaN when unused |
 
@@ -127,7 +138,7 @@ angle" means horizontal in one convention and vertical in another.
   right-handed rotation about z (up) turns the eye to the subject's left.
 - **`axis_names`** give the display names, such as Horizontal, Vertical, Torsion, or Yaw, Pitch, Roll.
 
-Sizes and choices that depend on a setting (`length` for radial and profile, `max` for lists and
+Sizes and choices that depend on a setting (`length` for radial, profile and vector, `max` for lists and
 polygons, `sequence` for Euler angles) name the setting and its default. A size also gives its
 `capacity`, the most a sample has room for (and the size of the generated C++ type):
 `{"setting": "angles", "default": 32, "capacity": 128}`. They're fixed for a whole session.

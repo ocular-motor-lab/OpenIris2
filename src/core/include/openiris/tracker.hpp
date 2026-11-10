@@ -32,6 +32,7 @@
 #include "openiris/frame.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/playback.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/queue.hpp"
 #include "openiris/recording.hpp"
@@ -76,6 +77,10 @@ struct TrackerStats {
   bool paused = false;
   std::int64_t position = 0;
   std::int64_t frame_count = 0;
+  /// What plays in place of the cameras (SPEC 16): "videos" or "recording"; empty for the cameras.
+  std::string playback;
+  std::string playback_name;  ///< The recording's session, or the videos' file names.
+  bool reprocessing = false;  ///< From start to end into a new session: no scrolling.
   std::string error;
 };
 
@@ -126,9 +131,28 @@ class Tracker {
   CommandRegistry& commands() { return commands_; }
   [[nodiscard]] State state() const { return states_.state(); }
 
-  /// Replaces the frame source (only while idle). Declares its settings.
+  /// Replaces the frame source (only while idle). Declares its settings. A file playing in place of
+  /// the cameras (open_videos, open_recording) closes: this chooses the profile's cameras.
   void use_source(FrameSourcePtr source);
   [[nodiscard]] FrameSource* source() { return source_.get(); }
+
+  // Playback and reprocessing (SPEC 16). Local only: their commands are refused remotely.
+  /// Videos replace the cameras of the profile's source, one per camera, in camera order (SPEC
+  /// 16.1). The profile isn't changed: its camera views, eye regions and models stay.
+  void open_videos(const std::vector<std::string>& files, bool loop = true);
+  /// A recording becomes the source (SPEC 16.2): its frames, what each camera saw, its eye regions,
+  /// its events and its calibration models; the profile's are set aside until close_playback().
+  /// With `as_recorded`, also loads the profile "As recorded" (its stages, plugins and settings).
+  void open_recording(const std::string& folder, bool as_recorded = false, bool loop = true);
+  /// Back to the profile's cameras, with its camera views, eye regions and models.
+  void close_playback();
+  /// What plays in place of the cameras: null, or {"kind": "videos" or "recording", "files" or
+  /// "folder" and "session", "reprocessing"}.
+  [[nodiscard]] Json playback() const;
+  /// Reprocesses from start to end into a new session (SPEC 16.5): {"folder"} or {"files"} (or
+  /// what's open), "name" (default "reprocessed"), "as_recorded", "profile" (loaded first).
+  /// Returns the session's folder at once; stats().finished says when it's done.
+  std::string reprocess(const Json& params);
 
   /// Starts tracking. With a record name, recording starts with the very first frame (used for
   /// offline processing, where frames flow immediately).
@@ -289,6 +313,33 @@ class Tracker {
 
  private:
   void register_commands();
+  // Playback (SPEC 16): what replaces the cameras, and what it set aside of the profile.
+  struct PlaybackState {
+    std::string kind;  // "videos" or "recording"
+    std::vector<std::string> files;
+    std::string folder;
+    bool loop = true;
+    std::vector<CameraInfo> cameras;  // videos: the cameras they replace
+    std::shared_ptr<const RecordedSession> session;  // recording
+    Json aside = Json::object();      // the profile's camera views and eye regions (describes_source)
+    std::vector<Model> aside_models;  // recording: the profile's models
+  };
+  /// Installs a source (lifecycle held, idle). With `keep_camera_views`, what each camera sees
+  /// stays as set (videos standing in for the cameras); otherwise it starts as the source says.
+  void install_source(FrameSourcePtr source, bool keep_camera_views);
+  /// Ends the playback (lifecycle held, idle): the profile's models and eye regions come back, and
+  /// its camera views too with `views` (the source installed is the profile's cameras).
+  void restore_aside(const PlaybackState& pb, bool views);
+  /// The playback's file source again: for reprocessing (no loop, recorded timing) or playback.
+  [[nodiscard]] FrameSourcePtr playback_source(const PlaybackState& pb, bool reprocess) const;
+  [[nodiscard]] Json describes_source_values() const;
+  void apply_values(const Json& values);
+  /// Why the processing profile can't reprocess the open recording (its calibration, SPEC 16.2).
+  [[nodiscard]] std::vector<std::string> playback_problems() const;
+  /// The sidecar's derived_from for a recording made while a file plays (SPEC 16.4, 16.5).
+  [[nodiscard]] Json derived_from() const;
+  /// On the live thread: the recording's models and events up to this position (SPEC 16.2).
+  void replay_to(std::int64_t position, bool jumped);
   void set_source_spec(Json spec);
   /// Sets the webcam settings from a source spec or command ("index", "width", "height", "fps").
   void apply_webcam_params(const Json& p);
@@ -359,6 +410,14 @@ class Tracker {
   Json profile_settings_ = Json::object();
   Json profile_baseline_;  // profile_content() when the profile was loaded or saved
   mutable std::mutex profile_mutex_;
+  std::optional<PlaybackState> playback_;  // guarded by profile_mutex_; changed only while idle
+  std::atomic<bool> reprocessing_{false};     // processing.run: from start to end, no scrolling
+  std::atomic<bool> recorded_timing_{false};  // frames carry the recorded times: no latency
+  // Replay (live thread; set by start() before the threads run).
+  std::shared_ptr<const RecordedSession> replay_;
+  std::size_t replay_next_event_ = 0;
+  std::size_t replay_models_applied_ = 0;
+  bool replay_started_ = false;
   Pacing pacing_ = Pacing::RealTime;
   std::unique_ptr<FramePool> pool_;
   mutable std::mutex pool_mutex_;  // guards replacing pool_ against stats() on other threads

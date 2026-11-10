@@ -9,7 +9,8 @@
 // number, window position on the sensor, and the state of the input lines at the end of exposure
 // (line 0, black wire: free for a sync signal from a stimulus computer).
 //
-// Built only when the Spinnaker SDK is found (OPENIRIS_HAVE_SPINNAKER).
+// The spinnaker plugin (PLUGINS-SPEC 17), built only when the Spinnaker SDK is found. On a computer
+// without the SDK the module doesn't load, and the log says why: the rest of OpenIris 2 runs.
 #pragma once
 
 #include <string>
@@ -19,12 +20,10 @@
 
 namespace oi {
 
-/// True if this build includes Spinnaker support and the SDK's library is there at run time (on
-/// macOS it's linked weakly, so a copy of OpenIris 2 runs without it: docs/building.md).
+/// True: the plugin is loaded only where the SDK is.
 [[nodiscard]] bool spinnaker_available();
 
-/// The Spinnaker source. Opens no camera until tracking starts (open()). Throws if this build has
-/// no Spinnaker support, or the SDK isn't installed.
+/// The Spinnaker source. Opens no camera until tracking starts (open()).
 FrameSourcePtr make_spinnaker_source();
 
 struct SpinnakerCameraInfo {

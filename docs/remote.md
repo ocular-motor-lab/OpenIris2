@@ -45,13 +45,11 @@ main ones:
 | `settings.begin_edit`, `settings.end_edit` | `path`: an interactive edit (a dragged slider): values set in between apply at once, and only the start and the final value are logged. Edits a connection leaves open are ended when it closes |
 | `settings.reset` | `path`: back to the profile's value, or the default; a per-eye base path resets both eyes |
 | `settings.declare` | a setting of the interface's own, under `ui.` only, described as `settings.describe` does (`path`, `type`, `default`, `choices`…); profiles keep it |
-| `source.synthetic`, `source.video`, `source.recording` | `files` / `folder`, `loop` |
+| `source.synthetic` | synthetic eyes |
 | `source.samples` | the sample videos as live cameras, looping: `files` (optional, found automatically), `frame_rate` (optional) |
 | `source.webcam` | `index`, `width`, `height`, `fps` (all optional; 1280 × 720 at 30 Hz by default) |
 | `pipeline.list`, `pipeline.set` | the stages available and in use; `slot`, `stage` |
 | `pipeline.frameset` | `stages`: the frame-set stages, run in order on whole frames before the eye pipelines (`["face.mediapipe"]` for a webcam), `[]` for none |
-| `playback.pause`, `playback.play`, `playback.seek`, `playback.step` | `position` / `frames` |
-| `processing.run` | `files` or `folder`, `name` |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
 | `profile.status` | the profile in use: `current`, `built_in`, `unsaved` (what changed since it was loaded or saved), `adjust` (the Adjust tab's subject parameters), `monitor_panels`, `values` (the settings it sets: what reset goes back to) |
 | `monitor.panels` | `panels` (names, or any output's ID) sets the Monitor panels for the session; without it, returns them, with the `kinds` of panels and the trace `columns` each one plots |
@@ -64,9 +62,15 @@ main ones:
 | `events.recent` | `since`: the recent events (the last 500), as `event` notifications give them |
 
 `status` gives the state, rates and latency, the recording (`recording`, `recording_folder`,
-`recording_started`, the recorder's counters), playback of files and recordings (`seekable`,
-`paused`, `position`, `frame_count`), the programs connected (`clients`) and the engine's clock
-(`now`, seconds): every time in samples, events and the status is on that clock.
+`recording_started`, the recorder's counters), playback of files and recordings (`playback`,
+`seekable`, `paused`, `position`, `frame_count`), the programs connected (`clients`) and the
+engine's clock (`now`, seconds): every time in samples, events and the status is on that clock.
+
+**Playback and reprocessing are local only** (SPEC 16.6): `playback.videos`, `playback.recording`,
+`playback.close`, `playback.play`, `.pause`, `.seek`, `.step`, `processing.run` and the older
+`source.video` and `source.recording` aren't listed by `remote.commands`, and a connection that
+sends one gets an error saying it runs only on the engine's computer. Reprocess sessions there, in
+the app or with `openiris2-process`.
 
 Remote-only methods:
 

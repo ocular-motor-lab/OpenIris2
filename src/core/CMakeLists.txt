@@ -5,8 +5,12 @@ set(OPENIRIS_OUTPUT_DEFINITION_DIRS ${PROJECT_SOURCE_DIR}/docs/outputs CACHE STR
   "Folders of output definition files (JSON) to generate C++ types from")
 add_executable(openiris_outputs_gen gen/outputs_gen.cpp)
 target_link_libraries(openiris_outputs_gen PRIVATE nlohmann_json::nlohmann_json openiris_warnings)
+# A plugin's own outputs (plugins/<name>/outputs) are compiled in with the others, so the core can
+# read recordings of them without the plugin (PLUGINS-SPEC 17.1).
+file(GLOB OI_PLUGIN_OUTPUT_DIRS LIST_DIRECTORIES true CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/plugins/*/outputs)
+set(OI_OUTPUT_DIRS ${OPENIRIS_OUTPUT_DEFINITION_DIRS} ${OI_PLUGIN_OUTPUT_DIRS})
 set(OI_DEFINITION_FILES)
-foreach(dir IN LISTS OPENIRIS_OUTPUT_DEFINITION_DIRS)
+foreach(dir IN LISTS OI_OUTPUT_DIRS)
   file(GLOB_RECURSE _defs CONFIGURE_DEPENDS ${dir}/*.json)
   list(APPEND OI_DEFINITION_FILES ${_defs})
 endforeach()
@@ -14,7 +18,7 @@ set(OI_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 add_custom_command(
   OUTPUT ${OI_GENERATED_DIR}/openiris/outputs.hpp ${OI_GENERATED_DIR}/outputs.cpp
   COMMAND openiris_outputs_gen ${OI_GENERATED_DIR}/openiris/outputs.hpp ${OI_GENERATED_DIR}/outputs.cpp
-          ${OPENIRIS_OUTPUT_DEFINITION_DIRS}
+          ${OI_OUTPUT_DIRS}
   DEPENDS openiris_outputs_gen ${OI_DEFINITION_FILES}
   COMMENT "Generating output types from the definition files"
   VERBATIM)
@@ -22,9 +26,16 @@ add_custom_command(
 # The same definitions as JSON, for outputs.describe (an interface on another computer reads them
 # from the engine, ENGINE-SPEC 5.7).
 oi_embed_output_definitions(${OI_GENERATED_DIR}/output_definitions_data.h output_definitions_json
-  ${OPENIRIS_OUTPUT_DEFINITION_DIRS})
+  ${OI_OUTPUT_DIRS})
 
-add_library(openiris_core STATIC
+# The core (PLUGINS-SPEC 17.1): a shared library that the programs and the plugin modules share, or
+# static when the plugins are built into it (OPENIRIS_BUILTIN_PLUGINS).
+if(OPENIRIS_BUILTIN_PLUGINS)
+  set(OI_CORE_LIBRARY_TYPE STATIC)
+else()
+  set(OI_CORE_LIBRARY_TYPE SHARED)
+endif()
+add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   ${OI_GENERATED_DIR}/outputs.cpp
   src/output_definitions.cpp
   src/monitor.cpp
@@ -33,94 +44,95 @@ add_library(openiris_core STATIC
   src/analysis.cpp
   src/app_folders.cpp
   src/calibration.cpp
+  src/camera_video.cpp
   src/commands.cpp
   src/frame.cpp
   src/frameset.cpp
+  src/rotated_square.cpp
   src/latency.cpp
   src/log.cpp
+  src/model_files.cpp
   src/pipeline.cpp
+  src/playback.cpp
   src/plugin_catalog.cpp
+  src/plugin_loader.cpp
   src/profiles.cpp
   src/recording.cpp
   src/settings.cpp
-  src/spinnaker_source.cpp
-  src/stages_face.cpp
   src/stages_fixed.cpp
   src/stages_glints.cpp
   src/stages_pupil.cpp
   src/stages_torsion.cpp
   src/calibration_eye.cpp
   src/state.cpp
+  src/source_registry.cpp
   src/synthetic.cpp
   src/thread_util.cpp
   src/tracker.cpp
   src/video_source.cpp)
 add_library(openiris::core ALIAS openiris_core)
 
-# The version and git commit (SPEC 5.1), refreshed at every build.
+# The version and git commit (SPEC 5.1), refreshed at every build; the same build id for plugins.
 set(OI_VERSION_CPP ${CMAKE_CURRENT_BINARY_DIR}/version_info.cpp)
 add_custom_target(openiris_version
   COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DOUTPUT=${OI_VERSION_CPP}
+          -DHEADER=${OI_GENERATED_DIR}/openiris/build_id.h
           -DVERSION=${PROJECT_VERSION} -P ${PROJECT_SOURCE_DIR}/cmake/Version.cmake
-  BYPRODUCTS ${OI_VERSION_CPP}
+  BYPRODUCTS ${OI_VERSION_CPP} ${OI_GENERATED_DIR}/openiris/build_id.h
   COMMENT "Version ${PROJECT_VERSION} and git commit" VERBATIM)
 target_sources(openiris_core PRIVATE ${OI_VERSION_CPP})
-add_dependencies(openiris_core openiris_version)
 
-target_include_directories(openiris_core PUBLIC include ${OI_GENERATED_DIR})
-target_link_libraries(openiris_core
-  PUBLIC nlohmann_json::nlohmann_json
-  PRIVATE openiris_zstd openiris_warnings)
+# The core's fingerprint, which a plugin module must match (PLUGINS-SPEC 17.4), refreshed at every
+# build from the headers.
+add_custom_target(openiris_core_abi
+  COMMAND ${CMAKE_COMMAND} -DHEADERS=${CMAKE_CURRENT_SOURCE_DIR}/include
+          -DGENERATED=${OI_GENERATED_DIR}/openiris/outputs.hpp
+          -DOUTPUT=${OI_GENERATED_DIR}/openiris/core_abi.h -P ${PROJECT_SOURCE_DIR}/cmake/CoreAbi.cmake
+  BYPRODUCTS ${OI_GENERATED_DIR}/openiris/core_abi.h
+  DEPENDS ${OI_GENERATED_DIR}/openiris/outputs.hpp
+  COMMENT "The core's fingerprint, for plugins" VERBATIM)
 
+# What a plugin compiles against, without linking the core (the plugins built into it can't link it).
+add_library(openiris_core_api INTERFACE)
+target_include_directories(openiris_core_api INTERFACE include ${OI_GENERATED_DIR})
 find_package(Threads REQUIRED)
-target_link_libraries(openiris_core PUBLIC Threads::Threads)
+target_link_libraries(openiris_core_api INTERFACE nlohmann_json::nlohmann_json Threads::Threads)
+add_custom_target(openiris_generated DEPENDS ${OI_GENERATED_DIR}/openiris/outputs.hpp)
+add_dependencies(openiris_generated openiris_version openiris_core_abi)
+add_dependencies(openiris_core openiris_generated)
+
+target_link_libraries(openiris_core
+  PUBLIC openiris_core_api
+  PRIVATE openiris_zstd openiris_warnings)
+if(OPENIRIS_BUILTIN_PLUGINS)
+  target_compile_definitions(openiris_core PRIVATE OPENIRIS_BUILTIN_PLUGINS)
+else()
+  # Every function of the core is there for the plugins: exported on Windows too, without a macro
+  # on each class (PLUGINS-SPEC 17.9). Global variables would need OI_CORE_API; there are none.
+  set_target_properties(openiris_core PROPERTIES
+    CXX_VISIBILITY_PRESET default
+    VISIBILITY_INLINES_HIDDEN OFF
+    WINDOWS_EXPORT_ALL_SYMBOLS ON)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Calls inside the core (the live path) stay direct, as in a static library.
+    target_link_options(openiris_core PRIVATE "LINKER:-Bsymbolic-functions")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+      target_compile_options(openiris_core PRIVATE -fno-semantic-interposition)
+    endif()
+  endif()
+endif()
+
+# The models of every plugin are found through one lookup (app_folders.cpp, PLUGINS-SPEC 17.6);
+# its last resort is the source tree's models folder, only on the computer it was built on.
+set_property(SOURCE src/app_folders.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+  OPENIRIS_MODELS_DIR="${PROJECT_SOURCE_DIR}/models")
 
 if(OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
   target_compile_definitions(openiris_core PRIVATE OPENIRIS_HAVE_OPENCV)
   target_include_directories(openiris_core PRIVATE ${OpenCV_INCLUDE_DIRS})
   target_link_libraries(openiris_core PRIVATE ${OpenCV_LIBS})
-  # Face tracking (webcams) needs two more modules, which minimal OpenCV builds leave out.
-  if(TARGET opencv_dnn AND TARGET opencv_calib3d)
-    target_compile_definitions(openiris_core PRIVATE OPENIRIS_HAVE_OPENCV_DNN
-      OPENIRIS_MODELS_DIR="${PROJECT_SOURCE_DIR}/models")
-    target_link_libraries(openiris_core PRIVATE opencv_dnn opencv_calib3d)
-  endif()
 endif()
 
 if(WIN32)
   target_link_libraries(openiris_core PRIVATE winmm)
-endif()
-
-# FLIR / Teledyne cameras (spinnaker_source.cpp): only with the Spinnaker SDK installed, which is
-# proprietary and needs a login to download. Without it the source says so when chosen.
-option(OPENIRIS_WITH_SPINNAKER "Support FLIR cameras through the Spinnaker SDK, if it's installed" ON)
-if(OPENIRIS_WITH_SPINNAKER)
-  set(OPENIRIS_SPINNAKER_DIR "" CACHE PATH "Where the Spinnaker SDK is (if not in a usual place)")
-  find_path(SPINNAKER_INCLUDE_DIR Spinnaker.h
-    PATHS ${OPENIRIS_SPINNAKER_DIR}/include /usr/local/include/spinnaker /Applications/Spinnaker/include
-          /opt/spinnaker/include "C:/Program Files/Teledyne/Spinnaker/include" "C:/Program Files/FLIR Systems/Spinnaker/include"
-    NO_DEFAULT_PATH)
-  find_library(SPINNAKER_LIBRARY NAMES Spinnaker Spinnaker_v140
-    PATHS ${OPENIRIS_SPINNAKER_DIR}/lib /usr/local/lib /Applications/Spinnaker/lib /opt/spinnaker/lib
-          "C:/Program Files/Teledyne/Spinnaker/lib64/vs2015" "C:/Program Files/FLIR Systems/Spinnaker/lib64/vs2015"
-    NO_DEFAULT_PATH)
-  if(SPINNAKER_INCLUDE_DIR AND SPINNAKER_LIBRARY)
-    message(STATUS "Spinnaker SDK: ${SPINNAKER_LIBRARY}")
-    target_compile_definitions(openiris_core PRIVATE OPENIRIS_HAVE_SPINNAKER)
-    target_include_directories(openiris_core SYSTEM PRIVATE ${SPINNAKER_INCLUDE_DIR})
-    if(APPLE)
-      # Linked weakly: the programs also start on a Mac without the SDK, where spinnaker_available()
-      # says so (packages leave the SDK out unless OPENIRIS_BUNDLE_SPINNAKER, docs/building.md).
-      target_link_options(openiris_core PUBLIC "LINKER:-weak_library,${SPINNAKER_LIBRARY}")
-    else()
-      target_link_libraries(openiris_core PUBLIC ${SPINNAKER_LIBRARY})
-    endif()
-    # libSpinnaker finds its own GenApi libraries through the program's run-time search path.
-    if(NOT WIN32)
-      get_filename_component(_spin_lib_dir ${SPINNAKER_LIBRARY} DIRECTORY)
-      target_link_options(openiris_core PUBLIC "LINKER:-rpath,${_spin_lib_dir}")
-    endif()
-  else()
-    message(STATUS "Spinnaker SDK not found: no FLIR camera support")
-  endif()
 endif()

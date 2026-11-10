@@ -46,6 +46,8 @@ struct Model {
   nlohmann::json values;        ///< The parameters (per eye when they differ).
   nlohmann::json quality;       ///< How good the fit was, e.g. {"error_deg": {"left": 0.4}}.
   [[nodiscard]] nlohmann::json to_json() const;
+  /// A model as to_json() wrote it (a recording's sidecar or events, SPEC 16.2).
+  static Model from_json(const nlohmann::json& j);
 };
 
 /// The models in effect. Thread-safe: procedures write, the live thread reads (get() only copies
@@ -122,9 +124,12 @@ class CalibrationRegistry {
   void add(CalibrationInfo info);
   [[nodiscard]] const std::vector<CalibrationInfo>& plugins() const { return plugins_; }
   [[nodiscard]] CalibrationPluginPtr create(const std::string& name) const;
+  /// Who registered it: "core", or a plugin's name (PLUGINS-SPEC 17); empty if unknown.
+  [[nodiscard]] std::string plugin_of(const std::string& name) const;
 
  private:
   std::vector<CalibrationInfo> plugins_;
+  std::map<std::string, std::string> registered_by_;
 };
 
 /// Registers the built-in calibration plugins: "gaze.eye_model" (the default: gaze from a model of
