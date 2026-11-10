@@ -172,8 +172,6 @@ class FrameSetStageRegistry {
   std::map<std::string, std::string> plugins_;
 };
 
-/// Registers the face stages, when this build has them (OpenCV with its DNN module).
-void register_face_stages();
 /// Registers the fixed-value stages ("head.fixed"): what a setup doesn't measure, from settings.
 void register_fixed_stages();
 

@@ -45,7 +45,7 @@
 #include "openiris/analysis.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
-#include "openiris/face.hpp"
+#include "openiris/rotated_square.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/local_client.hpp"
