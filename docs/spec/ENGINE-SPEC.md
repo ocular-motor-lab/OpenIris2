@@ -186,7 +186,9 @@ server listen to; the map from topics to queries is `queries_for_topic` in the c
 - **`engine.describe`:** what this engine can do, for the interface to offer only that:
 
   ```json
-  {"capabilities": {"video_files": true, "face_tracking": true, "sample_videos": ["…/left.mp4", "…/right.mp4"]},
+  {"capabilities": {"video_files": true, "face_tracking": true, "spinnaker": true, "plugin_sources": ["spinnaker"],
+                    "sample_videos": ["…/left.mp4", "…/right.mp4"]},
+   "plugins": [{"name": "mediapipe", "version": "0.1.0", "status": "loaded", "provides": ["face.mediapipe", "iris.mediapipe"], …}],
    "camera_views": ["left eye", "right eye", "both eyes", "face", "scene", "retina", "nothing"],
    "endpoints": [{"name": "JSON-RPC (TCP)", "address": "127.0.0.1:9010", "ok": true}, …],
    "folders": {"recordings": "…", "profiles": "…", "log": "…"}}
@@ -272,7 +274,9 @@ The interface lists what the **engine's** build has, never its own:
 
 - **Plugins:** `plugins.describe` (exists) replaces `describe_plugins`, `plugin_kinds` and the four
   registries; `pipeline.list` (exists) gives the stages available for each slot, which the app
-  reads from `StageRegistry` today.
+  reads from `StageRegistry` today. Each plugin says which module registered it (`plugin`: `core`
+  or a module's name), and `modules` lists the plugin modules found, loaded or not and why
+  ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)).
 - **Outputs:** `outputs.describe {ids}` returns the output definitions of the engine's build (the
   definition files, with their hashes), in place of the copy compiled into the app;
   `outputs.produced` the outputs the plugins in use produce; `recording.columns` the columns the

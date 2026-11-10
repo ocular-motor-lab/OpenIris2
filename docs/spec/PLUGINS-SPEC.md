@@ -1078,6 +1078,13 @@ OpenIris 2 stage.
    the calibration. Warn when the head (from the face stage's pose) moves away from where it was,
    or include the head pose in the fit; and whether an eye model can be backtracked from the fit
    ([16.4](#164-calibration-by-regression-on-features)).
+10. **Setting names** ([17](#17-loading-plugins)): eye stages keep their settings under their slot
+   (`pipeline.pupil.`, shared by the stages that can fill it), frame-set stages under their ID
+   (`pipeline.face.mediapipe.`), but calibrations and analysis plugins under short family names
+   they choose themselves (`calibration.eye.` for `gaze.eye_model`, `calibration.gaze.` for
+   `gaze.poly`, `analysis.saccades.` for `saccades.velocity`), not the prefix they're given. With
+   plugins written apart, two could pick the same name. Rename them to `calibration.<ID>.` and
+   `analysis.<ID>.`, with old profiles' names translated when they load?
 
 ## 16. Learned models
 
