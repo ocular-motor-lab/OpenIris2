@@ -3,7 +3,7 @@
 //
 //   openiris2-render --out DIR [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]
 //                    [--camera 0|1] [--times 0,0.5,1.2] [--gaze h,v] [--width 640] [--height 480] [--overlay]
-//                    [--noise 2] [--samples 4] [--threads 0] [--bench N]
+//                    [--noise 2] [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]
 //
 // Images are PGM (gray), or PPM with --overlay (the truth drawn on them: pupil center blue, as
 // seen without the cornea cyan, P1 red, P2 orange, P3 magenta, P4 green, lid margins yellow).
@@ -32,7 +32,7 @@ void usage() {
   std::fprintf(stderr,
                "usage: openiris2-render --out DIR [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]\n"
                "       [--camera 0|1] [--times 0,0.5] [--gaze h,v] [--width 640] [--height 480] [--overlay] [--noise 2]\n"
-               "       [--samples 4] [--threads 0] [--bench N]\n");
+               "       [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]\n");
 }
 
 void mark(std::vector<Rgb>& img, int w, int h, double x, double y, Rgb c, int size) {
@@ -55,6 +55,7 @@ int main(int argc, char** argv) {
   bool overlay = false;
   bool still = false;
   double gaze_h = 0, gaze_v = 0;
+  double exposure = 0;  // ms; 0: the setup's
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     auto next = [&]() -> std::string {
@@ -97,6 +98,10 @@ int main(int argc, char** argv) {
       p.samples = std::atoi(next().c_str());
     } else if (a == "--threads") {
       p.threads = std::atoi(next().c_str());
+    } else if (a == "--led-power") {
+      p.led_power = std::atof(next().c_str());
+    } else if (a == "--exposure") {
+      exposure = std::atof(next().c_str());
     } else if (a == "--bench") {
       bench = std::atoi(next().c_str());
     } else if (a == "--gaze") {
@@ -112,6 +117,9 @@ int main(int argc, char** argv) {
     }
   }
   if (out.empty() && bench == 0) return usage(), 2;
+  if (exposure > 0) {
+    for (auto& c : p.cameras) c.exposure_ms = exposure;
+  }
   if (!out.empty()) std::filesystem::create_directories(out);
 
   FramePool pool(1, p.width, p.height);
@@ -136,8 +144,8 @@ int main(int argc, char** argv) {
     for (int j = 0; j < tr.leds; ++j) {
       for (int k = 0; k < 4; ++k) {
         const auto& pi = tr.purkinje[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)];
-        std::printf("  LED %d P%d: %s %.2f, %.2f px\n", j + 1, k + 1, pi.found ? (pi.visible ? "visible" : "hidden ") : "none   ",
-                    pi.x, pi.y);
+        std::printf("  LED %d P%d: %s %.2f, %.2f px, reflectance %.4f %%\n", j + 1, k + 1,
+                    pi.found ? (pi.visible ? "visible" : "hidden ") : "none   ", pi.x, pi.y, 100 * pi.reflectance);
       }
     }
     if (out.empty()) continue;
