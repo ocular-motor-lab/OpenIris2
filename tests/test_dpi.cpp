@@ -15,6 +15,7 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/spinnaker.hpp"
+#include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -546,6 +547,68 @@ TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
   CHECK(columns.size() == 4);
   CHECK(std::find(columns.begin(), columns.end(), "left_dpi_p4_p1_x") != columns.end());
   CHECK(std::find(columns.begin(), columns.end(), "right_dpi_p4_p1_y") != columns.end());
+}
+
+TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as the eyes move") {
+  // The settings of the built-in profile, so this checks them too.
+  const auto& profiles = built_in_profiles();
+  const auto it =
+      std::find_if(profiles.begin(), profiles.end(), [](const Json& p) { return p["name"] == "Synthetic eyes, DPI"; });
+  REQUIRE(it != profiles.end());
+  Pipeline1 pl(kDpiStages);
+  SyntheticParams sp;
+  for (const auto& [path, value] : (*it)["settings"].items()) {
+    if (path.rfind("pipeline.", 0) == 0) REQUIRE(pl.settings.set_json(path, value, ChangeOrigin::Profile).empty());
+  }
+  sp.p4 = (*it)["settings"].value("source.synthetic.p4", false);
+  REQUIRE(sp.p4);
+  sp.noise = 2;
+
+  FramePool pool{1, sp.width, sp.height};
+  const int view = pl.layout->view_of(Eye::Left);
+  double max_pupil = 0, max_p1 = 0, max_p4 = 0, sum_p1 = 0, sum_p4 = 0;
+  double min_dx = 1e9, max_dx = -1e9;
+  int n = 0;
+  for (double t = 0; t < 4.0; t += 0.037) {
+    FrameRef frame = pool.acquire();
+    frame.writable()->resize(sp.width, sp.height);
+    frame.writable()->mutable_info().roi = Rect{0, 0, sp.width, sp.height};
+    const SyntheticTruth truth = synthetic_truth(Eye::Left, t, sp);
+    REQUIRE(truth.p4);
+    render_synthetic_eye(*frame.writable(), truth, sp.noise, static_cast<std::uint64_t>(t * 1000) + 1);
+    const auto sample = pl.run(EyeImage{frame.get(), Eye::Left, {}, {}});
+    INFO("t = " << t << ", pupil " << truth.cx << "," << truth.cy << " r " << truth.radius << ", glint " << truth.glint_x << "," << truth.glint_y << ", p4 " << truth.p4_x << "," << truth.p4_y);
+    const auto pupil = sample->read<out::PupilCenter>(view);
+    const auto p1 = sample->read<out::dpi::P1>(view);
+    const auto p4 = sample->read<out::dpi::P4>(view);
+    const auto signal = sample->read<out::dpi::P4P1>(view);
+    REQUIRE(pupil.good());
+    REQUIRE(p1.good());
+    REQUIRE(p4.good());
+    REQUIRE(signal.good());
+    max_pupil = std::max(max_pupil, distance(pupil->center.x, pupil->center.y, truth.centroid_x, truth.centroid_y));
+    const double e1 = distance(p1->p1.x, p1->p1.y, truth.glint_x, truth.glint_y);
+    const double e4 = distance(p4->p4.x, p4->p4.y, truth.p4_x, truth.p4_y);
+    max_p1 = std::max(max_p1, e1);
+    max_p4 = std::max(max_p4, e4);
+    sum_p1 += e1;
+    sum_p4 += e4;
+    min_dx = std::min(min_dx, signal->p4_p1.x);
+    max_dx = std::max(max_dx, signal->p4_p1.x);
+    ++n;
+    frame.reset();
+  }
+  INFO("max errors: pupil " << max_pupil << ", P1 " << max_p1 << ", P4 " << max_p4 << " px; mean P1 " << sum_p1 / n
+                            << ", P4 " << sum_p4 / n << " px; P4 - P1 x from " << min_dx << " to " << max_dx);
+  // Small spots (about 3 px) and noise: a P1 on the pupil's edge, half on the brighter iris, is
+  // pulled toward it by a few tenths of a pixel.
+  CHECK(max_pupil < 0.2);
+  CHECK(max_p1 < 0.5);
+  CHECK(max_p4 < 0.4);
+  CHECK(sum_p1 / n < 0.15);
+  CHECK(sum_p4 / n < 0.15);
+  // P4 - P1 follows the eye's rotation: it moves by 0.4 of the pupil's movement.
+  CHECK(max_dx - min_dx > 10);
 }
 
 // Not run by ctest (hidden): `openiris_tests "[.timing]"` prints the time per eye image.

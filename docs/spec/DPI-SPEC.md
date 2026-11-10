@@ -128,7 +128,9 @@ Shared paths are one setting: the pupil threshold the user tunes for the pupil i
 background level, as in Ryan's plugin. The five subject settings are the five sliders of Ryan's
 quick settings.
 
-## 6. The built-in profile: "DPI rig"
+## 6. The built-in profiles
+
+**"DPI rig"**, for a real rig:
 
 - **Source:** FLIR cameras (Spinnaker), 500 Hz, one camera per eye (Ryan's "Spinnaker Dual
   Camera"). Which camera is which eye: `source.spinnaker.camera0.serial` and `camera1.serial`
@@ -138,6 +140,15 @@ quick settings.
 - **Calibration:** none yet (see 8).
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
 - **Adjust** hides the pupil stage's softness and maximum radius, which no DPI stage uses.
+
+**"Synthetic eyes, DPI"**, to try the pipeline without a rig: the synthetic eyes with P4 turned on
+(`source.synthetic.p4`), at 500 Hz. The synthetic eye's glint is P1; P4 is a dim spot near the
+pupil's center that moves almost as much as the pupil, while P1 moves half as much, so P4 − P1
+follows the eye's rotation (the synthetic eyes don't shift). The eyes are small (pupil radius 28 px, spots
+about 3 px across, 25 px apart), so the profile sets smaller values than Ryan's: search radius
+80 px, smoothing 1 px, P1 threshold 200 and minimum 1 px, P1 square 8 px, P4 square 6 px, P1
+exclusion 8 px. Same pipeline, Monitor and Adjust as the rig's. P4 is off in the other synthetic
+profiles (ordinary infrared trackers rarely see it), so their results don't change.
 
 ## 7. Differences from Ryan's plugin
 
@@ -164,9 +175,9 @@ Changed, on purpose:
   searched the whole circle instead.
 - **No pupil, P1 anyway:** without a rough pupil center, P1 is searched in the whole eye region.
 - **Smoothing:** a binomial kernel of the same width (radius 2: [1 4 6 4 1]/16, σ = 1 px against
-  OpenCV's 1.1 px), in integers, with no OpenCV needed.
-- **Coarse P1 search** on block averages (Ryan's downsampling) of the raw image, without the blur;
-  the exact position is measured on the blurred image, as his.
+  OpenCV's 1.1 px), with no OpenCV needed. P1's rough search uses block averages of the smoothed
+  image, as his downsampling does: without the smoothing, one noisy pixel at the threshold pulled the
+  rough position off P1 on the synthetic eyes.
 
 Not carried over:
 
@@ -186,10 +197,14 @@ Tested only on synthetic images (`tests/test_dpi.cpp`): an elliptical pupil (210
 anti-aliased edge, a saturated P1 (about 8 px across) and a Gaussian P4 (σ 1.5 px) at known
 sub-pixel positions, with and without noise. Worst errors without noise: pupil center 0.005 px,
 P1 0.03 px, P4 0.06 px (the usual sub-pixel bias of a thresholded centroid on a spot a few pixels
-wide); with noise of 3 gray levels, mean errors under 0.05 px. On the synthetic eyes of the other
-profiles the stages also run live in the engine (0.2 ms latency), with smoothing off: their glint is
-under 3 px across, and smoothing lowers so small a P1 below a 245 threshold. Ryan's defaults assume
-a P1 well over 5 px across.
+wide); with noise of 3 gray levels, mean errors under 0.05 px.
+
+On the synthetic eyes with P4 (profile "Synthetic eyes, DPI"), over 4 s of eye movements with
+noise: pupil within 0.06 px of the true area centroid, P1 within 0.3 px (mean 0.06 px), P4 within
+0.2 px (mean 0.09 px); P4 − P1 spans 24 px horizontally. P1 is worst when it sits on the pupil's
+edge, half on the brighter iris, which pulls its centroid. Ryan's defaults wouldn't work on these
+small eyes (a P1 under 3 px across, smoothed below a 245 threshold); they assume a P1 well over
+5 px across.
 
 To check on a real rig:
 

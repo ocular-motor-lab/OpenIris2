@@ -80,6 +80,27 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
+          {"name", "Synthetic eyes, DPI"},
+          {"description",
+           "The DPI pipeline on synthetic eyes that also show P4, at 500 Hz: try dual Purkinje tracking with no "
+           "DPI camera. The eyes are small, so the settings are smaller than a real rig's."},
+          {"source", {{"type", "synthetic"}}},
+          {"pipeline",
+           {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
+            {"extras", "dpi.p4"}}},
+          {"calibration", nlohmann::json::array()},
+          // The synthetic glint (P1) is about 3 px across and P4 about 3 px, 25 px apart: smaller
+          // windows, less smoothing and a lower P1 threshold than Ryan's defaults for a real rig.
+          {"settings",
+           {{"source.synthetic.frame_rate", 500.0}, {"source.synthetic.p4", true},
+            {"pipeline.dpi.search_radius", 80.0}, {"pipeline.dpi.blur", 1}, {"pipeline.glints.threshold", 200.0},
+            {"pipeline.glints.p1.roi_radius", 8.0}, {"pipeline.glints.p1.min_diameter", 1.0},
+            {"pipeline.extras.dpi.p4.roi_radius", 6.0}, {"pipeline.extras.dpi.p4.p1_exclusion", 8.0}}},
+          {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
+          {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
+      },
+      {
+          {"openiris2_profile", 1},
           {"name", "Latency test"},
           {"description",
            "Pupil only, no filtering (spec 17.2). In v1 with synthetic eyes; with a camera from v2."},

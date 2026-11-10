@@ -172,7 +172,8 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 
 ### Dual Purkinje imaging (DPI)
 
-**For users:** three stages for a DPI tracker, used by the built-in profile *DPI rig*:
+**For users:** three stages for a DPI tracker, used by the built-in profiles *DPI rig* and
+*Synthetic eyes, DPI* (try them with no DPI camera):
 `glints.p1` finds P1 (the corneal reflection), `pupil.hull` the pupil, and `dpi.p4` finds P4 (the
 dim reflection from the back of the lens, seen through the pupil) and the DPI signal P4 − P1, which
 follows the eye's rotation and ignores small shifts. The method is **Ryan Ressmeyer's**
@@ -249,7 +250,7 @@ Setup or with a remote command.
 
 | Source | Command | Produces | Capabilities |
 |---|---|---|---|
-| Synthetic eyes | `source.synthetic` | two cameras with exact ground truth | — |
+| Synthetic eyes | `source.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.synthetic.p4`, for DPI) | — |
 | Sample videos | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `source.video` | one camera per file | seekable |
 | Recorded session | `source.recording` | the recording's cameras | seekable |

@@ -350,22 +350,23 @@ Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& 
   const Rect window = circle ? square(around.x, around.y, static_cast<int>(std::ceil(R)) + 1, region) : region;
   if (window.empty()) return failed;
 
-  // Rough position: the centroid of the bright blocks (Ryan's downsampling: blocks R / 100 px wide,
-  // 2 × 2 at the default radius of 200). Block averages of the raw image keep
-  // single bright pixels from counting.
+  // Rough position: the centroid of the bright blocks of the smoothed image (Ryan's downsampling:
+  // blocks R / 100 px wide, 2 × 2 at the default radius of 200). Smoothing first, as his does,
+  // keeps a single noisy pixel from counting and pulling the rough position away from P1.
+  w.smoothed.compute(image, window, p.blur);
+  const Smoothed& sm = w.smoothed;
+  const Rect& area = sm.area();
   const int step = std::max(1, static_cast<int>(std::lround(R / 100.0)));
   const double block_threshold = p.threshold * step * step;
-  const Rect& roi = image.frame->info().roi;
   double sx = 0, sy = 0, n = 0;
-  for (int by = window.y; by + step <= window.y + window.height; by += step) {
+  for (int by = area.y; by + step <= area.y + area.height; by += step) {
     const double cy = by + 0.5 * (step - 1);
-    for (int bx = window.x; bx + step <= window.x + window.width; bx += step) {
+    for (int bx = area.x; bx + step <= area.x + area.width; bx += step) {
       const double cx = bx + 0.5 * (step - 1);
       if (circle && (cx - around.x) * (cx - around.x) + (cy - around.y) * (cy - around.y) > R * R) continue;
-      int sum = 0;
+      double sum = 0;
       for (int yy = by; yy < by + step; ++yy) {
-        const std::uint8_t* row = image.frame->row(yy - roi.y);
-        for (int xx = bx; xx < bx + step; ++xx) sum += row[xx - roi.x];
+        for (int xx = bx; xx < bx + step; ++xx) sum += sm.at(xx, yy);
       }
       if (sum < block_threshold) continue;
       sx += cx;
@@ -571,7 +572,7 @@ class GlintP1Stage : public Stage {
     d.describe("P1 (corneal reflection, DPI)",
                "Finds P1, the bright reflection of the light on the cornea, for a dual Purkinje (DPI) tracker, and "
                "gives it as the eye's glint too. Ryan Ressmeyer's method (OpenIrisDPI).",
-               std::string("Rough position: the centroid of the blocks at least as bright as the glint threshold "
+               std::string("Rough position: on the smoothed image, the centroid of the blocks at least as bright as the glint threshold "
                            "within pipeline.dpi.search_radius of the rough pupil center (anywhere in the eye's region "
                            "without one; blocks search_radius / 100 px wide). Then, in a square of half-width "
                            "roi_radius around it, the centroid and second moments of the smoothed brightness above "
