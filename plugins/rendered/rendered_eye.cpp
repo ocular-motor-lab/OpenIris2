@@ -188,6 +188,22 @@ constexpr double kIrisX = 9.9;            // iris and pupil plane, at the anteri
 constexpr double kR3 = 10.2, kC3 = -0.3;  // anterior lens
 constexpr double kR4 = 6.0, kC4 = 11.9;   // posterior lens (concave toward the cornea: its back cap)
 constexpr double kNCornea = 1.3771, kNAqueous = 1.3374, kNLens = 1.42, kNVitreous = 1.336, kNTear = 1.336;
+// The lens reflects at its surfaces, its cortex, whose index is lower than the uniform lens's 1.42
+// (the index that gives a uniform lens the real one's power): Gullstrand's exact eye, 1.386. So P3
+// and P4 are about 1/80 of P1, as on real eyes ("about 100 times dimmer"), not 1/28.
+constexpr double kNLensSurface = 1.386;
+
+/// Unpolarized Fresnel reflectance at a surface between indices n1 (incoming side) and n2, for a
+/// ray making the angle whose cosine is ci with the normal.
+double fresnel(double ci, double n1, double n2) {
+  const double eta = n1 / n2;
+  const double s2 = eta * eta * (1.0 - ci * ci);
+  if (s2 >= 1.0) return 1.0;
+  const double ct = std::sqrt(1.0 - s2);
+  const double rs = (eta * ci - ct) / (eta * ci + ct);
+  const double rp = (ci - eta * ct) / (ci + eta * ct);
+  return 0.5 * (rs * rs + rp * rp);
+}
 constexpr double kLimbusR = 5.85;  // the cornea's edge: an iris 11.7 mm wide
 const double kLimbusX = kC1 + std::sqrt(kR1 * kR1 - kLimbusR * kLimbusR);
 const double kScleraR = std::sqrt(kLimbusX * kLimbusX + kLimbusR * kLimbusR);
@@ -691,6 +707,7 @@ void trace_eye(double pupil_r, V3 o, V3 d, EyePath& e) {
   V3 d3;
   double R3;
   const bool into_lens = refract(d2, n3, kNAqueous / kNLens, d3, R3);
+  R3 = fresnel(-dot(d2, n3), kNAqueous, kNLensSurface);
   {  // P3: reflected at the anterior lens
     V3 o3 = p3, r = reflect(d2, n3);
     double w = e.t_in * R3;
@@ -707,9 +724,7 @@ void trace_eye(double pupil_r, V3 o, V3 d, EyePath& e) {
   const V3 p4 = p3 + t4 * d3;
   const V3 n4 = (1.0 / kR4) * (V3{kC4, 0, 0} - p4);  // facing the lens, where the ray comes from
   {  // P4: reflected at the posterior lens, back through the lens and out
-    V3 unused;
-    double R4;
-    refract(d3, n4, kNLens / kNVitreous, unused, R4);
+    const double R4 = fresnel(-dot(d3, n4), kNLensSurface, kNVitreous);
     const V3 r = reflect(d3, n4);
     double w = e.t_in * (1.0 - R3) * R4;
     double t5;
@@ -719,7 +734,7 @@ void trace_eye(double pupil_r, V3 o, V3 d, EyePath& e) {
       V3 d5;
       double R5;
       if (refract(r, n5, kNLens / kNAqueous, d5, R5)) {
-        w *= 1.0 - R5;
+        w *= 1.0 - fresnel(-dot(r, n5), kNLensSurface, kNAqueous);
         if (exit_aqueous(pupil_r, o5, d5, w)) {
           e.ok[3] = true;
           e.eo[3] = o5;
@@ -1036,12 +1051,15 @@ bool solve_pixel(F residual, double& u, double& v, double tolerance = 1e-9) {
 }
 
 /// Where Purkinje image k of LED j is, by Newton's method from a start; NaN if none.
-bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v) {
+// The pixel whose ray, reflected at surface k (P1 to P4), leaves the eye straight at LED j's center.
+// With pupil_r the iris's outer radius, the iris doesn't stop the path: where a reflection hidden
+// behind the iris would be.
+bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double pupil_r) {
   const V3 right_o = sc.R_oh * sc.cam.right, down_o = sc.R_oh * sc.cam.down;
   const V3 led = sc.leds[static_cast<std::size_t>(j)].o;
   auto residual = [&](double x, double y, double* r) {
     EyePath e;
-    trace_eye(sc.pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(x, y), e);
+    trace_eye(pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(x, y), e);
     if (!e.ok[static_cast<std::size_t>(k)]) return false;
     const V3 w = led - e.eo[static_cast<std::size_t>(k)];
     const V3 dir = e.ed[static_cast<std::size_t>(k)];
@@ -1092,6 +1110,18 @@ bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v) {
     }
   }
   return std::isfinite(best) && solve_pixel(residual, u, v);
+}
+bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v) { return solve_purkinje(sc, k, j, u, v, sc.pupil_r); }
+
+// The iris as if it weren't there (just inside its outer edge).
+constexpr double kNoIris = 0.999 * kIrisR;
+
+/// The fraction of the LED's radiance that the reflection at surface k shows at pixel (u, v): the
+/// reflectance there and the transmittances on the way in and out; 0 if the path fails.
+double purkinje_weight(const Scene& sc, int k, double u, double v, double pupil_r) {
+  EyePath e;
+  trace_eye(pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(u, v), e);
+  return e.ok[static_cast<std::size_t>(k)] ? e.w[static_cast<std::size_t>(k)] : 0.0;
 }
 
 /// Whether the camera sees the eye at pixel (u, v): through the lids' opening, no lash over it.
@@ -1458,11 +1488,15 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, cons
     for (int k = 0; k < 4; ++k) {
       PurkinjeImage& pi = t.purkinje[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)];
       double x = 0, y = 0;
-      if (!solve_purkinje(sc, k, j, x, y)) continue;
+      bool through_pupil = solve_purkinje(sc, k, j, x, y);
+      // P3 and P4 behind the iris (part of P3's disc can still show at the pupil's edge): where
+      // they are, hidden.
+      if (!through_pupil && (k < 2 || !solve_purkinje(sc, k, j, x, y, kNoIris))) continue;
       pi.found = true;
       pi.x = x;
       pi.y = y;
-      pi.visible = x >= -0.5 && y >= -0.5 && x <= sc.width - 0.5 && y <= sc.height - 0.5 && open_at(sc, x, y);
+      pi.reflectance = purkinje_weight(sc, k, x, y, through_pupil ? sc.pupil_r : kNoIris);
+      pi.visible = through_pupil && x >= -0.5 && y >= -0.5 && x <= sc.width - 0.5 && y <= sc.height - 0.5 && open_at(sc, x, y);
     }
   }
   // The lid margins at the pupil's column.
@@ -1540,7 +1574,7 @@ void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, c
     for (int j = 0; j < sc.nleds; ++j) {
       for (int k = 0; k < 4; ++k) {
         double u = 0, v = 0;
-        if (solve_purkinje(sc, k, j, u, v)) {
+        if (solve_purkinje(sc, k, j, u, v) || (k >= 2 && solve_purkinje(sc, k, j, u, v, kNoIris))) {
           windows.push_back(Rect{static_cast<int>(std::floor(u)) - 5 - roi.x, static_cast<int>(std::floor(v)) - 5 - roi.y, 12, 12});
         }
       }

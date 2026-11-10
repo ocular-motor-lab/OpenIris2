@@ -88,7 +88,10 @@ optical frame (x along the optical axis, origin at the center of rotation):
 - **Iris:** the rest of that plane, out to 5.5 mm (where the plane meets the posterior cornea).
   Seen through the cornea it looks bigger than it is (by about 1.13), so its visible edge is the
   limbus, as in a real eye.
-- **Lens:** homogeneous (index 1.42), as in Le Grand's eye. Its two surfaces make P3 and P4.
+- **Lens:** homogeneous (index 1.42), as in Le Grand's eye, for its refraction. A real lens is a
+  gradient index, lower at its surfaces (the cortex) than the 1.42 that gives a uniform lens the
+  same power; its two surfaces, which make P3 and P4, reflect with the cortex's index, 1.386
+  (Gullstrand's exact eye). With 1.42 they'd reflect about 2.7 times too much (2026-11-10).
 - **Fundus:** a dark pupil, unless a light is close to the camera's axis ([5](#5-lights)).
 
 The anterior chamber between the posterior cornea and the iris is aqueous. A ray that leaves the
@@ -171,8 +174,20 @@ elevation and distance.
 - **Specular light:** the Purkinje images are the LEDs **seen in the eye's surfaces**: a camera ray
   that reflects off a surface and hits an LED's disc gets that LED's radiance times the surface's
   **Fresnel** reflectance (unpolarized, exact), times the transmittances on the way in and out.
-  At normal incidence: P1 2.5 %, P2 0.02 %, P3 0.09 %, P4 0.09 %. So P1 saturates the sensor
-  while P4 is a dim spot in the pupil, the way DPI sees them.
+  What each keeps of the LED's radiance (near normal incidence, with the transmittances): P1
+  2.5 %, P2 0.020 %, P3 0.030 %, P4 0.032 %, so P2, P3 and P4 are about 124, 83 and 78 times dimmer
+  than P1 (real eyes: P4 "about 100 times dimmer"). The index steps are small: cornea to aqueous
+  1.377 to 1.337, aqueous to the lens's cortex 1.337 to 1.386, cortex to vitreous 1.386 to 1.336.
+  The truth reports each one's (`reflectance`, [9](#9-ground-truth)).
+- **How visible a reflection is** against the iris depends on the light's apparent size, not on
+  its power or the exposure (they scale everything together): a reflection shows the LED's
+  radiance times its reflectance R, the iris its irradiance, which for a disc of angular radius α
+  is about the radiance times πα². So a reflection is about R / (ρ α²) times as bright as an iris
+  of albedo ρ. A small, distant light makes even P2 to P4 bright: the dpi setup's LED (5 mm at
+  300 mm, α ≈ 1°) gives a P4 about 2.7 times the iris (about 310 gray levels at the default
+  exposure, saturated), the goggles' (1.5 mm at 40 mm, α ≈ 2°) a P4 about 0.6 times. A light that
+  looks larger from the eye (an LED behind a lens or a diffuser) dims them all: 7.5 mm at 300 mm
+  gives a P4 of about 150 with P1 still saturated.
 - **Brightness:** `led_power` is the irradiance all the LEDs together give at the eye, whatever
   their distance and number (a far illuminator is a stronger one; four LEDs share it), scaled so
   that the sclera facing them is about 190 gray levels at the default exposure. Light scattered
@@ -280,7 +295,7 @@ shared among all cores (`threads`, 0 = all).
 | `pupil_unrefracted_x`, `_y` | The real pupil's centroid as it would be seen **without a cornea** | The edge projected straight into the camera |
 | `pupil_edge_visible` | Fraction of the pupil's edge not hidden by the lids | The lids at each edge point |
 | `iris_x`, `iris_y`, `iris_width` | The limbus (the iris's visible edge): centroid and width in the image | Projected straight: it's on the outer surface |
-| `purkinje[led][k]` | P1–P4 of each LED: position, `found` (a reflection exists), `visible` (not hidden by the iris, the lids or a lash) | The pixel whose ray, along that path, leaves the eye straight at the LED's center (Newton's method) |
+| `purkinje[led][k]` | P1–P4 of each LED: position, `found` (a reflection exists), `visible` (not hidden by the iris, the lids or a lash), `reflectance` (the fraction of the LED's radiance it shows) | The pixel whose ray, along that path, leaves the eye straight at the LED's center (Newton's method). A P3 or P4 whose center is behind the iris is found and hidden, where it would be without the iris: part of its disc can still show at the pupil's edge |
 | `h`, `v`, `torsion` | The line of sight, Fick, deg, subject's signs | From the orientation |
 | `gaze`, `optical_axis`, `orientation` | Unit vectors and the quaternion, head frame | |
 | `upper_lid_y`, `lower_lid_y` | The lid margins at the pupil's column, px ([SPEC 10.5](SPEC.md#105-eyelids)) | The margin curves projected |
@@ -355,6 +370,9 @@ ground truth, and times the renderer.
   finds the eye that way, from a ROI on the lashes.
 - **Glints:** P1 measured as the centroid of the saturated spot, P4 as the centroid of the dim spot
   above the pupil's level (the DPI stages' method), against the truth; P4 − P1 against rotation.
+- **Reflections' brightness:** P1 to P4's reflectances against Fresnel's from the index steps, and
+  P3 and P4 in the image against P1 (P1 at a low LED power, unsaturated; P3 and P4 at a higher
+  one). A P3 behind the iris, at the pupil's edge, is found and hidden.
 - **Torsion:** the iris pattern's rotation between two frames (polar profile around the pupil,
   circular cross-correlation), against the truth.
 - **Presets:** every setup with every light preset renders a pupil and the P1 of every LED.
@@ -373,7 +391,8 @@ On the development Mac (M2 Pro, 10 cores), 2026-11-09, while other heavy work sh
 | The whole tracker (profile, first pass included) against the truth | within 0.75 px (0.44 and 0.73 in two runs) |
 | The first pass on the whole sensor, lashes in view (2026-11-10) | within 0.5 px of the pupil (refined: 0.5 px); a centroid of all dark pixels: 73 px or more |
 | P1, centroid of the saturated spot | within 0.27 px (the image of a disc in a curved mirror isn't centered on its center's image) |
-| P4, centroid above the pupil's level | within 0.04 px |
+| P4, centroid above the pupil's level | within 0.08 px (0.13 px with noise; 0.04 px before P4 was made 2.7 times dimmer) |
+| P2, P3, P4 against P1 (2026-11-10) | reflectances 124, 83 and 78 times dimmer, within 3 % of Fresnel's; in the image P3 and P4 at 1.00 and 0.99 of their reflectances' ratio to P1 |
 | P4 − P1 | 31 px horizontally over 10° of gaze; P4 moves almost as much as the pupil, P1 about half |
 | Torsion of 5° and −3° | measured 4.98° and −2.98° in the image (mirror view: same sign) |
 | 640 × 480, all cores | 9 to 10 ms per frame (about 100 frames per second for one camera, 50 for both) |
@@ -394,7 +413,13 @@ the pupil's 26), and an iris shaded to the threshold at 25° gaze away from the 
 ## 12. Simplifications and what could come next
 
 - **Pinhole camera:** no depth of field and no lens distortion; the blur is the same everywhere.
-  P3, out of focus in a real camera, is sharp here.
+  P3, out of focus in a real camera, is sharp here. The reflections' images lie at different
+  depths (paraxial, behind the corneal apex): P1 3.4 to 3.8 mm, P2 3.3 to 3.5, P4 4.1 to 4.4, P3
+  9.1 to 10.5. A camera focused on the pupil (3.6 mm) keeps P1, P2 and P4 sharp and blurs P3: with
+  the dpi setup's 50 mm lens at f/2.8 it would be in focus within ±0.5 mm and blur P3 over about
+  15 px (Ryan's 100 mm lens at 57 cm: ±0.25 mm, about 28 px); the goggles at f/2, ±0.6 mm and 9 px.
+  A depth of field for the reflections (each drawn larger and dimmer by its defocus, the same light
+  in all) would make P3 the faint glow it is in real images.
 - **Spheres:** no corneal asphericity, no gradient-index lens, no tear-film irregularities.
 - **Lighting:** the light reaching the iris isn't refracted; nothing casts shadows (the lids don't
   shadow the eye); an LED's beam is the same shape for all LEDs, and LEDs aren't hidden by the lids.

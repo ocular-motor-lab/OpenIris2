@@ -10,6 +10,7 @@
 #include <functional>
 #include <numbers>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "openiris/clock.hpp"
@@ -331,6 +332,81 @@ TEST_CASE("rendered eyes: P1 and P4 measured as the DPI stages do match the trut
     WARN("noise " << noise << ": P1 within " << worst1 << " px, P4 within " << worst4 << " px of the truth; P4 - P1 spans "
                   << span << " px horizontally over 10 deg");
   }
+}
+
+TEST_CASE("rendered eyes: P2, P3 and P4 are as dim, against P1, as their surfaces' small index steps make them", "[rendered]") {
+  // The Fresnel reflectance at normal incidence, and what each reflection keeps of the light on the
+  // way in and out. The lens reflects at its cortex (1.386), not with the uniform lens's 1.42.
+  auto fresnel = [](double a, double b) { return (a - b) * (a - b) / ((a + b) * (a + b)); };
+  const double r1 = fresnel(1.0, 1.3771), r2 = fresnel(1.3771, 1.3374), r3 = fresnel(1.3374, 1.386), r4 = fresnel(1.386, 1.336);
+  const double t1 = (1 - r1) * (1 - r1), t2 = (1 - r2) * (1 - r2), t3 = (1 - r3) * (1 - r3);
+  const double expected[4] = {r1, t1 * r2, t1 * t2 * r3, t1 * t2 * t3 * r4};
+  RenderedEyeParams p;
+  p.setup = RenderedSetup::Dpi;
+  p.noise = 0;
+  const RenderedEyeState s = rendered_eye_looking(Eye::Left, 0, -8, -3, p);  // all four in the pupil
+  const RenderedEyeTruth t = rendered_eye_truth(p, 0, s);
+  for (int k = 0; k < 4; ++k) {
+    const PurkinjeImage& pi = t.purkinje[0][static_cast<std::size_t>(k)];
+    INFO("P" << k + 1 << ": reflectance " << pi.reflectance << ", expected " << expected[k]);
+    REQUIRE(pi.visible);
+    REQUIRE(std::abs(pi.reflectance / expected[k] - 1) < 0.03);  // the light comes in about 8° off normal
+  }
+  const double p1_over_p4 = t.purkinje[0][0].reflectance / t.purkinje[0][3].reflectance;
+  REQUIRE(p1_over_p4 > 70);   // "about 100 times dimmer" on real eyes
+  REQUIRE(p1_over_p4 < 90);
+  REQUIRE(t.purkinje[0][1].reflectance < 0.7 * t.purkinje[0][3].reflectance);  // P2 the dimmest
+
+  // And the image: P1 unsaturated at a low LED power, P3 and P4 at a higher one; their brightness
+  // above the pupil's (all three are seen in it), per unit of power, in the reflectances' ratios.
+  Image dim, bright;
+  RenderedEyeParams lo = p, hi = p;
+  lo.led_power = 0.008;
+  hi.led_power = 0.5;
+  render(dim, lo, s);
+  render(bright, hi, s);
+  const double pupil_r = std::sqrt(t.pupil_area / kPi);
+  auto above = [&](const Frame& f, const PurkinjeImage& pi) {
+    const int x = static_cast<int>(std::lround(pi.x)), y = static_cast<int>(std::lround(pi.y));
+    double peak = 0;
+    for (int yy = y - 3; yy <= y + 3; ++yy)
+      for (int xx = x - 3; xx <= x + 3; ++xx) peak = std::max(peak, static_cast<double>(f.at(xx, yy)));
+    std::vector<double> pupil;
+    for (int yy = static_cast<int>(t.pupil_y - pupil_r); yy <= static_cast<int>(t.pupil_y + pupil_r); yy += 2) {
+      for (int xx = static_cast<int>(t.pupil_x - pupil_r); xx <= static_cast<int>(t.pupil_x + pupil_r); xx += 2) {
+        if (std::hypot(xx - t.pupil_x, yy - t.pupil_y) < 0.8 * pupil_r) pupil.push_back(f.at(xx, yy));
+      }
+    }
+    std::nth_element(pupil.begin(), pupil.begin() + static_cast<std::ptrdiff_t>(pupil.size() / 2), pupil.end());
+    return peak - pupil[pupil.size() / 2];
+  };
+  const double p1 = above(*dim.frame, t.purkinje[0][0]) / lo.led_power;
+  REQUIRE(above(*dim.frame, t.purkinje[0][0]) < 250);  // not saturated
+  std::string image;
+  for (const int k : {2, 3}) {
+    const PurkinjeImage& pi = t.purkinje[0][static_cast<std::size_t>(k)];
+    const double ratio = above(*bright.frame, pi) / hi.led_power / p1;
+    image += " P" + std::to_string(k + 1) + " " + std::to_string(ratio / (pi.reflectance / t.purkinje[0][0].reflectance));
+    INFO("P" << k + 1 << " / P1 in the image " << ratio << ", reflectances " << pi.reflectance / t.purkinje[0][0].reflectance);
+    REQUIRE(std::abs(ratio / (pi.reflectance / t.purkinje[0][0].reflectance) - 1) < 0.1);
+  }
+  WARN("P1 reflects " << 100 * t.purkinje[0][0].reflectance << " %; P2, P3 and P4 are " << t.purkinje[0][0].reflectance / t.purkinje[0][1].reflectance
+       << ", " << t.purkinje[0][0].reflectance / t.purkinje[0][2].reflectance << " and " << p1_over_p4
+       << " times dimmer; in the image, measured / expected:" << image);
+}
+
+TEST_CASE("rendered eyes: a P3 behind the iris is found, and hidden", "[rendered]") {
+  // Looking straight at the dpi camera, P3 falls on the pupil's edge: its center is behind the iris,
+  // part of its disc shows.
+  RenderedEyeParams p;
+  p.setup = RenderedSetup::Dpi;
+  const RenderedEyeTruth t = rendered_eye_truth(p, 0, rendered_eye_looking(Eye::Left, 0, 0, 0, p));
+  const PurkinjeImage& p3 = t.purkinje[0][2];
+  REQUIRE(p3.found);
+  REQUIRE_FALSE(p3.visible);
+  const double r = std::sqrt(t.pupil_area / kPi);
+  REQUIRE(std::abs(std::hypot(p3.x - t.pupil_x, p3.y - t.pupil_y) - r) < 5);  // at the edge
+  REQUIRE(p3.reflectance > 0);
 }
 
 TEST_CASE("rendered eyes: P4 - P1 follows the eye's rotation", "[rendered]") {

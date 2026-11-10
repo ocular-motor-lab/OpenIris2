@@ -120,6 +120,9 @@ struct PurkinjeImage {
   double y = kNaN;
   bool found = false;    ///< The reflection exists (the path through the eye's surfaces works).
   bool visible = false;  ///< On the sensor and not hidden by the iris, the lids or a lash.
+  /// The fraction of the LED's radiance it shows (its surface's Fresnel reflectance and the
+  /// transmittances on the way in and out): about 2.4 % for P1, 0.020 % P2, 0.030 % P3, 0.032 % P4.
+  double reflectance = 0;
 };
 
 struct RenderedEyeTruth {
