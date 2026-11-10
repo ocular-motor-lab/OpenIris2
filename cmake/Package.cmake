@@ -1,0 +1,165 @@
+# A copy of OpenIris 2 that runs on another computer without building it (docs/building.md,
+# "Packages"): the app, the libraries it uses (OpenCV, ONNX Runtime, ...), the learned models, and
+# the third-party licenses.
+#   cmake --install build --component OpenIris2 --prefix DIR    the copy, in DIR
+#   cmake --build build --target package                        the same, zipped (in build)
+# (Only the OpenIris2 component: the downloaded dependencies have install rules of their own, for
+# their headers and static libraries, which don't belong in the package.)
+# Layout:
+#   macOS:   OpenIris2.app, with the libraries in Contents/Frameworks and the models and licenses in
+#            Contents/Resources (cmake/BundleMacApp.cmake)
+#   Windows: openiris2.exe with its DLLs next to it, models/, licenses/
+#   Linux:   bin/openiris2, lib/ (except the distribution's own libraries), share/openiris2/models
+# The app finds the models relative to itself (model_folders(), openiris/app_folders.hpp).
+# The command-line tools aren't included.
+if(NOT TARGET openiris2)
+  return()  # the app isn't built (OPENIRIS_BUILD_APP=OFF)
+endif()
+
+# Teledyne's Spinnaker SDK is proprietary: whether its runtime may be given away with an
+# application is up to its license agreement, which the installer shows (it isn't in the SDK's
+# files). So by default packages leave it out: FLIR cameras then need the SDK installed on the
+# other computer. On macOS the app still runs without it (it's linked weakly); on Windows and Linux
+# it doesn't start without it, unless built with OPENIRIS_WITH_SPINNAKER=OFF.
+option(OPENIRIS_BUNDLE_SPINNAKER "Copy the Spinnaker SDK's libraries into packages (check its license first)" OFF)
+set(_oi_spinnaker "")
+if(OPENIRIS_WITH_SPINNAKER AND SPINNAKER_INCLUDE_DIR AND SPINNAKER_LIBRARY)
+  set(_oi_spinnaker "${SPINNAKER_LIBRARY}")
+endif()
+
+# Folders holding the DLLs/shared libraries of the imported libraries the app links (Windows and
+# Linux: where the dependency scan looks).
+set(_oi_lib_dirs "")
+foreach(_t IN LISTS OpenCV_LIBS ITEMS onnxruntime::onnxruntime)
+  if(TARGET ${_t})
+    foreach(_p IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION_RELWITHDEBINFO IMPORTED_LOCATION_NOCONFIG IMPORTED_LOCATION)
+      get_target_property(_loc ${_t} ${_p})
+      if(_loc)
+        get_filename_component(_d "${_loc}" DIRECTORY)
+        list(APPEND _oi_lib_dirs "${_d}")
+        break()
+      endif()
+    endforeach()
+  endif()
+endforeach()
+list(REMOVE_DUPLICATES _oi_lib_dirs)
+
+if(APPLE)
+  set(_oi_models_dest OpenIris2.app/Contents/Resources/models)
+  set(_oi_licenses_dest OpenIris2.app/Contents/Resources/licenses)
+  set_target_properties(openiris2 PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
+  install(TARGETS openiris2 BUNDLE DESTINATION . COMPONENT OpenIris2)
+elseif(WIN32)
+  set(_oi_models_dest models)
+  set(_oi_licenses_dest licenses)
+  set(_oi_exclude "^api-ms-" "^ext-ms-")
+  if(_oi_spinnaker AND NOT OPENIRIS_BUNDLE_SPINNAKER)
+    list(APPEND _oi_exclude "^[Ss]pinnaker")
+  elseif(_oi_spinnaker)
+    # The SDK's DLLs: <sdk>/bin64/vs2015, next to <sdk>/lib64/vs2015 with the .lib.
+    get_filename_component(_d "${_oi_spinnaker}" DIRECTORY)
+    string(REPLACE "/lib64/" "/bin64/" _d "${_d}")
+    list(APPEND _oi_lib_dirs "${_d}")
+  endif()
+  install(TARGETS openiris2 RUNTIME_DEPENDENCY_SET openiris_runtime RUNTIME DESTINATION . COMPONENT OpenIris2)
+  install(RUNTIME_DEPENDENCY_SET openiris_runtime DESTINATION . COMPONENT OpenIris2
+    PRE_EXCLUDE_REGEXES ${_oi_exclude}
+    POST_EXCLUDE_REGEXES ".*[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\].*"
+    DIRECTORIES ${_oi_lib_dirs})
+  # OpenCV reads videos through FFmpeg in a plugin DLL that it loads by name (not linked).
+  foreach(_d IN LISTS _oi_lib_dirs)
+    file(GLOB _ffmpeg "${_d}/opencv_videoio_ffmpeg*.dll")
+    if(_ffmpeg)
+      install(FILES ${_ffmpeg} DESTINATION . COMPONENT OpenIris2)
+    endif()
+  endforeach()
+  # The Visual C++ runtime, next to the program (Microsoft allows this for its redistributable).
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT OpenIris2)
+  include(InstallRequiredSystemLibraries)
+else()
+  set(_oi_models_dest share/openiris2/models)
+  set(_oi_licenses_dest share/openiris2/licenses)
+  # The libraries in ../lib. DT_RPATH (not RUNPATH): the libraries' own dependencies are found
+  # there too.
+  set_target_properties(openiris2 PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+  target_link_options(openiris2 PRIVATE "LINKER:--disable-new-dtags")
+  set(_oi_exclude
+    "^ld-linux" "^linux-vdso" "^libc\\.so" "^libm\\.so" "^libdl\\.so" "^libpthread\\.so" "^librt\\.so"
+    "^libstdc\\+\\+\\.so" "^libgcc_s\\.so" "^libGL" "^libOpenGL" "^libEGL" "^libX" "^libxcb" "^libwayland" "^libdrm")
+  if(_oi_spinnaker AND NOT OPENIRIS_BUNDLE_SPINNAKER)
+    list(APPEND _oi_exclude "^libSpinnaker")
+  elseif(_oi_spinnaker)
+    get_filename_component(_d "${_oi_spinnaker}" DIRECTORY)
+    list(APPEND _oi_lib_dirs "${_d}")
+  endif()
+  install(TARGETS openiris2 RUNTIME_DEPENDENCY_SET openiris_runtime RUNTIME DESTINATION bin COMPONENT OpenIris2)
+  # The distribution's own libraries (/usr/lib, from apt) aren't copied: the other computer
+  # installs the same packages.
+  install(RUNTIME_DEPENDENCY_SET openiris_runtime DESTINATION lib COMPONENT OpenIris2
+    PRE_EXCLUDE_REGEXES ${_oi_exclude}
+    POST_EXCLUDE_REGEXES "^/lib/" "^/lib64/" "^/usr/lib/" "^/usr/lib64/"
+    DIRECTORIES ${_oi_lib_dirs})
+endif()
+
+# The learned models (each folder with its README and license).
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/models/ DESTINATION ${_oi_models_dest} COMPONENT OpenIris2)
+
+# Third-party licenses: of the libraries compiled into the app, and of those shipped with it.
+function(oi_install_license name)
+  foreach(_f IN LISTS ARGN)
+    if(IS_DIRECTORY "${_f}")
+      install(DIRECTORY "${_f}/" DESTINATION ${_oi_licenses_dest}/${name} COMPONENT OpenIris2)
+    elseif(EXISTS "${_f}")
+      install(FILES "${_f}" DESTINATION ${_oi_licenses_dest}/${name} COMPONENT OpenIris2)
+    endif()
+  endforeach()
+endfunction()
+oi_install_license(nlohmann_json ${nlohmann_json_SOURCE_DIR}/LICENSE.MIT)
+oi_install_license(zstd ${zstd_SOURCE_DIR}/LICENSE)
+oi_install_license(asio ${asio_SOURCE_DIR}/asio/LICENSE_1_0.txt)
+oi_install_license(glfw ${glfw_SOURCE_DIR}/LICENSE.md)
+oi_install_license(imgui ${imgui_SOURCE_DIR}/LICENSE.txt)
+oi_install_license(implot ${implot_SOURCE_DIR}/LICENSE)
+if(OpenCV_FOUND AND OpenCV_INSTALL_PATH)
+  oi_install_license(opencv ${OpenCV_INSTALL_PATH}/LICENSE ${OpenCV_INSTALL_PATH}/share/licenses/opencv4)
+endif()
+if(TARGET onnxruntime::onnxruntime AND onnxruntime_SOURCE_DIR)
+  oi_install_license(onnxruntime ${onnxruntime_SOURCE_DIR}/LICENSE ${onnxruntime_SOURCE_DIR}/ThirdPartyNotices.txt)
+endif()
+
+if(APPLE)
+  # Last, once everything is in the bundle: its libraries, then the signature.
+  set(_oi_arch "${CMAKE_SYSTEM_PROCESSOR}")
+  if(CMAKE_OSX_ARCHITECTURES)
+    list(GET CMAKE_OSX_ARCHITECTURES 0 _oi_arch)
+  endif()
+  install(CODE "
+    set(OI_APP \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/OpenIris2.app\")
+    set(OI_BUILT_EXE \"$<TARGET_FILE:openiris2>\")
+    set(OI_ARCH \"${_oi_arch}\")
+    set(OI_BUNDLE_SPINNAKER ${OPENIRIS_BUNDLE_SPINNAKER})
+    set(OI_SPINNAKER_LIBRARY \"${_oi_spinnaker}\")
+    set(OI_DEPLOYMENT_TARGET \"${CMAKE_OSX_DEPLOYMENT_TARGET}\")
+    include(\"${CMAKE_CURRENT_LIST_DIR}/BundleMacApp.cmake\")
+  " COMPONENT OpenIris2)
+endif()
+
+# `package`: the same, zipped.
+if(APPLE)
+  set(_oi_platform "macOS-${_oi_arch}")
+elseif(WIN32)
+  set(_oi_platform "windows-x64")
+else()
+  set(_oi_platform "linux-${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+set(CPACK_PACKAGE_NAME OpenIris2)
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_PACKAGE_FILE_NAME "OpenIris2-${PROJECT_VERSION}-${_oi_platform}")
+set(CPACK_GENERATOR ZIP)
+if(UNIX AND NOT APPLE)
+  set(CPACK_GENERATOR TGZ)
+endif()
+set(CPACK_PACKAGE_CHECKSUM SHA256)
+set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};OpenIris2;OpenIris2;/")  # only our component
+include(CPack)

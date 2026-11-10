@@ -28,4 +28,6 @@ the outputs were checked against ONNX Runtime.
 
 ## Where OpenIris 2 looks for them
 
-`$OPENIRIS_MODELS/mediapipe`, then `./models/mediapipe`, then this folder of the source tree.
+`$OPENIRIS_MODELS/mediapipe`, then the copy installed with the program (inside `OpenIris2.app` on
+macOS, next to the program on Windows and Linux: see `docs/building.md`, "Packages"), then
+`./models/mediapipe`, then this folder of the source tree.

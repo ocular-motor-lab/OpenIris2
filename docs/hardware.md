@@ -22,6 +22,9 @@ Then configure and build again: CMake prints `Spinnaker SDK: …` when it finds 
 `/usr/local`, `/Applications/Spinnaker`, `/opt/spinnaker` or `C:/Program Files/Teledyne/Spinnaker`;
 elsewhere, set `OPENIRIS_SPINNAKER_DIR`).
 
+A copy of OpenIris 2 made to run on another computer (`docs/building.md`, "Packages") doesn't
+include the SDK: install the SDK on that computer too.
+
 Reading the input lines with every frame (below) needs camera firmware **2306.0.653.0 or later**;
 the log says each camera's firmware when it opens, and warns if it's older. Update it in SpinView
 (right-click the camera, Update Device Firmware), one camera connected at a time.

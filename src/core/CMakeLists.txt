@@ -31,6 +31,7 @@ add_library(openiris_core STATIC
   src/sample_codec.cpp
   src/output_store.cpp
   src/analysis.cpp
+  src/app_folders.cpp
   src/calibration.cpp
   src/commands.cpp
   src/frame.cpp
@@ -107,7 +108,13 @@ if(OPENIRIS_WITH_SPINNAKER)
     message(STATUS "Spinnaker SDK: ${SPINNAKER_LIBRARY}")
     target_compile_definitions(openiris_core PRIVATE OPENIRIS_HAVE_SPINNAKER)
     target_include_directories(openiris_core SYSTEM PRIVATE ${SPINNAKER_INCLUDE_DIR})
-    target_link_libraries(openiris_core PUBLIC ${SPINNAKER_LIBRARY})
+    if(APPLE)
+      # Linked weakly: the programs also start on a Mac without the SDK, where spinnaker_available()
+      # says so (packages leave the SDK out unless OPENIRIS_BUNDLE_SPINNAKER, docs/building.md).
+      target_link_options(openiris_core PUBLIC "LINKER:-weak_library,${SPINNAKER_LIBRARY}")
+    else()
+      target_link_libraries(openiris_core PUBLIC ${SPINNAKER_LIBRARY})
+    endif()
     # libSpinnaker finds its own GenApi libraries through the program's run-time search path.
     if(NOT WIN32)
       get_filename_component(_spin_lib_dir ${SPINNAKER_LIBRARY} DIRECTORY)

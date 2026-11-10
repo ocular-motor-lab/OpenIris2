@@ -56,6 +56,9 @@ open build/bin/OpenIris2.app        # macOS; or double-click it in Finder
 ```
 
 On Windows the program is `build\bin\Release\openiris2.exe`, on Linux `build/bin/openiris2`.
+To run it on another computer without building it there, make a self-contained copy with
+`cmake --install build --component OpenIris2 --prefix DIR` ([Building](docs/building.md),
+"Packages").
 
 The window opens on **Setup**: choose a profile and a source (synthetic eyes, **Sample videos**
 for real eyes, video files or a recording; you can also drop them on the window), then press

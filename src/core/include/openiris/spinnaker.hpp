@@ -19,11 +19,12 @@
 
 namespace oi {
 
-/// True if this build includes Spinnaker support.
+/// True if this build includes Spinnaker support and the SDK's library is there at run time (on
+/// macOS it's linked weakly, so a copy of OpenIris 2 runs without it: docs/building.md).
 [[nodiscard]] bool spinnaker_available();
 
 /// The Spinnaker source. Opens no camera until tracking starts (open()). Throws if this build has
-/// no Spinnaker support.
+/// no Spinnaker support, or the SDK isn't installed.
 FrameSourcePtr make_spinnaker_source();
 
 struct SpinnakerCameraInfo {

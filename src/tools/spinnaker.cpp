@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     }
   }
   if (!spinnaker_available()) {
-    std::fprintf(stderr, "this build has no Spinnaker support: install the Spinnaker SDK and build again\n");
+    std::fprintf(stderr, "no Spinnaker: install the Spinnaker SDK (and build again, if this build was made without it)\n");
     return 1;
   }
   const auto found = list_spinnaker_cameras();

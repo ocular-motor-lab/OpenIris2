@@ -42,6 +42,9 @@ if(OPENIRIS_BUILD_APP)
   add_subdirectory(src/app)
 endif()
 
+# `cmake --install` and `package`: a copy that runs on another computer (docs/building.md).
+include(cmake/Package.cmake)
+
 if(OPENIRIS_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
