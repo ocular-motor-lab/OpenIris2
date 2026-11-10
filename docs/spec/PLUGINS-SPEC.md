@@ -27,7 +27,7 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 15. [Open questions](#15-open-questions)
 16. [Learned models](#16-learned-models)
 17. [Loading plugins](#17-loading-plugins)
-18. [Steps, not slots (draft)](#18-steps-not-slots-draft)
+18. [Steps and connections, not slots (draft)](#18-steps-and-connections-not-slots-draft)
 
 ---
 
@@ -145,7 +145,8 @@ measures, images and models, which other plugins can read, and events, which onl
 - **Any plugin can publish** a new output, and later plugins can require it. The core outputs
   ([3.6](#36-core-outputs)) follow the same rules.
 - Within one scope ([4](#4-views-and-scopes)), **only one plugin may provide a given output**; a
-  second provider fails when the profile loads.
+  second provider fails when the profile loads. **Proposed (draft):** several may, each input
+  connected to one of them ([18](#18-steps-and-connections-not-slots-draft)).
 - Recordings name, in the sidecar, the plugin and version that produced each output.
 
 ### 3.5 Small outputs: facets
@@ -517,8 +518,8 @@ What the eye pipeline processes is a **view: one eye as seen by one camera.**
 
 ### 4.2 Scopes
 
-**Proposed (draft):** the view slots in the diagram below become a list of steps in the order
-written ([18](#18-steps-not-slots-draft)); scopes stay as they are.
+**Proposed (draft):** the view slots in the diagram below go: steps run in the order their
+connections give ([18](#18-steps-and-connections-not-slots-draft)); scopes stay as they are.
 
 **One kind of stage, which says how much it wants to see:** its scope is its input.
 
@@ -1478,34 +1479,34 @@ into it, not to calls inside it, where the live path runs.
 - **Packages:** an installed copy has to carry the modules (`Contents/PlugIns` in the app on
   macOS), with their search paths set to find the core and their dependencies there.
 
-## 18. Steps, not slots (draft)
+## 18. Steps and connections, not slots (draft)
 
 **Status:** draft for review, 2026-11-10. Nothing here is built yet. It replaces the fixed slots
-of [SPEC 11.1](SPEC.md#111-slots) and the slot parts of [4.2](#42-scopes), [5](#5-requirements-and-checks)
-and [6](#6-stages).
+of [SPEC 11.1](SPEC.md#111-slots), the slot parts of [4.2](#42-scopes), [5](#5-requirements-and-checks)
+and [6](#6-stages), and the rule that only one plugin may provide an output ([3.4](#34-ids-and-names)).
+OpenIris 2 is still being built, so nothing older is converted: profiles and recordings saved
+before this change are test data.
 
 ### 18.1 The words
 
 | Word | Means | Example |
 |---|---|---|
-| **Plugin** | One component: an ID, what it reads, what it produces, its settings | `glints.p1`, `pupil.hull`, `gaze.dpi` |
+| **Plugin** | One component: an ID, its inputs, its outputs, its settings | `glints.p1`, `pupil.hull`, `gaze.dpi` |
 | **Kind** | What a plugin works on: a **source** (makes frames), a **stage** (every frame: one view, all views of an eye, or the whole frame set, [4.2](#42-scopes)), a **calibration** (fits models), an **analysis** (works on samples), a **consumer** (records or sends data) | `glints.p1` is a stage |
-| **Step** | A plugin in use in a profile: one box in the Data pipeline | the P1 box in "Rendered eyes, DPI" |
+| **Step** | A plugin in use in a profile: one block in the Data pipeline, with its own ID in the profile | `glints.p1`; a second copy of it would be `glints.p1-2` |
+| **Connection** | Which output feeds one input of a step | P4's "P1" input ← `glints.p1`'s P1 |
 | **Module** | A file that brings one or more plugins ([17](#17-loading-plugins)); people rarely need the word | `plugins/dpi`: P1, pupil hull, P4, `gaze.dpi` |
 
-**Slots are gone.** There is no fixed seat a plugin must sit in, and no limit on how many steps a
-profile has.
+**There are no slots**, no limit on the number of steps, and no limit on how many steps produce
+the same output.
 
 ### 18.2 Why the slots go
 
 The slots fixed the order of an eye's stages (rough pupil, eyelids, glints, pupil, iris, torsion,
 extras), one stage per seat. They were chosen ([SPEC 11.1](SPEC.md#111-slots)) before plugins
-declared what they read and produce, so that "dependencies follow from position".
-
-Every plugin now declares its inputs and outputs ([2](#2-one-rule-inputs-and-outputs)), and the
-load check already refuses two producers of one output and an input produced later
-([3.4](#34-ids-and-names), [5](#5-requirements-and-checks)). The seats repeat what the
-declarations say, and add rules of their own that get in the way:
+declared what they read and produce, so that "dependencies follow from position". Every plugin
+now declares its inputs and outputs ([2](#2-one-rule-inputs-and-outputs)), and the seats add
+rules of their own that get in the way:
 
 - **A seat the plugin's author picks, not what it produces.** P1 sits in the glints seat; "Add a
   step" offers empty seats only, so with the blob finder in use P1 couldn't be found
@@ -1516,127 +1517,171 @@ declarations say, and add rules of their own that get in the way:
 - **Each new kind of image needs its own seats.** Retinal frames would need another fixed list
   ([SPEC 22.4](SPEC.md#224-retinal-images)).
 
-[SPEC 2](SPEC.md#2-principles) principle 7 ("simple over general") still holds: this removes a
-structure and adds none. There is no scheduler or graph at run time: each list runs in the order
-it is written.
+And one producer per output forbids useful setups: the blob finder's glints for the eye model
+next to P1 for DPI, two pupil finders compared on the same frames, a filtered eye image next to
+the camera's.
 
-### 18.3 A pipeline is lists of steps, run in the order written
+[SPEC 2](SPEC.md#2-principles) principle 7 ("simple over general") still holds at run time: the
+live path runs a fixed list of steps, worked out when the pipeline changes.
 
-A profile's pipeline is two ordered lists, plus the calibration and analysis lists it has today:
+### 18.3 Connections
 
-- **`frameset`**: stages that see the whole frame set (face detection, head pose), as today.
-- **`eye`**: stages that run on each view (or each eye), any number of them.
+**Every input of every step is connected to one output**, shown in the step's panel (18.5) and
+saved in the profile. Nothing is matched behind the scenes.
 
-```json
-"pipeline": {
-  "eye": ["pupil.centroid.approx", "glints.p1", "pupil.hull", "dpi.p4"]
-},
-"calibration": ["gaze.dpi"]
-```
+- **What can feed an input:** any output **of the same type** (the same fields, with the same
+  units, [3.4](#34-ids-and-names)) and a scope it can read ([4.2](#42-scopes)), from a step that
+  runs before it (18.4) and doesn't itself read, directly or not, from this step.
+- **The same ID first.** The outputs with the input's own ID (a pupil center for "Pupil center")
+  are listed first, and are what a new step is connected to. The other outputs of that type come
+  after them, under *Other outputs of this type*: an iris center, P4 − P1. Choosing one is
+  allowed (the user is the expert), and the panel says so next to it: *"Iris center, used as the
+  pupil center"*.
+- **When a step is added,** each input is connected to the output with its ID; if several steps
+  produce it, to the first of them in the order steps run, and the input shows that there was a
+  choice (*"2 sources"*). An optional input with nothing of its ID is left unconnected.
+- **When a step is removed,** inputs it fed are connected again by the same rule, or left
+  unconnected; a required input left unconnected shows *"Needs P1: choose a source"*.
+- **When a step's plugin is changed** (its Plugin menu), connections from the outputs the new
+  plugin also produces are kept.
+- **Consumers are blocks too** ([3.8](#38-consumers-recording-streams-remote-clients)). The
+  recording's list (`oi/pupil/*`) takes the matching outputs of every step that produces them; a
+  stream or remote clients send what their inputs are connected to, chosen the same way.
 
-- The frame-set steps run first, then each eye's steps (both eyes at once, as now), then the
-  calibrations' every-frame part; analysis runs on its own thread ([7](#7-analysis-plugins)).
-  Calibrations and analysis already work this way: lists in the order written, no hidden
-  ordering.
-- The live path runs a list of steps instead of an array of seats: the same loop, so it costs
-  nothing more per frame.
+### 18.4 The order steps run in
 
-### 18.4 Two rules, both already checked
+**The order follows from the connections:** a step runs after every step it reads from. It's
+worked out when the pipeline changes (a sort that keeps the profile's order where the
+connections don't decide), and the profile is saved in that order. No one places steps by hand,
+and there's no "before" or "after" to get wrong.
 
-1. **One producer per output.** Two steps can't both produce `oi/pupil/center` ([3.4](#34-ids-and-names)).
-2. **Every input is produced earlier**: by a step before it in the list, a frame-set step, or the
-   source.
+The kinds keep their places in each frame, as now: the source, the frame-set stages, each eye's
+stages (both eyes at once), the calibrations' every-frame part, the sample published, then
+analysis on its own thread ([7](#7-analysis-plugins)) and the consumers. So a frame-set stage
+can't read an eye stage's output, and a stage reads a calibration only through its model, from
+the frame before ([3.3](#33-models)).
 
-Nothing else constrains a profile. What used to be "the plugins of a seat" are now **plugins that
-produce the same thing**: interchangeable, as [3.4](#34-ids-and-names) already says.
+### 18.5 The block's panel (the app)
 
-A source that measures ([SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)) is a producer like
-any other: instead of "the pipeline skips the slots already filled", a profile simply has no step
-producing what the source gives, and rule 1 refuses one.
+Clicking a block opens its panel on the right, as now. It shows:
 
-### 18.5 Adding, replacing and removing steps (the app)
+- **Inputs:** each input the plugin declares (fixed by the plugin), with a menu of what can feed
+  it (18.3): *"Pupil center ← Pupil (hull) · Pupil center"*. Optional inputs can be set to
+  *None*.
+- **Outputs:** each output, with the steps and consumers that read it.
+- **Plugin**, settings and **Remove this step**, as now.
 
-**Add a step** lists every stage not in use, in three groups:
+The diagram's lines are the connections. **Add a step** lists every plugin not in use, in two
+groups: *Can be added* (each required input has something to connect to) and *Needs something
+first* (what's missing, and which plugins produce it). Adding never replaces anything; replacing
+a step is its Plugin menu.
 
-- **Can be added:** what it reads is there, and it produces nothing already produced.
-- **Replaces a step:** what it reads is there, but it produces something a step in use produces.
-  The row says what it replaces: *"Replaces Glints (bright spots)"*. `glints.p1` produces `dpi/p1`
-  and `oi/glints/points`, so adding it replaces the blob finder. A plugin that overlaps several
-  steps names them all. If it doesn't produce something a replaced step did, the row says what
-  will be missing (*"Pupil contour won't be produced"*), and steps that need it show their usual
-  warning afterwards.
-- **Needs something first:** names what it needs, and what could produce it (a step to add, or one
-  to replace).
+### 18.6 Several steps producing the same output
 
-**Where an added step goes:** right after the last step that produces something it requires, and
-before the first step that can use what it produces. When both can't hold, the requirement wins,
-and the app says which step won't get the optional input. No one places steps by hand.
+Allowed. Examples:
 
-**A step's box** keeps its **Plugin** menu: the other plugins that produce what this one produces.
-Choosing one replaces the step in place, with the same messages as above. **Remove this step**
-stays. The box is titled with the plugin's name and lists what it produces; there are no seat
-titles ("Find the glints", "Extra measures").
+- **DPI with an eye model:** the blob finder's glints feed the eye model, and P1 feeds P4.
+- **Comparing two pupil finders** on the same frames: both record their pupil center; the
+  calibration and the traces use the one their inputs are connected to.
+- **A filtered eye image:** a stage that denoises the image produces another `image`; the pupil
+  stage can read either.
+- **The same plugin twice** (two glint finders with different settings): the second step is
+  `glints.blob-2`.
 
-### 18.6 Settings
+### 18.7 Settings
 
-- **A plugin's own settings are named after the plugin:** `pipeline.<plugin ID>.<setting>`, as
-  frame-set stages, calibrations and analysis already are ([17.7](#177-when-a-plugin-is-missing)).
-  Today an eye stage's own settings take its seat's name (`pipeline.glints.max_area` belongs to
-  `glints.blob`); they become `pipeline.glints.blob.max_area`, and `pipeline.extras.dpi.p4.*`
-  becomes `pipeline.dpi.p4.*`.
+- **A step's own settings are named after the step:** `pipeline.<step ID>.<setting>`
+  (`pipeline.glints.blob.max_area`, `pipeline.dpi.p4.roi_radius`, `pipeline.glints.blob-2.max_area`),
+  like calibrations and analysis now ([17.7](#177-when-a-plugin-is-missing)). Today an eye stage's
+  own settings take its seat's name (`pipeline.glints.max_area`); those names go.
 - **Shared settings keep the name of what they describe:** the pupil threshold
   (`pipeline.pupil.threshold`, read by `pupil.centroid`, `pupil.hull` and `dpi.p4`) and the glint
-  threshold (`pipeline.glints.threshold`). They are the subject's parameters, per eye, set in
-  Adjust, so changing the pupil plugin keeps them. A plugin uses one through a shared declaration,
-  as it does now (`declare_pupil_threshold`).
-- **Old names keep working:** every renamed setting goes into the table of old names
-  ([17.7](#177-when-a-plugin-is-missing)), so profiles, recordings and scripts that use them set the
-  same settings. Which of today's seat-named settings are shared and which belong to one plugin is
-  settled plugin by plugin when this is built.
+  threshold (`pipeline.glints.threshold`). They are the subject's parameters, per eye, set once in
+  Adjust; changing the pupil plugin keeps them. A plugin uses one through a shared declaration,
+  as now (`declare_pupil_threshold`). Which of today's seat-named settings are shared and which
+  belong to one plugin is settled plugin by plugin when this is built.
 
-### 18.7 Files, commands and plugins
+### 18.8 Files, names and commands
 
-- **Profiles** store the lists of 18.3. A profile saved with seats (`"glints": "glints.blob"`)
-  reads as an `eye` list in the old seat order: the same steps in the same order, so it tracks
-  exactly as before.
-- **Recordings** keep their profile in the sidecar and read the same way: they play back and
-  reprocess as recorded.
-- **Commands:** `pipeline.set {"eye": [...]}` sets the list, like `pipeline.frameset` and
-  `analysis.set`. `pipeline.add {"stage": ID}` adds a step where 18.5 places it, replacing what it
-  overlaps; `pipeline.remove {"stage": ID}` removes one. The old `pipeline.set {"slot", "stage"}`
-  works as `pipeline.add` (the slot is ignored); with an empty stage it's refused, naming
-  `pipeline.remove`. `pipeline.list` returns every stage with its scope, and the lists in use.
+- **Profiles:**
+
+  ```json
+  "pipeline": {
+    "eye": [
+      {"step": "pupil.centroid.approx"},
+      {"step": "glints.p1"},
+      {"step": "pupil.hull"},
+      {"step": "dpi.p4", "inputs": {"dpi/p1": "glints.p1", "oi/pupil/center": "pupil.hull"}}
+    ]
+  },
+  "calibration": [{"step": "gaze.dpi", "inputs": {"dpi/p4_p1": "dpi.p4"}}]
+  ```
+
+  `step` is the step's ID; `plugin` is added when it differs (`{"step": "glints.blob-2",
+  "plugin": "glints.blob"}`). Every input's connection is written, as `step` (its output with the
+  input's ID) or `step:output ID` (another output of that type: `"oi/pupil/center":
+  "iris.mediapipe:oi/iris/center"`). The example shows two of them to keep it short; a profile
+  written by the app has them all.
+- **Names of outputs:** an output in a run is `step:output ID`. The plain ID still works where
+  only one step produces it, for the remote API, streams, traces and scripts; where several do,
+  the plain ID is refused with the choices named.
+- **Columns** keep their plain names when one step produces an output (`left_pupil_center_x`).
+  When several do, each column also names its step; the exact form is decided with the naming
+  of several views per eye ([15](#15-open-questions), question 3), the same problem.
+- **Recordings** record, in the sidecar, the steps, their plugins and versions, and every
+  connection, so a session can be reprocessed exactly.
+- **Commands:** `pipeline.set {"frameset": [...], "eye": [...]}` sets the steps (as in the profile);
+  `pipeline.add {"plugin": ID}` adds one, connected by 18.3; `pipeline.remove {"step": ID}`;
+  `pipeline.connect {"step": ID, "input": ID, "from": "step[:output ID]"}`; `pipeline.list` returns
+  every plugin with its scope, the steps in use with their connections, and what each input could
+  be connected to. The calibration and analysis lists take the same step objects.
 - **Plugins** no longer name a seat when they register (`StageRegistry::add` loses its slot).
   Modules are rebuilt for the new core ([17.4](#174-built-for-this-core-or-refused)).
 
-### 18.8 What stays the same
+### 18.9 The check
 
-- The live path's order and cost: frame-set steps, then both eyes' steps, then the calibrations,
-  then the sample is published.
+When the pipeline changes (and when a profile loads), the core checks that every required input
+is connected to an output of its type from a step that runs before it, and that the connections
+make no loop. It replaces "only one plugin may provide a given output" ([3.4](#34-ids-and-names),
+[5](#5-requirements-and-checks)). Messages name the step and the input: *"dpi.p4 needs P1: no
+step produces one"*.
+
+### 18.10 What stays the same
+
+- **The live path's cost.** Connections are turned into places in the sample when the pipeline
+  changes; per frame, a stage reads its inputs where they are, as now.
 - Scopes ([4.2](#42-scopes)), facets ([3.5](#35-small-outputs-facets)), models and feedback
-  through models ([3.3](#33-models)), the load check and its messages.
+  through models ([3.3](#33-models)).
 - **"Stage"** stays the developer's word for the kind of plugin that runs every frame, and the
   code's names (`Stage`, `FrameSetStage`, `StageRegistry`) stay. In the app and the user's
-  documentation, people see plugins and steps.
+  documentation, people see plugins, steps and connections.
 
-### 18.9 Not in this change [open]
+### 18.11 Not in this change [open]
 
 1. **A step that needs both eyes' results** (a binocular stage after the eye steps). Today that
    is analysis or calibration ([4.2](#42-scopes)); a whole-frame step after the eye steps would
    change the live thread's structure.
-2. **Two plugins for the same output in one run**, to compare them (two pupil finders on one
-   video). Rule 1 forbids it. Reprocessing a recording with each plugin does it now; a later
-   option could run a second copy whose outputs get other IDs, recorded and read by nobody.
-3. **Moving a step by hand.** 18.5 places every step; a manual order can come if a case needs it.
+2. **A second copy with its own subject parameters** (two pupil finders with different
+   thresholds): shared settings are shared by every step that reads them.
+3. **Inputs that refuse another meaning.** Any output of the right type can be connected, with a
+   note. A plugin might later mark an input as "this ID only" (torsion's pupil center shouldn't be
+   P4 − P1).
+4. **One gaze regression for any input.** With connections by type, `gaze.pupil` connected to
+   P4 − P1 is `gaze.dpi`'s fit: the single regression of [8.6](#86-one-regression-for-gaze) set aside
+   for thin plugins could come back as one plugin whose input is chosen in its panel. To revisit
+   once connections exist.
 
-### 18.10 The work, once agreed
+### 18.12 The work, once agreed
 
-1. **Core:** an eye pipeline as a list; profiles and recordings with seats read as lists;
-   registration without seats; settings renamed with their old names kept.
-2. **Commands:** `pipeline.set` with lists, `pipeline.add`, `pipeline.remove`, the old form kept.
-3. **App:** Add a step's three groups and its placement rule, the Plugin menu from what plugins
-   produce, box titles from plugins.
-4. **Documents:** SPEC 2 (principle 7's example), 11.1 to 11.4, 12.1, 22.1, 22.4; this
-   document's 4.2, 5, 6.1, 6.2, 13, 14; DPI-SPEC 3; UI-SPEC 4; docs/plugins.md; docs/remote.md.
-5. **Tests:** every built-in profile, converted, gives the same steps in the same order; old
-   recordings reprocess the same; the placement rule; replacing and its messages.
+1. **Core:** steps with IDs and connections; the order from the connections; the sample laid out
+   per step and output; the check; settings named by step.
+2. **Commands:** `pipeline.set`, `add`, `remove`, `connect`, `list` as in 18.8.
+3. **App:** the panel's inputs and outputs, Add a step's two groups, the diagram's lines from the
+   connections.
+4. **Built-in profiles** rewritten as steps.
+5. **Documents:** SPEC 2 (principle 7's example), 11.1 to 11.4, 12.1, 15.3, 22.1, 22.4; this
+   document's 3.4, 4.2, 5, 6.1, 6.2, 13, 14; DPI-SPEC 3; UI-SPEC 4; docs/plugins.md;
+   docs/remote.md; docs/file-formats.md.
+6. **Tests:** every built-in profile tracks as it does now; two producers of one output, each read
+   by a different step; the order from the connections; a loop refused; a removed step's readers
+   reconnected.
