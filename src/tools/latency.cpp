@@ -1,7 +1,7 @@
 // openiris2-latency: the closed-loop latency test (spec 17.2), after Anderson, Cooper &
-// Otero-Millan (2026), Behavior Research Methods 58, 16. In v1 it runs on a simulated loop
-// (camera filming a display driven by a stimulus program) whose true latency is known; with a
-// real camera (v2) the same analyses run on the real loop.
+// Otero-Millan (2026), Behavior Research Methods 58, 16. In milestone 1 it runs on a simulated
+// loop (camera filming a display driven by a stimulus program) whose true latency is known; with
+// a real camera (milestone 2) the same analyses run on the real loop.
 //
 //   openiris2-latency [--display HZ] [--camera HZ] [--added MS] [--display-delay MS] [--seconds S]
 #include <cstdio>

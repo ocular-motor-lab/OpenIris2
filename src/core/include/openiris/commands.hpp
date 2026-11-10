@@ -21,6 +21,9 @@ using Json = nlohmann::json;
 class CommandError : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
+  // Defined in the core, so the type is the core's in every program and plugin: an error thrown
+  // in the core is caught as a CommandError in a program (one type, not one per library).
+  ~CommandError() override;
 };
 
 struct CommandDesc {
@@ -31,6 +34,9 @@ struct CommandDesc {
   /// A query: without parameters it changes nothing (pipeline.list, status…). Not logged then, and
   /// an interface may ask for it every frame (ENGINE-SPEC 6.1).
   bool query = false;
+  /// Runs only on the engine's computer (playback and reprocessing, SPEC 16.6): refused from a
+  /// connection (Caller::client not 0), and left out of remote.commands.
+  bool local_only = false;
 };
 
 /// Who runs a command (ENGINE-SPEC 5.3): an interface, or another program, and which connection.
@@ -57,6 +63,8 @@ class CommandRegistry {
   [[nodiscard]] bool is_query(const std::string& name) const;
   /// Marks commands already added as queries.
   void set_queries(const std::vector<std::string>& names);
+  /// Marks commands already added as local only (CommandDesc::local_only).
+  void set_local_only(const std::vector<std::string>& names);
   [[nodiscard]] std::vector<CommandDesc> list() const;
   void set_logger(Logger logger);
 

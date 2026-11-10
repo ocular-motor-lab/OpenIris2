@@ -21,10 +21,12 @@ if(APPLE)
   target_link_libraries(openiris2 PRIVATE "-framework Cocoa" "-framework IOKit")
   # Sign the whole bundle (ad hoc): macOS ties the camera permission to a signed app.
   # Finder adds extended attributes to an app once it's opened, and codesign refuses to sign over
-  # them: clear them from the bundle first (it's our own build output).
+  # them: clear them from the bundle first (it's our own build output). Then date the bundle now:
+  # a build replaces the program inside, which Finder doesn't show (the app looked days old).
   add_custom_command(TARGET openiris2 POST_BUILD
     COMMAND xattr -cr $<TARGET_BUNDLE_DIR:openiris2>
     COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:openiris2>
+    COMMAND ${CMAKE_COMMAND} -E touch $<TARGET_BUNDLE_DIR:openiris2>
     COMMENT "Signing OpenIris2.app (ad hoc)" VERBATIM)
 elseif(WIN32)
   add_executable(openiris2 WIN32 main.cpp ui_kit.cpp ${OI_RESOURCES}/openiris2.rc)

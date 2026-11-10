@@ -196,6 +196,7 @@ class Declarations {
 class LayoutError : public std::runtime_error {
  public:
   explicit LayoutError(std::vector<std::string> problems);
+  ~LayoutError() override;  // defined in the core: one type in every library (as CommandError)
   [[nodiscard]] const std::vector<std::string>& problems() const { return problems_; }
 
  private:

@@ -25,30 +25,12 @@
 #include <vector>
 
 #include "openiris/measures.hpp"
+#include "openiris/rotated_square.hpp"
 
 namespace oi {
 
-struct Point2 {
-  double x = 0.0;
-  double y = 0.0;
-};
-
-/// A square of an image, rotated: `size` px wide, centered at (cx, cy), rotated by `angle`
-/// (radians, from +x toward +y). Resampled to `pixels` x `pixels`, its pixel (u, v) comes from
-/// to_image(u, v). Pixel centers are at integer coordinates.
-struct RotatedSquare {
-  double cx = 0.0;
-  double cy = 0.0;
-  double size = 0.0;
-  double angle = 0.0;
-
-  /// The affine map from the resampled image (pixels x pixels) to the image: x = m[0] u + m[1] v
-  /// + m[2], y = m[3] u + m[4] v + m[5].
-  [[nodiscard]] std::array<double, 6> transform(int pixels) const;
-  [[nodiscard]] Point2 to_image(Point2 p, int pixels) const;
-  /// The smallest whole-pixel rectangle that contains the square.
-  [[nodiscard]] Rect bounding_box() const;
-};
+/// Registers face.mediapipe and iris.mediapipe (the mediapipe plugin).
+void register_face_stages();
 
 /// The One Euro filter (Casiez, Roussel and Vogel, CHI 2012): smooths a noisy signal strongly when
 /// it's still and little when it moves fast, so jitter goes away without much lag.
@@ -81,11 +63,11 @@ HeadMeasure head_pose(const PosePoints& points, int width, int height, double fo
 /// z, as in HeadMeasure): the inverse of head_pose(), for tests.
 PosePoints project_head(const HeadMeasure& pose, int width, int height, double fov_deg);
 
-/// True if this build has the face stages (OpenCV with its dnn and calib3d modules).
+/// True: the plugin is built only with OpenCV's dnn and calib3d modules.
 bool face_tracking_supported();
 /// The folder holding the MediaPipe models (face_detection_short_range.onnx, face_landmark.onnx,
-/// iris_landmark.onnx): $OPENIRIS_MODELS/mediapipe, ./models/mediapipe, or the source tree's.
-/// Empty if not found.
+/// iris_landmark.onnx): the mediapipe subfolder of the first of model_folders() (app_folders.hpp)
+/// that has them. Empty if not found.
 std::string find_face_models();
 
 /// What face.mediapipe and iris.mediapipe find in a grayscale image, without the tracker: for tests
@@ -102,7 +84,7 @@ struct FaceFinding {
   double iris_ms = 0.0;    ///< Both eyes.
 };
 /// Finds faces like face.mediapipe, image after image (each call continues from the face found in
-/// the previous one, as frames of a video). Throws if this build can't or the models are missing.
+/// the previous one, as frames of a video). Throws if the models are missing.
 class FaceFinder {
  public:
   FaceFinder();

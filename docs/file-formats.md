@@ -13,6 +13,8 @@ rewritten with a summary when it stops.
   <name>_shapes.bin      geometry: contours, outlines (optional, recording.shapes)
   <name>_cam0.oivid      raw frames of camera 0 (one file per camera)
   <name>_cam1.oivid
+  <name>_cam0.mkv        standard videos of the same frames (optional): FFV1, lossless,
+  <name>_cam0.mp4          or H.264, for viewing; made by openiris2-convert or while recording
 ```
 
 All binary values are little-endian (every supported platform is).
@@ -20,7 +22,10 @@ All binary values are little-endian (every supported platform is).
 The sidecar's `software` says which build made the recording (spec 5.1): `version` (for example
 `0.1.0`), `commit` (the git commit, empty for a build without git), `dirty` (true if built with
 changes not yet committed) and `build`, all three in one string: `0.1.0+b427aaf` or
-`0.1.0+b427aaf.dirty`.
+`0.1.0+b427aaf.dirty`. Next to it, `plugins` lists the plugin modules that were loaded
+([PLUGINS-SPEC 17.7](spec/PLUGINS-SPEC.md#177-when-a-plugin-is-missing)): each one's `name`,
+`version`, `file` and `built_with` (the core build it was built with), and `model_files` the
+learned models in use ([PLUGINS-SPEC 16.2](spec/PLUGINS-SPEC.md#162-model-files-are-data)).
 
 ## Samples: `_samples.tsv`
 
@@ -123,7 +128,8 @@ eye, uint8 reserved, uint16 N, float32 radius[N]`, around the pupil centroid of 
 
 One file per camera. Each frame is compressed on its own with zstd (lossless), so the file can be
 written fast enough at 1000 Hz, read from any frame, and read up to the last complete frame after
-a crash. Conversion to FFV1/MKV (spec 15.4) comes later.
+a crash. Standard videos (`.mkv`, `.mp4`) can be made from it, and it from them: see
+[below](#standard-videos-mkv-and-mp4).
 
 ```
 header (64 bytes):
@@ -169,4 +175,80 @@ def read_oivid(path):
             if len(data) < size: break
             img = np.frombuffer(d.decompress(data, max_output_size=w * h_), np.uint8).reshape(h_, w)
             yield n, hw, img
+```
+
+## Standard videos: `.mkv` and `.mp4`
+
+The same frames as standard video files (spec 15.4), one per camera, for programs that can't read
+`.oivid`:
+
+| File | What it is | Opens in |
+|---|---|---|
+| `<name>_cam0.mkv` | FFV1 in Matroska: **lossless**, every pixel as recorded, about as small as `.oivid` | Python (OpenCV, PyAV), VLC, ffmpeg. *Not* QuickTime or MATLAB on macOS; MATLAB on Windows only with extra codecs |
+| `<name>_cam0.mp4` | H.264: **lossy** (close to the original, not exact), much smaller | Everything: MATLAB on macOS and Windows, QuickTime, VLC, Python |
+
+Use the `.mkv` (or the `.oivid`) to analyze pixels; the `.mp4` to look at a session, show it, or
+read it in MATLAB when an approximate image is enough.
+
+**Making them.** After recording, `openiris2-convert SESSION_DIR` writes both next to the
+`.oivid` files (`--to mkv` or `--to mp4` for one; `--verify` reads each back and compares it with
+the original, every pixel for `.mkv`). Or record straight to one of them with the setting
+`recording.video_format` (`oivid`, `mkv`, `mp4`; in the app: the pipeline's Camera videos box): then
+there's no `.oivid`. Both need the ffmpeg program ([building.md](building.md#running)).
+Writing `.mkv` or `.mp4` takes more processor time than `.oivid`: at high frame rates, record
+`.oivid` and convert afterwards, or check first with `openiris2-bench --record DIR --video-format
+mkv` that the recording queue doesn't fill. `openiris2-convert --to oivid` makes `.oivid` files
+from a session recorded as `.mkv` or `.mp4`, so OpenIris can track it again (from `.mp4`, the
+frames are H.264's approximation).
+
+**Which frame is which.** A camera's video holds that camera's recorded frames in order, and
+nothing else: **frame i of `<name>_cam<c>.mkv` (counting from 0) is camera c's i-th row in
+`_frames.tsv`**, which has its frame number, timestamps, ROI and size. The video's own times are
+only nominal: a constant frame rate (the camera's), so frames the camera dropped (gaps in
+`frame_number`) don't leave gaps in the video, and above 1000 Hz an `.mkv` says 1000 frames per
+second (Matroska counts time in milliseconds) and plays slower. Never take times from the video.
+
+- The video is the camera's full size. A frame that was smaller (the ROI changed) is at the top
+  left, the rest black; its own size is `width` and `height` in its row.
+- An `.mp4` has an even width and height (H.264 needs them): an odd one gets a black column or row.
+- If a recording was cut short (a crash, ffmpeg stopped), the video may have fewer frames than
+  `_frames.tsv` has rows: the first ones still match; the sidecar's summary says what went wrong
+  (`video_errors`).
+- The `.mkv` is FFV1 version 3, 8-bit gray, each frame on its own (any frame can be read first),
+  with checksums. The `.mp4` holds the gray image as H.264's luma (in video range, as players
+  expect), quality `--crf 18` by default; readers give it back as gray or as three equal channels.
+- Each file's metadata (`title`, `comment`) names the session and camera and says how its frames
+  map to `_frames.tsv`.
+
+Python (`pip install opencv-python pandas`; OpenCV reads both, and FFV1 exactly):
+
+```python
+import cv2, pandas as pd
+frames = pd.read_csv('session_frames.tsv', sep='\t')
+cam0 = frames[frames.camera == 0].reset_index(drop=True)   # row i is frame i of the video
+video = cv2.VideoCapture('session_cam0.mkv')
+i = 0
+while True:
+    ok, img = video.read()
+    if not ok:
+        break
+    gray = img[:cam0.height[i], :cam0.width[i], 0]        # three equal channels: take one
+    t, n = cam0.hw_timestamp[i], cam0.frame_number[i]
+    i += 1
+```
+
+Count frames by reading them (or from `_frames.tsv`): OpenCV's `CAP_PROP_FRAME_COUNT` is an
+estimate for `.mkv`. `video.set(cv2.CAP_PROP_POS_FRAMES, i)` goes to frame i.
+
+MATLAB (the `.mp4`; MATLAB counts from 1, so frame k of the video is row k of the camera's rows):
+
+```matlab
+frames = readtable('session_frames.tsv', 'FileType', 'text', 'Delimiter', '\t');
+cam0 = frames(frames.camera == 0, :);           % row k is frame k of the video
+v = VideoReader('session_cam0.mp4');
+for k = 1:v.NumFrames
+    img = read(v, k);                           % three equal channels
+    gray = img(1:cam0.height(k), 1:cam0.width(k), 1);
+    t = cam0.hw_timestamp(k);
+end
 ```

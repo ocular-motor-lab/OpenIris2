@@ -8,6 +8,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/head_angles.hpp"
+#include "openiris/plugin_loader.hpp"
 
 namespace oi {
 
@@ -16,6 +17,19 @@ using Json = nlohmann::json;
 Json Model::to_json() const {
   return {{"id", id},         {"source", source}, {"by", by},           {"fitted_at", std::isnan(fitted_at) ? Json() : Json(fitted_at)},
           {"time", wall_time}, {"values", values}, {"quality", quality}};
+}
+
+Model Model::from_json(const Json& j) {
+  Model m;
+  if (!j.is_object()) return m;
+  m.id = j.value("id", "");
+  m.source = j.value("source", "");
+  m.by = j.value("by", "");
+  if (j.contains("fitted_at") && j["fitted_at"].is_number()) m.fitted_at = j["fitted_at"].get<double>();
+  m.wall_time = j.value("time", "");
+  if (j.contains("values")) m.values = j["values"];
+  if (j.contains("quality")) m.quality = j["quality"];
+  return m;
 }
 
 void ModelStore::set(Model model) {
@@ -55,6 +69,7 @@ CalibrationRegistry& CalibrationRegistry::instance() {
 }
 
 void CalibrationRegistry::add(CalibrationInfo info) {
+  registered_by_[info.name] = registering_plugin();
   for (auto& p : plugins_) {
     if (p.name == info.name) {
       p = std::move(info);
@@ -62,6 +77,11 @@ void CalibrationRegistry::add(CalibrationInfo info) {
     }
   }
   plugins_.push_back(std::move(info));
+}
+
+std::string CalibrationRegistry::plugin_of(const std::string& name) const {
+  const auto it = registered_by_.find(name);
+  return it == registered_by_.end() ? std::string() : it->second;
 }
 
 CalibrationPluginPtr CalibrationRegistry::create(const std::string& name) const {

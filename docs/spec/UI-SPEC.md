@@ -1,6 +1,6 @@
 # OpenIris 2: user interface specification
 
-**Status:** decisions from 2026-11-08, implemented on the `v1-core` branch (calibration not yet).
+**Status:** decisions from 2026-11-08, implemented on `main` (calibration not yet).
 Items marked **[open]** still need a decision.
 
 This document details the user interface of OpenIris 2. It extends section
@@ -74,7 +74,11 @@ A typical session has three moments, with different needs:
 ## 4. Setup
 
 Shown only while idle. **Only the profile**: the start screen has a profile list, the selected
-profile's description, the source it uses, a big **Start**, and **Settings…**.
+profile's description, the source it uses, a big **Start**, and **Settings…**. While a file plays
+in place of the cameras ([SPEC 16](SPEC.md#16-offline-processing)), the source line says what
+("The recording demo in place of the cameras", and whether this profile's steps or its own process
+it), with **Reprocess** and **Back to the cameras**. While a recording is open the profile list
+starts with *This recording*: **As recorded**, its own steps and settings (2026-11-09).
 
 **Hardware is taken only at Start.** Choosing a profile or a source never opens a camera: a
 camera source opens its device when tracking starts and gives it back when it stops
@@ -133,12 +137,22 @@ pipeline slot, an analysis plugin that's off) keeps its values but isn't shown.
     file; the pupil outline is the shapes file. Frame timing, events, commands, settings changes
     and models are always kept. Changes apply from the next recording and are saved with the
     profile. Adding and removing sinks themselves comes later.
-  - **The source's card:** which source, in one dropdown (synthetic eyes, sample videos, video
-    files, a recording, a camera; each with a line saying what it is, unavailable ones greyed with
-    why); then its own settings (the webcam's camera, size and frame rate; videos and folders can
-    also be dropped on the window; *Process* runs a video or recording from start to end,
-    [SPEC 16](SPEC.md#16-offline-processing)), what each camera sees, the eye regions and the
-    camera controls (easiest in Adjust · Cameras).
+  - **The source's card:** which source, in one dropdown (synthetic eyes, sample videos, a camera;
+    and files in place of the cameras: *Videos instead of the cameras*, *A recording*; each with a
+    line saying what it is, unavailable ones greyed with why); then its own settings (the webcam's
+    camera, size and frame rate), what each camera sees, the eye regions and the camera controls
+    (easiest in Adjust · Cameras). Files ([SPEC 16](SPEC.md#16-offline-processing), 2026-11-09):
+    - *Videos instead of the cameras:* one path per camera of the profile's source, in camera
+      order, each labelled with what its camera sees ("Camera 0 · sees the left eye"); **Open**
+      plays them in place of the cameras, **Reprocess** runs them from start to end into a new
+      session. Both need one video for every camera.
+    - *A recording:* its folder (the last recording filled in), *With its own steps and settings*
+      (the profile *As recorded*; off, this profile's steps process it), **Open**, **Reprocess**.
+    - While a file is open, the card starts with what plays, **Reprocess** (what's open) and
+      **Back to the cameras**. The profile's source doesn't change: its box in the diagram is named
+      after the file ("Recording demo", "Videos").
+    - Dropped videos fill the paths in name order, one per camera; a dropped folder fills the
+      recording's. A remote window greys both options: files play only on the engine's computer.
   - **A step's card:** what the step does (*Find the pupil roughly*, *Measure the pupil*…), which
     plugin does it ("Plugin", a choice only when another plugin can do the step, by its plain name; plugin IDs only on hover; a *Remove this
     step* button), and that plugin's settings. Per-eye subject parameters are only named
@@ -246,7 +260,7 @@ region of interest (ROI) is on the sensor; the rest of the sensor is dark. Used 
 
 Only the parameters that change from subject to subject. Which ones they are is declared by the
 pipeline stages ([8.2](#82-subject-parameters)), and a profile can add or hide some
-([8.3](#83-profiles-choose-the-adjust-set)). For the current pupil and glint stages:
+([8.3](#83-profiles-choose-the-adjust-set-and-the-panels)). For the current pupil and glint stages:
 
 | Parameter | Setting | Why it changes per subject |
 |---|---|---|
@@ -458,7 +472,12 @@ What the current interface already does, kept as rules:
   text, a rule across the rest of the row, space above. Never dim text that reads like an item.
 - **Keyboard:** Enter starts and stops tracking, R starts and stops recording, Space pauses
   videos, the arrow keys step one frame. Nothing else: tabs and views switch by clicking, and
-  there is no key for events.
+  there is no key for events. Space and the arrows do nothing to a file that is being reprocessed,
+  or that plays on another computer's engine.
+- **The playback bar** (under the tabs while a file plays): back, play or pause, forward, the
+  position slider and the frame counter. While reprocessing it is a progress bar ("Reprocessing:
+  1234 of 5000 frames"), without controls; a remote window shows the same bar, "Playing on the
+  engine's computer" (SPEC 16.5, 16.6).
 - Videos and recording folders can be dropped on the window.
 - Slow work (loading videos) runs in the background, with a message; the window never freezes.
 - Every control has a tooltip: what it does, its units, its default, and its setting path.
@@ -525,6 +544,7 @@ What the current interface already does, kept as rules:
 | 2026-11-09 | The tracker runs as a library independent of the interface (the engine); the interface is a client that controls it in the same process or over the remote API, through one interface, and never reaches into the tracker: everything it shows is a command or a notification (the design: [ENGINE-SPEC](ENGINE-SPEC.md)). Several interfaces can control one engine at once, often one on the tracking computer and one remote. |
 | 2026-11-09 | Trace panels plot the output they name, not a fixed set of measures: the engine's trace history keeps the panels' columns, so any output can be traced, and a remote interface gets the same traces (ENGINE-SPEC 5.10). *+ Add panel* also offers every other measure being produced. |
 | 2026-11-09 | Calibration targets are shown on the tracking computer, on a remote interface's computer, or by a separate program ([12](#12-calibrate), ENGINE-SPEC 5.11). |
+| 2026-11-09 | Videos and recordings play **in place of the cameras**, not as a source of the profile: the source's card opens them (one video per camera; a recording with this profile's steps or its own, *As recorded*), and Setup and the card say what plays, with **Reprocess** and **Back to the cameras**. While reprocessing, the playback bar is a progress bar; on a file, Calibrate's procedures don't run; a remote window can't open or control files ([SPEC 16](SPEC.md#16-offline-processing)). |
 
 ## 11. Open questions
 
@@ -562,6 +582,9 @@ other step; this tab runs them.
   or why it wasn't fitted) stays below it.
 - **Models in effect:** each model, where it came from, when, by which procedure, and how good;
   the reset arrow forgets it (its calibrated data stops). Loading a profile starts uncalibrated.
+- **On a file** (videos or a recording in place of the cameras): procedures don't run (a recorded
+  subject can't look at targets); the tab says so in amber and greys **Run**. A recording's models
+  are in effect as recorded, changing at the frames they changed (SPEC 16.2).
 - **Targets that don't fit:** the tab says how far the target screen reaches at the viewing
   distance (a laptop at 60 cm: about ±14° × ±9°). A procedure whose targets go beyond it says so,
   and the gaze grid offers **Fit to the screen**; the gaze field outlines the screen. A target

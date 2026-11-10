@@ -14,7 +14,7 @@
 #include "openiris/outputs.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/profiles.hpp"
-#include "openiris/spinnaker.hpp"
+#include "openiris/source.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
 
@@ -531,7 +531,7 @@ TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
   REQUIRE(it != profiles.end());
   REQUIRE(validate_profile(*it).empty());
   Tracker t;
-  if (spinnaker_available()) {
+  if (SourceRegistry::instance().find("spinnaker") != nullptr) {
     REQUIRE(t.load_profile("DPI rig").empty());
     CHECK(t.settings().to_json().at("pipeline.pupil.threshold.left") == 30.0);
     CHECK(t.settings().to_json().at("pipeline.glints.threshold.right") == 245.0);

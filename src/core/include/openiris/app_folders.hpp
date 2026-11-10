@@ -1,0 +1,42 @@
+// Where the program's own files are at run time. A build finds them in the source tree; an
+// installed copy (docs/building.md, "Packages") carries them with the program, so it runs from any
+// folder, on a computer without the source.
+#pragma once
+
+#include <filesystem>
+#include <vector>
+
+namespace oi {
+
+/// The folder holding the running program (symlinks resolved), e.g. OpenIris2.app/Contents/MacOS;
+/// empty if the system can't say.
+[[nodiscard]] std::filesystem::path program_folder();
+
+/// The folders that may hold the learned models (each with subfolders such as mediapipe or
+/// saccadejs), in the order to try (PLUGINS-SPEC 17.6):
+///   1. $OPENIRIS_MODELS, if set;
+///   2. the copy installed with the program: OpenIris2.app/Contents/Resources/models on macOS,
+///      models next to the program on Windows, ../share/openiris2/models on Linux;
+///   3. models in each plugins folder (plugin_folders()), so a plugin added by a user brings its
+///      models next to it;
+///   4. ./models;
+///   5. the source tree's models folder, where it was built (useful only on that computer).
+/// The one lookup for every plugin's models.
+[[nodiscard]] std::vector<std::filesystem::path> model_folders();
+
+/// The folders plugins are loaded from, in the order to try (PLUGINS-SPEC 17.5); the first copy of
+/// a plugin wins:
+///   1. $OPENIRIS_PLUGINS, if set: folders separated by ':' (';' on Windows);
+///   2. with the program: plugins next to it (the build's bin/plugins); on macOS, inside the app
+///      (OpenIris2.app/Contents/PlugIns) and plugins next to OpenIris2.app; on Linux, installed,
+///      ../lib/openiris2/plugins;
+///   3. the user's plugins folder (user_plugin_folder()).
+/// Folders that don't exist are listed too: the log says where plugins were looked for.
+[[nodiscard]] std::vector<std::filesystem::path> plugin_folders();
+
+/// Where a user adds plugins to an installed copy: ~/Library/Application Support/OpenIris2/plugins
+/// on macOS, %LOCALAPPDATA%\OpenIris2\plugins on Windows, $XDG_DATA_HOME/openiris2/plugins (or
+/// ~/.local/share/openiris2/plugins) on Linux. Empty if the system gives no home folder.
+[[nodiscard]] std::filesystem::path user_plugin_folder();
+
+}  // namespace oi

@@ -360,19 +360,18 @@ double LatencySimulationSource::true_latency(double skip, double* mean) const {
   return median_of(t);
 }
 
-LatencyTrace LatencySimulationSource::display_trace() const {
+std::vector<double> LatencySimulationSource::true_latencies(double skip) const {
   std::lock_guard lock(state_->mutex);
-  LatencyTrace tr;
+  std::vector<double> t;
   for (const auto& s : state_->history) {
-    tr.t.push_back(s.show_time);
-    tr.y1.push_back(s.y1);
-    tr.y2.push_back(s.y2);
+    if (s.truth > 0 && s.show_time > state_->t0 + skip) t.push_back(s.truth);
   }
-  return tr;
+  std::sort(t.begin(), t.end());
+  return t;
 }
 
 LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& sim, double seconds, double* truth,
-                                     double* truth_mean) {
+                                     double* truth_mean, std::vector<double>* truths) {
   auto source = std::make_unique<LatencySimulationSource>(sim);
   LatencySimulationSource* src = source.get();
   tracker.use_source(std::move(source));
@@ -396,6 +395,7 @@ LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& 
   tracker.remove_sample_listener(id);
   src->detach();
   if (truth) *truth = src->true_latency(0.5, truth_mean);
+  if (truths) *truths = src->true_latencies(0.5);
   std::lock_guard lock(m);
   return analyze_latency(trace);
 }

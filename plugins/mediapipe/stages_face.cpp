@@ -1,7 +1,7 @@
-// The webcam stages (openiris/face.hpp): face.mediapipe (frame set: face, head pose, each eye's
-// region as four corners) and iris.mediapipe (per eye: iris and eyelids in that region). Only in
-// builds with OpenCV's dnn and calib3d modules.
-#include "openiris/face.hpp"
+// The webcam stages (face.hpp), the mediapipe plugin: face.mediapipe (frame set: face, head pose,
+// each eye's region as four corners) and iris.mediapipe (per eye: iris and eyelids in that region).
+// Built only with OpenCV's dnn and calib3d modules.
+#include "face.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,16 +11,16 @@
 #include <optional>
 #include <stdexcept>
 
+#include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/head_angles.hpp"
+#include "openiris/model_files.hpp"
 #include "openiris/pipeline.hpp"
 
-#if defined(OPENIRIS_HAVE_OPENCV_DNN)
 #include <opencv2/calib3d.hpp>
 #include <opencv2/core.hpp>
 #include <opencv2/dnn.hpp>
 #include <opencv2/imgproc.hpp>
-#endif
 
 namespace oi {
 
@@ -44,29 +44,7 @@ constexpr std::array<std::array<double, 3>, 6> kFaceModel{{
 double clamp1(double x) { return std::max(-1.0, std::min(1.0, x)); }
 }  // namespace
 
-// ---- RotatedSquare, OneEuroFilter: plain math ----
-
-std::array<double, 6> RotatedSquare::transform(int pixels) const {
-  const double k = size / pixels;
-  const double c = k * std::cos(angle);
-  const double s = k * std::sin(angle);
-  const double half = (pixels - 1) / 2.0;
-  return {c, -s, cx - c * half + s * half, s, c, cy - s * half - c * half};
-}
-
-Point2 RotatedSquare::to_image(Point2 p, int pixels) const {
-  const auto m = transform(pixels);
-  return {m[0] * p.x + m[1] * p.y + m[2], m[3] * p.x + m[4] * p.y + m[5]};
-}
-
-Rect RotatedSquare::bounding_box() const {
-  const double half = size / 2 * (std::abs(std::cos(angle)) + std::abs(std::sin(angle)));
-  const int left = static_cast<int>(std::floor(cx - half));
-  const int top = static_cast<int>(std::floor(cy - half));
-  const int right = static_cast<int>(std::ceil(cx + half));
-  const int bottom = static_cast<int>(std::ceil(cy + half));
-  return {left, top, right - left, bottom - top};
-}
+// ---- OneEuroFilter: plain math (RotatedSquare is the core's, rotated_square.cpp) ----
 
 void OneEuroFilter::reset(double value, double t) {
   value_ = value;
@@ -123,8 +101,6 @@ PosePoints project_head(const HeadMeasure& pose, int width, int height, double f
   return out;
 }
 
-#if defined(OPENIRIS_HAVE_OPENCV_DNN)
-
 bool face_tracking_supported() { return true; }
 
 HeadMeasure head_pose(const PosePoints& points, int width, int height, double fov_deg) {
@@ -172,14 +148,8 @@ std::string find_face_models() {
     return fs::exists(d / "face_landmark.onnx", ec) && fs::exists(d / "face_detection_short_range.onnx", ec) &&
            fs::exists(d / "iris_landmark.onnx", ec);
   };
-  std::vector<fs::path> candidates;
-  if (const char* env = std::getenv("OPENIRIS_MODELS")) candidates.emplace_back(fs::path(env) / "mediapipe");
-  candidates.emplace_back(fs::path("models") / "mediapipe");
-#if defined(OPENIRIS_MODELS_DIR)
-  candidates.emplace_back(fs::path(OPENIRIS_MODELS_DIR) / "mediapipe");
-#endif
-  for (const auto& c : candidates) {
-    if (has(c)) return c.string();
+  for (const auto& folder : model_folders()) {
+    if (has(folder / "mediapipe")) return (folder / "mediapipe").string();
   }
   return {};
 }
@@ -193,7 +163,10 @@ class Network {
  public:
   Network(const std::string& folder, const std::string& file, int size, std::vector<cv::String> outputs)
       : size_(size), outputs_(std::move(outputs)) {
-    net_ = cv::dnn::readNetFromONNX((fs::path(folder) / file).string());
+    const fs::path path = fs::path(folder) / file;
+    net_ = cv::dnn::readNetFromONNX(path.string());
+    note_model_file({"mediapipe", fs::path(file).stem().string(), "", sha256_file(path), path.string(),
+                     std::string("OpenCV DNN ") + CV_VERSION + ", CPU"});
     net_.setPreferableBackend(cv::dnn::DNN_BACKEND_OPENCV);
     net_.setPreferableTarget(cv::dnn::DNN_TARGET_CPU);
     const int dims[4] = {1, 3, size, size};
@@ -584,6 +557,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     orientation_ = d.provide<out::HeadOrientation>("Yaw, pitch, roll, and the same as a quaternion.");
     position_ = d.provide<out::HeadPosition>("From the face's size and the field of view.");
     face_ = d.provide<out::FaceDetection>("Detection score, outline, and where the face was searched.");
+    landmarks_ = d.provide<out::FaceLandmarks>("The face mesh's 468 points, full-sensor pixels.");
   }
 
   void reset() override {
@@ -618,8 +592,15 @@ class FaceMediaPipeStage : public FrameSetStage {
       // No eye regions this frame: the eye stages see no face (oi/face/detection says so).
       sample.write(orientation_, 0, Status::NoFace);
       sample.write(position_, 0, Status::NoFace);
+      sample.write(landmarks_, 0, Status::NoFace);
       face.process_time = ms_since(t0);
       return;
+    }
+    // Every landmark, for stages that cut out regions by fixed points (eyes.saccadejs).
+    auto& lm = sample.write(landmarks_, 0, Status::Good);
+    lm.points.count = static_cast<int>(std::min(found.mesh.size(), lm.points.points.size()));
+    for (std::size_t i = 0; i < static_cast<std::size_t>(lm.points.count); ++i) {
+      lm.points.points[i] = {found.mesh[i].x + ox, found.mesh[i].y + oy};
     }
     face.outline.count = static_cast<int>(std::min(kFaceOval.size(), face.outline.points.size()));
     for (std::size_t i = 0; i < static_cast<std::size_t>(face.outline.count); ++i) {
@@ -654,6 +635,7 @@ class FaceMediaPipeStage : public FrameSetStage {
   Out<out::HeadOrientation> orientation_;
   Out<out::HeadPosition> position_;
   Out<out::FaceDetection> face_;
+  Out<out::FaceLandmarks> landmarks_;
 };
 
 /// The eye step (per eye): iris and eyelids in the eye's region. Needs a region given as corners
@@ -798,24 +780,5 @@ void register_face_stages() {
                                  "network). The iris can stand in for the pupil.",
                                  [] { return std::make_unique<IrisMediaPipeStage>(); }});
 }
-
-#else  // no OpenCV dnn
-
-bool face_tracking_supported() { return false; }
-HeadMeasure head_pose(const PosePoints&, int, int, double) {
-  HeadMeasure h;
-  h.status = Status::Failed;
-  return h;
-}
-std::string find_face_models() { return {}; }
-struct FaceFinder::Impl {};
-FaceFinder::FaceFinder() {
-  throw std::runtime_error("this build of OpenIris 2 can't track faces (it needs OpenCV with dnn and calib3d)");
-}
-FaceFinder::~FaceFinder() = default;
-FaceFinding FaceFinder::find(const std::uint8_t*, int, int, int, double) { return {}; }
-void register_face_stages() {}
-
-#endif
 
 }  // namespace oi

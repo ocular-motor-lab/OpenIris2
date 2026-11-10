@@ -3,11 +3,12 @@
 #include <exception>
 #include <variant>
 
-#include "openiris/face.hpp"
 #include "openiris/log.hpp"
+#include "openiris/pipeline.hpp"
+#include "openiris/plugin_loader.hpp"
 #include "openiris/remote.hpp"
 #include "openiris/shm.hpp"
-#include "openiris/spinnaker.hpp"
+#include "openiris/source.hpp"
 #include "openiris/video_source.hpp"
 
 namespace oi {
@@ -48,11 +49,16 @@ Engine::Engine() {
                              for (const auto& e : endpoints()) {
                                channels.push_back({{"name", e.name}, {"address", e.address}, {"ok", e.ok}});
                              }
+                             // Face tracking and FLIR cameras come from plugins (PLUGINS-SPEC 17).
+                             Json sources = Json::array();
+                             for (const auto& s : SourceRegistry::instance().sources()) sources.push_back(s.name);
                              return Json{{"capabilities",
                                           {{"video_files", video_files_supported()},
-                                           {"face_tracking", face_tracking_supported()},
-                                           {"spinnaker", spinnaker_available()},
-                                           {"sample_videos", find_sample_videos()}}},
+                                           {"face_tracking", FrameSetStageRegistry::instance().create("face.mediapipe") != nullptr},
+                                           {"spinnaker", SourceRegistry::instance().find("spinnaker") != nullptr},
+                                           {"sample_videos", find_sample_videos()},
+                                           {"plugin_sources", sources}}},
+                                         {"plugins", plugin_modules_json()},
                                          {"camera_views", camera_views()},
                                          {"folders",
                                           {{"recordings", text("recording.folder")},
