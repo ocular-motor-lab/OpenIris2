@@ -93,9 +93,8 @@ TEST_CASE("gaze.regression, pupil preset: synthetic eyes calibrated in the track
 
 TEST_CASE("gaze.regression, dpi preset: P4 - P1 on the DPI synthetic eyes") {
   Tracker t;
-  REQUIRE(t.load_profile("Synthetic eyes, DPI").empty());
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.regression"})}});
-  set(t, "calibration.gaze.regression.preset", "dpi");  // declared again: it reads dpi/p4_p1 now
+  REQUIRE(t.load_profile("Synthetic eyes, DPI").empty());  // gaze.regression, dpi preset
+  REQUIRE(t.plugin_problems().empty());
   set(t, "calibration.gaze.regression.settle", 0.3);
   set(t, "calibration.gaze.regression.collect", 0.3);
   t.commands().invoke("tracking.start");

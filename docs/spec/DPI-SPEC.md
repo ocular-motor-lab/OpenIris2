@@ -142,7 +142,7 @@ quick settings.
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
 - **Pipeline:** `pupil.centroid.approx` → `glints.p1` → `pupil.hull` → `dpi.p4`.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
-- **Calibration:** none yet (see 8).
+- **Calibration:** `gaze.regression`'s `dpi` preset: P4 − P1 to degrees, 9 targets at ±8° (see 8).
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
 - **Adjust** hides the pupil stage's softness and maximum radius, which no DPI stage uses.
 
@@ -152,7 +152,7 @@ pupil's center that moves almost as much as the pupil, while P1 moves half as mu
 follows the eye's rotation (the synthetic eyes don't shift). The eyes are small (pupil radius 28 px, spots
 about 3 px across, 25 px apart), so the profile sets smaller values than Ryan's: search radius
 80 px, smoothing 1 px, P1 threshold 200 and minimum 1 px, P1 square 8 px, P4 square 6 px, P1
-exclusion 8 px. Same pipeline, Monitor and Adjust as the rig's. P4 is off in the other synthetic
+exclusion 8 px. Same pipeline, calibration, Monitor and Adjust as the rig's. P4 is off in the other synthetic
 profiles (ordinary infrared trackers rarely see it), so their results don't change.
 
 ## 7. Differences from Ryan's plugin
@@ -224,8 +224,11 @@ To check on a real rig:
    Not profiled yet.
 4. **Failure cases:** P4 near the pupil edge, P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
-5. **Calibration:** a DPI calibration (P4 − P1 to degrees: gain, offset, rotation, maybe a
-   polynomial) as a calibration plugin requiring `dpi/p4_p1`. Ryan's does this outside the tracker.
+5. **Calibration:** both DPI profiles use `gaze.regression`'s `dpi` preset
+   ([PLUGINS-SPEC 8.6](PLUGINS-SPEC.md#86-one-regression-for-gaze)): P4 − P1 to degrees, linear
+   (gain, offset, rotation) or second order, whichever predicts left-out targets better; 9 targets
+   at ±8°. On the synthetic eyes, 0.08–0.12° on left-out targets. Real data will tell which order
+   wins and how far P4 stays visible. Ryan's calibrates outside the tracker.
 
 ## 9. Open questions
 
