@@ -2787,13 +2787,6 @@ class App {
     ImGui::PushTextWrapPos(0);
     ui::caption("A stimulus program can show the targets itself: they're in calibration.status and the events.");
     ImGui::PopTextWrapPos();
-    ImGui::Spacing();
-    ImGui::Checkbox("Show the gaze on this screen", &gaze_overlay_);
-    ImGui::PushTextWrapPos(0);
-    ui::caption("A dot where each eye looks (one for both, when the calibration gives one), over everything on "
-                "the screen, clicks going through it. Once a gaze calibration is fitted; hidden while a procedure "
-                "shows its targets.");
-    ImGui::PopTextWrapPos();
     ui::end_card();
     ImGui::EndChild();
 
@@ -2826,29 +2819,52 @@ class App {
     ui::card_title("Gaze");
     // The last 0.4 s of each eye's gaze, from the traces (on the engine's clock).
     const oi::Traces traces = client_->trace_since(client_->now() - 0.4, 200);
+    // Each eye's, and one for both eyes when the calibration gives that (a webcam network's).
     struct TrailPoint {
-      float gaze_h[2];
-      float gaze_v[2];
+      float gaze_h[3];
+      float gaze_v[3];
     };
-    std::vector<TrailPoint> trail(traces.t.size(), TrailPoint{{NAN, NAN}, {NAN, NAN}});
-    for (int e = 0; e < 2; ++e) {
-      const auto* h = traces.column(e == 0 ? "left_gaze_angles_h" : "right_gaze_angles_h");
-      const auto* v = traces.column(e == 0 ? "left_gaze_angles_v" : "right_gaze_angles_v");
+    std::vector<TrailPoint> trail(traces.t.size(), TrailPoint{{NAN, NAN, NAN}, {NAN, NAN, NAN}});
+    static const char* const kH[] = {"left_gaze_angles_h", "right_gaze_angles_h", "gaze_binocular_angles_h"};
+    static const char* const kV[] = {"left_gaze_angles_v", "right_gaze_angles_v", "gaze_binocular_angles_v"};
+    for (int e = 0; e < 3; ++e) {
+      const auto* h = traces.column(kH[e]);
+      const auto* v = traces.column(kV[e]);
       for (std::size_t i = 0; h && v && i < trail.size(); ++i) {
         trail[i].gaze_h[e] = (*h)[i];
         trail[i].gaze_v[e] = (*v)[i];
       }
     }
-    bool calibrated = false;
-    for (const auto& p : trail) calibrated = calibrated || !std::isnan(p.gaze_h[0]) || !std::isnan(p.gaze_h[1]);
+    bool has[3] = {false, false, false};
+    for (const auto& p : trail) {
+      for (int e = 0; e < 3; ++e) has[e] = has[e] || !std::isnan(p.gaze_h[e]);
+    }
+    const bool calibrated = has[0] || has[1] || has[2];
+    const ImU32 kColor[] = {col::kLeft, col::kRight, col::kBoth};
     ImGui::SameLine(0, 16);
     ui::dot_text(col::kLeft, "left");
     ImGui::SameLine(0, 12);
     ui::dot_text(col::kRight, "right");
+    ImGui::SameLine(0, 12);
+    ui::dot_text(col::kBoth, "both");
     if (calibrated && !trail.empty()) {
       const auto& last = trail.back();
+      std::string now;
+      static const char* const kName[] = {"left", "right", "both"};
+      char buf[48];
+      for (int e = 0; e < 3; ++e) {
+        if (!has[e] || std::isnan(last.gaze_h[e])) continue;
+        std::snprintf(buf, sizeof buf, "%s %+.1f°, %+.1f°", kName[e], last.gaze_h[e], last.gaze_v[e]);
+        now += (now.empty() ? "" : "   ") + std::string(buf);
+      }
       ImGui::SameLine(0, 24);
-      ui::caption("left %+.1f°, %+.1f°   right %+.1f°, %+.1f°", last.gaze_h[0], last.gaze_v[0], last.gaze_h[1], last.gaze_v[1]);
+      ui::caption("%s", now.c_str());
+    }
+    // The same on the calibration screen itself, over everything there (draw_gaze_overlay).
+    ImGui::Checkbox("Show the gaze on the calibration screen", &gaze_overlay_);
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("A dot where each eye looks, in these colors, over everything on the screen the targets are "
+                  "shown on; clicks go through it. Hidden while a procedure shows its targets.");
     }
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float side = std::max(100.0f, std::min(avail.x, avail.y) - 8);
@@ -2893,8 +2909,8 @@ class App {
       }
     }
     // Gaze, with a trail.
-    for (int e = 0; e < 2; ++e) {
-      const ImU32 ec = e == 0 ? col::kLeft : col::kRight;
+    for (int e = 0; e < 3; ++e) {
+      const ImU32 ec = kColor[e];
       ImVec2 prev(NAN, NAN);
       for (const auto& p : trail) {
         if (std::isnan(p.gaze_h[e]) || std::isnan(p.gaze_v[e])) {
@@ -3058,7 +3074,7 @@ class App {
       }
     }
     if (const auto b = sample->read<oi::out::GazeBinocularScreenPoint>(); b.good()) {
-      dots.push_back({at_mm(b->point.x, b->point.y), IM_COL32(255, 255, 255, 255)});
+      dots.push_back({at_mm(b->point.x, b->point.y), col::kBoth});
     }
     if (dots.empty()) return;
     // Its own platform window: never merged into the app's, no inputs (clicks go through), on top,
@@ -3078,9 +3094,10 @@ class App {
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
                          ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking)) {
       ImDrawList* dl = ImGui::GetWindowDrawList();
+      // The Calibrate tab's colors: left blue, right orange, both white; a dark ring for any background.
       for (const auto& d : dots) {
-        dl->AddCircleFilled(d.at, 9.0f, (d.color & 0x00FFFFFF) | 0x99000000, 32);
-        dl->AddCircle(d.at, 9.0f, IM_COL32(0, 0, 0, 200), 32, 1.5f);
+        dl->AddCircleFilled(d.at, 9.0f, d.color, 32);
+        dl->AddCircle(d.at, 10.0f, IM_COL32(0, 0, 0, 220), 32, 2.0f);
       }
     }
     ImGui::End();

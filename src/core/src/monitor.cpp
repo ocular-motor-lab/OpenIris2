@@ -73,7 +73,9 @@ const std::vector<std::string>& base_trace_columns() {
       "left_pupil_center_x",  "right_pupil_center_x",  "left_pupil_center_y", "right_pupil_center_y",
       "left_pupil_size_diameter", "right_pupil_size_diameter", "left_gaze_angles_h", "right_gaze_angles_h",
       "left_gaze_angles_v",   "right_gaze_angles_v",   "head_yaw",            "head_pitch",
-      "head_roll"};
+      "head_roll",
+      // One gaze for both eyes (a webcam network's, gaze.embedding): the Calibrate tab plots it.
+      "gaze_binocular_angles_h", "gaze_binocular_angles_v"};
   return columns;
 }
 

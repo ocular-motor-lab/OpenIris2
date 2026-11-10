@@ -7,6 +7,7 @@
 #include <set>
 #include <sstream>
 
+#include "openiris/monitor.hpp"
 #include "openiris/recording.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/synthetic.hpp"
@@ -138,6 +139,10 @@ TEST_CASE("column names follow the output IDs") {
   CHECK(column_name(PupilCenter::def(), 1, "status") == "right_pupil_center_status");
   CHECK(column_name(PupilSize::def(), 0, "area") == "left_pupil_size_area");
   CHECK(column_name(PupilApproxCenter::def(), 0, "center.y") == "left_pupil_approx_center_y");
+  // One gaze for both eyes: no eye; the traces carry it by this name (base_trace_columns).
+  CHECK(column_name(GazeBinocularAngles::def(), -1, "h") == "gaze_binocular_angles_h");
+  CHECK(std::find(base_trace_columns().begin(), base_trace_columns().end(), "gaze_binocular_angles_v") !=
+        base_trace_columns().end());
   CHECK(column_name(GlintsPoints::def(), 0, "glints[1].position.x") == "left_glints_points_2_position_x");
   CHECK(column_name(GlintsPoints::def(), 0, "glints.count") == "left_glints_points_count");
   CHECK(column_name(IrisEllipse::def(), 0, "ellipse.major") == "left_iris_ellipse_major");

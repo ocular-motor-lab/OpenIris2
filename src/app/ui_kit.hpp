@@ -38,6 +38,8 @@ inline constexpr ImU32 kLeft = rgb(0x4C8DFF);
 inline constexpr ImU32 kLeftLight = rgb(0x9DC1FF);
 inline constexpr ImU32 kRight = rgb(0xFF8A3D);
 inline constexpr ImU32 kRightLight = rgb(0xFFC496);
+// One gaze for both eyes (a webcam network's), white.
+inline constexpr ImU32 kBoth = rgb(0xF2F2F2);
 }  // namespace color
 
 // ---- Fonts ----

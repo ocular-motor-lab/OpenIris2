@@ -607,8 +607,9 @@ other step; this tab runs them.
   offered are those of every presenter connected: the tracking computer's (the app running
   there), an interface's on another computer (the app shows them in its own window), or a separate
   program's ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)).
-  **Show the gaze on this screen** (off at start): a dot where each eye looks on that screen (one
-  for both when the calibration gives one), in a window of its own over everything there,
+  **Show the gaze on the calibration screen** (under the Gaze legend, off at start): a dot where
+  each eye looks on that screen in the legend's colors (left blue, right orange, both white: a
+  webcam network gives one gaze for both eyes), in a window of its own over everything there,
   transparent and letting clicks through. It uses the calibration's screen point, or its gaze
   angles projected at the viewing distance as the targets are; it's hidden while a procedure
   shows its targets (the subject shouldn't see it), and empty until a gaze calibration is fitted.
