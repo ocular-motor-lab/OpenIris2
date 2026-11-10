@@ -1533,11 +1533,12 @@ panel (18.5) and saved in the profile. Nothing is matched behind the scenes.
   from a pupil center, P1 from P1, glints from glints. What a connection chooses is only **which
   step** it comes from, among the steps that produce that ID, run before this one (18.4), and
   don't themselves read from it, directly or not.
-- **An ID has one type.** Every output definition is compiled with the core, and the build fails
-  when two define the same ID (as now: *"another file already defines dpi/p1"*). A module whose
-  definition of an ID differs from the core's is refused when it loads, by the definition's
-  hash ([3.4](#34-ids-and-names), [17.4](#174-built-for-this-core-or-refused)). So two plugins can
-  never mean different things by one ID.
+- **An ID has one type.** Today every output definition, the plugins' too, is compiled with the
+  core, and the build fails when two define the same ID (*"another file already defines
+  dpi/p1"*). A module built with other definitions is refused when it loads, because the core's
+  fingerprint covers the generated output types ([17.4](#174-built-for-this-core-or-refused)).
+  So two plugins can never mean different things by one ID. (A consequence: a module can only
+  produce IDs the core was built with.)
 - **When a step is added,** each input is connected to the step that produces its ID; if several
   do, to the first of them in the order steps run, and the input shows that there was a choice
   (*"2 sources"*). An optional input that nothing produces is left unconnected.
