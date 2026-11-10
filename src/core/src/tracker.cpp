@@ -5,6 +5,7 @@
 #include "openiris/tracker.hpp"
 #include "openiris/log.hpp"
 #include "openiris/spinnaker.hpp"
+#include "openiris/version.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -2785,6 +2786,12 @@ void Tracker::register_commands() {
                    return Json{{"folder", folder}};
                  }});
   commands_.add({"status", "Engine statistics.", StateSet::all(), [this](const Json&) { return stats_json(); }, true});
+  commands_.add({"version", "This build: {version, commit, dirty, build} (SPEC 5.1).", StateSet::all(),
+                 [](const Json&) {
+                   return Json{{"version", std::string(version())}, {"commit", std::string(git_commit())},
+                               {"dirty", built_dirty()}, {"build", build_id()}};
+                 },
+                 true});
   // What an interface shows that isn't a setting (ENGINE-SPEC 5.6, 5.7).
   commands_.add({"profile.status",
                  "The profile in use: {\"current\", \"built_in\", \"unsaved\" (what changed since it was loaded or saved), "

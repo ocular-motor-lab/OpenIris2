@@ -382,7 +382,7 @@ Targets need a screen the subject faces. They go through a **presenter**
   network) is small next to the settling time (hundreds of milliseconds).
 - The exact messages are still open in
   [PLUGINS-SPEC 15](PLUGINS-SPEC.md#15-open-questions) (question 1).
-- The latency test's own window (v2) is the same kind of thing: a screen the camera faces.
+- The latency test's own window (milestone 2) is the same kind of thing: a screen the camera faces.
 
 ### 5.12 The protocol at a glance
 

@@ -14,7 +14,7 @@ OpenIris 2 keeps those ideas and changes how they're built.
 2. [Principles](#2-principles)
 3. [Users](#3-users)
 4. [Scope](#4-scope)
-5. [Versions](#5-versions)
+5. [Milestones and version numbers](#5-milestones-and-version-numbers)
 6. [Performance targets](#6-performance-targets)
 7. [Architecture](#7-architecture)
 8. [Data model](#8-data-model)
@@ -98,22 +98,46 @@ These settle most design arguments.
 - Head-mounted or mobile tracking with a scene camera, FPGA or smart cameras, and embedded boards
   aren't goals for now, but the design keeps them possible (see [22](#22-doors-kept-open)).
 
-## 5. Versions
+## 5. Milestones and version numbers
 
-| Version | Contents |
+The work is planned in **milestones**, groups of features, separate from the **version numbers**
+of releases ([5.1](#51-version-numbers)).
+
+| Milestone | Contents |
 |---|---|
-| **v1** | **No camera hardware.** Frame sources are **synthetic eyes** (known ground truth) and **sample videos played in a loop**. Includes the core (frame pool, live and recording paths, state machine, settings, command registry), a simple pupil pipeline, **recordings**, offline processing, and the **user interface**. Runs on **Windows, Linux and macOS**. |
-| **v2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. |
-| **v3** | Calibration (3D eye model), glints, torsion, DPI, analysis plugins. |
+| **Milestone 1** | **No camera hardware.** Frame sources are **synthetic eyes** (known ground truth) and **sample videos played in a loop**. Includes the core (frame pool, live and recording paths, state machine, settings, command registry), a simple pupil pipeline, **recordings**, offline processing, and the **user interface**. Runs on **Windows, Linux and macOS**. |
+| **Milestone 2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. |
+| **Milestone 3** | Calibration (3D eye model), glints, torsion, DPI, analysis plugins. |
 
-v1 deliberately proves the architecture before any SDK gets in the way. Synthetic eyes and videos
+Milestone 1 deliberately proves the architecture before any SDK gets in the way. Synthetic eyes and videos
 are enough to build and test everything except camera drivers.
 
-**Implemented ahead of schedule** (on the `v1-core` branch): from v2, the remote API (JSON-RPC,
+**Implemented ahead of schedule** (on the `v1-core` branch): from milestone 2, the remote API (JSON-RPC,
 UDP push, shared memory), the OpenIris text protocol, Python, MATLAB and C clients, the LSL bridge,
 webcams with face tracking (MediaPipe's face, face mesh and iris networks through OpenCV's DNN
 module, as a frame-set stage: face, eyes, irises, eyelids, head pose; [PLUGINS-SPEC 4](PLUGINS-SPEC.md#4-views-and-scopes))
-and the latency test's analyses on a simulated loop; from v3, glint detection and analysis plugins (saccades, blinks).
+and the latency test's analyses on a simulated loop; from milestone 3, glint detection and analysis plugins (saccades, blinks).
+
+### 5.1 Version numbers
+
+- **One version for the program,** MAJOR.MINOR.PATCH ([semantic versioning](https://semver.org)),
+  set in one place: `project(... VERSION ...)` in the top `CMakeLists.txt`. The app, the tools, the
+  remote API and recordings all read it from there.
+  - **0.x while things can still change:** file formats, setting names, the remote API. Any
+    0.x release may change them; its notes say what.
+  - **1.0.0 when the lab runs real experiments with it** and the file formats are frozen. From then
+    on MAJOR goes up only when old recordings, profiles or client scripts would no longer work;
+    MINOR for new features that keep them working; PATCH for fixes.
+- **The exact build is recorded everywhere:** the version, the git commit it was built from, and
+  `dirty` if it was built with changes not yet committed, written as `0.1.0+b427aaf` or
+  `0.1.0+b427aaf.dirty`. It's in every recording's sidecar (`software`), at the top of every log,
+  in the remote API's `remote.hello` and the `version` command, so any dataset can be traced to the
+  code that made it. A build from a copy without git says only the version.
+- **File formats and protocols have their own integer versions** (the `.oivid` frame file, the
+  shapes file, the remote protocol), raised only when an older reader couldn't read the new one.
+  Readers check them and refuse versions they don't know.
+- **Releases** get a git tag (`v0.2.0`) and a short note of what changed. Milestones aren't
+  releases: a release can come in the middle of one.
 
 ## 6. Performance targets
 
@@ -123,17 +147,17 @@ and the latency test's analyses on a simulated loop; from v3, glint detection an
 | Other setups | Up to 4 cameras. Heavier pipelines (glints, torsion) and more cameras may run at lower rates. |
 | Recording drops | 0 at the rated frame rate, sustained for 1 hour+ |
 | Live latency, frame arrival → sample pushed | **< 2 ms, worst case (99.9th percentile)**, at 1000 Hz with the simple pipeline. Set by the hardest use case: **retinal stabilization**. |
-| Platforms | Windows, Linux and macOS (Apple Silicon), from v1 |
+| Platforms | Windows, Linux and macOS (Apple Silicon), from milestone 1 |
 
-In v1 the targets are tested with synthetic eyes and videos fed at the target rate. They're
-verified with real cameras in v2.
+In milestone 1 the targets are tested with synthetic eyes and videos fed at the target rate. They're
+verified with real cameras in milestone 2.
 
 ### 6.1 Reference machine
 
 The targets are measured on a defined machine for every release. Cloud CI machines are shared and
 noisy: CI checks that the timing tests run, but doesn't judge the targets.
 
-**For now (v1):** a MacBook Pro 14" (Mac14,9), Apple M2 Pro, 10 cores (6 performance + 4
+**For now (milestone 1):** a MacBook Pro 14" (Mac14,9), Apple M2 Pro, 10 cores (6 performance + 4
 efficiency), 16 GB RAM, 512 GB internal SSD, macOS 27. Measured plugged in to power.
 
 Notes:
@@ -143,10 +167,10 @@ Notes:
   from Windows and Linux.
 - What matters most in a reference machine: single-core speed (it drives live latency), about 8 or
   more cores (camera, live, recording and UI threads each get their own), NVMe storage with enough
-  sustained write speed for raw video, and from v2 on, a separate USB3 controller per camera.
+  sustained write speed for raw video, and from milestone 2 on, a separate USB3 controller per camera.
 
 **[open]** A Windows and Linux reference machine (a current mid-range desktop, dual-booting both
-systems), needed by v2 when real cameras arrive.
+systems), needed by milestone 2 when real cameras arrive.
 
 ## 7. Architecture
 
@@ -232,7 +256,7 @@ Rules:
   time-constraint threads. The UI redraws at about 60 Hz on other cores.
 - **Spinning before sleeping:** while waiting for a frame, the live threads spin for a short time
   (setting `engine.live_spin`, 2 ms by default) before sleeping. Waking a sleeping thread can take
-  milliseconds when its core has gone idle; v1 measurements showed 99.9th-percentile latency drop
+  milliseconds when its core has gone idle; milestone 1 measurements showed 99.9th-percentile latency drop
   from 8.8 ms to under 0.5 ms with spinning. Offline processing doesn't spin, nor do machines with
   fewer than 6 cores, and spin loops yield the core regularly: on Windows CI (4 cores), spinning
   high-priority threads starved the others and stopping hung.
@@ -577,7 +601,7 @@ Rules:
 Profiles are the unit users choose: the frame source, the pipeline slots, the calibration, the
 analysis plugins and all their settings.
 
-- **Built-in profiles** ship with OpenIris 2, are read-only, and are tested in CI. In v1: synthetic
+- **Built-in profiles** ship with OpenIris 2, are read-only, and are tested in CI. In milestone 1: synthetic
   eyes and sample videos. Later, for example: desktop binocular pupil-glint at 500 Hz, head-mounted
   with torsion and IMU, DPI, latency test.
 - **User profiles** start as a copy of a built-in profile. Updates improve the built-in profiles
@@ -716,7 +740,7 @@ recover them.
 - Optional lossy H.264/HEVC (GPU encoding) for long sessions.
 - `frames.tsv` holds the frame number and timestamps of every frame. They're never inferred from a
   frame's position in the video.
-- **In v1,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
+- **In milestone 1,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
   compressed on its own with zstd, with its frame number and timestamps. It's lossless, keeps up at
   1000 Hz on one core, can be read from any frame, and survives a crash up to the last complete
   frame. Its layout is documented in [docs/file-formats.md](../file-formats.md). Conversion to
@@ -742,7 +766,7 @@ recover them.
 - **Processing a video** never drops frames: reading waits for processing.
 - **Analysis plugins** can be re-run on recorded samples without re-tracking.
 - **Batch processing** of folders, from the UI or the command line.
-- In v1, **sample videos played in a loop** serve as a stand-in for live cameras.
+- In milestone 1, **sample videos played in a loop** serve as a stand-in for live cameras.
 
 ## 17. Timing and latency
 
@@ -762,7 +786,7 @@ https://doi.org/10.3758/s13428-025-02864-3.
 The tracker is pointed at a screen showing two simulated pupils. The first moves along a set path.
 The second is drawn at the measured vertical position of the first. The time lag between the two
 recorded traces is the latency of the whole loop: camera, processing, transmission, rendering and
-display. No extra hardware is needed. It needs a real camera, so it arrives in v2.
+display. No extra hardware is needed. It needs a real camera, so it arrives in milestone 2.
 
 - **Two modes:**
   - **OpenIris alone:** OpenIris 2 draws the pupils in its own full-screen window. This measures
@@ -786,7 +810,7 @@ Adjust and Monitor tabs while tracking, per-eye subject parameters, and configur
 
 - **Dear ImGui + ImPlot**, a client of the engine: in the same process (the default), or connected
   to an engine on another computer through the remote API, with the same code. How is in
-  [ENGINE-SPEC.md](ENGINE-SPEC.md). Part of v1.
+  [ENGINE-SPEC.md](ENGINE-SPEC.md). Part of milestone 1.
 - Camera views with overlays drawn by each slot. Live traces at full rate. Settings forms built from
   the declarations. Calibration views. Status: frame rates, drops, buffer levels, latency.
 - **Plugins add their own panels** with a single draw function.
@@ -808,7 +832,7 @@ Adjust and Monitor tabs while tracking, per-eye subject parameters, and configur
 | UI | Dear ImGui + ImPlot |
 | Logging | spdlog |
 | Tests | Catch2 or GoogleTest |
-| Cameras (v2) | Vendor C APIs (Spinnaker C…), each an optional build target |
+| Cameras (milestone 2) | Vendor C APIs (Spinnaker C…), each an optional build target |
 
 **[open]** License. OpenIris is AGPL-3.0, which IPIRA (UC Berkeley's technology transfer office)
 didn't favor. Options discussed: BSD-3-Clause, MPL-2.0, LGPL-3.0. To be decided with IPIRA.
@@ -926,7 +950,7 @@ registering each image against a reference. The design keeps this possible:
 
 ## 23. Open questions
 
-1. **Windows and Linux reference machine,** needed by v2. See
+1. **Windows and Linux reference machine,** needed by milestone 2. See
    [6.1](#61-reference-machine).
 2. **Optional eyelid representation:** lid profile, landmarks, or neither. See
    [10.5](#105-eyelids).

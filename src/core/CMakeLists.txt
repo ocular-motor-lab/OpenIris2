@@ -56,6 +56,16 @@ add_library(openiris_core STATIC
   src/video_source.cpp)
 add_library(openiris::core ALIAS openiris_core)
 
+# The version and git commit (SPEC 5.1), refreshed at every build.
+set(OI_VERSION_CPP ${CMAKE_CURRENT_BINARY_DIR}/version_info.cpp)
+add_custom_target(openiris_version
+  COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DOUTPUT=${OI_VERSION_CPP}
+          -DVERSION=${PROJECT_VERSION} -P ${PROJECT_SOURCE_DIR}/cmake/Version.cmake
+  BYPRODUCTS ${OI_VERSION_CPP}
+  COMMENT "Version ${PROJECT_VERSION} and git commit" VERBATIM)
+target_sources(openiris_core PRIVATE ${OI_VERSION_CPP})
+add_dependencies(openiris_core openiris_version)
+
 target_include_directories(openiris_core PUBLIC include ${OI_GENERATED_DIR})
 target_link_libraries(openiris_core
   PUBLIC nlohmann_json::nlohmann_json

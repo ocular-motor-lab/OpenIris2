@@ -1,4 +1,4 @@
-// Synthetic eyes with known ground truth (spec 5, 20): a v1 frame source and the basis of the
+// Synthetic eyes with known ground truth (spec 5, 20): a milestone 1 frame source and the basis of the
 // accuracy tests.
 //
 // Each eye is drawn from a deterministic "truth" that depends only on time: pupil center, size

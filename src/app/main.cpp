@@ -52,6 +52,7 @@
 #include "openiris/remote_client.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/version.hpp"
 #include "openiris/video_source.hpp"
 #include "ui_kit.hpp"
 
@@ -505,6 +506,7 @@ class App {
     ImGui::PopStyleVar(2);
 
     if (show_details_) draw_details_window();
+    if (show_about_) draw_about_window();
     if (show_settings_) draw_settings_window();
     if (show_help_) draw_help_window();
     if (show_latency_) draw_latency_window();
@@ -591,6 +593,7 @@ class App {
     if (!page.empty()) help_selected_ = page;
   }
   void show_log() { show_log_ = true; }
+  void show_about() { show_about_ = true; }
   [[nodiscard]] std::string last_error() {
     std::lock_guard lock(error_mutex_);
     return error_;
@@ -1486,6 +1489,8 @@ class App {
       ImGui::Separator();
       if (ImGui::MenuItem("Details", nullptr, show_details_)) show_details_ = !show_details_;
       if (ImGui::IsItemHovered()) ui::tooltip("Engine statistics, connections and the event log.");
+      if (ImGui::MenuItem("About OpenIris 2…", nullptr, show_about_)) show_about_ = true;
+      if (ImGui::IsItemHovered()) ui::tooltip("The version and the exact build, to copy into a bug report.");
       ImGui::EndPopup();
     }
   }
@@ -5546,6 +5551,82 @@ class App {
     ImGui::PopFont();
   }
 
+  /// The platform this build runs on, for bug reports: "macOS arm64".
+  static std::string platform_text() {
+#if defined(__APPLE__)
+    std::string os = "macOS";
+#elif defined(_WIN32)
+    std::string os = "Windows";
+#elif defined(__linux__)
+    std::string os = "Linux";
+#else
+    std::string os = "unknown system";
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+    return os + " arm64";
+#elif defined(__x86_64__) || defined(_M_X64)
+    return os + " x86-64";
+#else
+    return os;
+#endif
+  }
+
+  /// About (☰ menu, SPEC 5.1): the version and the exact build, with Copy for bug reports. The
+  /// same build id is in every recording's sidecar, the log's first line and remote.hello.
+  void draw_about_window() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowSize(ImVec2(520, 0), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.35f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kCard);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    if (ImGui::Begin("About OpenIris 2", &show_about_,
+                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize)) {
+      ImGui::PushFont(ui::fonts().large);
+      ImGui::Text("OpenIris 2  %s", std::string(oi::version()).c_str());
+      ImGui::PopFont();
+      ImGui::Spacing();
+      const std::string build = oi::build_id();
+      const std::string commit(oi::git_commit());
+      if (ImGui::BeginTable("##about", 2, ImGuiTableFlags_SizingFixedFit)) {
+        auto row = [](const char* name, const std::string& value) {
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::TextColored(col::vec(col::kTextDim), "%s", name);
+          ImGui::TableNextColumn();
+          ImGui::TextUnformatted(value.c_str());
+        };
+        row("Build", build);
+        row("Commit", commit.empty() ? std::string("unknown (built without git)") : commit);
+        row("Runs on", platform_text());
+        const fs::path log = oi::log_path();
+        if (!log.empty()) row("Log", log.filename().string());
+        ImGui::EndTable();
+      }
+      if (oi::built_dirty()) {
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(0);
+        ui::dot_text(col::kWarn, "Built with changes that weren't committed: the commit alone doesn't say what this code is.");
+        ImGui::PopTextWrapPos();
+      }
+      ImGui::Spacing();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("The same build is written into every recording, the log's first line and what remote clients see, so "
+                  "any dataset can be traced to the code that made it.");
+      ImGui::PopTextWrapPos();
+      ImGui::Spacing();
+      if (ui::icon_button("copybuild", Icon::None, "Copy", Tone::Primary)) {
+        const std::string text = "OpenIris 2 " + build + " (" + platform_text() + ")";
+        ImGui::SetClipboardText(text.c_str());
+        notify("Copied: " + text);
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Copies \"OpenIris 2 %s (%s)\", for a bug report.", build.c_str(), platform_text().c_str());
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+  }
+
   void draw_details_window() {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowSize(ImVec2(580, 480), ImGuiCond_FirstUseEver);
@@ -5719,6 +5800,7 @@ class App {
   bool show_details_ = false;
   bool show_settings_ = false;
   bool show_help_ = false;
+  bool show_about_ = false;
   oi::Json plugin_catalog_;      // plugins.describe, read once
   bool video_files_ = false;     // the engine can play video files (engine.describe)
   bool face_tracking_ = false;   // the engine can track faces
@@ -5801,6 +5883,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --advanced    open Settings at the Hardware tab
 //   --profiles    open Settings at the Profile tab
 //   --help-window open the Plugins help window
+//   --about       open About OpenIris 2 (the version and build)
 //   --help-page P open it at a page: a plugin ID, "kind:eye_stage"…, or "about"
 //   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
 //                 3 and 4 System)
@@ -5837,6 +5920,7 @@ int main(int argc, char** argv) {
   bool step_help = false;  // --step-help
   std::string help_page;  // --help-page: a plugin ID, "kind:<kind>" or "about"
   bool log_window = false;
+  bool about_window = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--smoke" && i + 1 < argc) smoke = std::atof(argv[++i]);
@@ -5864,6 +5948,7 @@ int main(int argc, char** argv) {
       help_page = argv[++i];
     }
     else if (a == "--log-window") log_window = true;
+    else if (a == "--about") about_window = true;
     else if (a == "--mock-calibration") mock_calibration = true;
     else if (a == "--calibrate") calibrate = true;
     else if (a == "--target-window") target_window = true;
@@ -5882,7 +5967,9 @@ int main(int argc, char** argv) {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 #endif
-  GLFWwindow* window = glfwCreateWindow(1440, 900, "OpenIris 2", nullptr, nullptr);
+  // The title says which build is running (SPEC 5.1): "OpenIris 2 0.1.0+b427aaf".
+  const std::string title = "OpenIris 2  " + oi::build_id();
+  GLFWwindow* window = glfwCreateWindow(1440, 900, title.c_str(), nullptr, nullptr);
   if (!window) return 1;
   glfwSetWindowSizeLimits(window, 1000, 640, GLFW_DONT_CARE, GLFW_DONT_CARE);
   glfwMakeContextCurrent(window);
@@ -5942,6 +6029,7 @@ int main(int argc, char** argv) {
     if (!search.empty()) app.search_settings(search);
     if (help_window) app.show_help(help_page);
     if (log_window) app.show_log();
+    if (about_window) app.show_about();
     const double t_start = oi::now();
     bool started = false;
     while (!glfwWindowShouldClose(window)) {

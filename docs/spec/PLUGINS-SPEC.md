@@ -315,7 +315,7 @@ was on the camera's clock.
 ### 3.10 At run time: the sample
 
 While tracking, outputs are held in the **sample**: one frame's record of every output, laid out
-when the profile loads from the definitions and the plugins' declarations. It replaces v1's fixed
+when the profile loads from the definitions and the plugins' declarations. It replaces milestone 1's fixed
 C++ structure (`Sample`, `EyeResult`), in which any plugin could write any field and every consumer
 read fields by hand, so a declared contract and what the code did could drift apart unnoticed.
 
@@ -388,7 +388,7 @@ A profile that fails doesn't load, and the message names the output.
 **Pooled and shared.** Blocks come from a preallocated pool, like frames
 ([SPEC 7.2](SPEC.md#72-frame-pool)). Once published, a sample is read-only and **shared by
 reference**: shared memory, the recorder, the interface and remote clients hold the same block,
-and it goes back to the pool when the last one lets go (v1 copied a 4 KB structure four or five
+and it goes back to the pool when the last one lets go (milestone 1 copied a 4 KB structure four or five
 times per frame). When a stage says it held a value, the core copies it from the previous sample.
 
 **Two moments.** A sample is ready twice:
@@ -421,7 +421,7 @@ with each sample recording the versions it used; events go through their own cha
 handles; image outputs ([3.2](#32-images)), when they come, are frames from the frame pool that
 the sample refers to.
 
-**Moving from v1.** One step at a time, each checked by a test that processing a fixed recording
+**Moving from milestone 1.** One step at a time, each checked by a test that processing a fixed recording
 of synthetic eyes gives the same samples file and analysis events (`tests/test_golden.cpp`,
 expected files in `tests/data/golden/`):
 
@@ -438,10 +438,10 @@ expected files in `tests/data/golden/`):
    change; problems are listed (`plugin_problems()`, an event each) rather than refused, so the
    interface can change one slot at a time, and **tracking doesn't start until they're fixed**.
    The registered contracts are gone: `plugins.describe` and the help read the declarations, and
-   the recorder's "produced" list comes from them. `v1_bridge.cpp` fills v1's `Sample` from the
+   the recorder's "produced" list comes from them. `v1_bridge.cpp` fills milestone 1's `Sample` from the
    block for the consumers. Ported in one change rather than one plugin at a time (the
    interfaces change together; one at a time needed a bridge both ways), checked by the golden
-   test. New definitions for what v1 had and the files didn't: `oi/pupil_approx/size`,
+   test. New definitions for what milestone 1 had and the files didn't: `oi/pupil_approx/size`,
    `oi/eyelids/outline`, `oi/face/detection` (draft). A frame-set stage no longer writes the eyes'
    statuses: without a face, the iris stage says so itself (it can use `oi/face/detection`).
 3. The consumers, ported to the field table:
@@ -468,7 +468,7 @@ expected files in `tests/data/golden/`):
      face, each eye's view) for its overlays, eye images and readouts; the Monitor's trace points
      are made from the blocks. Checked on the sample videos (Eyes, Cameras, Monitor); the webcam
      drawing (face outline, resampled eye images) not yet, without a camera here.
-4. **Done (2026-11-09): v1's structure and the bridge removed.** `Sample`, `EyeResult`,
+4. **Done (2026-11-09): milestone 1's structure and the bridge removed.** `Sample`, `EyeResult`,
    `EyeView`, `GazeMeasure`, `FaceMeasure` and `v1_bridge` are gone; `Tracker::latest_sample()`
    and `on_sample()` give the shared sample (`SampleRef`); the latency test, the bench and webcam
    tools and the tests read it through the outputs' types (`read<out::PupilCenter>(Eye::Left)`).

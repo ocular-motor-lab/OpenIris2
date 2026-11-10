@@ -36,6 +36,7 @@ main ones:
 | Command | Parameters |
 |---|---|
 | `status` | |
+| `version` | (none): `version`, `commit`, `dirty` and `build` of the program running |
 | `tracking.start`, `tracking.stop` | `pacing`: `"real_time"` or `"as_fast_as_possible"` |
 | `recording.start`, `recording.stop` | `name` |
 | `event.add` | `message`, `source` |
@@ -71,7 +72,7 @@ Remote-only methods:
 
 | Method | Parameters | Effect |
 |---|---|---|
-| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's (logged only while recording, like the app's), other programs' as remote changes (always logged). Replies with `protocol` (1), `openiris` (the version), `host`, `system`, `now` (the engine's clock) and `client` (this connection's number, as notifications name it) |
+| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's (logged only while recording, like the app's), other programs' as remote changes (always logged). Replies with `protocol` (1), `openiris` (the build: version and commit, as the `version` command gives them), `host`, `system`, `now` (the engine's clock) and `client` (this connection's number, as notifications name it) |
 | `remote.subscribe` | `events`, `samples`, `settings`, `changes` (booleans), `status` (per second, 0 to 30), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
 | `remote.commands` | | The command list |
@@ -299,7 +300,7 @@ command per line (TCP) or per datagram (UDP), as `COMMAND` or `COMMAND|data`, an
 | `RECORDEVENT|message` | the current frame number |
 | `GETDATA` | the latest data, in OpenIris's JSON layout (`Left.Pupil.Center.X`…) |
 | `WAITFORDATA` | the same, for the next new sample |
-| `CALIBRATION|message` | `ack` (calibration comes in v3) |
+| `CALIBRATION|message` | `ack` (calibration comes in milestone 3) |
 | `TESEMPTY` | `D` |
 
 Unknown commands are ignored, as in OpenIris.

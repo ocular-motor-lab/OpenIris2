@@ -8,11 +8,11 @@ calibrations.
 OpenIris 2 is a redesign of [OpenIris](https://github.com/ocular-motor-lab/OpenIris) in C++. It
 targets Windows, Linux and macOS.
 
-**Status:** v1 in progress, on the `v1-core` branch. See the [specification](docs/spec/SPEC.md), the [user interface specification](docs/spec/UI-SPEC.md), the [plugin contracts](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
+**Status:** version 0.1.0, before a first release ([version numbers](docs/spec/SPEC.md#51-version-numbers)), in development on the `v1-core` branch: milestone 1 in progress, with parts of milestones 2 and 3. See the [specification](docs/spec/SPEC.md), the [user interface specification](docs/spec/UI-SPEC.md), the [plugin contracts](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
 
-v1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
+Milestone 1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
 looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
-user interface. From v2, already started: the remote API (JSON-RPC over TCP, samples over UDP, a
+user interface. From milestone 2, already started: the remote API (JSON-RPC over TCP, samples over UDP, a
 Python client), the latency test, validated on a simulated loop, and webcams: face, eyes, irises
 and head pose with MediaPipe's networks (the Webcam profile), and FLIR cameras through the Spinnaker SDK, one or two triggered together ([docs/hardware.md](docs/hardware.md)).
 
@@ -24,9 +24,9 @@ and head pose with MediaPipe's networks (the Webcam profile), and FLIR cameras t
 
 | | Implemented | Not yet |
 |---|---|---|
-| **v1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, sample videos looping as live cameras, video files, recordings and playback (pause, seek, re-process), offline processing, pupil pipeline (centroid, radial shape), declared settings, profiles, command registry, user interface, benchmark | Raw video conversion to FFV1/MKV (needs FFmpeg) |
-| **v2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, latency test analyses (validated on a simulated loop), webcams with face tracking (face, eyes, irises, head pose) | Spinnaker cameras (one, or two triggered together: tested at 500 Hz), the latency test on a real camera |
-| **v3** | Glint detection, analysis plugins (saccade and blink detection, live and offline) | Calibration and the 3D eye model, iris, eyelids, torsion, DPI |
+| **Milestone 1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, sample videos looping as live cameras, video files, recordings and playback (pause, seek, re-process), offline processing, pupil pipeline (centroid, radial shape), declared settings, profiles, command registry, user interface, benchmark | Raw video conversion to FFV1/MKV (needs FFmpeg) |
+| **Milestone 2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, latency test analyses (validated on a simulated loop), webcams with face tracking (face, eyes, irises, head pose) | Spinnaker cameras (one, or two triggered together: tested at 500 Hz), the latency test on a real camera |
+| **Milestone 3** | Glint detection, analysis plugins (saccade and blink detection, live and offline) | Calibration and the 3D eye model, iris, eyelids, torsion, DPI |
 
 Reliability: 73 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan, CI on Windows,
 Linux and macOS.
@@ -70,7 +70,7 @@ camera thumbnails. Enter starts and stops, R records. **Process** tracks a video
 [Building](docs/building.md) for each platform, and [File formats](docs/file-formats.md) for what
 a recording contains.
 
-Measured on the v1 reference machine (MacBook Pro, M2 Pro), two synthetic cameras at 1000 Hz:
+Measured on the milestone 1 reference machine (MacBook Pro, M2 Pro), two synthetic cameras at 1000 Hz:
 
 | | |
 |---|---|
@@ -107,7 +107,7 @@ The commands are the same as in the user interface (`oi.commands()` lists them).
 ## Latency test
 
 `build/bin/openiris2-latency` runs the closed-loop latency test of Anderson, Cooper &
-Otero-Millan (2026), *Behavior Research Methods* 58, 16. In v1 it runs on a simulated loop whose
+Otero-Millan (2026), *Behavior Research Methods* 58, 16. In milestone 1 it runs on a simulated loop whose
 true latency is known: the analyses recover it within 0.1 ms, and added delays show up as in the
 paper's validation. With a real camera, the same analyses measure a real setup.
 

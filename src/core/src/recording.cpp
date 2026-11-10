@@ -1,4 +1,5 @@
 #include "openiris/recording.hpp"
+#include "openiris/version.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -698,7 +699,8 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   }
 
   sidecar_ = {
-      {"software", {{"name", "OpenIris 2"}, {"version", "0.1.0"}}},
+      {"software", {{"name", "OpenIris 2"}, {"version", std::string(version())}, {"commit", std::string(git_commit())},
+                    {"dirty", built_dirty()}, {"build", build_id()}}},
       {"session", config_.name},
       {"started", iso_now()},
       {"conventions", conventions()},
@@ -896,7 +898,7 @@ class RecordingSource : public FrameSource {
       const double t1 = cams_[0]->reader.record(static_cast<std::size_t>(count_ - 1)).info.hw_timestamp;
       if (t1 > t0) rate_ = static_cast<double>(count_ - 1) / (t1 - t0);
     }
-    // The eye mapping is kept in the sidecar; v1 records whole frames, one eye per camera.
+    // The eye mapping is kept in the sidecar; milestone 1 records whole frames, one eye per camera.
     std::ifstream in(folder / (name + "_samples.json"));
     nlohmann::json side = nlohmann::json::parse(in, nullptr, false);
     for (Eye e : kEyes) {

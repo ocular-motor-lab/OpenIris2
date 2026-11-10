@@ -1,4 +1,4 @@
-// The v1 pupil algorithms, exposed for tests and reuse by other stages.
+// The milestone 1 pupil algorithms, exposed for tests and reuse by other stages.
 #pragma once
 
 #include "openiris/measures.hpp"

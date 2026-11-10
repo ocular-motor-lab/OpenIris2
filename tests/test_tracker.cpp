@@ -20,6 +20,7 @@
 #include "openiris/latency.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/version.hpp"
 #include "openiris/video_source.hpp"
 
 using namespace oi;
@@ -175,6 +176,10 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
     side = nlohmann::json::parse(in);
   }
   REQUIRE(side["summary"]["framesets_dropped_by_recording"] == 0);
+  // The exact build that made it (SPEC 5.1).
+  REQUIRE(side["software"]["version"] == std::string(oi::version()));
+  REQUIRE(side["software"]["build"] == oi::build_id());
+  REQUIRE(side["software"]["commit"] == std::string(oi::git_commit()));
   written = side["summary"]["framesets_recorded"].get<std::uint64_t>();
   REQUIRE(written > 300);
   // Only the columns of outputs the pipeline produces: the pupil and glints, not the head or iris.
@@ -1018,4 +1023,21 @@ TEST_CASE("status says the playback position, the recording's start and the engi
   CHECK(s.at("frame_count").get<std::int64_t>() > 20);
   t.commands().invoke("tracking.stop");
   remove_folder(data);
+}
+
+TEST_CASE("the version command and build id say which build this is (SPEC 5.1)") {
+  Tracker t;
+  const Json v = t.commands().invoke("version");
+  const std::string version = v["version"];
+  REQUIRE(version == std::string(oi::version()));
+  // MAJOR.MINOR.PATCH
+  REQUIRE(std::count(version.begin(), version.end(), '.') == 2);
+  const std::string build = v["build"];
+  REQUIRE(build.rfind(version, 0) == 0);
+  if (!oi::git_commit().empty()) {
+    REQUIRE(oi::git_commit().size() == 7);
+    REQUIRE(build == version + "+" + std::string(oi::git_commit()) + (oi::built_dirty() ? ".dirty" : ""));
+  } else {
+    REQUIRE(build == version);
+  }
 }
