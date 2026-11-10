@@ -11,6 +11,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -95,9 +96,12 @@ class StageRegistry {
   void add(StageInfo info);
   [[nodiscard]] const std::vector<StageInfo>& stages() const { return stages_; }
   [[nodiscard]] StagePtr create(const std::string& name) const;  ///< nullptr if unknown.
+  /// Who registered it: "core", or a plugin's name (PLUGINS-SPEC 17); empty if unknown.
+  [[nodiscard]] std::string plugin_of(const std::string& name) const;
 
  private:
   std::vector<StageInfo> stages_;
+  std::map<std::string, std::string> plugins_;
 };
 
 /// Registers the built-in stages (called once by the engine).
@@ -160,9 +164,12 @@ class FrameSetStageRegistry {
   void add(FrameSetStageInfo info);
   [[nodiscard]] const std::vector<FrameSetStageInfo>& stages() const { return stages_; }
   [[nodiscard]] FrameSetStagePtr create(const std::string& name) const;  ///< nullptr if unknown.
+  /// Who registered it: "core", or a plugin's name (PLUGINS-SPEC 17); empty if unknown.
+  [[nodiscard]] std::string plugin_of(const std::string& name) const;
 
  private:
   std::vector<FrameSetStageInfo> stages_;
+  std::map<std::string, std::string> plugins_;
 };
 
 /// Registers the face stages, when this build has them (OpenCV with its DNN module).

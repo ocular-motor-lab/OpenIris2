@@ -5,6 +5,8 @@
 
 namespace oi {
 
+CommandError::~CommandError() = default;
+
 void CommandRegistry::add(CommandDesc desc) {
   std::lock_guard lock(mutex_);
   auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == desc.name; });

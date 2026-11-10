@@ -11,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 
+#include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/model_files.hpp"
@@ -173,14 +174,8 @@ std::string find_face_models() {
     return fs::exists(d / "face_landmark.onnx", ec) && fs::exists(d / "face_detection_short_range.onnx", ec) &&
            fs::exists(d / "iris_landmark.onnx", ec);
   };
-  std::vector<fs::path> candidates;
-  if (const char* env = std::getenv("OPENIRIS_MODELS")) candidates.emplace_back(fs::path(env) / "mediapipe");
-  candidates.emplace_back(fs::path("models") / "mediapipe");
-#if defined(OPENIRIS_MODELS_DIR)
-  candidates.emplace_back(fs::path(OPENIRIS_MODELS_DIR) / "mediapipe");
-#endif
-  for (const auto& c : candidates) {
-    if (has(c)) return c.string();
+  for (const auto& folder : model_folders()) {
+    if (has(folder / "mediapipe")) return (folder / "mediapipe").string();
   }
   return {};
 }

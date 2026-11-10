@@ -2,6 +2,8 @@
 
 #include <stdexcept>
 
+#include "openiris/plugin_loader.hpp"
+
 namespace oi {
 
 const char* to_string(Status status) {
@@ -39,6 +41,7 @@ StageRegistry& StageRegistry::instance() {
 }
 
 void StageRegistry::add(StageInfo info) {
+  plugins_[info.name] = registering_plugin();
   for (auto& s : stages_) {
     if (s.name == info.name) {
       s = std::move(info);
@@ -46,6 +49,11 @@ void StageRegistry::add(StageInfo info) {
     }
   }
   stages_.push_back(std::move(info));
+}
+
+std::string StageRegistry::plugin_of(const std::string& name) const {
+  const auto it = plugins_.find(name);
+  return it == plugins_.end() ? std::string() : it->second;
 }
 
 StagePtr StageRegistry::create(const std::string& name) const {
@@ -61,6 +69,7 @@ FrameSetStageRegistry& FrameSetStageRegistry::instance() {
 }
 
 void FrameSetStageRegistry::add(FrameSetStageInfo info) {
+  plugins_[info.name] = registering_plugin();
   for (auto& s : stages_) {
     if (s.name == info.name) {
       s = std::move(info);
@@ -68,6 +77,11 @@ void FrameSetStageRegistry::add(FrameSetStageInfo info) {
     }
   }
   stages_.push_back(std::move(info));
+}
+
+std::string FrameSetStageRegistry::plugin_of(const std::string& name) const {
+  const auto it = plugins_.find(name);
+  return it == plugins_.end() ? std::string() : it->second;
 }
 
 FrameSetStagePtr FrameSetStageRegistry::create(const std::string& name) const {

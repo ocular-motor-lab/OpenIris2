@@ -88,6 +88,7 @@ void aligned_free_bytes(std::byte* p) { ::operator delete(p, std::align_val_t{kB
 
 LayoutError::LayoutError(std::vector<std::string> problems)
     : std::runtime_error(join_lines(problems)), problems_(std::move(problems)) {}
+LayoutError::~LayoutError() = default;
 
 // ---- Layout ----
 

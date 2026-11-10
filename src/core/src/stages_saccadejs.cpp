@@ -27,6 +27,7 @@
 #endif
 #include <nlohmann/json.hpp>
 
+#include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/log.hpp"
 #include "openiris/model_files.hpp"
@@ -43,16 +44,12 @@ constexpr int kStripW = 144;
 constexpr int kStripH = 36;
 constexpr double kPadding = 0.01;  // of the image's width (left, right) or height (top, bottom)
 
+// The one lookup for models (PLUGINS-SPEC 17.6).
 std::string find_saccadejs_model() {
-  std::vector<fs::path> candidates;
-  if (const char* env = std::getenv("OPENIRIS_MODELS")) candidates.emplace_back(fs::path(env) / "saccadejs");
-  candidates.emplace_back(fs::path("models") / "saccadejs");
-#if defined(OPENIRIS_MODELS_DIR)
-  candidates.emplace_back(fs::path(OPENIRIS_MODELS_DIR) / "saccadejs");
-#endif
-  for (const auto& c : candidates) {
+  for (const auto& folder : model_folders()) {
     std::error_code ec;
-    if (fs::exists(c / "eye_embedding.onnx", ec)) return (c / "eye_embedding.onnx").string();
+    const fs::path f = folder / "saccadejs" / "eye_embedding.onnx";
+    if (fs::exists(f, ec)) return f.string();
   }
   return {};
 }

@@ -84,8 +84,8 @@ PosePoints project_head(const HeadMeasure& pose, int width, int height, double f
 /// True if this build has the face stages (OpenCV with its dnn and calib3d modules).
 bool face_tracking_supported();
 /// The folder holding the MediaPipe models (face_detection_short_range.onnx, face_landmark.onnx,
-/// iris_landmark.onnx): $OPENIRIS_MODELS/mediapipe, ./models/mediapipe, or the source tree's.
-/// Empty if not found.
+/// iris_landmark.onnx): the mediapipe subfolder of the first of model_folders() (app_folders.hpp)
+/// that has them. Empty if not found.
 std::string find_face_models();
 
 /// What face.mediapipe and iris.mediapipe find in a grayscale image, without the tracker: for tests

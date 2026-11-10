@@ -124,9 +124,12 @@ class CalibrationRegistry {
   void add(CalibrationInfo info);
   [[nodiscard]] const std::vector<CalibrationInfo>& plugins() const { return plugins_; }
   [[nodiscard]] CalibrationPluginPtr create(const std::string& name) const;
+  /// Who registered it: "core", or a plugin's name (PLUGINS-SPEC 17); empty if unknown.
+  [[nodiscard]] std::string plugin_of(const std::string& name) const;
 
  private:
   std::vector<CalibrationInfo> plugins_;
+  std::map<std::string, std::string> registered_by_;
 };
 
 /// Registers the built-in calibration plugins: "gaze.eye_model" (the default: gaze from a model of
