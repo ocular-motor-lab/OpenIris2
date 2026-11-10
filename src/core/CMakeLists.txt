@@ -45,6 +45,7 @@ add_library(openiris_core STATIC
   src/spinnaker_source.cpp
   src/stages_face.cpp
   src/stages_fixed.cpp
+  src/stages_dpi.cpp
   src/stages_glints.cpp
   src/stages_pupil.cpp
   src/stages_torsion.cpp

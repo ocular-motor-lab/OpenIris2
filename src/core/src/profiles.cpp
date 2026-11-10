@@ -60,6 +60,26 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
+          {"name", "DPI rig"},
+          {"description",
+           "Dual Purkinje imaging, Ryan Ressmeyer's method (OpenIrisDPI): two FLIR cameras at 500 Hz, one per eye. "
+           "Pupil, P1, P4 and the DPI signal P4 − P1. Not yet checked on real DPI images."},
+          {"source", {{"type", "spinnaker"}}},
+          {"pipeline",
+           {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
+            {"extras", "dpi.p4"}}},
+          // No calibration yet: a DPI calibration (P4 − P1 to degrees) is still to be written (DPI-SPEC 8).
+          {"calibration", nlohmann::json::array()},
+          // Ryan's defaults (DPI-SPEC 5); the rest are the stages' own.
+          {"settings",
+           {{"source.spinnaker.frame_rate", 500.0}, {"pipeline.pupil.threshold", 30.0},
+            {"pipeline.glints.threshold", 245.0}}},
+          {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
+          // The first pupil pass declares these, but no DPI stage uses them.
+          {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
+      },
+      {
+          {"openiris2_profile", 1},
           {"name", "Latency test"},
           {"description",
            "Pupil only, no filtering (spec 17.2). In v1 with synthetic eyes; with a camera from v2."},

@@ -21,6 +21,8 @@ source ─► frame-set stages ─► eye stages, per eye, in slot order ─► 
           face.mediapipe      pupil.centroid.approx → glints.blob    saccades.velocity
           (webcam profiles)   → pupil.centroid                       blinks.status
                               (webcam: iris.mediapipe)
+                              (DPI: pupil.centroid.approx → glints.p1
+                               → pupil.hull → dpi.p4)
 ```
 
 | Plugin | Kind | Reads | Produces |
@@ -30,6 +32,9 @@ source ─► frame-set stages ─► eye stages, per eye, in slot order ─► 
 | [`glints.blob`](#glintsblob) | eye stage, slot *glints* | eye image, approximate pupil | glints |
 | [`pupil.centroid`](#pupilcentroid) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, contour |
 | [`iris.mediapipe`](#irismediapipe) | eye stage, slot *iris* | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) |
+| [`glints.p1`](#dual-purkinje-imaging-dpi) | eye stage, slot *glints* | eye image, approximate pupil | P1 (`dpi/p1`), and P1 as the glint |
+| [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, ellipse |
+| [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage, slot *extras* | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) |
 | [`saccades.velocity`](#saccadesvelocity) | analysis | pupil center, timestamps | saccade events |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events |
 | [Sources](#sources) | frame sources | cameras, files | frames, eye regions |
@@ -162,6 +167,38 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 > `oi/pupil/size` as its own outputs, so a profile can't also have a pupil stage (the load check
 > says so). An explicit "pupil from iris" stage in the extras slot would be cleaner
 > ([PLUGINS-SPEC 3.5](spec/PLUGINS-SPEC.md#35-small-outputs-facets)).
+
+---
+
+### Dual Purkinje imaging (DPI)
+
+**For users:** three stages for a DPI tracker, used by the built-in profile *DPI rig*:
+`glints.p1` finds P1 (the corneal reflection), `pupil.hull` the pupil, and `dpi.p4` finds P4 (the
+dim reflection from the back of the lens, seen through the pupil) and the DPI signal P4 − P1, which
+follows the eye's rotation and ignores small shifts. The method is **Ryan Ressmeyer's**
+(OpenIrisDPI), re-implemented. Not yet checked on real DPI images.
+
+**For developers:** see [DPI-SPEC](spec/DPI-SPEC.md): the method, how it maps onto the slots, the
+`dpi/` outputs, and what differs from Ryan's plugin.
+
+| Stage | Slot | Reads | Produces |
+|---|---|---|---|
+| `glints.p1` | glints | eye image · approximate pupil center (can use) | `dpi/p1` · `oi/glints/points` (one glint, labeled P1) |
+| `pupil.hull` | pupil | eye image · approximate pupil center (can use) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
+| `dpi.p4` | extras | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) | `dpi/p4`, `dpi/p4_p1` |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.pupil.threshold` (**per eye**) | 60 (profile: 30) | 0–255 | The pupil's threshold, and P4's background: brightness above it counts. |
+| `pipeline.glints.threshold` (**per eye**) | 230 (profile: 245) | 1–255 | P1's threshold. |
+| `pipeline.dpi.search_radius` (**per eye**) | 200 px | 5–1000 | The pupil and P1 are searched this close to the approximate pupil. |
+| `pipeline.dpi.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
+| `pipeline.glints.p1.roi_radius` (**per eye**) | 40 px | 1–200 | Half-width of the square where P1 is measured. |
+| `pipeline.glints.p1.min_diameter` | 5 px | 0–100 | Narrower spots aren't P1. |
+| `pipeline.extras.dpi.p4.roi_radius` (**per eye**) | 15 px | 1–200 | Half-width of the square where P4 is measured. |
+| `pipeline.extras.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
+| `pipeline.extras.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. |
+| `pipeline.extras.dpi.p4.p1_exclusion` | 40 px | 0–200 | Pixels this close to P1 are left out of P4's search. |
 
 ## Analysis
 

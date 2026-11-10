@@ -160,7 +160,10 @@ Json describe_plugins(const std::string& id) {
       auto stage = info.create();
       if (!stage) continue;
       Settings scratch;
-      Declarations d(scratch, slot_prefix(info.slot), info.name, 0);
+      // As the tracker gives it: extras have their own prefix each.
+      const std::string prefix =
+          info.slot == Slot::Extras ? "pipeline.extras." + info.name + "." : slot_prefix(info.slot);
+      Declarations d(scratch, prefix, info.name, 0);
       stage->declare(d);
       Json j = declaration_json(info.name, "eye_stage", info.description, d.declaration(), scratch);
       j["slot"] = to_string(info.slot);

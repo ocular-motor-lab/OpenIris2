@@ -17,6 +17,20 @@
 
 namespace oi {
 
+EyeParam<double> declare_glint_threshold(Settings& s) {
+  ParamDesc t;
+  t.path = "pipeline.glints.threshold";
+  t.type = ParamType::Double;
+  t.default_value = 230.0;
+  t.min = 1;
+  t.max = 255;
+  t.units = "gray level";
+  t.help = "Pixels at least this bright can be glints.";
+  t.role = ParamRole::Subject;  // per eye (UI-SPEC 5.3)
+  t.preview = Preview::tint_above();  // the pixels it selects
+  return s.declare_per_eye_param<double>(std::move(t));
+}
+
 namespace {
 
 struct Blob {
@@ -36,17 +50,7 @@ class GlintBlobStage : public Stage {
                "Bright connected regions within a search radius of the approximate pupil, filtered by area, with "
                "sub-pixel centers; keeps the ones closest to the pupil.");
     Settings& s = d.settings();
-    ParamDesc t;
-    t.path = "pipeline.glints.threshold";
-    t.type = ParamType::Double;
-    t.default_value = 230.0;
-    t.min = 1;
-    t.max = 255;
-    t.units = "gray level";
-    t.help = "Pixels at least this bright can be glints.";
-    t.role = ParamRole::Subject;  // per eye (UI-SPEC 5.3)
-    t.preview = Preview::tint_above();  // the pixels it selects
-    threshold_ = s.declare_per_eye_param<double>(std::move(t));
+    threshold_ = declare_glint_threshold(s);
     min_area_ = Param<double>{s.declare_double("pipeline.glints.min_area", 2, 1, 1000, "px²",
                                                "Smallest bright region accepted as a glint.")};
     max_area_ = Param<double>{s.declare_double("pipeline.glints.max_area", 300, 1, 10000, "px²",
