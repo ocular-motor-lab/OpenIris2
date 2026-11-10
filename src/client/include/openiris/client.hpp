@@ -3,9 +3,8 @@
 // interface works with an engine in its own process (LocalClient) or, later, on another computer
 // (a JSON-RPC client).
 //
-// Built so far (ENGINE-SPEC 9, steps 3 and 4): commands, queries, the status and the settings.
-// The frames to draw, traces and events come in the next steps; until then the app still reads
-// those from the tracker.
+// Built (ENGINE-SPEC 9, steps 3 to 6): commands, queries, the status, the settings, the frames to
+// draw, the traces, the events and the engine's clock: everything the app shows.
 #pragma once
 
 #include <functional>
@@ -108,6 +107,18 @@ class Client {
   /// Declares a setting of the interface's own, under ui. (settings.declare): profiles keep it.
   /// Throws CommandError if it's refused.
   virtual void declare(const ParamDesc& setting) = 0;
+
+  // ---- What is drawn (ENGINE-SPEC 5.8, 5.10) ----
+
+  /// The newest frames and the sample measured on them, shared.
+  [[nodiscard]] virtual Display display() = 0;
+  /// The traces after `since` (engine time), at most `max_points`: the columns the Monitor's
+  /// panels plot, and the base ones.
+  [[nodiscard]] virtual Traces trace_since(double since, std::size_t max_points) = 0;
+  /// The recent events, oldest first.
+  [[nodiscard]] virtual std::vector<Event> recent_events() = 0;
+  /// The engine's clock (ENGINE-SPEC 7.2): what every time in samples, events and traces is on.
+  [[nodiscard]] virtual double now() = 0;
 
   /// Delivers the replies of run() and lets queries fetch fresh state. Once per frame, on the
   /// interface's thread.

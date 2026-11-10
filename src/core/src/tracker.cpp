@@ -1,4 +1,5 @@
 #include "openiris/head_angles.hpp"
+#include "openiris/monitor.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/log.hpp"
@@ -143,7 +144,10 @@ Tracker::Tracker() {
     if (!topics.empty()) changed(topics);
   });
   commands_.set_logger([this](const std::string& name, const Json& params) {
-    if (name.rfind("settings.", 0) == 0 || name == "status" || name.rfind("playback.", 0) == 0 || name.rfind("log.", 0) == 0) return;
+    if (name.rfind("settings.", 0) == 0 || name == "status" || name.rfind("playback.", 0) == 0 || name.rfind("log.", 0) == 0 ||
+        name.rfind("traces.", 0) == 0 || name.rfind("events.", 0) == 0) {
+      return;  // settings log their own changes; the rest only read
+    }
     add_event("command", params.empty() ? name : name + " " + params.dump());
   });
 
@@ -317,6 +321,96 @@ void Tracker::declare_plugins() {
     plugin_problems_ = problems;
   }
   for (const auto& p : problems) add_event("core", "the plugins don't fit together: " + p);
+  plan_traces();  // the samples' layout changed: where each trace column is
+}
+
+// ---- Traces (ENGINE-SPEC 5.10) ----
+
+// Which column each channel of the traces holds, and where the live path finds it.
+struct Tracker::TracePlan {
+  std::vector<std::string> names;  // channel k's column
+  SampleLayoutPtr layout;          // the layout `table` was made for
+  std::optional<SampleTable> table;
+  std::vector<int> source;  // channel k: a column of `table`, or -1 - i for the head's angle i, or kNone
+  bool head = false;        // some channel is a head angle
+  mutable std::vector<double> scratch;  // the table's numbers: the live thread's alone
+  static constexpr int kNone = -100;
+};
+
+void Tracker::plan_traces() {
+  // The columns: the base ones, then what the panels plot besides, up to the channels there are.
+  SampleLayoutPtr layout;
+  std::vector<std::string> panels;
+  {
+    std::lock_guard lock(profile_mutex_);
+    layout = layout_;
+    panels = monitor_panels_;
+  }
+  const Json settings = settings_.to_json();
+  auto plan = std::make_shared<TracePlan>();
+  plan->layout = layout;
+  plan->names = base_trace_columns();
+  std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles"};
+  for (const auto& panel : panels) {
+    const PanelKind* kind = find_panel_kind(panel);
+    const std::string output = kind ? kind->output : panel;
+    if (std::find(outputs.begin(), outputs.end(), output) == outputs.end()) outputs.push_back(output);
+    for (const auto& c : panel_columns(panel, layout.get(), settings)) {
+      if (static_cast<int>(plan->names.size()) >= kTraceChannels) break;
+      if (std::find(plan->names.begin(), plan->names.end(), c) == plan->names.end()) plan->names.push_back(c);
+    }
+  }
+  if (layout) {
+    plan->table.emplace(*layout, outputs, settings);
+    plan->scratch.resize(plan->table->columns().size());
+  }
+  for (const auto& name : plan->names) {
+    int src = TracePlan::kNone;
+    if (const int h = head_angle_index(name); h >= 0) {
+      src = -1 - h;
+      plan->head = true;
+    } else if (plan->table) {
+      const auto& cols = plan->table->columns();
+      for (std::size_t i = 0; i < cols.size(); ++i) {
+        if (cols[i].name == name) src = static_cast<int>(i);
+      }
+    }
+    plan->source.push_back(src);
+  }
+  std::shared_ptr<TracePlan> old;
+  {
+    std::lock_guard lock(trace_plan_mutex_);
+    old = trace_plan_;
+    trace_plan_ = plan;
+  }
+  // Channels that now hold another column start over.
+  std::lock_guard lock(data_mutex_);
+  for (int k = 0; k < kTraceChannels; ++k) {
+    const std::size_t i = static_cast<std::size_t>(k);
+    const std::string before = old && i < old->names.size() ? old->names[i] : std::string();
+    const std::string after = i < plan->names.size() ? plan->names[i] : std::string();
+    if (before == after) continue;
+    for (std::size_t r = 0; r < history_.size(); ++r) history_[r].v[i] = NAN;
+  }
+}
+
+std::vector<std::string> Tracker::trace_columns() const {
+  std::lock_guard lock(trace_plan_mutex_);
+  return trace_plan_ ? trace_plan_->names : std::vector<std::string>{};
+}
+
+Json Tracker::panel_columns_json() const {
+  SampleLayoutPtr layout;
+  std::vector<std::string> panels;
+  {
+    std::lock_guard lock(profile_mutex_);
+    layout = layout_;
+    panels = monitor_panels_;
+  }
+  const Json settings = settings_.to_json();
+  Json out = Json::object();
+  for (const auto& p : panels) out[p] = panel_columns(p, layout.get(), settings);
+  return out;
 }
 
 std::vector<Column> Tracker::record_columns() const {
@@ -1510,32 +1604,6 @@ void Tracker::analysis_loop() {
   }
 }
 
-Tracker::TracePoint Tracker::trace_point(const SampleBlock& b) {
-  // What the Monitor plots, from the sample's outputs (PLUGINS-SPEC 3.10): NaN where nothing
-  // provides them.
-  TracePoint p;
-  p.t = b.info.times.arrival;
-  for (int e = 0; e < kEyeCount; ++e) {
-    const int view = b.layout().view_of(kEyes[static_cast<std::size_t>(e)]);
-    const auto c = b.read<out::PupilCenter>(view);
-    const auto z = b.read<out::PupilSize>(view);
-    p.x[e] = c ? static_cast<float>(c->center.x) : NAN;
-    p.y[e] = c ? static_cast<float>(c->center.y) : NAN;
-    p.d[e] = z ? static_cast<float>(z->diameter) : NAN;
-    if (const auto g = b.read<out::GazeAngles>(e); g.good()) {
-      p.gaze_h[e] = static_cast<float>(g->h);
-      p.gaze_v[e] = static_cast<float>(g->v);
-    }
-  }
-  if (const auto h = b.read<out::HeadOrientation>(); h.good()) {
-    double yaw = 0, pitch = 0, roll = 0;
-    ypr_from_head_euler(h->euler, yaw, pitch, roll);  // as people read them (SPEC 9.3)
-    p.head[0] = static_cast<float>(yaw);
-    p.head[1] = static_cast<float>(pitch);
-    p.head[2] = static_cast<float>(roll);
-  }
-  return p;
-}
 
 void Tracker::publish(SampleRef block, const FrameSet& set) {
   const StageTimes& times = block->info.times;
@@ -1545,7 +1613,32 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
     std::shared_lock lock(listeners_mutex_);
     for (const auto& [id, cb] : callbacks_) cb(block);
   }
-  const TracePoint p = trace_point(*block);
+  // Its row of the traces, from the plan (no allocation: the plan's table and scratch exist).
+  TraceRow row;
+  row.t = block->info.times.arrival;
+  row.v.fill(NAN);
+  {
+    std::shared_ptr<TracePlan> plan;
+    {
+      std::lock_guard lock(trace_plan_mutex_);
+      plan = trace_plan_;
+    }
+    if (plan) {
+      const bool same_layout = plan->table && plan->layout == block->layout_ptr();
+      if (same_layout) plan->table->numbers(*block, plan->scratch.data());
+      double head[3] = {NAN, NAN, NAN};
+      if (plan->head) {
+        if (const auto h = block->read<out::HeadOrientation>(); h.good()) {
+          ypr_from_head_euler(h->euler, head[0], head[1], head[2]);  // as people read them (SPEC 9.3)
+        }
+      }
+      for (std::size_t k = 0; k < plan->source.size(); ++k) {
+        const int src = plan->source[k];
+        if (src >= 0 && same_layout) row.v[k] = static_cast<float>(plan->scratch[static_cast<std::size_t>(src)]);
+        else if (src < 0 && src > TracePlan::kNone) row.v[k] = static_cast<float>(head[-1 - src]);
+      }
+    }
+  }
   std::shared_ptr<Recorder> rec;
   {
     std::lock_guard lock(recorder_mutex_);
@@ -1574,8 +1667,8 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
   std::lock_guard lock(data_mutex_);
   latencies_.push_back(latency);
   process_times_.push_back(process_time);
-  history_.push_back(p);
-  while (!history_.empty() && history_.front().t < p.t - kHistorySeconds) history_.pop_front();
+  history_.push_back(row);
+  while (!history_.empty() && history_.front().t < row.t - kHistorySeconds) history_.pop_front();
 }
 
 bool Tracker::wait_until_finished(double timeout_seconds) const {
@@ -1594,21 +1687,30 @@ SampleRef Tracker::latest_sample() const {
   return latest_;
 }
 
-std::vector<Tracker::TracePoint> Tracker::trace_since(double since, std::size_t max_points) const {
+Traces Tracker::trace_since(double since, std::size_t max_points) const {
+  Traces out;
+  out.names = trace_columns();
+  const std::size_t channels = std::min<std::size_t>(out.names.size(), kTraceChannels);
+  out.names.resize(channels);
+  out.columns.resize(channels);
   std::lock_guard lock(data_mutex_);
-  // Find the first point after `since`, then copy evenly thinned points: short work under the lock.
+  // Find the first row after `since`, then copy evenly thinned rows: short work under the lock.
   std::size_t lo = 0;
   std::size_t hi = history_.size();
-  while (lo < hi) {  // first point with t > since
+  while (lo < hi) {  // first row with t > since
     const std::size_t mid = lo + (hi - lo) / 2;
     if (history_[mid].t <= since) lo = mid + 1;
     else hi = mid;
   }
   const std::size_t n = history_.size() - lo;
   const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
-  std::vector<TracePoint> out;
-  out.reserve(n / stride + 1);
-  for (std::size_t i = lo; i < history_.size(); i += stride) out.push_back(history_[i]);
+  out.t.reserve(n / stride + 1);
+  for (auto& c : out.columns) c.reserve(n / stride + 1);
+  for (std::size_t i = lo; i < history_.size(); i += stride) {
+    const TraceRow& r = history_[i];
+    out.t.push_back(r.t);
+    for (std::size_t k = 0; k < channels; ++k) out.columns[k].push_back(r.v[k]);
+  }
   return out;
 }
 
@@ -1617,7 +1719,7 @@ std::vector<FrameRef> Tracker::latest_frames() const {
   return latest_frames_;
 }
 
-Tracker::Display Tracker::latest_display() const {
+Display Tracker::latest_display() const {
   std::lock_guard lock(data_mutex_);
   Display d;
   d.sample = latest_;
@@ -1977,6 +2079,7 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     std::lock_guard lock(profile_mutex_);
     profile_baseline_ = std::move(content);
   }
+  plan_traces();  // its panels
   add_event("core", "profile loaded: " + name);
   changed({"profile", "plugins", "source", "recording", "calibration"});
   return problems;
@@ -2224,6 +2327,7 @@ void Tracker::set_monitor_panels(std::vector<std::string> panels) {
     std::lock_guard lock(profile_mutex_);
     monitor_panels_ = std::move(panels);
   }
+  plan_traces();  // what the panels plot is traced from now on
   changed({"profile"});
 }
 
@@ -2618,13 +2722,14 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"monitor.panels",
                  "The Monitor panels: {\"panels\": [names]} sets them for this session (saved with the profile); "
-                 "without it, returns them.",
+                 "without it, returns them. With the kinds of panels there are, and the trace columns each panel in "
+                 "use plots (a panel can also be an output's ID).",
                  StateSet::all(), [this](const Json& p) {
                    if (p.contains("panels")) {
                      if (!p["panels"].is_array()) throw CommandError("panels must be a list of panel names");
                      set_monitor_panels(p["panels"].get<std::vector<std::string>>());
                    }
-                   return Json{{"panels", monitor_panels()}};
+                   return Json{{"panels", monitor_panels()}, {"kinds", panel_kinds_json()}, {"columns", panel_columns_json()}};
                  }});
   commands_.add({"outputs.describe", "The output definitions of this build, as written (PLUGINS-SPEC 11.1).",
                  StateSet::all(), [](const Json&) { return Json{{"definitions", output_definitions()}}; }});
@@ -2635,6 +2740,36 @@ void Tracker::register_commands() {
                    Json names = Json::array();
                    for (const auto& c : record_columns()) names.push_back(c.name);
                    return Json{{"columns", names}};
+                 }});
+  // History (ENGINE-SPEC 5.10): what an interface shows when it connects.
+  commands_.add({"traces.recent",
+                 "The live traces of the last seconds (about 10 kept): {\"since\": engine time (default: all), "
+                 "\"max_points\": thinned evenly (default 4000), \"columns\": [names] (default: all kept)}. Returns "
+                 "{\"t\": [...], \"columns\": {name: [...]}}, null where nothing was measured.",
+                 StateSet::all(), [this](const Json& p) {
+                   const double since = p.value("since", -1e300);
+                   const auto max_points = static_cast<std::size_t>(std::max(1, p.value("max_points", 4000)));
+                   const Traces tr = trace_since(since, max_points);
+                   std::vector<std::string> wanted = p.value("columns", std::vector<std::string>{});
+                   Json columns = Json::object();
+                   for (std::size_t k = 0; k < tr.names.size(); ++k) {
+                     if (!wanted.empty() && std::find(wanted.begin(), wanted.end(), tr.names[k]) == wanted.end()) continue;
+                     Json values = Json::array();
+                     for (float v : tr.columns[k]) values.push_back(std::isnan(v) ? Json(nullptr) : Json(v));
+                     columns[tr.names[k]] = std::move(values);
+                   }
+                   return Json{{"t", tr.t}, {"columns", std::move(columns)}};
+                 }});
+  commands_.add({"events.recent",
+                 "The recent events (the last 500), as event notifications give them: {\"since\": engine time} for "
+                 "the ones after it.",
+                 StateSet::all(), [this](const Json& p) {
+                   const double since = p.value("since", -1e300);
+                   Json out = Json::array();
+                   for (const auto& e : recent_events()) {
+                     if (e.time > since) out.push_back(event_json(e));
+                   }
+                   return Json{{"events", std::move(out)}};
                  }});
   commands_.add({"log.recent", "The program's log: where it's written, and its last lines ({\"lines\": N}, default 200).",
                  StateSet::all(), [](const Json& p) {

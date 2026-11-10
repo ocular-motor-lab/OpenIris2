@@ -768,16 +768,7 @@ class RemoteServer::Impl {
 
   // Any thread.
   void on_event(const Event& e) {
-    Json n = {{"jsonrpc", "2.0"},
-              {"method", "event"},
-              {"params",
-               {{"time", e.time},
-                {"happened", std::isnan(e.happened) ? e.time : e.happened},
-                {"frame", e.frame_number},
-                {"source", e.source},
-                {"type", e.type},
-                {"message", e.message},
-                {"data", e.data}}}};
+    Json n = {{"jsonrpc", "2.0"}, {"method", "event"}, {"params", event_json(e)}};
     const bool state = e.source == "state";
     asio::post(io_, [this, n = std::move(n), state] {
       for (const auto& s : sessions_) {

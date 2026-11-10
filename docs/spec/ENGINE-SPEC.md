@@ -2,7 +2,7 @@
 
 **Status:** 2026-11-09. The design is decided ([12](#12-decisions)): the first decision, the
 answers to the first open questions, and the proposals of the first draft, confirmed. Items marked
-**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 5 of [9](#9-steps), which
+**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 6 of [9](#9-steps) (the latency test's command left for later), which
 gives the order.
 
 This document says how the tracker runs as a library, independent of any user interface, and how
@@ -331,11 +331,15 @@ the remote client rebuilds the same sample:
 
 - **Traces follow the panels' outputs.** Each Monitor panel names the output it plots
   ([UI-SPEC 6.1](UI-SPEC.md#61-trace-panels)); its trace is that output's columns (both eyes,
-  horizontal or vertical, the head's three angles), not a fixed set of measures. Today the engine
-  keeps `TracePoint`s, fixed fields (pupil x, y and size, head, gaze); instead its history keeps
-  the columns the panels name: up to 32 channels of float32, the ring allocated when tracking
-  starts, the channels assigned from the panels then and whenever they change (a panel added
-  while tracking starts its trace from then).
+  horizontal or vertical, the head's three angles), not a fixed set of measures. The engine used
+  to keep `TracePoint`s, fixed fields (pupil x, y and size, head, gaze); its history now keeps
+  columns: up to 32 channels of float32, the rows allocated once. The base columns are always
+  there (each eye's pupil position and size and gaze, the head's yaw, pitch and roll: the default
+  panels and the Calibrate tab's trail); then each panel's (a panel added while tracking starts its
+  trace from then; a channel that changes column starts over). **Built** (step 6): the panel kinds
+  and what each plots are the engine's (`monitor.hpp`; `monitor.panels` gives them, with each
+  panel's columns), and a panel can be any output by its ID (`oi/torsion/angle`), plotting its
+  numbers; the Monitor offers the outputs being produced.
   - **`traces.recent {since, max_points}`** returns that history:
     `{"t": [...], "columns": {"left_gaze_angles_h": [...], …}}`, thinned evenly like `trace_since`.
     A remote interface calls it when it connects.
@@ -346,10 +350,12 @@ the remote client rebuilds the same sample:
 - **Events:** `event` notifications (exist), and **`events.recent`** for the ones before the
   interface connected (the engine keeps the last 500).
 - **Log:** `log.recent` (exists).
-- **The simulated latency test** becomes a command on the engine, **`latency.simulate
+- **The simulated latency test** would become a command on the engine, **`latency.simulate
   {display_hz, added_ms, seconds}`**: it runs the engine's own tracker, returns when started, and
-  `latency.status` gives progress and the result (`changed` `latency` when it ends). Today the app
-  calls `run_latency_simulation` on its tracker from its own thread.
+  `latency.status` gives progress and the result (`changed` `latency` when it ends). **Left for
+  later** (2026-11-09, the user's call): the app still calls `run_latency_simulation` on its
+  tracker from its own thread, the one place it reaches into the tracker; a remote interface has no
+  latency test until it moves.
 ### 5.11 Calibration targets: three places
 
 Targets need a screen the subject faces. They go through a **presenter**
@@ -389,8 +395,8 @@ Targets need a screen the subject faces. They go through a **presenter**
 | Outputs | `outputs.describe`, `outputs.produced`, `recording.columns`, `samples.layout` | new |
 | Source | `source.describe` | grows |
 | Images | `remote.subscribe` `images` with `cameras` and `sample: "full"` | grows |
-| History | `traces.recent` (the panels' columns), `events.recent` | new |
-| Latency test | `latency.simulate`, `latency.status` | new |
+| History | `traces.recent` (the panels' columns), `events.recent` | built |
+| Latency test | `latency.simulate`, `latency.status` | later |
 | Calibration targets | presenters registering, target shown (messages open in PLUGINS-SPEC) | new |
 | Downloads | `recording.list`, `recording.files`, `files.read` ([7.4](#74-downloading-recordings)) | new |
 | Everything else | the commands of [remote.md](../remote.md) | exist |
@@ -400,8 +406,8 @@ Targets need a screen the subject faces. They go through a **presenter**
 ### 6.1 What the app sees
 
 One C++ interface, two implementations. The commands, queries and status are built
-(`src/client/include/openiris/client.hpp`, step 3), and the settings (step 4); the rest is
-still a sketch:
+(`src/client/include/openiris/client.hpp`, steps 3 to 6); the connection, the engine's
+description and `want()` come with the remote client (step 8):
 
 ```cpp
 class Client {
@@ -625,7 +631,7 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 | 3 | **The client, local only.** `Client` and `LocalClient`; the app holds a client instead of the tracker and moves to it call by call, first where commands exist (`run`, `can`, plugins in use, calibration, profiles list and load, recording outputs, source contract). Can land screen by screen. **Built:** commands, queries and the status; the app's direct calls on the tracker went from 118 to 65. | Same; fewer direct calls |
 | 4 | **Settings.** `settings.describe`, `settings` notifications, `begin_edit`, `end_edit`, `reset`, `declare`, the origin from the connection; `SettingsView`. The app's 40 settings calls move. **Built:** the app's direct calls on the tracker went from 65 to 33. | Same; the interface declares `ui.eye_order` itself |
 | 5 | **Engine state.** `changed`, `engine.describe`, `profile.status`, `monitor.panels`, `outputs.*`, `recording.columns`, the grown `source.describe`. The registries, the catalog and the capability checks move out of the app. **Built:** the output definitions are compiled into the engine, not the app; the local client keeps replies until a change notice. | Same; it reads only frames, traces and events from the tracker (step 6) |
-| 6 | **History by output and long tasks.** The engine's trace history keeps the panels' columns, in place of `TracePoint`; `traces.recent`, `events.recent`, `latency.simulate`. | Any panel's output can be traced |
+| 6 | **History by output and long tasks.** The engine's trace history keeps the panels' columns, in place of `TracePoint`; `traces.recent`, `events.recent`, `latency.simulate`. **Built**, without `latency.simulate` (left for later); the client gives the frames, traces, events and the engine's clock. | Any output can have a Monitor panel; only the latency test reaches into the tracker |
 | 7 | **Samples in full and whole frames remotely.** `samples.layout`, full samples, `cameras` in the image subscription. | Same |
 | 8 | **The remote client.** `RemoteClient`, `openiris2 --connect host:port`, the connection shown, local-only conveniences hidden. | Runs locally or remotely |
 | 9 | **Downloads.** `recording.list`, `recording.files`, `files.read`; `download()` in the Python and MATLAB clients. | Remote recordings listed |

@@ -35,6 +35,10 @@ class LocalClient final : public Client {
   void end_edit(const std::string& path) override;
   void reset(const std::string& path, Done done = {}) override;
   void declare(const ParamDesc& setting) override;
+  [[nodiscard]] Display display() override;
+  [[nodiscard]] Traces trace_since(double since, std::size_t max_points) override;
+  [[nodiscard]] std::vector<Event> recent_events() override;
+  [[nodiscard]] double now() override;
   void poll() override;
 
  private:

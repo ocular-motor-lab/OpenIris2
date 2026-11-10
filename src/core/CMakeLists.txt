@@ -27,6 +27,7 @@ oi_embed_output_definitions(${OI_GENERATED_DIR}/output_definitions_data.h output
 add_library(openiris_core STATIC
   ${OI_GENERATED_DIR}/outputs.cpp
   src/output_definitions.cpp
+  src/monitor.cpp
   src/output_store.cpp
   src/analysis.cpp
   src/calibration.cpp

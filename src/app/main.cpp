@@ -288,33 +288,6 @@ oi::Rect visible_region(const oi::Frame& f, const oi::Rect& region) {
 }
 
 /// A Monitor panel (UI-SPEC 6.1): one measure, its own axis.
-struct PanelKind {
-  const char* id;
-  const char* title;
-  const char* units;
-  const char* help;
-  const char* output;  // what it plots (an output ID): the Monitor sink takes it
-};
-const PanelKind kPanels[] = {
-    {"horizontal", "Horizontal", "px", "Horizontal pupil position, in image pixels (degrees once calibrated).", "oi/pupil/center"},
-    {"vertical", "Vertical", "px", "Vertical pupil position, in image pixels (degrees once calibrated).", "oi/pupil/center"},
-    {"size", "Pupil size", "px", "Pupil diameter.", "oi/pupil/size"},
-    {"velocity", "Velocity", "px/s", "Eye speed, from the pupil position.", "oi/pupil/center"},
-    {"gaze_h", "Gaze horizontal", "deg", "Where the eyes look, horizontally (+ to the subject's right), from the gaze calibration.",
-     "oi/gaze/angles"},
-    {"gaze_v", "Gaze vertical", "deg", "Where the eyes look, vertically (+ up), from the gaze calibration.", "oi/gaze/angles"},
-    {"head", "Head", "deg",
-     "Head rotation, from a camera that sees the face: yaw (+ toward the subject's right), pitch (chin up), roll (right "
-     "ear down).",
-     "oi/head/orientation"},
-};
-const PanelKind* panel_kind(const std::string& id) {
-  for (const auto& p : kPanels) {
-    if (id == p.id) return &p;
-  }
-  return nullptr;
-}
-
 /// The Head panel's lines.
 constexpr const char* kHeadNames[] = {"yaw", "pitch", "roll"};
 constexpr ImU32 kHeadColors[] = {col::kAccent, col::kGood, col::kWarn};
@@ -677,6 +650,30 @@ class App {
     }
     return m;
   }
+  /// A Monitor panel (UI-SPEC 6.1): a built-in kind, or any output by its ID.
+  struct PanelInfo {
+    std::string id, title, units, help, output;
+    bool kind = false;  // a built-in kind (horizontal, head…)
+  };
+  /// The built-in kinds, from the engine (monitor.panels).
+  [[nodiscard]] std::vector<PanelInfo> panel_kinds() {
+    std::vector<PanelInfo> out;
+    const auto list = client_->query("monitor.panels");
+    for (const auto& k : list->value("kinds", oi::Json::array())) {
+      out.push_back({k.value("id", ""), k.value("title", ""), k.value("units", ""), k.value("help", ""), k.value("output", ""), true});
+    }
+    return out;
+  }
+  /// A panel by ID: a kind, or a measure the engine's build defines; nothing for anything else.
+  [[nodiscard]] std::optional<PanelInfo> panel_info(const std::string& id) {
+    for (auto& k : panel_kinds()) {
+      if (k.id == id) return k;
+    }
+    const oi::Json* d = output_definition(id);
+    if (!d || d->value("kind", "") != "measure") return std::nullopt;
+    return PanelInfo{id, d->value("name", id), "", d->value("description", std::string()), id, false};
+  }
+
   /// A plugin the engine has: its name and what it does.
   struct PluginChoice {
     std::string name;
@@ -964,8 +961,9 @@ class App {
       ImGui::PushFont(ui::fonts().mono);
       ImGui::PushStyleColor(ImGuiCol_Text, col::kRecord);
       // From when the engine started recording, on its clock (ENGINE-SPEC 7.2).
-      const double started = std::isnan(stats_.recording_started) ? oi::now() : stats_.recording_started;
-      ImGui::TextUnformatted(format_duration(oi::now() - started).c_str());
+      const double engine_now = client_->now();
+      const double started = std::isnan(stats_.recording_started) ? engine_now : stats_.recording_started;
+      ImGui::TextUnformatted(format_duration(engine_now - started).c_str());
       ImGui::PopStyleColor();
       ImGui::PopFont();
     }
@@ -2164,7 +2162,21 @@ class App {
 
     ui::begin_card("gazefield", ImGui::GetContentRegionAvail().y);
     ui::card_title("Gaze");
-    const auto trail = tracker_.trace_since(oi::now() - 0.4, 200);
+    // The last 0.4 s of each eye's gaze, from the traces (on the engine's clock).
+    const oi::Traces traces = client_->trace_since(client_->now() - 0.4, 200);
+    struct TrailPoint {
+      float gaze_h[2];
+      float gaze_v[2];
+    };
+    std::vector<TrailPoint> trail(traces.t.size(), TrailPoint{{NAN, NAN}, {NAN, NAN}});
+    for (int e = 0; e < 2; ++e) {
+      const auto* h = traces.column(e == 0 ? "left_gaze_angles_h" : "right_gaze_angles_h");
+      const auto* v = traces.column(e == 0 ? "left_gaze_angles_v" : "right_gaze_angles_v");
+      for (std::size_t i = 0; h && v && i < trail.size(); ++i) {
+        trail[i].gaze_h[e] = (*h)[i];
+        trail[i].gaze_v[e] = (*v)[i];
+      }
+    }
     bool calibrated = false;
     for (const auto& p : trail) calibrated = calibrated || !std::isnan(p.gaze_h[0]) || !std::isnan(p.gaze_h[1]);
     ImGui::SameLine(0, 16);
@@ -2388,7 +2400,7 @@ class App {
     const float body_h = ImGui::GetContentRegionAvail().y - (playback ? playback_h + ImGui::GetStyle().ItemSpacing.y : 0);
     ImGui::BeginChild("##view", ImVec2(0, body_h), ImGuiChildFlags_None, view_ == View::Eyes ? 0 : ImGuiWindowFlags_NoScrollbar);
     // The newest sample and the frames it was measured on: overlays sit on their own frame.
-    const oi::Tracker::Display display = tracker_.latest_display();
+    const oi::Display display = client_->display();
     const std::vector<oi::FrameRef>& frames = display.frames;
     if (frames.empty() || !running()) {
       // Waiting for the first frames (a camera opening): a spinner and what's happening.
@@ -2746,7 +2758,7 @@ class App {
     if (sink == "monitor") {
       const auto panels = monitor_panels();
       for (const auto& p : panels) {
-        const PanelKind* k = panel_kind(p);
+        const auto k = panel_info(p);
         if (k && id == k->output) return true;
       }
       // Saccades and blinks are shaded on every panel.
@@ -4913,20 +4925,36 @@ class App {
     if (ui::icon_button("addpanel", Icon::Plus, "Add panel", Tone::Neutral, true, 0, 130)) ImGui::OpenPopup("Add panel");
     if (ImGui::BeginPopup("Add panel")) {
       const auto panels = monitor_panels();
-      bool any = false;
-      for (const auto& k : kPanels) {
-        if (std::find(panels.begin(), panels.end(), k.id) != panels.end()) continue;
-        any = true;
-        if (ImGui::Selectable(k.title)) {
+      auto offer = [&](const PanelInfo& k) {
+        if (std::find(panels.begin(), panels.end(), k.id) != panels.end()) return false;
+        if (ImGui::Selectable(k.title.c_str())) {
           auto p = panels;
-          p.emplace_back(k.id);
+          p.push_back(k.id);
           set_monitor_panels(p);
         }
-        if (ImGui::IsItemHovered()) ui::tooltip("%s", k.help);
+        if (ImGui::IsItemHovered() && !k.help.empty()) ui::tooltip("%s", k.help.c_str());
+        return true;
+      };
+      bool any = false;
+      for (const auto& k : panel_kinds()) any = offer(k) || any;
+      // Any other measure being produced: a panel of its own, one line per number (UI-SPEC 6.1).
+      bool header = false;
+      for (const auto& id : produced_outputs()) {
+        const auto k = panel_info(id);
+        if (!k || k->kind) continue;
+        bool plotted = false;  // a kind already plots it
+        for (const auto& kind : panel_kinds()) plotted = plotted || kind.output == id;
+        if (plotted || std::find(panels.begin(), panels.end(), id) != panels.end()) continue;
+        if (!header) {
+          ImGui::Separator();
+          ImGui::TextDisabled("Other outputs");
+          header = true;
+        }
+        any = offer(*k) || any;
       }
       if (!any) ImGui::TextDisabled("Every available panel is shown.");
       ImGui::Separator();
-      ImGui::TextDisabled("Torsion, head and others appear when a stage produces them.");
+      ImGui::TextDisabled("Outputs appear here when a step produces them.");
       ImGui::EndPopup();
     }
     ImGui::SameLine(0, 12);
@@ -4946,7 +4974,7 @@ class App {
   }
 
   void collect_events(double t_now, double window, std::vector<Span>& spans, std::vector<Tick>& ticks) {
-    const auto events = tracker_.recent_events();
+    const auto events = client_->recent_events();
     std::array<double, 4> open{NAN, NAN, NAN, NAN};  // saccade L, R, blink L, R: start times
     for (const auto& ev : events) {
       const double when = std::isnan(ev.happened) ? ev.time : ev.happened;
@@ -4986,36 +5014,37 @@ class App {
     const float gap = 16;
 
     // Data.
-    const double t_now = oi::now();
+    // The traces (ENGINE-SPEC 5.10): the columns the panels plot, on the engine's clock.
+    const double t_now = client_->now();
     const double window = trace_window_;
-    const auto points = tracker_.trace_since(t_now - window, 2000);
-    const std::size_t n = points.size();
+    const oi::Traces traces = client_->trace_since(t_now - window, 2000);
+    const std::size_t n = traces.t.size();
     std::vector<double> t(n);
-    std::array<std::vector<double>, 2> x, y, d, v, gh, gv;
-    std::array<std::vector<double>, 3> head;  // yaw, pitch, roll
-    for (auto& h : head) h.resize(n);
+    for (std::size_t i = 0; i < n; ++i) t[i] = traces.t[i] - t_now;
+    auto column = [&](const std::string& name) {  // as doubles for ImPlot; NaN where not kept
+      std::vector<double> out(n, NAN);
+      if (const auto* c = traces.column(name)) {
+        for (std::size_t i = 0; i < n; ++i) out[i] = (*c)[i];
+      }
+      return out;
+    };
+    auto per_eye = [&](const char* field) {
+      return std::array<std::vector<double>, 2>{column(std::string("left_") + field), column(std::string("right_") + field)};
+    };
+    const auto x = per_eye("pupil_center_x"), y = per_eye("pupil_center_y"), d = per_eye("pupil_size_diameter");
+    const auto gh = per_eye("gaze_angles_h"), gv = per_eye("gaze_angles_v");
+    const std::array<std::vector<double>, 3> head = {column("head_yaw"), column("head_pitch"), column("head_roll")};
+    std::array<std::vector<double>, 2> v;  // speed, from the position
     for (int e = 0; e < 2; ++e) {
-      x[e].resize(n);
-      y[e].resize(n);
-      d[e].resize(n);
       v[e].assign(n, NAN);
-      gh[e].resize(n);
-      gv[e].resize(n);
-    }
-    for (std::size_t i = 0; i < n; ++i) {
-      t[i] = points[i].t - t_now;
-      for (int k = 0; k < 3; ++k) head[static_cast<std::size_t>(k)][i] = points[i].head[k];
-      for (int e = 0; e < 2; ++e) {
-        x[e][i] = points[i].x[e];
-        y[e][i] = points[i].y[e];
-        d[e][i] = points[i].d[e];
-        gh[e][i] = points[i].gaze_h[e];
-        gv[e][i] = points[i].gaze_v[e];
-        if (i > 0 && points[i].t > points[i - 1].t) {
-          v[e][i] = std::hypot(x[e][i] - x[e][i - 1], y[e][i] - y[e][i - 1]) / (points[i].t - points[i - 1].t);
+      for (std::size_t i = 1; i < n; ++i) {
+        if (traces.t[i] > traces.t[i - 1]) {
+          v[e][i] = std::hypot(x[e][i] - x[e][i - 1], y[e][i] - y[e][i - 1]) / (traces.t[i] - traces.t[i - 1]);
         }
       }
     }
+    // What each panel plots, from the engine (panels of any output).
+    const auto panel_list = client_->query("monitor.panels");
     std::vector<Span> spans;
     std::vector<Tick> ticks;
     collect_events(t_now, window, spans, ticks);
@@ -5032,20 +5061,25 @@ class App {
     int move_to = -1;
     int remove = -1;
     for (std::size_t pi = 0; pi < panels.size(); ++pi) {
-      const PanelKind* k = panel_kind(panels[pi]);
+      const auto k = panel_info(panels[pi]);
       if (!k) continue;
       const bool last = pi + 1 == panels.size();
       const std::array<std::vector<double>, 2>& data =
           panels[pi] == "horizontal" ? x : panels[pi] == "vertical" ? y : panels[pi] == "size" ? d
           : panels[pi] == "gaze_h"   ? gh : panels[pi] == "gaze_v" ? gv : v;
+      // A panel of any output: one line per number it has.
+      std::vector<std::string> lines;
+      if (!k->kind && panel_list->contains("columns") && panel_list->at("columns").contains(panels[pi])) {
+        lines = panel_list->at("columns").at(panels[pi]).get<std::vector<std::string>>();
+      }
       ImGui::PushID(static_cast<int>(pi));
       // Header: title and units, then up, down, remove on the right.
       const float bs = 22;
       ImGui::AlignTextToFramePadding();
-      ImGui::TextUnformatted(k->title);
-      if (ImGui::IsItemHovered()) ui::tooltip("%s", k->help);
+      ImGui::TextUnformatted(k->title.c_str());
+      if (ImGui::IsItemHovered() && !k->help.empty()) ui::tooltip("%s", k->help.c_str());
       ImGui::SameLine(0, 6);
-      ImGui::TextColored(col::vec(col::kTextFaint), "%s", k->units);
+      ImGui::TextColored(col::vec(col::kTextFaint), "%s", k->units.c_str());
       if (panels[pi] == "head") {
         for (int h = 0; h < 3; ++h) {
           ImGui::SameLine(0, 14);
@@ -5099,6 +5133,17 @@ class App {
           for (int h = 0; h < 3; ++h) {
             ImPlot::SetNextLineStyle(col::vec(kHeadColors[h]));
             ImPlot::PlotLine(kHeadNames[h], t.data(), head[static_cast<std::size_t>(h)].data(), static_cast<int>(n));
+          }
+        } else if (!k->kind) {
+          // Each of the output's numbers: the eyes in their colors, others in turn.
+          int other = 0;
+          for (const auto& name : lines) {
+            const bool left = name.rfind("left_", 0) == 0;
+            const bool right = name.rfind("right_", 0) == 0;
+            if ((left && !show_left_) || (right && !show_right_)) continue;
+            const std::vector<double> values = column(name);
+            ImPlot::SetNextLineStyle(col::vec(left ? col::kLeft : right ? col::kRight : kHeadColors[other++ % 3]));
+            ImPlot::PlotLine(name.c_str(), t.data(), values.data(), static_cast<int>(n));
           }
         } else {
           for (int e = 0; e < 2; ++e) {
@@ -5401,7 +5446,7 @@ class App {
           ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Events")) {
-          const auto events = tracker_.recent_events();
+          const auto events = client_->recent_events();
           ImGui::BeginChild("evlog");
           ImGui::PushFont(ui::fonts().mono);
           for (auto it = events.rbegin(); it != events.rend() && it - events.rbegin() < 200; ++it) {
@@ -5461,12 +5506,11 @@ class App {
     }
   }
 
-  // The app runs its own engine (ENGINE-SPEC 4): the tracker and its channels. The interface uses
-  // the tracker directly for now; later steps move it to a client.
+  // The app runs its own engine (ENGINE-SPEC 4): the tracker and its channels.
   oi::Engine engine_;
+  // Only the simulated latency test still drives the tracker directly (left as it is for now).
   oi::Tracker& tracker_ = engine_.tracker();
-  // What the interface talks to (ENGINE-SPEC 6): commands, queries and the status go through it;
-  // the rest still reads tracker_ until the later steps.
+  // What the interface talks to (ENGINE-SPEC 6): everything it shows and does goes through it.
   std::unique_ptr<oi::Client> client_ = std::make_unique<oi::LocalClient>(engine_);
   std::thread latency_thread_;
   std::mutex latency_mutex_;

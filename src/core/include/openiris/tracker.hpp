@@ -87,6 +87,28 @@ void register_camera_view(const std::string& name);
 /// What a source's camera sees by default: as the source maps the eyes, else its frame role.
 std::string camera_view_of(const FrameSource& source, int camera);
 
+/// The newest published sample and the frames it was measured on, one per camera (empty where a
+/// camera had none), so an overlay drawn from the sample sits on its own frame (ENGINE-SPEC 5.8).
+struct Display {
+  SampleRef sample;
+  std::vector<FrameRef> frames;
+};
+
+/// Live traces (ENGINE-SPEC 5.10): arrival times, and a column of numbers per name, named like the
+/// samples file's columns ("left_pupil_center_x"), NaN where nothing was measured.
+struct Traces {
+  std::vector<double> t;
+  std::vector<std::string> names;
+  std::vector<std::vector<float>> columns;  ///< One per name, as long as t.
+  /// A column by name, or nullptr if the traces don't keep it.
+  [[nodiscard]] const std::vector<float>* column(const std::string& name) const {
+    for (std::size_t i = 0; i < names.size(); ++i) {
+      if (names[i] == name) return &columns[i];
+    }
+    return nullptr;
+  }
+};
+
 class Tracker {
  public:
   Tracker();
@@ -218,20 +240,12 @@ class Tracker {
   /// The newest sample (PLUGINS-SPEC 3.10), shared: empty before the first. Holding it keeps a
   /// block of the pool, so let go of it when done.
   [[nodiscard]] SampleRef latest_sample() const;
-  /// A compact point of the live traces: what the UI plots. Full samples are 2 KB each (pupil
-  /// shapes); copying seconds of them for a plot held the lock the live path needs.
-  struct TracePoint {
-    double t = kNaN;  ///< arrival time (host clock)
-    float x[kEyeCount]{};
-    float y[kEyeCount]{};
-    float d[kEyeCount]{};
-    float head[3]{NAN, NAN, NAN};  ///< yaw, pitch, roll (deg), when the head is tracked
-    float gaze_h[kEyeCount]{NAN, NAN};  ///< calibrated gaze (deg), with a gaze calibration
-    float gaze_v[kEyeCount]{NAN, NAN};
-  };
-  /// Trace points with arrival time after `since` (kept for about 10 s), at most `max_points`
-  /// (evenly thinned).
-  [[nodiscard]] std::vector<TracePoint> trace_since(double since, std::size_t max_points = 4000) const;
+  /// The live traces with arrival time after `since` (kept for about 10 s), at most `max_points`
+  /// (evenly thinned): the columns the Monitor's panels plot, and the base ones (ENGINE-SPEC 5.10).
+  [[nodiscard]] Traces trace_since(double since, std::size_t max_points = 4000) const;
+  /// The columns the traces keep now, and those each Monitor panel plots ({panel: [columns]}).
+  [[nodiscard]] std::vector<std::string> trace_columns() const;
+  [[nodiscard]] Json panel_columns_json() const;
   /// The newest frames, for display.
   [[nodiscard]] std::vector<FrameRef> latest_frames() const;
   /// The newest published sample and the frames it was measured on, one per camera (empty where a
@@ -239,10 +253,6 @@ class Tracker {
   /// 5.8). latest_frames() can be a frame ahead: the sync thread sets them before processing.
   /// Empty before the first sample. Holding it keeps the sample and its frames out of their pools,
   /// so let go of it when done.
-  struct Display {
-    SampleRef sample;
-    std::vector<FrameRef> frames;
-  };
   [[nodiscard]] Display latest_display() const;
   [[nodiscard]] std::vector<Event> recent_events() const;
   [[nodiscard]] TrackerStats stats() const;
@@ -296,8 +306,9 @@ class Tracker {
   void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, SampleBlock& sample);
   /// Hands the sample to everything that reads it; `set` is what it was measured on.
   void publish(SampleRef sample, const FrameSet& set);
-  /// A sample's point of the traces.
-  [[nodiscard]] static TracePoint trace_point(const SampleBlock& block);
+  /// Chooses the trace columns again (the panels or the samples' layout changed); the channels
+  /// whose column changed start over.
+  void plan_traces();
   void fail(const std::string& message);
   void join_threads();
 
@@ -412,7 +423,17 @@ class Tracker {
   // Published data.
   mutable std::mutex data_mutex_;
   // Fixed rings, allocated once: publishing never allocates.
-  Ring<TracePoint> history_{20000};   // about 10 s (trimmed by time), at most 20 000 points
+  // The traces (ENGINE-SPEC 5.10): fixed rows of kTraceChannels numbers, allocated once; the plan
+  // says which column each channel holds, and where the live path finds it in a sample.
+  static constexpr int kTraceChannels = 32;
+  struct TraceRow {
+    double t = kNaN;  // arrival time
+    std::array<float, kTraceChannels> v{};
+  };
+  struct TracePlan;
+  Ring<TraceRow> history_{20000};     // about 10 s (trimmed by time), at most 20 000 rows
+  std::shared_ptr<TracePlan> trace_plan_;  // guarded by trace_plan_mutex_; replaced, never changed
+  mutable std::mutex trace_plan_mutex_;
   Ring<double> latencies_{10000};     // the last 10 000 samples
   Ring<double> process_times_{10000};
   std::vector<FrameRef> latest_frames_;

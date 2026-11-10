@@ -53,11 +53,13 @@ main ones:
 | `processing.run` | `files` or `folder`, `name` |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
 | `profile.status` | the profile in use: `current`, `built_in`, `unsaved` (what changed since it was loaded or saved), `adjust` (the Adjust tab's subject parameters), `monitor_panels` |
-| `monitor.panels` | `panels` (names) sets the Monitor panels for the session; without it, returns them |
+| `monitor.panels` | `panels` (names, or any output's ID) sets the Monitor panels for the session; without it, returns them, with the `kinds` of panels and the trace `columns` each one plots |
 | `source.describe` | the source: its `outputs`; each camera's `name`, `sees`, `role`, sensor `width` and `height`, `frame_rate`; its `capabilities` (`seekable`…); where each eye is (`eyes`: `camera`, `region`, `corners`) |
 | `outputs.describe`, `outputs.produced` | the output definitions of the engine's build; the outputs the plugins in use produce |
 | `recording.columns` | the columns the next recording's samples file will have |
 | `engine.describe` | what this engine can do: `capabilities` (`video_files`, `face_tracking`, `sample_videos`), `camera_views`, `folders`, `endpoints` |
+| `traces.recent` | `since` (engine time), `max_points`, `columns`: the last seconds of the traces the Monitor plots, `{"t": [...], "columns": {name: [...]}}`, null where nothing was measured |
+| `events.recent` | `since`: the recent events (the last 500), as `event` notifications give them |
 
 `status` gives the state, rates and latency, the recording (`recording`, `recording_folder`,
 `recording_started`, the recorder's counters), playback of files and recordings (`seekable`,

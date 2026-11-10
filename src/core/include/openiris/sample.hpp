@@ -35,4 +35,15 @@ struct Event {
   nlohmann::json data;             ///< A plugin's event fields ({"eye": "left", …}); null for messages.
 };
 
+/// An event as remote clients get it (event notifications, events.recent).
+inline nlohmann::json event_json(const Event& e) {
+  return {{"time", e.time},
+          {"happened", e.happened != e.happened ? e.time : e.happened},  // NaN: when it was logged
+          {"frame", e.frame_number},
+          {"source", e.source},
+          {"type", e.type},
+          {"message", e.message},
+          {"data", e.data}};
+}
+
 }  // namespace oi

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <stdexcept>
 #include <string>
@@ -13,6 +14,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/local_client.hpp"
+#include "openiris/monitor.hpp"
 
 using namespace oi;
 
@@ -370,4 +372,79 @@ TEST_CASE("client: replies are kept until a change notice; the status is fresh e
   c.poll();
   CHECK(c.query("pipeline.list") != list);
   CHECK(c.query("plugins.describe") == plugins);
+}
+
+TEST_CASE("traces: the base columns, and the columns of a panel naming any output") {
+  Engine e;
+  Tracker& t = e.tracker();
+  t.settings().set("source.synthetic.frame_rate", 500.0);
+  t.set_monitor_panels({"horizontal", "oi/pupil_approx/center"});
+  const Json columns = t.panel_columns_json();
+  CHECK(columns["horizontal"] == Json::array({"left_pupil_center_x", "right_pupil_center_x"}));
+  const auto approx = columns["oi/pupil_approx/center"].get<std::vector<std::string>>();
+  REQUIRE_FALSE(approx.empty());
+  const auto kept = t.trace_columns();
+  for (const auto& c : base_trace_columns()) CHECK(std::find(kept.begin(), kept.end(), c) != kept.end());
+  for (const auto& c : approx) CHECK(std::find(kept.begin(), kept.end(), c) != kept.end());
+
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.trace_since(-1e300, 4000).t.size() > 200; }, 5.0));
+  const Traces tr = t.trace_since(-1e300, 4000);
+  REQUIRE(tr.names.size() == tr.columns.size());
+  for (const auto& c : tr.columns) CHECK(c.size() == tr.t.size());
+  for (std::size_t i = 1; i < tr.t.size(); ++i) CHECK(tr.t[i] >= tr.t[i - 1]);
+  auto measured = [&](const std::string& name) {
+    const auto* col = tr.column(name);
+    if (!col) return false;
+    return std::any_of(col->begin(), col->end(), [](float v) { return !std::isnan(v); });
+  };
+  CHECK(measured("left_pupil_center_x"));
+  CHECK(measured("right_pupil_size_diameter"));
+  CHECK(measured(approx.front()));
+  CHECK_FALSE(measured("head_yaw"));  // nothing tracks the head here
+  CHECK(tr.column("no_such_column") == nullptr);
+
+  // A panel changed while tracking: its channel starts over (no other column's history in it).
+  t.set_monitor_panels({"horizontal"});
+  const auto after = t.trace_columns();
+  CHECK(std::find(after.begin(), after.end(), approx.front()) == after.end());
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("history commands: traces.recent, events.recent, monitor.panels") {
+  Engine e;
+  LocalClient c(e);
+  e.tracker().settings().set("source.synthetic.frame_rate", 500.0);
+  c.call("tracking.start");
+  REQUIRE(wait_for([&] { return c.trace_since(-1e300, 10).t.size() >= 10; }, 5.0));
+  const double before = c.now();
+  c.call("event.add", {{"message", "stimulus on"}});
+
+  const Json tr = c.call("traces.recent", {{"max_points", 50}, {"columns", {"left_pupil_center_x", "head_yaw"}}});
+  REQUIRE(tr["t"].size() > 0);
+  CHECK(tr["t"].size() <= 51);
+  CHECK(tr["columns"].size() == 2);
+  CHECK(tr["columns"]["left_pupil_center_x"].size() == tr["t"].size());
+  CHECK(tr["columns"]["head_yaw"][0].is_null());  // not measured: null
+
+  const Json ev = c.call("events.recent", {{"since", before}});
+  bool stimulus = false;
+  for (const auto& x : ev["events"]) {
+    CHECK(x["time"].get<double>() > before);
+    stimulus = stimulus || x["message"] == "stimulus on";
+  }
+  CHECK(stimulus);
+  // Reading history isn't logged as an event.
+  for (const auto& x : c.recent_events()) CHECK(x.message.find("traces.recent") == std::string::npos);
+
+  const auto panels = c.query("monitor.panels");
+  CHECK(panels->at("kinds").size() == panel_kinds().size());
+  CHECK(panels->at("columns").contains("horizontal"));
+
+  // The client's view of the same: the tracker's, shared.
+  const Display d = c.display();
+  CHECK(d.sample);
+  CHECK(c.trace_since(-1e300, 4000).names == e.tracker().trace_columns());
+  CHECK(c.now() >= before);
+  c.call("tracking.stop");
 }

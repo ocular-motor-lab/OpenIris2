@@ -1,5 +1,7 @@
 #include "openiris/local_client.hpp"
 
+#include "openiris/clock.hpp"
+
 #include <algorithm>
 #include <exception>
 #include <iterator>
@@ -145,6 +147,15 @@ void LocalClient::reset(const std::string& path, Done done) {
 }
 
 void LocalClient::declare(const ParamDesc& setting) { call("settings.declare", describe(setting)); }
+
+// What is drawn: shared with the engine, nothing copied that the tracker doesn't copy already.
+Display LocalClient::display() { return engine_.tracker().latest_display(); }
+
+Traces LocalClient::trace_since(double since, std::size_t max_points) { return engine_.tracker().trace_since(since, max_points); }
+
+std::vector<Event> LocalClient::recent_events() { return engine_.tracker().recent_events(); }
+
+double LocalClient::now() { return oi::now(); }  // one process, one clock
 
 void LocalClient::poll() {
   std::set<std::string> dirty;

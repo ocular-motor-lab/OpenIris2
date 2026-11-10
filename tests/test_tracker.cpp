@@ -950,7 +950,7 @@ TEST_CASE("the display's frames are the ones its sample was measured on") {
   int mismatched = 0;
   const double end = now() + 0.5;
   while (now() < end) {
-    const Tracker::Display d = t.latest_display();
+    const Display d = t.latest_display();
     REQUIRE(d.sample);
     REQUIRE_FALSE(d.frames.empty());
     for (const auto& f : d.frames) {
