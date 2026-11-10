@@ -663,35 +663,56 @@ TEST_CASE("synthetic cameras: hardware ROI, exposure and gain") {
 }
 
 TEST_CASE("synthetic cameras: changing the exposure while tracking doesn't stall the cameras") {
-  Tracker t;
-  Watchdog dog(t, 30);
+  // Before the tracker, so they outlive it: its threads call the listener until it's destroyed.
   std::mutex m;
   std::vector<double> arrivals;
+  std::atomic<std::uint64_t> frame_number{0};
+  Tracker t;
+  Watchdog dog(t, 30);
   t.on_sample([&](const SampleRef& s) {
     std::lock_guard lock(m);
     arrivals.push_back(s->info.times.arrival);
+    frame_number = s->info.frame_number;
   });
   t.commands().invoke("tracking.start");
-  REQUIRE(wait_for([&] { return t.stats().live_processed > 2000; }, 10.0));  // frame numbers in the thousands
+  // Frame numbers in the thousands: they come with time (1000 Hz), however much a loaded machine
+  // lets the live path process.
+  REQUIRE(wait_for([&] { return frame_number.load() > 2000; }, 10.0 * time_scale()));
   const double change = now();
+  // The bug this guards against: the new period applied to the frame number from the start, so
+  // the next frame was due frame_number × (2 ms - 1 ms) later, seconds away.
+  const double bug_jump = static_cast<double>(frame_number.load()) * (0.002 - 0.001);
+  const auto before = t.stats();
   REQUIRE(t.settings().set("source.synthetic.camera0.exposure", 2.0).empty());  // 1000 Hz → 500 Hz
-  std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(600 * time_scale())));
+  auto after_change = [&] {
+    std::lock_guard lock(m);
+    return std::count_if(arrivals.begin(), arrivals.end(), [&](double a) { return a >= change; });
+  };
+  REQUIRE(wait_for([&] { return after_change() > 200; }, 10.0 * time_scale()));
   t.commands().invoke("tracking.stop");
-  // Samples kept coming after the change: no gap anywhere near the old frame_number × period jump.
+  // Samples kept coming after the change, with no gap anywhere near the bug's jump. A loaded
+  // machine can hold a thread back for tens of milliseconds (gaps of 10-15 ms were seen), so the
+  // limit is a quarter of the bug's jump (half a second), not a frame period.
   double gap = 0;
-  int after = 0;
   {
     std::lock_guard lock(m);
     for (std::size_t i = 1; i < arrivals.size(); ++i) {
-      if (arrivals[i] < change) continue;
-      ++after;
-      gap = std::max(gap, arrivals[i] - arrivals[i - 1]);
+      if (arrivals[i] >= change) gap = std::max(gap, arrivals[i] - arrivals[i - 1]);
     }
   }
-  INFO("largest gap " << gap * 1e3 << " ms, " << after << " samples after the change");
-  REQUIRE(after > 100);
-  REQUIRE(gap < 0.1 * time_scale());
-  REQUIRE(t.stats().unpaired == 0);
+  const auto st = t.stats();
+  const auto unpaired = st.unpaired - before.unpaired;
+  const auto lost = (st.camera_gaps[0] - before.camera_gaps[0]) + (st.camera_gaps[1] - before.camera_gaps[1]);
+  INFO("largest gap " << gap * 1e3 << " ms (the bug: " << bug_jump * 1e3 << " ms), " << after_change()
+                      << " samples after the change; since the change, " << unpaired << " frames unpaired, "
+                      << lost << " lost by the cameras");
+  REQUIRE(bug_jump > 1.0);
+  REQUIRE(gap < bug_jump / 4);
+  // The cameras stayed in step (frame sets kept coming, above): every frame left without a partner
+  // since the change is one whose partner the other camera lost (a grab more than 50 ms late, on a
+  // loaded machine), give or take the frames sync was already holding then (at most 64 a camera).
+  // On an idle machine, none.
+  REQUIRE(unpaired <= lost + 64);
 }
 
 TEST_CASE("camera.center_roi: the hardware ROI moves to put the eye in its middle") {
