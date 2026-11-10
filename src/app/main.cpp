@@ -2893,7 +2893,8 @@ class App {
          "A recording's events, in their own file with their time: saccades, blinks, calibration steps, commands, "
          "settings changes, and what stimulus programs send. Always kept."},
         {"video", "Camera videos", col::rgb(0x2EC4B6),
-         "Each camera's frames, compressed losslessly, while recording: what lets a session be tracked again."},
+         "Each camera's frames, while recording: what lets a session be tracked again. OpenIris's own lossless "
+         "files by default, or standard videos (.mkv, .mp4) through ffmpeg."},
         {"monitor", "Monitor", col::kGood, "What the Monitor tab's panels plot."},
         {"remote", "Remote clients", col::rgb(0xB17DFF),
          "Programs connected through JSON-RPC or shared memory: every measure and event, as samples and events."},
@@ -3804,7 +3805,8 @@ class App {
           for (int i = 0; i < static_cast<int>(descs.size()); ++i) {
             const auto& d = descs[static_cast<std::size_t>(i)];
             if (d.path.rfind("recording.", 0) != 0) continue;
-            const bool video_setting = d.path == "recording.raw_video" || d.path == "recording.compression_level";
+            const bool video_setting = d.path == "recording.raw_video" || d.path == "recording.video_format" ||
+                                       d.path == "recording.compression_level";
             if (video != video_setting) continue;
             if (d.path == "recording.shapes") continue;  // it's the Pupil contour switch above
             draw_setting_row(d, snap->value(i), humanize(d.path.substr(10)));

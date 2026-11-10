@@ -1,6 +1,7 @@
 add_executable(openiris_tests
   test_analysis.cpp
   test_calibration.cpp
+  test_camera_video.cpp
   test_client.cpp
   test_engine.cpp
   test_eye_model.cpp
