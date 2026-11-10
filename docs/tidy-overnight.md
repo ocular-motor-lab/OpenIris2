@@ -38,8 +38,8 @@ median latency 0.183 ms against 0.182 ms on `main`, a difference within run-to-r
 | `bc7b460` | "milestone 1/2", not "v1/v2", in the latency test's texts; one unused function removed. |
 | `3c84a8c` | One line moved in CMake so the rendered-eye branch merges without a conflict. |
 | `a8ee008` | The specs: `plugins.describe`'s modules and `engine.describe`'s plugins (ENGINE-SPEC 5.7); setting names as an open question. |
-| (next) | This summary. |
-| `9421e9d` | About OpenIris 2 lists the engine's plugins, and why any didn't load; Copy includes them. |
+| `e19838f` | This summary (and its last update, the final commit). |
+| `09416b4` | About OpenIris 2 lists the engine's plugins, and why any didn't load; Copy includes them. |
 
 ### Plugins as modules
 
