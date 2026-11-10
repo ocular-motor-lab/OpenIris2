@@ -28,6 +28,7 @@
 
 #include "openiris/analysis.hpp"
 #include "openiris/calibration.hpp"
+#include "openiris/calibration_file.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/output_store.hpp"
@@ -257,8 +258,17 @@ class Tracker {
   void start_procedure(const std::string& plugin, const std::string& procedure);
   /// Stops the procedure running, without fitting.
   void stop_procedure();
-  /// The procedure running (target, phase, progress) and the last one's result.
+  /// The procedure running (target, phase, progress) and the last one's result (with its file).
   [[nodiscard]] Json calibration_status() const;
+  /// Calibration files (PLUGINS-SPEC 8.7): every procedure run writes one, in
+  /// <recording.folder>/calibrations (and in the session folder while recording).
+  /// Puts a file's models back in effect; the log and a recording note it. Not while a procedure runs.
+  Json load_calibration(const std::string& file);
+  /// Fits a file's frames again with its settings and `settings` ({path: value}) changed, and writes
+  /// the result to a new file naming the first. The models in effect don't change (load it for that).
+  Json refit_calibration(const std::string& file, const Json& settings);
+  /// The newest calibration files in the data folder: file, name, time, bytes.
+  [[nodiscard]] Json calibration_files(int limit) const;
   /// The models in effect.
   [[nodiscard]] ModelStore& models() { return models_; }
 
@@ -354,6 +364,9 @@ class Tracker {
   /// On the analysis thread, for each sample while a procedure runs: moves through its targets
   /// and collects; at the end, fits.
   void advance_procedure(const SampleBlock& s);
+  /// Writes a procedure run's file (and its copy in the session folder); its path, or "" (logged).
+  std::string save_calibration_run(CalibrationRunInfo info, const FitResult& result,
+                                   const std::vector<TaggedSample>& samples);
   void camera_loop(int camera);
   void sync_loop();
   void live_loop();
@@ -399,6 +412,7 @@ class Tracker {
     bool fitting = false;  // collected: the plugin is fitting; still active until the result is stored
     double phase_start = kNaN;  // host time the current phase began (NaN: not begun)
     std::vector<TaggedSample> samples;
+    std::vector<Model> models_before;  // in effect when it started: the file records them
   };
   mutable std::mutex procedure_mutex_;
   ProcedureRun run_;

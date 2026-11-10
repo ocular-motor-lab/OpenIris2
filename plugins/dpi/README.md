@@ -11,6 +11,9 @@ code copied:
 | `pupil.hull` | pupil | the pupil as the convex hull of its dark pixels: center, size, ellipse |
 | `dpi.p4` | extras | P4, the reflection from the back of the lens (`dpi/p4`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
 
+And the calibration **`gaze.dpi`**: P4 − P1 to gaze angles, a regression fitted on targets (a thin
+plugin over the core's `GazeRegression`, [PLUGINS-SPEC 8.6](../../docs/spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)).
+
 It needs nothing beyond the core. The built-in profiles "DPI rig" (Teledyne cameras, through the
 [spinnaker](../spinnaker/README.md) plugin) and "Synthetic eyes, DPI" (no camera needed) use it.
 The method, its settings and what differs from Ryan's plugin are in
@@ -23,5 +26,6 @@ him, should be confirmed before OpenIris 2 is published.
 |---|---|
 | `plugin.cpp` | the registration |
 | `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the three stages |
+| `calibration_dpi.cpp` | `gaze.dpi` |
 | `outputs/dpi/` | the definitions of `dpi/p1`, `dpi/p4`, `dpi/p4_p1` (compiled into the core) |
 | `tests/test_dpi.cpp` | tests on synthetic DPI images with known positions |

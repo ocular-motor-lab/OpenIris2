@@ -92,9 +92,9 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "stands in for the pupil. Much less precise than an infrared eye tracker."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
           {"pipeline", {{"frameset", {"face.mediapipe"}}, {"iris", "iris.mediapipe"}}},
-          // A regression on the iris center until the eye model reads the view's scale (a webcam's
-          // changes with the distance) and the eye corners (PLUGINS-SPEC 8.5).
-          {"calibration", {"head.reference", "gaze.regression"}},
+          // A regression on the iris center (gaze.pupil) until the eye model reads the view's scale (a
+          // webcam's changes with the distance) and the eye corners (PLUGINS-SPEC 8.5).
+          {"calibration", {"head.reference", "gaze.pupil"}},
           {"settings", nlohmann::json::object()},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
           // Adjust shows the face and iris stages' settings, not the infrared pupil and glint thresholds.
@@ -113,8 +113,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "screen. No model of the eye: gaze on the screen, for this distance and head position."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
           {"pipeline", {{"frameset", {"face.mediapipe", "eyes.saccadejs"}}, {"iris", "iris.mediapipe"}}},
-          {"calibration", {"gaze.regression"}},
-          {"settings", {{"calibration.gaze.regression.preset", "embedding"}}},
+          {"calibration", {"gaze.embedding"}},
+          {"settings", nlohmann::json::object()},
           // Gaze on the screen first: what this profile is for, once calibrated (both eyes, mm).
           {"monitor", {{"panels", {"oi/gaze/binocular_screen_point", "horizontal", "vertical", "head"}}}},
           {"adjust",
@@ -132,12 +132,12 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"pipeline",
            {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
             {"extras", "dpi.p4"}}},
-          // P4 − P1 to degrees: gaze.regression's dpi preset (PLUGINS-SPEC 8.6), 9 targets at ±8°.
-          {"calibration", {"gaze.regression"}},
+          // P4 − P1 to degrees (PLUGINS-SPEC 8.6), 9 targets at ±8°.
+          {"calibration", {"gaze.dpi"}},
           // Ryan's defaults (DPI-SPEC 5); the rest are the stages' own.
           {"settings",
            {{"source.spinnaker.frame_rate", 500.0}, {"pipeline.pupil.threshold", 30.0},
-            {"pipeline.glints.threshold", 245.0}, {"calibration.gaze.regression.preset", "dpi"}}},
+            {"pipeline.glints.threshold", 245.0}}},
           {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
           // The first pupil pass declares these, but no DPI stage uses them.
           {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
@@ -152,15 +152,14 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"pipeline",
            {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
             {"extras", "dpi.p4"}}},
-          {"calibration", {"gaze.regression"}},  // the dpi preset, as the rig's
+          {"calibration", {"gaze.dpi"}},
           // The synthetic glint (P1) is about 3 px across and P4 about 3 px, 25 px apart: smaller
           // windows, less smoothing and a lower P1 threshold than Ryan's defaults for a real rig.
           {"settings",
            {{"source.synthetic.frame_rate", 500.0}, {"source.synthetic.p4", true},
             {"pipeline.dpi.search_radius", 80.0}, {"pipeline.dpi.blur", 1}, {"pipeline.glints.threshold", 200.0},
             {"pipeline.glints.p1.roi_radius", 8.0}, {"pipeline.glints.p1.min_diameter", 1.0},
-            {"pipeline.extras.dpi.p4.roi_radius", 6.0}, {"pipeline.extras.dpi.p4.p1_exclusion", 8.0},
-            {"calibration.gaze.regression.preset", "dpi"}}},
+            {"pipeline.extras.dpi.p4.roi_radius", 6.0}, {"pipeline.extras.dpi.p4.p1_exclusion", 8.0}}},
           {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
           {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
       },

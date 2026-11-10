@@ -7,8 +7,8 @@ Gaze on the screen from a webcam with the eye network of [SaccadeJS](https://sac
 - **`eyes.saccadejs`** (frame-set stage): cuts a strip spanning both eyes from the face mesh of
   `face.mediapipe`, prepares it exactly as the network was trained, and gives 128 numbers that
   describe how the eyes look (`oi/eyes/embedding`) with how usable the frame is.
-The core's calibration [`gaze.regression`](../../docs/plugins.md#gazeregression), with its
-`embedding` preset (SaccadeJS's ridge regression), maps those numbers to where the subject looks on
+The core's calibration [`gaze.embedding`](../../docs/plugins.md#gazeembedding) (SaccadeJS's ridge
+regression) maps those numbers to where the subject looks on
 the screen (`oi/gaze/binocular_screen_point`), fitted while they look at targets.
 
 Needs the `mediapipe` plugin for the face mesh. Built only with ONNX Runtime, which CMake downloads
@@ -18,4 +18,4 @@ Needs the `mediapipe` plugin for the face mesh. Built only with ONNX Runtime, wh
 |---|---|
 | `plugin.cpp` | the registration |
 | `saccadejs.hpp`, `stages_saccadejs.cpp` | the stage, and its preprocessing (OpenCV's x86 arithmetic, written out) |
-| `tests/test_saccadejs.cpp`, `tests/data` | checked byte for byte against SaccadeJS's own reference images (MIT); `data/ridge_case.json`, its kernel, checks `gaze.regression` (`tests/test_regression.cpp`) |
+| `tests/test_saccadejs.cpp`, `tests/data` | checked byte for byte against SaccadeJS's own reference images (MIT); `data/ridge_case.json`, its kernel, checks the regression behind `gaze.embedding` (`tests/test_regression.cpp`) |

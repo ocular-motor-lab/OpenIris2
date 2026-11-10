@@ -78,9 +78,9 @@ struct Pipeline {
       center = d.provide<out::PupilCenter>();
       contour = d.provide<out::PupilContour>();
     });
-    profile.add("gaze.regression", [&](Declarations& d) {
+    profile.add("gaze.pupil", [&](Declarations& d) {
       center_in = d.require<out::PupilCenter>();
-      d.reads_model("oi/model/gaze_regression");
+      d.reads_model("oi/model/gaze_pupil");
       gaze = d.provide<out::GazeAngles>();
     });
     layout = SampleLayout::build(profile.plugins, {Eye::Left, Eye::Right});
@@ -385,5 +385,5 @@ TEST_CASE("declarations keep what the help shows") {
   REQUIRE_FALSE(glints.inputs[0].required);
   REQUIRE(glints.inputs[0].note == "Where to search.");
   REQUIRE(glints.provides.at(0).def == &out::GlintsPoints::def());
-  REQUIRE(p.profile.plugins.at(4).models_read.at(0).id == "oi/model/gaze_regression");
+  REQUIRE(p.profile.plugins.at(4).models_read.at(0).id == "oi/model/gaze_pupil");
 }

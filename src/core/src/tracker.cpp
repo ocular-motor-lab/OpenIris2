@@ -792,6 +792,7 @@ void Tracker::start_procedure(const std::string& plugin, const std::string& proc
     run_.targets = info->targets;
     run_.settle = info->settle_seconds;
     run_.collect = info->collect_seconds;
+    for (const auto& m : models_.all()) run_.models_before.push_back(*m);
     // About one sample per frame for every target: allocated here, not while collecting.
     run_.samples.reserve(static_cast<std::size_t>(std::min(200000.0, 1200.0 * info->collect_seconds *
                                                                          static_cast<double>(info->targets.size()))));
@@ -853,6 +854,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
   CalibrationPlugin* plugin = nullptr;
   std::string procedure, name;
   std::vector<TaggedSample> collected;
+  CalibrationRunInfo info;  // for its file
   {
     std::lock_guard lock(procedure_mutex_);
     if (!run_.active || run_.fitting) return;
@@ -883,6 +885,13 @@ void Tracker::advance_procedure(const SampleBlock& s) {
       procedure = run_.procedure;
       name = run_.plugin + " " + run_.name;
       collected = std::move(run_.samples);
+      info.plugin = run_.plugin;
+      info.procedure = run_.procedure;
+      info.name = run_.name;
+      info.targets = run_.targets;
+      info.settle_seconds = run_.settle;
+      info.collect_seconds = run_.collect;
+      info.models_before = std::move(run_.models_before);
       // Still active while fitting: the result and "not active" are published together, below.
       run_.fitting = true;
     }
@@ -912,20 +921,32 @@ void Tracker::advance_procedure(const SampleBlock& s) {
   else r.message = "the plugin is gone";
   const double t = now();
   const std::string wall = wall_time_now();
+  for (auto& m : r.models) {
+    m.fitted_at = t;
+    m.wall_time = wall;
+    if (m.by.find(':') == std::string::npos) m.by += ": " + procedure;
+  }
+  // Its file, fitted or not (PLUGINS-SPEC 8.7). A model updated from one loaded from a file (a
+  // drift check) names that file.
+  for (const auto& m : r.models) {
+    for (const auto& b : info.models_before) {
+      if (b.id == m.id && !b.file.empty()) info.from = b.file;
+    }
+  }
+  const std::string file = save_calibration_run(std::move(info), r, collected);
   {
     // The models, the result and the end of the procedure, all at once: whoever reads the status
     // sees either "active" or the result. Stopped while fitting: the fit is dropped.
     std::lock_guard lock(procedure_mutex_);
     if (!run_.active || !run_.fitting) return;
     for (auto& m : r.models) {
-      m.fitted_at = t;
-      m.wall_time = wall;
-      if (m.by.find(':') == std::string::npos) m.by += ": " + procedure;
+      m.file = file;
       fitted.push_back(m.to_json());
       models_.set(std::move(m));
     }
     last_result_ = {{"ok", r.ok}, {"plugin", plugin ? plugin->name() : ""}, {"procedure", procedure},
-                    {"message", r.message}, {"time", wall}, {"samples", collected.size()}};
+                    {"message", r.message}, {"time", wall}, {"samples", collected.size()},
+                    {"file", file.empty() ? Json() : Json(file)}};
     run_ = ProcedureRun{};
   }
   add_event("calibration", (r.ok ? "done: " : "failed: ") + name + ": " + r.message, s.info.frame_number);
@@ -939,6 +960,155 @@ void Tracker::advance_procedure(const SampleBlock& s) {
     add_event(std::move(e));
   }
   changed({"calibration"});
+}
+
+std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResult& result,
+                                         const std::vector<TaggedSample>& samples) {
+  try {
+    std::vector<const OutputDef*> inputs;
+    {
+      std::lock_guard lock(profile_mutex_);
+      for (const auto& d : declarations_) {
+        if (d.plugin != info.plugin) continue;
+        for (const auto& in : d.inputs) inputs.push_back(in.def);
+      }
+    }
+    const std::string prefix = "calibration." + info.plugin + ".";
+    const Json all = settings_.to_json();  // kept: items() refers to it
+    for (const auto& [path, value] : all.items()) {
+      if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0) info.settings[path] = value;
+    }
+    const auto snap = settings_.snapshot();
+    auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
+    info.participant = text("recording.participant");
+    {
+      std::lock_guard lock(recorder_mutex_);
+      if (recorder_) info.recording = recorder_->folder().string();
+    }
+    const Json content = calibration_file_json(info, result, samples, inputs);
+    const fs::path path = write_calibration_file(content, fs::path(text("recording.folder")) / "calibrations",
+                                                 calibration_file_name(info.participant, info.plugin, info.procedure));
+    // In a recording, a copy in its session folder: the session holds what it was calibrated with.
+    if (!info.recording.empty()) {
+      write_calibration_file(content, fs::path(info.recording) / "calibrations", path.filename().string());
+    }
+    add_event("calibration", "saved: " + path.string());
+    return path.string();
+  } catch (const std::exception& e) {
+    add_event("calibration", std::string("couldn't save the calibration: ") + e.what());
+    return {};
+  }
+}
+
+Json Tracker::load_calibration(const std::string& file) {
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (run_.active) throw CommandError("a calibration is running: stop it first");
+  }
+  Json content;
+  try {
+    content = read_calibration_file(file);
+  } catch (const std::exception& e) {
+    throw CommandError(e.what());
+  }
+  const std::string plugin = content.value("plugin", "");
+  const Json models = content.value("models", Json::array());
+  if (models.empty()) throw CommandError("this calibration fitted nothing (" + content.value("message", "") + "): nothing to load");
+  bool in_profile = false;
+  for (const auto& c : calibrations_) in_profile = in_profile || c->name() == plugin;
+  Json loaded = Json::array();
+  for (const auto& mj : models) {
+    Model m = Model::from_json(mj);
+    m.source = "loaded";
+    m.file = file;
+    loaded.push_back(m.to_json());
+    Event e;
+    e.source = "calibration";
+    e.type = "model";
+    e.message = "model loaded: " + m.id + " (" + file + ")";
+    e.data = {{"id", m.id}, {"model", m.to_json()}, {"file", file}};
+    models_.set(std::move(m));
+    add_event(std::move(e));
+  }
+  add_event("calibration", "loaded: " + file + " (" + plugin + ", " + content.value("time", "") + ")");
+  changed({"calibration"});
+  Json out = {{"file", file}, {"plugin", plugin}, {"models", loaded}};
+  if (!in_profile) out["warning"] = plugin + " isn't in this profile's calibration: nothing applies these models until it is";
+  return out;
+}
+
+Json Tracker::refit_calibration(const std::string& file, const Json& settings) {
+  Json content;
+  Refit refit;
+  try {
+    content = read_calibration_file(file);
+    refit = oi::refit_calibration(content, settings);
+  } catch (const std::exception& e) {
+    throw CommandError(e.what());
+  }
+  const double t = now();
+  const std::string wall = wall_time_now();
+  for (auto& m : refit.result.models) {
+    m.fitted_at = t;
+    m.wall_time = wall;
+    if (m.by.find(':') == std::string::npos) m.by += ": " + refit.run.procedure;
+    m.by += " (refit)";
+  }
+  refit.run.from = file;
+  const Json out_content = calibration_file_json(refit.run, refit.result, refit.samples, refit.inputs);
+  fs::path path;
+  try {
+    const auto snap = settings_.snapshot();
+    const std::string folder = std::get<std::string>(snap->value(settings_.index_of("recording.folder")));
+    path = write_calibration_file(out_content, fs::path(folder) / "calibrations",
+                                  calibration_file_name(refit.run.participant, refit.run.plugin, refit.run.procedure));
+  } catch (const std::exception& e) {
+    throw CommandError(std::string("couldn't save the refit: ") + e.what());
+  }
+  Json models = Json::array();
+  for (auto& m : refit.result.models) {
+    m.file = path.string();
+    models.push_back(m.to_json());
+  }
+  add_event("calibration", std::string(refit.result.ok ? "refit: " : "refit failed: ") + file + " -> " + path.string() +
+                               ": " + refit.result.message);
+  return {{"ok", refit.result.ok}, {"message", refit.result.message}, {"file", path.string()}, {"from", file},
+          {"samples", refit.samples.size()}, {"models", models}};
+}
+
+Json Tracker::calibration_files(int limit) const {
+  const auto snap = settings_.snapshot();
+  const fs::path folder =
+      fs::path(std::get<std::string>(snap->value(settings_.index_of("recording.folder")))) / "calibrations";
+  struct Found {
+    fs::path path;
+    fs::file_time_type time;
+    std::uintmax_t bytes;
+  };
+  std::vector<Found> found;
+  std::error_code ec;
+  for (const auto& e : fs::directory_iterator(folder, ec)) {
+    if (!e.is_regular_file(ec) || e.path().extension() != ".json") continue;
+    found.push_back({e.path(), e.last_write_time(ec), e.file_size(ec)});
+  }
+  std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.time > b.time; });
+  Json out = Json::array();
+  for (const auto& f : found) {
+    if (limit > 0 && static_cast<int>(out.size()) >= limit) break;
+    const auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+        f.time - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+    const std::time_t tt = std::chrono::system_clock::to_time_t(sys);
+    std::tm tm{};
+#if defined(_WIN32)
+    localtime_s(&tm, &tt);
+#else
+    localtime_r(&tt, &tm);
+#endif
+    std::ostringstream when;
+    when << std::put_time(&tm, "%Y-%m-%d %H:%M");
+    out.push_back({{"file", f.path.string()}, {"name", f.path.stem().string()}, {"time", when.str()}, {"bytes", f.bytes}});
+  }
+  return out;
 }
 
 void Tracker::use_source(FrameSourcePtr source) {
@@ -2603,14 +2773,6 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     else ++it;
   }
   auto problems = settings_.load_json(values, ChangeOrigin::Profile);
-  // The calibrations were declared before the profile's settings: declared again when it sets
-  // any, since a static one can change what a calibration reads (gaze.regression's preset).
-  for (const auto& [path, value] : values.items()) {
-    if (path.rfind("calibration.", 0) == 0) {
-      declare_plugins();
-      break;
-    }
-  }
   {
     // What each camera sees starts as the source says, unless the profile says otherwise (the
     // reset above gave every camera the first source's default).
@@ -3086,6 +3248,16 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"calibration.status", "The procedure running (target, phase, progress) and the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
+  commands_.add({"calibration.load", "Put a calibration file's models back in effect: {\"file\": path}.", StateSet::all(),
+                 [this](const Json& p) { return load_calibration(p.at("file").get<std::string>()); }});
+  commands_.add({"calibration.refit",
+                 "Fit a calibration file's frames again, with settings changed: {\"file\": path, \"settings\": "
+                 "{path: value}}. Writes a new file; the models in effect don't change.",
+                 StateSet::all(), [this](const Json& p) {
+                   return refit_calibration(p.at("file").get<std::string>(), p.value("settings", Json::object()));
+                 }});
+  commands_.add({"calibration.files", "The newest calibration files: {\"limit\": n} (default 20).", StateSet::all(),
+                 [this](const Json& p) { return Json{{"files", calibration_files(p.value("limit", 20))}}; }});
   commands_.add({"recording.outputs",
                  "What recordings keep: {\"outputs\": [IDs or prefixes with *]} sets it (from the next recording); "
                  "without it, returns it.",
@@ -3103,7 +3275,7 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"models.list", "The models in effect.", StateSet::all(),
                  [this](const Json&) { return calibration_list()["models"]; }});
-  commands_.add({"models.reset", "Forget a model: {\"id\": \"oi/model/gaze_regression\"}, or all of them without an id.",
+  commands_.add({"models.reset", "Forget a model: {\"id\": \"oi/model/gaze_pupil\"}, or all of them without an id.",
                  StateSet::all(), [this](const Json& p) {
                    if (p.contains("id")) models_.clear(p["id"].get<std::string>());
                    else models_.clear_all();
@@ -3225,15 +3397,9 @@ void Tracker::register_commands() {
   // script's (ENGINE-SPEC 5.3, 5.5).
   commands_.add({"settings.set", "Change a setting: {\"path\": ..., \"value\": ...}.", StateSet::all(),
                  [this](const Json& p) {
-                   const std::string path = p.at("path").get<std::string>();
-                   const std::string err = settings_.set_json(path, p.at("value"), CommandRegistry::caller().origin);
+                   const std::string err = settings_.set_json(p.at("path").get<std::string>(), p.at("value"),
+                                                              CommandRegistry::caller().origin);
                    if (!err.empty()) throw CommandError(err);
-                   // A calibration's static settings can change what it reads (gaze.regression's
-                   // preset): declared again, so the layout and the Calibrate tab follow.
-                   if (path.rfind("calibration.", 0) == 0) {
-                     const int i = settings_.index_of(path);
-                     if (i >= 0 && !settings_.snapshot()->desc(i).dynamic) declare_plugins();
-                   }
                    return Json::object();
                  }});
   commands_.add({"settings.describe",
@@ -3426,7 +3592,7 @@ void Tracker::register_commands() {
 
   // Queries (ENGINE-SPEC 6.1): asked without parameters they change nothing, so they aren't logged
   // as events, and an interface can ask for them every frame.
-  commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "models.list",
+  commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "calibration.files", "models.list",
                          "profile.list", "recording.outputs", "source.describe", "plugins.describe",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
                          "outputs.produced", "recording.columns", "samples.layout"});

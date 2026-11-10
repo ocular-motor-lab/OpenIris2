@@ -1,5 +1,5 @@
-// The saccadejs plugin: SaccadeJS's eye network, and gaze.regression's embedding preset on its
-// numbers (PLUGINS-SPEC 16), checked
+// The saccadejs plugin: SaccadeJS's eye network, and gaze.embedding on its numbers (PLUGINS-SPEC
+// 16), checked
 // against SaccadeJS's own reference data (data/: from jspsych/saccadejs, MIT; made with OpenCV in
 // Python, the training pipeline's preprocessing), and end to end on a face photo and synthetic
 // embeddings. The plugin's pieces are linked into the tests; the stage and the calibration come
@@ -193,20 +193,15 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   REQUIRE_FALSE(empty->read<out::EyesEmbedding>().good());
 }
 
-TEST_CASE("gaze.regression's embedding preset learns a map from embeddings to the screen, checked on targets left out") {
+TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on targets left out") {
   load_plugins();
   Settings settings;
   // A stand-in for the network: it provides the embedding.
   Declarations net(settings, "pipeline.test.", "test.embedding", 0);
   const auto embedding = net.provide<out::EyesEmbedding>();
-  auto plugin = CalibrationRegistry::instance().create("gaze.regression");
+  auto plugin = CalibrationRegistry::instance().create("gaze.embedding");
   REQUIRE(plugin);
-  {
-    Declarations first(settings, "calibration.gaze.regression.", "gaze.regression", 1);
-    plugin->declare(first);  // declares the settings, so the preset can be chosen
-  }
-  REQUIRE(settings.set("calibration.gaze.regression.preset", std::string("embedding")).empty());
-  Declarations cd(settings, "calibration.gaze.regression.", "gaze.regression", 1);
+  Declarations cd(settings, "calibration.gaze.embedding.", "gaze.embedding", 1);
   plugin->declare(cd);
   const auto layout = SampleLayout::build({net.take(), cd.take()}, {Eye::Left, Eye::Right});
   // The Monitor plots it: a panel of the output, its point's two numbers (the webcam gaze profile
@@ -217,7 +212,7 @@ TEST_CASE("gaze.regression's embedding preset learns a map from embeddings to th
   for (const auto& p : built_in_profiles()) {
     if (p.value("name", "") == "Webcam (SaccadeJS)") {
       shown = p["monitor"]["panels"][0] == "oi/gaze/binocular_screen_point" &&
-              p["calibration"][0] == "gaze.regression" && p["settings"]["calibration.gaze.regression.preset"] == "embedding";
+              p["calibration"][0] == "gaze.embedding";
     }
   }
   REQUIRE(shown);
@@ -259,8 +254,7 @@ TEST_CASE("gaze.regression's embedding preset learns a map from embeddings to th
   REQUIRE(r.ok);
   REQUIRE(r.models.size() == 1);
   const Model& m = r.models[0];
-  REQUIRE(m.id == "oi/model/gaze_regression");
-  REQUIRE(m.values["preset"] == "embedding");
+  REQUIRE(m.id == "oi/model/gaze_embedding");
   REQUIRE(m.values["inputs"][0]["output"] == "oi/eyes/embedding");
   REQUIRE(m.quality["both_left_out_deg"].get<double>() < 1.0);
   models.set(m);

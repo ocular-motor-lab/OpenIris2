@@ -15,6 +15,7 @@ rewritten with a summary when it stops.
   <name>_cam1.oivid
   <name>_cam0.mkv        standard videos of the same frames (optional): FFV1, lossless,
   <name>_cam0.mp4          or H.264, for viewing; made by openiris2-convert or while recording
+  calibrations/          a copy of every calibration run during the recording (below)
 ```
 
 All binary values are little-endian (every supported platform is).
@@ -251,4 +252,44 @@ for k = 1:v.NumFrames
     gray = img(1:cam0.height(k), 1:cam0.width(k), 1);
     t = cam0.hw_timestamp(k);
 end
+```
+
+## Calibration files: `calibrations/*.json`
+
+Every calibration procedure run writes one, recording or not, fitted or not
+([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)), in `<data folder>/calibrations/`,
+named `<participant>_<date-time>_<plugin>_<procedure>.json` (`P01_20261110-142233_gaze.pupil_grid.json`;
+without a participant, the date-time first). A recording keeps a copy in its own `calibrations/`.
+It's one JSON object, a key per line, the frames a row per line:
+
+| Key | |
+|---|---|
+| `format`, `version` | `"openiris2-calibration"`, 1 |
+| `plugin`, `procedure`, `name` | `gaze.pupil`, `grid`, `Fit gaze, 9 targets` |
+| `time`, `participant` | local time it was written (`2026-11-10T14:22:33`), `recording.participant` |
+| `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
+| `from` | the file it came from: a refit, or a drift check of a loaded calibration (`null` otherwise) |
+| `recording` | the session folder it ran in (`null`: not recording) |
+| `targets`, `settle`, `collect` | `[[h, v], …]` in degrees, and the seconds per target |
+| `settings` | `{path: value}`: the plugin's settings (`calibration.<plugin>.*`) and the display's |
+| `models` | the models fitted, as the sidecar writes models: `id`, `source`, `by`, `time`, `values`, `quality` |
+| `models_before` | the models in effect when it started (a drift check's base) |
+| `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `plugin`, `name`, `version`, `sha256` |
+| `inputs` | the outputs the frames hold: `id` and `hash` (its definition's; a refit refuses a changed one) |
+| `statuses` | the status codes' names: `{"0": "not_measured", "1": "good", …}` |
+| `frames` | `views` (each view's eye), `columns`, and `rows`: one per collected frame |
+
+The frames' columns: `frame` (the frame number), `time` (when it arrived, host seconds), `target`
+(its index in `targets`), `h` and `v` (where it was), `tracked` (per view, whether it was filmed this
+frame), then one per field of each input: `<output>[<instance>].<path>`, the instance being the view
+(a view's output), the eye (0 left, 1 right) or 0 (the frame set's). `status` and `quality` are the
+output's; arrays hold their values in use (`[…]`), and a list's items have a column per field
+(`oi/glints/points[0].glints[0].position.x`). `null` is a value not measured.
+
+```python
+import json, pandas as pd
+c = json.load(open("P01_20261110-142233_gaze.pupil_grid.json"))
+frames = pd.DataFrame(c["frames"]["rows"], columns=c["frames"]["columns"])
+good = frames[frames["oi/pupil/center[0].status"] == 1]          # 1: good
+print(c["models"][0]["quality"], len(good), "good frames of", len(frames))
 ```

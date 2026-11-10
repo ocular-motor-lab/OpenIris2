@@ -1,5 +1,5 @@
-// The regression behind gaze.regression (PLUGINS-SPEC 8.6), on its own: it recovers known maps,
-// chooses the order by left-out targets, reproduces SaccadeJS's published fit, and learns that a
+// The regression behind gaze.pupil, gaze.dpi and gaze.embedding (PLUGINS-SPEC 8.6), on its own: it
+// recovers known maps, chooses the order by left-out targets, reproduces SaccadeJS's published fit, and learns that a
 // common shift of the eye image isn't a change of gaze from shifted copies of the frames.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>

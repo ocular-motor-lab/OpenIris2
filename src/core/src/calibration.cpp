@@ -15,8 +15,10 @@ namespace oi {
 using Json = nlohmann::json;
 
 Json Model::to_json() const {
-  return {{"id", id},         {"source", source}, {"by", by},           {"fitted_at", std::isnan(fitted_at) ? Json() : Json(fitted_at)},
-          {"time", wall_time}, {"values", values}, {"quality", quality}};
+  Json j = {{"id", id},         {"source", source}, {"by", by},           {"fitted_at", std::isnan(fitted_at) ? Json() : Json(fitted_at)},
+            {"time", wall_time}, {"values", values}, {"quality", quality}};
+  if (!file.empty()) j["file"] = file;
+  return j;
 }
 
 Model Model::from_json(const Json& j) {
@@ -29,6 +31,7 @@ Model Model::from_json(const Json& j) {
   m.wall_time = j.value("time", "");
   if (j.contains("values")) m.values = j["values"];
   if (j.contains("quality")) m.quality = j["quality"];
+  m.file = j.value("file", "");
   return m;
 }
 
@@ -368,7 +371,7 @@ void register_builtin_calibrations() {
   r.add({"head.reference", "Head pose relative to looking straight ahead.",
          [] { return std::make_unique<HeadReferenceCalibration>(); }});
   register_eye_model_calibration();
-  register_regression_calibration();
+  register_regression_calibrations();
 }
 
 }  // namespace oi

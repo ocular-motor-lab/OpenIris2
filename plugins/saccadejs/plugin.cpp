@@ -1,7 +1,7 @@
 // The saccadejs plugin (PLUGINS-SPEC 16, 17): webcam gaze on the screen with SaccadeJS's eye network
 // (de Leeuw et al., https://saccade.jspsych.org). The frame-set stage eyes.saccadejs turns the eyes
-// in a webcam's image into 128 numbers; the core's gaze.regression (its embedding preset) maps them
-// to the screen.
+// in a webcam's image into 128 numbers; the core's gaze.embedding maps them to the
+// screen.
 #include "openiris/plugin.hpp"
 #include "saccadejs.hpp"
 
