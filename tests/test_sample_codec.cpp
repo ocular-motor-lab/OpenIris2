@@ -116,3 +116,34 @@ TEST_CASE("sample codec: base64 both ways") {
   CHECK(b64 == "YW55IGNhcm5hbCBwbGVhcw==");
   CHECK_THROWS_AS(base64_decode("not*base64"), std::invalid_argument);
 }
+
+TEST_CASE("sample codec: an output this process has no definition of is read from the description") {
+  // As a remote interface sees an engine's module output it doesn't have (PLUGINS-SPEC 18.10):
+  // here a core output renamed into a library nothing here defines.
+  PluginDeclaration p;
+  p.plugin = "a module's stage";
+  p.provides.push_back({&out::PupilCenter::def(), ""});
+  const auto layout = SampleLayout::build({p}, {Eye::Left, Eye::Right});
+  Json desc = describe_layout(*layout);
+  REQUIRE(desc["definitions"].size() == 1);
+  desc["definitions"][0]["id"] = "test_remote/center";
+  desc["entries"][0]["id"] = "test_remote/center";
+  REQUIRE(OutputCatalog::instance().find("test_remote/center") == nullptr);
+  std::vector<std::string> unknown;
+  const SampleLayoutPtr mine = layout_from_description(desc, &unknown);
+  CHECK(unknown.empty());
+  const OutputDef* d = OutputCatalog::instance().find("test_remote/center");
+  REQUIRE(d != nullptr);
+  CHECK(OutputCatalog::instance().source_of(*d) == "remote");
+  REQUIRE(mine->entry(d->index) != nullptr);
+  CHECK(mine->entry(d->index)->count == 2);
+
+  // One whose ID means something else here is left out, as before.
+  Json other = describe_layout(*layout);
+  other["definitions"][0]["hash"] = "0000000000000001";
+  other["entries"][0]["hash"] = "0000000000000001";
+  std::vector<std::string> left_out;
+  const SampleLayoutPtr without = layout_from_description(other, &left_out);
+  CHECK(left_out == std::vector<std::string>{"oi/pupil/center"});
+  CHECK(without->entries().empty());
+}

@@ -48,12 +48,7 @@ std::string column_name(const FieldColumn& c) {
 
 bool is_count(const FieldColumn& c) { return c.path.size() >= 5 && c.path.compare(c.path.size() - 5, 5, "count") == 0; }
 
-const OutputDef* output_def(const std::string& id) {
-  for (const OutputDef* d : generated_outputs()) {
-    if (d->id == id) return d;
-  }
-  return nullptr;
-}
+const OutputDef* output_def(const std::string& id) { return OutputCatalog::instance().find(id); }
 
 Eye eye_named(const std::string& name) {
   if (name == "left") return Eye::Left;
@@ -153,7 +148,8 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
   for (const auto& f : model_files()) {
     files.push_back({{"plugin", f.plugin}, {"name", f.name}, {"version", f.version}, {"sha256", f.sha256}});
   }
-  for (const OutputDef* d : used) ins.push_back({{"id", d->id}, {"hash", d->hash}});
+  // Each with its definition, so the file reads without the module that made it (PLUGINS-SPEC 18.10).
+  for (const OutputDef* d : used) ins.push_back({{"id", d->id}, {"hash", d->hash}, {"definition", output_def_json(*d)}});
   Json statuses = Json::object();
   for (int s = 0; s <= static_cast<int>(Status::NoFace); ++s) statuses[std::to_string(s)] = to_string(static_cast<Status>(s));
   return {{"format", kFormat},
@@ -240,6 +236,11 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   for (const auto& in : file.value("inputs", Json::array())) {
     const std::string id = in.value("id", "");
     const OutputDef* def = output_def(id);
+    if (!def && in.contains("definition")) {
+      // A module's output, the module not loaded: the file's own definition (PLUGINS-SPEC 18.10).
+      OutputCatalog::instance().add({output_def_from_json(in["definition"])}, "calibration file");
+      def = output_def(id);
+    }
     if (!def) throw std::runtime_error("this build has no output " + id);
     if (in.value("hash", std::uint64_t{0}) != def->hash) {
       throw std::runtime_error(id + " is defined differently in this build than when the file was written");

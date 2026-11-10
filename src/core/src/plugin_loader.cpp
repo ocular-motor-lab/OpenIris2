@@ -95,7 +95,7 @@ void run_registration(PluginModule& m, OiPluginRegisterFn register_plugin) {
   const int rc = register_plugin(&context);
   current() = "core";
   if (rc != 0) {
-    m.status = "failed";
+    m.status = context.refused ? "refused" : "failed";
     m.reason = context.error.empty() ? "its registration failed" : context.error;
   }
 }

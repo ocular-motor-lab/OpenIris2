@@ -5,10 +5,9 @@ set(OPENIRIS_OUTPUT_DEFINITION_DIRS ${PROJECT_SOURCE_DIR}/docs/outputs CACHE STR
   "Folders of output definition files (JSON) to generate C++ types from")
 add_executable(openiris_outputs_gen gen/outputs_gen.cpp)
 target_link_libraries(openiris_outputs_gen PRIVATE nlohmann_json::nlohmann_json openiris_warnings)
-# A plugin's own outputs (plugins/<name>/outputs) are compiled in with the others, so the core can
-# read recordings of them without the plugin (PLUGINS-SPEC 17.1).
-file(GLOB OI_PLUGIN_OUTPUT_DIRS LIST_DIRECTORIES true CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/plugins/*/outputs)
-set(OI_OUTPUT_DIRS ${OPENIRIS_OUTPUT_DEFINITION_DIRS} ${OI_PLUGIN_OUTPUT_DIRS})
+# A plugin's own outputs (plugins/<name>/outputs) are generated with the plugin and registered when
+# it loads (PLUGINS-SPEC 18.10, oi_add_plugin in plugins/CMakeLists.txt), not compiled in here.
+set(OI_OUTPUT_DIRS ${OPENIRIS_OUTPUT_DEFINITION_DIRS})
 set(OI_DEFINITION_FILES)
 foreach(dir IN LISTS OI_OUTPUT_DIRS)
   file(GLOB_RECURSE _defs CONFIGURE_DEPENDS ${dir}/*.json)
@@ -18,7 +17,7 @@ set(OI_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 add_custom_command(
   OUTPUT ${OI_GENERATED_DIR}/openiris/outputs.hpp ${OI_GENERATED_DIR}/outputs.cpp
   COMMAND openiris_outputs_gen ${OI_GENERATED_DIR}/openiris/outputs.hpp ${OI_GENERATED_DIR}/outputs.cpp
-          ${OI_OUTPUT_DIRS}
+          openiris/outputs.hpp oi_core_output_definitions ${OI_OUTPUT_DIRS}
   DEPENDS openiris_outputs_gen ${OI_DEFINITION_FILES}
   COMMENT "Generating output types from the definition files"
   VERBATIM)

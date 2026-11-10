@@ -4,9 +4,12 @@
 #include <cassert>
 #include <cstddef>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <unordered_map>
 
+#include "openiris/plugin.hpp"
+#include "openiris/plugin_loader.hpp"
 #include "openiris/settings.hpp"
 
 namespace oi {
@@ -40,19 +43,118 @@ const char* to_string(FieldType type) {
 
 // ---- Catalog ----
 
-const OutputCatalog& OutputCatalog::instance() {
-  static const OutputCatalog catalog;
+OutputClash::OutputClash(const std::string& what) : std::runtime_error(what) {}
+OutputClash::~OutputClash() = default;
+
+OutputCatalog& OutputCatalog::instance() {
+  static OutputCatalog catalog;
   return catalog;
 }
 
+OutputCatalog::OutputCatalog() {
+  // The core's own first, so they keep the same indexes whatever loads after them.
+  for (OutputDef& d : oi_core_output_definitions()) {
+    d.index = static_cast<int>(items_.size());
+    by_id_.emplace(d.id, d.index);
+    items_.push_back({std::make_unique<OutputDef>(std::move(d)), "core"});
+  }
+}
+
+namespace {
+
+std::string field_list(const OutputDef& d) {
+  std::string s;
+  for (const auto& f : d.fields) s += (s.empty() ? "" : ", ") + f.id;
+  return s.empty() ? "no fields" : "fields " + s;
+}
+
+}  // namespace
+
+std::string OutputCatalog::clash(const OutputDef& def, const std::string& source) const {
+  const auto it = by_id_.find(def.id);
+  if (it != by_id_.end()) {
+    const Item& there = items_[static_cast<std::size_t>(it->second)];
+    if (there.def->hash == def.hash) return {};
+    return def.id + " is defined differently by " + there.source + " (" + field_list(*there.def) + ") and " + source +
+           " (" + field_list(def) + ")";
+  }
+  if (source != "core" && def.id.rfind("oi/", 0) == 0) {
+    return def.id + ": " + source + " can't define an oi/ output (that library is the core's)";
+  }
+  return {};
+}
+
+void OutputCatalog::add(std::vector<OutputDef> defs, const std::string& source) {
+  std::lock_guard lock(mutex_);
+  std::vector<std::string> problems;
+  for (const auto& d : defs) {
+    if (std::string why = clash(d, source); !why.empty()) problems.push_back(std::move(why));
+  }
+  if (!problems.empty()) {
+    std::string all;
+    for (const auto& p : problems) all += (all.empty() ? "" : "; ") + p;
+    throw OutputClash(all);
+  }
+  for (OutputDef& d : defs) {
+    if (by_id_.count(d.id) != 0) continue;  // the same output, already there
+    d.index = static_cast<int>(items_.size());
+    by_id_.emplace(d.id, d.index);
+    items_.push_back({std::make_unique<OutputDef>(std::move(d)), source});
+  }
+}
+
+const OutputDef& OutputCatalog::intern(OutputDef def, const std::string& source) {
+  std::lock_guard lock(mutex_);
+  if (std::string why = clash(def, source); !why.empty()) throw OutputClash(why);
+  if (const auto it = by_id_.find(def.id); it != by_id_.end()) return *items_[static_cast<std::size_t>(it->second)].def;
+  def.index = static_cast<int>(items_.size());
+  by_id_.emplace(def.id, def.index);
+  items_.push_back({std::make_unique<OutputDef>(std::move(def)), source});
+  return *items_.back().def;
+}
+
 const OutputDef* OutputCatalog::find(std::string_view id) const {
-  static const std::unordered_map<std::string_view, const OutputDef*> by_id = [] {
-    std::unordered_map<std::string_view, const OutputDef*> m;
-    for (const OutputDef* d : generated_outputs()) m.emplace(d->id, d);
-    return m;
-  }();
-  const auto it = by_id.find(id);
-  return it == by_id.end() ? nullptr : it->second;
+  std::lock_guard lock(mutex_);
+  const auto it = by_id_.find(std::string(id));
+  return it == by_id_.end() ? nullptr : items_[static_cast<std::size_t>(it->second)].def.get();
+}
+
+const OutputDef* OutputCatalog::at(int index) const {
+  std::lock_guard lock(mutex_);
+  return index < 0 || index >= static_cast<int>(items_.size()) ? nullptr : items_[static_cast<std::size_t>(index)].def.get();
+}
+
+int OutputCatalog::size() const {
+  std::lock_guard lock(mutex_);
+  return static_cast<int>(items_.size());
+}
+
+std::vector<const OutputDef*> OutputCatalog::all() const {
+  std::lock_guard lock(mutex_);
+  std::vector<const OutputDef*> out;
+  out.reserve(items_.size());
+  for (const auto& i : items_) out.push_back(i.def.get());
+  return out;
+}
+
+std::string OutputCatalog::source_of(const OutputDef& def) const {
+  std::lock_guard lock(mutex_);
+  const auto it = by_id_.find(def.id);
+  return it == by_id_.end() ? std::string() : items_[static_cast<std::size_t>(it->second)].source;
+}
+
+const OutputDef& register_output(OutputDef def) {
+  const std::string source = registering_plugin();  // before the catalog's lock: it takes the loader's
+  return OutputCatalog::instance().intern(std::move(def), source);
+}
+
+void register_plugin_outputs(std::vector<OutputDef> defs, PluginContext& plugin) {
+  try {
+    OutputCatalog::instance().add(std::move(defs), plugin.name);
+  } catch (const OutputClash&) {
+    plugin.refused = true;
+    throw;
+  }
 }
 
 // ---- Declarations ----
@@ -104,6 +206,10 @@ int SampleLayout::instances(Scope scope) const {
   }
   return 1;
 }
+
+namespace {
+void init_from_fields(const OutputDef& def, std::byte* value);
+}  // namespace
 
 std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<PluginDeclaration>& plugins,
                                                          std::vector<Eye> view_eyes) {
@@ -177,7 +283,11 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
     for (int i = 0; i < e.count; ++i) {
       std::byte* p = layout->blank_.get() + e.offset + static_cast<std::size_t>(i) * e.stride;
       ::new (p) SlotHeader{};
-      e.def->init(p + sizeof(SlotHeader));
+      if (e.def->init != nullptr) {
+        e.def->init(p + sizeof(SlotHeader));
+      } else {
+        init_from_fields(*e.def, p + sizeof(SlotHeader));
+      }
     }
   }
   layout->make_field_table();
@@ -283,7 +393,127 @@ struct Flattener {
 
 static_assert(offsetof(Radial<1>, origin) == offsetof(Radial<128>, origin), "a radial's origin comes first");
 
+/// A value with no C++ type to construct it (a definition from a file): every number NaN, every
+/// count 0, every label none, as the generated types start.
+void init_from_fields(const OutputDef& def, std::byte* value) {
+  std::memset(value, 0, def.size);
+  std::vector<FieldColumn> columns;
+  Flattener flat{columns, FieldColumn{}, nullptr};
+  for (const FieldDef& f : def.fields) flat.field(f, f.id, f.offset);
+  for (const FieldColumn& c : columns) {
+    for (int i = 0; i < c.length; ++i) {
+      std::byte* p = value + c.offset;
+      switch (c.scalar) {
+        case ScalarType::Float64: {
+          const double nan = kNaN;
+          std::memcpy(p + static_cast<std::size_t>(i) * sizeof(double), &nan, sizeof nan);
+          break;
+        }
+        case ScalarType::Float32: {
+          const float nan = std::numeric_limits<float>::quiet_NaN();
+          std::memcpy(p + static_cast<std::size_t>(i) * sizeof(float), &nan, sizeof nan);
+          break;
+        }
+        case ScalarType::Int32: {
+          const bool count = c.path.size() >= 5 && c.path.compare(c.path.size() - 5, 5, "count") == 0;
+          const std::int32_t v = count ? 0 : kNoLabel;
+          std::memcpy(p + static_cast<std::size_t>(i) * sizeof v, &v, sizeof v);
+          break;
+        }
+        case ScalarType::Status:
+        case ScalarType::Bool: break;
+      }
+    }
+  }
+}
+
+FieldType field_type_named(const std::string& s) {
+  for (int k = 0; k <= static_cast<int>(FieldType::List); ++k) {
+    if (s == to_string(static_cast<FieldType>(k))) return static_cast<FieldType>(k);
+  }
+  throw std::invalid_argument("unknown field type \"" + s + "\"");
+}
+
+nlohmann::json field_json(const FieldDef& f) {
+  nlohmann::json j = {{"id", f.id},         {"name", f.name},
+                      {"units", f.units},   {"type", to_string(f.type)},
+                      {"offset", f.offset}, {"capacity", f.capacity}};
+  if (!f.size_setting.empty()) {
+    j["size_setting"] = f.size_setting;
+    j["size_default"] = f.size_default;
+  }
+  if (f.count_offset != 0 || f.data_offset != 0) {
+    j["count_offset"] = f.count_offset;
+    j["data_offset"] = f.data_offset;
+  }
+  if (f.type == FieldType::List) {
+    j["item_size"] = f.item_size;
+    nlohmann::json items = nlohmann::json::array();
+    for (const auto& i : f.items) items.push_back(field_json(i));
+    j["items"] = items;
+  }
+  if (!f.values.empty()) j["values"] = f.values;
+  return j;
+}
+
+FieldDef field_from_json(const nlohmann::json& j) {
+  FieldDef f;
+  f.id = j.at("id").get<std::string>();
+  f.name = j.value("name", f.id);
+  f.units = j.value("units", "");
+  f.type = field_type_named(j.at("type").get<std::string>());
+  f.offset = j.at("offset").get<std::size_t>();
+  f.capacity = j.value("capacity", 1);
+  f.size_setting = j.value("size_setting", "");
+  f.size_default = j.value("size_default", 0);
+  f.count_offset = j.value("count_offset", std::size_t{0});
+  f.data_offset = j.value("data_offset", std::size_t{0});
+  f.item_size = j.value("item_size", std::size_t{0});
+  for (const auto& i : j.value("items", nlohmann::json::array())) f.items.push_back(field_from_json(i));
+  f.values = j.value("values", std::vector<std::string>{});
+  return f;
+}
+
+std::string hex_hash(std::uint64_t v) {
+  char buf[17];
+  std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(v));
+  return buf;
+}
+
 }  // namespace
+
+nlohmann::json output_def_json(const OutputDef& def) {
+  nlohmann::json fields = nlohmann::json::array();
+  for (const auto& f : def.fields) fields.push_back(field_json(f));
+  return {{"id", def.id},
+          {"name", def.name},
+          {"scope", to_string(def.scope)},
+          {"hash", hex_hash(def.hash)},
+          {"size", def.size},
+          {"align", def.align},
+          {"quality", def.quality},
+          {"fields", fields},
+          {"definition", def.json}};
+}
+
+OutputDef output_def_from_json(const nlohmann::json& j) {
+  if (!j.is_object() || !j.contains("id") || !j.contains("fields") || !j.contains("size")) {
+    throw std::invalid_argument("not an output definition");
+  }
+  OutputDef d;
+  d.id = j.at("id").get<std::string>();
+  d.name = j.value("name", d.id);
+  const std::string scope = j.value("scope", "view");
+  d.scope = scope == "eye" ? Scope::Eye : scope == "frame" ? Scope::Frame : Scope::View;
+  d.hash = std::stoull(j.value("hash", std::string("0")), nullptr, 16);
+  d.size = j.at("size").get<std::size_t>();
+  d.align = j.value("align", std::size_t{8});
+  if (d.size == 0 || d.align == 0 || d.align > 8) throw std::invalid_argument(d.id + ": a size and an alignment of at most 8");
+  d.quality = j.value("quality", "");
+  for (const auto& f : j.at("fields")) d.fields.push_back(field_from_json(f));
+  d.json = j.value("definition", "");
+  return d;
+}
 
 void SampleLayout::make_field_table() {
   field_table_.clear();
@@ -316,7 +546,8 @@ void SampleLayout::make_field_table() {
 std::byte* SampleBlock::slot(int index, int producer, int instance) {
   const SampleLayout::Entry* e = layout_->entry(index);
   if (!e) {
-    throw std::logic_error("this profile's samples have no " + generated_outputs().at(static_cast<std::size_t>(index))->id);
+    const OutputDef* d = OutputCatalog::instance().at(index);
+    throw std::logic_error("this profile's samples have no " + (d ? d->id : "output " + std::to_string(index)));
   }
   if (e->producer != producer) {
     throw std::logic_error(e->def->id + " is provided by " + layout_->producers().at(static_cast<std::size_t>(e->producer)) +

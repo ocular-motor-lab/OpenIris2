@@ -20,14 +20,16 @@
 #include <exception>
 #include <filesystem>
 #include <string>
+#include <vector>
 #include <version>  // the standard library's macros, for OI_COMPILER_ID
 
 #include "openiris/build_id.h"  // generated at build time: OI_CORE_BUILD
 #include "openiris/core_abi.h"  // generated at build time: OI_CORE_ABI
+#include "openiris/output_types.hpp"  // OutputDef: a module's own outputs (PLUGINS-SPEC 18.10)
 
 /// The version of the entry points and of OiPluginInfo: raised whenever either changes, so a core
 /// never reads a module's info in a layout it doesn't know (PLUGINS-SPEC 17.4).
-#define OI_PLUGIN_API_VERSION 1
+#define OI_PLUGIN_API_VERSION 2
 
 #if defined(_WIN32)
 #define OI_PLUGIN_EXPORT __declspec(dllexport)
@@ -99,7 +101,15 @@ struct PluginContext {
   std::string name;            ///< The plugin's name, as in its OiPluginInfo.
   std::filesystem::path file;  ///< The module's file; empty when built in.
   std::string error;           ///< Set by the plugin to say why it failed (or throw).
+  /// Set when its output definitions clash with ones already there: the loader then says it was
+  /// refused, not that it failed.
+  bool refused = false;
 };
+
+/// Registers a module's own output definitions (PLUGINS-SPEC 18.10), all or none, before its
+/// plugins: OI_PLUGIN does it when the build gives the module definitions (OI_PLUGIN_OUTPUTS_FN,
+/// set by oi_add_plugin). Throws OutputClash, marking the module refused.
+void register_plugin_outputs(std::vector<OutputDef> defs, PluginContext& plugin);
 
 /// Runs a plugin's body, turning an exception into an error (nothing may cross the C entry point).
 inline int run_plugin_body(PluginContext& context, void (*body)(PluginContext&)) noexcept {
@@ -137,17 +147,30 @@ const BuiltinPlugin* builtin_plugins(int& count);
 #define OI_PLUGIN_API_ OI_PLUGIN_EXPORT
 #endif
 
+// A module's own outputs: oi_add_plugin names the function its definitions' generated code has.
+#if defined(OI_PLUGIN_OUTPUTS_FN)
+std::vector<::oi::OutputDef> OI_PLUGIN_OUTPUTS_FN();
+#define OI_PLUGIN_OUTPUTS_(plugin) ::oi::register_plugin_outputs(OI_PLUGIN_OUTPUTS_FN(), plugin)
+#else
+#define OI_PLUGIN_OUTPUTS_(plugin) ((void)(plugin))
+#endif
+
 /// Declares a plugin and opens its registration function, whose parameter is `plugin`
 /// (oi::PluginContext&). NAME is an identifier ("saccadejs"); VERSION and DESCRIPTION are text.
+/// The module's own output definitions are registered first (PLUGINS-SPEC 18.10).
 #define OI_PLUGIN(NAME, VERSION, DESCRIPTION) OI_PLUGIN_(NAME, VERSION, DESCRIPTION)  // expands NAME first
 #define OI_PLUGIN_(NAME, VERSION, DESCRIPTION)                                                                    \
   static void oi_plugin_body_(::oi::PluginContext& plugin);                                                    \
+  static void oi_plugin_run_(::oi::PluginContext& plugin) {                                                    \
+    OI_PLUGIN_OUTPUTS_(plugin);                                                                                \
+    oi_plugin_body_(plugin);                                                                                   \
+  }                                                                                                            \
   extern "C" OI_PLUGIN_API_ const ::OiPluginInfo* OI_PLUGIN_FN_(info, NAME)() {                                \
     static const ::OiPluginInfo info = {OI_PLUGIN_BUILT_FOR_API, #NAME,           VERSION,       DESCRIPTION,    \
                                         OI_PLUGIN_CORE_ABI,      OI_COMPILER_ID, OI_CORE_BUILD};                \
     return &info;                                                                                              \
   }                                                                                                            \
   extern "C" OI_PLUGIN_API_ int OI_PLUGIN_FN_(register, NAME)(::oi::PluginContext * context) {                 \
-    return ::oi::run_plugin_body(*context, &oi_plugin_body_);                                                  \
+    return ::oi::run_plugin_body(*context, &oi_plugin_run_);                                                   \
   }                                                                                                            \
   static void oi_plugin_body_([[maybe_unused]] ::oi::PluginContext& plugin)

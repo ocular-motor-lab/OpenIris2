@@ -770,6 +770,18 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
         {"raw_video_format", video_format_description(config_.video_format)}}},
   };
   sidecar_["record"] = {{"outputs", config_.outputs}};
+  // The definition of every output recorded, with where its fields are, so the files read without
+  // the modules that made them (PLUGINS-SPEC 18.10).
+  {
+    nlohmann::json defs = nlohmann::json::array();
+    std::vector<const OutputDef*> seen;
+    for (const auto& e : config_.layout->entries()) {
+      if (!record_list_has(config_.outputs, e.def->id) || std::find(seen.begin(), seen.end(), e.def) != seen.end()) continue;
+      seen.push_back(e.def);
+      defs.push_back(output_def_json(*e.def));
+    }
+    sidecar_["outputs"] = defs;
+  }
   for (const auto& [k, v] : extra.items()) sidecar_[k] = v;
   write_sidecar(false);
 

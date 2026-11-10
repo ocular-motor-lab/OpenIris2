@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -13,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/output_store.hpp"
+#include "openiris/plugin_loader.hpp"
 #include "openiris/settings.hpp"
 
 using namespace oi;
@@ -89,31 +91,118 @@ struct Pipeline {
 
 }  // namespace
 
-TEST_CASE("every measure definition in docs/outputs and the plugins' outputs has a generated type") {
-  std::set<std::string> defined;
-  std::vector<fs::path> folders = {fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs"};
-  for (const auto& e : fs::directory_iterator(fs::path(OPENIRIS_SOURCE_DIR) / "plugins")) {
-    if (fs::is_directory(e.path() / "outputs")) folders.push_back(e.path() / "outputs");
-  }
-  for (const auto& folder : folders) {
+TEST_CASE("the catalog has the core's measures first, then the plugins' when they load") {
+  load_plugins();
+  auto measures_in = [](const fs::path& folder) {
+    std::set<std::string> ids;
     for (const auto& e : fs::recursive_directory_iterator(folder)) {
       if (e.path().extension() != ".json") continue;
       std::ifstream in(e.path());
       const auto j = nlohmann::json::parse(in);
-      if (j.value("kind", "") == "measure") defined.insert(j.at("id").get<std::string>());
+      if (j.value("kind", "") == "measure") ids.insert(j.at("id").get<std::string>());
     }
-  }
-  std::set<std::string> generated;
-  const auto& all = OutputCatalog::instance().all();
+    return ids;
+  };
+  const std::set<std::string> core = measures_in(fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs");
+  const auto all = OutputCatalog::instance().all();
+  std::set<std::string> registered;
   for (std::size_t i = 0; i < all.size(); ++i) {
-    generated.insert(all[i]->id);
+    registered.insert(all[i]->id);
     REQUIRE(all[i]->index == static_cast<int>(i));
     REQUIRE(nlohmann::json::parse(all[i]->json).at("id") == all[i]->id);
+    // The core's come first, in the order of their IDs.
+    if (i < core.size()) REQUIRE(OutputCatalog::instance().source_of(*all[i]) == "core");
   }
-  REQUIRE(generated == defined);
-  REQUIRE(static_cast<int>(all.size()) == kOutputTypeCount);
+  for (const auto& id : core) REQUIRE(registered.count(id) == 1);
+  // A plugin's own outputs are there once its code is: the dpi plugin's, linked into the tests.
+  if (fs::is_directory(fs::path(OPENIRIS_SOURCE_DIR) / "plugins" / "dpi" / "outputs") && registered.count("dpi/p1") == 1) {
+    REQUIRE(OutputCatalog::instance().source_of(*OutputCatalog::instance().find("dpi/p1")) != "core");
+  }
   REQUIRE(OutputCatalog::instance().find("oi/pupil/center") == &out::PupilCenter::def());
   REQUIRE(OutputCatalog::instance().find("oi/nothing") == nullptr);
+}
+
+TEST_CASE("an output ID means one thing: the same definition again is the same output, another is refused") {
+  OutputDef mine = out::PupilCenter::make();
+  REQUIRE(mine.index == -1);
+  // The same definition, from another source: the one already there.
+  REQUIRE(&OutputCatalog::instance().intern(mine, "a module") == &out::PupilCenter::def());
+  // A module can't put a new output in oi/.
+  OutputDef stray = out::PupilCenter::make();
+  stray.id = "oi/test_stray";
+  REQUIRE_THROWS_AS(OutputCatalog::instance().add({stray}, "a module"), OutputClash);
+  REQUIRE(OutputCatalog::instance().find("oi/test_stray") == nullptr);
+  // A new library: registered once; the same ID with other fields is refused, naming both.
+  OutputDef score = out::PupilCenter::make();
+  score.id = "test_catalog/score";
+  OutputCatalog::instance().add({score}, "first");
+  const OutputDef* there = OutputCatalog::instance().find("test_catalog/score");
+  REQUIRE(there != nullptr);
+  REQUIRE(OutputCatalog::instance().source_of(*there) == "first");
+  OutputDef other = out::PupilSize::make();
+  other.id = "test_catalog/score";
+  try {
+    OutputCatalog::instance().add({other}, "second");
+    FAIL("a clash was registered");
+  } catch (const OutputClash& e) {
+    const std::string what = e.what();
+    REQUIRE(what.find("test_catalog/score is defined differently by first") != std::string::npos);
+    REQUIRE(what.find("and second") != std::string::npos);
+  }
+  // All or none: a clash keeps the others of the same source out too.
+  OutputDef fresh = out::PupilCenter::make();
+  fresh.id = "test_catalog/fresh";
+  REQUIRE_THROWS_AS(OutputCatalog::instance().add({fresh, other}, "third"), OutputClash);
+  REQUIRE(OutputCatalog::instance().find("test_catalog/fresh") == nullptr);
+}
+
+TEST_CASE("a definition goes to JSON and back, and the one read lays out without its C++ type") {
+  const nlohmann::json j = output_def_json(out::GlintsPoints::def());
+  OutputDef back = output_def_from_json(j);
+  REQUIRE(back.id == "oi/glints/points");
+  REQUIRE(back.hash == out::GlintsPoints::kHash);
+  REQUIRE(back.size == sizeof(out::GlintsPoints));
+  REQUIRE(back.init == nullptr);
+  REQUIRE(back.fields.size() == 1);
+  REQUIRE(back.fields[0].items.size() == 4);
+  REQUIRE(back.fields[0].item_size == sizeof(out::GlintsPoints::GlintsItem));
+  REQUIRE(back.fields[0].items[3].values == std::vector<std::string>{"P1", "P2", "P3", "P4"});
+  REQUIRE_THROWS_AS(output_def_from_json(nlohmann::json::object()), std::invalid_argument);
+
+  // Registered under a library of its own, as a recording of a module's output would bring it:
+  // its empty value is what the generated type starts as.
+  back.id = "test_json/glints";
+  OutputCatalog::instance().add({back}, "a recording");
+  const OutputDef* d = OutputCatalog::instance().find("test_json/glints");
+  REQUIRE(d != nullptr);
+  PluginDeclaration p;
+  p.plugin = "standin";
+  p.provides.push_back({d, ""});
+  const auto layout = SampleLayout::build({p}, {Eye::Left, Eye::Right});
+  const auto block = SampleBlock::make(layout);
+  const out::GlintsPoints empty;
+  const SampleLayout::Entry* e = layout->entry(d->index);
+  REQUIRE(e != nullptr);
+  const std::byte* value = block->data() + e->offset + sizeof(SlotHeader);
+  REQUIRE(std::memcmp(value, &empty.glints.count, sizeof empty.glints.count) == 0);
+  // As stored (read_number says NaN for any item past the count, whatever is there).
+  int checked = 0;
+  for (const FieldColumn& c : layout->field_table()) {
+    if (c.output != d || c.instance != 0) continue;
+    if (c.path == "glints[0].source") {
+      std::int32_t label = 0;
+      std::memcpy(&label, block->data() + c.offset, sizeof label);
+      REQUIRE(label == kNoLabel);
+      ++checked;
+    }
+    if (c.path == "glints[7].size") {
+      double size = 0;
+      std::memcpy(&size, block->data() + c.offset, sizeof size);
+      REQUIRE(std::isnan(size));
+      ++checked;
+    }
+  }
+  REQUIRE(checked == 2);
 }
 
 TEST_CASE("generated types start empty and describe their fields") {
@@ -147,11 +236,11 @@ TEST_CASE("generated types start empty and describe their fields") {
 TEST_CASE("a layout gives each output a slot per view, per eye or per frame") {
   Pipeline p;
   const SampleLayout& l = *p.layout;
-  REQUIRE(l.entry(out::PupilCenter::kIndex)->count == 2);
-  REQUIRE(l.entry(out::GazeAngles::kIndex)->count == 2);
-  REQUIRE(l.entry(out::HeadOrientation::kIndex)->count == 1);
-  REQUIRE(l.entry(out::PupilEllipse::kIndex) == nullptr);
-  REQUIRE(l.entry(out::PupilCenter::kIndex)->producer == 3);
+  REQUIRE(l.entry(out::PupilCenter::def().index)->count == 2);
+  REQUIRE(l.entry(out::GazeAngles::def().index)->count == 2);
+  REQUIRE(l.entry(out::HeadOrientation::def().index)->count == 1);
+  REQUIRE(l.entry(out::PupilEllipse::def().index) == nullptr);
+  REQUIRE(l.entry(out::PupilCenter::def().index)->producer == 3);
   REQUIRE(l.producers().at(3) == "pupil.centroid");
   REQUIRE(l.size() % 64 == 0);
   for (const auto& e : l.entries()) {
@@ -161,8 +250,8 @@ TEST_CASE("a layout gives each output a slot per view, per eye or per frame") {
   }
   // Three views (two cameras on the left eye): view outputs get three slots, eye outputs two.
   const auto three = SampleLayout::build(p.profile.plugins, {Eye::Left, Eye::Left, Eye::Right});
-  REQUIRE(three->entry(out::PupilCenter::kIndex)->count == 3);
-  REQUIRE(three->entry(out::GazeAngles::kIndex)->count == 2);
+  REQUIRE(three->entry(out::PupilCenter::def().index)->count == 3);
+  REQUIRE(three->entry(out::GazeAngles::def().index)->count == 2);
 }
 
 TEST_CASE("the load check names every problem in the profile") {

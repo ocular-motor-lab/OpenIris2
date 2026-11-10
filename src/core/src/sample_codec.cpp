@@ -1,5 +1,6 @@
 #include "openiris/sample_codec.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -65,7 +66,16 @@ Json describe_layout(const SampleLayout& layout) {
                          {"prefix", k < layout.producer_prefixes().size() ? layout.producer_prefixes()[k] : std::string()},
                          {"analysis", static_cast<bool>(analysis[k])}});
   }
-  Json d = {{"views", views}, {"producers", producers}, {"entries", entries}};
+  // Each output's definition, so a client without the module that made one still reads it
+  // (PLUGINS-SPEC 18.10).
+  Json definitions = Json::array();
+  std::vector<const OutputDef*> seen;
+  for (const auto& e : layout.entries()) {
+    if (std::find(seen.begin(), seen.end(), e.def) != seen.end()) continue;
+    seen.push_back(e.def);
+    definitions.push_back(output_def_json(*e.def));
+  }
+  Json d = {{"views", views}, {"producers", producers}, {"entries", entries}, {"definitions", definitions}};
   d["generation"] = hex64(fnv1a(d.dump()));
   return d;
 }
@@ -73,6 +83,17 @@ Json describe_layout(const SampleLayout& layout) {
 SampleLayoutPtr layout_from_description(const Json& d, std::vector<std::string>* unknown) {
   if (!d.is_object() || !d.contains("views") || !d.contains("producers") || !d.contains("entries")) {
     throw std::invalid_argument("not a sample layout's description");
+  }
+  // Definitions this process doesn't have (a module loaded only by the engine): registered from
+  // the description. One whose ID means something else here is left out with its entries.
+  for (const auto& def : d.value("definitions", Json::array())) {
+    const std::string id = def.value("id", std::string());
+    if (id.empty() || OutputCatalog::instance().find(id) != nullptr) continue;
+    try {
+      OutputCatalog::instance().add({output_def_from_json(def)}, "remote");
+    } catch (const std::exception&) {
+      // left out below, as unknown
+    }
   }
   std::vector<Eye> eyes;
   for (const auto& v : d["views"]) eyes.push_back(v == "right" ? Eye::Right : Eye::Left);

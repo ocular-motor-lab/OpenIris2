@@ -22,37 +22,77 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "openiris/frameset.hpp"
-#include "openiris/outputs.hpp"  // generated from docs/outputs
+#include "openiris/outputs.hpp"  // generated from docs/outputs/oi
 #include "openiris/sample.hpp"   // StageTimes
 
 namespace oi {
 
 class Settings;
 
-/// The output definition files of this build (docs/outputs and any other library), as written: a
-/// JSON array, one definition per output (PLUGINS-SPEC 11.1). What outputs.describe returns.
-const nlohmann::json& output_definitions();
+/// Every output definition registered, as written (a JSON array, one definition per output,
+/// PLUGINS-SPEC 11.1), each with `source`: the core, or the module that brought it. What
+/// outputs.describe returns.
+nlohmann::json output_definitions();
 
-/// The output types of this build, by ID.
+/// The output definitions known to this process (PLUGINS-SPEC 18.10): the core's (docs/outputs/oi)
+/// first, then those each module brings when it loads, then any that a remote engine describes.
+/// One definition per ID: the same ID with the same hash is the same output, wherever it comes
+/// from; with another hash it's a clash. Registered definitions stay for the process's life.
 class OutputCatalog {
  public:
-  static const OutputCatalog& instance();
+  static OutputCatalog& instance();
   /// nullptr if no definition has this ID.
   [[nodiscard]] const OutputDef* find(std::string_view id) const;
-  [[nodiscard]] const std::vector<const OutputDef*>& all() const { return generated_outputs(); }
+  /// By index (OutputDef::index); nullptr if out of range.
+  [[nodiscard]] const OutputDef* at(int index) const;
+  [[nodiscard]] int size() const;
+  [[nodiscard]] std::vector<const OutputDef*> all() const;
+  /// "core", a module's name, or "remote".
+  [[nodiscard]] std::string source_of(const OutputDef& def) const;
+  /// Registers the definitions a source brings, all or none. Throws OutputClash naming every
+  /// definition whose ID is already there with another hash, or that a module puts in oi/.
+  void add(std::vector<OutputDef> defs, const std::string& source);
+  /// One definition, as a generated type's def() gives it the first time: the one registered with
+  /// its ID (the same hash), or this one, registered. Throws OutputClash.
+  const OutputDef& intern(OutputDef def, const std::string& source);
 
  private:
-  OutputCatalog() = default;
+  OutputCatalog();
+  struct Item {
+    std::unique_ptr<OutputDef> def;
+    std::string source;
+  };
+  [[nodiscard]] std::string clash(const OutputDef& def, const std::string& source) const;  // locked
+  mutable std::mutex mutex_;
+  std::vector<Item> items_;
+  std::unordered_map<std::string, int> by_id_;
 };
+
+/// A definition that can't be registered: its ID means something else already.
+class OutputClash : public std::runtime_error {
+ public:
+  explicit OutputClash(const std::string& what);
+  ~OutputClash() override;
+};
+
+/// For generated types' def(): registers it, from the plugin registering now ("core" otherwise).
+const OutputDef& register_output(OutputDef def);
+
+/// A definition and where its fields are, as JSON (for files and remote clients, so they read
+/// without the module that made it), and back: the definition read has no C++ type (init is
+/// nullptr). Throws std::invalid_argument if it isn't one.
+nlohmann::json output_def_json(const OutputDef& def);
+OutputDef output_def_from_json(const nlohmann::json& j);
 
 /// A type generated from a definition file (oi::out::PupilCenter…).
 template <class T>
 concept OutputType = requires {
-  { T::kIndex } -> std::convertible_to<int>;
   { T::def() } -> std::same_as<const OutputDef&>;
+  { T::kScope } -> std::convertible_to<Scope>;
 };
 
 /// What the core keeps with every output instance in a sample, before its value.
@@ -363,7 +403,7 @@ class SampleBlock {
   /// Reads any output (consumers: the interface, the recorder).
   template <OutputType T>
   [[nodiscard]] Output<T> read(int instance = 0) const {
-    const SampleLayout::Entry* e = layout_->entry(T::kIndex);
+    const SampleLayout::Entry* e = layout_->entry(T::def().index);
     if (!e || instance < 0 || instance >= e->count) return {};
     const std::byte* p = data_ + e->offset + static_cast<std::size_t>(instance) * e->stride;
     return {std::launder(reinterpret_cast<const T*>(p + sizeof(SlotHeader))), std::launder(reinterpret_cast<const SlotHeader*>(p))};
@@ -392,7 +432,7 @@ class SampleBlock {
   /// one for an output the layout doesn't have, throws std::logic_error.
   template <OutputType T>
   T& write(Out<T> out, int instance, Status status, double quality = kNaN) {
-    std::byte* p = slot(T::kIndex, out.producer(), instance);
+    std::byte* p = slot(T::def().index, out.producer(), instance);
     auto* h = std::launder(reinterpret_cast<SlotHeader*>(p));
     h->status = status;
     h->held = false;
@@ -409,7 +449,7 @@ class SampleBlock {
   /// frame it was measured on (PLUGINS-SPEC 3.1, 6.3).
   template <OutputType T>
   void hold(Out<T> out, int instance, const SampleBlock& earlier) {
-    hold_slot(T::kIndex, out.producer(), instance, earlier);
+    hold_slot(T::def().index, out.producer(), instance, earlier);
   }
 
   /// Back to empty: every slot not measured, every field NaN, the info reset.

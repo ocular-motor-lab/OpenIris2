@@ -1,11 +1,15 @@
 // openiris_outputs_gen: turns output definition files (docs/outputs/**/*.json, PLUGINS-SPEC 11.1)
 // into C++ types (PLUGINS-SPEC 3.10), as ROS turns .msg files into headers.
 //
-//   openiris_outputs_gen <header.hpp> <source.cpp> <definitions folder>...
+//   openiris_outputs_gen <header.hpp> <source.cpp> <header as included> <list function> [--plugin]
+//                        <definitions folder>...
 //
 // Every definition of kind "measure" becomes a struct in namespace oi::out (oi::out::<library>
 // for libraries other than oi/): oi/pupil/center → oi::out::PupilCenter, with its fields, its ID,
-// scope and hash, and def(), its description at run time. The files are written only when their
+// scope and hash, and def(), its description at run time, registered with the core's catalog the
+// first time it's used (PLUGINS-SPEC 18.10). The list function returns every definition of the
+// files, for the core's catalog (the core's) or a module's registration when it loads (a
+// plugin's: --plugin, which may not define oi/ outputs). The files are written only when their
 // content changes, so a rebuild doesn't recompile what includes them for nothing.
 #include <algorithm>
 #include <cctype>
@@ -203,14 +207,23 @@ void write_if_changed(const fs::path& path, const std::string& content) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc < 4) {
-    std::cerr << "usage: openiris_outputs_gen <header.hpp> <source.cpp> <definitions folder>...\n";
+  if (argc < 5) {
+    std::cerr << "usage: openiris_outputs_gen <header.hpp> <source.cpp> <header as included> <list function> [--plugin] "
+                 "<definitions folder>...\n";
     return 2;
+  }
+  const std::string include = argv[3];
+  const std::string list_function = argv[4];
+  int first_folder = 5;
+  bool plugin = false;
+  if (argc > 5 && std::string(argv[5]) == "--plugin") {
+    plugin = true;
+    first_folder = 6;
   }
   try {
     std::vector<Definition> defs;
     std::set<std::string> ids;
-    for (int a = 3; a < argc; ++a) {
+    for (int a = first_folder; a < argc; ++a) {
       std::vector<fs::path> files;
       for (const auto& e : fs::recursive_directory_iterator(argv[a])) {
         if (e.is_regular_file() && e.path().extension() == ".json") files.push_back(e.path());
@@ -230,6 +243,7 @@ int main(int argc, char** argv) {
         if (slash == std::string::npos) fail(d, "a measure's id is library/family/facet");
         if (!ids.insert(id).second) fail(d, "another file already defines " + id);
         d.library = id.substr(0, slash);
+        if (plugin && d.library == "oi") fail(d, "oi/ outputs are the core's (docs/outputs/oi): a plugin defines its own library");
         d.type_name = camel(id.substr(slash + 1));
         d.ns = d.library == "oi" ? "oi::out" : "oi::out::" + d.library;
         const std::string scope = d.json.value("scope", "");
@@ -249,7 +263,8 @@ int main(int argc, char** argv) {
          "#pragma once\n\n#include <cstdint>\n#include <vector>\n\n#include \"openiris/output_types.hpp\"\n";
     std::ostringstream c;
     c << "// Generated from the output definitions by openiris_outputs_gen (src/core/gen). Don't edit.\n"
-         "#include \"openiris/outputs.hpp\"\n\n#include <cstddef>\n#include <new>\n#include <type_traits>\n#include <utility>\n";
+         "#include \"" << include << "\"\n\n#include <cstddef>\n#include <new>\n#include <type_traits>\n#include <utility>\n"
+         "#include <vector>\n\n#include \"openiris/output_store.hpp\"\n";
 
     std::string open_ns;
     for (std::size_t i = 0; i < defs.size(); ++i) {
@@ -278,20 +293,25 @@ int main(int argc, char** argv) {
       std::replace(about.begin(), about.end(), '\n', ' ');
       h << "\n/// " << d.json.value("name", id) << " (" << id << "): " << about << "\n";
       h << "struct " << d.type_name << " {\n";
-      h << "  static constexpr int kIndex = " << i << ";\n";
       h << "  static constexpr const char* kId = " << quoted(id) << ";\n";
       h << "  static constexpr Scope kScope = Scope::" << (scope == "view" ? "View" : scope == "eye" ? "Eye" : "Frame") << ";\n";
       char hash[32];
       std::snprintf(hash, sizeof hash, "0x%016llxull", static_cast<unsigned long long>(d.hash));
       h << "  static constexpr std::uint64_t kHash = " << hash << ";\n";
+      h << "  /// Its definition, as registered with the core's catalog (its index there).\n";
       h << "  static const OutputDef& def();\n";
+      h << "  /// Its definition as the file says, not registered (OutputCatalog::add).\n";
+      h << "  static OutputDef make();\n";
       if (!nested.empty()) h << "\n" << nested << "\n";
       h << members.str() << "};\n";
 
       c << "\nconst OutputDef& " << d.type_name << "::def() {\n";
-      c << "  static const OutputDef d = [] {\n";
+      c << "  static const OutputDef& d = ::oi::register_output(make());\n";
+      c << "  return d;\n}\n";
+      c << "\nOutputDef " << d.type_name << "::make() {\n";
+      c << "  {\n";
       c << "    OutputDef o;\n";
-      c << "    o.index = kIndex;\n    o.id = kId;\n";
+      c << "    o.id = kId;\n";
       c << "    o.name = " << quoted(d.json.value("name", id)) << ";\n";
       c << "    o.quality = " << quoted(d.json.value("quality", "")) << ";\n";
       c << "    o.scope = kScope;\n    o.size = sizeof(" << d.type_name << ");\n    o.align = alignof(" << d.type_name
@@ -306,7 +326,7 @@ int main(int argc, char** argv) {
         c << "      o.fields.push_back(std::move(" << var << "));\n";
         c << "    }\n";
       }
-      c << "    return o;\n  }();\n  return d;\n}\n";
+      c << "    return o;\n  }\n}\n";
       c << "static_assert(std::is_trivially_copyable_v<" << d.type_name << "> && std::is_standard_layout_v<" << d.type_name
         << ">);\n";
     }
@@ -314,13 +334,12 @@ int main(int argc, char** argv) {
       h << "\n}  // namespace " << open_ns << "\n";
       c << "\n}  // namespace " << open_ns << "\n";
     }
-    h << "\nnamespace oi {\n\ninline constexpr int kOutputTypeCount = " << defs.size() << ";\n\n"
-      << "/// Every output type of this build, by index (kIndex).\nconst std::vector<const OutputDef*>& generated_outputs();\n\n"
-      << "}  // namespace oi\n";
-    c << "\nnamespace oi {\n\nconst std::vector<const OutputDef*>& generated_outputs() {\n"
-      << "  static const std::vector<const OutputDef*> all = {\n";
-    for (const auto& d : defs) c << "      &" << d.ns << "::" << d.type_name << "::def(),\n";
-    c << "  };\n  return all;\n}\n\n}  // namespace oi\n";
+    h << "\n/// Every definition of these files, not registered: for the core's catalog, or a module's\n"
+      << "/// registration when it loads (PLUGINS-SPEC 18.10).\n"
+      << "std::vector<::oi::OutputDef> " << list_function << "();\n";
+    c << "\nstd::vector<::oi::OutputDef> " << list_function << "() {\n  std::vector<::oi::OutputDef> all;\n";
+    for (const auto& d : defs) c << "  all.push_back(" << d.ns << "::" << d.type_name << "::make());\n";
+    c << "  return all;\n}\n";
 
     write_if_changed(argv[1], h.str());
     write_if_changed(argv[2], c.str());

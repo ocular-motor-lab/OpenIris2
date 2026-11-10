@@ -1,0 +1,13 @@
+{
+  "id": "test/score",
+  "name": "Score",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "The same ID as test_good's, with another field: the module must be refused (the loader's tests).",
+  "developer": "Defined by the test_clash module (PLUGINS-SPEC 18.10).",
+  "fields": [
+    {"id": "value", "name": "Score", "type": "number", "units": ""},
+    {"id": "extra", "name": "Extra", "type": "number", "units": ""}
+  ]
+}

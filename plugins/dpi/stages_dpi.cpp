@@ -11,6 +11,7 @@
 #include <numbers>
 
 #include "openiris/outputs.hpp"
+#include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 #include "openiris/pupil.hpp"
 
 namespace oi {

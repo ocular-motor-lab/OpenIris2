@@ -131,7 +131,7 @@ struct FieldDef {
 };
 
 struct OutputDef {
-  int index = -1;   ///< Position in the catalog of this build (oi::generated_outputs()).
+  int index = -1;   ///< Position in the catalog (OutputCatalog), given when it registers.
   std::string id;   ///< "oi/pupil/center"
   std::string name; ///< "Pupil center"
   Scope scope = Scope::View;
@@ -144,8 +144,10 @@ struct OutputDef {
   /// What the output's quality (0 to 1) means, when its producers give one; empty: it has none
   /// worth recording.
   std::string quality;
-  void (*init)(void* where) = nullptr;  ///< Constructs the type's empty value (NaN fields).
-  const char* json = "";                ///< The definition file, as written.
+  /// Constructs the type's empty value (NaN fields). nullptr for a definition read from a file
+  /// or a remote engine, with no C++ type: its fields are then set to NaN, counts to 0.
+  void (*init)(void* where) = nullptr;
+  std::string json;  ///< The definition file, as written.
 };
 
 }  // namespace oi

@@ -12,6 +12,7 @@
 #include "dpi.hpp"
 #include "openiris/monitor.hpp"
 #include "openiris/outputs.hpp"
+#include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/profiles.hpp"

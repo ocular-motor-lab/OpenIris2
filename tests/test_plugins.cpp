@@ -72,6 +72,30 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   REQUIRE(source != nullptr);
   REQUIRE(SourceRegistry::instance().plugin_of("test_source") == "test_good");
 
+  // Its own output loaded with it (PLUGINS-SPEC 18.10), and its stage provides it.
+  const OutputDef* score = OutputCatalog::instance().find("test/score");
+  REQUIRE(score != nullptr);
+  REQUIRE(OutputCatalog::instance().source_of(*score) == "test_good");
+  {
+    auto stage = StageRegistry::instance().create("test.module_stage");
+    REQUIRE(stage);
+    Settings s;
+    Declarations d(s, "pipeline.test.module_stage.", "test.module_stage", 0);
+    stage->declare(d);
+    const PluginDeclaration decl = d.take();
+    REQUIRE(decl.provides.size() == 1);
+    REQUIRE(decl.provides[0].def == score);
+    const auto layout = SampleLayout::build({decl}, {Eye::Left, Eye::Right});
+    REQUIRE(layout->entry(score->index) != nullptr);
+  }
+
+  // The same ID defined differently by another module: refused, naming both.
+  const PluginModule clash = load_plugin_module(dir / ("openiris-test_clash" + ext));
+  REQUIRE(clash.status == "refused");
+  INFO(clash.reason);
+  REQUIRE(clash.reason.find("test/score is defined differently by test_good") != std::string::npos);
+  REQUIRE(OutputCatalog::instance().find("test/score") == score);
+
   // A second copy of the same plugin is skipped, saying where the first came from.
   const PluginModule again = load_plugin_module(dir / ("openiris-test_good" + ext));
   REQUIRE(again.status == "skipped");

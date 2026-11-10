@@ -7,7 +7,9 @@
 #                 [LIBRARIES <targets…>] [INCLUDE_DIRECTORIES <dirs…>] [TESTS <test files…>])
 #
 # <name> is the plugin's name, as in OI_PLUGIN. SOURCES are its code, which its TESTS (compiled
-# into openiris_tests) can use directly; ENTRY is the file with OI_PLUGIN.
+# into openiris_tests) can use directly; ENTRY is the file with OI_PLUGIN. A folder `outputs` next
+# to its CMakeLists.txt holds its own output definitions (PLUGINS-SPEC 18.10): they become C++
+# types in <name>/outputs.hpp, and the module registers them when it loads.
 
 # Where the modules go: next to the programs (bin/<config>/plugins with Visual Studio).
 get_property(_oi_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
@@ -40,6 +42,25 @@ function(oi_add_plugin name)
   target_link_libraries(${lib} PUBLIC openiris_core_api ${P_LIBRARIES} PRIVATE openiris_warnings)
   target_include_directories(${lib} PUBLIC ${P_INCLUDE_DIRECTORIES})
   add_dependencies(${lib} openiris_generated)
+  # Its own outputs: generated with it, registered when it loads (PLUGINS-SPEC 18.10).
+  if(IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/outputs)
+    set(_gen ${CMAKE_CURRENT_BINARY_DIR}/generated)
+    file(GLOB_RECURSE _defs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/outputs/*.json)
+    add_custom_command(
+      OUTPUT ${_gen}/${name}/outputs.hpp ${_gen}/${name}_outputs.cpp
+      COMMAND openiris_outputs_gen ${_gen}/${name}/outputs.hpp ${_gen}/${name}_outputs.cpp
+              ${name}/outputs.hpp oi_plugin_outputs_${name} --plugin ${CMAKE_CURRENT_SOURCE_DIR}/outputs
+      DEPENDS openiris_outputs_gen ${_defs}
+      COMMENT "Generating the ${name} plugin's output types"
+      VERBATIM)
+    target_sources(${lib} PRIVATE ${_gen}/${name}_outputs.cpp)
+    target_include_directories(${lib} PUBLIC ${_gen})
+    if(OPENIRIS_BUILTIN_PLUGINS)
+      target_compile_definitions(${lib} PRIVATE OI_PLUGIN_OUTPUTS_FN=oi_plugin_outputs_${name})
+    else()
+      target_compile_definitions(openiris-${name} PRIVATE OI_PLUGIN_OUTPUTS_FN=oi_plugin_outputs_${name})
+    endif()
+  endif()
   foreach(t IN LISTS P_TESTS)
     set_property(GLOBAL APPEND PROPERTY OI_PLUGIN_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/${t})
   endforeach()
