@@ -5,7 +5,6 @@
 #include <cmath>
 #include <numbers>
 
-#include "openiris/saccadejs.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
 
@@ -524,7 +523,6 @@ void register_builtin_stages() {
   register_torsion_stages();
   register_face_stages();
   register_fixed_stages();
-  register_saccadejs_stage();
 }
 
 }  // namespace oi

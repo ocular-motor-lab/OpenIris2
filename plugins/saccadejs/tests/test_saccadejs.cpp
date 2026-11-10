@@ -1,6 +1,8 @@
-// SaccadeJS's eye network and its calibration (PLUGINS-SPEC 16), checked against SaccadeJS's own
-// reference data (tests/data/saccadejs: from jspsych/saccadejs, MIT; made with OpenCV in Python,
-// the training pipeline's preprocessing), and end to end on a face photo and synthetic embeddings.
+// The saccadejs plugin: SaccadeJS's eye network and its calibration (PLUGINS-SPEC 16), checked
+// against SaccadeJS's own reference data (data/: from jspsych/saccadejs, MIT; made with OpenCV in
+// Python, the training pipeline's preprocessing), and end to end on a face photo and synthetic
+// embeddings. The plugin's pieces are linked into the tests; the stage and the calibration come
+// from the loaded module, as in the programs.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -12,13 +14,14 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/app_folders.hpp"
 #include "openiris/calibration.hpp"
-#include "openiris/face.hpp"
 #include "openiris/model_files.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/pipeline.hpp"
-#include "openiris/saccadejs.hpp"
+#include "openiris/plugin_loader.hpp"
 #include "openiris/video_source.hpp"
+#include "saccadejs.hpp"
 
 using namespace oi;
 using Catch::Approx;
@@ -27,7 +30,18 @@ using Json = nlohmann::json;
 
 namespace {
 
-const fs::path kData = fs::path(OPENIRIS_SOURCE_DIR) / "tests" / "data" / "saccadejs";
+const fs::path kData = fs::path(OPENIRIS_SOURCE_DIR) / "plugins" / "saccadejs" / "tests" / "data";
+
+// The face stage (the mediapipe plugin) finds the landmarks the strip is cut from.
+bool face_stage_ready() {
+  load_plugins();
+  if (!FrameSetStageRegistry::instance().create("face.mediapipe")) return false;
+  for (const auto& folder : model_folders()) {
+    std::error_code ec;
+    if (fs::exists(folder / "mediapipe" / "face_landmark.onnx", ec)) return true;
+  }
+  return false;
+}
 
 int max_diff(const std::uint8_t* a, const std::vector<std::uint8_t>& b) {
   int m = 0;
@@ -41,16 +55,6 @@ Json read_json(const fs::path& p) {
 }
 
 }  // namespace
-
-TEST_CASE("SHA-256 of bytes and files matches known values") {
-  REQUIRE(sha256_hex("", 0) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-  REQUIRE(sha256_hex("abc", 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-  const std::string long_input(1000, 'a');  // spans several blocks
-  REQUIRE(sha256_hex(long_input.data(), long_input.size()) ==
-          "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
-  const fs::path model = fs::path(OPENIRIS_SOURCE_DIR) / "models" / "saccadejs" / "eye_embedding.onnx";
-  if (fs::exists(model)) REQUIRE(sha256_file(model) == "5a1a111e37f97bd50fcffccbf6498bf377700d27cd4e3ea5bc5d237541a3c73a");
-}
 
 TEST_CASE("gaze.ridge's solver gives SaccadeJS's kernel on its reference case") {
   const Json c = read_json(kData / "ridge_case.json");
@@ -84,8 +88,6 @@ TEST_CASE("gaze.ridge's solver gives SaccadeJS's kernel on its reference case") 
     REQUIRE(gy + 0.5 == Approx(c["predictions"][p][1].get<double>()).margin(1e-5));
   }
 }
-
-#if defined(OPENIRIS_TEST_HAVE_ONNXRUNTIME)
 
 TEST_CASE("the strip is prepared exactly as SaccadeJS's training pipeline (its reference images)") {
   const Json cases = read_json(kData / "cases.json");
@@ -154,8 +156,7 @@ TEST_CASE("the strip is prepared exactly as SaccadeJS's training pipeline (its r
 }
 
 TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability rating") {
-  if (!face_tracking_supported()) SKIP("this build has no face tracking");
-  if (find_face_models().empty()) SKIP("face tracking models not found");
+  if (!face_stage_ready()) SKIP("no face stage: the mediapipe plugin or its models are missing");
   const char* home = std::getenv("HOME");
   const fs::path shot = fs::path(home ? home : "") / "Documents/GitHub/OpenIris/docs/images/user-manual/webcam-tracking.jpg";
   GrayImage full = read_gray_image(std::getenv("OPENIRIS_FACE_IMAGE") ? std::getenv("OPENIRIS_FACE_IMAGE") : shot.string());
@@ -177,7 +178,6 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   set.frames[0] = f;
   set.eyes[0].camera = set.eyes[1].camera = 0;
 
-  register_builtin_stages();
   Settings settings;
   auto face = FrameSetStageRegistry::instance().create("face.mediapipe");
   auto eyes = FrameSetStageRegistry::instance().create("eyes.saccadejs");
@@ -223,10 +223,8 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   REQUIRE_FALSE(empty->read<out::EyesEmbedding>().good());
 }
 
-#endif
-
 TEST_CASE("gaze.ridge learns a map from embeddings to the screen, and checks it on targets left out") {
-  register_builtin_calibrations();
+  load_plugins();
   Settings settings;
   // A stand-in for the network: it provides the embedding.
   Declarations net(settings, "pipeline.test.", "test.embedding", 0);

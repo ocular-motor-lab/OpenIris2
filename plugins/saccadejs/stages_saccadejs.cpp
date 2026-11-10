@@ -5,10 +5,8 @@
 // is (the output's quality). The numbers mean nothing by themselves: gaze.ridge, fitted on this
 // subject, maps them to the screen (PLUGINS-SPEC 16).
 //
-// Built only with ONNX Runtime and OpenCV (OPENIRIS_HAVE_ONNXRUNTIME).
-#include "openiris/saccadejs.hpp"
-
-#if defined(OPENIRIS_HAVE_ONNXRUNTIME)
+// Part of the saccadejs plugin (plugins/saccadejs), built only with ONNX Runtime.
+#include "saccadejs.hpp"
 
 #include <algorithm>
 #include <array>
@@ -435,12 +433,3 @@ void register_saccadejs_stage() {
 }
 
 }  // namespace oi
-
-#else
-
-namespace oi {
-void register_saccadejs_stage() {}
-std::string onnxruntime_version() { return {}; }
-}  // namespace oi
-
-#endif

@@ -47,7 +47,7 @@ function(oi_add_plugin name)
 endfunction()
 
 # Each plugin, unless switched off.
-foreach(_plugin spinnaker)
+foreach(_plugin saccadejs spinnaker)
   string(TOUPPER ${_plugin} _upper)
   option(OPENIRIS_PLUGIN_${_upper} "Build the ${_plugin} plugin (plugins/${_plugin})" ON)
   if(OPENIRIS_PLUGIN_${_upper})

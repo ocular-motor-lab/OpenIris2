@@ -60,7 +60,6 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/stages_pupil.cpp
   src/stages_torsion.cpp
   src/calibration_eye.cpp
-  src/calibration_ridge.cpp
   src/state.cpp
   src/source_registry.cpp
   src/synthetic.cpp
@@ -137,12 +136,4 @@ endif()
 
 if(WIN32)
   target_link_libraries(openiris_core PRIVATE winmm)
-endif()
-
-# Learned models through ONNX Runtime (PLUGINS-SPEC 16): SaccadeJS's eye network, which also needs
-# OpenCV (resize, CLAHE). Without them the stage registers nothing.
-target_sources(openiris_core PRIVATE src/stages_saccadejs.cpp)
-if(OPENIRIS_HAVE_ONNXRUNTIME AND OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
-  target_compile_definitions(openiris_core PRIVATE OPENIRIS_HAVE_ONNXRUNTIME)
-  target_link_libraries(openiris_core PUBLIC onnxruntime::onnxruntime)
 endif()
