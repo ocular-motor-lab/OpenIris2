@@ -1,0 +1,405 @@
+# OpenIris 2: rendered eyes (a ray-traced synthetic eye)
+
+**Status:** 2026-11-09. Built (`source.rendered`), tested; since 2026-11-10 the plugin `rendered`
+(`plugins/rendered`: `rendered_eye.hpp`, `tests/test_rendered_eye.cpp`). Choices made by the user: Le Grand's eye, goggles with a hot mirror
+as the default camera, one LED below and temporal as the default light, a realistic iris for
+torsion, eyelids and eyelashes, and presets for other cameras and lights.
+
+The synthetic eyes ([SPEC 20](SPEC.md#20-testing), `source.synthetic`) are flat drawings: a pupil,
+an iris and a sclera at fixed gray levels, and a glint placed by a formula. They are fast (1000 Hz
+and more) and right for testing the pipeline and its speed, but they have no optics: the pupil
+isn't seen through a cornea, and the glint isn't a reflection.
+
+The **rendered eyes** are a physical eye model, a camera and infrared lights, ray traced on the
+CPU. What they give that the synthetic eyes can't:
+
+- the pupil **as the camera really sees it**, through the cornea: displaced, magnified and
+  distorted by refraction, so a test can say how much that matters;
+- **true Purkinje images** P1 to P4 of every light, with their exact positions;
+- a textured iris that turns with the eye, so **torsion** can be measured and checked;
+- eyelids and eyelashes that hide parts of the pupil and iris, as real ones do;
+- exact ground truth for all of it, per frame.
+
+It is not a game engine (rejected as too heavy): a few analytic surfaces, a pinhole camera and a
+short ray tree per pixel, in one C++ file (`plugins/rendered/rendered_eye.cpp`).
+
+![Rendered eyes](../images/rendered-eyes.png)
+
+*Top: goggles with one LED (the default); a headset camera from below with two LEDs; a desk camera
+with a ring of four. Bottom: the DPI setup (P1 at lower right, P4 at upper left, in the pupil); a
+coaxial LED (bright pupil); a close-up with the truth drawn on it: the pupil's center through the
+cornea (blue) and without it (cyan), P1 (red, on the saturated spot), P4 (green), the lid margins
+at the pupil's column (yellow).*
+
+## Contents
+
+1. [Frames and units](#1-frames-and-units)
+2. [The eye](#2-the-eye)
+3. [Iris](#3-iris)
+4. [Eyelids and eyelashes](#4-eyelids-and-eyelashes)
+5. [Lights](#5-lights)
+6. [Camera](#6-camera)
+7. [Eye movements](#7-eye-movements)
+8. [Rendering](#8-rendering)
+9. [Ground truth](#9-ground-truth)
+10. [The source and its settings](#10-the-source-and-its-settings)
+11. [Tests and what they measured](#11-tests-and-what-they-measured)
+12. [Simplifications and what could come next](#12-simplifications-and-what-could-come-next)
+
+## 1. Frames and units
+
+Millimeters and degrees. Each camera sees one eye (camera 0 the left eye, camera 1 the right, like
+the synthetic source), and each eye is rendered in its own frame:
+
+- **Head frame, centered on the eye** (H): the head frame of [SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data)
+  (x forward, y to the subject's left, z up) with its origin at that eye's **center of rotation**.
+  The camera, the lights and the eyelids are fixed in it.
+- **Eye frame** (E): turns with the eye. Its x axis is the **line of sight**. The eye's
+  orientation is the rotation H ← E, from Fick angles (h, v, torsion) with the subject's signs
+  ([SPEC 9.3](SPEC.md#93-rotations)): R = Rz(−h) · Ry(−v) · Rx(torsion), the same convention as
+  `fick_quaternion()` in `eye_model.hpp`.
+- **Optical frame** (O): also turns with the eye; its x axis is the eye's **optical axis**, the
+  axis of the cornea, lens and pupil. It differs from E by kappa ([7](#7-eye-movements)):
+  R_EO = Rz(κh) · Ry(κv). The optics are built along the x axis of O, which keeps every surface a
+  sphere or a plane centered on that axis.
+
+## 2. The eye
+
+**Le Grand's full theoretical eye** (relaxed), the schematic eye behind `EyePopulation` in
+`eye_model.hpp` (cornea 7.8 mm, its center 5.7 mm in front of the center of rotation, the entrance
+pupil 10.4 mm in front of it). The **center of rotation is 13.5 mm behind the corneal apex**. In the
+optical frame (x along the optical axis, origin at the center of rotation):
+
+| Surface | Vertex x (mm) | Radius (mm) | Center x (mm) | Index after it |
+|---|---|---|---|---|
+| Anterior cornea | 13.50 | 7.8 | 5.70 | 1.3771 (cornea) |
+| Posterior cornea | 12.95 | 6.5 | 6.45 | 1.3374 (aqueous) |
+| Iris and pupil (a plane) | 9.90 | — | — | — |
+| Anterior lens | 9.90 | 10.2 | −0.30 | 1.42 (lens) |
+| Posterior lens | 5.90 | −6.0 | 11.90 | 1.336 (vitreous) |
+
+- **Cornea:** the cap of the anterior sphere out to the **limbus**, 5.85 mm from the axis (an iris
+  11.7 mm wide, white to white, the calibration's `calibration.eye.iris_mm`), at x = 10.86 mm.
+- **Sclera:** a sphere of 12.335 mm around the center of rotation, the one that meets the cornea at
+  the limbus. Diffuse and white in infrared, with a faint texture, and wet: it reflects the lights
+  too (a scleral glint, not a Purkinje image) when the geometry puts one there.
+- **Pupil:** a hole in the iris plane, at the anterior lens's vertex (Le Grand's aperture stop),
+  a circle centered on the optical axis. Its diameter changes over time ([7](#7-eye-movements)).
+- **Iris:** the rest of that plane, out to 5.5 mm (where the plane meets the posterior cornea).
+  Seen through the cornea it looks bigger than it is (by about 1.13), so its visible edge is the
+  limbus, as in a real eye.
+- **Lens:** homogeneous (index 1.42), as in Le Grand's eye. Its two surfaces make P3 and P4.
+- **Fundus:** a dark pupil, unless a light is close to the camera's axis ([5](#5-lights)).
+
+The anterior chamber between the posterior cornea and the iris is aqueous. A ray that leaves the
+cornea's back surface beyond the iris, or misses it, has hit the limbus: rendered as the dark
+limbal ring.
+
+## 3. Iris
+
+Procedural, made to look like an iris in infrared, and **fixed to the eye**: it turns with
+torsion, so a torsion stage can be checked against the truth.
+
+Its pattern is defined in the **rubber-sheet** coordinates of Daugman's model: the angle θ around
+the optical axis (in the eye, so it turns with it) and the normalized radius
+ρ = (r − r_pupil) / (r_iris − r_pupil), 0 at the pupil's edge and 1 at the iris's root. When the
+pupil dilates the pattern stretches toward the root, as torsion trackers assume. The pattern, from
+the pupil out:
+
+- the **pupillary ruff**, a thin dark rim with a crenellated edge;
+- the **collarette** at about a third of the way out, a pale zigzag ring, with a darker band beyond;
+- **radial fibers** (trabeculae), about 220 thin wavy strands of slightly different brightness;
+- **crypts**, 30 to 40 dark, radially elongated pits, most of them along the collarette;
+- **contraction furrows**, concentric dark arcs in the outer third;
+- a darker periphery toward the root, and fine noise.
+
+It is drawn once per seed into a table (2048 angles × 256 radii) and read with bilinear
+interpolation. The left and right eyes have different irises (`iris_seed`, and + 1000 for the
+right eye).
+
+## 4. Eyelids and eyelashes
+
+The **eyelids** are head-fixed: a sphere of 13.8 mm around the center of rotation (just outside the
+corneal apex at 13.5 mm, so the eye turns under it), with a hole, the palpebral fissure. A point
+on that sphere has an azimuth α (positive toward the nose) and an elevation ε, as seen from the
+center of rotation. The fissure runs between the canthi, at α = −55° (temporal, 3° up) and
+α = +55° (nasal, 2° down):
+
+- **upper margin:** ε_u(α) = b(α) + (U − b(α)) · sin(π s)^0.7, with s from 0 at one canthus to 1 at
+  the other and b(α) the line between the canthi; U is the upper lid's height at the middle;
+- **lower margin:** the same with L;
+- **lid–eye coordination:** U = U₀ + f · v and L = L₀ + 0.3 f · v, v the eye's vertical angle
+  (f = `lid_follow`, 0.8 by default): the upper lid follows the eye down;
+- **blinks** (optional, `blinks` per minute): the upper lid comes down to the lower one in 75 ms,
+  stays 50 ms and opens in 150 ms;
+- skin around the eye: diffuse (albedo 0.5), with a darker margin, a crease about 10° above the upper
+  margin, and a flat face (x = 6 mm in H) where rays miss the lid sphere. The skin's shading normal
+  turns from the sphere's to the face's away from the eye, and both have the same texture, so the
+  sphere's edge doesn't show.
+
+The **eyelashes:** 140 on the upper lid and 40 on the lower, growing from the front edge of the
+margin in two or three irregular rows, denser in the middle:
+
+- an upper lash is 3 to 7.5 mm long (longest in the middle, short at the corners), leaves the
+  margin pointing forward and 10° to 40° down, and curls up by 35° to 80°, more toward its tip;
+- a lower lash is 1.5 to 4 mm, pointing forward and down;
+- 0.11 mm thick at the root (upper; 0.06 mm lower), tapering to a fine tip; neighbors grow in clumps
+  of two to four that point the same way; each lash a little darker or lighter than the next
+  (albedo 0.12 on average: lashes are dark in infrared);
+- the roots move with the margins (gaze, blinks). Each lash is a 3D curve of 12 segments drawn in
+  front of everything else, with exact coverage: within a lash the most any segment covers a pixel,
+  and lashes over each other combine (front-to-back compositing in a fixed order, so the result
+  doesn't depend on threads). They come from a fixed seed: the same lashes in every frame.
+  `lashes` turns them off.
+
+They are as dark as the pupil, as on a real eye, and so are the lid's crease and the shaded
+corners of the eye: a centroid of every dark pixel lands far from the pupil (70 px or more on the
+whole sensor). The pupil's first pass (`pupil.centroid.approx`), a blob detector that erodes the
+thin dark things away and keeps the widest blob, finds the pupil on the whole sensor
+([11](#11-tests-and-what-they-measured)).
+
+## 5. Lights
+
+Infrared LEDs: **discs facing the eye** (radius 1.5 mm by default) of uniform brightness, aimed at
+the eye's center with a beam that has half its intensity 37° off its axis (cos³). Each LED is
+placed as seen from the eye's center of rotation: azimuth (positive to the subject's right),
+elevation and distance.
+
+- **Diffuse light:** iris, sclera, skin and lashes are lit by every LED, with the cosine of
+  incidence and the inverse square of the distance, plus a little ambient light. The iris's light
+  is taken along the straight line to the LED (ignoring the cornea's focusing: it only shades).
+- **Specular light:** the Purkinje images are the LEDs **seen in the eye's surfaces**: a camera ray
+  that reflects off a surface and hits an LED's disc gets that LED's radiance times the surface's
+  **Fresnel** reflectance (unpolarized, exact), times the transmittances on the way in and out.
+  At normal incidence: P1 2.5 %, P2 0.02 %, P3 0.09 %, P4 0.09 %. So P1 saturates the sensor
+  while P4 is a dim spot in the pupil, the way DPI sees them.
+- **Brightness:** `led_power` is the irradiance all the LEDs together give at the eye, whatever
+  their distance and number (a far illuminator is a stronger one; four LEDs share it), scaled so
+  that the sclera facing them is about 190 gray levels at the default exposure. Light scattered
+  around (the goggles, the room) adds 12 % everywhere.
+- **Bright pupil:** a light within a few degrees of the camera's direction, as seen from the pupil,
+  makes the pupil glow (the retina sends light back toward where it came from):
+  the fundus's 7 % plus 1.1 × exp(−(γ / 2.5°)²) of the light, γ that angle (about 220 gray levels
+  with *coaxial*). The other presets keep the pupil dark (about 20).
+
+**Presets** (`source.rendered.lights`). Offsets are from the camera's direction as seen from the eye,
+by an angle *a* that depends on the setup (goggles 14°, headset 8°, desk 10°, DPI 16°), mirrored
+between the eyes so "temporal" stays temporal. The distance and the disc are the setup's too:
+goggles and headset 40 mm and 1.5 mm, desk 480 mm and 6 mm (beside the camera), DPI 300 mm and
+5 mm; with a custom setup, 0.6 times the camera's distance and `led_radius`.
+
+| Preset | LEDs | Where |
+|---|---|---|
+| `one` (default) | 1 | *a* temporal and *a* below the camera (about 20° off its axis with the goggles): one P1 and one P4, well apart |
+| `two` | 2 | *a* below the camera, *a* nasal and *a* temporal |
+| `ring` | 4 | 1.07 *a* above, below, nasal and temporal of the camera |
+| `coaxial` | 1 | 1.5° below the camera, at its distance, beside the lens: a bright pupil |
+| `custom` | 0–4 | `source.rendered.camera<N>.led<k>.azimuth`, `.elevation`, `.distance`, and `.leds`, discs of `led_radius` |
+
+## 6. Camera
+
+A **pinhole camera**: position, the point it aims at (the entrance pupil at the primary position,
+10.4 mm in front of the center of rotation), the head's up direction, a roll, a focal length and a
+pixel size. Image coordinates as everywhere ([SPEC 9.1](SPEC.md#91-image-coordinates-raw-data)):
+pixel centers at integers, x right, y down, the principal point at the sensor's center. A camera
+seeing the eye through a **hot mirror** sees a mirrored image: it is rendered as a camera at the
+mirror image of its position (its virtual position, in front of the eye), with the image flipped
+left to right. No lens distortion.
+
+**Presets** (`source.rendered.setup`); azimuth and elevation are where the camera is, as seen from
+the eye (the calibration's `calibration.eye.camera_azimuth` and `camera_elevation`), distance from
+the center of rotation:
+
+| Preset | View | Distance | Elevation | Azimuth | Focal length | Pixel | At the pupil |
+|---|---|---|---|---|---|---|---|
+| `goggles` (default) | hot mirror (mirrored) | 70 mm | −10° | 0° | 8 mm | 6 µm | ≈ 22 px/mm |
+| `headset` | direct, from below | 45 mm | −30° | 20° temporal | 2.5 mm | 3 µm | ≈ 22 px/mm |
+| `desk` | direct (chin rest) | 500 mm | −15° | 4° nasal | 50 mm | 5.5 µm | ≈ 18 px/mm |
+| `dpi` | direct, straight ahead | 380 mm | 0° | 0° | 50 mm | 3.45 µm | ≈ 39 px/mm |
+| `custom` | `camera<N>.mirror` | `camera<N>.distance` | `.elevation` | `.azimuth` | `.focal_length` | `.pixel_size` | |
+
+The sensor is 640 × 480 by default (`width`, `height`), with a hardware ROI, exposure and gain
+per camera as in the synthetic source.
+
+## 7. Eye movements
+
+Per eye, a function of time only (deterministic):
+
+- **Line of sight** (Fick h, v): smooth pursuit-like sines plus saccade-like steps every 0.6 s
+  (within ±12° horizontally, ±7° vertically at `motion` 1), the same for both eyes (targets at
+  infinity, no vergence).
+- **Torsion:** Listing's law by default (`listing`): the orientation is the rotation from straight
+  ahead about an axis in the frontal plane, which has Fick torsion at oblique positions. On top,
+  torsion about the line of sight: a 2° sine at 0.23 Hz (`torsion`, the amplitude).
+- **Kappa:** the line of sight is 5° nasal of the optical axis (`kappa`; `EyePopulation`), so the
+  pupil's center isn't on the line of sight, as in a real eye.
+- **Pupil:** `pupil_diameter` (4 mm) with a slow 10 % oscillation (`pupil_variation`, hippus).
+- **Lids** follow the vertical gaze ([4](#4-eyelids-and-eyelashes)); optional blinks.
+- **Calibration targets:** like the synthetic eyes, 0.15 s after a target appears the line of sight
+  points at it and stays (with a tiny tremor).
+
+## 8. Rendering
+
+Per pixel, a ray from the camera's pinhole through the pixel, followed through the scene:
+
+1. The **eyelid sphere**: outside the fissure the ray stops on skin; inside it goes on. Rays that
+   miss the sphere hit the face.
+2. The **eye**: the corneal cap or the sclera, whichever it meets first (or the dark corner of the
+   eye if it meets neither).
+3. At the **cornea** the ray splits, and each branch with one reflection is followed to the LEDs:
+   reflected at the anterior cornea (**P1**); refracted, reflected at the posterior cornea and back
+   out (**P2**); through the aqueous to the iris plane, where the iris stops it (diffuse) or the
+   pupil lets it in; reflected at the anterior lens and back out through the pupil (**P3**);
+   refracted, reflected at the posterior lens, and back out (**P4**); and on to the fundus.
+   The branches back out must pass through the pupil again, or the iris stops them.
+4. **Lashes** are drawn last, in front, with exact coverage.
+
+Then the optics' blur (a Gaussian, `blur`, σ in px, on the light before the sensor), exposure and
+gain, sensor noise (gray levels, a fixed table read at a position set by the frame number and the
+pixel), and the 8-bit sensor's saturation.
+
+**Edges:** one ray per pixel first, keeping what it hit (skin, sclera, limbus, iris, pupil, which
+LED reflection). Pixels whose neighbors hit something else (the pupil's edge, the lid margin, the
+limbus, a reflection's edge), and a small window around every predicted Purkinje image (so a P4
+smaller than a pixel isn't missed), are then rendered again with `samples` × `samples` rays
+(4 × 4 by default) and averaged.
+
+**Repeatable:** every pixel depends only on the scene, its position and the frame's noise seed;
+the result is the same byte for byte whatever the number of threads. **Multithreaded:** rows are
+shared among all cores (`threads`, 0 = all).
+
+## 9. Ground truth
+
+`rendered_eye_truth(params, camera, state)`, the same tracer as the image, gives per frame
+(full-sensor pixels):
+
+| Truth | What it is | How it's computed |
+|---|---|---|
+| `pupil_x`, `pupil_y` | **The pupil's center as the camera sees it**: the area centroid of the pupil's image, through the cornea | The image of the pupil's edge: for 360 points of the edge, the pixel whose ray, refracted by both corneal surfaces, lands on that point (Newton's method); then the centroid of that polygon |
+| `pupil_area` | Area of that image, px² | Same polygon |
+| `pupil_unrefracted_x`, `_y` | The real pupil's centroid as it would be seen **without a cornea** | The edge projected straight into the camera |
+| `pupil_edge_visible` | Fraction of the pupil's edge not hidden by the lids | The lids at each edge point |
+| `iris_x`, `iris_y`, `iris_width` | The limbus (the iris's visible edge): centroid and width in the image | Projected straight: it's on the outer surface |
+| `purkinje[led][k]` | P1–P4 of each LED: position, `found` (a reflection exists), `visible` (not hidden by the iris, the lids or a lash) | The pixel whose ray, along that path, leaves the eye straight at the LED's center (Newton's method) |
+| `h`, `v`, `torsion` | The line of sight, Fick, deg, subject's signs | From the orientation |
+| `gaze`, `optical_axis`, `orientation` | Unit vectors and the quaternion, head frame | |
+| `upper_lid_y`, `lower_lid_y` | The lid margins at the pupil's column, px ([SPEC 10.5](SPEC.md#105-eyelids)) | The margin curves projected |
+| `mm_per_px` | The image's scale at the pupil | From the camera |
+
+The Purkinje positions are the images of the **centers** of the LEDs (the chief rays). The
+measured spot is the image of the whole disc, whose centroid is a little off that (the image of a
+disc in a curved mirror isn't exactly centered on the image of its center): the tests say by how
+much. The truth for P1 matches what the DPI stages measure (`dpi/p1`, the centroid of the saturated
+spot) and P4 their `dpi/p4` (the centroid of the spot above the pupil's level).
+
+The source keeps the state of its last frames, so a test (or anything else) can ask for the truth
+of a frame it received: `RenderedEyeSource::truth(camera, frame_number)`.
+
+## 10. The source and its settings
+
+`source.rendered` (command and profile source type `rendered`, from the plugin `rendered`), class
+`RenderedEyeSource`. Two
+cameras, one eye each. Like the synthetic source: hardware timestamps, a movable ROI, exposure and
+gain, `grab_full_frame()` for centering the ROI, `show_target()` for calibration.
+
+| Setting (`source.rendered.`) | Default | |
+|---|---|---|
+| `frame_rate` | 60 Hz | Applies at start |
+| `width`, `height` | 640, 480 px | The sensor. Apply at start |
+| `setup` | `goggles` | Camera preset ([6](#6-camera)) |
+| `lights` | `one` | Light preset ([5](#5-lights)) |
+| `noise` | 2 gray levels | Sensor noise |
+| `blur` | 0.5 px | The optics' blur, σ |
+| `samples` | 4 | Rays per side at edges (1 to 8) |
+| `threads` | 0 | 0: all cores |
+| `motion` | 1 | Scale of the eye movements (0: still) |
+| `torsion` | 2° | Amplitude of torsion about the line of sight |
+| `listing` | on | Listing's law |
+| `pupil_diameter` | 4 mm | The real pupil (the entrance pupil looks 13 % bigger) |
+| `pupil_variation` | 0.1 | Hippus, a fraction of the diameter |
+| `kappa` | 5° | Line of sight nasal of the optical axis |
+| `upper_lid`, `lower_lid` | 18°, −22° | Lid heights at straight-ahead gaze |
+| `lid_follow` | 0.8 | How much the upper lid follows the eye vertically |
+| `blinks` | 0 per minute | |
+| `lashes` | on | |
+| `iris_seed` | 1 | Which iris |
+| `led_power`, `led_radius` | 1, 1.5 mm | Brightness of all the LEDs together; the discs' size for custom lights or a custom setup |
+| `camera<N>.mirror`, `.distance`, `.azimuth`, `.elevation`, `.roll`, `.focal_length`, `.pixel_size` | the goggles | Used when `setup` is `custom` |
+| `camera<N>.leds`, `.led<k>.azimuth`, `.elevation`, `.distance` | the `one` preset | Used when `lights` is `custom` |
+| `camera<N>.roi.*`, `.exposure`, `.gain` | whole sensor, 0.8 ms, 0 dB | As every camera source |
+
+Changing the setup or the lights is a choice among presets; their geometry is in code
+(`rendered_rig()`), and the `camera<N>.*` settings apply only when the choice is `custom`.
+
+**Built-in profile "Rendered eyes, ray traced":** the rendered source at 60 Hz, the standard
+infrared pipeline (`pupil.centroid.approx`, `glints.blob`, `pupil.centroid`), the eye-model
+calibration started from the goggles' geometry (0.045 mm per pixel, camera 10° below), and a
+hardware ROI of 320 × 240 on each eye (x 140 and 180, y 150): a quarter of the pixels to render.
+
+**Tool:** `openiris2-render --out DIR [--setup …] [--lights …] [--times 0,0.5] [--gaze h,v]
+[--overlay] [--bench N]` writes frames as PGM (PPM with the truth drawn on them), prints their
+ground truth, and times the renderer.
+
+## 11. Tests and what they measured
+
+`plugins/rendered/tests/test_rendered_eye.cpp`:
+
+- **Repeatable:** the same frame twice, and with 1 and with all threads, is the same byte for
+  byte; a ROI is that part of the full frame.
+- **Pupil:** the pipeline's pupil (the first pass, then `pupil.centroid`, with the eye's region and
+  maximum radius a user would set) on rendered frames at nine gaze positions up to 15°, against
+  the true center seen through the cornea, and how far the real pupil's center would be without
+  refraction.
+- **The first pass on the whole sensor,** lashes, crease and dark corners in view, default
+  settings: at six gazes with the lids following them, on both eyes. And `camera.center_roi`, which
+  finds the eye that way, from a ROI on the lashes.
+- **Glints:** P1 measured as the centroid of the saturated spot, P4 as the centroid of the dim spot
+  above the pupil's level (the DPI stages' method), against the truth; P4 − P1 against rotation.
+- **Torsion:** the iris pattern's rotation between two frames (polar profile around the pupil,
+  circular cross-correlation), against the truth.
+- **Presets:** every setup with every light preset renders a pupil and the P1 of every LED.
+- **The source** (frames, ROI, truth by frame number, a preset change) and **the tracker** with the
+  built-in profile: the whole pipeline's pupil against the truth of the same frames.
+- **Speed:** time per frame at 640 × 480.
+
+### 11.1 Measured
+
+On the development Mac (M2 Pro, 10 cores), 2026-11-09, while other heavy work shared it:
+
+| What | Result |
+|---|---|
+| Pupil, refined, against the truth through the cornea | within 0.27 px (no noise) and 0.28 px (noise 2) |
+| How far the cornea moves the pupil's centroid (refracted vs. projected straight) | 1.5 to 6.5 px (0.07 to 0.29 mm), growing with the angle between gaze and camera |
+| The whole tracker (profile, first pass included) against the truth | within 0.75 px (0.44 and 0.73 in two runs) |
+| The first pass on the whole sensor, lashes in view (2026-11-10) | within 0.5 px of the pupil (refined: 0.5 px); a centroid of all dark pixels: 73 px or more |
+| P1, centroid of the saturated spot | within 0.27 px (the image of a disc in a curved mirror isn't centered on its center's image) |
+| P4, centroid above the pupil's level | within 0.04 px |
+| P4 − P1 | 31 px horizontally over 10° of gaze; P4 moves almost as much as the pupil, P1 about half |
+| Torsion of 5° and −3° | measured 4.98° and −2.98° in the image (mirror view: same sign) |
+| 640 × 480, all cores | 9 to 10 ms per frame (about 100 frames per second for one camera, 50 for both) |
+| 640 × 480, one core | 56 ms per frame |
+| The first frame of an iris | about 50 ms more (the iris's table is made once per seed) |
+
+So the rendered eyes run **live** at the profile's 60 Hz (two 320 × 240 ROIs), and at about 50 Hz
+with both full 640 × 480 sensors. Faster rates are for offline processing (`as_fast_as_possible`),
+which gets every frame.
+
+What the tests showed about the pipeline: the first pupil pass took dark lashes for pupil when they
+were in its region (a centroid of dark pixels); it's now a blob detector that erodes them away
+and keeps the widest blob (2026-11-10, [plugins](../plugins.md#pupilcentroidapprox)). A P1 on the pupil's edge
+costs the refined pupil little (under 0.3 px here). Still needing an eye region or a lower
+threshold: skin wider than the pupil and as dark (the headset preset's far corner, gray 23 against
+the pupil's 26), and an iris shaded to the threshold at 25° gaze away from the LED.
+
+## 12. Simplifications and what could come next
+
+- **Pinhole camera:** no depth of field and no lens distortion; the blur is the same everywhere.
+  P3, out of focus in a real camera, is sharp here.
+- **Spheres:** no corneal asphericity, no gradient-index lens, no tear-film irregularities.
+- **Lighting:** the light reaching the iris isn't refracted; nothing casts shadows (the lids don't
+  shadow the eye); an LED's beam is the same shape for all LEDs, and LEDs aren't hidden by the lids.
+- **Lashes** have no sheen and aren't lit from behind; they don't move with blinks other than with
+  the margin.
+- **No tear meniscus** (the bright line along the lower lid), no caruncle detail, no blood vessels.
+- **Eyes at infinity:** no vergence; both eyes make the same movements.
+- **Gray levels**, not photons: the noise is Gaussian and doesn't depend on brightness.

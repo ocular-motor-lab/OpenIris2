@@ -133,7 +133,16 @@ Run per eye, on the eye's image, in slot order: pupil approx → eyelids/mask �
 
 **For users:** a quick first look for the pupil, so the later steps know where to search.
 
-**For developers:** centroid of dark pixels on a coarse grid.
+**For developers:** a blob detector on a coarse grid of the pixels darker than the pupil
+threshold. The reflections in the pupil (bright spots up to 32 px across, enclosed by dark cells)
+count as dark. The pupil is the blob that holds the widest dark disc (centered on the cell farthest
+from any brighter one, by a chamfer distance), so a band along the lid or the wedge of a shaded eye
+corner loses to it even when it has more pixels. One erosion (a cell stays if its eight neighbors
+are dark too) cuts off what's under three cells thick (eyelashes, mascara, the lid's crease); the
+pupil's blob is grown back by that cell, and the result is its centroid and area. It takes about
+twice as long as a plain centroid of dark pixels: 13 µs for a 320 × 240 region (M2 Pro), a small
+part of the refined pupil's time. A dark area wider than the pupil (a background as dark as the
+pupil) still wins: set the eye's region or the threshold to leave it out.
 
 | | |
 |---|---|
@@ -423,6 +432,7 @@ Setup or with a remote command.
 | Source | Command | Produces | Capabilities |
 |---|---|---|---|
 | Synthetic eyes | `source.synthetic` | two cameras with exact ground truth | — |
+| Rendered eyes, from the [rendered](../plugins/rendered/README.md) plugin | `source.rendered` | two cameras: a physical eye model ray traced, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Sample videos | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
 | Recorded session | `playback.recording` (local only) | the recording's cameras (SPEC 16.2) | seekable |

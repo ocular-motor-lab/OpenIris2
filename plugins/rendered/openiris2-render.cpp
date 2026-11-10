@@ -1,0 +1,194 @@
+// openiris2-render: renders frames of the rendered eyes (RENDERED-EYE-SPEC) to image files, prints
+// their ground truth, and times the renderer.
+//
+//   openiris2-render --out DIR [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]
+//                    [--camera 0|1] [--times 0,0.5,1.2] [--gaze h,v] [--width 640] [--height 480] [--overlay]
+//                    [--noise 2] [--samples 4] [--threads 0] [--bench N]
+//
+// Images are PGM (gray), or PPM with --overlay (the truth drawn on them: pupil center blue, as
+// seen without the cornea cyan, P1 red, P2 orange, P3 magenta, P4 green, lid margins yellow).
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "openiris/frame.hpp"
+#include "rendered_eye.hpp"
+
+using namespace oi;
+
+namespace {
+
+struct Rgb {
+  std::uint8_t r, g, b;
+};
+
+void usage() {
+  std::fprintf(stderr,
+               "usage: openiris2-render --out DIR [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]\n"
+               "       [--camera 0|1] [--times 0,0.5] [--gaze h,v] [--width 640] [--height 480] [--overlay] [--noise 2]\n"
+               "       [--samples 4] [--threads 0] [--bench N]\n");
+}
+
+void mark(std::vector<Rgb>& img, int w, int h, double x, double y, Rgb c, int size) {
+  if (!std::isfinite(x) || !std::isfinite(y)) return;
+  const int cx = static_cast<int>(std::lround(x)), cy = static_cast<int>(std::lround(y));
+  for (int d = -size; d <= size; ++d) {
+    for (const auto [px, py] : {std::pair{cx + d, cy}, std::pair{cx, cy + d}}) {
+      if (px >= 0 && py >= 0 && px < w && py < h) img[static_cast<std::size_t>(py) * w + px] = c;
+    }
+  }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  RenderedEyeParams p;
+  std::string out;
+  std::vector<double> times{0.0};
+  int camera = 0, bench = 0;
+  bool overlay = false;
+  bool still = false;
+  double gaze_h = 0, gaze_v = 0;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    auto next = [&]() -> std::string {
+      if (i + 1 >= argc) {
+        usage();
+        std::exit(2);
+      }
+      return argv[++i];
+    };
+    if (a == "--out") {
+      out = next();
+    } else if (a == "--setup") {
+      const std::string s = next();
+      bool ok = false;
+      for (auto v : {RenderedSetup::Goggles, RenderedSetup::Headset, RenderedSetup::Desk, RenderedSetup::Dpi}) {
+        if (s == to_string(v)) p.setup = v, ok = true;
+      }
+      if (!ok) return usage(), 2;
+    } else if (a == "--lights") {
+      const std::string s = next();
+      bool ok = false;
+      for (auto v : {RenderedLights::One, RenderedLights::Two, RenderedLights::Ring, RenderedLights::Coaxial}) {
+        if (s == to_string(v)) p.lights = v, ok = true;
+      }
+      if (!ok) return usage(), 2;
+    } else if (a == "--camera") {
+      camera = std::atoi(next().c_str()) == 1 ? 1 : 0;
+    } else if (a == "--times") {
+      times.clear();
+      std::stringstream ss(next());
+      std::string item;
+      while (std::getline(ss, item, ',')) times.push_back(std::atof(item.c_str()));
+    } else if (a == "--width") {
+      p.width = std::atoi(next().c_str());
+    } else if (a == "--height") {
+      p.height = std::atoi(next().c_str());
+    } else if (a == "--noise") {
+      p.noise = std::atof(next().c_str());
+    } else if (a == "--samples") {
+      p.samples = std::atoi(next().c_str());
+    } else if (a == "--threads") {
+      p.threads = std::atoi(next().c_str());
+    } else if (a == "--bench") {
+      bench = std::atoi(next().c_str());
+    } else if (a == "--gaze") {
+      const std::string g = next();
+      still = true;
+      gaze_h = std::atof(g.c_str());
+      gaze_v = std::atof(g.substr(g.find(',') + 1).c_str());
+    } else if (a == "--overlay") {
+      overlay = true;
+    } else {
+      usage();
+      return 2;
+    }
+  }
+  if (out.empty() && bench == 0) return usage(), 2;
+  if (!out.empty()) std::filesystem::create_directories(out);
+
+  FramePool pool(1, p.width, p.height);
+  const Rect sensor{0, 0, p.width, p.height};
+  const Eye eye = camera == 0 ? Eye::Left : Eye::Right;
+  for (const double t : times) {
+    FrameRef ref = pool.acquire();
+    Frame& f = *ref.writable();
+    f.resize(p.width, p.height);
+    const RenderedEyeState s = still ? rendered_eye_looking(eye, t, gaze_h, gaze_v, p) : rendered_eye_state(eye, t, p);
+    const auto t0 = std::chrono::steady_clock::now();
+    render_rendered_eye(f, p, camera, s, sensor, static_cast<std::uint64_t>(t * 1000));
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const RenderedEyeTruth tr = rendered_eye_truth(p, camera, s);
+    std::printf("t=%.3f s  %s/%s camera %d: %.1f ms\n", t, to_string(p.setup), to_string(p.lights), camera, ms);
+    std::printf("  gaze h %.2f v %.2f torsion %.2f deg, pupil %.2f mm\n", tr.h, tr.v, tr.torsion, tr.pupil_diameter_mm);
+    std::printf("  pupil (through the cornea) %.2f, %.2f px; without the cornea %.2f, %.2f px; area %.0f px2; edge visible %.0f%%\n",
+                tr.pupil_x, tr.pupil_y, tr.pupil_unrefracted_x, tr.pupil_unrefracted_y, tr.pupil_area,
+                100 * tr.pupil_edge_visible);
+    std::printf("  iris %.2f, %.2f px, %.1f px wide; lids at %.1f and %.1f px; %.4f mm/px\n", tr.iris_x, tr.iris_y,
+                tr.iris_diameter, tr.upper_lid_y, tr.lower_lid_y, tr.mm_per_px);
+    for (int j = 0; j < tr.leds; ++j) {
+      for (int k = 0; k < 4; ++k) {
+        const auto& pi = tr.purkinje[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)];
+        std::printf("  LED %d P%d: %s %.2f, %.2f px\n", j + 1, k + 1, pi.found ? (pi.visible ? "visible" : "hidden ") : "none   ",
+                    pi.x, pi.y);
+      }
+    }
+    if (out.empty()) continue;
+    char name[256];
+    std::snprintf(name, sizeof name, "%s/%s_%s_cam%d_t%.3f.%s", out.c_str(), to_string(p.setup), to_string(p.lights), camera, t,
+                  overlay ? "ppm" : "pgm");
+    std::FILE* file = std::fopen(name, "wb");
+    if (!file) {
+      std::fprintf(stderr, "can't write %s\n", name);
+      return 1;
+    }
+    std::fprintf(file, "%s\n%d %d\n255\n", overlay ? "P6" : "P5", p.width, p.height);
+    if (overlay) {
+      std::vector<Rgb> img(static_cast<std::size_t>(p.width) * p.height);
+      for (int y = 0; y < p.height; ++y) {
+        for (int x = 0; x < p.width; ++x) {
+          const std::uint8_t g = f.row(y)[x];
+          img[static_cast<std::size_t>(y) * p.width + x] = {g, g, g};
+        }
+      }
+      mark(img, p.width, p.height, tr.pupil_unrefracted_x, tr.pupil_unrefracted_y, {0, 220, 255}, 4);
+      mark(img, p.width, p.height, tr.pupil_x, tr.pupil_y, {40, 80, 255}, 6);
+      const Rgb colors[4] = {{255, 40, 40}, {255, 150, 0}, {230, 0, 230}, {0, 230, 0}};
+      for (int j = 0; j < tr.leds; ++j) {
+        for (int k = 0; k < 4; ++k) {
+          const auto& pi = tr.purkinje[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)];
+          if (pi.found) mark(img, p.width, p.height, pi.x, pi.y, colors[k], 3);
+        }
+      }
+      mark(img, p.width, p.height, tr.pupil_x, tr.upper_lid_y, {255, 230, 0}, 5);
+      mark(img, p.width, p.height, tr.pupil_x, tr.lower_lid_y, {255, 230, 0}, 5);
+      std::fwrite(img.data(), 3, img.size(), file);
+    } else {
+      for (int y = 0; y < p.height; ++y) std::fwrite(f.row(y), 1, static_cast<std::size_t>(p.width), file);
+    }
+    std::fclose(file);
+    std::printf("  wrote %s\n", name);
+  }
+  if (bench > 0) {
+    FrameRef ref = pool.acquire();
+    Frame& f = *ref.writable();
+    f.resize(p.width, p.height);
+    render_rendered_eye(f, p, camera, rendered_eye_state(eye, 0.0, p), sensor, 0);  // warm up (the iris)
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < bench; ++i) {
+      const double t = i / 60.0;
+      render_rendered_eye(f, p, camera, rendered_eye_state(eye, t, p), sensor, static_cast<std::uint64_t>(i));
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / bench;
+    std::printf("%d frames %d x %d (%s/%s): %.2f ms per frame, %.0f frames per second\n", bench, p.width, p.height,
+                to_string(p.setup), to_string(p.lights), ms, 1000.0 / ms);
+  }
+  return 0;
+}

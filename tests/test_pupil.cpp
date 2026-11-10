@@ -1,6 +1,7 @@
 // Pupil accuracy against the synthetic ground truth (spec 20).
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -111,6 +112,80 @@ TEST_CASE("radii hidden by a glint are NaN, and quality drops") {
   REQUIRE(nan >= 1);
   REQUIRE(std::isnan(m.radii[4]));  // 45° = 4 of 32
   REQUIRE(m.quality < 1.0);
+}
+
+TEST_CASE("the first pass finds the pupil, not the eyelashes and other dark things around it") {
+  // An eye drawn by hand: skin, an iris, a pupil with two reflections in it, and, as dark as the
+  // pupil: a crease above the lid, lashes hanging over the iris, a shadow in the eye's corner.
+  constexpr int kW = 320, kH = 240;
+  constexpr double kPx = 170.3, kPy = 140.6, kPr = 26;
+  FramePool pool(1, kW, kH);
+  FrameRef ref = pool.acquire();
+  Frame& f = *ref.writable();
+  f.resize(kW, kH);
+  f.mutable_info().roi = Rect{0, 0, kW, kH};
+  auto lash = [&](double x, double y) {
+    for (int k = 0; k < 60; ++k) {
+      const double x0 = 95 + 2.5 * k, len = 30 + 10 * std::sin(k);
+      const double dx = 0.25 * std::sin(1.7 * k), dy = 1.0;  // nearly straight down
+      const double tt = std::clamp(((x - x0) * dx + (y - 70) * dy) / (dx * dx + dy * dy), 0.0, len);
+      if (std::hypot(x - (x0 + tt * dx), y - (70 + tt * dy)) < 1.2) return true;
+    }
+    return false;
+  };
+  double sx = 0, sy = 0, n = 0;  // the pupil, reflections included
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      double v = 170;                                                   // skin and sclera
+      if (std::hypot(x - kPx, y - kPy) < 62) v = 110;                  // iris
+      if (std::hypot(x - kPx, y - kPy) < kPr) v = 20, sx += x, sy += y, n += 1;  // pupil
+      if (std::hypot(x - (kPx + 8), y - (kPy + 14)) < 4) v = 255;     // P1
+      if (std::hypot(x - (kPx - 10), y - (kPy + 12)) < 5) v = 170;    // P4
+      if (std::abs(y - (52 + 0.002 * (x - 170) * (x - 170))) < 4) v = 25;  // the lid's crease
+      if (x > 40 && x < 52 && y > 100 && y < 190) v = 30;              // a shadow in the corner
+      if (lash(x, y)) v = 15;
+      f.mutable_row(y)[x] = static_cast<std::uint8_t>(v);
+    }
+  }
+  const double cx = sx / n, cy = sy / n;
+  const EyeImage img{&f, Eye::Left, {}, {}};
+  PupilParams pp;
+  pp.max_radius = 40;
+  // The centroid of every dark pixel, the first pass before it was a blob detector, is
+  // pulled far up by the lashes and the crease.
+  double ax = 0, ay = 0, an = 0;
+  for (int y = 0; y < kH; y += 4)
+    for (int x = 0; x < kW; x += 4)
+      if (f.at(x, y) < pp.threshold) ax += x, ay += y, an += 1;
+  REQUIRE(std::hypot(ax / an - cx, ay / an - cy) > 30);
+  const PupilMeasure first = approximate_pupil(img, pp);
+  REQUIRE(first.good());
+  REQUIRE(std::hypot(first.cx - cx, first.cy - cy) < 1.5);
+  REQUIRE(std::abs(first.area / n - 1) < 0.15);
+  const PupilMeasure m = refine_pupil(img, first, pp);
+  REQUIRE(m.good());
+  REQUIRE(std::hypot(m.cx - cx, m.cy - cy) < 0.3);
+}
+
+TEST_CASE("the first pass takes the widest blob: a pupil beside a longer, thicker dark bar") {
+  // A dark bar 12 px thick and 200 long has more dark pixels than the pupil, but it's narrower.
+  FramePool pool(1, 320, 240);
+  FrameRef ref = pool.acquire();
+  Frame& f = *ref.writable();
+  f.resize(320, 240);
+  f.mutable_info().roi = Rect{0, 0, 320, 240};
+  for (int y = 0; y < 240; ++y) {
+    for (int x = 0; x < 320; ++x) {
+      double v = 150;
+      if (std::hypot(x - 230.0, y - 150.0) < 20) v = 20;
+      if (y >= 40 && y < 52 && x >= 20 && x < 220) v = 20;
+      f.mutable_row(y)[x] = static_cast<std::uint8_t>(v);
+    }
+  }
+  const PupilMeasure m = approximate_pupil(EyeImage{&f, Eye::Left, {}, {}}, PupilParams{});
+  REQUIRE(m.good());
+  REQUIRE(std::abs(m.cx - 230) < 1.5);
+  REQUIRE(std::abs(m.cy - 150) < 1.5);
 }
 
 TEST_CASE("no pupil is reported as no_pupil") {

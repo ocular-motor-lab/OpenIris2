@@ -1,0 +1,2011 @@
+// Rendered eyes (docs/spec/RENDERED-EYE-SPEC.md): Le Grand's eye, a procedural iris, eyelids and
+// lashes, seen by a pinhole camera under infrared LEDs, ray traced on the CPU.
+#include "rendered_eye.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <condition_variable>
+#include <cstring>
+#include <functional>
+#include <limits>
+#include <map>
+#include <memory>
+#include <numbers>
+#include <thread>
+#include <vector>
+
+#include "openiris/clock.hpp"
+#include "openiris/settings.hpp"
+
+namespace oi {
+
+namespace {
+
+constexpr double kPi = std::numbers::pi;
+constexpr double kTwoPi = 2.0 * kPi;
+constexpr double kDeg = kPi / 180.0;
+constexpr double kInf = std::numeric_limits<double>::infinity();
+
+// ---- Vectors and rotations ----
+
+struct V3 {
+  double x = 0, y = 0, z = 0;
+};
+inline V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline V3 operator-(V3 a) { return {-a.x, -a.y, -a.z}; }
+inline V3 operator*(double s, V3 a) { return {s * a.x, s * a.y, s * a.z}; }
+inline double dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline V3 cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+inline double norm(V3 a) { return std::sqrt(dot(a, a)); }
+inline V3 normalize(V3 a) {
+  const double n = norm(a);
+  return n > 0 ? (1.0 / n) * a : a;
+}
+inline double sq(double x) { return x * x; }
+inline double smoothstep(double e0, double e1, double x) {
+  const double t = std::clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+
+/// A rotation matrix, row-major: v' = m · v.
+struct M3 {
+  double m[3][3]{};
+  V3 operator*(V3 v) const {
+    return {m[0][0] * v.x + m[0][1] * v.y + m[0][2] * v.z, m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z,
+            m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z};
+  }
+  M3 operator*(const M3& b) const {
+    M3 r;
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) r.m[i][j] = m[i][0] * b.m[0][j] + m[i][1] * b.m[1][j] + m[i][2] * b.m[2][j];
+    }
+    return r;
+  }
+  [[nodiscard]] M3 t() const {
+    M3 r;
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) r.m[i][j] = m[j][i];
+    }
+    return r;
+  }
+};
+
+// Right-handed rotations by `a` radians.
+M3 rot_x(double a) {
+  const double c = std::cos(a), s = std::sin(a);
+  return M3{{{1, 0, 0}, {0, c, -s}, {0, s, c}}};
+}
+M3 rot_y(double a) {
+  const double c = std::cos(a), s = std::sin(a);
+  return M3{{{c, 0, s}, {0, 1, 0}, {-s, 0, c}}};
+}
+M3 rot_z(double a) {
+  const double c = std::cos(a), s = std::sin(a);
+  return M3{{{c, -s, 0}, {s, c, 0}, {0, 0, 1}}};
+}
+/// Rotation by `a` radians about the unit axis n (Rodrigues).
+M3 axis_angle(V3 n, double a) {
+  const double c = std::cos(a), s = std::sin(a), k = 1.0 - c;
+  return M3{{{c + k * n.x * n.x, k * n.x * n.y - s * n.z, k * n.x * n.z + s * n.y},
+             {k * n.y * n.x + s * n.z, c + k * n.y * n.y, k * n.y * n.z - s * n.x},
+             {k * n.z * n.x - s * n.y, k * n.z * n.y + s * n.x, c + k * n.z * n.z}}};
+}
+
+/// The unit vector of a Fick direction (deg, h + to the subject's right, v up), head frame.
+V3 fick_dir(double h_deg, double v_deg) {
+  const double ch = std::cos(h_deg * kDeg), sh = std::sin(h_deg * kDeg);
+  const double cv = std::cos(v_deg * kDeg), sv = std::sin(v_deg * kDeg);
+  return {cv * ch, -cv * sh, sv};
+}
+/// Fick angles (deg) → rotation: Rz(−h) Ry(−v) Rx(t), as fick_quaternion() in eye_model.hpp.
+M3 fick_matrix(double h_deg, double v_deg, double t_deg) {
+  return rot_z(-h_deg * kDeg) * rot_y(-v_deg * kDeg) * rot_x(t_deg * kDeg);
+}
+
+Quaternion to_quaternion(const M3& r) {
+  const auto& m = r.m;
+  const double tr = m[0][0] + m[1][1] + m[2][2];
+  Quaternion q;
+  if (tr > 0) {
+    const double s = std::sqrt(tr + 1.0) * 2;
+    q = {0.25 * s, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s};
+  } else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+    const double s = std::sqrt(1.0 + m[0][0] - m[1][1] - m[2][2]) * 2;
+    q = {(m[2][1] - m[1][2]) / s, 0.25 * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s};
+  } else if (m[1][1] > m[2][2]) {
+    const double s = std::sqrt(1.0 + m[1][1] - m[0][0] - m[2][2]) * 2;
+    q = {(m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, 0.25 * s, (m[1][2] + m[2][1]) / s};
+  } else {
+    const double s = std::sqrt(1.0 + m[2][2] - m[0][0] - m[1][1]) * 2;
+    q = {(m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25 * s};
+  }
+  if (q.w < 0) q = {-q.w, -q.x, -q.y, -q.z};
+  return q;
+}
+
+// ---- Deterministic random numbers (the same on every platform and compiler) ----
+
+std::uint64_t mix(std::uint64_t x) {
+  x ^= x >> 33;
+  x *= 0xff51afd7ed558ccdULL;
+  x ^= x >> 33;
+  x *= 0xc4ceb9fe1a85ec53ULL;
+  x ^= x >> 33;
+  return x;
+}
+double unit(std::uint64_t key) { return static_cast<double>(mix(key) >> 11) * 0x1.0p-53; }
+
+struct Rng {
+  std::uint64_t state;
+  double next() {
+    state += 0x9E3779B97F4A7C15ULL;
+    return unit(state);
+  }
+  double range(double a, double b) { return a + (b - a) * next(); }
+  double normal() {
+    const double u1 = std::max(next(), 1e-300), u2 = next();
+    return std::sqrt(-2.0 * std::log(u1)) * std::cos(kTwoPi * u2);
+  }
+};
+
+/// Value noise in 3D, about −1..1, smooth at the scale of 1 unit.
+double value_noise(V3 p, std::uint64_t seed) {
+  const double fx = std::floor(p.x), fy = std::floor(p.y), fz = std::floor(p.z);
+  const auto ix = static_cast<std::int64_t>(fx), iy = static_cast<std::int64_t>(fy), iz = static_cast<std::int64_t>(fz);
+  const double tx = smoothstep(0, 1, p.x - fx), ty = smoothstep(0, 1, p.y - fy), tz = smoothstep(0, 1, p.z - fz);
+  auto at = [&](std::int64_t x, std::int64_t y, std::int64_t z) {
+    const auto k = static_cast<std::uint64_t>(x) * 0x9E3779B1ULL ^ static_cast<std::uint64_t>(y) * 0x85EBCA77ULL ^
+                   static_cast<std::uint64_t>(z) * 0xC2B2AE3DULL ^ seed * 0x27D4EB2FULL;
+    return unit(k) * 2.0 - 1.0;
+  };
+  auto lerp = [](double a, double b, double t) { return a + (b - a) * t; };
+  const double c00 = lerp(at(ix, iy, iz), at(ix + 1, iy, iz), tx);
+  const double c10 = lerp(at(ix, iy + 1, iz), at(ix + 1, iy + 1, iz), tx);
+  const double c01 = lerp(at(ix, iy, iz + 1), at(ix + 1, iy, iz + 1), tx);
+  const double c11 = lerp(at(ix, iy + 1, iz + 1), at(ix + 1, iy + 1, iz + 1), tx);
+  return lerp(lerp(c00, c10, ty), lerp(c01, c11, ty), tz);
+}
+
+// A table of standard normal noise for the sensor.
+constexpr std::size_t kNoiseSize = 1u << 20;
+const std::vector<float>& noise_table() {
+  static const std::vector<float> table = [] {
+    std::vector<float> t(kNoiseSize);
+    Rng rng{271828};
+    for (auto& x : t) x = static_cast<float>(rng.normal());
+    return t;
+  }();
+  return table;
+}
+
+// ---- Le Grand's full theoretical eye, in the optical frame (RENDERED-EYE-SPEC 2) ----
+// x along the optical axis, origin at the center of rotation, 13.5 mm behind the corneal apex.
+
+constexpr double kR1 = 7.8, kC1 = 5.7;    // anterior cornea
+constexpr double kR2 = 6.5, kC2 = 6.45;   // posterior cornea
+constexpr double kIrisX = 9.9;            // iris and pupil plane, at the anterior lens's vertex
+constexpr double kR3 = 10.2, kC3 = -0.3;  // anterior lens
+constexpr double kR4 = 6.0, kC4 = 11.9;   // posterior lens (concave toward the cornea: its back cap)
+constexpr double kNCornea = 1.3771, kNAqueous = 1.3374, kNLens = 1.42, kNVitreous = 1.336, kNTear = 1.336;
+constexpr double kLimbusR = 5.85;  // the cornea's edge: an iris 11.7 mm wide
+const double kLimbusX = kC1 + std::sqrt(kR1 * kR1 - kLimbusR * kLimbusR);
+const double kScleraR = std::sqrt(kLimbusX * kLimbusX + kLimbusR * kLimbusR);
+constexpr double kIrisR = 5.5;           // the iris's root, where its plane meets the posterior cornea
+constexpr double kEntrancePupilX = 10.4;  // where the camera aims (EyePopulation::pupil_distance_mm)
+constexpr double kLidR = 13.8;           // the eyelids' sphere, head-fixed, just outside the corneal apex
+constexpr double kFaceX = 6.0;           // the face around the eye, a plane
+
+// Gray levels: the irradiance an LED gives at the eye's center when led_power is 1, so that the
+// sclera (albedo 0.74) facing it is about 190.
+constexpr double kE0 = 255.0;
+constexpr double kAmbient = 0.12;  // light scattered around the goggles or the room
+
+constexpr double kAlbedoSclera = 0.74, kAlbedoSkin = 0.50, kAlbedoLimbus = 0.30,
+                 kAlbedoCanthus = 0.22, kAlbedoLash = 0.12;
+
+// Which surface a ray ends on (the low 3 bits of a sample's id); higher bits: which LED reflections.
+enum Category : std::uint32_t { kFace = 1, kSkin = 2, kCanthus = 3, kSclera = 4, kLimbus = 5, kIris = 6, kPupil = 7 };
+
+// ---- Ray–surface helpers ----
+
+/// The nearest positive root of the ray o + t d (d unit) on a sphere around (cx, 0, 0).
+bool nearest_root(V3 o, V3 d, double cx, double r, double& t) {
+  const V3 oc{o.x - cx, o.y, o.z};
+  const double b = dot(oc, d);
+  const double disc = b * b - (dot(oc, oc) - r * r);
+  if (disc < 0) return false;
+  const double s = std::sqrt(disc);
+  constexpr double kEps = 1e-9;
+  if (-b - s > kEps) {
+    t = -b - s;
+    return true;
+  }
+  if (-b + s > kEps) {
+    t = -b + s;
+    return true;
+  }
+  return false;
+}
+/// The far root: leaving a sphere from inside.
+bool far_root(V3 o, V3 d, double cx, double r, double& t) {
+  const V3 oc{o.x - cx, o.y, o.z};
+  const double b = dot(oc, d);
+  const double disc = b * b - (dot(oc, oc) - r * r);
+  if (disc < 0) return false;
+  t = -b + std::sqrt(disc);
+  return t > 1e-9;
+}
+/// Refraction of the unit direction d at a surface with unit normal n facing the incoming ray,
+/// eta = n_from / n_to. Gives the unpolarized Fresnel reflectance R. False: total internal reflection.
+bool refract(V3 d, V3 n, double eta, V3& out, double& R) {
+  const double ci = -dot(d, n);
+  const double s2 = eta * eta * (1.0 - ci * ci);
+  if (s2 >= 1.0) {
+    R = 1.0;
+    return false;
+  }
+  const double ct = std::sqrt(1.0 - s2);
+  out = eta * d + (eta * ci - ct) * n;
+  const double rs = (eta * ci - ct) / (eta * ci + ct);
+  const double rp = (ci - eta * ct) / (ci + eta * ct);
+  R = 0.5 * (rs * rs + rp * rp);
+  return true;
+}
+inline V3 reflect(V3 d, V3 n) { return d - (2.0 * dot(d, n)) * n; }
+
+// ---- The iris (RENDERED-EYE-SPEC 3) ----
+
+struct IrisTexture {
+  static constexpr int kAngles = 2048;
+  static constexpr int kRadii = 256;
+  std::vector<float> v;  // albedo, [radius][angle]
+
+  /// θ in radians (any), ρ from 0 (pupil's edge) to 1 (root).
+  [[nodiscard]] double at(double theta, double rho) const {
+    double a = theta / kTwoPi * kAngles;
+    a -= std::floor(a / kAngles) * kAngles;
+    const double r = std::clamp(rho, 0.0, 1.0) * (kRadii - 1);
+    int a0 = static_cast<int>(a);
+    const double fa = a - a0;
+    a0 %= kAngles;
+    const int a1 = (a0 + 1) % kAngles;
+    const int r0 = std::min(static_cast<int>(r), kRadii - 1);
+    const int r1 = std::min(r0 + 1, kRadii - 1);
+    const double fr = r - r0;
+    const float* row0 = &v[static_cast<std::size_t>(r0) * kAngles];
+    const float* row1 = &v[static_cast<std::size_t>(r1) * kAngles];
+    const double top = row0[a0] + (row0[a1] - row0[a0]) * fa;
+    const double bottom = row1[a0] + (row1[a1] - row1[a0]) * fa;
+    return top + (bottom - top) * fr;
+  }
+};
+
+IrisTexture make_iris(std::uint64_t seed) {
+  constexpr int NA = IrisTexture::kAngles, NR = IrisTexture::kRadii;
+  constexpr double dA = kTwoPi / NA;
+  std::vector<double> f(static_cast<std::size_t>(NA) * NR, 0.0);
+  auto cell = [&](int a, int r) -> double& {
+    a = ((a % NA) + NA) % NA;
+    return f[static_cast<std::size_t>(r) * NA + static_cast<std::size_t>(a)];
+  };
+  auto rho_of = [](int r) { return static_cast<double>(r) / (NR - 1); };
+  auto wrap = [](double d) { return d - kTwoPi * std::floor((d + kPi) / kTwoPi); };
+  Rng rng{seed * 7919 + 17};
+
+  // Base albedo with slow variations around the iris, and the collarette's position.
+  const double s1 = rng.range(0, kTwoPi), s2 = rng.range(0, kTwoPi), s3 = rng.range(0, kTwoPi);
+  const double z1 = rng.range(0, kTwoPi), z2 = rng.range(0, kTwoPi), z3 = rng.range(0, kTwoPi);
+  const double collarette = rng.range(0.30, 0.36);
+  auto collarette_at = [&](double th) {
+    return collarette + 0.035 * std::sin(7 * th + z1) + 0.02 * std::sin(13 * th + z2) + 0.012 * std::sin(23 * th + z3);
+  };
+  for (int a = 0; a < NA; ++a) {
+    const double th = a * dA;
+    const double sector = 0.03 * std::sin(th + s1) + 0.02 * std::sin(2 * th + s2) + 0.015 * std::sin(5 * th + s3);
+    const double rc = collarette_at(th);
+    for (int r = 0; r < NR; ++r) {
+      const double rho = rho_of(r);
+      const double d = rho - rc;
+      double v = 0.40 + sector;
+      v += 0.02 * (1.0 - smoothstep(rc - 0.04, rc + 0.02, rho));          // the pupillary zone, a little paler
+      v += 0.05 * std::exp(-d * d / (2 * sq(0.02)));                       // the collarette's ridge
+      v -= 0.04 * std::exp(-sq(d - 0.06) / (2 * sq(0.03)));                // and the band beyond it
+      v -= 0.10 * smoothstep(0.80, 1.0, rho);                              // the darker periphery
+      cell(a, r) = v;
+    }
+  }
+  // Radial fibers.
+  for (int k = 0; k < 300; ++k) {
+    const double th0 = rng.range(0, kTwoPi);
+    const double amp = rng.range(-0.06, 0.09);
+    const double sigma = rng.range(0.6, 1.4) * kDeg;
+    const double wig = rng.range(0, 2.5) * kDeg, freq = rng.range(0.5, 2.0), ph = rng.range(0, kTwoPi);
+    const double r0 = rng.range(0.0, 0.4), r1 = rng.range(0.6, 1.0);
+    const int span = static_cast<int>(std::ceil(3 * sigma / dA));
+    for (int r = static_cast<int>(r0 * (NR - 1)); r <= static_cast<int>(r1 * (NR - 1)); ++r) {
+      const double rho = rho_of(r);
+      const double env = std::sqrt(std::max(0.0, std::sin(kPi * (rho - r0) / (r1 - r0))));
+      const double thc = th0 + wig * std::sin(kTwoPi * freq * rho + ph);
+      const int ac = static_cast<int>(std::lround(thc / dA));
+      for (int a = ac - span; a <= ac + span; ++a) {
+        const double dd = wrap(a * dA - thc);
+        cell(a, r) += amp * env * std::exp(-dd * dd / (2 * sigma * sigma));
+      }
+    }
+  }
+  // Crypts: dark pits, most along the collarette.
+  const int crypts = 70 + static_cast<int>(rng.range(0, 30));
+  for (int k = 0; k < crypts; ++k) {
+    // A crypt is two or three overlapping pits: irregular, radially elongated.
+    static thread_local double th_prev = 0, rho_prev = 0;
+    const bool part = k > 0 && rng.next() < 0.55;
+    const double th0 = part ? th_prev + rng.range(-1.5, 1.5) * kDeg : rng.range(0, kTwoPi);
+    const double rho0 = part ? rho_prev + rng.range(-0.03, 0.03)
+                             : (rng.next() < 0.7 ? collarette_at(th0) + rng.range(0.0, 0.12) : rng.range(0.45, 0.85));
+    th_prev = th0;
+    rho_prev = rho0;
+    const double st = rng.range(0.6, 2.2) * kDeg, sr = rng.range(0.015, 0.05);
+    const double amp = rng.range(0.07, 0.18);
+    const int ar = static_cast<int>(std::ceil(2.5 * st / dA));
+    const int rr = static_cast<int>(std::ceil(2.5 * sr * (NR - 1)));
+    const int ac = static_cast<int>(std::lround(th0 / dA)), rc = static_cast<int>(std::lround(rho0 * (NR - 1)));
+    for (int r = std::max(0, rc - rr); r <= std::min(NR - 1, rc + rr); ++r) {
+      for (int a = ac - ar; a <= ac + ar; ++a) {
+        const double q2 = sq(wrap(a * dA - th0) / st) + sq((rho_of(r) - rho0) / sr);
+        cell(a, r) -= amp * std::exp(-std::pow(q2, 1.3));
+      }
+    }
+  }
+  // Contraction furrows: concentric dark arcs in the outer third.
+  for (const double base : {0.60, 0.69, 0.77, 0.85, 0.92}) {
+    const double rho0 = base + rng.range(-0.015, 0.015);
+    const double start = rng.range(0, kTwoPi), extent = rng.range(1.0, 3.5);
+    const double ph = rng.range(0, kTwoPi);
+    for (int a = 0; a < static_cast<int>(extent / dA); ++a) {
+      const double th = start + a * dA;
+      const double env = std::sin(kPi * a * dA / extent);
+      const double rho_c = rho0 + 0.006 * std::sin(9 * th + ph);
+      for (int r = 0; r < NR; ++r) {
+        const double d = rho_of(r) - rho_c;
+        if (std::abs(d) > 0.03) continue;
+        cell(static_cast<int>(std::lround(th / dA)), r) -= 0.06 * env * std::exp(-d * d / (2 * sq(0.007)));
+      }
+    }
+  }
+  // The pupillary ruff: a dark, crenellated rim at the pupil's edge.
+  const double rp1 = rng.range(0, kTwoPi), rp2 = rng.range(0, kTwoPi);
+  for (int a = 0; a < NA; ++a) {
+    const double th = a * dA;
+    const double bumps = (0.5 + 0.5 * std::sin(37 * th + rp1)) * (0.5 + 0.5 * std::sin(5 * th + rp2));
+    const double edge = 0.015 + 0.014 * bumps + 0.008 * value_noise(V3{std::cos(th) * 25, std::sin(th) * 25, 0.5}, seed + 3);
+    for (int r = 0; r < NR; ++r) cell(a, r) -= 0.10 * (1.0 - smoothstep(edge - 0.008, edge + 0.008, rho_of(r)));
+  }
+  // Fine texture: two octaves of noise on a lattice that wraps around the iris.
+  for (int a = 0; a < NA; ++a) {
+    const double th = a * dA;
+    for (int r = 0; r < NR; ++r) {
+      const double rho = rho_of(r);
+      const V3 c{std::cos(th), std::sin(th), 0};
+      const double n1 = value_noise(V3{c.x * 40, c.y * 40, rho * 30}, seed + 1);
+      const double n2 = value_noise(V3{c.x * 110, c.y * 110, rho * 80}, seed + 2);
+      cell(a, r) += 0.03 * n1 + 0.018 * n2;
+    }
+  }
+  IrisTexture tex;
+  tex.v.resize(f.size());
+  for (int r = 0; r < NR; ++r) {
+    for (int a = 0; a < NA; ++a) {
+      // A light smoothing along the angle, so the pattern has no detail finer than the table.
+      const double v = 0.25 * cell(a - 1, r) + 0.5 * cell(a, r) + 0.25 * cell(a + 1, r);
+      tex.v[static_cast<std::size_t>(r) * NA + static_cast<std::size_t>(a)] = static_cast<float>(std::clamp(v, 0.25, 0.85));  // crypts are dark, never as dark as the pupil
+    }
+  }
+  return tex;
+}
+
+std::shared_ptr<const IrisTexture> iris_texture(std::uint64_t seed) {
+  static std::mutex mutex;
+  static std::map<std::uint64_t, std::shared_ptr<const IrisTexture>> cache;
+  std::lock_guard lock(mutex);
+  auto& slot = cache[seed];
+  if (!slot) slot = std::make_shared<const IrisTexture>(make_iris(seed));
+  return slot;
+}
+
+// ---- Eyelids (RENDERED-EYE-SPEC 4) ----
+
+struct Lids {
+  static constexpr double kTemporalAlpha = -55, kNasalAlpha = 55, kTemporalEps = 3, kNasalEps = -2;
+  double upper_mid = 18, lower_mid = -22;  // deg
+
+  static double s_of(double alpha) { return (alpha - kTemporalAlpha) / (kNasalAlpha - kTemporalAlpha); }
+  static double alpha_of(double s) { return kTemporalAlpha + (kNasalAlpha - kTemporalAlpha) * s; }
+  static double base(double s) { return kTemporalEps + (kNasalEps - kTemporalEps) * s; }
+  static double shape(double s) { return std::pow(std::max(0.0, std::sin(kPi * s)), 0.7); }
+  [[nodiscard]] double upper(double s) const { return base(s) + (upper_mid - base(s)) * shape(s); }
+  [[nodiscard]] double lower(double s) const { return base(s) + (lower_mid - base(s)) * shape(s); }
+};
+
+// ---- The scene of one frame ----
+
+struct Light {
+  V3 h, o;         // center, head frame and optical frame
+  V3 normal_o;     // facing the eye
+  V3 axis_h;       // the beam's axis (toward the eye's center), head frame
+  double intensity = 0;  // gray levels × mm²: irradiance × distance²
+  double r2 = 0;
+  double radiance = 0;   // gray levels
+};
+
+struct Camera {
+  V3 pos, right, down, fwd;  // head frame
+  double f = 1000, cx = 0, cy = 0;
+  bool project(V3 p, double& u, double& v) const {
+    const V3 r = p - pos;
+    const double z = dot(r, fwd);
+    if (z < 1e-3) return false;
+    u = cx + f * dot(r, right) / z;
+    v = cy + f * dot(r, down) / z;
+    return true;
+  }
+  [[nodiscard]] V3 ray(double u, double v) const { return normalize(fwd + ((u - cx) / f) * right + ((v - cy) / f) * down); }
+};
+
+struct Segment {
+  double x0, y0, x1, y1, r0, r1;
+  float radiance;
+  int xmin, xmax, ymin, ymax;
+  int lash;
+};
+/// One lash's segments, [first, last), and their bounding box.
+struct LashRange {
+  std::size_t first, last;
+  int xmin, xmax, ymin, ymax;
+};
+
+struct Scene {
+  double nasal_sign = 1;  // +1: the subject's right is nasal (left eye)
+  int width = 0, height = 0;
+  Camera cam;
+  M3 R_he, R_ho, R_oh;
+  V3 cam_o;
+  int nleds = 0;
+  std::array<Light, 4> leds{};
+  double pupil_r = 2;
+  Lids lids;
+  double ambient = 0;
+  double fundus = 0;
+  double canthus = 0;
+  std::shared_ptr<const IrisTexture> iris;
+  std::uint64_t skin_seed = 0;
+  std::vector<Segment> lashes;
+  std::vector<LashRange> lash_ranges;
+
+  /// Irradiance at p with normal n (head frame if !optical).
+  [[nodiscard]] double irradiance(V3 p, V3 n, bool optical) const {
+    double e = ambient;
+    for (int j = 0; j < nleds; ++j) {
+      const Light& l = leds[static_cast<std::size_t>(j)];
+      const V3 d = (optical ? l.o : l.h) - p;
+      const double d2 = dot(d, d);
+      const double c = dot(n, d) / std::sqrt(d2);
+      if (c > 0) e += l.intensity * c / d2 * beam(l, optical ? R_ho * p : p);
+    }
+    return e;
+  }
+  /// The LED's beam: half its intensity 37° off its axis (aimed at the eye's center).
+  static double beam(const Light& l, V3 p_h) {
+    const double c = dot(normalize(p_h - l.h), l.axis_h);
+    if (c <= 0) return 0.0;
+    return c * c * c;  // cos³: 0.5 at 37°
+  }
+
+  /// How much of the pixel at (u, v) the lashes cover: within a lash the most any of its segments
+  /// covers, and lashes over each other cover more together.
+  [[nodiscard]] double lash_cover(double u, double v) const {
+    double through = 1.0;
+    for (const auto& r : lash_ranges) {
+      if (u < r.xmin || u > r.xmax || v < r.ymin || v > r.ymax) continue;
+      double c = 0;
+      for (std::size_t k = r.first; k < r.last; ++k) {
+        const Segment& s = lashes[k];
+        if (u < s.xmin || u > s.xmax || v < s.ymin || v > s.ymax) continue;
+        c = std::max(c, segment_cover(s, u, v));
+      }
+      through *= 1.0 - c;
+    }
+    return 1.0 - through;
+  }
+  static double segment_cover(const Segment& s, double u, double v) {
+    const double dx = s.x1 - s.x0, dy = s.y1 - s.y0;
+    const double l2 = dx * dx + dy * dy;
+    const double tau = l2 > 0 ? std::clamp(((u - s.x0) * dx + (v - s.y0) * dy) / l2, 0.0, 1.0) : 0.0;
+    const double dist = std::hypot(u - (s.x0 + tau * dx), v - (s.y0 + tau * dy));
+    const double r = s.r0 + tau * (s.r1 - s.r0);
+    if (r >= 0.5) return std::clamp(r + 0.5 - dist, 0.0, 1.0);
+    return 2.0 * r * std::clamp(1.0 - dist, 0.0, 1.0);  // thinner than a pixel
+  }
+
+  /// The direction of a point on the lids' sphere at (α nasal, ε), head frame.
+  [[nodiscard]] V3 lid_dir(double alpha, double eps) const { return fick_dir(alpha * nasal_sign, eps); }
+};
+
+bool hits_led(const Light& l, V3 o, V3 d) {
+  const double den = dot(d, l.normal_o);
+  if (den >= 0) return false;
+  const double t = dot(l.o - o, l.normal_o) / den;
+  if (t <= 0) return false;
+  const V3 q = o + t * d - l.o;
+  return dot(q, q) <= l.r2;
+}
+
+// ---- Tracing ----
+
+enum class LidKind : std::uint8_t { Face, Skin, Open };
+struct LidHit {
+  LidKind kind = LidKind::Face;
+  V3 p;
+  double s = 0, eps = 0;  // where on the margin's parameter, and the elevation (deg)
+};
+
+LidHit trace_lids(const Scene& sc, V3 o, V3 d) {
+  LidHit h;
+  const double tf = d.x < 0 ? (kFaceX - o.x) / d.x : kInf;
+  double tl = kInf;
+  const bool hit = nearest_root(o, d, 0.0, kLidR, tl);
+  if (!hit || tf < tl) {
+    h.kind = LidKind::Face;
+    h.p = o + (std::isfinite(tf) ? tf : 1000.0) * d;
+    return h;
+  }
+  h.p = o + tl * d;
+  const double alpha = sc.nasal_sign * std::atan2(-h.p.y, h.p.x) / kDeg;
+  h.eps = std::asin(std::clamp(h.p.z / kLidR, -1.0, 1.0)) / kDeg;
+  h.s = Lids::s_of(alpha);
+  const bool open = h.s > 0 && h.s < 1 && h.eps < sc.lids.upper(h.s) && h.eps > sc.lids.lower(h.s);
+  h.kind = open ? LidKind::Open : LidKind::Skin;
+  return h;
+}
+
+/// What a ray entering the eye sees, and the exit rays of its four Purkinje paths (optical frame).
+struct EyePath {
+  std::uint32_t cat = kCanthus;
+  V3 p, n;      // the first surface
+  V3 inner;     // where it meets the iris plane
+  bool plane = false;
+  double t_in = 1;  // transmission from the air into the aqueous
+  std::array<bool, 4> ok{};
+  std::array<V3, 4> eo{}, ed{};
+  std::array<double, 4> w{};
+  bool sclera_reflection = false;
+  V3 sd;
+  double sw = 0;
+};
+
+/// From the anterior cornea's inside, out into the air.
+bool exit_anterior_cornea(V3& o, V3& d, double& w) {
+  double t;
+  if (!far_root(o, d, kC1, kR1, t)) return false;
+  const V3 p = o + t * d;
+  if (p.x < kLimbusX) return false;
+  const V3 n = (1.0 / kR1) * (V3{kC1, 0, 0} - p);
+  V3 out;
+  double R;
+  if (!refract(d, n, kNCornea, out, R)) return false;
+  w *= 1.0 - R;
+  o = p;
+  d = out;
+  return true;
+}
+/// From behind the iris plane (at the lens), back out through the pupil, the cornea and into the air.
+bool exit_aqueous(double pupil_r, V3& o, V3& d, double& w) {
+  if (d.x <= 0) return false;
+  const double tp = (kIrisX - o.x) / d.x;
+  if (tp < -1e-9) return false;
+  const V3 q = o + std::max(tp, 0.0) * d;
+  if (q.y * q.y + q.z * q.z >= pupil_r * pupil_r) return false;  // the iris stops it
+  double t;
+  if (!far_root(q, d, kC2, kR2, t)) return false;
+  const V3 p = q + t * d;
+  if (p.x < kIrisX) return false;
+  const V3 n = (1.0 / kR2) * (V3{kC2, 0, 0} - p);
+  V3 out;
+  double R;
+  if (!refract(d, n, kNAqueous / kNCornea, out, R)) return false;
+  w *= 1.0 - R;
+  o = p;
+  d = out;
+  return exit_anterior_cornea(o, d, w);
+}
+
+void trace_eye(double pupil_r, V3 o, V3 d, EyePath& e) {
+  double t = 0;
+  const bool cornea = nearest_root(o, d, kC1, kR1, t) && o.x + t * d.x >= kLimbusX;
+  if (!cornea) {
+    double ts;
+    if (!nearest_root(o, d, 0.0, kScleraR, ts)) {
+      e.cat = kCanthus;
+      return;
+    }
+    e.cat = kSclera;
+    e.p = o + ts * d;
+    e.n = (1.0 / kScleraR) * e.p;
+    V3 unused;
+    double R;
+    refract(d, e.n, 1.0 / kNTear, unused, R);
+    e.sclera_reflection = true;
+    e.sd = reflect(d, e.n);
+    e.sw = R;
+    return;
+  }
+  e.p = o + t * d;
+  e.n = (1.0 / kR1) * (e.p - V3{kC1, 0, 0});
+  V3 d1;
+  double R1;
+  refract(d, e.n, 1.0 / kNCornea, d1, R1);
+  e.ok[0] = true;  // P1
+  e.eo[0] = e.p;
+  e.ed[0] = reflect(d, e.n);
+  e.w[0] = R1;
+  e.cat = kLimbus;
+  double t2;
+  if (!nearest_root(e.p, d1, kC2, kR2, t2)) return;
+  const V3 p2 = e.p + t2 * d1;
+  if (p2.x < kIrisX) return;
+  const V3 n2 = (1.0 / kR2) * (p2 - V3{kC2, 0, 0});
+  {  // P2: reflected at the posterior cornea, back out
+    V3 o2 = p2, r = reflect(d1, n2);
+    double w = (1.0 - R1);
+    double R2;
+    V3 unused;
+    refract(d1, n2, kNCornea / kNAqueous, unused, R2);
+    w *= R2;
+    if (exit_anterior_cornea(o2, r, w)) {
+      e.ok[1] = true;
+      e.eo[1] = o2;
+      e.ed[1] = r;
+      e.w[1] = w;
+    }
+  }
+  V3 d2;
+  double R2;
+  if (!refract(d1, n2, kNCornea / kNAqueous, d2, R2)) return;
+  if (d2.x >= 0) return;
+  const double tp = (kIrisX - p2.x) / d2.x;
+  const V3 q = p2 + tp * d2;
+  e.inner = q;
+  e.plane = true;
+  e.t_in = (1.0 - R1) * (1.0 - R2);
+  const double rr = q.y * q.y + q.z * q.z;
+  if (rr >= kIrisR * kIrisR) return;  // the chamber's angle: the limbus
+  if (rr >= pupil_r * pupil_r) {
+    e.cat = kIris;
+    return;
+  }
+  e.cat = kPupil;
+  double t3;
+  if (!nearest_root(q, d2, kC3, kR3, t3)) return;
+  const V3 p3 = q + t3 * d2;
+  const V3 n3 = (1.0 / kR3) * (p3 - V3{kC3, 0, 0});
+  V3 d3;
+  double R3;
+  const bool into_lens = refract(d2, n3, kNAqueous / kNLens, d3, R3);
+  {  // P3: reflected at the anterior lens
+    V3 o3 = p3, r = reflect(d2, n3);
+    double w = e.t_in * R3;
+    if (exit_aqueous(pupil_r, o3, r, w)) {
+      e.ok[2] = true;
+      e.eo[2] = o3;
+      e.ed[2] = r;
+      e.w[2] = w;
+    }
+  }
+  if (!into_lens) return;
+  double t4;
+  if (!far_root(p3, d3, kC4, kR4, t4)) return;
+  const V3 p4 = p3 + t4 * d3;
+  const V3 n4 = (1.0 / kR4) * (V3{kC4, 0, 0} - p4);  // facing the lens, where the ray comes from
+  {  // P4: reflected at the posterior lens, back through the lens and out
+    V3 unused;
+    double R4;
+    refract(d3, n4, kNLens / kNVitreous, unused, R4);
+    const V3 r = reflect(d3, n4);
+    double w = e.t_in * (1.0 - R3) * R4;
+    double t5;
+    if (far_root(p4, r, kC3, kR3, t5)) {
+      V3 o5 = p4 + t5 * r;
+      const V3 n5 = (1.0 / kR3) * (V3{kC3, 0, 0} - o5);
+      V3 d5;
+      double R5;
+      if (refract(r, n5, kNLens / kNAqueous, d5, R5)) {
+        w *= 1.0 - R5;
+        if (exit_aqueous(pupil_r, o5, d5, w)) {
+          e.ok[3] = true;
+          e.eo[3] = o5;
+          e.ed[3] = d5;
+          e.w[3] = w;
+        }
+      }
+    }
+  }
+}
+
+struct Sample {
+  double radiance = 0;
+  std::uint32_t id = 0;
+};
+
+Sample shade(const Scene& sc, double u, double v) {
+  Sample out;
+  const V3 d = sc.cam.ray(u, v);
+  const LidHit lh = trace_lids(sc, sc.cam.pos, d);
+  // The skin: the same texture on the lids and the face, so the seam between them doesn't show.
+  auto skin = [&](V3 q) { return kAlbedoSkin * (1.0 + 0.06 * value_noise(0.8 * q, sc.skin_seed) + 0.03 * value_noise(3.0 * q, sc.skin_seed + 1)); };
+  if (lh.kind == LidKind::Face) {
+    out.radiance = skin(lh.p) * sc.irradiance(lh.p, V3{1, 0, 0}, false);
+    out.id = kFace;
+    return out;
+  }
+  if (lh.kind == LidKind::Skin) {
+    double albedo = skin(lh.p);
+    if (lh.s > 0 && lh.s < 1) {
+      const double du = lh.eps - sc.lids.upper(lh.s), dl = sc.lids.lower(lh.s) - lh.eps;
+      const double m = du > 0 && (dl <= 0 || du < dl) ? du : std::max(dl, 0.0);
+      albedo *= 0.55 + 0.45 * smoothstep(0.0, 2.5, m);                      // the margin's rounded edge
+      if (du > 0) albedo *= 1.0 - 0.2 * std::exp(-sq((du - 10.0) / 2.0));  // the crease
+    }
+    // The lids' sphere turns into the face: its shading normal turns toward the face's away from the
+    // eye, so the sphere's edge doesn't show.
+    const double rho = std::hypot(lh.p.y, lh.p.z);
+    const double wf = smoothstep(5.0, std::sqrt(kLidR * kLidR - kFaceX * kFaceX), rho);
+    const V3 nrm = normalize((1.0 - wf) * ((1.0 / kLidR) * lh.p) + wf * V3{1, 0, 0});
+    out.radiance = albedo * sc.irradiance(lh.p, nrm, false);
+    out.id = kSkin;
+    return out;
+  }
+  EyePath e;
+  trace_eye(sc.pupil_r, sc.cam_o, sc.R_oh * d, e);
+  std::uint32_t id = e.cat;
+  double L = 0;
+  auto specular = [&](int k, V3 o, V3 dir, double w) {
+    for (int j = 0; j < sc.nleds; ++j) {
+      const Light& l = sc.leds[static_cast<std::size_t>(j)];
+      if (hits_led(l, o, dir)) {
+        L += w * l.radiance;
+        id |= 1u << (3 + 5 * j + k);
+      }
+    }
+  };
+  switch (e.cat) {
+    case kCanthus:
+      L = sc.canthus;
+      break;
+    case kSclera: {
+      const double tex = 1.0 + 0.04 * value_noise(1.5 * e.p, sc.skin_seed + 2);
+      L = kAlbedoSclera * tex * sc.irradiance(e.p, e.n, true);
+      if (e.sclera_reflection) specular(4, e.p, e.sd, e.sw);
+      break;
+    }
+    case kLimbus:
+      L = kAlbedoLimbus * sc.irradiance(e.p, e.n, true);
+      break;
+    case kIris: {
+      const double r = std::sqrt(e.inner.y * e.inner.y + e.inner.z * e.inner.z);
+      const double theta = std::atan2(e.inner.z, e.inner.y);
+      const double rho = (r - sc.pupil_r) / (kIrisR - sc.pupil_r);
+      L = sc.iris->at(theta, rho) * sc.irradiance(e.inner, V3{1, 0, 0}, true) * e.t_in;
+      break;
+    }
+    case kPupil:
+      L = sc.fundus * e.t_in;
+      break;
+    default:
+      break;
+  }
+  for (int k = 0; k < 4; ++k) {
+    if (e.ok[static_cast<std::size_t>(k)]) specular(k, e.eo[static_cast<std::size_t>(k)], e.ed[static_cast<std::size_t>(k)], e.w[static_cast<std::size_t>(k)]);
+  }
+  out.radiance = L;
+  out.id = id;
+  return out;
+}
+
+// ---- Building a frame's scene ----
+
+void add_lashes(Scene& sc, std::uint64_t seed) {
+  // Lashes grow from the front edge of the lid margin in two or three irregular rows, longest in
+  // the middle and short at the corners. An upper lash leaves the margin pointing forward and a
+  // little down, then curls up, more toward its tip; a lower lash points forward and down. Thick at
+  // the root, tapering to a fine tip; neighbors grow in small clumps that point the same way.
+  Rng rng{seed * 31 + 7};
+  const V3 up_axis{0, 0, 1};
+  for (int lid = 0; lid < 2; ++lid) {
+    const bool upper = lid == 0;
+    const int n = upper ? 140 : 40;
+    double clump_beta = 0, clump_splay = 0, clump_bend = 0;
+    int clump_left = 0;
+    for (int i = 0; i < n; ++i) {
+      if (clump_left-- <= 0) {
+        clump_left = 1 + static_cast<int>(rng.range(0, 3));
+        clump_beta = rng.range(-8.0, 8.0);
+        clump_splay = rng.range(-7.0, 7.0);
+        clump_bend = rng.range(-10.0, 10.0);
+      }
+      // Along the margin, denser in the middle.
+      const double x = 2.0 * (i + rng.range(0.1, 0.9)) / n - 1.0;
+      const double s = 0.5 + (upper ? 0.42 : 0.36) * x * (0.6 + 0.4 * std::abs(x));
+      const double middle = std::sin(kPi * s);  // 1 in the middle, 0 at the corners
+      const double alpha = Lids::alpha_of(s);
+      const double margin = upper ? sc.lids.upper(s) : sc.lids.lower(s);
+      const double row = rng.next();
+      const double eps = margin + (upper ? 1.0 : -1.0) * (0.4 + 0.8 * row);
+      const V3 root = (kLidR + 0.1 + 0.4 * row) * sc.lid_dir(alpha, eps);
+      const V3 nrm = normalize(root);
+      const V3 up = normalize(up_axis - nrm.z * nrm);
+      const V3 side = normalize(sc.lid_dir(alpha + 0.5, eps) - sc.lid_dir(alpha - 0.5, eps));  // toward the nose
+      const V3 fwd = normalize(0.75 * V3{1, 0, 0} + 0.25 * nrm);
+      double length, beta0, curl, r0;
+      if (upper) {
+        length = (3.0 + 4.5 * std::pow(middle, 0.8)) * rng.range(0.6, 1.05);
+        beta0 = rng.range(-40.0, -10.0) + clump_beta;
+        curl = rng.range(35.0, 80.0);
+        r0 = 0.055 * rng.range(0.7, 1.3) * (0.6 + 0.4 * middle);
+      } else {
+        length = (1.5 + 2.5 * middle) * rng.range(0.6, 1.1);
+        beta0 = rng.range(-45.0, -15.0) + clump_beta;
+        curl = rng.range(-15.0, 15.0);
+        r0 = 0.03 * rng.range(0.7, 1.3);
+      }
+      const double splay = ((s - 0.5) * (upper ? 80.0 : 60.0) * rng.range(0.5, 1.0) + clump_splay + rng.range(-8.0, 8.0)) * kDeg;
+      const double bend = (clump_bend + rng.range(-12.0, 12.0)) * kDeg;
+      const double shade = rng.range(0.6, 1.4);  // some lashes are darker than others
+      const V3 out = normalize(std::cos(splay) * fwd + std::sin(splay) * side);
+      constexpr int kSegments = 12;
+      std::array<V3, kSegments + 1> pts;
+      std::array<double, kSegments + 1> radii;
+      pts[0] = root;
+      radii[0] = r0;
+      for (int k = 0; k < kSegments; ++k) {
+        const double tau = (k + 0.5) / kSegments;
+        const double beta = (beta0 + curl * std::pow(tau, 1.5)) * kDeg;
+        const double gamma = bend * tau * tau;
+        const V3 dir = normalize(std::cos(beta) * normalize(std::cos(gamma) * out + std::sin(gamma) * side) + std::sin(beta) * up);
+        pts[static_cast<std::size_t>(k) + 1] = pts[static_cast<std::size_t>(k)] + (length / kSegments) * dir;
+        radii[static_cast<std::size_t>(k) + 1] = r0 * (1.0 - 0.85 * std::pow((k + 1.0) / kSegments, 1.6));
+      }
+      // Lit by the LEDs and the scattered light.
+      const V3 mid = pts[kSegments / 2];
+      double e = sc.ambient;
+      for (int j = 0; j < sc.nleds; ++j) {
+        const Light& l = sc.leds[static_cast<std::size_t>(j)];
+        const V3 dl = l.h - mid;
+        e += l.intensity / dot(dl, dl) * Scene::beam(l, mid);
+      }
+      const auto radiance = static_cast<float>(kAlbedoLash * shade * e);
+      const int lash = static_cast<int>(sc.lash_ranges.size());
+      const std::size_t first = sc.lashes.size();
+      for (int k = 0; k < kSegments; ++k) {
+        double u0, v0, u1, v1;
+        const V3 a = pts[static_cast<std::size_t>(k)], b = pts[static_cast<std::size_t>(k) + 1];
+        if (!sc.cam.project(a, u0, v0) || !sc.cam.project(b, u1, v1)) continue;
+        const double za = dot(a - sc.cam.pos, sc.cam.fwd), zb = dot(b - sc.cam.pos, sc.cam.fwd);
+        const double ra = radii[static_cast<std::size_t>(k)] * sc.cam.f / za;
+        const double rb = radii[static_cast<std::size_t>(k) + 1] * sc.cam.f / zb;
+        const double pad = std::max(ra, rb) + 1.5;
+        Segment seg{u0, v0, u1, v1, ra, rb, radiance,
+                    static_cast<int>(std::floor(std::min(u0, u1) - pad)), static_cast<int>(std::ceil(std::max(u0, u1) + pad)),
+                    static_cast<int>(std::floor(std::min(v0, v1) - pad)), static_cast<int>(std::ceil(std::max(v0, v1) + pad)), lash};
+        if (seg.xmax < 0 || seg.ymax < 0 || seg.xmin >= sc.width || seg.ymin >= sc.height) continue;
+        sc.lashes.push_back(seg);
+      }
+      if (sc.lashes.size() > first) {
+        LashRange r{first, sc.lashes.size(), sc.lashes[first].xmin, sc.lashes[first].xmax, sc.lashes[first].ymin,
+                    sc.lashes[first].ymax};
+        for (std::size_t k = first; k < sc.lashes.size(); ++k) {
+          r.xmin = std::min(r.xmin, sc.lashes[k].xmin);
+          r.xmax = std::max(r.xmax, sc.lashes[k].xmax);
+          r.ymin = std::min(r.ymin, sc.lashes[k].ymin);
+          r.ymax = std::max(r.ymax, sc.lashes[k].ymax);
+        }
+        sc.lash_ranges.push_back(r);
+      }
+    }
+  }
+}
+
+Scene make_scene(const RenderedEyeParams& p, int camera, const RenderedEyeState& s) {
+  Scene sc;
+  const RenderedRig rig = rendered_rig(p, camera);
+  sc.nasal_sign = camera == 0 ? 1.0 : -1.0;
+  sc.width = p.width;
+  sc.height = p.height;
+
+  // The camera.
+  Camera& c = sc.cam;
+  c.pos = rig.distance * fick_dir(rig.azimuth, rig.elevation);
+  c.fwd = normalize(V3{kEntrancePupilX, 0, 0} - c.pos);
+  V3 right0 = normalize(cross(c.fwd, V3{0, 0, 1}));
+  if (norm(cross(c.fwd, V3{0, 0, 1})) < 1e-9) right0 = V3{0, 1, 0};
+  const V3 down0 = cross(c.fwd, right0);
+  const double cr = std::cos(rig.roll * kDeg), sr = std::sin(rig.roll * kDeg);
+  c.right = cr * right0 - sr * down0;
+  c.down = sr * right0 + cr * down0;
+  if (rig.mirror) c.right = -c.right;
+  c.f = rig.focal_length / (rig.pixel_size * 1e-3);
+  c.cx = (p.width - 1) / 2.0;
+  c.cy = (p.height - 1) / 2.0;
+
+  // The eye's orientation: Listing's law or Fick, then kappa to the optical axis.
+  if (s.listing) {
+    const V3 g = fick_dir(s.h, s.v);
+    const V3 axis = cross(V3{1, 0, 0}, g);
+    const double sn = norm(axis);
+    const M3 listing = sn > 1e-12 ? axis_angle((1.0 / sn) * axis, std::atan2(sn, g.x)) : axis_angle(V3{0, 0, 1}, 0.0);
+    sc.R_he = axis_angle(g, s.torsion * kDeg) * listing;
+  } else {
+    sc.R_he = fick_matrix(s.h, s.v, s.torsion);
+  }
+  const double kappa_h = sc.nasal_sign * p.kappa;  // line of sight minus optical axis, Fick
+  sc.R_ho = sc.R_he * (rot_z(kappa_h * kDeg));
+  sc.R_oh = sc.R_ho.t();
+  sc.cam_o = sc.R_oh * c.pos;
+  sc.pupil_r = std::max(0.2, s.pupil_diameter / 2.0);
+  sc.lids.upper_mid = std::max(s.upper_lid, s.lower_lid);
+  sc.lids.lower_mid = s.lower_lid;
+  sc.ambient = kAmbient * kE0 * p.led_power;
+
+  // The lights.
+  sc.nleds = std::clamp(rig.leds, 0, 4);
+  for (int j = 0; j < sc.nleds; ++j) {
+    const RenderedLed& led = rig.led[static_cast<std::size_t>(j)];
+    Light& l = sc.leds[static_cast<std::size_t>(j)];
+    const double dist = std::max(led.distance, kLidR + 1.0);
+    l.h = dist * fick_dir(led.azimuth, led.elevation);
+    l.o = sc.R_oh * l.h;
+    l.normal_o = sc.R_oh * normalize(-l.h);
+    l.axis_h = normalize(-l.h);
+    l.intensity = p.led_power / sc.nleds * kE0 * dist * dist;  // led_power: all the LEDs together
+    l.r2 = rig.led_radius * rig.led_radius;
+    l.radiance = l.intensity / l.r2;
+  }
+  // The fundus seen through the pupil: dark, unless a light is near the camera's direction.
+  {
+    const V3 pc = sc.R_ho * V3{kIrisX - 1.0, 0, 0};
+    const V3 to_cam = normalize(c.pos - pc);
+    double fundus = 0.07 * sc.ambient, open = sc.ambient;
+    for (int j = 0; j < sc.nleds; ++j) {
+      const V3 dl = sc.leds[static_cast<std::size_t>(j)].h - pc;
+      const double e = sc.leds[static_cast<std::size_t>(j)].intensity / dot(dl, dl);
+      const double gamma = std::acos(std::clamp(dot(normalize(dl), to_cam), -1.0, 1.0));
+      fundus += e * (0.07 + 1.1 * std::exp(-sq(gamma / (2.5 * kDeg))));
+      open += e;
+    }
+    sc.fundus = fundus;
+    sc.canthus = kAlbedoCanthus * open;
+  }
+  sc.iris = iris_texture(static_cast<std::uint64_t>(p.iris_seed + (camera == 0 ? 0 : 1000)));
+  sc.skin_seed = static_cast<std::uint64_t>(camera) * 101 + 3;
+  if (p.lashes) add_lashes(sc, static_cast<std::uint64_t>(camera) + 11);
+  return sc;
+}
+
+// ---- Ground truth solvers (RENDERED-EYE-SPEC 9) ----
+
+/// Newton's method on a pixel (u, v) for a residual of two components. False if it doesn't converge.
+template <class F>
+bool solve_pixel(F residual, double& u, double& v, double tolerance = 1e-9) {
+  double r[2];
+  if (!residual(u, v, r)) return false;
+  double err = std::hypot(r[0], r[1]);
+  for (int it = 0; it < 60; ++it) {
+    if (err < tolerance) return true;
+    constexpr double h = 1e-3;
+    double a[2], b[2], c[2], d[2];
+    if (!residual(u + h, v, a) || !residual(u - h, v, b) || !residual(u, v + h, c) || !residual(u, v - h, d)) {
+      return err < 1e-6;
+    }
+    const double j00 = (a[0] - b[0]) / (2 * h), j10 = (a[1] - b[1]) / (2 * h);
+    const double j01 = (c[0] - d[0]) / (2 * h), j11 = (c[1] - d[1]) / (2 * h);
+    const double det = j00 * j11 - j01 * j10;
+    if (std::abs(det) < 1e-300) return false;
+    double du = -(j11 * r[0] - j01 * r[1]) / det;
+    double dv = -(-j10 * r[0] + j00 * r[1]) / det;
+    const double step = std::hypot(du, dv);
+    if (step > 40) {
+      du *= 40 / step;
+      dv *= 40 / step;
+    }
+    bool better = false;
+    for (int k = 0; k < 30 && !better; ++k) {
+      double rn[2];
+      if (residual(u + du, v + dv, rn) && std::hypot(rn[0], rn[1]) < err) {
+        u += du;
+        v += dv;
+        r[0] = rn[0];
+        r[1] = rn[1];
+        err = std::hypot(r[0], r[1]);
+        better = true;
+      }
+      du *= 0.5;
+      dv *= 0.5;
+    }
+    if (!better) return err < 1e-6;
+  }
+  return err < 1e-6;
+}
+
+/// Where Purkinje image k of LED j is, by Newton's method from a start; NaN if none.
+bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v) {
+  const V3 right_o = sc.R_oh * sc.cam.right, down_o = sc.R_oh * sc.cam.down;
+  const V3 led = sc.leds[static_cast<std::size_t>(j)].o;
+  auto residual = [&](double x, double y, double* r) {
+    EyePath e;
+    trace_eye(sc.pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(x, y), e);
+    if (!e.ok[static_cast<std::size_t>(k)]) return false;
+    const V3 w = led - e.eo[static_cast<std::size_t>(k)];
+    const V3 dir = e.ed[static_cast<std::size_t>(k)];
+    const V3 perp = w - dot(w, dir) * dir;
+    r[0] = dot(perp, right_o);
+    r[1] = dot(perp, down_o);
+    return true;
+  };
+  // A start: the mirror's point whose normal bisects the directions to the LED and the camera,
+  // ignoring refraction.
+  const V3 cam = sc.cam_o;
+  V3 start;
+  if (k <= 1) {
+    const V3 c{kC1, 0, 0};
+    start = c + kR1 * normalize(normalize(led - c) + normalize(cam - c));
+  } else if (k == 2) {
+    const V3 c{kC3, 0, 0};
+    start = c + kR3 * normalize(normalize(led - c) + normalize(cam - c));
+  } else {
+    const V3 c{kC4, 0, 0};
+    start = c - kR4 * normalize(normalize(led - c) + normalize(cam - c));
+  }
+  double u0, v0;
+  if (sc.cam.project(sc.R_ho * start, u0, v0)) {
+    u = u0;
+    v = v0;
+    if (solve_pixel(residual, u, v)) return true;
+  }
+  // Else a search over the pupil's image, then Newton from the best point.
+  double pu, pv;
+  if (!sc.cam.project(sc.R_ho * V3{kIrisX, 0, 0}, pu, pv)) return false;
+  double pr = 0;
+  {
+    double eu, ev;
+    if (sc.cam.project(sc.R_ho * V3{kIrisX, sc.pupil_r, 0}, eu, ev)) pr = std::hypot(eu - pu, ev - pv);
+  }
+  pr = std::max(pr * 1.3, 3.0);
+  double best = kInf;
+  for (int iy = -6; iy <= 6; ++iy) {
+    for (int ix = -6; ix <= 6; ++ix) {
+      const double x = pu + pr * ix / 6.0, y = pv + pr * iy / 6.0;
+      double r[2];
+      if (residual(x, y, r) && std::hypot(r[0], r[1]) < best) {
+        best = std::hypot(r[0], r[1]);
+        u = x;
+        v = y;
+      }
+    }
+  }
+  return std::isfinite(best) && solve_pixel(residual, u, v);
+}
+
+/// Whether the camera sees the eye at pixel (u, v): through the lids' opening, no lash over it.
+bool open_at(const Scene& sc, double u, double v) {
+  if (trace_lids(sc, sc.cam.pos, sc.cam.ray(u, v)).kind != LidKind::Open) return false;
+  return sc.lash_cover(u, v) < 0.5;
+}
+
+struct Outline {
+  double cx = kNaN, cy = kNaN, area = kNaN;
+};
+Outline polygon(const std::vector<double>& xs, const std::vector<double>& ys) {
+  double a = 0, mx = 0, my = 0;
+  const std::size_t n = xs.size();
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::size_t k = (i + 1) % n;
+    const double c = xs[i] * ys[k] - xs[k] * ys[i];
+    a += c;
+    mx += (xs[i] + xs[k]) * c;
+    my += (ys[i] + ys[k]) * c;
+  }
+  Outline p;
+  if (std::abs(a) < 1e-12) return p;
+  p.area = std::abs(a) / 2;
+  p.cx = mx / (3 * a);
+  p.cy = my / (3 * a);
+  return p;
+}
+
+// ---- Workers: rows shared among all cores ----
+
+class Workers {
+ public:
+  static Workers& instance() {
+    static Workers w;
+    return w;
+  }
+  /// Runs fn(0) … fn(tasks − 1) on up to `threads` threads (the caller is one). Blocks until done.
+  void run(int tasks, int threads, const std::function<void(int)>& fn) {
+    std::lock_guard job(job_mutex_);
+    const int helpers = std::min(static_cast<int>(threads_.size()), threads - 1);
+    if (tasks <= 1 || helpers <= 0) {
+      for (int i = 0; i < tasks; ++i) fn(i);
+      return;
+    }
+    {
+      std::lock_guard lock(mutex_);
+      fn_ = &fn;
+      tasks_ = tasks;
+      next_ = 0;
+      helpers_ = helpers;
+      pending_ = helpers;
+      ++generation_;
+    }
+    wake_.notify_all();
+    work();
+    std::unique_lock lock(mutex_);
+    done_.wait(lock, [&] { return pending_ == 0; });
+    fn_ = nullptr;
+  }
+  [[nodiscard]] int size() const { return static_cast<int>(threads_.size()) + 1; }
+
+ private:
+  Workers() {
+    const unsigned n = std::max(1u, std::thread::hardware_concurrency());
+    for (unsigned i = 0; i + 1 < n; ++i) threads_.emplace_back([this, i] { loop(static_cast<int>(i)); });
+  }
+  ~Workers() {
+    {
+      std::lock_guard lock(mutex_);
+      stop_ = true;
+    }
+    wake_.notify_all();
+    for (auto& t : threads_) t.join();
+  }
+  void loop(int index) {
+    std::uint64_t seen = 0;
+    for (;;) {
+      std::unique_lock lock(mutex_);
+      wake_.wait(lock, [&] { return stop_ || generation_ != seen; });
+      if (stop_) return;
+      seen = generation_;
+      if (index >= helpers_) continue;
+      lock.unlock();
+      work();
+      lock.lock();
+      if (--pending_ == 0) done_.notify_all();
+    }
+  }
+  void work() {
+    for (;;) {
+      const int i = next_.fetch_add(1);
+      if (i >= tasks_) return;
+      (*fn_)(i);
+    }
+  }
+
+  std::mutex job_mutex_;
+  std::mutex mutex_;
+  std::condition_variable wake_, done_;
+  std::vector<std::thread> threads_;
+  const std::function<void(int)>* fn_ = nullptr;
+  int tasks_ = 0;
+  std::atomic<int> next_{0};
+  int helpers_ = 0;
+  int pending_ = 0;
+  std::uint64_t generation_ = 0;
+  bool stop_ = false;
+};
+
+/// fn(y0, y1) over rows [0, rows) in bands of 4.
+void parallel_rows(int rows, int threads, const std::function<void(int, int)>& fn) {
+  constexpr int kBand = 4;
+  const int tasks = (rows + kBand - 1) / kBand;
+  Workers::instance().run(tasks, threads, [&](int t) { fn(t * kBand, std::min(rows, (t + 1) * kBand)); });
+}
+
+// Saccade-like steps: a new target every 0.6 s, reached within about 30 ms (as the synthetic eyes).
+double saccade_offset(double t, std::uint64_t salt) {
+  constexpr double kInterval = 0.6;
+  constexpr double kDuration = 0.03;
+  const auto k = static_cast<std::int64_t>(std::floor(t / kInterval));
+  auto target = [&](std::int64_t i) {
+    return (static_cast<double>(mix(static_cast<std::uint64_t>(i) * 2654435761ULL + salt) % 1000) / 1000.0 - 0.5) * 0.8;
+  };
+  const double since = t - static_cast<double>(k) * kInterval;
+  double s = std::clamp(since / kDuration, 0.0, 1.0);
+  s = s * s * (3.0 - 2.0 * s);
+  return target(k - 1) + (target(k) - target(k - 1)) * s;
+}
+
+/// How closed the lids are at time t (0 open, 1 closed), with blinks per minute.
+double blink_closure(double t, double per_minute) {
+  if (per_minute <= 0) return 0.0;
+  const double period = 60.0 / per_minute;
+  const auto k = static_cast<std::int64_t>(std::floor(t / period));
+  double c = 0;
+  for (std::int64_t i = k - 1; i <= k; ++i) {
+    const double start = (static_cast<double>(i) + 0.3 + 0.4 * unit(static_cast<std::uint64_t>(i) + 77)) * period;
+    const double tau = t - start;
+    if (tau < 0) continue;
+    if (tau < 0.075) {
+      c = std::max(c, smoothstep(0, 0.075, tau));
+    } else if (tau < 0.125) {
+      c = 1.0;
+    } else if (tau < 0.275) {
+      c = std::max(c, 1.0 - smoothstep(0.125, 0.275, tau));
+    }
+  }
+  return c;
+}
+
+void set_lids(RenderedEyeState& s, double t, const RenderedEyeParams& p) {
+  s.upper_lid = std::min(45.0, p.upper_lid + p.lid_follow * s.v);
+  s.lower_lid = std::max(-45.0, p.lower_lid + 0.3 * p.lid_follow * s.v);
+  const double c = blink_closure(t, p.blinks);
+  if (c > 0) s.upper_lid += (s.lower_lid - 0.5 - s.upper_lid) * c;
+}
+
+}  // namespace
+
+// ---- Public functions ----
+
+const char* to_string(RenderedSetup s) {
+  switch (s) {
+    case RenderedSetup::Goggles: return "goggles";
+    case RenderedSetup::Headset: return "headset";
+    case RenderedSetup::Desk: return "desk";
+    case RenderedSetup::Dpi: return "dpi";
+    case RenderedSetup::Custom: return "custom";
+  }
+  return "goggles";
+}
+const char* to_string(RenderedLights l) {
+  switch (l) {
+    case RenderedLights::One: return "one";
+    case RenderedLights::Two: return "two";
+    case RenderedLights::Ring: return "ring";
+    case RenderedLights::Coaxial: return "coaxial";
+    case RenderedLights::Custom: return "custom";
+  }
+  return "one";
+}
+
+RenderedEyeParams::RenderedEyeParams() {
+  // Custom lights start as the One preset of the goggles, temporal for each eye.
+  for (int c = 0; c < 2; ++c) {
+    auto& cam = cameras[static_cast<std::size_t>(c)];
+    const double temporal = c == 0 ? -1.0 : 1.0;
+    cam.led[0] = {temporal * 14.0, -24.0, 40.0};
+    cam.led[1] = {-temporal * 14.0, -24.0, 40.0};
+    cam.led[2] = {0.0, 5.0, 40.0};
+    cam.led[3] = {0.0, -25.0, 40.0};
+  }
+}
+
+RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
+  RenderedRig r;
+  const double temporal = camera == 0 ? -1.0 : 1.0;  // the temporal side's azimuth sign
+  const double nasal = -temporal;
+  double light_distance = 40, offset = 14;
+  const auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, 1))];
+  switch (p.setup) {
+    case RenderedSetup::Goggles:
+      r = {true, 70, 0, -10, 0, 8, 6};
+      r.led_radius = 1.5;
+      break;
+    case RenderedSetup::Headset:
+      r = {false, 45, 20 * temporal, -30, 0, 2.5, 3};
+      r.led_radius = 1.5;
+      offset = 8;
+      break;
+    case RenderedSetup::Desk:
+      r = {false, 500, 4 * nasal, -15, 0, 50, 5.5};
+      r.led_radius = 6;
+      light_distance = 480;
+      offset = 10;
+      break;
+    case RenderedSetup::Dpi:
+      r = {false, 380, 0, 0, 0, 50, 3.45};
+      r.led_radius = 5;
+      light_distance = 300;
+      offset = 16;
+      break;
+    case RenderedSetup::Custom:
+      r = {cam.mirror, cam.distance, cam.azimuth, cam.elevation, cam.roll, cam.focal_length, cam.pixel_size};
+      r.led_radius = p.led_radius;
+      light_distance = 0.6 * cam.distance;
+      break;
+  }
+  const double az = r.azimuth, el = r.elevation;
+  switch (p.lights) {
+    case RenderedLights::One:
+      r.leds = 1;
+      r.led[0] = {az + offset * temporal, el - offset, light_distance};
+      break;
+    case RenderedLights::Two:
+      r.leds = 2;
+      r.led[0] = {az + offset * temporal, el - offset, light_distance};
+      r.led[1] = {az + offset * nasal, el - offset, light_distance};
+      break;
+    case RenderedLights::Ring: {
+      const double a = offset * 1.07;
+      r.leds = 4;
+      r.led[0] = {az, el + a, light_distance};
+      r.led[1] = {az, el - a, light_distance};
+      r.led[2] = {az + a * nasal, el, light_distance};
+      r.led[3] = {az + a * temporal, el, light_distance};
+      break;
+    }
+    case RenderedLights::Coaxial:
+      r.leds = 1;
+      r.led[0] = {az, el - 1.5, r.distance};  // beside the lens
+      break;
+    case RenderedLights::Custom:
+      r.leds = std::clamp(cam.leds, 0, 4);
+      r.led = cam.led;
+      r.led_radius = p.led_radius;
+      break;
+  }
+  return r;
+}
+
+RenderedEyeState rendered_eye_state(Eye /*eye*/, double t, const RenderedEyeParams& p) {
+  RenderedEyeState s;
+  s.h = p.motion * (6.0 * std::sin(kTwoPi * 0.7 * t) + 15.0 * saccade_offset(t, 17));
+  s.v = p.motion * (4.0 * std::sin(kTwoPi * 0.45 * t + 0.4) + 8.0 * saccade_offset(t, 91));
+  s.torsion = p.torsion * std::sin(kTwoPi * 0.23 * t);
+  s.listing = p.listing;
+  s.pupil_diameter = p.pupil_diameter * (1.0 + p.pupil_variation * std::sin(kTwoPi * 0.15 * t));
+  set_lids(s, t, p);
+  return s;
+}
+
+RenderedEyeState rendered_eye_looking(Eye eye, double t, double h_deg, double v_deg, const RenderedEyeParams& p) {
+  RenderedEyeState s = rendered_eye_state(eye, t, p);
+  s.h = h_deg;
+  s.v = v_deg;
+  set_lids(s, t, p);
+  return s;
+}
+
+RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, const RenderedEyeState& s) {
+  const Scene sc = make_scene(p, camera, s);
+  RenderedEyeTruth t;
+  // Gaze.
+  {
+    const auto& m = sc.R_he.m;
+    t.h = std::atan2(-m[1][0], m[0][0]) / kDeg;
+    t.v = std::asin(std::clamp(m[2][0], -1.0, 1.0)) / kDeg;
+    t.torsion = std::atan2(m[2][1], m[2][2]) / kDeg;
+    const V3 g = sc.R_he * V3{1, 0, 0}, a = sc.R_ho * V3{1, 0, 0};
+    t.gaze = {g.x, g.y, g.z};
+    t.optical_axis = {a.x, a.y, a.z};
+    t.orientation = to_quaternion(sc.R_he);
+  }
+  t.pupil_diameter_mm = 2 * sc.pupil_r;
+  // The pupil's edge seen through the cornea, and projected straight.
+  constexpr int kEdge = 360;
+  std::vector<double> xs, ys, ux, uy;
+  int visible = 0;
+  double u = kNaN, v = kNaN;
+  for (int i = 0; i < kEdge; ++i) {
+    const double phi = kTwoPi * i / kEdge;
+    const V3 m{kIrisX, sc.pupil_r * std::cos(phi), sc.pupil_r * std::sin(phi)};
+    double su, sv;
+    if (!sc.cam.project(sc.R_ho * m, su, sv)) continue;
+    ux.push_back(su);
+    uy.push_back(sv);
+    if (!std::isfinite(u)) {
+      u = su;
+      v = sv;
+    }
+    auto residual = [&](double x, double y, double* r) {
+      EyePath e;
+      trace_eye(sc.pupil_r, sc.cam_o, sc.R_oh * sc.cam.ray(x, y), e);
+      if (!e.plane) return false;
+      r[0] = e.inner.y - m.y;
+      r[1] = e.inner.z - m.z;
+      return true;
+    };
+    if (!solve_pixel(residual, u, v, 1e-10)) {
+      u = su;
+      v = sv;
+      if (!solve_pixel(residual, u, v, 1e-10)) continue;
+    }
+    xs.push_back(u);
+    ys.push_back(v);
+    if (open_at(sc, u, v)) ++visible;
+  }
+  if (xs.size() >= kEdge * 9 / 10) {
+    const Outline pp = polygon(xs, ys);
+    t.pupil_x = pp.cx;
+    t.pupil_y = pp.cy;
+    t.pupil_area = pp.area;
+    t.pupil_edge_visible = static_cast<double>(visible) / kEdge;
+  }
+  if (ux.size() >= kEdge * 9 / 10) {
+    const Outline pp = polygon(ux, uy);
+    t.pupil_unrefracted_x = pp.cx;
+    t.pupil_unrefracted_y = pp.cy;
+  }
+  // The limbus, on the outer surface: projected straight.
+  {
+    std::vector<double> lx, ly;
+    for (int i = 0; i < kEdge; ++i) {
+      const double phi = kTwoPi * i / kEdge;
+      double su, sv;
+      if (sc.cam.project(sc.R_ho * V3{kLimbusX, kLimbusR * std::cos(phi), kLimbusR * std::sin(phi)}, su, sv)) {
+        lx.push_back(su);
+        ly.push_back(sv);
+      }
+    }
+    if (lx.size() == kEdge) {
+      const Outline pp = polygon(lx, ly);
+      t.iris_x = pp.cx;
+      t.iris_y = pp.cy;
+      t.iris_diameter = 2 * std::sqrt(pp.area / kPi);
+    }
+  }
+  // The Purkinje images.
+  t.leds = sc.nleds;
+  for (int j = 0; j < sc.nleds; ++j) {
+    for (int k = 0; k < 4; ++k) {
+      PurkinjeImage& pi = t.purkinje[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)];
+      double x = 0, y = 0;
+      if (!solve_purkinje(sc, k, j, x, y)) continue;
+      pi.found = true;
+      pi.x = x;
+      pi.y = y;
+      pi.visible = x >= -0.5 && y >= -0.5 && x <= sc.width - 0.5 && y <= sc.height - 0.5 && open_at(sc, x, y);
+    }
+  }
+  // The lid margins at the pupil's column.
+  if (std::isfinite(t.pupil_x)) {
+    for (int lid = 0; lid < 2; ++lid) {
+      double best = kNaN, best_s = 2;
+      double pu = kNaN, pv = kNaN, ps = 0;
+      constexpr int kSteps = 2000;
+      for (int i = 0; i <= kSteps; ++i) {
+        const double s_ = 0.0005 + 0.999 * i / kSteps;
+        const double eps = lid == 0 ? sc.lids.upper(s_) : sc.lids.lower(s_);
+        double cu, cv;
+        if (!sc.cam.project(kLidR * sc.lid_dir(Lids::alpha_of(s_), eps), cu, cv)) {
+          pu = kNaN;
+          continue;
+        }
+        if (std::isfinite(pu) && (pu - t.pupil_x) * (cu - t.pupil_x) <= 0 && pu != cu) {
+          const double f = (t.pupil_x - pu) / (cu - pu);
+          if (std::abs(ps - 0.5) < best_s) {
+            best_s = std::abs(ps - 0.5);
+            best = pv + f * (cv - pv);
+          }
+        }
+        pu = cu;
+        pv = cv;
+        ps = s_;
+      }
+      (lid == 0 ? t.upper_lid_y : t.lower_lid_y) = best;
+    }
+  }
+  {
+    const V3 pc = sc.R_ho * V3{kEntrancePupilX, 0, 0};
+    t.mm_per_px = dot(pc - sc.cam.pos, sc.cam.fwd) / sc.cam.f;
+  }
+  return t;
+}
+
+void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, const RenderedEyeState& s, const Rect& roi,
+                         std::uint64_t noise_seed) {
+  const Scene sc = make_scene(p, camera, s);
+  const int w = roi.width, h = roi.height;
+  const int threads = p.threads > 0 ? p.threads : Workers::instance().size();
+  const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  // Buffers kept per calling thread (one per camera). Named through references: a thread_local
+  // named inside the lambdas would be the worker's own.
+  struct Buffers {
+    std::vector<float> rad, tmp;
+    std::vector<std::uint32_t> ids;
+    std::vector<std::uint8_t> flag;
+  };
+  thread_local Buffers buffers;
+  auto& rad = buffers.rad;
+  auto& tmp = buffers.tmp;
+  auto& ids = buffers.ids;
+  auto& flag = buffers.flag;
+  rad.assign(n, 0.0f);
+  ids.assign(n, 0u);
+
+  // One ray per pixel.
+  parallel_rows(h, threads, [&](int y0, int y1) {
+    for (int y = y0; y < y1; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const Sample smp = shade(sc, roi.x + x, roi.y + y);
+        const std::size_t i = static_cast<std::size_t>(y) * w + x;
+        rad[i] = static_cast<float>(smp.radiance);
+        ids[i] = smp.id;
+      }
+    }
+  });
+
+  // Edges and small reflections: more rays.
+  const int ns = std::clamp(p.samples, 1, 8);
+  if (ns > 1) {
+    std::vector<Rect> windows;
+    for (int j = 0; j < sc.nleds; ++j) {
+      for (int k = 0; k < 4; ++k) {
+        double u = 0, v = 0;
+        if (solve_purkinje(sc, k, j, u, v)) {
+          windows.push_back(Rect{static_cast<int>(std::floor(u)) - 5 - roi.x, static_cast<int>(std::floor(v)) - 5 - roi.y, 12, 12});
+        }
+      }
+    }
+    // Decide from the first pass only, then render: the result doesn't depend on the order.
+    flag.assign(n, 0);
+    parallel_rows(h, threads, [&](int y0, int y1) {
+      for (int y = y0; y < y1; ++y) {
+        for (int x = 0; x < w; ++x) {
+          const std::size_t i = static_cast<std::size_t>(y) * w + x;
+          bool edge = false;
+          for (int dy = -1; dy <= 1 && !edge; ++dy) {
+            const int yy = y + dy;
+            if (yy < 0 || yy >= h) continue;
+            for (int dx = -1; dx <= 1; ++dx) {
+              const int xx = x + dx;
+              if (xx < 0 || xx >= w) continue;
+              if (ids[static_cast<std::size_t>(yy) * w + xx] != ids[i]) {
+                edge = true;
+                break;
+              }
+            }
+          }
+          for (const Rect& r : windows) edge = edge || r.contains(x, y);
+          flag[i] = edge ? 1 : 0;
+        }
+      }
+    });
+    parallel_rows(h, threads, [&](int y0, int y1) {
+      for (int y = y0; y < y1; ++y) {
+        for (int x = 0; x < w; ++x) {
+          const std::size_t i = static_cast<std::size_t>(y) * w + x;
+          if (!flag[i]) continue;
+          double sum = 0;
+          for (int sy = 0; sy < ns; ++sy) {
+            for (int sx = 0; sx < ns; ++sx) {
+              sum += shade(sc, roi.x + x + (sx + 0.5) / ns - 0.5, roi.y + y + (sy + 0.5) / ns - 0.5).radiance;
+            }
+          }
+          rad[i] = static_cast<float>(sum / (ns * ns));
+        }
+      }
+    });
+  }
+
+  // Lashes, in front of everything: each covers part of a pixel (the most any of its segments
+  // does), and lashes over each other combine, front to back in a fixed order.
+  if (!sc.lash_ranges.empty()) {
+    parallel_rows(h, threads, [&](int y0, int y1) {
+      std::vector<double> through(static_cast<std::size_t>(w)), light(static_cast<std::size_t>(w)), cover(static_cast<std::size_t>(w));
+      for (int y = y0; y < y1; ++y) {
+        const int sy = roi.y + y;
+        std::fill(through.begin(), through.end(), 1.0);
+        std::fill(light.begin(), light.end(), 0.0);
+        for (const LashRange& r : sc.lash_ranges) {
+          if (sy < r.ymin || sy > r.ymax) continue;
+          const int xa = std::max(r.xmin - roi.x, 0), xb = std::min(r.xmax - roi.x, w - 1);
+          if (xa > xb) continue;
+          std::fill(cover.begin() + xa, cover.begin() + xb + 1, 0.0);
+          for (std::size_t k = r.first; k < r.last; ++k) {
+            const Segment& seg = sc.lashes[k];
+            if (sy < seg.ymin || sy > seg.ymax) continue;
+            for (int x = std::max(seg.xmin - roi.x, xa); x <= std::min(seg.xmax - roi.x, xb); ++x) {
+              cover[static_cast<std::size_t>(x)] = std::max(cover[static_cast<std::size_t>(x)], Scene::segment_cover(seg, roi.x + x, sy));
+            }
+          }
+          const double radiance = sc.lashes[r.first].radiance;
+          for (int x = xa; x <= xb; ++x) {
+            const double c = cover[static_cast<std::size_t>(x)];
+            if (c <= 0) continue;
+            light[static_cast<std::size_t>(x)] += through[static_cast<std::size_t>(x)] * c * radiance;
+            through[static_cast<std::size_t>(x)] *= 1.0 - c;
+          }
+        }
+        for (int x = 0; x < w; ++x) {
+          const double t = through[static_cast<std::size_t>(x)];
+          if (t >= 1.0) continue;
+          const std::size_t i = static_cast<std::size_t>(y) * w + x;
+          rad[i] = static_cast<float>(t * rad[i] + light[static_cast<std::size_t>(x)]);
+        }
+      }
+    });
+  }
+
+  // The optics' blur.
+  if (p.blur > 0.05) {
+    const int radius = static_cast<int>(std::ceil(3.0 * p.blur));
+    std::vector<float> k(static_cast<std::size_t>(2 * radius + 1));
+    double sum = 0;
+    for (int i = -radius; i <= radius; ++i) sum += k[static_cast<std::size_t>(i + radius)] = static_cast<float>(std::exp(-i * i / (2.0 * p.blur * p.blur)));
+    for (auto& x : k) x = static_cast<float>(x / sum);
+    tmp.assign(n, 0.0f);
+    parallel_rows(h, threads, [&](int y0, int y1) {
+      for (int y = y0; y < y1; ++y) {
+        const float* in = &rad[static_cast<std::size_t>(y) * w];
+        float* out = &tmp[static_cast<std::size_t>(y) * w];
+        for (int x = 0; x < w; ++x) {
+          float acc = 0;
+          for (int i = -radius; i <= radius; ++i) acc += k[static_cast<std::size_t>(i + radius)] * in[std::clamp(x + i, 0, w - 1)];
+          out[x] = acc;
+        }
+      }
+    });
+    parallel_rows(h, threads, [&](int y0, int y1) {
+      for (int y = y0; y < y1; ++y) {
+        float* out = &rad[static_cast<std::size_t>(y) * w];
+        for (int x = 0; x < w; ++x) {
+          float acc = 0;
+          for (int i = -radius; i <= radius; ++i) acc += k[static_cast<std::size_t>(i + radius)] * tmp[static_cast<std::size_t>(std::clamp(y + i, 0, h - 1)) * w + x];
+          out[x] = acc;
+        }
+      }
+    });
+  }
+
+  // The sensor: exposure, gain, noise, 8 bits.
+  const auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, 1))];
+  const double gain = std::pow(10.0, cam.gain_db / 20.0);
+  const auto scale = static_cast<float>(cam.exposure_ms / 0.8 * gain);
+  const auto sigma = static_cast<float>(p.noise * gain);
+  const auto& table = noise_table();
+  const std::size_t offset0 = static_cast<std::size_t>(mix(noise_seed + 0x5bd1e995ULL)) & (kNoiseSize - 1);
+  parallel_rows(h, threads, [&](int y0, int y1) {
+    for (int y = y0; y < y1; ++y) {
+      std::uint8_t* row = frame.mutable_row(y);
+      for (int x = 0; x < w; ++x) {
+        const std::size_t i = static_cast<std::size_t>(y) * w + x;
+        float v = rad[i] * scale;
+        if (sigma > 0.0f) v += sigma * table[(offset0 + i) & (kNoiseSize - 1)];
+        row[x] = static_cast<std::uint8_t>(std::clamp(v + 0.5f, 0.0f, 255.0f));
+      }
+    }
+  });
+}
+
+Rect rendered_roi(const RenderedEyeParams& p, int camera) {
+  const Rect& r = p.cameras[static_cast<std::size_t>(camera)].roi;
+  if (r.width <= 0 || r.height <= 0) return Rect{0, 0, p.width, p.height};
+  constexpr int kMin = 16;
+  const int w = std::clamp(r.width, kMin, p.width);
+  const int h = std::clamp(r.height, kMin, p.height);
+  const int x = std::clamp(r.x, 0, p.width - w);
+  const int y = std::clamp(r.y, 0, p.height - h);
+  return Rect{x, y, w, h};
+}
+
+double rendered_period(const RenderedEyeParams& p) {
+  double period = 1.0 / p.frame_rate;
+  for (const auto& c : p.cameras) period = std::max(period, c.exposure_ms / 1000.0);
+  return period;
+}
+
+// ---- The source ----
+
+RenderedEyeSource::RenderedEyeSource(RenderedEyeParams params) : params_(params) {}
+
+std::vector<CameraInfo> RenderedEyeSource::cameras() const {
+  std::lock_guard lock(params_mutex_);
+  const double rate = 1.0 / rendered_period(params_);
+  return {
+      {"rendered left", FrameRole::Eye, params_.width, params_.height, rate},
+      {"rendered right", FrameRole::Eye, params_.width, params_.height, rate},
+  };
+}
+
+Capabilities RenderedEyeSource::capabilities() const {
+  Capabilities c;
+  c.hardware_timestamps = true;
+  c.movable_roi = true;
+  c.exposure_control = true;
+  return c;
+}
+
+std::array<EyeRegion, kEyeCount> RenderedEyeSource::eye_mapping() const {
+  std::array<EyeRegion, kEyeCount> m{};
+  m[0].camera = 0;
+  m[1].camera = 1;
+  return m;
+}
+
+void RenderedEyeSource::declare_settings(Settings& settings) {
+  settings_ = &settings;
+  const RenderedEyeParams& d = params_;
+  const std::string p = "source.rendered.";
+  settings.declare_double(p + "frame_rate", d.frame_rate, 1, 2000, "Hz",
+                          "Frame rate of the rendered cameras. Rendering takes milliseconds per frame: above what the "
+                          "computer can render, frames are dropped (offline processing gets them all).",
+                          false);
+  settings.declare_int(p + "width", d.width, 64, 2048, "px", "Sensor width.", false);
+  settings.declare_int(p + "height", d.height, 64, 2048, "px", "Sensor height.", false);
+  settings.declare_choice(p + "setup", to_string(d.setup), {"goggles", "headset", "desk", "dpi", "custom"},
+                          "Where the camera is. goggles: through a hot mirror, 10° below, 70 mm from the eye (mirrored "
+                          "image). headset: directly, from 30° below and 20° temporal, 45 mm away. desk: a camera per eye "
+                          "50 cm away (chin rest). dpi: straight ahead, 38 cm, high magnification for dual Purkinje "
+                          "imaging. custom: the camera<N> settings.");
+  settings.declare_choice(p + "lights", to_string(d.lights), {"one", "two", "ring", "coaxial", "custom"},
+                          "Which infrared LEDs. one: below and temporal of the camera (one P1, one P4). two: below, "
+                          "nasal and temporal. ring: four around the camera. coaxial: beside the lens, a bright pupil. "
+                          "custom: the camera<N>.led settings.");
+  settings.declare_double(p + "noise", d.noise, 0, 30, "gray levels", "Standard deviation of the sensor noise.");
+  settings.declare_double(p + "blur", d.blur, 0, 5, "px", "Blur of the camera's optics (Gaussian σ).");
+  settings.declare_int(p + "samples", d.samples, 1, 8, "",
+                       "Rays per side of a pixel at edges (the pupil's, the lids', the reflections'): 4 gives 16.");
+  settings.declare_int(p + "threads", d.threads, 0, 256, "", "Threads that render (0: all cores).");
+  settings.declare_double(p + "motion", d.motion, 0, 3, "", "Scale of the eye movements (0 = still).");
+  settings.declare_double(p + "torsion", d.torsion, 0, 20, "deg", "Amplitude of torsion about the line of sight.");
+  settings.declare_bool(p + "listing", d.listing, "The eye follows Listing's law (torsion at oblique positions).");
+  settings.declare_double(p + "pupil_diameter", d.pupil_diameter, 1, 9, "mm",
+                          "The real pupil's diameter (seen through the cornea it looks 13 % bigger).");
+  settings.declare_double(p + "pupil_variation", d.pupil_variation, 0, 0.5, "",
+                          "Slow changes of the pupil's size, a fraction of its diameter.");
+  settings.declare_double(p + "kappa", d.kappa, -10, 10, "deg", "The line of sight is this far nasal of the optical axis.");
+  settings.declare_double(p + "upper_lid", d.upper_lid, -20, 45, "deg",
+                          "Height of the upper lid's margin, straight-ahead gaze, seen from the eye's center.");
+  settings.declare_double(p + "lower_lid", d.lower_lid, -45, 10, "deg", "Height of the lower lid's margin.");
+  settings.declare_double(p + "lid_follow", d.lid_follow, 0, 1.5, "",
+                          "How much the upper lid follows the eye up and down (the lower lid follows 0.3 times as much).");
+  settings.declare_double(p + "blinks", d.blinks, 0, 60, "per minute", "Blinks.");
+  settings.declare_bool(p + "lashes", d.lashes, "Draw eyelashes.");
+  settings.declare_int(p + "iris_seed", d.iris_seed, 0, 1000000, "", "Which iris pattern (each number is another iris).");
+  settings.declare_double(p + "led_power", d.led_power, 0, 20, "",
+                          "Brightness of the LEDs (1: the sclera at about 190 gray levels at 0.8 ms).");
+  settings.declare_double(p + "led_radius", d.led_radius, 0.1, 20, "mm",
+                          "Radius of each LED's disc, with custom lights or a custom setup.");
+  for (int c = 0; c < 2; ++c) {
+    const std::string cp = p + "camera" + std::to_string(c) + ".";
+    const auto& cam = d.cameras[static_cast<std::size_t>(c)];
+    settings.declare_bool(cp + "mirror", cam.mirror, "Custom setup: the camera sees the eye through a mirror.");
+    settings.declare_double(cp + "distance", cam.distance, 20, 2000, "mm",
+                            "Custom setup: distance from the eye's center of rotation (with a mirror, the virtual camera's).");
+    settings.declare_double(cp + "azimuth", cam.azimuth, -80, 80, "deg",
+                            "Custom setup: where the camera is, seen from the eye: + to the subject's right.");
+    settings.declare_double(cp + "elevation", cam.elevation, -80, 80, "deg", "Custom setup: + above the eye.");
+    settings.declare_double(cp + "roll", cam.roll, -180, 180, "deg", "Custom setup: the image turned clockwise.");
+    settings.declare_double(cp + "focal_length", cam.focal_length, 0.5, 500, "mm", "Custom setup: the lens's focal length.");
+    settings.declare_double(cp + "pixel_size", cam.pixel_size, 0.5, 30, "µm", "Custom setup: the sensor's pixel size.");
+    settings.declare_int(cp + "leds", cam.leds, 0, 4, "", "Custom lights: how many LEDs.");
+    for (int k = 0; k < 4; ++k) {
+      const std::string lp = cp + "led" + std::to_string(k + 1) + ".";
+      const auto& led = cam.led[static_cast<std::size_t>(k)];
+      settings.declare_double(lp + "azimuth", led.azimuth, -90, 90, "deg",
+                              "Custom lights: where the LED is, seen from the eye: + to the subject's right.");
+      settings.declare_double(lp + "elevation", led.elevation, -90, 90, "deg", "Custom lights: + above the eye.");
+      settings.declare_double(lp + "distance", led.distance, 15, 2000, "mm", "Custom lights: from the eye's center of rotation.");
+    }
+    // Camera controls, named as every camera source names them (UI-SPEC 5.2).
+    settings.declare_int(cp + "roi.x", cam.roi.x, 0, 100000, "px", "Hardware region of interest: left edge on the sensor.");
+    settings.declare_int(cp + "roi.y", cam.roi.y, 0, 100000, "px", "Hardware region of interest: top edge on the sensor.");
+    settings.declare_int(cp + "roi.width", cam.roi.width, 0, 100000, "px",
+                         "Hardware region of interest: width (0: the whole sensor). Smaller frames are faster.");
+    settings.declare_int(cp + "roi.height", cam.roi.height, 0, 100000, "px",
+                         "Hardware region of interest: height (0: the whole sensor).");
+    settings.declare_double(cp + "exposure", cam.exposure_ms, 0.02, 20, "ms",
+                            "Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure.");
+    settings.declare_double(cp + "gain", cam.gain_db, 0, 24, "dB", "Gain: brighter, but the noise grows with it.");
+  }
+}
+
+void RenderedEyeSource::refresh_params() {
+  if (!settings_) return;
+  const auto snap = settings_->snapshot();
+  auto idx = [&](const std::string& path) { return settings_->index_of(path); };
+  auto get_d = [&](const std::string& path, double& out) {
+    if (const int i = idx(path); i >= 0) out = std::get<double>(snap->value(i));
+  };
+  auto get_i = [&](const std::string& path, int& out) {
+    if (const int i = idx(path); i >= 0) out = static_cast<int>(std::get<std::int64_t>(snap->value(i)));
+  };
+  auto get_b = [&](const std::string& path, bool& out) {
+    if (const int i = idx(path); i >= 0) out = std::get<bool>(snap->value(i));
+  };
+  auto get_s = [&](const std::string& path) -> std::string {
+    const int i = idx(path);
+    return i >= 0 ? std::get<std::string>(snap->value(i)) : std::string{};
+  };
+  const std::string p = "source.rendered.";
+  get_d(p + "frame_rate", params_.frame_rate);
+  get_i(p + "width", params_.width);
+  get_i(p + "height", params_.height);
+  const std::string setup = get_s(p + "setup");
+  for (auto s : {RenderedSetup::Goggles, RenderedSetup::Headset, RenderedSetup::Desk, RenderedSetup::Dpi, RenderedSetup::Custom}) {
+    if (setup == to_string(s)) params_.setup = s;
+  }
+  const std::string lights = get_s(p + "lights");
+  for (auto l : {RenderedLights::One, RenderedLights::Two, RenderedLights::Ring, RenderedLights::Coaxial, RenderedLights::Custom}) {
+    if (lights == to_string(l)) params_.lights = l;
+  }
+  get_d(p + "noise", params_.noise);
+  get_d(p + "blur", params_.blur);
+  get_i(p + "samples", params_.samples);
+  get_i(p + "threads", params_.threads);
+  get_d(p + "motion", params_.motion);
+  get_d(p + "torsion", params_.torsion);
+  get_b(p + "listing", params_.listing);
+  get_d(p + "pupil_diameter", params_.pupil_diameter);
+  get_d(p + "pupil_variation", params_.pupil_variation);
+  get_d(p + "kappa", params_.kappa);
+  get_d(p + "upper_lid", params_.upper_lid);
+  get_d(p + "lower_lid", params_.lower_lid);
+  get_d(p + "lid_follow", params_.lid_follow);
+  get_d(p + "blinks", params_.blinks);
+  get_b(p + "lashes", params_.lashes);
+  get_i(p + "iris_seed", params_.iris_seed);
+  get_d(p + "led_power", params_.led_power);
+  get_d(p + "led_radius", params_.led_radius);
+  for (int c = 0; c < 2; ++c) {
+    const std::string cp = p + "camera" + std::to_string(c) + ".";
+    auto& cam = params_.cameras[static_cast<std::size_t>(c)];
+    get_b(cp + "mirror", cam.mirror);
+    get_d(cp + "distance", cam.distance);
+    get_d(cp + "azimuth", cam.azimuth);
+    get_d(cp + "elevation", cam.elevation);
+    get_d(cp + "roll", cam.roll);
+    get_d(cp + "focal_length", cam.focal_length);
+    get_d(cp + "pixel_size", cam.pixel_size);
+    get_i(cp + "leds", cam.leds);
+    for (int k = 0; k < 4; ++k) {
+      const std::string lp = cp + "led" + std::to_string(k + 1) + ".";
+      auto& led = cam.led[static_cast<std::size_t>(k)];
+      get_d(lp + "azimuth", led.azimuth);
+      get_d(lp + "elevation", led.elevation);
+      get_d(lp + "distance", led.distance);
+    }
+    get_i(cp + "roi.x", cam.roi.x);
+    get_i(cp + "roi.y", cam.roi.y);
+    get_i(cp + "roi.width", cam.roi.width);
+    get_i(cp + "roi.height", cam.roi.height);
+    get_d(cp + "exposure", cam.exposure_ms);
+    get_d(cp + "gain", cam.gain_db);
+  }
+}
+
+void RenderedEyeSource::start(Pacing pacing) {
+  FrameSource::start(pacing);
+  {
+    std::lock_guard lock(params_mutex_);
+    refresh_params();
+  }
+  {
+    std::lock_guard lock(kept_mutex_);
+    for (auto& k : kept_) k.clear();
+  }
+  stopping_ = false;
+  next_ = {0, 0};
+  anchor_t_ = {0, 0};
+  anchor_k_ = {0, 0};
+  period_ = {0, 0};
+  t0_ = now() + 0.01;
+}
+
+void RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg) {
+  target_h_ = h_deg;
+  target_v_ = v_deg;
+  target_since_ = now();
+  target_visible_ = visible;
+}
+
+RenderedEyeState RenderedEyeSource::state_at(Eye eye, double t, const RenderedEyeParams& p) const {
+  if (!target_visible_.load(std::memory_order_relaxed) || now() - target_since_.load() < 0.15) {
+    return rendered_eye_state(eye, t, p);
+  }
+  // At the target, with a tiny fixational tremor.
+  return rendered_eye_looking(eye, t, target_h_.load() + 0.01 * std::sin(kTwoPi * 31.0 * t),
+                              target_v_.load() + 0.01 * std::cos(kTwoPi * 27.0 * t), p);
+}
+
+std::optional<RenderedEyeState> RenderedEyeSource::state(int camera, std::uint64_t frame_number) const {
+  if (camera < 0 || camera > 1) return std::nullopt;
+  std::lock_guard lock(kept_mutex_);
+  for (const auto& k : kept_[static_cast<std::size_t>(camera)]) {
+    if (k.frame_number == frame_number) return k.state;
+  }
+  return std::nullopt;
+}
+
+std::optional<RenderedEyeTruth> RenderedEyeSource::truth(int camera, std::uint64_t frame_number) const {
+  if (camera < 0 || camera > 1) return std::nullopt;
+  std::optional<Kept> found;
+  {
+    std::lock_guard lock(kept_mutex_);
+    for (const auto& k : kept_[static_cast<std::size_t>(camera)]) {
+      if (k.frame_number == frame_number) found = k;
+    }
+  }
+  if (!found) return std::nullopt;
+  return rendered_eye_truth(found->params, camera, found->state);
+}
+
+bool RenderedEyeSource::grab_full_frame(int camera, Frame& frame) {
+  if (camera < 0 || camera > 1) return false;
+  RenderedEyeParams p;
+  {
+    std::lock_guard lock(params_mutex_);
+    p = params_;
+  }
+  const double t = std::max(0.0, now() - t0_.load());
+  const Rect sensor{0, 0, p.width, p.height};
+  frame.resize(p.width, p.height);
+  render_rendered_eye(frame, p, camera, state_at(camera == 0 ? Eye::Left : Eye::Right, t, p), sensor, 1);
+  auto& info = frame.mutable_info();
+  info.camera = camera;
+  info.role = FrameRole::Eye;
+  info.roi = sensor;
+  info.source_position = -1;
+  return true;
+}
+
+bool RenderedEyeSource::grab(int camera, Frame& frame) {
+  if (stopping_) return false;
+  if (camera < 0 || camera > 1) return false;
+  RenderedEyeParams p;
+  {
+    std::lock_guard lock(params_mutex_);
+    if (settings_) {
+      const std::uint64_t v = settings_->snapshot()->version();
+      if (v != seen_version_[static_cast<std::size_t>(camera)]) {
+        seen_version_[static_cast<std::size_t>(camera)] = v;
+        refresh_params();
+      }
+    }
+    p = params_;
+  }
+  const double period = rendered_period(p);
+  const auto c = static_cast<std::size_t>(camera);
+  auto& k = next_[c];
+  if (period != period_[c]) {
+    if (period_[c] > 0) {
+      anchor_t_[c] += static_cast<double>(k - anchor_k_[c]) * period_[c];
+      anchor_k_[c] = k;
+    }
+    period_[c] = period;
+  }
+  auto frame_time = [&](std::uint64_t i) { return anchor_t_[c] + static_cast<double>(i - anchor_k_[c]) * period; };
+  if (pacing_ == Pacing::RealTime) {
+    // Like a camera with an SDK buffer (as the synthetic source): a late grab gets the buffered
+    // frame; when the buffer (50 ms) overflows, frames are lost and the number jumps.
+    constexpr double kBuffer = 0.05;
+    const double t0 = t0_.load();
+    const double late = now() - (t0 + frame_time(k));
+    if (late > kBuffer) k += static_cast<std::uint64_t>((late - kBuffer) / period) + 1;
+    sleep_until(t0 + frame_time(k));
+    if (stopping_) return false;
+  }
+  const std::uint64_t n = k++;
+  const double t = frame_time(n);
+  const Rect roi = rendered_roi(p, camera);
+  frame.resize(roi.width, roi.height);
+  const Eye eye = camera == 0 ? Eye::Left : Eye::Right;
+  const RenderedEyeState state = state_at(eye, t, p);
+  render_rendered_eye(frame, p, camera, state, roi, n * 2 + static_cast<std::uint64_t>(camera));
+  {
+    std::lock_guard lock(kept_mutex_);
+    auto& kept = kept_[c];
+    kept.push_back({n, state, p});
+    while (kept.size() > 512) kept.pop_front();
+  }
+  auto& info = frame.mutable_info();
+  info.camera = camera;
+  info.role = FrameRole::Eye;
+  info.frame_number = n;
+  info.hw_timestamp = t;
+  info.host_timestamp = now();
+  info.roi = roi;
+  info.source_position = -1;
+  return true;
+}
+
+}  // namespace oi

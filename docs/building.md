@@ -78,6 +78,7 @@ build/bin/openiris2-bench --seconds 10    # performance targets with synthetic e
 build/bin/openiris2-process SESSION_DIR   # track a recording again, as fast as possible
 build/bin/openiris2-process left.mp4 right.mp4 --output DIR
 build/bin/openiris2-convert SESSION_DIR   # camera videos as standard .mkv (FFV1) and .mp4 (H.264)
+build/bin/openiris2-render --out DIR --overlay   # frames of the rendered eyes, with their ground truth
 ctest --test-dir build --output-on-failure      # the tests
 python3 scripts/check-links.py                  # the links in the documentation
 ```
