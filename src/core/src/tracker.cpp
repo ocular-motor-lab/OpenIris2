@@ -1,5 +1,6 @@
 #include "openiris/head_angles.hpp"
 #include "openiris/monitor.hpp"
+#include "openiris/sample_codec.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/log.hpp"
@@ -2741,6 +2742,18 @@ void Tracker::register_commands() {
                    for (const auto& c : record_columns()) names.push_back(c.name);
                    return Json{{"columns", names}};
                  }});
+  commands_.add({"samples.layout",
+                 "How samples are laid out (ENGINE-SPEC 5.9): {\"layout\": {views, producers, entries, generation}}, "
+                 "null while the plugins don't fit together. A client lays its samples out the same way to read full "
+                 "samples (remote.subscribe images with sample: full).",
+                 StateSet::all(), [this](const Json&) {
+                   SampleLayoutPtr layout;
+                   {
+                     std::lock_guard lock(profile_mutex_);
+                     layout = layout_;
+                   }
+                   return Json{{"layout", layout ? describe_layout(*layout) : Json(nullptr)}};
+                 }});
   // History (ENGINE-SPEC 5.10): what an interface shows when it connects.
   commands_.add({"traces.recent",
                  "The live traces of the last seconds (about 10 kept): {\"since\": engine time (default: all), "
@@ -2782,7 +2795,7 @@ void Tracker::register_commands() {
   commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "models.list",
                          "profile.list", "recording.outputs", "source.describe", "plugins.describe",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
-                         "outputs.produced", "recording.columns"});
+                         "outputs.produced", "recording.columns", "samples.layout"});
 }
 
 }  // namespace oi

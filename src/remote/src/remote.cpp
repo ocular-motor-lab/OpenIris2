@@ -19,6 +19,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/recording.hpp"
+#include "openiris/sample_codec.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/tracker.hpp"
 
@@ -40,14 +41,14 @@ constexpr std::size_t kMaxQueued = 20000;     // messages waiting for a slow cli
 constexpr double kMaxImageRate = 15.0;        // Hz: images are for seeing, not for measuring
 constexpr int kImageLevel = 1;                // zstd's fastest; with the row differences, about 2:1 on eye images
 constexpr double kImageWait = 0.5;            // s: frames held longer than this for their sample are given up
-constexpr int kProtocolVersion = 1;
+constexpr int kProtocolVersion = 1;  // remote.hello: goes up when a change would break existing clients
 #if defined(_WIN32)
 constexpr const char* kSystem = "windows";
 #elif defined(__APPLE__)
 constexpr const char* kSystem = "macos";
 #else
 constexpr const char* kSystem = "linux";
-#endif           // remote.hello: goes up when a change would break existing clients
+#endif
 constexpr auto kSettingsMerge = std::chrono::milliseconds(5);  // settings changes this close go out as one
 constexpr auto kChangesMerge = std::chrono::milliseconds(20);  // change notices this close go out as one
 constexpr double kMaxStatusRate = 30.0;  // Hz
@@ -58,25 +59,6 @@ Json error_reply(const Json& id, int code, const std::string& message) {
   return {{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}};
 }
 
-void append_base64(std::string& out, const std::uint8_t* data, std::size_t n) {
-  static constexpr char kDigits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  out.reserve(out.size() + (n + 2) / 3 * 4);
-  std::size_t i = 0;
-  for (; i + 2 < n; i += 3) {
-    const std::uint32_t v = (std::uint32_t{data[i]} << 16) | (std::uint32_t{data[i + 1]} << 8) | data[i + 2];
-    out += kDigits[(v >> 18) & 63];
-    out += kDigits[(v >> 12) & 63];
-    out += kDigits[(v >> 6) & 63];
-    out += kDigits[v & 63];
-  }
-  if (i < n) {
-    const std::uint32_t v = (std::uint32_t{data[i]} << 16) | (i + 1 < n ? std::uint32_t{data[i + 1]} << 8 : 0);
-    out += kDigits[(v >> 18) & 63];
-    out += kDigits[(v >> 12) & 63];
-    out += i + 1 < n ? kDigits[(v >> 6) & 63] : '=';
-    out += '=';
-  }
-}
 
 }  // namespace
 
@@ -87,6 +69,8 @@ struct ImageOptions {
   std::array<bool, kEyeCount> eyes{true, true};
   int step = 1;       ///< every step-th pixel, in x and y
   bool compress = true;  ///< "delta-zstd": each row as differences from the pixel on its left, then zstd; else "raw"
+  std::vector<std::pair<int, int>> cameras;  ///< Whole frames (ENGINE-SPEC 5.8): camera, step.
+  bool full_sample = false;  ///< The frame's sample in full (ENGINE-SPEC 5.9), not chosen columns.
 
   /// `images`: true, false, or {"rate", "eyes", "step", "format"} (on; what it leaves out stays).
   void update(const Json& images) {
@@ -117,6 +101,25 @@ struct ImageOptions {
       o.step = images["step"].get<int>();
       if (o.step < 1 || o.step > 16) throw CommandError("images.step must be a whole number from 1 to 16");
     }
+    if (images.contains("cameras")) {
+      const Json& cs = images["cameras"];
+      const char* how = "images.cameras must be a list of cameras: [0, 1] or [{\"camera\": 0, \"step\": 4}]";
+      if (!cs.is_array()) throw CommandError(how);
+      o.cameras.clear();
+      for (const auto& c : cs) {
+        const Json cam_json = c.is_object() ? c.value("camera", Json()) : c;
+        const Json step_json = c.is_object() ? c.value("step", Json(o.step)) : Json(o.step);
+        if (!cam_json.is_number_integer() || !step_json.is_number_integer()) throw CommandError(how);
+        const int cam = cam_json.get<int>(), st = step_json.get<int>();
+        if (cam < 0 || cam >= kMaxCameras || st < 1 || st > 16) throw CommandError(how);
+        o.cameras.emplace_back(cam, st);
+      }
+    }
+    if (images.contains("sample")) {
+      const std::string f = images["sample"].is_string() ? images["sample"].get<std::string>() : "";
+      if (f != "full" && f != "columns") throw CommandError("images.sample must be \"columns\" or \"full\"");
+      o.full_sample = f == "full";
+    }
     if (images.contains("format")) {
       const std::string f = images["format"].is_string() ? images["format"].get<std::string>() : "";
       if (f != "delta-zstd" && f != "raw") throw CommandError("images.format must be \"delta-zstd\" or \"raw\"");
@@ -131,7 +134,14 @@ struct ImageOptions {
     for (Eye eye : kEyes) {
       if (eyes[static_cast<std::size_t>(index(eye))]) e.push_back(to_string(eye));
     }
-    return {{"rate", rate}, {"eyes", e}, {"step", step}, {"format", compress ? "delta-zstd" : "raw"}};
+    Json c = Json::array();
+    for (const auto& [camera, s] : cameras) c.push_back({{"camera", camera}, {"step", s}});
+    return {{"rate", rate},
+            {"eyes", e},
+            {"step", step},
+            {"format", compress ? "delta-zstd" : "raw"},
+            {"cameras", c},
+            {"sample", full_sample ? "full" : "columns"}};
   }
 };
 
@@ -450,6 +460,20 @@ class RemoteServer::Impl {
       done.push_back({eye, o.step, o.compress, encode_eye(sample, eye, o)});
       return done.back().json;
     };
+    struct EncodedFrame {
+      int camera, step;
+      bool compress;
+      std::optional<std::string> json;
+    };
+    std::vector<EncodedFrame> frames;  // each whole frame encoded once per step and format
+    auto encoded_frame = [&](int camera, int step, bool compress) -> const std::optional<std::string>& {
+      for (const auto& f : frames) {
+        if (f.camera == camera && f.step == step && f.compress == compress) return f.json;
+      }
+      frames.push_back({camera, step, compress, encode_frame(camera, step, compress)});
+      return frames.back().json;
+    };
+    std::optional<std::string> full;  // the sample in full, made once if anyone wants it
     char head[160];
     std::snprintf(head, sizeof head, R"({"jsonrpc":"2.0","method":"images","params":{"frame_number":%llu,"eyes":[)",
                   static_cast<unsigned long long>(sample.info.frame_number));
@@ -467,8 +491,26 @@ class RemoteServer::Impl {
         message += *json;
         first = false;
       }
-      message += R"(],"sample":)";
-      message += session->sample_json(sample, tracker_);
+      message += ']';
+      if (!session->images.cameras.empty()) {
+        message += R"(,"frames":[)";
+        bool first_frame = true;
+        for (const auto& [camera, step] : session->images.cameras) {
+          const auto& json = encoded_frame(camera, step, session->images.compress);
+          if (!json) continue;
+          if (!first_frame) message += ',';
+          message += *json;
+          first_frame = false;
+        }
+        message += ']';
+      }
+      message += R"(,"sample":)";
+      if (session->images.full_sample) {
+        if (!full) full = full_sample_json(sample, layout_generation(sample.layout_ptr())).dump();
+        message += *full;
+      } else {
+        message += session->sample_json(sample, tracker_);
+      }
       message += "}}";
       session->send_text(std::move(message), true);
     }
@@ -490,22 +532,46 @@ class RemoteServer::Impl {
     const int x0 = std::max(r.x, roi.x), y0 = std::max(r.y, roi.y);
     const int x1 = std::min(r.x + r.width, roi.x + roi.width), y1 = std::min(r.y + r.height, roi.y + roi.height);
     r = x1 > x0 && y1 > y0 ? Rect{x0, y0, x1 - x0, y1 - y0} : roi;
-    const int columns = (r.width + o.step - 1) / o.step;
-    const int rows = (r.height + o.step - 1) / o.step;
+    Json meta = {{"eye", to_string(eye)},
+                 {"camera", info.camera},
+                 {"frame_number", info.frame_number},
+                 {"hw_timestamp", number(info.hw_timestamp)},
+                 {"resampled", info.corners.set},
+                 {"corners", info.corners.set ? Json(info.corners.xy) : Json(nullptr)}};
+    return encode_pixels(f, r, o.step, o.compress, std::move(meta));
+  }
+
+  /// A camera's whole frame (the region it sent), as JSON: where it is on the sensor, then its
+  /// pixels. Empty when the camera had no frame.
+  std::optional<std::string> encode_frame(int camera, int step, bool compress) {
+    if (camera < 0 || camera >= static_cast<int>(pending_frames_.size())) return std::nullopt;
+    const FrameRef& ref = pending_frames_[static_cast<std::size_t>(camera)];
+    if (!ref) return std::nullopt;
+    const Frame& f = *ref;
+    Json meta = {{"camera", camera}, {"frame_number", f.info().frame_number}, {"hw_timestamp", number(f.info().hw_timestamp)}};
+    return encode_pixels(f, f.info().roi, step, compress, std::move(meta));
+  }
+
+  /// A region of a frame (full-sensor pixels, within what the camera sent): `meta`, then where it
+  /// is, its size and its pixels, every step-th in x and y, "delta-zstd" or "raw".
+  std::string encode_pixels(const Frame& f, const Rect& r, int step, bool want_compress, Json meta) {
+    const Rect& roi = f.info().roi;
+    const int columns = (r.width + step - 1) / step;
+    const int rows = (r.height + step - 1) / step;
     const std::size_t n = static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows);
     pixels_.resize(n);
     for (int j = 0; j < rows; ++j) {
-      const std::uint8_t* src = f.row(r.y - roi.y + j * o.step) + (r.x - roi.x);
+      const std::uint8_t* src = f.row(r.y - roi.y + j * step) + (r.x - roi.x);
       std::uint8_t* dst = pixels_.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(columns);
-      if (o.step == 1) {
+      if (step == 1) {
         std::memcpy(dst, src, static_cast<std::size_t>(columns));
       } else {
-        for (int i = 0; i < columns; ++i) dst[i] = src[i * o.step];
+        for (int i = 0; i < columns; ++i) dst[i] = src[i * step];
       }
     }
     const std::uint8_t* data = pixels_.data();
     std::size_t size = n;
-    bool compress = o.compress;
+    bool compress = want_compress;
     if (compress) {
       // Neighbors are alike: their differences (mod 256) compress half again better than the
       // pixels (the "Sub" filter of PNG). Then zstd.
@@ -526,27 +592,30 @@ class RemoteServer::Impl {
         size = z;
       }
     }
-    Json meta = {{"eye", to_string(eye)},
-                 {"camera", info.camera},
-                 {"frame_number", info.frame_number},
-                 {"hw_timestamp", number(info.hw_timestamp)},
-                 {"x", r.x},
-                 {"y", r.y},
-                 {"width", r.width},
-                 {"height", r.height},
-                 {"step", o.step},
-                 {"columns", columns},
-                 {"rows", rows},
-                 {"resampled", info.corners.set},
-                 {"corners", info.corners.set ? Json(info.corners.xy) : Json(nullptr)},
-                 {"format", compress ? "delta-zstd" : "raw"},
-                 {"bytes", size}};
+    meta["x"] = r.x;
+    meta["y"] = r.y;
+    meta["width"] = r.width;
+    meta["height"] = r.height;
+    meta["step"] = step;
+    meta["columns"] = columns;
+    meta["rows"] = rows;
+    meta["format"] = compress ? "delta-zstd" : "raw";
+    meta["bytes"] = size;
     std::string out = meta.dump();
     out.pop_back();  // the closing brace: the pixels follow
     out += R"(,"data":")";
     append_base64(out, data, size);
     out += "\"}";
     return out;
+  }
+
+  /// The generation of a samples' layout (samples.layout), remembered for the last layout.
+  const std::string& layout_generation(const SampleLayoutPtr& layout) {
+    if (layout != generation_layout_) {
+      generation_ = describe_layout(*layout).value("generation", std::string());
+      generation_layout_ = layout;
+    }
+    return generation_;
   }
 
   /// No client wants images any more: let the frames held for them go.
@@ -832,6 +901,8 @@ class RemoteServer::Impl {
   std::vector<std::uint8_t> pixels_;
   std::vector<std::uint8_t> deltas_;
   std::vector<std::uint8_t> compressed_;
+  SampleLayoutPtr generation_layout_;  // full samples: the layout whose generation is below
+  std::string generation_;
   std::uint16_t port_ = 0;
   int event_listener_ = 0;
   int sample_listener_ = 0;

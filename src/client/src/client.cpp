@@ -60,7 +60,7 @@ const std::vector<std::string>& queries_for_topic(const std::string& topic) {
       {"profile", {"profile.status", "profile.list", "settings.describe", "monitor.panels"}},
       {"plugins",
        {"pipeline.list", "analysis.list", "calibration.list", "outputs.produced", "recording.columns", "source.describe",
-        "profile.status", "monitor.panels"}},
+        "profile.status", "monitor.panels", "samples.layout"}},
       {"source", {"source.describe", "recording.columns"}},
       {"recording", {"recording.outputs", "recording.columns"}},
       {"calibration", {"calibration.list", "models.list", "calibration.status"}},

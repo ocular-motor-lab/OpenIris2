@@ -57,6 +57,7 @@ main ones:
 | `source.describe` | the source: its `outputs`; each camera's `name`, `sees`, `role`, sensor `width` and `height`, `frame_rate`; its `capabilities` (`seekable`…); where each eye is (`eyes`: `camera`, `region`, `corners`) |
 | `outputs.describe`, `outputs.produced` | the output definitions of the engine's build; the outputs the plugins in use produce |
 | `recording.columns` | the columns the next recording's samples file will have |
+| `samples.layout` | how samples are laid out, to read full samples (below): `views`, `producers`, `entries` (each output's `id`, definition `hash`, `instances`, `numbers`), `generation` |
 | `engine.describe` | what this engine can do: `capabilities` (`video_files`, `face_tracking`, `sample_videos`), `camera_views`, `folders`, `endpoints` |
 | `traces.recent` | `since` (engine time), `max_points`, `columns`: the last seconds of the traces the Monitor plots, `{"t": [...], "columns": {name: [...]}}`, null where nothing was measured |
 | `events.recent` | `since`: the recent events (the last 500), as `event` notifications give them |
@@ -179,10 +180,20 @@ the user interface does. Images are for looking at, not for measuring: at most 1
 | `eyes` | `["left", "right"]`, or one | both |
 | `step` | every step-th pixel in x and y, 1 to 16: 2 sends a quarter of the pixels | 1 |
 | `format` | `"delta-zstd"` or `"raw"` | `"delta-zstd"` |
+| `cameras` | whole frames too: `[0, 1]`, or `[{"camera": 0, "step": 4}]` for a smaller one | none |
+| `sample` | `"columns"`: this connection's `outputs`, as `sample` notifications give them; `"full"`: every field, for a client that draws overlays (below) | `"columns"` |
 
 **One notification per frame,** with the eyes asked for (an eye whose camera had no frame is left
-out) and `sample`, that frame's sample with this connection's `outputs` (as in `sample`
-notifications; the default outputs include the pupil's center and size).
+out), the whole frames asked for in `frames` (each with its `camera`, its region on the sensor and
+its pixels, as the eyes have them), and `sample`, that frame's sample.
+
+**The sample in full** (`sample: "full"`), for a client that draws what the app draws (the
+pupil's contour, glints, eyelids, the face): `{"layout": "…", "info": {…}, "format":
+"float64-zstd", "fields": "…"}`. `info` has the frame number, times, settings version and each
+view's camera and region; `fields` is every number of the sample, in the order `samples.layout`
+gives (each output's `numbers`), as little-endian float64, zstd-compressed and base64. `layout`
+names the layout: when it isn't the one fetched last, fetch `samples.layout` again. The C++
+library reads it back into a sample (`sample_codec.hpp`).
 
 **Where the pixels are.** Each eye's image is the region the tracker looked at for that eye: `x`,
 `y`, `width`, `height` in camera pixels (full sensor, as the samples' coordinates), within what the

@@ -28,6 +28,7 @@ add_library(openiris_core STATIC
   ${OI_GENERATED_DIR}/outputs.cpp
   src/output_definitions.cpp
   src/monitor.cpp
+  src/sample_codec.cpp
   src/output_store.cpp
   src/analysis.cpp
   src/calibration.cpp

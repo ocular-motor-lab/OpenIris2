@@ -2,7 +2,7 @@
 
 **Status:** 2026-11-09. The design is decided ([12](#12-decisions)): the first decision, the
 answers to the first open questions, and the proposals of the first draft, confirmed. Items marked
-**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 6 of [9](#9-steps) (the latency test's command left for later), which
+**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 7 of [9](#9-steps) (the latency test's command left for later), which
 gives the order.
 
 This document says how the tracker runs as a library, independent of any user interface, and how
@@ -315,9 +315,9 @@ app reads them with `SampleBlock::read<…>()`. For that code to work unchanged 
 the remote client rebuilds the same sample:
 
 - **`samples.layout`** returns how samples are laid out: the outputs in the order the layout holds
-  them (ID, definition hash, scope, instances, producer), each view's eye, and a generation number
-  that changes when the layout does. The client builds the same `SampleLayout` from its own
-  generated output types: the same definitions give the same layout.
+  them (ID, definition hash, instances, producer, how many numbers they have), the producers, each
+  view's eye, and a generation that changes when the layout does. The client builds the same
+  `SampleLayout` from its own generated output types: the same definitions give the same layout.
 - **A full sample** is `{"info": {…}, "fields": "…"}`: `info` the sample's frame number, times,
   settings version and views (tracked, camera, region, corners, display size); `fields` the layout's
   field table (status, held, quality, then every field, arrays included, PLUGINS-SPEC 3.10) as
@@ -326,6 +326,10 @@ the remote client rebuilds the same sample:
 - An output whose definition the interface's build doesn't have, or has with another hash, is left
   out of the client's layout: not drawn, and named in the Help as unknown to this interface.
 - A sample block is about 2 kB; a full sample at 15 Hz is a few tens of kB/s.
+- **Built** (step 7): `sample_codec.hpp` in the core (`describe_layout`, `layout_from_description`,
+  `full_sample_json`, `sample_from_json`); a full sample also says its layout's generation
+  (`"layout"`), so a client knows when to fetch `samples.layout` again (also on the `plugins`
+  notice). An output with another hash is left out and named; the Help doesn't name them yet.
 
 ### 5.10 History and the rest
 
@@ -392,9 +396,9 @@ Targets need a screen the subject faces. They go through a **presenter**
 | Profile | `profile.status`, `monitor.panels` | new |
 | | `profile.list`, `.load`, `.save`, `.rename`, `.delete` | exist |
 | Plugins | `plugins.describe`, `pipeline.list`, `analysis.list`, `calibration.list` | exist |
-| Outputs | `outputs.describe`, `outputs.produced`, `recording.columns`, `samples.layout` | new |
+| Outputs | `outputs.describe`, `outputs.produced`, `recording.columns`, `samples.layout` | built |
 | Source | `source.describe` | grows |
-| Images | `remote.subscribe` `images` with `cameras` and `sample: "full"` | grows |
+| Images | `remote.subscribe` `images` with `cameras` and `sample: "full"` | built |
 | History | `traces.recent` (the panels' columns), `events.recent` | built |
 | Latency test | `latency.simulate`, `latency.status` | later |
 | Calibration targets | presenters registering, target shown (messages open in PLUGINS-SPEC) | new |
@@ -632,7 +636,7 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 | 4 | **Settings.** `settings.describe`, `settings` notifications, `begin_edit`, `end_edit`, `reset`, `declare`, the origin from the connection; `SettingsView`. The app's 40 settings calls move. **Built:** the app's direct calls on the tracker went from 65 to 33. | Same; the interface declares `ui.eye_order` itself |
 | 5 | **Engine state.** `changed`, `engine.describe`, `profile.status`, `monitor.panels`, `outputs.*`, `recording.columns`, the grown `source.describe`. The registries, the catalog and the capability checks move out of the app. **Built:** the output definitions are compiled into the engine, not the app; the local client keeps replies until a change notice. | Same; it reads only frames, traces and events from the tracker (step 6) |
 | 6 | **History by output and long tasks.** The engine's trace history keeps the panels' columns, in place of `TracePoint`; `traces.recent`, `events.recent`, `latency.simulate`. **Built**, without `latency.simulate` (left for later); the client gives the frames, traces, events and the engine's clock. | Any output can have a Monitor panel; only the latency test reaches into the tracker |
-| 7 | **Samples in full and whole frames remotely.** `samples.layout`, full samples, `cameras` in the image subscription. | Same |
+| 7 | **Samples in full and whole frames remotely.** `samples.layout`, full samples, `cameras` in the image subscription. **Built.** | Same |
 | 8 | **The remote client.** `RemoteClient`, `openiris2 --connect host:port`, the connection shown, local-only conveniences hidden. | Runs locally or remotely |
 | 9 | **Downloads.** `recording.list`, `recording.files`, `files.read`; `download()` in the Python and MATLAB clients. | Remote recordings listed |
 | 10 | **Presenters.** Calibration targets on the tracking computer, a remote interface or a separate program, with the calibration's remote messages. | Targets on a remote interface's screen |

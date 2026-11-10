@@ -10,6 +10,7 @@ add_executable(openiris_tests
   test_log.cpp
   test_latency.cpp
   test_output_store.cpp
+  test_sample_codec.cpp
   test_settings.cpp
   test_shm.cpp
   test_shm_c.c

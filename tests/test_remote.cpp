@@ -14,6 +14,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/remote.hpp"
+#include "openiris/sample_codec.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -606,4 +607,37 @@ TEST_CASE("remote: change notices and the status, pushed") {
   CHECK(tracking);
   c.call("tracking.stop");
   CHECK(c.call("remote.subscribe", {{"status", 100}}).contains("error"));
+}
+
+TEST_CASE("remote: whole frames and the sample in full come with the images") {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 200.0);
+  RemoteServer server(t, any_port());
+  Client c(server.port());
+  CHECK(c.call("remote.subscribe", {{"images", {{"cameras", {"x"}}}}}).contains("error"));
+  CHECK(c.call("remote.subscribe", {{"images", {{"sample", "everything"}}}}).contains("error"));
+  const Json sub = c.call("remote.subscribe", {{"images", {{"rate", 15}, {"eyes", {"left"}}, {"cameras", {{{"camera", 0}, {"step", 4}}, 1}},
+                                                           {"sample", "full"}, {"format", "raw"}}}})["result"]["images"];
+  CHECK(sub["sample"] == "full");
+  CHECK(sub["cameras"] == Json::array({{{"camera", 0}, {"step", 4}}, {{"camera", 1}, {"step", 1}}}));
+  c.call("tracking.start");
+  const auto n = next_of(c, "images", 5.0 * time_scale());
+  REQUIRE(n);
+  const Json& p = (*n)["params"];
+  REQUIRE(p["frames"].size() == 2);
+  const Json& f0 = p["frames"][0];
+  CHECK(f0["camera"] == 0);
+  CHECK(f0["step"] == 4);
+  CHECK(f0["columns"].get<int>() == (f0["width"].get<int>() + 3) / 4);
+  CHECK(f0["frame_number"] == p["frame_number"]);
+  CHECK(oi::base64_decode(f0["data"].get<std::string>()).size() == f0["columns"].get<std::size_t>() * f0["rows"].get<std::size_t>());
+  CHECK(p["frames"][1]["camera"] == 1);
+
+  // The sample, rebuilt on this side from samples.layout.
+  const Json desc = c.call("samples.layout")["result"]["layout"];
+  REQUIRE(p["sample"]["layout"] == desc["generation"]);
+  const auto block = sample_from_json(p["sample"], desc, layout_from_description(desc));
+  CHECK(block->info.frame_number == p["frame_number"].get<std::uint64_t>());
+  CHECK(block->read<out::PupilCenter>(Eye::Left));
+  c.call("tracking.stop");
 }

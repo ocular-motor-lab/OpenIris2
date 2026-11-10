@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <cmath>
 #include <cstring>
 #include <unordered_map>
 
@@ -417,6 +418,28 @@ void SamplePool::give_back(SampleBlock* block) {
 }
 
 // ---- Reading by field table ----
+
+void write_number(SampleBlock& block, const FieldColumn& c, int i, double value) {
+  if (i < 0 || i >= c.length) return;
+  std::byte* data = block.data_;
+  switch (c.scalar) {
+    case ScalarType::Float64:
+      std::memcpy(data + c.offset + static_cast<std::size_t>(i) * sizeof value, &value, sizeof value);
+      return;
+    case ScalarType::Float32: {
+      const auto f = static_cast<float>(value);
+      std::memcpy(data + c.offset + static_cast<std::size_t>(i) * sizeof f, &f, sizeof f);
+      return;
+    }
+    case ScalarType::Int32: {
+      const std::int32_t v = std::isnan(value) ? 0 : static_cast<std::int32_t>(value);
+      std::memcpy(data + c.offset + static_cast<std::size_t>(i) * sizeof v, &v, sizeof v);
+      return;
+    }
+    case ScalarType::Status: data[c.offset] = static_cast<std::byte>(std::isnan(value) ? 0 : static_cast<int>(value)); return;
+    case ScalarType::Bool: data[c.offset] = static_cast<std::byte>(!std::isnan(value) && value != 0 ? 1 : 0); return;
+  }
+}
 
 double read_number(const SampleBlock& block, const FieldColumn& c, int i) {
   if (i < 0 || i >= c.length) return kNaN;

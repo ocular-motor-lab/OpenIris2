@@ -417,6 +417,7 @@ class SampleBlock {
  private:
   friend class SamplePool;
   friend class SampleRef;
+  friend void write_number(SampleBlock& block, const FieldColumn& column, int i, double value);
   std::byte* slot(int index, int producer, int instance);
   void hold_slot(int index, int producer, int instance, const SampleBlock& earlier);
 
@@ -489,6 +490,9 @@ class SamplePool {
 /// A field table entry's value as a number (element i of an array): NaN for an unused list item
 /// or array element; a status as its number; a label as its index.
 double read_number(const SampleBlock& block, const FieldColumn& column, int i = 0);
+/// The opposite: writes a field table number into a block (a remote client rebuilding a sample,
+/// ENGINE-SPEC 5.9). NaN in an integer is 0.
+void write_number(SampleBlock& block, const FieldColumn& column, int i, double value);
 
 /// A point output for an eye, by ID ("oi/pupil/center"): its first point field, or its first
 /// ellipse's center. For readers that know only the ID, such as a setting's preview (UI-SPEC 8.2).
