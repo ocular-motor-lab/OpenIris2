@@ -370,17 +370,6 @@ std::vector<double> LatencySimulationSource::true_latencies(double skip) const {
   return t;
 }
 
-LatencyTrace LatencySimulationSource::display_trace() const {
-  std::lock_guard lock(state_->mutex);
-  LatencyTrace tr;
-  for (const auto& s : state_->history) {
-    tr.t.push_back(s.show_time);
-    tr.y1.push_back(s.y1);
-    tr.y2.push_back(s.y2);
-  }
-  return tr;
-}
-
 LatencyResult run_latency_simulation(Tracker& tracker, const LatencySimulation& sim, double seconds, double* truth,
                                      double* truth_mean, std::vector<double>* truths) {
   auto source = std::make_unique<LatencySimulationSource>(sim);

@@ -80,7 +80,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"openiris2_profile", 1},
           {"name", "Latency test"},
           {"description",
-           "Pupil only, no filtering (spec 17.2). In v1 with synthetic eyes; with a camera from v2."},
+           "Pupil only, no filtering (spec 17.2). In milestone 1 with synthetic eyes; with a camera from milestone 2."},
           {"source", {{"type", "synthetic"}}},
           {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}}},
           {"calibration", nlohmann::json::array()},

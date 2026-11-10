@@ -183,7 +183,7 @@ namespace {
 // Frame-set stages are listed in the pipeline configuration under this key, in order.
 constexpr const char* kFrameSetKey = "frameset";
 // For an error about something no plugin provides: which plugins didn't load, and why.
-std::string frameset_hint() { return plugins_not_loaded_note(); }
+std::string not_loaded_hint() { return plugins_not_loaded_note(); }
 }  // namespace
 
 void Tracker::set_frameset_stages(const std::vector<std::string>& names) {
@@ -191,7 +191,7 @@ void Tracker::set_frameset_stages(const std::vector<std::string>& names) {
   const State s = states_.state();
   if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the pipeline");
   for (const auto& n : names) {
-    if (!FrameSetStageRegistry::instance().create(n)) throw CommandError("unknown frame-set stage \"" + n + "\"" + frameset_hint());
+    if (!FrameSetStageRegistry::instance().create(n)) throw CommandError("unknown frame-set stage \"" + n + "\"" + not_loaded_hint());
   }
   Json old;
   {
@@ -221,7 +221,7 @@ void Tracker::set_pipeline_stage(const std::string& slot, const std::string& sta
   if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the pipeline");
   if (!stage.empty()) {
     auto created = StageRegistry::instance().create(stage);
-    if (!created) throw CommandError("unknown stage \"" + stage + "\"" + frameset_hint());
+    if (!created) throw CommandError("unknown stage \"" + stage + "\"" + not_loaded_hint());
     if (to_string(created->slot()) != slot && created->slot() != Slot::Extras) {
       throw CommandError("stage \"" + stage + "\" belongs in slot " + to_string(created->slot()) + ", not " + slot);
     }
@@ -257,7 +257,7 @@ void Tracker::build_pipelines() {
   if (config.contains(kFrameSetKey)) {
     for (const auto& n : config[kFrameSetKey]) {
       auto stage = FrameSetStageRegistry::instance().create(n.get<std::string>());
-      if (!stage) throw CommandError("unknown frame-set stage \"" + n.get<std::string>() + "\"" + frameset_hint());
+      if (!stage) throw CommandError("unknown frame-set stage \"" + n.get<std::string>() + "\"" + not_loaded_hint());
       set_stages.push_back(std::move(stage));
     }
   }
@@ -453,7 +453,7 @@ void Tracker::build_analysis() {
   std::vector<AnalysisPluginPtr> plugins;
   for (const auto& name : config) {
     auto p = AnalysisRegistry::instance().create(name.get<std::string>());
-    if (!p) throw CommandError("unknown analysis plugin \"" + name.get<std::string>() + "\"" + frameset_hint());
+    if (!p) throw CommandError("unknown analysis plugin \"" + name.get<std::string>() + "\"" + not_loaded_hint());
     if (!p->causal()) throw CommandError("\"" + p->name() + "\" needs future samples: it can only run offline");
     plugins.push_back(std::move(p));
   }
@@ -628,7 +628,7 @@ void Tracker::set_analysis(const Json& names) {
   if (!names.is_array()) throw CommandError("analysis must be a list of plugin names");
   for (const auto& n : names) {
     if (!n.is_string() || !AnalysisRegistry::instance().create(n.get<std::string>())) {
-      throw CommandError("unknown analysis plugin " + n.dump() + frameset_hint());
+      throw CommandError("unknown analysis plugin " + n.dump() + not_loaded_hint());
     }
   }
   Json old;
@@ -656,7 +656,7 @@ void Tracker::build_calibrations() {
   std::vector<CalibrationPluginPtr> plugins;
   for (const auto& name : config) {
     auto p = CalibrationRegistry::instance().create(name.get<std::string>());
-    if (!p) throw CommandError("unknown calibration plugin \"" + name.get<std::string>() + "\"" + frameset_hint());
+    if (!p) throw CommandError("unknown calibration plugin \"" + name.get<std::string>() + "\"" + not_loaded_hint());
     plugins.push_back(std::move(p));
   }
   calibrations_ = std::move(plugins);
@@ -702,7 +702,7 @@ void Tracker::set_calibration(const Json& names) {
   if (!names.is_array()) throw CommandError("calibration must be a list of plugin names");
   for (const auto& n : names) {
     if (!n.is_string() || !CalibrationRegistry::instance().create(n.get<std::string>())) {
-      throw CommandError("unknown calibration plugin " + n.dump() + frameset_hint());
+      throw CommandError("unknown calibration plugin " + n.dump() + not_loaded_hint());
     }
   }
   Json old;
@@ -2440,7 +2440,7 @@ FrameSourcePtr Tracker::make_source(const Json& spec) const {
   }
   // A plugin's (PLUGINS-SPEC 17): Spinnaker cameras, for example.
   if (const SourceInfo* plugin = SourceRegistry::instance().find(type)) return plugin->create(spec);
-  throw CommandError("unknown source type \"" + type + "\"" + frameset_hint());
+  throw CommandError("unknown source type \"" + type + "\"" + not_loaded_hint());
 }
 
 void Tracker::apply_webcam_params(const Json& p) {
@@ -2532,13 +2532,13 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     if (slot == kFrameSetKey) {
       for (const auto& n : stage) {
         if (!FrameSetStageRegistry::instance().create(n.get<std::string>())) {
-          throw CommandError("unknown frame-set stage \"" + n.get<std::string>() + "\"" + frameset_hint());
+          throw CommandError("unknown frame-set stage \"" + n.get<std::string>() + "\"" + not_loaded_hint());
         }
       }
       continue;
     }
     if (!StageRegistry::instance().create(stage.get<std::string>())) {
-      throw CommandError("unknown stage \"" + stage.get<std::string>() + "\"" + frameset_hint());
+      throw CommandError("unknown stage \"" + stage.get<std::string>() + "\"" + not_loaded_hint());
     }
   }
   Json old_pipeline;

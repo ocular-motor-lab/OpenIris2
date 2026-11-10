@@ -88,8 +88,6 @@ class LatencySimulationSource : public FrameSource {
   /// The same, every frame's latency, sorted: on a loaded machine they spread over several
   /// display frames, and a median alone jumps a whole display frame.
   [[nodiscard]] std::vector<double> true_latencies(double skip = 0.5) const;
-  /// The display's history as a trace (ground truth), for comparison.
-  [[nodiscard]] LatencyTrace display_trace() const;
 
  private:
   struct State;
