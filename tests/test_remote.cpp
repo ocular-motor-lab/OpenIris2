@@ -10,9 +10,11 @@
 
 #include <asio.hpp>
 #include <nlohmann/json.hpp>
+#include <zstd.h>
 
 #include "openiris/clock.hpp"
 #include "openiris/remote.hpp"
+#include "openiris/sample_codec.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -90,6 +92,66 @@ RemoteConfig any_port() {
   RemoteConfig c;
   c.port = 0;
   return c;
+}
+
+/// The next notification of a method (kept ones first), or nothing after `seconds`.
+std::optional<Json> next_of(Client& c, const std::string& method, double seconds) {
+  for (auto it = c.notifications.begin(); it != c.notifications.end(); ++it) {
+    if ((*it)["method"] == method) {
+      Json m = *it;
+      c.notifications.erase(it);
+      return m;
+    }
+  }
+  const double end = now() + seconds;
+  while (now() < end) {
+    auto m = c.next(end - now());
+    if (!m) return std::nullopt;
+    if ((*m)["method"] == method) return m;
+  }
+  return std::nullopt;
+}
+
+std::vector<std::uint8_t> base64_decode(const std::string& text) {
+  auto digit = [](char ch) -> int {
+    if (ch >= 'A' && ch <= 'Z') return ch - 'A';
+    if (ch >= 'a' && ch <= 'z') return ch - 'a' + 26;
+    if (ch >= '0' && ch <= '9') return ch - '0' + 52;
+    return ch == '+' ? 62 : ch == '/' ? 63 : -1;
+  };
+  std::vector<std::uint8_t> out;
+  std::uint32_t bits = 0;
+  int count = 0;
+  for (char ch : text) {
+    const int d = digit(ch);
+    if (d < 0) continue;  // '=' padding
+    bits = (bits << 6) | static_cast<std::uint32_t>(d);
+    count += 6;
+    if (count >= 8) {
+      count -= 8;
+      out.push_back(static_cast<std::uint8_t>((bits >> count) & 0xFF));
+    }
+  }
+  return out;
+}
+
+/// An eye's pixels from an "images" notification: columns × rows, 8-bit gray.
+std::vector<std::uint8_t> pixels_of(const Json& eye) {
+  std::vector<std::uint8_t> data = base64_decode(eye["data"].get<std::string>());
+  REQUIRE(data.size() == eye["bytes"].get<std::size_t>());
+  const std::size_t n = eye["columns"].get<std::size_t>() * eye["rows"].get<std::size_t>();
+  if (eye["format"] == "raw") return data;
+  REQUIRE(eye["format"] == "delta-zstd");
+  std::vector<std::uint8_t> pixels(n);
+  const std::size_t got = ZSTD_decompress(pixels.data(), n, data.data(), data.size());
+  REQUIRE_FALSE(ZSTD_isError(got));
+  REQUIRE(got == n);
+  // Each row: differences from the pixel on the left.
+  const std::size_t columns = eye["columns"];
+  for (std::size_t row = 0; row < n; row += columns) {
+    for (std::size_t i = 1; i < columns; ++i) pixels[row + i] = static_cast<std::uint8_t>(pixels[row + i] + pixels[row + i - 1]);
+  }
+  return pixels;
 }
 
 }  // namespace
@@ -233,6 +295,113 @@ TEST_CASE("remote: remote.udp without outputs means the default ones, whatever c
   REQUIRE(second.call("remote.subscribe", {{"events", true}})["result"]["outputs"] == glints);
   Client third(server.port());
   REQUIRE(third.call("remote.subscribe", {{"samples", true}})["result"]["outputs"] == defaults);
+}
+
+TEST_CASE("remote: subscribers get each eye's image, its region and the sample of the same frame") {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 250.0);
+  // The right eye's camera sends part of its 320 × 240 sensor: its image is there.
+  t.settings().set("source.synthetic.camera1.roi.x", std::int64_t{40});
+  t.settings().set("source.synthetic.camera1.roi.y", std::int64_t{20});
+  t.settings().set("source.synthetic.camera1.roi.width", std::int64_t{240});
+  t.settings().set("source.synthetic.camera1.roi.height", std::int64_t{200});
+  RemoteServer server(t, any_port());
+  Client c(server.port());
+
+  // Wrong options are refused and change nothing.
+  REQUIRE(c.call("remote.subscribe", {{"images", {{"rate", 100}}}})["error"]["code"] == -32000);  // at most 15 Hz
+  REQUIRE(c.call("remote.subscribe", {{"images", {{"eyes", {"middle"}}}}}).contains("error"));
+  REQUIRE(c.call("remote.subscribe", {{"images", {{"format", "png"}}}}).contains("error"));
+  REQUIRE(c.call("remote.subscribe", {{"images", {{"step", 0}}}}).contains("error"));
+  REQUIRE(c.call("remote.subscribe", {{"events", false}})["result"]["images"] == false);
+
+  const Json sub = c.call("remote.subscribe", {{"images", {{"rate", 10}}}});
+  REQUIRE(sub["result"]["images"]["rate"] == 10.0);
+  REQUIRE(sub["result"]["images"]["eyes"] == Json::array({"left", "right"}));
+  REQUIRE(sub["result"]["images"]["format"] == "delta-zstd");
+  c.call("tracking.start");
+
+  // Where the pupil's center is, on the eye's image: it's dark there (the threshold is 60).
+  auto gray_at_pupil = [](const Json& eye, const std::vector<std::uint8_t>& pixels, const Json& sample) {
+    const std::string name = eye["eye"].get<std::string>();
+    REQUIRE(sample[name + "_pupil_center_status"] == "good");
+    const int step = eye["step"];
+    const double px = (sample[name + "_pupil_center_x"].get<double>() - eye["x"].get<double>()) / step;
+    const double py = (sample[name + "_pupil_center_y"].get<double>() - eye["y"].get<double>()) / step;
+    const int i = static_cast<int>(std::lround(px));
+    const int j = static_cast<int>(std::lround(py));
+    REQUIRE(i >= 0);
+    REQUIRE(j >= 0);
+    REQUIRE(i < eye["columns"].get<int>());
+    REQUIRE(j < eye["rows"].get<int>());
+    return static_cast<int>(pixels[static_cast<std::size_t>(j) * eye["columns"].get<std::size_t>() + static_cast<std::size_t>(i)]);
+  };
+
+  // A few images: both eyes, each with its camera's region, and the sample of that frame.
+  for (int k = 0; k < 3; ++k) {
+    const auto m = next_of(c, "images", 5.0 * time_scale());
+    REQUIRE(m);
+    const Json& p = (*m)["params"];
+    REQUIRE(p["frame_number"] == p["sample"]["frame_number"]);
+    REQUIRE(p["eyes"].size() == 2);
+    for (const Json& eye : p["eyes"]) {
+      const bool right = eye["eye"] == "right";
+      INFO(eye.dump().substr(0, 300));
+      REQUIRE(eye["camera"] == (right ? 1 : 0));
+      REQUIRE(eye["frame_number"] == p["frame_number"]);
+      REQUIRE(eye["x"] == (right ? 40 : 0));
+      REQUIRE(eye["y"] == (right ? 20 : 0));
+      REQUIRE(eye["width"] == (right ? 240 : 320));
+      REQUIRE(eye["height"] == (right ? 200 : 240));
+      REQUIRE(eye["columns"] == eye["width"]);
+      REQUIRE(eye["rows"] == eye["height"]);
+      REQUIRE(eye["resampled"] == false);
+      REQUIRE(eye["corners"].is_null());
+      const auto pixels = pixels_of(eye);
+      REQUIRE(eye["bytes"].get<std::size_t>() < pixels.size());  // compressed
+      CHECK(gray_at_pupil(eye, pixels, p["sample"]) < 60);
+    }
+  }
+
+  // The right eye only, every other pixel, uncompressed.
+  c.call("remote.subscribe", {{"images", {{"eyes", {"right"}}, {"step", 2}, {"format", "raw"}}}});
+  c.notifications.clear();
+  for (int k = 0; k < 2; ++k) {
+    const auto m = next_of(c, "images", 5.0 * time_scale());
+    REQUIRE(m);
+    const Json& p = (*m)["params"];
+    if (k == 0) continue;  // the first may have been on its way already
+    REQUIRE(p["eyes"].size() == 1);
+    const Json& eye = p["eyes"][0];
+    REQUIRE(eye["eye"] == "right");
+    REQUIRE(eye["step"] == 2);
+    REQUIRE(eye["width"] == 240);
+    REQUIRE(eye["columns"] == 120);
+    REQUIRE(eye["rows"] == 100);
+    REQUIRE(eye["format"] == "raw");
+    const auto pixels = pixels_of(eye);
+    REQUIRE(pixels.size() == 120 * 100);
+    CHECK(gray_at_pupil(eye, pixels, p["sample"]) < 60);
+  }
+
+  // At most the rate asked for, not the camera's.
+  c.call("remote.subscribe", {{"images", {{"rate", 5}}}});
+  c.notifications.clear();
+  const double t0 = now();
+  int count = 0;
+  while (now() - t0 < 1.0) {
+    if (next_of(c, "images", 1.0)) ++count;
+  }
+  CHECK(count <= 7);
+  CHECK(count >= 1);
+
+  // Off: no more images.
+  c.call("remote.subscribe", {{"images", false}});
+  c.notifications.clear();
+  while (c.next(0.3)) {
+  }
+  REQUIRE_FALSE(next_of(c, "images", 0.5));
+  c.call("tracking.stop");
 }
 
 TEST_CASE("remote: the server shuts down cleanly with clients connected while tracking") {
@@ -384,4 +553,120 @@ TEST_CASE("remote: garbage, broken JSON, huge lines and connection storms don't 
   REQUIRE(c.call("status").contains("result"));
   t.stop();
   REQUIRE(t.state() == State::Idle);
+}
+
+TEST_CASE("remote: an interface says so; its setting changes are the interface's, and subscribers hear them") {
+  Tracker t;
+  declare_remote_settings(t.settings());
+  RemoteServer server(t, any_port());
+  const std::string path = "pipeline.pupil.threshold.left";
+  int ui_id = 0;
+  {
+    Client ui(server.port());
+    Client watcher(server.port());
+    const Json hello = ui.call("remote.hello", {{"client", "test"}, {"role", "interface"}})["result"];
+    CHECK(hello["protocol"] == 1);
+    CHECK(hello["role"] == "interface");
+    CHECK(hello["now"].is_number());
+    CHECK(hello.contains("openiris"));
+    ui_id = hello["client"].get<int>();
+    CHECK(ui_id > 0);
+    CHECK(watcher.call("remote.hello")["result"]["role"] == "program");
+    REQUIRE(watcher.call("remote.subscribe", {{"settings", true}})["result"]["settings"] == true);
+
+    // The interface's change: logged as the interface's (not while recording), heard by the watcher.
+    ui.call("settings.set", {{"path", path}, {"value", 66.0}});
+    auto n = next_of(watcher, "settings", 3.0 * time_scale());
+    REQUIRE(n);
+    CHECK((*n)["params"]["origin"] == "interface");
+    CHECK((*n)["params"]["client"] == ui_id);
+    CHECK((*n)["params"]["values"][path] == 66.0);
+    CHECK((*n)["params"]["version"].get<std::uint64_t>() == t.settings().snapshot()->version());
+    CHECK((*n)["params"]["schema"].get<std::uint64_t>() == t.settings().snapshot()->schema());
+
+    // A program's change is a remote one.
+    watcher.call("settings.set", {{"path", path}, {"value", 67.0}});
+    n = next_of(watcher, "settings", 3.0 * time_scale());
+    REQUIRE(n);
+    CHECK((*n)["params"]["origin"] == "remote");
+
+    // Changes close together go out as one.
+    t.settings().set(path, 68.0);
+    t.settings().set("pipeline.pupil.threshold.right", 69.0);
+    n = next_of(watcher, "settings", 3.0 * time_scale());
+    REQUIRE(n);
+    CHECK((*n)["params"]["values"].size() == 2);
+    CHECK((*n)["params"]["origin"] == "code");
+
+    // An interface that goes away mid-drag: its edit is ended for it.
+    ui.call("settings.begin_edit", {{"path", path}});
+    CHECK(t.settings().editing() == std::vector<std::string>{path});
+  }
+  const double end = now() + 3.0 * time_scale();
+  while (!t.settings().editing().empty() && now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  CHECK(t.settings().editing().empty());
+}
+
+TEST_CASE("remote: change notices and the status, pushed") {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 200.0);
+  RemoteServer server(t, any_port());
+  Client c(server.port());
+  const Json sub = c.call("remote.subscribe", {{"changes", true}, {"status", 10}})["result"];
+  CHECK(sub["changes"] == true);
+  CHECK(sub["status"] == 10.0);
+  REQUIRE(next_of(c, "status", 2.0 * time_scale()));  // one at once
+
+  c.call("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
+  auto n = next_of(c, "changed", 2.0 * time_scale());
+  REQUIRE(n);
+  const Json topics = (*n)["params"]["topics"];
+  CHECK(std::find(topics.begin(), topics.end(), "plugins") != topics.end());
+  CHECK(std::find(topics.begin(), topics.end(), "profile") != topics.end());
+
+  // A state change sends the status at once, whatever the rate.
+  c.call("remote.subscribe", {{"status", 0.2}});
+  c.notifications.clear();
+  c.call("tracking.start");
+  bool tracking = false;
+  for (int i = 0; i < 20 && !tracking; ++i) {
+    auto s = next_of(c, "status", 1.0 * time_scale());
+    tracking = s && (*s)["params"]["state"] == "tracking";
+  }
+  CHECK(tracking);
+  c.call("tracking.stop");
+  CHECK(c.call("remote.subscribe", {{"status", 100}}).contains("error"));
+}
+
+TEST_CASE("remote: whole frames and the sample in full come with the images") {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 200.0);
+  RemoteServer server(t, any_port());
+  Client c(server.port());
+  CHECK(c.call("remote.subscribe", {{"images", {{"cameras", {"x"}}}}}).contains("error"));
+  CHECK(c.call("remote.subscribe", {{"images", {{"sample", "everything"}}}}).contains("error"));
+  const Json sub = c.call("remote.subscribe", {{"images", {{"rate", 15}, {"eyes", {"left"}}, {"cameras", {{{"camera", 0}, {"step", 4}}, 1}},
+                                                           {"sample", "full"}, {"format", "raw"}}}})["result"]["images"];
+  CHECK(sub["sample"] == "full");
+  CHECK(sub["cameras"] == Json::array({{{"camera", 0}, {"step", 4}}, {{"camera", 1}, {"step", 1}}}));
+  c.call("tracking.start");
+  const auto n = next_of(c, "images", 5.0 * time_scale());
+  REQUIRE(n);
+  const Json& p = (*n)["params"];
+  REQUIRE(p["frames"].size() == 2);
+  const Json& f0 = p["frames"][0];
+  CHECK(f0["camera"] == 0);
+  CHECK(f0["step"] == 4);
+  CHECK(f0["columns"].get<int>() == (f0["width"].get<int>() + 3) / 4);
+  CHECK(f0["frame_number"] == p["frame_number"]);
+  CHECK(oi::base64_decode(f0["data"].get<std::string>()).size() == f0["columns"].get<std::size_t>() * f0["rows"].get<std::size_t>());
+  CHECK(p["frames"][1]["camera"] == 1);
+
+  // The sample, rebuilt on this side from samples.layout.
+  const Json desc = c.call("samples.layout")["result"]["layout"];
+  REQUIRE(p["sample"]["layout"] == desc["generation"]);
+  const auto block = sample_from_json(p["sample"], desc, layout_from_description(desc));
+  CHECK(block->info.frame_number == p["frame_number"].get<std::uint64_t>());
+  CHECK(block->read<out::PupilCenter>(Eye::Left));
+  c.call("tracking.stop");
 }

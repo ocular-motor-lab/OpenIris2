@@ -44,16 +44,15 @@
 #include "openiris/log.hpp"
 #include "openiris/analysis.hpp"
 #include "openiris/clock.hpp"
+#include "openiris/engine.hpp"
 #include "openiris/face.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
+#include "openiris/local_client.hpp"
+#include "openiris/remote_client.hpp"
 #include "openiris/plugin_catalog.hpp"
-#include "openiris/remote.hpp"
-#include "openiris/shm.hpp"
-#include "openiris/spinnaker.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
-#include "output_definitions.h"
 #include "ui_kit.hpp"
 
 namespace fs = std::filesystem;
@@ -130,6 +129,40 @@ std::string humanize(std::string s) {
   }
   if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
   return s;
+}
+
+/// A setting's preview, as the plugin catalog gives it (UI-SPEC 8.2), in words for the help.
+/// `definitions`: the engine's output definitions (outputs.describe), for the center's name.
+std::string preview_words(const nlohmann::json& p, const nlohmann::json& definitions) {
+  // A setting it names, or this one.
+  auto name = [](const nlohmann::json& j, const char* key) {
+    const std::string path = j.value(key, "");
+    if (path.empty()) return std::string("this value");
+    std::string n = humanize(path.substr(path.rfind('.') + 1));
+    n[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(n[0])));
+    return n;
+  };
+  std::string around = " at the image's center";
+  const std::string center = p.value("center", "");
+  const auto def = std::find_if(definitions.begin(), definitions.end(),
+                                [&](const nlohmann::json& d) { return !center.empty() && d.value("id", "") == center; });
+  if (def != definitions.end()) {
+    around = " around the " + def->value("name", center);
+    std::transform(around.begin(), around.end(), around.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  }
+  std::string what;
+  if (p.contains("tint")) {
+    const std::string t = p.value("tint", "");
+    what = t == "below"   ? "tints the pixels darker than " + name(p, "level")
+           : t == "above" ? "tints the pixels at least as bright as " + name(p, "level")
+                          : "tints the pixels within " + name(p, "width") + " of " + name(p, "level");
+  } else if (p.contains("circle")) {
+    what = "draws a circle with " + name(p["circle"], "setting") + " as its " + p["circle"].value("size", "radius") + around;
+  } else if (p.contains("range")) {
+    what = "draws the range from " + name(p["range"]["min"], "setting") + " to " + name(p["range"]["max"], "setting") +
+           " as circles" + around;
+  }
+  return what.empty() ? what : "While it changes, the eye's image " + what + ".";
 }
 
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
@@ -260,33 +293,6 @@ oi::Rect visible_region(const oi::Frame& f, const oi::Rect& region) {
 }
 
 /// A Monitor panel (UI-SPEC 6.1): one measure, its own axis.
-struct PanelKind {
-  const char* id;
-  const char* title;
-  const char* units;
-  const char* help;
-  const char* output;  // what it plots (an output ID): the Monitor sink takes it
-};
-const PanelKind kPanels[] = {
-    {"horizontal", "Horizontal", "px", "Horizontal pupil position, in image pixels (degrees once calibrated).", "oi/pupil/center"},
-    {"vertical", "Vertical", "px", "Vertical pupil position, in image pixels (degrees once calibrated).", "oi/pupil/center"},
-    {"size", "Pupil size", "px", "Pupil diameter.", "oi/pupil/size"},
-    {"velocity", "Velocity", "px/s", "Eye speed, from the pupil position.", "oi/pupil/center"},
-    {"gaze_h", "Gaze horizontal", "deg", "Where the eyes look, horizontally (+ to the subject's right), from the gaze calibration.",
-     "oi/gaze/angles"},
-    {"gaze_v", "Gaze vertical", "deg", "Where the eyes look, vertically (+ up), from the gaze calibration.", "oi/gaze/angles"},
-    {"head", "Head", "deg",
-     "Head rotation, from a camera that sees the face: yaw (+ toward the subject's right), pitch (chin up), roll (right "
-     "ear down).",
-     "oi/head/orientation"},
-};
-const PanelKind* panel_kind(const std::string& id) {
-  for (const auto& p : kPanels) {
-    if (id == p.id) return &p;
-  }
-  return nullptr;
-}
-
 /// The Head panel's lines.
 constexpr const char* kHeadNames[] = {"yaw", "pitch", "roll"};
 constexpr ImU32 kHeadColors[] = {col::kAccent, col::kGood, col::kWarn};
@@ -311,55 +317,74 @@ enum class View { Eyes, Cameras, Monitor, Calibrate };
 
 class App {
  public:
-  App() {
-    // Video files: default to the sample videos, wherever they are.
-    const auto samples = oi::find_sample_videos();
+  /// `connect`: "host:port" of an engine elsewhere (ENGINE-SPEC 4); empty: the app runs its own.
+  explicit App(const std::string& connect = {}) {
+    if (connect.empty()) {
+      engine_ = std::make_unique<oi::Engine>();
+      tracker_ = &engine_->tracker();
+      client_ = std::make_unique<oi::LocalClient>(*engine_);
+    } else {
+      std::string host;
+      std::uint16_t port = 0;
+      if (!oi::RemoteClient::parse_address(connect, host, port)) throw std::invalid_argument("not an address: " + connect);
+      client_ = std::make_unique<oi::RemoteClient>(host, port);
+    }
+    session_[0] = 0;  // empty, like the participant: the hint says "session", the default name
+
+    // How the Eyes view orders the eyes (UI-SPEC 5.1). A setting, so a profile can keep it.
+    // Declared by the interface, which owns it (settings.declare, ENGINE-SPEC 5.5).
+    oi::ParamDesc eye_order;
+    eye_order.path = "ui.eye_order";
+    eye_order.type = oi::ParamType::Choice;
+    eye_order.default_value = std::string("facing the subject");
+    eye_order.choices = {"facing the subject", "by name"};
+    eye_order.help = "Eyes view: 'facing the subject' shows the right eye on the left of the screen, "
+                     "as if looking at the subject; 'by name' shows the left eye on the left.";
+    client_->declare(eye_order);
+
+    // Remote control (spec 14): the engine opens its channels, localhost only unless the settings
+    // say otherwise.
+    if (engine_) engine_->start_channels();
+  }
+
+  /// The engine is in this process (not --connect).
+  [[nodiscard]] bool local() const { return client_->local(); }
+
+  /// What the engine can do (engine.describe): video files, face tracking, the sample videos. Video
+  /// files default to the sample videos, wherever they are. Read once the engine can be reached.
+  void read_capabilities() {
+    const oi::Json caps = client_->query("engine.describe")->at("capabilities");
+    video_files_ = caps.value("video_files", false);
+    face_tracking_ = caps.value("face_tracking", false);
+    spinnaker_ = caps.value("spinnaker", false);
+    const auto samples = caps.value("sample_videos", std::vector<std::string>{});
     if (samples.size() == 2) {
       std::snprintf(video_left_, sizeof video_left_, "%s", samples[0].c_str());
       std::snprintf(video_right_, sizeof video_right_, "%s", samples[1].c_str());
     }
-    have_samples_ = samples.size() == 2 && oi::video_files_supported();
-    session_[0] = 0;  // empty, like the participant: the hint says "session", the default name
+    have_samples_ = samples.size() == 2 && video_files_;
+    capabilities_read_ = true;
+    if (!pending_profile_.empty()) load_profile_ui(std::exchange(pending_profile_, std::string()));
+  }
 
-    // How the Eyes view orders the eyes (UI-SPEC 5.1). A setting, so a profile can keep it.
-    tracker_.settings().declare_choice("ui.eye_order", "facing the subject", {"facing the subject", "by name"},
-                                       "Eyes view: 'facing the subject' shows the right eye on the left of the screen, "
-                                       "as if looking at the subject; 'by name' shows the left eye on the left.");
-
-    // Remote control (spec 14): localhost only unless the settings say otherwise.
-    oi::declare_remote_settings(tracker_.settings());
-    bool enabled = false;
-    const auto config = oi::remote_config(tracker_.settings(), &enabled);
-    if (enabled) {
-      try {
-        remote_ = std::make_unique<oi::RemoteServer>(tracker_, config);
-        endpoints_.push_back({"JSON-RPC (TCP)", config.bind + ":" + std::to_string(remote_->port()), true});
-      } catch (const std::exception& e) {
-        endpoints_.push_back({"JSON-RPC (TCP)", std::string("unavailable: ") + e.what(), false});
-      }
-    } else {
-      endpoints_.push_back({"JSON-RPC (TCP)", "off", false});
+  /// Until a remote engine has been reached once: where it is, and why it isn't yet.
+  void draw_connecting() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->WorkPos);
+    ImGui::SetNextWindowSize(vp->WorkSize);
+    ImGui::SetNextWindowViewport(vp->ID);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, col::kBackground);
+    ImGui::Begin("##connecting", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    const std::string title = "Connecting to " + client_->address() + "…";
+    empty_state(title.c_str(), true);
+    const std::string why = client_->connection_message();
+    if (!why.empty() && why != "connecting") {
+      const ImVec2 ts = ImGui::CalcTextSize(why.c_str());
+      ImGui::SetCursorPos(ImVec2((vp->WorkSize.x - ts.x) * 0.5f, vp->WorkSize.y * 0.62f));
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", why.c_str());
     }
-    if (std::get<bool>(tracker_.settings().snapshot()->value(tracker_.settings().index_of("remote.shm")))) {
-      try {
-        shm_ = std::make_unique<oi::ShmWriter>(tracker_);
-        endpoints_.push_back({"Shared memory", shm_->name(), true});
-      } catch (const std::exception& e) {
-        endpoints_.push_back({"Shared memory", std::string("unavailable: ") + e.what(), false});
-      }
-    }
-    bool legacy = false;
-    const auto legacy_cfg = oi::legacy_config(tracker_.settings(), &legacy);
-    if (legacy) {
-      try {
-        legacy_ = std::make_unique<oi::LegacyServer>(tracker_, legacy_cfg);
-        endpoints_.push_back({"OpenIris protocol",
-                              "TCP " + std::to_string(legacy_->tcp_port()) + ", UDP " + std::to_string(legacy_->udp_port()),
-                              true});
-      } catch (const std::exception& e) {
-        endpoints_.push_back({"OpenIris protocol", std::string("unavailable: ") + e.what(), false});
-      }
-    }
+    ImGui::End();
+    ImGui::PopStyleColor();
   }
 
   /// Loads the profile used last time (UI-SPEC 4), in the background like choosing it by hand,
@@ -372,7 +397,7 @@ class App {
     if (name.empty()) return;
     in_background("Loading " + name + "…", [this, name] {
       try {
-        const auto problems = tracker_.load_profile(name);
+        const auto problems = load_profile_command(name);
         if (!problems.empty()) notify("Profile loaded, but some settings didn't apply: " + problems[0], true);
       } catch (const std::exception& e) {
         notify("Couldn't load the last profile, \"" + name + "\": " + e.what(), true);
@@ -381,9 +406,18 @@ class App {
   }
 
   void draw() {
-    stats_ = tracker_.stats();
+    client_->poll();  // replies to commands, and fresh state for this frame
+    if (!capabilities_read_) {
+      // A remote engine not reached yet: nothing to show but that.
+      if (client_->connection() != oi::Client::Connection::Ready) {
+        draw_connecting();
+        return;
+      }
+      read_capabilities();
+    }
+    stats_ = client_->status();
     if (remember_profile_ && !busy_) {
-      const std::string current = tracker_.current_profile();
+      const std::string current = current_profile();
       if (!current.empty() && current != remembered_profile_) {
         remembered_profile_ = current;
         oi::Json prefs = read_preferences();
@@ -399,10 +433,7 @@ class App {
       if (!folder.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", folder.c_str());
     }
     // Recording timer and the folder to play back afterwards.
-    if (stats_.recording && !was_recording_) {
-      recording_started_ = oi::now();
-      last_recording_ = stats_.recording_folder;
-    }
+    if (stats_.recording && !was_recording_) last_recording_ = stats_.recording_folder;
     if (!stats_.recording && was_recording_ && !last_recording_.empty()) {
       std::snprintf(recording_folder_, sizeof recording_folder_, "%s", last_recording_.c_str());
       notify("Recording saved in " + last_recording_);
@@ -485,6 +516,10 @@ class App {
 
   /// Files or a folder dropped on the window (used in Setup).
   void on_drop(const std::vector<std::string>& paths) {
+    if (!local()) {
+      notify("The engine is on " + client_->address() + ": files dropped here are on this computer. Type a path there.", true);
+      return;
+    }
     if (!idle()) {
       notify("Stop tracking to change the source.", true);
       return;
@@ -513,13 +548,23 @@ class App {
 
   // For --smoke and screenshots.
   void command(const std::string& name, const oi::Json& params = oi::Json::object()) { run(name, params); }
-  void load_profile(const std::string& name) { load_profile_ui(name); }
+  void load_profile(const std::string& name) {
+    if (!capabilities_read_) {
+      pending_profile_ = name;  // a remote engine not reached yet: once it is
+      return;
+    }
+    load_profile_ui(name);
+  }
+  /// The engine has been reached (at once for the app's own).
+  [[nodiscard]] bool ready() const { return capabilities_read_; }
   void select_view(int view) {
     view_request_ = view;
     forced_view_ = view;  // screenshots: keep it even when tracking starts later
   }
-  /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use.
-  void force_preview(const std::string& kind) { forced_preview_ = kind; }
+  /// For screenshots of the Eyes view: show a parameter's preview on one eye, as if in use. A
+  /// setting's (base) path, or a preview shorthand ("edge-band"): the first subject setting in use
+  /// that declares it.
+  void force_preview(const std::string& which) { forced_preview_ = which; }
   void mock_calibration() { mock_calibration_ = true; }
   void target_window(bool on) { target_window_ = on; }
   void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
@@ -529,7 +574,7 @@ class App {
   /// saved, it asks first (Save, Quit without saving, Cancel) and says no for now.
   bool may_quit() {
     if (quit_confirmed_) return true;
-    if (tracker_.unsaved_changes().empty()) return true;
+    if (unsaved_changes().empty()) return true;
     quit_dialog_ = true;
     return false;
   }
@@ -550,26 +595,25 @@ class App {
     std::lock_guard lock(error_mutex_);
     return error_;
   }
-  [[nodiscard]] oi::Json status() const { return tracker_.stats_json(); }
+  [[nodiscard]] oi::Json status() const {
+    try {
+      return client_->call("status");
+    } catch (const std::exception& e) {
+      return {{"error", e.what()}};
+    }
+  }
 
   void shutdown() {
     if (worker_.joinable()) worker_.join();
     if (latency_thread_.joinable()) latency_thread_.join();
     if (spinnaker_thread_.joinable()) spinnaker_thread_.join();
-    shm_.reset();
-    legacy_.reset();
-    remote_.reset();
-    tracker_.stop();
+    client_.reset();                   // waits for a command it's running
+    if (engine_) engine_->shutdown();  // the channels close, then tracking stops
     for (auto& t : textures_) t.release();
     for (auto& t : tints_) t.release();
   }
 
  private:
-  struct Endpoint {
-    std::string name;
-    std::string address;
-    bool ok;
-  };
   struct Toast {
     std::string text;
     bool error;
@@ -581,11 +625,10 @@ class App {
     double truth = 0;
     oi::LatencyResult r;
   };
-  /// What the Eyes view previews on an eye image while a subject parameter is in use.
-  struct Preview {
+  /// The subject parameter in use, whose preview the Eyes view draws on its eye's image.
+  struct ShownPreview {
     int eye = -1;
-    std::string kind;  // ParamDesc::preview
-    double value = 0;
+    std::string path;  // the setting, with its eye's suffix
   };
   /// A region being dragged in the Cameras view.
   /// An eye region being dragged in the Cameras view.
@@ -605,9 +648,136 @@ class App {
   [[nodiscard]] bool running() const { return stats_.state == oi::State::Tracking || stats_.state == oi::State::Recording; }
   [[nodiscard]] bool idle() const { return stats_.state == oi::State::Idle || stats_.state == oi::State::Error; }
 
+  // ---- What the engine says, through the client (ENGINE-SPEC 5) ----
+
+  [[nodiscard]] oi::Json pipeline_config() { return client_->query("pipeline.list")->at("in_use"); }
+  [[nodiscard]] oi::Json analysis_config() { return client_->query("analysis.list")->at("running"); }
+  [[nodiscard]] oi::Json calibration_config() { return client_->query("calibration.list")->at("in_use"); }
+  [[nodiscard]] oi::Json calibration_list() { return *client_->query("calibration.list"); }
+  [[nodiscard]] oi::Json calibration_status() { return *client_->query("calibration.status"); }
+  [[nodiscard]] oi::Json source_contract() { return *client_->query("source.describe"); }
+  [[nodiscard]] std::vector<std::string> record_outputs() {
+    return client_->query("recording.outputs")->at("outputs").get<std::vector<std::string>>();
+  }
+  [[nodiscard]] std::vector<oi::ProfileInfo> profiles() {
+    std::vector<oi::ProfileInfo> out;
+    const auto list = client_->query("profile.list");  // held: a command elsewhere may replace it
+    for (const auto& p : *list) {
+      out.push_back({p.value("name", std::string()), p.value("description", std::string()), p.value("built_in", false), {}});
+    }
+    return out;
+  }
+  [[nodiscard]] std::string current_profile() { return client_->query("profile.status")->value("current", std::string()); }
+  [[nodiscard]] std::vector<std::string> unsaved_changes() {
+    return client_->query("profile.status")->at("unsaved").get<std::vector<std::string>>();
+  }
+  [[nodiscard]] std::vector<std::string> adjust_parameters() {
+    return client_->query("profile.status")->at("adjust").get<std::vector<std::string>>();
+  }
+  [[nodiscard]] std::vector<std::string> monitor_panels() {
+    return client_->query("profile.status")->at("monitor_panels").get<std::vector<std::string>>();
+  }
+  void set_monitor_panels(const std::vector<std::string>& panels) { run("monitor.panels", {{"panels", panels}}); }
+  [[nodiscard]] std::vector<std::string> produced_outputs() {
+    return client_->query("outputs.produced")->at("outputs").get<std::vector<std::string>>();
+  }
+  /// The engine's JSON-RPC channel is open (engine.describe), and how many programs use it (status).
+  [[nodiscard]] bool json_rpc_open() {
+    const auto engine = client_->query("engine.describe");
+    for (const auto& e : engine->at("endpoints")) {
+      if (e.value("name", "") == "JSON-RPC (TCP)") return e.value("ok", false);
+    }
+    return false;
+  }
+  [[nodiscard]] std::size_t remote_clients() { return client_->query("status")->value("clients", std::size_t{0}); }
+  [[nodiscard]] std::size_t record_column_count() { return client_->query("recording.columns")->at("columns").size(); }
+  /// The source's cameras (source.describe): name, sensor size, rate.
+  [[nodiscard]] std::vector<oi::CameraInfo> cameras() {
+    std::vector<oi::CameraInfo> out;
+    const auto source = client_->query("source.describe");
+    for (const auto& c : source->at("cameras")) {
+      oi::CameraInfo info;
+      info.name = c.value("name", std::string());
+      info.width = c.value("width", 0);
+      info.height = c.value("height", 0);
+      info.frame_rate = c.value("frame_rate", 0.0);
+      out.push_back(std::move(info));
+    }
+    return out;
+  }
+  /// Where each eye is (source.describe): its camera and region.
+  [[nodiscard]] std::array<oi::EyeRegion, oi::kEyeCount> eye_mapping() {
+    std::array<oi::EyeRegion, oi::kEyeCount> m{};
+    const auto source = client_->query("source.describe");
+    for (const auto& e : source->at("eyes")) {
+      const int i = e.value("eye", "") == "right" ? 1 : 0;
+      oi::EyeRegion& r = m[static_cast<std::size_t>(i)];
+      r.camera = e.value("camera", -1);
+      const oi::Json& g = e.at("region");
+      r.region = {g.value("x", 0), g.value("y", 0), g.value("width", 0), g.value("height", 0)};
+      if (e.contains("corners")) {
+        r.corners.set = true;
+        r.corners.xy = e["corners"].get<std::array<double, 8>>();
+      }
+    }
+    return m;
+  }
+  /// A Monitor panel (UI-SPEC 6.1): a built-in kind, or any output by its ID.
+  struct PanelInfo {
+    std::string id, title, units, help, output;
+    bool kind = false;  // a built-in kind (horizontal, head…)
+  };
+  /// The built-in kinds, from the engine (monitor.panels).
+  [[nodiscard]] std::vector<PanelInfo> panel_kinds() {
+    std::vector<PanelInfo> out;
+    const auto list = client_->query("monitor.panels");
+    for (const auto& k : list->value("kinds", oi::Json::array())) {
+      out.push_back({k.value("id", ""), k.value("title", ""), k.value("units", ""), k.value("help", ""), k.value("output", ""), true});
+    }
+    return out;
+  }
+  /// A panel by ID: a kind, or a measure the engine's build defines; nothing for anything else.
+  [[nodiscard]] std::optional<PanelInfo> panel_info(const std::string& id) {
+    for (auto& k : panel_kinds()) {
+      if (k.id == id) return k;
+    }
+    const oi::Json* d = output_definition(id);
+    if (!d || d->value("kind", "") != "measure") return std::nullopt;
+    return PanelInfo{id, d->value("name", id), "", d->value("description", std::string()), id, false};
+  }
+
+  /// A plugin the engine has: its name and what it does.
+  struct PluginChoice {
+    std::string name;
+    std::string description;
+  };
+  /// The stages that can fill a pipeline slot ("pupil"…, or "frameset"), from the engine.
+  [[nodiscard]] std::vector<PluginChoice> stages_for(const std::string& slot) {
+    std::vector<PluginChoice> out;
+    const auto list = client_->query("pipeline.list");
+    const oi::Json& available = list->at("available");
+    if (!available.contains(slot)) return out;
+    for (const auto& st : available.at(slot)) out.push_back({st.value("name", std::string()), st.value("description", std::string())});
+    return out;
+  }
+  /// The plugins of a kind in the engine's build ("calibration", "analysis"…).
+  [[nodiscard]] std::vector<PluginChoice> plugins_of_kind(const std::string& kind) {
+    std::vector<PluginChoice> out;
+    for (const auto& p : catalog()) {
+      if (p.value("kind", "") == kind) out.push_back({p.value("id", std::string()), p.value("description", std::string())});
+    }
+    return out;
+  }
+
+  /// Loads a profile (profile.load); returns the settings that couldn't be applied. Throws if it
+  /// can't load.
+  std::vector<std::string> load_profile_command(const std::string& name) {
+    return client_->call("profile.load", {{"name", name}}).at("problems").get<std::vector<std::string>>();
+  }
+
   bool run(const std::string& name, const oi::Json& params = oi::Json::object()) {
     try {
-      tracker_.commands().invoke(name, params);
+      client_->call(name, params);
       std::lock_guard lock(error_mutex_);
       error_.clear();
       return true;
@@ -621,7 +791,7 @@ class App {
     }
   }
 
-  bool can(const std::string& command) { return tracker_.commands().available(command); }
+  bool can(const std::string& command) { return client_->available(command); }
   bool can_start() { return can("tracking.start") && !busy_; }
 
   // Callable from background tasks too.
@@ -636,14 +806,20 @@ class App {
   }
 
   void set_setting(const std::string& path, const oi::Value& v) {
-    const std::string err = tracker_.settings().set(path, v, oi::ChangeOrigin::Ui);
-    if (!err.empty()) notify(err, true);
+    client_->set(path, v, [this](const oi::Client::Reply& r) {
+      if (!r.ok) notify(r.error, true);
+    });
+  }
+  /// Back to the profile's value, or the default (settings.reset).
+  void reset_setting(const std::string& path) {
+    client_->reset(path, [this](const oi::Client::Reply& r) {
+      if (!r.ok) notify(r.error, true);
+    });
   }
 
   [[nodiscard]] oi::Value value_of(const std::string& path) {
-    const auto snap = tracker_.settings().snapshot();
-    const int i = tracker_.settings().index_of(path);
-    return i >= 0 ? snap->value(i) : oi::Value{};
+    const oi::Value* v = client_->settings()->value(path);
+    return v ? *v : oi::Value{};
   }
   [[nodiscard]] double number(const std::string& path) {
     const oi::Value v = value_of(path);
@@ -654,7 +830,7 @@ class App {
 
   void load_profile_ui(const std::string& name) {
     try {
-      const auto problems = tracker_.load_profile(name);
+      const auto problems = load_profile_command(name);
       if (problems.empty()) {
         notify("Profile loaded: " + name);
       } else {
@@ -733,7 +909,7 @@ class App {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || ImGui::IsAnyItemActive()) return;
     // During a calibration the subject may be at the keyboard: only Esc (stop) does anything.
-    if (tracker_.calibration_status().value("active", false)) return;
+    if (calibration_status().value("active", false)) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
       if (stats_.seekable && running()) {
         run(stats_.paused ? "playback.play" : "playback.pause");
@@ -786,7 +962,7 @@ class App {
     if (!idle()) {
       ImGui::SameLine(0, 14);
       ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
-      const std::string profile = tracker_.current_profile();
+      const std::string profile = current_profile();
       const std::string what = (profile.empty() ? std::string() : profile + "  ·  ") + source_title(stats_.source);
       ImGui::TextColored(col::vec(col::kTextDim), "%s", what.c_str());
     }
@@ -858,7 +1034,10 @@ class App {
       ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
       ImGui::PushFont(ui::fonts().mono);
       ImGui::PushStyleColor(ImGuiCol_Text, col::kRecord);
-      ImGui::TextUnformatted(format_duration(oi::now() - recording_started_).c_str());
+      // From when the engine started recording, on its clock (ENGINE-SPEC 7.2).
+      const double engine_now = client_->now();
+      const double started = std::isnan(stats_.recording_started) ? engine_now : stats_.recording_started;
+      ImGui::TextUnformatted(format_duration(engine_now - started).c_str());
       ImGui::PopStyleColor();
       ImGui::PopFont();
     }
@@ -918,8 +1097,8 @@ class App {
     ImGui::PopFont();
     ui::caption("A ready-made setup: source, pipeline, settings and Monitor panels.");
     ImGui::Spacing();
-    const auto list = tracker_.profiles();
-    const std::string current = tracker_.current_profile();
+    const auto list = profiles();
+    const std::string current = current_profile();
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::BeginDisabled(busy_);
     if (ImGui::BeginCombo("##profiles", current.empty() ? "Default setup (synthetic eyes)" : current.c_str())) {
@@ -965,8 +1144,8 @@ class App {
   /// read-only.
   void draw_profile_tab() {
     {
-      const auto list = tracker_.profiles();
-      const std::string current = tracker_.current_profile();
+      const auto list = profiles();
+      const std::string current = current_profile();
       if (selected_profile_.empty()) selected_profile_ = current;
       const float buttons_h = ImGui::GetFrameHeightWithSpacing() * 2 + 12;
       ImGui::BeginChild("##list", ImVec2(0, ImGui::GetContentRegionAvail().y - buttons_h), ImGuiChildFlags_FrameStyle);
@@ -1084,7 +1263,7 @@ class App {
       const char* description;
       bool available;
     };
-    const bool videos = oi::video_files_supported();
+    const bool videos = video_files_;
     const Option options[] = {
         {SourceKind::Synthetic, "Synthetic eyes", "Simulated cameras with exact ground truth", true},
         {SourceKind::Samples, "Sample videos", have_samples_ ? "Real eyes, looping like live cameras" : "Not found on this computer", have_samples_},
@@ -1092,13 +1271,13 @@ class App {
         {SourceKind::Recording, "Recorded session", "Play back or re-process a recording", true},
         {SourceKind::Webcam, "Webcam",
          !videos                         ? "Needs a build with OpenCV"
-         : oi::face_tracking_supported() ? "A camera filming the face: face, eyes, irises, head pose"
+         : face_tracking_                ? "A camera filming the face: face, eyes, irises, head pose"
                                          : "A camera on this computer (this build can't track faces)",
          videos},
         {SourceKind::Spinnaker, "FLIR cameras",
-         oi::spinnaker_available() ? "Spinnaker: one camera, or two triggered together"
+         spinnaker_ ? "Spinnaker: one camera, or two triggered together"
                                    : "Needs the Spinnaker SDK (docs/hardware.md)",
-         oi::spinnaker_available()},
+         spinnaker_},
     };
     // One dropdown, however many sources there are; the chosen one's own settings follow.
     const Option* chosen = &options[0];
@@ -1217,7 +1396,7 @@ class App {
       }
       case SourceKind::Spinnaker: {
         if (kind_of(stats_.source) != SourceKind::Spinnaker) {
-          if (ui::icon_button("usespin", Icon::Play, "Use", Tone::Primary, oi::spinnaker_available(), 0,
+          if (ui::icon_button("usespin", Icon::Play, "Use", Tone::Primary, spinnaker_, 0,
                               ImGui::GetContentRegionAvail().x)) {
             if (run("source.spinnaker")) notify("FLIR cameras chosen: they open when you press Start.");
             list_spinnaker();
@@ -1241,7 +1420,7 @@ class App {
             ui::dot_text(col::kGood, "%s · serial %s", cam.value("model", "").c_str(), cam.value("serial", "").c_str());
           }
         }
-        if (ui::icon_button("listspin", Icon::None, "Look for cameras", Tone::Ghost, idle() && oi::spinnaker_available())) {
+        if (ui::icon_button("listspin", Icon::None, "Look for cameras", Tone::Ghost, idle() && spinnaker_)) {
           list_spinnaker();
         }
         if (ImGui::IsItemHovered()) ui::tooltip("Lists the FLIR cameras connected now, with their serial numbers (only while stopped).");
@@ -1256,13 +1435,13 @@ class App {
   /// Lists the FLIR cameras connected (spinnaker.list), in the background: it takes the Spinnaker
   /// system for a moment.
   void list_spinnaker() {
-    if (!oi::spinnaker_available() || !idle() || spinnaker_listing_) return;
+    if (!spinnaker_ || !idle() || spinnaker_listing_) return;
     if (spinnaker_thread_.joinable()) spinnaker_thread_.join();
     spinnaker_listing_ = true;
     spinnaker_thread_ = std::thread([this] {
       oi::Json cams = oi::Json::array();
       try {
-        cams = tracker_.commands().invoke("spinnaker.list").value("cameras", oi::Json::array());
+        cams = client_->call("spinnaker.list").value("cameras", oi::Json::array());
       } catch (const std::exception&) {
       }
       std::lock_guard lock(spinnaker_mutex_);
@@ -1326,10 +1505,10 @@ class App {
   void draw_quit_dialog() {
     if (quit_dialog_) {
       quit_dialog_ = false;
-      quit_changes_ = tracker_.unsaved_changes();
-      const std::string current = tracker_.current_profile();
+      quit_changes_ = unsaved_changes();
+      const std::string current = current_profile();
       bool built_in = current.empty();
-      for (const auto& p : tracker_.profiles()) {
+      for (const auto& p : profiles()) {
         if (p.name == current) built_in = p.built_in;
       }
       quit_built_in_ = built_in;
@@ -1341,7 +1520,7 @@ class App {
                             ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(520, 0));
     if (!ImGui::BeginPopupModal("Save changes?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
-    const std::string current = tracker_.current_profile();
+    const std::string current = current_profile();
     ImGui::PushFont(ui::fonts().title);
     ImGui::TextUnformatted("Save your changes before quitting?");
     ImGui::PopFont();
@@ -1403,7 +1582,18 @@ class App {
     const double t = oi::now();
     if (t - log_polled_ < (show_log_ ? 0.25 : 1.0)) return;
     log_polled_ = t;
-    log_lines_ = oi::recent_log_lines(1000);
+    if (!local()) {
+      // The engine's log, read through the engine (log.recent); this app's own stays in its file.
+      client_->run("log.recent", {{"lines", 1000}}, [this](const oi::Client::Reply& r) {
+        if (r.ok) set_log_lines(r.result.value("lines", std::vector<std::string>{}));
+      });
+      return;
+    }
+    set_log_lines(oi::recent_log_lines(1000));
+  }
+
+  void set_log_lines(std::vector<std::string> lines) {
+    log_lines_ = std::move(lines);
     // The newest error line: the badge shows until the window has been opened since it appeared.
     for (auto it = log_lines_.rbegin(); it != log_lines_.rend(); ++it) {
       if (log_level_of(*it) == 2) {
@@ -1469,7 +1659,7 @@ class App {
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Copies the lines shown (with the filter applied).");
       ImGui::SameLine(0, 8);
-      const fs::path path = oi::log_path();
+      const fs::path path = local() ? oi::log_path() : fs::path();  // the engine's is on its computer
       if (ui::icon_button("folder", Icon::Folder, "Open log folder", Tone::Neutral, !path.empty())) reveal_in_file_manager(path);
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ui::tooltip("%s", path.empty() ? "No log file in this run." : "Shows this run's log file. One file per run; the last 30 are kept.");
@@ -1543,10 +1733,11 @@ class App {
     }
     const bool running_test = latency_running_.load();
     if (ui::icon_button("runlat", Icon::Play, running_test ? "Running…" : "Run test (6 s)", Tone::Primary,
-                        !running_test && !busy_ && idle(), 0, 400)) {
+                        !running_test && !busy_ && idle() && tracker_ != nullptr, 0, 400)) {
       start_latency_test();
     }
     if (!idle() && !running_test) ui::caption("Stop tracking first: the test runs its own simulated loop.");
+    if (!tracker_) ui::caption("Connected to another engine: the test runs only with the engine in this app.");
     std::lock_guard lock(latency_mutex_);
     if (latency_view_.done) {
       ImGui::Spacing();
@@ -1590,7 +1781,8 @@ class App {
       sim.added_delay = std::max(0.0, added) / 1000.0;
       LatencyView view;
       try {
-        view.r = oi::run_latency_simulation(tracker_, sim, 6.0, &view.truth);
+        if (!tracker_) throw std::runtime_error("it runs only with the engine in this app");
+        view.r = oi::run_latency_simulation(*tracker_, sim, 6.0, &view.truth);
       } catch (const std::exception& e) {
         view.error = std::string("Latency test failed: ") + e.what();
       }
@@ -1609,7 +1801,7 @@ class App {
   /// run.
   bool in_use(const std::string& path) {
     auto starts = [&](const std::string& p) { return path.rfind(p, 0) == 0; };
-    const int n_cameras = tracker_.source() ? static_cast<int>(tracker_.source()->cameras().size()) : 0;
+    const int n_cameras = static_cast<int>(cameras().size());
     auto camera_ok = [&](const std::string& rest) {
       // "camera<N>." or "<N>.": the camera must exist.
       std::size_t i = rest.rfind("camera", 0) == 0 ? 6 : 0;
@@ -1622,7 +1814,7 @@ class App {
     if (starts("eyes.")) {
       // Each eye's region, set by hand: only when no step in use finds the regions every frame
       // (a face stage's "views" replace them).
-      const oi::Json cfg = tracker_.pipeline_config();
+      const oi::Json cfg = pipeline_config();
       if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
         for (const auto& st : cfg["frameset"]) {
           const oi::Json* e = st.is_string() ? catalog_entry(st.get<std::string>()) : nullptr;
@@ -1640,7 +1832,7 @@ class App {
       return camera_ok(path.substr(own.size()));
     }
     if (starts("pipeline.")) {
-      const oi::Json cfg = tracker_.pipeline_config();
+      const oi::Json cfg = pipeline_config();
       for (const auto& [slot, stage] : cfg.items()) {
         if (stage.is_string() && starts("pipeline." + slot + ".")) return true;
         if (stage.is_array()) {
@@ -1656,7 +1848,7 @@ class App {
     if (starts("calibration.display.")) return true;
     if (starts("calibration.")) {
       // A calibration plugin in use declares it (gaze.eye_model's are calibration.eye.*).
-      for (const auto& r : tracker_.calibration_config()) {
+      for (const auto& r : calibration_config()) {
         const oi::Json* e = r.is_string() ? catalog_entry(r.get<std::string>()) : nullptr;
         if (!e || !e->contains("settings")) continue;
         for (const auto& st : (*e)["settings"]) {
@@ -1668,7 +1860,7 @@ class App {
     if (starts("analysis.")) {
       const std::string rest = path.substr(9);
       const std::string key = rest.substr(0, rest.find('.'));
-      for (const auto& r : tracker_.analysis_config()) {
+      for (const auto& r : analysis_config()) {
         if (r.is_string() && r.get<std::string>().rfind(key + ".", 0) == 0) return true;
       }
       return false;
@@ -1681,8 +1873,8 @@ class App {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##filter", "Search settings…", settings_filter_, sizeof settings_filter_);
     ImGui::Spacing();
-    const auto descs = tracker_.settings().descriptors();
-    const auto snap = tracker_.settings().snapshot();
+    const auto descs = client_->settings()->descriptors();
+    const auto snap = client_->settings()->snapshot();
     std::string filter = settings_filter_;
     for (char& c : filter) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
@@ -1709,7 +1901,7 @@ class App {
         std::string plugin;
         if (prefix.rfind("pipeline.", 0) == 0) {
           const std::string slot = prefix.substr(9, prefix.size() - 10);
-          const oi::Json in_use = tracker_.pipeline_config();
+          const oi::Json in_use = pipeline_config();
           if (in_use.contains(slot) && in_use[slot].is_string()) plugin = in_use[slot].get<std::string>();
           // Frame-set stages (a list) are named in their own prefix.
           if (in_use.contains("frameset") && in_use["frameset"].is_array()) {
@@ -1719,8 +1911,10 @@ class App {
           }
         } else if (prefix.rfind("analysis.", 0) == 0) {
           const std::string key = prefix.substr(9, prefix.size() - 10);
-          for (const auto& a : oi::AnalysisRegistry::instance().plugins()) {
-            if (a.name.rfind(key + ".", 0) == 0) plugin = a.name;
+          const auto analysis = client_->query("analysis.list");
+          for (const auto& a : analysis->at("available")) {
+            const std::string name = a.value("name", "");
+            if (name.rfind(key + ".", 0) == 0) plugin = name;
           }
         } else if (prefix.rfind("source.", 0) == 0 && prefix.size() > 7) {
           plugin = "source." + prefix.substr(7, prefix.size() - 8);
@@ -1786,19 +1980,9 @@ class App {
     return engaged;
   }
 
-  [[nodiscard]] oi::Value reset_value(const oi::ParamDesc& d) const {
-    const oi::Json p = tracker_.profile_value(d.path);
-    if (p.is_null()) return d.default_value;
-    if (p.is_boolean()) return p.get<bool>();
-    if (p.is_number_integer() && d.type == oi::ParamType::Int) return p.get<std::int64_t>();
-    if (p.is_number()) return d.type == oi::ParamType::Int ? oi::Value{static_cast<std::int64_t>(p.get<double>())}
-                                                           : oi::Value{p.get<double>()};
-    if (p.is_string()) return p.get<std::string>();
-    return d.default_value;
-  }
+  [[nodiscard]] oi::Value reset_value(const oi::ParamDesc& d) const { return client_->settings()->reset_value(d.path); }
 
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
-    auto& settings = tracker_.settings();
     ImGui::PushID(d.path.c_str());
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width());
     ImGui::BeginDisabled(locked);
@@ -1860,9 +2044,9 @@ class App {
       }
     }
     // Interactive edits (spec 13.4): values apply live, only start and end are logged.
-    if (ImGui::IsItemActivated()) settings.begin_edit(d.path);
+    if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
     if (changed) set_setting(d.path, nv);
-    if (ImGui::IsItemDeactivated()) settings.end_edit(d.path);
+    if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
     const bool engaged = ImGui::IsItemHovered() || ImGui::IsItemActive();
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
@@ -1871,13 +2055,13 @@ class App {
     if (ImGui::BeginPopupContextItem("reset")) {
       ImGui::BeginDisabled(!modified || locked);
       const std::string item = "Reset to " + value_text(reset);
-      if (ImGui::MenuItem(item.c_str())) set_setting(d.path, reset);
+      if (ImGui::MenuItem(item.c_str())) reset_setting(d.path);
       ImGui::EndDisabled();
       ImGui::EndPopup();
     }
     // A small reset button at the end of the row, when the value differs.
     const std::string help = "Reset to " + value_text(reset) + (d.units.empty() ? "" : " " + d.units);
-    if (ui::reset_button("##reset", modified && !locked, help.c_str())) set_setting(d.path, reset);
+    if (ui::reset_button("##reset", modified && !locked, help.c_str())) reset_setting(d.path);
     ImGui::PopID();
     return engaged;
   }
@@ -1909,7 +2093,7 @@ class App {
   // when there is one; a stimulus program can show them instead (calibration.status, events).
 
   void draw_calibrate_header() {
-    const oi::Json st = tracker_.calibration_status();
+    const oi::Json st = calibration_status();
     if (!st.value("active", false)) return;
     ImGui::SameLine(0, 24);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3);
@@ -1936,8 +2120,8 @@ class App {
   }
 
   void draw_calibrate() {
-    const oi::Json list = tracker_.calibration_list();
-    const oi::Json status = tracker_.calibration_status();
+    const oi::Json list = calibration_list();
+    const oi::Json status = calibration_status();
     const bool active = status.value("active", false);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float left_w = std::clamp(avail.x * 0.36f, 340.0f, 470.0f);
@@ -2080,13 +2264,13 @@ class App {
                   screen.half_h_deg, screen.half_v_deg);
     }
     {
-      const auto descs = tracker_.settings().descriptors();
-      const auto snap = tracker_.settings().snapshot();
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
       if (ImGui::BeginTable("##display", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.55f);
         for (const char* path : {"calibration.display.monitor", "calibration.display.distance", "calibration.display.width"}) {
-          const int i = tracker_.settings().index_of(path);
+          const int i = client_->settings()->index_of(path);
           if (i >= 0) draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), humanize(std::string(path).substr(20)));
         }
         ImGui::EndTable();
@@ -2125,7 +2309,21 @@ class App {
 
     ui::begin_card("gazefield", ImGui::GetContentRegionAvail().y);
     ui::card_title("Gaze");
-    const auto trail = tracker_.trace_since(oi::now() - 0.4, 200);
+    // The last 0.4 s of each eye's gaze, from the traces (on the engine's clock).
+    const oi::Traces traces = client_->trace_since(client_->now() - 0.4, 200);
+    struct TrailPoint {
+      float gaze_h[2];
+      float gaze_v[2];
+    };
+    std::vector<TrailPoint> trail(traces.t.size(), TrailPoint{{NAN, NAN}, {NAN, NAN}});
+    for (int e = 0; e < 2; ++e) {
+      const auto* h = traces.column(e == 0 ? "left_gaze_angles_h" : "right_gaze_angles_h");
+      const auto* v = traces.column(e == 0 ? "left_gaze_angles_v" : "right_gaze_angles_v");
+      for (std::size_t i = 0; h && v && i < trail.size(); ++i) {
+        trail[i].gaze_h[e] = (*h)[i];
+        trail[i].gaze_v[e] = (*v)[i];
+      }
+    }
     bool calibrated = false;
     for (const auto& p : trail) calibrated = calibrated || !std::isnan(p.gaze_h[0]) || !std::isnan(p.gaze_h[1]);
     ImGui::SameLine(0, 16);
@@ -2262,7 +2460,7 @@ class App {
   /// The targets, full screen, while a procedure runs: a bullseye that shrinks while the eye gets
   /// there, then holds while samples are collected. Esc stops.
   void draw_target_window() {
-    const oi::Json st = tracker_.calibration_status();
+    const oi::Json st = calibration_status();
     if (!st.value("active", false)) {
       target_shown_ = -1;
       return;
@@ -2348,19 +2546,21 @@ class App {
     const float playback_h = playback ? ImGui::GetFrameHeight() + 26 : 0;
     const float body_h = ImGui::GetContentRegionAvail().y - (playback ? playback_h + ImGui::GetStyle().ItemSpacing.y : 0);
     ImGui::BeginChild("##view", ImVec2(0, body_h), ImGuiChildFlags_None, view_ == View::Eyes ? 0 : ImGuiWindowFlags_NoScrollbar);
-    const auto frames = tracker_.latest_frames();
+    // The newest sample and the frames it was measured on: overlays sit on their own frame.
+    const oi::Display display = client_->display();
+    const std::vector<oi::FrameRef>& frames = display.frames;
     if (frames.empty() || !running()) {
       // Waiting for the first frames (a camera opening): a spinner and what's happening.
       const std::string text = busy_ ? busy_text() : std::string(stats_.source == "webcam" ? "Starting the camera…" : "Starting…");
       empty_state(text.c_str(), true);
     } else if (view_ == View::Eyes) {
-      draw_eyes_view(frames);
+      draw_eyes_view(frames, display.sample);
     } else if (view_ == View::Cameras) {
-      draw_cameras_view(frames);
+      draw_cameras_view(frames, display.sample);
     } else if (view_ == View::Calibrate) {
       draw_calibrate();
     } else {
-      draw_monitor(frames);
+      draw_monitor(frames, display.sample);
     }
     ImGui::EndChild();
     if (playback) {
@@ -2387,15 +2587,14 @@ class App {
 
   // ---- Adjust · Eyes (UI-SPEC 5.1) ----
 
-  void draw_eyes_view(const std::vector<oi::FrameRef>& frames) {
-    const oi::SampleRef sample = tracker_.latest_sample();
-    const auto mapping = tracker_.eye_mapping();
+  void draw_eyes_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
+    const auto mapping = eye_mapping();
     const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
     const oi::Eye order[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
     const float gap = 16;
     const float col_w = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
     const float img_h = std::clamp(ImGui::GetContentRegionAvail().y * 0.52f, 200.0f, col_w * 0.75f);
-    Preview next_preview;
+    ShownPreview next_preview;
 
     for (int k = 0; k < 2; ++k) {
       const oi::Eye eye = order[k];
@@ -2457,15 +2656,15 @@ class App {
       ImGui::Spacing();
 
       // Subject parameters for this eye (UI-SPEC 5.3).
-      const auto descs = tracker_.settings().descriptors();
-      const auto snap = tracker_.settings().snapshot();
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
       if (ImGui::BeginTable("##subject", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.38f);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.62f);
-        for (const auto& path : tracker_.adjust_parameters()) {
+        for (const auto& path : adjust_parameters()) {
           if (!in_use(path)) continue;
           // Per-eye settings: this eye's value. Others (added by a profile): shared by both eyes.
-          int idx = tracker_.settings().index_of(path + eye_suffix(eye));
+          int idx = client_->settings()->index_of(path + eye_suffix(eye));
           const bool shared = idx < 0;
           if (shared) continue;  // shown once, below both eyes
           if (idx < 0 || idx >= snap->size()) continue;
@@ -2476,7 +2675,7 @@ class App {
           if (path.rfind("pipeline.iris.", 0) == 0 && label == "diameter") label = "iris " + label;
           label = humanize(label) + (shared ? " (both eyes)" : "");
           if (draw_setting_row(d, snap->value(idx), label) && !d.preview.empty()) {
-            next_preview = {e, d.preview, number(d.path)};
+            next_preview = {e, d.path};
           }
         }
         ImGui::EndTable();
@@ -2491,12 +2690,12 @@ class App {
     }
     // Subject parameters that aren't per eye (a webcam's face settings): once, below both eyes.
     {
-      const auto descs = tracker_.settings().descriptors();
-      const auto snap = tracker_.settings().snapshot();
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
       std::vector<int> shared;
-      for (const auto& path : tracker_.adjust_parameters()) {
-        if (!in_use(path) || tracker_.settings().index_of(path + ".left") >= 0) continue;
-        const int idx = tracker_.settings().index_of(path);
+      for (const auto& path : adjust_parameters()) {
+        if (!in_use(path) || client_->settings()->index_of(path + ".left") >= 0) continue;
+        const int idx = client_->settings()->index_of(path);
         if (idx >= 0 && idx < snap->size()) shared.push_back(idx);
       }
       if (!shared.empty()) {
@@ -2517,14 +2716,7 @@ class App {
       }
     }
     preview_ = next_preview;
-    if (!forced_preview_.empty() && preview_.eye < 0) {
-      const char* path = forced_preview_ == "threshold-above" ? "pipeline.glints.threshold.right"
-                         : forced_preview_ == "edge-band"     ? "pipeline.pupil.softness.right"
-                         : forced_preview_ == "size-radius"   ? "pipeline.pupil.max_radius.right"
-                         : forced_preview_ == "iris-diameter" ? "pipeline.iris.diameter.right"
-                                                              : "pipeline.pupil.threshold.right";
-      preview_ = {oi::index(oi::Eye::Right), forced_preview_, number(path)};
-    }
+    if (!forced_preview_.empty() && preview_.eye < 0) preview_ = forced_preview(oi::Eye::Right);
 
   }
 
@@ -2590,15 +2782,23 @@ class App {
     }
   }
 
-  /// The plugin catalog (describe_plugins), read once.
+  /// The plugin catalog of the engine's build (plugins.describe), read once.
   const oi::Json& catalog() {
-    if (plugin_catalog_.is_null()) plugin_catalog_ = oi::describe_plugins();
+    if (plugin_catalog_.is_null()) plugin_catalog_ = client_->query("plugins.describe")->at("plugins");
     return plugin_catalog_;
   }
   /// The kinds of plugins, in the order frames go through them, with what each means.
   const oi::Json& kinds() {
-    if (plugin_kinds_.is_null()) plugin_kinds_ = oi::plugin_kinds();
+    if (plugin_kinds_.is_null()) plugin_kinds_ = client_->query("plugins.describe")->at("kinds");
     return plugin_kinds_;
+  }
+  /// The engine's output definitions (outputs.describe), read once.
+  const oi::Json& output_definitions() {
+    if (output_definitions_.is_null()) {
+      output_definitions_ = client_->query("outputs.describe")->at("definitions");
+      if (!output_definitions_.is_array()) output_definitions_ = oi::Json::array();
+    }
+    return output_definitions_;
   }
   const oi::Json* kind_entry(const std::string& kind) {
     for (const auto& k : kinds()) {
@@ -2640,25 +2840,27 @@ class App {
 
   /// The outputs a recording can keep or leave out (PLUGINS-SPEC 3.8): every measure (columns, and
   /// geometry in the shapes file), and the views' corners. Events and models are always kept.
-  static bool recordable(const std::string& id) {
-    return oi::OutputCatalog::instance().find(id) != nullptr || id == "views";
+  bool recordable(const std::string& id) {
+    if (id == "views") return true;
+    const oi::Json* d = output_definition(id);
+    return d && d->value("kind", "") == "measure";
   }
   /// Whether recordings keep an output: the record list (PLUGINS-SPEC 3.8); events and models are
   /// always kept.
   bool recorded(const std::string& id) {
     if (id.rfind("event/", 0) == 0 || is_model(id)) return true;
-    return recordable(id) && oi::record_list_has(tracker_.record_outputs(), id);
+    return recordable(id) && oi::record_list_has(record_outputs(), id);
   }
   /// Records an output or stops recording it (from the next recording). A list that was
   /// everything ("*") becomes the explicit list of what the plugins in use produce, less this one.
   void set_recorded(const std::string& id, bool on) {
     std::vector<std::string> list;
     std::set<std::string> all;
-    for (const auto& o : tracker_.produced_outputs()) {
+    for (const auto& o : produced_outputs()) {
       if (recordable(o)) all.insert(o);
     }
     for (const auto& o : all) {
-      const bool keep = o == id ? on : oi::record_list_has(tracker_.record_outputs(), o);
+      const bool keep = o == id ? on : oi::record_list_has(record_outputs(), o);
       if (keep) list.push_back(o);
     }
     if (list.size() == all.size()) list = {"*"};
@@ -2701,9 +2903,9 @@ class App {
     }
     if (sink == "remote") return (id.rfind("oi/", 0) == 0 && !is_model(id)) || id.rfind("event/", 0) == 0 || id == "views";
     if (sink == "monitor") {
-      const auto panels = tracker_.monitor_panels();
+      const auto panels = monitor_panels();
       for (const auto& p : panels) {
-        const PanelKind* k = panel_kind(p);
+        const auto k = panel_info(p);
         if (k && id == k->output) return true;
       }
       // Saccades and blinks are shaded on every panel.
@@ -2770,11 +2972,11 @@ class App {
   void add_calibration_nodes(std::vector<FlowNode>& nodes) {
     int procedures = 0;
     std::map<std::string, std::string> state;
-    for (const auto& m : tracker_.calibration_list()["models"]) {
+    for (const auto& m : calibration_list()["models"]) {
       const std::string src = m.value("source", "");
       state[m.value("id", "")] = src == "fitted" ? "fitted " + m.value("time", "") : src;
     }
-    for (const auto& c : tracker_.calibration_config()) {
+    for (const auto& c : calibration_config()) {
       if (!c.is_string()) continue;
       const std::string name = c.get<std::string>();
       FlowNode top = flow_node(name, FlowKind::Calibrated, 60);
@@ -2876,7 +3078,7 @@ class App {
     cam.name = humanize(source_title(stats_.source));  // the source: synthetic eyes, webcam…
     cam.kind = FlowKind::Camera;
     nodes.push_back(cam);
-    const oi::Json cfg = tracker_.pipeline_config();
+    const oi::Json cfg = pipeline_config();
     if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
       for (const auto& st : cfg["frameset"]) {
         if (st.is_string()) nodes.push_back(flow_node(st.get<std::string>(), FlowKind::FrameSet, 1));
@@ -2888,12 +3090,12 @@ class App {
       }
     }
     add_calibration_nodes(nodes);
-    for (const auto& a : tracker_.analysis_config()) {
+    for (const auto& a : analysis_config()) {
       if (a.is_string()) nodes.push_back(flow_node(a.get<std::string>(), FlowKind::Analysis, 100));
     }
     if (mock_calibration_) add_placeholders(nodes);
     // The source's outputs: its contract, from its cameras and what each sees.
-    const oi::Json source = tracker_.source_contract();
+    const oi::Json source = source_contract();
     for (const auto& o : source["outputs"]) nodes[0].outputs.push_back({o.value("id", ""), true});
 
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
@@ -3233,14 +3435,14 @@ class App {
       auto plural = [](int n) { return n == 1 ? "" : "s"; };
       if (sid_name == "recording") {
         // The columns the samples file will have: timing, and those of the outputs kept.
-        const int columns = static_cast<int>(tracker_.record_columns().size());
+        const int columns = static_cast<int>(record_column_count());
         std::snprintf(what, sizeof what, "%d output%s", measures, plural(measures));
         what2 = std::to_string(columns) + " columns";
       } else if (sid_name == "events") {
         std::snprintf(what, sizeof what, "%d event type%s", events, plural(events));
         what2 = "and the log";
       } else if (sid_name == "video") {
-        const int cams = tracker_.source() ? static_cast<int>(tracker_.source()->cameras().size()) : 0;
+        const int cams = static_cast<int>(cameras().size());
         std::snprintf(what, sizeof what, "%s", b.takes.empty() ? "off" : (std::to_string(cams) + (cams == 1 ? " camera" : " cameras")).c_str());
       } else {
         std::snprintf(what, sizeof what, "%d output%s, %d event%s", measures, plural(measures), events, plural(events));
@@ -3278,7 +3480,7 @@ class App {
   /// selected (what it does, the plugin doing it, its settings), or Add a step. The diagram never
   /// moves when a box is clicked.
   void draw_tracking_steps(bool can_change) {
-    const oi::Json cfg = tracker_.pipeline_config();
+    const oi::Json cfg = pipeline_config();
     std::vector<FlowNode> nodes = flow_nodes();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float side_w = std::clamp(avail.x * 0.34f, 300.0f, 430.0f);
@@ -3395,10 +3597,7 @@ class App {
       missing_note(id);
       ImGui::Spacing();
       // Which plugin does it: a choice only when another plugin can do this step.
-      int choices = 0;
-      for (const auto& st : oi::StageRegistry::instance().stages()) {
-        if (oi::to_string(st.slot) == std::string(step.slot)) ++choices;
-      }
+      const int choices = static_cast<int>(stages_for(step.slot).size());
       const std::string plugin_name = entry ? entry->value("name", id) : id;
       ImGui::AlignTextToFramePadding();
       ImGui::TextColored(col::vec(col::kTextDim), "Plugin");
@@ -3407,8 +3606,7 @@ class App {
         ImGui::SetNextItemWidth(260);
         ImGui::BeginDisabled(!can_change);
         if (ImGui::BeginCombo("##by", plugin_name.c_str())) {
-          for (const auto& st : oi::StageRegistry::instance().stages()) {
-            if (oi::to_string(st.slot) != std::string(step.slot)) continue;
+          for (const auto& st : stages_for(step.slot)) {
             const oi::Json* e = catalog_entry(st.name);
             if (ImGui::Selectable(e ? e->value("name", st.name).c_str() : st.name.c_str(), st.name == id)) {
               run("pipeline.set", {{"slot", step.slot}, {"stage", st.name}});
@@ -3446,8 +3644,8 @@ class App {
                   "placed in degrees. A stimulus program can show the targets itself: they're in calibration.status "
                   "and the events. Also in the Calibrate tab.");
       ImGui::PopTextWrapPos();
-      const auto descs = tracker_.settings().descriptors();
-      const auto snap = tracker_.settings().snapshot();
+      const auto descs = client_->settings()->descriptors();
+      const auto snap = client_->settings()->snapshot();
       if (ImGui::BeginTable("##display", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.42f);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
@@ -3464,7 +3662,7 @@ class App {
 
     // Calibrations: their every-frame part gives calibrated data; their procedures run in the
     // Calibrate tab.
-    const oi::Json calibrations = tracker_.calibration_config();
+    const oi::Json calibrations = calibration_config();
     for (const auto& c : calibrations) {
       if (!c.is_string()) continue;
       const std::string id = c.get<std::string>();
@@ -3503,7 +3701,7 @@ class App {
 
     // Steps on the samples (analysis plugins): steps like the others.
     oi::Json running = oi::Json::array();
-    for (const auto& a : tracker_.analysis_config()) {
+    for (const auto& a : analysis_config()) {
       if (a.is_string()) running.push_back(a);
     }
     for (const auto& a : running) {
@@ -3588,8 +3786,8 @@ class App {
       if (std::string(sk.id) == "recording" || std::string(sk.id) == "video") {
         // Its own settings: the camera videos' switch and compression, or the rest of recording's.
         const bool video = std::string(sk.id) == "video";
-        const auto descs = tracker_.settings().descriptors();
-        const auto snap = tracker_.settings().snapshot();
+        const auto descs = client_->settings()->descriptors();
+        const auto snap = client_->settings()->snapshot();
         ImGui::Spacing();
         if (ImGui::BeginTable("##sinksettings", 2, ImGuiTableFlags_SizingStretchProp)) {
           ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.45f);
@@ -3642,9 +3840,9 @@ class App {
 
   /// Every plugin that could be added: frame-set stages not in use, and the stages of empty slots.
   std::vector<FlowNode> add_candidates() {
-    const oi::Json cfg = tracker_.pipeline_config();
+    const oi::Json cfg = pipeline_config();
     std::vector<FlowNode> out;
-    for (const auto& st : oi::FrameSetStageRegistry::instance().stages()) {
+    for (const auto& st : stages_for("frameset")) {
       bool used = false;
       if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
         for (const auto& x : cfg["frameset"]) used = used || (x.is_string() && x.get<std::string>() == st.name);
@@ -3653,14 +3851,12 @@ class App {
     }
     for (const auto& step : kSteps) {
       if (cfg.contains(step.slot) && cfg[step.slot].is_string()) continue;
-      for (const auto& st : oi::StageRegistry::instance().stages()) {
-        if (oi::to_string(st.slot) == std::string(step.slot)) {
-          out.push_back(flow_node(st.name, FlowKind::Eye, slot_order(step.slot), step.slot));
-        }
+      for (const auto& st : stages_for(step.slot)) {
+        out.push_back(flow_node(st.name, FlowKind::Eye, slot_order(step.slot), step.slot));
       }
     }
-    const oi::Json in_use = tracker_.calibration_config();
-    for (const auto& c : oi::CalibrationRegistry::instance().plugins()) {
+    const oi::Json in_use = calibration_config();
+    for (const auto& c : plugins_of_kind("calibration")) {
       bool used = false;
       for (const auto& r : in_use) used = used || (r.is_string() && r.get<std::string>() == c.name);
       if (used) continue;
@@ -3673,8 +3869,8 @@ class App {
       n.inputs = inputs;
       out.push_back(std::move(n));
     }
-    const oi::Json running = tracker_.analysis_config();
-    for (const auto& a : oi::AnalysisRegistry::instance().plugins()) {
+    const oi::Json running = analysis_config();
+    for (const auto& a : plugins_of_kind("analysis")) {
       bool used = false;
       for (const auto& r : running) used = used || (r.is_string() && r.get<std::string>() == a.name);
       if (!used) out.push_back(flow_node(a.name, FlowKind::Analysis, 100));
@@ -3724,11 +3920,11 @@ class App {
         list.push_back(c.id);
         run("pipeline.frameset", {{"stages", list}});
       } else if (c.kind == FlowKind::Analysis) {
-        oi::Json list = tracker_.analysis_config();
+        oi::Json list = analysis_config();
         list.push_back(c.id);
         run("analysis.set", {{"plugins", list}});
       } else if (c.kind == FlowKind::Calibrated) {
-        oi::Json list = tracker_.calibration_config();
+        oi::Json list = calibration_config();
         list.push_back(c.id);
         run("calibration.set", {{"plugins", list}});
       } else {
@@ -3847,7 +4043,7 @@ class App {
     if (!entry || !entry->contains("settings")) return;
     // A setting named after another step in use belongs in that step's card (the pupil stages
     // share pipeline.pupil.*: it goes to "Measure the pupil").
-    const oi::Json cfg = tracker_.pipeline_config();
+    const oi::Json cfg = pipeline_config();
     auto belongs_elsewhere = [&](const std::string& path) {
       if (path.rfind(own_prefix, 0) == 0) return false;
       for (const auto& [slot, stage] : cfg.items()) {
@@ -3855,8 +4051,8 @@ class App {
       }
       return false;
     };
-    const auto descs = tracker_.settings().descriptors();
-    const auto snap = tracker_.settings().snapshot();
+    const auto descs = client_->settings()->descriptors();
+    const auto snap = client_->settings()->snapshot();
     std::vector<std::string> per_eye;
     bool any = false;
     for (const auto& st : (*entry)["settings"]) {
@@ -3867,7 +4063,7 @@ class App {
         per_eye.push_back(humanize(path.substr(path.rfind('.') + 1)));
         continue;
       }
-      const int idx = tracker_.settings().index_of(path);
+      const int idx = client_->settings()->index_of(path);
       if (idx < 0 || idx >= snap->size()) continue;
       if (!any) {
         ImGui::Spacing();
@@ -3891,11 +4087,10 @@ class App {
     if (ImGui::BeginTable("##pipeline", 2, ImGuiTableFlags_SizingStretchProp)) {
       ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.35f);
       ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
-      const oi::Json in_use = tracker_.pipeline_config();
+      const oi::Json in_use = pipeline_config();
       std::vector<std::string> slots;
-      for (const auto& st : oi::StageRegistry::instance().stages()) {
-        const std::string slot = oi::to_string(st.slot);
-        if (std::find(slots.begin(), slots.end(), slot) == slots.end()) slots.push_back(slot);
+      for (const auto& step : kSteps) {
+        if (!stages_for(step.slot).empty()) slots.emplace_back(step.slot);
       }
       for (const auto& slot : slots) {
         ImGui::TableNextRow();
@@ -3908,8 +4103,7 @@ class App {
         ImGui::PushID(slot.c_str());
         if (ImGui::BeginCombo("##stage", cur.empty() ? "(none)" : cur.c_str())) {
           if (ImGui::Selectable("(none)", cur.empty())) run("pipeline.set", {{"slot", slot}, {"stage", ""}});
-          for (const auto& st : oi::StageRegistry::instance().stages()) {
-            if (oi::to_string(st.slot) != slot) continue;
+          for (const auto& st : stages_for(slot)) {
             if (ImGui::Selectable(st.name.c_str(), st.name == cur)) run("pipeline.set", {{"slot", slot}, {"stage", st.name}});
             if (ImGui::IsItemHovered() && !st.description.empty()) ui::tooltip("%s", st.description.c_str());
           }
@@ -4088,9 +4282,9 @@ class App {
   }
 
   bool plugin_in_use(const std::string& id, const oi::Json& p) {
-    const oi::Json cfg = tracker_.pipeline_config();
+    const oi::Json cfg = pipeline_config();
     if (p.value("kind", "") == "analysis" || p.value("kind", "") == "calibration") {
-      const oi::Json list = p.value("kind", "") == "analysis" ? tracker_.analysis_config() : tracker_.calibration_config();
+      const oi::Json list = p.value("kind", "") == "analysis" ? analysis_config() : calibration_config();
       for (const auto& r : list) {
         if (r.is_string() && r.get<std::string>() == id) return true;
       }
@@ -4108,13 +4302,7 @@ class App {
   }
 
   const oi::Json* output_definition(const std::string& id) {
-    if (output_definitions_.is_null()) {
-      output_definitions_ = oi::Json::parse(std::string(reinterpret_cast<const char*>(output_definitions_json),
-                                                        output_definitions_json_size),
-                                            nullptr, false);
-      if (!output_definitions_.is_array()) output_definitions_ = oi::Json::array();
-    }
-    for (const auto& d : output_definitions_) {
+    for (const auto& d : output_definitions()) {
       if (d.value("id", "") == id) return &d;
     }
     return nullptr;
@@ -4256,8 +4444,10 @@ class App {
         if (st.value("per_eye", false)) tags += "per eye";
         if (st.value("role", "") == "subject") tags += std::string(tags.empty() ? "" : " · ") + "in Adjust";
         if (!st.value("live", true)) tags += std::string(tags.empty() ? "" : " · ") + "while idle";
+        const std::string preview = st.contains("preview") ? preview_words(st["preview"], output_definitions()) : std::string();
+        if (!preview.empty()) tags += std::string(tags.empty() ? "" : " · ") + "preview";
         if (!tags.empty()) ui::caption("%s", tags.c_str());
-        if (ImGui::IsItemHovered()) ui::tooltip("%s", path.c_str());
+        if (ImGui::IsItemHovered()) ui::tooltip("%s%s%s", path.c_str(), preview.empty() ? "" : "\n", preview.c_str());
         ImGui::TableNextColumn();
         std::string def = st.contains("default") ? (st["default"].is_string() ? st["default"].get<std::string>() : st["default"].dump()) : "";
         const std::string units = st.value("units", "");
@@ -4287,7 +4477,7 @@ class App {
 
   /// Frame-set stages in use (they see all of a frame set at once: a webcam's face tracking).
   void draw_frameset_stages() {
-    const oi::Json in_use = tracker_.pipeline_config();
+    const oi::Json in_use = pipeline_config();
     if (!in_use.contains("frameset") || !in_use["frameset"].is_array() || in_use["frameset"].empty()) return;
     std::string names;
     for (const auto& st : in_use["frameset"]) names += (names.empty() ? "" : ", ") + st.get<std::string>();
@@ -4442,36 +4632,69 @@ class App {
 
   void copy_subject_parameters(oi::Eye from, oi::Eye to) {
     int n = 0;
-    for (const auto& path : tracker_.adjust_parameters()) {
+    for (const auto& path : adjust_parameters()) {
       const std::string src = path + eye_suffix(from);
-      if (tracker_.settings().index_of(src) < 0) continue;
+      if (client_->settings()->index_of(src) < 0) continue;
       set_setting(path + eye_suffix(to), value_of(src));
       ++n;
     }
     notify(std::to_string(n) + " parameters copied to the " + (to == oi::Eye::Left ? "left eye." : "right eye."));
   }
 
-  /// Draws what the parameter in use does, on the eye image (UI-SPEC 5.3).
+  /// The setting --preview names, on an eye: a setting's path, or the first subject setting in use
+  /// whose preview is that shorthand.
+  ShownPreview forced_preview(oi::Eye eye) {
+    const auto settings = client_->settings();
+    if (settings->index_of(forced_preview_ + eye_suffix(eye)) >= 0) return {oi::index(eye), forced_preview_ + eye_suffix(eye)};
+    oi::Preview wanted;
+    try {
+      wanted = oi::Preview(forced_preview_);
+    } catch (const std::invalid_argument&) {
+      return {};
+    }
+    const auto snap = settings->snapshot();
+    for (const auto& base : adjust_parameters()) {
+      const int idx = settings->index_of(base + eye_suffix(eye));
+      if (!in_use(base) || idx < 0 || idx >= snap->size()) continue;
+      if (snap->desc(idx).preview == wanted.resolved(base)) return {oi::index(eye), base + eye_suffix(eye)};
+    }
+    return {};
+  }
+
+  /// Draws what the parameter in use does, on the eye image (UI-SPEC 5.3), from the preview its
+  /// setting declares (UI-SPEC 8.2): a tint of the pixels a gray level selects, a circle, or the
+  /// two circles of a range.
   void draw_preview(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye,
                     const oi::SampleRef& sample) {
-    const std::string& kind = preview_.kind;
-    const int e = oi::index(eye);
-    if (kind == "threshold-below" || kind == "threshold-above" || kind == "edge-band") {
-      // Tint the pixels the threshold selects.
-      const double thr = kind == "edge-band" ? number(std::string("pipeline.pupil.threshold") + eye_suffix(eye)) : preview_.value;
-      const double soft = kind == "edge-band" ? preview_.value : 0;
-      const ImU32 tint = kind == "threshold-above" ? IM_COL32(255, 214, 10, 150) : kind == "edge-band" ? IM_COL32(52, 211, 235, 150)
-                                                                                                         : IM_COL32(76, 141, 255, 130);
-      Texture& t = tints_[static_cast<std::size_t>(e)];
+    const auto settings = client_->settings();
+    const auto snap = settings->snapshot();
+    const int idx = settings->index_of(preview_.path);
+    if (idx < 0 || idx >= snap->size()) return;
+    const oi::ParamDesc& d = snap->desc(idx);
+    const oi::Preview& pv = d.preview;
+    using Kind = oi::Preview::Kind;
+    using Test = oi::Preview::Test;
+    // A value it draws: the setting itself, or another (this eye's, if per eye).
+    auto value = [&](const std::string& setting) {
+      if (setting.empty()) return number(d.path);
+      const std::string mine = setting + eye_suffix(eye);
+      return number(settings->index_of(mine) >= 0 ? mine : setting);
+    };
+    const ImU32 color = IM_COL32((pv.color >> 24) & 0xFF, (pv.color >> 16) & 0xFF, (pv.color >> 8) & 0xFF, pv.color & 0xFF);
+    if (pv.kind == Kind::Tint) {
+      // Tint the pixels the gray level selects.
+      const double level = value(pv.level);
+      const double width = pv.test == Test::Band ? value(pv.width) : 0;
+      Texture& t = tints_[static_cast<std::size_t>(oi::index(eye))];
       t.rgba.assign(static_cast<std::size_t>(r.width) * static_cast<std::size_t>(r.height) * 4, 0);
       const oi::Rect& roi = f.info().roi;
-      const ImVec4 c = ImGui::ColorConvertU32ToFloat4(tint);
+      const ImVec4 c = ImGui::ColorConvertU32ToFloat4(color);
       for (int y = 0; y < r.height; ++y) {
         const std::uint8_t* src = f.row(r.y - roi.y + y) + (r.x - roi.x);
         std::uint8_t* dst = t.rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.width) * 4;
         for (int x = 0; x < r.width; ++x) {
           const double v = src[x];
-          const bool on = kind == "threshold-below" ? v < thr : kind == "threshold-above" ? v >= thr : std::abs(v - thr) <= soft;
+          const bool on = pv.test == Test::Below ? v < level : pv.test == Test::Above ? v >= level : std::abs(v - level) <= width;
           if (!on) continue;
           dst[4 * x] = static_cast<std::uint8_t>(c.x * 255);
           dst[4 * x + 1] = static_cast<std::uint8_t>(c.y * 255);
@@ -4483,32 +4706,30 @@ class App {
       dl->AddImage(t.im(), p0, ImVec2(p0.x + static_cast<float>(r.width) * scale, p0.y + static_cast<float>(r.height) * scale));
       return;
     }
-    if (kind == "size-area" || kind == "size-radius") {
-      // The smallest and largest pupil accepted, around the pupil (or the image center).
-      ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
-      if (sample) {
-        if (const EyeOutputs er = eye_outputs(*sample, eye); er.pupil.good()) {
-          const oi::Point& pc = er.pupil->center;
-          c = ImVec2(p0.x + static_cast<float>((pc.x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc.y - r.y + 0.5) * scale));
-        }
+    if (pv.kind != Kind::Circle && pv.kind != Kind::Range) return;
+    // Circles: around the point output it names (the pupil), else the image's center.
+    ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
+    if (sample && !pv.center.empty()) {
+      if (const auto pc = oi::read_point(*sample, pv.center, eye)) {
+        c = ImVec2(p0.x + static_cast<float>((pc->x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc->y - r.y + 0.5) * scale));
       }
-      const double min_r = std::sqrt(number(std::string("pipeline.pupil.min_area") + eye_suffix(eye)) / 3.14159265);
-      const double max_r = number(std::string("pipeline.pupil.max_radius") + eye_suffix(eye));
-      const ImU32 strong = IM_COL32(76, 141, 255, 255);
-      const ImU32 weak = IM_COL32(76, 141, 255, 110);
-      dl->AddCircle(c, static_cast<float>(min_r * scale), kind == "size-area" ? strong : weak, 0, kind == "size-area" ? 2.5f : 1.2f);
-      dl->AddCircle(c, static_cast<float>(max_r * scale), kind == "size-radius" ? strong : weak, 0, kind == "size-radius" ? 2.5f : 1.2f);
     }
-    if (kind == "iris-diameter" && preview_.value > 0) {
-      // The iris as wide as set, around the pupil (or the image center): match it to the iris's edge.
-      ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
-      if (sample) {
-        if (const EyeOutputs er = eye_outputs(*sample, eye); er.pupil.good()) {
-          const oi::Point& pc = er.pupil->center;
-          c = ImVec2(p0.x + static_cast<float>((pc.x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc.y - r.y + 0.5) * scale));
-        }
-      }
-      dl->AddCircle(c, static_cast<float>(preview_.value * 0.5 * scale), IM_COL32(52, 211, 235, 255), 0, 2.0f);
+    auto circle = [&](const oi::Preview::Circle& k, ImU32 col, float thickness) {
+      const double v = value(k.setting);
+      const double radius = k.size == oi::Preview::Size::Area       ? std::sqrt(v / 3.14159265)
+                            : k.size == oi::Preview::Size::Diameter ? v * 0.5
+                                                                    : v;
+      if (radius > 0) dl->AddCircle(c, static_cast<float>(radius * scale), col, 0, thickness);
+    };
+    if (pv.kind == Kind::Circle) {
+      circle(pv.circle, color, 2.0f);
+      return;
+    }
+    // A range: the end in use bold, the other faint.
+    const ImU32 faint = (color & ~IM_COL32_A_MASK) | (((color >> IM_COL32_A_SHIFT) & 0xFF) * 110 / 255) << IM_COL32_A_SHIFT;
+    for (const oi::Preview::Circle* end : {&pv.min, &pv.max}) {
+      const bool mine = end->setting.empty();
+      circle(*end, mine ? color : faint, mine ? 2.5f : 1.2f);
     }
   }
 
@@ -4518,12 +4739,12 @@ class App {
   /// source.<name>.camera<N>.roi.x|y|width|height, .exposure, .gain.
   std::string camera_prefix(int camera) {
     const std::string p = "source." + stats_.source + ".camera" + std::to_string(camera) + ".";
-    return tracker_.settings().index_of(p + "roi.x") >= 0 || tracker_.settings().index_of(p + "exposure") >= 0 ? p : std::string();
+    return client_->settings()->index_of(p + "roi.x") >= 0 || client_->settings()->index_of(p + "exposure") >= 0 ? p : std::string();
   }
 
-  void draw_cameras_view(const std::vector<oi::FrameRef>& frames) {
-    const auto mapping = tracker_.eye_mapping();
-    const auto cams = tracker_.source() ? tracker_.source()->cameras() : std::vector<oi::CameraInfo>{};
+  void draw_cameras_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
+    const auto mapping = eye_mapping();
+    const auto cams = cameras();
     // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it.
     const std::size_t n = frames.size();
     const float gap = 28;  // more than two grab margins, so neighbors don't overlap
@@ -4542,7 +4763,7 @@ class App {
       const int sensor_h = c < cams.size() && cams[c].height > 0 ? cams[c].height : roi.y + roi.height;
       const oi::Rect sensor{0, 0, sensor_w, sensor_h};
       const std::string prefix = camera_prefix(static_cast<int>(c));
-      const bool has_roi = !prefix.empty() && tracker_.settings().index_of(prefix + "roi.x") >= 0;
+      const bool has_roi = !prefix.empty() && client_->settings()->index_of(prefix + "roi.x") >= 0;
       if (c > 0) ImGui::SameLine(0, gap);
       ImGui::BeginGroup();
       ImGui::PushID(static_cast<int>(c));
@@ -4593,7 +4814,6 @@ class App {
       // each eye image was taken from. Its eyes are found on every frame, so no regions to drag.
       const oi::Value sees_v = value_of("cameras." + std::to_string(c) + ".sees");
       const bool face_camera = std::holds_alternative<std::string>(sees_v) && std::get<std::string>(sees_v) == "face";
-      const oi::SampleRef sample = tracker_.latest_sample();
       if (face_camera && sample) {
         dl->PushClipRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), true);  // the search square can reach past the image
         draw_face_overlay(dl, *sample, static_cast<int>(c), to_screen);
@@ -4647,7 +4867,9 @@ class App {
         const std::string sees = std::holds_alternative<std::string>(v) ? std::get<std::string>(v) : std::string();
         ImGui::SetNextItemWidth(130);
         if (ImGui::BeginCombo("##sees", sees.c_str())) {
-          for (const auto& view : oi::camera_views()) {
+          const auto engine = client_->query("engine.describe");
+          for (const auto& v : engine->at("camera_views")) {
+            const std::string view = v.get<std::string>();
             if (ImGui::Selectable(view.c_str(), view == sees)) set_setting(path, view);
           }
           ImGui::EndCombo();
@@ -4672,13 +4894,13 @@ class App {
       }
       if (has_roi) draw_roi_controls(static_cast<int>(c), prefix + "roi.", roi, sensor, cell_w);
       if (!prefix.empty()) {
-        const auto descs = tracker_.settings().descriptors();
-        const auto snap = tracker_.settings().snapshot();
+        const auto descs = client_->settings()->descriptors();
+        const auto snap = client_->settings()->snapshot();
         if (ImGui::BeginTable("##camctl", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(cell_w, 0))) {
           ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.3f);
           ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.7f);
           for (const char* key : {"exposure", "gain"}) {
-            const int i = tracker_.settings().index_of(prefix + key);
+            const int i = client_->settings()->index_of(prefix + key);
             if (i >= 0 && i < snap->size()) draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), humanize(key));
           }
           ImGui::EndTable();
@@ -4690,7 +4912,7 @@ class App {
       ImGui::EndGroup();
     }
     if (drag_.eye >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-      for (const char* part : {"x", "y", "width", "height"}) tracker_.settings().end_edit(drag_.prefix + part);
+      for (const char* part : {"x", "y", "width", "height"}) client_->end_edit(drag_.prefix + part);
       drag_ = {};
     }
     ImGui::Spacing();
@@ -4795,7 +5017,7 @@ class App {
   }
 
   void begin_drag_edit() {
-    for (const char* part : {"x", "y", "width", "height"}) tracker_.settings().begin_edit(drag_.prefix + part);
+    for (const char* part : {"x", "y", "width", "height"}) client_->begin_edit(drag_.prefix + part);
   }
 
   /// Writes each eye's current region into its settings, so dragging starts from what's shown
@@ -4859,21 +5081,37 @@ class App {
     ImGui::SetCursorPosY(y);
     if (ui::icon_button("addpanel", Icon::Plus, "Add panel", Tone::Neutral, true, 0, 130)) ImGui::OpenPopup("Add panel");
     if (ImGui::BeginPopup("Add panel")) {
-      const auto panels = tracker_.monitor_panels();
-      bool any = false;
-      for (const auto& k : kPanels) {
-        if (std::find(panels.begin(), panels.end(), k.id) != panels.end()) continue;
-        any = true;
-        if (ImGui::Selectable(k.title)) {
+      const auto panels = monitor_panels();
+      auto offer = [&](const PanelInfo& k) {
+        if (std::find(panels.begin(), panels.end(), k.id) != panels.end()) return false;
+        if (ImGui::Selectable(k.title.c_str())) {
           auto p = panels;
-          p.emplace_back(k.id);
-          tracker_.set_monitor_panels(p);
+          p.push_back(k.id);
+          set_monitor_panels(p);
         }
-        if (ImGui::IsItemHovered()) ui::tooltip("%s", k.help);
+        if (ImGui::IsItemHovered() && !k.help.empty()) ui::tooltip("%s", k.help.c_str());
+        return true;
+      };
+      bool any = false;
+      for (const auto& k : panel_kinds()) any = offer(k) || any;
+      // Any other measure being produced: a panel of its own, one line per number (UI-SPEC 6.1).
+      bool header = false;
+      for (const auto& id : produced_outputs()) {
+        const auto k = panel_info(id);
+        if (!k || k->kind) continue;
+        bool plotted = false;  // a kind already plots it
+        for (const auto& kind : panel_kinds()) plotted = plotted || kind.output == id;
+        if (plotted || std::find(panels.begin(), panels.end(), id) != panels.end()) continue;
+        if (!header) {
+          ImGui::Separator();
+          ImGui::TextDisabled("Other outputs");
+          header = true;
+        }
+        any = offer(*k) || any;
       }
       if (!any) ImGui::TextDisabled("Every available panel is shown.");
       ImGui::Separator();
-      ImGui::TextDisabled("Torsion, head and others appear when a stage produces them.");
+      ImGui::TextDisabled("Outputs appear here when a step produces them.");
       ImGui::EndPopup();
     }
     ImGui::SameLine(0, 12);
@@ -4893,7 +5131,7 @@ class App {
   }
 
   void collect_events(double t_now, double window, std::vector<Span>& spans, std::vector<Tick>& ticks) {
-    const auto events = tracker_.recent_events();
+    const auto events = client_->recent_events();
     std::array<double, 4> open{NAN, NAN, NAN, NAN};  // saccade L, R, blink L, R: start times
     for (const auto& ev : events) {
       const double when = std::isnan(ev.happened) ? ev.time : ev.happened;
@@ -4927,48 +5165,49 @@ class App {
     }
   }
 
-  void draw_monitor(const std::vector<oi::FrameRef>& frames) {
+  void draw_monitor(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float thumbs_w = std::clamp(avail.x * 0.2f, 200.0f, 300.0f);
     const float gap = 16;
 
     // Data.
-    const double t_now = oi::now();
+    // The traces (ENGINE-SPEC 5.10): the columns the panels plot, on the engine's clock.
+    const double t_now = client_->now();
     const double window = trace_window_;
-    const auto points = tracker_.trace_since(t_now - window, 2000);
-    const std::size_t n = points.size();
+    const oi::Traces traces = client_->trace_since(t_now - window, 2000);
+    const std::size_t n = traces.t.size();
     std::vector<double> t(n);
-    std::array<std::vector<double>, 2> x, y, d, v, gh, gv;
-    std::array<std::vector<double>, 3> head;  // yaw, pitch, roll
-    for (auto& h : head) h.resize(n);
+    for (std::size_t i = 0; i < n; ++i) t[i] = traces.t[i] - t_now;
+    auto column = [&](const std::string& name) {  // as doubles for ImPlot; NaN where not kept
+      std::vector<double> out(n, NAN);
+      if (const auto* c = traces.column(name)) {
+        for (std::size_t i = 0; i < n; ++i) out[i] = (*c)[i];
+      }
+      return out;
+    };
+    auto per_eye = [&](const char* field) {
+      return std::array<std::vector<double>, 2>{column(std::string("left_") + field), column(std::string("right_") + field)};
+    };
+    const auto x = per_eye("pupil_center_x"), y = per_eye("pupil_center_y"), d = per_eye("pupil_size_diameter");
+    const auto gh = per_eye("gaze_angles_h"), gv = per_eye("gaze_angles_v");
+    const std::array<std::vector<double>, 3> head = {column("head_yaw"), column("head_pitch"), column("head_roll")};
+    std::array<std::vector<double>, 2> v;  // speed, from the position
     for (int e = 0; e < 2; ++e) {
-      x[e].resize(n);
-      y[e].resize(n);
-      d[e].resize(n);
       v[e].assign(n, NAN);
-      gh[e].resize(n);
-      gv[e].resize(n);
-    }
-    for (std::size_t i = 0; i < n; ++i) {
-      t[i] = points[i].t - t_now;
-      for (int k = 0; k < 3; ++k) head[static_cast<std::size_t>(k)][i] = points[i].head[k];
-      for (int e = 0; e < 2; ++e) {
-        x[e][i] = points[i].x[e];
-        y[e][i] = points[i].y[e];
-        d[e][i] = points[i].d[e];
-        gh[e][i] = points[i].gaze_h[e];
-        gv[e][i] = points[i].gaze_v[e];
-        if (i > 0 && points[i].t > points[i - 1].t) {
-          v[e][i] = std::hypot(x[e][i] - x[e][i - 1], y[e][i] - y[e][i - 1]) / (points[i].t - points[i - 1].t);
+      for (std::size_t i = 1; i < n; ++i) {
+        if (traces.t[i] > traces.t[i - 1]) {
+          v[e][i] = std::hypot(x[e][i] - x[e][i - 1], y[e][i] - y[e][i - 1]) / (traces.t[i] - traces.t[i - 1]);
         }
       }
     }
+    // What each panel plots, from the engine (panels of any output).
+    const auto panel_list = client_->query("monitor.panels");
     std::vector<Span> spans;
     std::vector<Tick> ticks;
     collect_events(t_now, window, spans, ticks);
 
     // Panels.
-    auto panels = tracker_.monitor_panels();
+    auto panels = monitor_panels();
     ImGui::BeginChild("##panels", ImVec2(avail.x - thumbs_w - gap, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
     if (panels.empty()) {
       empty_state("No panels: add one with + Add panel.");
@@ -4979,20 +5218,25 @@ class App {
     int move_to = -1;
     int remove = -1;
     for (std::size_t pi = 0; pi < panels.size(); ++pi) {
-      const PanelKind* k = panel_kind(panels[pi]);
+      const auto k = panel_info(panels[pi]);
       if (!k) continue;
       const bool last = pi + 1 == panels.size();
       const std::array<std::vector<double>, 2>& data =
           panels[pi] == "horizontal" ? x : panels[pi] == "vertical" ? y : panels[pi] == "size" ? d
           : panels[pi] == "gaze_h"   ? gh : panels[pi] == "gaze_v" ? gv : v;
+      // A panel of any output: one line per number it has.
+      std::vector<std::string> lines;
+      if (!k->kind && panel_list->contains("columns") && panel_list->at("columns").contains(panels[pi])) {
+        lines = panel_list->at("columns").at(panels[pi]).get<std::vector<std::string>>();
+      }
       ImGui::PushID(static_cast<int>(pi));
       // Header: title and units, then up, down, remove on the right.
       const float bs = 22;
       ImGui::AlignTextToFramePadding();
-      ImGui::TextUnformatted(k->title);
-      if (ImGui::IsItemHovered()) ui::tooltip("%s", k->help);
+      ImGui::TextUnformatted(k->title.c_str());
+      if (ImGui::IsItemHovered() && !k->help.empty()) ui::tooltip("%s", k->help.c_str());
       ImGui::SameLine(0, 6);
-      ImGui::TextColored(col::vec(col::kTextFaint), "%s", k->units);
+      ImGui::TextColored(col::vec(col::kTextFaint), "%s", k->units.c_str());
       if (panels[pi] == "head") {
         for (int h = 0; h < 3; ++h) {
           ImGui::SameLine(0, 14);
@@ -5047,6 +5291,17 @@ class App {
             ImPlot::SetNextLineStyle(col::vec(kHeadColors[h]));
             ImPlot::PlotLine(kHeadNames[h], t.data(), head[static_cast<std::size_t>(h)].data(), static_cast<int>(n));
           }
+        } else if (!k->kind) {
+          // Each of the output's numbers: the eyes in their colors, others in turn.
+          int other = 0;
+          for (const auto& name : lines) {
+            const bool left = name.rfind("left_", 0) == 0;
+            const bool right = name.rfind("right_", 0) == 0;
+            if ((left && !show_left_) || (right && !show_right_)) continue;
+            const std::vector<double> values = column(name);
+            ImPlot::SetNextLineStyle(col::vec(left ? col::kLeft : right ? col::kRight : kHeadColors[other++ % 3]));
+            ImPlot::PlotLine(name.c_str(), t.data(), values.data(), static_cast<int>(n));
+          }
         } else {
           for (int e = 0; e < 2; ++e) {
             if ((e == 0 && !show_left_) || (e == 1 && !show_right_)) continue;
@@ -5060,17 +5315,16 @@ class App {
     }
     if (move_from >= 0) {
       std::swap(panels[static_cast<std::size_t>(move_from)], panels[static_cast<std::size_t>(move_to)]);
-      tracker_.set_monitor_panels(panels);
+      set_monitor_panels(panels);
     } else if (remove >= 0) {
       panels.erase(panels.begin() + remove);
-      tracker_.set_monitor_panels(panels);
+      set_monitor_panels(panels);
     }
     ImGui::EndChild();
 
     // Camera thumbnails: click one to open Adjust.
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##thumbs", ImVec2(0, 0));
-    const oi::SampleRef sample = tracker_.latest_sample();
     if (textures_.size() < frames.size()) textures_.resize(frames.size());
     for (std::size_t c = 0; c < frames.size(); ++c) {
       if (!frames[c]) continue;
@@ -5233,6 +5487,14 @@ class App {
       ImGui::SameLine(0, 22);
     };
     char buf[128];
+    if (!local()) {
+      // Where the engine is, and whether it can be reached (ENGINE-SPEC 6.3).
+      const bool ready = client_->connection() == oi::Client::Connection::Ready;
+      std::snprintf(buf, sizeof buf, ready ? "Engine: %s" : "Connection lost: %s, reconnecting", client_->address().c_str());
+      item(ready ? col::kGood : col::kBad, buf,
+           ready ? "This window controls an engine on another computer (or in another program)."
+                 : client_->connection_message().c_str());
+    }
     std::snprintf(buf, sizeof buf, "Source: %s", source_title(s.source).c_str());
     item(running() ? col::kGood : col::kTextFaint, buf, "Where the images come from. Change it in Setup.");
     if (running()) {
@@ -5253,9 +5515,10 @@ class App {
                     static_cast<unsigned long long>(s.recorder.framesets_written), ratio);
       item(col::kRecord, buf, s.recording_folder.c_str());
     }
-    if (remote_) {
-      std::snprintf(buf, sizeof buf, "%zu remote client%s", remote_->clients(), remote_->clients() == 1 ? "" : "s");
-      item(remote_->clients() > 0 ? col::kAccent : col::kTextFaint, buf, "Programs connected through JSON-RPC. See Details.");
+    if (json_rpc_open()) {
+      const std::size_t clients = remote_clients();
+      std::snprintf(buf, sizeof buf, "%zu remote client%s", clients, clients == 1 ? "" : "s");
+      item(clients > 0 ? col::kAccent : col::kTextFaint, buf, "Programs connected through JSON-RPC. See Details.");
     }
     if (log_has_new_error()) {
       ImGui::SetCursorPosY(y);
@@ -5330,21 +5593,25 @@ class App {
         if (ImGui::BeginTabItem("Connections")) {
           ui::caption("Other programs (MATLAB, Python, stimulus software) can control OpenIris and read samples here.");
           if (ImGui::BeginTable("ep", 2, ImGuiTableFlags_SizingStretchProp)) {
-            for (const auto& e : endpoints_) {
+            const auto engine = client_->query("engine.describe");
+            for (const auto& e : engine->at("endpoints")) {
               ImGui::TableNextColumn();
-              ui::dot_text(e.ok ? col::kGood : col::kTextFaint, "%s", e.name.c_str());
+              ui::dot_text(e.value("ok", false) ? col::kGood : col::kTextFaint, "%s", e.value("name", "").c_str());
               ImGui::TableNextColumn();
               ImGui::PushFont(ui::fonts().mono);
-              ImGui::TextColored(col::vec(col::kTextDim), "%s", e.address.c_str());
+              ImGui::TextColored(col::vec(col::kTextDim), "%s", e.value("address", "").c_str());
               ImGui::PopFont();
             }
             ImGui::EndTable();
           }
-          if (remote_) ui::caption("%zu client%s connected.", remote_->clients(), remote_->clients() == 1 ? "" : "s");
+          if (json_rpc_open()) {
+            const std::size_t clients = remote_clients();
+            ui::caption("%zu client%s connected.", clients, clients == 1 ? "" : "s");
+          }
           ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Events")) {
-          const auto events = tracker_.recent_events();
+          const auto events = client_->recent_events();
           ImGui::BeginChild("evlog");
           ImGui::PushFont(ui::fonts().mono);
           for (auto it = events.rbegin(); it != events.rend() && it - events.rbegin() < 200; ++it) {
@@ -5404,11 +5671,15 @@ class App {
     }
   }
 
-  oi::Tracker tracker_;
-  std::unique_ptr<oi::RemoteServer> remote_;
-  std::unique_ptr<oi::LegacyServer> legacy_;
-  std::unique_ptr<oi::ShmWriter> shm_;
-  std::vector<Endpoint> endpoints_;
+  // The app runs its own engine (ENGINE-SPEC 4): the tracker and its channels; none with --connect.
+  std::unique_ptr<oi::Engine> engine_;
+  // Only the simulated latency test still drives the tracker directly (left as it is for now): no
+  // test when connected to another engine.
+  oi::Tracker* tracker_ = nullptr;
+  // What the interface talks to (ENGINE-SPEC 6): everything it shows and does goes through it.
+  std::unique_ptr<oi::Client> client_;
+  bool capabilities_read_ = false;  // engine.describe read: the engine was reached
+  std::string pending_profile_;     // --profile, for a remote engine not reached yet
   std::thread latency_thread_;
   std::mutex latency_mutex_;
   std::atomic<bool> latency_running_{false};
@@ -5430,7 +5701,6 @@ class App {
   std::string last_recording_;
   bool was_recording_ = false;
   bool was_tracking_ = false;
-  double recording_started_ = 0;
   bool have_samples_ = false;
   SourceKind source_choice_ = SourceKind::Synthetic;
   View view_ = View::Eyes;
@@ -5438,14 +5708,17 @@ class App {
   int view_request_ = -1;
   int forced_view_ = -1;
   bool forced_applied_ = false;
-  Preview preview_;
+  ShownPreview preview_;
   std::string forced_preview_;
   Drag drag_;
   int roi_step_ = 8;  // Cameras view: how far the ROI arrows move it, px
   bool show_details_ = false;
   bool show_settings_ = false;
   bool show_help_ = false;
-  oi::Json plugin_catalog_;      // describe_plugins(), read once
+  oi::Json plugin_catalog_;      // plugins.describe, read once
+  bool video_files_ = false;     // the engine can play video files (engine.describe)
+  bool face_tracking_ = false;   // the engine can track faces
+  bool spinnaker_ = false;       // the engine has the Spinnaker SDK (FLIR cameras)
   oi::Json plugin_kinds_;        // plugin_kinds(), read once
   oi::Json output_definitions_;  // docs/outputs/**/*.json, compiled in
   std::string help_selected_;
@@ -5519,7 +5792,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --profile     load this profile first
 //   --idle        with --smoke: don't start tracking (to see Setup)
 //   --view N      while tracking: 0 Adjust · Eyes, 1 Adjust · Cameras, 2 Monitor
-//   --preview K   in Eyes, show a parameter's preview on the right eye (threshold-below…)
+//   --preview K   in Eyes, show a parameter's preview on the right eye: a setting's path, or a preview
+//                 shorthand (threshold-below…) for the first subject setting that declares it
 //   --advanced    open Settings at the Hardware tab
 //   --profiles    open Settings at the Profile tab
 //   --help-window open the Plugins help window
@@ -5533,6 +5807,7 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --set P=V     with --smoke: change a setting once started (V as JSON, else text)
 //   --quit-dialog with --smoke: show the "Save changes?" dialog once started
 //   --screenshot  with --smoke: save the last frame drawn
+//   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
 int main(int argc, char** argv) {
   oi::start_log(oi::default_log_folder(), "openiris2");  // logs/openiris2_<date>_<time>.log
   double smoke = 0;
@@ -5540,6 +5815,7 @@ int main(int argc, char** argv) {
   bool stay_idle = false;
   std::string screenshot;
   std::string profile;
+  std::string connect;  // --connect HOST:PORT: an engine elsewhere
   int view = -1;
   std::string preview;
   bool advanced = false;
@@ -5563,6 +5839,7 @@ int main(int argc, char** argv) {
     else if (a == "--videos") videos = true;
     else if (a == "--idle") stay_idle = true;
     else if (a == "--profile" && i + 1 < argc) profile = argv[++i];
+    else if (a == "--connect" && i + 1 < argc) connect = argv[++i];
     else if (a == "--view" && i + 1 < argc) view = std::atoi(argv[++i]);
     else if (a == "--preview" && i + 1 < argc) preview = argv[++i];
     else if (a == "--advanced") advanced = true;
@@ -5643,12 +5920,13 @@ int main(int argc, char** argv) {
 
   int exit_code = 0;
   {
-    App app;
+    App app(connect);
     g_app = &app;
     glfwSetDropCallback(window, glfw_drop);
     if (!profile.empty()) app.load_profile(profile);
     // The profile used last time; not in smoke runs, which mustn't change what the user sees.
-    if (smoke <= 0 && profile.empty()) app.restore_last_profile();
+    // The profile used last time: only for the app's own engine; one it connects to stays as it is.
+    if (smoke <= 0 && profile.empty() && app.local()) app.restore_last_profile();
     if (!preview.empty()) app.force_preview(preview);
     if (mock_calibration) app.mock_calibration();
     if (smoke > 0) app.target_window(target_window);
@@ -5665,7 +5943,7 @@ int main(int argc, char** argv) {
     while (!glfwWindowShouldClose(window)) {
       if (smoke > 0) {
         const double t = oi::now() - t_start;
-        if (!started && t > 0.3) {
+        if (!started && t > 0.3 && app.ready()) {
           started = true;
           if (videos) app.command("source.samples");
           for (const auto& [name, params] : runs) {

@@ -1,7 +1,9 @@
 # Remote control and live data
 
 OpenIris 2 offers four channels (spec 14.2). The user interface and `openiris2-serve` start all of
-them; settings `remote.*` turn them on and off and choose the address.
+them; settings `remote.*` turn them on and off and choose the address. `openiris2-serve` reads them
+after the profile it's given (`--profile`); its `--port` and `--bind` take precedence, and it always
+opens JSON-RPC.
 
 | Channel | Use | Default |
 |---|---|---|
@@ -27,8 +29,9 @@ One JSON object per line (UTF-8, ending in `\n`):
 ```
 
 `method` is any command from the registry, the same ones the user interface uses.
-`remote.commands` lists them with their help and the states in which each is allowed. The main
-ones:
+`remote.commands` lists them with their help, the states in which each is allowed, and whether it's
+a query (`query`: asked without parameters it changes nothing, and isn't logged as an event). The
+main ones:
 
 | Command | Parameters |
 |---|---|
@@ -37,6 +40,10 @@ ones:
 | `recording.start`, `recording.stop` | `name` |
 | `event.add` | `message`, `source` |
 | `settings.get`, `settings.set` | `path`, `value`. Subject parameters are per eye: `pipeline.pupil.threshold.left` and `.right`; the path without the eye sets both |
+| `settings.describe` | every setting as the interface shows it: path, label, type, default, range, units, help, live, role, preview, per-eye `base` and `eye`, its `value` and the profile's (`profile`, null when the profile doesn't set it); with `version`, `schema` and `editing` |
+| `settings.begin_edit`, `settings.end_edit` | `path`: an interactive edit (a dragged slider): values set in between apply at once, and only the start and the final value are logged. Edits a connection leaves open are ended when it closes |
+| `settings.reset` | `path`: back to the profile's value, or the default; a per-eye base path resets both eyes |
+| `settings.declare` | a setting of the interface's own, under `ui.` only, described as `settings.describe` does (`path`, `type`, `default`, `choices`…); profiles keep it |
 | `source.synthetic`, `source.video`, `source.recording` | `files` / `folder`, `loop` |
 | `source.samples` | the sample videos as live cameras, looping: `files` (optional, found automatically), `frame_rate` (optional) |
 | `source.webcam` | `index`, `width`, `height`, `fps` (all optional; 1280 × 720 at 30 Hz by default) |
@@ -45,12 +52,27 @@ ones:
 | `playback.pause`, `playback.play`, `playback.seek`, `playback.step` | `position` / `frames` |
 | `processing.run` | `files` or `folder`, `name` |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
+| `profile.status` | the profile in use: `current`, `built_in`, `unsaved` (what changed since it was loaded or saved), `adjust` (the Adjust tab's subject parameters), `monitor_panels`, `values` (the settings it sets: what reset goes back to) |
+| `monitor.panels` | `panels` (names, or any output's ID) sets the Monitor panels for the session; without it, returns them, with the `kinds` of panels and the trace `columns` each one plots |
+| `source.describe` | the source: its `outputs`; each camera's `name`, `sees`, `role`, sensor `width` and `height`, `frame_rate`; its `capabilities` (`seekable`…); where each eye is (`eyes`: `camera`, `region`, `corners`) |
+| `outputs.describe`, `outputs.produced` | the output definitions of the engine's build; the outputs the plugins in use produce |
+| `recording.columns` | the columns the next recording's samples file will have |
+| `samples.layout` | how samples are laid out, to read full samples (below): `views`, `producers`, `entries` (each output's `id`, definition `hash`, `instances`, `numbers`), `generation` |
+| `engine.describe` | what this engine can do: `capabilities` (`video_files`, `face_tracking`, `spinnaker`, `sample_videos`), `camera_views`, `folders`, `endpoints` |
+| `traces.recent` | `since` (engine time), `max_points`, `columns`: the last seconds of the traces the Monitor plots, `{"t": [...], "columns": {name: [...]}}`, null where nothing was measured |
+| `events.recent` | `since`: the recent events (the last 500), as `event` notifications give them |
+
+`status` gives the state, rates and latency, the recording (`recording`, `recording_folder`,
+`recording_started`, the recorder's counters), playback of files and recordings (`seekable`,
+`paused`, `position`, `frame_count`), the programs connected (`clients`) and the engine's clock
+(`now`, seconds): every time in samples, events and the status is on that clock.
 
 Remote-only methods:
 
 | Method | Parameters | Effect |
 |---|---|---|
-| `remote.subscribe` | `events`, `samples` (booleans), `decimate`, `outputs` (output IDs) | Notifications on this connection |
+| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's (logged only while recording, like the app's), other programs' as remote changes (always logged). Replies with `protocol` (1), `openiris` (the version), `host`, `system`, `now` (the engine's clock) and `client` (this connection's number, as notifications name it) |
+| `remote.subscribe` | `events`, `samples`, `settings`, `changes` (booleans), `status` (per second, 0 to 30), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
 | `remote.commands` | | The command list |
 
@@ -77,6 +99,38 @@ Events include commands, settings edits, and state changes (`source: "state"`), 
 plugins' events with their `type` and fields (`data`). `time` is when an event was decided,
 `happened` when it happened (host clock): a saccade's start is dated back to its onset. Every
 start gets an end; an end cut short says why in `data.ended` (`lost`, `too_long`, `interrupted`).
+
+With `settings: true`, every change of a setting's value, whoever made it:
+
+```
+← {"jsonrpc": "2.0", "method": "settings", "params": {"version": 72, "schema": 12, "origin": "interface", "client": 3,
+     "values": {"pipeline.pupil.threshold.left": 59}, "editing": ["pipeline.pupil.threshold.left"]}}
+```
+
+`origin` is `interface`, `remote`, `profile` or `code`; `client` the connection that made it (0: none,
+such as the app's own interface). Changes within a few milliseconds of each other, by the same
+origin, come as one notification: a profile loading sends one or a few. When `schema` changes,
+settings were declared: fetch them again with `settings.describe`.
+
+With `changes: true`, what changed besides settings' values, by topic, so a client fetches again
+only what it shows of it (within 20 ms, one notice):
+
+```
+← {"jsonrpc": "2.0", "method": "changed", "params": {"topics": ["plugins", "profile"]}}
+```
+
+| Topic | Fetch again |
+|---|---|
+| `settings.schema` | `settings.describe` |
+| `profile` | `profile.status`, `profile.list` |
+| `plugins` | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe` |
+| `source` | `source.describe` |
+| `recording` | `recording.outputs`, `recording.columns` |
+| `calibration` | `calibration.status`, `calibration.list`, `models.list` |
+| `engine` | `engine.describe` |
+
+With `status: 4`, the `status` command's reply as a `status` notification four times a second
+(at once when subscribing, and at once on every state change).
 
 ## Samples (UDP and notifications)
 
@@ -105,6 +159,113 @@ straight from the live thread, one per sample.
 
 Before 2026-11-09 a sample was `{"frame", "t", "host_t", "latency_ms", "pos", "left": {"status",
 "x", "y", "d", "q"}, "right": …, "head": …}`.
+
+## Eye images
+
+A client can see what the tracker sees: each eye's image, a few times a second, with the sample of
+the same frame, so it can draw the measures and the settings' previews over it (UI-SPEC 8.2), as
+the user interface does. Images are for looking at, not for measuring: at most 15 per second.
+
+```
+→ {"jsonrpc": "2.0", "id": 3, "method": "remote.subscribe", "params": {"images": {"rate": 10, "eyes": ["right"]}}}
+← {"jsonrpc": "2.0", "id": 3, "result": {…, "images": {"rate": 10.0, "eyes": ["right"], "step": 1, "format": "delta-zstd"}}}
+← {"jsonrpc": "2.0", "method": "images", "params": {"frame_number": 4567,
+     "eyes": [{"eye": "right", "camera": 1, "frame_number": 4567, "hw_timestamp": 4.567,
+               "x": 0, "y": 0, "width": 320, "height": 240, "step": 1, "columns": 320, "rows": 240,
+               "resampled": false, "corners": null, "format": "delta-zstd", "bytes": 36812, "data": "KLUv/WAA…"}],
+     "sample": {"frame_number": 4567, "right_pupil_center_status": "good", "right_pupil_center_x": 118.32, …}}}
+```
+
+`images` is `true` (on, with the options as they were: at first 5 Hz, both eyes, every pixel,
+`delta-zstd`), `false` (off), or an object that turns it on and sets any of:
+
+| Option | Values | Default |
+|---|---|---|
+| `rate` | images per second, more than 0, at most 15 | 5 |
+| `eyes` | `["left", "right"]`, or one | both |
+| `step` | every step-th pixel in x and y, 1 to 16: 2 sends a quarter of the pixels | 1 |
+| `format` | `"delta-zstd"` or `"raw"` | `"delta-zstd"` |
+| `cameras` | whole frames too: `[0, 1]`, or `[{"camera": 0, "step": 4}]` for a smaller one | none |
+| `sample` | `"columns"`: this connection's `outputs`, as `sample` notifications give them; `"full"`: every field, for a client that draws overlays (below) | `"columns"` |
+
+**One notification per frame,** with the eyes asked for (an eye whose camera had no frame is left
+out), the whole frames asked for in `frames` (each with its `camera`, its region on the sensor and
+its pixels, as the eyes have them), and `sample`, that frame's sample.
+
+**The sample in full** (`sample: "full"`), for a client that draws what the app draws (the
+pupil's contour, glints, eyelids, the face): `{"layout": "…", "info": {…}, "format":
+"float64-zstd", "fields": "…"}`. `info` has the frame number, times, settings version and each
+view's camera and region; `fields` is every number of the sample, in the order `samples.layout`
+gives (each output's `numbers`), as little-endian float64, zstd-compressed and base64. `layout`
+names the layout: when it isn't the one fetched last, fetch `samples.layout` again. The C++
+library reads it back into a sample (`sample_codec.hpp`).
+
+**Where the pixels are.** Each eye's image is the region the tracker looked at for that eye: `x`,
+`y`, `width`, `height` in camera pixels (full sensor, as the samples' coordinates), within what the
+camera sent. Its pixel (i, j) is camera pixel (`x` + i·`step`, `y` + j·`step`), and a coordinate
+names a pixel's center: a pupil at `right_pupil_center_x` = 118.32 is 118.32 − `x` pixels from the
+center of the first column. With matplotlib, `imshow(pixels, extent=(x − 0.5, x − 0.5 + columns·step,
+y − 0.5 + rows·step, y − 0.5))` puts the image in camera coordinates, and the samples are drawn with
+their own numbers. A **resampled** view (a webcam's eye, which follows the head: the app shows it
+level and at a fixed size) has `corners`, its four corners in camera pixels (`x0, y0` top left,
+`x1, y1` top right, then bottom right, bottom left); the image is their bounding box, unrotated.
+
+**Formats.** `columns` × `rows` 8-bit gray pixels, row by row, base64 in `data` (`bytes` long
+before base64):
+
+- `raw`: the pixels.
+- `delta-zstd`: each row as differences from the pixel on its left (mod 256; the first pixel as
+  is), compressed with [zstd](https://facebook.github.io/zstd/). To decode: zstd, then a running
+  sum along each row mod 256 (numpy: `cumsum(rows, axis=1, dtype=uint8)`). Neighbors are alike,
+  so this is about 2:1 on eye images, against 1.4:1 for zstd of the pixels; it takes about 0.3 ms
+  per eye.
+
+**How big.** With the sample videos (320 × 240 per eye):
+
+| Images | Per eye | Message, both eyes | At 10 Hz |
+|---|---|---|---|
+| `delta-zstd` | 37 kB | 100 kB | 1 MB/s |
+| `delta-zstd`, `step` 2 | 11 kB | 32 kB | 0.3 MB/s |
+| `raw` | 77 kB | 206 kB | 2 MB/s |
+
+Base64 adds a third. To keep it light: a low `rate` (2–5 Hz is enough to set a threshold), one
+eye, `step` 2, and few `outputs` for the sample.
+
+**What it costs the tracker.** Nothing until someone subscribes. Then the images are taken on the
+remote thread, not the tracker's: a timer per client marks it due, the newest frames are held
+(shared, not copied) until the live path publishes their sample, and the eyes are cut, compressed
+and sent from there. While a client hasn't read the last image, the next ones are skipped rather
+than queued, so a slow connection gets fewer images, never a backlog. In tests at 1000 Hz, the
+tracker's latency was the same with images at 15 Hz (median 0.26 ms, 99th percentile 0.33 ms);
+decoding them in a client on the tracking computer takes that computer's time, so there keep the
+rate low or look at them from another computer.
+
+**From Python** ([openiris2.py](../clients/python/openiris2.py)):
+
+```python
+from openiris2 import OpenIris, Previews, draw_preview
+
+with OpenIris() as oi, oi.images(rate=5, eyes=["right"]) as stream:
+    frame = stream.next()
+    right = frame["right"]                      # an EyeImage: .pixels, .array(), .x, .y, .extent()…
+    previews = Previews(oi)                     # the settings' previews, from plugins.describe
+    shape = previews.shape("pipeline.pupil.threshold", right, frame.sample)  # with settings.get
+    # ax.imshow(right.array(), cmap="gray", extent=right.extent()); draw_preview(ax, right, shape)
+```
+
+`Previews.shape` follows the app's rules: a value with no setting is the setting itself; a per-eye
+setting is read for the image's eye (`pipeline.pupil.threshold.right`); a range's end that is the
+setting itself is bold; circles are centered on the point output the preview names (its columns
+in the sample, `right_pupil_center_x`), else on the image's center.
+[show_preview.py](../clients/python/show_preview.py) draws them:
+
+```bash
+python clients/python/show_preview.py                          # right eye: threshold and size range
+python clients/python/show_preview.py --eye left pipeline.pupil.softness --save left.png
+```
+
+The Python client asks for `delta-zstd` when it can read zstd (Python 3.14, or
+`pip install zstandard`) and for `raw` otherwise.
 
 ## Shared memory
 

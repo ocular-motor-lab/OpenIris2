@@ -1,6 +1,8 @@
 add_executable(openiris_tests
   test_analysis.cpp
   test_calibration.cpp
+  test_client.cpp
+  test_engine.cpp
   test_eye_model.cpp
   test_face.cpp
   test_frame.cpp
@@ -8,6 +10,7 @@ add_executable(openiris_tests
   test_log.cpp
   test_latency.cpp
   test_output_store.cpp
+  test_sample_codec.cpp
   test_settings.cpp
   test_shm.cpp
   test_shm_c.c
@@ -17,9 +20,11 @@ add_executable(openiris_tests
   test_profiles.cpp
   test_recording.cpp
   test_remote.cpp
+  test_remote_client.cpp
   test_tracker.cpp
   test_video.cpp)
-target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris_asio openiris_warnings Catch2::Catch2WithMain)
+target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris::client openiris_asio openiris_zstd openiris_warnings
+  Catch2::Catch2WithMain)
 
 target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 

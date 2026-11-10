@@ -1,4 +1,6 @@
 #include "openiris/head_angles.hpp"
+#include "openiris/monitor.hpp"
+#include "openiris/sample_codec.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/log.hpp"
@@ -126,8 +128,28 @@ Tracker::Tracker() {
     return s == State::Idle || s == State::Error;
   });
   settings_.set_event_sink([this](const std::string& m) { add_event("settings", m); });
+  // What a settings change changes for an interface (ENGINE-SPEC 5.2): declarations; the profile's
+  // unsaved changes; the source's cameras and eyes; the recording's columns.
+  settings_.on_change([this](const SettingsChange& c) {
+    std::vector<std::string> topics;
+    auto add = [&](const char* t) {
+      if (std::find(topics.begin(), topics.end(), t) == topics.end()) topics.emplace_back(t);
+    };
+    if (c.schema) add("settings.schema");
+    for (const auto& [path, value] : c.values) {
+      add("profile");
+      if (path.rfind("cameras.", 0) == 0 || path.rfind("eyes.", 0) == 0 || path.rfind("source.", 0) == 0) add("source");
+      if (path.rfind("recording.", 0) == 0) add("recording");
+      if (path == "recording.folder" || path == "profiles.folder") add("engine");
+      if (path.rfind("calibration.", 0) == 0) add("calibration");  // procedures' targets
+    }
+    if (!topics.empty()) changed(topics);
+  });
   commands_.set_logger([this](const std::string& name, const Json& params) {
-    if (name.rfind("settings.", 0) == 0 || name == "status" || name.rfind("playback.", 0) == 0 || name.rfind("log.", 0) == 0) return;
+    if (name.rfind("settings.", 0) == 0 || name == "status" || name.rfind("playback.", 0) == 0 || name.rfind("log.", 0) == 0 ||
+        name.rfind("traces.", 0) == 0 || name.rfind("events.", 0) == 0) {
+      return;  // settings log their own changes; the rest only read
+    }
     add_event("command", params.empty() ? name : name + " " + params.dump());
   });
 
@@ -147,6 +169,8 @@ Tracker::~Tracker() {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
     latest_.reset();
+    published_frames_ = {};
+    published_frames_count_ = 0;
     history_.clear();
   }
 }
@@ -185,6 +209,7 @@ void Tracker::set_frameset_stages(const std::vector<std::string>& names) {
     throw;
   }
   add_event("core", "pipeline: frameset = " + Json(names).dump());
+  changed({"plugins", "profile"});
 }
 
 void Tracker::set_pipeline_stage(const std::string& slot, const std::string& stage) {
@@ -217,6 +242,7 @@ void Tracker::set_pipeline_stage(const std::string& slot, const std::string& sta
     throw;
   }
   add_event("core", "pipeline: " + slot + " = " + (stage.empty() ? std::string("(none)") : stage));
+  changed({"plugins", "profile"});
 }
 
 void Tracker::build_pipelines() {
@@ -297,6 +323,96 @@ void Tracker::declare_plugins() {
     plugin_problems_ = problems;
   }
   for (const auto& p : problems) add_event("core", "the plugins don't fit together: " + p);
+  plan_traces();  // the samples' layout changed: where each trace column is
+}
+
+// ---- Traces (ENGINE-SPEC 5.10) ----
+
+// Which column each channel of the traces holds, and where the live path finds it.
+struct Tracker::TracePlan {
+  std::vector<std::string> names;  // channel k's column
+  SampleLayoutPtr layout;          // the layout `table` was made for
+  std::optional<SampleTable> table;
+  std::vector<int> source;  // channel k: a column of `table`, or -1 - i for the head's angle i, or kNone
+  bool head = false;        // some channel is a head angle
+  mutable std::vector<double> scratch;  // the table's numbers: the live thread's alone
+  static constexpr int kNone = -100;
+};
+
+void Tracker::plan_traces() {
+  // The columns: the base ones, then what the panels plot besides, up to the channels there are.
+  SampleLayoutPtr layout;
+  std::vector<std::string> panels;
+  {
+    std::lock_guard lock(profile_mutex_);
+    layout = layout_;
+    panels = monitor_panels_;
+  }
+  const Json settings = settings_.to_json();
+  auto plan = std::make_shared<TracePlan>();
+  plan->layout = layout;
+  plan->names = base_trace_columns();
+  std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles"};
+  for (const auto& panel : panels) {
+    const PanelKind* kind = find_panel_kind(panel);
+    const std::string output = kind ? kind->output : panel;
+    if (std::find(outputs.begin(), outputs.end(), output) == outputs.end()) outputs.push_back(output);
+    for (const auto& c : panel_columns(panel, layout.get(), settings)) {
+      if (static_cast<int>(plan->names.size()) >= kTraceChannels) break;
+      if (std::find(plan->names.begin(), plan->names.end(), c) == plan->names.end()) plan->names.push_back(c);
+    }
+  }
+  if (layout) {
+    plan->table.emplace(*layout, outputs, settings);
+    plan->scratch.resize(plan->table->columns().size());
+  }
+  for (const auto& name : plan->names) {
+    int src = TracePlan::kNone;
+    if (const int h = head_angle_index(name); h >= 0) {
+      src = -1 - h;
+      plan->head = true;
+    } else if (plan->table) {
+      const auto& cols = plan->table->columns();
+      for (std::size_t i = 0; i < cols.size(); ++i) {
+        if (cols[i].name == name) src = static_cast<int>(i);
+      }
+    }
+    plan->source.push_back(src);
+  }
+  std::shared_ptr<TracePlan> old;
+  {
+    std::lock_guard lock(trace_plan_mutex_);
+    old = trace_plan_;
+    trace_plan_ = plan;
+  }
+  // Channels that now hold another column start over.
+  std::lock_guard lock(data_mutex_);
+  for (int k = 0; k < kTraceChannels; ++k) {
+    const std::size_t i = static_cast<std::size_t>(k);
+    const std::string before = old && i < old->names.size() ? old->names[i] : std::string();
+    const std::string after = i < plan->names.size() ? plan->names[i] : std::string();
+    if (before == after) continue;
+    for (std::size_t r = 0; r < history_.size(); ++r) history_[r].v[i] = NAN;
+  }
+}
+
+std::vector<std::string> Tracker::trace_columns() const {
+  std::lock_guard lock(trace_plan_mutex_);
+  return trace_plan_ ? trace_plan_->names : std::vector<std::string>{};
+}
+
+Json Tracker::panel_columns_json() const {
+  SampleLayoutPtr layout;
+  std::vector<std::string> panels;
+  {
+    std::lock_guard lock(profile_mutex_);
+    layout = layout_;
+    panels = monitor_panels_;
+  }
+  const Json settings = settings_.to_json();
+  Json out = Json::object();
+  for (const auto& p : panels) out[p] = panel_columns(p, layout.get(), settings);
+  return out;
 }
 
 std::vector<Column> Tracker::record_columns() const {
@@ -431,13 +547,26 @@ Json Tracker::source_contract() const {
     if (i >= 0) {
       if (const auto* v = std::get_if<std::string>(&snap->value(i))) view = *v;
     }
-    const std::string& name = cams[static_cast<std::size_t>(c)].name;
-    out["cameras"].push_back({{"name", name}, {"sees", view}});
+    const CameraInfo& cam = cams[static_cast<std::size_t>(c)];
+    const std::string& name = cam.name;
+    // What an interface needs to draw it (ENGINE-SPEC 5.7): its sensor's size, its rate, its role.
+    out["cameras"].push_back({{"name", name},
+                              {"sees", view},
+                              {"role", to_string(cam.role)},
+                              {"width", cam.width},
+                              {"height", cam.height},
+                              {"frame_rate", cam.frame_rate}});
     if (view == "nothing") continue;
     if (view.find("eye") != std::string::npos) add("image", name + ": " + view);
     else add("frame/" + view, name);
   }
   if (!cams.empty()) add("samples", "Each frame's time stamp and number");
+  const Capabilities caps = source_->capabilities();
+  out["capabilities"] = {{"seekable", caps.seekable},
+                         {"movable_roi", caps.movable_roi},
+                         {"exposure_control", caps.exposure_control},
+                         {"hardware_timestamps", caps.hardware_timestamps},
+                         {"provides_measures", caps.provides_measures}};
   return out;
 }
 
@@ -508,6 +637,7 @@ void Tracker::set_analysis(const Json& names) {
     analysis_config_ = old;
     throw;
   }
+  changed({"plugins", "profile"});
 }
 
 void Tracker::build_calibrations() {
@@ -537,6 +667,7 @@ void Tracker::set_record_outputs(std::vector<std::string> outputs) {
     record_outputs_ = std::move(outputs);
   }
   add_event("core", "record list: " + Json(record_outputs()).dump());
+  changed({"recording", "profile"});
 }
 
 std::vector<std::string> Tracker::produced_outputs() const {
@@ -580,6 +711,7 @@ void Tracker::set_calibration(const Json& names) {
     calibration_config_ = old;
     throw;
   }
+  changed({"plugins", "profile", "calibration"});
 }
 
 Json Tracker::calibration_list() const {
@@ -641,6 +773,7 @@ void Tracker::start_procedure(const std::string& plugin, const std::string& proc
   procedure_active_ = true;
   add_event("calibration", "started: " + plugin + " " + info->name + " (" + std::to_string(info->targets.size()) +
                                (info->targets.size() == 1 ? " target)" : " targets)"));
+  changed({"calibration"});
 }
 
 void Tracker::stop_procedure() {
@@ -660,6 +793,7 @@ void Tracker::stop_procedure() {
     if (source_) source_->show_target(false, 0, 0);
   }
   add_event("calibration", "stopped");
+  changed({"calibration"});
 }
 
 Json Tracker::calibration_status() const {
@@ -688,6 +822,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
   int show = -1;
   Target at;
   bool done = false;
+  bool collecting = false;  // settling ended: collecting for this target
   CalibrationPlugin* plugin = nullptr;
   std::string procedure, name;
   std::vector<TaggedSample> collected;
@@ -703,6 +838,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
       if (t - run_.phase_start >= run_.settle) {
         run_.collecting = true;
         run_.phase_start = t;
+        collecting = true;
       }
     } else if (t - run_.phase_start < run_.collect) {
       if (run_.samples.size() < run_.samples.capacity()) {
@@ -725,6 +861,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
     }
     if (show >= 0) at = run_.targets[static_cast<std::size_t>(show)];
   }
+  if (collecting) changed({"calibration"});
   if (show >= 0) {
     {
       std::shared_lock lock(source_mutex_);
@@ -733,6 +870,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
     char buf[96];
     std::snprintf(buf, sizeof buf, "target %d at (%.1f, %.1f) deg", show + 1, at.h, at.v);
     add_event("calibration", buf, s.info.frame_number);
+    changed({"calibration"});
     return;
   }
   if (!done) return;
@@ -762,6 +900,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
     run_ = ProcedureRun{};
   }
   add_event("calibration", (r.ok ? "done: " : "failed: ") + name + ": " + r.message, s.info.frame_number);
+  changed({"calibration"});
 }
 
 void Tracker::use_source(FrameSourcePtr source) {
@@ -786,10 +925,15 @@ void Tracker::use_source(FrameSourcePtr source) {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
     latest_.reset();
+    published_frames_ = {};
+    published_frames_count_ = 0;
     history_.clear();
   }
-  std::unique_lock lock(source_mutex_);
-  source_ = std::move(source);
+  {
+    std::unique_lock lock(source_mutex_);
+    source_ = std::move(source);
+  }
+  changed({"source", "plugins", "profile"});
 }
 
 void Tracker::fail(const std::string& message) {
@@ -861,6 +1005,8 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       std::lock_guard lock(data_mutex_);
       latest_frames_.clear();
       latest_.reset();
+      published_frames_ = {};
+      published_frames_count_ = 0;
       history_.clear();
       latencies_.clear();
       process_times_.clear();
@@ -1042,6 +1188,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   {
     std::lock_guard lock(recorder_mutex_);
     recorder_ = recorder;
+    recording_started_ = now();
   }
   settings_.set_logging(true);
   return cfg.folder.string();
@@ -1388,7 +1535,7 @@ void Tracker::live_loop() {
       b.info.times.process_end = now();
       live_processed_.fetch_add(1, std::memory_order_relaxed);
       set_phase(kSlot, Phase::Publish);
-      publish(std::move(ref));
+      publish(std::move(ref), *set);
     }
     // The analysis thread says "finished" once it has seen every sample too.
     source_ended_ = running_.load();
@@ -1459,34 +1606,8 @@ void Tracker::analysis_loop() {
   }
 }
 
-Tracker::TracePoint Tracker::trace_point(const SampleBlock& b) {
-  // What the Monitor plots, from the sample's outputs (PLUGINS-SPEC 3.10): NaN where nothing
-  // provides them.
-  TracePoint p;
-  p.t = b.info.times.arrival;
-  for (int e = 0; e < kEyeCount; ++e) {
-    const int view = b.layout().view_of(kEyes[static_cast<std::size_t>(e)]);
-    const auto c = b.read<out::PupilCenter>(view);
-    const auto z = b.read<out::PupilSize>(view);
-    p.x[e] = c ? static_cast<float>(c->center.x) : NAN;
-    p.y[e] = c ? static_cast<float>(c->center.y) : NAN;
-    p.d[e] = z ? static_cast<float>(z->diameter) : NAN;
-    if (const auto g = b.read<out::GazeAngles>(e); g.good()) {
-      p.gaze_h[e] = static_cast<float>(g->h);
-      p.gaze_v[e] = static_cast<float>(g->v);
-    }
-  }
-  if (const auto h = b.read<out::HeadOrientation>(); h.good()) {
-    double yaw = 0, pitch = 0, roll = 0;
-    ypr_from_head_euler(h->euler, yaw, pitch, roll);  // as people read them (SPEC 9.3)
-    p.head[0] = static_cast<float>(yaw);
-    p.head[1] = static_cast<float>(pitch);
-    p.head[2] = static_cast<float>(roll);
-  }
-  return p;
-}
 
-void Tracker::publish(SampleRef block) {
+void Tracker::publish(SampleRef block, const FrameSet& set) {
   const StageTimes& times = block->info.times;
   block.writable()->info.times.published = now();
   // Live listeners first: the low-latency consumers (shared memory, push channels, tests).
@@ -1494,7 +1615,32 @@ void Tracker::publish(SampleRef block) {
     std::shared_lock lock(listeners_mutex_);
     for (const auto& [id, cb] : callbacks_) cb(block);
   }
-  const TracePoint p = trace_point(*block);
+  // Its row of the traces, from the plan (no allocation: the plan's table and scratch exist).
+  TraceRow row;
+  row.t = block->info.times.arrival;
+  row.v.fill(NAN);
+  {
+    std::shared_ptr<TracePlan> plan;
+    {
+      std::lock_guard lock(trace_plan_mutex_);
+      plan = trace_plan_;
+    }
+    if (plan) {
+      const bool same_layout = plan->table && plan->layout == block->layout_ptr();
+      if (same_layout) plan->table->numbers(*block, plan->scratch.data());
+      double head[3] = {NAN, NAN, NAN};
+      if (plan->head) {
+        if (const auto h = block->read<out::HeadOrientation>(); h.good()) {
+          ypr_from_head_euler(h->euler, head[0], head[1], head[2]);  // as people read them (SPEC 9.3)
+        }
+      }
+      for (std::size_t k = 0; k < plan->source.size(); ++k) {
+        const int src = plan->source[k];
+        if (src >= 0 && same_layout) row.v[k] = static_cast<float>(plan->scratch[static_cast<std::size_t>(src)]);
+        else if (src < 0 && src > TracePlan::kNone) row.v[k] = static_cast<float>(head[-1 - src]);
+      }
+    }
+  }
   std::shared_ptr<Recorder> rec;
   {
     std::lock_guard lock(recorder_mutex_);
@@ -1506,6 +1652,11 @@ void Tracker::publish(SampleRef block) {
   {
     std::lock_guard lock(data_mutex_);
     latest_ = block;
+    // Its frames with it, for display (copying references: no allocation).
+    published_frames_count_ = set.camera_count;
+    for (int c = 0; c < kMaxCameras; ++c) {
+      published_frames_[static_cast<std::size_t>(c)] = c < set.camera_count ? set.frames[static_cast<std::size_t>(c)] : FrameRef();
+    }
   }
   // Analysis plugins get it on their own thread. In real time the live thread never waits for
   // them (a full queue drops the sample, counted); offline it waits, so they see every sample.
@@ -1518,8 +1669,8 @@ void Tracker::publish(SampleRef block) {
   std::lock_guard lock(data_mutex_);
   latencies_.push_back(latency);
   process_times_.push_back(process_time);
-  history_.push_back(p);
-  while (!history_.empty() && history_.front().t < p.t - kHistorySeconds) history_.pop_front();
+  history_.push_back(row);
+  while (!history_.empty() && history_.front().t < row.t - kHistorySeconds) history_.pop_front();
 }
 
 bool Tracker::wait_until_finished(double timeout_seconds) const {
@@ -1538,27 +1689,44 @@ SampleRef Tracker::latest_sample() const {
   return latest_;
 }
 
-std::vector<Tracker::TracePoint> Tracker::trace_since(double since, std::size_t max_points) const {
+Traces Tracker::trace_since(double since, std::size_t max_points) const {
+  Traces out;
+  out.names = trace_columns();
+  const std::size_t channels = std::min<std::size_t>(out.names.size(), kTraceChannels);
+  out.names.resize(channels);
+  out.columns.resize(channels);
   std::lock_guard lock(data_mutex_);
-  // Find the first point after `since`, then copy evenly thinned points: short work under the lock.
+  // Find the first row after `since`, then copy evenly thinned rows: short work under the lock.
   std::size_t lo = 0;
   std::size_t hi = history_.size();
-  while (lo < hi) {  // first point with t > since
+  while (lo < hi) {  // first row with t > since
     const std::size_t mid = lo + (hi - lo) / 2;
     if (history_[mid].t <= since) lo = mid + 1;
     else hi = mid;
   }
   const std::size_t n = history_.size() - lo;
   const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
-  std::vector<TracePoint> out;
-  out.reserve(n / stride + 1);
-  for (std::size_t i = lo; i < history_.size(); i += stride) out.push_back(history_[i]);
+  out.t.reserve(n / stride + 1);
+  for (auto& c : out.columns) c.reserve(n / stride + 1);
+  for (std::size_t i = lo; i < history_.size(); i += stride) {
+    const TraceRow& r = history_[i];
+    out.t.push_back(r.t);
+    for (std::size_t k = 0; k < channels; ++k) out.columns[k].push_back(r.v[k]);
+  }
   return out;
 }
 
 std::vector<FrameRef> Tracker::latest_frames() const {
   std::lock_guard lock(data_mutex_);
   return latest_frames_;
+}
+
+Display Tracker::latest_display() const {
+  std::lock_guard lock(data_mutex_);
+  Display d;
+  d.sample = latest_;
+  if (latest_) d.frames.assign(published_frames_.begin(), published_frames_.begin() + published_frames_count_);
+  return d;
 }
 
 std::vector<Event> Tracker::recent_events() const {
@@ -1588,6 +1756,23 @@ int Tracker::on_event(std::function<void(const Event&)> callback) {
 void Tracker::remove_event_listener(int id) {
   std::unique_lock lock(listeners_mutex_);  // waits for calls in progress
   event_callbacks_.erase(id);
+}
+
+int Tracker::on_change(std::function<void(const std::vector<std::string>&)> callback) {
+  std::unique_lock lock(listeners_mutex_);
+  const int id = next_listener_id_++;
+  change_callbacks_[id] = std::move(callback);
+  return id;
+}
+
+void Tracker::remove_change_listener(int id) {
+  std::unique_lock lock(listeners_mutex_);  // waits for calls in progress
+  change_callbacks_.erase(id);
+}
+
+void Tracker::changed(const std::vector<std::string>& topics) {
+  std::shared_lock lock(listeners_mutex_);
+  for (const auto& [id, cb] : change_callbacks_) cb(topics);
 }
 
 TrackerStats Tracker::stats() const {
@@ -1650,10 +1835,73 @@ TrackerStats Tracker::stats() const {
     if (recorder_) {
       st.recording = true;
       st.recording_folder = recorder_->folder().string();
+      st.recording_started = recording_started_;
       st.recorder = recorder_->stats();
     }
   }
   return st;
+}
+
+State state_from_string(const std::string& name) {
+  for (int i = 0; i < kStateCount; ++i) {
+    if (name == to_string(static_cast<State>(i))) return static_cast<State>(i);
+  }
+  return State::Idle;
+}
+
+TrackerStats stats_from_json(const Json& j) {
+  auto num = [&](const Json& o, const char* key) {
+    const auto it = o.find(key);
+    return it != o.end() && it->is_number() ? it->get<double>() : kNaN;
+  };
+  TrackerStats s;
+  if (!j.is_object()) return s;
+  s.state = state_from_string(j.value("state", std::string("idle")));
+  s.finished = j.value("finished", false);
+  s.error = j.value("error", std::string());
+  s.source = j.value("source", std::string());
+  s.grabbed = j.value("grabbed", std::vector<std::uint64_t>{});
+  s.camera_gaps = j.value("camera_gaps", std::vector<std::uint64_t>{});
+  s.pool_exhausted = j.value("pool_exhausted", std::uint64_t{0});
+  s.framesets = j.value("framesets", std::uint64_t{0});
+  s.unpaired = j.value("unpaired", std::uint64_t{0});
+  s.live_processed = j.value("live_processed", std::uint64_t{0});
+  s.live_skipped = j.value("live_skipped", std::uint64_t{0});
+  s.analysis_dropped = j.value("analysis_dropped", std::uint64_t{0});
+  s.live_rate = j.value("live_rate_hz", 0.0);
+  if (const auto l = j.find("latency_ms"); l != j.end() && l->is_object()) {
+    s.latency.median = num(*l, "median") / 1000;
+    s.latency.p99 = num(*l, "p99") / 1000;
+    s.latency.p999 = num(*l, "p999") / 1000;
+    s.latency.max = num(*l, "max") / 1000;
+    s.latency.count = l->value("count", std::size_t{0});
+  }
+  s.process_time_median = num(j, "process_ms_median") / 1000;
+  if (const auto p = j.find("pool"); p != j.end() && p->is_object()) {
+    s.pool_in_use = p->value("in_use", std::size_t{0});
+    s.pool_capacity = p->value("capacity", std::size_t{0});
+  }
+  s.recording = j.value("recording", false);
+  s.recording_folder = j.value("recording_folder", std::string());
+  s.recording_started = num(j, "recording_started");
+  if (const auto r = j.find("recorder"); r != j.end() && r->is_object()) {
+    s.recorder.framesets_queued = r->value("queued", std::uint64_t{0});
+    s.recorder.framesets_written = r->value("written", std::uint64_t{0});
+    s.recorder.framesets_dropped = r->value("dropped", std::uint64_t{0});
+    s.recorder.samples_written = r->value("samples", std::uint64_t{0});
+    s.recorder.events_written = r->value("events", std::uint64_t{0});
+    s.recorder.data_dropped = r->value("data_dropped", std::uint64_t{0});
+    s.recorder.raw_bytes = r->value("raw_bytes", std::uint64_t{0});
+    s.recorder.stored_bytes = r->value("stored_bytes", std::uint64_t{0});
+    s.recorder.queue_depth = r->value("queue_depth", std::size_t{0});
+    s.recorder.queue_peak = r->value("queue_peak", std::size_t{0});
+    s.recorder.queue_capacity = r->value("queue_capacity", std::size_t{0});
+  }
+  s.seekable = j.value("seekable", false);
+  s.paused = j.value("paused", false);
+  s.position = j.value("position", std::int64_t{0});
+  s.frame_count = j.value("frame_count", std::int64_t{0});
+  return s;
 }
 
 Json Tracker::stats_json() const {
@@ -1697,11 +1945,28 @@ Json Tracker::stats_json() const {
       {"pool", {{"in_use", s.pool_in_use}, {"capacity", s.pool_capacity}}},
       {"recording", s.recording},
       {"recording_folder", s.recording_folder},
+      // When the recording started, on the engine's clock (`now`): an interface that connects
+      // during a recording shows how long it has run (ENGINE-SPEC 7.2).
+      {"recording_started", std::isnan(s.recording_started) ? Json(nullptr) : Json(s.recording_started)},
       {"recorder",
-       {{"written", s.recorder.framesets_written},
+       {{"queued", s.recorder.framesets_queued},
+        {"written", s.recorder.framesets_written},
         {"dropped", s.recorder.framesets_dropped},
+        {"samples", s.recorder.samples_written},
+        {"events", s.recorder.events_written},
+        {"data_dropped", s.recorder.data_dropped},
+        {"raw_bytes", s.recorder.raw_bytes},
+        {"stored_bytes", s.recorder.stored_bytes},
+        {"queue_depth", s.recorder.queue_depth},
         {"queue_peak", s.recorder.queue_peak},
-        {"samples", s.recorder.samples_written}}},
+        {"queue_capacity", s.recorder.queue_capacity}}},
+      // Playback of files and recordings (the playback bar): position and frame_count in frames.
+      {"seekable", s.seekable},
+      {"paused", s.paused},
+      {"position", s.position},
+      {"frame_count", s.frame_count},
+      // The engine's clock, seconds (spec 17.1): what every time here and in samples and events is on.
+      {"now", now()},
   };
 }
 
@@ -1879,7 +2144,9 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     std::lock_guard lock(profile_mutex_);
     profile_baseline_ = std::move(content);
   }
+  plan_traces();  // its panels
   add_event("core", "profile loaded: " + name);
+  changed({"profile", "plugins", "source", "recording", "calibration"});
   return problems;
 }
 
@@ -1909,6 +2176,7 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   if (!out) throw CommandError("can't write " + file.string());
   out << profile.dump(2) << '\n';
   add_event("core", "profile saved: " + name);
+  changed({"profile"});
   return file.string();
 }
 
@@ -1926,6 +2194,7 @@ void Tracker::delete_profile(const std::string& name) {
       if (current_profile_ == name) current_profile_.clear();
     }
     add_event("core", "profile deleted: " + name);
+    changed({"profile"});
     return;
   }
   throw CommandError("no profile named \"" + name + "\"");
@@ -1961,6 +2230,7 @@ void Tracker::rename_profile(const std::string& name, const std::string& new_nam
       if (current_profile_ == name) current_profile_ = new_name;
     }
     add_event("core", "profile renamed: " + name + " to " + new_name);
+    changed({"profile"});
     return;
   }
   throw CommandError("no profile named \"" + name + "\"");
@@ -2118,8 +2388,12 @@ std::vector<std::string> Tracker::monitor_panels() const {
 }
 
 void Tracker::set_monitor_panels(std::vector<std::string> panels) {
-  std::lock_guard lock(profile_mutex_);
-  monitor_panels_ = std::move(panels);
+  {
+    std::lock_guard lock(profile_mutex_);
+    monitor_panels_ = std::move(panels);
+  }
+  plan_traces();  // what the panels plot is traced from now on
+  changed({"profile"});
 }
 
 Json Tracker::profile_value(const std::string& path) const {
@@ -2133,6 +2407,11 @@ Json Tracker::profile_value(const std::string& path) const {
     }
   }
   return nullptr;
+}
+
+Json Tracker::profile_values() const {
+  std::lock_guard lock(profile_mutex_);
+  return profile_settings_;
 }
 
 Json Tracker::pipeline_config() const {
@@ -2167,8 +2446,26 @@ void Tracker::register_commands() {
                    return Json{{"source", "samples"}};
                  }});
   commands_.add({"source.describe",
-                 "What the source produces, from its cameras and what each sees: {\"id\", \"outputs\", \"cameras\"}.",
-                 StateSet::all(), [this](const Json&) { return source_contract(); }});
+                 "What the source produces, from its cameras and what each sees: {\"id\", \"outputs\", \"cameras\" "
+                 "(name, sees, role, sensor width and height, frame rate), \"capabilities\", \"eyes\" (each eye's camera "
+                 "and region, corners when a stage gives them)}.",
+                 StateSet::all(), [this](const Json&) {
+                   Json out = source_contract();
+                   Json eyes = Json::array();
+                   if (source()) {
+                     const auto m = eye_mapping();
+                     for (Eye e : kEyes) {
+                       const EyeRegion& r = m[static_cast<std::size_t>(index(e))];
+                       Json j = {{"eye", to_string(e)},
+                                 {"camera", r.camera},
+                                 {"region", {{"x", r.region.x}, {"y", r.region.y}, {"width", r.region.width}, {"height", r.region.height}}}};
+                       if (r.corners.set) j["corners"] = r.corners.xy;
+                       eyes.push_back(std::move(j));
+                     }
+                   }
+                   out["eyes"] = std::move(eyes);
+                   return out;
+                 }});
   commands_.add({"source.webcam",
                  "Use a webcam. Which camera and its size are the settings source.webcam.camera, width, height "
                  "and fps; {\"index\", \"width\", \"height\", \"fps\"} (optional) set them too.",
@@ -2216,8 +2513,14 @@ void Tracker::register_commands() {
                    set_analysis(p.at("plugins"));
                    return Json{{"running", analysis_config()}};
                  }});
-  commands_.add({"calibration.list", "The calibration plugins in use, their procedures (with targets), and the models.",
-                 StateSet::all(), [this](const Json&) { return calibration_list(); }});
+  commands_.add({"calibration.list",
+                 "The calibration plugins in use (in_use, as calibration.set takes them), their procedures (with "
+                 "targets), and the models.",
+                 StateSet::all(), [this](const Json&) {
+                   Json list = calibration_list();
+                   list["in_use"] = calibration_config();
+                   return list;
+                 }});
   commands_.add({"calibration.set", "Choose the calibration plugins: {\"plugins\": [names]}.", idle, [this](const Json& p) {
                    set_calibration(p.at("plugins"));
                    return Json{{"in_use", calibration_config()}};
@@ -2257,6 +2560,7 @@ void Tracker::register_commands() {
                    if (p.contains("id")) models_.clear(p["id"].get<std::string>());
                    else models_.clear_all();
                    add_event("calibration", p.contains("id") ? "model reset: " + p["id"].get<std::string>() : "models reset");
+                   changed({"calibration"});
                    return calibration_list()["models"];
                  }});
   commands_.add({"pipeline.list", "Pipeline slots, the stages available for each, and the ones in use.", StateSet::all(),
@@ -2361,11 +2665,82 @@ void Tracker::register_commands() {
                    add_event(p.value("source", std::string("remote")), p.at("message").get<std::string>());
                    return Json::object();
                  }});
+  // Settings changed by a command count as the caller's: an interface's (remote.hello) or a
+  // script's (ENGINE-SPEC 5.3, 5.5).
   commands_.add({"settings.set", "Change a setting: {\"path\": ..., \"value\": ...}.", StateSet::all(),
                  [this](const Json& p) {
-                   const std::string err =
-                       settings_.set_json(p.at("path").get<std::string>(), p.at("value"), ChangeOrigin::Remote);
+                   const std::string err = settings_.set_json(p.at("path").get<std::string>(), p.at("value"),
+                                                              CommandRegistry::caller().origin);
                    if (!err.empty()) throw CommandError(err);
+                   return Json::object();
+                 }});
+  commands_.add({"settings.describe",
+                 "Every setting as the interface shows it: path, label, type, default, range, units, help, live, "
+                 "role, preview, per-eye base and eye, its value and the profile's (null: not set by the profile).",
+                 StateSet::all(), [this](const Json&) {
+                   const auto snap = settings_.snapshot();
+                   Json list = Json::array();
+                   for (int i = 0; i < snap->size(); ++i) {
+                     const ParamDesc& d = snap->desc(i);
+                     Json j = describe(d);
+                     j["value"] = Settings::value_to_json(snap->value(i));
+                     j["profile"] = profile_value(d.path);
+                     list.push_back(std::move(j));
+                   }
+                   return Json{{"version", snap->version()},
+                               {"schema", snap->schema()},
+                               {"editing", settings_.editing()},
+                               {"settings", std::move(list)}};
+                 }});
+  commands_.add({"settings.begin_edit",
+                 "An interactive edit starts (a dragged slider): values set until settings.end_edit apply live, "
+                 "and only the start and the final value are logged. {\"path\": ...}.",
+                 StateSet::all(), [this](const Json& p) {
+                   settings_.begin_edit(p.at("path").get<std::string>());
+                   return Json::object();
+                 }});
+  commands_.add({"settings.end_edit", "The interactive edit of a setting ends: {\"path\": ...}.", StateSet::all(),
+                 [this](const Json& p) {
+                   settings_.end_edit(p.at("path").get<std::string>());
+                   return Json::object();
+                 }});
+  commands_.add({"settings.reset",
+                 "A setting back to the profile's value, or its default if the profile doesn't set it: "
+                 "{\"path\": ...}; a per-eye setting's base path resets both eyes. Returns the values set.",
+                 StateSet::all(), [this](const Json& p) {
+                   const std::string path = p.at("path").get<std::string>();
+                   const auto snap = settings_.snapshot();
+                   Json values = Json::object();
+                   for (int i = 0; i < snap->size(); ++i) {
+                     const ParamDesc& d = snap->desc(i);
+                     if (d.path != path && d.base != path) continue;
+                     Json target = profile_value(d.path);
+                     if (target.is_null()) target = Settings::value_to_json(d.default_value);
+                     const std::string err = settings_.set_json(d.path, target, CommandRegistry::caller().origin);
+                     if (!err.empty()) throw CommandError(err);
+                     values[d.path] = target;
+                   }
+                   if (values.empty()) throw CommandError("unknown setting " + path);
+                   return Json{{"values", values}};
+                 }});
+  commands_.add({"settings.declare",
+                 "Declare a setting of the interface's own, under ui. (as settings.describe gives them: path, type, "
+                 "default, help, choices…). Profiles keep it like any other.",
+                 StateSet::all(), [this](const Json& p) {
+                   ParamDesc d;
+                   try {
+                     d = param_from_json(p);
+                   } catch (const std::exception& e) {
+                     throw CommandError(e.what());
+                   }
+                   if (d.path.rfind("ui.", 0) != 0) throw CommandError("an interface declares settings under ui. only");
+                   d.base.clear();
+                   d.eye = -1;
+                   try {
+                     settings_.declare(std::move(d));
+                   } catch (const std::invalid_argument& e) {
+                     throw CommandError(e.what());
+                   }
                    return Json::object();
                  }});
   commands_.add({"settings.get", "Read settings: {\"path\": ...} or all.", StateSet::all(), [this](const Json& p) {
@@ -2409,12 +2784,98 @@ void Tracker::register_commands() {
                    settings_.set_json("recording.raw_video", Json::parse(raw_before), ChangeOrigin::Code);
                    return Json{{"folder", folder}};
                  }});
-  commands_.add({"status", "Engine statistics.", StateSet::all(), [this](const Json&) { return stats_json(); }});
+  commands_.add({"status", "Engine statistics.", StateSet::all(), [this](const Json&) { return stats_json(); }, true});
+  // What an interface shows that isn't a setting (ENGINE-SPEC 5.6, 5.7).
+  commands_.add({"profile.status",
+                 "The profile in use: {\"current\", \"built_in\", \"unsaved\" (what changed since it was loaded or saved), "
+                 "\"adjust\" (the subject parameters of the Adjust tab), \"monitor_panels\", \"values\" (the settings it "
+                 "sets: what reset goes back to)}.",
+                 StateSet::all(), [this](const Json&) {
+                   const std::string current = current_profile();
+                   bool built_in = false;
+                   for (const auto& p : built_in_profiles()) built_in = built_in || p.value("name", "") == current;
+                   return Json{{"current", current},
+                               {"built_in", built_in},
+                               {"unsaved", unsaved_changes()},
+                               {"adjust", adjust_parameters()},
+                               {"monitor_panels", monitor_panels()},
+                               {"values", profile_values()}};
+                 }});
+  commands_.add({"monitor.panels",
+                 "The Monitor panels: {\"panels\": [names]} sets them for this session (saved with the profile); "
+                 "without it, returns them. With the kinds of panels there are, and the trace columns each panel in "
+                 "use plots (a panel can also be an output's ID).",
+                 StateSet::all(), [this](const Json& p) {
+                   if (p.contains("panels")) {
+                     if (!p["panels"].is_array()) throw CommandError("panels must be a list of panel names");
+                     set_monitor_panels(p["panels"].get<std::vector<std::string>>());
+                   }
+                   return Json{{"panels", monitor_panels()}, {"kinds", panel_kinds_json()}, {"columns", panel_columns_json()}};
+                 }});
+  commands_.add({"outputs.describe", "The output definitions of this build, as written (PLUGINS-SPEC 11.1).",
+                 StateSet::all(), [](const Json&) { return Json{{"definitions", output_definitions()}}; }});
+  commands_.add({"outputs.produced", "The outputs the plugins in use produce.", StateSet::all(),
+                 [this](const Json&) { return Json{{"outputs", produced_outputs()}}; }});
+  commands_.add({"recording.columns", "The columns the next recording's samples file will have.", StateSet::all(),
+                 [this](const Json&) {
+                   Json names = Json::array();
+                   for (const auto& c : record_columns()) names.push_back(c.name);
+                   return Json{{"columns", names}};
+                 }});
+  commands_.add({"samples.layout",
+                 "How samples are laid out (ENGINE-SPEC 5.9): {\"layout\": {views, producers, entries, generation}}, "
+                 "null while the plugins don't fit together. A client lays its samples out the same way to read full "
+                 "samples (remote.subscribe images with sample: full).",
+                 StateSet::all(), [this](const Json&) {
+                   SampleLayoutPtr layout;
+                   {
+                     std::lock_guard lock(profile_mutex_);
+                     layout = layout_;
+                   }
+                   return Json{{"layout", layout ? describe_layout(*layout) : Json(nullptr)}};
+                 }});
+  // History (ENGINE-SPEC 5.10): what an interface shows when it connects.
+  commands_.add({"traces.recent",
+                 "The live traces of the last seconds (about 10 kept): {\"since\": engine time (default: all), "
+                 "\"max_points\": thinned evenly (default 4000), \"columns\": [names] (default: all kept)}. Returns "
+                 "{\"t\": [...], \"columns\": {name: [...]}}, null where nothing was measured.",
+                 StateSet::all(), [this](const Json& p) {
+                   const double since = p.value("since", -1e300);
+                   const auto max_points = static_cast<std::size_t>(std::max(1, p.value("max_points", 4000)));
+                   const Traces tr = trace_since(since, max_points);
+                   std::vector<std::string> wanted = p.value("columns", std::vector<std::string>{});
+                   Json columns = Json::object();
+                   for (std::size_t k = 0; k < tr.names.size(); ++k) {
+                     if (!wanted.empty() && std::find(wanted.begin(), wanted.end(), tr.names[k]) == wanted.end()) continue;
+                     Json values = Json::array();
+                     for (float v : tr.columns[k]) values.push_back(std::isnan(v) ? Json(nullptr) : Json(v));
+                     columns[tr.names[k]] = std::move(values);
+                   }
+                   return Json{{"t", tr.t}, {"columns", std::move(columns)}};
+                 }});
+  commands_.add({"events.recent",
+                 "The recent events (the last 500), as event notifications give them: {\"since\": engine time} for "
+                 "the ones after it.",
+                 StateSet::all(), [this](const Json& p) {
+                   const double since = p.value("since", -1e300);
+                   Json out = Json::array();
+                   for (const auto& e : recent_events()) {
+                     if (e.time > since) out.push_back(event_json(e));
+                   }
+                   return Json{{"events", std::move(out)}};
+                 }});
   commands_.add({"log.recent", "The program's log: where it's written, and its last lines ({\"lines\": N}, default 200).",
                  StateSet::all(), [](const Json& p) {
                    const auto n = p.is_object() ? p.value("lines", 200) : 200;
                    return Json{{"path", log_path().string()}, {"lines", recent_log_lines(static_cast<std::size_t>(std::max(0, n)))}};
                  }});
+
+  // Queries (ENGINE-SPEC 6.1): asked without parameters they change nothing, so they aren't logged
+  // as events, and an interface can ask for them every frame.
+  commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "models.list",
+                         "profile.list", "recording.outputs", "source.describe", "plugins.describe",
+                         "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
+                         "outputs.produced", "recording.columns", "samples.layout"});
 }
 
 }  // namespace oi

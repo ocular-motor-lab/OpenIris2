@@ -46,6 +46,7 @@ For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=
 
 ```bash
 open build/bin/OpenIris2.app                # the user interface (macOS; Windows: build\bin\Release\openiris2.exe, Linux: build/bin/openiris2)
+open build/bin/OpenIris2.app --args --connect 192.168.1.20:9010   # the interface for an engine on another computer
 build/bin/openiris2-bench --seconds 10    # performance targets with synthetic eyes
 build/bin/openiris2-process SESSION_DIR   # track a recording again, as fast as possible
 build/bin/openiris2-process left.mp4 right.mp4 --output DIR

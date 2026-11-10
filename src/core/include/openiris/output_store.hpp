@@ -18,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -30,6 +31,10 @@
 namespace oi {
 
 class Settings;
+
+/// The output definition files of this build (docs/outputs and any other library), as written: a
+/// JSON array, one definition per output (PLUGINS-SPEC 11.1). What outputs.describe returns.
+const nlohmann::json& output_definitions();
 
 /// The output types of this build, by ID.
 class OutputCatalog {
@@ -412,6 +417,7 @@ class SampleBlock {
  private:
   friend class SamplePool;
   friend class SampleRef;
+  friend void write_number(SampleBlock& block, const FieldColumn& column, int i, double value);
   std::byte* slot(int index, int producer, int instance);
   void hold_slot(int index, int producer, int instance, const SampleBlock& earlier);
 
@@ -431,6 +437,9 @@ class SampleRef {
   SampleRef& operator=(const SampleRef& other);
   SampleRef& operator=(SampleRef&& other) noexcept;
   ~SampleRef() { release(); }
+  /// Shares a standalone block (SampleBlock::make): the last reference deletes it. A remote client
+  /// hands out the samples it rebuilds like the engine's own.
+  static SampleRef adopt(std::unique_ptr<SampleBlock> block) { return SampleRef(block.release()); }
 
   [[nodiscard]] const SampleBlock* get() const { return block_; }
   const SampleBlock* operator->() const { return block_; }
@@ -484,5 +493,13 @@ class SamplePool {
 /// A field table entry's value as a number (element i of an array): NaN for an unused list item
 /// or array element; a status as its number; a label as its index.
 double read_number(const SampleBlock& block, const FieldColumn& column, int i = 0);
+/// The opposite: writes a field table number into a block (a remote client rebuilding a sample,
+/// ENGINE-SPEC 5.9). NaN in an integer is 0.
+void write_number(SampleBlock& block, const FieldColumn& column, int i, double value);
+
+/// A point output for an eye, by ID ("oi/pupil/center"): its first point field, or its first
+/// ellipse's center. For readers that know only the ID, such as a setting's preview (UI-SPEC 8.2).
+/// Empty when no plugin of the profile provides it, or it isn't measured (status not good).
+std::optional<Point> read_point(const SampleBlock& block, std::string_view id, Eye eye);
 
 }  // namespace oi

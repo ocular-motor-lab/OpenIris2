@@ -8,7 +8,7 @@ calibrations.
 OpenIris 2 is a redesign of [OpenIris](https://github.com/ocular-motor-lab/OpenIris) in C++. It
 targets Windows, Linux and macOS.
 
-**Status:** v1 in progress, on the `v1-core` branch. See the [specification](docs/spec/SPEC.md) the [user interface specification](docs/spec/UI-SPEC.md) and the [plugin contracts](docs/spec/PLUGINS-SPEC.md).
+**Status:** v1 in progress, on the `v1-core` branch. See the [specification](docs/spec/SPEC.md), the [user interface specification](docs/spec/UI-SPEC.md), the [plugin contracts](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
 
 v1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
 looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
@@ -83,7 +83,10 @@ Measured on the v1 reference machine (MacBook Pro, M2 Pro), two synthetic camera
 ## Remote control
 
 The app (and `openiris2-serve`, without a user interface) listens on `127.0.0.1:9010` for
-JSON-RPC 2.0, one message per line. From Python, with
+JSON-RPC 2.0, one message per line. The app can also control an engine on another computer, or in
+another program, instead of running its own: `openiris2 --connect host:port` (ENGINE-SPEC); the
+engine must listen beyond its computer for that (`remote.bind` = `0.0.0.0`, or `openiris2-serve
+--bind 0.0.0.0`). From Python, with
 [clients/python/openiris2.py](clients/python/openiris2.py) (standard library only):
 
 ```python

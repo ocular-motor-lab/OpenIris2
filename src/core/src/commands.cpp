@@ -15,7 +15,14 @@ void CommandRegistry::add(CommandDesc desc) {
   }
 }
 
-Json CommandRegistry::invoke(const std::string& name, const Json& params) {
+namespace {
+thread_local const Caller* t_caller = nullptr;  // set while a command runs on this thread
+const Caller kNoCaller{};
+}  // namespace
+
+const Caller& CommandRegistry::caller() { return t_caller ? *t_caller : kNoCaller; }
+
+Json CommandRegistry::invoke(const std::string& name, const Json& params, const Caller& caller) {
   CommandDesc command;
   Logger logger;
   {
@@ -31,7 +38,15 @@ Json CommandRegistry::invoke(const std::string& name, const Json& params) {
     log_warning("command", name + " refused: " + why);
     throw CommandError(why);
   }
-  if (logger) logger(name, params);
+  // Queries asked without parameters change nothing: not logged (an interface asks every frame).
+  const bool just_asking = command.query && (params.is_null() || params.empty());
+  if (logger && !just_asking) logger(name, params);
+  // The caller, for the command (restored after: a command may run another).
+  struct Scope {
+    const Caller* saved;
+    explicit Scope(const Caller* c) : saved(t_caller) { t_caller = c; }
+    ~Scope() { t_caller = saved; }
+  } scope(&caller);
   try {
     return command.run(params);
   } catch (const CommandError& e) {
@@ -40,6 +55,19 @@ Json CommandRegistry::invoke(const std::string& name, const Json& params) {
   } catch (const std::exception& e) {
     log_error("command", name + " failed: " + e.what());
     throw CommandError(name + " failed: " + e.what());
+  }
+}
+
+bool CommandRegistry::is_query(const std::string& name) const {
+  std::lock_guard lock(mutex_);
+  auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == name; });
+  return it != commands_.end() && it->query;
+}
+
+void CommandRegistry::set_queries(const std::vector<std::string>& names) {
+  std::lock_guard lock(mutex_);
+  for (auto& c : commands_) {
+    if (std::find(names.begin(), names.end(), c.name) != names.end()) c.query = true;
   }
 }
 

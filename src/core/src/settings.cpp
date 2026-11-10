@@ -32,6 +32,239 @@ const char* origin_name(ChangeOrigin o) {
 
 }  // namespace
 
+const char* to_string(ChangeOrigin origin) {
+  return origin == ChangeOrigin::Ui ? "interface" : origin_name(origin);
+}
+
+const char* to_string(ParamType type) {
+  switch (type) {
+    case ParamType::Bool: return "bool";
+    case ParamType::Int: return "int";
+    case ParamType::Double: return "double";
+    case ParamType::Choice: return "choice";
+    case ParamType::Text: return "text";
+  }
+  return "text";
+}
+
+nlohmann::json describe(const ParamDesc& d) {
+  nlohmann::json j = {{"path", d.path},
+                      {"label", d.label},
+                      {"type", to_string(d.type)},
+                      {"default", Settings::value_to_json(d.default_value)},
+                      {"units", d.units},
+                      {"help", d.help},
+                      {"live", d.dynamic},
+                      {"role", d.role == ParamRole::Subject ? "subject" : "advanced"}};
+  if (d.min < d.max) j["range"] = {d.min, d.max};
+  if (!d.choices.empty()) j["choices"] = d.choices;
+  if (!d.preview.empty()) j["preview"] = to_json(d.preview);
+  if (!d.base.empty()) {
+    j["base"] = d.base;
+    j["eye"] = d.eye == 0 ? "left" : "right";
+  }
+  return j;
+}
+
+ParamDesc param_from_json(const nlohmann::json& j) {
+  if (!j.is_object() || !j.contains("path") || !j["path"].is_string() || !j.contains("type") || !j["type"].is_string()) {
+    throw std::invalid_argument("a setting needs a path and a type");
+  }
+  ParamDesc d;
+  d.path = j["path"].get<std::string>();
+  d.label = j.value("label", std::string());
+  const std::string type = j["type"].get<std::string>();
+  if (type == "bool") d.type = ParamType::Bool;
+  else if (type == "int") d.type = ParamType::Int;
+  else if (type == "double") d.type = ParamType::Double;
+  else if (type == "choice") d.type = ParamType::Choice;
+  else if (type == "text") d.type = ParamType::Text;
+  else throw std::invalid_argument("unknown setting type " + type);
+  d.units = j.value("units", std::string());
+  d.help = j.value("help", std::string());
+  d.dynamic = j.value("live", true);
+  d.role = j.value("role", std::string("advanced")) == "subject" ? ParamRole::Subject : ParamRole::Advanced;
+  if (j.contains("range") && j["range"].is_array() && j["range"].size() == 2) {
+    d.min = j["range"][0].get<double>();
+    d.max = j["range"][1].get<double>();
+  }
+  if (j.contains("choices")) d.choices = j["choices"].get<std::vector<std::string>>();
+  // The default, in the declared type (JSON numbers don't say int or double).
+  const nlohmann::json def = j.value("default", nlohmann::json());
+  switch (d.type) {
+    case ParamType::Bool:
+      d.default_value = def.is_boolean() ? def.get<bool>() : false;
+      break;
+    case ParamType::Int:
+      d.default_value = def.is_number() ? static_cast<std::int64_t>(def.get<double>()) : std::int64_t{0};
+      break;
+    case ParamType::Double:
+      d.default_value = def.is_number() ? def.get<double>() : 0.0;
+      break;
+    case ParamType::Choice:
+    case ParamType::Text:
+      d.default_value = def.is_string() ? def.get<std::string>() : (d.choices.empty() ? std::string() : d.choices.front());
+      break;
+  }
+  if (j.contains("preview")) d.preview = preview_from_json(j["preview"]);
+  if (j.contains("base") && j["base"].is_string()) {
+    d.base = j["base"].get<std::string>();
+    d.eye = j.value("eye", std::string("left")) == "right" ? 1 : 0;
+  }
+  return d;
+}
+
+namespace {
+
+/// A name without a dot is a setting under the same prefix as `path`.
+std::string sibling(const std::string& name, const std::string& path) {
+  if (name.empty() || name.find('.') != std::string::npos) return name;
+  const auto dot = path.rfind('.');
+  return dot == std::string::npos ? name : path.substr(0, dot + 1) + name;
+}
+
+}  // namespace
+
+Preview::Preview(const char* shorthand) : Preview(std::string(shorthand ? shorthand : "")) {}
+
+Preview::Preview(const std::string& shorthand) {
+  const std::string& s = shorthand;
+  if (s.empty()) return;
+  if (s == "threshold-below") {
+    *this = tint_below();
+  } else if (s == "threshold-above") {
+    *this = tint_above();
+  } else if (s == "edge-band") {
+    *this = tint_band("threshold");
+  } else if (s == "size-area") {
+    *this = range({{}, Size::Area}, {"max_radius", Size::Radius}, "oi/pupil/center");
+  } else if (s == "size-radius") {
+    *this = range({"min_area", Size::Area}, {{}, Size::Radius}, "oi/pupil/center");
+  } else if (s == "iris-diameter") {
+    *this = circle_of(Size::Diameter, "oi/pupil/center");
+  } else {
+    throw std::invalid_argument("Preview: no shorthand named \"" + s + "\"");
+  }
+}
+
+Preview Preview::tint(Test test, std::string level, std::string width, std::uint32_t color) {
+  Preview p;
+  p.kind = Kind::Tint;
+  p.test = test;
+  p.level = std::move(level);
+  p.width = std::move(width);
+  p.color = color;
+  return p;
+}
+
+Preview Preview::circle_of(Size size, std::string center, std::uint32_t color, std::string setting) {
+  Preview p;
+  p.kind = Kind::Circle;
+  p.circle = {std::move(setting), size};
+  p.center = std::move(center);
+  p.color = color;
+  return p;
+}
+
+Preview Preview::range(Circle min, Circle max, std::string center, std::uint32_t color) {
+  Preview p;
+  p.kind = Kind::Range;
+  p.min = std::move(min);
+  p.max = std::move(max);
+  p.center = std::move(center);
+  p.color = color;
+  return p;
+}
+
+Preview Preview::resolved(const std::string& path) const {
+  Preview p = *this;
+  p.level = sibling(p.level, path);
+  p.width = sibling(p.width, path);
+  p.circle.setting = sibling(p.circle.setting, path);
+  p.min.setting = sibling(p.min.setting, path);
+  p.max.setting = sibling(p.max.setting, path);
+  return p;
+}
+
+const char* to_string(Preview::Test test) {
+  switch (test) {
+    case Preview::Test::Below: return "below";
+    case Preview::Test::Above: return "above";
+    case Preview::Test::Band: return "band";
+  }
+  return "below";
+}
+
+const char* to_string(Preview::Size size) {
+  switch (size) {
+    case Preview::Size::Radius: return "radius";
+    case Preview::Size::Diameter: return "diameter";
+    case Preview::Size::Area: return "area";
+  }
+  return "radius";
+}
+
+nlohmann::json to_json(const Preview& p) {
+  using Json = nlohmann::json;
+  if (p.empty()) return nullptr;
+  auto circle = [](const Preview::Circle& c) {
+    Json j = {{"size", to_string(c.size)}};
+    if (!c.setting.empty()) j["setting"] = c.setting;
+    return j;
+  };
+  Json j = Json::object();
+  switch (p.kind) {
+    case Preview::Kind::Tint:
+      j["tint"] = to_string(p.test);
+      if (!p.level.empty()) j["level"] = p.level;
+      if (p.test == Preview::Test::Band && !p.width.empty()) j["width"] = p.width;
+      break;
+    case Preview::Kind::Circle: j["circle"] = circle(p.circle); break;
+    case Preview::Kind::Range: j["range"] = {{"min", circle(p.min)}, {"max", circle(p.max)}}; break;
+    case Preview::Kind::None: break;
+  }
+  if (p.kind != Preview::Kind::Tint && !p.center.empty()) j["center"] = p.center;
+  char color[16];
+  std::snprintf(color, sizeof color, "#%08X", static_cast<unsigned>(p.color));
+  j["color"] = color;
+  return j;
+}
+
+Preview preview_from_json(const nlohmann::json& j) {
+  Preview p;
+  if (!j.is_object()) return p;
+  auto size = [](const std::string& s) {
+    return s == "diameter" ? Preview::Size::Diameter : s == "area" ? Preview::Size::Area : Preview::Size::Radius;
+  };
+  auto circle = [&](const nlohmann::json& c) {
+    Preview::Circle out;
+    if (!c.is_object()) return out;
+    out.size = size(c.value("size", std::string("radius")));
+    out.setting = c.value("setting", std::string());
+    return out;
+  };
+  if (j.contains("tint")) {
+    p.kind = Preview::Kind::Tint;
+    const std::string t = j.value("tint", std::string("below"));
+    p.test = t == "above" ? Preview::Test::Above : t == "band" ? Preview::Test::Band : Preview::Test::Below;
+    p.level = j.value("level", std::string());
+    p.width = j.value("width", std::string());
+  } else if (j.contains("circle")) {
+    p.kind = Preview::Kind::Circle;
+    p.circle = circle(j["circle"]);
+  } else if (j.contains("range")) {
+    p.kind = Preview::Kind::Range;
+    p.min = circle(j["range"].value("min", nlohmann::json()));
+    p.max = circle(j["range"].value("max", nlohmann::json()));
+  } else {
+    return p;
+  }
+  p.center = j.value("center", std::string());
+  const std::string color = j.value("color", std::string());
+  if (color.size() == 9 && color[0] == '#') p.color = static_cast<std::uint32_t>(std::stoul(color.substr(1), nullptr, 16));
+  return p;
+}
+
 std::string to_display_string(const Value& v) {
   std::ostringstream s;
   std::visit(
@@ -64,7 +297,9 @@ int Settings::declare(ParamDesc desc) {
     auto dot = desc.path.rfind('.');
     desc.label = dot == std::string::npos ? desc.path : desc.path.substr(dot + 1);
   }
-  std::lock_guard lock(mutex_);
+  // The preview's sibling names, as full paths (under the base path's prefix if per eye).
+  desc.preview = desc.preview.resolved(desc.base.empty() ? desc.path : desc.base);
+  std::unique_lock lock(mutex_);
   for (std::size_t i = 0; i < descs_->size(); ++i) {
     if ((*descs_)[i].path == desc.path) {
       if ((*descs_)[i].type != desc.type) {
@@ -77,12 +312,22 @@ int Settings::declare(ParamDesc desc) {
   if (std::string err = validate(desc, v); !err.empty()) {
     throw std::invalid_argument("Settings: default of " + desc.path + " is invalid: " + err);
   }
-  auto descs = std::make_shared<std::vector<ParamDesc>>(*descs_);
-  descs->push_back(std::move(desc));
-  descs_ = std::move(descs);
-  values_.push_back(std::move(v));
-  publish_locked();
-  return static_cast<int>(values_.size() - 1);
+  SettingsChange change;
+  int index = 0;
+  {
+    auto descs = std::make_shared<std::vector<ParamDesc>>(*descs_);
+    descs->push_back(std::move(desc));
+    descs_ = std::move(descs);
+    values_.push_back(std::move(v));
+    ++schema_;
+    publish_locked();
+    change.version = version_;
+    change.schema = true;
+    index = static_cast<int>(values_.size() - 1);
+  }
+  lock.unlock();
+  notify(change);
+  return index;
 }
 
 std::array<int, 2> Settings::declare_per_eye(ParamDesc desc) {
@@ -214,6 +459,7 @@ std::string Settings::set(const std::string& path, const Value& value, ChangeOri
   if (!eyes.empty()) return {};
 
   std::string message;
+  SettingsChange change;
   {
     std::lock_guard lock(mutex_);
     std::size_t i = 0;
@@ -228,12 +474,16 @@ std::string Settings::set(const std::string& path, const Value& value, ChangeOri
     if (values_[i] == v) return {};
     values_[i] = std::move(v);
     publish_locked();
+    change.version = version_;
+    change.origin = origin;
+    change.values.emplace_back(path, values_[i]);
     bool interactive = std::find(editing_.begin(), editing_.end(), path) != editing_.end();
     if (origin == ChangeOrigin::Remote || (logging_ && !interactive)) {
       message = std::string("setting ") + path + " = " + to_display_string(values_[i]) + " (" + origin_name(origin) + ")";
     }
   }
   if (!message.empty()) log(message);
+  notify(change);
   return {};
 }
 
@@ -303,19 +553,23 @@ void Settings::set_logging(bool on) {
 }
 
 void Settings::reset_to_defaults(const std::function<bool(const std::string&)>& keep) {
+  SettingsChange change;
+  change.origin = ChangeOrigin::Profile;
   {
     std::lock_guard lock(mutex_);
-    bool changed = false;
     for (std::size_t i = 0; i < descs_->size(); ++i) {
       const ParamDesc& d = (*descs_)[i];
       if (keep && keep(d.path)) continue;
       if (values_[i] != d.default_value) {
         values_[i] = d.default_value;
-        changed = true;
+        change.values.emplace_back(d.path, d.default_value);
       }
     }
-    if (changed) publish_locked();
+    if (change.values.empty()) return;
+    publish_locked();
+    change.version = version_;
   }
+  notify(change);
 }
 
 nlohmann::json Settings::value_to_json(const Value& v) {
@@ -341,9 +595,32 @@ std::vector<std::string> Settings::load_json(const nlohmann::json& values, Chang
   return problems;
 }
 
+std::vector<std::string> Settings::editing() const {
+  std::lock_guard lock(mutex_);
+  return editing_;
+}
+
+int Settings::on_change(ChangeListener listener) {
+  std::unique_lock lock(listeners_mutex_);
+  const int id = next_listener_++;
+  listeners_[id] = std::move(listener);
+  return id;
+}
+
+void Settings::remove_change_listener(int id) {
+  std::unique_lock lock(listeners_mutex_);  // waits for calls in progress
+  listeners_.erase(id);
+}
+
+void Settings::notify(const SettingsChange& change) {
+  std::shared_lock lock(listeners_mutex_);
+  for (const auto& [id, listener] : listeners_) listener(change);
+}
+
 void Settings::publish_locked() {
   auto snap = std::make_shared<SettingsSnapshot>();
   snap->version_ = ++version_;
+  snap->schema_ = schema_;
   snap->descs_ = descs_;
   snap->values_ = values_;
   snapshot_ = std::move(snap);

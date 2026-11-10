@@ -89,7 +89,15 @@ TEST_CASE("plugins list their settings, per-eye ones once") {
       REQUIRE(s["per_eye"] == true);
       REQUIRE(s["role"] == "subject");
       REQUIRE(s["units"] == "gray level");
+      REQUIRE(s["preview"] == nlohmann::json{{"tint", "below"}, {"color", "#4C8DFF82"}});
     }
+    // Previews name the settings they read by their full path (UI-SPEC 8.2).
+    if (s["path"] == "pipeline.pupil.softness") REQUIRE(s["preview"]["level"] == "pipeline.pupil.threshold");
+    if (s["path"] == "pipeline.pupil.min_area") {
+      REQUIRE(s["preview"]["range"]["max"]["setting"] == "pipeline.pupil.max_radius");
+      REQUIRE(s["preview"]["center"] == "oi/pupil/center");
+    }
+    if (s["path"] == "pipeline.pupil.angles") REQUIRE_FALSE(s.contains("preview"));
   }
   REQUIRE(thresholds == 1);
   REQUIRE(describe_plugins("no.such.plugin").empty());

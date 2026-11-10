@@ -70,6 +70,7 @@ struct TrackerStats {
   std::size_t pool_capacity = 0;
   bool recording = false;
   std::string recording_folder;
+  double recording_started = kNaN;         ///< now() when the recording started; NaN when not recording.
   RecorderStats recorder;
   bool seekable = false;
   bool paused = false;
@@ -85,6 +86,33 @@ std::vector<std::string> camera_views();
 void register_camera_view(const std::string& name);
 /// What a source's camera sees by default: as the source maps the eyes, else its frame role.
 std::string camera_view_of(const FrameSource& source, int camera);
+
+/// The newest published sample and the frames it was measured on, one per camera (empty where a
+/// camera had none), so an overlay drawn from the sample sits on its own frame (ENGINE-SPEC 5.8).
+struct Display {
+  SampleRef sample;
+  std::vector<FrameRef> frames;
+};
+
+/// Live traces (ENGINE-SPEC 5.10): arrival times, and a column of numbers per name, named like the
+/// samples file's columns ("left_pupil_center_x"), NaN where nothing was measured.
+struct Traces {
+  std::vector<double> t;
+  std::vector<std::string> names;
+  std::vector<std::vector<float>> columns;  ///< One per name, as long as t.
+  /// A column by name, or nullptr if the traces don't keep it.
+  [[nodiscard]] const std::vector<float>* column(const std::string& name) const {
+    for (std::size_t i = 0; i < names.size(); ++i) {
+      if (names[i] == name) return &columns[i];
+    }
+    return nullptr;
+  }
+};
+
+/// The statistics from the status command's reply (a remote interface): what it has.
+TrackerStats stats_from_json(const Json& status);
+/// A state from its name ("tracking"); Idle for anything else.
+State state_from_string(const std::string& name);
 
 class Tracker {
  public:
@@ -152,6 +180,8 @@ class Tracker {
   /// The value the profile gives a setting (a per-eye path also matches the profile's base
   /// path), or null if the profile doesn't set it: what "reset" goes back to.
   [[nodiscard]] Json profile_value(const std::string& path) const;
+  /// The settings the profile sets, {path: value} (a per-eye setting may be set by its base path).
+  [[nodiscard]] Json profile_values() const;
 
   /// Moves a camera's hardware ROI so the eye is in its middle (command camera.center_roi).
   Json center_roi(int camera);
@@ -215,22 +245,20 @@ class Tracker {
   /// The newest sample (PLUGINS-SPEC 3.10), shared: empty before the first. Holding it keeps a
   /// block of the pool, so let go of it when done.
   [[nodiscard]] SampleRef latest_sample() const;
-  /// A compact point of the live traces: what the UI plots. Full samples are 2 KB each (pupil
-  /// shapes); copying seconds of them for a plot held the lock the live path needs.
-  struct TracePoint {
-    double t = kNaN;  ///< arrival time (host clock)
-    float x[kEyeCount]{};
-    float y[kEyeCount]{};
-    float d[kEyeCount]{};
-    float head[3]{NAN, NAN, NAN};  ///< yaw, pitch, roll (deg), when the head is tracked
-    float gaze_h[kEyeCount]{NAN, NAN};  ///< calibrated gaze (deg), with a gaze calibration
-    float gaze_v[kEyeCount]{NAN, NAN};
-  };
-  /// Trace points with arrival time after `since` (kept for about 10 s), at most `max_points`
-  /// (evenly thinned).
-  [[nodiscard]] std::vector<TracePoint> trace_since(double since, std::size_t max_points = 4000) const;
+  /// The live traces with arrival time after `since` (kept for about 10 s), at most `max_points`
+  /// (evenly thinned): the columns the Monitor's panels plot, and the base ones (ENGINE-SPEC 5.10).
+  [[nodiscard]] Traces trace_since(double since, std::size_t max_points = 4000) const;
+  /// The columns the traces keep now, and those each Monitor panel plots ({panel: [columns]}).
+  [[nodiscard]] std::vector<std::string> trace_columns() const;
+  [[nodiscard]] Json panel_columns_json() const;
   /// The newest frames, for display.
   [[nodiscard]] std::vector<FrameRef> latest_frames() const;
+  /// The newest published sample and the frames it was measured on, one per camera (empty where a
+  /// camera had none), so an overlay drawn from the sample sits on its own frame (ENGINE-SPEC
+  /// 5.8). latest_frames() can be a frame ahead: the sync thread sets them before processing.
+  /// Empty before the first sample. Holding it keeps the sample and its frames out of their pools,
+  /// so let go of it when done.
+  [[nodiscard]] Display latest_display() const;
   [[nodiscard]] std::vector<Event> recent_events() const;
   [[nodiscard]] TrackerStats stats() const;
   [[nodiscard]] Json stats_json() const;
@@ -248,6 +276,16 @@ class Tracker {
   /// thread that caused it. Keep it fast.
   int on_event(std::function<void(const Event&)> callback);
   void remove_event_listener(int id);
+  /// Called when part of what an interface shows changes (ENGINE-SPEC 5.2), with its topics:
+  /// "settings.schema", "profile" (current, unsaved changes, Adjust list, panels), "plugins" (in
+  /// use, their outputs), "source" (cameras, eyes), "recording" (record list, columns),
+  /// "calibration" (procedures, models), "engine" (its channels and folders). On the thread that
+  /// made the change, sometimes with the
+  /// tracker's locks held: keep it short, and don't call back into the tracker from it.
+  int on_change(std::function<void(const std::vector<std::string>& topics)> callback);
+  void remove_change_listener(int id);
+  /// Tells the change listeners: for what the tracker's owner changes ("engine": its channels).
+  void changed(const std::vector<std::string>& topics);
 
  private:
   void register_commands();
@@ -271,9 +309,11 @@ class Tracker {
   void helper_loop();
   void analysis_loop();
   void process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, SampleBlock& sample);
-  void publish(SampleRef sample);
-  /// A sample's point of the traces.
-  [[nodiscard]] static TracePoint trace_point(const SampleBlock& block);
+  /// Hands the sample to everything that reads it; `set` is what it was measured on.
+  void publish(SampleRef sample, const FrameSet& set);
+  /// Chooses the trace columns again (the panels or the samples' layout changed); the channels
+  /// whose column changed start over.
+  void plan_traces();
   void fail(const std::string& message);
   void join_threads();
 
@@ -388,10 +428,23 @@ class Tracker {
   // Published data.
   mutable std::mutex data_mutex_;
   // Fixed rings, allocated once: publishing never allocates.
-  Ring<TracePoint> history_{20000};   // about 10 s (trimmed by time), at most 20 000 points
+  // The traces (ENGINE-SPEC 5.10): fixed rows of kTraceChannels numbers, allocated once; the plan
+  // says which column each channel holds, and where the live path finds it in a sample.
+  static constexpr int kTraceChannels = 32;
+  struct TraceRow {
+    double t = kNaN;  // arrival time
+    std::array<float, kTraceChannels> v{};
+  };
+  struct TracePlan;
+  Ring<TraceRow> history_{20000};     // about 10 s (trimmed by time), at most 20 000 rows
+  std::shared_ptr<TracePlan> trace_plan_;  // guarded by trace_plan_mutex_; replaced, never changed
+  mutable std::mutex trace_plan_mutex_;
   Ring<double> latencies_{10000};     // the last 10 000 samples
   Ring<double> process_times_{10000};
   std::vector<FrameRef> latest_frames_;
+  // The frames of latest_ (a fixed array: publishing never allocates).
+  std::array<FrameRef, kMaxCameras> published_frames_{};
+  int published_frames_count_ = 0;
   std::deque<Event> events_;
   // Listeners are called with listeners_mutex_ held shared; removing one takes it exclusively, so
   // after remove_*_listener returns, that listener is never called again (its owner can go away).
@@ -399,11 +452,13 @@ class Tracker {
   std::map<int, std::function<void(const SampleRef&)>> callbacks_;
   SampleRef latest_;  // guarded by data_mutex_
   std::map<int, std::function<void(const Event&)>> event_callbacks_;
+  std::map<int, std::function<void(const std::vector<std::string>&)>> change_callbacks_;
   int next_listener_id_ = 1;
 
   // Recording.
   mutable std::mutex recorder_mutex_;
   std::shared_ptr<Recorder> recorder_;
+  double recording_started_ = kNaN;  // now() when recorder_ was made; guarded by recorder_mutex_
 };
 
 }  // namespace oi

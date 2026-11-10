@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
+#include <cmath>
 #include <cstring>
 #include <unordered_map>
 
@@ -367,7 +369,10 @@ SampleRef& SampleRef::operator=(SampleRef&& other) noexcept {
 }
 
 void SampleRef::release() {
-  if (block_ && block_->refs_.fetch_sub(1, std::memory_order_acq_rel) == 1) block_->pool_->give_back(block_);
+  if (block_ && block_->refs_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+    if (block_->pool_) block_->pool_->give_back(block_);
+    else delete block_;  // a standalone block, adopted
+  }
 }
 
 SamplePool::SamplePool(SampleLayoutPtr layout, std::size_t count) : layout_(std::move(layout)) {
@@ -417,6 +422,28 @@ void SamplePool::give_back(SampleBlock* block) {
 
 // ---- Reading by field table ----
 
+void write_number(SampleBlock& block, const FieldColumn& c, int i, double value) {
+  if (i < 0 || i >= c.length) return;
+  std::byte* data = block.data_;
+  switch (c.scalar) {
+    case ScalarType::Float64:
+      std::memcpy(data + c.offset + static_cast<std::size_t>(i) * sizeof value, &value, sizeof value);
+      return;
+    case ScalarType::Float32: {
+      const auto f = static_cast<float>(value);
+      std::memcpy(data + c.offset + static_cast<std::size_t>(i) * sizeof f, &f, sizeof f);
+      return;
+    }
+    case ScalarType::Int32: {
+      const std::int32_t v = std::isnan(value) ? 0 : static_cast<std::int32_t>(value);
+      std::memcpy(data + c.offset + static_cast<std::size_t>(i) * sizeof v, &v, sizeof v);
+      return;
+    }
+    case ScalarType::Status: data[c.offset] = static_cast<std::byte>(std::isnan(value) ? 0 : static_cast<int>(value)); return;
+    case ScalarType::Bool: data[c.offset] = static_cast<std::byte>(!std::isnan(value) && value != 0 ? 1 : 0); return;
+  }
+}
+
 double read_number(const SampleBlock& block, const FieldColumn& c, int i) {
   if (i < 0 || i >= c.length) return kNaN;
   const std::byte* data = block.data();
@@ -450,6 +477,29 @@ double read_number(const SampleBlock& block, const FieldColumn& c, int i) {
     case ScalarType::Bool: return data[c.offset] != std::byte{0} ? 1.0 : 0.0;
   }
   return kNaN;
+}
+
+static_assert(offsetof(Ellipse, center) == 0, "read_point reads an ellipse's center as a point");
+
+std::optional<Point> read_point(const SampleBlock& block, std::string_view id, Eye eye) {
+  const OutputDef* def = OutputCatalog::instance().find(id);
+  if (!def) return std::nullopt;
+  const SampleLayout& layout = block.layout();
+  const SampleLayout::Entry* e = layout.entry(def->index);
+  if (!e) return std::nullopt;
+  const int instance = def->scope == Scope::View ? layout.view_of(eye) : def->scope == Scope::Eye ? index(eye) : 0;
+  if (instance < 0 || instance >= e->count) return std::nullopt;
+  const std::byte* p = block.data() + e->offset + static_cast<std::size_t>(instance) * e->stride;
+  SlotHeader h;
+  std::memcpy(&h, p, sizeof h);
+  if (h.status != Status::Good) return std::nullopt;
+  for (const FieldDef& f : def->fields) {
+    if (f.type != FieldType::Point && f.type != FieldType::Ellipse) continue;
+    Point point;  // an ellipse starts with its center
+    std::memcpy(&point, p + sizeof(SlotHeader) + f.offset, sizeof point);
+    return point;
+  }
+  return std::nullopt;
 }
 
 }  // namespace oi
