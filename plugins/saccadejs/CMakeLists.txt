@@ -1,5 +1,5 @@
 # The saccadejs plugin: SaccadeJS's eye network (eyes.saccadejs), for webcam gaze on the screen with
-# gaze.regression's embedding preset (PLUGINS-SPEC 16). Needs ONNX Runtime, which runs the network; its
+# the core's calibration gaze.embedding (PLUGINS-SPEC 16). Needs ONNX Runtime, which runs the network; its
 # model file is models/saccadejs/eye_embedding.onnx, found through model_folders().
 if(NOT OPENIRIS_HAVE_ONNXRUNTIME)
   message(STATUS "OpenIris 2: no ONNX Runtime, no saccadejs plugin (webcam gaze)")

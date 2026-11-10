@@ -2603,14 +2603,6 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     else ++it;
   }
   auto problems = settings_.load_json(values, ChangeOrigin::Profile);
-  // The calibrations were declared before the profile's settings: declared again when it sets
-  // any, since a static one can change what a calibration reads (gaze.regression's preset).
-  for (const auto& [path, value] : values.items()) {
-    if (path.rfind("calibration.", 0) == 0) {
-      declare_plugins();
-      break;
-    }
-  }
   {
     // What each camera sees starts as the source says, unless the profile says otherwise (the
     // reset above gave every camera the first source's default).
@@ -3103,7 +3095,7 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"models.list", "The models in effect.", StateSet::all(),
                  [this](const Json&) { return calibration_list()["models"]; }});
-  commands_.add({"models.reset", "Forget a model: {\"id\": \"oi/model/gaze_regression\"}, or all of them without an id.",
+  commands_.add({"models.reset", "Forget a model: {\"id\": \"oi/model/gaze_pupil\"}, or all of them without an id.",
                  StateSet::all(), [this](const Json& p) {
                    if (p.contains("id")) models_.clear(p["id"].get<std::string>());
                    else models_.clear_all();
@@ -3225,15 +3217,9 @@ void Tracker::register_commands() {
   // script's (ENGINE-SPEC 5.3, 5.5).
   commands_.add({"settings.set", "Change a setting: {\"path\": ..., \"value\": ...}.", StateSet::all(),
                  [this](const Json& p) {
-                   const std::string path = p.at("path").get<std::string>();
-                   const std::string err = settings_.set_json(path, p.at("value"), CommandRegistry::caller().origin);
+                   const std::string err = settings_.set_json(p.at("path").get<std::string>(), p.at("value"),
+                                                              CommandRegistry::caller().origin);
                    if (!err.empty()) throw CommandError(err);
-                   // A calibration's static settings can change what it reads (gaze.regression's
-                   // preset): declared again, so the layout and the Calibrate tab follow.
-                   if (path.rfind("calibration.", 0) == 0) {
-                     const int i = settings_.index_of(path);
-                     if (i >= 0 && !settings_.snapshot()->desc(i).dynamic) declare_plugins();
-                   }
                    return Json::object();
                  }});
   commands_.add({"settings.describe",

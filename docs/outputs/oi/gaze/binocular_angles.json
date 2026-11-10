@@ -6,7 +6,7 @@
   "status": "draft",
   "quality": "1 when every input was there; less when a fallback model without a missing optional input was used (its left-out error relative to the full model's).",
   "user": "Where the subject looks, both eyes together, in degrees from straight ahead: horizontal (right positive) and vertical (up positive). From calibrations whose inputs cover both eyes at once, such as a webcam network's.",
-  "developer": "One gaze for the pair of eyes (cyclopean), in the calibration targets' angles (h right, v up, deg), from gaze.regression when all its inputs are frame-set outputs (oi/eyes/embedding). Per-eye gaze is oi/gaze/angles.",
+  "developer": "One gaze for the pair of eyes (cyclopean), in the calibration targets' angles (h right, v up, deg), from gaze.embedding (oi/eyes/embedding). Per-eye gaze is oi/gaze/angles.",
   "fields": [
     {
       "id": "h",

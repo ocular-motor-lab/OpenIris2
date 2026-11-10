@@ -540,12 +540,9 @@ TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
     // Without the Spinnaker SDK, the same pipeline on synthetic eyes.
     for (const auto& [slot, stage] : (*it)["pipeline"].items()) t.set_pipeline_stage(slot, stage.get<std::string>());
     t.set_calibration((*it)["calibration"]);
-    t.commands().invoke("settings.set", {{"path", "calibration.gaze.regression.preset"},
-                                         {"value", (*it)["settings"]["calibration.gaze.regression.preset"]}});
   }
-  // Calibrated by gaze.regression's dpi preset, which reads P4 − P1.
-  CHECK((*it)["calibration"] == Json::array({"gaze.regression"}));
-  CHECK((*it)["settings"]["calibration.gaze.regression.preset"] == "dpi");
+  // Calibrated by gaze.dpi, which reads P4 − P1.
+  CHECK((*it)["calibration"] == Json::array({"gaze.dpi"}));
   CHECK(t.plugin_problems().empty());
   // Its Monitor panel plots P4 − P1, x and y, for both eyes.
   REQUIRE((*it)["monitor"]["panels"][0] == "dpi/p4_p1");

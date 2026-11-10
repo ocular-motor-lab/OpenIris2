@@ -166,11 +166,6 @@ class Declarations {
     declaration_.inputs.push_back({&T::def(), false, std::move(note)});
     return In<T>(false);
   }
-  /// An input named at run time (a plugin whose inputs are settings: gaze.regression). Read through
-  /// the layout's field table (read_number) rather than a typed handle.
-  void require_output(const OutputDef& def, bool required, std::string note = {}) {
-    declaration_.inputs.push_back({&def, required, std::move(note)});
-  }
   /// Display name and the two descriptions (PLUGINS-SPEC 11.2).
   void describe(std::string name, std::string user, std::string developer) {
     declaration_.name = std::move(name);
@@ -495,9 +490,6 @@ class SamplePool {
   mutable std::mutex mutex_;
   std::vector<SampleBlock*> free_;
 };
-
-/// The definition of an output of this build by its ID ("oi/pupil/center"), or nullptr.
-const OutputDef* find_output_def(const std::string& id);
 
 /// A field table entry's value as a number (element i of an array): NaN for an unused list item
 /// or array element; a status as its number; a label as its index.

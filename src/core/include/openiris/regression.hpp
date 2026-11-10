@@ -1,4 +1,5 @@
-// The regression behind gaze.regression (PLUGINS-SPEC 8.6): measured numbers in, gaze angles out.
+// The regression behind gaze.pupil, gaze.dpi and gaze.embedding (PLUGINS-SPEC 8.6; their base is
+// gaze_regression.hpp): measured numbers in, gaze angles out.
 // Ridge regression per output coordinate on standardized inputs, with an unpenalized intercept;
 // linear and second order (squares and cross products) both tried, and the order and penalty kept
 // are those that best predict groups of rows left out of the fit (a target, or a stretch of moving

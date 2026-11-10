@@ -1,6 +1,6 @@
 // The saccadejs plugin (PLUGINS-SPEC 16, 17): SaccadeJS's eye network as the frame-set stage
 // "eyes.saccadejs" (stages_saccadejs.cpp), and its pieces, exposed for tests. The core's
-// gaze.regression (embedding preset) maps its numbers to the screen. Built only with ONNX Runtime.
+// gaze.embedding maps its numbers to the screen. Built only with ONNX Runtime.
 #pragma once
 
 #include <cstdint>

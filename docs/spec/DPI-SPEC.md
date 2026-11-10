@@ -142,7 +142,7 @@ quick settings.
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
 - **Pipeline:** `pupil.centroid.approx` → `glints.p1` → `pupil.hull` → `dpi.p4`.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
-- **Calibration:** `gaze.regression`'s `dpi` preset: P4 − P1 to degrees, 9 targets at ±8° (see 8).
+- **Calibration:** `gaze.dpi`: P4 − P1 to degrees, 9 targets at ±8° (see 8).
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
 - **Adjust** hides the pupil stage's softness and maximum radius, which no DPI stage uses.
 
@@ -224,7 +224,7 @@ To check on a real rig:
    Not profiled yet.
 4. **Failure cases:** P4 near the pupil edge, P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
-5. **Calibration:** both DPI profiles use `gaze.regression`'s `dpi` preset
+5. **Calibration:** both DPI profiles use `gaze.dpi`, this plugin's calibration
    ([PLUGINS-SPEC 8.6](PLUGINS-SPEC.md#86-one-regression-for-gaze)): P4 − P1 to degrees, linear
    (gain, offset, rotation) or second order, whichever predicts left-out targets better; 9 targets
    at ±8°. On the synthetic eyes, 0.08–0.12° on left-out targets. Real data will tell which order

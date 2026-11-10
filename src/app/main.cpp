@@ -196,7 +196,9 @@ const Section kSections[] = {
     {"analysis.", "Analysis", "", true, Tab::Processing},
     {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
     {"calibration.gaze.eye_model.", "Gaze (eye model)", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
-    {"calibration.gaze.regression.", "Gaze (regression)", "What goes in, the model, the targets and their timing.", true, Tab::Processing},
+    {"calibration.gaze.pupil.", "Gaze (pupil)", "The model, the targets and their timing, and the slip a glint makes up for.", true, Tab::Processing},
+    {"calibration.gaze.dpi.", "Gaze (DPI)", "The model, the targets and their timing.", true, Tab::Processing},
+    {"calibration.gaze.embedding.", "Gaze on the screen (webcam network)", "The penalty, the targets and their timing.", true, Tab::Processing},
     {"calibration.gaze.gain.", "Gaze (fixed gain)", "Pixels per degree, and the center look.", true, Tab::Processing},
     {"calibration.head.reference.", "Head reference", "", true, Tab::Processing},
     {"calibration.", "Calibration", "", true, Tab::Processing},
@@ -2557,10 +2559,11 @@ class App {
           ImGui::TextColored(col::vec(col::kWarn), "Some targets are off the screen: they reach ±%.0f° × ±%.0f°, the screen shows ±%.1f° × ±%.1f°.",
                              reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
           // A grid's size is its amplitude setting: offer to fit it.
-          const char* amplitude = pname == "gaze.regression"                      ? "calibration.gaze.regression.amplitude"
-                                  : pname == "gaze.eye_model" && pid == "grid" ? "calibration.gaze.eye_model.amplitude"
-                                                                                  : nullptr;
-          if (amplitude) {
+          const bool regression = pname == "gaze.pupil" || pname == "gaze.dpi" || pname == "gaze.embedding";
+          const std::string amplitude = regression || (pname == "gaze.eye_model" && pid == "grid")
+                                            ? "calibration." + pname + ".amplitude"
+                                            : std::string();
+          if (!amplitude.empty()) {
             const double fit = std::floor(std::min(scr.half_h_deg, scr.half_v_deg) * 0.95);
             char lab[64];
             std::snprintf(lab, sizeof lab, "Fit to the screen (±%.0f°)", fit);
