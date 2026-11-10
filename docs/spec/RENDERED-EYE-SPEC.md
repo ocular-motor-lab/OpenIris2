@@ -154,8 +154,8 @@ margin in two or three irregular rows, denser in the middle:
 
 They are as dark as the pupil, as on a real eye, and so are the lid's crease and the shaded
 corners of the eye: a centroid of every dark pixel lands far from the pupil (70 px or more on the
-whole sensor). The pupil's first pass (`pupil.centroid.approx`) takes the widest dark region and
-ignores everything narrower than half of it, so it finds the pupil on the whole sensor
+whole sensor). The pupil's first pass (`pupil.centroid.approx`), a blob detector that erodes the
+thin dark things away and keeps the widest blob, finds the pupil on the whole sensor
 ([11](#11-tests-and-what-they-measured)).
 
 ## 5. Lights
@@ -384,8 +384,8 @@ with both full 640 × 480 sensors. Faster rates are for offline processing (`as_
 which gets every frame.
 
 What the tests showed about the pipeline: the first pupil pass took dark lashes for pupil when they
-were in its region (a centroid of dark pixels); it now takes the widest dark region and ignores
-narrower ones (2026-11-10, [plugins](../plugins.md#pupilcentroidapprox)). A P1 on the pupil's edge
+were in its region (a centroid of dark pixels); it's now a blob detector that erodes them away
+and keeps the widest blob (2026-11-10, [plugins](../plugins.md#pupilcentroidapprox)). A P1 on the pupil's edge
 costs the refined pupil little (under 0.3 px here). Still needing an eye region or a lower
 threshold: skin wider than the pupil and as dark (the headset preset's far corner, gray 23 against
 the pupil's 26), and an iris shaded to the threshold at 25° gaze away from the LED.

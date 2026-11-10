@@ -151,7 +151,7 @@ TEST_CASE("the first pass finds the pupil, not the eyelashes and other dark thin
   const EyeImage img{&f, Eye::Left, {}, {}};
   PupilParams pp;
   pp.max_radius = 40;
-  // The centroid of every dark pixel, the first pass before it looked for the widest dark region, is
+  // The centroid of every dark pixel, the first pass before it was a blob detector, is
   // pulled far up by the lashes and the crease.
   double ax = 0, ay = 0, an = 0;
   for (int y = 0; y < kH; y += 4)
@@ -167,8 +167,8 @@ TEST_CASE("the first pass finds the pupil, not the eyelashes and other dark thin
   REQUIRE(std::hypot(m.cx - cx, m.cy - cy) < 0.3);
 }
 
-TEST_CASE("the first pass takes the widest dark region: a pupil beside a thick dark line") {
-  // A dark bar 12 px thick and 200 long has more dark pixels than the pupil, but a narrower disc fits it.
+TEST_CASE("the first pass takes the widest blob: a pupil beside a longer, thicker dark bar") {
+  // A dark bar 12 px thick and 200 long has more dark pixels than the pupil, but it's narrower.
   FramePool pool(1, 320, 240);
   FrameRef ref = pool.acquire();
   Frame& f = *ref.writable();

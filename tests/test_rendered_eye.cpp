@@ -84,7 +84,7 @@ PupilMeasure measure_pupil(const Frame& f, const RenderedEyeTruth& t) {
 }
 
 /// The centroid of every pixel darker than the threshold on a coarse grid: how the first pass
-/// worked before it looked for the widest dark region.
+/// worked before it was a blob detector.
 bool plain_dark_centroid(const Frame& f, double threshold, double& cx, double& cy) {
   const Rect roi = f.info().roi;
   double sx = 0, sy = 0, n = 0;

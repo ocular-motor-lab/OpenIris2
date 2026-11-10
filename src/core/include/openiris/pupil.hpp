@@ -30,9 +30,9 @@ struct PupilHandles {
 /// The region of a frame an eye image covers (its region clipped to the frame's ROI).
 Rect eye_region(const EyeImage& image);
 
-/// The first pass, on a coarse grid of the pixels darker than the threshold: the centroid and area of
-/// the widest dark region, without the dark things narrower than half of it (eyelashes, the lid's
-/// crease, dark eye corners).
+/// The first pass, a blob detector on a coarse grid of the pixels darker than the threshold: after one
+/// erosion (which cuts off eyelashes and the lid's crease), the centroid and area of the blob that
+/// holds the widest dark disc.
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
 
 /// Soft-threshold centroid around an approximate position, and the radial shape.
