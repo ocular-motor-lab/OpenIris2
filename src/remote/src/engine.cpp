@@ -3,9 +3,11 @@
 #include <exception>
 #include <variant>
 
+#include "openiris/face.hpp"
 #include "openiris/log.hpp"
 #include "openiris/remote.hpp"
 #include "openiris/shm.hpp"
+#include "openiris/video_source.hpp"
 
 namespace oi {
 
@@ -30,9 +32,46 @@ Engine::Engine() {
                              return status;
                            },
                            true});
+  // What this engine can do, for an interface to offer only that (ENGINE-SPEC 5.3).
+  tracker_.commands().add({"engine.describe",
+                           "What this engine can do: capabilities (video files, face tracking, the sample videos), the "
+                           "views a camera can have, its folders, and its channels.",
+                           StateSet::all(),
+                           [this](const Json&) {
+                             const auto snap = tracker_.settings().snapshot();
+                             auto text = [&](const char* path) {
+                               const int i = tracker_.settings().index_of(path);
+                               return i < 0 ? std::string() : std::get<std::string>(snap->value(i));
+                             };
+                             Json channels = Json::array();
+                             for (const auto& e : endpoints()) {
+                               channels.push_back({{"name", e.name}, {"address", e.address}, {"ok", e.ok}});
+                             }
+                             return Json{{"capabilities",
+                                          {{"video_files", video_files_supported()},
+                                           {"face_tracking", face_tracking_supported()},
+                                           {"sample_videos", find_sample_videos()}}},
+                                         {"camera_views", camera_views()},
+                                         {"folders",
+                                          {{"recordings", text("recording.folder")},
+                                           {"profiles", text("profiles.folder")},
+                                           {"log", log_path().parent_path().string()}}},
+                                         {"endpoints", channels}};
+                           },
+                           true});
+}
+
+std::vector<Endpoint> Engine::endpoints() const {
+  std::lock_guard lock(endpoints_mutex_);
+  return endpoints_;
 }
 
 Engine::~Engine() { shutdown(); }
+
+void Engine::push_endpoint(Endpoint e) {
+  std::lock_guard lock(endpoints_mutex_);
+  endpoints_.push_back(std::move(e));
+}
 
 void Engine::start_channels(const ChannelOptions& options) {
   stop_channels();
@@ -48,21 +87,21 @@ void Engine::start_channels(const ChannelOptions& options) {
     try {
       remote_ = std::make_unique<RemoteServer>(tracker_, rpc);
       rpc_.store(remote_.get());
-      endpoints_.push_back({"JSON-RPC (TCP)", rpc.bind + ":" + std::to_string(remote_->port()), true});
+      push_endpoint({"JSON-RPC (TCP)", rpc.bind + ":" + std::to_string(remote_->port()), true});
     } catch (const std::exception& e) {
-      endpoints_.push_back({"JSON-RPC (TCP)", std::string("unavailable: ") + e.what(), false});
+      push_endpoint({"JSON-RPC (TCP)", std::string("unavailable: ") + e.what(), false});
     }
   } else {
-    endpoints_.push_back({"JSON-RPC (TCP)", "off", false});
+    push_endpoint({"JSON-RPC (TCP)", "off", false});
   }
 
   // Shared memory, for programs on this computer.
   if (options.shm.value_or(setting_bool(settings, "remote.shm"))) {
     try {
       shm_ = std::make_unique<ShmWriter>(tracker_, options.shm_name);
-      endpoints_.push_back({"Shared memory", shm_->name(), true});
+      push_endpoint({"Shared memory", shm_->name(), true});
     } catch (const std::exception& e) {
-      endpoints_.push_back({"Shared memory", std::string("unavailable: ") + e.what(), false});
+      push_endpoint({"Shared memory", std::string("unavailable: ") + e.what(), false});
     }
   }
 
@@ -76,15 +115,16 @@ void Engine::start_channels(const ChannelOptions& options) {
   if (legacy_on) {
     try {
       legacy_ = std::make_unique<LegacyServer>(tracker_, legacy);
-      endpoints_.push_back({"OpenIris protocol",
+      push_endpoint({"OpenIris protocol",
                             "TCP " + std::to_string(legacy_->tcp_port()) + ", UDP " + std::to_string(legacy_->udp_port()),
                             true});
     } catch (const std::exception& e) {
-      endpoints_.push_back({"OpenIris protocol", std::string("unavailable: ") + e.what(), false});
+      push_endpoint({"OpenIris protocol", std::string("unavailable: ") + e.what(), false});
     }
   }
 
-  for (const auto& e : endpoints_) {
+  tracker_.changed({"engine"});
+  for (const auto& e : endpoints()) {
     if (e.ok) log_info("remote", e.name + ": " + e.address);
     else if (e.address != "off") log_warning("remote", e.name + " " + e.address);
   }
@@ -96,6 +136,7 @@ void Engine::stop_channels() {
   shm_.reset();
   rpc_.store(nullptr);  // before it goes: "status" may be reading it on another thread
   remote_.reset();
+  std::lock_guard lock(endpoints_mutex_);
   endpoints_.clear();
 }
 

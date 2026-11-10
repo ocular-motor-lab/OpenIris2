@@ -576,3 +576,34 @@ TEST_CASE("remote: an interface says so; its setting changes are the interface's
   while (!t.settings().editing().empty() && now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(5));
   CHECK(t.settings().editing().empty());
 }
+
+TEST_CASE("remote: change notices and the status, pushed") {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 200.0);
+  RemoteServer server(t, any_port());
+  Client c(server.port());
+  const Json sub = c.call("remote.subscribe", {{"changes", true}, {"status", 10}})["result"];
+  CHECK(sub["changes"] == true);
+  CHECK(sub["status"] == 10.0);
+  REQUIRE(next_of(c, "status", 2.0 * time_scale()));  // one at once
+
+  c.call("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
+  auto n = next_of(c, "changed", 2.0 * time_scale());
+  REQUIRE(n);
+  const Json topics = (*n)["params"]["topics"];
+  CHECK(std::find(topics.begin(), topics.end(), "plugins") != topics.end());
+  CHECK(std::find(topics.begin(), topics.end(), "profile") != topics.end());
+
+  // A state change sends the status at once, whatever the rate.
+  c.call("remote.subscribe", {{"status", 0.2}});
+  c.notifications.clear();
+  c.call("tracking.start");
+  bool tracking = false;
+  for (int i = 0; i < 20 && !tracking; ++i) {
+    auto s = next_of(c, "status", 1.0 * time_scale());
+    tracking = s && (*s)["params"]["state"] == "tracking";
+  }
+  CHECK(tracking);
+  c.call("tracking.stop");
+  CHECK(c.call("remote.subscribe", {{"status", 100}}).contains("error"));
+}

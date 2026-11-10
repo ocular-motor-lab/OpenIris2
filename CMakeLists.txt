@@ -20,6 +20,7 @@ option(OPENIRIS_WITH_OPENCV "Enable video file sources through OpenCV, if OpenCV
 option(OPENIRIS_WITH_LSL "Build openiris2-lsl, the Lab Streaming Layer bridge (downloads liblsl)" ON)
 
 include(cmake/Dependencies.cmake)
+include(cmake/Embed.cmake)
 
 # Warnings, for our own targets only.
 add_library(openiris_warnings INTERFACE)

@@ -1,14 +1,22 @@
 #include "openiris/local_client.hpp"
 
+#include <algorithm>
 #include <exception>
+#include <iterator>
 #include <stdexcept>
 #include <utility>
 
 namespace oi {
 
-LocalClient::LocalClient(Engine& engine) : engine_(engine), worker_([this] { work(); }) {}
+LocalClient::LocalClient(Engine& engine) : engine_(engine), worker_([this] { work(); }) {
+  change_listener_ = engine_.tracker().on_change([this](const std::vector<std::string>& topics) {
+    std::lock_guard lock(dirty_mutex_);
+    dirty_.insert(topics.begin(), topics.end());
+  });
+}
 
 LocalClient::~LocalClient() {
+  engine_.tracker().remove_change_listener(change_listener_);
   {
     std::lock_guard lock(jobs_mutex_);
     quit_ = true;
@@ -139,7 +147,24 @@ void LocalClient::reset(const std::string& path, Done done) {
 void LocalClient::declare(const ParamDesc& setting) { call("settings.declare", describe(setting)); }
 
 void LocalClient::poll() {
-  forget_queries();
+  std::set<std::string> dirty;
+  {
+    std::lock_guard lock(dirty_mutex_);
+    dirty.swap(dirty_);
+  }
+  {
+    std::lock_guard lock(queries_mutex_);
+    for (auto it = queries_.begin(); it != queries_.end();) {
+      bool stale = is_volatile_query(it->first);
+      for (const auto& topic : dirty) {
+        const auto& qs = queries_for_topic(topic);
+        stale = stale || std::find(qs.begin(), qs.end(), it->first) != qs.end();
+      }
+      it = stale ? queries_.erase(it) : std::next(it);
+    }
+    settings_.reset();  // the edits under way may have changed
+    if (dirty.count("profile") != 0) profile_values_.reset();
+  }
   std::deque<std::pair<Done, Reply>> ready;
   {
     std::lock_guard lock(replies_mutex_);

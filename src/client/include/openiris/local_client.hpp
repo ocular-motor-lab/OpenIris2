@@ -6,6 +6,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #include "openiris/client.hpp"
@@ -49,7 +50,12 @@ class LocalClient final : public Client {
   void reply_later(Done done, Reply reply);
 
   Engine& engine_;
-  // Queries fetched since the last poll() or command.
+  // Change notices since the last poll() (ENGINE-SPEC 5.2): the queries they make stale.
+  std::mutex dirty_mutex_;
+  std::set<std::string> dirty_;
+  int change_listener_ = 0;
+  // Queries as last fetched: kept until a change notice, or a command of this client, makes them
+  // stale (the status and a calibration's progress: until the next poll()).
   std::mutex queries_mutex_;
   std::map<std::string, std::shared_ptr<const Json>> queries_;
   // The settings view: made again when the snapshot changes, or after a poll() or command (the

@@ -32,6 +32,10 @@ namespace oi {
 
 class Settings;
 
+/// The output definition files of this build (docs/outputs and any other library), as written: a
+/// JSON array, one definition per output (PLUGINS-SPEC 11.1). What outputs.describe returns.
+const nlohmann::json& output_definitions();
+
 /// The output types of this build, by ID.
 class OutputCatalog {
  public:

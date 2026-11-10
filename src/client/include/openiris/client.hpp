@@ -114,4 +114,12 @@ class Client {
   virtual void poll() = 0;
 };
 
+/// The queries a change notice's topic makes stale (ENGINE-SPEC 5.2): "profile" → profile.status,
+/// profile.list… A client fetches them again after the notice.
+const std::vector<std::string>& queries_for_topic(const std::string& topic);
+/// Queries that change all the time (the status; a calibration's progress): fetched again at every
+/// poll(). Queries in no topic and not volatile (plugins.describe, outputs.describe) don't change
+/// while the engine runs.
+bool is_volatile_query(const std::string& query);
+
 }  // namespace oi

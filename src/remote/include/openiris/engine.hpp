@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -70,18 +71,21 @@ class Engine {
   void shutdown();
 
   /// Every channel, open or not, in the order they were opened.
-  [[nodiscard]] const std::vector<Endpoint>& endpoints() const { return endpoints_; }
+  [[nodiscard]] std::vector<Endpoint> endpoints() const;
   /// The JSON-RPC server's port, or 0 if it isn't open.
   [[nodiscard]] std::uint16_t port() const;
   /// Programs connected through JSON-RPC (also in the "status" command, as "clients").
   [[nodiscard]] std::size_t remote_clients() const;
 
  private:
+  void push_endpoint(Endpoint e);
+
   Tracker tracker_;  // first: the channels hold a reference to it, and close before it goes
   std::unique_ptr<RemoteServer> remote_;
   std::atomic<const RemoteServer*> rpc_{nullptr};  // remote_, for "status" on other threads
   std::unique_ptr<LegacyServer> legacy_;
   std::unique_ptr<ShmWriter> shm_;
+  mutable std::mutex endpoints_mutex_;  // engine.describe reads them on the server's thread
   std::vector<Endpoint> endpoints_;
 };
 

@@ -52,6 +52,12 @@ main ones:
 | `playback.pause`, `playback.play`, `playback.seek`, `playback.step` | `position` / `frames` |
 | `processing.run` | `files` or `folder`, `name` |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
+| `profile.status` | the profile in use: `current`, `built_in`, `unsaved` (what changed since it was loaded or saved), `adjust` (the Adjust tab's subject parameters), `monitor_panels` |
+| `monitor.panels` | `panels` (names) sets the Monitor panels for the session; without it, returns them |
+| `source.describe` | the source: its `outputs`; each camera's `name`, `sees`, `role`, sensor `width` and `height`, `frame_rate`; its `capabilities` (`seekable`…); where each eye is (`eyes`: `camera`, `region`, `corners`) |
+| `outputs.describe`, `outputs.produced` | the output definitions of the engine's build; the outputs the plugins in use produce |
+| `recording.columns` | the columns the next recording's samples file will have |
+| `engine.describe` | what this engine can do: `capabilities` (`video_files`, `face_tracking`, `sample_videos`), `camera_views`, `folders`, `endpoints` |
 
 `status` gives the state, rates and latency, the recording (`recording`, `recording_folder`,
 `recording_started`, the recorder's counters), playback of files and recordings (`seekable`,
@@ -63,7 +69,7 @@ Remote-only methods:
 | Method | Parameters | Effect |
 |---|---|---|
 | `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's (logged only while recording, like the app's), other programs' as remote changes (always logged). Replies with `protocol` (1), `openiris` (the version), `host`, `system`, `now` (the engine's clock) and `client` (this connection's number, as notifications name it) |
-| `remote.subscribe` | `events`, `samples`, `settings` (booleans), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
+| `remote.subscribe` | `events`, `samples`, `settings`, `changes` (booleans), `status` (per second, 0 to 30), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
 | `remote.commands` | | The command list |
 
@@ -97,6 +103,26 @@ With `settings: true`, every change of a setting's value, whoever made it:
 such as the app's own interface). Changes within a few milliseconds of each other, by the same
 origin, come as one notification: a profile loading sends one or a few. When `schema` changes,
 settings were declared: fetch them again with `settings.describe`.
+
+With `changes: true`, what changed besides settings' values, by topic, so a client fetches again
+only what it shows of it (within 20 ms, one notice):
+
+```
+← {"jsonrpc": "2.0", "method": "changed", "params": {"topics": ["plugins", "profile"]}}
+```
+
+| Topic | Fetch again |
+|---|---|
+| `settings.schema` | `settings.describe` |
+| `profile` | `profile.status`, `profile.list` |
+| `plugins` | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe` |
+| `source` | `source.describe` |
+| `recording` | `recording.outputs`, `recording.columns` |
+| `calibration` | `calibration.status`, `calibration.list`, `models.list` |
+| `engine` | `engine.describe` |
+
+With `status: 4`, the `status` command's reply as a `status` notification four times a second
+(at once when subscribing, and at once on every state change).
 
 ## Samples (UDP and notifications)
 

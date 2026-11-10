@@ -2,7 +2,7 @@
 
 **Status:** 2026-11-09. The design is decided ([12](#12-decisions)): the first decision, the
 answers to the first open questions, and the proposals of the first draft, confirmed. Items marked
-**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 4 of [9](#9-steps), which
+**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 5 of [9](#9-steps), which
 gives the order.
 
 This document says how the tracker runs as a library, independent of any user interface, and how
@@ -160,17 +160,20 @@ Three ways to run:
 
 | Topic | Changes when | The client fetches again |
 |---|---|---|
-| `settings.schema` | Settings are declared or removed (a plugin or the source changes, an interface declares one) | `settings.describe` |
-| `profile` | A profile is loaded, saved, renamed or deleted; the list of unsaved changes changes; the Adjust list or the Monitor panels change | `profile.status`, `profile.list` |
-| `plugins` | The source, the pipeline, the analysis or calibration plugins in use change | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `samples.layout` |
-| `source` | The source changes, or a camera's settings (what it sees, its ROI) | `source.describe` |
-| `recording` | What recordings keep changes | `recording.outputs`, `recording.columns` |
-| `calibration` | A procedure starts, moves to the next target or phase, ends; a model is fitted or reset | `calibration.status`, `calibration.list` |
-| `latency` | The latency test starts or ends | `latency.status` |
+| `settings.schema` | Settings are declared (a plugin or the source changes, an interface declares one) | `settings.describe` |
+| `profile` | A profile is loaded, saved, renamed or deleted; the plugins in use, the Adjust list or the Monitor panels change; any setting changes (the unsaved changes may have) | `profile.status`, `profile.list`, `settings.describe` |
+| `plugins` | The source, the pipeline, the analysis or calibration plugins in use change | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `samples.layout` (step 7) |
+| `source` | The source changes, or a setting under `source.`, `cameras.` or `eyes.` | `source.describe`, `recording.columns` |
+| `recording` | What recordings keep changes, or a setting under `recording.` | `recording.outputs`, `recording.columns` |
+| `calibration` | A procedure starts, starts collecting, moves to the next target, ends; a model is fitted or reset; the plugins in use change; a setting under `calibration.` (the targets) | `calibration.status`, `calibration.list`, `models.list` |
+| `engine` | The engine's channels open or close; `recording.folder` or `profiles.folder` changes | `engine.describe` |
+| `latency` | The latency test starts or ends (step 6) | `latency.status` |
 
-Notices are merged: one notification can name several topics, and a burst of changes (a profile
-loading) gives one notice per topic. The unsaved-changes list is checked at most a few times a
-second, not on every setting change.
+Notices are merged: a server sends one `changed` for what changed within 20 ms, naming each topic
+once. `status` and `calibration.status` change all the time (rates, a procedure's progress): a
+client fetches them again whenever it shows them; `plugins.describe` and `outputs.describe` never
+change while an engine runs. **Built** (step 5): `Tracker::on_change` is what clients and the
+server listen to; the map from topics to queries is `queries_for_topic` in the client library.
 
 ### 5.3 Hello and what the engine is
 
@@ -201,9 +204,9 @@ second, not on every setting change.
   (`clients`, added by the engine, which owns the server); and the engine's clock (`now`).
   **Built** (step 2). The frame-set rate stays out: the tracker doesn't compute it yet (the app's
   Details show 0 Hz).
-- **Pushed:** `remote.subscribe {"status": 4}` sends `status` notifications at that rate (Hz), and
-  one at once on every state change. The interface asks for 4 Hz; its rate and latency figures
-  don't need more.
+- **Pushed:** `remote.subscribe {"status": 4}` sends `status` notifications at that rate (Hz, at
+  most 30; 0 stops them): one at once, then at that rate, and one at once on every state change.
+  The interface asks for 4 Hz; its rate and latency figures don't need more. **Built** (step 5).
 
 ### 5.5 Settings
 
@@ -446,9 +449,10 @@ class Client {
   `plugins.describe`), as they came (JSON). The registry marks them (`CommandDesc::query`;
   `remote.commands` says which), and a query asked without parameters isn't logged as an event:
   asked every frame, it would fill the event log and a recording's events file. The app reads
-  `pipeline_config()` and its kin from them, through small helpers. Typed views can come where they help. Until change notices exist (step
-  5), the local client fetches a query again after each command and each `poll()`: at most once a
-  frame, where the app used to read the tracker several times a frame.
+  `pipeline_config()` and its kin from them, through small helpers. Typed views can come where they help. The local client keeps each reply until a change notice
+  makes it stale (5.2) or it runs a command itself; `status` and `calibration.status` are fetched
+  again at every `poll()`. A reply is shared (`std::shared_ptr`): code that iterates over one or
+  keeps a reference into it holds the pointer, since a command on another thread can replace it.
 - **The app still calls commands with `call()`, on its own thread,** as it did with the registry:
   locally that's the same. Before the remote client (step 8), those on the interface's thread move
   to `run()`, with the busy indicator following the pending replies.
@@ -620,7 +624,7 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 | 2 | **Status and display.** `status` gets the fields of [5.4](#54-status) and the clock; the live path keeps each sample's frames with it. **Built.** | Overlays on their own frame; the recording timer from the engine |
 | 3 | **The client, local only.** `Client` and `LocalClient`; the app holds a client instead of the tracker and moves to it call by call, first where commands exist (`run`, `can`, plugins in use, calibration, profiles list and load, recording outputs, source contract). Can land screen by screen. **Built:** commands, queries and the status; the app's direct calls on the tracker went from 118 to 65. | Same; fewer direct calls |
 | 4 | **Settings.** `settings.describe`, `settings` notifications, `begin_edit`, `end_edit`, `reset`, `declare`, the origin from the connection; `SettingsView`. The app's 40 settings calls move. **Built:** the app's direct calls on the tracker went from 65 to 33. | Same; the interface declares `ui.eye_order` itself |
-| 5 | **Engine state.** `changed`, `engine.describe`, `profile.status`, `monitor.panels`, `outputs.*`, `recording.columns`, the grown `source.describe`. The registries, the catalog and the capability checks move out of the app. | Same; the app no longer includes `tracker.hpp` |
+| 5 | **Engine state.** `changed`, `engine.describe`, `profile.status`, `monitor.panels`, `outputs.*`, `recording.columns`, the grown `source.describe`. The registries, the catalog and the capability checks move out of the app. **Built:** the output definitions are compiled into the engine, not the app; the local client keeps replies until a change notice. | Same; it reads only frames, traces and events from the tracker (step 6) |
 | 6 | **History by output and long tasks.** The engine's trace history keeps the panels' columns, in place of `TracePoint`; `traces.recent`, `events.recent`, `latency.simulate`. | Any panel's output can be traced |
 | 7 | **Samples in full and whole frames remotely.** `samples.layout`, full samples, `cameras` in the image subscription. | Same |
 | 8 | **The remote client.** `RemoteClient`, `openiris2 --connect host:port`, the connection shown, local-only conveniences hidden. | Runs locally or remotely |

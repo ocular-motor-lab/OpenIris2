@@ -19,8 +19,14 @@ add_custom_command(
   COMMENT "Generating output types from the definition files"
   VERBATIM)
 
+# The same definitions as JSON, for outputs.describe (an interface on another computer reads them
+# from the engine, ENGINE-SPEC 5.7).
+oi_embed_output_definitions(${OI_GENERATED_DIR}/output_definitions_data.h output_definitions_json
+  ${OPENIRIS_OUTPUT_DEFINITION_DIRS})
+
 add_library(openiris_core STATIC
   ${OI_GENERATED_DIR}/outputs.cpp
+  src/output_definitions.cpp
   src/output_store.cpp
   src/analysis.cpp
   src/calibration.cpp

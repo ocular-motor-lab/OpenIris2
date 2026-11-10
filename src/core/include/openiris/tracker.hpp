@@ -261,6 +261,16 @@ class Tracker {
   /// thread that caused it. Keep it fast.
   int on_event(std::function<void(const Event&)> callback);
   void remove_event_listener(int id);
+  /// Called when part of what an interface shows changes (ENGINE-SPEC 5.2), with its topics:
+  /// "settings.schema", "profile" (current, unsaved changes, Adjust list, panels), "plugins" (in
+  /// use, their outputs), "source" (cameras, eyes), "recording" (record list, columns),
+  /// "calibration" (procedures, models), "engine" (its channels and folders). On the thread that
+  /// made the change, sometimes with the
+  /// tracker's locks held: keep it short, and don't call back into the tracker from it.
+  int on_change(std::function<void(const std::vector<std::string>& topics)> callback);
+  void remove_change_listener(int id);
+  /// Tells the change listeners: for what the tracker's owner changes ("engine": its channels).
+  void changed(const std::vector<std::string>& topics);
 
  private:
   void register_commands();
@@ -416,6 +426,7 @@ class Tracker {
   std::map<int, std::function<void(const SampleRef&)>> callbacks_;
   SampleRef latest_;  // guarded by data_mutex_
   std::map<int, std::function<void(const Event&)>> event_callbacks_;
+  std::map<int, std::function<void(const std::vector<std::string>&)>> change_callbacks_;
   int next_listener_id_ = 1;
 
   // Recording.

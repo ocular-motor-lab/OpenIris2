@@ -1,6 +1,7 @@
 #include "openiris/client.hpp"
 
 #include <algorithm>
+#include <map>
 
 namespace oi {
 
@@ -52,6 +53,25 @@ Value SettingsView::reset_value(const std::string& path) const {
   if (p.is_string()) return p.get<std::string>();
   return d.default_value;
 }
+
+const std::vector<std::string>& queries_for_topic(const std::string& topic) {
+  static const std::map<std::string, std::vector<std::string>> kTopics = {
+      {"settings.schema", {"settings.describe"}},
+      {"profile", {"profile.status", "profile.list", "settings.describe"}},
+      {"plugins",
+       {"pipeline.list", "analysis.list", "calibration.list", "outputs.produced", "recording.columns", "source.describe",
+        "profile.status"}},
+      {"source", {"source.describe", "recording.columns"}},
+      {"recording", {"recording.outputs", "recording.columns"}},
+      {"calibration", {"calibration.list", "models.list", "calibration.status"}},
+      {"engine", {"engine.describe"}},
+  };
+  static const std::vector<std::string> kNone;
+  const auto it = kTopics.find(topic);
+  return it == kTopics.end() ? kNone : it->second;
+}
+
+bool is_volatile_query(const std::string& query) { return query == "status" || query == "calibration.status"; }
 
 bool SettingsView::editing(const std::string& path) const {
   return std::find(editing_.begin(), editing_.end(), path) != editing_.end();

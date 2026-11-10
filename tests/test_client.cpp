@@ -1,6 +1,7 @@
 // The client an interface talks to (ENGINE-SPEC 6), here with the engine in the same process.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <stdexcept>
@@ -265,4 +266,108 @@ TEST_CASE("client: the profile's values are what reset goes back to") {
   CHECK(v->profile_value("source.synthetic.frame_rate") == 1000.0);
   CHECK(v->profile_value("pipeline.pupil.threshold.left").is_null());
   CHECK(std::get<double>(v->reset_value("source.synthetic.frame_rate")) == 1000.0);
+}
+
+TEST_CASE("change notices: each change names what it changed") {
+  Engine e;
+  Tracker& t = e.tracker();
+  std::vector<std::string> heard;
+  const int id = t.on_change([&](const std::vector<std::string>& topics) { heard.insert(heard.end(), topics.begin(), topics.end()); });
+  auto heard_only = [&](std::initializer_list<const char*> expected) {
+    for (const char* topic : expected) {
+      if (std::find(heard.begin(), heard.end(), topic) == heard.end()) return false;
+    }
+    heard.clear();
+    return true;
+  };
+  t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
+  CHECK(heard_only({"plugins", "profile"}));
+  t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 50.0}});
+  CHECK(heard_only({"profile"}));
+  t.commands().invoke("settings.set", {{"path", "cameras.0.sees"}, {"value", "right eye"}});
+  CHECK(heard_only({"source", "profile"}));
+  t.commands().invoke("monitor.panels", {{"panels", {"horizontal"}}});
+  CHECK(heard_only({"profile"}));
+  t.commands().invoke("recording.outputs", {{"outputs", {"oi/pupil/*"}}});
+  CHECK(heard_only({"recording"}));
+  t.commands().invoke("models.reset");
+  CHECK(heard_only({"calibration"}));
+  t.commands().invoke("settings.declare", {{"path", "ui.x"}, {"type", "bool"}});
+  CHECK(heard_only({"settings.schema"}));
+  t.commands().invoke("profile.load", {{"name", "Synthetic eyes, 1000 Hz"}});
+  CHECK(heard_only({"profile", "plugins", "source", "recording", "calibration"}));
+  t.remove_change_listener(id);
+  t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
+  CHECK(heard.empty());
+}
+
+TEST_CASE("state commands: the profile, the panels, the outputs, the columns, the cameras, the engine") {
+  Engine e;
+  e.start_channels([] {
+    ChannelOptions o;
+    o.json_rpc = false;
+    o.shm = false;
+    o.legacy = false;
+    return o;
+  }());
+  LocalClient c(e);
+  c.call("profile.load", {{"name", "Synthetic eyes, 1000 Hz"}});
+  Json ps = *c.query("profile.status");
+  CHECK(ps["current"] == "Synthetic eyes, 1000 Hz");
+  CHECK(ps["built_in"] == true);
+  CHECK(ps["unsaved"].empty());
+  CHECK(ps["adjust"] == Json(e.tracker().adjust_parameters()));
+  CHECK(ps["monitor_panels"] == Json(e.tracker().monitor_panels()));
+  c.call("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 55.0}});
+  CHECK_FALSE(c.query("profile.status")->at("unsaved").empty());
+
+  c.call("monitor.panels", {{"panels", {"vertical", "horizontal"}}});
+  CHECK(c.query("monitor.panels")->at("panels") == Json::array({"vertical", "horizontal"}));
+  CHECK_THROWS_AS(c.call("monitor.panels", {{"panels", "vertical"}}), CommandError);
+
+  bool pupil_center = false;
+  for (const auto& d : c.query("outputs.describe")->at("definitions")) {
+    if (d.value("id", "") == "oi/pupil/center") pupil_center = d.value("kind", "") == "measure";
+  }
+  CHECK(pupil_center);
+  const Json produced = c.query("outputs.produced")->at("outputs");
+  CHECK(std::find(produced.begin(), produced.end(), "oi/pupil/center") != produced.end());
+  const Json columns = c.query("recording.columns")->at("columns");
+  CHECK(columns.size() == e.tracker().record_columns().size());
+  CHECK(std::find(columns.begin(), columns.end(), "left_pupil_center_x") != columns.end());
+
+  const auto source = c.query("source.describe");
+  REQUIRE(source->at("cameras").size() == 2);
+  CHECK(source->at("cameras")[0]["width"].get<int>() > 0);
+  CHECK(source->at("cameras")[0]["role"] == "eye");
+  CHECK(source->at("capabilities")["seekable"] == false);
+  REQUIRE(source->at("eyes").size() == 2);
+  CHECK(source->at("eyes")[0]["eye"] == "left");
+  CHECK(source->at("eyes")[0]["camera"].get<int>() >= 0);
+
+  const auto engine = c.query("engine.describe");
+  CHECK(engine->at("capabilities").contains("video_files"));
+  CHECK(engine->at("capabilities").contains("sample_videos"));
+  const Json views = engine->at("camera_views");
+  CHECK(std::find(views.begin(), views.end(), "left eye") != views.end());
+  REQUIRE(engine->at("endpoints").size() == 1);
+  CHECK(engine->at("endpoints")[0]["address"] == "off");
+  CHECK(engine->at("folders").contains("recordings"));
+}
+
+TEST_CASE("client: replies are kept until a change notice; the status is fresh every poll") {
+  Engine e;
+  LocalClient c(e);
+  const auto plugins = c.query("plugins.describe");
+  const auto list = c.query("pipeline.list");
+  const auto status = c.query("status");
+  c.poll();
+  CHECK(c.query("plugins.describe") == plugins);  // never changes
+  CHECK(c.query("pipeline.list") == list);        // nothing changed
+  CHECK(c.query("status") != status);             // fetched again
+  e.tracker().set_pipeline_stage("glints", "");   // a change from elsewhere
+  CHECK(c.query("pipeline.list") == list);        // seen at the next poll
+  c.poll();
+  CHECK(c.query("pipeline.list") != list);
+  CHECK(c.query("plugins.describe") == plugins);
 }

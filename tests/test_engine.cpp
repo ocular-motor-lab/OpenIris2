@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -31,11 +32,11 @@ ChannelOptions private_channels() {
   return o;
 }
 
-const Endpoint* find(const Engine& e, const std::string& name) {
+std::optional<Endpoint> find(const Engine& e, const std::string& name) {
   for (const auto& ep : e.endpoints()) {
-    if (ep.name == name) return &ep;
+    if (ep.name == name) return ep;
   }
-  return nullptr;
+  return std::nullopt;
 }
 
 /// One JSON-RPC call over a fresh connection.
@@ -96,10 +97,11 @@ TEST_CASE("engine: the settings turn channels off, and options take precedence")
   REQUIRE(s.set("remote.legacy", false).empty());
 
   e.start_channels(private_channels());
-  REQUIRE(e.endpoints().size() == 1);
-  CHECK(e.endpoints()[0].name == "JSON-RPC (TCP)");
-  CHECK(e.endpoints()[0].address == "off");
-  CHECK_FALSE(e.endpoints()[0].ok);
+  const auto eps = e.endpoints();
+  REQUIRE(eps.size() == 1);
+  CHECK(eps[0].name == "JSON-RPC (TCP)");
+  CHECK(eps[0].address == "off");
+  CHECK_FALSE(eps[0].ok);
   CHECK(e.port() == 0);
 
   // openiris2-serve always opens JSON-RPC: it's the only way in.
@@ -107,8 +109,8 @@ TEST_CASE("engine: the settings turn channels off, and options take precedence")
   o.json_rpc = true;
   e.start_channels(o);
   CHECK(e.port() != 0);
-  CHECK(find(e, "Shared memory") == nullptr);
-  CHECK(find(e, "OpenIris protocol") == nullptr);
+  CHECK(!find(e, "Shared memory"));
+  CHECK(!find(e, "OpenIris protocol"));
 }
 
 TEST_CASE("engine: a channel that can't open is listed as unavailable; the others open") {
@@ -120,14 +122,14 @@ TEST_CASE("engine: a channel that can't open is listed as unavailable; the other
 
   Engine e;
   e.start_channels(o);
-  const Endpoint* rpc = find(e, "JSON-RPC (TCP)");
-  REQUIRE(rpc != nullptr);
+  const auto rpc = find(e, "JSON-RPC (TCP)");
+  REQUIRE(rpc);
   CHECK_FALSE(rpc->ok);
   CHECK(rpc->address.rfind("unavailable: ", 0) == 0);
   CHECK(e.port() == 0);
-  REQUIRE(find(e, "OpenIris protocol") != nullptr);
+  REQUIRE(find(e, "OpenIris protocol").has_value());
   CHECK(find(e, "OpenIris protocol")->ok);
-  REQUIRE(find(e, "Shared memory") != nullptr);
+  REQUIRE(find(e, "Shared memory").has_value());
   CHECK(find(e, "Shared memory")->ok);
 }
 

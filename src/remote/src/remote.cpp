@@ -49,6 +49,8 @@ constexpr const char* kSystem = "macos";
 constexpr const char* kSystem = "linux";
 #endif           // remote.hello: goes up when a change would break existing clients
 constexpr auto kSettingsMerge = std::chrono::milliseconds(5);  // settings changes this close go out as one
+constexpr auto kChangesMerge = std::chrono::milliseconds(20);  // change notices this close go out as one
+constexpr double kMaxStatusRate = 30.0;  // Hz
 
 Json number(double v) { return std::isnan(v) ? Json(nullptr) : Json(v); }
 
@@ -163,6 +165,7 @@ class RemoteServer::Impl {
     event_listener_ = tracker_.on_event([this](const Event& e) { on_event(e); });
     sample_listener_ = tracker_.on_sample([this](const SampleRef& s) { on_sample(s); });
     settings_listener_ = tracker_.settings().on_change([this](const SettingsChange& c) { on_settings(c); });
+    change_listener_ = tracker_.on_change([this](const std::vector<std::string>& topics) { on_changed(topics); });
 
     accept();
     thread_ = std::thread([this] {
@@ -173,6 +176,7 @@ class RemoteServer::Impl {
 
   ~Impl() {
     // After these return, the tracker never calls into this object again.
+    tracker_.remove_change_listener(change_listener_);
     tracker_.settings().remove_change_listener(settings_listener_);
     tracker_.remove_sample_listener(sample_listener_);
     tracker_.remove_event_listener(event_listener_);
@@ -182,6 +186,7 @@ class RemoteServer::Impl {
     asio::error_code ec;
     acceptor_.close(ec);
     settings_timer_.cancel();
+    changes_timer_.cancel();
     for (auto& s : sessions_) {
       end_edits(*s);
       s->close();
@@ -198,7 +203,8 @@ class RemoteServer::Impl {
   class Session : public std::enable_shared_from_this<Session> {
    public:
     Session(Impl& server, tcp::socket socket, int id)
-        : id(id), server_(server), socket_(std::move(socket)), image_timer_(socket_.get_executor()) {
+        : id(id), server_(server), socket_(std::move(socket)), image_timer_(socket_.get_executor()),
+          status_timer_(socket_.get_executor()) {
       asio::error_code ec;
       socket_.set_option(tcp::no_delay(true), ec);  // replies and notifications go out at once
     }
@@ -208,6 +214,8 @@ class RemoteServer::Impl {
     void close() {
       ++image_generation_;
       image_timer_.cancel();
+      ++status_generation_;
+      status_timer_.cancel();
       asio::error_code ec;
       socket_.shutdown(tcp::socket::shutdown_both, ec);
       socket_.close(ec);
@@ -253,12 +261,24 @@ class RemoteServer::Impl {
       wait_for_image();
     }
 
+    /// Starts (or stops) the status timer, after status_rate changed: one at once, then one every
+    /// 1/rate s.
+    void restart_status() {
+      ++status_generation_;
+      status_timer_.cancel();
+      if (status_rate <= 0) return;
+      server_.send_status(*this);
+      wait_for_status();
+    }
+
     /// Images queued and not yet written to the socket.
     [[nodiscard]] int images_queued() const { return images_queued_; }
 
     const int id;             // the connection, as settings notifications name it
     bool interface = false;   // remote.hello {"role": "interface"}: its setting changes are the interface's
     bool settings = false;    // settings notifications
+    bool changes = false;     // change notices (ENGINE-SPEC 5.2)
+    double status_rate = 0;   // status notifications per second (0: none)
     std::set<std::string> editing;  // settings.begin_edit without end_edit: ended if it goes away
     bool events = false;
     bool samples = false;
@@ -304,6 +324,17 @@ class RemoteServer::Impl {
       });
     }
 
+    void wait_for_status() {
+      auto self = shared_from_this();
+      status_timer_.expires_after(std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+          std::chrono::duration<double>(1.0 / status_rate)));
+      status_timer_.async_wait([this, self, generation = status_generation_](const asio::error_code& ec) {
+        if (ec || generation != status_generation_ || status_rate <= 0) return;
+        server_.send_status(*this);
+        wait_for_status();
+      });
+    }
+
     void wait_for_image() {
       auto self = shared_from_this();
       image_timer_.expires_at(next_image_);
@@ -328,6 +359,8 @@ class RemoteServer::Impl {
     Impl& server_;
     tcp::socket socket_;
     asio::steady_timer image_timer_;
+    asio::steady_timer status_timer_;
+    std::uint64_t status_generation_ = 0;
     std::chrono::steady_clock::time_point next_image_;
     std::uint64_t image_generation_ = 0;  // a timer started before the last restart or close is stale
     int images_queued_ = 0;
@@ -352,6 +385,8 @@ class RemoteServer::Impl {
     sessions_.erase(s);
     client_count_.store(sessions_.size());
     update_sample_subscribers();
+    update_settings_subscribers();
+    update_change_subscribers();
     forget_images_if_unwanted();
   }
 
@@ -523,6 +558,44 @@ class RemoteServer::Impl {
     images_waiting_.store(false, std::memory_order_relaxed);
   }
 
+  void update_change_subscribers() {
+    int n = 0;
+    for (const auto& s : sessions_) n += s->changes ? 1 : 0;
+    change_subscribers_.store(n);
+  }
+
+  // Any thread: part of what an interface shows changed. Merged for a moment, then one notice.
+  void on_changed(const std::vector<std::string>& topics) {
+    if (change_subscribers_.load(std::memory_order_relaxed) == 0) return;
+    asio::post(io_, [this, topics] {
+      pending_topics_.insert(topics.begin(), topics.end());
+      if (changes_pending_) return;
+      changes_pending_ = true;
+      changes_timer_.expires_after(kChangesMerge);
+      changes_timer_.async_wait([this](const asio::error_code& ec) {
+        if (ec) return;
+        changes_pending_ = false;
+        const Json n = {{"jsonrpc", "2.0"}, {"method", "changed"}, {"params", {{"topics", pending_topics_}}}};
+        pending_topics_.clear();
+        for (const auto& s : sessions_) {
+          if (s->changes) s->send(n);
+        }
+      });
+    });
+  }
+
+  // The io thread: the engine's status to one client (the "status" command: the engine's, with the
+  // clients connected).
+  void send_status(Session& s) {
+    Json status;
+    try {
+      status = tracker_.commands().invoke("status");
+    } catch (const std::exception&) {
+      return;
+    }
+    s.send({{"jsonrpc", "2.0"}, {"method", "status"}, {"params", std::move(status)}});
+  }
+
   void update_settings_subscribers() {
     int n = 0;
     for (const auto& s : sessions_) n += s->settings ? 1 : 0;
@@ -611,12 +684,22 @@ class RemoteServer::Impl {
         session.outputs = outputs_param(params, session.outputs);
         session.events = params.value("events", session.events);
         session.settings = params.value("settings", session.settings);
+        session.changes = params.value("changes", session.changes);
+        const double status_rate = params.value("status", session.status_rate);
+        if (!(status_rate >= 0 && status_rate <= kMaxStatusRate)) {
+          throw CommandError("status must be a rate from 0 (off) to 30 per second");
+        }
         session.samples = params.value("samples", session.samples);
         session.decimate = std::max(1, params.value("decimate", session.decimate));
         session.table.reset();
         session.table_layout.reset();
         update_sample_subscribers();
         update_settings_subscribers();
+        update_change_subscribers();
+        if (params.contains("status") && status_rate != session.status_rate) {
+          session.status_rate = status_rate;
+          session.restart_status();
+        }
         if (params.contains("images")) {
           session.images = images;
           session.restart_images();
@@ -627,7 +710,9 @@ class RemoteServer::Impl {
                   {"decimate", session.decimate},
                   {"outputs", session.outputs},
                   {"images", session.images.to_json()},
-                  {"settings", session.settings}};
+                  {"settings", session.settings},
+                  {"changes", session.changes},
+                  {"status", session.status_rate}};
       } else if (method == "remote.hello") {
         // Who's connecting (ENGINE-SPEC 5.3). An interface's setting changes count as the
         // interface's, as the app's own are; other programs' as remote changes.
@@ -693,9 +778,11 @@ class RemoteServer::Impl {
                 {"type", e.type},
                 {"message", e.message},
                 {"data", e.data}}}};
-    asio::post(io_, [this, n = std::move(n)] {
+    const bool state = e.source == "state";
+    asio::post(io_, [this, n = std::move(n), state] {
       for (const auto& s : sessions_) {
         if (s->events) s->send(n);
+        if (state && s->status_rate > 0) send_status(*s);  // a state change: the status at once
       }
     });
   }
@@ -758,6 +845,12 @@ class RemoteServer::Impl {
   int event_listener_ = 0;
   int sample_listener_ = 0;
   int settings_listener_ = 0;
+  int change_listener_ = 0;
+  // Change notices (remote.subscribe {"changes": true}), on the io thread.
+  std::atomic<int> change_subscribers_{0};
+  asio::steady_timer changes_timer_{io_};
+  bool changes_pending_ = false;
+  std::set<std::string> pending_topics_;
   int next_session_id_ = 1;
   // Settings notifications (remote.subscribe {"settings": true}), on the io thread: changes that
   // come close together go out as one (a profile loading sets many).
