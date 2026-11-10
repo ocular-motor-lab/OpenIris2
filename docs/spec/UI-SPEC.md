@@ -348,7 +348,9 @@ For running the experiment. The traces are large; the cameras are small.
   `recording.participant`); the live rate and latency; and a **☰ menu**.
 - **☰ menu**, from every screen and tab: **Settings…** (opens at the tab last used; profiles are its first tab),
   **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
-  camera calibration (later), **Details**. Each opens its own window.
+  camera calibration (later), **Details**, **About OpenIris 2…** (the version and exact build,
+  [SPEC 5.1](SPEC.md#51-version-numbers), with **Copy** for bug reports). Each opens its own window. The
+  window title carries the build too.
 - **Quitting with unsaved changes:** closing the window (or Cmd+Q) with changes since the profile
   was loaded or saved asks first: what changed, then **Save "<profile>"** (or, for a built-in
   profile, a name and **Save as new profile**), **Quit without saving**, **Cancel**. The session's
@@ -491,6 +493,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The samples file has columns only for outputs the pipeline produces and the record list keeps (no columns of NaN for what nothing measures). |
 | 2026-11-08 | A recording's files are separate sinks: Samples file, Events file, Camera videos. Each sink box says what it amounts to (outputs and columns; event types; cameras). |
 | 2026-11-08 | **What a recording keeps** is chosen per output: switches in Recording's card, and its red dot on each output (filled kept, ring not). Only kept outputs get columns; timing, events and models always are. Saved with the profile as `record.outputs`. |
+| 2026-11-09 | **About OpenIris 2** in the ☰ menu: version, build (commit, and a warning when built with uncommitted changes), platform, log file, and **Copy** ("OpenIris 2 0.1.0+b427aaf (macOS arm64)"). The window title shows the build. |
 | 2026-11-09 | **FLIR cameras** (Spinnaker) is a source in the dropdown, next to Webcam: disabled with "needs the Spinnaker SDK" in builds without it; its card lists the connected cameras on demand (*Look for cameras*, only while stopped). The Cameras view shows each FLIR camera's input line 0 (high/low) to check a sync signal. |
 | 2026-11-08 | A live camera never "ends": a failed read is retried, and only 5 s without frames is an error (a webcam read dropped once used to stop tracking as "all frames processed"). The **Eye regions** settings (each eye's region by hand) are hidden when a step finds the eyes every frame. |
 | 2026-11-08 | **Fixed values are plugins**: what a setup doesn't measure comes from a step's settings, so what depends on it works. *Head fixed* (whole-frame step: the pose and distance set, for a chin rest) and *Gaze (fixed gain)* (calibration: pixels per degree and one look at the center). Later: a typed model, fixed eye regions. |
