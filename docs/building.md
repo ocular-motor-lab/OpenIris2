@@ -107,6 +107,123 @@ shown, so read the log.
 `openiris2 --smoke 5 --screenshot out.ppm` starts tracking synthetic eyes, quits after 5 s, prints
 the engine's statistics and saves a screenshot: a quick check that the whole application works.
 
+## Packages: running on another computer
+
+A build only runs on the computer that built it: the app finds OpenCV, ONNX Runtime and the models
+where they are on that computer. To run OpenIris 2 elsewhere without building it there, make a copy
+that carries what it needs:
+
+```bash
+cmake --install build --component OpenIris2 --prefix ~/Desktop/OpenIris2-copy   # a folder
+cmake --build build --target package    # the same, zipped: build/OpenIris2-<version>-<platform>.zip
+```
+
+(`--component OpenIris2` leaves out the headers and static libraries that the downloaded
+dependencies would install too. The rules are in `cmake/Package.cmake`.)
+
+The copy has the app, its plugin modules (`openiris-mediapipe`, `openiris-saccadejs`,
+`openiris-spinnaker`: [Plugins](#plugins)), the libraries they use (the core, OpenCV, ONNX Runtime,
+and the libraries those use), the learned models (`models/`) and the third-party licenses. It runs
+from any folder: the app looks for its plugins and models next to itself before anywhere else
+(`$OPENIRIS_PLUGINS` and `$OPENIRIS_MODELS` still come first). The command-line tools
+(`openiris2-process` and the others) aren't included.
+
+### macOS
+
+`OpenIris2.app`, with the plugins in `Contents/PlugIns`, the libraries in `Contents/Frameworks`,
+and the models and licenses in `Contents/Resources`. The install step (`cmake/BundleMacApp.cmake`)
+copies the libraries that the app and the plugins load, points them all at those copies
+(`@executable_path/../Frameworks` for the app, `@loader_path/../Frameworks` for the plugins:
+nothing on this computer), and signs it all again, ad hoc. It prints each library it copies and the
+oldest macOS the copy runs on.
+
+- **The oldest macOS.** Every program and library records the oldest macOS it runs on, which by
+  default is the macOS of the computer that built it. The install sets the app's minimum to the
+  newest of these, so a copy built on macOS 27.2 opens only on 27.2 or later. For older Macs, use a
+  build folder configured with `-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0`, and an OpenCV built the same
+  way (add that option to its `cmake` command, below). ONNX Runtime and the Spinnaker SDK need
+  macOS 14. If a library still needs a newer macOS, the install says which.
+- **Opening it on the other Mac.** The copy is signed ad hoc, not with an Apple developer ID, so
+  when it arrives by download, AirDrop or email macOS refuses to open it the first time. Allow it
+  once in System Settings → Privacy & Security ("Open Anyway"), or clear the quarantine:
+  `xattr -dr com.apple.quarantine /Applications/OpenIris2.app`. A copy made with a USB drive
+  usually isn't quarantined. macOS asks again for camera access, as for every new build.
+- **FLIR cameras (Spinnaker).** Teledyne's SDK is proprietary. Its
+  [license agreement](https://www.teledynevisionsolutions.com/globalassets/support/iis/knowledge-base/flir-spinnaker-sdk-eula-2018.pdf)
+  (the 2018 text; FLIR may change it, and the installer shows the one that applies) allows using
+  the SDK only with FLIR cameras you own, and copying it only for backups. It doesn't allow giving
+  it to anyone else (sections 1 and 3). Its libraries may be passed on only under "Additional OEM
+  Rights" (section 4):
+  - by an original equipment manufacturer, inside its own product;
+  - only the `.dll` and `.so` files (Windows and Linux; macOS libraries aren't listed);
+  - for use with FLIR cameras only, with FLIR's notices;
+  - forbidding anyone who receives them to pass them on.
+
+  So packages leave the SDK out, and each computer with FLIR cameras installs it, accepting the
+  agreement there (`docs/hardware.md`). The spinnaker plugin is in the copy all the same: on a
+  computer without the SDK it doesn't load, the rest works, and About OpenIris 2 and the log say
+  why.
+  `-DOPENIRIS_BUNDLE_SPINNAKER=ON` copies the SDK's libraries into the app anyway, with their
+  licenses and FLIR's notices; libusb and libomp come along from Homebrew. Use it only if the
+  agreement allows it for you, and don't give such a copy to anyone else. It has been tested
+  without a camera only.
+
+### Windows (not tested yet)
+
+A folder with `openiris2.exe`, `plugins\` with the plugin modules, `models\`, `licenses\` and, next
+to the program:
+
+- `openiris_core.dll`, and the DLLs that the program and the plugins load (looked for next to the
+  libraries they link, such as OpenCV's and ONNX Runtime's), which the plugin loader finds there
+  too;
+- OpenCV's FFmpeg plugin (`opencv_videoio_ffmpeg*.dll`, which OpenCV loads by name to read videos);
+- the Visual C++ runtime.
+
+Spinnaker: as on macOS, the SDK stays out, and without it the spinnaker plugin doesn't load
+(`-DOPENIRIS_BUNDLE_SPINNAKER=ON` copies its DLLs in, only if its license agreement allows it for
+you).
+
+### Linux (not tested yet)
+
+`bin/openiris2`, `lib/` with the core and the libraries that don't come from the distribution (an
+OpenCV built in `~/.local`, ONNX Runtime), `lib/openiris2/plugins`, `share/openiris2/models` and
+`share/openiris2/licenses`. The program finds `lib/` through its run path (`$ORIGIN/../lib`), and
+the plugins through theirs (`$ORIGIN/../..`). Libraries from the distribution (`/usr/lib`:
+OpenCV from apt, OpenGL, X11, the C++ runtime) aren't copied: install the same packages on the
+other computer, which should run the same distribution and version (or newer). Spinnaker: as on
+Windows.
+
+### Adding a plugin to an installed copy
+
+Put the module (`openiris-<name>.dylib`, `.dll` or `.so`) in the user's plugins folder
+([Plugins](#plugins)), and its models, if it has any, in `models/<name>/` there. It's loaded the
+next time the app starts, after the app's own plugins: a module with the name of one the app
+already has isn't loaded. It must be built for the same OpenIris 2 (the same core and compiler):
+otherwise it's refused, and About OpenIris 2 and the log say why. On macOS, a module changed after
+it was built (with `install_name_tool`, say) must be signed again (`codesign --force --sign - FILE`),
+and one that arrived by download or AirDrop must have its quarantine cleared, like the app
+(`xattr -d com.apple.quarantine FILE`).
+
+A module from another copy's `Contents/PlugIns` (or `plugins`), or from a build folder of the same
+version (`build/bin/plugins`), works as it is: it uses the core the app has already loaded.
+
+### Checking a copy
+
+```bash
+cd ~/Desktop/OpenIris2-copy
+otool -L OpenIris2.app/Contents/MacOS/OpenIris2 OpenIris2.app/Contents/PlugIns/* OpenIris2.app/Contents/Frameworks/*
+OpenIris2.app/Contents/MacOS/OpenIris2 --describe | head -40
+OpenIris2.app/Contents/MacOS/OpenIris2 --smoke 5
+DYLD_PRINT_LIBRARIES=1 OpenIris2.app/Contents/MacOS/OpenIris2 --smoke 1 2>&1 >/dev/null | grep -v /System/
+```
+
+`otool -L` should list only `@rpath/…` libraries, macOS's own (`/usr/lib`, `/System`) and, unless
+it's bundled, the Spinnaker SDK's `/usr/local/lib/libSpinnaker.4.dylib` (for the spinnaker
+plugin). `--describe` lists the plugins and where each was loaded from: `Contents/PlugIns`.
+`DYLD_PRINT_LIBRARIES` lists every library as it loads: the core, OpenCV and ONNX Runtime should
+come from inside the app. (On Linux, `ldd bin/openiris2 lib/openiris2/plugins/*`; on Windows,
+`dumpbin /dependents openiris2.exe plugins\*.dll`.)
+
 ## Real-time tips
 
 For the lowest, steadiest latency on a lab machine:
@@ -148,6 +265,10 @@ cmake -S opencv -B opencv-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build opencv-build && cmake --install opencv-build
 cmake -S . -B build -DOpenCV_DIR=$HOME/.local/opencv/lib/cmake/opencv4
 ```
+
+For a copy of OpenIris 2 that runs on older Macs (Packages, above), add
+`-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0` to the first `cmake` command (and use another install prefix,
+so the two builds don't mix).
 
 On macOS, OpenCV reads videos through AVFoundation; on Linux and Windows it needs FFmpeg
 (`-DWITH_FFMPEG=ON` with FFmpeg installed, or a packaged OpenCV that includes it).

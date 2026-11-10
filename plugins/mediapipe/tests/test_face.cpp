@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <filesystem>
 #include <thread>
 
+#include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
 #include "face.hpp"
 #include "openiris/plugin_loader.hpp"
@@ -220,4 +222,26 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
     REQUIRE(c->center.x > reg.region.x);
     REQUIRE(c->center.x < reg.region.x + reg.region.width);
   }
+}
+
+TEST_CASE("the models are looked for next to the program before the source tree") {
+  // A copy made with `cmake --install` carries its models (cmake/Package.cmake); a build falls back
+  // to the source tree's.
+  const fs::path program = program_folder();
+  REQUIRE_FALSE(program.empty());
+  REQUIRE((fs::exists(program / "openiris_tests") || fs::exists(program / "openiris_tests.exe")));
+#if defined(__APPLE__)
+  const fs::path installed = program.parent_path() / "Resources" / "models";
+#elif defined(_WIN32)
+  const fs::path installed = program / "models";
+#else
+  const fs::path installed = program.parent_path() / "share" / "openiris2" / "models";
+#endif
+  const auto folders = model_folders();
+  const auto at = [&](const fs::path& p) {
+    return std::find(folders.begin(), folders.end(), p) - folders.begin();
+  };
+  REQUIRE(at(installed) < at("models"));
+  REQUIRE(at("models") < static_cast<std::ptrdiff_t>(folders.size()));
+  if (face_tracking_supported()) REQUIRE(folders.back() == fs::path(OPENIRIS_SOURCE_DIR) / "models");
 }
