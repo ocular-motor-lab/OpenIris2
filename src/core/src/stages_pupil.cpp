@@ -1,9 +1,11 @@
-// The milestone 1 pupil stages: an approximate centroid on a coarse grid, then a refined centroid with a
-// soft threshold, and the radial shape (spec 10.2).
+// The milestone 1 pupil stages: a first pass on a coarse grid that finds the widest dark region (the
+// pupil, not the lashes), then a refined centroid with a soft threshold, and the radial shape (spec 10.2).
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
+#include <vector>
 
 #include "openiris/saccadejs.hpp"
 #include "openiris/pipeline.hpp"
@@ -273,20 +275,250 @@ Rect eye_region(const EyeImage& image) {
   return image.region.empty() ? roi : clip(image.region, roi);
 }
 
+namespace {
+
+// The first pass's grid: a cell every `step` pixels, inside a border of bright cells so that no
+// neighbor needs a bounds check. Its buffers are kept per thread, so a frame allocates nothing.
+struct CoarseGrid {
+  int w = 0;  // with the border
+  int h = 0;
+  std::vector<std::uint8_t> dark;
+  std::vector<std::uint8_t> mark;
+  std::vector<int> depth;
+  std::vector<int> to_core;
+  std::vector<int> label;
+  std::vector<int> area;  // of each dark region
+  std::vector<int> stack;
+  std::vector<int> spot;
+  [[nodiscard]] bool border(int c) const {
+    const int i = c % w;
+    const int j = c / w;
+    return i == 0 || j == 0 || i == w - 1 || j == h - 1;
+  }
+};
+
+constexpr int kFar = 1 << 28;
+
+// Chamfer distance, in place (3 per step along a row or column, 4 along a diagonal: within 8 % of
+// the Euclidean distance): `d` is 0 on the cells it's measured from and kFar on the others. Only
+// the cells of columns x0..x1 and rows y0..y1 change (inside the border).
+void chamfer(std::vector<int>& d, int w, int x0, int y0, int x1, int y1) {
+  for (int y = y0; y <= y1; ++y) {
+    int* r = d.data() + static_cast<std::ptrdiff_t>(y) * w;
+    const int* u = r - w;
+    for (int x = x0; x <= x1; ++x) {
+      if (r[x] == 0) continue;
+      r[x] = std::min({r[x], r[x - 1] + 3, u[x] + 3, u[x - 1] + 4, u[x + 1] + 4});
+    }
+  }
+  for (int y = y1; y >= y0; --y) {
+    int* r = d.data() + static_cast<std::ptrdiff_t>(y) * w;
+    const int* b = r + w;
+    for (int x = x1; x >= x0; --x) {
+      if (r[x] == 0) continue;
+      r[x] = std::min({r[x], r[x + 1] + 3, b[x] + 3, b[x + 1] + 4, b[x - 1] + 4});
+    }
+  }
+}
+
+// Bright spots inside a dark region, the reflections in the pupil (P1, P4), count as dark: each
+// bright region (4-connected) that doesn't reach the grid's edge and is smaller than a dark region
+// (8-connected) around it. (A bright region larger than the dark ones around it, an iris ringed by
+// lashes and shadows, say, stays bright.)
+void fill_reflections(CoarseGrid& g) {
+  const int w = g.w;
+  const int cells = g.w * g.h;
+  const int n8[8] = {-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1};
+  const int n4[4] = {-w, -1, 1, w};
+  g.label.assign(static_cast<std::size_t>(cells), -1);
+  g.area.clear();
+  for (int s = 0; s < cells; ++s) {
+    if (!g.dark[static_cast<std::size_t>(s)] || g.label[static_cast<std::size_t>(s)] >= 0) continue;
+    const int id = static_cast<int>(g.area.size());
+    int count = 0;
+    g.stack.assign(1, s);
+    g.label[static_cast<std::size_t>(s)] = id;
+    while (!g.stack.empty()) {
+      const int c = g.stack.back();
+      g.stack.pop_back();
+      ++count;
+      for (const int o : n8) {
+        const auto k = static_cast<std::size_t>(c + o);
+        if (g.dark[k] && g.label[k] < 0) {
+          g.label[k] = id;
+          g.stack.push_back(c + o);
+        }
+      }
+    }
+    g.area.push_back(count);
+  }
+  if (g.area.empty()) return;
+  // The bright cells reached from the border: everything that isn't a hole.
+  g.mark.assign(static_cast<std::size_t>(cells), 0);
+  g.stack.clear();
+  for (int c = 0; c < cells; ++c) {
+    if (g.border(c)) {
+      g.mark[static_cast<std::size_t>(c)] = 1;
+      g.stack.push_back(c);
+    }
+  }
+  while (!g.stack.empty()) {
+    const int c = g.stack.back();
+    g.stack.pop_back();
+    for (const int o : n4) {
+      const int k = c + o;
+      if (k < 0 || k >= cells) continue;
+      if (!g.dark[static_cast<std::size_t>(k)] && !g.mark[static_cast<std::size_t>(k)]) {
+        g.mark[static_cast<std::size_t>(k)] = 1;
+        g.stack.push_back(k);
+      }
+    }
+  }
+  // The holes, each filled if it's smaller than the largest dark region it touches.
+  for (int s = 0; s < cells; ++s) {
+    if (g.dark[static_cast<std::size_t>(s)] || g.mark[static_cast<std::size_t>(s)]) continue;
+    g.spot.clear();
+    g.stack.assign(1, s);
+    g.mark[static_cast<std::size_t>(s)] = 1;
+    int around = 0;
+    while (!g.stack.empty()) {
+      const int c = g.stack.back();
+      g.stack.pop_back();
+      g.spot.push_back(c);
+      for (const int o : n8) {
+        const auto k = static_cast<std::size_t>(c + o);
+        if (g.dark[k]) around = std::max(around, g.area[static_cast<std::size_t>(g.label[k])]);
+      }
+      for (const int o : n4) {
+        const auto k = static_cast<std::size_t>(c + o);
+        if (!g.dark[k] && !g.mark[k]) {
+          g.mark[k] = 1;
+          g.stack.push_back(c + o);
+        }
+      }
+    }
+    if (static_cast<int>(g.spot.size()) < around) {
+      for (const int c : g.spot) g.dark[static_cast<std::size_t>(c)] = 1;
+    }
+  }
+}
+
+}  // namespace
+
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
+  // The pupil is the widest dark region. Eyelashes, mascara, the lid's crease and the shadows in
+  // the eye's corners can be as dark, but they're thin, or narrower than the pupil. On a coarse
+  // grid of the pixels darker than the threshold: find the widest dark disc (its center is the cell
+  // farthest from any brighter one), keep only the dark regions a disc of half its radius fits in
+  // (a morphological opening), and take the centroid of the one that holds the widest disc.
   PupilMeasure m;
   const Rect region = eye_region(image);
   const int step = std::max(1, p.coarse_step);
+  const int gw = (region.width + step - 1) / step;
+  const int gh = (region.height + step - 1) / step;
+  if (gw <= 0 || gh <= 0) {
+    m.status = Status::NoPupil;
+    return m;
+  }
+  thread_local CoarseGrid grid;
+  CoarseGrid& g = grid;
+  g.w = gw + 2;
+  g.h = gh + 2;
+  const int w = g.w;
+  const int cells = g.w * g.h;
+  g.dark.assign(static_cast<std::size_t>(cells), 0);
+  for (int j = 0; j < gh; ++j) {
+    std::uint8_t* row = g.dark.data() + static_cast<std::ptrdiff_t>(j + 1) * w + 1;
+    for (int i = 0; i < gw; ++i) row[i] = image.at(region.x + i * step, region.y + j * step) < p.threshold;
+  }
+  fill_reflections(g);
+
+  // The widest dark disc: its center is the cell farthest from a brighter cell or the region's edge
+  // (its depth, in thirds of a cell).
+  g.depth.resize(static_cast<std::size_t>(cells));
+  for (int c = 0; c < cells; ++c) g.depth[static_cast<std::size_t>(c)] = g.dark[static_cast<std::size_t>(c)] ? kFar : 0;
+  chamfer(g.depth, w, 1, 1, g.w - 2, g.h - 2);
+  const int deepest = *std::max_element(g.depth.begin(), g.depth.end());
+  if (deepest == 0) {
+    m.status = Status::NoPupil;
+    return m;
+  }
+
+  // Opening with a disc of half its radius: erode (keep the cells deeper than the radius), then
+  // dilate back (the cells within the radius of a kept one). Lashes and other thin dark things don't
+  // survive it. The dilation reaches one cell further, to keep the pupil's thin parts (beside a
+  // glint, say) without the lashes. Only the kept cells around the widest disc (its core) count,
+  // so the pupil doesn't merge with another dark region through a lash.
+  const int radius = deepest / 2;
+  const int reach = radius + 3;
+  const int margin = reach / 3 + 1;
+  const int n8[8] = {-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1};
+  g.to_core.assign(static_cast<std::size_t>(cells), kFar);
+  g.mark.assign(static_cast<std::size_t>(cells), 0);  // 1: core; 2: in a region
   double sx = 0;
   double sy = 0;
   double n = 0;
-  for (int y = region.y; y < region.y + region.height; y += step) {
-    for (int x = region.x; x < region.x + region.width; x += step) {
-      if (image.at(x, y) < p.threshold) {
-        sx += x;
-        sy += y;
-        n += 1;
+  // The region around each widest disc (8-connected), and its centroid. If two regions hold
+  // equally wide discs, the larger.
+  for (int s = 0; s < cells; ++s) {
+    if (g.depth[static_cast<std::size_t>(s)] != deepest || g.mark[static_cast<std::size_t>(s)]) continue;
+    // The core: the kept cells connected to it.
+    int x0 = s % w;
+    int x1 = x0;
+    int y0 = s / w;
+    int y1 = y0;
+    g.spot.clear();
+    g.stack.assign(1, s);
+    g.mark[static_cast<std::size_t>(s)] = 1;
+    while (!g.stack.empty()) {
+      const int c = g.stack.back();
+      g.stack.pop_back();
+      g.spot.push_back(c);
+      x0 = std::min(x0, c % w);
+      x1 = std::max(x1, c % w);
+      y0 = std::min(y0, c / w);
+      y1 = std::max(y1, c / w);
+      for (const int o : n8) {
+        const auto k = static_cast<std::size_t>(c + o);
+        if (!g.mark[k] && g.depth[k] > radius) {
+          g.mark[k] = 1;
+          g.stack.push_back(c + o);
+        }
       }
+    }
+    // Distances to the core, near it.
+    x0 = std::max(1, x0 - margin);
+    y0 = std::max(1, y0 - margin);
+    x1 = std::min(g.w - 2, x1 + margin);
+    y1 = std::min(g.h - 2, y1 + margin);
+    for (const int c : g.spot) g.to_core[static_cast<std::size_t>(c)] = 0;
+    chamfer(g.to_core, w, x0, y0, x1, y1);
+    // The dark cells within reach of the core, connected to it.
+    double rx = 0;
+    double ry = 0;
+    double rn = 0;
+    g.stack.assign(g.spot.begin(), g.spot.end());
+    for (const int c : g.spot) g.mark[static_cast<std::size_t>(c)] = 2;
+    while (!g.stack.empty()) {
+      const int c = g.stack.back();
+      g.stack.pop_back();
+      rx += c % w;
+      ry += c / w;
+      rn += 1;
+      for (const int o : n8) {
+        const auto k = static_cast<std::size_t>(c + o);
+        if (g.mark[k] == 2 || !g.dark[k] || g.to_core[k] > reach) continue;
+        g.mark[k] = 2;
+        g.stack.push_back(c + o);
+      }
+    }
+    for (int y = y0; y <= y1; ++y) {
+      std::fill_n(g.to_core.begin() + static_cast<std::ptrdiff_t>(y) * w + x0, x1 - x0 + 1, kFar);
+    }
+    if (rn > n) {
+      sx = rx;
+      sy = ry;
+      n = rn;
     }
   }
   const double area = n * step * step;
@@ -294,8 +526,9 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
     m.status = Status::NoPupil;
     return m;
   }
-  m.cx = sx / n;
-  m.cy = sy / n;
+  // From the grid (with its border) to full-sensor coordinates.
+  m.cx = region.x + (sx / n - 1) * step;
+  m.cy = region.y + (sy / n - 1) * step;
   m.area = area;
   m.diameter = 2.0 * std::sqrt(area / std::numbers::pi);
   m.status = Status::Good;
@@ -428,7 +661,10 @@ class PupilApproxStage : public Stage {
   [[nodiscard]] std::string name() const override { return "pupil.centroid.approx"; }
   void declare(Declarations& d) override {
     d.describe("Pupil, first pass", "A quick first look for the pupil, so the later steps know where to search.",
-               "Centroid of pixels darker than the pupil threshold on a coarse grid (pipeline.pupil_approx.step).");
+               "On a coarse grid (pipeline.pupil_approx.step) of the pixels darker than the pupil threshold, with "
+               "the reflections in the pupil counted as dark: the widest dark region, after removing everything "
+               "narrower than half of it (a morphological opening), so eyelashes, the lid's crease and dark eye "
+               "corners don't pull it. Its centroid and area.");
     declare_pupil_settings(d.settings(), h_);
     step_ = Param<int>{d.settings().declare_int("pipeline.pupil_approx.step", 4, 1, 16, "px",
                                                 "Grid step of the quick first search.")};
@@ -516,7 +752,7 @@ void register_builtin_stages() {
   if (done) return;
   done = true;
   auto& r = StageRegistry::instance();
-  r.add({"pupil.centroid.approx", Slot::PupilApprox, "Quick dark-region centroid on a coarse grid.",
+  r.add({"pupil.centroid.approx", Slot::PupilApprox, "Quick centroid of the widest dark region on a coarse grid, ignoring lashes.",
          [] { return std::make_unique<PupilApproxStage>(); }});
   r.add({"pupil.centroid", Slot::Pupil, "Soft-threshold area centroid and radial shape.",
          [] { return std::make_unique<PupilCentroidStage>(); }});

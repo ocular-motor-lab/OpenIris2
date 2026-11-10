@@ -37,8 +37,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"source", {{"type", "rendered"}}},
           {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
           {"calibration", {"gaze.eye_model"}},
-          // A 320 x 240 region on each eye (4 times faster to render), below the upper lashes, which
-          // are as dark as the pupil. The calibration starts from the goggles' geometry.
+          // A 320 x 240 region on each eye: 4 times faster to render. The calibration starts from
+          // the goggles' geometry.
           {"settings",
            {{"source.rendered.frame_rate", 60.0},
             {"source.rendered.camera0.roi.x", 140}, {"source.rendered.camera0.roi.y", 150},

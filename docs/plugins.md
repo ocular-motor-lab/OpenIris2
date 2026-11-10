@@ -103,7 +103,13 @@ Run per eye, on the eye's image, in slot order: pupil approx â†’ eyelids/mask â†
 
 **For users:** a quick first look for the pupil, so the later steps know where to search.
 
-**For developers:** centroid of dark pixels on a coarse grid.
+**For developers:** on a coarse grid of the pixels darker than the pupil threshold, the widest dark
+region. Bright spots enclosed by a larger dark region (the reflections in the pupil) count as dark.
+The grid cell farthest from any brighter cell is the center of the widest dark disc; a
+morphological opening with a disc of half its radius removes everything narrower (eyelashes,
+mascara, the lid's crease, the dark corners of the eye); the result is the centroid and area of the
+region that holds the widest disc. A dark area wider than the pupil (a background as dark as the
+pupil) still wins: set the eye's region or the threshold to leave it out.
 
 | | |
 |---|---|

@@ -152,10 +152,11 @@ margin in two or three irregular rows, denser in the middle:
   doesn't depend on threads). They come from a fixed seed: the same lashes in every frame.
   `lashes` turns them off.
 
-They are as dark as the pupil, so a pupil stage that searches the whole image (the first pass,
-`pupil.centroid.approx`, a centroid of dark pixels) takes them for pupil, as it would on a real
-eye. The built-in profile sets a camera ROI on each eye, below the upper lashes
-([10](#10-the-source-and-its-settings)).
+They are as dark as the pupil, as on a real eye, and so are the lid's crease and the shaded
+corners of the eye: a centroid of every dark pixel lands far from the pupil (70 px or more on the
+whole sensor). The pupil's first pass (`pupil.centroid.approx`) takes the widest dark region and
+ignores everything narrower than half of it, so it finds the pupil on the whole sensor
+([11](#11-tests-and-what-they-measured)).
 
 ## 5. Lights
 
@@ -332,8 +333,7 @@ Changing the setup or the lights is a choice among presets; their geometry is in
 **Built-in profile "Rendered eyes, ray traced":** the rendered source at 60 Hz, the standard
 infrared pipeline (`pupil.centroid.approx`, `glints.blob`, `pupil.centroid`), the eye-model
 calibration started from the goggles' geometry (0.045 mm per pixel, camera 10° below), and a
-hardware ROI of 320 × 240 on each eye (x 140 and 180, y 150): a quarter of the pixels to render,
-and the upper lashes out of the pupil's search.
+hardware ROI of 320 × 240 on each eye (x 140 and 180, y 150): a quarter of the pixels to render.
 
 **Tool:** `openiris2-render --out DIR [--setup …] [--lights …] [--times 0,0.5] [--gaze h,v]
 [--overlay] [--bench N]` writes frames as PGM (PPM with the truth drawn on them), prints their
@@ -345,10 +345,13 @@ ground truth, and times the renderer.
 
 - **Repeatable:** the same frame twice, and with 1 and with all threads, is the same byte for
   byte; a ROI is that part of the full frame.
-- **Pupil:** the pipeline's refined pupil (`pupil.centroid`, started from a rough center 3.6 px
-  off, with the eye's region and maximum radius a user would set) on rendered frames at nine gaze
-  positions up to 15°, against the true center seen through the cornea, and how far the real
-  pupil's center would be without refraction.
+- **Pupil:** the pipeline's pupil (the first pass, then `pupil.centroid`, with the eye's region and
+  maximum radius a user would set) on rendered frames at nine gaze positions up to 15°, against
+  the true center seen through the cornea, and how far the real pupil's center would be without
+  refraction.
+- **The first pass on the whole sensor,** lashes, crease and dark corners in view, default
+  settings: at six gazes with the lids following them, on both eyes. And `camera.center_roi`, which
+  finds the eye that way, from a ROI on the lashes.
 - **Glints:** P1 measured as the centroid of the saturated spot, P4 as the centroid of the dim spot
   above the pupil's level (the DPI stages' method), against the truth; P4 − P1 against rotation.
 - **Torsion:** the iris pattern's rotation between two frames (polar profile around the pupil,
@@ -367,6 +370,7 @@ On the development Mac (M2 Pro, 10 cores), 2026-11-09, while other heavy work sh
 | Pupil, refined, against the truth through the cornea | within 0.27 px (no noise) and 0.28 px (noise 2) |
 | How far the cornea moves the pupil's centroid (refracted vs. projected straight) | 1.5 to 6.5 px (0.07 to 0.29 mm), growing with the angle between gaze and camera |
 | The whole tracker (profile, first pass included) against the truth | within 0.75 px (0.44 and 0.73 in two runs) |
+| The first pass on the whole sensor, lashes in view (2026-11-10) | within 0.5 px of the pupil (refined: 0.5 px); a centroid of all dark pixels: 73 px or more |
 | P1, centroid of the saturated spot | within 0.27 px (the image of a disc in a curved mirror isn't centered on its center's image) |
 | P4, centroid above the pupil's level | within 0.04 px |
 | P4 − P1 | 31 px horizontally over 10° of gaze; P4 moves almost as much as the pupil, P1 about half |
@@ -379,9 +383,12 @@ So the rendered eyes run **live** at the profile's 60 Hz (two 320 × 240 ROIs), 
 with both full 640 × 480 sensors. Faster rates are for offline processing (`as_fast_as_possible`),
 which gets every frame.
 
-What the tests showed about the pipeline: the first pupil pass takes dark lashes for pupil when
-they're in its region (hence the profile's ROI), and a P1 on the pupil's edge costs the refined
-pupil little (under 0.3 px here).
+What the tests showed about the pipeline: the first pupil pass took dark lashes for pupil when they
+were in its region (a centroid of dark pixels); it now takes the widest dark region and ignores
+narrower ones (2026-11-10, [plugins](../plugins.md#pupilcentroidapprox)). A P1 on the pupil's edge
+costs the refined pupil little (under 0.3 px here). Still needing an eye region or a lower
+threshold: skin wider than the pupil and as dark (the headset preset's far corner, gray 23 against
+the pupil's 26), and an iris shaded to the threshold at 25° gaze away from the LED.
 
 ## 12. Simplifications and what could come next
 

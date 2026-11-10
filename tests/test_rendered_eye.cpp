@@ -6,7 +6,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 #include "openiris/clock.hpp"
@@ -20,6 +22,15 @@ using namespace oi;
 namespace {
 
 constexpr double kPi = std::numbers::pi;
+
+bool wait_until(const std::function<bool()>& done, double seconds) {
+  const double end = now() + seconds;
+  while (now() < end) {
+    if (done()) return true;
+    sleep_until(now() + 0.01);
+  }
+  return done();
+}
 
 struct Image {
   FramePool pool{1, 2048, 2048};
@@ -56,13 +67,11 @@ RenderedEyeState looking(double h, double v, double torsion = 0, double pupil = 
   return s;
 }
 
-/// The pipeline's refined pupil (pupil.centroid), started from a rough center a few pixels off the
-/// truth, as a working first pass gives it. (The first pass itself, a centroid of dark pixels, is
-/// pulled by the lashes and the eye's shaded corners when they're in its region: that's the
-/// tracker test's business.)
+/// The pipeline's pupil, the first pass (pupil.centroid.approx) then the refined pupil
+/// (pupil.centroid), with the settings a user would choose for this eye: the largest pupil radius a
+/// bit above this one, and the eye's region around the iris. (Some setups see skin as dark as the
+/// pupil, and wider, far from the LED: the region leaves it out.)
 PupilMeasure measure_pupil(const Frame& f, const RenderedEyeTruth& t) {
-  // The settings a user would choose for this eye: the largest pupil radius a bit above this one,
-  // and the eye's region around the iris.
   PupilParams pp;
   pp.max_radius = 1.35 * std::sqrt(t.pupil_area / kPi) + 4;
   const double half = 0.5 * t.iris_diameter;
@@ -70,14 +79,24 @@ PupilMeasure measure_pupil(const Frame& f, const RenderedEyeTruth& t) {
   const int x0 = std::max(static_cast<int>(t.iris_x - half), roi.x), y0 = std::max(static_cast<int>(t.iris_y - half), roi.y);
   const int x1 = std::min(static_cast<int>(t.iris_x + half), roi.x + roi.width);
   const int y1 = std::min(static_cast<int>(t.iris_y + half), roi.y + roi.height);
-  PupilMeasure approx;
-  approx.status = Status::Good;
-  approx.cx = t.pupil_x + 2.0;
-  approx.cy = t.pupil_y - 3.0;
-  approx.area = t.pupil_area;
-  approx.diameter = 2 * std::sqrt(t.pupil_area / kPi);
   const EyeImage e{&f, Eye::Left, Rect{x0, y0, x1 - x0, y1 - y0}, {}};
-  return refine_pupil(e, approx, pp);
+  return refine_pupil(e, approximate_pupil(e, pp), pp);
+}
+
+/// The centroid of every pixel darker than the threshold on a coarse grid: how the first pass
+/// worked before it looked for the widest dark region.
+bool plain_dark_centroid(const Frame& f, double threshold, double& cx, double& cy) {
+  const Rect roi = f.info().roi;
+  double sx = 0, sy = 0, n = 0;
+  for (int y = 0; y < f.height(); y += 4) {
+    for (int x = 0; x < f.width(); x += 4) {
+      if (f.at(x, y) < threshold) sx += x + roi.x, sy += y + roi.y, n += 1;
+    }
+  }
+  if (n == 0) return false;
+  cx = sx / n;
+  cy = sy / n;
+  return true;
 }
 
 /// Whether a P1 touches the pupil's edge: the pupil stage then can't see the edge under it.
@@ -226,6 +245,48 @@ TEST_CASE("rendered eyes: the measured pupil is the pupil seen through the corne
                   << " px with P1 on its edge); the cornea moved it " << refraction_min << " to " << refraction_max << " px ("
                   << refraction_min * 0.045 << " to " << refraction_max * 0.045 << " mm)");
   }
+}
+
+TEST_CASE("rendered eyes: the pupil's first pass finds the pupil on the whole sensor, past the lashes", "[rendered]") {
+  // The whole 640 x 480 sensor, with the default settings: the lashes, the lid's crease and the eye's
+  // shaded corners are as dark as the pupil, and pull a plain centroid of dark pixels far away.
+  RenderedEyeParams p;
+  Image img;
+  int compared = 0;
+  double worst_first = 0, worst_refined = 0, nearest_plain = 1e9;
+  for (int camera = 0; camera < 2; ++camera) {
+    const Eye eye = camera == 0 ? Eye::Left : Eye::Right;
+    for (const auto [h, v] : {std::pair{0.0, 0.0}, {-12.0, 6.0}, {12.0, -6.0}, {6.0, 12.0}, {-6.0, -12.0}, {15.0, 10.0}}) {
+      const RenderedEyeState s = rendered_eye_looking(eye, 0.0, h, v, p);  // the lids follow the gaze
+      render(img, p, s, camera);
+      const RenderedEyeTruth t = rendered_eye_truth(p, camera, s);
+      if (t.pupil_edge_visible < 1.0) continue;
+      const Frame& f = *img.frame;
+      const EyeImage e{&f, eye, f.info().roi, {}};
+      const PupilParams pp;  // the defaults
+      const double r = std::sqrt(t.pupil_area / kPi);
+      INFO("camera " << camera << ", gaze " << h << ", " << v);
+      double px = 0, py = 0;
+      REQUIRE(plain_dark_centroid(f, pp.threshold, px, py));
+      nearest_plain = std::min(nearest_plain, std::hypot(px - t.pupil_x, py - t.pupil_y));
+      const PupilMeasure first = approximate_pupil(e, pp);
+      REQUIRE(first.good());
+      const double err_first = std::hypot(first.cx - t.pupil_x, first.cy - t.pupil_y);
+      REQUIRE(err_first < 0.1 * r);  // within a tenth of the pupil's radius (the grid is 4 px)
+      REQUIRE(std::abs(first.area / t.pupil_area - 1) < 0.15);
+      const PupilMeasure m = refine_pupil(e, first, pp);
+      REQUIRE(m.good());
+      const double err = std::hypot(m.cx - t.pupil_x, m.cy - t.pupil_y);
+      REQUIRE(err < 0.75);
+      worst_first = std::max(worst_first, err_first);
+      worst_refined = std::max(worst_refined, err);
+      ++compared;
+    }
+  }
+  REQUIRE(compared >= 10);
+  REQUIRE(nearest_plain > 30);  // what lashes do to a plain centroid: the test has them in view
+  WARN("whole sensor, lashes in view: first pass within " << worst_first << " px of the pupil, refined within "
+       << worst_refined << " px (a plain dark-pixel centroid: " << nearest_plain << " px or more)");
 }
 
 TEST_CASE("rendered eyes: P1 and P4 measured as the DPI stages do match the truth", "[rendered]") {
@@ -402,6 +463,37 @@ TEST_CASE("rendered eyes: the tracker tracks them with their profile, against th
   t.commands().invoke("tracking.stop");
   REQUIRE(compared >= 10);
   WARN("the tracker's pupil (default pipeline, rendered-eyes profile) within " << worst << " px of the truth");
+}
+
+TEST_CASE("rendered eyes: camera.center_roi finds the eye on the whole sensor, past the lashes", "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Rendered eyes, ray traced").empty());
+  auto& set = t.settings();
+  set.set("source.rendered.motion", 0.0);  // a still eye
+  // A small ROI in the top left corner, on the lashes: the pupil is outside it.
+  for (const auto& [k, v] : {std::pair{"x", 0}, {"y", 0}, {"width", 200}, {"height", 150}}) {
+    REQUIRE(set.set(std::string("source.rendered.camera0.roi.") + k, std::int64_t{v}).empty());
+  }
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_until([&] { return static_cast<bool>(t.latest_sample()); }, 10.0));
+  const Json r = t.commands().invoke("camera.center_roi", {{"camera", 0}});
+  REQUIRE(r["from"] == "full-sensor frame");
+  const auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  // The eye is tracked in the new ROI, and the ROI's middle is on the pupil.
+  std::optional<RenderedEyeTruth> truth;
+  REQUIRE(wait_until([&] {
+    const auto s = t.latest_sample();
+    if (!s || !s->read<out::PupilCenter>(Eye::Left).good()) return false;
+    const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(Eye::Left))];
+    if (vi.region.x != r["x"].get<int>() || vi.region.y != r["y"].get<int>()) return false;
+    truth = source->truth(vi.camera, vi.frame_number);
+    return truth.has_value();
+  }, 10.0));
+  t.commands().invoke("tracking.stop");
+  INFO("ROI " << r.dump() << ", pupil at " << truth->pupil_x << ", " << truth->pupil_y);
+  REQUIRE(std::abs(r["x"].get<int>() + 100 - truth->pupil_x) < 4);
+  REQUIRE(std::abs(r["y"].get<int>() + 75 - truth->pupil_y) < 4);
 }
 
 TEST_CASE("rendered eyes: time per frame at 640 x 480", "[rendered]") {
