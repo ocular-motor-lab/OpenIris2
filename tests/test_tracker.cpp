@@ -806,6 +806,20 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
   REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob-2");
   REQUIRE_THROWS_AS(t.connect_step("gaze.eye_model", "oi/glints/points", "pupil.centroid"), CommandError);  // no glints
   REQUIRE_THROWS_AS(t.connect_step("gaze.eye_model", "oi/nothing", "glints.blob"), CommandError);
+  // The recording names each one's columns after its step (PLUGINS-SPEC 18.8), none twice.
+  {
+    const auto columns = t.record_columns();
+    std::set<std::string> names;
+    bool first = false, second = false;
+    for (const auto& c : columns) {
+      REQUIRE(names.insert(c.name).second);
+      first = first || (c.output == "oi/glints/points" && c.name.size() > 13 && c.name.substr(c.name.size() - 13) == "__glints_blob");
+      second = second || (c.output == "oi/glints/points" && c.name.size() > 15 && c.name.substr(c.name.size() - 15) == "__glints_blob_2");
+      if (c.output == "oi/pupil/center") REQUIRE(c.name.find("__") == std::string::npos);  // one producer: plain
+    }
+    REQUIRE(first);
+    REQUIRE(second);
+  }
   // Removed: what it fed connects to the first again.
   t.remove_step("glints.blob-2");
   REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob");

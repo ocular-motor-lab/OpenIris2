@@ -114,6 +114,9 @@ struct Column {
 /// and numbering list items from 1: left_pupil_center_x, left_pupil_size_area,
 /// left_glints_points_2_position_x, head_orientation_euler_z.
 std::string column_name(const OutputDef& output, int eye, const std::string& field_path, int view_rank = 0);
+/// A step's ID as part of a column name ("glints.blob-2" → "glints_blob_2"): when several steps
+/// produce an output, its columns end in "__<step>" (PLUGINS-SPEC 18.8).
+std::string column_safe(const std::string& step);
 
 /// A geometry field (radial, profile, polygon) of a recorded output instance: written to the
 /// shapes file, not as columns (PLUGINS-SPEC 3.7).

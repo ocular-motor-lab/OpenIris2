@@ -187,9 +187,10 @@ const Section kSections[] = {
     {"pipeline.face.mediapipe.", "Face", "The face, the head pose and where each eye is, from a webcam.", true, Tab::Processing},
     {"pipeline.head.fixed.", "Head fixed", "The head's pose and distance, for a head that doesn't move.", true, Tab::Processing},
     {"pipeline.iris.", "Iris", "The iris and the eyelids in each eye image.", true, Tab::Processing},
-    {"pipeline.pupil_approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true, Tab::Processing},
+    {"pipeline.pupil.centroid.approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true, Tab::Processing},
     {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Processing},
     {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Processing},
+    {"pipeline.dpi.", "DPI", "P4, and what the dual Purkinje steps share.", true, Tab::Processing},
     {"pipeline.", "Pipeline", "", true, Tab::Processing},
     {"analysis.saccades.velocity.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Processing},
     {"analysis.blinks.status.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
@@ -847,14 +848,86 @@ class App {
     std::string name;
     std::string description;
   };
-  /// The stages that can fill a pipeline slot ("pupil"…, or "frameset"), from the engine.
-  [[nodiscard]] std::vector<PluginChoice> stages_for(const std::string& slot) {
+  /// The stages there are for a list of steps ("frameset" or "eye"), from the engine.
+  [[nodiscard]] std::vector<PluginChoice> stages_for(const std::string& list) {
     std::vector<PluginChoice> out;
-    const auto list = client_->query("pipeline.list");
-    const oi::Json& available = list->at("available");
-    if (!available.contains(slot)) return out;
-    for (const auto& st : available.at(slot)) out.push_back({st.value("name", std::string()), st.value("description", std::string())});
+    const auto listing = client_->query("pipeline.list");
+    for (const auto& st : listing->value("available", oi::Json::array())) {
+      if (st.value("scope", "") == list) out.push_back({st.value("name", std::string()), st.value("description", std::string())});
+    }
     return out;
+  }
+
+  // ---- Steps (PLUGINS-SPEC 18), as the engine lists them (pipeline.list) ----
+  struct StepInput {
+    std::string id, name;  // the output ID it reads, and its name
+    std::string from;      // the step it comes from; empty: none
+    bool required = true;
+    std::vector<std::string> candidates;  // the steps that could feed it
+  };
+  struct StepView {
+    std::string id, plugin, list;  // list: frameset, eye, calibration, analysis
+    std::vector<StepInput> inputs;
+  };
+  /// Every step in use, in the order they run.
+  [[nodiscard]] std::vector<StepView> steps_in_use() {
+    std::vector<StepView> out;
+    const auto listing = client_->query("pipeline.list");
+    if (!listing || !listing->contains("order") || !listing->contains("steps")) return out;
+    const oi::Json& steps = listing->at("steps");
+    for (const auto& o : listing->at("order")) {
+      const std::string id = o.get<std::string>();
+      if (!steps.contains(id)) continue;
+      const oi::Json& s = steps.at(id);
+      StepView v{id, s.value("plugin", id), s.value("list", std::string()), {}};
+      const oi::Json inputs = s.value("inputs", oi::Json::object());
+      for (const auto& [in, info] : inputs.items()) {
+        StepInput i;
+        i.id = in;
+        i.name = info.value("name", in);
+        i.from = info.contains("from") && info["from"].is_string() ? info["from"].get<std::string>() : std::string();
+        i.required = info.value("required", true);
+        for (const auto& c : info.value("candidates", oi::Json::array())) i.candidates.push_back(c.get<std::string>());
+        v.inputs.push_back(std::move(i));
+      }
+      out.push_back(std::move(v));
+    }
+    return out;
+  }
+  [[nodiscard]] std::vector<StepView> steps_in(const std::string& list) {
+    std::vector<StepView> out;
+    for (auto& s : steps_in_use()) {
+      if (s.list == list) out.push_back(std::move(s));
+    }
+    return out;
+  }
+  static std::string list_prefix(const std::string& list) {
+    return list == "calibration" ? "calibration." : list == "analysis" ? "analysis." : "pipeline.";
+  }
+  /// Where a step's own settings are: pipeline.<step ID>. (calibration., analysis.).
+  static std::string step_prefix(const StepView& s) { return list_prefix(s.list) + s.id + "."; }
+  /// A setting as a step has it: the catalog names a plugin's own settings for a step of the
+  /// plugin's own ID (a second copy, glints.blob-2, has its own).
+  static std::string step_path(const StepView& s, const std::string& path) {
+    const std::string mine = list_prefix(s.list) + s.plugin + ".";
+    return path.rfind(mine, 0) == 0 ? step_prefix(s) + path.substr(mine.size()) : path;
+  }
+  /// Whether a setting is a step's: its own, or a shared one its plugin declares.
+  bool step_has_setting(const StepView& s, const std::string& path) {
+    if (path.rfind(step_prefix(s), 0) == 0) return true;
+    const oi::Json* e = catalog_entry(s.plugin);
+    if (!e || !e->contains("settings")) return false;
+    for (const auto& st : (*e)["settings"]) {
+      const std::string p = step_path(s, st.value("path", ""));
+      if (path == p || path.rfind(p + ".", 0) == 0) return true;
+    }
+    return false;
+  }
+  bool any_step_has_setting(const std::string& list, const std::string& path) {
+    for (const auto& s : steps_in(list)) {
+      if (step_has_setting(s, path)) return true;
+    }
+    return false;
   }
   /// The plugins of a kind in the engine's build ("calibration", "analysis"…).
   [[nodiscard]] std::vector<PluginChoice> plugins_of_kind(const std::string& kind) {
@@ -2154,14 +2227,11 @@ class App {
     if (starts("eyes.")) {
       // Each eye's region, set by hand: only when no step in use finds the regions every frame
       // (a face stage's "views" replace them).
-      const oi::Json cfg = pipeline_config();
-      if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
-        for (const auto& st : cfg["frameset"]) {
-          const oi::Json* e = st.is_string() ? catalog_entry(st.get<std::string>()) : nullptr;
-          if (!e) continue;
-          for (const auto& o : (*e)["outputs"]) {
-            if (o.value("id", "") == "views") return false;
-          }
+      for (const auto& st : steps_in("frameset")) {
+        const oi::Json* e = catalog_entry(st.plugin);
+        if (!e) continue;
+        for (const auto& o : (*e)["outputs"]) {
+          if (o.value("id", "") == "views") return false;
         }
       }
       return true;
@@ -2171,40 +2241,12 @@ class App {
       if (!starts(own)) return false;
       return camera_ok(path.substr(own.size()));
     }
-    if (starts("pipeline.")) {
-      const oi::Json cfg = pipeline_config();
-      for (const auto& [slot, stage] : cfg.items()) {
-        if (stage.is_string() && starts("pipeline." + slot + ".")) return true;
-        if (stage.is_array()) {
-          for (const auto& st : stage) {
-            if (st.is_string() && starts("pipeline." + st.get<std::string>() + ".")) return true;
-          }
-        }
-      }
-      // The pupil stages share pipeline.pupil.*: in use with either of them.
-      if (starts("pipeline.pupil.") && (cfg.contains("pupil") || cfg.contains("pupil_approx"))) return true;
-      return false;
-    }
+    // A step in use has it: its own (named after the step), or one its plugin shares (the pupil
+    // threshold) (PLUGINS-SPEC 18.7).
+    if (starts("pipeline.")) return any_step_has_setting("frameset", path) || any_step_has_setting("eye", path);
     if (starts("calibration.display.")) return true;
-    if (starts("calibration.")) {
-      // A calibration plugin in use declares it (gaze.eye_model's are calibration.gaze.eye_model.*).
-      for (const auto& r : calibration_config()) {
-        const oi::Json* e = r.is_string() ? catalog_entry(r.get<std::string>()) : nullptr;
-        if (!e || !e->contains("settings")) continue;
-        for (const auto& st : (*e)["settings"]) {
-          if (st.value("path", "") == path) return true;
-        }
-      }
-      return false;
-    }
-    if (starts("analysis.")) {
-      const std::string rest = path.substr(9);
-      const std::string key = rest.substr(0, rest.find('.'));
-      for (const auto& r : analysis_config()) {
-        if (r.is_string() && r.get<std::string>().rfind(key + ".", 0) == 0) return true;
-      }
-      return false;
-    }
+    if (starts("calibration.")) return any_step_has_setting("calibration", path);
+    if (starts("analysis.")) return any_step_has_setting("analysis", path);
     return true;
   }
 
@@ -2240,14 +2282,11 @@ class App {
         const std::string prefix = s.prefix;
         std::string plugin;
         if (prefix.rfind("pipeline.", 0) == 0) {
-          const std::string slot = prefix.substr(9, prefix.size() - 10);
-          const oi::Json in_use = pipeline_config();
-          if (in_use.contains(slot) && in_use[slot].is_string()) plugin = in_use[slot].get<std::string>();
-          // Frame-set stages (a list) are named in their own prefix.
-          if (in_use.contains("frameset") && in_use["frameset"].is_array()) {
-            for (const auto& st : in_use["frameset"]) {
-              if (st.is_string() && st.get<std::string>() == slot) plugin = slot;
-            }
+          // The steps in use whose settings are in this section.
+          for (const auto& st : steps_in_use()) {
+            if (st.list != "frameset" && st.list != "eye") continue;
+            const std::string own = step_prefix(st);
+            if (own.rfind(prefix, 0) == 0 || prefix.rfind(own, 0) == 0) plugin += (plugin.empty() ? "" : ", ") + st.id;
           }
         } else if (prefix.rfind("analysis.", 0) == 0 || prefix.rfind("calibration.", 0) == 0) {
           // Named after the plugin: analysis.saccades.velocity., calibration.gaze.eye_model.
@@ -3280,22 +3319,6 @@ class App {
     return nullptr;
   }
 
-  /// A pipeline step, as people think of it (UI-SPEC 4): what it does, not its slot's name.
-  struct Step {
-    const char* slot;
-    const char* title;
-    const char* description;
-  };
-  static constexpr Step kSteps[] = {
-      {"pupil_approx", "Find the pupil roughly", "A quick, coarse search that tells the next steps where to look."},
-      {"eyelids", "Find the eyelids", "Where the lids are, so the next steps ignore what they cover."},
-      {"glints", "Find the glints", "Corneal reflections of the lights: bright spots near the pupil."},
-      {"pupil", "Measure the pupil", "The pupil's center and shape, with sub-pixel accuracy."},
-      {"iris", "Measure the iris", "The iris's center and edge (with a webcam, also the eyelids and blinks)."},
-      {"torsion", "Measure torsion", "How far the eye is rotated around its line of sight."},
-      {"extras", "Extra measures", "Anything else measured on the eye image."},
-  };
-
   // ---- The pipeline as a data flow (UI-SPEC 4) ----
   // Plugins declare what they read and produce by ID (PLUGINS-SPEC 2), so the connections follow
   // from which plugins are in use: nobody draws them by hand.
@@ -3400,11 +3423,15 @@ class App {
   };
   enum class FlowKind { Camera, FrameSet, Eye, Calibrated, Analysis };
   struct FlowNode {
-    std::string id;  // plugin ID; "camera" for the cameras
+    std::string id;      // the step's ID (PLUGINS-SPEC 18); "camera" for the cameras
+    std::string plugin;  // its plugin's ID: the catalog's entry
     std::string name;
     FlowKind kind = FlowKind::Eye;
-    std::string slot;  // eye steps
-    int order = 0;     // when it runs: cameras, frame-set stages, eye slots, calibrated data, analysis
+    int order = 0;     // when it runs: cameras, frame-set steps, eye steps, calibrated data, analysis
+    /// A step's inputs: the step each comes from ("" none), as connected (PLUGINS-SPEC 18.3).
+    /// Boxes that aren't steps (procedures, the display) have none: lines then follow the IDs.
+    bool steps = false;
+    std::map<std::string, std::string> from;
     int lane = 0;      // 0: every frame; 1: during calibration (a procedure)
     bool placeholder = false;  // --mock-calibration: not a real plugin
     std::vector<FlowPort> inputs, outputs;
@@ -3413,14 +3440,15 @@ class App {
     ImVec2 pos, size;
   };
 
-  FlowNode flow_node(const std::string& id, FlowKind kind, int order, const std::string& slot = "") {
+  FlowNode flow_node(const std::string& id, FlowKind kind, int order, const std::string& plugin = "") {
     FlowNode n;
     n.id = id;
+    n.plugin = plugin.empty() ? id : plugin;
     n.kind = kind;
     n.order = order;
-    n.slot = slot;
-    const oi::Json* e = catalog_entry(id);
-    n.name = e ? e->value("name", id) : id;
+    const oi::Json* e = catalog_entry(n.plugin);
+    n.name = e ? e->value("name", n.plugin) : n.plugin;
+    if (n.id != n.plugin) n.name += " (" + n.id + ")";
     if (e) {
       for (const auto& i : e->value("inputs", oi::Json::array())) n.inputs.push_back({i.value("id", ""), i.value("required", true)});
       for (const auto& o : e->value("outputs", oi::Json::array())) n.outputs.push_back({o.value("id", ""), true});
@@ -3428,15 +3456,27 @@ class App {
     return n;
   }
 
-  // The order steps run in, for the diagram's "produced before" check: frame-set stages first, in
-  // profile order (1, 2, 3...: one may read another's outputs, PLUGINS-SPEC 4.2), then the eye
-  // slots from kFirstSlotOrder, calibrations at 60, analysis at 100.
-  static constexpr int kFirstSlotOrder = 20;
-  static int slot_order(const std::string& slot) {
-    for (int i = 0; i < static_cast<int>(std::size(kSteps)); ++i) {
-      if (slot == kSteps[i].slot) return kFirstSlotOrder + i;
-    }
-    return kFirstSlotOrder + static_cast<int>(std::size(kSteps));
+  // The order steps run in (PLUGINS-SPEC 18.4), for the diagram: frame-set steps from 1, eye
+  // steps from kFirstEyeOrder, calibrations from 60, analysis from 100, each list in the order
+  // the engine runs it.
+  static constexpr int kFirstEyeOrder = 20;
+  static int list_base(const std::string& list) {
+    return list == "frameset" ? 1 : list == "eye" ? kFirstEyeOrder : list == "calibration" ? 60 : 100;
+  }
+  /// Where the list after the one a box at `order` is in starts: what it may read runs before.
+  static int next_list_base(int order) {
+    return order < kFirstEyeOrder ? kFirstEyeOrder : order < 60 ? 60 : order < 100 ? 100 : 100000;
+  }
+  /// A step's box, with its connections.
+  FlowNode step_node(const StepView& s, int position) {
+    const FlowKind kind = s.list == "frameset" ? FlowKind::FrameSet
+                          : s.list == "eye"    ? FlowKind::Eye
+                          : s.list == "calibration" ? FlowKind::Calibrated
+                                                    : FlowKind::Analysis;
+    FlowNode n = flow_node(s.id, kind, list_base(s.list) + position, s.plugin);
+    n.steps = true;
+    for (const auto& i : s.inputs) n.from[i.id] = i.from;
+    return n;
   }
 
   /// The calibration plugins in use: the every-frame part on top (calibrated data), each procedure
@@ -3448,15 +3488,15 @@ class App {
       const std::string src = m.value("source", "");
       state[m.value("id", "")] = src == "fitted" ? "fitted " + m.value("time", "") : src;
     }
-    for (const auto& c : calibration_config()) {
-      if (!c.is_string()) continue;
-      const std::string name = c.get<std::string>();
-      FlowNode top = flow_node(name, FlowKind::Calibrated, 60);
+    int position = 0;
+    for (const auto& c : steps_in("calibration")) {
+      const std::string name = c.id;
+      FlowNode top = step_node(c, position++);
       for (const auto& in : top.inputs) {
         if (is_model(in.id)) top.model_state[in.id] = state.count(in.id) ? state[in.id] : "none yet";
       }
       nodes.push_back(top);
-      const oi::Json* e = catalog_entry(name);
+      const oi::Json* e = catalog_entry(c.plugin);
       if (!e || !e->contains("procedures")) continue;
       for (const auto& pc : (*e)["procedures"]) {
         ++procedures;
@@ -3465,6 +3505,9 @@ class App {
         b.name = pc.value("name", b.id);
         b.kind = FlowKind::Calibrated;
         b.lane = 1;
+        // It collects what its calibration step reads: the same connections.
+        b.steps = true;
+        b.from = top.from;
         for (const auto& i : pc["inputs"]) b.inputs.push_back({i.value("id", ""), i.value("required", true)});
         for (const auto& o : pc["outputs"]) b.outputs.push_back({o.value("id", ""), true});
         nodes.push_back(std::move(b));
@@ -3509,7 +3552,7 @@ class App {
     bool real_torsion = false;
     for (const auto& n : nodes) real_torsion = real_torsion || n.id == "torsion.iris";
     if (!real_torsion) {
-      node("torsion.iris.mock", "Torsion (iris pattern)", FlowKind::Eye, slot_order("torsion"), 0,
+      node("torsion.iris.mock", "Torsion (iris pattern)", FlowKind::Eye, kFirstEyeOrder + 30, 0,
            {{"image", true}, {"oi/model/eye", true}, {"oi/model/torsion_reference", true}}, {{"oi/torsion/angle", true}});
     }
     node("torsion.iris.reference", "Set torsion reference", FlowKind::Eye, 0, 1,
@@ -3533,6 +3576,12 @@ class App {
     for (const auto& o : from.outputs) out = out || o.id == id;
     for (const auto& i : to.inputs) in = in || i.id == id;
     if (!out || !in) return false;
+    // A step's input comes from the step it's connected to (PLUGINS-SPEC 18.3); what the core or
+    // the source hands on (the image, the views) and models follow their IDs.
+    if (to.steps && from.kind != FlowKind::Camera) {
+      const auto it = to.from.find(id);
+      if (it != to.from.end()) return it->second == from.id;
+    }
     return true;
   }
   /// A line that carries the last value rather than this frame's: models, and outputs of steps
@@ -3551,21 +3600,17 @@ class App {
     cam.name = stats_.playback == "videos" ? std::string("Videos") : humanize(source_line());
     cam.kind = FlowKind::Camera;
     nodes.push_back(cam);
-    const oi::Json cfg = pipeline_config();
-    if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
-      int k = 1;
-      for (const auto& st : cfg["frameset"]) {
-        if (st.is_string()) nodes.push_back(flow_node(st.get<std::string>(), FlowKind::FrameSet, k++));
-      }
-    }
-    for (const auto& step : kSteps) {
-      if (cfg.contains(step.slot) && cfg[step.slot].is_string()) {
-        nodes.push_back(flow_node(cfg[step.slot].get<std::string>(), FlowKind::Eye, slot_order(step.slot), step.slot));
+    {
+      int frameset = 0, eye = 0;
+      for (const auto& s : steps_in_use()) {
+        if (s.list == "frameset") nodes.push_back(step_node(s, frameset++));
+        if (s.list == "eye") nodes.push_back(step_node(s, eye++));
       }
     }
     add_calibration_nodes(nodes);
-    for (const auto& a : analysis_config()) {
-      if (a.is_string()) nodes.push_back(flow_node(a.get<std::string>(), FlowKind::Analysis, 100));
+    {
+      int position = 0;
+      for (const auto& a : steps_in("analysis")) nodes.push_back(step_node(a, position++));
     }
     if (mock_calibration_) add_placeholders(nodes);
     // The source's outputs: its contract, from its cameras and what each sees.
@@ -3616,6 +3661,24 @@ class App {
     std::vector<std::string> missing;
     for (const auto& i : inputs) {
       if (i.required && !produced_before(nodes, i.id, order, lane)) missing.push_back(i.id);
+    }
+    return missing;
+  }
+
+  /// A box's required inputs that nothing feeds: for a step, those not connected (PLUGINS-SPEC
+  /// 18.3); what the core or the source hands on, and the others' inputs, by what runs before.
+  static std::vector<std::string> missing_for(const std::vector<FlowNode>& nodes, const FlowNode& n) {
+    std::vector<std::string> missing;
+    for (const auto& i : n.inputs) {
+      if (!i.required) continue;
+      if (n.steps) {
+        const auto it = n.from.find(i.id);
+        if (it != n.from.end()) {
+          if (it->second.empty()) missing.push_back(i.id);
+          continue;
+        }
+      }
+      if (!produced_before(nodes, i.id, n.order, n.lane)) missing.push_back(i.id);
     }
     return missing;
   }
@@ -3813,7 +3876,7 @@ class App {
     for (std::size_t k = 0; k < nodes.size(); ++k) {
       const FlowNode& n = nodes[k];
       const ImVec2 p0(origin.x + n.pos.x, origin.y + n.pos.y), p1(p0.x + n.size.x, p0.y + n.size.y);
-      const auto missing = missing_inputs(nodes, n.inputs, n.order, n.lane);
+      const auto missing = missing_for(nodes, n);
       const bool hot = hovered == static_cast<int>(k);
       const bool selected = !selected_step_.empty() && n.id.substr(0, n.id.find('#')) == selected_step_;
       dl->AddRectFilled(p0, p1, selected ? col::kFieldActive : n.lane == 1 ? col::kCard : col::kField, 6);
@@ -3954,7 +4017,6 @@ class App {
   /// selected (what it does, the plugin doing it, its settings), or Add a step. The diagram never
   /// moves when a box is clicked.
   void draw_tracking_steps(bool can_change) {
-    const oi::Json cfg = pipeline_config();
     std::vector<FlowNode> nodes = flow_nodes();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float side_w = std::clamp(avail.x * 0.34f, 300.0f, 430.0f);
@@ -3987,25 +4049,28 @@ class App {
       return w;
     };
 
-    std::vector<std::string> shown;  // settings already in an earlier card (the pupil stages share theirs)
     int number = 0;
     auto circled = [](int n) {
       static const char* digits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
       return n >= 1 && n <= 9 ? digits[n - 1] : "·";
     };
-    // A step whose plugin needs something nothing before it produces.
-    auto missing_note = [&](const std::string& id) {
-      for (const auto& n : nodes) {
-        if (n.id != id || n.kind == FlowKind::Camera) continue;
-        for (const auto& m : missing_inputs(nodes, n.inputs, n.order)) draw_missing_input(m, n.order, can_change);
-      }
-    };
-    std::vector<std::string> frameset;
-    if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
-      for (const auto& st : cfg["frameset"]) {
-        if (st.is_string()) frameset.push_back(st.get<std::string>());
+    // The steps in use, in the order they run, and which card shows each shared setting: the
+    // last step that declares it (the pupil threshold, with the refined pupil).
+    const std::vector<StepView> steps = steps_in_use();
+    std::map<std::string, std::string> owners;
+    for (const auto& st : steps) {
+      const oi::Json* e = catalog_entry(st.plugin);
+      if (!e || !e->contains("settings")) continue;
+      for (const auto& set : (*e)["settings"]) {
+        const std::string path = step_path(st, set.value("path", ""));
+        if (path.rfind(step_prefix(st), 0) != 0) owners[path] = st.id;
       }
     }
+    auto card = [&](const StepView& st) {
+      ++number;
+      if (!want(st.id)) return;
+      draw_step_card(st, circled(number), steps, nodes, owners, can_change);
+    };
 
     // The source: which one, its own settings, what each camera sees and the camera controls.
     if (want("camera")) {
@@ -4019,88 +4084,9 @@ class App {
       draw_settings_list(Tab::Acquiring);
     }
 
-    // Whole-frame steps first (a webcam's face tracking).
-    for (const auto& id : frameset) {
-      const oi::Json* entry = catalog_entry(id);
-      ++number;
-      if (!want(id)) continue;
-      ImGui::PushID(id.c_str());
-      ui::begin_card("step");
-      ImGui::PushFont(ui::fonts().title);
-      ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
-      ImGui::PopFont();
-      ImGui::PushTextWrapPos(0);
-      ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
-      ImGui::PopTextWrapPos();
-      ui::caption("Works on the whole frame, before the eye steps.");
-      missing_note(id);
-      ImGui::BeginDisabled(!can_change);
-      if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
-        oi::Json rest = oi::Json::array();
-        for (const auto& other : frameset) {
-          if (other != id) rest.push_back(other);
-        }
-        run("pipeline.frameset", {{"stages", rest}});
-      }
-      ImGui::EndDisabled();
-      draw_step_settings(entry, shown, "pipeline." + id + ".");
-      draw_step_help(entry);
-      ui::end_card();
-      ImGui::PopID();
-      ImGui::Spacing();
-    }
-
-    // The eye steps in use.
-    for (const auto& step : kSteps) {
-      if (!cfg.contains(step.slot) || !cfg[step.slot].is_string()) continue;
-      const std::string id = cfg[step.slot].get<std::string>();
-      const oi::Json* entry = catalog_entry(id);
-      ++number;
-      if (!want(id)) continue;
-      ImGui::PushID(step.slot);
-      ui::begin_card("step");
-      ImGui::PushFont(ui::fonts().title);
-      ImGui::Text("%s  %s", circled(number), step.title);
-      ImGui::PopFont();
-      ui::caption("%s", step.description);
-      missing_note(id);
-      ImGui::Spacing();
-      // Which plugin does it: a choice only when another plugin can do this step.
-      const int choices = static_cast<int>(stages_for(step.slot).size());
-      const std::string plugin_name = entry ? entry->value("name", id) : id;
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextColored(col::vec(col::kTextDim), "Plugin");
-      ImGui::SameLine(0, 12);
-      if (choices > 1) {
-        ImGui::SetNextItemWidth(260);
-        ImGui::BeginDisabled(!can_change);
-        if (ImGui::BeginCombo("##by", plugin_name.c_str())) {
-          for (const auto& st : stages_for(step.slot)) {
-            const oi::Json* e = catalog_entry(st.name);
-            if (ImGui::Selectable(e ? e->value("name", st.name).c_str() : st.name.c_str(), st.name == id)) {
-              run("pipeline.set", {{"slot", step.slot}, {"stage", st.name}});
-            }
-            if (ImGui::IsItemHovered()) ui::tooltip("%s\n%s", e ? e->value("user", "").c_str() : st.description.c_str(), st.name.c_str());
-          }
-          ImGui::EndCombo();
-        }
-        ImGui::EndDisabled();
-      } else {
-        ImGui::TextUnformatted(plugin_name.c_str());
-      }
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && entry) {
-        ui::tooltip("%s\n%s", entry->value("user", "").c_str(), id.c_str());
-      }
-      ImGui::BeginDisabled(!can_change);
-      if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
-        run("pipeline.set", {{"slot", step.slot}, {"stage", ""}});
-      }
-      ImGui::EndDisabled();
-      draw_step_settings(entry, shown, std::string("pipeline.") + step.slot + ".");
-      draw_step_help(entry);
-      ui::end_card();
-      ImGui::PopID();
-      ImGui::Spacing();
+    // Whole-frame steps first (a webcam's face tracking), then the eye steps.
+    for (const auto& st : steps) {
+      if (st.list == "frameset" || st.list == "eye") card(st);
     }
     // Where calibration targets are shown: the screen, its size and distance (not the source's).
     if (want("display")) {
@@ -4129,78 +4115,10 @@ class App {
       ImGui::Spacing();
     }
 
-    // Calibrations: their every-frame part gives calibrated data; their procedures run in the
-    // Calibrate tab.
-    const oi::Json calibrations = calibration_config();
-    for (const auto& c : calibrations) {
-      if (!c.is_string()) continue;
-      const std::string id = c.get<std::string>();
-      const oi::Json* entry = catalog_entry(id);
-      ++number;
-      if (!want(id)) continue;
-      ImGui::PushID(id.c_str());
-      ui::begin_card("step");
-      ImGui::PushFont(ui::fonts().title);
-      ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
-      ImGui::PopFont();
-      ImGui::PushTextWrapPos(0);
-      ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
-      if (entry && entry->contains("procedures")) {
-        std::string procs;
-        for (const auto& pc : (*entry)["procedures"]) procs += (procs.empty() ? "" : ", ") + pc.value("name", "");
-        ui::caption("Calibrated by: %s, in the Calibrate tab while tracking.", procs.c_str());
-      }
-      ImGui::PopTextWrapPos();
-      missing_note(id);
-      ImGui::BeginDisabled(!can_change);
-      if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
-        oi::Json rest = oi::Json::array();
-        for (const auto& other : calibrations) {
-          if (other != c) rest.push_back(other);
-        }
-        run("calibration.set", {{"plugins", rest}});
-      }
-      ImGui::EndDisabled();
-      draw_step_settings(entry, shown, "calibration.");
-      draw_step_help(entry);
-      ui::end_card();
-      ImGui::PopID();
-      ImGui::Spacing();
-    }
-
-    // Steps on the samples (analysis plugins): steps like the others.
-    oi::Json running = oi::Json::array();
-    for (const auto& a : analysis_config()) {
-      if (a.is_string()) running.push_back(a);
-    }
-    for (const auto& a : running) {
-      const std::string id = a.get<std::string>();
-      const oi::Json* entry = catalog_entry(id);
-      ++number;
-      if (!want(id)) continue;
-      ImGui::PushID(id.c_str());
-      ui::begin_card("step");
-      ImGui::PushFont(ui::fonts().title);
-      ImGui::Text("%s  %s", circled(number), entry ? entry->value("name", id).c_str() : id.c_str());
-      ImGui::PopFont();
-      ImGui::PushTextWrapPos(0);
-      ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
-      ImGui::PopTextWrapPos();
-      missing_note(id);
-      ImGui::BeginDisabled(!can_change);
-      if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
-        oi::Json rest = oi::Json::array();
-        for (const auto& other : running) {
-          if (other != a) rest.push_back(other);
-        }
-        run("analysis.set", {{"plugins", rest}});
-      }
-      ImGui::EndDisabled();
-      draw_step_settings(entry, shown, "analysis." + id + ".");
-      draw_step_help(entry);
-      ui::end_card();
-      ImGui::PopID();
-      ImGui::Spacing();
+    // Calibrations (their every-frame part gives calibrated data; their procedures run in the
+    // Calibrate tab), then the steps on the samples (analysis plugins).
+    for (const auto& st : steps) {
+      if (st.list == "calibration" || st.list == "analysis") card(st);
     }
     // A sink: what it takes, and its settings.
     for (const auto& sk : sinks()) {
@@ -4276,7 +4194,7 @@ class App {
       }
     }
     if (selected_step_ == "#add") {
-      draw_add_step(nodes, frameset, can_change);
+      draw_add_step(nodes, can_change);
       drew = true;
     }
     if (!drew) {
@@ -4301,7 +4219,7 @@ class App {
   std::string producer_hint(const std::string& id, int order) {
     std::string names;
     for (const auto& c : add_candidates()) {
-      if (c.order >= order) continue;
+      if (c.order > next_list_base(order)) continue;
       for (const auto& o : c.outputs) {
         if (o.id == id) names += (names.empty() ? "" : " or ") + c.name;
       }
@@ -4309,80 +4227,30 @@ class App {
     return names.empty() ? "" : " Add " + names + " first.";
   }
 
-  /// A step in use whose plugin could be swapped for one that produces an output: a step holds one
-  /// plugin, so adding never offers that one ("Find the glints" running P1 for DPI, not blobs).
-  struct PluginSwap {
-    std::string slot, stage, stage_name, step_title, current_name;
-  };
-  std::vector<PluginSwap> swaps_producing(const std::string& id, int order) {
-    std::vector<PluginSwap> out;
-    const oi::Json cfg = pipeline_config();
-    for (const auto& step : kSteps) {
-      if (slot_order(step.slot) >= order || !cfg.contains(step.slot) || !cfg[step.slot].is_string()) continue;
-      const std::string current = cfg[step.slot].get<std::string>();
-      for (const auto& st : stages_for(step.slot)) {
-        if (st.name == current) continue;
-        const FlowNode n = flow_node(st.name, FlowKind::Eye, slot_order(step.slot), step.slot);
-        for (const auto& o : n.outputs) {
-          if (o.id != id) continue;
-          out.push_back({step.slot, st.name, n.name, step.title, flow_node(current, FlowKind::Eye, 0).name});
-          break;
-        }
-      }
-    }
-    return out;
-  }
-
-  /// "Needs X": what to add first, or which step in use can make X with another plugin, with a
-  /// button that switches it.
-  void draw_missing_input(const std::string& id, int order, bool can_change) {
+  /// "Needs X": and what could be added to produce it.
+  void draw_missing_input(const std::string& id, int order, bool /*can_change*/) {
     ImGui::PushTextWrapPos(0);
-    ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which no step before it produces.%s", output_name(id).c_str(),
+    ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which no step produces.%s", output_name(id).c_str(),
                        producer_hint(id, order).c_str());
-    for (const auto& s : swaps_producing(id, order)) {
-      ImGui::PushID((s.slot + s.stage).c_str());
-      ui::caption("\"%s\" makes it with another plugin: %s, in place of %s.", s.step_title.c_str(), s.stage_name.c_str(),
-                  s.current_name.c_str());
-      ImGui::BeginDisabled(!can_change);
-      const std::string label = "Use " + s.stage_name;
-      if (ui::icon_button("swap", Icon::None, label.c_str(), Tone::Neutral)) {
-        run("pipeline.set", {{"slot", s.slot}, {"stage", s.stage}});
-      }
-      ImGui::EndDisabled();
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        if (can_change) ui::tooltip("Switches \"%s\" to this plugin. Its own box has the same choice, under Plugin.", s.step_title.c_str());
-        else ui::tooltip("Steps change when stopped.");
-      }
-      ImGui::PopID();
-    }
     ImGui::PopTextWrapPos();
   }
 
-  /// Every plugin that could be added: frame-set stages not in use, and the stages of empty slots.
+  /// Every plugin that could be added (PLUGINS-SPEC 18.5): the stages, calibrations and analysis
+  /// plugins not in use. Each is placed by what it reads, so it may read any step of its own list
+  /// or one before: its order is the start of the next list.
   std::vector<FlowNode> add_candidates() {
-    const oi::Json cfg = pipeline_config();
+    std::set<std::string> used;
+    for (const auto& s : steps_in_use()) used.insert(s.plugin);
     std::vector<FlowNode> out;
-    // A frame-set stage added goes after those in use.
-    const int next_frameset = 1 + (cfg.contains("frameset") && cfg["frameset"].is_array() ? static_cast<int>(cfg["frameset"].size()) : 0);
     for (const auto& st : stages_for("frameset")) {
-      bool used = false;
-      if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
-        for (const auto& x : cfg["frameset"]) used = used || (x.is_string() && x.get<std::string>() == st.name);
-      }
-      if (!used) out.push_back(flow_node(st.name, FlowKind::FrameSet, next_frameset));
+      if (!used.count(st.name)) out.push_back(flow_node(st.name, FlowKind::FrameSet, list_base("eye")));
     }
-    for (const auto& step : kSteps) {
-      if (cfg.contains(step.slot) && cfg[step.slot].is_string()) continue;
-      for (const auto& st : stages_for(step.slot)) {
-        out.push_back(flow_node(st.name, FlowKind::Eye, slot_order(step.slot), step.slot));
-      }
+    for (const auto& st : stages_for("eye")) {
+      if (!used.count(st.name)) out.push_back(flow_node(st.name, FlowKind::Eye, list_base("calibration")));
     }
-    const oi::Json in_use = calibration_config();
     for (const auto& c : plugins_of_kind("calibration")) {
-      bool used = false;
-      for (const auto& r : in_use) used = used || (r.is_string() && r.get<std::string>() == c.name);
-      if (used) continue;
-      FlowNode n = flow_node(c.name, FlowKind::Calibrated, 60);
+      if (used.count(c.name)) continue;
+      FlowNode n = flow_node(c.name, FlowKind::Calibrated, list_base("analysis"));
       // Its own procedures make its models: they aren't something to add first.
       std::vector<FlowPort> inputs;
       for (const auto& i : n.inputs) {
@@ -4391,17 +4259,14 @@ class App {
       n.inputs = inputs;
       out.push_back(std::move(n));
     }
-    const oi::Json running = analysis_config();
     for (const auto& a : plugins_of_kind("analysis")) {
-      bool used = false;
-      for (const auto& r : running) used = used || (r.is_string() && r.get<std::string>() == a.name);
-      if (!used) out.push_back(flow_node(a.name, FlowKind::Analysis, 100));
+      if (!used.count(a.name)) out.push_back(flow_node(a.name, FlowKind::Analysis, 1000));
     }
     return out;
   }
 
   /// Adding a step, apart from the steps in use: what can be added now, and what can't yet and why.
-  void draw_add_step(const std::vector<FlowNode>& nodes, const std::vector<std::string>& frameset, bool can_change) {
+  void draw_add_step(const std::vector<FlowNode>& nodes, bool can_change) {
     const std::vector<FlowNode> candidates = add_candidates();
     ui::begin_card("addstep");
     ui::card_title("Add a step");
@@ -4435,32 +4300,21 @@ class App {
     ui::icon_button("addsink", Icon::Plus, "Add a sink", Tone::Ghost);
     ImGui::EndDisabled();
     ImGui::Spacing();
+    // Added to the list of its kind, its inputs connected to the steps that produce them, and
+    // run after them (PLUGINS-SPEC 18.5).
     auto add = [&](const FlowNode& c) {
-      if (c.kind == FlowKind::FrameSet) {
-        oi::Json list = oi::Json::array();
-        for (const auto& f : frameset) list.push_back(f);
-        list.push_back(c.id);
-        run("pipeline.frameset", {{"stages", list}});
-      } else if (c.kind == FlowKind::Analysis) {
-        oi::Json list = analysis_config();
-        list.push_back(c.id);
-        run("analysis.set", {{"plugins", list}});
-      } else if (c.kind == FlowKind::Calibrated) {
-        oi::Json list = calibration_config();
-        list.push_back(c.id);
-        run("calibration.set", {{"plugins", list}});
-      } else {
-        run("pipeline.set", {{"slot", c.slot}, {"stage", c.id}});
+      try {
+        const oi::Json r = client_->call("pipeline.add", {{"plugin", c.plugin}});
+        if (r.contains("step")) selected_step_ = r.at("step").get<std::string>();
+      } catch (const std::exception& e) {
+        notify(e.what(), true);
       }
     };
     auto what_for = [&](const FlowNode& c) -> std::string {
       if (c.kind == FlowKind::FrameSet) return "Whole frame";
       if (c.kind == FlowKind::Analysis) return "On the samples";
       if (c.kind == FlowKind::Calibrated) return "Calibration";
-      for (const auto& s : kSteps) {
-        if (c.slot == s.slot) return s.title;
-      }
-      return c.slot;
+      return "Eye image";
     };
     // Each row: what it is and why it can't be added yet, then its Add button.
     auto row = [&](const FlowNode& c, const std::vector<std::string>& missing) {
@@ -4558,26 +4412,19 @@ class App {
 
   /// A step's settings, inside its card. Per-eye subject parameters are set in Adjust, so they're
   /// only named here.
-  void draw_step_settings(const oi::Json* entry, std::vector<std::string>& shown, const std::string& own_prefix) {
+  void draw_step_settings(const oi::Json* entry, const StepView& step, const std::map<std::string, std::string>& owners) {
     if (!entry || !entry->contains("settings")) return;
-    // A setting named after another step in use belongs in that step's card (the pupil stages
-    // share pipeline.pupil.*: it goes to "Measure the pupil").
-    const oi::Json cfg = pipeline_config();
-    auto belongs_elsewhere = [&](const std::string& path) {
-      if (path.rfind(own_prefix, 0) == 0) return false;
-      for (const auto& [slot, stage] : cfg.items()) {
-        if (stage.is_string() && path.rfind("pipeline." + slot + ".", 0) == 0) return true;
-      }
-      return false;
-    };
     const auto descs = client_->settings()->descriptors();
     const auto snap = client_->settings()->snapshot();
     std::vector<std::string> per_eye;
     bool any = false;
     for (const auto& st : (*entry)["settings"]) {
-      const std::string path = st.value("path", "");
-      if (std::find(shown.begin(), shown.end(), path) != shown.end() || belongs_elsewhere(path)) continue;
-      shown.push_back(path);
+      // Its own settings, under the step's ID; a shared one in the card of the last step that has it.
+      const std::string path = step_path(step, st.value("path", ""));
+      if (path.rfind(step_prefix(step), 0) != 0) {
+        const auto it = owners.find(path);
+        if (it != owners.end() && it->second != step.id) continue;
+      }
       if (st.value("per_eye", false)) {
         per_eye.push_back(humanize(path.substr(path.rfind('.') + 1)));
         continue;
@@ -4601,37 +4448,158 @@ class App {
     }
   }
 
-  /// The stage in each pipeline slot (only while idle: it rebuilds the pipeline).
-  void draw_pipeline_choice() {
-    if (ImGui::BeginTable("##pipeline", 2, ImGuiTableFlags_SizingStretchProp)) {
-      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.35f);
-      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.65f);
-      const oi::Json in_use = pipeline_config();
-      std::vector<std::string> slots;
-      for (const auto& step : kSteps) {
-        if (!stages_for(step.slot).empty()) slots.emplace_back(step.slot);
-      }
-      for (const auto& slot : slots) {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(col::vec(col::kTextDim), "%s", humanize(slot).c_str());
-        ImGui::TableNextColumn();
-        const std::string cur = in_use.contains(slot) ? in_use[slot].get<std::string>() : std::string();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::PushID(slot.c_str());
-        if (ImGui::BeginCombo("##stage", cur.empty() ? "(none)" : cur.c_str())) {
-          if (ImGui::Selectable("(none)", cur.empty())) run("pipeline.set", {{"slot", slot}, {"stage", ""}});
-          for (const auto& st : stages_for(slot)) {
-            if (ImGui::Selectable(st.name.c_str(), st.name == cur)) run("pipeline.set", {{"slot", slot}, {"stage", st.name}});
-            if (ImGui::IsItemHovered() && !st.description.empty()) ui::tooltip("%s", st.description.c_str());
-          }
-          ImGui::EndCombo();
-        }
-        ImGui::PopID();
-      }
-      ImGui::EndTable();
+  /// The plugins that could take a step's place: of the same kind, producing something it does.
+  std::vector<std::string> alternatives(const StepView& step) {
+    std::vector<std::string> out;
+    const oi::Json* mine = catalog_entry(step.plugin);
+    if (!mine) return out;
+    std::set<std::string> produces;
+    for (const auto& o : mine->value("outputs", oi::Json::array())) produces.insert(o.value("id", ""));
+    for (const auto& p : catalog()) {
+      if (p.value("kind", "") != mine->value("kind", "") || p.value("id", "") == step.plugin) continue;
+      bool overlaps = false;
+      for (const auto& o : p.value("outputs", oi::Json::array())) overlaps = overlaps || produces.count(o.value("id", "")) > 0;
+      if (overlaps) out.push_back(p.value("id", ""));
     }
+    return out;
+  }
+
+  /// A step's card (UI-SPEC 4, PLUGINS-SPEC 18): what it does, its plugin (another that produces
+  /// the same can take its place), where each input comes from, what reads its outputs, its
+  /// settings.
+  void draw_step_card(const StepView& step, const char* number, const std::vector<StepView>& steps,
+                      const std::vector<FlowNode>& nodes, const std::map<std::string, std::string>& owners, bool can_change) {
+    const oi::Json* entry = catalog_entry(step.plugin);
+    const std::string plugin_name = entry ? entry->value("name", step.plugin) : step.plugin;
+    auto step_name = [&](const std::string& id) {
+      for (const auto& s : steps) {
+        if (s.id != id) continue;
+        const oi::Json* e = catalog_entry(s.plugin);
+        const std::string n = e ? e->value("name", s.plugin) : s.plugin;
+        return s.id == s.plugin ? n : n + " (" + s.id + ")";
+      }
+      return id;
+    };
+    ImGui::PushID(step.id.c_str());
+    ui::begin_card("step");
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::Text("%s  %s", number, step_name(step.id).c_str());
+    ImGui::PopFont();
+    ImGui::PushTextWrapPos(0);
+    ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
+    if (step.list == "frameset") ui::caption("Works on the whole frame, before the eye steps.");
+    if (step.list == "calibration" && entry && entry->contains("procedures")) {
+      std::string procs;
+      for (const auto& pc : (*entry)["procedures"]) procs += (procs.empty() ? "" : ", ") + pc.value("name", "");
+      ui::caption("Calibrated by: %s, in the Calibrate tab while tracking.", procs.c_str());
+    }
+    ImGui::PopTextWrapPos();
+    for (const auto& n : nodes) {
+      if (n.id != step.id || n.kind == FlowKind::Camera) continue;
+      for (const auto& m : missing_for(nodes, n)) draw_missing_input(m, n.order, can_change);
+    }
+    ImGui::Spacing();
+
+    // Which plugin does it: another that produces the same can take its place.
+    const auto others = alternatives(step);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(col::vec(col::kTextDim), "Plugin");
+    ImGui::SameLine(0, 12);
+    if (!others.empty()) {
+      ImGui::SetNextItemWidth(260);
+      ImGui::BeginDisabled(!can_change);
+      if (ImGui::BeginCombo("##by", plugin_name.c_str())) {
+        ImGui::Selectable(plugin_name.c_str(), true);
+        for (const auto& o : others) {
+          const oi::Json* e = catalog_entry(o);
+          if (ImGui::Selectable(e ? e->value("name", o).c_str() : o.c_str(), false)) {
+            try {
+              const oi::Json r = client_->call("pipeline.replace", {{"step", step.id}, {"plugin", o}});
+              if (r.contains("step")) selected_step_ = r.at("step").get<std::string>();
+            } catch (const std::exception& e) {
+              notify(e.what(), true);
+            }
+          }
+          if (ImGui::IsItemHovered() && e) ui::tooltip("%s\n%s", e->value("user", "").c_str(), o.c_str());
+        }
+        ImGui::EndCombo();
+      }
+      ImGui::EndDisabled();
+    } else {
+      ImGui::TextUnformatted(plugin_name.c_str());
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && entry) {
+      ui::tooltip("%s\n%s", entry->value("user", "").c_str(), step.plugin.c_str());
+    }
+
+    // Where each input comes from (PLUGINS-SPEC 18.3): a choice when more than one step could
+    // feed it, or None for an optional one.
+    if (!step.inputs.empty()) {
+      ImGui::Spacing();
+      ui::card_title("Inputs");
+      if (ImGui::BeginTable("##inputs", 2, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("input", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+        ImGui::TableSetupColumn("from", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+        for (const auto& in : step.inputs) {
+          ImGui::PushID(in.id.c_str());
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextColored(col::vec(col::kTextDim), "%s%s", in.name.c_str(), in.required ? "" : " (optional)");
+          if (ImGui::IsItemHovered()) ui::tooltip("%s", in.id.c_str());
+          ImGui::TableNextColumn();
+          const std::string current = in.from.empty() ? std::string(in.required ? "Nothing produces it" : "None")
+                                                      : step_name(in.from);
+          const bool choice = in.candidates.size() > 1 || (!in.required && !in.candidates.empty());
+          if (choice) {
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::BeginDisabled(!can_change);
+            if (ImGui::BeginCombo("##from", current.c_str())) {
+              for (const auto& c : in.candidates) {
+                if (ImGui::Selectable(step_name(c).c_str(), c == in.from)) {
+                  run("pipeline.connect", {{"step", step.id}, {"input", in.id}, {"from", c}});
+                }
+              }
+              if (!in.required && ImGui::Selectable("None", in.from.empty())) {
+                run("pipeline.connect", {{"step", step.id}, {"input", in.id}, {"from", nullptr}});
+              }
+              ImGui::EndCombo();
+            }
+            ImGui::EndDisabled();
+          } else {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(current.c_str());
+          }
+          ImGui::PopID();
+        }
+        ImGui::EndTable();
+      }
+    }
+    // What reads its outputs.
+    if (entry && entry->contains("outputs") && !(*entry)["outputs"].empty()) {
+      std::string readers;
+      for (const auto& s : steps) {
+        for (const auto& in : s.inputs) {
+          if (in.from == step.id && readers.find(step_name(s.id)) == std::string::npos) {
+            readers += (readers.empty() ? "" : ", ") + step_name(s.id);
+          }
+        }
+      }
+      ImGui::PushTextWrapPos(0);
+      ui::caption("Read by: %s.", readers.empty() ? "no step (the recording and streams take it)" : readers.c_str());
+      ImGui::PopTextWrapPos();
+    }
+
+    ImGui::BeginDisabled(!can_change);
+    if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Ghost)) {
+      if (run("pipeline.remove", {{"step", step.id}})) selected_step_.clear();
+    }
+    ImGui::EndDisabled();
+    draw_step_settings(entry, step, owners);
+    draw_step_help(entry);
+    ui::end_card();
+    ImGui::PopID();
+    ImGui::Spacing();
   }
 
   /// Help (Tools → Plugins help…): every plugin in this build, what it does, what it reads and
@@ -4800,22 +4768,9 @@ class App {
     }
   }
 
-  bool plugin_in_use(const std::string& id, const oi::Json& p) {
-    const oi::Json cfg = pipeline_config();
-    if (p.value("kind", "") == "analysis" || p.value("kind", "") == "calibration") {
-      const oi::Json list = p.value("kind", "") == "analysis" ? analysis_config() : calibration_config();
-      for (const auto& r : list) {
-        if (r.is_string() && r.get<std::string>() == id) return true;
-      }
-      return false;
-    }
-    for (const auto& [slot, stage] : cfg.items()) {
-      if (stage.is_string() && stage.get<std::string>() == id) return true;
-      if (stage.is_array()) {
-        for (const auto& st : stage) {
-          if (st.is_string() && st.get<std::string>() == id) return true;
-        }
-      }
+  bool plugin_in_use(const std::string& id, const oi::Json& /*p*/) {
+    for (const auto& s : steps_in_use()) {
+      if (s.plugin == id) return true;
     }
     return false;
   }
@@ -4921,7 +4876,6 @@ class App {
     const std::string kind = p.value("kind", "");
     const oi::Json* k = kind_entry(kind);
     std::string where = k ? k->value("one", kind) : kind;
-    if (p.contains("slot")) where += ", slot " + p["slot"].get<std::string>();
     if (p.contains("causal")) where += p["causal"].get<bool>() ? ", works live" : ", needs the whole recording";
     ImGui::PushFont(ui::fonts().mono);
     ImGui::TextColored(col::vec(col::kTextDim), "%s", id.c_str());
@@ -4996,10 +4950,10 @@ class App {
 
   /// Frame-set stages in use (they see all of a frame set at once: a webcam's face tracking).
   void draw_frameset_stages() {
-    const oi::Json in_use = pipeline_config();
-    if (!in_use.contains("frameset") || !in_use["frameset"].is_array() || in_use["frameset"].empty()) return;
+    const auto frameset = steps_in("frameset");
+    if (frameset.empty()) return;
     std::string names;
-    for (const auto& st : in_use["frameset"]) names += (names.empty() ? "" : ", ") + st.get<std::string>();
+    for (const auto& st : frameset) names += (names.empty() ? "" : ", ") + st.id;
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(col::vec(col::kTextDim), "Whole frame");
     ImGui::SameLine(0, 16);

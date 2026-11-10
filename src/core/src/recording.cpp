@@ -4,6 +4,7 @@
 #include "openiris/plugin_loader.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -290,6 +291,12 @@ std::vector<std::string> path_parts(const std::string& path) {
 
 }  // namespace
 
+std::string column_safe(const std::string& step) {
+  std::string s;
+  for (char c : step) s += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+  return s;
+}
+
 std::string column_name(const OutputDef& output, int eye, const std::string& field_path, int view_rank) {
   // The ID's segments, without the oi/ library: pupil, center.
   std::vector<std::string> id;
@@ -397,14 +404,19 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     return d;
   };
 
+  // When several steps produce an output (PLUGINS-SPEC 18.6), each one's columns name it.
+  auto named = [&](const std::string& name, const OutputDef& def, int producer) {
+    if (layout.producers_of(&def) < 2 || producer < 0) return name;
+    return name + "__" + column_safe(layout.producers().at(static_cast<std::size_t>(producer)));
+  };
   for (const FieldColumn& c : layout.field_table()) {
     if (!record_list_has(record_list, c.output->id)) continue;
-    const SampleLayout::Entry* entry = layout.entry(c.output->index);
-    const std::string& prefix = layout.producer_prefixes().at(static_cast<std::size_t>(entry->producer));
+    const std::string& prefix = layout.producer_prefixes().at(static_cast<std::size_t>(c.producer));
     const int rank = c.output->scope == Scope::View ? view_rank(c.instance) : 0;
     Cell cell;
     cell.column = c;
-    Column col{column_name(*c.output, c.eye, c.path, rank), c.units, describe(c), c.output->id, c.path, c.eye};
+    Column col{named(column_name(*c.output, c.eye, c.path, rank), *c.output, c.producer), c.units, describe(c),
+               c.output->id, c.path, c.eye};
     if (c.path == "held") continue;  // shown in the status
     if (c.path == "status") {
       cell.kind = Kind::Status;
@@ -474,7 +486,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
         }
         ShapeField sf;
         sf.index = static_cast<int>(shapes_.size());
-        sf.name = column_name(*e.def, eye, f.id, rank);
+        sf.name = named(column_name(*e.def, eye, f.id, rank), *e.def, e.producer);
         sf.output = e.def->id;
         sf.field = f.id;
         sf.eye = eye;
