@@ -13,6 +13,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/head_angles.hpp"
+#include "openiris/model_files.hpp"
 #include "openiris/pipeline.hpp"
 
 #if defined(OPENIRIS_HAVE_OPENCV_DNN)
@@ -193,7 +194,10 @@ class Network {
  public:
   Network(const std::string& folder, const std::string& file, int size, std::vector<cv::String> outputs)
       : size_(size), outputs_(std::move(outputs)) {
-    net_ = cv::dnn::readNetFromONNX((fs::path(folder) / file).string());
+    const fs::path path = fs::path(folder) / file;
+    net_ = cv::dnn::readNetFromONNX(path.string());
+    note_model_file({"mediapipe", fs::path(file).stem().string(), "", sha256_file(path), path.string(),
+                     std::string("OpenCV DNN ") + CV_VERSION + ", CPU"});
     net_.setPreferableBackend(cv::dnn::DNN_BACKEND_OPENCV);
     net_.setPreferableTarget(cv::dnn::DNN_TARGET_CPU);
     const int dims[4] = {1, 3, size, size};
@@ -584,6 +588,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     orientation_ = d.provide<out::HeadOrientation>("Yaw, pitch, roll, and the same as a quaternion.");
     position_ = d.provide<out::HeadPosition>("From the face's size and the field of view.");
     face_ = d.provide<out::FaceDetection>("Detection score, outline, and where the face was searched.");
+    landmarks_ = d.provide<out::FaceLandmarks>("The face mesh's 468 points, full-sensor pixels.");
   }
 
   void reset() override {
@@ -618,8 +623,15 @@ class FaceMediaPipeStage : public FrameSetStage {
       // No eye regions this frame: the eye stages see no face (oi/face/detection says so).
       sample.write(orientation_, 0, Status::NoFace);
       sample.write(position_, 0, Status::NoFace);
+      sample.write(landmarks_, 0, Status::NoFace);
       face.process_time = ms_since(t0);
       return;
+    }
+    // Every landmark, for stages that cut out regions by fixed points (eyes.saccadejs).
+    auto& lm = sample.write(landmarks_, 0, Status::Good);
+    lm.points.count = static_cast<int>(std::min(found.mesh.size(), lm.points.points.size()));
+    for (std::size_t i = 0; i < static_cast<std::size_t>(lm.points.count); ++i) {
+      lm.points.points[i] = {found.mesh[i].x + ox, found.mesh[i].y + oy};
     }
     face.outline.count = static_cast<int>(std::min(kFaceOval.size(), face.outline.points.size()));
     for (std::size_t i = 0; i < static_cast<std::size_t>(face.outline.count); ++i) {
@@ -654,6 +666,7 @@ class FaceMediaPipeStage : public FrameSetStage {
   Out<out::HeadOrientation> orientation_;
   Out<out::HeadPosition> position_;
   Out<out::FaceDetection> face_;
+  Out<out::FaceLandmarks> landmarks_;
 };
 
 /// The eye step (per eye): iris and eyelids in the eye's region. Needs a region given as corners

@@ -25,7 +25,9 @@ source ─► frame-set stages ─► eye stages, per eye, in slot order ─► 
 
 | Plugin | Kind | Reads | Produces |
 |---|---|---|---|
-| [`face.mediapipe`](#facemediapipe) | frame-set stage | the whole frame | head pose, face, eye regions (four corners) |
+| [`face.mediapipe`](#facemediapipe) | frame-set stage | the whole frame | head pose, face, landmarks, eye regions (four corners) |
+| [`eyes.saccadejs`](#eyessaccadejs) | frame-set stage | the whole frame, face landmarks | eye embedding (128 numbers, both eyes), frame usability |
+| [`gaze.ridge`](#gazeridge) | calibration | eye embedding, targets | gaze on the screen, both eyes (mm) |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage, slot *pupil approx* | eye image | approximate pupil center |
 | [`glints.blob`](#glintsblob) | eye stage, slot *glints* | eye image, approximate pupil | glints |
 | [`pupil.centroid`](#pupilcentroid) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, contour |
@@ -55,7 +57,7 @@ level with the eye's corners, 2.3 eye widths wide, smoothed with a One Euro filt
 | | |
 |---|---|
 | **Reads** | the whole frame of the eye camera |
-| **Produces** | face: detection score, outline, search region · head: yaw, pitch, roll, position (`oi/head/orientation`, `oi/head/position`) · per eye: the eye's region as four corners, for the eye stages |
+| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`oi/face/landmarks`) · head: yaw, pitch, roll, position (`oi/head/orientation`, `oi/head/position`) · per eye: the eye's region as four corners, for the eye stages |
 | **Settings** | see below |
 
 | Setting | Default | Range | What it does |
@@ -63,6 +65,32 @@ level with the eye's corners, 2.3 eye widths wide, smoothed with a One Euro filt
 | `pipeline.face.mediapipe.min_score` | 0.5 | 0.05–0.99 | How sure the networks must be that they see a face. |
 | `pipeline.face.mediapipe.field_of_view` | 65 deg | 10–170 | The camera's horizontal field of view, for the head position. |
 | `pipeline.face.mediapipe.smoothing` | on | | Smooth where the eye regions are, so the eye images stay still (not the measures). |
+
+### eyes.saccadejs
+
+**For users:** webcam gaze with [SaccadeJS](https://saccade.jspsych.org)'s eye network (de Leeuw et
+al.): a picture of both eyes becomes 128 numbers that describe how they look, and a calibration on
+targets ([`gaze.ridge`](#gazeridge)) turns them into where the subject looks on the screen. Comes
+after [`face.mediapipe`](#facemediapipe), which finds the eyes. The profile **Webcam (SaccadeJS)**
+has both. Needs a build with ONNX Runtime (the default) and OpenCV.
+
+**For developers:** a 144 × 36 strip spanning both eyes, cut by the face mesh's points 226, 446,
+27, 257, 23 and 253 (1% padding), resized and equalized (CLAHE) exactly as the network was trained,
+in OpenCV's x86 arithmetic, checked byte for byte against SaccadeJS's reference images; then
+SaccadeJS's eye-embedding 1.0.0 (`models/saccadejs/`, MIT) with ONNX Runtime. The file's SHA-256,
+release and runtime are recorded with every session (`model_files`). About 30 ms per frame with 4
+threads on an M2 Pro (PLUGINS-SPEC 16).
+
+| | |
+|---|---|
+| **Reads** | the whole frame of the face camera, `oi/face/landmarks` |
+| **Produces** | `oi/eyes/embedding`: 128 numbers per frame (both eyes together), with the network's rating of the frame (0 to 1, low in a blink) as its quality |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.eyes.saccadejs.threads` | 4 | 1–16 | Processor cores the network may use. |
+| `pipeline.eyes.saccadejs.runtime` | CPU | CPU, CoreML | What runs the network: the CPU gives the same numbers everywhere; CoreML (macOS) may use the GPU, in lower precision. |
+| `pipeline.eyes.saccadejs.model_file` | (the shipped file) | | Another network taking the same input. |
 
 ---
 
@@ -202,6 +230,37 @@ minimum and a maximum duration.
 |---|---|---|---|
 | `analysis.blinks.min_duration` | 0.02 s | 0–2 | The pupil must be lost this long to count as a blink. |
 | `analysis.blinks.max_duration` | 1.0 s | 0.05–10 | Longer losses aren't reported as blinks. |
+
+---
+
+## Calibration
+
+### gaze.ridge
+
+**For users:** where the subject looks **on the screen**, from [`eyes.saccadejs`](#eyessaccadejs)'s
+numbers, after they look at 13 targets (Calibrate tab). No model of the eye: it's valid for the
+screen distance (`calibration.display.distance`) and while the head stays where it was during the
+calibration. The calibration says its error on targets left out of the fit: the one to report.
+
+**For developers:** SaccadeJS's fit: ridge regression from the embedding to the targets' positions
+on the screen (mm from its center), no intercept, every frame one example weighted by its quality
+(`weighting`: model or uniform), penalty `lambda` (3). Model `oi/model/gaze_ridge`, which records
+the network's SHA-256 and isn't applied to another network's numbers. Errors: RMS over the frames,
+and leave-one-target-out, mm and degrees.
+
+| | |
+|---|---|
+| **Reads** | `oi/eyes/embedding`; during the procedure, the targets |
+| **Produces** | `oi/gaze/binocular_screen_point`: one point for both eyes, mm from the screen's center (x right, y up) |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `calibration.ridge.targets` | 13 | 9, 13, 25 | 3 × 3, 3 × 3 and 4 between (SaccadeJS), or 5 × 5. |
+| `calibration.ridge.amplitude` | 10 deg | 1–40 | How far the outer targets are from the center. |
+| `calibration.ridge.settle` | 1.0 s | 0.05–5 | After a target appears, before collecting. |
+| `calibration.ridge.collect` | 0.5 s | 0.05–10 | Collected per target. |
+| `calibration.ridge.lambda` | 3 | 0.001–1000 | Ridge penalty. |
+| `calibration.ridge.weighting` | model | model, uniform | Weight frames by the network's rating, or equally. |
 
 ---
 

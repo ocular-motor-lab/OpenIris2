@@ -31,6 +31,7 @@ const char* to_string(FieldType type) {
     case FieldType::Ellipse: return "ellipse";
     case FieldType::Radial: return "radial";
     case FieldType::Profile: return "profile";
+    case FieldType::Vector: return "vector";
     case FieldType::Polygon: return "polygon";
     case FieldType::List: return "list";
   }
@@ -250,6 +251,12 @@ struct Flattener {
         const auto count = static_cast<std::ptrdiff_t>(at + f.count_offset);
         add(f, path + ".count", ScalarType::Int32, at + f.count_offset, 1, count_offset, item);
         add(f, path + ".heights", ScalarType::Float32, at + f.data_offset, f.capacity, count, item);
+        return;
+      }
+      case FieldType::Vector: {
+        const auto count = static_cast<std::ptrdiff_t>(at + f.count_offset);
+        add(f, path + ".count", ScalarType::Int32, at + f.count_offset, 1, count_offset, item);
+        add(f, path + ".values", ScalarType::Float32, at + f.data_offset, f.capacity, count, item);
         return;
       }
       case FieldType::Polygon: {

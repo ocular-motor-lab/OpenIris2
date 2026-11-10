@@ -2969,11 +2969,15 @@ class App {
     return n;
   }
 
+  // The order steps run in, for the diagram's "produced before" check: frame-set stages first, in
+  // profile order (1, 2, 3...: one may read another's outputs, PLUGINS-SPEC 4.2), then the eye
+  // slots from kFirstSlotOrder, calibrations at 60, analysis at 100.
+  static constexpr int kFirstSlotOrder = 20;
   static int slot_order(const std::string& slot) {
     for (int i = 0; i < static_cast<int>(std::size(kSteps)); ++i) {
-      if (slot == kSteps[i].slot) return 2 + i;
+      if (slot == kSteps[i].slot) return kFirstSlotOrder + i;
     }
-    return 2 + static_cast<int>(std::size(kSteps));
+    return kFirstSlotOrder + static_cast<int>(std::size(kSteps));
   }
 
   /// The calibration plugins in use: the every-frame part on top (calibrated data), each procedure
@@ -3089,8 +3093,9 @@ class App {
     nodes.push_back(cam);
     const oi::Json cfg = pipeline_config();
     if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
+      int k = 1;
       for (const auto& st : cfg["frameset"]) {
-        if (st.is_string()) nodes.push_back(flow_node(st.get<std::string>(), FlowKind::FrameSet, 1));
+        if (st.is_string()) nodes.push_back(flow_node(st.get<std::string>(), FlowKind::FrameSet, k++));
       }
     }
     for (const auto& step : kSteps) {
@@ -3851,12 +3856,14 @@ class App {
   std::vector<FlowNode> add_candidates() {
     const oi::Json cfg = pipeline_config();
     std::vector<FlowNode> out;
+    // A frame-set stage added goes after those in use.
+    const int next_frameset = 1 + (cfg.contains("frameset") && cfg["frameset"].is_array() ? static_cast<int>(cfg["frameset"].size()) : 0);
     for (const auto& st : stages_for("frameset")) {
       bool used = false;
       if (cfg.contains("frameset") && cfg["frameset"].is_array()) {
         for (const auto& x : cfg["frameset"]) used = used || (x.is_string() && x.get<std::string>() == st.name);
       }
-      if (!used) out.push_back(flow_node(st.name, FlowKind::FrameSet, 1));
+      if (!used) out.push_back(flow_node(st.name, FlowKind::FrameSet, next_frameset));
     }
     for (const auto& step : kSteps) {
       if (cfg.contains(step.slot) && cfg[step.slot].is_string()) continue;

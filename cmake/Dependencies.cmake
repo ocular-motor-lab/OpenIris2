@@ -151,3 +151,47 @@ if(OPENIRIS_WITH_OPENCV)
     message(STATUS "OpenIris 2: OpenCV not found, video file sources disabled")
   endif()
 endif()
+
+# ONNX Runtime: runs learned models (PLUGINS-SPEC 16), such as SaccadeJS's eye network, the same way
+# on every platform. Microsoft's prebuilt library for this computer, pinned by its hash in
+# deps.txt; it ships next to the programs. Optional: without it, the stages that need it aren't
+# built.
+option(OPENIRIS_WITH_ONNXRUNTIME "Run learned models with ONNX Runtime (downloads Microsoft's prebuilt library)" ON)
+set(OPENIRIS_HAVE_ONNXRUNTIME OFF)
+if(OPENIRIS_WITH_ONNXRUNTIME)
+  set(_oi_ort "")
+  if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+    set(_oi_ort onnxruntime-osx-arm64)
+  elseif(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(_oi_ort onnxruntime-win-x64)
+  elseif(UNIX AND NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    set(_oi_ort onnxruntime-linux-x64)
+  elseif(UNIX AND NOT APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(_oi_ort onnxruntime-linux-aarch64)
+  endif()
+  if(_oi_ort AND DEFINED OI_URL_${_oi_ort})
+    FetchContent_Declare(onnxruntime
+      URL ${OI_URL_${_oi_ort}}
+      URL_HASH ${OI_HASH_${_oi_ort}}
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+      SOURCE_SUBDIR no-cmake-project)  # a prebuilt library: only unpack it
+    FetchContent_MakeAvailable(onnxruntime)
+    set(_oi_ort_dir ${onnxruntime_SOURCE_DIR})
+    add_library(onnxruntime::onnxruntime SHARED IMPORTED GLOBAL)
+    set_target_properties(onnxruntime::onnxruntime PROPERTIES INTERFACE_INCLUDE_DIRECTORIES ${_oi_ort_dir}/include)
+    if(WIN32)
+      set_target_properties(onnxruntime::onnxruntime PROPERTIES
+        IMPORTED_LOCATION ${_oi_ort_dir}/lib/onnxruntime.dll
+        IMPORTED_IMPLIB ${_oi_ort_dir}/lib/onnxruntime.lib)
+      set(OPENIRIS_ONNXRUNTIME_DLL ${_oi_ort_dir}/lib/onnxruntime.dll CACHE INTERNAL "")
+    elseif(APPLE)
+      set_target_properties(onnxruntime::onnxruntime PROPERTIES IMPORTED_LOCATION ${_oi_ort_dir}/lib/libonnxruntime.dylib)
+    else()
+      set_target_properties(onnxruntime::onnxruntime PROPERTIES IMPORTED_LOCATION ${_oi_ort_dir}/lib/libonnxruntime.so)
+    endif()
+    set(OPENIRIS_HAVE_ONNXRUNTIME ON)
+    message(STATUS "OpenIris 2: ONNX Runtime (${_oi_ort}) found, learned-model stages enabled")
+  else()
+    message(STATUS "OpenIris 2: no prebuilt ONNX Runtime for this platform, learned-model stages disabled")
+  endif()
+endif()
