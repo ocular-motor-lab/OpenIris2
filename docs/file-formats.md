@@ -22,7 +22,10 @@ All binary values are little-endian (every supported platform is).
 The sidecar's `software` says which build made the recording (spec 5.1): `version` (for example
 `0.1.0`), `commit` (the git commit, empty for a build without git), `dirty` (true if built with
 changes not yet committed) and `build`, all three in one string: `0.1.0+b427aaf` or
-`0.1.0+b427aaf.dirty`.
+`0.1.0+b427aaf.dirty`. Next to it, `plugins` lists the plugin modules that were loaded
+([PLUGINS-SPEC 17.7](spec/PLUGINS-SPEC.md#177-when-a-plugin-is-missing)): each one's `name`,
+`version`, `file` and `built_with` (the core build it was built with), and `model_files` the
+learned models in use ([PLUGINS-SPEC 16.2](spec/PLUGINS-SPEC.md#162-model-files-are-data)).
 
 ## Samples: `_samples.tsv`
 

@@ -19,6 +19,7 @@
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/synthetic.hpp"
+#include "openiris/plugin_loader.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/version.hpp"
 #include "openiris/video_source.hpp"
@@ -180,6 +181,14 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
   REQUIRE(side["software"]["version"] == std::string(oi::version()));
   REQUIRE(side["software"]["build"] == oi::build_id());
   REQUIRE(side["software"]["commit"] == std::string(oi::git_commit()));
+  // And the plugins that were loaded, with the core build each was built with (PLUGINS-SPEC 17.7).
+  REQUIRE(side["plugins"].is_array());
+  for (const auto& m : oi::plugin_modules()) {
+    if (m.status != "loaded" && m.status != "built in") continue;
+    bool listed = false;
+    for (const auto& p : side["plugins"]) listed = listed || (p["name"] == m.name && p["built_with"] == m.core_build);
+    REQUIRE(listed);
+  }
   written = side["summary"]["framesets_recorded"].get<std::uint64_t>();
   REQUIRE(written > 300);
   // Only the columns of outputs the pipeline produces: the pupil and glints, not the head or iris.
