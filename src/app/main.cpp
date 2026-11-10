@@ -50,6 +50,7 @@
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/remote.hpp"
 #include "openiris/shm.hpp"
+#include "openiris/spinnaker.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
 #include "output_definitions.h"
@@ -170,6 +171,10 @@ const Section kSections[] = {
     {"source.synthetic.", "Synthetic eyes", "The simulated cameras.", true, Tab::Acquiring},
     {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
     {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Acquiring},
+    {"source.spinnaker.", "FLIR cameras",
+     "FLIR cameras (Spinnaker): one, or two wired so one triggers the other. Size and rate apply at Start; position, "
+     "exposure and gain move live.",
+     true, Tab::Acquiring},
     {"source.", "Source", "", true, Tab::Acquiring},
     {"recording.", "Recording", "What a recording saves, and where.", false, Tab::Recording},
     {"engine.", "Engine", "Memory and timing of the processing threads.", false, Tab::System},
@@ -301,7 +306,7 @@ struct Tick {
 
 // ---- The app ----
 
-enum class SourceKind { Synthetic, Samples, Video, Recording, Webcam };
+enum class SourceKind { Synthetic, Samples, Video, Recording, Webcam, Spinnaker };
 enum class View { Eyes, Cameras, Monitor, Calibrate };
 
 class App {
@@ -550,6 +555,7 @@ class App {
   void shutdown() {
     if (worker_.joinable()) worker_.join();
     if (latency_thread_.joinable()) latency_thread_.join();
+    if (spinnaker_thread_.joinable()) spinnaker_thread_.join();
     shm_.reset();
     legacy_.reset();
     remote_.reset();
@@ -684,6 +690,7 @@ class App {
     if (name == "video") return SourceKind::Video;
     if (name == "recording") return SourceKind::Recording;
     if (name == "webcam") return SourceKind::Webcam;
+    if (name == "spinnaker") return SourceKind::Spinnaker;
     return SourceKind::Synthetic;
   }
 
@@ -693,6 +700,7 @@ class App {
     if (name == "video") return "video files";
     if (name == "recording") return "recorded session";
     if (name == "webcam") return "webcam";
+    if (name == "spinnaker") return "FLIR cameras";
     return name;
   }
 
@@ -1087,6 +1095,10 @@ class App {
          : oi::face_tracking_supported() ? "A camera filming the face: face, eyes, irises, head pose"
                                          : "A camera on this computer (this build can't track faces)",
          videos},
+        {SourceKind::Spinnaker, "FLIR cameras",
+         oi::spinnaker_available() ? "Spinnaker: one camera, or two triggered together"
+                                   : "Needs the Spinnaker SDK (docs/hardware.md)",
+         oi::spinnaker_available()},
     };
     // One dropdown, however many sources there are; the chosen one's own settings follow.
     const Option* chosen = &options[0];
@@ -1100,6 +1112,10 @@ class App {
       // Sources that need nothing more switch at once; files and folders wait for Use below.
       if (o.kind == SourceKind::Synthetic) run("source.synthetic");
       if (o.kind == SourceKind::Webcam && run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
+      if (o.kind == SourceKind::Spinnaker && run("source.spinnaker")) {
+        notify("FLIR cameras chosen: they open when you press Start.");
+        list_spinnaker();
+      }
       if (o.kind == SourceKind::Samples) {
         in_background("Loading the sample videos…", [this] {
           if (run("source.samples")) notify("Sample videos loaded. They loop until you stop.");
@@ -1199,8 +1215,60 @@ class App {
         ui::caption("The operating system may ask for permission to use the camera.");
         break;
       }
+      case SourceKind::Spinnaker: {
+        if (kind_of(stats_.source) != SourceKind::Spinnaker) {
+          if (ui::icon_button("usespin", Icon::Play, "Use", Tone::Primary, oi::spinnaker_available(), 0,
+                              ImGui::GetContentRegionAvail().x)) {
+            if (run("source.spinnaker")) notify("FLIR cameras chosen: they open when you press Start.");
+            list_spinnaker();
+          }
+        }
+        // The cameras connected now (listing takes the Spinnaker system briefly: only while
+        // stopped, and on demand).
+        oi::Json found;
+        {
+          std::lock_guard lock(spinnaker_mutex_);
+          found = spinnaker_found_;
+        }
+        if (spinnaker_listing_) {
+          ui::caption("Looking for FLIR cameras…");
+        } else if (found.is_null()) {
+          ui::caption("Connected cameras: not looked for yet.");
+        } else if (found.empty()) {
+          ui::dot_text(col::kWarn, "No FLIR camera found. Check the USB cable (docs/hardware.md).");
+        } else {
+          for (const auto& cam : found) {
+            ui::dot_text(col::kGood, "%s · serial %s", cam.value("model", "").c_str(), cam.value("serial", "").c_str());
+          }
+        }
+        if (ui::icon_button("listspin", Icon::None, "Look for cameras", Tone::Ghost, idle() && oi::spinnaker_available())) {
+          list_spinnaker();
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("Lists the FLIR cameras connected now, with their serial numbers (only while stopped).");
+        ui::caption("How many cameras, the frame rate and each camera's serial are its settings below. They open when you "
+                    "press Start.");
+        break;
+      }
     }
     ImGui::EndDisabled();
+  }
+
+  /// Lists the FLIR cameras connected (spinnaker.list), in the background: it takes the Spinnaker
+  /// system for a moment.
+  void list_spinnaker() {
+    if (!oi::spinnaker_available() || !idle() || spinnaker_listing_) return;
+    if (spinnaker_thread_.joinable()) spinnaker_thread_.join();
+    spinnaker_listing_ = true;
+    spinnaker_thread_ = std::thread([this] {
+      oi::Json cams = oi::Json::array();
+      try {
+        cams = tracker_.commands().invoke("spinnaker.list").value("cameras", oi::Json::array());
+      } catch (const std::exception&) {
+      }
+      std::lock_guard lock(spinnaker_mutex_);
+      spinnaker_found_ = cams;
+      spinnaker_listing_ = false;
+    });
   }
 
   /// Tools (top bar): occasional procedures, each in its own window.
@@ -4592,6 +4660,16 @@ class App {
       ImGui::SameLine(0, 14);
       ImGui::TextColored(col::vec(col::kTextDim), "frame %d × %d of %d × %d, %.0f Hz", roi.width, roi.height, sensor_w,
                          sensor_h, c < cams.size() ? cams[c].frame_rate : 0.0);
+      if (f.info().lines >= 0) {
+        // The camera's input lines at the end of exposure (FLIR cameras): to check a sync input.
+        const bool high = (f.info().lines & 1) != 0;
+        ImGui::SameLine(0, 14);
+        ui::dot_text(high ? col::kGood : col::kTextFaint, "line 0 %s", high ? "high" : "low");
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip("Input line 0 (black wire) at the end of this frame's exposure: free for a sync signal from a "
+                      "stimulus computer. Recorded in the frames file (lines column). Wiring: docs/hardware.md.");
+        }
+      }
       if (has_roi) draw_roi_controls(static_cast<int>(c), prefix + "roi.", roi, sensor, cell_w);
       if (!prefix.empty()) {
         const auto descs = tracker_.settings().descriptors();
@@ -5375,6 +5453,10 @@ class App {
   bool remember_profile_ = false;  // off in smoke and screenshot runs
   std::string remembered_profile_;
   int settings_tab_request_ = -1;
+  std::mutex spinnaker_mutex_;
+  oi::Json spinnaker_found_;  // spinnaker.list's cameras; null until looked for
+  std::atomic<bool> spinnaker_listing_{false};
+  std::thread spinnaker_thread_;
   bool quit_dialog_ = false;     // open the "Save changes?" dialog next frame
   bool quit_confirmed_ = false;  // the user chose to quit (saved or not)
   bool quit_built_in_ = false;   // the profile can't be saved over: save as a new one
