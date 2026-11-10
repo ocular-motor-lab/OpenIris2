@@ -3,6 +3,7 @@
 #include <exception>
 #include <variant>
 
+#include "openiris/app_folders.hpp"
 #include "openiris/log.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin_loader.hpp"
@@ -63,7 +64,11 @@ Engine::Engine() {
                                          {"folders",
                                           {{"recordings", text("recording.folder")},
                                            {"profiles", text("profiles.folder")},
-                                           {"log", log_path().parent_path().string()}}},
+                                           {"log", log_path().parent_path().string()},
+                                           // A cloud service syncing the recordings (iCloud Drive…),
+                                           // and the folder recommended instead (SPEC 19.1).
+                                           {"recordings_synced_by", cloud_sync_of(text("recording.folder"))},
+                                           {"recommended", recommended_data_folder().string()}}},
                                          {"endpoints", channels}};
                            },
                            true});

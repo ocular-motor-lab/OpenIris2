@@ -392,6 +392,12 @@ class App {
   void restore_last_profile() {
     remember_profile_ = true;
     const oi::Json prefs = read_preferences();
+    // This computer's folders first: the last profile may be in the profiles folder chosen.
+    if (prefs.contains("machine") && prefs["machine"].is_object()) {
+      for (const auto& [path, value] : prefs["machine"].items()) {
+        if (is_machine_setting(path) && value.is_string()) set_setting(path, value.get<std::string>());
+      }
+    }
     const std::string name = prefs.value("last_profile", std::string());
     remembered_profile_ = name;
     if (name.empty()) return;
@@ -891,12 +897,54 @@ class App {
     client_->set(path, v, [this](const oi::Client::Reply& r) {
       if (!r.ok) notify(r.error, true);
     });
+    remember_machine_setting(path, &v);
+  }
+  /// Where things are on this computer (recording.folder, profiles.folder): profiles don't keep
+  /// them, so the app does, in its preferences, for its own engine (not one it connects to, nor in
+  /// smoke runs). Restored at start, before the last profile.
+  static bool is_machine_setting(const std::string& path) { return path == "recording.folder" || path == "profiles.folder"; }
+  void remember_machine_setting(const std::string& path, const oi::Value* v) {
+    if (!remember_profile_ || !local() || !is_machine_setting(path)) return;
+    oi::Json prefs = read_preferences();
+    if (!prefs.contains("machine") || !prefs["machine"].is_object()) prefs["machine"] = oi::Json::object();
+    if (v && std::holds_alternative<std::string>(*v)) {
+      prefs["machine"][path] = std::get<std::string>(*v);
+    } else {
+      prefs["machine"].erase(path);  // back to the default
+    }
+    write_preferences(prefs);
+  }
+  /// The recordings folder is synced by a cloud service (engine.describe, SPEC 19.1): say so, and
+  /// offer the recommended folder. New recordings go there; nothing already recorded moves.
+  void draw_synced_folder_warning() {
+    const auto engine = client_->query("engine.describe");
+    if (!engine || !engine->contains("folders")) return;
+    const oi::Json& f = engine->at("folders");
+    const std::string service = f.value("recordings_synced_by", "");
+    if (service.empty()) return;
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ui::dot_text(col::kWarn,
+                 "%s syncs the recordings folder: large recordings get uploaded, and may be removed from this "
+                 "computer until they're opened again. Record into a folder it doesn't sync.",
+                 service.c_str());
+    ImGui::PopTextWrapPos();
+    const std::string recommended = f.value("recommended", "");
+    if (!recommended.empty() && recommended != f.value("recordings", "")) {
+      const std::string label = "Record in " + recommended;
+      if (ui::icon_button("unsynced", Icon::None, label.c_str(), Tone::Primary)) set_setting("recording.folder", recommended);
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("New recordings go there. The ones already recorded stay where they are; move them in Finder if you "
+                    "want them together.");
+      }
+    }
   }
   /// Back to the profile's value, or the default (settings.reset).
   void reset_setting(const std::string& path) {
     client_->reset(path, [this](const oi::Client::Reply& r) {
       if (!r.ok) notify(r.error, true);
     });
+    remember_machine_setting(path, nullptr);
   }
 
   [[nodiscard]] oi::Value value_of(const std::string& path) {
@@ -2072,6 +2120,7 @@ class App {
         }
         ImGui::EndTable();
       }
+      if (std::string(s.prefix) == "recording.") draw_synced_folder_warning();
       ImGui::PopID();
       ImGui::Spacing();
     }
@@ -3953,6 +4002,7 @@ class App {
           }
           ImGui::EndTable();
         }
+        if (!video) draw_synced_folder_warning();
       }
     }
     if (selected_step_ == "#add") {

@@ -4,6 +4,7 @@
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/log.hpp"
+#include "openiris/app_folders.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/version.hpp"
 
@@ -17,6 +18,7 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <mutex>
 #include <set>
 #include <sstream>
 
@@ -34,12 +36,21 @@ namespace {
 constexpr double kHistorySeconds = 10.0;
 constexpr std::size_t kEventMemory = 500;
 
-std::string default_data_folder() {
-  const char* home = std::getenv("HOME");
-#if defined(_WIN32)
-  if (!home) home = std::getenv("USERPROFILE");
-#endif
-  return (fs::path(home ? home : ".") / "Documents" / "OpenIris2").string();
+// Once per folder and program: a recordings folder a cloud service syncs (large raw videos get
+// uploaded, and may be removed from the disk until opened again).
+void warn_if_synced(const std::string& folder) {
+  static std::mutex mutex;
+  static std::set<std::string> warned;
+  const std::string service = cloud_sync_of(folder);
+  if (service.empty()) return;
+  {
+    std::lock_guard lock(mutex);
+    if (!warned.insert(folder).second) return;
+  }
+  log_warning("recording", "the recordings folder " + folder + " is synced by " + service +
+                               ": large recordings get uploaded, and may be removed from this computer until opened. "
+                               "Choose one it doesn't sync (recording.folder), such as " +
+                               recommended_data_folder().string());
 }
 
 std::string timestamp_for_folder() {
@@ -106,8 +117,8 @@ Tracker::Tracker() {
     settings_.declare_int(p + "width", 0, 0, 100000, "px", "Region width (0: the whole frame).");
     settings_.declare_int(p + "height", 0, 0, 100000, "px", "Region height (0: the whole frame).");
   }
-  settings_.declare_text("recording.folder", default_data_folder(), "Where sessions are saved.");
-  settings_.declare_text("profiles.folder", (fs::path(default_data_folder()) / "profiles").string(),
+  settings_.declare_text("recording.folder", default_data_folder().string(), "Where sessions are saved.");
+  settings_.declare_text("profiles.folder", (default_data_folder() / "profiles").string(),
                          "Where user profiles are saved.");
   settings_.declare_text("recording.session_name", "", "Name of the next session (a date and time is added); empty: \"session\".");
   settings_.declare_text("recording.participant", "",
@@ -141,6 +152,7 @@ Tracker::Tracker() {
     };
     if (c.schema) add("settings.schema");
     for (const auto& [path, value] : c.values) {
+      if (path == "recording.folder" && std::holds_alternative<std::string>(value)) warn_if_synced(std::get<std::string>(value));
       add("profile");
       if (path.rfind("cameras.", 0) == 0 || path.rfind("eyes.", 0) == 0 || path.rfind("source.", 0) == 0) add("source");
       if (path.rfind("recording.", 0) == 0) add("recording");
@@ -158,6 +170,8 @@ Tracker::Tracker() {
   });
 
   states_.on_change([this](State, State to) { add_event("state", to_string(to)); });
+
+  warn_if_synced(default_data_folder().string());
 
   build_pipelines();
   build_analysis();

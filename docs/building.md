@@ -92,7 +92,8 @@ are written by the **ffmpeg** program, 5.1 or later, which OpenIris runs but doe
 looked for in `OPENIRIS_FFMPEG`, next to the OpenIris programs, on the `PATH`, then where those
 installers put it. Without it everything else works, and the tests that need it are skipped.
 
-Each run writes a log to `~/Documents/OpenIris2/logs/` (spec 19.1): errors, commands, state
+Each run writes a log to `~/OpenIris2/logs/` (spec 19.1; `~/Documents/OpenIris2/logs/` on a
+computer that used that folder before): errors, commands, state
 changes and, after a crash, a crash report with a backtrace. Send the newest file along with any
 bug report.
 

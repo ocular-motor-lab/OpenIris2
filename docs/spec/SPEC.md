@@ -1002,7 +1002,15 @@ didn't favor. Options discussed: BSD-3-Clause, MPL-2.0, LGPL-3.0. To be decided 
 ### 19.1 Log
 
 Every run of the program (and of the long-running tools) writes a **log**: one text file per run,
-`<data folder>/logs/<program>_<date>_<time>.log`, the newest 30 kept. It's separate from
+`<data folder>/logs/<program>_<date>_<time>.log`, the newest 30 kept.
+
+The **data folder** holds recordings, profiles and logs: `~/OpenIris2` (`%USERPROFILE%\OpenIris2` on
+Windows), where no cloud service syncs by default. Recordings are large, and a synced folder uploads
+them and may remove them from the disk until opened (iCloud Drive syncs `~/Documents` on many Macs,
+OneDrive on many PCs). A computer whose `~/Documents/OpenIris2` (the default before 2026-11-10)
+already holds sessions or profiles keeps using it: nothing is moved. When the recordings folder is
+synced, the log says so once and Settings · Recording says so, with a button to record in
+`~/OpenIris2` instead (new recordings only). The app remembers the folders chosen on its computer. It's separate from
 recordings and written whether or not anything is recorded, so what went wrong can be read
 afterwards.
 
