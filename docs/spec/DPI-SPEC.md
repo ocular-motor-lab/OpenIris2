@@ -161,12 +161,12 @@ profiles (ordinary infrared trackers rarely see it), so their results don't chan
 eyes, a camera straight ahead at about 39 px/mm, one LED), so P1 to P4 come from the cornea and the
 lens as in a real eye, and the eyes look at calibration targets. 100 Hz on a 432 × 336 region
 per eye, which holds the pupil (about 190 px across) wherever it moves, at ±8° too.
-With the renderer's default brightness P3 and P4 saturate like P1, which Ryan's method doesn't
-expect, so the profile shortens the cameras' exposure (0.16 ms) until only P1 saturates: the iris
-is then dark (about 20 gray levels, the pupil about 4; pupil threshold 13). Search radius 110 px,
-just above the largest pupil, keeps the lashes out of the hull. P3 stays as bright as P4 and
-wanders across the pupil with the gaze, closer to P1 than P4 on some frames and farther on others,
-so no P1 exclusion separates them; it's wider than P4 (about 10 px against 5), so P4's maximum
+At the renderer's default exposure (0.8 ms) P3 and P4 saturate in their centers, which Ryan's
+method doesn't expect, so the profile halves it (0.4 ms): only P1 saturates, P4 peaks at about
+150 gray levels, the iris is about 55 and the pupil about 10 (pupil threshold 30, Ryan's default).
+Search radius 110 px, just above the largest pupil, keeps the lashes out of the hull. P3 stays as
+bright as P4 and wanders across the pupil with the gaze, closer to P1 than P4 on some frames and
+farther on others, so no P1 exclusion separates them; it's wider than P4 (about 10 px against 5), so P4's maximum
 width (7 px) sets it aside, and the exclusion (20 px) only covers P1 and P2. Calibration:
 `gaze.dpi`, as the rig's.
 
@@ -182,10 +182,10 @@ Changed, on purpose:
 - **P1's rough position is in the largest bright region** (`pipeline.glints.p1.rough` = `largest`,
   the default), not the centroid of every bright pixel (`all`, Ryan's rule, still a choice). Any
   other reflection above the P1 threshold (a saturated P4, a second light) pulls Ryan's centroid
-  away from P1, and the square where P1 is measured then misses it or cuts it: on the rendered
-  eyes at full brightness, P1 failed on many frames and was off by about 1 px on others. P1 is the
-  largest reflection unless P3 saturates too (it's larger): then nothing tells them apart by
-  brightness, and the image should be darker (as on a real rig, where only P1 saturates).
+  away from P1, and the square where P1 is measured then misses it or cuts it (a synthetic eye
+  with a saturated P4 and a 15 px square shows it). P1 is the largest reflection unless another
+  saturates over a larger area: then nothing tells them apart by brightness, and the image should
+  be darker (as on a real rig, where only P1 saturates).
 - **Sub-pixel pupil edge.** The hull is built from each row's and column's outermost dark pixels,
   with the edge placed where the gray level crosses the threshold (interpolated), and its moments
   are computed exactly from the polygon. Ryan's uses the edge pixels (both sides of the edge) of
@@ -262,7 +262,7 @@ To check on a real rig:
 5. **Calibration:** the three DPI profiles use `gaze.dpi`, this plugin's calibration
    ([PLUGINS-SPEC 8.6](PLUGINS-SPEC.md#86-one-regression-for-gaze)): P4 − P1 to degrees, linear
    (gain, offset, rotation) or second order, whichever predicts left-out targets better; 9 targets
-   at ±8°. On left-out targets: 0.08–0.12° on the synthetic eyes, 0.10–0.13° on the rendered eyes.
+   at ±8°. On left-out targets: 0.08–0.12° on the synthetic eyes, about 0.15° on the rendered eyes.
    Real data will tell which order wins and how far P4 stays visible. Ryan's calibrates outside
    the tracker.
 6. **P4's maximum width** on real images, where P3 is large and dim; and whether a rig needs it.
