@@ -538,6 +538,7 @@ class App {
     poll_log();
     if (show_log_) draw_log_window();
     if (running() && target_window_) draw_target_window();
+    if (running() && gaze_overlay_) draw_gaze_overlay();
     draw_toasts(ImVec2(origin.x + size.x, origin.y + size.y - status_h));
   }
 
@@ -663,6 +664,7 @@ class App {
   void force_preview(const std::string& which) { forced_preview_ = which; }
   void mock_calibration() { mock_calibration_ = true; }
   void target_window(bool on) { target_window_ = on; }
+  void gaze_overlay(bool on) { gaze_overlay_ = on; }
   void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
   void show_profiles() { open_settings(0); }
   void show_settings(int tab) { open_settings(tab); }
@@ -2785,6 +2787,13 @@ class App {
     ImGui::PushTextWrapPos(0);
     ui::caption("A stimulus program can show the targets itself: they're in calibration.status and the events.");
     ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Checkbox("Show the gaze on this screen", &gaze_overlay_);
+    ImGui::PushTextWrapPos(0);
+    ui::caption("A dot where each eye looks (one for both, when the calibration gives one), over everything on "
+                "the screen, clicks going through it. Once a gaze calibration is fitted; hidden while a procedure "
+                "shows its targets.");
+    ImGui::PopTextWrapPos();
     ui::end_card();
     ImGui::EndChild();
 
@@ -3017,6 +3026,65 @@ class App {
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) run("calibration.stop");
+  }
+
+  /// The gaze on the calibration screen (Calibrate · "Show the gaze on this screen"): a window of
+  /// its own over the whole screen, transparent, always on top and letting clicks through, with a
+  /// dot where each eye's line of sight meets the screen: the calibration's screen point, or its
+  /// angles projected at the screen's distance, as the targets are.
+  void draw_gaze_overlay() {
+    if (calibration_status().value("active", false)) return;  // the subject shouldn't see it on the targets
+    const oi::SampleRef sample = client_->display().sample;
+    if (!sample) return;
+    const TargetScreen screen = target_screen();
+    if (screen.index < 0) return;
+    const double px_per_mm = screen.size.x / screen.width_mm;
+    auto at_mm = [&](double x, double y) {
+      return ImVec2(screen.pos.x + screen.size.x * 0.5f + static_cast<float>(x * px_per_mm),
+                    screen.pos.y + screen.size.y * 0.5f - static_cast<float>(y * px_per_mm));
+    };
+    struct Dot {
+      ImVec2 at;
+      ImU32 color;
+    };
+    std::vector<Dot> dots;
+    constexpr double kDeg = 3.14159265358979323846 / 180.0;
+    for (oi::Eye eye : oi::kEyes) {
+      if (const auto p = sample->read<oi::out::GazeScreenPoint>(eye); p.good()) {
+        dots.push_back({at_mm(p->point.x, p->point.y), eye_color(eye)});
+      } else if (const auto a = sample->read<oi::out::GazeAngles>(eye); a.good()) {
+        dots.push_back({at_mm(std::tan(a->h * kDeg) * screen.distance_mm, std::tan(a->v * kDeg) * screen.distance_mm),
+                        eye_color(eye)});
+      }
+    }
+    if (const auto b = sample->read<oi::out::GazeBinocularScreenPoint>(); b.good()) {
+      dots.push_back({at_mm(b->point.x, b->point.y), IM_COL32(255, 255, 255, 255)});
+    }
+    if (dots.empty()) return;
+    // Its own platform window: never merged into the app's, no inputs (clicks go through), on top,
+    // and cleared to nothing rather than black (main(): the renderer's hook).
+    ImGuiWindowClass wc;
+    wc.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoInputs | ImGuiViewportFlags_TopMost | ImGuiViewportFlags_NoAutoMerge |
+                                  ImGuiViewportFlags_NoTaskBarIcon | ImGuiViewportFlags_NoFocusOnAppearing |
+                                  ImGuiViewportFlags_NoDecoration | ImGuiViewportFlags_NoRendererClear;
+    ImGui::SetNextWindowClass(&wc);
+    ImGui::SetNextWindowPos(screen.pos);
+    ImGui::SetNextWindowSize(screen.size);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    if (ImGui::Begin("##gaze_overlay", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+                         ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking)) {
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      for (const auto& d : dots) {
+        dl->AddCircleFilled(d.at, 9.0f, (d.color & 0x00FFFFFF) | 0x99000000, 32);
+        dl->AddCircle(d.at, 9.0f, IM_COL32(0, 0, 0, 200), 32, 1.5f);
+      }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(3);
   }
 
   // ---- Tracking: Adjust and Monitor (UI-SPEC 3) ----
@@ -6371,6 +6439,7 @@ class App {
   std::map<std::string, std::string> step_help_output_;  // per step: the output whose definition is open
   bool open_step_help_ = false;  // --step-help: "About this step" open at first
   bool target_window_ = true;  // smoke runs: off unless --target-window (it covers a screen)
+  bool gaze_overlay_ = false;  // the gaze on the calibration screen, over everything (Calibrate)
   int target_shown_ = -1;     // the calibration target on screen, and since when
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
   int settings_last_tab_ = -1;
@@ -6466,6 +6535,7 @@ int main(int argc, char** argv) {
   bool mock_calibration = false;
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
+  bool gaze_overlay = false;
   bool help_window = false;
   bool step_help = false;  // --step-help
   std::string help_page;  // --help-page: a plugin ID, "kind:<kind>" or "about"
@@ -6502,6 +6572,7 @@ int main(int argc, char** argv) {
     else if (a == "--mock-calibration") mock_calibration = true;
     else if (a == "--calibrate") calibrate = true;
     else if (a == "--target-window") target_window = true;
+    else if (a == "--gaze-overlay") gaze_overlay = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
     else if (a == "--describe") {
       // The plugins as they declare themselves, and the modules found (PLUGINS-SPEC 11.3, 17):
@@ -6568,6 +6639,21 @@ int main(int argc, char** argv) {
   ui::apply_theme(scale);
   ImGui_ImplGlfw_InitForOpenGL(window, true);
   ImGui_ImplOpenGL3_Init(glsl);
+  // Windows outside the main one (moved-out panels, the targets, the gaze overlay) get a
+  // framebuffer that can be transparent: the gaze overlay asks not to be cleared by the renderer
+  // (ImGuiViewportFlags_NoRendererClear) and is cleared to nothing here, so only its dots show.
+  glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);
+  {
+    ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
+    static void (*render_window)(ImGuiViewport*, void*) = pio.Renderer_RenderWindow;
+    pio.Renderer_RenderWindow = [](ImGuiViewport* viewport, void* arg) {
+      if (viewport->Flags & ImGuiViewportFlags_NoRendererClear) {
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+      }
+      if (render_window) render_window(viewport, arg);
+    };
+  }
 
   int exit_code = 0;
   {
@@ -6581,6 +6667,7 @@ int main(int argc, char** argv) {
     if (!preview.empty()) app.force_preview(preview);
     if (mock_calibration) app.mock_calibration();
     if (smoke > 0) app.target_window(target_window);
+    if (gaze_overlay) app.gaze_overlay(true);
     if (advanced) app.show_advanced();
     if (profiles_window) app.show_profiles();
     if (settings_tab >= 0) app.show_settings(settings_tab);
