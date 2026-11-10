@@ -12,5 +12,7 @@ OI_PLUGIN(rendered, OI_CORE_VERSION, "Rendered eyes: Le Grand's eye ray traced, 
        "Use rendered eyes: a physical eye model (Le Grand's eye, iris, lids, lashes), ray traced, with exact ground "
        "truth (RENDERED-EYE-SPEC). Their settings are source.rendered.*.",
        [](const nlohmann::json&) { return std::make_unique<oi::RenderedEyeSource>(); },
-       {}});
+       {},
+       "Rendered eyes",
+       "A ray-traced eye: refraction, Purkinje images, iris, lids; exact ground truth"});
 }

@@ -17,5 +17,7 @@ OI_PLUGIN(spinnaker, OI_CORE_VERSION, "FLIR / Teledyne cameras through the Spinn
          json cameras = json::array();
          for (const auto& c : oi::list_spinnaker_cameras()) cameras.push_back({{"serial", c.serial}, {"model", c.model}});
          return json{{"available", oi::spinnaker_available()}, {"cameras", cameras}};
-       }});
+       },
+       "FLIR cameras",
+       "Spinnaker: one camera, or two triggered together"});
 }

@@ -49,6 +49,33 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
+          {"name", "Rendered eyes, DPI"},
+          {"description",
+           "The DPI pipeline on ray-traced eyes: the DPI camera's geometry (straight ahead, high magnification, one "
+           "infrared LED), so P1 and P4 come from the cornea and the back of the lens as in a real eye, with exact "
+           "ground truth. Try dual Purkinje tracking with no DPI rig. 100 Hz on a 320 x 240 region per eye."},
+          {"source", {{"type", "rendered"}}},
+          {"pipeline",
+           {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
+            {"extras", "dpi.p4"}}},
+          {"calibration", nlohmann::json::array()},
+          {"settings",
+           {{"source.rendered.setup", "dpi"}, {"source.rendered.lights", "one"}, {"source.rendered.frame_rate", 100.0},
+            {"source.rendered.camera0.roi.x", 160}, {"source.rendered.camera0.roi.y", 120},
+            {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
+            {"source.rendered.camera1.roi.x", 160}, {"source.rendered.camera1.roi.y", 120},
+            {"source.rendered.camera1.roi.width", 320}, {"source.rendered.camera1.roi.height", 240},
+            // At this magnification (about 39 px/mm) P1 is about 5 px across and P4 smaller: less
+            // smoothing and smaller windows than Ryan's defaults for a real rig; P1 saturates, so a high
+            // threshold (240) keeps the bright iris and lid out of its search.
+            {"pipeline.dpi.blur", 1}, {"pipeline.glints.threshold", 240.0}, {"pipeline.dpi.search_radius", 150.0},
+            {"pipeline.glints.p1.roi_radius", 15.0}, {"pipeline.glints.p1.min_diameter", 2.0},
+            {"pipeline.extras.dpi.p4.roi_radius", 10.0}, {"pipeline.extras.dpi.p4.p1_exclusion", 20.0}}},
+          {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
+          {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
+      },
+      {
+          {"openiris2_profile", 1},
           {"name", "Sample eye videos"},
           {"description",
            "Real eyes: the sample videos from the OpenIris repository, looping like live cameras (100 Hz)."},

@@ -315,7 +315,7 @@ struct Tick {
 
 // ---- The app ----
 
-enum class SourceKind { Synthetic, Samples, Video, Recording, Webcam, Spinnaker };
+enum class SourceKind { Synthetic, Samples, Video, Recording, Webcam, Spinnaker, Plugin };
 enum class View { Eyes, Cameras, Monitor, Calibrate };
 
 class App {
@@ -360,6 +360,12 @@ class App {
     video_files_ = caps.value("video_files", false);
     face_tracking_ = caps.value("face_tracking", false);
     spinnaker_ = caps.value("spinnaker", false);
+    plugin_sources_.clear();
+    for (const auto& s : caps.value("plugin_source_info", oi::Json::array())) {
+      const std::string name = s.value("name", "");
+      if (name.empty() || name == "spinnaker") continue;  // FLIR cameras have their own entry
+      plugin_sources_.push_back({name, s.value("title", name), s.value("summary", "")});
+    }
     const auto samples = caps.value("sample_videos", std::vector<std::string>{});
     sample_videos_ = samples;
     have_samples_ = samples.size() == 2 && video_files_;
@@ -448,6 +454,7 @@ class App {
     if (stats_.source != last_source_) {
       last_source_ = stats_.source;
       source_choice_ = kind_of(stats_.source);
+      if (source_choice_ == SourceKind::Plugin) plugin_choice_ = stats_.source;
     }
     // A recording opened (here, by a drop, or a script): its folder in the source's card.
     if (stats_.playback_name != last_playback_) {
@@ -991,12 +998,15 @@ class App {
     return busy_text_;
   }
 
-  static SourceKind kind_of(const std::string& name) {
+  [[nodiscard]] SourceKind kind_of(const std::string& name) const {
     if (name == "samples") return SourceKind::Samples;
     if (name == "video") return SourceKind::Video;
     if (name == "recording") return SourceKind::Recording;
     if (name == "webcam") return SourceKind::Webcam;
     if (name == "spinnaker") return SourceKind::Spinnaker;
+    for (const auto& p : plugin_sources_) {
+      if (p.name == name) return SourceKind::Plugin;  // a plugin's source (rendered eyes…)
+    }
     return SourceKind::Synthetic;
   }
 
@@ -1057,13 +1067,77 @@ class App {
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) toggle_tracking();
     if (ImGui::IsKeyPressed(ImGuiKey_R, false)) toggle_recording();
-    if (scrollable) {
+    // The arrows nudge a selected slider (draw_setting_control); otherwise they step playback. A
+    // selection whose slider isn't on screen any more (its tab closed) lapses.
+    if (!nudge_path_.empty() && ImGui::GetFrameCount() - nudge_frame_ > 1) select_nudge({});
+    if (scrollable && nudge_path_.empty()) {
       if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) run("playback.step", {{"frames", -1}});
       if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) run("playback.step", {{"frames", 1}});
     }
   }
 
   // ---- Top bar (UI-SPEC 7) ----
+
+  /// Play or Process (the top bar): a recording, or one video per camera, in place of the cameras.
+  void draw_play_files_popup() {
+    if (!ImGui::BeginPopup("##play_files")) return;
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+    ui::caption("%s", play_process_ ? "Track every frame once, as fast as possible, into a new session."
+                                    : "In place of the cameras: pause, scroll, and change settings on the frame shown.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::RadioButton("A recording", &play_videos_, 0);
+    ImGui::SameLine(0, 16);
+    ImGui::RadioButton("Videos, one per camera", &play_videos_, 1);
+    ImGui::Spacing();
+    bool ready = false;
+    std::vector<std::string> files;
+    if (play_videos_ == 0) {
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 30);
+      ImGui::InputTextWithHint("##folder", "path to a recording folder", recording_folder_, sizeof recording_folder_);
+      ui::caption("The last recording is filled in for you.");
+      ImGui::Checkbox("With its own steps and settings", &as_recorded_);
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("As it was recorded (the profile \"As recorded\"). Off: with this profile's steps and settings. "
+                    "Either way its cameras, eye regions, events and calibration come from the recording.");
+      }
+      ready = recording_folder_[0] != 0;
+    } else {
+      const auto views = camera_views_now();
+      size_video_paths(views.size());
+      for (std::size_t c = 0; c < video_paths_.size(); ++c) {
+        ImGui::PushID(static_cast<int>(c));
+        const std::string& sees = views[c];
+        ImGui::Text("Camera %d", static_cast<int>(c));
+        ImGui::SameLine(0, 8);
+        ui::caption("%s", sees.empty() || sees == "nothing" ? "sees nothing" : ("sees the " + sees).c_str());
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 30);
+        ImGui::InputTextWithHint("##path", "path to its video", video_paths_[c].data(), video_paths_[c].size());
+        if (video_paths_[c][0]) files.emplace_back(video_paths_[c].data());
+        ImGui::PopID();
+      }
+      ready = !files.empty() && files.size() == video_paths_.size();
+      if (!ready) ui::caption("One video for each camera of this profile.");
+    }
+    ImGui::Spacing();
+    if (ui::icon_button("go", play_process_ ? Icon::StepForward : Icon::Play, play_process_ ? "Process" : "Play",
+                        Tone::Primary, ready, 0, 120)) {
+      const std::string folder(recording_folder_);
+      if (play_process_) {
+        const oi::Json p = play_videos_ == 0 ? oi::Json{{"folder", folder}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}}
+                                             : oi::Json{{"files", files}, {"name", "reprocessed"}};
+        if (run("processing.run", p)) notify("Processing every frame into a new session…");
+      } else {
+        const bool opened = play_videos_ == 0 ? run("playback.recording", {{"folder", folder}, {"as_recorded", as_recorded_}})
+                                              : run("playback.videos", {{"files", files}});
+        if (opened) start_tracking();
+      }
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost, true, 0, 90)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
 
   void draw_top_bar(float h) {
     const float fh = ImGui::GetFrameHeight();
@@ -1239,7 +1313,25 @@ class App {
     const std::string current = current_profile();
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::BeginDisabled(busy_);
-    if (ImGui::BeginCombo("##profiles", current.empty() ? "Default setup (synthetic eyes)" : current.c_str())) {
+    if (ImGui::BeginCombo("##profiles", current.empty() ? "Default setup (synthetic eyes)" : current.c_str(),
+                          ImGuiComboFlags_HeightLarge)) {
+      // Search: by name or description, as you type (the field has the keys when the list opens).
+      if (ImGui::IsWindowAppearing()) {
+        profile_search_[0] = 0;
+        ImGui::SetKeyboardFocusHere();
+      }
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::InputTextWithHint("##search", "Search profiles", profile_search_, sizeof profile_search_);
+      auto lower = [](std::string t) {
+        for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return t;
+      };
+      const std::string query = lower(profile_search_);
+      auto matches = [&](const auto& p) {
+        return query.empty() || lower(p.name).find(query) != std::string::npos ||
+               lower(p.description).find(query) != std::string::npos;
+      };
+      int shown = 0;
       bool any_user = false;
       // While a recording is open, its own steps and settings come first (SPEC 16.2).
       const bool recording_profile = !list.empty() && list.front().name == "As recorded";
@@ -1247,7 +1339,9 @@ class App {
       for (int pass = 0; pass < 2; ++pass) {
         for (const auto& p : list) {
           if (p.built_in != (pass == 0)) continue;
-          if (recording_profile && pass == 0 && &p == &list[1]) ui::group_header("Built in");
+          if (!matches(p)) continue;
+          ++shown;
+          if (recording_profile && pass == 0 && &p == &list[1] && query.empty()) ui::group_header("Built in");
           if (pass == 1 && !any_user) {
             ui::group_header("Yours");
             any_user = true;
@@ -1258,6 +1352,7 @@ class App {
           if (ImGui::IsItemHovered() && !p.description.empty()) ui::tooltip("%s", p.description.c_str());
         }
       }
+      if (shown == 0) ui::caption("No profile matches \"%s\".", profile_search_);
       ImGui::EndCombo();
     }
     ImGui::EndDisabled();
@@ -1275,9 +1370,29 @@ class App {
     if (ui::icon_button("bigstart", Icon::Play, "Start", Tone::Primary, can_start(), 44, ImGui::GetContentRegionAvail().x)) {
       start_tracking();
     }
-    ImGui::Spacing();
+    // The other two ways to begin (SPEC 16): play a recording or videos in place of the cameras,
+    // or process one into a new session. Local only.
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-    (void)half;
+    const bool files_ok = local() && stats_.state == oi::State::Idle && !busy_;
+    if (ui::icon_button("playfiles", Icon::Folder, "Play", Tone::Neutral, files_ok, 34, half)) {
+      play_process_ = false;
+      ImGui::OpenPopup("##play_files");
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip(local() ? "Play a recording, or videos in place of the cameras: pause, scroll, change settings"
+                          : "Playback is only on the engine's computer");
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("processfiles", Icon::StepForward, "Process", Tone::Neutral, files_ok, 34, half)) {
+      play_process_ = true;
+      ImGui::OpenPopup("##play_files");
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip(local() ? "Track every frame of a recording or videos once, as fast as possible, into a new session"
+                          : "Processing is only on the engine's computer");
+    }
+    draw_play_files_popup();
+    ImGui::Spacing();
     if (ui::icon_button("settings_idle", Icon::None, "Settings…", Tone::Neutral, true, 0, ImGui::GetContentRegionAvail().x)) {
       open_settings(static_cast<int>(Tab::Acquiring));
     }
@@ -1411,12 +1526,13 @@ class App {
     const SourceKind current_kind = kind_of(stats_.source);
     struct Option {
       SourceKind kind;
-      const char* title;
-      const char* description;
+      std::string title;
+      std::string description;
       bool available;
+      std::string plugin;  // SourceKind::Plugin: the source's name
     };
     const bool videos = video_files_;
-    const Option options[] = {
+    std::vector<Option> options = {
         {SourceKind::Synthetic, "Synthetic eyes", "Simulated cameras with exact ground truth", true},
         {SourceKind::Samples, "Sample videos", have_samples_ ? "Real eyes, looping like live cameras" : "Not found on this computer", have_samples_},
         // Files in place of the cameras (SPEC 16): local only.
@@ -1435,15 +1551,25 @@ class App {
                                    : "Needs the Spinnaker SDK (docs/hardware.md)",
          spinnaker_},
     };
+    // Sources from plugins (PLUGINS-SPEC 17): each its own entry.
+    for (const auto& ps : plugin_sources_) options.push_back({SourceKind::Plugin, ps.title, ps.summary, true, ps.name});
+    auto is_choice = [&](const Option& o) {
+      return o.kind == source_choice_ && (o.kind != SourceKind::Plugin || o.plugin == plugin_choice_);
+    };
+    auto in_use = [&](const Option& o) {
+      return o.kind == current_kind && (o.kind != SourceKind::Plugin || o.plugin == stats_.source);
+    };
     // One dropdown, however many sources there are; the chosen one's own settings follow.
     const Option* chosen = &options[0];
     for (const auto& o : options) {
-      if (o.kind == source_choice_) chosen = &o;
+      if (is_choice(o)) chosen = &o;
     }
     auto choose = [&](const Option& o) {
-      const bool active = o.kind == current_kind;
+      const bool active = in_use(o);
       source_choice_ = o.kind;
+      if (o.kind == SourceKind::Plugin) plugin_choice_ = o.plugin;
       if (active) return;
+      if (o.kind == SourceKind::Plugin && run("source." + o.plugin)) notify(o.title + " chosen.");
       // Sources that need nothing more switch at once; files and folders wait for Use below.
       if (o.kind == SourceKind::Synthetic) run("source.synthetic");
       if (o.kind == SourceKind::Webcam && run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
@@ -1457,29 +1583,29 @@ class App {
     };
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::BeginDisabled(busy_);
-    if (ImGui::BeginCombo("##source", chosen->title, ImGuiComboFlags_HeightLarge)) {
+    if (ImGui::BeginCombo("##source", chosen->title.c_str(), ImGuiComboFlags_HeightLarge)) {
       for (const auto& o : options) {
-        ImGui::PushID(o.title);
+        ImGui::PushID(o.title.c_str());
         ImGui::BeginDisabled(!o.available);
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
         const float row_h = ImGui::GetTextLineHeight() * 2.3f;
-        if (ImGui::Selectable("##o", o.kind == source_choice_, 0, ImVec2(0, row_h))) choose(o);
+        if (ImGui::Selectable("##o", is_choice(o), 0, ImVec2(0, row_h))) choose(o);
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddText(ImVec2(p0.x + 4, p0.y + 1), o.available ? col::kText : col::kTextFaint, o.title);
-        if (o.kind == current_kind) {
-          const float tw = ImGui::CalcTextSize(o.title).x;
+        dl->AddText(ImVec2(p0.x + 4, p0.y + 1), o.available ? col::kText : col::kTextFaint, o.title.c_str());
+        if (in_use(o)) {
+          const float tw = ImGui::CalcTextSize(o.title.c_str()).x;
           dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale,
                       ImVec2(p0.x + tw + 14, p0.y + 3), col::kAccent, "IN USE");
         }
         dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale,
-                    ImVec2(p0.x + 4, p0.y + ImGui::GetTextLineHeight() + 2), col::kTextDim, o.description);
+                    ImVec2(p0.x + 4, p0.y + ImGui::GetTextLineHeight() + 2), col::kTextDim, o.description.c_str());
         ImGui::EndDisabled();
         ImGui::PopID();
       }
       ImGui::EndCombo();
     }
     ImGui::EndDisabled();
-    ui::caption("%s%s", chosen->description, chosen->kind == current_kind ? " · in use" : "");
+    ui::caption("%s%s", chosen->description.c_str(), in_use(*chosen) ? " · in use" : "");
     if (busy_) {
       ImGui::Spacing();
       ui::dot_text(col::kWarn, "%s", busy_text().c_str());
@@ -1495,6 +1621,7 @@ class App {
     switch (source_choice_) {
       case SourceKind::Synthetic:
       case SourceKind::Samples:
+      case SourceKind::Plugin:  // its settings are in its box of the Data pipeline
         break;
       case SourceKind::Video: {
         // One video per camera of the setup, in camera order, each standing in for its camera.
@@ -2159,6 +2286,41 @@ class App {
 
   [[nodiscard]] oi::Value reset_value(const oi::ParamDesc& d) const { return client_->settings()->reset_value(d.path); }
 
+  /// For the selected slider: how many steps the arrow keys pressed this frame move it (Shift: ten
+  /// per press; held keys repeat). Starts an interactive edit on the first press and ends it when
+  /// no arrow is held, so a run of presses is logged as one change.
+  int nudge_steps(const oi::ParamDesc& d, bool locked) {
+    if (nudge_path_ != d.path) return 0;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (locked || io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) return 0;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+      select_nudge({});
+      return 0;
+    }
+    int n = 0;
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)) ++n;
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) --n;
+    if (io.KeyShift) n *= 10;
+    const bool held = ImGui::IsKeyDown(ImGuiKey_RightArrow) || ImGui::IsKeyDown(ImGuiKey_LeftArrow) ||
+                      ImGui::IsKeyDown(ImGuiKey_UpArrow) || ImGui::IsKeyDown(ImGuiKey_DownArrow);
+    if (n != 0 && !nudging_) {
+      client_->begin_edit(d.path);
+      nudging_ = true;
+    }
+    if (!held && nudging_) {
+      client_->end_edit(d.path);
+      nudging_ = false;
+    }
+    return n;
+  }
+
+  /// Which slider the arrow keys move ("" for none: they step playback again).
+  void select_nudge(const std::string& path) {
+    if (nudging_ && !nudge_path_.empty()) client_->end_edit(nudge_path_);
+    nudging_ = false;
+    nudge_path_ = path;
+  }
+
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
     ImGui::PushID(d.path.c_str());
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width());
@@ -2166,14 +2328,30 @@ class App {
     bool changed = false;
     oi::Value nv = v;
     char fmt[64];
+    // Sliders (UI-SPEC 8.1): a double-click types a value (as Ctrl/Cmd-click does); a click selects
+    // the slider, and then the arrows nudge it by one step (Shift: ten), until Esc or a click
+    // elsewhere.
+    const bool slider = (d.type == oi::ParamType::Double && d.min < d.max) ||
+                        (d.type == oi::ParamType::Int && d.min < d.max && d.max - d.min <= 100000);
+    if (slider && type_path_ == d.path) {
+      ImGui::SetKeyboardFocusHere();  // turns the slider into a text field
+      type_path_.clear();
+    }
     switch (d.type) {
       case oi::ParamType::Double: {
         double x = std::get<double>(v);
         const double span = d.max - d.min;
-        const char* digits = span >= 100 ? "%.0f" : span >= 10 ? "%.1f" : "%.2f";
+        const int decimals = span >= 100 ? 0 : span >= 10 ? 1 : 2;
+        const char* digits = decimals == 0 ? "%.0f" : decimals == 1 ? "%.1f" : "%.2f";
         std::snprintf(fmt, sizeof fmt, "%s%s%s", digits, d.units.empty() ? "" : " ", d.units.c_str());
         if (d.min < d.max) {
           changed = ImGui::SliderScalar("##v", ImGuiDataType_Double, &x, &d.min, &d.max, fmt);
+          // One step is the last digit shown.
+          if (const int n = nudge_steps(d, locked); n != 0) {
+            const double step = std::pow(10.0, -decimals);
+            x = std::clamp(std::round(x / step + n) * step, d.min, d.max);
+            changed = true;
+          }
         } else {
           changed = ImGui::InputDouble("##v", &x, 0, 0, fmt);
         }
@@ -2185,6 +2363,10 @@ class App {
         std::snprintf(fmt, sizeof fmt, "%%d%s%s", d.units.empty() ? "" : " ", d.units.c_str());
         if (d.min < d.max && d.max - d.min <= 100000) {
           changed = ImGui::SliderInt("##v", &x, static_cast<int>(d.min), static_cast<int>(d.max), fmt);
+          if (const int n = nudge_steps(d, locked); n != 0) {
+            x = std::clamp(x + n, static_cast<int>(d.min), static_cast<int>(d.max));
+            changed = true;
+          }
         } else {
           changed = ImGui::InputInt("##v", &x);
         }
@@ -2220,7 +2402,18 @@ class App {
         break;
       }
     }
-    // Interactive edits (spec 13.4): values apply live, only start and end are logged.
+    if (slider) {
+      if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) type_path_ = d.path;
+      if (ImGui::IsItemActivated()) select_nudge(d.path);
+      if (nudge_path_ == d.path) {
+        nudge_frame_ = ImGui::GetFrameCount();
+        // Selected: an accent outline, so it's clear where the arrows go.
+        ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), col::kAccent, 3.0f, 0, 1.5f);
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsItemHovered()) select_nudge({});
+      }
+    }
+    // Interactive edits (spec 13.4): values apply live, only start and end are logged. A run of
+    // arrow presses is one edit too.
     if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
     if (changed) set_setting(d.path, nv);
     if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
@@ -2260,6 +2453,9 @@ class App {
     if (!d.units.empty()) text += "\nUnits: " + d.units;
     if (modified) text += "\nProfile value: " + value_text(reset) + " (the arrow at the right, or right-click, resets it)";
     if (locked) text += "\nRead when tracking starts: stop tracking to change it.";
+    if ((d.type == oi::ParamType::Double || d.type == oi::ParamType::Int) && d.min < d.max) {
+      text += "\nDouble-click to type a value. Click it, then \xE2\x86\x90 \xE2\x86\x92 to nudge (Shift: ten steps).";
+    }
     text += "\n" + d.path;
     ui::tooltip("%s", text.c_str());
   }
@@ -6019,6 +6215,11 @@ class App {
   bool was_tracking_ = false;
   bool have_samples_ = false;
   SourceKind source_choice_ = SourceKind::Synthetic;
+  std::string plugin_choice_;  // SourceKind::Plugin: which plugin source
+  struct PluginSource {
+    std::string name, title, summary;
+  };
+  std::vector<PluginSource> plugin_sources_;  // from engine.describe (rendered eyes…), not FLIR
   View view_ = View::Eyes;
   View last_adjust_view_ = View::Eyes;
   int view_request_ = -1;
@@ -6052,6 +6253,13 @@ class App {
   bool quit_built_in_ = false;   // the profile can't be saved over: save as a new one
   std::vector<std::string> quit_changes_;
   bool mock_calibration_ = false;  // --mock-calibration: placeholder calibration plugins in the diagram
+  char profile_search_[128] = {};  // the profile list's search field
+  bool play_process_ = false;  // the main screen's files popup: Process (true) or Play
+  int play_videos_ = 0;        // in it: 0 a recording, 1 videos
+  std::string type_path_;    // a slider double-clicked: typed into on the next frame
+  std::string nudge_path_;   // the slider the arrow keys move ("" for none)
+  bool nudging_ = false;     // an arrow-key edit is in progress (logged as one)
+  int nudge_frame_ = 0;      // the last frame the selected slider was drawn
   std::string selected_step_;  // Tracking: the box whose card shows at the side ("#add": Add a step)
   std::map<std::string, std::string> step_help_output_;  // per step: the output whose definition is open
   bool open_step_help_ = false;  // --step-help: "About this step" open at first

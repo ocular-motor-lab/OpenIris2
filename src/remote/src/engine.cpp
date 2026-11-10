@@ -52,13 +52,21 @@ Engine::Engine() {
                              }
                              // Face tracking and FLIR cameras come from plugins (PLUGINS-SPEC 17).
                              Json sources = Json::array();
-                             for (const auto& s : SourceRegistry::instance().sources()) sources.push_back(s.name);
+                             Json source_info = Json::array();  // for the interface's source list
+                             for (const auto& s : SourceRegistry::instance().sources()) {
+                               sources.push_back(s.name);
+                               source_info.push_back({{"name", s.name},
+                                                      {"title", s.title.empty() ? s.name : s.title},
+                                                      {"summary", s.summary},
+                                                      {"description", s.description}});
+                             }
                              return Json{{"capabilities",
                                           {{"video_files", video_files_supported()},
                                            {"face_tracking", FrameSetStageRegistry::instance().create("face.mediapipe") != nullptr},
                                            {"spinnaker", SourceRegistry::instance().find("spinnaker") != nullptr},
                                            {"sample_videos", find_sample_videos()},
-                                           {"plugin_sources", sources}}},
+                                           {"plugin_sources", sources},
+                                           {"plugin_source_info", source_info}}},
                                          {"plugins", plugin_modules_json()},
                                          {"camera_views", camera_views()},
                                          {"folders",

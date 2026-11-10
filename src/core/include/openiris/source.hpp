@@ -109,6 +109,8 @@ struct SourceInfo {
   std::function<FrameSourcePtr(const nlohmann::json& spec)> create;
   /// Optional: the devices connected now, for the command <name>.list.
   std::function<nlohmann::json()> list;
+  std::string title;    ///< For people, in the source list: "Rendered eyes". Empty: the name.
+  std::string summary;  ///< One line under the title: what it is. Empty: none.
 };
 
 class SourceRegistry {
