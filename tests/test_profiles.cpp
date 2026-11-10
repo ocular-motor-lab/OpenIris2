@@ -8,9 +8,9 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/profiles.hpp"
-#include "openiris/settings.hpp"
 #include "openiris/video_source.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/settings.hpp"
 
 using namespace oi;
 namespace fs = std::filesystem;
