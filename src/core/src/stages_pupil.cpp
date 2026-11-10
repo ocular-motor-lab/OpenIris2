@@ -628,15 +628,14 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
 
 class PupilApproxStage : public Stage {
  public:
-  [[nodiscard]] Slot slot() const override { return Slot::PupilApprox; }
   [[nodiscard]] std::string name() const override { return "pupil.centroid.approx"; }
   void declare(Declarations& d) override {
     d.describe("Pupil, first pass", "A quick first look for the pupil, so the later steps know where to search.",
-               "A blob detector on a coarse grid (pipeline.pupil_approx.step) of the pixels darker than the pupil "
+               "A blob detector on a coarse grid (its step setting) of the pixels darker than the pupil "
                "threshold, its reflections counted as dark: the blob that holds the widest dark disc, after one "
                "erosion that cuts off what's thin (eyelashes, the lid's crease), grown back. Its centroid and area.");
     declare_pupil_settings(d.settings(), h_);
-    step_ = Param<int>{d.settings().declare_int("pipeline.pupil_approx.step", 4, 1, 16, "px",
+    step_ = Param<int>{d.settings().declare_int(d.prefix() + "step", 4, 1, 16, "px",
                                                 "Grid step of the quick first search.")};
     d.uses("image", "The eye's image.");
     center_ = d.provide<out::PupilApproxCenter>("Rough center, for the stages after it.");
@@ -659,7 +658,6 @@ class PupilApproxStage : public Stage {
 
 class PupilCentroidStage : public Stage {
  public:
-  [[nodiscard]] Slot slot() const override { return Slot::Pupil; }
   [[nodiscard]] std::string name() const override { return "pupil.centroid"; }
   void declare(Declarations& d) override {
     d.describe("Pupil (centroid)",
@@ -722,9 +720,9 @@ void register_builtin_stages() {
   if (done) return;
   done = true;
   auto& r = StageRegistry::instance();
-  r.add({"pupil.centroid.approx", Slot::PupilApprox, "Quick blob detector on a coarse grid: the widest dark blob, not the lashes.",
+  r.add({"pupil.centroid.approx", "Quick blob detector on a coarse grid: the widest dark blob, not the lashes.",
          [] { return std::make_unique<PupilApproxStage>(); }});
-  r.add({"pupil.centroid", Slot::Pupil, "Soft-threshold area centroid and radial shape.",
+  r.add({"pupil.centroid", "Soft-threshold area centroid and radial shape.",
          [] { return std::make_unique<PupilCentroidStage>(); }});
   register_glint_stages();
   register_torsion_stages();

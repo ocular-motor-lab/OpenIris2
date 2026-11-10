@@ -40,7 +40,7 @@ and one registration, in `plugin.cpp`, which registers its pieces exactly as the
 #include "openiris/pipeline.hpp"
 
 OI_PLUGIN(myplugin, OI_CORE_VERSION, "What it does, in one line") {
-  oi::StageRegistry::instance().add({"pupil.mine", oi::Slot::Pupil, "My pupil stage.",
+  oi::StageRegistry::instance().add({"pupil.mine", "My pupil stage.",
                                      [] { return std::make_unique<MyPupilStage>(); }});
 }
 ```

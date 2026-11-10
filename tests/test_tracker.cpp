@@ -772,26 +772,52 @@ TEST_CASE("what each camera sees decides which eye it tracks") {
   REQUIRE(views.back() == "nothing");
 }
 
-TEST_CASE("pipeline stages are chosen per slot, only while idle") {
+TEST_CASE("pipeline steps are added and removed, only while idle") {
   Tracker t;
   const Json list = t.commands().invoke("pipeline.list");
-  REQUIRE(list["available"].contains("glints"));
-  REQUIRE(list["in_use"]["glints"] == "glints.blob");
-  t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
-  REQUIRE_FALSE(t.pipeline_config().contains("glints"));
-  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", "pupil.centroid"}}), CommandError);
-  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", "no.such"}}), CommandError);
-  t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", "glints.blob"}});
-  REQUIRE(t.pipeline_config()["glints"] == "glints.blob");
+  bool glints_available = false;
+  for (const auto& a : list["available"]) glints_available = glints_available || (a["name"] == "glints.blob" && a["scope"] == "eye");
+  REQUIRE(glints_available);
+  REQUIRE(list["in_use"]["eye"][1]["step"] == "glints.blob");
+  REQUIRE(list["steps"]["glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "pupil.centroid.approx");
+  // The eye model reads the glints, from the step that produces them (PLUGINS-SPEC 18.3).
+  REQUIRE(list["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob");
+  REQUIRE(list["steps"]["gaze.eye_model"]["list"] == "calibration");
+  t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
+  REQUIRE(t.pipeline_config()["eye"].size() == 2);
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.add", {{"plugin", "no.such"}}), CommandError);
+  // A plugin of another kind goes in its own list.
+  REQUIRE_THROWS_AS(t.set_pipeline({{"eye", {"gaze.eye_model"}}}), CommandError);
+  REQUIRE(t.commands().invoke("pipeline.add", {{"plugin", "glints.blob"}})["step"] == "glints.blob");
+  // Added at the end, it runs where its connections say: after the first pass it reads. The eye
+  // model reads its glints again.
+  const Json again = t.commands().invoke("pipeline.list");
+  REQUIRE(again["order"][0] == "pupil.centroid.approx");
+  REQUIRE(again["steps"]["glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "pupil.centroid.approx");
+  REQUIRE(again["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob");
+  // A second copy of a plugin is a step of its own, with its own settings.
+  REQUIRE(t.add_step("glints.blob") == "glints.blob-2");
+  REQUIRE(t.settings().index_of("pipeline.glints.blob-2.max_count") >= 0);
+  REQUIRE(t.plugin_problems().empty());
+  // The eye model still reads the first one's glints; connected to the second, it reads those.
+  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob");
+  t.connect_step("gaze.eye_model", "oi/glints/points", "glints.blob-2");
+  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob-2");
+  REQUIRE_THROWS_AS(t.connect_step("gaze.eye_model", "oi/glints/points", "pupil.centroid"), CommandError);  // no glints
+  REQUIRE_THROWS_AS(t.connect_step("gaze.eye_model", "oi/nothing", "glints.blob"), CommandError);
+  // Removed: what it fed connects to the first again.
+  t.remove_step("glints.blob-2");
+  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob");
   t.commands().invoke("tracking.start");
-  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", ""}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}}), CommandError);
   t.commands().invoke("tracking.stop");
 }
 
 TEST_CASE("the torsion wrapper fits in a pipeline: it reads the pupil and the models, and says torsion isn't measured") {
   Tracker t;
   Watchdog dog(t, 90);
-  t.commands().invoke("pipeline.set", {{"slot", "torsion"}, {"stage", "torsion.iris"}});
+  t.commands().invoke("pipeline.add", {{"plugin", "torsion.iris"}});
   REQUIRE(t.plugin_problems().empty());
   const auto plugin = describe_plugins("torsion.iris");
   REQUIRE(plugin.size() == 1);
@@ -814,25 +840,24 @@ TEST_CASE("the torsion wrapper fits in a pipeline: it reads the pupil and the mo
 TEST_CASE("plugins that don't fit together: tracking doesn't start, and says why (PLUGINS-SPEC 3.10)") {
   Tracker t;
   REQUIRE(t.plugin_problems().empty());
-  // Two plugins that provide the gaze: a profile can have only one.
+  // Two plugins that provide the gaze fit (PLUGINS-SPEC 18.6): each its own.
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil", "gaze.gain"})}});
-  REQUIRE(t.plugin_problems() ==
-          std::vector<std::string>{"oi/gaze/angles is provided by both gaze.pupil and gaze.gain: a profile can have only one"});
-  try {
-    t.commands().invoke("tracking.start");
-    FAIL("tracking started");
-  } catch (const CommandError& e) {
-    CHECK(std::string(e.what()).find("provided by both gaze.pupil and gaze.gain") != std::string::npos);
-  }
-  REQUIRE(t.state() != State::Tracking);
-  // Changing one slot at a time is allowed: the problem is noted, and tracking waits for the fix.
+  REQUIRE(t.plugin_problems().empty());
+  // A step whose input nothing produces: the problem is noted, and tracking waits for the fix.
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
-  t.set_pipeline_stage("pupil", "");
+  t.remove_step("pupil.centroid");
   REQUIRE(t.plugin_problems() ==
           std::vector<std::string>{"gaze.pupil needs oi/pupil/center: no plugin in the profile provides it",
                                    "saccades.velocity needs oi/pupil/center: no plugin in the profile provides it",
                                    "blinks.status needs oi/pupil/center: no plugin in the profile provides it"});
-  t.set_pipeline_stage("pupil", "pupil.centroid");
+  try {
+    t.commands().invoke("tracking.start");
+    FAIL("tracking started");
+  } catch (const CommandError& e) {
+    CHECK(std::string(e.what()).find("gaze.pupil needs oi/pupil/center") != std::string::npos);
+  }
+  REQUIRE(t.state() != State::Tracking);
+  t.add_step("pupil.centroid");
   REQUIRE(t.plugin_problems().empty());
   // What the plugins produce comes from their declarations.
   const auto produced = t.produced_outputs();
@@ -966,8 +991,9 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   t.load_profile("My webcam");
   CHECK(t.unsaved_changes().empty());
   CHECK(t.commands().invoke("settings.get", {{"path", "source.webcam.camera"}}) == 1);
-  t.commands().invoke("pipeline.set", {{"slot", "iris"}, {"stage", ""}});
-  CHECK(t.unsaved_changes() == std::vector<std::string>{"pipeline"});
+  t.commands().invoke("pipeline.remove", {{"step", "iris.mediapipe"}});
+  // The steps that read its outputs aren't connected to it any more: changed too.
+  CHECK(t.unsaved_changes() == std::vector<std::string>{"analysis", "calibration", "pipeline"});
   fs::remove_all(folder);
 }
 

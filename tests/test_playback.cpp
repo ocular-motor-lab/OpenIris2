@@ -155,8 +155,8 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   // Its model is the recording's: none yet at the start.
   CHECK_FALSE(t.models().get("oi/model/eye"));
   // A different stage: no glints; and a whole-frame stage that gives the head (a new output).
-  t.set_pipeline_stage("glints", "");
-  t.set_frameset_stages({"head.fixed"});
+  t.remove_step("glints.blob");
+  t.set_pipeline({{"frameset", {"head.fixed"}}});
   REQUIRE(t.plugin_problems().empty());
 
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
@@ -255,7 +255,7 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
     Tracker t;
     t.settings().set("source.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
-    t.set_pipeline_stage("glints", "");  // recorded without glints
+    t.remove_step("glints.blob");  // recorded without glints
     t.settings().set("pipeline.pupil.angles", std::int64_t{16});
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "r"}}).at("folder").get<std::string>();

@@ -18,7 +18,6 @@ namespace {
 
 class ExtraStage : public oi::Stage {
  public:
-  [[nodiscard]] oi::Slot slot() const override { return oi::Slot::Extras; }
   [[nodiscard]] std::string name() const override { return "test.module_stage"; }
   void declare(oi::Declarations& d) override {
     d.describe("Module stage", "A stage from a module (tests).", "Writes nothing.");
@@ -57,7 +56,7 @@ class TickAnalysis : public oi::AnalysisPlugin {
 
 OI_PLUGIN(TEST_PLUGIN_NAME, "1.2.3", "A plugin for the loader's tests") {
   oi::StageRegistry::instance().add(
-      {"test.module_stage", oi::Slot::Extras, "A stage from a module (tests).", [] { return std::make_unique<ExtraStage>(); }});
+      {"test.module_stage", "A stage from a module (tests).", [] { return std::make_unique<ExtraStage>(); }});
   oi::SourceRegistry::instance().add({"test_source", "Synthetic eyes, from a module (tests).",
                                       [](const nlohmann::json&) { return std::make_unique<oi::SyntheticEyeSource>(); },
                                       [] { return nlohmann::json{{"devices", {"one"}}}; },

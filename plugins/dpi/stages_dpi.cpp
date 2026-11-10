@@ -534,7 +534,7 @@ Param<int> declare_blur(Settings& s) {
                                   "of σ = √(radius / 2) px). 0: none.")};
 }
 
-EyeParam<double> declare_roi_radius(Settings& s, const char* path, double def, const char* help, const char* center) {
+EyeParam<double> declare_roi_radius(Settings& s, const std::string& path, double def, const char* help, const char* center) {
   ParamDesc d;
   d.path = path;
   d.type = ParamType::Double;
@@ -554,7 +554,6 @@ constexpr const char* kCredit = "After Ryan Ressmeyer's OpenIrisDPI (DPI-SPEC)."
 
 class PupilHullStage : public Stage {
  public:
-  [[nodiscard]] Slot slot() const override { return Slot::Pupil; }
   [[nodiscard]] std::string name() const override { return "pupil.hull"; }
 
   void declare(Declarations& d) override {
@@ -633,7 +632,6 @@ class PupilHullStage : public Stage {
 
 class GlintP1Stage : public Stage {
  public:
-  [[nodiscard]] Slot slot() const override { return Slot::Glints; }
   [[nodiscard]] std::string name() const override { return "glints.p1"; }
 
   void declare(Declarations& d) override {
@@ -651,14 +649,14 @@ class GlintP1Stage : public Stage {
     threshold_ = declare_glint_threshold(s);
     search_ = declare_search_radius(s);
     blur_ = declare_blur(s);
-    roi_ = declare_roi_radius(s, "pipeline.glints.p1.roi_radius", 40,
+    roi_ = declare_roi_radius(s, d.prefix() + "roi_radius", 40,
                               "P1 is measured in a square of this half-width around its rough position: larger than "
                               "P1 and its halo.",
                               "dpi/p1");
-    min_diameter_ = Param<double>{s.declare_double("pipeline.glints.p1.min_diameter", 5, 0, 100, "px",
+    min_diameter_ = Param<double>{s.declare_double(d.prefix() + "min_diameter", 5, 0, 100, "px",
                                                    "A bright spot narrower than this isn't P1 (0: any).")};
     rough_ = Param<std::string>{s.declare_choice(
-        "pipeline.glints.p1.rough", "largest", {"largest", "all"},
+        d.prefix() + "rough", "largest", {"largest", "all"},
         "Where P1's rough position is among the bright pixels near the pupil. largest: in the largest bright "
         "region, so another bright reflection (a saturated P4, a second light) can't pull it off P1. all: the "
         "centroid of all of them, as Ryan's plugin does.")};
@@ -712,7 +710,6 @@ class GlintP1Stage : public Stage {
 
 class DpiP4Stage : public Stage {
  public:
-  [[nodiscard]] Slot slot() const override { return Slot::Extras; }
   [[nodiscard]] std::string name() const override { return "dpi.p4"; }
 
   void declare(Declarations& d) override {
@@ -730,20 +727,20 @@ class DpiP4Stage : public Stage {
     Settings& s = d.settings();
     background_ = declare_pupil_threshold(s);
     blur_ = declare_blur(s);
-    roi_ = declare_roi_radius(s, "pipeline.extras.dpi.p4.roi_radius", 15,
+    roi_ = declare_roi_radius(s, d.prefix() + "roi_radius", 15,
                               "P4 is measured in a square of this half-width around its brightest pixel: larger than "
                               "P4.",
                               "dpi/p4");
-    min_diameter_ = Param<double>{s.declare_double("pipeline.extras.dpi.p4.min_diameter", 0.5, 0, 50, "px",
+    min_diameter_ = Param<double>{s.declare_double(d.prefix() + "min_diameter", 0.5, 0, 50, "px",
                                                    "A spot narrower than this isn't P4 (0: any).")};
     max_diameter_ = Param<double>{s.declare_double(
-        "pipeline.extras.dpi.p4.max_diameter", 0, 0, 100, "px",
+        d.prefix() + "max_diameter", 0, 0, 100, "px",
         "A brighter spot wider than this isn't P4 (P3, the reflection from the front of the lens, is larger): it's "
         "set aside and the next brightest tried. 0: no limit, the brightest is P4 (Ryan's rule).")};
     edge_margin_ = Param<double>{
-        s.declare_double("pipeline.extras.dpi.p4.edge_margin", 3, 0, 50, "px",
+        s.declare_double(d.prefix() + "edge_margin", 3, 0, 50, "px",
                          "P4 is searched this far inside the pupil's edge, so bright iris pixels there don't count.")};
-    p1_exclusion_ = Param<double>{s.declare_double("pipeline.extras.dpi.p4.p1_exclusion", 40, 0, 200, "px",
+    p1_exclusion_ = Param<double>{s.declare_double(d.prefix() + "p1_exclusion", 40, 0, 200, "px",
                                                    "Pixels this close to P1 are left out, so P1 and its halo aren't "
                                                    "taken for P4.")};
     d.uses("image", "The eye's image.");
@@ -815,11 +812,11 @@ class DpiP4Stage : public Stage {
 
 void register_dpi_stages() {
   auto& r = StageRegistry::instance();
-  r.add({"glints.p1", Slot::Glints, "P1 for dual Purkinje (DPI) tracking (Ryan Ressmeyer's method).",
+  r.add({"glints.p1", "P1 for dual Purkinje (DPI) tracking (Ryan Ressmeyer's method).",
          [] { return std::make_unique<GlintP1Stage>(); }});
-  r.add({"pupil.hull", Slot::Pupil, "Convex hull of the dark pupil, for DPI (Ryan Ressmeyer's method).",
+  r.add({"pupil.hull", "Convex hull of the dark pupil, for DPI (Ryan Ressmeyer's method).",
          [] { return std::make_unique<PupilHullStage>(); }});
-  r.add({"dpi.p4", Slot::Extras, "P4 and P4 − P1 for DPI tracking (Ryan Ressmeyer's method).",
+  r.add({"dpi.p4", "P4 and P4 − P1 for DPI tracking (Ryan Ressmeyer's method).",
          [] { return std::make_unique<DpiP4Stage>(); }});
 }
 

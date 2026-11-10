@@ -67,6 +67,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/calibration_regression.cpp
   src/calibration_file.cpp
   src/state.cpp
+  src/steps.cpp
   src/source_registry.cpp
   src/synthetic.cpp
   src/thread_util.cpp

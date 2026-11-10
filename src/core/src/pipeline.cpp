@@ -20,21 +20,6 @@ const char* to_string(Status status) {
   return "failed";
 }
 
-const char* to_string(Slot slot) {
-  switch (slot) {
-    case Slot::PupilApprox: return "pupil_approx";
-    case Slot::EyelidsMask: return "eyelids";
-    case Slot::Glints: return "glints";
-    case Slot::Pupil: return "pupil";
-    case Slot::Iris: return "iris";
-    case Slot::Torsion: return "torsion";
-    case Slot::Extras: return "extras";
-  }
-  return "extras";
-}
-
-std::string slot_prefix(Slot slot) { return std::string("pipeline.") + to_string(slot) + "."; }
-
 StageRegistry& StageRegistry::instance() {
   static StageRegistry registry;
   return registry;
@@ -91,41 +76,31 @@ FrameSetStagePtr FrameSetStageRegistry::create(const std::string& name) const {
   return nullptr;
 }
 
-void Pipeline::set(StagePtr stage) {
-  if (!stage) return;
-  if (stage->slot() == Slot::Extras) {
-    extras_.push_back(std::move(stage));
-  } else {
-    slots_[static_cast<std::size_t>(stage->slot())] = std::move(stage);
-  }
-}
-
-void Pipeline::clear(Slot slot) {
-  if (slot == Slot::Extras) {
-    extras_.clear();
-  } else {
-    slots_[static_cast<std::size_t>(slot)].reset();
-  }
+void Pipeline::add(StagePtr stage) {
+  if (stage) stages_.push_back(std::move(stage));
 }
 
 std::vector<Stage*> Pipeline::stages() const {
   std::vector<Stage*> out;
-  for (const auto& s : slots_) {
-    if (s) out.push_back(s.get());
-  }
-  for (const auto& s : extras_) out.push_back(s.get());
+  out.reserve(stages_.size());
+  for (const auto& s : stages_) out.push_back(s.get());
   return out;
 }
 
+void Pipeline::reorder(const std::vector<int>& order) {
+  if (order.size() != stages_.size()) throw std::logic_error("Pipeline::reorder: not one place per stage");
+  std::vector<StagePtr> next;
+  next.reserve(stages_.size());
+  for (int i : order) next.push_back(std::move(stages_.at(static_cast<std::size_t>(i))));
+  stages_ = std::move(next);
+}
+
 void Pipeline::reset() {
-  for (Stage* s : stages()) s->reset();
+  for (auto& s : stages_) s->reset();
 }
 
 void Pipeline::process(ViewContext& v) {
-  for (auto& s : slots_) {
-    if (s) s->process(v);
-  }
-  for (auto& s : extras_) s->process(v);
+  for (auto& s : stages_) s->process(v);
 }
 
 }  // namespace oi

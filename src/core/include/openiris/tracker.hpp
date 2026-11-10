@@ -33,6 +33,7 @@
 #include "openiris/frame.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/steps.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/queue.hpp"
@@ -218,18 +219,33 @@ class Tracker {
   /// camera gives "samples" (time stamps). {"id", "outputs": [{"id", "note"}], "cameras": [{"name",
   /// "sees"}]}. Also the command source.describe.
   [[nodiscard]] Json source_contract() const;
-  /// Which stage fills each slot, e.g. {"pupil": "pupil.centroid"}.
+  // Steps and connections (PLUGINS-SPEC 18). Each list holds steps ({"step": ID, "plugin": ID,
+  // "inputs": {output ID: step ID or null}}, or a plugin's ID), kept with every connection and in
+  // the order the steps run. Changes only while idle; a change that doesn't fit is refused whole.
+  /// The frame-set and eye steps: {"frameset": [...], "eye": [...]}.
   [[nodiscard]] Json pipeline_config() const;
-  /// Puts a stage in a pipeline slot, or empties the slot (empty stage name). Only while idle.
-  void set_pipeline_stage(const std::string& slot, const std::string& stage);
-  /// Chooses the frame-set stages (face detection…), run in this order before the eye pipelines.
-  /// Stored in the pipeline configuration as "frameset": [names]. Only while idle.
-  void set_frameset_stages(const std::vector<std::string>& names);
+  /// All four lists: {"frameset", "eye", "calibration", "analysis"}.
+  [[nodiscard]] Json step_lists() const;
+  /// Sets any of the four lists.
+  void set_steps(const Json& lists);
+  /// Sets the frame-set and eye steps ({"frameset", "eye"}, either).
+  void set_pipeline(const Json& lists);
+  /// Adds a step of a plugin to the list of its kind, its inputs connected by the rule; its ID.
+  std::string add_step(const std::string& plugin);
+  /// Removes a step: the inputs it fed connect to another step that produces them, if any.
+  void remove_step(const std::string& step);
+  /// Connects a step's input (an output ID) to the step it comes from, or none (null).
+  void connect_step(const std::string& step, const std::string& input, const Json& from);
+  /// Changes a step's plugin, in its place; returns its ID (the new plugin's, if free).
+  std::string replace_step(const std::string& step, const std::string& plugin);
+  /// pipeline.list: the stages there are, the steps, their order and each input's connection
+  /// with the steps that could feed it.
+  [[nodiscard]] Json pipeline_list() const;
   /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const;
-  /// The analysis plugins that run on live samples, e.g. ["saccades.velocity"].
+  /// The analysis steps (run on live samples), as set_steps keeps them.
   [[nodiscard]] Json analysis_config() const;
-  void set_analysis(const Json& names);  ///< Only while idle.
+  void set_analysis(const Json& steps);  ///< Only while idle.
 
   /// What a recording keeps (the profile's record list, PLUGINS-SPEC 3.8): output IDs, or
   /// prefixes ending in "*". Default ["*"]: everything. Applies from the next recording.
@@ -248,9 +264,9 @@ class Tracker {
   [[nodiscard]] std::vector<std::string> plugin_problems() const;
 
   // Calibration (PLUGINS-SPEC 8).
-  /// The calibration plugins in use, e.g. ["gaze.eye_model"].
+  /// The calibration steps, as set_steps keeps them.
   [[nodiscard]] Json calibration_config() const;
-  void set_calibration(const Json& names);  ///< Only while idle.
+  void set_calibration(const Json& steps);  ///< Only while idle.
   /// The calibration plugins in use, each with its procedures (targets included), and the models.
   [[nodiscard]] Json calibration_list() const;
   /// Starts a procedure (while tracking or recording): its targets are shown one after another,
@@ -358,6 +374,10 @@ class Tracker {
   void build_pipelines();
   void build_analysis();
   void build_calibrations();
+  // Make the stages or plugins of a list from its configuration (no declaring).
+  void make_pipelines();
+  void make_calibrations();
+  void make_analysis();
   /// Declares every plugin in use, in the order they run, and lays out the samples from their
   /// declarations (or records why it can't). Called after any of the build_* above.
   void declare_plugins();
@@ -393,7 +413,11 @@ class Tracker {
   // until every frame is back, so a FrameRef never outlives its memory.
   std::vector<std::unique_ptr<FramePool>> retired_pools_;
   Json source_spec_ = Json{{"type", "synthetic"}};  // how the source was chosen, for profiles
-  Json pipeline_config_ = Json{{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}};
+  Json pipeline_config_ = Json{{"frameset", Json::array()}, {"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}};
+  // Each list's steps, parallel to what runs them (frameset_stages_, pipelines_, calibrations_,
+  // analysis_): set by make_*, put in run order by declare_plugins.
+  std::vector<StepSpec> frameset_steps_, eye_steps_, calibration_steps_, analysis_steps_;
+  bool made_pipelines_ = false, made_calibrations_ = false, made_analysis_ = false;
   Json analysis_config_ = Json::array({"saccades.velocity", "blinks.status"});
   std::vector<AnalysisPluginPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample

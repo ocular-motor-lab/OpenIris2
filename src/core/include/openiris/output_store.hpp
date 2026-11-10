@@ -1,8 +1,9 @@
 // The output store (PLUGINS-SPEC 3.10): how outputs are held while tracking.
 //
 //   declare      each plugin lists what it provides and reads (Declarations), getting handles
-//   load         SampleLayout::build checks the declarations (one producer per output, every input
-//                produced earlier) and gives each output instance a slot in a block of memory
+//   load         SampleLayout::build checks the declarations (every input connected to a step that
+//                runs before it and produces its ID, PLUGINS-SPEC 18.9) and gives each output
+//                instance of each producer a slot in a block of memory
 //   every frame  a SampleBlock from the SamplePool, cleared; plugins write and read through their
 //                handles (no names, no locks, no allocation); then it's shared by reference
 //   consumers    read any output by type, or every field through the layout's field table
@@ -107,33 +108,41 @@ struct SlotHeader {
 };
 static_assert(sizeof(SlotHeader) == 16, "the slot header is 16 bytes");
 
-/// A plugin's right to write an output: given only by Declarations::provide().
+/// A plugin's right to write an output: given only by Declarations::provide(). Its producer
+/// (the plugin's place in the order plugins run) and which of its outputs it is.
 template <OutputType T>
 class Out {
  public:
   Out() = default;
   [[nodiscard]] bool declared() const { return producer_ >= 0; }
   [[nodiscard]] int producer() const { return producer_; }
+  [[nodiscard]] int output() const { return output_; }
 
  private:
   friend class Declarations;
-  explicit Out(int producer) : producer_(producer) {}
+  Out(int producer, int output) : producer_(producer), output_(output) {}
   int producer_ = -1;
+  int output_ = -1;
 };
 
-/// A plugin's input: given by Declarations::require() or can_use().
+/// A plugin's input: given by Declarations::require() or can_use(). Which of the plugin's inputs
+/// it is: the layout says which step's output it's connected to (PLUGINS-SPEC 18.3).
 template <OutputType T>
 class In {
  public:
   In() = default;
   [[nodiscard]] bool declared() const { return declared_; }
   [[nodiscard]] bool required() const { return required_; }
+  [[nodiscard]] int producer() const { return producer_; }
+  [[nodiscard]] int input() const { return input_; }
 
  private:
   friend class Declarations;
-  explicit In(bool required) : declared_(true), required_(required) {}
+  In(int producer, int input, bool required) : declared_(true), required_(required), producer_(producer), input_(input) {}
   bool declared_ = false;
   bool required_ = false;
+  int producer_ = -1;
+  int input_ = -1;
 };
 
 /// One output a plugin provides or reads, with why (for the help).
@@ -188,23 +197,25 @@ class Declarations {
   Declarations(Settings& settings, std::string prefix, std::string plugin, int producer, bool analysis = false);
 
   [[nodiscard]] Settings& settings() { return settings_; }
-  /// Where this plugin's settings go: "pipeline.pupil."…
+  /// Where this plugin's own settings go: "pipeline.<step ID>." (PLUGINS-SPEC 18.7).
   [[nodiscard]] const std::string& prefix() const { return prefix_; }
+  /// The plugin's place in the order plugins run (the layout's producer index).
+  [[nodiscard]] int producer() const { return producer_; }
 
   template <OutputType T>
   Out<T> provide(std::string note = {}) {
     declaration_.provides.push_back({&T::def(), std::move(note)});
-    return Out<T>(producer_);
+    return Out<T>(producer_, static_cast<int>(declaration_.provides.size()) - 1);
   }
   template <OutputType T>
   In<T> require(std::string note = {}) {
     declaration_.inputs.push_back({&T::def(), true, std::move(note)});
-    return In<T>(true);
+    return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, true);
   }
   template <OutputType T>
   In<T> can_use(std::string note = {}) {
     declaration_.inputs.push_back({&T::def(), false, std::move(note)});
-    return In<T>(false);
+    return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, false);
   }
   /// Display name and the two descriptions (PLUGINS-SPEC 11.2).
   void describe(std::string name, std::string user, std::string developer) {
@@ -249,6 +260,7 @@ enum class ScalarType : std::uint8_t { Float64, Float32, Int32, Status, Bool };
 /// One field of one output instance, down to its numbers: a row of the layout's field table.
 struct FieldColumn {
   const OutputDef* output = nullptr;
+  int producer = -1;  ///< The plugin that writes it (several may write one output, PLUGINS-SPEC 18.6).
   const FieldDef* field = nullptr;  ///< The field (or list item field) it belongs to; nullptr for the header's.
   int instance = 0;   ///< Which view, eye (0 left, 1 right), or 0 for the frame set.
   int eye = -1;       ///< The eye it's about; -1 for frame-set outputs.
@@ -283,20 +295,37 @@ class SampleLayout {
     int count = 0;           ///< Instances: views, eyes, or 1.
   };
 
+  /// For build(): what each input of each plugin is connected to (PLUGINS-SPEC 18.3), per plugin
+  /// and per input in the order it declared them: a producer's index, kUnconnected, or kAny
+  /// (the first plugin before it that provides the input's ID).
+  using Connections = std::vector<std::vector<int>>;
+  static constexpr int kUnconnected = -1;
+  static constexpr int kAny = -2;
+
   /// Checks the declarations of a profile's plugins, given in the order they run (frame-set
-  /// stages, eye stages by slot, calibration, analysis), and lays out what they provide for
-  /// `view_eyes.size()` views (each view's eye). Throws LayoutError with every problem found.
+  /// stages, eye stages, calibration, analysis), with what each input is connected to (none
+  /// given: kAny for every input), and lays out what they provide for `view_eyes.size()` views
+  /// (each view's eye). Throws LayoutError with every problem found.
   static std::shared_ptr<const SampleLayout> build(const std::vector<PluginDeclaration>& plugins,
-                                                   std::vector<Eye> view_eyes);
+                                                   std::vector<Eye> view_eyes, const Connections& connections = {});
 
   [[nodiscard]] std::size_t size() const { return size_; }  ///< Bytes per block.
   [[nodiscard]] const std::vector<Entry>& entries() const { return entries_; }
-  /// The entry of an output type, or nullptr if no plugin of the profile provides it.
+  /// The entry of an output type: the first plugin that provides it, in the order they run, or
+  /// nullptr if none does. For readers that want "the" output (several may provide it).
   [[nodiscard]] const Entry* entry(int output_index) const {
     if (output_index < 0 || output_index >= static_cast<int>(by_index_.size())) return nullptr;
     const int e = by_index_[static_cast<std::size_t>(output_index)];
     return e < 0 ? nullptr : &entries_[static_cast<std::size_t>(e)];
   }
+  /// The k-th output a producer declared, or nullptr.
+  [[nodiscard]] const Entry* output_entry(int producer, int k) const { return lookup(output_base_, outputs_, producer, k); }
+  /// What the k-th input of a producer is connected to, or nullptr (unconnected).
+  [[nodiscard]] const Entry* input_entry(int producer, int k) const { return lookup(input_base_, inputs_, producer, k); }
+  /// What a producer reads for an output ID (its first input of that ID), or nullptr.
+  [[nodiscard]] const Entry* entry_read_by(int producer, const OutputDef* def) const;
+  /// How many plugins provide an output (columns then say which, PLUGINS-SPEC 18.8).
+  [[nodiscard]] int producers_of(const OutputDef* def) const;
   [[nodiscard]] const std::vector<std::string>& producers() const { return producers_; }
   /// Where each producer's settings are ("pipeline.glints."): sizes set by a setting are found there.
   [[nodiscard]] const std::vector<std::string>& producer_prefixes() const { return prefixes_; }
@@ -324,9 +353,19 @@ class SampleLayout {
  private:
   SampleLayout() = default;
   void make_field_table();
+  [[nodiscard]] const Entry* lookup(const std::vector<int>& base, const std::vector<int>& flat, int producer, int k) const {
+    if (producer < 0 || producer >= static_cast<int>(base.size()) || k < 0) return nullptr;
+    const std::size_t at = static_cast<std::size_t>(base[static_cast<std::size_t>(producer)] + k);
+    const std::size_t end = static_cast<std::size_t>(producer) + 1 < base.size() ? static_cast<std::size_t>(base[static_cast<std::size_t>(producer) + 1]) : flat.size();
+    if (at >= end) return nullptr;
+    const int e = flat[at];
+    return e < 0 ? nullptr : &entries_[static_cast<std::size_t>(e)];
+  }
 
   std::vector<Entry> entries_;
-  std::vector<int> by_index_;  // output index → entry, -1 if not laid out
+  std::vector<int> by_index_;  // output index → its first producer's entry, -1 if not laid out
+  std::vector<int> output_base_, outputs_;  // producer p's outputs: outputs_[output_base_[p] + k], an entry
+  std::vector<int> input_base_, inputs_;    // producer p's inputs: inputs_[input_base_[p] + k], an entry or -1
   std::vector<std::string> producers_;
   std::vector<std::string> prefixes_;
   std::vector<Eye> view_eyes_;
@@ -395,16 +434,21 @@ class SampleBlock {
   [[nodiscard]] const SampleLayoutPtr& layout_ptr() const { return layout_; }
   [[nodiscard]] const std::byte* data() const { return data_; }
 
-  /// Reads an input.
+  /// Reads an input: the output it's connected to (PLUGINS-SPEC 18.3). Empty when it's
+  /// unconnected, or the handle isn't this layout's.
   template <OutputType T>
-  [[nodiscard]] Output<T> get(In<T>, int instance = 0) const {
-    return read<T>(instance);
+  [[nodiscard]] Output<T> get(In<T> in, int instance = 0) const {
+    return at<T>(layout_->input_entry(in.producer(), in.input()), instance);
   }
   /// Reads any output (consumers: the interface, the recorder).
   template <OutputType T>
   [[nodiscard]] Output<T> read(int instance = 0) const {
-    const SampleLayout::Entry* e = layout_->entry(T::def().index);
-    if (!e || instance < 0 || instance >= e->count) return {};
+    return at<T>(layout_->entry(T::def().index), instance);
+  }
+  /// Reads an entry of this layout (one producer's output, PLUGINS-SPEC 18.6).
+  template <OutputType T>
+  [[nodiscard]] Output<T> at(const SampleLayout::Entry* e, int instance = 0) const {
+    if (!e || e->def->index != T::def().index || instance < 0 || instance >= e->count) return {};
     const std::byte* p = data_ + e->offset + static_cast<std::size_t>(instance) * e->stride;
     return {std::launder(reinterpret_cast<const T*>(p + sizeof(SlotHeader))), std::launder(reinterpret_cast<const SlotHeader*>(p))};
   }
@@ -432,7 +476,7 @@ class SampleBlock {
   /// one for an output the layout doesn't have, throws std::logic_error.
   template <OutputType T>
   T& write(Out<T> out, int instance, Status status, double quality = kNaN) {
-    std::byte* p = slot(T::def().index, out.producer(), instance);
+    std::byte* p = slot(T::def().index, out.producer(), out.output(), instance);
     auto* h = std::launder(reinterpret_cast<SlotHeader*>(p));
     h->status = status;
     h->held = false;
@@ -449,7 +493,7 @@ class SampleBlock {
   /// frame it was measured on (PLUGINS-SPEC 3.1, 6.3).
   template <OutputType T>
   void hold(Out<T> out, int instance, const SampleBlock& earlier) {
-    hold_slot(T::def().index, out.producer(), instance, earlier);
+    hold_slot(T::def().index, out.producer(), out.output(), instance, earlier);
   }
 
   /// Back to empty: every slot not measured, every field NaN, the info reset.
@@ -459,8 +503,8 @@ class SampleBlock {
   friend class SamplePool;
   friend class SampleRef;
   friend void write_number(SampleBlock& block, const FieldColumn& column, int i, double value);
-  std::byte* slot(int index, int producer, int instance);
-  void hold_slot(int index, int producer, int instance, const SampleBlock& earlier);
+  std::byte* slot(int index, int producer, int output, int instance);
+  void hold_slot(int index, int producer, int output, int instance, const SampleBlock& earlier);
 
   SampleLayoutPtr layout_;
   std::byte* data_ = nullptr;

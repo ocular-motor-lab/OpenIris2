@@ -7,6 +7,7 @@
 #include "openiris/app_folders.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/version.hpp"
+#include "openiris/steps.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -19,6 +20,7 @@
 #include <iomanip>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 
@@ -173,9 +175,11 @@ Tracker::Tracker() {
 
   warn_if_synced(default_data_folder().string());
 
-  build_pipelines();
-  build_analysis();
-  build_calibrations();
+  // Every list made before they're declared together: their connections cross lists.
+  make_pipelines();
+  make_analysis();
+  make_calibrations();
+  declare_plugins();
   use_source(std::make_unique<SyntheticEyeSource>());
   register_commands();
   profile_baseline_ = profile_content();
@@ -194,111 +198,430 @@ Tracker::~Tracker() {
 }
 
 namespace {
-// Frame-set stages are listed in the pipeline configuration under this key, in order.
-constexpr const char* kFrameSetKey = "frameset";
 // For an error about something no plugin provides: which plugins didn't load, and why.
 std::string not_loaded_hint() { return plugins_not_loaded_note(); }
+
+template <class List>
+bool registered(const List& list, const std::string& name) {
+  for (const auto& s : list) {
+    if (s.name == name) return true;
+  }
+  return false;
+}
+
+/// Which list a plugin's steps go in, by its kind; nullopt if no plugin has that ID.
+std::optional<StepGroup> group_of_plugin(const std::string& plugin) {
+  if (registered(FrameSetStageRegistry::instance().stages(), plugin)) return StepGroup::FrameSet;
+  if (registered(StageRegistry::instance().stages(), plugin)) return StepGroup::Eye;
+  if (registered(CalibrationRegistry::instance().plugins(), plugin)) return StepGroup::Calibration;
+  if (registered(AnalysisRegistry::instance().plugins(), plugin)) return StepGroup::Analysis;
+  return std::nullopt;
+}
+
+const char* group_noun(StepGroup g) {
+  switch (g) {
+    case StepGroup::FrameSet: return "a whole-frame stage";
+    case StepGroup::Eye: return "an eye stage";
+    case StepGroup::Calibration: return "a calibration plugin";
+    case StepGroup::Analysis: return "an analysis plugin";
+  }
+  return "a plugin";
+}
+
+/// A profile's or a command's list of steps, checked: each a plugin of the list's kind; a
+/// calibration or analysis plugin at most once (they're named by their plugin's ID).
+std::vector<StepSpec> parse_steps(const Json& list, StepGroup g) {
+  std::vector<StepSpec> steps;
+  try {
+    steps = steps_from_json(list, to_string(g));
+  } catch (const std::invalid_argument& e) {
+    throw CommandError(e.what());
+  }
+  std::set<std::string> plugins;
+  for (const auto& s : steps) {
+    const auto kind = group_of_plugin(s.plugin);
+    if (!kind) throw CommandError("no plugin \"" + s.plugin + "\" for the " + to_string(g) + " list" + not_loaded_hint());
+    if (*kind != g) {
+      throw CommandError(s.plugin + " is " + group_noun(*kind) + ": it goes in the " + to_string(*kind) + " list, not " +
+                         to_string(g));
+    }
+    if ((g == StepGroup::Calibration || g == StepGroup::Analysis) && !plugins.insert(s.plugin).second) {
+      throw CommandError(s.plugin + " is in the " + std::string(to_string(g)) + " list twice: " + group_noun(g) +
+                         " is used once");
+    }
+  }
+  return steps;
+}
+
+/// The steps of a list (a profile's, normalized), as they are now.
+std::vector<StepSpec> steps_of(const Json& list, StepGroup g) {
+  try {
+    return steps_from_json(list, to_string(g));
+  } catch (const std::invalid_argument&) {
+    return {};
+  }
+}
 }  // namespace
 
-void Tracker::set_frameset_stages(const std::vector<std::string>& names) {
+Json Tracker::step_lists() const {
+  std::lock_guard lock(profile_mutex_);
+  return {{"frameset", pipeline_config_.value("frameset", Json::array())},
+          {"eye", pipeline_config_.value("eye", Json::array())},
+          {"calibration", calibration_config_},
+          {"analysis", analysis_config_}};
+}
+
+void Tracker::set_steps(const Json& lists) {
   std::lock_guard lifecycle(lifecycle_mutex_);
   const State s = states_.state();
   if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the pipeline");
-  for (const auto& n : names) {
-    if (!FrameSetStageRegistry::instance().create(n)) throw CommandError("unknown frame-set stage \"" + n + "\"" + not_loaded_hint());
+  if (!lists.is_object()) throw CommandError("the steps are {\"frameset\": [...], \"eye\": [...], \"calibration\": [...], \"analysis\": [...]}");
+  // Checked first, all of them: nothing changes if one is wrong.
+  for (const auto& [key, list] : lists.items()) {
+    if (key == "frameset") parse_steps(list, StepGroup::FrameSet);
+    else if (key == "eye") parse_steps(list, StepGroup::Eye);
+    else if (key == "calibration") parse_steps(list, StepGroup::Calibration);
+    else if (key == "analysis") parse_steps(list, StepGroup::Analysis);
+    else throw CommandError("\"" + key + "\" isn't a list of steps: frameset, eye, calibration or analysis (PLUGINS-SPEC 18)");
   }
-  Json old;
+  Json old_pipeline, old_calibration, old_analysis;
   {
     std::lock_guard lock(profile_mutex_);
-    old = pipeline_config_;
-    if (names.empty()) {
-      pipeline_config_.erase(kFrameSetKey);
-    } else {
-      pipeline_config_[kFrameSetKey] = names;
-    }
+    old_pipeline = pipeline_config_;
+    old_calibration = calibration_config_;
+    old_analysis = analysis_config_;
+    if (lists.contains("frameset")) pipeline_config_["frameset"] = lists["frameset"];
+    if (lists.contains("eye")) pipeline_config_["eye"] = lists["eye"];
+    if (lists.contains("calibration")) calibration_config_ = lists["calibration"];
+    if (lists.contains("analysis")) analysis_config_ = lists["analysis"];
   }
+  const bool pipeline = lists.contains("frameset") || lists.contains("eye");
+  const bool calibration = lists.contains("calibration");
+  const bool analysis = lists.contains("analysis");
   try {
-    build_pipelines();
+    if (pipeline) make_pipelines();
+    if (calibration) make_calibrations();
+    if (analysis) make_analysis();
+    declare_plugins();
   } catch (...) {
-    std::lock_guard lock(profile_mutex_);
-    pipeline_config_ = old;
+    {
+      std::lock_guard lock(profile_mutex_);
+      pipeline_config_ = old_pipeline;
+      calibration_config_ = old_calibration;
+      analysis_config_ = old_analysis;
+    }
+    if (pipeline) make_pipelines();
+    if (calibration) make_calibrations();
+    if (analysis) make_analysis();
+    declare_plugins();
     throw;
   }
-  add_event("core", "pipeline: frameset = " + Json(names).dump());
-  changed({"plugins", "profile"});
+  add_event("core", "pipeline: " + step_lists().dump());
+  changed(calibration ? std::vector<std::string>{"plugins", "profile", "calibration"} : std::vector<std::string>{"plugins", "profile"});
 }
 
-void Tracker::set_pipeline_stage(const std::string& slot, const std::string& stage) {
-  if (slot == kFrameSetKey) throw CommandError("use pipeline.frameset to choose frame-set stages");
-  std::lock_guard lifecycle(lifecycle_mutex_);
-  const State s = states_.state();
-  if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the pipeline");
-  if (!stage.empty()) {
-    auto created = StageRegistry::instance().create(stage);
-    if (!created) throw CommandError("unknown stage \"" + stage + "\"" + not_loaded_hint());
-    if (to_string(created->slot()) != slot && created->slot() != Slot::Extras) {
-      throw CommandError("stage \"" + stage + "\" belongs in slot " + to_string(created->slot()) + ", not " + slot);
+void Tracker::set_pipeline(const Json& lists) {
+  if (!lists.is_object()) throw CommandError("the pipeline is {\"frameset\": [steps], \"eye\": [steps]}");
+  for (const auto& [key, list] : lists.items()) {
+    if (key != "frameset" && key != "eye") {
+      throw CommandError("the pipeline has two lists of steps, frameset and eye, not \"" + key +
+                         "\" (PLUGINS-SPEC 18: there are no slots)");
     }
   }
-  Json old;
-  {
-    std::lock_guard lock(profile_mutex_);
-    old = pipeline_config_;
-    if (stage.empty()) {
-      pipeline_config_.erase(slot);
-    } else {
-      pipeline_config_[slot] = stage;
-    }
-  }
-  try {
-    build_pipelines();
-  } catch (...) {
-    std::lock_guard lock(profile_mutex_);
-    pipeline_config_ = old;
-    throw;
-  }
-  add_event("core", "pipeline: " + slot + " = " + (stage.empty() ? std::string("(none)") : stage));
-  changed({"plugins", "profile"});
+  set_steps(lists);
 }
 
-void Tracker::build_pipelines() {
+std::string Tracker::add_step(const std::string& plugin) {
+  const auto group = group_of_plugin(plugin);
+  if (!group) throw CommandError("no plugin \"" + plugin + "\"" + not_loaded_hint());
+  Json lists = step_lists();
+  std::vector<std::string> taken;
+  for (const auto& [key, list] : lists.items()) {
+    for (const auto& s : steps_of(list, StepGroup::Eye)) taken.push_back(s.id);
+  }
+  const std::string key = to_string(*group);
+  StepSpec step;
+  step.plugin = plugin;
+  step.id = new_step_id(plugin, taken);
+  lists[key].push_back(step_json(step));
+  set_steps({{key, lists[key]}});
+  return step.id;
+}
+
+namespace {
+/// Every list with the inputs that come from `step` taken out, so they connect by the rule again.
+void forget_connections_from(Json& lists, const std::string& step, const std::set<std::string>& outputs_kept = {}) {
+  for (auto& [key, list] : lists.items()) {
+    for (auto& s : list) {
+      if (!s.is_object() || !s.contains("inputs") || !s["inputs"].is_object()) continue;
+      Json& inputs = s["inputs"];
+      for (auto it = inputs.begin(); it != inputs.end();) {
+        if (it->is_string() && it->get<std::string>() == step && !outputs_kept.count(it.key())) it = inputs.erase(it);
+        else ++it;
+      }
+    }
+  }
+}
+/// Where a step is: its list's key and its place, or an empty key.
+std::pair<std::string, std::size_t> find_step(const Json& lists, const std::string& step) {
+  for (const auto& [key, list] : lists.items()) {
+    for (std::size_t i = 0; i < list.size(); ++i) {
+      const Json& s = list[i];
+      const std::string id = s.is_string() ? s.get<std::string>() : s.value("step", s.value("plugin", std::string()));
+      if (id == step) return {key, i};
+    }
+  }
+  return {std::string(), 0};
+}
+}  // namespace
+
+void Tracker::remove_step(const std::string& step) {
+  Json lists = step_lists();
+  const auto [key, at] = find_step(lists, step);
+  if (key.empty()) throw CommandError("no step \"" + step + "\" in the profile");
+  lists[key].erase(lists[key].begin() + static_cast<std::ptrdiff_t>(at));
+  forget_connections_from(lists, step);
+  set_steps(lists);
+}
+
+void Tracker::connect_step(const std::string& step, const std::string& input, const Json& from) {
+  Json lists = step_lists();
+  const auto [key, at] = find_step(lists, step);
+  if (key.empty()) throw CommandError("no step \"" + step + "\" in the profile");
+  // What it reads, and what the step it's connected to produces, as declared now.
+  bool reads = false, produces = from.is_null();
+  for (const auto& d : declarations()) {
+    if (d.plugin == step) {
+      for (const auto& in : d.inputs) reads = reads || in.def->id == input;
+    }
+    if (from.is_string() && d.plugin == from.get<std::string>()) {
+      for (const auto& o : d.provides) produces = produces || o.def->id == input;
+    }
+  }
+  if (!reads) throw CommandError(step + " has no input " + input);
+  if (!from.is_null() && !from.is_string()) throw CommandError("connect from a step's ID, or null for none");
+  if (!produces) throw CommandError(from.get<std::string>() + " doesn't produce " + input);
+  Json& s = lists[key][at];
+  if (s.is_string()) s = Json{{"step", s.get<std::string>()}};
+  s["inputs"][input] = from;
+  const Json before = step_lists();
+  set_steps(lists);
+  // A connection that makes a loop, or reads a step that runs after it: not kept.
+  for (const auto& p : plugin_problems()) {
+    if (p.find(step + " reads " + input) == 0 || p.find("loop") != std::string::npos) {
+      set_steps(before);
+      throw CommandError(p);
+    }
+  }
+}
+
+std::string Tracker::replace_step(const std::string& step, const std::string& plugin) {
+  const auto group = group_of_plugin(plugin);
+  if (!group) throw CommandError("no plugin \"" + plugin + "\"" + not_loaded_hint());
+  Json lists = step_lists();
+  const auto [key, at] = find_step(lists, step);
+  if (key.empty()) throw CommandError("no step \"" + step + "\" in the profile");
+  if (key != to_string(*group)) {
+    throw CommandError(plugin + " is " + group_noun(*group) + ": it can't take the place of " + step + ", in the " + key + " list");
+  }
+  // Its new ID: the new plugin's, unless another step has it.
+  std::vector<std::string> taken;
+  for (const auto& [k, list] : lists.items()) {
+    for (const auto& s : steps_of(list, StepGroup::Eye)) {
+      if (s.id != step) taken.push_back(s.id);
+    }
+  }
+  const std::string id = new_step_id(plugin, taken);
+  // What the new plugin produces: the steps reading those keep reading this step (PLUGINS-SPEC 18.3).
+  std::set<std::string> kept;
+  const Json described = describe_plugins(plugin);
+  if (described.is_array() && !described.empty()) {
+    for (const auto& o : described[0].value("outputs", Json::array())) kept.insert(o.value("id", std::string()));
+  }
+  forget_connections_from(lists, step, kept);
+  for (auto& [k, list] : lists.items()) {
+    for (auto& s : list) {
+      if (!s.is_object() || !s.contains("inputs")) continue;
+      for (auto& [in, from] : s["inputs"].items()) {
+        if (from.is_string() && from.get<std::string>() == step) from = id;
+      }
+    }
+  }
+  Json& s = lists[key][at];
+  Json inputs = s.is_object() ? s.value("inputs", Json::object()) : Json::object();
+  StepSpec next;
+  next.id = id;
+  next.plugin = plugin;
+  next.inputs = inputs;  // those the new plugin doesn't read are dropped when it's declared
+  s = step_json(next);
+  set_steps(lists);
+  return id;
+}
+
+void Tracker::make_pipelines() {
   Json config;
   {
     std::lock_guard lock(profile_mutex_);
     config = pipeline_config_;
   }
+  const auto frameset = parse_steps(config.value("frameset", Json::array()), StepGroup::FrameSet);
+  const auto eye = parse_steps(config.value("eye", Json::array()), StepGroup::Eye);
   std::vector<FrameSetStagePtr> set_stages;
-  if (config.contains(kFrameSetKey)) {
-    for (const auto& n : config[kFrameSetKey]) {
-      auto stage = FrameSetStageRegistry::instance().create(n.get<std::string>());
-      if (!stage) throw CommandError("unknown frame-set stage \"" + n.get<std::string>() + "\"" + not_loaded_hint());
-      set_stages.push_back(std::move(stage));
-    }
+  for (const auto& s : frameset) {
+    auto stage = FrameSetStageRegistry::instance().create(s.plugin);
+    if (!stage) throw CommandError("unknown frame-set stage \"" + s.plugin + "\"" + not_loaded_hint());
+    set_stages.push_back(std::move(stage));
   }
-  frameset_stages_ = std::move(set_stages);
+  std::array<std::unique_ptr<Pipeline>, kEyeCount> pipelines;
   for (Eye e : kEyes) {
     auto p = std::make_unique<Pipeline>(e);
-    for (const auto& [slot, stage_name] : config.items()) {
-      if (slot == kFrameSetKey) continue;
-      auto stage = StageRegistry::instance().create(stage_name.get<std::string>());
-      if (!stage) throw CommandError("unknown pipeline stage \"" + stage_name.get<std::string>() + "\"");
-      if (slot != to_string(stage->slot()) && stage->slot() != Slot::Extras) {
-        throw CommandError("stage \"" + stage->name() + "\" belongs in slot " + to_string(stage->slot()) + ", not " + slot);
-      }
-      p->set(std::move(stage));
+    for (const auto& s : eye) {
+      auto stage = StageRegistry::instance().create(s.plugin);
+      if (!stage) throw CommandError("unknown eye stage \"" + s.plugin + "\"" + not_loaded_hint());
+      p->add(std::move(stage));
     }
-    pipelines_[static_cast<std::size_t>(index(e))] = std::move(p);
+    pipelines[static_cast<std::size_t>(index(e))] = std::move(p);
   }
+  frameset_stages_ = std::move(set_stages);
+  frameset_steps_ = frameset;
+  pipelines_ = std::move(pipelines);
+  eye_steps_ = eye;
+  made_pipelines_ = true;
+}
+
+void Tracker::make_calibrations() {
+  Json config;
+  {
+    std::lock_guard lock(profile_mutex_);
+    config = calibration_config_;
+  }
+  const auto steps = parse_steps(config, StepGroup::Calibration);
+  std::vector<CalibrationPluginPtr> plugins;
+  for (const auto& s : steps) {
+    auto p = CalibrationRegistry::instance().create(s.plugin);
+    if (!p) throw CommandError("unknown calibration plugin \"" + s.plugin + "\"" + not_loaded_hint());
+    plugins.push_back(std::move(p));
+  }
+  calibrations_ = std::move(plugins);
+  calibration_steps_ = steps;
+  made_calibrations_ = true;
+}
+
+void Tracker::make_analysis() {
+  Json config;
+  {
+    std::lock_guard lock(profile_mutex_);
+    config = analysis_config_;
+  }
+  const auto steps = parse_steps(config, StepGroup::Analysis);
+  std::vector<AnalysisPluginPtr> plugins;
+  for (const auto& s : steps) {
+    auto p = AnalysisRegistry::instance().create(s.plugin);
+    if (!p) throw CommandError("unknown analysis plugin \"" + s.plugin + "\"" + not_loaded_hint());
+    if (!p->causal()) throw CommandError("\"" + p->name() + "\" needs future samples: it can only run offline");
+    plugins.push_back(std::move(p));
+  }
+  analysis_ = std::move(plugins);
+  analysis_steps_ = steps;
+  made_analysis_ = true;
+}
+
+void Tracker::build_pipelines() {
+  make_pipelines();
   declare_plugins();
 }
 
+namespace {
+template <class T>
+void permute(std::vector<T>& v, const std::vector<int>& order) {
+  std::vector<T> next;
+  next.reserve(v.size());
+  for (int i : order) next.push_back(std::move(v.at(static_cast<std::size_t>(i))));
+  v = std::move(next);
+}
+}  // namespace
+
 void Tracker::declare_plugins() {
-  // In the order they run, which is also each one's producer index in the layout.
+  // 1. What each step reads and produces, in the profile's order (PLUGINS-SPEC 18).
+  struct Ref {
+    StepGroup group;
+    int index;  // in its list
+  };
+  std::vector<Ref> refs;
+  std::vector<PluginDeclaration> first;
+  {
+    int k = 0;
+    for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
+      Declarations d(settings_, "pipeline." + frameset_steps_[i].id + ".", frameset_steps_[i].id, k++);
+      frameset_stages_[i]->declare(d);
+      first.push_back(d.take());
+      refs.push_back({StepGroup::FrameSet, static_cast<int>(i)});
+    }
+    if (pipelines_[0] && pipelines_[1]) {
+      const auto left = pipelines_[0]->stages();
+      for (std::size_t i = 0; i < left.size(); ++i) {
+        Declarations d(settings_, "pipeline." + eye_steps_[i].id + ".", eye_steps_[i].id, k++);
+        left[i]->declare(d);
+        first.push_back(d.take());
+        refs.push_back({StepGroup::Eye, static_cast<int>(i)});
+      }
+    }
+    for (std::size_t i = 0; i < calibrations_.size(); ++i) {
+      Declarations d(settings_, "calibration." + calibration_steps_[i].id + ".", calibration_steps_[i].id, k++);
+      calibrations_[i]->declare(d);
+      first.push_back(d.take());
+      refs.push_back({StepGroup::Calibration, static_cast<int>(i)});
+    }
+    for (std::size_t i = 0; i < analysis_.size(); ++i) {
+      Declarations d(settings_, "analysis." + analysis_steps_[i].id + ".", analysis_steps_[i].id, k++, true);
+      analysis_[i]->declare(d);
+      first.push_back(d.take());
+      refs.push_back({StepGroup::Analysis, static_cast<int>(i)});
+    }
+  }
+  std::vector<StepNode> nodes;
+  for (std::size_t n = 0; n < refs.size(); ++n) {
+    const Ref& r = refs[n];
+    const StepSpec* spec = r.group == StepGroup::FrameSet      ? &frameset_steps_[static_cast<std::size_t>(r.index)]
+                           : r.group == StepGroup::Eye         ? &eye_steps_[static_cast<std::size_t>(r.index)]
+                           : r.group == StepGroup::Calibration ? &calibration_steps_[static_cast<std::size_t>(r.index)]
+                                                               : &analysis_steps_[static_cast<std::size_t>(r.index)];
+    nodes.push_back({spec, r.group, &first[n]});
+  }
+
+  // 2. The connections, and the order they give.
+  const StepPlan plan = plan_steps(nodes);
+  for (std::size_t n = 0; n < refs.size(); ++n) const_cast<StepSpec*>(nodes[n].spec)->inputs = plan.inputs[n];
+
+  // 3. Each list in the order its steps run.
+  std::vector<int> run_position(refs.size(), -1);
+  {
+    std::vector<int> fs, eye, cal, an;
+    for (std::size_t p = 0; p < plan.order.size(); ++p) {
+      const int n = plan.order[p];
+      run_position[static_cast<std::size_t>(n)] = static_cast<int>(p);
+      const Ref& r = refs[static_cast<std::size_t>(n)];
+      (r.group == StepGroup::FrameSet ? fs : r.group == StepGroup::Eye ? eye : r.group == StepGroup::Calibration ? cal : an)
+          .push_back(r.index);
+    }
+    permute(frameset_stages_, fs);
+    permute(frameset_steps_, fs);
+    for (auto& p : pipelines_) {
+      if (p) p->reorder(eye);
+    }
+    permute(eye_steps_, eye);
+    permute(calibrations_, cal);
+    permute(calibration_steps_, cal);
+    permute(analysis_, an);
+    permute(analysis_steps_, an);
+  }
+
+  // 4. Declared again in that order, each producer at its place (its handles say where it is).
   std::vector<PluginDeclaration> decls;
   int k = 0;
-  for (auto& stage : frameset_stages_) {
-    Declarations d(settings_, "pipeline." + stage->name() + ".", stage->name(), k++);
-    stage->declare(d);
+  for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
+    Declarations d(settings_, "pipeline." + frameset_steps_[i].id + ".", frameset_steps_[i].id, k++);
+    frameset_stages_[i]->declare(d);
     decls.push_back(d.take());
   }
   if (pipelines_[0] && pipelines_[1]) {
@@ -306,37 +629,56 @@ void Tracker::declare_plugins() {
     const auto left = pipelines_[0]->stages();
     const auto right = pipelines_[1]->stages();
     for (std::size_t i = 0; i < left.size(); ++i) {
-      const std::string prefix =
-          left[i]->slot() == Slot::Extras ? "pipeline.extras." + left[i]->name() + "." : slot_prefix(left[i]->slot());
-      Declarations d(settings_, prefix, left[i]->name(), k);
+      const std::string prefix = "pipeline." + eye_steps_[i].id + ".";
+      Declarations d(settings_, prefix, eye_steps_[i].id, k);
       left[i]->declare(d);
       decls.push_back(d.take());
       if (i < right.size()) {
-        Declarations other(settings_, prefix, right[i]->name(), k);
+        Declarations other(settings_, prefix, eye_steps_[i].id, k);
         right[i]->declare(other);
       }
       ++k;
     }
   }
-  for (auto& c : calibrations_) {
-    Declarations d(settings_, "calibration." + c->name() + ".", c->name(), k++);
-    c->declare(d);
+  for (std::size_t i = 0; i < calibrations_.size(); ++i) {
+    Declarations d(settings_, "calibration." + calibration_steps_[i].id + ".", calibration_steps_[i].id, k++);
+    calibrations_[i]->declare(d);
     decls.push_back(d.take());
   }
-  for (auto& d : declare_analysis(analysis_, settings_, k)) decls.push_back(std::move(d));
+  for (std::size_t i = 0; i < analysis_.size(); ++i) {
+    Declarations d(settings_, "analysis." + analysis_steps_[i].id + ".", analysis_steps_[i].id, k++, true);
+    analysis_[i]->declare(d);
+    decls.push_back(d.take());
+  }
+  // What each input is connected to, by producer place.
+  SampleLayout::Connections connections(decls.size());
+  for (std::size_t n = 0; n < refs.size(); ++n) {
+    const int p = run_position[n];
+    if (p < 0) continue;
+    for (int from : plan.from[n]) {
+      connections[static_cast<std::size_t>(p)].push_back(from >= 0 ? run_position[static_cast<std::size_t>(from)]
+                                                                     : SampleLayout::kUnconnected);
+    }
+  }
 
   SampleLayoutPtr layout;
-  std::vector<std::string> problems;
+  std::vector<std::string> problems = plan.problems;
   try {
-    layout = SampleLayout::build(decls, {Eye::Left, Eye::Right});
+    layout = SampleLayout::build(decls, {Eye::Left, Eye::Right}, connections);
   } catch (const LayoutError& e) {
-    problems = e.problems();
+    for (const auto& p : e.problems()) problems.push_back(p);
   }
+  if (!problems.empty()) layout.reset();
   {
     std::lock_guard lock(profile_mutex_);
     declarations_ = std::move(decls);
     layout_ = std::move(layout);
     plugin_problems_ = problems;
+    // The profile with every connection and in the order the steps run (PLUGINS-SPEC 18.4):
+    // the lists made from it (not yet, while the tracker is being built).
+    if (made_pipelines_) pipeline_config_ = {{"frameset", steps_json(frameset_steps_)}, {"eye", steps_json(eye_steps_)}};
+    if (made_calibrations_) calibration_config_ = steps_json(calibration_steps_);
+    if (made_analysis_) analysis_config_ = steps_json(analysis_steps_);
   }
   for (const auto& p : problems) add_event("core", "the plugins don't fit together: " + p);
   plan_traces();  // the samples' layout changed: where each trace column is
@@ -459,19 +801,7 @@ std::vector<std::string> Tracker::plugin_problems() const {
 }
 
 void Tracker::build_analysis() {
-  Json config;
-  {
-    std::lock_guard lock(profile_mutex_);
-    config = analysis_config_;
-  }
-  std::vector<AnalysisPluginPtr> plugins;
-  for (const auto& name : config) {
-    auto p = AnalysisRegistry::instance().create(name.get<std::string>());
-    if (!p) throw CommandError("unknown analysis plugin \"" + name.get<std::string>() + "\"" + not_loaded_hint());
-    if (!p->causal()) throw CommandError("\"" + p->name() + "\" needs future samples: it can only run offline");
-    plugins.push_back(std::move(p));
-  }
-  analysis_ = std::move(plugins);
+  make_analysis();
   declare_plugins();
 }
 
@@ -635,45 +965,10 @@ Json Tracker::analysis_config() const {
   return analysis_config_;
 }
 
-void Tracker::set_analysis(const Json& names) {
-  std::lock_guard lifecycle(lifecycle_mutex_);
-  const State s = states_.state();
-  if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the analysis");
-  if (!names.is_array()) throw CommandError("analysis must be a list of plugin names");
-  for (const auto& n : names) {
-    if (!n.is_string() || !AnalysisRegistry::instance().create(n.get<std::string>())) {
-      throw CommandError("unknown analysis plugin " + n.dump() + not_loaded_hint());
-    }
-  }
-  Json old;
-  {
-    std::lock_guard lock(profile_mutex_);
-    old = analysis_config_;
-    analysis_config_ = names;
-  }
-  try {
-    build_analysis();
-  } catch (...) {
-    std::lock_guard lock(profile_mutex_);
-    analysis_config_ = old;
-    throw;
-  }
-  changed({"plugins", "profile"});
-}
+void Tracker::set_analysis(const Json& steps) { set_steps({{"analysis", steps}}); }
 
 void Tracker::build_calibrations() {
-  Json config;
-  {
-    std::lock_guard lock(profile_mutex_);
-    config = calibration_config_;
-  }
-  std::vector<CalibrationPluginPtr> plugins;
-  for (const auto& name : config) {
-    auto p = CalibrationRegistry::instance().create(name.get<std::string>());
-    if (!p) throw CommandError("unknown calibration plugin \"" + name.get<std::string>() + "\"" + not_loaded_hint());
-    plugins.push_back(std::move(p));
-  }
-  calibrations_ = std::move(plugins);
+  make_calibrations();
   declare_plugins();
 }
 
@@ -704,36 +999,83 @@ std::vector<std::string> Tracker::produced_outputs() const {
   return out;
 }
 
+Json Tracker::pipeline_list() const {
+  Json available = Json::array();
+  for (const auto& s : FrameSetStageRegistry::instance().stages()) {
+    available.push_back({{"name", s.name}, {"description", s.description}, {"scope", "frameset"}});
+  }
+  for (const auto& s : StageRegistry::instance().stages()) {
+    available.push_back({{"name", s.name}, {"description", s.description}, {"scope", "eye"}});
+  }
+  const Json lists = step_lists();
+  const std::vector<PluginDeclaration> decls = declarations();
+  struct Info {
+    int list = 0;  // 0 frameset, 1 eye, 2 calibration, 3 analysis: the order they run in
+    std::string key, plugin;
+    Json inputs;
+  };
+  std::map<std::string, Info> info;
+  int rank = 0;
+  for (const char* key : {"frameset", "eye", "calibration", "analysis"}) {
+    for (const auto& s : steps_of(lists.value(key, Json::array()), StepGroup::Eye)) info[s.id] = {rank, key, s.plugin, s.inputs};
+    ++rank;
+  }
+  // Whether step a reads step b, directly or not: b then can't feed a step a feeds (a loop).
+  auto reads = [&](const std::string& a, const std::string& b) {
+    std::vector<std::string> todo{a};
+    std::set<std::string> seen;
+    while (!todo.empty()) {
+      const std::string s = todo.back();
+      todo.pop_back();
+      if (!seen.insert(s).second) continue;
+      const auto it = info.find(s);
+      if (it == info.end() || !it->second.inputs.is_object()) continue;
+      for (const auto& [in, from] : it->second.inputs.items()) {
+        if (!from.is_string()) continue;
+        if (from.get<std::string>() == b) return true;
+        todo.push_back(from.get<std::string>());
+      }
+    }
+    return false;
+  };
+  Json order = Json::array();
+  Json steps = Json::object();
+  for (const auto& d : decls) {
+    order.push_back(d.plugin);
+    const auto me = info.find(d.plugin);
+    if (me == info.end()) continue;
+    Json inputs = Json::object();
+    for (const auto& in : d.inputs) {
+      Json candidates = Json::array();
+      for (const auto& other : decls) {
+        const auto them = info.find(other.plugin);
+        if (other.plugin == d.plugin || them == info.end() || them->second.list > me->second.list) continue;
+        bool provides = false;
+        for (const auto& o : other.provides) provides = provides || o.def->id == in.def->id;
+        if (!provides) continue;
+        if (them->second.list == me->second.list && reads(other.plugin, d.plugin)) continue;
+        candidates.push_back(other.plugin);
+      }
+      Json from = nullptr;
+      if (me->second.inputs.is_object() && me->second.inputs.contains(in.def->id)) from = me->second.inputs[in.def->id];
+      inputs[in.def->id] = {{"name", in.def->name}, {"from", from}, {"required", in.required}, {"candidates", candidates}};
+    }
+    steps[d.plugin] = {{"plugin", me->second.plugin}, {"list", me->second.key}, {"inputs", inputs}};
+  }
+  return {{"available", available},
+          {"in_use", pipeline_config()},
+          {"calibration", lists["calibration"]},
+          {"analysis", lists["analysis"]},
+          {"order", order},
+          {"steps", steps}};
+}
+
 Json Tracker::calibration_config() const {
   std::lock_guard lock(profile_mutex_);
   return calibration_config_;
 }
 
-void Tracker::set_calibration(const Json& names) {
-  std::lock_guard lifecycle(lifecycle_mutex_);
-  const State s = states_.state();
-  if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the calibration plugins");
-  if (!names.is_array()) throw CommandError("calibration must be a list of plugin names");
-  for (const auto& n : names) {
-    if (!n.is_string() || !CalibrationRegistry::instance().create(n.get<std::string>())) {
-      throw CommandError("unknown calibration plugin " + n.dump() + not_loaded_hint());
-    }
-  }
-  Json old;
-  {
-    std::lock_guard lock(profile_mutex_);
-    old = calibration_config_;
-    calibration_config_ = names;
-  }
-  try {
-    build_calibrations();
-  } catch (...) {
-    std::lock_guard lock(profile_mutex_);
-    calibration_config_ = old;
-    throw;
-  }
-  changed({"plugins", "profile", "calibration"});
-}
+void Tracker::set_calibration(const Json& steps) { set_steps({{"calibration", steps}}); }
 
 Json Tracker::calibration_list() const {
   const auto snap = settings_.snapshot();
@@ -1377,18 +1719,15 @@ std::vector<std::string> Tracker::playback_problems() const {
   // The calibration the recording made, and its plugins (those that fitted models).
   std::set<std::string> recorded;
   if (session->sidecar.contains("calibration") && session->sidecar["calibration"].is_array()) {
-    for (const auto& n : session->sidecar["calibration"]) {
-      if (n.is_string()) recorded.insert(n.get<std::string>());
-    }
+    for (const auto& s : steps_of(session->sidecar["calibration"], StepGroup::Calibration)) recorded.insert(s.plugin);
   }
   const auto fitters = session->model_fitters();
   std::vector<std::string> problems;
   if (!calibration.is_array()) return problems;
-  for (const auto& c : calibration) {
-    if (!c.is_string()) continue;
-    const std::string plugin = c.get<std::string>();
+  for (const auto& step : steps_of(calibration, StepGroup::Calibration)) {
+    const std::string plugin = step.plugin;
     if (recorded.count(plugin) || std::find(fitters.begin(), fitters.end(), plugin) != fitters.end()) continue;
-    const auto& mine = provides[plugin];
+    const auto& mine = provides[step.id];
     for (const auto& fitter : fitters) {
       // What the recording's calibration plugin makes, from this build's catalog.
       const Json described = describe_plugins(fitter);
@@ -2711,37 +3050,21 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     throw CommandError("close the videos first: " + std::to_string(playing->files.size()) + " videos replace the cameras, and \"" +
                        name + "\" has " + std::to_string(source->cameras().size()) + " cameras");
   }
-  Json pipeline = profile.value("pipeline", Json{{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}});
-  for (const auto& [slot, stage] : pipeline.items()) {
-    if (slot == kFrameSetKey) {
-      for (const auto& n : stage) {
-        if (!FrameSetStageRegistry::instance().create(n.get<std::string>())) {
-          throw CommandError("unknown frame-set stage \"" + n.get<std::string>() + "\"" + not_loaded_hint());
-        }
-      }
-      continue;
-    }
-    if (!StageRegistry::instance().create(stage.get<std::string>())) {
-      throw CommandError("unknown stage \"" + stage.get<std::string>() + "\"" + not_loaded_hint());
+  // Its steps (PLUGINS-SPEC 18): the pipeline's two lists, the calibration and the analysis.
+  const Json pipeline = profile.value("pipeline", Json{{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}});
+  if (!pipeline.is_object()) throw CommandError("profile \"" + name + "\": its pipeline is {\"frameset\": [steps], \"eye\": [steps]}");
+  for (const auto& [key, list] : pipeline.items()) {
+    if (key != "frameset" && key != "eye") {
+      throw CommandError("profile \"" + name + "\": its pipeline names a slot (\"" + key +
+                         "\"); steps are listed now: {\"eye\": [...]} (PLUGINS-SPEC 18)");
     }
   }
-  Json old_pipeline;
-  {
-    std::lock_guard lock(profile_mutex_);
-    old_pipeline = pipeline_config_;
-    pipeline_config_ = pipeline;
-  }
-  try {
-    build_pipelines();
-  } catch (...) {
-    std::lock_guard lock(profile_mutex_);
-    pipeline_config_ = old_pipeline;
-    throw;
-  }
+  Json steps = {{"frameset", pipeline.value("frameset", Json::array())}, {"eye", pipeline.value("eye", Json::array())}};
+  if (profile.contains("calibration")) steps["calibration"] = profile["calibration"];
+  if (profile.contains("analysis")) steps["analysis"] = profile["analysis"];
+  set_steps(steps);
   if (!playing) use_source(std::move(source));  // else the file keeps playing; its cameras come back on close
   set_source_spec(spec);
-  if (profile.contains("analysis")) set_analysis(profile["analysis"]);
-  if (profile.contains("calibration")) set_calibration(profile["calibration"]);
   {
     // What a recording keeps; everything when the profile doesn't say.
     std::vector<std::string> outputs{"*"};
@@ -3290,28 +3613,39 @@ void Tracker::register_commands() {
                    changed({"calibration"});
                    return calibration_list()["models"];
                  }});
-  commands_.add({"pipeline.list", "Pipeline slots, the stages available for each, and the ones in use.", StateSet::all(),
-                 [this](const Json&) {
-                   Json slots = Json::object();
-                   for (const auto& s : StageRegistry::instance().stages()) {
-                     slots[to_string(s.slot)].push_back({{"name", s.name}, {"description", s.description}});
-                   }
-                   for (const auto& s : FrameSetStageRegistry::instance().stages()) {
-                     slots[kFrameSetKey].push_back({{"name", s.name}, {"description", s.description}});
-                   }
-                   return Json{{"available", slots}, {"in_use", pipeline_config()}};
-                 }});
-  commands_.add({"pipeline.frameset",
-                 "Choose the frame-set stages, which see whole frames before the eye pipelines (face "
-                 "detection): {\"stages\": [names, in order]}, [] for none.",
+  commands_.add({"pipeline.list",
+                 "The steps (PLUGINS-SPEC 18): `available`, every stage there is (scope frameset or eye); `in_use`, "
+                 "the frame-set and eye steps; `order`, every step in the order they run; `steps`, each step's plugin, "
+                 "list and inputs: where each comes from, whether it's required, and the steps that could feed it.",
+                 StateSet::all(), [this](const Json&) { return pipeline_list(); }});
+  commands_.add({"pipeline.set",
+                 "Set the steps: {\"frameset\": [steps], \"eye\": [steps]} (either), each step {\"step\": ID, "
+                 "\"plugin\": ID, \"inputs\": {output: step}} or a plugin's ID.",
                  idle, [this](const Json& p) {
-                   set_frameset_stages(p.value("stages", std::vector<std::string>{}));
+                   set_pipeline(p);
                    return Json{{"in_use", pipeline_config()}};
                  }});
-  commands_.add({"pipeline.set", "Choose a slot's stage: {\"slot\": ..., \"stage\": name, or \"\" for none}.", idle,
-                 [this](const Json& p) {
-                   set_pipeline_stage(p.at("slot").get<std::string>(), p.value("stage", std::string()));
+  commands_.add({"pipeline.add",
+                 "Add a step: {\"plugin\": ID}, in the list of its kind, its inputs connected to the first steps that "
+                 "produce them. Returns its ID (the plugin's, or with -2… for a second one).",
+                 idle, [this](const Json& p) { return Json{{"step", add_step(p.at("plugin").get<std::string>())}}; }});
+  commands_.add({"pipeline.remove", "Remove a step: {\"step\": ID}. The inputs it fed connect to another step, if one produces them.",
+                 idle, [this](const Json& p) {
+                   remove_step(p.at("step").get<std::string>());
                    return Json{{"in_use", pipeline_config()}};
+                 }});
+  commands_.add({"pipeline.connect",
+                 "Connect a step's input: {\"step\": ID, \"input\": output ID, \"from\": the step it comes from, or "
+                 "null for none}.",
+                 idle, [this](const Json& p) {
+                   connect_step(p.at("step").get<std::string>(), p.at("input").get<std::string>(), p.value("from", Json()));
+                   return pipeline_list();
+                 }});
+  commands_.add({"pipeline.replace",
+                 "Change a step's plugin, in its place: {\"step\": ID, \"plugin\": ID}. The steps reading what the "
+                 "new plugin also produces keep reading it. Returns the step's ID.",
+                 idle, [this](const Json& p) {
+                   return Json{{"step", replace_step(p.at("step").get<std::string>(), p.at("plugin").get<std::string>())}};
                  }});
   commands_.add({"profile.list", "Built-in and user profiles.", StateSet::all(), [this](const Json&) {
                    Json out = Json::array();

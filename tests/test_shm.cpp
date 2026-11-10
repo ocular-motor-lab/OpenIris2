@@ -256,7 +256,7 @@ TEST_CASE("shm: when tracking starts with other plugins, the fields change and r
   std::vector<double> r;
   REQUIRE(reader.get(before - 1, r));
 
-  t.set_pipeline_stage("glints", "");  // no glints now
+  t.remove_step("glints.blob");  // no glints now
   t.start();
   while (reader.count() < before + 10 && now() < end + 5.0 * time_scale()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   t.stop();

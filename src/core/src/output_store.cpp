@@ -212,46 +212,83 @@ void init_from_fields(const OutputDef& def, std::byte* value);
 }  // namespace
 
 std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<PluginDeclaration>& plugins,
-                                                         std::vector<Eye> view_eyes) {
-  const auto& catalog = OutputCatalog::instance().all();
+                                                         std::vector<Eye> view_eyes, const Connections& connections) {
+  const int catalog_size = OutputCatalog::instance().size();
   std::vector<std::string> problems;
-  std::vector<int> producer_of(catalog.size(), -1);
+  // provided[p]: the outputs producer p provides, by catalog index.
+  auto provides = [&](std::size_t p, const OutputDef* def) {
+    for (const auto& o : plugins[p].provides) {
+      if (o.def->index == def->index) return true;
+    }
+    return false;
+  };
 
   std::shared_ptr<SampleLayout> layout(new SampleLayout());
   layout->view_eyes_ = std::move(view_eyes);
-  layout->by_index_.assign(catalog.size(), -1);
+  layout->by_index_.assign(static_cast<std::size_t>(catalog_size), -1);
 
-  // Who provides what: one producer per output (PLUGINS-SPEC 3.4).
+  // Who provides what: several plugins may provide one output (PLUGINS-SPEC 18.6), each once.
   for (std::size_t k = 0; k < plugins.size(); ++k) {
     const PluginDeclaration& p = plugins[k];
     layout->producers_.push_back(p.plugin);
     layout->prefixes_.push_back(p.prefix);
-    for (const auto& o : p.provides) {
-      int& by = producer_of[static_cast<std::size_t>(o.def->index)];
-      if (by == static_cast<int>(k)) {
-        problems.push_back(p.plugin + " provides " + o.def->id + " twice");
-      } else if (by >= 0) {
-        problems.push_back(o.def->id + " is provided by both " + plugins[static_cast<std::size_t>(by)].plugin + " and " +
-                           p.plugin + ": a profile can have only one");
-      } else {
-        by = static_cast<int>(k);
+    for (std::size_t a = 0; a < p.provides.size(); ++a) {
+      for (std::size_t b = 0; b < a; ++b) {
+        if (p.provides[a].def->index == p.provides[b].def->index) {
+          problems.push_back(p.plugin + " provides " + p.provides[a].def->id + " twice");
+        }
       }
     }
   }
-  // Every input produced earlier in the frame (PLUGINS-SPEC 2, 5): no loops.
+  // What each input reads (PLUGINS-SPEC 18.3, 18.9): a plugin before it that provides its ID.
+  std::vector<std::vector<int>> from(plugins.size());
   for (std::size_t k = 0; k < plugins.size(); ++k) {
     const PluginDeclaration& p = plugins[k];
-    for (const auto& in : p.inputs) {
-      const int by = producer_of[static_cast<std::size_t>(in.def->index)];
-      const char* verb = in.required ? " needs " : " can use ";
-      if (by < 0) {
-        if (in.required) problems.push_back(p.plugin + verb + in.def->id + ": no plugin in the profile provides it");
-      } else if (by == static_cast<int>(k)) {
-        problems.push_back(p.plugin + " reads " + in.def->id + ", which it provides itself");
-      } else if (by > static_cast<int>(k)) {
-        problems.push_back(p.plugin + verb + in.def->id + ", but " + plugins[static_cast<std::size_t>(by)].plugin +
-                           ", which provides it, runs after it");
+    for (std::size_t i = 0; i < p.inputs.size(); ++i) {
+      const auto& in = p.inputs[i];
+      int c = kAny;
+      if (k < connections.size() && i < connections[k].size()) c = connections[k][i];
+      if (c == kAny) {
+        c = kUnconnected;
+        for (std::size_t q = 0; q < k; ++q) {
+          if (provides(q, in.def)) {
+            c = static_cast<int>(q);
+            break;
+          }
+        }
+        if (c == kUnconnected && provides(k, in.def)) {
+          problems.push_back(p.plugin + " reads " + in.def->id + ", which it provides itself");
+          c = -3;
+        }
+        if (c == kUnconnected) {
+          // Something after it provides it: say so, rather than that nothing does.
+          for (std::size_t q = k + 1; q < plugins.size(); ++q) {
+            if (provides(q, in.def)) {
+              problems.push_back(p.plugin + (in.required ? " needs " : " can use ") + in.def->id + ", but " +
+                                 plugins[q].plugin + ", which provides it, runs after it");
+              c = -3;  // reported
+              break;
+            }
+          }
+        }
+      } else if (c >= 0) {
+        const auto q = static_cast<std::size_t>(c);
+        if (q >= plugins.size() || !provides(q, in.def)) {
+          problems.push_back(p.plugin + " reads " + in.def->id + " from " +
+                             (q < plugins.size() ? plugins[q].plugin : "step " + std::to_string(c)) + ", which doesn't provide it");
+          c = -3;
+        } else if (q == k) {
+          problems.push_back(p.plugin + " reads " + in.def->id + ", which it provides itself");
+          c = -3;
+        } else if (q > k) {
+          problems.push_back(p.plugin + " reads " + in.def->id + " from " + plugins[q].plugin + ", which runs after it");
+          c = -3;
+        }
       }
+      if (c == kUnconnected && in.required) {
+        problems.push_back(p.plugin + " needs " + in.def->id + ": no plugin in the profile provides it");
+      }
+      from[k].push_back(c >= 0 ? c : kUnconnected);
     }
   }
   if (!problems.empty()) throw LayoutError(std::move(problems));
@@ -259,7 +296,9 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
   // Slots in the order plugins run, then the order each declared its outputs. Each instance: a
   // 16-byte header, then the value (alignment 8 at most), rounded to 16.
   std::size_t offset = 0;
+  std::vector<std::vector<int>> entry_of(plugins.size());  // producer, its k-th output → entry
   for (std::size_t k = 0; k < plugins.size(); ++k) {
+    layout->output_base_.push_back(static_cast<int>(layout->outputs_.size()));
     for (const auto& o : plugins[k].provides) {
       if (o.def->align > alignof(SlotHeader)) throw std::logic_error(o.def->id + ": alignment above 8 isn't supported");
       Entry e;
@@ -270,8 +309,26 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
       e.stride = round_up(sizeof(SlotHeader) + o.def->size, 16);
       e.offset = offset;
       offset += e.stride * static_cast<std::size_t>(e.count);
-      layout->by_index_[static_cast<std::size_t>(o.def->index)] = static_cast<int>(layout->entries_.size());
+      const int index = static_cast<int>(layout->entries_.size());
+      int& first = layout->by_index_[static_cast<std::size_t>(o.def->index)];
+      if (first < 0) first = index;
+      layout->outputs_.push_back(index);
+      entry_of[k].push_back(index);
       layout->entries_.push_back(e);
+    }
+  }
+  for (std::size_t k = 0; k < plugins.size(); ++k) {
+    layout->input_base_.push_back(static_cast<int>(layout->inputs_.size()));
+    for (std::size_t i = 0; i < plugins[k].inputs.size(); ++i) {
+      const int q = from[k][i];
+      int entry = -1;
+      if (q >= 0) {
+        const auto& theirs = plugins[static_cast<std::size_t>(q)].provides;
+        for (std::size_t o = 0; o < theirs.size(); ++o) {
+          if (theirs[o].def->index == plugins[k].inputs[i].def->index) entry = entry_of[static_cast<std::size_t>(q)][o];
+        }
+      }
+      layout->inputs_.push_back(entry);
     }
   }
   layout->size_ = round_up(std::max<std::size_t>(offset, 1), kBlockAlign);
@@ -515,6 +572,24 @@ OutputDef output_def_from_json(const nlohmann::json& j) {
   return d;
 }
 
+const SampleLayout::Entry* SampleLayout::entry_read_by(int producer, const OutputDef* def) const {
+  if (def == nullptr || producer < 0 || producer >= static_cast<int>(input_base_.size())) return nullptr;
+  const int first = input_base_[static_cast<std::size_t>(producer)];
+  const int end = producer + 1 < static_cast<int>(input_base_.size()) ? input_base_[static_cast<std::size_t>(producer) + 1]
+                                                                      : static_cast<int>(inputs_.size());
+  for (int i = first; i < end; ++i) {
+    const int e = inputs_[static_cast<std::size_t>(i)];
+    if (e >= 0 && entries_[static_cast<std::size_t>(e)].def->index == def->index) return &entries_[static_cast<std::size_t>(e)];
+  }
+  return nullptr;
+}
+
+int SampleLayout::producers_of(const OutputDef* def) const {
+  int n = 0;
+  for (const Entry& e : entries_) n += def != nullptr && e.def->index == def->index ? 1 : 0;
+  return n;
+}
+
 void SampleLayout::make_field_table() {
   field_table_.clear();
   for (const Entry& e : entries_) {
@@ -522,6 +597,7 @@ void SampleLayout::make_field_table() {
       const std::size_t at = e.offset + static_cast<std::size_t>(i) * e.stride;
       FieldColumn base;
       base.output = e.def;
+      base.producer = e.producer;
       base.instance = i;
       base.eye = e.def->scope == Scope::View ? index(view_eye(i)) : e.def->scope == Scope::Eye ? i : -1;
       base.analysis = e.analysis;
@@ -543,15 +619,13 @@ void SampleLayout::make_field_table() {
 
 // ---- Blocks ----
 
-std::byte* SampleBlock::slot(int index, int producer, int instance) {
-  const SampleLayout::Entry* e = layout_->entry(index);
-  if (!e) {
+std::byte* SampleBlock::slot(int index, int producer, int output, int instance) {
+  const SampleLayout::Entry* e = layout_->output_entry(producer, output);
+  if (!e || e->def->index != index) {
     const OutputDef* d = OutputCatalog::instance().at(index);
-    throw std::logic_error("this profile's samples have no " + (d ? d->id : "output " + std::to_string(index)));
-  }
-  if (e->producer != producer) {
-    throw std::logic_error(e->def->id + " is provided by " + layout_->producers().at(static_cast<std::size_t>(e->producer)) +
-                           ": another plugin can't write it");
+    const std::string id = d ? d->id : "output " + std::to_string(index);
+    if (!e && layout_->entry(index) == nullptr) throw std::logic_error("this profile's samples have no " + id);
+    throw std::logic_error(id + ": this handle isn't one this layout gave its producer");
   }
   if (instance < 0 || instance >= e->count) {
     throw std::logic_error(e->def->id + " has no instance " + std::to_string(instance));
@@ -559,11 +633,11 @@ std::byte* SampleBlock::slot(int index, int producer, int instance) {
   return data_ + e->offset + static_cast<std::size_t>(instance) * e->stride;
 }
 
-void SampleBlock::hold_slot(int index, int producer, int instance, const SampleBlock& earlier) {
+void SampleBlock::hold_slot(int index, int producer, int output, int instance, const SampleBlock& earlier) {
   if (earlier.layout_ != layout_) throw std::logic_error("hold: the earlier sample has another layout");
-  std::byte* p = slot(index, producer, instance);
+  std::byte* p = slot(index, producer, output, instance);
   const std::size_t offset = static_cast<std::size_t>(p - data_);
-  std::memcpy(p, earlier.data_ + offset, layout_->entry(index)->stride);
+  std::memcpy(p, earlier.data_ + offset, layout_->output_entry(producer, output)->stride);
   std::launder(reinterpret_cast<SlotHeader*>(p))->held = true;
 }
 

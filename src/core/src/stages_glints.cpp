@@ -42,7 +42,6 @@ struct Blob {
 
 class GlintBlobStage : public Stage {
  public:
-  [[nodiscard]] Slot slot() const override { return Slot::Glints; }
   [[nodiscard]] std::string name() const override { return "glints.blob"; }
 
   void declare(Declarations& d) override {
@@ -51,13 +50,13 @@ class GlintBlobStage : public Stage {
                "sub-pixel centers; keeps the ones closest to the pupil.");
     Settings& s = d.settings();
     threshold_ = declare_glint_threshold(s);
-    min_area_ = Param<double>{s.declare_double("pipeline.glints.min_area", 2, 1, 1000, "px²",
+    min_area_ = Param<double>{s.declare_double(d.prefix() + "min_area", 2, 1, 1000, "px²",
                                                "Smallest bright region accepted as a glint.")};
-    max_area_ = Param<double>{s.declare_double("pipeline.glints.max_area", 300, 1, 10000, "px²",
+    max_area_ = Param<double>{s.declare_double(d.prefix() + "max_area", 300, 1, 10000, "px²",
                                                "Largest bright region accepted as a glint.")};
-    max_count_ = Param<int>{s.declare_int("pipeline.glints.max_count", 2, 0, kMaxGlints, "",
+    max_count_ = Param<int>{s.declare_int(d.prefix() + "max_count", 2, 0, kMaxGlints, "",
                                           "How many glints to keep (the closest to the pupil).")};
-    search_ = Param<double>{s.declare_double("pipeline.glints.search_radius", 1.5, 0.5, 10, "pupil radii",
+    search_ = Param<double>{s.declare_double(d.prefix() + "search_radius", 1.5, 0.5, 10, "pupil radii",
                                              "Search within this many pupil radii of the pupil.")};
     d.uses("image", "The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Limits the search to around the pupil; the whole image otherwise.");
@@ -206,7 +205,7 @@ class GlintBlobStage : public Stage {
 }  // namespace
 
 void register_glint_stages() {
-  StageRegistry::instance().add({"glints.blob", Slot::Glints, "Bright blobs near the pupil, sub-pixel centers.",
+  StageRegistry::instance().add({"glints.blob", "Bright blobs near the pupil, sub-pixel centers.",
                                  [] { return std::make_unique<GlintBlobStage>(); }});
 }
 

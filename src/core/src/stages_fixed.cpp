@@ -49,7 +49,6 @@ class HeadFixedStage : public FrameSetStage {
 
 class IrisManualStage : public Stage {
  public:
-  [[nodiscard]] Slot slot() const override { return Slot::Iris; }
   [[nodiscard]] std::string name() const override { return "iris.manual"; }
 
   void declare(Declarations& d) override {
@@ -100,7 +99,7 @@ void register_fixed_stages() {
   done = true;
   FrameSetStageRegistry::instance().add({"head.fixed", "A head that doesn't move: the pose and distance set.",
                                          [] { return std::make_unique<HeadFixedStage>(); }});
-  StageRegistry::instance().add({"iris.manual", Slot::Iris,
+  StageRegistry::instance().add({"iris.manual",
                                  "The iris's width in each eye's image, typed in: the pixel size at the eye.",
                                  [] { return std::make_unique<IrisManualStage>(); }});
 }

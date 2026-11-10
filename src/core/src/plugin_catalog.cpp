@@ -115,8 +115,8 @@ Json plugin_kinds() {
        {"short", "One eye's image"},
        {"user",
         "Work on one eye's image: the pupil, the reflections of the lights (glints), the iris and the eyelids. "
-        "Each fills a slot, and the slots run in order (pupil first pass, eyelids, glints, pupil, iris, torsion, "
-        "extras), for each eye, both eyes at the same time. A profile chooses one stage per slot, or none."},
+        "A profile has any number of them, for each eye, both eyes at the same time; each runs after the steps "
+        "whose outputs it reads, and several may produce the same thing (two pupil finders, to compare)."},
        {"developer",
         "Stage, scope one view (PLUGINS-SPEC 4.2, 6): process(ViewContext&) gets the view's image, the settings "
         "and the frame's sample, read and written through the handles declare() gave it. One instance per view, "
@@ -162,23 +162,16 @@ Json describe_plugins(const std::string& id) {
     all.push_back(declaration_json(info.name, "frame_set_stage", info.description, d.declaration(), scratch));
   }
 
-  // Eye stages in slot order, so the help reads in the order frames go through them.
-  for (int slot = 0; slot < kSlotCount; ++slot) {
-    for (const auto& info : StageRegistry::instance().stages()) {
-      if (static_cast<int>(info.slot) != slot) continue;
-      if (!id.empty() && info.name != id) continue;
-      auto stage = info.create();
-      if (!stage) continue;
-      Settings scratch;
-      // As the tracker gives it: extras have their own prefix each.
-      const std::string prefix =
-          info.slot == Slot::Extras ? "pipeline.extras." + info.name + "." : slot_prefix(info.slot);
-      Declarations d(scratch, prefix, info.name, 0);
-      stage->declare(d);
-      Json j = declaration_json(info.name, "eye_stage", info.description, d.declaration(), scratch);
-      j["slot"] = to_string(info.slot);
-      all.push_back(std::move(j));
-    }
+  // Eye stages, in the order they were registered (the core's: in the order frames go through them).
+  for (const auto& info : StageRegistry::instance().stages()) {
+    if (!id.empty() && info.name != id) continue;
+    auto stage = info.create();
+    if (!stage) continue;
+    Settings scratch;
+    // As the tracker gives it to a step of the plugin's own ID (PLUGINS-SPEC 18.7).
+    Declarations d(scratch, "pipeline." + info.name + ".", info.name, 0);
+    stage->declare(d);
+    all.push_back(declaration_json(info.name, "eye_stage", info.description, d.declaration(), scratch));
   }
 
   for (const auto& info : CalibrationRegistry::instance().plugins()) {

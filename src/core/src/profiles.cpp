@@ -11,7 +11,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"name", "Synthetic eyes, 1000 Hz"},
           {"description", "Two synthetic cameras with exact ground truth, at the headline rate."},
           {"source", {{"type", "synthetic"}}},
-          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model"}},
           // Synthetic eyes turn the pupil 150 px per unit sine: a typical eye (10.4 mm) at this pixel size.
           {"settings",
@@ -22,7 +22,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"name", "Synthetic eyes, 250 Hz, noisy"},
           {"description", "A lower rate with strong sensor noise and large eye movements: a harder case."},
           {"source", {{"type", "synthetic"}}},
-          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model"}},
           {"settings",
            {{"source.synthetic.frame_rate", 250.0}, {"source.synthetic.noise", 8.0}, {"source.synthetic.motion", 2.0},
@@ -35,7 +35,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "A physical eye model (Le Grand's eye, iris, lids, lashes) seen through goggles under an infrared LED, "
            "ray traced, with exact ground truth: the pupil through the cornea, P1 to P4, torsion. 60 Hz."},
           {"source", {{"type", "rendered"}}},
-          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model"}},
           // A 320 x 240 region on each eye: 4 times faster to render. The calibration starts from
           // the goggles' geometry.
@@ -55,9 +55,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "infrared LED), so P1 and P4 come from the cornea and the back of the lens as in a real eye, with exact "
            "ground truth. Try dual Purkinje tracking with no DPI rig. 100 Hz on a 432 x 336 region per eye."},
           {"source", {{"type", "rendered"}}},
-          {"pipeline",
-           {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
-            {"extras", "dpi.p4"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.p1", "pupil.hull", "dpi.p4"}}}},
           // P4 − P1 to degrees, like the other DPI profiles.
           {"calibration", {"gaze.dpi"}},
           {"settings",
@@ -78,8 +76,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
             // width sets it aside. The P1 exclusion covers P1 and P2 (8 px from it).
             {"pipeline.dpi.blur", 1}, {"pipeline.glints.threshold", 240.0}, {"pipeline.dpi.search_radius", 110.0},
             {"pipeline.glints.p1.roi_radius", 15.0}, {"pipeline.glints.p1.min_diameter", 2.0},
-            {"pipeline.extras.dpi.p4.roi_radius", 10.0}, {"pipeline.extras.dpi.p4.p1_exclusion", 20.0},
-            {"pipeline.extras.dpi.p4.max_diameter", 7.0}}},
+            {"pipeline.dpi.p4.roi_radius", 10.0}, {"pipeline.dpi.p4.p1_exclusion", 20.0},
+            {"pipeline.dpi.p4.max_diameter", 7.0}}},
           {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
           {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
       },
@@ -89,7 +87,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"description",
            "Real eyes: the sample videos from the OpenIris repository, looping like live cameras (100 Hz)."},
           {"source", {{"type", "samples"}}},
-          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.blob"}, {"pupil", "pupil.centroid"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model"}},
           {"settings", nlohmann::json::object()},
       },
@@ -100,7 +98,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "A webcam filming the face: face, eyes, irises and head pose (MediaPipe's networks). The iris "
            "stands in for the pupil. Much less precise than an infrared eye tracker."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
-          {"pipeline", {{"frameset", {"face.mediapipe"}}, {"iris", "iris.mediapipe"}}},
+          {"pipeline", {{"frameset", {"face.mediapipe"}}, {"eye", {"iris.mediapipe"}}}},
           // A regression on the iris center (gaze.pupil) until the eye model reads the view's scale (a
           // webcam's changes with the distance) and the eye corners (PLUGINS-SPEC 8.5).
           {"calibration", {"head.reference", "gaze.pupil"}},
@@ -108,7 +106,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
           // Adjust shows the face and iris stages' settings, not the infrared pupil and glint thresholds.
           {"adjust",
-           {{"add", {"pipeline.iris.blink_ratio", "pipeline.face.mediapipe.min_score",
+           {{"add", {"pipeline.iris.mediapipe.blink_ratio", "pipeline.face.mediapipe.min_score",
                      "pipeline.face.mediapipe.field_of_view"}},
             {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
                       "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
@@ -121,7 +119,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "becomes 128 numbers, and a calibration on targets maps them to where the subject looks on the "
            "screen. No model of the eye: gaze on the screen, for this distance and head position."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
-          {"pipeline", {{"frameset", {"face.mediapipe", "eyes.saccadejs"}}, {"iris", "iris.mediapipe"}}},
+          {"pipeline", {{"frameset", {"face.mediapipe", "eyes.saccadejs"}}, {"eye", {"iris.mediapipe"}}}},
           {"calibration", {"gaze.embedding"}},
           {"settings", nlohmann::json::object()},
           // Gaze on the screen first: what this profile is for, once calibrated (both eyes, mm).
@@ -138,9 +136,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "Dual Purkinje imaging, Ryan Ressmeyer's method (OpenIrisDPI): two Teledyne cameras at 500 Hz, one per eye. "
            "Pupil, P1, P4 and the DPI signal P4 − P1. Not yet checked on real DPI images."},
           {"source", {{"type", "spinnaker"}}},
-          {"pipeline",
-           {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
-            {"extras", "dpi.p4"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.p1", "pupil.hull", "dpi.p4"}}}},
           // P4 − P1 to degrees (PLUGINS-SPEC 8.6), 9 targets at ±8°.
           {"calibration", {"gaze.dpi"}},
           // Ryan's defaults (DPI-SPEC 5); the rest are the stages' own.
@@ -158,9 +154,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "The DPI pipeline on synthetic eyes that also show P4, at 500 Hz: try dual Purkinje tracking with no "
            "DPI camera. The eyes are small, so the settings are smaller than a real rig's."},
           {"source", {{"type", "synthetic"}}},
-          {"pipeline",
-           {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
-            {"extras", "dpi.p4"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.p1", "pupil.hull", "dpi.p4"}}}},
           {"calibration", {"gaze.dpi"}},
           // The synthetic glint (P1) is about 3 px across and P4 about 3 px, 25 px apart: smaller
           // windows, less smoothing and a lower P1 threshold than Ryan's defaults for a real rig.
@@ -168,7 +162,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            {{"source.synthetic.frame_rate", 500.0}, {"source.synthetic.p4", true},
             {"pipeline.dpi.search_radius", 80.0}, {"pipeline.dpi.blur", 1}, {"pipeline.glints.threshold", 200.0},
             {"pipeline.glints.p1.roi_radius", 8.0}, {"pipeline.glints.p1.min_diameter", 1.0},
-            {"pipeline.extras.dpi.p4.roi_radius", 6.0}, {"pipeline.extras.dpi.p4.p1_exclusion", 8.0}}},
+            {"pipeline.dpi.p4.roi_radius", 6.0}, {"pipeline.dpi.p4.p1_exclusion", 8.0}}},
           {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
           {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
       },
@@ -178,7 +172,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"description",
            "Pupil only, no filtering (spec 17.2). In milestone 1 with synthetic eyes; with a camera from milestone 2."},
           {"source", {{"type", "synthetic"}}},
-          {"pipeline", {{"pupil_approx", "pupil.centroid.approx"}, {"pupil", "pupil.centroid"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "pupil.centroid"}}}},
           {"calibration", nlohmann::json::array()},
           {"settings", {{"pipeline.pupil.angles", 16}, {"source.synthetic.glint", false}}},
       },
@@ -214,12 +208,16 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
     if (!pl.is_object()) {
       problems.emplace_back("\"pipeline\" must be an object");
     } else {
-      for (const auto& [slot, stage] : pl.items()) {
-        const bool list = stage.is_array() && std::all_of(stage.begin(), stage.end(), [](const auto& x) { return x.is_string(); });
-        if (slot == "frameset" ? !list : !stage.is_string()) {
-          problems.push_back(slot == "frameset" ? "\"pipeline\": \"frameset\" must be a list of stage names"
-                                                : "\"pipeline\": \"" + slot + "\" must be a stage name");
+      // Two lists of steps (PLUGINS-SPEC 18): each a step object or a plugin's ID.
+      for (const auto& [key, list] : pl.items()) {
+        if (key != "frameset" && key != "eye") {
+          problems.push_back("\"pipeline\": \"" + key + "\" isn't a list of steps (frameset or eye; there are no slots)");
+          continue;
         }
+        const bool ok = list.is_array() && std::all_of(list.begin(), list.end(), [](const auto& x) {
+                          return x.is_string() || (x.is_object() && (x.contains("step") || x.contains("plugin")));
+                        });
+        if (!ok) problems.push_back("\"pipeline\": \"" + key + "\" must be a list of steps");
       }
     }
   }

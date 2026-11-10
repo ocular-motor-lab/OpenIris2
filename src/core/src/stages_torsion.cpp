@@ -14,7 +14,6 @@ namespace {
 
 class TorsionIrisStage : public Stage {
  public:
-  [[nodiscard]] Slot slot() const override { return Slot::Torsion; }
   [[nodiscard]] std::string name() const override { return "torsion.iris"; }
 
   void declare(Declarations& d) override {
@@ -48,7 +47,7 @@ class TorsionIrisStage : public Stage {
 }  // namespace
 
 void register_torsion_stages() {
-  StageRegistry::instance().add({"torsion.iris", Slot::Torsion,
+  StageRegistry::instance().add({"torsion.iris",
                                  "Torsion from the iris pattern (a wrapper: declares what it needs, measures nothing yet).",
                                  [] { return std::make_unique<TorsionIrisStage>(); }});
 }

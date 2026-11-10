@@ -642,7 +642,6 @@ class FaceMediaPipeStage : public FrameSetStage {
 /// (by face.mediapipe); does nothing without one.
 class IrisMediaPipeStage : public Stage {
  public:
-  [[nodiscard]] Slot slot() const override { return Slot::Iris; }
   [[nodiscard]] std::string name() const override { return "iris.mediapipe"; }
 
   void declare(Declarations& d) override {
@@ -775,7 +774,7 @@ void register_face_stages() {
                                          "Face, head pose and each eye's region, from a camera that sees the face "
                                          "(MediaPipe's networks).",
                                          [] { return std::make_unique<FaceMediaPipeStage>(); }});
-  StageRegistry::instance().add({"iris.mediapipe", Slot::Iris,
+  StageRegistry::instance().add({"iris.mediapipe",
                                  "Iris and eyelids in each eye's region from a face stage (MediaPipe's iris "
                                  "network). The iris can stand in for the pupil.",
                                  [] { return std::make_unique<IrisMediaPipeStage>(); }});

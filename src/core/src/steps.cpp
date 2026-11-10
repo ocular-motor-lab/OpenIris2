@@ -1,0 +1,187 @@
+#include "openiris/steps.hpp"
+
+#include <algorithm>
+#include <set>
+#include <stdexcept>
+
+namespace oi {
+
+using Json = nlohmann::json;
+
+const char* to_string(StepGroup group) {
+  switch (group) {
+    case StepGroup::FrameSet: return "frameset";
+    case StepGroup::Eye: return "eye";
+    case StepGroup::Calibration: return "calibration";
+    case StepGroup::Analysis: return "analysis";
+  }
+  return "eye";
+}
+
+std::vector<StepSpec> steps_from_json(const Json& list, const std::string& what) {
+  if (list.is_null()) return {};
+  if (!list.is_array()) throw std::invalid_argument(what + " must be a list of steps");
+  std::vector<StepSpec> out;
+  std::set<std::string> ids;
+  for (const auto& item : list) {
+    StepSpec s;
+    if (item.is_string()) {
+      s.id = s.plugin = item.get<std::string>();
+    } else if (item.is_object()) {
+      const Json step = item.value("step", Json());
+      const Json plugin = item.value("plugin", Json());
+      if (!step.is_null() && !step.is_string()) throw std::invalid_argument(what + ": a step's \"step\" is its ID");
+      if (!plugin.is_null() && !plugin.is_string()) throw std::invalid_argument(what + ": a step's \"plugin\" is a plugin's ID");
+      s.id = step.is_string() ? step.get<std::string>() : plugin.is_string() ? plugin.get<std::string>() : std::string();
+      s.plugin = plugin.is_string() ? plugin.get<std::string>() : s.id;
+      const Json inputs = item.value("inputs", Json::object());
+      if (!inputs.is_object()) throw std::invalid_argument(what + ": " + s.id + "'s inputs must be {output ID: step ID or null}");
+      for (const auto& [id, from] : inputs.items()) {
+        if (!from.is_string() && !from.is_null()) {
+          throw std::invalid_argument(what + ": " + s.id + "'s input " + id + " must come from a step's ID, or null");
+        }
+      }
+      s.inputs = inputs;
+    } else {
+      throw std::invalid_argument(what + ": each step is {\"step\": ID, …} or a plugin's ID, not " + item.dump());
+    }
+    if (s.id.empty() || s.plugin.empty()) throw std::invalid_argument(what + ": a step needs its ID or its plugin");
+    if (!ids.insert(s.id).second) throw std::invalid_argument(what + ": two steps are called " + s.id);
+    out.push_back(std::move(s));
+  }
+  return out;
+}
+
+Json step_json(const StepSpec& step) {
+  Json j = {{"step", step.id}};
+  if (step.plugin != step.id) j["plugin"] = step.plugin;
+  if (step.inputs.is_object() && !step.inputs.empty()) j["inputs"] = step.inputs;
+  return j;
+}
+
+Json steps_json(const std::vector<StepSpec>& steps) {
+  Json out = Json::array();
+  for (const auto& s : steps) out.push_back(step_json(s));
+  return out;
+}
+
+std::string new_step_id(const std::string& plugin, const std::vector<std::string>& taken) {
+  auto used = [&](const std::string& id) { return std::find(taken.begin(), taken.end(), id) != taken.end(); };
+  if (!used(plugin)) return plugin;
+  for (int n = 2;; ++n) {
+    const std::string id = plugin + "-" + std::to_string(n);
+    if (!used(id)) return id;
+  }
+}
+
+StepPlan plan_steps(const std::vector<StepNode>& nodes) {
+  StepPlan plan;
+  const std::size_t n = nodes.size();
+  plan.from.resize(n);
+  plan.inputs.assign(n, Json::object());
+  auto provides = [&](std::size_t j, const OutputDef* def) {
+    for (const auto& o : nodes[j].declaration->provides) {
+      if (o.def->index == def->index) return true;
+    }
+    return false;
+  };
+  auto step_named = [&](const std::string& id) {
+    for (std::size_t j = 0; j < n; ++j) {
+      if (nodes[j].spec->id == id) return static_cast<int>(j);
+    }
+    return -1;
+  };
+  {
+    std::set<std::string> ids;
+    for (const auto& node : nodes) {
+      if (!ids.insert(node.spec->id).second) plan.problems.push_back("two steps are called " + node.spec->id);
+    }
+  }
+
+  // Connections (PLUGINS-SPEC 18.3): the one the profile gives, or the first step in the profile
+  // that produces the input's ID, in the same list or one that runs before it.
+  for (std::size_t i = 0; i < n; ++i) {
+    const StepSpec& me = *nodes[i].spec;
+    for (const auto& in : nodes[i].declaration->inputs) {
+      const std::string& id = in.def->id;
+      int from = -1;
+      // A connection to a step that isn't there (removed, or another profile's) connects by the
+      // rule again, as a removed step's readers do (PLUGINS-SPEC 18.3).
+      const bool given_here = me.inputs.is_object() && me.inputs.contains(id) &&
+                              (me.inputs[id].is_null() || step_named(me.inputs[id].get<std::string>()) >= 0);
+      if (given_here) {
+        const Json& given = me.inputs[id];
+        if (given.is_null()) {
+          plan.inputs[i][id] = nullptr;  // none, as chosen
+        } else {
+          const std::string name = given.get<std::string>();
+          const int j = step_named(name);
+          if (static_cast<std::size_t>(j) == i) {
+            plan.problems.push_back(me.id + " reads " + id + " from itself");
+          } else if (!provides(static_cast<std::size_t>(j), in.def)) {
+            plan.problems.push_back(me.id + " reads " + id + " from " + name + ", which doesn't produce it");
+          } else if (nodes[static_cast<std::size_t>(j)].group > nodes[i].group) {
+            plan.problems.push_back(me.id + " reads " + id + " from " + name + ", a " +
+                                    to_string(nodes[static_cast<std::size_t>(j)].group) + " step, which runs after it");
+          } else {
+            from = j;
+          }
+        }
+      } else {
+        for (std::size_t j = 0; j < n; ++j) {
+          if (j != i && nodes[j].group <= nodes[i].group && provides(j, in.def)) {
+            from = static_cast<int>(j);
+            break;
+          }
+        }
+      }
+      plan.from[i].push_back(from);
+      if (from >= 0) plan.inputs[i][id] = nodes[static_cast<std::size_t>(from)].spec->id;
+    }
+  }
+
+  // The order (PLUGINS-SPEC 18.4): each list in turn; in a list, a step after every step of the
+  // list it reads, and otherwise in the profile's order.
+  for (StepGroup g : {StepGroup::FrameSet, StepGroup::Eye, StepGroup::Calibration, StepGroup::Analysis}) {
+    std::vector<int> members;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (nodes[i].group == g) members.push_back(static_cast<int>(i));
+    }
+    std::vector<bool> placed(n, false);
+    std::size_t left = members.size();
+    while (left > 0) {
+      int next = -1;
+      for (int i : members) {
+        if (placed[static_cast<std::size_t>(i)]) continue;
+        bool ready = true;
+        for (int j : plan.from[static_cast<std::size_t>(i)]) {
+          if (j >= 0 && nodes[static_cast<std::size_t>(j)].group == g && !placed[static_cast<std::size_t>(j)]) ready = false;
+        }
+        if (ready) {
+          next = i;
+          break;
+        }
+      }
+      if (next < 0) {
+        std::string loop;
+        for (int i : members) {
+          if (!placed[static_cast<std::size_t>(i)]) loop += (loop.empty() ? "" : ", ") + nodes[static_cast<std::size_t>(i)].spec->id;
+        }
+        plan.problems.push_back("these steps read each other's outputs in a loop: " + loop);
+        for (int i : members) {
+          if (!placed[static_cast<std::size_t>(i)]) {
+            plan.order.push_back(i);
+            placed[static_cast<std::size_t>(i)] = true;
+          }
+        }
+        break;
+      }
+      plan.order.push_back(next);
+      placed[static_cast<std::size_t>(next)] = true;
+      --left;
+    }
+  }
+  return plan;
+}
+
+}  // namespace oi

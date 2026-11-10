@@ -90,7 +90,6 @@ TEST_CASE("plugins list their settings, per-eye ones once") {
   const auto pupil = describe_plugins("pupil.centroid");
   REQUIRE(pupil.size() == 1);
   REQUIRE(pupil[0]["kind"] == "eye_stage");
-  REQUIRE(pupil[0]["slot"] == "pupil");
   int thresholds = 0;
   for (const auto& s : pupil[0]["settings"]) {
     if (s["path"] == "pipeline.pupil.threshold") {

@@ -176,11 +176,10 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
   std::array<StagePtr, 2> iris{StageRegistry::instance().create("iris.mediapipe"),
                                StageRegistry::instance().create("iris.mediapipe")};
   REQUIRE(iris[0]);
-  REQUIRE(iris[0]->slot() == Slot::Iris);
   // One instance per view, one declaration (PLUGINS-SPEC 3.10).
-  Declarations iris_declared(settings, slot_prefix(Slot::Iris), "iris.mediapipe", 1);
+  Declarations iris_declared(settings, "pipeline.iris.mediapipe.", "iris.mediapipe", 1);
   iris[0]->declare(iris_declared);
-  Declarations other(settings, slot_prefix(Slot::Iris), "iris.mediapipe", 1);
+  Declarations other(settings, "pipeline.iris.mediapipe.", "iris.mediapipe", 1);
   iris[1]->declare(other);
   const auto layout = SampleLayout::build({face_declared.take(), iris_declared.take()}, {Eye::Left, Eye::Right});
   const auto snap = settings.snapshot();

@@ -162,7 +162,7 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
 
   // A profile naming a stage no plugin provides fails, naming the plugins that didn't load.
   try {
-    t.commands().invoke("pipeline.set", {{"slot", "iris"}, {"stage", "iris.nowhere"}});
+    t.commands().invoke("pipeline.add", {{"plugin", "iris.nowhere"}});
     FAIL("an unknown stage was accepted");
   } catch (const std::exception& e) {
     const std::string what = e.what();

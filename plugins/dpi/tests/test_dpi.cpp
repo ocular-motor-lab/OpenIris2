@@ -140,8 +140,7 @@ struct Pipeline1 {
     for (const auto& n : names) {
       auto s = StageRegistry::instance().create(n);
       REQUIRE(s);
-      const std::string prefix = s->slot() == Slot::Extras ? "pipeline.extras." + n + "." : slot_prefix(s->slot());
-      Declarations d(settings, prefix, n, k++);
+      Declarations d(settings, "pipeline." + n + ".", n, k++);
       s->declare(d);
       declared.push_back(d.take());
       stages.push_back(std::move(s));
@@ -490,7 +489,7 @@ TEST_CASE("P4 needs P1 and a pupil before it: the layout check says so") {
   Settings settings;
   auto p4 = StageRegistry::instance().create("dpi.p4");
   REQUIRE(p4);
-  Declarations d(settings, "pipeline.extras.dpi.p4.", "dpi.p4", 0);
+  Declarations d(settings, "pipeline.dpi.p4.", "dpi.p4", 0);
   p4->declare(d);
   try {
     (void)SampleLayout::build({d.take()}, {Eye::Left, Eye::Right});
@@ -528,7 +527,6 @@ TEST_CASE("the DPI stages are in plugins.describe, with their outputs and settin
   auto has = [](const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); };
 
   const Json p1 = find("glints.p1");
-  CHECK(p1["slot"] == "glints");
   CHECK(ids(p1["outputs"]) == std::vector<std::string>{"dpi/p1", "oi/glints/points"});
   CHECK(has(settings(p1), "pipeline.glints.threshold"));
   CHECK(has(settings(p1), "pipeline.glints.p1.roi_radius"));
@@ -536,18 +534,16 @@ TEST_CASE("the DPI stages are in plugins.describe, with their outputs and settin
   CHECK(p1["developer"].get<std::string>().find("Ressmeyer") != std::string::npos);
 
   const Json hull = find("pupil.hull");
-  CHECK(hull["slot"] == "pupil");
   CHECK(ids(hull["outputs"]) == std::vector<std::string>{"oi/pupil/center", "oi/pupil/size", "oi/pupil/ellipse"});
   CHECK(has(settings(hull), "pipeline.pupil.threshold"));
 
   const Json p4 = find("dpi.p4");
-  CHECK(p4["slot"] == "extras");
   CHECK(ids(p4["outputs"]) == std::vector<std::string>{"dpi/p4", "dpi/p4_p1"});
   const auto in = ids(p4["inputs"]);
   CHECK(has(in, "dpi/p1"));
   CHECK(has(in, "oi/pupil/center"));
-  CHECK(has(settings(p4), "pipeline.extras.dpi.p4.roi_radius"));
-  CHECK(has(settings(p4), "pipeline.extras.dpi.p4.edge_margin"));
+  CHECK(has(settings(p4), "pipeline.dpi.p4.roi_radius"));
+  CHECK(has(settings(p4), "pipeline.dpi.p4.edge_margin"));
   CHECK(has(settings(p4), "pipeline.pupil.threshold"));  // P4's background, shared with the pupil
 }
 
@@ -563,7 +559,7 @@ TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
     CHECK(t.settings().to_json().at("pipeline.glints.threshold.right") == 245.0);
   } else {
     // Without the Spinnaker SDK, the same pipeline on synthetic eyes.
-    for (const auto& [slot, stage] : (*it)["pipeline"].items()) t.set_pipeline_stage(slot, stage.get<std::string>());
+    t.set_pipeline((*it)["pipeline"]);
     t.set_calibration((*it)["calibration"]);
   }
   // Calibrated by gaze.dpi, which reads P4 − P1.
@@ -643,7 +639,7 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
 // Not run by ctest (hidden): `openiris_tests "[.timing]"` prints the time per eye image.
 TEST_CASE("DPI stages: time per eye image", "[.timing]") {
   Pipeline1 pl(kDpiStages);
-  REQUIRE(pl.settings.set("pipeline.pupil_approx.step", 8).empty());
+  REQUIRE(pl.settings.set("pipeline.pupil.centroid.approx.step", 8).empty());
   Rendered r;
   Scene s;
   s.noise = 2;

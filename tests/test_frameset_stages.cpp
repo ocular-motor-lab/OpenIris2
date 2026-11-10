@@ -79,17 +79,22 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 TEST_CASE("frame-set stages run before the eyes, can move them, and their measures are kept") {
   FrameSetStageRegistry::instance().add({"test.move_eyes", "test", [] { return std::make_unique<MoveEyesStage>(); }});
   Tracker t;
-  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.frameset", {{"stages", {"no.such"}}}), CommandError);
-  t.commands().invoke("pipeline.frameset", {{"stages", {"test.move_eyes"}}});
-  REQUIRE(t.pipeline_config()["frameset"] == Json{"test.move_eyes"});
-  REQUIRE(t.commands().invoke("pipeline.list")["available"].contains("frameset"));
-  REQUIRE_THROWS_AS(t.set_pipeline_stage("frameset", "test.move_eyes"), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"frameset", {"no.such"}}}), CommandError);
+  t.commands().invoke("pipeline.set", {{"frameset", {"test.move_eyes"}}});
+  REQUIRE(t.pipeline_config()["frameset"] == Json::array({{{"step", "test.move_eyes"}}}));
+  bool listed = false;
+  const Json listing = t.commands().invoke("pipeline.list");
+  for (const auto& a : listing["available"]) {
+    listed = listed || (a["name"] == "test.move_eyes" && a["scope"] == "frameset");
+  }
+  REQUIRE(listed);
+  REQUIRE_THROWS_AS(t.set_pipeline({{"eye", {"test.move_eyes"}}}), CommandError);  // not an eye stage
 
   const int resets = MoveEyesStage::resets;
   t.settings().set("source.synthetic.frame_rate", 200.0);
   t.commands().invoke("tracking.start");
   REQUIRE(MoveEyesStage::resets > resets);
-  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.frameset", {{"stages", Json::array()}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("pipeline.set", {{"frameset", Json::array()}}), CommandError);
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 10));
   const auto s = t.latest_sample();
   t.commands().invoke("tracking.stop");
@@ -105,8 +110,8 @@ TEST_CASE("frame-set stages run before the eyes, can move them, and their measur
   REQUIRE(s->read<out::PupilCenter>(Eye::Right).good());  // the eye pipelines still ran
   REQUIRE(s->view_info(Eye::Right)->region.width > 0);
 
-  t.commands().invoke("pipeline.frameset", {{"stages", Json::array()}});
-  REQUIRE_FALSE(t.pipeline_config().contains("frameset"));
+  t.commands().invoke("pipeline.set", {{"frameset", Json::array()}});
+  REQUIRE(t.pipeline_config()["frameset"].empty());
 }
 
 TEST_CASE("a profile's frame-set stages are a list of names") {

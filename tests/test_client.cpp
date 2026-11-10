@@ -89,17 +89,18 @@ TEST_CASE("client: queries are the commands' replies, fresh after a command and 
   CHECK_THROWS_AS(c.query("tracking.start"), std::invalid_argument);
 
   // A command through the client: the next query sees what it changed.
-  c.call("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
+  c.call("pipeline.remove", {{"step", "glints.blob"}});
   const auto after = c.query("pipeline.list");
   CHECK(after != list);
   CHECK(after->at("in_use") == e.tracker().pipeline_config());
   CHECK(after->at("in_use") != list->at("in_use"));
 
   // A change made elsewhere (a remote client, the tracker directly) shows after poll().
-  e.tracker().set_pipeline_stage("glints", "glints.blob");
+  e.tracker().add_step("glints.blob");
   CHECK(c.query("pipeline.list") == after);
   c.poll();
-  CHECK(c.query("pipeline.list")->at("in_use") == list->at("in_use"));
+  CHECK(c.query("pipeline.list")->at("in_use") == e.tracker().pipeline_config());
+  CHECK(c.query("pipeline.list")->at("in_use")["eye"].size() == list->at("in_use")["eye"].size());
 }
 
 TEST_CASE("client: the status is the tracker's statistics") {
@@ -282,7 +283,7 @@ TEST_CASE("change notices: each change names what it changed") {
     heard.clear();
     return true;
   };
-  t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
+  t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
   CHECK(heard_only({"plugins", "profile"}));
   t.commands().invoke("settings.set", {{"path", "pipeline.pupil.threshold.left"}, {"value", 50.0}});
   CHECK(heard_only({"profile"}));
@@ -299,7 +300,7 @@ TEST_CASE("change notices: each change names what it changed") {
   t.commands().invoke("profile.load", {{"name", "Synthetic eyes, 1000 Hz"}});
   CHECK(heard_only({"profile", "plugins", "source", "recording", "calibration"}));
   t.remove_change_listener(id);
-  t.commands().invoke("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
+  t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
   CHECK(heard.empty());
 }
 
@@ -367,7 +368,7 @@ TEST_CASE("client: replies are kept until a change notice; the status is fresh e
   CHECK(c.query("plugins.describe") == plugins);  // never changes
   CHECK(c.query("pipeline.list") == list);        // nothing changed
   CHECK(c.query("status") != status);             // fetched again
-  e.tracker().set_pipeline_stage("glints", "");   // a change from elsewhere
+  e.tracker().remove_step("glints.blob");   // a change from elsewhere
   CHECK(c.query("pipeline.list") == list);        // seen at the next poll
   c.poll();
   CHECK(c.query("pipeline.list") != list);

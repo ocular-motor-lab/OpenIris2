@@ -75,7 +75,12 @@ TEST_CASE("a saved profile loads back the same setup, and machine settings stay 
     const auto j = nlohmann::json::parse(in);
     REQUIRE(validate_profile(j).empty());
     REQUIRE_FALSE(j["settings"].contains("recording.folder"));  // machine setting, not saved
-    REQUIRE(j["pipeline"]["pupil"] == "pupil.centroid");
+    // Its steps, each with its connections (PLUGINS-SPEC 18.8).
+    REQUIRE(j["pipeline"]["eye"][0]["step"] == "pupil.centroid.approx");
+    bool pupil = false;
+    for (const auto& s : j["pipeline"]["eye"]) pupil = pupil || s["step"] == "pupil.centroid";
+    REQUIRE(pupil);
+    REQUIRE(j["calibration"][0]["inputs"]["oi/pupil/center"] == "pupil.centroid");
 
     t.load_profile("Synthetic eyes, 1000 Hz");
     REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 60.0);
@@ -101,11 +106,20 @@ TEST_CASE("bad names and bad profiles are refused, leaving the setup unchanged")
 
     // A profile naming a stage that doesn't exist.
     std::ofstream(dir / "broken.json") << R"({"openiris2_profile": 1, "name": "Broken",
-      "pipeline": {"pupil": "no.such.stage"}, "settings": {"pipeline.pupil.threshold": 10}})";
+      "pipeline": {"eye": ["no.such.stage"]}, "settings": {"pipeline.pupil.threshold": 10}})";
     t.settings().set("pipeline.pupil.threshold", 61.0);
+    const Json before = t.pipeline_config();
     REQUIRE_THROWS_AS(t.load_profile("Broken"), CommandError);
     REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 61.0);  // untouched
-    REQUIRE(t.pipeline_config()["pupil"] == "pupil.centroid");
+    REQUIRE(t.pipeline_config() == before);
+    // One in the old form, with slots: not a valid profile, saying why, and not loaded.
+    const Json slots = Json::parse(R"({"openiris2_profile": 1, "name": "Slots", "pipeline": {"pupil": "pupil.centroid"}})");
+    const auto why = validate_profile(slots);
+    REQUIRE(why.size() == 1);
+    REQUIRE(why[0].find("there are no slots") != std::string::npos);
+    std::ofstream(dir / "slots.json") << slots.dump();
+    REQUIRE_THROWS_AS(t.load_profile("Slots"), CommandError);
+    REQUIRE(t.pipeline_config() == before);
 
     // Unknown settings in a profile are reported, not fatal.
     std::ofstream(dir / "old.json") << R"({"openiris2_profile": 1, "name": "Old",

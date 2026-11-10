@@ -183,7 +183,7 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   Declarations pupil(settings, "pipeline.pupil.", "test.pupil", 0);
   const auto center = pupil.provide<out::PupilCenter>();
   const auto contour = pupil.provide<out::PupilContour>();
-  Declarations glints(settings, "pipeline.glints.", "test.glints", 1);
+  Declarations glints(settings, "pipeline.glints.blob.", "test.glints", 1);
   const auto points = glints.provide<out::GlintsPoints>();
   const auto layout = SampleLayout::build({pupil.take(), glints.take()}, {Eye::Left, Eye::Right});
 
@@ -192,7 +192,7 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   CHECK_FALSE(has_column(only_pupil, "left_glints_points_count"));
   CHECK(has_column(only_pupil, "hw_timestamp"));  // timing: always
 
-  const SampleTable t(*layout, {"*"}, {{"pipeline.glints.max_count", 3}});
+  const SampleTable t(*layout, {"*"}, {{"pipeline.glints.blob.max_count", 3}});
   CHECK(has_column(t, "left_glints_points_3_position_x"));
   CHECK_FALSE(has_column(t, "left_glints_points_4_position_x"));
   CHECK(has_column(t, "left_glints_points_1_purkinje"));

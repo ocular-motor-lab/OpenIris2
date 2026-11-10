@@ -1,6 +1,5 @@
-// Pipelines (spec 11): a fixed sequence of slots, each holding zero or one stage, plus extras.
-//
-//   1 pupil (approx) → 2 eyelids/mask → 3 glints → 4 pupil (refined) → 5 iris → 6 torsion → 7 extras
+// Pipelines (PLUGINS-SPEC 18): each eye's steps, any number of them, in the order their
+// connections give (steps.hpp). No slots: a stage is placed by what it reads and produces.
 //
 // Stages are registered by name and created from profiles. Each declares what it reads and
 // provides (declare(), PLUGINS-SPEC 3.10) and works through handles on the frame's sample; the
@@ -9,7 +8,6 @@
 // through in order.
 #pragma once
 
-#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -22,10 +20,6 @@
 #include "openiris/settings.hpp"
 
 namespace oi {
-
-enum class Slot : std::uint8_t { PupilApprox, EyelidsMask, Glints, Pupil, Iris, Torsion, Extras };
-inline constexpr int kSlotCount = 7;
-const char* to_string(Slot slot);
 
 /// The image region a pipeline works on: one eye's part of a frame.
 struct EyeImage {
@@ -70,10 +64,9 @@ struct ViewContext {
 class Stage {
  public:
   virtual ~Stage() = default;
-  [[nodiscard]] virtual Slot slot() const = 0;
   [[nodiscard]] virtual std::string name() const = 0;
-  /// Describes the stage, declares its settings (under d.prefix(), e.g. "pipeline.pupil.") and
-  /// what it provides and reads, keeping the handles.
+  /// Describes the stage, declares its own settings (under d.prefix(), "pipeline.<step ID>.")
+  /// and what it provides and reads, keeping the handles.
   virtual void declare(Declarations& d) = 0;
   /// Forget what earlier frames showed (tracking starts).
   virtual void reset() {}
@@ -84,7 +77,6 @@ using StagePtr = std::unique_ptr<Stage>;
 
 struct StageInfo {
   std::string name;  ///< e.g. "pupil.centroid"
-  Slot slot;
   std::string description;
   std::function<StagePtr()> create;
 };
@@ -110,29 +102,25 @@ void register_glint_stages();
 /// The torsion stages: "torsion.iris", a wrapper that measures nothing yet (PLUGINS-SPEC 8.5).
 void register_torsion_stages();
 
+/// One eye's steps, in the order they run.
 class Pipeline {
  public:
   explicit Pipeline(Eye eye) : eye_(eye) {}
   [[nodiscard]] Eye eye() const { return eye_; }
 
-  /// Puts a stage in its slot (replacing any) or appends it to the extras.
-  void set(StagePtr stage);
-  void clear(Slot slot);
-  [[nodiscard]] const Stage* stage(Slot slot) const { return slots_[static_cast<std::size_t>(slot)].get(); }
-
-  /// The stages in the order they run: the slots, then the extras.
+  /// Adds a stage after the others.
+  void add(StagePtr stage);
+  /// The stages in the order they run.
   [[nodiscard]] std::vector<Stage*> stages() const;
+  /// Puts the stages in another order: order[i] is the stage now at that place.
+  void reorder(const std::vector<int>& order);
   void reset();
   void process(ViewContext& v);
 
  private:
   Eye eye_;
-  std::array<StagePtr, kSlotCount> slots_{};
-  std::vector<StagePtr> extras_;
+  std::vector<StagePtr> stages_;
 };
-
-/// Settings prefix of a slot: "pipeline.pupil_approx.", "pipeline.pupil."…
-std::string slot_prefix(Slot slot);
 
 /// A stage that sees the whole frame set, once per set, before the eye pipelines (PLUGINS-SPEC
 /// 4.2): face detection, head pose, finding the eyes in a wide image. Frame-set stages run in the

@@ -617,7 +617,7 @@ TEST_CASE("remote: change notices and the status, pushed") {
   CHECK(sub["status"] == 10.0);
   REQUIRE(next_of(c, "status", 2.0 * time_scale()));  // one at once
 
-  c.call("pipeline.set", {{"slot", "glints"}, {"stage", ""}});
+  c.call("pipeline.remove", {{"step", "glints.blob"}});
   auto n = next_of(c, "changed", 2.0 * time_scale());
   REQUIRE(n);
   const Json topics = (*n)["params"]["topics"];

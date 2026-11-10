@@ -291,10 +291,10 @@ GlintsMeasure measure_glints(const Rendered& r, int max_count = 2) {
   Declarations first(s, "test.", "test.approx", 0);
   const auto center = first.provide<out::PupilApproxCenter>();
   const auto size = first.provide<out::PupilApproxSize>();
-  Declarations glints(s, "pipeline.glints.", "glints.blob", 1);
+  Declarations glints(s, "pipeline.glints.blob.", "glints.blob", 1);
   stage->declare(glints);
   const auto layout = SampleLayout::build({first.take(), glints.take()}, {Eye::Left});
-  s.set("pipeline.glints.max_count", std::int64_t{max_count});
+  s.set("pipeline.glints.blob.max_count", std::int64_t{max_count});
   const EyeImage img{r.frame.get(), Eye::Left, {}, {}};
   auto sample = SampleBlock::make(layout);
   const PupilMeasure approx = approximate_pupil(img, PupilParams{});

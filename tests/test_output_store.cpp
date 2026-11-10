@@ -255,12 +255,19 @@ TEST_CASE("a layout gives each output a slot per view, per eye or per frame") {
 }
 
 TEST_CASE("the load check names every problem in the profile") {
-  SECTION("two producers of one output") {
+  SECTION("two producers of one output: allowed, each laid out (PLUGINS-SPEC 18.6)") {
     TestProfile p;
     p.add("face.mediapipe", [](Declarations& d) { d.provide<out::HeadOrientation>(); });
     p.add("head.fixed", [](Declarations& d) { d.provide<out::HeadOrientation>(); });
-    REQUIRE(problems_of(p) ==
-            std::vector<std::string>{"oi/head/orientation is provided by both face.mediapipe and head.fixed: a profile can have only one"});
+    REQUIRE(problems_of(p).empty());
+  }
+  SECTION("one plugin providing an output twice") {
+    TestProfile p;
+    p.add("twice", [](Declarations& d) {
+      d.provide<out::HeadOrientation>();
+      d.provide<out::HeadOrientation>();
+    });
+    REQUIRE(problems_of(p) == std::vector<std::string>{"twice provides oi/head/orientation twice"});
   }
   SECTION("an input nothing provides") {
     TestProfile p;

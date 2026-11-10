@@ -350,14 +350,14 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
 
 TEST_CASE("the iris's width typed in: the eye model gets the pixel size from it, on synthetic eyes") {
   Tracker t;
-  t.commands().invoke("pipeline.set", {{"slot", "iris"}, {"stage", "iris.manual"}});
+  t.commands().invoke("pipeline.add", {{"plugin", "iris.manual"}});
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
   REQUIRE(t.plugin_problems().empty());
   // A wrong pixel size; synthetic eyes turn the pupil 150 px per unit sine, a typical eye (10.4 mm)
   // at 0.0693 mm/px, where a typical iris (11.7 mm) is 168.8 px wide.
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.mm_per_px"}, {"value", 0.1}});
-  t.commands().invoke("settings.set", {{"path", "pipeline.iris.diameter.left"}, {"value", 11.7 / (10.4 / 150)}});
-  t.commands().invoke("settings.set", {{"path", "pipeline.iris.diameter.right"}, {"value", 11.7 / (10.4 / 150)}});
+  t.commands().invoke("settings.set", {{"path", "pipeline.iris.manual.diameter.left"}, {"value", 11.7 / (10.4 / 150)}});
+  t.commands().invoke("settings.set", {{"path", "pipeline.iris.manual.diameter.right"}, {"value", 11.7 / (10.4 / 150)}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
@@ -385,7 +385,7 @@ TEST_CASE("the iris's width typed in: the eye model gets the pixel size from it,
     CHECK_THAT(gaze->v, WithinAbs(-4.0, 0.5));
   }
   // Not set for an eye: not measured.
-  t.commands().invoke("settings.set", {{"path", "pipeline.iris.diameter.right"}, {"value", 0.0}});
+  t.commands().invoke("settings.set", {{"path", "pipeline.iris.manual.diameter.right"}, {"value", 0.0}});
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   CHECK(t.latest_sample()->read<out::IrisSize>(Eye::Right).status() == Status::NotMeasured);
   t.commands().invoke("tracking.stop");
@@ -401,7 +401,6 @@ TEST_CASE("the eye model lists its settings, so the interface shows them") {
   CHECK(paths.count("calibration.gaze.eye_model.iris_mm"));
   const auto iris = describe_plugins("iris.manual");
   REQUIRE(iris.size() == 1);
-  CHECK(iris[0]["slot"] == "iris");
   // It works on any view: it doesn't need a step that finds the eye regions (a face stage's views).
   for (const auto& in : iris[0]["inputs"]) CHECK(in["id"] != "views");
 }

@@ -138,7 +138,8 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
 
 TEST_CASE("the eye model is the default calibration") {
   Tracker t;
-  CHECK(t.calibration_config() == Json::array({"gaze.eye_model"}));
+  CHECK(t.calibration_config().size() == 1);
+  CHECK(t.calibration_config()[0]["step"] == "gaze.eye_model");
 }
 
 TEST_CASE("a procedure can be stopped, and nothing is fitted") {
@@ -193,7 +194,7 @@ TEST_CASE("the head reference needs a head pose") {
 
 TEST_CASE("head fixed: the pose set, every frame, so the head reference works without a face") {
   Tracker t;
-  t.commands().invoke("pipeline.frameset", {{"stages", Json::array({"head.fixed"})}});
+  t.commands().invoke("pipeline.set", {{"frameset", Json::array({"head.fixed"})}});
   t.commands().invoke("settings.set", {{"path", "pipeline.head.fixed.yaw"}, {"value", 3.0}});
   t.commands().invoke("settings.set", {{"path", "pipeline.head.fixed.distance"}, {"value", 570.0}});
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"head.reference"})}});
