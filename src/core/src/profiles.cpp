@@ -132,12 +132,12 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"pipeline",
            {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
             {"extras", "dpi.p4"}}},
-          // No calibration yet: a DPI calibration (P4 − P1 to degrees) is still to be written (DPI-SPEC 8).
-          {"calibration", nlohmann::json::array()},
+          // P4 − P1 to degrees: gaze.regression's dpi preset (PLUGINS-SPEC 8.6), 9 targets at ±8°.
+          {"calibration", {"gaze.regression"}},
           // Ryan's defaults (DPI-SPEC 5); the rest are the stages' own.
           {"settings",
            {{"source.spinnaker.frame_rate", 500.0}, {"pipeline.pupil.threshold", 30.0},
-            {"pipeline.glints.threshold", 245.0}}},
+            {"pipeline.glints.threshold", 245.0}, {"calibration.gaze.regression.preset", "dpi"}}},
           {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
           // The first pupil pass declares these, but no DPI stage uses them.
           {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
@@ -152,14 +152,15 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"pipeline",
            {{"pupil_approx", "pupil.centroid.approx"}, {"glints", "glints.p1"}, {"pupil", "pupil.hull"},
             {"extras", "dpi.p4"}}},
-          {"calibration", nlohmann::json::array()},
+          {"calibration", {"gaze.regression"}},  // the dpi preset, as the rig's
           // The synthetic glint (P1) is about 3 px across and P4 about 3 px, 25 px apart: smaller
           // windows, less smoothing and a lower P1 threshold than Ryan's defaults for a real rig.
           {"settings",
            {{"source.synthetic.frame_rate", 500.0}, {"source.synthetic.p4", true},
             {"pipeline.dpi.search_radius", 80.0}, {"pipeline.dpi.blur", 1}, {"pipeline.glints.threshold", 200.0},
             {"pipeline.glints.p1.roi_radius", 8.0}, {"pipeline.glints.p1.min_diameter", 1.0},
-            {"pipeline.extras.dpi.p4.roi_radius", 6.0}, {"pipeline.extras.dpi.p4.p1_exclusion", 8.0}}},
+            {"pipeline.extras.dpi.p4.roi_radius", 6.0}, {"pipeline.extras.dpi.p4.p1_exclusion", 8.0},
+            {"calibration.gaze.regression.preset", "dpi"}}},
           {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
           {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
       },
