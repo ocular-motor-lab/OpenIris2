@@ -141,7 +141,10 @@ measures, images and models, which other plugins can read, and events, which onl
 - **An ID means one fixed list of fields.** Changing the fields of a published output means giving
   it a new ID, so a consumer never gets fields it doesn't expect. Each definition also has a
   **hash** of its fields, recorded with every session and compared when plugins load, which
-  catches a definition changed without a new ID (as ROS 2 does).
+  catches a definition changed without a new ID (as ROS 2 does). **As implemented:** the
+  definitions are compiled into the core, and the build refuses two of one ID; **proposed
+  (draft):** they load with their modules, and the hashes are compared then
+  ([18.10](#1810-output-definitions-load-with-their-module)).
 - **Any plugin can publish** a new output, and later plugins can require it. The core outputs
   ([3.6](#36-core-outputs)) follow the same rules.
 - Within one scope ([4](#4-views-and-scopes)), **only one plugin may provide a given output**; a
@@ -1349,7 +1352,10 @@ calibration beyond the basic ones.
 
 A plugin's folder holds its sources, its tests, its README, and its own output definitions when it
 defines outputs no other plugin shares (outputs in the `oi/` library stay in
-[`docs/outputs/oi`](../outputs/README.md), [3.4](#34-ids-and-names)). Its model files stay in
+[`docs/outputs/oi`](../outputs/README.md), [3.4](#34-ids-and-names)). They are compiled into the
+core, so the core can read recordings of them without the plugin; **proposed (draft):** they load
+with the module instead, and recordings carry them
+([18.10](#1810-output-definitions-load-with-their-module)). Its model files stay in
 `models/<plugin>/` ([16.2](#162-model-files-are-data), 17.6).
 
 ### 17.2 Built as modules or built in
@@ -1395,13 +1401,14 @@ refuses a module with a clear message in the log and in `plugins.describe`:
 
 1. **The plugin API version** (`OI_PLUGIN_API_VERSION`, an integer raised when the entry points
    or `OiPluginInfo` change): *"built for plugin API 1; this OpenIris 2 has 2: rebuild it"*.
-2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's headers (`src/core/include`
-   and the generated output types), computed at every build. Any change to them, which could
-   change a class's layout, changes it: *"built for another version of the core (fingerprint
-   1a2b3c4d, this core 5e6f7a8b): rebuild it with this version of OpenIris 2"*. Changes to the
-   core's `.cpp` files don't matter, so a plugin needn't be rebuilt for every commit, only when
-   the headers change. In practice: **build plugins with the same version of OpenIris 2 as the
-   program that loads them**, as the build in this repository always does.
+2. **The core fingerprint** (`OI_CORE_ABI`): a hash of the core's headers (`src/core/include` and
+   the generated output types; **proposed (draft):** the `oi/` types only,
+   [18.10](#1810-output-definitions-load-with-their-module)), computed at every build. Any change
+   to them, which could change a class's layout, changes it: *"built for another version of the
+   core (fingerprint 1a2b3c4d, this core 5e6f7a8b): rebuild it with this version of OpenIris 2"*.
+   Changes to the core's `.cpp` files don't matter, so a plugin needn't be rebuilt for every
+   commit, only when the headers change. In practice: **build plugins with the same version of
+   OpenIris 2 as the program that loads them**, as the build in this repository always does.
 3. **The compiler** (`OI_COMPILER_ID`: compiler, version, standard library, and on Windows the
    runtime): *"built with GCC 13.2 libstdc++; this core with AppleClang 17.0 libc++"*.
 4. **The name**: a module whose plugin is already there (built in, or found first in another
@@ -1483,7 +1490,8 @@ into it, not to calls inside it, where the live path runs.
 
 **Status:** draft for review, 2026-11-10. Nothing here is built yet. It replaces the fixed slots
 of [SPEC 11.1](SPEC.md#111-slots), the slot parts of [4.2](#42-scopes), [5](#5-requirements-and-checks)
-and [6](#6-stages), and the rule that only one plugin may provide an output ([3.4](#34-ids-and-names)).
+and [6](#6-stages), the rule that only one plugin may provide an output ([3.4](#34-ids-and-names)),
+and output definitions compiled into the core ([17.1](#171-what-stays-in-the-core)).
 OpenIris 2 is still being built, so nothing older is converted: profiles and recordings saved
 before this change are test data.
 
@@ -1533,12 +1541,9 @@ panel (18.5) and saved in the profile. Nothing is matched behind the scenes.
   from a pupil center, P1 from P1, glints from glints. What a connection chooses is only **which
   step** it comes from, among the steps that produce that ID, run before this one (18.4), and
   don't themselves read from it, directly or not.
-- **An ID has one type.** Today every output definition, the plugins' too, is compiled with the
-  core, and the build fails when two define the same ID (*"another file already defines
-  dpi/p1"*). A module built with other definitions is refused when it loads, because the core's
-  fingerprint covers the generated output types ([17.4](#174-built-for-this-core-or-refused)).
-  So two plugins can never mean different things by one ID. (A consequence: a module can only
-  produce IDs the core was built with.)
+- **An ID has one type.** Two plugins can never mean different things by one ID: definitions
+  load with their modules, and a module that defines an ID differently from one already loaded is
+  refused (18.10).
 - **When a step is added,** each input is connected to the step that produces its ID; if several
   do, to the first of them in the order steps run, and the input shows that there was a choice
   (*"2 sources"*). An optional input that nothing produces is left unconnected.
@@ -1647,7 +1652,44 @@ loop. It replaces "only one plugin may provide a given output" ([3.4](#34-ids-an
 [5](#5-requirements-and-checks)). Messages name the step and the input: *"dpi.p4 needs P1: no
 step produces one"*.
 
-### 18.10 What stays the same
+### 18.10 Output definitions load with their module
+
+Plugins load when a program starts ([17](#17-loading-plugins)), but today their output
+definitions don't: every plugin's `outputs/` folder is compiled into the core, so a module can
+only produce IDs the core was built with, and a lab adding a plugin with a new output would have
+to rebuild the core. Definitions should come with their plugin instead.
+
+- **A module carries the definitions it uses:** those of the outputs it produces, and those it
+  reads that aren't the core's (a lab's plugin reading `dpi/p4_p1` carries that definition too).
+  Its build makes its C++ types from its own `outputs/` folder, with the same generator as the
+  core; the core keeps the `oi/` library ([`docs/outputs/oi`](../outputs/README.md)) and nothing
+  else.
+- **The core registers them when it loads the module,** before any pipeline is built. A
+  definition is complete as the module gives it: ID, name, fields with their types and units, its
+  size and the place of each field (from the module's compiled type), and the hash of its fields
+  ([3.4](#34-ids-and-names)).
+- **Clashes are caught then, at load time:**
+  - The same ID with the same definition (the same hash): one output. Two plugins from different
+    labs can both produce `dpi/p1`.
+  - The same ID with another definition: the module is refused, and the log and
+    `plugins.describe` name both: *"dpi_lab: dpi/p1 is defined differently by dpi (fields x, y,
+    diameter) and dpi_lab (fields x, y): not loaded"*. The core's definitions come first, then the
+    modules in the order they're found ([17.5](#175-where-plugins-are-looked-for)); the first
+    definition stays.
+  - A module can't define an ID in `oi/`: that library is the core's.
+- **Recordings carry the definitions of their outputs** in the sidecar, with their layout in the
+  sample, so a recording reads without the modules that made it. Today the core needs every
+  definition compiled in for that. Calibration files carry those of their inputs, for the same
+  reason.
+- **Nothing changes per frame.** An output's index in the catalog is given when its definition
+  registers instead of when the core is compiled; plugins keep typed access to their outputs
+  (`oi::out::PupilCenter`), and a step's handles point at the places in the sample its
+  connections chose, set when the pipeline changes (18.3).
+- **The core's fingerprint** ([17.4](#174-built-for-this-core-or-refused)) covers the core's own
+  headers and the `oi/` types only, so adding a module's outputs doesn't change the core.
+- `outputs.describe` lists every definition with where it came from (the core, or which module).
+
+### 18.11 What stays the same
 
 - **The live path's cost.** Connections are turned into places in the sample when the pipeline
   changes; per frame, a stage reads its inputs where they are, as now.
@@ -1657,7 +1699,7 @@ step produces one"*.
   code's names (`Stage`, `FrameSetStage`, `StageRegistry`) stay. In the app and the user's
   documentation, people see plugins, steps and connections.
 
-### 18.11 Not in this change [open]
+### 18.12 Not in this change [open]
 
 1. **A step that needs both eyes' results** (a binocular stage after the eye steps). Today that
    is analysis or calibration ([4.2](#42-scopes)); a whole-frame step after the eye steps would
@@ -1665,17 +1707,19 @@ step produces one"*.
 2. **A second copy with its own subject parameters** (two pupil finders with different
    thresholds): shared settings are shared by every step that reads them.
 
-### 18.12 The work, once agreed
+### 18.13 The work, once agreed
 
 1. **Core:** steps with IDs and connections; the order from the connections; the sample laid out
-   per step and output; the check; settings named by step.
+   per step and output; the check; settings named by step; definitions registered when modules
+   load (18.10), and carried in recordings and calibration files.
 2. **Commands:** `pipeline.set`, `add`, `remove`, `connect`, `list` as in 18.8.
 3. **App:** the panel's inputs and outputs, Add a step's two groups, the diagram's lines from the
    connections.
 4. **Built-in profiles** rewritten as steps.
 5. **Documents:** SPEC 2 (principle 7's example), 11.1 to 11.4, 12.1, 15.3, 22.1, 22.4; this
-   document's 3.4, 4.2, 5, 6.1, 6.2, 13, 14; DPI-SPEC 3; UI-SPEC 4; docs/plugins.md;
-   docs/remote.md; docs/file-formats.md.
+   document's 3.4, 4.2, 5, 6.1, 6.2, 13, 14, 17.1, 17.4; DPI-SPEC 3; UI-SPEC 4; docs/plugins.md;
+   docs/remote.md; docs/file-formats.md; docs/outputs/README.md.
 6. **Tests:** every built-in profile tracks as it does now; two producers of one output, each read
    by a different step; the order from the connections; a loop refused; a removed step's readers
-   reconnected.
+   reconnected; a test module with a new output loads and records it; one defining an ID
+   differently is refused; a recording reads with its module gone.
