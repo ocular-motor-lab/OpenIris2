@@ -107,8 +107,6 @@ class StageRegistry {
 /// Registers the built-in stages (called once by the engine).
 void register_builtin_stages();
 void register_glint_stages();
-/// The dual Purkinje (DPI) stages: "pupil.hull", "glints.p1", "dpi.p4" (DPI-SPEC).
-void register_dpi_stages();
 /// The torsion stages: "torsion.iris", a wrapper that measures nothing yet (PLUGINS-SPEC 8.5).
 void register_torsion_stages();
 

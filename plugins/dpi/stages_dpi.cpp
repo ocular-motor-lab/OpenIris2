@@ -3,7 +3,7 @@
 // (github.com/ryan-ressmeyer/OpenIrisDPI; Ressmeyer et al., J. Neurosci. Methods 2026, 110693);
 // this is a new implementation written from a reading of it, with no code copied. DPI-SPEC 7 says
 // what differs and why.
-#include "openiris/dpi.hpp"
+#include "dpi.hpp"
 
 #include <algorithm>
 #include <array>

@@ -1,5 +1,5 @@
-// Dual Purkinje imaging (docs/spec/DPI-SPEC.md): the algorithms of the DPI stages ("pupil.hull",
-// "glints.p1", "dpi.p4"), exposed for tests and reuse.
+// The dpi plugin (docs/spec/DPI-SPEC.md): dual Purkinje imaging. The algorithms of its stages
+// ("pupil.hull", "glints.p1", "dpi.p4"), exposed for its tests, and its registration.
 //
 // The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris
 // (github.com/ryan-ressmeyer/OpenIrisDPI; Ressmeyer et al., J. Neurosci. Methods 2026, 110693).
@@ -11,6 +11,11 @@
 
 #include "openiris/output_types.hpp"
 #include "openiris/pipeline.hpp"
+
+namespace oi {
+/// Registers the three DPI stages (plugin.cpp, once, when the plugin loads).
+void register_dpi_stages();
+}  // namespace oi
 
 namespace oi::dpi {
 

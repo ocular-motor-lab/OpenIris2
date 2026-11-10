@@ -39,13 +39,13 @@ source ─► frame-set stages ─► eye stages, per eye, in slot order ─► 
 | [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage, slot *pupil approx* | eye image | approximate pupil center | core |
 | [`glints.blob`](#glintsblob) | eye stage, slot *glints* | eye image, approximate pupil | glints | core |
-| [`glints.p1`](#dual-purkinje-imaging-dpi) | eye stage, slot *glints* | eye image, approximate pupil | P1 (`dpi/p1`), and P1 as the glint | core |
+| [`glints.p1`](#dual-purkinje-imaging-dpi) | eye stage, slot *glints* | eye image, approximate pupil | P1 (`dpi/p1`), and P1 as the glint | dpi |
 | [`pupil.centroid`](#pupilcentroid) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, contour | core |
-| [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, ellipse | core |
+| [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, ellipse | dpi |
 | [`iris.mediapipe`](#irismediapipe) | eye stage, slot *iris* | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | mediapipe |
 | [`iris.manual`](#irismanual) | eye stage, slot *iris* | settings (per eye) | iris size, typed in | core |
 | [`torsion.iris`](#torsioniris) | eye stage, slot *torsion* | eye image, pupil, eye model | torsion (not measured yet) | core |
-| [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage, slot *extras* | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | core |
+| [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage, slot *extras* | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
 | [`saccades.velocity`](#saccadesvelocity) | analysis | pupil center, timestamps | saccade events | core |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | core |
 | [Sources](#sources) | frame sources | cameras, files | frames, eye regions | core, spinnaker |
@@ -272,7 +272,7 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 **For developers:** see [DPI-SPEC](spec/DPI-SPEC.md): the method, how it maps onto the slots, the
 `dpi/` outputs, and what differs from Ryan's plugin.
 
-**From:** the core.
+**From:** the `dpi` plugin ([plugins/dpi](../plugins/dpi/README.md)).
 
 | Stage | Slot | Reads | Produces |
 |---|---|---|---|

@@ -59,7 +59,11 @@ P4 (a stray reflection, iris peeking in at the edge, P1's halo) is taken for P4.
 
 Ryan's plugin is one function. Here it becomes three stages, each in the slot where its kind of
 work belongs ([SPEC 11.1](SPEC.md#111-slots); "extras hold add-ons such as DPI"), and each
-replaceable on its own ([PLUGINS-SPEC 2](PLUGINS-SPEC.md#2-one-rule-inputs-and-outputs)):
+replaceable on its own ([PLUGINS-SPEC 2](PLUGINS-SPEC.md#2-one-rule-inputs-and-outputs)). Together
+they are the `dpi` plugin ([plugins/dpi](../../plugins/dpi/README.md)), a module loaded at
+start-up like the others ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). It needs
+nothing beyond the core, where the pupil and glint thresholds it shares with the core's stages stay.
+The stages:
 
 | Slot | Stage | Ryan's step | Requires (can use) | Provides |
 |---|---|---|---|---|
@@ -88,7 +92,8 @@ outputs ([PLUGINS-SPEC 3.2](PLUGINS-SPEC.md#32-images)).
 
 ## 4. The `dpi/` outputs
 
-Definitions in [docs/outputs/dpi/](../outputs/dpi/), generated into `oi::out::dpi::P1`, `P4` and
+Definitions in [plugins/dpi/outputs/dpi/](../../plugins/dpi/outputs/dpi/), compiled into the core
+with the others (so the core reads recordings of them without the plugin), generated into `oi::out::dpi::P1`, `P4` and
 `P4P1`. All per view, in image pixels.
 
 | ID | Fields | Status |
@@ -193,7 +198,7 @@ Not carried over:
 
 ## 8. What needs real DPI data
 
-Tested only on synthetic images (`tests/test_dpi.cpp`): an elliptical pupil (210 × 190 px) with an
+Tested only on synthetic images (`plugins/dpi/tests/test_dpi.cpp`): an elliptical pupil (210 × 190 px) with an
 anti-aliased edge, a saturated P1 (about 8 px across) and a Gaussian P4 (σ 1.5 px) at known
 sub-pixel positions, with and without noise. Worst errors without noise: pupil center 0.005 px,
 P1 0.03 px, P4 0.06 px (the usual sub-pixel bias of a thresholded centroid on a spot a few pixels

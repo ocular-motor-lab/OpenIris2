@@ -1,4 +1,4 @@
-// Dual Purkinje imaging (docs/spec/DPI-SPEC.md): the DPI stages on synthetic eye images with known
+// The dpi plugin (docs/spec/DPI-SPEC.md): the DPI stages on synthetic eye images with known
 // pupil, P1 and P4 positions. No real DPI images are available yet (DPI-SPEC 8).
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -9,10 +9,11 @@
 #include <numbers>
 #include <random>
 
-#include "openiris/dpi.hpp"
+#include "dpi.hpp"
 #include "openiris/monitor.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/plugin_loader.hpp"
 #include "openiris/profiles.hpp"
 #include "openiris/source.hpp"
 #include "openiris/synthetic.hpp"
@@ -132,7 +133,7 @@ struct Pipeline1 {
   SampleLayoutPtr layout;
 
   explicit Pipeline1(const std::vector<std::string>& names) {
-    register_builtin_stages();
+    load_plugins();  // the DPI stages come from the dpi plugin's module
     std::vector<PluginDeclaration> declared;
     int k = 0;
     for (const auto& n : names) {
@@ -460,7 +461,7 @@ TEST_CASE("P4 works after another pupil stage, from its center and size") {
 }
 
 TEST_CASE("P4 needs P1 and a pupil before it: the layout check says so") {
-  register_builtin_stages();
+  load_plugins();
   Settings settings;
   auto p4 = StageRegistry::instance().create("dpi.p4");
   REQUIRE(p4);

@@ -51,14 +51,15 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 ## Dual Purkinje imaging (`dpi/`)
 
 Not core: a library of its own ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs)), for
-DPI trackers ([DPI-SPEC](../spec/DPI-SPEC.md), after Ryan Ressmeyer's OpenIrisDPI). Generated into
-`oi::out::dpi`.
+DPI trackers ([DPI-SPEC](../spec/DPI-SPEC.md), after Ryan Ressmeyer's OpenIrisDPI). The definitions
+live with the `dpi` plugin, in `plugins/dpi/outputs/`; the build compiles them into the core with
+the others, generated into `oi::out::dpi`.
 
 | ID | Name | Fields |
 |---|---|---|
-| [`dpi/p1`](dpi/p1.json) | P1 (corneal reflection) | p1 (point), size *(draft)* |
-| [`dpi/p4`](dpi/p4.json) | P4 (lens back reflection) | p4 (point), size *(draft)* |
-| [`dpi/p4_p1`](dpi/p4_p1.json) | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
+| [`dpi/p1`](../../plugins/dpi/outputs/dpi/p1.json) | P1 (corneal reflection) | p1 (point), size *(draft)* |
+| [`dpi/p4`](../../plugins/dpi/outputs/dpi/p4.json) | P4 (lens back reflection) | p4 (point), size *(draft)* |
+| [`dpi/p4_p1`](../../plugins/dpi/outputs/dpi/p4_p1.json) | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
 
 ## What sources and the core hand on
 

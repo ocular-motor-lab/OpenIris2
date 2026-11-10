@@ -2,8 +2,10 @@
 // exist in docs/outputs/.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <set>
+#include <vector>
 
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
@@ -41,13 +43,20 @@ TEST_CASE("the core outputs plugins name are defined in docs/outputs/") {
 
 TEST_CASE("everything plugins read and produce is defined, events aside") {
   Tracker t;
-  const fs::path outputs = fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs";
+  // In the core's library, or in a plugin's own (plugins/<name>/outputs, PLUGINS-SPEC 17).
+  std::vector<fs::path> folders = {fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs"};
+  for (const auto& e : fs::directory_iterator(fs::path(OPENIRIS_SOURCE_DIR) / "plugins")) {
+    if (fs::is_directory(e.path() / "outputs")) folders.push_back(e.path() / "outputs");
+  }
+  auto defined = [&](const std::string& id) {
+    return std::any_of(folders.begin(), folders.end(), [&](const fs::path& f) { return fs::exists(f / (id + ".json")); });
+  };
   auto check = [&](const std::string& who, const Json& ports) {
     for (const auto& port : ports) {
       const std::string id = port["id"];
       if (id.rfind("event/", 0) == 0) continue;
       INFO(who << " " << id);
-      CHECK(fs::exists(outputs / (id + ".json")));
+      CHECK(defined(id));
     }
   };
   for (const auto& p : describe_plugins()) {

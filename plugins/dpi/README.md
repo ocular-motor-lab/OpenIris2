@@ -1,0 +1,27 @@
+# dpi: dual Purkinje imaging
+
+Three eye stages for a dual Purkinje (DPI) tracker, after **Ryan Ressmeyer's** OpenIrisDPI plugin
+for OpenIris ([github.com/ryan-ressmeyer/OpenIrisDPI](https://github.com/ryan-ressmeyer/OpenIrisDPI);
+Ressmeyer et al., *J. Neurosci. Methods* 2026, 110693), re-implemented from a reading of it with no
+code copied:
+
+| Stage | Slot | Gives |
+|---|---|---|
+| `glints.p1` | glints | P1, the corneal reflection (`dpi/p1`), also as the eye's glint labeled P1 |
+| `pupil.hull` | pupil | the pupil as the convex hull of its dark pixels: center, size, ellipse |
+| `dpi.p4` | extras | P4, the reflection from the back of the lens (`dpi/p4`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
+
+It needs nothing beyond the core. The built-in profiles "DPI rig" (FLIR cameras, through the
+[spinnaker](../spinnaker/README.md) plugin) and "Synthetic eyes, DPI" (no camera needed) use it.
+The method, its settings and what differs from Ryan's plugin are in
+[DPI-SPEC](../../docs/spec/DPI-SPEC.md). Not yet checked on real DPI images.
+
+Ryan's repository is licensed GPL-3.0; his agreement to this re-implementation, and how to credit
+him, should be confirmed before OpenIris 2 is published.
+
+| File | |
+|---|---|
+| `plugin.cpp` | the registration |
+| `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the three stages |
+| `outputs/dpi/` | the definitions of `dpi/p1`, `dpi/p4`, `dpi/p4_p1` (compiled into the core) |
+| `tests/test_dpi.cpp` | tests on synthetic DPI images with known positions |

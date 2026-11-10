@@ -8,6 +8,7 @@
 #include <functional>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -88,13 +89,19 @@ struct Pipeline {
 
 }  // namespace
 
-TEST_CASE("every measure definition in docs/outputs has a generated type") {
+TEST_CASE("every measure definition in docs/outputs and the plugins' outputs has a generated type") {
   std::set<std::string> defined;
-  for (const auto& e : fs::recursive_directory_iterator(fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs")) {
-    if (e.path().extension() != ".json") continue;
-    std::ifstream in(e.path());
-    const auto j = nlohmann::json::parse(in);
-    if (j.value("kind", "") == "measure") defined.insert(j.at("id").get<std::string>());
+  std::vector<fs::path> folders = {fs::path(OPENIRIS_SOURCE_DIR) / "docs" / "outputs"};
+  for (const auto& e : fs::directory_iterator(fs::path(OPENIRIS_SOURCE_DIR) / "plugins")) {
+    if (fs::is_directory(e.path() / "outputs")) folders.push_back(e.path() / "outputs");
+  }
+  for (const auto& folder : folders) {
+    for (const auto& e : fs::recursive_directory_iterator(folder)) {
+      if (e.path().extension() != ".json") continue;
+      std::ifstream in(e.path());
+      const auto j = nlohmann::json::parse(in);
+      if (j.value("kind", "") == "measure") defined.insert(j.at("id").get<std::string>());
+    }
   }
   std::set<std::string> generated;
   const auto& all = OutputCatalog::instance().all();
