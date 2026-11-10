@@ -55,16 +55,16 @@ TEST_CASE("the simulated loop's measured latency matches its true latency, and a
     double truth_mean = 0;
     std::vector<double> truths;
     const auto r = run_latency_simulation(t, sim, 4.0, &truth, &truth_mean, &truths);
-    // The test's premise: the loop ran in real time, its camera at 1 kHz. A machine too loaded for
-    // that (seen with six of these tests and the whole suite at once: the loop's latency went to
-    // 40 ms, 20 updates in 4 s) measures nothing; say so instead of failing, as under sanitizers.
+    // The test's premise: the loop ran in real time, its camera at 1 kHz. On an idle machine about
+    // 400 of the display's 500 frames (144 Hz, 3.5 s) bring an update; with the whole suite
+    // running, still 380. Six of these tests at once with the suite left 14 to 27: no loop at all,
+    // nothing to measure. Then the test says so and skips, as under sanitizers, instead of failing.
     const auto st = t.stats();
     const double grabbed = st.grabbed.empty() ? 0.0 : static_cast<double>(st.grabbed[0]);
     const double lost = st.camera_gaps.empty() ? 0.0 : static_cast<double>(st.camera_gaps[0]);
-    const double kept_up = static_cast<double>(st.live_processed) / std::max(1.0, static_cast<double>(st.framesets));
-    if (lost > 0.02 * (grabbed + lost) || kept_up < 0.8) {
-      SKIP("the machine is too loaded to run the 1 kHz loop in real time: the camera lost "
-           << lost << " of " << grabbed + lost << " frames, the live path processed " << kept_up * 100 << "%");
+    if (r.updates < 200 || lost > 0.05 * (grabbed + lost)) {
+      SKIP("the machine is too loaded to run the 1 kHz loop in real time: " << r.updates
+           << " display updates (about 400 when it runs), the camera lost " << lost << " of " << grabbed + lost << " frames");
     }
     REQUIRE(truths.size() > 50);
     // The true latency is a whole number of display frames (1/144 s), the same for every frame on
