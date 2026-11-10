@@ -1,6 +1,7 @@
 #include "openiris/recording.hpp"
 #include "openiris/version.hpp"
 #include "openiris/model_files.hpp"
+#include "openiris/plugin_loader.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -38,6 +39,18 @@ nlohmann::json model_files_json() {
   return out;
 }
 
+// The plugins that were there (PLUGINS-SPEC 17.7): what made this data, beyond the core's build.
+nlohmann::json plugins_json() {
+  nlohmann::json out = nlohmann::json::array();
+  for (const auto& m : plugin_modules()) {
+    if (m.status != "loaded" && m.status != "built in") continue;
+    out.push_back({{"name", m.name},
+                   {"version", m.version},
+                   {"file", m.file.filename().string()},
+                   {"built_with", m.core_build}});
+  }
+  return out;
+}
 
 constexpr char kOividMagic[8] = {'O', 'I', 'V', 'I', 'D', '0', '0', '1'};
 constexpr std::uint32_t kOividVersion = 1;
@@ -730,6 +743,8 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
       {"software", {{"name", "OpenIris 2"}, {"version", std::string(version())}, {"commit", std::string(git_commit())},
                     {"dirty", built_dirty()}, {"build", build_id()}}},
       {"model_files", model_files_json()},
+      // The plugin modules loaded (PLUGINS-SPEC 17.7): each one's version and the core it was built for.
+      {"plugins", plugins_json()},
       {"session", config_.name},
       {"started", iso_now()},
       {"conventions", conventions()},

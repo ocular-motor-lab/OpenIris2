@@ -112,7 +112,7 @@ of releases ([5.1](#51-version-numbers)).
 Milestone 1 deliberately proves the architecture before any SDK gets in the way. Synthetic eyes and videos
 are enough to build and test everything except camera drivers.
 
-**Implemented ahead of schedule** (on the `v1-core` branch): from milestone 2, the remote API (JSON-RPC,
+**Implemented ahead of schedule** (on `main`): from milestone 2, the remote API (JSON-RPC,
 UDP push, shared memory), the OpenIris text protocol, Python, MATLAB and C clients, the LSL bridge,
 webcams with face tracking (MediaPipe's face, face mesh and iris networks through OpenCV's DNN
 module, as a frame-set stage: face, eyes, irises, eyelids, head pose; [PLUGINS-SPEC 4](PLUGINS-SPEC.md#4-views-and-scopes))
@@ -281,7 +281,9 @@ any ─► Stopping ─► Idle            any ─► Error ─► Idle
 ### 7.5 No global state
 
 There are no singletons or static mutable state. The core is a library object. Several instances
-can run in one process (for example in tests, or batch processing next to a live session).
+can run in one process (for example in tests, or batch processing next to a live session). The
+exceptions are what belongs to the process: the plugins loaded and the kinds of stage, source,
+calibration and analysis they registered, and the log.
 
 ## 8. Data model
 
@@ -567,9 +569,17 @@ A short, fixed list:
 
 ### 12.4 Building and loading
 
-- Plugins are **compiled into the application** and register themselves with one line.
-- Camera SDK plugins are **optional build switches**, so people without an SDK can still build.
-- Loading plugins at runtime may come later, through a small C interface for camera plugins only.
+- **A small core, plugins as modules.** The core keeps the engine, the basic sources (synthetic
+  eyes, video files, webcams, recordings), the infrared pupil and glint stages and the basic
+  calibrations, so a plain build still tracks. Everything else (webcam face tracking, learned
+  models, camera SDKs, analysis) is a plugin in its own folder of `plugins/`, built as a module
+  that every program loads when it starts ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)).
+- **Or built in,** with one build switch, for tests and packages that want one file. A plugin
+  registers its pieces with one function either way.
+- **A module must be built for this core,** with the same compiler; otherwise it's refused with a
+  message saying why. A missing plugin never stops the program: what needs it says so.
+- Plugins with a dependency are **optional build switches**, so people without an SDK can still
+  build.
 - Each plugin can declare commands and its own UI panel.
 
 ### 12.5 Analysis plugins

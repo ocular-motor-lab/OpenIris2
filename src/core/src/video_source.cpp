@@ -94,8 +94,8 @@ class VideoSource : public FrameSource {
   }
 
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
-    if (cams_.size() == 1) return {EyeRegion{0, {}}, EyeRegion{}};
-    return {EyeRegion{0, {}}, EyeRegion{1, {}}};
+    if (cams_.size() == 1) return {EyeRegion{0, {}, {}}, EyeRegion{}};
+    return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
   }
 
   void start(Pacing pacing) override {
@@ -267,8 +267,8 @@ class SampleLoopSource : public FrameSource {
   }
 
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
-    if (cams_.size() == 1) return {EyeRegion{0, {}}, EyeRegion{}};
-    return {EyeRegion{0, {}}, EyeRegion{1, {}}};
+    if (cams_.size() == 1) return {EyeRegion{0, {}, {}}, EyeRegion{}};
+    return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
   }
 
   void declare_settings(Settings& settings) override {
@@ -377,7 +377,7 @@ class WebcamSource : public FrameSource {
  public:
   // Only remembers what to ask for: the camera is opened when tracking starts (open()).
   WebcamSource(int index, int width, int height, double fps)
-      : index_(index), want_width_(width), want_height_(height), want_fps_(fps) {
+      : want_width_(width), want_height_(height), want_fps_(fps), index_(index) {
     width_ = width > 0 ? width : 1280;
     height_ = height > 0 ? height : 720;
     rate_ = fps > 0 ? fps : 30.0;
@@ -445,7 +445,7 @@ class WebcamSource : public FrameSource {
     return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_}};
   }
   // A webcam films the face: both eyes, found in every frame by a face stage (face.mediapipe).
-  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}}, EyeRegion{0, {}}}; }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}, {}}, EyeRegion{0, {}, {}}}; }
   void start(Pacing pacing) override {
     FrameSource::start(pacing);
     stopping_ = false;

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -60,9 +61,12 @@ class AnalysisRegistry {
   void add(AnalysisInfo info);
   [[nodiscard]] const std::vector<AnalysisInfo>& plugins() const { return plugins_; }
   [[nodiscard]] AnalysisPluginPtr create(const std::string& name) const;
+  /// Who registered it: "core", or a plugin's name (PLUGINS-SPEC 17); empty if unknown.
+  [[nodiscard]] std::string plugin_of(const std::string& name) const;
 
  private:
   std::vector<AnalysisInfo> plugins_;
+  std::map<std::string, std::string> registered_by_;
 };
 
 /// Registers the built-in analysis plugins: "saccades.velocity" and "blinks.status".

@@ -21,6 +21,9 @@ using Json = nlohmann::json;
 class CommandError : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
+  // Defined in the core, so the type is the core's in every program and plugin: an error thrown
+  // in the core is caught as a CommandError in a program (one type, not one per library).
+  ~CommandError() override;
 };
 
 struct CommandDesc {

@@ -45,12 +45,13 @@
 #include "openiris/analysis.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
-#include "openiris/face.hpp"
+#include "openiris/rotated_square.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
 #include "openiris/local_client.hpp"
 #include "openiris/remote_client.hpp"
 #include "openiris/plugin_catalog.hpp"
+#include "openiris/plugin_loader.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/version.hpp"
 #include "openiris/video_source.hpp"
@@ -5747,6 +5748,22 @@ class App {
       ImGui::Spacing();
       const std::string build = oi::build_id();
       const std::string commit(oi::git_commit());
+      // The engine's plugins (PLUGINS-SPEC 17): the ones loaded, and the ones found that didn't
+      // load, with why (the engine's, which with --connect is on another computer).
+      std::string plugins;
+      std::vector<std::string> not_loaded;
+      if (const auto engine = client_->query("engine.describe"); engine && engine->contains("plugins")) {
+        for (const auto& m : engine->at("plugins")) {
+          const std::string status = m.value("status", "");
+          const std::string name = m.value("name", "");
+          if (status == "loaded" || status == "built in") {
+            plugins += (plugins.empty() ? "" : ", ") + name + " " + m.value("version", "");
+          } else if (status == "refused" || status == "failed") {
+            not_loaded.push_back(name + " didn't load: " + m.value("reason", ""));
+          }
+        }
+      }
+      if (plugins.empty()) plugins = "none";
       if (ImGui::BeginTable("##about", 2, ImGuiTableFlags_SizingFixedFit)) {
         auto row = [](const char* name, const std::string& value) {
           ImGui::TableNextRow();
@@ -5758,9 +5775,16 @@ class App {
         row("Build", build);
         row("Commit", commit.empty() ? std::string("unknown (built without git)") : commit);
         row("Runs on", platform_text());
+        row("Plugins", plugins);
         const fs::path log = oi::log_path();
         if (!log.empty()) row("Log", log.filename().string());
         ImGui::EndTable();
+      }
+      for (const auto& line : not_loaded) {
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(0);
+        ui::dot_text(col::kWarn, "%s", line.c_str());
+        ImGui::PopTextWrapPos();
       }
       if (oi::built_dirty()) {
         ImGui::Spacing();
@@ -5775,7 +5799,7 @@ class App {
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
       if (ui::icon_button("copybuild", Icon::None, "Copy", Tone::Primary)) {
-        const std::string text = "OpenIris 2 " + build + " (" + platform_text() + ")";
+        const std::string text = "OpenIris 2 " + build + " (" + platform_text() + "; plugins: " + plugins + ")";
         ImGui::SetClipboardText(text.c_str());
         notify("Copied: " + text);
       }
@@ -6115,6 +6139,16 @@ int main(int argc, char** argv) {
     else if (a == "--calibrate") calibrate = true;
     else if (a == "--target-window") target_window = true;
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
+    else if (a == "--describe") {
+      // The plugins as they declare themselves, and the modules found (PLUGINS-SPEC 11.3, 17):
+      // `openiris2 --describe [plugin]` prints plugins.describe's JSON and quits, without a window.
+      const std::string id = i + 1 < argc && argv[i + 1][0] != '-' ? argv[++i] : "";
+      oi::load_plugins();
+      const nlohmann::json out = {{"plugins", oi::describe_plugins(id)}, {"kinds", oi::plugin_kinds()},
+                                  {"modules", oi::plugin_modules_json()}};
+      std::printf("%s\n", out.dump(2).c_str());
+      return 0;
+    }
   }
   glfwSetErrorCallback(glfw_error);
   if (!glfwInit()) return 1;

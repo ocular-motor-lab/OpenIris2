@@ -5,21 +5,9 @@
 // - a camera left acquiring by a program that crashed is stopped before it's configured;
 // - enough stream buffers that a frame isn't overwritten while it waits;
 // - when tracking stops, the cameras go back to free running, so SpinView finds them working.
-#include "openiris/spinnaker.hpp"
+#include "spinnaker.hpp"
 
 #include <stdexcept>
-
-#if !defined(OPENIRIS_HAVE_SPINNAKER)
-
-namespace oi {
-bool spinnaker_available() { return false; }
-FrameSourcePtr make_spinnaker_source() {
-  throw std::runtime_error("this build of OpenIris 2 has no Spinnaker support: install the Spinnaker SDK and build again");
-}
-std::vector<SpinnakerCameraInfo> list_spinnaker_cameras() { return {}; }
-}  // namespace oi
-
-#else
 
 #include <algorithm>
 #include <array>
@@ -610,5 +598,3 @@ std::vector<SpinnakerCameraInfo> list_spinnaker_cameras() {
 }
 
 }  // namespace oi
-
-#endif

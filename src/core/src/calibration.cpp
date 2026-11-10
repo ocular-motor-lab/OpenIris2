@@ -8,6 +8,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/head_angles.hpp"
+#include "openiris/plugin_loader.hpp"
 
 namespace oi {
 
@@ -68,6 +69,7 @@ CalibrationRegistry& CalibrationRegistry::instance() {
 }
 
 void CalibrationRegistry::add(CalibrationInfo info) {
+  registered_by_[info.name] = registering_plugin();
   for (auto& p : plugins_) {
     if (p.name == info.name) {
       p = std::move(info);
@@ -75,6 +77,11 @@ void CalibrationRegistry::add(CalibrationInfo info) {
     }
   }
   plugins_.push_back(std::move(info));
+}
+
+std::string CalibrationRegistry::plugin_of(const std::string& name) const {
+  const auto it = registered_by_.find(name);
+  return it == registered_by_.end() ? std::string() : it->second;
 }
 
 CalibrationPluginPtr CalibrationRegistry::create(const std::string& name) const {
@@ -606,7 +613,6 @@ void register_builtin_calibrations() {
   r.add({"head.reference", "Head pose relative to looking straight ahead.",
          [] { return std::make_unique<HeadReferenceCalibration>(); }});
   register_eye_model_calibration();
-  register_ridge_calibration();
 }
 
 }  // namespace oi

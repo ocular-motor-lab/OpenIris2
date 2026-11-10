@@ -17,6 +17,7 @@
 #include "openiris/log.hpp"
 #include "openiris/model_files.hpp"
 #include "openiris/outputs.hpp"
+#include "saccadejs.hpp"
 
 namespace oi {
 

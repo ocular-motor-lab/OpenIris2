@@ -1,6 +1,6 @@
 # OpenIris 2: user interface specification
 
-**Status:** decisions from 2026-11-08, implemented on the `v1-core` branch (calibration not yet).
+**Status:** decisions from 2026-11-08, implemented on `main` (calibration not yet).
 Items marked **[open]** still need a decision.
 
 This document details the user interface of OpenIris 2. It extends section
@@ -260,7 +260,7 @@ region of interest (ROI) is on the sensor; the rest of the sensor is dark. Used 
 
 Only the parameters that change from subject to subject. Which ones they are is declared by the
 pipeline stages ([8.2](#82-subject-parameters)), and a profile can add or hide some
-([8.3](#83-profiles-choose-the-adjust-set)). For the current pupil and glint stages:
+([8.3](#83-profiles-choose-the-adjust-set-and-the-panels)). For the current pupil and glint stages:
 
 | Parameter | Setting | Why it changes per subject |
 |---|---|---|
