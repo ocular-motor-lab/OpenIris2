@@ -1,5 +1,5 @@
 frame_number	source	message
-105	saccades.velocity	saccade_start {"eye":"left","onset_t":0.6025,"speed_px_s":344.39619783107844}
-105	saccades.velocity	saccade_start {"eye":"right","onset_t":0.6025,"speed_px_s":356.2264446191743}
-112	saccades.velocity	saccade_end {"amplitude_px":6.958204815652611,"duration_s":0.021499999999999964,"eye":"left","peak_speed_px_s":421.45169628360435}
-112	saccades.velocity	saccade_end {"amplitude_px":7.114622000004515,"duration_s":0.021499999999999964,"eye":"right","peak_speed_px_s":433.03015080781535}
+106	saccades.velocity	saccade_start {"eye":"left","onset_t":0.6025,"speed_px_s":344.39619783107844}
+106	saccades.velocity	saccade_start {"eye":"right","onset_t":0.6025,"speed_px_s":356.2264446191743}
+113	saccades.velocity	saccade_end {"amplitude_px":6.958204815652611,"duration_s":0.021499999999999964,"eye":"left","peak_speed_px_s":421.45169628360435}
+113	saccades.velocity	saccade_end {"amplitude_px":7.114622000004515,"duration_s":0.021499999999999964,"eye":"right","peak_speed_px_s":433.03015080781535}

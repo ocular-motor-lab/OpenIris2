@@ -46,6 +46,8 @@ struct Model {
   nlohmann::json values;        ///< The parameters (per eye when they differ).
   nlohmann::json quality;       ///< How good the fit was, e.g. {"error_deg": {"left": 0.4}}.
   [[nodiscard]] nlohmann::json to_json() const;
+  /// A model as to_json() wrote it (a recording's sidecar or events, SPEC 16.2).
+  static Model from_json(const nlohmann::json& j);
 };
 
 /// The models in effect. Thread-safe: procedures write, the live thread reads (get() only copies

@@ -32,6 +32,11 @@ Json CommandRegistry::invoke(const std::string& name, const Json& params, const 
     command = *it;
     logger = logger_;
   }
+  if (command.local_only && caller.client != 0) {
+    const std::string why = name + " runs only on the engine's computer (playback and reprocessing are local only)";
+    log_warning("command", name + " refused: " + why);
+    throw CommandError(why);
+  }
   State s = states_.state();
   if (!command.allowed.contains(s)) {
     const std::string why = name + " isn't allowed while " + to_string(s) + " (allowed: " + command.allowed.describe() + ")";
@@ -62,6 +67,13 @@ bool CommandRegistry::is_query(const std::string& name) const {
   std::lock_guard lock(mutex_);
   auto it = std::find_if(commands_.begin(), commands_.end(), [&](const auto& c) { return c.name == name; });
   return it != commands_.end() && it->query;
+}
+
+void CommandRegistry::set_local_only(const std::vector<std::string>& names) {
+  std::lock_guard lock(mutex_);
+  for (auto& c : commands_) {
+    if (std::find(names.begin(), names.end(), c.name) != names.end()) c.local_only = true;
+  }
 }
 
 void CommandRegistry::set_queries(const std::vector<std::string>& names) {

@@ -214,6 +214,6 @@ Setup or with a remote command.
 |---|---|---|---|
 | Synthetic eyes | `source.synthetic` | two cameras with exact ground truth | — |
 | Sample videos | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
-| Video files | `source.video` | one camera per file | seekable |
-| Recorded session | `source.recording` | the recording's cameras | seekable |
+| Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
+| Recorded session | `playback.recording` (local only) | the recording's cameras (SPEC 16.2) | seekable |
 | Webcam | `source.webcam` | one camera (both eyes, or a face with `face.mediapipe`) | — |

@@ -1,8 +1,11 @@
-// openiris2-process: tracks a recording or video files from start to end, as fast as possible,
-// into a new session (samples, events, shapes; no raw video). Spec 16.
+// openiris2-process: reprocesses a recording, or videos replacing the cameras, from start to end, as
+// fast as possible, every frame once, into a new session (samples, events, shapes; no raw video).
+// SPEC 16.5. A recording keeps its frame numbers, times, events and calibration models.
 //
-//   openiris2-process RECORDING_FOLDER [--output FOLDER] [--name NAME] [--settings FILE.json]
-//   openiris2-process VIDEO [VIDEO2]   [--output FOLDER] [--name NAME] [--settings FILE.json]
+//   openiris2-process RECORDING_FOLDER [--profile NAME | --as-recorded] [--output FOLDER] [--name NAME]
+//                                      [--settings FILE.json]
+//   openiris2-process VIDEO...         [--profile NAME] [--output FOLDER] [--name NAME] [--settings FILE.json]
+//                                      (one video per camera of the profile's source, in camera order)
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -18,36 +21,47 @@ int main(int argc, char** argv) {
   oi::start_log(oi::default_log_folder(), "openiris2-process");  // logs/openiris2-process_<date>_<time>.log
   std::vector<std::string> inputs;
   std::string output;
-  std::string name = "processed";
+  std::string name = "reprocessed";
   std::string settings_file;
+  std::string profile;
+  bool as_recorded = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--output" && i + 1 < argc) output = argv[++i];
     else if (a == "--name" && i + 1 < argc) name = argv[++i];
     else if (a == "--settings" && i + 1 < argc) settings_file = argv[++i];
+    else if (a == "--profile" && i + 1 < argc) profile = argv[++i];
+    else if (a == "--as-recorded") as_recorded = true;
     else if (!a.empty() && a[0] == '-') {
       std::fprintf(stderr, "unknown option %s\n", a.c_str());
       return 2;
     } else inputs.push_back(a);
   }
-  if (inputs.empty() || inputs.size() > 2) {
-    std::fprintf(stderr, "usage: %s RECORDING_FOLDER | VIDEO [VIDEO2] [--output FOLDER] [--name NAME] [--settings FILE]\n", argv[0]);
+  if (inputs.empty()) {
+    std::fprintf(stderr,
+                 "usage: %s RECORDING_FOLDER | VIDEO... [--profile NAME | --as-recorded] [--output FOLDER] [--name NAME] "
+                 "[--settings FILE]\n",
+                 argv[0]);
     return 2;
   }
   try {
     oi::Tracker tracker;
-    if (!settings_file.empty()) tracker.commands().invoke("settings.load", {{"file", settings_file}});
-    if (!output.empty()) tracker.settings().set("recording.folder", output);
-    oi::Json params = {{"name", name}};
+    // The processing: a profile, then the file in place of the cameras (a recording may bring its
+    // own stages and settings: As recorded), then the settings file on top.
+    if (!profile.empty()) tracker.commands().invoke("profile.load", {{"name", profile}});
     if (inputs.size() == 1 && fs::is_directory(inputs[0])) {
-      params["folder"] = inputs[0];
-      if (output.empty()) tracker.settings().set("recording.folder", fs::path(inputs[0]).parent_path().string());
+      tracker.commands().invoke("playback.recording", {{"folder", inputs[0]}, {"as_recorded", as_recorded}});
     } else {
-      params["files"] = inputs;
-      if (output.empty()) tracker.settings().set("recording.folder", fs::path(inputs[0]).parent_path().string());
+      if (as_recorded) throw std::runtime_error("--as-recorded is for a recording's folder, not videos");
+      tracker.commands().invoke("playback.videos", {{"files", inputs}});
     }
+    if (!settings_file.empty()) tracker.commands().invoke("settings.load", {{"file", settings_file}});
+    // Next to what's reprocessed, unless told otherwise; always a new folder.
+    fs::path input = fs::path(inputs[0]);
+    if (!input.has_filename()) input = input.parent_path();  // "session/" names the session, not a file in it
+    tracker.settings().set("recording.folder", output.empty() ? input.parent_path().string() : output);
     const double t0 = oi::now();
-    const auto result = tracker.commands().invoke("processing.run", params);
+    const auto result = tracker.commands().invoke("processing.run", {{"name", name}});
     std::printf("processing into %s\n", result.at("folder").get<std::string>().c_str());
     const std::int64_t total = tracker.source()->frame_count();
     while (!tracker.wait_until_finished(1.0)) {

@@ -31,6 +31,9 @@ struct CommandDesc {
   /// A query: without parameters it changes nothing (pipeline.list, status…). Not logged then, and
   /// an interface may ask for it every frame (ENGINE-SPEC 6.1).
   bool query = false;
+  /// Runs only on the engine's computer (playback and reprocessing, SPEC 16.6): refused from a
+  /// connection (Caller::client not 0), and left out of remote.commands.
+  bool local_only = false;
 };
 
 /// Who runs a command (ENGINE-SPEC 5.3): an interface, or another program, and which connection.
@@ -57,6 +60,8 @@ class CommandRegistry {
   [[nodiscard]] bool is_query(const std::string& name) const;
   /// Marks commands already added as queries.
   void set_queries(const std::vector<std::string>& names);
+  /// Marks commands already added as local only (CommandDesc::local_only).
+  void set_local_only(const std::vector<std::string>& names);
   [[nodiscard]] std::vector<CommandDesc> list() const;
   void set_logger(Logger logger);
 

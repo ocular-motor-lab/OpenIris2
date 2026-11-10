@@ -876,7 +876,9 @@ blinks) aren't: the processing profile's analysis plugins find them again.
   or the videos), with which profile, and what differs (outputs, stages before the calibration).
 - **A recording's timing is kept:** each sample has the recorded frame number, camera timestamp and
   host time, so the new samples line up with the original events and with other data recorded at
-  the time. The live path's latency isn't measured.
+  the time. Events the analysis plugins find again are dated on that clock too (decided when the
+  sample they were found on arrived); the reprocessing's own messages (started, stopped) are on the
+  engine's clock. The live path's latency isn't measured.
 - Every recorded frame set is tracked once, so a reprocessed session is complete even where the
   live path skipped frames when it was recorded. Analysis plugins see every sample.
 - From the interface, the command `processing.run`, or `openiris2-process` (one session or video

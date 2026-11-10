@@ -38,6 +38,7 @@ add_library(openiris_core STATIC
   src/latency.cpp
   src/log.cpp
   src/pipeline.cpp
+  src/playback.cpp
   src/plugin_catalog.cpp
   src/profiles.cpp
   src/recording.cpp
