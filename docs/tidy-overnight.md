@@ -1,13 +1,13 @@
 # Overnight tidying, 9 to 10 November 2026
 
-Branch `claude/tidy-overnight-0986bc`, 16 commits on `main` (5d88b1d), not pushed and not merged.
+Branch `claude/tidy-overnight-0986bc`, 18 commits on `main` (5d88b1d), not pushed and not merged.
 Every commit builds with no warnings from our code and passes `ctest` (210 tests; 209 with the
 plugins built in).
 
 **In short:** OpenIris 2 is now a small core plus plugins that every program loads when it starts.
 Three real plugins moved out of the core: webcam face tracking (`mediapipe`), webcam gaze
 (`saccadejs`) and FLIR cameras (`spinnaker`). A computer without the Spinnaker SDK or ONNX Runtime
-runs everything else, and the log says what's missing and why. The live path is as fast as before:
+runs everything else, and the log and About OpenIris 2 say what's missing and why. The live path is as fast as before:
 median latency 0.183 ms against 0.182 ms on `main`, a difference within run-to-run noise.
 
 ## Contents
@@ -38,7 +38,8 @@ median latency 0.183 ms against 0.182 ms on `main`, a difference within run-to-r
 | `bc7b460` | "milestone 1/2", not "v1/v2", in the latency test's texts; one unused function removed. |
 | `3c84a8c` | One line moved in CMake so the rendered-eye branch merges without a conflict. |
 | `a8ee008` | The specs: `plugins.describe`'s modules and `engine.describe`'s plugins (ENGINE-SPEC 5.7); setting names as an open question. |
-| (last) | This summary. |
+| (next) | This summary. |
+| `9421e9d` | About OpenIris 2 lists the engine's plugins, and why any didn't load; Copy includes them. |
 
 ### Plugins as modules
 
@@ -176,9 +177,9 @@ and start the app: the log says why.
 - **Plugins built outside this repository.** Possible (same compiler, same core headers), but there
   is no CMake package for them to find the core with yet. They also can't bring new output types:
   the output types are compiled into the core.
-- **The app's interface** doesn't show the modules: only the log, `plugins.describe` and
-  `engine.describe` do. Not checked by hand in the app tonight (the user interface wasn't changed,
-  except one profile's Monitor panels).
+- **The app** was checked by screenshots only: About OpenIris 2 with its plugins (and two test
+  modules refused, each with its reason). The webcam gaze profile's new Monitor panel wasn't seen
+  with data (that needs a webcam and a calibration).
 
 ## Merging the other branches
 
@@ -290,8 +291,8 @@ register itself through `SourceRegistry` and get `source.rendered` by itself (mo
 
 ## Left for later
 
-- **The app doesn't show which plugins loaded.** A line in About or Help, from `engine.describe`'s
-  `plugins`, would.
+- **Help** could say, for a plugin that isn't loaded, which module would provide it (today About
+  lists the modules, and errors name the ones that didn't load).
 - **Plugins built outside this repository** need an installed CMake package to build against, and
   a way to register output types at run time if they bring new ones.
 - **Windows' symbol limit:** explicit exports if the core passes it.
