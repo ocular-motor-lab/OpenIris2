@@ -432,6 +432,7 @@ Setup or with a remote command.
 | Source | Command | Produces | Capabilities |
 |---|---|---|---|
 | Synthetic eyes | `source.synthetic` | two cameras with exact ground truth | — |
+| Rendered eyes, from the [rendered](../plugins/rendered/README.md) plugin | `source.rendered` | two cameras: a physical eye model ray traced, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Sample videos | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
 | Recorded session | `playback.recording` (local only) | the recording's cameras (SPEC 16.2) | seekable |

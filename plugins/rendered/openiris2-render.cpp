@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "openiris/frame.hpp"
-#include "openiris/rendered_eye.hpp"
+#include "rendered_eye.hpp"
 
 using namespace oi;
 

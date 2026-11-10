@@ -58,7 +58,6 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/plugin_loader.cpp
   src/profiles.cpp
   src/recording.cpp
-  src/rendered_eye.cpp
   src/settings.cpp
   src/stages_fixed.cpp
   src/stages_glints.cpp

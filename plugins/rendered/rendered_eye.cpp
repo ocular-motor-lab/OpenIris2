@@ -1,6 +1,6 @@
 // Rendered eyes (docs/spec/RENDERED-EYE-SPEC.md): Le Grand's eye, a procedural iris, eyelids and
 // lashes, seen by a pinhole camera under infrared LEDs, ray traced on the CPU.
-#include "openiris/rendered_eye.hpp"
+#include "rendered_eye.hpp"
 
 #include <algorithm>
 #include <cmath>

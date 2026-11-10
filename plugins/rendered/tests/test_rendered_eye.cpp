@@ -1,5 +1,6 @@
-// Rendered eyes (RENDERED-EYE-SPEC): repeatable frames, and the measured pupil, glints and torsion
-// against the ray tracer's ground truth.
+// The rendered plugin (RENDERED-EYE-SPEC): repeatable frames, and the measured pupil, glints and
+// torsion against the ray tracer's ground truth. The renderer is linked into the tests; the source
+// the tracker uses comes from the loaded module, as in the programs.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -13,8 +14,9 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/pupil.hpp"
-#include "openiris/rendered_eye.hpp"
+#include "rendered_eye.hpp"
 #include "openiris/settings.hpp"
+#include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -97,6 +99,14 @@ bool plain_dark_centroid(const Frame& f, double threshold, double& cx, double& c
   cx = sx / n;
   cy = sy / n;
   return true;
+}
+
+/// The truth of a frame the tracker's rendered source made, from the frame's view: its time is
+/// the time the eye was rendered at. (The tracker's source comes from the plugin's module, a copy of
+/// this code apart from the one linked into the tests: the truth is computed again, not asked of it.)
+RenderedEyeTruth truth_of(const ViewInfo& vi, const RenderedEyeParams& p) {
+  const Eye eye = vi.camera == 0 ? Eye::Left : Eye::Right;
+  return rendered_eye_truth(p, vi.camera, rendered_eye_state(eye, vi.hw_timestamp, p));
 }
 
 /// Whether a P1 touches the pupil's edge: the pupil stage then can't see the edge under it.
@@ -437,8 +447,8 @@ TEST_CASE("rendered eyes: the tracker tracks them with their profile, against th
   const double start = now();
   while (t.stats().live_processed < 30 && now() - start < 30) sleep_until(now() + 0.05);
   REQUIRE(t.stats().live_processed >= 30);
-  const auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
-  REQUIRE(source);
+  REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "rendered");  // from the plugin
+  const RenderedEyeParams p;  // the profile changes only the frame rate and the ROIs
   int compared = 0;
   double worst = 0;
   for (int k = 0; k < 10; ++k) {
@@ -449,8 +459,8 @@ TEST_CASE("rendered eyes: the tracker tracks them with their profile, against th
       const int view = s->layout().view_of(eye);
       REQUIRE(view >= 0);
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
-      const auto truth = source->truth(vi.camera, vi.frame_number);
-      if (!truth || truth->pupil_edge_visible < 1.0) continue;  // a blink, or a lash over the edge
+      const auto truth = std::optional<RenderedEyeTruth>(truth_of(vi, p));
+      if (truth->pupil_edge_visible < 1.0) continue;  // a blink, or a lash over the edge
       REQUIRE(c.good());
       const double err = std::hypot(c->center.x - truth->pupil_x, c->center.y - truth->pupil_y);
       INFO(to_string(eye) << " eye, frame " << vi.frame_number << ": " << err << " px from the truth");
@@ -478,8 +488,8 @@ TEST_CASE("rendered eyes: camera.center_roi finds the eye on the whole sensor, p
   REQUIRE(wait_until([&] { return static_cast<bool>(t.latest_sample()); }, 10.0));
   const Json r = t.commands().invoke("camera.center_roi", {{"camera", 0}});
   REQUIRE(r["from"] == "full-sensor frame");
-  const auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
-  REQUIRE(source);
+  RenderedEyeParams p;
+  p.motion = 0;
   // The eye is tracked in the new ROI, and the ROI's middle is on the pupil.
   std::optional<RenderedEyeTruth> truth;
   REQUIRE(wait_until([&] {
@@ -487,8 +497,8 @@ TEST_CASE("rendered eyes: camera.center_roi finds the eye on the whole sensor, p
     if (!s || !s->read<out::PupilCenter>(Eye::Left).good()) return false;
     const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(Eye::Left))];
     if (vi.region.x != r["x"].get<int>() || vi.region.y != r["y"].get<int>()) return false;
-    truth = source->truth(vi.camera, vi.frame_number);
-    return truth.has_value();
+    truth = truth_of(vi, p);
+    return true;
   }, 10.0));
   t.commands().invoke("tracking.stop");
   INFO("ROI " << r.dump() << ", pupil at " << truth->pupil_x << ", " << truth->pupil_y);
