@@ -77,6 +77,10 @@ struct TrackerStats {
   bool paused = false;
   std::int64_t position = 0;
   std::int64_t frame_count = 0;
+  /// What plays in place of the cameras (SPEC 16): "videos" or "recording"; empty for the cameras.
+  std::string playback;
+  std::string playback_name;  ///< The recording's session, or the videos' file names.
+  bool reprocessing = false;  ///< From start to end into a new session: no scrolling.
   std::string error;
 };
 

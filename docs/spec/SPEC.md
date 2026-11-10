@@ -859,7 +859,8 @@ blinks) aren't: the processing profile's analysis plugins find them again.
 
 ### 16.4 Playback
 
-- At the file's frame rate, or as fast as possible; looping or not.
+- At the file's frame rate, or as fast as possible; looping or not. A file that played to its end
+  starts again from the beginning when tracking starts again.
 - **While paused, the current frame is processed again and again** (about 30 times a second), so
   a changed setting shows at once: tune a pipeline on a hard frame. The frame is read again from
   the file each time (decompressing an `.oivid` frame is fast); a cache can come if a codec needs

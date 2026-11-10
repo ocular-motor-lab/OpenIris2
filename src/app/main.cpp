@@ -359,10 +359,7 @@ class App {
     face_tracking_ = caps.value("face_tracking", false);
     spinnaker_ = caps.value("spinnaker", false);
     const auto samples = caps.value("sample_videos", std::vector<std::string>{});
-    if (samples.size() == 2) {
-      std::snprintf(video_left_, sizeof video_left_, "%s", samples[0].c_str());
-      std::snprintf(video_right_, sizeof video_right_, "%s", samples[1].c_str());
-    }
+    sample_videos_ = samples;
     have_samples_ = samples.size() == 2 && video_files_;
     capabilities_read_ = true;
     if (!pending_profile_.empty()) load_profile_ui(std::exchange(pending_profile_, std::string()));
@@ -430,7 +427,7 @@ class App {
     if (stats_.finished && running()) {
       const std::string folder = stats_.recording_folder;
       run("tracking.stop");
-      notify(folder.empty() ? "Finished: every frame processed." : "Finished. Session saved in " + folder);
+      notify(folder.empty() ? "Finished: every frame processed." : "Reprocessed. The new session is in " + folder);
       if (!folder.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", folder.c_str());
     }
     // Recording timer and the folder to play back afterwards.
@@ -443,6 +440,17 @@ class App {
     if (stats_.source != last_source_) {
       last_source_ = stats_.source;
       source_choice_ = kind_of(stats_.source);
+    }
+    // A recording opened (here, by a drop, or a script): its folder in the source's card.
+    if (stats_.playback_name != last_playback_) {
+      last_playback_ = stats_.playback_name;
+      if (stats_.playback == "recording") {
+        const auto source = client_->query("source.describe");
+        if (source->contains("playback") && (*source)["playback"].is_object()) {
+          const std::string folder = (*source)["playback"].value("folder", std::string());
+          if (!folder.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", folder.c_str());
+        }
+      }
     }
     // Starting tracking opens Adjust · Eyes (UI-SPEC 3).
     const bool tracking_now = !idle();
@@ -532,7 +540,7 @@ class App {
       if (fs::is_directory(p, ec)) {
         std::snprintf(recording_folder_, sizeof recording_folder_, "%s", p.c_str());
         source_choice_ = SourceKind::Recording;
-        notify("Recording folder set. Press Use to play it, or Process to track it again.");
+        notify("Recording folder set. Open it to play it back, or Reprocess it.");
         return;
       }
       if (is_video_file(p)) videos.push_back(p);
@@ -541,11 +549,80 @@ class App {
       notify("Drop video files (.mp4, .avi, .mov) or a recording folder.", true);
       return;
     }
+    // One per camera, in camera order (SPEC 16.1): sorted by name, the first for camera 0.
     std::sort(videos.begin(), videos.end());
-    std::snprintf(video_left_, sizeof video_left_, "%s", videos[0].c_str());
-    std::snprintf(video_right_, sizeof video_right_, "%s", videos.size() > 1 ? videos[1].c_str() : "");
+    const auto views = camera_views_now();
+    size_video_paths(views.size());
+    for (std::size_t c = 0; c < video_paths_.size(); ++c) {
+      std::snprintf(video_paths_[c].data(), video_paths_[c].size(), "%s", c < videos.size() ? videos[c].c_str() : "");
+    }
     source_choice_ = SourceKind::Video;
-    notify(videos.size() > 1 ? "Video files set: left and right." : "Video file set (one camera).");
+    if (videos.size() == views.size()) {
+      notify(views.size() == 1 ? "Video set for the camera." : "Videos set, one per camera, in name order.");
+    } else {
+      notify("This setup has " + std::to_string(views.size()) + (views.size() == 1 ? " camera" : " cameras") +
+                 ": it needs one video per camera (" + std::to_string(videos.size()) + " dropped).",
+             true);
+    }
+  }
+
+  /// What each camera of the source sees, in camera order (source.describe).
+  [[nodiscard]] std::vector<std::string> camera_views_now() {
+    std::vector<std::string> out;
+    const auto source = client_->query("source.describe");
+    for (const auto& c : source->at("cameras")) out.push_back(c.value("sees", std::string()));
+    return out;
+  }
+
+  /// One video path per camera; new ones start as the sample videos, when found.
+  void size_video_paths(std::size_t n) {
+    const std::size_t had = video_paths_.size();
+    video_paths_.resize(n);
+    for (std::size_t c = had; c < n; ++c) {
+      video_paths_[c] = {};
+      if (c < sample_videos_.size()) std::snprintf(video_paths_[c].data(), video_paths_[c].size(), "%s", sample_videos_[c].c_str());
+    }
+  }
+
+  /// The source as people read it: what plays in place of the cameras, if anything (SPEC 16).
+  [[nodiscard]] std::string source_line() const {
+    if (stats_.playback == "recording") return "recording " + stats_.playback_name;
+    if (stats_.playback == "videos") return "videos " + stats_.playback_name;
+    return source_title(stats_.source);
+  }
+
+  /// What plays in place of the cameras, with Reprocess and Back to the cameras (SPEC 16): in
+  /// Setup and the source's card. Nothing when the cameras are in use.
+  void draw_playback_status() {
+    if (stats_.playback.empty()) return;
+    const bool recording = stats_.playback == "recording";
+    ImGui::PushTextWrapPos(0);
+    ui::dot_text(col::kAccent, "%s in place of the cameras", (recording ? "The recording " + stats_.playback_name
+                                                                          : "Videos: " + stats_.playback_name).c_str());
+    if (recording) {
+      const bool own = current_profile() == "As recorded";
+      ui::caption("Its frames, eye regions, events and calibration; %s", own ? "processed with its own steps and settings."
+                                                                            : "processed by this profile's steps.");
+    } else {
+      ui::caption("One per camera, processed as if live by this profile.");
+    }
+    ImGui::PopTextWrapPos();
+    if (!local()) return;  // local only (SPEC 16.6)
+    const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    if (ui::icon_button("reproc", Icon::StepForward, "Reprocess", Tone::Neutral, idle() && !busy_, 0, w)) {
+      if (run("processing.run", {{"name", "reprocessed"}})) notify("Reprocessing every frame into a new session…");
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("Track every frame once, from start to end, as fast as possible, into a new session. The original "
+                  "is never changed.");
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("backcams", Icon::None, "Back to the cameras", Tone::Ghost, idle() && !busy_, 0, w)) {
+      if (run("playback.close")) notify("Back to the cameras.");
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("The profile's own source again, with its camera views, eye regions and calibration.");
+    }
   }
 
   // For --smoke and screenshots.
@@ -919,16 +996,18 @@ class App {
     if (io.WantTextInput || ImGui::IsAnyItemActive()) return;
     // During a calibration the subject may be at the keyboard: only Esc (stop) does anything.
     if (calibration_status().value("active", false)) return;
+    // Playback is local only, and reprocessing doesn't scroll (SPEC 16.5, 16.6).
+    const bool scrollable = stats_.seekable && running() && local() && !stats_.reprocessing;
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-      if (stats_.seekable && running()) {
+      if (scrollable) {
         run(stats_.paused ? "playback.play" : "playback.pause");
-      } else {
+      } else if (!(stats_.seekable && running())) {
         toggle_tracking();
       }
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) toggle_tracking();
     if (ImGui::IsKeyPressed(ImGuiKey_R, false)) toggle_recording();
-    if (stats_.seekable && running()) {
+    if (scrollable) {
       if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) run("playback.step", {{"frames", -1}});
       if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) run("playback.step", {{"frames", 1}});
     }
@@ -972,7 +1051,7 @@ class App {
       ImGui::SameLine(0, 14);
       ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
       const std::string profile = current_profile();
-      const std::string what = (profile.empty() ? std::string() : profile + "  ·  ") + source_title(stats_.source);
+      const std::string what = (profile.empty() ? std::string() : profile + "  ·  ") + source_line();
       ImGui::TextColored(col::vec(col::kTextDim), "%s", what.c_str());
     }
 
@@ -1112,9 +1191,13 @@ class App {
     ImGui::BeginDisabled(busy_);
     if (ImGui::BeginCombo("##profiles", current.empty() ? "Default setup (synthetic eyes)" : current.c_str())) {
       bool any_user = false;
+      // While a recording is open, its own steps and settings come first (SPEC 16.2).
+      const bool recording_profile = !list.empty() && list.front().name == "As recorded";
+      if (recording_profile) ui::group_header("This recording", true);
       for (int pass = 0; pass < 2; ++pass) {
         for (const auto& p : list) {
           if (p.built_in != (pass == 0)) continue;
+          if (recording_profile && pass == 0 && &p == &list[1]) ui::group_header("Built in");
           if (pass == 1 && !any_user) {
             ui::group_header("Yours");
             any_user = true;
@@ -1132,7 +1215,11 @@ class App {
       if (p.name == current && !p.description.empty()) ui::caption("%s", p.description.c_str());
     }
     ImGui::Spacing();
-    ui::dot_text(busy_ ? col::kWarn : col::kTextFaint, "%s", busy_ ? busy_text().c_str() : ("Source: " + source_title(stats_.source)).c_str());
+    if (busy_ || stats_.playback.empty()) {
+      ui::dot_text(busy_ ? col::kWarn : col::kTextFaint, "%s", busy_ ? busy_text().c_str() : ("Source: " + source_line()).c_str());
+    } else {
+      draw_playback_status();  // a file in place of the cameras: Reprocess, Back to the cameras
+    }
     ImGui::Spacing();
     ImGui::Spacing();
     if (ui::icon_button("bigstart", Icon::Play, "Start", Tone::Primary, can_start(), 44, ImGui::GetContentRegionAvail().x)) {
@@ -1263,8 +1350,14 @@ class App {
   void draw_source_card() {
     ui::begin_card("source");
     ui::card_title("Sources");
-    ui::caption("Where the images come from. You can also drop videos or a recording folder on the window.");
+    ui::caption(local() ? "Where the images come from: cameras, or files in their place. You can also drop videos or a "
+                          "recording folder on the window."
+                        : "Where the images come from. Videos and recordings play only on the engine's computer.");
     ImGui::Spacing();
+    if (!stats_.playback.empty()) {
+      draw_playback_status();
+      ImGui::Spacing();
+    }
     const SourceKind current_kind = kind_of(stats_.source);
     struct Option {
       SourceKind kind;
@@ -1276,8 +1369,12 @@ class App {
     const Option options[] = {
         {SourceKind::Synthetic, "Synthetic eyes", "Simulated cameras with exact ground truth", true},
         {SourceKind::Samples, "Sample videos", have_samples_ ? "Real eyes, looping like live cameras" : "Not found on this computer", have_samples_},
-        {SourceKind::Video, "Video files", videos ? "One file per camera; pause and seek" : "Needs a build with OpenCV", videos},
-        {SourceKind::Recording, "Recorded session", "Play back or re-process a recording", true},
+        // Files in place of the cameras (SPEC 16): local only.
+        {SourceKind::Video, "Videos instead of the cameras",
+         !local() ? "Only on the engine's computer" : videos ? "One video per camera; pause and scroll, or reprocess" : "Needs a build with OpenCV",
+         videos && local()},
+        {SourceKind::Recording, "A recording",
+         local() ? "Play it back or reprocess it, as recorded or with other steps" : "Only on the engine's computer", local()},
         {SourceKind::Webcam, "Webcam",
          !videos                         ? "Needs a build with OpenCV"
          : face_tracking_                ? "A camera filming the face: face, eyes, irises, head pose"
@@ -1350,25 +1447,36 @@ class App {
       case SourceKind::Samples:
         break;
       case SourceKind::Video: {
-        ImGui::TextUnformatted("Left eye");
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputTextWithHint("##left", "path to a video file", video_left_, sizeof video_left_);
-        ImGui::TextUnformatted("Right eye");
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputTextWithHint("##right", "optional", video_right_, sizeof video_right_);
+        // One video per camera of the setup, in camera order, each standing in for its camera.
+        const auto views = camera_views_now();
+        size_video_paths(views.size());
         std::vector<std::string> files;
-        if (video_left_[0]) files.emplace_back(video_left_);
-        if (video_right_[0]) files.emplace_back(video_right_);
+        for (std::size_t c = 0; c < video_paths_.size(); ++c) {
+          ImGui::PushID(static_cast<int>(c));
+          const std::string& sees = views[c];
+          ImGui::Text("Camera %d", static_cast<int>(c));
+          ImGui::SameLine(0, 8);
+          ui::caption("%s", sees.empty() || sees == "nothing" ? "sees nothing" : ("sees the " + sees).c_str());
+          ImGui::SetNextItemWidth(-FLT_MIN);
+          ImGui::InputTextWithHint("##path", "path to its video", video_paths_[c].data(), video_paths_[c].size());
+          if (video_paths_[c][0]) files.emplace_back(video_paths_[c].data());
+          ImGui::PopID();
+        }
+        const bool complete = !files.empty() && files.size() == video_paths_.size();
+        if (!complete) ui::caption("One video for each camera.");
         const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-        if (ui::icon_button("usevid", Icon::Play, "Use", Tone::Primary, !files.empty(), 0, w)) {
-          if (run("source.video", {{"files", files}})) notify("Video files loaded. Press Start.");
+        if (ui::icon_button("usevid", Icon::Play, "Open", Tone::Primary, complete, 0, w)) {
+          if (run("playback.videos", {{"files", files}})) notify("Videos in place of the cameras. Press Start.");
         }
-        if (ImGui::IsItemHovered()) ui::tooltip("Play the videos in a loop as the cameras. You can pause and seek.");
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip("Play the videos as the cameras, in a loop, with this profile. You can pause and scroll; while "
+                      "paused, a changed setting shows on the frame at once.");
+        }
         ImGui::SameLine();
-        if (ui::icon_button("procvid", Icon::StepForward, "Process", Tone::Neutral, !files.empty(), 0, w)) {
-          if (run("processing.run", {{"files", files}, {"name", "processed"}})) notify("Processing every frame…");
+        if (ui::icon_button("procvid", Icon::StepForward, "Reprocess", Tone::Neutral, complete, 0, w)) {
+          if (run("processing.run", {{"files", files}, {"name", "reprocessed"}})) notify("Reprocessing every frame into a new session…");
         }
-        if (ImGui::IsItemHovered()) ui::tooltip("Track every frame from start to end, as fast as possible, into a new session.");
+        if (ImGui::IsItemHovered()) ui::tooltip("Track every frame once, from start to end, as fast as possible, into a new session.");
         break;
       }
       case SourceKind::Recording: {
@@ -1376,19 +1484,32 @@ class App {
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##folder", "path to a recording folder", recording_folder_, sizeof recording_folder_);
         ui::caption("The last recording is filled in for you.");
+        ImGui::Checkbox("With its own steps and settings", &as_recorded_);
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip("Process it as it was recorded (the profile \"As recorded\"). Off: with this profile's steps and "
+                      "settings. Either way its cameras, eye regions, events and calibration come from the recording.");
+        }
         const bool have = recording_folder_[0] != 0;
         const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-        if (ui::icon_button("userec", Icon::Play, "Use", Tone::Primary, have, 0, w)) {
-          if (run("source.recording", {{"folder", std::string(recording_folder_)}})) notify("Recording loaded. Press Start.");
-        }
-        if (ImGui::IsItemHovered()) ui::tooltip("Play the recording as the cameras. You can pause and seek.");
-        ImGui::SameLine();
-        if (ui::icon_button("procrec", Icon::StepForward, "Process", Tone::Neutral, have, 0, w)) {
-          if (run("processing.run", {{"folder", std::string(recording_folder_)}, {"name", "processed"}})) {
-            notify("Processing every frame…");
+        if (ui::icon_button("userec", Icon::Play, "Open", Tone::Primary, have, 0, w)) {
+          if (run("playback.recording", {{"folder", std::string(recording_folder_)}, {"as_recorded", as_recorded_}})) {
+            notify("Recording open in place of the cameras. Press Start.");
           }
         }
-        if (ImGui::IsItemHovered()) ui::tooltip("Track every frame again with the current settings, into a new session.");
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip("Play the recording in place of the cameras. You can pause and scroll; while paused, a changed "
+                      "setting shows on the frame at once.");
+        }
+        ImGui::SameLine();
+        if (ui::icon_button("procrec", Icon::StepForward, "Reprocess", Tone::Neutral, have, 0, w)) {
+          if (run("processing.run", {{"folder", std::string(recording_folder_)}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}})) {
+            notify("Reprocessing every frame into a new session…");
+          }
+        }
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip("Track every frame once, from start to end, into a new session next to the others. The original "
+                      "is never changed; the new one keeps its frame numbers, times and events.");
+        }
         break;
       }
       case SourceKind::Webcam: {
@@ -2140,6 +2261,15 @@ class App {
     // Procedures, in the order their models are needed.
     ui::begin_card("procedures");
     ui::card_title("Procedures");
+    // A file plays in place of the cameras: nobody is there to look at targets (SPEC 16.2).
+    const bool on_file = !stats_.playback.empty();
+    if (on_file) {
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextColored(col::vec(col::kWarn), "Procedures don't run on videos or recordings: a recorded subject can't look at targets.");
+      if (stats_.playback == "recording") ui::caption("The recording's calibration is in effect, as it was recorded.");
+      ImGui::PopTextWrapPos();
+      ImGui::Spacing();
+    }
     if (list["plugins"].empty()) {
       ImGui::PushTextWrapPos(0);
       ui::caption("No calibration plugins in this profile: add one in Settings · Processing.");
@@ -2212,13 +2342,15 @@ class App {
           ImGui::SameLine();
           if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Danger, true, 0, 82)) run("calibration.stop");
         } else {
-          const bool can = !active && missing.empty();
+          const bool can = !active && missing.empty() && !on_file;
           if (ui::icon_button("run", Icon::Play, "Run", can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
             run("calibration.start", {{"plugin", pname}, {"procedure", pid}});
           }
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ui::tooltip("%s", active ? "Another procedure is running." : !missing.empty() ? "Something it needs isn't tracked."
-                                                                                           : "Shows the targets and fits when done. Esc stops.");
+            ui::tooltip("%s", on_file          ? "Not on a video or recording."
+                              : active         ? "Another procedure is running."
+                              : !missing.empty() ? "Something it needs isn't tracked."
+                                                 : "Shows the targets and fits when done. Esc stops.");
           }
         }
         if (result.is_object() && result.value("plugin", "") == pname && result.value("procedure", "") == pid) {
@@ -2243,7 +2375,11 @@ class App {
     ui::card_title("Models in effect");
     if (list["models"].empty()) {
       ImGui::PushTextWrapPos(0);
-      ui::caption("None yet. Calibrated data (gaze in degrees, the head relative to rest) appears once a procedure has fitted its model.");
+      if (stats_.playback == "recording") {
+        ui::caption("None: the recording has no calibration, or none yet at this point of it.");
+      } else {
+        ui::caption("None yet. Calibrated data (gaze in degrees, the head relative to rest) appears once a procedure has fitted its model.");
+      }
       ImGui::PopTextWrapPos();
     }
     for (const auto& m : list["models"]) {
@@ -2402,7 +2538,7 @@ class App {
       if (!std::isnan(prev.x)) dl->AddCircleFilled(prev, 6, ec);
     }
     if (!calibrated) {
-      const char* msg = "Not calibrated: run a gaze procedure.";
+      const char* msg = stats_.playback.empty() ? "Not calibrated: run a gaze procedure." : "Not calibrated at this point of the file.";
       const ImVec2 ts = ImGui::CalcTextSize(msg);
       dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y + side * 0.25f), col::kTextDim, msg);
     }
@@ -3089,7 +3225,8 @@ class App {
     std::vector<FlowNode> nodes;
     FlowNode cam;
     cam.id = "camera";
-    cam.name = humanize(source_title(stats_.source));  // the source: synthetic eyes, webcam…
+    // The source: synthetic eyes, webcam, a recording, videos in place of the cameras…
+    cam.name = stats_.playback == "videos" ? std::string("Videos") : humanize(source_line());
     cam.kind = FlowKind::Camera;
     nodes.push_back(cam);
     const oi::Json cfg = pipeline_config();
@@ -5456,6 +5593,19 @@ class App {
   void draw_playback() {
     const float fh = ImGui::GetFrameHeight();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 1);
+    const std::int64_t last = std::max<std::int64_t>(0, stats_.frame_count - 1);
+    if (stats_.reprocessing || !local()) {
+      // Reprocessing runs from start to end, and a remote window doesn't control playback
+      // (SPEC 16.5, 16.6): how far it is, no controls.
+      char label[128];
+      std::snprintf(label, sizeof label, "%s %lld of %lld frames", stats_.reprocessing ? "Reprocessing:" : "Playing on the engine's computer:",
+                    static_cast<long long>(stats_.position + 1), static_cast<long long>(last + 1));
+      const float progress = last > 0 ? static_cast<float>(stats_.position) / static_cast<float>(last) : 0.0f;
+      ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
+      ImGui::ProgressBar(progress, ImVec2(-FLT_MIN, fh), label);
+      ImGui::PopStyleColor();
+      return;
+    }
     if (ui::icon_button("back", Icon::StepBack, nullptr, Tone::Ghost, true, fh)) run("playback.step", {{"frames", -1}});
     if (ImGui::IsItemHovered()) ui::tooltip("Previous frame (←)");
     ImGui::SameLine(0, 4);
@@ -5513,7 +5663,7 @@ class App {
            ready ? "This window controls an engine on another computer (or in another program)."
                  : client_->connection_message().c_str());
     }
-    std::snprintf(buf, sizeof buf, "Source: %s", source_title(s.source).c_str());
+    std::snprintf(buf, sizeof buf, "Source: %s", source_line().c_str());
     item(running() ? col::kGood : col::kTextFaint, buf, "Where the images come from. Change it in Setup.");
     if (running()) {
       const double p999 = s.latency.p999 * 1e3;
@@ -5792,6 +5942,7 @@ class App {
   std::mutex busy_mutex_;
   std::string busy_text_;
   std::string last_source_;
+  std::string last_playback_;  // what played in place of the cameras when last drawn
   std::string last_recording_;
   bool was_recording_ = false;
   bool was_tracking_ = false;
@@ -5849,8 +6000,10 @@ class App {
   bool show_left_ = true;
   bool show_right_ = true;
   double trace_window_ = 5;
-  char video_left_[512] = {};
-  char video_right_[512] = {};
+  // Videos in place of the cameras (SPEC 16.1): one path per camera of the profile's source.
+  std::vector<std::array<char, 512>> video_paths_;
+  std::vector<std::string> sample_videos_;  // the defaults for the first cameras, when found
+  bool as_recorded_ = false;                // open a recording with its own steps and settings
   char recording_folder_[512] = {};
   char session_[128] = {};
   char profile_name_[128] = "My profile";
