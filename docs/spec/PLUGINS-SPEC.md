@@ -818,8 +818,92 @@ of what surrounds them:
 - Headsets that give only their own gaze, not images, are outside this set: their gaze can come in
   through a source that outputs measures directly ([9](#9-frame-sources)).
 
-`gaze.poly`, `gaze.gain` and `head.reference` stay until the eye model and the head pose box
-exist; the new sets replace them.
+`gaze.gain` and `head.reference` stay until the eye model and the head pose box exist; the new sets
+replace them. `gaze.poly` becomes a preset of `gaze.regression` ([8.6](#86-one-regression-for-gaze)).
+
+### 8.6 One regression for gaze
+
+**Status:** design agreed 2026-11-10, not implemented yet.
+
+Every gaze calibration that isn't a physical model is a regression: some measured signals in
+(the pupil, the pupil and a glint, P4 and P1, a network's embedding), gaze out. One calibration
+plugin, **`gaze.regression`**, does them all; the earlier ones become its **presets**.
+
+**Inputs.** Any number of signals, each an output's field: a point (`oi/pupil/center.center`, P1 in
+`oi/glints/points`, `dpi/p4.p4`), a vector (`oi/eyes/embedding.values`), a number, or head pose.
+Each is **required** (no gaze without it) or **optional** (a declared "can use" input,
+[5](#5-requirements-and-checks)). Inputs are given raw: the model can learn combinations such as
+p − P1 or P4 − P1 itself, rather than the preset fixing them. Which inputs are used is a setting,
+changed only while idle (it changes what the pipeline must produce).
+
+**Model.** Ridge regression, one per output coordinate, on the inputs' standardized numbers, with an
+unpenalized intercept. Two orders are fitted, linear and second order (squares and cross terms, what
+`gaze.poly` used), and the penalty λ is chosen over a range: the order and λ kept are those that
+best predict **targets left out** of the fit (leave-one-target-out), and that error is the
+calibration's reported quality. A preset can fix the order and λ (the SaccadeJS preset keeps λ = 3
+and no intercept, its published method). Frames are the examples, weighted by their inputs'
+quality; frames far from their target's median (a saccade, a blink) are dropped.
+
+**Head and camera movement.** Raw inputs can only learn that a shift of the eye in the image isn't
+a change of gaze if the calibration shows such shifts, and with 9 to 13 still targets it doesn't.
+So:
+
+- **Declared invariance, by default:** a common shift of all the points of an eye image doesn't
+  change gaze (camera or goggle slippage, a head drifting in a chin rest). It's built in by adding
+  shifted copies of every calibration frame with the same target, over a range set in mm per rig
+  (for example ±3 mm for a chin rest, ±0.5 mm for a bite bar), so the model learns it without the
+  subject moving. Its range is recorded; the plugin reports how far the eye has moved since the
+  calibration (from P1's position) and warns beyond that range.
+- **Refined by data:** frames where gaze is known and the eye moved in the image are just more
+  rows. An optional **fixate-and-move** block (look at a target while turning the head, or while
+  nudging the goggles) gives them for free heads and headsets; constrained rigs (bite bar, chin
+  rest) skip it.
+- **Head pose** (the webcam's face stage, a head tracker) is an optional input only when the
+  calibration varied it; otherwise its coefficients are noise, so it's left out, and the plugin warns
+  when the head moves away from where it was during the calibration
+  ([16.4](#164-calibration-by-regression-on-features)).
+- **Drift checks:** a single known target between blocks (the subject looks at a center dot). By
+  default it **re-zeroes** the map (an offset, which takes up small head turns and leftover drift)
+  and **reports** how far gaze was off, recorded with the session. Adding a check's frames to a
+  full refit is a profile option. A drift check needs no movement from the subject, so it suits
+  bite bars and chin rests.
+
+**The honest error** includes movement: when there are moving frames, a stretch of them is left out
+too and predicted from the rest, and that error is reported next to the left-out targets'.
+
+**Missing inputs.** A required input missing on a frame: no gaze on that frame. An **optional**
+input missing (P4 in a blink, a lost glint, no face): the calibration also fits a **fallback model
+without it** (a few small extra fits) and uses it on that frame; the sample records which inputs
+were used, and its quality says it came from the reduced model.
+
+**Outputs.** Always gaze **angles** (degrees from straight ahead, the targets' space): per eye
+(`oi/gaze/angles`) when the inputs are per eye, one for both eyes when an input covers both (an
+embedding). When the viewing geometry is a screen, also the **screen point** (mm), from the angles
+and the viewing distance (`oi/gaze/screen_point`, or `oi/gaze/binocular_screen_point` for both
+eyes).
+
+**The model records** each input by output ID and field, with that output definition's hash (and
+a network's SHA-256 for learned features); the preset, order and λ chosen, the errors, the
+invariances and their range, the fallback models, and every drift check (time, offset, error).
+A model whose inputs' definitions or network changed isn't applied, as `gaze.ridge` does now.
+
+**Presets** (the old names stay, as aliases that load them, in profiles and old recordings):
+
+| Preset | Inputs | Model |
+|---|---|---|
+| `gaze.poly` | pupil; optional: the first glint | second order, λ chosen; 9 targets |
+| `gaze.ridge` (SaccadeJS) | the eye embedding (both eyes) | linear, λ = 3, no intercept, frames weighted by the network's rating; 13 targets |
+| DPI | P4 and P1; optional: the pupil | order and λ chosen; declared invariance over the rig's range |
+| pupil and glints, free head | pupil, P1 (and more glints); optional: head pose | order and λ chosen; with the fixate-and-move block |
+
+`gaze.gain` (a fixed gain and one look at the center) and `gaze.eye_model` (a physical model with
+population priors) stay separate plugins; the eye model's correction after the model reuses the
+regression's fitting code.
+
+**In the interface:** the Calibrate tab picks a preset and shows **Inputs**, the point and vector
+outputs the profile produces, each marked required or optional; the Data pipeline draws optional
+inputs dashed; the result shows the order and λ chosen and the left-out errors (targets, and
+movement when there was any), and the drift checks over the session.
 
 ## 9. Frame sources
 
@@ -1055,6 +1139,12 @@ OpenIris 2 stage.
 | 2026-11-10 | A plugin's settings are named after where it fits and what it is: an eye stage under its slot (`pipeline.pupil.`, shared by the stages that can fill it), any other plugin under its ID (`pipeline.face.mediapipe.`, `calibration.gaze.eye_model.`, `analysis.saccades.velocity.`), the prefix `declare()` is given, so plugins written apart can't collide. Names used before (`calibration.eye.grid`) still work in profiles, recordings and commands. |
 | 2026-11-10 | Installed copies load plugins at run time: the package carries its modules (`Contents/PlugIns` in the app), and a plugin can be added to the user's plugins folder without rebuilding ([17.5](#175-where-plugins-are-looked-for)). |
 | 2026-11-10 | A profile that names something no loaded plugin provides fails to load, naming what's missing; nothing is left out quietly. Recordings list the modules that were loaded. |
+| 2026-11-10 | One calibration plugin for gaze by regression, `gaze.regression`: N inputs (output fields: points, vectors, numbers, head pose), each required or optional, given raw so the model can learn their combinations; `gaze.poly`, `gaze.ridge` and the DPI calibration are its presets, the old names aliases; `gaze.gain` and `gaze.eye_model` stay ([8.6](#86-one-regression-for-gaze)). |
+| 2026-11-10 | The model: ridge per output coordinate on standardized inputs, unpenalized intercept; linear and second order both fitted, and the order and λ kept are those that best predict left-out targets (and left-out moving frames); a preset may fix them. |
+| 2026-11-10 | Head and camera movement: a declared invariance by default (a common shift of an eye image's points doesn't change gaze; shifted copies of the calibration frames, over a range in mm per rig), refined by data when there is any (an optional fixate-and-move block for free heads and headsets); head pose an input only when the calibration varied it. |
+| 2026-11-10 | Drift checks (one target between blocks) re-zero the map and report how far gaze was off, by default; adding their frames to a refit is a profile option. |
+| 2026-11-10 | A missing optional input uses a fallback model fitted without it, and the sample says so; a missing required one gives no gaze on that frame. |
+| 2026-11-10 | The regression outputs gaze angles (per eye, or one for both eyes when an input covers both), and the screen point when the viewing geometry is a screen. |
 
 ## 15. Open questions
 
@@ -1076,10 +1166,9 @@ OpenIris 2 stage.
    be added there.
 8. **Binocular gaze on the screen:** whether the screen projection also gives one point from both
    eyes (where the lines of sight cross, or their average), and how it reports vergence.
-9. **Gaze from a feature map and the head:** `gaze.ridge` is valid only for the head position of
-   the calibration. Warn when the head (from the face stage's pose) moves away from where it was,
-   or include the head pose in the fit; and whether an eye model can be backtracked from the fit
-   ([16.4](#164-calibration-by-regression-on-features)).
+9. **An eye model from a regression's fit:** whether an eye model can be backtracked from a
+   `gaze.regression` map (the head part is decided in [8.6](#86-one-regression-for-gaze)); and
+   which presets the fixate-and-move block is on for by default.
 
 ## 16. Learned models
 
@@ -1135,9 +1224,10 @@ its center, from the viewing distance): no model of the eye, no angles. As Sacca
 ridge regression without intercept (the screen's center is the zero), every frame one example
 weighted by its quality, penalty 3, 13 targets. Its quality is reported both on the frames fitted
 and **for each target predicted by a fit without it** (leave-one-target-out), the honest number.
-It's valid for the network, the screen distance and the head position of the calibration. Later:
-warn when the head moves away (the face stage measures the head's pose), and backtrack an eye
-model from the fit ([15](#15-open-questions), 9).
+It's valid for the network, the screen distance and the head position of the calibration. It
+becomes a preset of the general regression ([8.6](#86-one-regression-for-gaze)), which adds head
+pose as an input when the calibration varied it, and a warning when the head moves away otherwise.
+Later: backtrack an eye model from the fit ([15](#15-open-questions), 9).
 
 ### 16.5 Preparing the input exactly
 
