@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/profiles.hpp"
+#include "openiris/source.hpp"
 #include "openiris/video_source.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/settings.hpp"
@@ -42,6 +43,8 @@ TEST_CASE("every built-in profile is valid and loads") {
     if (p["source"].value("type", "") == "samples" && (!video_files_supported() || find_sample_videos().empty())) continue;
     // A webcam may not be there (CI), and opening one can ask the user for permission.
     if (p["source"].value("type", "") == "webcam") continue;
+    // FLIR cameras need the spinnaker plugin, which needs the SDK (the cameras open only at Start).
+    if (p["source"].value("type", "") == "spinnaker" && SourceRegistry::instance().find("spinnaker") == nullptr) continue;
     const auto problems = t.load_profile(p["name"]);
     REQUIRE(problems.empty());
     REQUIRE(t.current_profile() == p["name"].get<std::string>());

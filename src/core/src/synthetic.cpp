@@ -53,6 +53,17 @@ double saccade_offset(double t, std::uint64_t salt) {
   return from + (to - from) * s;
 }
 
+/// Where the reflections are, from where the pupil is. P1 (the glint) moves about half as much as
+/// the pupil and sits near its lower right; P4 moves almost as much as the pupil and sits near its
+/// center, up and left. So P4 − P1 = 0.4 × (pupil − image center) + a fixed offset: it follows the
+/// eye's rotation, as in a dual Purkinje tracker.
+void place_reflections(SyntheticTruth& s, const SyntheticParams& p) {
+  s.glint_x = p.width / 2.0 + 0.5 * (s.cx - p.width / 2.0) + 0.55 * p.pupil_radius;
+  s.glint_y = p.height / 2.0 + 0.5 * (s.cy - p.height / 2.0) + 0.65 * p.pupil_radius;
+  s.p4_x = p.width / 2.0 + 0.9 * (s.cx - p.width / 2.0) - 0.25 * p.pupil_radius;
+  s.p4_y = p.height / 2.0 + 0.9 * (s.cy - p.height / 2.0) - 0.2 * p.pupil_radius;
+}
+
 }  // namespace
 
 double SyntheticTruth::radius_at(double theta) const {
@@ -91,9 +102,8 @@ SyntheticTruth synthetic_truth(Eye eye, double t, const SyntheticParams& p) {
     s.centroid_y = s.cy + my / a;
   }
   s.glint = p.glint;
-  // The glint moves about half as much as the pupil, and sits near the lower right of it.
-  s.glint_x = p.width / 2.0 + 0.5 * (s.cx - p.width / 2.0) + 0.55 * p.pupil_radius;
-  s.glint_y = p.height / 2.0 + 0.5 * (s.cy - p.height / 2.0) + 0.65 * p.pupil_radius;
+  s.p4 = p.p4;
+  place_reflections(s, p);
   return s;
 }
 
@@ -120,8 +130,7 @@ SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParam
   s.cy = y;
   s.centroid_x = x + ox;
   s.centroid_y = y + oy;
-  s.glint_x = p.width / 2.0 + 0.5 * (s.cx - p.width / 2.0) + 0.55 * p.pupil_radius;
-  s.glint_y = p.height / 2.0 + 0.5 * (s.cy - p.height / 2.0) + 0.65 * p.pupil_radius;
+  place_reflections(s, p);
   return s;
 }
 
@@ -183,6 +192,25 @@ void render_synthetic_eye(Frame& frame, const SyntheticTruth& s, double noise, s
         if (rho > rmax) continue;
         const double cov = std::clamp(s.radius_at(std::atan2(dy, dx)) - rho + 0.5, 0.0, 1.0);
         if (cov > 0.0) row[x] = static_cast<std::uint8_t>(blend(row[x], SyntheticLevels::pupil, cov));
+      }
+    }
+  }
+
+  // P4: a dim Gaussian spot inside the pupil, added to it (DPI).
+  if (s.p4) {
+    constexpr double sigma = 1.4;
+    const double px = s.p4_x - ox;
+    const double py = s.p4_y - oy;
+    const int x0 = std::max(0, static_cast<int>(px - 6));
+    const int x1 = std::min(w - 1, static_cast<int>(px + 6));
+    const int y0 = std::max(0, static_cast<int>(py - 6));
+    const int y1 = std::min(h - 1, static_cast<int>(py + 6));
+    for (int y = y0; y <= y1; ++y) {
+      std::uint8_t* row = frame.mutable_row(y);
+      for (int x = x0; x <= x1; ++x) {
+        const double d2 = (x - px) * (x - px) + (y - py) * (y - py);
+        const double v = row[x] + SyntheticLevels::p4_rise * std::exp(-d2 / (2 * sigma * sigma));
+        row[x] = static_cast<std::uint8_t>(std::min(255L, std::lround(v)));
       }
     }
   }
@@ -304,6 +332,9 @@ void SyntheticEyeSource::declare_settings(Settings& settings) {
   settings.declare_double("source.synthetic.motion", params_.motion, 0, 3, "",
                           "Scale of the simulated eye movements (0 = still).");
   settings.declare_bool("source.synthetic.glint", params_.glint, "Draw a glint next to the pupil.");
+  settings.declare_bool("source.synthetic.p4", params_.p4,
+                        "Also draw P4, the dim reflection from the back of the lens, inside the pupil (for dual "
+                        "Purkinje tracking). P4 − P1 follows the eye's rotation.");
   // Camera controls, named as every camera source names them (UI-SPEC 5.2):
   // source.<name>.camera<N>.roi.x|y|width|height, .exposure, .gain.
   for (int c = 0; c < 2; ++c) {
@@ -334,6 +365,7 @@ void SyntheticEyeSource::refresh_params() {
   get("source.synthetic.irregularity", params_.irregularity);
   get("source.synthetic.motion", params_.motion);
   if (int i = settings_->index_of("source.synthetic.glint"); i >= 0) params_.glint = std::get<bool>(snap->value(i));
+  if (int i = settings_->index_of("source.synthetic.p4"); i >= 0) params_.p4 = std::get<bool>(snap->value(i));
   auto get_int = [&](const std::string& path, int& out) {
     int i = settings_->index_of(path);
     if (i >= 0) out = static_cast<int>(std::get<std::int64_t>(snap->value(i)));

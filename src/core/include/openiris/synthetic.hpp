@@ -2,7 +2,8 @@
 // accuracy tests.
 //
 // Each eye is drawn from a deterministic "truth" that depends only on time: pupil center, size
-// and shape, and a glint. The pupil is deliberately not an ellipse: its edge follows
+// and shape, a glint (P1) and, when asked, P4 for dual Purkinje imaging (DPI-SPEC). The pupil
+// is deliberately not an ellipse: its edge follows
 // r(θ) = R (1 + a2 cos 2(θ − φ) + a3 cos 3θ) around the shape's center (cx, cy). The two harmonics
 // interact, so the true area centroid is slightly off the center (by about R·a2·a3); it's
 // integrated numerically into centroid_x/y. The true area is π R² (1 + (a2² + a3²) / 2).
@@ -35,6 +36,9 @@ struct SyntheticParams {
   double motion = 1.0;         ///< Scales eye movements; 0 keeps the eyes still.
   double noise = 2.0;          ///< Standard deviation of the sensor noise, gray levels.
   bool glint = true;
+  /// Also draw P4, the dim reflection from the back of the lens, inside the pupil (dual Purkinje
+  /// imaging). Off by default: ordinary infrared trackers rarely see it.
+  bool p4 = false;
   std::array<SyntheticCameraControls, 2> cameras{};
 };
 
@@ -54,9 +58,14 @@ struct SyntheticTruth {
   double a2 = 0.0;
   double phi2 = 0.0;
   double a3 = 0.0;
-  double glint_x = 0.0;
+  double glint_x = 0.0;  ///< The glint is P1, the corneal reflection.
   double glint_y = 0.0;
   bool glint = false;
+  /// P4 moves almost as much as the pupil and P1 half as much, so P4 − P1 follows the eye's
+  /// rotation, as in a dual Purkinje tracker (DPI-SPEC 1). The synthetic eyes don't shift.
+  double p4_x = 0.0;
+  double p4_y = 0.0;
+  bool p4 = false;
 
   [[nodiscard]] double radius_at(double theta) const;  ///< r(θ), θ in the image convention.
   [[nodiscard]] double area() const;
@@ -84,6 +93,7 @@ struct SyntheticLevels {
   static constexpr int iris = 110;
   static constexpr int sclera = 190;
   static constexpr int glint = 255;
+  static constexpr int p4_rise = 80;  ///< P4's peak above the pupil.
 };
 
 /// Two cameras, one eye each, at up to 1000 Hz or more.

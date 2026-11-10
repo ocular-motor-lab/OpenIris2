@@ -48,6 +48,19 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/binocular_screen_point`](oi/gaze/binocular_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(draft)* |
 
+## Dual Purkinje imaging (`dpi/`)
+
+Not core: a library of its own ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs)), for
+DPI trackers ([DPI-SPEC](../spec/DPI-SPEC.md), after Ryan Ressmeyer's OpenIrisDPI). The definitions
+live with the `dpi` plugin, in `plugins/dpi/outputs/`; the build compiles them into the core with
+the others, generated into `oi::out::dpi`.
+
+| ID | Name | Fields |
+|---|---|---|
+| [`dpi/p1`](../../plugins/dpi/outputs/dpi/p1.json) | P1 (corneal reflection) | p1 (point), size *(draft)* |
+| [`dpi/p4`](../../plugins/dpi/outputs/dpi/p4.json) | P4 (lens back reflection) | p4 (point), size *(draft)* |
+| [`dpi/p4_p1`](../../plugins/dpi/outputs/dpi/p4_p1.json) | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
+
 ## What sources and the core hand on
 
 Not measures: the images and timing every plugin works from. A source produces them according

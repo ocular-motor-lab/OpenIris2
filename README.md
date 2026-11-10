@@ -37,7 +37,7 @@ that runs them on Windows, Linux and macOS (`.github/workflows`) is switched off
 | Folder | What's in it |
 |---|---|
 | `src/core/` | the core: the engine (cameras, tracking, recording, settings, profiles), the basic sources (synthetic eyes, video files, webcams, recordings), the infrared pupil and glint stages, the basic calibrations and analysis, and the plugin loader |
-| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `mediapipe` (webcam face tracking), `saccadejs` (webcam gaze), `spinnaker` (FLIR cameras). Each is a module the programs load when they start ([plugins/README.md](plugins/README.md)) |
+| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `dpi` (dual Purkinje imaging), `mediapipe` (webcam face tracking), `saccadejs` (webcam gaze), `spinnaker` (FLIR cameras). Each is a module the programs load when they start ([plugins/README.md](plugins/README.md)) |
 | `src/remote/` | remote control and streaming to other programs |
 | `src/client/` | what the interface talks to: the engine in the same program, or one on another computer |
 | `src/app/` | the program with the user interface |

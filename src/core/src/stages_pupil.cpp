@@ -576,6 +576,20 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
   return m;
 }
 
+EyeParam<double> declare_pupil_threshold(Settings& s) {
+  ParamDesc d;
+  d.path = "pipeline.pupil.threshold";
+  d.type = ParamType::Double;
+  d.default_value = 60.0;
+  d.min = 0;
+  d.max = 255;
+  d.units = "gray level";
+  d.help = "Pixels darker than this are pupil.";
+  d.role = ParamRole::Subject;          // per eye (UI-SPEC 5.3)
+  d.preview = Preview::tint_below();    // the pixels it selects
+  return s.declare_per_eye_param<double>(std::move(d));
+}
+
 namespace {
 
 void declare_pupil_settings(Settings& s, PupilHandles& h) {
@@ -598,8 +612,7 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
   // Previews (UI-SPEC 8.2): the pixels the threshold selects, the band softness allows around it,
   // and the smallest and largest pupil accepted, around the pupil.
   using Size = Preview::Size;
-  h.threshold = subject("pipeline.pupil.threshold", 60, 0, 255, "gray level", "Pixels darker than this are pupil.",
-                        Preview::tint_below());
+  h.threshold = declare_pupil_threshold(s);
   h.softness = subject("pipeline.pupil.softness", 8, 0, 50, "gray levels",
                        "Width of the soft edge around the threshold, for sub-pixel accuracy.",
                        Preview::tint_band("threshold"));

@@ -23,6 +23,8 @@ source ─► frame-set stages ─► eye stages, per eye, in slot order ─► 
           face.mediapipe      pupil.centroid.approx → glints.blob    saccades.velocity
           (webcam profiles)   → pupil.centroid                       blinks.status
                               (webcam: iris.mediapipe)
+                              (DPI: pupil.centroid.approx → glints.p1
+                               → pupil.hull → dpi.p4)
 ```
 
 | Plugin | Kind | Reads | Produces | From |
@@ -37,10 +39,13 @@ source ─► frame-set stages ─► eye stages, per eye, in slot order ─► 
 | [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage, slot *pupil approx* | eye image | approximate pupil center | core |
 | [`glints.blob`](#glintsblob) | eye stage, slot *glints* | eye image, approximate pupil | glints | core |
+| [`glints.p1`](#dual-purkinje-imaging-dpi) | eye stage, slot *glints* | eye image, approximate pupil | P1 (`dpi/p1`), and P1 as the glint | dpi |
 | [`pupil.centroid`](#pupilcentroid) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, contour | core |
+| [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage, slot *pupil* | eye image, approximate pupil | pupil center, size, ellipse | dpi |
 | [`iris.mediapipe`](#irismediapipe) | eye stage, slot *iris* | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | mediapipe |
 | [`iris.manual`](#irismanual) | eye stage, slot *iris* | settings (per eye) | iris size, typed in | core |
 | [`torsion.iris`](#torsioniris) | eye stage, slot *torsion* | eye image, pupil, eye model | torsion (not measured yet) | core |
+| [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage, slot *extras* | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
 | [`saccades.velocity`](#saccadesvelocity) | analysis | pupil center, timestamps | saccade events | core |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | core |
 | [Sources](#sources) | frame sources | cameras, files | frames, eye regions | core, spinnaker |
@@ -264,6 +269,39 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 
 ---
 
+### Dual Purkinje imaging (DPI)
+
+**For users:** three stages for a DPI tracker, used by the built-in profiles *DPI rig* and
+*Synthetic eyes, DPI* (try them with no DPI camera):
+`glints.p1` finds P1 (the corneal reflection), `pupil.hull` the pupil, and `dpi.p4` finds P4 (the
+dim reflection from the back of the lens, seen through the pupil) and the DPI signal P4 − P1, which
+follows the eye's rotation and ignores small shifts. The method is **Ryan Ressmeyer's**
+(OpenIrisDPI), re-implemented. Not yet checked on real DPI images.
+
+**For developers:** see [DPI-SPEC](spec/DPI-SPEC.md): the method, how it maps onto the slots, the
+`dpi/` outputs, and what differs from Ryan's plugin.
+
+**From:** the `dpi` plugin ([plugins/dpi](../plugins/dpi/README.md)).
+
+| Stage | Slot | Reads | Produces |
+|---|---|---|---|
+| `glints.p1` | glints | eye image · approximate pupil center (can use) | `dpi/p1` · `oi/glints/points` (one glint, labeled P1) |
+| `pupil.hull` | pupil | eye image · approximate pupil center (can use) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
+| `dpi.p4` | extras | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) | `dpi/p4`, `dpi/p4_p1` |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.pupil.threshold` (**per eye**) | 60 (profile: 30) | 0–255 | The pupil's threshold, and P4's background: brightness above it counts. |
+| `pipeline.glints.threshold` (**per eye**) | 230 (profile: 245) | 1–255 | P1's threshold. |
+| `pipeline.dpi.search_radius` (**per eye**) | 200 px | 5–1000 | The pupil and P1 are searched this close to the approximate pupil. |
+| `pipeline.dpi.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
+| `pipeline.glints.p1.roi_radius` (**per eye**) | 40 px | 1–200 | Half-width of the square where P1 is measured. |
+| `pipeline.glints.p1.min_diameter` | 5 px | 0–100 | Narrower spots aren't P1. |
+| `pipeline.extras.dpi.p4.roi_radius` (**per eye**) | 15 px | 1–200 | Half-width of the square where P4 is measured. |
+| `pipeline.extras.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
+| `pipeline.extras.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. |
+| `pipeline.extras.dpi.p4.p1_exclusion` | 40 px | 0–200 | Pixels this close to P1 are left out of P4's search. |
+
 ## Analysis
 
 Run on samples (both eyes), live or offline, in the order the profile lists them.
@@ -431,7 +469,7 @@ Setup or with a remote command.
 
 | Source | Command | Produces | Capabilities |
 |---|---|---|---|
-| Synthetic eyes | `source.synthetic` | two cameras with exact ground truth | — |
+| Synthetic eyes | `source.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.synthetic.p4`, for DPI) | — |
 | Rendered eyes, from the [rendered](../plugins/rendered/README.md) plugin | `source.rendered` | two cameras: a physical eye model ray traced, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Sample videos | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |

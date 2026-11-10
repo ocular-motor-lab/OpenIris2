@@ -27,6 +27,12 @@ struct PupilHandles {
   [[nodiscard]] PupilParams read(const SettingsSnapshot& s, Eye eye) const;
 };
 
+/// Settings several stages share, declared the same way by each (the first declaration wins): the
+/// pupil threshold (pipeline.pupil.threshold) and the glint threshold (pipeline.glints.threshold),
+/// per eye.
+EyeParam<double> declare_pupil_threshold(Settings& s);
+EyeParam<double> declare_glint_threshold(Settings& s);
+
 /// The region of a frame an eye image covers (its region clipped to the frame's ROI).
 Rect eye_region(const EyeImage& image);
 
