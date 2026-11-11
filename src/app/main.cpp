@@ -4352,9 +4352,11 @@ class App {
   /// Every plugin that could be added (PLUGINS-SPEC 18.5): the stages, calibrations and analysis
   /// plugins not in use. Each is placed by what it reads, so it may read any step of its own list
   /// or one before: its order is the start of the next list.
-  std::vector<FlowNode> add_candidates() {
+  std::vector<FlowNode> add_candidates(bool with_used = false) {
     std::set<std::string> used;
-    for (const auto& s : steps_in_use()) used.insert(s.plugin);
+    if (!with_used) {
+      for (const auto& s : steps_in_use()) used.insert(s.plugin);
+    }
     std::vector<FlowNode> out;
     for (const auto& st : stages_for("frameset")) {
       if (!used.count(st.name)) out.push_back(flow_node(st.name, FlowKind::FrameSet, list_base("eye")));
@@ -4381,14 +4383,17 @@ class App {
 
   /// Adding a step, apart from the steps in use: what can be added now, and what can't yet and why.
   void draw_add_step(const std::vector<FlowNode>& nodes, bool can_change) {
-    const std::vector<FlowNode> candidates = add_candidates();
+    // Every plugin: those not in use, by whether they can be added now; then those in use (a stage
+    // can be added again, a second copy with its own settings; a calibration or analysis plugin
+    // runs once).
+    const std::vector<FlowNode> all = add_candidates(true);
+    std::set<std::string> used;
+    for (const auto& s : steps_in_use()) used.insert(s.plugin);
+    std::vector<FlowNode> candidates, in_use;
+    for (const auto& c : all) (used.count(c.plugin) ? in_use : candidates).push_back(c);
     ui::begin_card("addstep");
     ui::card_title("Add a step");
-    if (candidates.empty()) {
-      ui::caption("Every step this build has is in use.");
-      ui::end_card();
-      return;
-    }
+    if (candidates.empty()) ui::caption("Every plugin this build has is in use: a stage can be added again, below.");
     // Sources: there's one now, changed from its box; another alongside it (a head sensor next to
     // the eye cameras) needs the core to keep sources in step.
     ui::group_header("Sources", true);
@@ -4431,7 +4436,7 @@ class App {
       return "Eye image";
     };
     // Each row: what it is and why it can't be added yet, then its Add button.
-    auto row = [&](const FlowNode& c, const std::vector<std::string>& missing) {
+    auto row = [&](const FlowNode& c, const std::vector<std::string>& missing, bool again = false) {
       ImGui::PushID(c.id.c_str());
       const oi::Json* e = catalog_entry(c.id);
       if (ImGui::BeginTable("##row", 2, ImGuiTableFlags_SizingStretchProp)) {
@@ -4447,9 +4452,20 @@ class App {
         ImGui::PopTextWrapPos();
         for (const auto& m : missing) draw_missing_input(m, c.order, can_change);
         ImGui::TableNextColumn();
-        ImGui::BeginDisabled(!can_change || !missing.empty());
-        if (ui::icon_button("add", Icon::Plus, "Add", missing.empty() ? Tone::Primary : Tone::Neutral, true, 0, 84)) add(c);
-        ImGui::EndDisabled();
+        const bool once = c.kind == FlowKind::Calibrated || c.kind == FlowKind::Analysis;
+        if (again && once) {
+          ui::caption("In use");
+        } else {
+          ImGui::BeginDisabled(!can_change || !missing.empty());
+          if (ui::icon_button("add", Icon::Plus, again ? "Another" : "Add", missing.empty() && !again ? Tone::Primary : Tone::Neutral,
+                              true, 0, 84)) {
+            add(c);
+          }
+          ImGui::EndDisabled();
+          if (again && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ui::tooltip("A second step of this plugin, with its own settings (for example to compare two settings).");
+          }
+        }
         ImGui::EndTable();
       }
       ImGui::PopID();
@@ -4474,7 +4490,11 @@ class App {
         if (!m.empty()) row(c, m);
       }
     }
-    ui::caption("Another plugin for a step in use: choose it in the step's \"Plugin\".");
+    if (!in_use.empty()) {
+      ui::group_header("In use");
+      for (const auto& c : in_use) row(c, {}, true);
+    }
+    ui::caption("To swap a step for another plugin that produces the same, use the step's \"Plugin\".");
     ui::end_card();
   }
 
