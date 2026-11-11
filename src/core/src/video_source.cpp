@@ -565,12 +565,13 @@ std::vector<std::string> find_sample_videos() {
     folders.push_back(cwd.parent_path() / "OpenIris" / "sample-videos");
     folders.push_back(cwd.parent_path().parent_path() / "OpenIris" / "sample-videos");
   }
+#if defined(OPENIRIS_SOURCE_DIR)
+  // The two repositories cloned side by side, on the computer this was built on.
+  folders.push_back(fs::path(OPENIRIS_SOURCE_DIR).parent_path() / "OpenIris" / "sample-videos");
+#endif
   const char* home = std::getenv("HOME");
   if (!home) home = std::getenv("USERPROFILE");
-  if (home) {
-    folders.push_back(fs::path(home) / "Documents" / "GitHub" / "OpenIris" / "sample-videos");
-    folders.push_back(fs::path(home) / "OpenIris" / "sample-videos");
-  }
+  if (home) folders.push_back(fs::path(home) / "OpenIris" / "sample-videos");
   for (const auto& f : folders) {
     const fs::path left = f / "JorgeLeft.mp4";
     const fs::path right = f / "JorgeRight.mp4";

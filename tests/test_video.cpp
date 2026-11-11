@@ -17,20 +17,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
-fs::path sample_videos() {
-  if (const char* env = std::getenv("OI_SAMPLE_VIDEOS")) return env;
-  const char* home = std::getenv("HOME");
-  return fs::path(home ? home : ".") / "Documents/GitHub/OpenIris/sample-videos";
-}
+// The sample videos, where the app finds them (find_sample_videos(): the OpenIris checkout beside
+// this one, or OPENIRIS_SAMPLE_VIDEOS).
+bool have_videos() { return video_files_supported() && find_sample_videos().size() == 2; }
 
-bool have_videos() {
-  return video_files_supported() && fs::exists(sample_videos() / "JorgeLeft.mp4") &&
-         fs::exists(sample_videos() / "JorgeRight.mp4");
-}
-
-std::vector<std::string> files() {
-  return {(sample_videos() / "JorgeLeft.mp4").string(), (sample_videos() / "JorgeRight.mp4").string()};
-}
+std::vector<std::string> files() { return find_sample_videos(); }
 
 bool wait_for(const std::function<bool()>& done, double seconds) {
   const double end = now() + seconds;

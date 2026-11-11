@@ -76,12 +76,10 @@ TEST_CASE("head pose: the generic face projected at a known pose comes back") {
 
 namespace {
 // A photo of a face: OPENIRIS_FACE_IMAGE, or the webcam screenshot of the OpenIris user manual
-// (its face window), on the developer's machine.
+// (its face window), in the OpenIris checkout beside this one.
 GrayImage face_image() {
   if (const char* env = std::getenv("OPENIRIS_FACE_IMAGE")) return read_gray_image(env);
-  const char* home = std::getenv("HOME");
-  if (!home) return {};
-  const fs::path shot = fs::path(home) / "Documents/GitHub/OpenIris/docs/images/user-manual/webcam-tracking.jpg";
+  const fs::path shot = fs::path(OPENIRIS_SOURCE_DIR).parent_path() / "OpenIris/docs/images/user-manual/webcam-tracking.jpg";
   GrayImage full = read_gray_image(shot.string());
   if (full.empty() || full.width < 1397 || full.height < 956) return {};
   GrayImage face;  // the "Webcam face" window

@@ -127,8 +127,7 @@ TEST_CASE("the strip is prepared exactly as SaccadeJS's training pipeline (its r
 
 TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability rating") {
   if (!face_stage_ready()) SKIP("no face stage: the mediapipe plugin or its models are missing");
-  const char* home = std::getenv("HOME");
-  const fs::path shot = fs::path(home ? home : "") / "Documents/GitHub/OpenIris/docs/images/user-manual/webcam-tracking.jpg";
+  const fs::path shot = fs::path(OPENIRIS_SOURCE_DIR).parent_path() / "OpenIris/docs/images/user-manual/webcam-tracking.jpg";
   GrayImage full = read_gray_image(std::getenv("OPENIRIS_FACE_IMAGE") ? std::getenv("OPENIRIS_FACE_IMAGE") : shot.string());
   if (full.empty()) SKIP("no face photo (set OPENIRIS_FACE_IMAGE)");
   GrayImage img = full;
