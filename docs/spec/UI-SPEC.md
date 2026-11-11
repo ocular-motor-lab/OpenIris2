@@ -99,7 +99,10 @@ the card of the last step that uses it. Steps change only while idle. Only the s
 in use appear: a plugin that no step uses (another source, a pupil finder not chosen, an analysis
 plugin that's off) keeps its values but isn't shown.
 
-- **Profiles:** the built-in and user profiles with their descriptions; **Load**, **Save** (into the
+- **Profiles:** the built-in and user profiles, one line each: the name (*LOADED* by the one in
+  use) and its description cut to fit, all of it on hover and, for the one selected, under the
+  list; a **search** above (every word, in the name or the description) with how many match.
+  Double-click loads. **Load**, **Save** (into the
   loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
   `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
   tabs, Save. Built-in profiles are read-only: Save as… a new name.

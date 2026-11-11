@@ -26,6 +26,7 @@
 #include <set>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1443,15 +1444,7 @@ class App {
       }
       ImGui::SetNextItemWidth(-FLT_MIN);
       ImGui::InputTextWithHint("##search", "Search profiles", profile_search_, sizeof profile_search_);
-      auto lower = [](std::string t) {
-        for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        return t;
-      };
-      const std::string query = lower(profile_search_);
-      auto matches = [&](const auto& p) {
-        return query.empty() || lower(p.name).find(query) != std::string::npos ||
-               lower(p.description).find(query) != std::string::npos;
-      };
+      auto matches = [&](const auto& p) { return profile_matches(p, profile_search_); };
       int shown = 0;
       bool any_user = false;
       // While a recording is open, its own steps and settings come first (SPEC 16.2).
@@ -1462,7 +1455,7 @@ class App {
           if (p.built_in != (pass == 0)) continue;
           if (!matches(p)) continue;
           ++shown;
-          if (recording_profile && pass == 0 && &p == &list[1] && query.empty()) ui::group_header("Built in");
+          if (recording_profile && pass == 0 && &p == &list[1] && profile_search_[0] == 0) ui::group_header("Built in");
           if (pass == 1 && !any_user) {
             ui::group_header("Yours");
             any_user = true;
@@ -1524,33 +1517,112 @@ class App {
 
   /// Profiles (UI-SPEC 4): load, save the current setup, rename, delete. Built-in profiles are
   /// read-only.
+  /// Whether a profile matches a search: every word of it, in its name or description, any case.
+  static bool profile_matches(const oi::ProfileInfo& p, const std::string& query) {
+    auto lower = [](std::string t) {
+      for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      return t;
+    };
+    const std::string text = lower(p.name) + "\n" + lower(p.description);
+    std::stringstream words(lower(query));
+    for (std::string w; words >> w;) {
+      if (text.find(w) == std::string::npos) return false;
+    }
+    return true;
+  }
+
+  /// `text` cut to fit `width` at this font size, with an ellipsis.
+  static std::string fit_text(ImFont* font, float size, const std::string& text, float width) {
+    if (font->CalcTextSizeA(size, FLT_MAX, 0, text.c_str()).x <= width) return text;
+    const char* dots = "…";
+    const float dots_w = font->CalcTextSizeA(size, FLT_MAX, 0, dots).x;
+    std::size_t lo = 0, hi = text.size();
+    while (lo < hi) {  // the longest prefix that fits, on a character boundary
+      std::size_t mid = (lo + hi + 1) / 2;
+      while (mid > 0 && (static_cast<unsigned char>(text[mid]) & 0xC0) == 0x80) --mid;
+      if (mid <= lo) break;
+      if (font->CalcTextSizeA(size, FLT_MAX, 0, text.c_str(), text.c_str() + mid).x + dots_w <= width) lo = mid;
+      else hi = mid - 1;
+    }
+    while (lo > 0 && text[lo - 1] == ' ') --lo;
+    return text.substr(0, lo) + dots;
+  }
+
   void draw_profile_tab() {
     {
       const auto list = profiles();
       const std::string current = current_profile();
       if (selected_profile_.empty()) selected_profile_ = current;
+      // Search: by name or description, as you type.
+      ImGui::SetNextItemWidth(std::min(420.0f, ImGui::GetContentRegionAvail().x));
+      ImGui::InputTextWithHint("##search", "Search profiles", profiles_tab_search_, sizeof profiles_tab_search_);
+      const std::string query = profiles_tab_search_;
+      int shown = 0;
+      for (const auto& p : list) shown += profile_matches(p, query) ? 1 : 0;
+      ImGui::SameLine(0, 14);
+      ImGui::AlignTextToFramePadding();
+      ui::caption(query.empty() ? "%d profiles" : "%d of %d profiles", shown, static_cast<int>(list.size()));
+
+      // One line each: the name, then its description cut to fit (all of it on hover, and for the
+      // selected one below the list). Double-click loads.
+      const oi::ProfileInfo* selected = nullptr;
+      for (const auto& p : list) {
+        if (p.name == selected_profile_) selected = &p;
+      }
+      ImFont* small = ui::fonts().small;
+      const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
+      const char* loaded_tag = "LOADED";
+      const float tag_w = small->CalcTextSizeA(small_px, FLT_MAX, 0, loaded_tag).x + 12;
+      float name_w = 0;
+      for (const auto& p : list) name_w = std::max(name_w, ImGui::CalcTextSize(p.name.c_str()).x);
+      const float details_h = selected && !selected->description.empty() ? ImGui::GetTextLineHeight() * 2.6f : 0;
       const float buttons_h = ImGui::GetFrameHeightWithSpacing() * 2 + 12;
-      ImGui::BeginChild("##list", ImVec2(0, ImGui::GetContentRegionAvail().y - buttons_h), ImGuiChildFlags_FrameStyle);
+      ImGui::BeginChild("##list", ImVec2(0, ImGui::GetContentRegionAvail().y - buttons_h - details_h), ImGuiChildFlags_FrameStyle);
+      name_w = std::min(name_w + tag_w + 24, ImGui::GetContentRegionAvail().x * 0.45f);
       for (int pass = 0; pass < 2; ++pass) {
         ui::group_header(pass == 0 ? "Built in" : "Yours", pass == 0);
-        bool any = false;
+        bool any = false, any_at_all = false;
         for (const auto& p : list) {
           if (p.built_in != (pass == 0)) continue;
+          any_at_all = true;
+          if (!profile_matches(p, query)) continue;
           any = true;
-          std::string label = p.name + (p.name == current ? "   (loaded)" : "");
-          if (ImGui::Selectable(label.c_str(), p.name == selected_profile_)) selected_profile_ = p.name;
-          if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0) && idle()) {
-            in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+          ImGui::PushID(p.name.c_str());
+          const ImVec2 p0 = ImGui::GetCursorScreenPos();
+          const float row_w = ImGui::GetContentRegionAvail().x;
+          if (ImGui::Selectable("##row", p.name == selected_profile_, ImGuiSelectableFlags_AllowDoubleClick)) {
+            selected_profile_ = p.name;
+            if (ImGui::IsMouseDoubleClicked(0) && idle() && !busy_) {
+              in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+            }
+          }
+          if (ImGui::IsItemHovered() && !p.description.empty()) ui::tooltip("%s", p.description.c_str());
+          ImDrawList* dl = ImGui::GetWindowDrawList();
+          const float text_y = p0.y + (ImGui::GetTextLineHeight() - small_px) * 0.5f;
+          const std::string name = fit_text(ImGui::GetFont(), ImGui::GetFontSize(), p.name,
+                                            name_w - 24 - (p.name == current ? tag_w : 0));
+          dl->AddText(ImVec2(p0.x + 4, p0.y), col::kText, name.c_str());
+          if (p.name == current) {
+            const float x = p0.x + 4 + ImGui::CalcTextSize(name.c_str()).x + 10;
+            dl->AddText(small, small_px, ImVec2(x, text_y), col::kAccent, loaded_tag);
           }
           if (!p.description.empty()) {
-            ImGui::Indent(12);
-            ui::caption("%s", p.description.c_str());
-            ImGui::Unindent(12);
+            const std::string d = fit_text(small, small_px, p.description, row_w - name_w - 8);
+            dl->AddText(small, small_px, ImVec2(p0.x + name_w, text_y), col::kTextDim, d.c_str());
           }
+          ImGui::PopID();
         }
-        if (!any) ui::caption(pass == 0 ? "None." : "None yet: save the current setup to make one.");
+        if (!any) {
+          ui::caption("%s", !any_at_all ? (pass == 0 ? "None." : "None yet: save the current setup to make one.")
+                                        : "None matches.");
+        }
       }
       ImGui::EndChild();
+      if (details_h > 0) {
+        ImGui::BeginChild("##details", ImVec2(0, details_h));
+        ui::caption("%s", selected->description.c_str());
+        ImGui::EndChild();
+      }
 
       bool built_in = false;
       bool exists = false;
@@ -6640,6 +6712,7 @@ class App {
   std::vector<std::string> quit_changes_;
   bool mock_calibration_ = false;  // --mock-calibration: placeholder calibration plugins in the diagram
   char profile_search_[128] = {};  // the profile list's search field
+  char profiles_tab_search_[128] = {};  // Settings · Profiles' search field
   bool play_process_ = false;  // the main screen's files popup: Process (true) or Play
   int play_videos_ = 0;        // in it: 0 a recording, 1 videos
   std::string type_path_;    // a slider double-clicked: typed into on the next frame

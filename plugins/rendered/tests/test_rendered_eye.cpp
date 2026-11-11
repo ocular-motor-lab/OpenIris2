@@ -677,7 +677,10 @@ TEST_CASE("rendered eyes: six cameras recorded, then reprocessed with their six 
     t.settings().set("recording.folder", data.string());
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "six"}}).at("folder").get<std::string>();
-    REQUIRE(wait_until([&] { return t.stats().recorder.framesets_written > 20; }, 20.0));
+    const bool written = wait_until([&] { return t.stats().recorder.framesets_written > 20; }, 20.0);
+    INFO("written " << t.stats().recorder.framesets_written << ", processed " << t.stats().live_processed << ", unpaired "
+                    << t.stats().unpaired);
+    REQUIRE(written);
     t.commands().invoke("tracking.stop");
   }
   // Each eye's first view keeps the plain names; its others are numbered (PLUGINS-SPEC 19.4).
