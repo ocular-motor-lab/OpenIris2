@@ -643,6 +643,10 @@ void Tracker::declare_plugins() {
       for (std::size_t v = 1; v < pipelines_.size(); ++v) {
         const auto others = pipelines_[v]->stages();
         if (i < others.size()) {
+          // An eye's other views have subject settings of their own (PLUGINS-SPEC 19.4).
+          int rank = 0;
+          for (std::size_t u = 0; u < v && v < run_views_.size(); ++u) rank += run_views_[u].eye == run_views_[v].eye ? 1 : 0;
+          const Settings::ViewScope scope(v < run_views_.size() ? index(run_views_[v].eye) : -1, rank);
           Declarations other(settings_, prefix, eye_steps_[i].id, k);
           others[i]->declare(other);
         }

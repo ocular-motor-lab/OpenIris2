@@ -728,7 +728,8 @@ class App {
   /// The subject parameter in use, whose preview the Eyes view draws on its eye's image.
   struct ShownPreview {
     int eye = -1;
-    std::string path;  // the setting, with its eye's suffix
+    std::string path;  // the setting, with its eye's (and view's) suffix
+    int view = -1;     // the view whose setting it is; -1: every view of the eye
   };
   /// A region being dragged in the Cameras view.
   /// An eye region being dragged in the Cameras view.
@@ -3266,7 +3267,7 @@ class App {
   /// One view's image in the Eyes view: its region of the camera image, what was measured on it, and
   /// the preview of the setting in use.
   void draw_eye_view_image(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample, oi::Eye eye, int view,
-                           const oi::EyeRegion& m, ImVec2 box0, ImVec2 box, const std::string& label) {
+                           int rank, const oi::EyeRegion& m, ImVec2 box0, ImVec2 box, const std::string& label) {
     const int e = oi::index(eye);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const oi::Frame* f = m.camera >= 0 && m.camera < static_cast<int>(frames.size()) && frames[static_cast<std::size_t>(m.camera)]
@@ -3303,7 +3304,7 @@ class App {
                        static_cast<float>(r.y - roi.y + r.height) / static_cast<float>(f->height()));
       dl->AddImageRounded(textures_[static_cast<std::size_t>(m.camera)].im(), p0, p1, uv0, uv1, IM_COL32_WHITE, 8);
       // Preview of the parameter in use (from the previous frame's controls).
-      if (preview_.eye == e) draw_preview(dl, *f, r, p0, scale, eye, view, sample);
+      if (preview_.eye == e && (preview_.view < 0 || preview_.view == view)) draw_preview(dl, *f, r, p0, scale, eye, view, rank, sample);
       if (er.tracked) draw_overlay(p0, scale, r, er);
       if (er.tracked && !er.pupil.good()) chip(ImVec2(p0.x + 10, p0.y + 40), "Pupil not found", col::kWarn);
       chip(ImVec2(p0.x + 10, p0.y + 10), label.c_str(), eye_color(eye));
@@ -3367,14 +3368,49 @@ class App {
         const std::string label = mine.size() > 1 ? std::string(eye_name(eye)) + " · camera " + std::to_string(m.camera)
                                                   : std::string(eye_name(eye));
         const ImVec2 b0(row0.x + static_cast<float>(i) * (box_w + vgap), row0.y);
-        draw_eye_view_image(frames, sample, eye, mine[i], m, b0, ImVec2(box_w, box_h), label);
+        draw_eye_view_image(frames, sample, eye, mine[i], static_cast<int>(i), m, b0, ImVec2(box_w, box_h), label);
       }
       ImGui::Spacing();
 
       // Subject parameters for this eye (UI-SPEC 5.3).
       const auto descs = client_->settings()->descriptors();
       const auto snap = client_->settings()->snapshot();
-      if (ImGui::BeginTable("##subject", 2, ImGuiTableFlags_SizingStretchProp)) {
+      auto label_of = [&](const std::string& path) {
+        std::string label = path.substr(path.rfind('.') + 1);
+        if (path.rfind("pipeline.glints.", 0) == 0) label = "glint " + label;
+        if (path.rfind("pipeline.pupil.", 0) == 0) label = "pupil " + label;
+        if (path.rfind("pipeline.iris.", 0) == 0 && label == "diameter") label = "iris " + label;
+        return humanize(label);
+      };
+      if (mine.size() > 1) {
+        // Several cameras on the eye: each its own settings, under its image (PLUGINS-SPEC 19.4).
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(vgap * 0.5f, 2));
+        if (ImGui::BeginTable("##views", static_cast<int>(mine.size()), ImGuiTableFlags_SizingStretchSame)) {
+          for (const auto& path : adjust_parameters()) {
+            if (!in_use(path) || client_->settings()->index_of(path + eye_suffix(eye)) < 0) continue;  // shared: below
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(col::vec(col::kTextDim), "%s", label_of(path).c_str());
+            ImGui::TableNextRow();
+            for (std::size_t i = 0; i < mine.size(); ++i) {
+              ImGui::TableSetColumnIndex(static_cast<int>(i));
+              const int idx = client_->settings()->index_of(path + oi::Settings::view_suffix(e, static_cast<int>(i)));
+              if (idx < 0 || idx >= snap->size()) continue;  // declared when tracking starts
+              const auto& d = descs[static_cast<std::size_t>(idx)];
+              ImGui::PushID(idx);
+              const bool locked = !d.dynamic && !idle();
+              const oi::Value reset = reset_value(d);
+              if (draw_setting_control(d, snap->value(idx), locked, !(snap->value(idx) == reset), reset) && !d.preview.empty()) {
+                next_preview = {e, d.path, mine[i]};
+              }
+              ImGui::PopID();
+            }
+          }
+          ImGui::EndTable();
+        }
+        ImGui::PopStyleVar();
+      } else if (ImGui::BeginTable("##subject", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.38f);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.62f);
         for (const auto& path : adjust_parameters()) {
@@ -3385,13 +3421,8 @@ class App {
           if (shared) continue;  // shown once, below both eyes
           if (idx < 0 || idx >= snap->size()) continue;
           const auto& d = descs[static_cast<std::size_t>(idx)];
-          std::string label = path.substr(path.rfind('.') + 1);
-          if (path.rfind("pipeline.glints.", 0) == 0) label = "glint " + label;
-          if (path.rfind("pipeline.pupil.", 0) == 0) label = "pupil " + label;
-          if (path.rfind("pipeline.iris.", 0) == 0 && label == "diameter") label = "iris " + label;
-          label = humanize(label) + (shared ? " (both eyes)" : "");
-          if (draw_setting_row(d, snap->value(idx), label) && !d.preview.empty()) {
-            next_preview = {e, d.path};
+          if (draw_setting_row(d, snap->value(idx), label_of(path)) && !d.preview.empty()) {
+            next_preview = {e, d.path, mine.empty() ? -1 : mine[0]};
           }
         }
         ImGui::EndTable();
@@ -3401,7 +3432,15 @@ class App {
         const oi::Eye other = eye == oi::Eye::Left ? oi::Eye::Right : oi::Eye::Left;
         const std::string copy = std::string("Copy to ") + (other == oi::Eye::Left ? "left eye" : "right eye");
         if (ui::icon_button("copy", Icon::None, copy.c_str(), Tone::Ghost)) copy_subject_parameters(eye, other);
-        if (ImGui::IsItemHovered()) ui::tooltip("Give the other eye the same subject parameters as this one.");
+        if (ImGui::IsItemHovered()) {
+          ui::tooltip(mine.size() > 1 ? "Give the other eye's cameras the same subject parameters as these, camera by camera."
+                                      : "Give the other eye the same subject parameters as this one.");
+        }
+      }
+      if (mine.size() > 1) {
+        if (columns > 1) ImGui::SameLine();
+        if (ui::icon_button("same", Icon::None, "Same for all its cameras", Tone::Ghost)) copy_to_views(eye, mine.size());
+        if (ImGui::IsItemHovered()) ui::tooltip("Give this eye's other cameras the first camera's subject parameters.");
       }
       ImGui::EndChild();
       ImGui::PopID();
@@ -5478,12 +5517,34 @@ class App {
   void copy_subject_parameters(oi::Eye from, oi::Eye to) {
     int n = 0;
     for (const auto& path : adjust_parameters()) {
-      const std::string src = path + eye_suffix(from);
-      if (client_->settings()->index_of(src) < 0) continue;
-      set_setting(path + eye_suffix(to), value_of(src));
-      ++n;
+      // Camera by camera: each of the eye's views to the other eye's view of the same rank.
+      for (int rank = 0; rank < oi::kMaxViews; ++rank) {
+        const std::string src = path + oi::Settings::view_suffix(oi::index(from), rank);
+        const std::string dst = path + oi::Settings::view_suffix(oi::index(to), rank);
+        if (client_->settings()->index_of(src) < 0 || client_->settings()->index_of(dst) < 0) {
+          if (rank == 0) continue;
+          break;
+        }
+        set_setting(dst, value_of(src));
+        ++n;
+      }
     }
     notify(std::to_string(n) + " parameters copied to the " + (to == oi::Eye::Left ? "left eye." : "right eye."));
+  }
+  /// An eye's first camera's subject parameters to its other cameras.
+  void copy_to_views(oi::Eye eye, std::size_t views) {
+    int n = 0;
+    for (const auto& path : adjust_parameters()) {
+      const std::string src = path + eye_suffix(eye);
+      if (client_->settings()->index_of(src) < 0) continue;
+      for (std::size_t rank = 1; rank < views; ++rank) {
+        const std::string dst = path + oi::Settings::view_suffix(oi::index(eye), static_cast<int>(rank));
+        if (client_->settings()->index_of(dst) < 0) continue;
+        set_setting(dst, value_of(src));
+        ++n;
+      }
+    }
+    notify(std::to_string(n) + " parameters copied to the " + (eye == oi::Eye::Left ? "left" : "right") + " eye's other cameras.");
   }
 
   /// The setting --preview names, on an eye: a setting's path, or the first subject setting in use
@@ -5510,7 +5571,7 @@ class App {
   /// setting declares (UI-SPEC 8.2): a tint of the pixels a gray level selects, a circle, or the
   /// two circles of a range.
   void draw_preview(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye, int view,
-                    const oi::SampleRef& sample) {
+                    int rank, const oi::SampleRef& sample) {
     const auto settings = client_->settings();
     const auto snap = settings->snapshot();
     const int idx = settings->index_of(preview_.path);
@@ -5522,8 +5583,10 @@ class App {
     // A value it draws: the setting itself, or another (this eye's, if per eye).
     auto value = [&](const std::string& setting) {
       if (setting.empty()) return number(d.path);
-      const std::string mine = setting + eye_suffix(eye);
-      return number(settings->index_of(mine) >= 0 ? mine : setting);
+      // This view's own, else the eye's, else the setting itself.
+      const std::string mine = setting + oi::Settings::view_suffix(oi::index(eye), rank);
+      const std::string eyes = setting + eye_suffix(eye);
+      return number(settings->index_of(mine) >= 0 ? mine : settings->index_of(eyes) >= 0 ? eyes : setting);
     };
     const ImU32 color = IM_COL32((pv.color >> 24) & 0xFF, (pv.color >> 16) & 0xFF, (pv.color >> 8) & 0xFF, pv.color & 0xFF);
     if (pv.kind == Kind::Tint) {

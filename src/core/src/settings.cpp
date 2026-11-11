@@ -331,6 +331,25 @@ int Settings::declare(ParamDesc desc) {
   return index;
 }
 
+namespace {
+// The view a step is being declared for (Settings::ViewScope): its eye and its rank.
+thread_local int scope_eye = -1;
+thread_local int scope_rank = 0;
+}  // namespace
+
+Settings::ViewScope::ViewScope(int eye, int rank) : eye_(scope_eye), rank_(scope_rank) {
+  scope_eye = eye;
+  scope_rank = rank;
+}
+Settings::ViewScope::~ViewScope() {
+  scope_eye = eye_;
+  scope_rank = rank_;
+}
+
+std::string Settings::view_suffix(int eye, int rank) {
+  return std::string(eye == 0 ? ".left" : ".right") + (rank > 0 ? "_" + std::to_string(rank + 1) : "");
+}
+
 std::array<int, 2> Settings::declare_per_eye(ParamDesc desc) {
   std::array<int, 2> out{};
   if (desc.label.empty()) {
@@ -341,8 +360,16 @@ std::array<int, 2> Settings::declare_per_eye(ParamDesc desc) {
     ParamDesc d = desc;
     d.base = desc.path;
     d.eye = eye;
-    d.path = desc.path + (eye == 0 ? ".left" : ".right");
+    d.view = scope_eye == eye ? scope_rank : 0;
+    d.path = desc.path + view_suffix(eye, d.view);
+    const std::string path = d.path;
+    const bool fresh = d.view > 0 && index_of(path) < 0;
     out[static_cast<std::size_t>(eye)] = declare(std::move(d));
+    // A view's own setting starts as the eye's first view has it.
+    if (fresh) {
+      const int first = index_of(desc.path + view_suffix(eye, 0));
+      if (first >= 0) (void)set(path, snapshot()->value(first), ChangeOrigin::Code);
+    }
   }
   return out;
 }

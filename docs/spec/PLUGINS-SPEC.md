@@ -1937,7 +1937,9 @@ both-eyes gaze from those.
   and camera. In columns, an eye's first view keeps the plain names (`left_pupil_center_x`), its
   others are numbered among the eye's views (`left_2_pupil_center_x`, the sidecar giving each
   view's camera), settling question 3 of [15](#15-open-questions).
-- **An eye's subject parameters** (its pupil threshold) are shared by its views (19.7).
+- **An eye's subject parameters** (its pupil threshold) are each view's own: a view after the
+  eye's first has `<setting>.left_2`… (UI-SPEC 8.1), starting at the first view's value. Built
+  2026-11-10.
 
 ### 19.5 Examples
 
@@ -1977,7 +1979,7 @@ both-eyes gaze from those.
 
 ### 19.7 Not in this draft [open]
 
-1. **Subject parameters per view,** for two cameras that see an eye differently.
+1. ~~Subject parameters per view~~: built (19.4).
 2. **More than two threads,** for rigs with many cameras at high rates.
 3. **The rig's geometry** (where each camera is) as a model, and the procedure that fits it, for a
    3D pupil from two cameras.

@@ -704,6 +704,37 @@ TEST_CASE("rendered eyes: six cameras recorded, then reprocessed with their six 
   fs::remove_all(data, ec);
 }
 
+TEST_CASE("rendered eyes: each camera on an eye has its own subject settings", "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Rendered eyes, three cameras per eye").empty());
+  auto& set = t.settings();
+  auto value = [&](const std::string& path) {
+    const int i = set.index_of(path);
+    REQUIRE(i >= 0);
+    return std::get<double>(set.snapshot()->value(i));
+  };
+  // Each eye's other cameras have their own, starting as its first camera's.
+  for (const char* view : {".left", ".left_2", ".left_3", ".right", ".right_2", ".right_3"}) {
+    REQUIRE(value(std::string("pipeline.pupil.threshold") + view) == 60.0);
+  }
+  REQUIRE(set.index_of("pipeline.pupil.threshold.left_4") < 0);
+  // The setting itself sets every eye and camera.
+  REQUIRE(set.set("pipeline.pupil.threshold", 55.0).empty());
+  REQUIRE(value("pipeline.pupil.threshold.right_3") == 55.0);
+  // The left eye's second camera alone finds no pupil: nothing is darker than 0.
+  REQUIRE(set.set("pipeline.pupil.threshold.left_2", 0.0).empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_until([&] { return t.stats().live_processed >= 10; }, 30.0));
+  const auto s = t.latest_sample();
+  t.commands().invoke("tracking.stop");
+  REQUIRE(s);
+  REQUIRE(s->layout().view_count() == 6);
+  for (int v = 0; v < 6; ++v) {
+    INFO("view " << v);
+    CHECK(s->read<out::PupilCenter>(v).good() == (v != 1));
+  }
+}
+
 TEST_CASE("rendered eyes: camera.center_roi finds the eye on the whole sensor, past the lashes", "[rendered]") {
   Tracker t;
   REQUIRE(t.load_profile("Rendered eyes, one camera per eye").empty());

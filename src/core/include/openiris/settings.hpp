@@ -126,6 +126,9 @@ struct ParamDesc {
   /// base + ".right". `eye` is 0 (left) or 1 (right); -1 for ordinary settings.
   std::string base;
   int eye = -1;
+  /// Which of the eye's views (PLUGINS-SPEC 19.4): 0 its first (base + ".left"), r an other one,
+  /// its own setting base + ".left_" + (r + 1), for an eye seen by several cameras.
+  int view = 0;
 };
 
 /// A typed handle to a declared setting, resolved once; reading through it is an index lookup.
@@ -204,8 +207,24 @@ class Settings {
   /// existing index (the type must match).
   int declare(ParamDesc desc);
   /// Declares a per-eye setting: desc.path + ".left" and + ".right", with the same default.
-  /// Setting desc.path itself sets both eyes (UI-SPEC 8.1).
+  /// Setting desc.path itself sets both eyes (UI-SPEC 8.1), and every view of them. Inside a
+  /// ViewScope for an eye's other view, that eye's setting is the view's own instead.
   std::array<int, 2> declare_per_eye(ParamDesc desc);
+  /// While a step is declared for one of an eye's other views (its rank among the eye's views, 1
+  /// or more): the per-eye settings it declares are that view's own (base + ".left_2"…), starting
+  /// at the eye's first view's value. On this thread, for as long as it lives.
+  class ViewScope {
+   public:
+    ViewScope(int eye, int rank);
+    ~ViewScope();
+    ViewScope(const ViewScope&) = delete;
+    ViewScope& operator=(const ViewScope&) = delete;
+
+   private:
+    int eye_, rank_;
+  };
+  /// The suffix of a per-eye setting for an eye's view: ".left", ".left_2"…
+  static std::string view_suffix(int eye, int rank);
   template <class T>
   EyeParam<T> declare_per_eye_param(ParamDesc desc) {
     return EyeParam<T>{declare_per_eye(std::move(desc))};

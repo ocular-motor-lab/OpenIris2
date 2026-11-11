@@ -243,7 +243,10 @@ For fitting the subject and checking the rig. Two views:
   eye. Fixed to the region: no zoom or pan.
 - **Several cameras on an eye** ([PLUGINS-SPEC 19.4](PLUGINS-SPEC.md#194-cameras-and-views)):
   the panel shows each view's image side by side, labeled with its camera ("Left eye · camera 1"),
-  each with what was measured on it; the eye's subject parameters below apply to all of them.
+  each with what was measured on it, and under each image its own subject parameters, one slider
+  per image on each row ([8.1](#81-per-eye-settings)); a parameter's preview shows on the image
+  whose slider is in use. **Same for all its cameras** gives the eye's other cameras the first
+  one's; **Copy to the other eye** copies camera by camera.
 - **The eye's subject parameters sit under its image** ([5.3](#53-subject-parameters)).
 - Each eye keeps its color everywhere: **left eye blue, right eye orange** (labels, traces,
   controls).
@@ -439,6 +442,11 @@ need one value per eye.
   scripts keep working.
 - A stage reads the value for the eye it is processing, from the same per-frame snapshot as
   everything else ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)).
+- **An eye seen by several cameras** (2026-11-10): each of its other cameras' images has its
+  own value, `pipeline.pupil.threshold.left_2`, `.left_3`… (numbered among the eye's images, as
+  the samples' columns are), made when the step is declared for that image and starting at the
+  eye's first image's value. The bare path still sets them all. Any per-eye setting a step
+  declares gets them: the steps don't change, each image's copy of a step reads its own.
 - The eye region (`eyes.<eye>.x` …) is per eye already, but can change only while idle. It must
   become **dynamic** (change while tracking), so it can be dragged in the Cameras view.
 
