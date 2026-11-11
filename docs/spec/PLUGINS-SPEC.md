@@ -2001,9 +2001,9 @@ both-eyes gaze from those.
 
 ## 20. Gaze: each eye, both together, and vergence (draft)
 
-**Status:** draft for review, 2026-11-10. Not built. It follows 19.3's two kinds of "both" for
-calibrated gaze: what a calibration gives for each eye, for both eyes together, and how far apart
-the two eyes point.
+**Status:** draft, reviewed 2026-11-10 (answers in 20.6). Not built. It follows 19.3's two kinds
+of "both" for calibrated gaze: what a calibration gives for each eye, for both eyes together, and
+how far apart the two eyes point.
 
 ### 20.1 What's there and what's missing
 
@@ -2026,27 +2026,33 @@ Three ways to say where the subject looks, and one for how the eyes differ:
 | Output | Scope | Fields | What it is |
 |---|---|---|---|
 | `oi/gaze/angles` | eye | h, v | **Each eye's** line of sight (as now): left, right. |
-| `oi/gaze/conjugate_angles` | frame | h, v | **Both eyes together** (version): the mean of the two eyes' angles when each is measured; fitted directly from a joint input (a webcam network). Renames `binocular_angles`. |
-| `oi/gaze/vergence` | frame | h, v, (torsion later) | **How the eyes differ:** left minus right. h > 0 when they converge; v > 0 when the left eye is higher; torsion (cyclovergence) once torsion is measured. |
+| `oi/gaze/conjugate_angles` | frame | h, v | **Both eyes together:** where the subject looks, as well as what's measured allows (20.3). Renames `binocular_angles`. |
+| `oi/gaze/vergence` | frame | h, v, t | **How the eyes differ:** left minus right of their Fick angles (H, V, T: SPEC 10.8), or of the angles the profile chooses for eye orientation (Helmholtz…). h > 0 when they converge; v > 0 when the left eye is higher; t (cyclovergence) once torsion is measured in both eyes, unmeasured until then. |
 | `oi/gaze/screen_point` | eye | point | **Each eye's** point on the screen (as now). |
-| `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen: the mean of the two eyes' points; fitted directly from a joint input. Renames `binocular_screen_point`. No vergence on the screen. |
+| `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen, as well as what's measured allows (20.3). Renames `binocular_screen_point`. No vergence on the screen. |
 
 With h positive to the subject's right, converging turns the left eye right and the right eye
 left: left minus right is then positive, so convergence is positive without a sign flip.
 
 ### 20.3 Who gives what
 
+**Both together is a sense of where the subject is looking:** almost always available, in angles
+or on the screen (not necessarily both), the best that what's measured allows.
+
 | Calibration | Each eye | Both together | Vergence |
 |---|---|---|---|
 | Per eye, both eyes calibrated (eye model, pupil regression, DPI) | yes | from the two eyes | yes |
-| Per eye, one eye only (a monocular rig) | that eye | no | no |
+| Per eye, one eye only (a monocular rig, or the other eye lost) | that eye | that eye's | no |
 | Joint (SaccadeJS's embedding, `gaze.embedding`) | no | fitted directly | no |
 
-**Both together and vergence from two eyes** come from one core step, *Both eyes*
-(`gaze.both`), in the calibration band after the calibrations, every frame: it reads each eye's
-`oi/gaze/angles` (and `screen_point`) and gives `conjugate_angles`, `vergence` (and
-`conjugate_screen_point`). A combined step (19.3), so it works for any per-eye calibration
-without each computing it. Where an eye isn't measured this frame (a blink), both outputs say so.
+- **A calibration may give both together itself,** however its model sees fit (the eye model
+  from where the two lines of sight cross; a joint input fitted directly).
+- **Otherwise one core step gives it,** *Both eyes* (`gaze.both`), in the calibration band after
+  the calibrations, every frame: the mean of the two eyes' angles (and screen points), or the one
+  eye that's measured. It also gives `vergence` from any per-eye calibration, so none has to
+  compute it. A combined step (19.3).
+- **This frame:** an eye not measured (a blink) gives no vergence, and both together falls back to
+  the other eye.
 
 ### 20.4 Which eye saw the target
 
@@ -2066,13 +2072,14 @@ without each computing it. Where an eye isn't measured this frame (a blink), bot
   overlay on the screen stays one dot per eye (as asked, 2026-11-10).
 - **Recordings:** `conjugate_angles_h`, `_v`, `vergence_h`, `_v` columns, next to each eye's.
 
-### 20.6 Open questions [open]
+### 20.6 Decisions (2026-11-10)
 
-1. **Names:** *conjugate* (as here) or *version*, for both eyes together.
-2. **Signs:** vergence h > 0 converging, v > 0 left eye higher (left minus right): or the
-   clinical way, by the higher eye (right hyper positive)?
-3. **Both together from two eyes:** the mean of the angles (version, as here), or the cyclopean
-   line from between the eyes to where the two lines of sight cross (they differ for near
-   targets)?
-4. **One eye calibrated:** should *both together* be that eye's gaze, or nothing (as here)?
-5. **Torsional vergence:** when torsion is measured in both eyes, in `vergence`, or its own output?
+1. **Names:** *conjugate*, for both eyes together.
+2. **Signs:** left minus right: h > 0 converging, v > 0 left eye higher.
+3. **Both together from two eyes:** what the calibration's model gives; without one, the mean of
+   the two eyes' (the *Both eyes* step). Still open whether the mean or the crossing point is the
+   better default for near targets.
+4. **One eye calibrated, or one lost this frame:** both together is that eye's gaze. It should
+   almost always be there, in angles or on the screen.
+5. **Torsional vergence:** inside `vergence` (t), in the same angles as h and v: Fick by default,
+   as eye orientation.
