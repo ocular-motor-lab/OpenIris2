@@ -29,6 +29,7 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 17. [Loading plugins](#17-loading-plugins)
 18. [Steps and connections, not slots](#18-steps-and-connections-not-slots)
 19. [Eyes, views and where steps run (draft)](#19-eyes-views-and-where-steps-run-draft)
+20. [Gaze: each eye, both together, and vergence (draft)](#20-gaze-each-eye-both-together-and-vergence-draft)
 
 ---
 
@@ -1991,8 +1992,87 @@ both-eyes gaze from those.
    3D pupil from two cameras.
 4. **A joint step on two views' images** (a network taking both eyes' own images together): a
    frame-set step reading the views' images, once images are step outputs ([3.2](#32-images)).
-5. **The eye regions step's settings** (how much around the eye's corners, the image size), split
-   today between the face and iris steps.
+5. **The eye regions step's settings:** its smoothing is `eyes.mediapipe`'s (2026-11-10); how much
+   around the eye's corners (2.3 eye widths, fixed) and the image size (the iris step's) aren't
+   yet.
 6. **Batching:** a step declared per view that asks for all its views at once, so a network runs
    once per frame on all of them, as DeepStream batches cameras ([12.1](#121-splitting-into-views-and-joining-them)).
    It still reads and writes each view's outputs as its own; only the call is shared.
+
+## 20. Gaze: each eye, both together, and vergence (draft)
+
+**Status:** draft for review, 2026-11-10. Not built. It follows 19.3's two kinds of "both" for
+calibrated gaze: what a calibration gives for each eye, for both eyes together, and how far apart
+the two eyes point.
+
+### 20.1 What's there and what's missing
+
+| Output | Scope | Fields | From |
+|---|---|---|---|
+| `oi/gaze/angles` | eye | h, v (deg) | per-eye calibrations: the eye model, the pupil regression, DPI |
+| `oi/gaze/screen_point` | eye | point (mm), point_px | the regression, with the screen's geometry |
+| `oi/gaze/direction`, `oi/gaze/eye_orientation` | eye | unit vector; quaternion and Euler angles | the eye model |
+| `oi/gaze/binocular_angles` | frame | h, v (deg) | joint inputs only (the webcam network) |
+| `oi/gaze/binocular_screen_point` | frame | point (mm) | joint inputs only |
+
+Missing: gaze for both eyes together when each eye is calibrated on its own; **vergence**; and
+which eye saw each target, so a calibration can fit an eye from only what it saw (an occluder, a
+headset showing a target to one eye).
+
+### 20.2 The outputs
+
+Three ways to say where the subject looks, and one for how the eyes differ:
+
+| Output | Scope | Fields | What it is |
+|---|---|---|---|
+| `oi/gaze/angles` | eye | h, v | **Each eye's** line of sight (as now): left, right. |
+| `oi/gaze/conjugate_angles` | frame | h, v | **Both eyes together** (version): the mean of the two eyes' angles when each is measured; fitted directly from a joint input (a webcam network). Renames `binocular_angles`. |
+| `oi/gaze/vergence` | frame | h, v, (torsion later) | **How the eyes differ:** left minus right. h > 0 when they converge; v > 0 when the left eye is higher; torsion (cyclovergence) once torsion is measured. |
+| `oi/gaze/screen_point` | eye | point | **Each eye's** point on the screen (as now). |
+| `oi/gaze/conjugate_screen_point` | frame | point | **Both eyes'** point on the screen: the mean of the two eyes' points; fitted directly from a joint input. Renames `binocular_screen_point`. No vergence on the screen. |
+
+With h positive to the subject's right, converging turns the left eye right and the right eye
+left: left minus right is then positive, so convergence is positive without a sign flip.
+
+### 20.3 Who gives what
+
+| Calibration | Each eye | Both together | Vergence |
+|---|---|---|---|
+| Per eye, both eyes calibrated (eye model, pupil regression, DPI) | yes | from the two eyes | yes |
+| Per eye, one eye only (a monocular rig) | that eye | no | no |
+| Joint (SaccadeJS's embedding, `gaze.embedding`) | no | fitted directly | no |
+
+**Both together and vergence from two eyes** come from one core step, *Both eyes*
+(`gaze.both`), in the calibration band after the calibrations, every frame: it reads each eye's
+`oi/gaze/angles` (and `screen_point`) and gives `conjugate_angles`, `vergence` (and
+`conjugate_screen_point`). A combined step (19.3), so it works for any per-eye calibration
+without each computing it. Where an eye isn't measured this frame (a blink), both outputs say so.
+
+### 20.4 Which eye saw the target
+
+- A target says which eyes see it: **both** (the default), **left** or **right**. The Calibrate tab
+  chooses it for a procedure (both eyes; left eye only; right eye only) when the setup can show a
+  target to one eye: an occluder, a headset, a haploscope.
+- **A per-eye fit uses only the targets its eye saw.** A calibration of both eyes with an occluder
+  is two procedures, one per eye; each fits its eye and keeps the other's model.
+- The covered eye is still measured and recorded: where it points while the other eye fixates is
+  the deviation behind the cover (a phoria), worth a measure of its own later.
+- A joint fit uses only targets both eyes saw.
+
+### 20.5 Shown
+
+- **Monitor:** the *Gaze* panels show left, right and both together; a *Vergence* panel (h, v).
+- **Calibrate:** the plot shows each eye's points and the both-together point (white); the gaze
+  overlay on the screen stays one dot per eye (as asked, 2026-11-10).
+- **Recordings:** `conjugate_angles_h`, `_v`, `vergence_h`, `_v` columns, next to each eye's.
+
+### 20.6 Open questions [open]
+
+1. **Names:** *conjugate* (as here) or *version*, for both eyes together.
+2. **Signs:** vergence h > 0 converging, v > 0 left eye higher (left minus right): or the
+   clinical way, by the higher eye (right hyper positive)?
+3. **Both together from two eyes:** the mean of the angles (version, as here), or the cyclopean
+   line from between the eyes to where the two lines of sight cross (they differ for near
+   targets)?
+4. **One eye calibrated:** should *both together* be that eye's gaze, or nothing (as here)?
+5. **Torsional vergence:** when torsion is measured in both eyes, in `vergence`, or its own output?
