@@ -638,7 +638,7 @@ plugins, `gaze.poly` (a 9-point polynomial from the pupil to gaze in degrees; si
 the interface's window, validation, and saving models to their own file (they're in the
 recording's metadata and events). Details are still open ([15](#15-open-questions)). The basic
 sets this is heading for, with an eye model, are in [8.5](#85-the-basic-sets); of them, the eye
-model (`gaze.eye_model`) and the torsion wrapper (`torsion.iris`) exist so far.
+model (`gaze.eye_model`) and torsion (`torsion.iris`, with `torsion.reference`) exist so far.
 
 **As implemented:** a procedure runs alongside Tracking or Recording (a calibration is usually
 recorded), not as a `Calibrating` state; the core moves through the targets (settle, then
@@ -725,7 +725,7 @@ state ([SPEC 7.4](SPEC.md#74-state-machine)).
 
 ### 8.5 The basic sets
 
-**Status:** agreed 2026-11-09; the eye model and the torsion wrapper are implemented, the rest
+**Status:** agreed 2026-11-09; the eye model and torsion are implemented, the rest
 not yet. Three sets of plugins
 cover most labs: **infrared, head fixed**, **webcam** (MediaPipe) and **head-mounted and VR**.
 They differ in how they find the eye and the head and in what the subject looks at, and share
@@ -738,7 +738,7 @@ the eye model:
 | Eye: glints | `glints.blob` (optional) | — | `glints.blob` (a headset's ring of lights: recommended, it follows slippage) |
 | Eye: pupil | `pupil.centroid` | `iris.mediapipe` (iris as pupil, eye corners) | `pupil.centroid`, and the pupil's ellipse (seen at an angle; no stage gives it yet) |
 | Eye: iris size | `iris.manual` (optional): typed in, for the pixel size at the eye | from the iris it finds (not yet) | `iris.manual` (optional) |
-| Eye: torsion | `torsion.iris` (wrapper for now) | — (the image is too small) | `torsion.iris` |
+| Eye: torsion | `torsion.iris`, its reference from `torsion.reference` | — (the image is too small) | `torsion.iris` |
 | Head pose | `head.fixed`: from settings (chin rest, camera geometry) | the head pose box, from the face's camera-relative pose | none needed (the cameras move with the head); from the headset or an IMU when wanted |
 | Eye model | the eye model: apply every frame; 1-point and N-point procedures | same | same, following slippage |
 | Where gaze lands | the screen projection, when there is a screen | same | the head-fixed display's projection (VR), the scene camera's (head-mounted), or none |
@@ -802,10 +802,56 @@ the point in its image. Gaze in angles never depends on any of them.
 distorted by the eye's rotation and the camera's projection, which the model undoes. A torsion
 stage (`torsion.iris`) reads the pupil center, the iris when there is one, `oi/model/eye` and
 `oi/model/torsion_reference` (the iris pattern at zero torsion, from a "set torsion reference"
-procedure looking straight ahead), and provides `oi/torsion/angle`. **As implemented:** a wrapper
-with that contract, which measures nothing yet (status `skipped`), so profiles, the load check,
-the pipeline diagram and the help can include it. The two models are drafted in
+procedure looking straight ahead), and provides `oi/torsion/angle`. The two models are drafted in
 [docs/outputs/oi/model/](../outputs/oi/model/).
+
+#### 8.5.1 Torsion from the iris pattern
+
+**Status:** design 2026-11-10, at the PI's request built the same night: on the ray-traced eyes,
+within 0.2° of the exact torsion (eyes moving ±15° with the eye model; straight ahead without it);
+open questions below. The
+method is the one OpenIris used (Otero-Millan et al., 2015: the iris unwrapped around the pupil,
+corrected with the eye model, cross-correlated with a reference), written fresh from this
+description rather than ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's, and
+OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-code)).
+
+- **The pattern, every frame** (`torsion.iris`, per view): the iris sampled on rings around the
+  pupil (8 by default) at every degree of angle (360 samples a ring), from just outside the pupil
+  (1.25 times its radius) to inside the limbus (85 % of the iris's radius).
+  - **With the eye model** (`oi/model/eye`, fitted on the pupil): the samples lie on the iris
+    plane in the eye's own frame, turned by where the pupil's axis points (its Fick angles,
+    without torsion) and projected through the model, so the eye's rotation and the camera's
+    oblique view are undone. The angle then turns with the eye about its axis: the torsion found
+    is the Fick torsion, clockwise as the subject sees it, written in the image's sense (the
+    model says whether the camera sees the eye directly or through a mirror) as `oi/torsion/angle`
+    is defined. The iris's radius is the eye model's scale times 5.9 mm (a setting).
+  - **Without it** (or with a model fitted on the pupil–glint vector, whose center isn't the
+    pupil's): circles around the pupil in the image, the iris's radius from `oi/iris/ellipse`, a
+    setting, or 2.4 pupil radii. Good near the camera's axis; the pattern's distortion grows with
+    the eye's rotation.
+  - **Masked:** samples outside the image, glints (bright), lashes (dark), and each ring's
+    outliers (the lids: beyond 3.5 robust deviations of the ring's median).
+  - **Filtered:** each ring minus its moving average over 30°, so slow changes of light and
+    shadow around the iris don't count, only its fine structure.
+- **Torsion:** the shift, within ±15° (a setting), that best matches the reference by normalized
+  cross-correlation over the samples valid in both, refined between samples (a parabola through
+  the peak). Quality: the peak's correlation (0 to 1). Status `failed` below a minimum
+  correlation (0.3) or with fewer than 30 % of the samples valid; `not_measured` without a
+  reference.
+- **The reference** (`oi/model/torsion_reference`): the pattern looking straight ahead, per eye.
+  The procedure *Set torsion reference* (calibration plugin `torsion.reference`, one target at the
+  center, 1 s collected) records which frames each eye was collected over; the torsion step,
+  which keeps its last 3 seconds of patterns (sampled at most every 20 ms), averages those frames'
+  patterns into the reference and completes the model with it. A model holding a pattern (a
+  recording's, *As recorded*) is used as it is.
+- **Cost:** about 3,000 samples and 31 shifts a frame and view: a fraction of a millisecond. Only
+  when the step is in the profile.
+
+**Open questions [open]:** whether the reference pattern should also be written to the calibration
+file (today the file holds the request, so loading it means setting the reference again);
+the old method's Sobel-and-clip filter versus the moving-average one here (measure on real iris
+images); subject parameters per eye (the rings' range) when real eyes need them; torsion from a
+model fitted on the pupil–glint vector.
 
 **Head-mounted and VR** uses the infrared set's eye stages, so it's a set of its own only because
 of what surrounds them:

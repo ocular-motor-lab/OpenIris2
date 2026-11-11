@@ -57,6 +57,9 @@ class ModelStore {
  public:
   void set(Model model);
   [[nodiscard]] std::shared_ptr<const Model> get(const std::string& id) const;
+  /// Changes a model in place, atomically: `change` gets a copy of the one in effect (or an empty
+  /// one with this id) and the result replaces it. For writers of one part each (an eye's).
+  void update(const std::string& id, const std::function<void(Model&)>& change);
   [[nodiscard]] std::vector<std::shared_ptr<const Model>> all() const;
   void clear(const std::string& id);
   void clear_all();

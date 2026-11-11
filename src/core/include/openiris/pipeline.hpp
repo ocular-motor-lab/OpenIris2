@@ -39,12 +39,18 @@ struct EyeImage {
 
 /// What a stage gets for one view on one frame: the view's pixels, the settings, and the frame's
 /// sample, read and written through the stage's handles.
+class ModelStore;
+
 struct ViewContext {
   const EyeImage& image;
   int view;  ///< The instance of per-view outputs (PLUGINS-SPEC 3.10).
   const SettingsSnapshot& settings;
   SampleBlock& sample;
   ViewInfo& info;  ///< The core's record of the view (a stage may say what size it shows it at).
+  /// The models in effect (PLUGINS-SPEC 3.3): a stage reads those it declared (`reads_model`);
+  /// get() only copies a pointer. A stage that completes a model it reads (torsion's reference)
+  /// changes its part with update(), rarely, never every frame. Null where there are none (tests).
+  ModelStore* models = nullptr;
 
   [[nodiscard]] Eye eye() const { return image.eye; }
   template <OutputType T>

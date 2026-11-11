@@ -51,7 +51,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | pupil center, size, ellipse | dpi |
 | [`iris.mediapipe`](#irismediapipe) | eye stage | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | mediapipe |
 | [`iris.manual`](#irismanual) | eye stage | settings (per eye) | iris size, typed in | core |
-| [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model | torsion (not measured yet) | core |
+| [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion | core |
 | [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
 | [`saccades.velocity`](#saccadesvelocity) | analysis | pupil center, timestamps | saccade events | core |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | core |
@@ -286,15 +286,24 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 
 ### torsion.iris
 
-**For users:** How much each eye rotates about its line of sight, from the pattern of the iris. Not measured yet: this step shows where torsion will come from and what it needs.
+**For users:** How much each eye rotates about its line of sight, from the pattern of the iris. First set the reference: *Set torsion reference* in the Calibrate tab ([`torsion.reference`](#torsionreference)), looking at the center target. With the eye model calibrated, torsion is the third angle of the eye's orientation (Fick), and both eyes' give the torsional vergence; without it, it's the iris's rotation in the image, good near the camera's axis. On the ray-traced eyes: within 0.2° of the exact torsion, eyes moving ±15° with the eye model, and straight ahead without it.
 
-**For developers:** Wrapper (PLUGINS-SPEC 8.5): measures nothing yet (status skipped). A method will unwrap the iris around the pupil center into polar coordinates, undo with the eye model the distortion that the eye's rotation and the camera's projection give the iris image, and find the angle that best matches the torsion reference (cross-correlation along the angle). The reference comes from a "set torsion reference" procedure, looking straight ahead (not yet).
+**For developers:** PLUGINS-SPEC 8.5.1; the method of Otero-Millan et al. (2015), written fresh. The iris sampled on rings (8) around the pupil every degree, from 1.25 pupil radii to 85 % of the iris's radius: with `oi/model/eye` (fitted on the pupil), on the iris plane in the eye's own frame at zero torsion (the line of sight's Fick rotation, then kappa), projected through the model; otherwise on circles in the image. Glints, lashes and each ring's outliers (lids) masked; each ring minus its moving average over 30°; the shift within ±15° that best matches the reference by normalized cross-correlation, refined by a parabola. Quality: the peak's correlation; `failed` below 0.3 or with fewer than 30 % of the samples valid. It keeps its last 3 s of patterns, and completes the reference model with the mean of the frames the procedure collected. Raw angle clockwise as displayed (SPEC 10.6).
 
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `image`: the eye's image: the iris pattern · `oi/pupil/center`: the center the iris is unwrapped around · `oi/iris/ellipse` (if there): the iris's outer edge; without it, a ring of typical size around the pupil · `oi/model/eye`: to undo the iris image's distortion by the eye's rotation and the camera · `oi/model/torsion_reference`: the iris pattern at zero torsion |
-| **Produces** | `oi/torsion/angle`: torsion relative to the reference (not measured yet) |
+| **Reads** | `image`: the eye's image: the iris pattern · `oi/pupil/center`: the center the iris is unwrapped around · `oi/pupil/size` (if there): where the iris starts · `oi/iris/ellipse` (if there): where the iris ends, without the eye model · `oi/model/eye`: to undo the iris image's distortion by the eye's rotation and the camera · `oi/model/torsion_reference`: the iris pattern at zero torsion |
+| **Produces** | `oi/torsion/angle`: torsion relative to the reference, clockwise as displayed |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.torsion.iris.rings` | 8 | 2–32 | Rings of the iris sampled (a new reference after a change) |
+| `pipeline.torsion.iris.step` | 1° | 0.25–5 | Angle between samples (a new reference after a change) |
+| `pipeline.torsion.iris.max_torsion` | 15° | 1–45 | The largest torsion looked for |
+| `pipeline.torsion.iris.iris_radius_mm` | 5.9 mm | 3–8 | The iris's radius, with the eye model |
+| `pipeline.torsion.iris.iris_radius_px` | 0 px | 0–1000 | The iris's radius without the eye model or an iris step (0: 2.4 pupil radii) |
+| `pipeline.torsion.iris.min_quality` | 0.3 | 0–1 | The least correlation that counts as measured |
 
 ---
 
@@ -509,6 +518,18 @@ network's model file changed.
 | `calibration.gaze.gain.vertical` | 10 px/deg | 0.1–1000 | Pupil movement in the image per degree of vertical eye rotation. |
 | `calibration.gaze.gain.mirror` | off |  | The image is mirrored: the pupil moves left in the image when the eye turns to the subject's right (a camera in front of the subject, not through a mirror). |
 | `calibration.gaze.gain.collect` | 0.8 s | 0.1–5 | How long the pupil is averaged at the center target. |
+
+### torsion.reference
+
+**For users:** Sets what zero torsion is: *Set torsion reference*, one look at the center target; the
+[torsion step](#torsioniris) keeps the iris pattern it saw then. Set it again after changing the
+torsion step's rings or step.
+
+**For developers:** PLUGINS-SPEC 8.5.1. One target at the center (settle 0.6 s, collect 1 s). Its
+model, `oi/model/torsion_reference`, first holds the time span each eye was collected over; the
+torsion step averages its kept patterns of those frames into it (per eye: rings, angles, the frame
+it was sampled in, the pattern). A recording keeps the completed model; a calibration file holds
+the time span only, so loading one means setting the reference again.
 
 ### head.reference
 

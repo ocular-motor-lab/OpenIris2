@@ -833,7 +833,7 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("the torsion wrapper fits in a pipeline: it reads the pupil and the models, and says torsion isn't measured") {
+TEST_CASE("torsion fits in a pipeline: it reads the pupil and the models, and without a reference says torsion isn't measured") {
   Tracker t;
   Watchdog dog(t, 90);
   t.commands().invoke("pipeline.add", {{"plugin", "torsion.iris"}});
@@ -851,8 +851,9 @@ TEST_CASE("the torsion wrapper fits in a pipeline: it reads the pupil and the mo
   auto s = t.latest_sample();
   REQUIRE(s);
   REQUIRE(s->read<out::PupilCenter>(Eye::Left).good());
-  REQUIRE(s->read<out::TorsionAngle>(Eye::Left).status() == Status::Skipped);
-  REQUIRE(s->read<out::TorsionAngle>(Eye::Right).status() == Status::Skipped);
+  // Measured against the reference only (Set torsion reference): the rendered eyes' tests measure it.
+  REQUIRE(s->read<out::TorsionAngle>(Eye::Left).status() == Status::NotMeasured);
+  REQUIRE(s->read<out::TorsionAngle>(Eye::Right).status() == Status::NotMeasured);
   t.commands().invoke("tracking.stop");
 }
 

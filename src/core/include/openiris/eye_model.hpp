@@ -11,6 +11,8 @@
 // right, v up. Directions are in the head frame (SPEC 9.2: x forward, y left, z up).
 #pragma once
 
+#include <nlohmann/json.hpp>
+
 #include "openiris/output_types.hpp"
 
 namespace oi {
@@ -57,5 +59,16 @@ struct EyeGeometry {
 bool eye_project(const EyeGeometry& g, double h_deg, double v_deg, double& x, double& y);
 /// The line of sight (deg) for a pupil at (x, y) px. False if no eye position puts it there.
 bool eye_unproject(const EyeGeometry& g, double x, double y, double& h_deg, double& v_deg);
+
+/// The camera's image axes in the head frame: image right, image down, and toward the camera.
+struct EyeCameraAxes {
+  Vec3 right, down, toward;
+};
+[[nodiscard]] EyeCameraAxes eye_camera_axes(const EyeCamera& c);
+
+/// One eye's geometry from `oi/model/eye`'s values for that eye, for the pupil itself (not the
+/// pupil-to-glint vector). `glints`: the model was fitted on the pupil-to-glint vector, whose
+/// center isn't the pupil's. False if the values aren't an eye model.
+bool eye_geometry_from_model(const nlohmann::json& eye_values, EyeGeometry& g, double& mm_per_px, bool& glints);
 
 }  // namespace oi

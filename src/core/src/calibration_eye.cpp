@@ -136,6 +136,9 @@ struct Parameters {
 
 class EyeModelCalibration : public CalibrationPlugin {
  public:
+  // Reads the model the same way, for steps that need the eye's geometry (torsion).
+  friend bool oi::eye_geometry_from_model(const nlohmann::json& eye_values, EyeGeometry& g, double& mm_per_px,
+                                          bool& glints);
   [[nodiscard]] std::string name() const override { return "gaze.eye_model"; }
 
   void declare(Declarations& d) override {
@@ -720,6 +723,19 @@ class EyeModelCalibration : public CalibrationPlugin {
 };
 
 }  // namespace
+
+EyeCameraAxes eye_camera_axes(const EyeCamera& c) {
+  const CameraAxes a = camera_axes(c);
+  return {{a.right.x, a.right.y, a.right.z}, {a.down.x, a.down.y, a.down.z}, {a.toward.x, a.toward.y, a.toward.z}};
+}
+
+bool eye_geometry_from_model(const nlohmann::json& eye_values, EyeGeometry& g, double& mm_per_px, bool& glints) {
+  Parameters p;
+  bool direct = false;
+  if (!EyeModelCalibration::decode_eye(eye_values, p, mm_per_px, glints, direct) || !(mm_per_px > 0)) return false;
+  g = EyeModelCalibration::geometry(p, mm_per_px, false, direct);  // the pupil's sphere
+  return true;
+}
 
 Vec3 fick_direction(double h_deg, double v_deg) {
   const V3 d = fick(h_deg, v_deg);

@@ -34,10 +34,10 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"description",
            "A physical eye model (Le Grand's eye, iris, lids, lashes) seen through goggles under an infrared LED, "
            "ray traced, with exact ground truth: the pupil through the cornea, P1 to P4, torsion. A camera on each "
-           "eye, 60 Hz."},
+           "eye, 60 Hz. Torsion from the iris after Set torsion reference (Calibrate)."},
           {"source", {{"type", "rendered"}}},
-          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
-          {"calibration", {"gaze.eye_model"}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}}},
+          {"calibration", {"gaze.eye_model", "torsion.reference"}},
           // A 320 x 240 region on each eye: 4 times faster to render. The calibration starts from
           // the goggles' geometry.
           {"settings",

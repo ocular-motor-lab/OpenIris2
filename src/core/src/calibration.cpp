@@ -83,6 +83,17 @@ void ModelStore::set(Model model) {
   version_.fetch_add(1, std::memory_order_acq_rel);
 }
 
+void ModelStore::update(const std::string& id, const std::function<void(Model&)>& change) {
+  std::lock_guard lock(mutex_);
+  auto it = models_.find(id);
+  Model m;
+  if (it != models_.end()) m = *it->second;
+  m.id = id;
+  change(m);
+  models_[id] = std::make_shared<const Model>(std::move(m));
+  version_.fetch_add(1, std::memory_order_acq_rel);
+}
+
 std::shared_ptr<const Model> ModelStore::get(const std::string& id) const {
   std::lock_guard lock(mutex_);
   auto it = models_.find(id);

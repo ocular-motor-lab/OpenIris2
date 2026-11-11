@@ -2479,7 +2479,7 @@ void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& 
     info.region = reg.region.empty() ? f->info().roi : reg.region;
     info.corners = reg.corners;
     EyeImage image{f.get(), eye, reg.region, reg.corners};
-    ViewContext context{image, view, s, sample, info};
+    ViewContext context{image, view, s, sample, info, &models_};
     pipelines_[static_cast<std::size_t>(view)]->process(context);
   }
 }

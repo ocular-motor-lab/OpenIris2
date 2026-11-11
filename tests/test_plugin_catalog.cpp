@@ -22,7 +22,10 @@ TEST_CASE("every plugin in the build describes what it reads and produces") {
     REQUIRE_FALSE(p["user"].get<std::string>().empty());
     REQUIRE_FALSE(p["developer"].get<std::string>().empty());
     REQUIRE_FALSE(p["inputs"].empty());
-    REQUIRE_FALSE(p["outputs"].empty());
+    // It produces something: outputs, or models its procedures fit (torsion.reference).
+    bool fits = false;
+    for (const auto& pr : p.value("procedures", Json::array())) fits = fits || !pr.value("outputs", Json::array()).empty();
+    REQUIRE((!p["outputs"].empty() || fits));
   }
 }
 
