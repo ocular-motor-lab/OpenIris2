@@ -30,7 +30,7 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 18. [Steps and connections, not slots](#18-steps-and-connections-not-slots)
 19. [Eyes, views and where steps run (draft)](#19-eyes-views-and-where-steps-run-draft)
 20. [Gaze: each eye, both together, and vergence (draft)](#20-gaze-each-eye-both-together-and-vergence-draft)
-21. [Turning plugins on and off (draft)](#21-turning-plugins-on-and-off-draft)
+21. [Turning plugins on and off](#21-turning-plugins-on-and-off)
 
 ---
 
@@ -1529,7 +1529,7 @@ it.
 
 ### 17.1 What stays in the core
 
-*Being revised:* [21](#21-turning-plugins-on-and-off-draft) (draft) moves saccades and blinks out of
+*Being revised:* [21](#21-turning-plugins-on-and-off) moves saccades and blinks out of
 the core into an analysis plugin shipped with it, and the webcam network's calibration into
 `saccadejs`; plugins can be turned on and off.
 
@@ -2253,10 +2253,10 @@ or on the screen (not necessarily both), the best that what's measured allows.
 5. **Torsional vergence:** inside `vergence` (t), in the same angles as h and v: Fick by default,
    as eye orientation.
 
-## 21. Turning plugins on and off (draft)
+## 21. Turning plugins on and off
 
-**Status:** draft, 2026-11-11, asked by the PI; being reviewed (answers in 21.10). Not built; the
-questions are in 21.9. It revises
+**Status:** 2026-11-11, asked by the PI; decided (21.10) except the head (21.9, question 8), which
+stays in the core until it's settled and doesn't hold up the rest. Not built. It revises
 [17.1](#171-what-stays-in-the-core) (what stays in the core) and adds a Plugins tab to Settings
 ([UI-SPEC 4](UI-SPEC.md)).
 
@@ -2417,14 +2417,8 @@ and uses less memory.
    `head.reference` go; perhaps as part of the default calibration. A decision of 2026-11-09
    ([14](#14-decisions)) has a *head pose box*, with an optional zero, replace `head.reference`;
    not built.
-9. **The default calibration:** the eye model (`gaze.eye_model`, the default since 2026-11-09),
-   or the regression (`gaze.pupil`)? The eye model is a physical model of each eye (two spheres
-   and kappa): one look at a target gives roughly right gaze, a grid fits it, it gives the eye's
-   3D orientation (which torsion needs) and holds beyond the targets. The regression models no
-   eye: it maps the pupil (and a glint) to gaze from a grid of targets each time, is the usual
-   method, works on any signal (a webcam's iris center), and is less sure beyond the grid.
-   Proposed: each path its own, as the built-in profiles have now: the eye model for infrared
-   cameras, the regression for webcams (the eye model can't read a webcam's eye yet).
+9. *Answered (21.10, 11):* per path: the 3D eye model for infrared cameras, the regression for
+   webcams.
 
 ### 21.10 Decisions (2026-11-11)
 
@@ -2457,3 +2451,7 @@ and uses less memory.
     Spinnaker isn't installed it only says so in the Plugins tab); `rendered` (for testing) and
     `saccadejs` (the second webcam path) off. With decision 6: on at first are the core,
     `mediapipe`, `events` and `spinnaker`; off are `varjo`, `dpi`, `rendered` and `saccadejs`.
+11. **The default calibration is per path:** the 3D eye model for infrared cameras (it gives the
+    eye's 3D orientation, which torsion needs, and holds beyond the targets), the regression on the
+    pupil for webcams (the eye model can't read a webcam's eye yet), as the built-in profiles have
+    it. Both start from an average eye with one target (8.8), so the default only picks the method.
