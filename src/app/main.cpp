@@ -3573,7 +3573,10 @@ class App {
     bool steps = false;
     std::map<std::string, std::string> from;
     int number = 0;  // a step's place in the order steps run, as its card says (0: not a step)
-    int lane = 0;      // 0: every frame; 1: during calibration (a procedure)
+    // 0: every frame; 3: calibration, every frame (after the eyes); 1: during calibration (a
+    // procedure); 2: after each sample (analysis). Calibration's lanes share a band.
+    int lane = 0;
+    std::string note;  // under the title: what it runs on ("× 6 images, 3 per eye")
     bool placeholder = false;  // --mock-calibration: not a real plugin
     std::vector<FlowPort> inputs, outputs;
     std::map<std::string, std::string> model_state;  // model input → "fitted 10:42", "default", "none yet"
@@ -3634,6 +3637,7 @@ class App {
     for (const auto& c : steps_in("calibration")) {
       const std::string name = c.id;
       FlowNode top = step_node(c, position++);
+      top.lane = 3;  // its own band, with its procedures: every frame, after the eyes
       for (const auto& in : top.inputs) {
         if (is_model(in.id)) top.model_state[in.id] = state.count(in.id) ? state[in.id] : "none yet";
       }
@@ -3730,8 +3734,10 @@ class App {
   /// that run after the one reading them.
   static bool backward(const FlowNode& from, const FlowNode& to, const std::string& id) {
     if (is_model(id)) return true;
-    return from.lane == 0 && to.lane == 0 && from.order >= to.order && from.kind != FlowKind::Camera;
+    return every_frame(from) && every_frame(to) && from.order >= to.order && from.kind != FlowKind::Camera;
   }
+  /// The boxes that run on every frame as tracking goes: the steps, calibrations' included.
+  static bool every_frame(const FlowNode& n) { return n.lane == 0 || n.lane == 3; }
 
   /// The plugins in use, in the order they run, with the cameras first, placed in columns.
   std::vector<FlowNode> flow_nodes() {
@@ -3765,6 +3771,7 @@ class App {
     // The source's outputs: its contract, from its cameras and what each sees.
     const oi::Json source = source_contract();
     for (const auto& o : source["outputs"]) nodes[0].outputs.push_back({o.value("id", ""), true});
+    add_notes(nodes, source);
 
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
     // later) don't count; a model from a procedure does, so the procedure sits before the plugin
@@ -3792,6 +3799,76 @@ class App {
     };
     settle();
     return nodes;
+  }
+
+  /// What each box runs on, under its title (PLUGINS-SPEC 19.4): the source's cameras and what
+  /// they see, how many images an eye step runs on, which eyes a calibration works for.
+  void add_notes(std::vector<FlowNode>& nodes, const oi::Json& source) {
+    // The cameras: "2 cameras, one per eye", "6 cameras, 3 per eye", "1 camera: both eyes".
+    std::vector<std::pair<std::string, int>> sees;  // what, how many cameras, in camera order
+    int cameras = 0;
+    for (const auto& c : source.value("cameras", oi::Json::array())) {
+      ++cameras;
+      const std::string what = c.value("sees", "nothing");
+      auto it = std::find_if(sees.begin(), sees.end(), [&](const auto& p) { return p.first == what; });
+      if (it == sees.end()) sees.push_back({what, 1});
+      else ++it->second;
+    }
+    auto count_of = [&](const char* what) {
+      for (const auto& [w, k] : sees) {
+        if (w == what) return k;
+      }
+      return 0;
+    };
+    std::string cams = std::to_string(cameras) + (cameras == 1 ? " camera" : " cameras");
+    const int l = count_of("left eye"), r = count_of("right eye");
+    if (cameras == 1 && !sees.empty()) {
+      cams += ": " + sees[0].first;
+    } else if (l == r && l > 0 && l + r == cameras) {
+      cams += l == 1 ? ", one per eye" : ", " + std::to_string(l) + " per eye";
+    } else if (cameras > 0) {
+      std::string list;
+      for (const auto& [w, k] : sees) list += (list.empty() ? "" : ", ") + std::to_string(k) + " " + w;
+      cams += ": " + list;
+    }
+    // The images: one per view, each eye's.
+    int views[2] = {0, 0};
+    for (const auto& v : source.value("views", oi::Json::array())) ++views[v.value("eye", "") == "right" ? 1 : 0];
+    const int all = views[0] + views[1];
+    std::string images;
+    if (all == 0) {
+      images = "no eye images";
+    } else if (views[0] == 0 || views[1] == 0) {
+      images = "× " + std::to_string(all) + (all == 1 ? " image" : " images") + ", " + (views[0] ? "left" : "right") + " eye only";
+    } else if (views[0] == views[1]) {
+      images = "× " + std::to_string(all) + " images, " + (views[0] == 1 ? std::string("one") : std::to_string(views[0])) + " per eye";
+    } else {
+      images = "× " + std::to_string(all) + " images: " + std::to_string(views[0]) + " left, " + std::to_string(views[1]) + " right";
+    }
+    // A calibration: each eye's (its outputs are per eye) or both together, from each eye's first image.
+    auto eyes_of = [&](const FlowNode& n) {
+      bool per_eye = false, together = false;
+      for (const auto& o : n.outputs) {
+        const oi::Json* d = output_definition(o.id);
+        const std::string scope = d ? d->value("scope", "") : "";
+        per_eye = per_eye || scope == "eye" || scope == "view";
+        together = together || scope == "frame";
+      }
+      std::string s;
+      if (per_eye) {
+        s = views[0] == 0 && views[1] > 0 ? "right eye" : views[1] == 0 && views[0] > 0 ? "left eye" : "each eye";
+        if (together && views[0] > 0 && views[1] > 0) s += ", and both together";
+        if (views[0] > 1 || views[1] > 1) s += ", from its first image";
+      } else if (together) {
+        s = "both eyes together";
+      }
+      return s;
+    };
+    for (auto& n : nodes) {
+      if (n.kind == FlowKind::Camera) n.note = cams;
+      else if (n.kind == FlowKind::Eye && n.lane == 0) n.note = images;
+      else if (n.lane == 3) n.note = eyes_of(n);
+    }
   }
 
   /// Whether something produces `id` for a box that runs at `order` in `lane`: a step before it,
@@ -3862,8 +3939,9 @@ class App {
     dashed_line(dl, ImVec2(p0.x, p1.y), p0, col, 1.2f);
   }
 
-  /// The diagram: each plugin a box, a line from each output to whatever reads it. Two lanes:
-  /// every frame on top, procedures (during calibration) below, under the plugin they belong to.
+  /// The diagram: each plugin a box, a line from each output to whatever reads it. Three bands:
+  /// every frame on top; calibration under it (its every-frame step, and its procedures, dashed);
+  /// analysis, after each sample, at the bottom.
   /// Lines that carry the last value (models, predictions) are dashed. Recorded outputs have a
   /// red dot; inputs nothing produces are amber. Clicking a box goes to its card.
   void draw_flow_diagram(std::vector<FlowNode>& nodes) {
@@ -3876,10 +3954,12 @@ class App {
     const float gap_x = 26, gap_y = 12, pad = 8;
     int columns = 1;
     bool procedures = false;
-    bool analysis = false;  // a band of analysis steps (lane 2: their own thread, after each sample)
+    bool calibration = false;  // a calibration band (lanes 3 and 1)
+    bool analysis = false;     // a band of analysis steps (lane 2: their own thread, after each sample)
     for (const auto& n : nodes) {
       columns = std::max(columns, n.column + 1);
       procedures = procedures || n.lane == 1;
+      calibration = calibration || n.lane == 1 || n.lane == 3;
       analysis = analysis || n.lane == 2;
     }
     const float avail = ImGui::GetContentRegionAvail().x;
@@ -3887,25 +3967,30 @@ class App {
     const int sink_col = columns;
     const int all_cols = columns + 1;
     const float width = std::clamp((avail - gap_x * (all_cols - 1) - 2) / all_cols, 120.0f, 210.0f);
-    const float lane_label = procedures || analysis ? small_px + 8 : 0;
-    // A step's title starts with its number, as on its card.
+    const float lane_label = calibration || analysis ? small_px + 8 : 0;
+    // A step's title starts with its number, as on its card; what it runs on under it.
     auto title = [](const FlowNode& n) { return n.number > 0 ? std::to_string(n.number) + "  " + n.name : n.name; };
+    auto note_h = [&](const FlowNode& n) {
+      return n.note.empty() ? 0.0f : small->CalcTextSizeA(small_px, FLT_MAX, width - 2 * pad, n.note.c_str()).y + 2;
+    };
     auto title_h = [&](const FlowNode& n) {
-      return body->CalcTextSizeA(body_px, FLT_MAX, width - 2 * pad, title(n).c_str()).y;
+      return body->CalcTextSizeA(body_px, FLT_MAX, width - 2 * pad, title(n).c_str()).y + note_h(n);
     };
 
-    // Sizes and places: the top lane, then the procedures under it.
-    float lane_h[3] = {0, 0, 0};
-    for (int lane = 0; lane < 3; ++lane) {
+    // Sizes and places, band by band: every frame (lane 0), calibration (lanes 3 and 1, a
+    // calibration's step above its procedures in a column), after each sample (lane 2).
+    auto band_of = [](int lane) { return lane == 0 ? 0 : lane == 2 ? 2 : 1; };
+    float lane_h[3] = {0, 0, 0};  // by band
+    for (int band = 0; band < 3; ++band) {
       std::vector<float> column_y(static_cast<std::size_t>(columns), 0.0f);
       for (auto& n : nodes) {
-        if (n.lane != lane) continue;
+        if (band_of(n.lane) != band) continue;
         const float rows = static_cast<float>(n.inputs.size() + n.outputs.size());
         n.size = ImVec2(width, pad + title_h(n) + 4 + rows * row + pad);
         float& y = column_y[static_cast<std::size_t>(n.column)];
         n.pos = ImVec2(n.column * (width + gap_x), y);
         y += n.size.y + gap_y;
-        lane_h[lane] = std::max(lane_h[lane], y);
+        lane_h[band] = std::max(lane_h[band], y);
       }
     }
     // The sinks: what each takes, among the outputs drawn.
@@ -3935,14 +4020,14 @@ class App {
         sink_boxes.push_back(std::move(b));
       }
     }
-    // The bands, top to bottom: every frame, after each sample (analysis), during calibration.
+    // The bands, top to bottom, in the order they run: every frame, calibration, after each sample.
     const float top0 = lane_label;
-    const float top2 = top0 + lane_h[0] + 26 + lane_label;
-    const float above_calibration = analysis ? top2 + lane_h[2] : top0 + lane_h[0];
-    const float bottom_y = above_calibration + 26 + lane_label;
-    for (auto& n : nodes) n.pos.y += n.lane == 0 ? top0 : n.lane == 2 ? top2 : bottom_y;
+    const float top1 = top0 + lane_h[0] + 26 + lane_label;
+    const float below1 = calibration ? top1 + lane_h[1] : top0 + lane_h[0];
+    const float top2 = below1 + 26 + lane_label;
+    for (auto& n : nodes) n.pos.y += band_of(n.lane) == 0 ? top0 : band_of(n.lane) == 1 ? top1 : top2;
     for (auto& b : sink_boxes) b.pos.y += lane_label;
-    const float height = procedures ? bottom_y + lane_h[1] : above_calibration;
+    const float height = analysis ? top2 + lane_h[2] : below1;
     const float total_w = all_cols * width + (all_cols - 1) * gap_x;
 
     ImGui::BeginChild("##flow", ImVec2(0, height + ImGui::GetStyle().ScrollbarSize), ImGuiChildFlags_None,
@@ -3957,19 +4042,25 @@ class App {
                     origin.y + n.pos.y + pad + title_h(n) + 4 + (n.inputs.size() + i + 0.5f) * row);
     };
 
-    // Lane labels.
-    if (procedures || analysis) dl->AddText(small, small_px, origin, col::kTextFaint, "EVERY FRAME");
+    // Band labels.
+    if (calibration || analysis) dl->AddText(small, small_px, origin, col::kTextFaint, "EVERY FRAME");
+    if (calibration) {
+      const float y = origin.y + top1 - lane_label - 13;
+      dashed_line(dl, ImVec2(origin.x, y), ImVec2(origin.x + total_w, y), col::kBorder, 1.0f);
+      const ImVec2 at(origin.x, origin.y + top1 - lane_label);
+      const char* name = "CALIBRATION";
+      dl->AddText(small, small_px, at, col::kCalibration, name);
+      const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, name).x;
+      dl->AddText(small, small_px, ImVec2(at.x + w + 8, at.y), col::kTextFaint,
+                  procedures ? "(every frame too, after the eyes: from the measures to gaze with its model. Dashed: what "
+                               "fits the model, run from the Calibrate tab)"
+                             : "(every frame too, after the eyes: from the measures to gaze with its model)");
+    }
     if (analysis) {
       const float y = origin.y + top2 - lane_label - 13;
       dashed_line(dl, ImVec2(origin.x, y), ImVec2(origin.x + total_w, y), col::kBorder, 1.0f);
       dl->AddText(small, small_px, ImVec2(origin.x, origin.y + top2 - lane_label), col::kTextFaint,
                   "AFTER EACH SAMPLE  (their own thread: they never delay tracking)");
-    }
-    if (procedures) {
-      const float y = origin.y + bottom_y - lane_label - 13;
-      dashed_line(dl, ImVec2(origin.x, y), ImVec2(origin.x + total_w, y), col::kBorder, 1.0f);
-      dl->AddText(small, small_px, ImVec2(origin.x, origin.y + bottom_y - lane_label), col::kTextFaint,
-                  "DURING CALIBRATION  (started and stopped in the Calibrate tab)");
     }
 
 
@@ -3996,6 +4087,11 @@ class App {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
           ui::tooltip("%s\nRuns during a calibration: start it in the Calibrate tab, while tracking.\nClick: its plugin's settings, at the side.",
                       n.id.c_str());
+        } else if (n.lane == 3) {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+          ui::tooltip("%s\nRuns every frame, after the eyes: the measures to gaze, with the model its calibration "
+                      "fitted.\nClick: its settings, at the side.",
+                      n.id.c_str());
         } else {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
           ui::tooltip("%s\nClick: its settings, at the side.", n.kind == FlowKind::Camera ? "camera" : n.id.c_str());
@@ -4012,7 +4108,7 @@ class App {
           const FlowNode& from = nodes[j];
           const std::string& id = to.inputs[i].id;
           if (!feeds(from, to, id)) continue;
-          if (to.lane == 0 && from.lane == 0 && !backward(from, to, id) && from.order >= to.order &&
+          if (every_frame(to) && every_frame(from) && !backward(from, to, id) && from.order >= to.order &&
               from.kind != FlowKind::Camera) {
             continue;
           }
@@ -4029,7 +4125,7 @@ class App {
             else dl->AddBezierCubic(a, ImVec2(a.x + dx, a.y), ImVec2(b.x - dx, b.y), b, c, th);
           } else {
             // Going back to the left: out to the right, under the lane, and in from the left.
-            const float under = origin.y + lane_label + lane_h[0] + 6;
+            const float under = origin.y + (band_of(to.lane) == 1 ? top1 + lane_h[1] : lane_label + lane_h[0]) + 6;
             const ImVec2 a1(a.x + 14, a.y), b1(b.x - 14, b.y);
             dashed_bezier(dl, a, ImVec2(a.x + 30, a.y), ImVec2(a1.x + 10, under), ImVec2(a1.x - 20, under), c, th);
             dashed_line(dl, ImVec2(a1.x - 20, under), ImVec2(b1.x + 20, under), c, th);
@@ -4046,13 +4142,23 @@ class App {
       const auto missing = missing_for(nodes, n);
       const bool hot = hovered == static_cast<int>(k);
       const bool selected = !selected_step_.empty() && n.id.substr(0, n.id.find('#')) == selected_step_;
+      const bool calibrating = n.lane == 1 || n.lane == 3;  // calibration's color
       dl->AddRectFilled(p0, p1, selected ? col::kFieldActive : n.lane == 1 ? col::kCard : col::kField, 6);
-      const ImU32 border = hot || selected ? col::kAccent : !missing.empty() ? col::kWarn : n.lane == 1 ? col::kTextFaint : col::kBorder;
+      const ImU32 border = hot || selected      ? col::kAccent
+                           : !missing.empty()   ? col::kWarn
+                           : calibrating        ? col::alpha(col::kCalibration, n.lane == 1 ? 150 : 120)
+                                                : col::kBorder;
       if (n.lane == 1) dashed_rect(dl, p0, p1, border);
       else dl->AddRect(p0, p1, border, 6, 0, selected ? 2.5f : hot || !missing.empty() ? 1.5f : 1.0f);
+      if (n.lane == 3) dl->AddRectFilled(p0, ImVec2(p0.x + 4, p1.y), col::kCalibration, 6, ImDrawFlags_RoundCornersLeft);
       const std::string shown_title = title(n);
       dl->AddText(body, body_px, ImVec2(p0.x + pad, p0.y + pad), n.placeholder ? col::kTextDim : col::kText,
                   shown_title.c_str(), nullptr, width - 2 * pad);
+      if (!n.note.empty()) {
+        const float y = p0.y + pad + title_h(n) - note_h(n) + 1;
+        dl->AddText(small, small_px, ImVec2(p0.x + pad, y), n.lane == 3 ? col::kCalibration : col::kTextDim, n.note.c_str(),
+                    nullptr, width - 2 * pad);
+      }
       dl->PushClipRect(p0, p1, true);
       for (std::size_t i = 0; i < n.inputs.size(); ++i) {
         const ImVec2 at = input_at(n, i);

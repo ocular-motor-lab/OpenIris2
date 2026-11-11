@@ -40,6 +40,10 @@ inline constexpr ImU32 kRight = rgb(0xFF8A3D);
 inline constexpr ImU32 kRightLight = rgb(0xFFC496);
 // One gaze for both eyes (a webcam network's), white.
 inline constexpr ImU32 kBoth = rgb(0xF2F2F2);
+// Calibration's steps and procedures in the Data pipeline (UI-SPEC 4).
+inline constexpr ImU32 kCalibration = rgb(0xB8D65A);
+/// A color with another alpha.
+inline constexpr ImU32 alpha(ImU32 c, unsigned a) { return (c & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT); }
 }  // namespace color
 
 // ---- Fonts ----

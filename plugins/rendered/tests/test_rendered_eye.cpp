@@ -578,6 +578,8 @@ TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth
     p.rig = k.rig;
     if (k.rig == RenderedCameraRig::BothEyes) p.width = 1280, p.height = 480;
     REQUIRE(static_cast<int>(t.source_contract()["cameras"].size()) == rendered_camera_count(p));
+    // Laid out for the profile's views as soon as it's loaded, before tracking starts.
+    REQUIRE(t.commands().invoke("samples.layout")["layout"]["views"].size() == k.views.size());
     t.commands().invoke("tracking.start");
     REQUIRE(wait_until([&] { return t.stats().live_processed >= 20; }, 30.0));
     int compared = 0;

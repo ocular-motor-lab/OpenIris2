@@ -3213,6 +3213,9 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     std::lock_guard lock(profile_mutex_);
     if (playback_ && name != kAsRecordedProfile) playback_->aside = std::move(aside);
   }
+  // The steps again, now that the profile's settings are in: the views follow them (a rig's
+  // cameras, what each sees), each view with its own steps, and the samples laid out for them.
+  build_pipelines();
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;

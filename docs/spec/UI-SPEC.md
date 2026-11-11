@@ -166,14 +166,23 @@ plugin that's off) keeps its values but isn't shown.
     at first: open, a box that scrolls past a height, with the plugin's kind (and *What's this?*,
     its page in Plugins help), what it reads and produces (an output opens its definition) and how
     it works (2026-11-09).
-  - **Two lanes.** *Every frame* on top; *during calibration* below: the procedures plugins offer
-    (a 9-point gaze calibration, reset head reference; later the eye model and the torsion
-    reference), started and stopped in the Calibrate tab. A procedure reads tracking outputs and
-    writes models; it sits before the plugin that uses its model, so its model line goes up and to
-    the right. Lines that carry the last value (models) are dashed; a model input shows its state
+  - **Three bands, in the order they run** (2026-11-10). *Every frame* on top: the source and the
+    steps on the images. *Calibration* under it, in calibration's color (yellow-green): each
+    calibration's every-frame step (the measures to gaze with its model, after the eyes; a colored
+    edge) and, dashed, the procedures it offers (a 9-point gaze calibration, reset head reference;
+    later the eye model and the torsion reference), started and stopped in the Calibrate tab. *After
+    each sample* at the bottom: analysis, on its own thread. A procedure reads tracking outputs and
+    writes models; it sits before the step that uses its model, so its model line goes to the
+    right. Lines that carry the last value (models) are dashed; a model input shows its state
     ("fitted 10:42", amber "none yet"). Clicking a procedure shows its plugin's card.
     `--mock-calibration` adds placeholders for the plugins not built yet.
-  - **Target display** is a box at the start of the *during calibration* lane, feeding the
+  - **What each box runs on**, under its title (2026-11-10, PLUGINS-SPEC 19.4): the source, its
+    cameras and what they see ("6 cameras, 3 per eye", "1 camera: right eye", "1 camera: face");
+    an eye step, how many images it runs on each frame ("× 2 images, one per eye", "× 6 images, 3
+    per eye", "× 1 image, right eye only"); a calibration, which eyes it works for ("each eye",
+    "right eye", "both eyes together", "…, from its first image" when an eye has several). A
+    frame-set step runs once per frame and says nothing.
+  - **Target display** is a box at the start of the *calibration* band, feeding the
     procedures' target positions: which screen shows the targets, its size and its distance
     (`calibration.display.*`), also in the Calibrate tab. It belongs to calibration, not to the
     source: it's what the subject looks at (PLUGINS-SPEC 8.5), not something that makes frames
@@ -563,6 +572,7 @@ What the current interface already does, kept as rules:
 | 2026-11-09 | Calibration targets are shown on the tracking computer, on a remote interface's computer, or by a separate program ([12](#12-calibrate), ENGINE-SPEC 5.11). |
 | 2026-11-09 | Videos and recordings play **in place of the cameras**, not as a source of the profile: the source's card opens them (one video per camera; a recording with this profile's steps or its own, *As recorded*), and Setup and the card say what plays, with **Reprocess** and **Back to the cameras**. While reprocessing, the playback bar is a progress bar; on a file, Calibrate's procedures don't run; a remote window can't open or control files ([SPEC 16](SPEC.md#16-offline-processing)). |
 | 2026-11-10 | The Data pipeline shows **steps and connections** ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)): boxes are steps, in the order they run, and lines are the connections. A step's card has its **Plugin** (another of the same kind that produces some of the same outputs can take its place), its **Inputs** with the step each comes from (a menu when several could, *None* for an optional one), **Read by** and **Remove this step**. **Add a step** lists every plugin not in use: P1 couldn't be added while the blob finder held the glints slot. Slots and their titles are gone. |
+| 2026-11-10 | **Calibration gets a band of its own** in the Data pipeline, between *every frame* and *after each sample*, in its own color: its every-frame step and its procedures together. **Boxes say what they run on**: the source its cameras, an eye step how many images, a calibration which eyes. |
 
 ## 11. Open questions
 
