@@ -1142,9 +1142,9 @@ like a stage, and the stages that would compute them are left out.
 
 ### 9.1 A source's own outputs (draft)
 
-**Status:** draft, 2026-11-11, not built; for the Varjo headset's head pose and gaze
-([VARJO-SPEC 10](VARJO-SPEC.md#10-the-head-and-varjos-gaze-from-the-source-draft); its
-decisions 1 and 2, 2026-11-11, are this design). Today a source declares only its settings, hands
+**Status:** agreed 2026-11-11, not built; for the Varjo headset's head pose and gaze
+([VARJO-SPEC 10](VARJO-SPEC.md#10-the-head-and-varjos-gaze-from-the-source-draft), whose
+decisions in 10.8 are this design). Today a source declares only its settings, hands
 over images, isn't a producer in the step plan, and a recording replays no measures. A source that
 receives measures from its hardware has had to pass them to a frame-set step through the plugin's
 own memory.
@@ -1174,8 +1174,9 @@ own memory.
 - **Replaces** SPEC 12.2's *provides measures* capability (the declaration says it) and SPEC
   22.1's "the pipeline leaves out the steps that would compute them": with connections nothing is
   left out; a step reads the source's output or another step's.
-- **Open** (VARJO-SPEC 10.7, question 3): whether a source can give a stream at its own rate
-  (Varjo's gaze), which is the auxiliary sensors' ([SPEC 12.1](SPEC.md#121-types)), not built.
+- **Per frame set only** (VARJO-SPEC 10.8, decision 3). A source gives one value per frame set;
+  a stream at its own rate (Varjo's gaze) waits for the auxiliary sensors'
+  ([SPEC 12.1](SPEC.md#121-types)), not built.
 
 ## 10. What every plugin can declare
 

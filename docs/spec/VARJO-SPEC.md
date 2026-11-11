@@ -2,7 +2,7 @@
 
 **Status:** draft, 2026-11-10. Built (the `varjo` plugin) and tested on a **simulated headset**
 only: no headset, and no Windows computer, were at hand. Section 8 lists what that leaves
-untested; section 9 the open questions. **Section 10 (draft, 2026-11-11, not built):** the head's
+untested; section 9 the open questions. **Section 10 (2026-11-11, agreed, not built):** the head's
 pose and Varjo's gaze given by the source itself, instead of by two steps.
 
 **Where it comes from.** The lab's plugin for the old OpenIris, `ocular-motor-lab/VarjoOpenIris`
@@ -199,7 +199,7 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
 
 ## 10. The head and Varjo's gaze from the source (draft)
 
-**Status:** draft, 2026-11-11, not built; the design agreed (10.8), question 3 open. Asked by the PI: *"the head from varjo should be a
+**Status:** 2026-11-11, agreed (10.8), not built. Asked by the PI: *"the head from varjo should be a
 source, not a step, varjo eye tracking should be a source too, if it fits the scheme"*. The
 questions are in 10.7. It changes the source contract
 ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs-draft)).
@@ -313,12 +313,7 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
 
 1. *Answered (10.8, 1):* yes, this design.
 2. *Answered (10.8, 2):* in the samples file only.
-3. **Varjo's gaze: one value per camera frame, or at its own rate?** Today, and in this design,
-   Varjo's gaze is matched to the camera frames: the sample nearest each one. If Varjo's gaze runs
-   at the cameras' rate (both 200 Hz: question 4), nothing is lost. If it's faster, or out of step,
-   some gaze samples aren't kept. Its own rate needs a separate stream with its own times beside
-   the samples (the *auxiliary sensors* of [SPEC 12.1](SPEC.md#121-types)), which OpenIris 2
-   doesn't have yet. *Proposed:* one per frame now, its own rate when auxiliary streams come.
+3. *Answered (10.8, 3):* one per frame.
 
 ### 10.8 Decisions (2026-11-11)
 
@@ -328,3 +323,7 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
 2. **Recorded in the samples file only** (10.3), as any output, and read back from it when a
    recording plays. A frame the live path skipped keeps its images but not its head pose or
    Varjo's gaze: rare, and simpler than a file of their own beside the videos.
+3. **Varjo's gaze stays one value per camera frame:** the sample nearest each frame, within half a
+   frame, as now. If Varjo's gaze turns out faster than the cameras, or out of step (question 4),
+   the samples between frames aren't kept. Its own rate waits for streams at their own rate beside
+   the samples (the auxiliary sensors of [SPEC 12.1](SPEC.md#121-types)).
