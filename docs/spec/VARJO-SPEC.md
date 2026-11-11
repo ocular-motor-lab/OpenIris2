@@ -199,7 +199,7 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
 
 ## 10. The head and Varjo's gaze from the source (draft)
 
-**Status:** draft, 2026-11-11, not built. Asked by the PI: *"the head from varjo should be a
+**Status:** draft, 2026-11-11, not built; the design agreed (10.8), questions 2 and 3 open. Asked by the PI: *"the head from varjo should be a
 source, not a step, varjo eye tracking should be a source too, if it fits the scheme"*. The
 questions are in 10.7. It changes the source contract
 ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs-draft)).
@@ -312,8 +312,7 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
 
 ### 10.7 Open questions
 
-1. **This design:** the source gives the head's pose and Varjo's gaze and pupil, and the two steps
-   go. *Proposed:* yes.
+1. *Answered (10.8, 1):* yes, this design.
 2. **Recorded with the frames, or only in the samples?** With the frames, every frame keeps its head
    pose and Varjo's gaze, like its images, even a frame the live path skipped. It's more work: the
    frame sets carry the values, and a small file beside the videos. In the samples only, it's
@@ -325,3 +324,9 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
    some gaze samples aren't kept. Its own rate needs a separate stream with its own times beside
    the samples (the *auxiliary sensors* of [SPEC 12.1](SPEC.md#121-types)), which OpenIris 2
    doesn't have yet. *Proposed:* one per frame now, its own rate when auxiliary streams come.
+
+### 10.8 Decisions (2026-11-11)
+
+1. **The source gives the head's pose and Varjo's gaze and pupil** (10.3), and `head.varjo` and
+   `eyes.varjo` are removed. A source can give outputs of its own, under the name *Source* in the
+   step plan (PLUGINS-SPEC 9.1).
