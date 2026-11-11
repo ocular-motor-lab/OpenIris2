@@ -1352,14 +1352,14 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
     or the device measures them. What uses them can start simpler (the eye model is orthographic
     today) and take more of the lens as headsets need it, without the model changing.
 
-### 8.11 Frames and references (draft)
+### 8.11 Frames and references
 
-**Status:** draft for review, 2026-11-11, from the PI: cameras can be fixed to the world or to the
+**Status:** reviewed 2026-11-11, from the PI: cameras can be fixed to the world or to the
 head, which "will matter for head movement math and for how we decide what coordinate systems and
 references we use"; the most distinct cases are a desktop screen and eye tracker, and a VR headset
 (8.10, decision 9). It takes up [VARJO-SPEC](VARJO-SPEC.md) questions 9 (the head reference with a
 tilted rest posture) and 10 (gaze in the world), and [21.9](#219-open-questions) question 8 (how
-head movements are calibrated). Not built.
+head movements are calibrated). Answered the same day (decisions at the end); not built.
 
 **The frames stay those of [SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data):** the camera's
 (OpenCV), the head's (x forward, y left, z up, origin between the eyes), the world's (the head's
@@ -1416,19 +1416,33 @@ and roll.
 
 **Open questions**
 
-1. **The eye's angles relative to the head, in every rig?** As now (SPEC 9.2: all calibrated eye
-   data in the head frame), what oculomotor work needs (Listing's law, the VOR, counter-roll), with
-   gaze in the world and on the screen as their own outputs. With a chin rest the head and the world
-   are nearly the same anyway.
-2. **A headset's world:** the headset's tracking space has gravity's up but an arbitrary heading.
-   Gravity's up kept and only the heading zeroed at rest (so the head's pitch and roll stay
-   relative to gravity), or all three zeroed at the rest posture, or the device's as it is?
-3. **Gaze in the world as an output,** per eye and both together, whenever the head's pose is known
-   (a headset; a webcam's face; not with a chin rest, where it equals gaze in the head)?
-4. **Head calibration** (21.9, question 8): the head's rest posture taken by the eye's one target
-   (the subject looks at the center with the head at rest, so one procedure zeroes both, a blended
-   calibration as in 8.1), or a procedure of its own as now?
+1. *Answered (decision 1, below):* the head, in every rig.
+2. *Answered (decision 2, below):* gravity's up, the heading zeroed at rest.
+3. *Answered (decision 3, below):* yes, whenever the head's pose is known.
+4. *Answered (decision 4, below):* the eye's one target sets the head's zero too.
 
+**Decisions (2026-11-11)**
+
+1. **Each eye's angles are relative to the head, in every rig** (`oi/gaze/angles`, `direction`,
+   `eye_orientation`), as SPEC 9.2 has it. A world-fixed camera's view of the eye has the head's
+   pose undone (with a chin rest, the rig's constant); a head-fixed camera's is already in the head.
+   Gaze on the screen and gaze in the world are their own outputs.
+2. **A headset's world keeps gravity's up, and zeroes only the heading at rest:** the head's pitch
+   and roll are relative to gravity (what counter-roll and the otoliths care about), its yaw
+   relative to where the subject faced at rest. (Varjo's tracking space is taken to have gravity's
+   up: to check on the headset.) A desktop's world is the screen's, as 8.5 has it.
+3. **Gaze in the world is an output,** per eye and both together, whenever the head's pose is known
+   (a headset, a webcam's face, a head tracker): the head's orientation times each eye's in the head.
+   Not with a chin rest, where it would equal gaze in the head. Names when built (for example
+   `oi/gaze/world_direction` and `oi/gaze/world_angles`, with both-eyes forms as in 20.2).
+4. **The eye's one target also zeroes the head** (21.9, question 8): the subject looks at the
+   center with the head at rest, and that one run places the eyes (8.8) and, when the rig measures
+   the head, takes the head's zero: in a headset the heading (decision 2); on a desktop the screen
+   is the world, so there's no head zero to take. A blended calibration (8.1): one collection, two
+   fit steps. No separate *Set head reference*. With the head pose box replacing `head.reference`
+   and `oi/head/relative` (decided 2026-11-09), they go; the zero is applied by quaternions
+   (rest⁻¹ × now), exact for a pitched or rolled rest. Which output holds the device's own pose and
+   which the zeroed one, with the source giving the head (VARJO-SPEC 10), is settled when built.
 ## 9. Frame sources
 
 Unchanged from [SPEC 12](SPEC.md#12-plugins) and the current code, described as outputs: frames,
