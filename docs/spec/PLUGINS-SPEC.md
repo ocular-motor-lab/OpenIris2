@@ -982,7 +982,7 @@ error). A model whose inputs' definitions or network changed isn't applied.
 
 `gaze.eye_model` (a physical model with population priors) stays a separate plugin; the eye
 model's correction after the model reuses the regression's fitting code. *Being revised:*
-[8.8](#88-one-target-and-a-model-from-the-start-draft) (draft) gives each regression a default model,
+[8.8](#88-one-target-and-a-model-from-the-start) (decided, not built) gives each regression a default model,
 merges the drift check with one target, and removes `gaze.gain`.
 
 **In the interface:** the Calibrate tab offers each plugin's two procedures (Calibrate, Drift
@@ -1021,11 +1021,11 @@ again or corrected later, without the subject.
   "look at the center" moment) re-zeroes its offset from new frames, without a full calibration,
   and its file's `from` names the file the calibration came from.
 
-### 8.8 One target, and a model from the start (draft)
+### 8.8 One target, and a model from the start
 
 **Status:** draft, 2026-11-11, from the PI: every gaze calibration has a default model it can use
 from the start, and one target shifts it; one target and the drift check are the same thing; Fixed
-gain isn't needed. Not built; the questions are at the end.
+gain isn't needed. Decided 2026-11-11 (the decisions at the end); not built.
 
 **What changes**
 
@@ -1033,10 +1033,10 @@ gain isn't needed. Not built; the questions are at the end.
   - *3D eye model:* typical values (an average eye, the camera's direction, the pixel size at the
     eye), as now ([8.5](#85-the-basic-sets)).
   - *Regression (pupil):* a default map: the gain an average eye gives at that pixel size, with
-    the signs from the camera's direction (question 1).
-  - *Regression (DPI):* a typical gain for P4 − P1 (question 2).
+    the signs from the camera's direction (decision 1).
+  - *Regression (DPI):* an average eye's gain for P4 − P1 (decision 2).
   - *Regression (webcam network):* none: the network's numbers mean nothing until a grid is
-    fitted (question 3).
+    fitted (decision 3).
 - **One procedure for one target,** the same in every gaze calibration: *Calibrate, 1 target*.
   The subject looks at the center target, and the model in effect, the default or a fitted one,
   is shifted so that look is straight ahead. For the 3D eye model the shift is where each eye is
@@ -1055,16 +1055,23 @@ gain isn't needed. Not built; the questions are at the end.
 
 **Open questions**
 
-1. **The pupil regression's default:** a linear map with an average eye's gain at the pixel size
-   at the eye (proposed), or the 3D eye model's own typical prediction, so both kinds start from
-   the same numbers? Either needs the camera's direction and the pixel size at the eye, which
-   are the 3D eye model's settings today (`calibration.gaze.eye_model.mm_per_px`,
-   `.camera_azimuth`, `.camera_elevation`, `.direct_view`): they'd become the view's, shared by
-   every calibration, rather than one calibration's.
-2. **DPI's default:** a typical gain for P4 − P1 (degrees per pixel at the camera's
-   magnification), or nothing until a grid is fitted?
-3. **The webcam network:** its one target works only after a grid (the button says so), or a
-   default from SaccadeJS's own data, if it has one?
+1. *Answered (decision 1, below):* an average eye's gain.
+2. *Answered (decision 2, below):* an average eye's gain.
+3. *Answered (decision 3, below):* only after a grid.
+
+**Decisions (2026-11-11)**
+
+1. **The pupil regression's default is a linear map with an average eye's gain:** degrees per
+   pixel from an average eye's size and the pixel size at the eye, the signs from the camera's
+   direction; one target sets its offset. The settings it needs are the 3D eye model's today
+   (`calibration.gaze.eye_model.mm_per_px`, `.camera_azimuth`, `.camera_elevation`,
+   `.direct_view`); they become the view's, shared by every calibration, as proposed with it.
+2. **DPI's default is an average eye's gain too:** how far P4 − P1 moves per degree in Le Grand's
+   eye (the rendered eyes' model), at the pixel size at the eye; one target sets its offset. The
+   rendered eyes test how close it comes.
+3. **The webcam network has no default:** SaccadeJS ships its network, not a population map from
+   its numbers to gaze. Its regression gives gaze only after a grid; until then its *Calibrate,
+   1 target* is greyed and says why. A population default is research for later.
 
 ## 9. Frame sources
 
@@ -2222,7 +2229,7 @@ lab may want its own), and the webcam network's calibration, which only SaccadeJ
 | The engine, the registries, the loader and the catalog, settings, profiles, recording and replay, the log, the remote API | Everything else plugs into them |
 | The sources that play files and test: video files and the sample videos, recordings, synthetic eyes; webcams | Playing a file is the engine's ([SPEC 16](SPEC.md#16-offline-processing)); every test and the first profile run on synthetic eyes; webcams need only OpenCV's video module, which the core has anyway |
 | One infrared path: `pupil.centroid` and its first pass, `glints.blob`, `gaze.eye_model`, `iris.manual`, `torsion.iris` and `torsion.reference` | A plain build still tracks, calibrates and measures torsion; the reference for the live path's speed; `iris.manual` is how the eye model gets its scale without glints |
-| The other basic calibration: `gaze.pupil` (the regression on the pupil, and a glint) | The regression is the usual method, and the webcam path's; which calibration is the default is question 9. `gaze.gain` goes ([8.8](#88-one-target-and-a-model-from-the-start-draft)) |
+| The other basic calibration: `gaze.pupil` (the regression on the pupil, and a glint) | The regression is the usual method, and the webcam path's; which calibration is the default is question 9. `gaze.gain` goes ([8.8](#88-one-target-and-a-model-from-the-start)) |
 | For now, the head: `head.fixed`, `head.reference` | How head movements are calibrated is to be thought through first (question 8) |
 | The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence-draft)) | Plugins use it (DPI's `gaze.dpi` uses the regression, torsion the geometry) |
 
