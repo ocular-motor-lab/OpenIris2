@@ -1,6 +1,7 @@
 // The gaze calibrations by regression (PLUGINS-SPEC 8.6): the shared base (gaze_regression.hpp),
-// and the core's two thin plugins, gaze.pupil (the pupil center; a glint when there is one) and
-// gaze.embedding (a webcam network's numbers, SaccadeJS's method). gaze.dpi is in plugins/dpi.
+// and the core's thin plugin gaze.pupil (the pupil center; a glint when there is one). The others
+// are their plugins': gaze.dpi in plugins/dpi, gaze.embedding (a webcam network's numbers) in
+// plugins/saccadejs.
 #include "openiris/gaze_regression.hpp"
 
 #include <algorithm>
@@ -54,7 +55,8 @@ void GazeRegression::declare(Declarations& d) {
                                            "Ridge penalty (0: chosen by left-out targets).")};
   targets_ = Param<std::string>{s.declare_choice(p + "targets", std::to_string(setup_.targets), {"9", "13", "25"},
                                                  "How many targets: 3 x 3, 3 x 3 and 4 between, or 5 x 5.")};
-  amplitude_ = Param<double>{s.declare_double(p + "amplitude", setup_.amplitude, 1, 40, "deg",
+  amplitude_path_ = p + "amplitude";
+  amplitude_ = Param<double>{s.declare_double(amplitude_path_, setup_.amplitude, 1, 40, "deg",
                                               "How far the outer targets are from the center.")};
   settle_ = Param<double>{s.declare_double(p + "settle", setup_.settle, 0.05, 5, "s",
                                            "After a target appears, before collecting.")};
@@ -110,6 +112,7 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
   }
   grid.name = "Calibrate, " + std::to_string(grid.targets.size()) + " targets";
   grid.description = "Look at each target until it moves.";
+  grid.amplitude_setting = amplitude_path_;
   grid.settle_seconds = s.get(settle_);
   grid.collect_seconds = s.get(collect_);
   ProcedureInfo one;
@@ -727,61 +730,12 @@ class GazePupil : public GazeRegression {
   In<out::Glints> glints_;
 };
 
-// ---- gaze.embedding: a webcam network's numbers for both eyes (SaccadeJS's method) ----
-
-GazeRegressionSetup embedding_setup() {
-  GazeRegressionSetup s;
-  s.model_id = "oi/model/gaze_embedding";
-  s.inputs = {{"embedding", &out::EyesEmbedding::def(), false, false}};
-  s.binocular = true;
-  // SaccadeJS's published fit: linear, λ 3, no intercept, raw numbers, weights + 1e-7.
-  s.options.orders = {1};
-  s.options.intercept = false;
-  s.options.standardize = false;
-  s.options.weight_eps = 1e-7;
-  s.order_setting = false;
-  s.lambda = 3;
-  s.targets = 13;
-  s.settle = 1.0;
-  s.collect = 0.5;
-  return s;
-}
-
-class GazeEmbedding : public GazeRegression {
- public:
-  GazeEmbedding() : GazeRegression(embedding_setup()) {}
-  [[nodiscard]] std::string name() const override { return "gaze.embedding"; }
-
- protected:
-  void declare_inputs(Declarations& d) override {
-    d.describe("Regression (webcam network)",
-               "Where the subject looks on the screen, from a webcam network's numbers for both eyes (SaccadeJS), "
-               "after they look at targets. No model of the eye: valid for this screen and head position.",
-               "PLUGINS-SPEC 8.6, 16.4. SaccadeJS's ridge regression from oi/eyes/embedding: linear, lambda 3, no "
-               "intercept, every frame weighted by the network's rating; 13 targets. Its error on targets left out "
-               "is the number to report. Not applied when the network's model file changed.");
-    embedding_ = d.require<out::EyesEmbedding>("Both eyes, one vector per frame.");
-  }
-
-  bool read(const SampleBlock& s, int, int, std::vector<double>& x, double& quality) const override {
-    const auto e = s.get(embedding_, 0);
-    if (!good(e, quality) || e->values.count < 1) return false;
-    for (int i = 0; i < e->values.count; ++i) x.push_back(e->values.values[static_cast<std::size_t>(i)]);
-    return true;
-  }
-
- private:
-  In<out::EyesEmbedding> embedding_;
-};
-
 }  // namespace
 
 void register_regression_calibrations() {
   auto& r = CalibrationRegistry::instance();
   r.add({"gaze.pupil", "Gaze from the pupil (and a glint), by regression on targets.",
          [] { return std::make_unique<GazePupil>(); }});
-  r.add({"gaze.embedding", "Gaze on the screen from a webcam network's numbers (SaccadeJS).",
-         [] { return std::make_unique<GazeEmbedding>(); }});
 }
 
 }  // namespace oi

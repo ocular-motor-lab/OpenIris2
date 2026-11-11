@@ -491,6 +491,31 @@ void tooltip(const char* fmt, ...) {
   ImGui::PopStyleVar();
 }
 
+bool toggle(const char* id, bool on, bool enabled) {
+  using namespace color;
+  const float h = ImGui::GetTextLineHeight();
+  const float w = h * 1.9f;
+  ImGui::PushID(id);
+  ImGui::BeginDisabled(!enabled);
+  const bool pressed = ImGui::InvisibleButton("##toggle", ImVec2(w, h));
+  ImGui::EndDisabled();
+  const bool hovered = ImGui::IsItemHovered();
+  ImGui::PopID();
+  const ImVec2 a = ImGui::GetItemRectMin();
+  const ImVec2 b = ImGui::GetItemRectMax();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  // Off, the track is lighter than a field, so it shows on one (a list in a frame).
+  const ImU32 track = !enabled ? (on ? alpha(kAccent, 90) : kFieldHover)
+                      : on     ? (hovered ? kAccentHover : kAccent)
+                               : (hovered ? rgb(0x4A5263) : kFieldActive);
+  dl->AddRectFilled(a, b, track, h * 0.5f);
+  if (!on) dl->AddRect(a, b, kTextFaint, h * 0.5f, 0, 1.0f);
+  const float r = h * 0.5f - 2.5f;
+  const ImVec2 knob(on ? b.x - h * 0.5f : a.x + h * 0.5f, (a.y + b.y) * 0.5f);
+  dl->AddCircleFilled(knob, r, enabled ? kText : kTextFaint);
+  return pressed && enabled;
+}
+
 bool option_row(const char* id, const char* title, const char* description, bool selected, bool enabled) {
   using namespace color;
   ImFont* small = fonts().small;

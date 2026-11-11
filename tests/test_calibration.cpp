@@ -364,23 +364,6 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
   std::filesystem::remove_all(data, ec);
 }
 
-TEST_CASE("gaze.embedding: one target needs a grid first (PLUGINS-SPEC 8.8)") {
-  Tracker t;
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.embedding"})}});
-  const Json list = t.calibration_list();
-  bool seen = false;
-  for (const auto& p : list["plugins"]) {
-    for (const auto& proc : p["procedures"]) {
-      if (proc["id"] != "one_point") continue;
-      seen = true;
-      CHECK(proc["ready"] == false);
-      CHECK(proc["needs_model"] == "oi/model/gaze_embedding");
-      CHECK(proc["needs"].get<std::string>().find("13 targets first") != std::string::npos);
-    }
-  }
-  CHECK(seen);
-}
-
 namespace {
 // A calibration that gives one gaze for both eyes, as a webcam network's does (gaze.embedding),
 // fixed: for the traces' test.

@@ -95,6 +95,9 @@ bool group_header_button(const char* text, bool first, bool selected);
 void tooltip(const char* fmt, ...) IM_FMTARGS(1);
 /// A selectable row with a title and a description, for choosing among options.
 bool option_row(const char* id, const char* title, const char* description, bool selected, bool enabled = true);
+/// An on/off switch (a pill with a knob), as tall as a line of text. Returns true when clicked: the
+/// caller turns it.
+bool toggle(const char* id, bool on, bool enabled = true);
 /// A small "reset" button (a circular arrow) at the end of a row; when `show` is false it only
 /// keeps the space, so controls stay aligned. Returns true when clicked.
 bool reset_button(const char* id, bool show, const char* help);

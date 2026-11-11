@@ -19,6 +19,7 @@
 
 #include "openiris/frame.hpp"
 #include "openiris/frameset.hpp"
+#include "openiris/registry.hpp"
 
 namespace oi {
 
@@ -110,24 +111,18 @@ struct SourceInfo {
   /// Makes the source from the profile's source object ({"type": name, …}). Opens no device
   /// (FrameSource::open() does); throws with a clear message if it can't be made.
   std::function<FrameSourcePtr(const nlohmann::json& spec)> create;
-  /// Optional: the devices connected now, for the command <name>.list.
+  /// Optional: the devices connected now, for the command <name>.list: {"devices": [{"title":
+  /// "Blackfly S BFS-U3-16S2M", "detail": "serial 12345", …}]}, each with its own fields too; an
+  /// interface shows the title and the detail.
   std::function<nlohmann::json()> list;
   std::string title;    ///< For people, in the source list: "Rendered eyes". Empty: the name.
   std::string summary;  ///< One line under the title: what it is. Empty: none.
 };
 
-class SourceRegistry {
+/// The sources of the plugins that are on (registry.hpp).
+class SourceRegistry : public Registry<SourceInfo> {
  public:
   static SourceRegistry& instance();
-  void add(SourceInfo info);
-  [[nodiscard]] const std::vector<SourceInfo>& sources() const { return sources_; }
-  [[nodiscard]] const SourceInfo* find(const std::string& name) const;  ///< nullptr if unknown.
-  /// Who registered it: a plugin's name (PLUGINS-SPEC 17); empty if unknown.
-  [[nodiscard]] std::string plugin_of(const std::string& name) const;
-
- private:
-  std::vector<SourceInfo> sources_;
-  std::map<std::string, std::string> plugins_;
 };
 
 }  // namespace oi

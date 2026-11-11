@@ -1291,6 +1291,12 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
     head movement math that follows. The PI: "that will matter for head movement math and for how
     we decide what coordinate systems and references we use."
 13. **DPI's inputs:** P1 and P4 as two points (the PI's example), rather than P4 − P1 as one?
+14. **The shifted copies, done differently?** They state an assumption (a common shift of an eye
+    image's points isn't gaze) by adding made-up frames. Two other ways to tell the fit the same
+    thing: as a rule in the fit itself (a penalty on how much gaze changes when all the points move
+    together, the same math without the made-up frames), or with real frames where the eye moved in
+    the image while gaze was known (the fixate-and-move block of 8.6: look at a target while turning
+    the head or nudging the goggles), which also tests the assumption.
 
 **Decisions (2026-11-11)**
 
@@ -1339,7 +1345,8 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
     never shows the eye moving across the image, so any mix of P1 and P4 (or of the pupil and a
     glint) fits the targets equally well; the copies, shifted by up to a few mm (set per rig) with
     the same target, are what teach the fit that the two go near 1 and −1, while still letting them
-    differ a little.
+    differ a little. Kept for now; the PI, on hearing how it works: "quite a hack. Not sure
+    completely how I feel about that" (question 14).
 
 ## 9. Frame sources
 
@@ -2465,7 +2472,8 @@ or on the screen (not necessarily both), the best that what's measured allows.
 ## 21. Turning plugins on and off
 
 **Status:** 2026-11-11, asked by the PI; decided (21.10) except the head (21.9, question 8), which
-stays in the core until it's settled and doesn't hold up the rest. Not built. It revises
+stays in the core until it's settled and doesn't hold up the rest. Built, all three steps of 21.7
+([21.11](#2111-as-built)). It revises
 [17.1](#171-what-stays-in-the-core) (what stays in the core) and adds a Plugins tab to Settings
 ([UI-SPEC 4](UI-SPEC.md)).
 
@@ -2515,7 +2523,8 @@ Two things that depend on these today change with them:
 
 - **The default analysis.** A profile without an analysis list gets `saccades.velocity` and
   `blinks.status` (the tracker's default). After the move, the default is whatever the `events`
-  plugin gives, and nothing if it's off. The built-in profiles name theirs.
+  plugin gives, and nothing if it's off. The built-in profiles name none, so they take the default
+  and turning `events` off hides none of them (as built: 21.11).
 - **The app names no plugin.** It has settings headings for each calibration (*Regression (pupil)*: "the model,
   the targets and their timing…"), knows which calibrations' targets *Fit to the screen* changes,
   and has a placeholder torsion step in the Data pipeline. Each plugin describes these itself instead (its settings
@@ -2529,8 +2538,8 @@ Two things that depend on these today change with them:
   `%APPDATA%\OpenIris2` on Windows, `~/.config/OpenIris2` on Linux). The loader reads it, so the
   app and `openiris2-serve` agree. It holds only what someone chose
   (`{"dpi": true, "rendered": false}`); a plugin not in it is as it is at first.
-- **At first,** a shipped plugin is on or off as it says itself (`on_at_first` in its information,
-  [17.3](#173-the-entry-points)): only a few are on (which: question 7). A plugin added to the
+- **At first,** a shipped plugin is on or off as its build says (`ON_AT_FIRST` in its
+  `oi_add_plugin`, [21.11](#2111-as-built)): only a few are on (which: question 7). A plugin added to the
   user's plugins folder is on: someone put it there to use it. Installing will later ask what the
   computer is mostly for and turn on what that needs (not designed yet).
 - **Off means not loaded at start.** Its module isn't opened: no SDK loaded, nothing registered,
@@ -2664,3 +2673,67 @@ and uses less memory.
     eye's 3D orientation, which torsion needs, and holds beyond the targets), the regression on the
     pupil for webcams (the eye model can't read a webcam's eye yet), as the built-in profiles have
     it. Both start from an average eye with one target (8.8), so the default only picks the method.
+
+### 21.11 As built
+
+Step 1 of 21.7, 2026-11-11:
+
+- **What the core knows of a plugin without opening it.** A shipped plugin's title, line, what it
+  gives and whether it's on at first are in its build: `oi_add_plugin(dpi TITLE "DPI" DESCRIPTION
+  "…" GIVES glints.p1 pupil.hull dpi.p4 gaze.dpi [ON_AT_FIRST] …)`. The build writes them into the
+  core (`shipped_plugins()`), and the module's own description (`OI_PLUGIN_DESCRIPTION`) comes from
+  the same line. Reading them from the module, as 21.3 first said, would open it, loading its
+  SDK. A module's file is named after its plugin (`openiris-dpi.dylib`): that's how an off one is
+  known without opening it. An added plugin has none of this until it's loaded; it's on at first.
+  A test checks that every shipped plugin registers exactly what its GIVES says.
+- **The choices:** `plugins.json` in the per-user folder (`preferences_folder()`), holding only
+  what differs from how each plugin is at first, written whole on each change. The app and
+  `openiris2-serve` follow it; the tests and the other tools turn every plugin on
+  (`set_plugins_all_on()`, or `$OPENIRIS_PLUGINS_ALL_ON`) and neither read nor write it.
+- **The registries are one type** (`Registry<Info>`, `registry.hpp`), safe from any thread: their
+  lists are copies. Turning a plugin off takes its pieces out of all five, kept aside by the
+  loader; turning it on puts them back, or opens its module if it wasn't loaded. Which plugin gave
+  a piece stays known while it's out, so a message can say *"glints.p1 (it comes from DPI, which
+  is off: turn it on in Settings, Plugins)"*. Built in (`OPENIRIS_BUILTIN_PLUGINS`), a plugin is
+  always registered and off only takes its pieces out.
+- **Commands:** `plugins.set {"name", "on"}` (only while idle; refused for a plugin the profile
+  uses, naming its steps); `plugins.list`, the plugins found with `on`, `shipped`, `title`,
+  `provides` and `in_use` (what of each the profile uses), cheap enough for an interface to read
+  after every change; `plugins.describe`'s `modules` are the same. A change notice, `plugins.on`,
+  makes every list of choices stale ([ENGINE-SPEC 5.2](ENGINE-SPEC.md#52-change-notices)).
+  `profile.list` gives each profile's `needs` (its plugins that are off, with their titles) and
+  leaves out the built-in ones that have any.
+- **The app:** the Plugins tab ([UI-SPEC 4](UI-SPEC.md)); the profile lists mark the user's
+  profiles that need an off plugin, and loading one asks to turn it on. The lists of choices read
+  `plugins.describe` again when which plugins are on changes.
+- **Not done (step 1):** a plugin that replaced one of the core's pieces (same ID) and is turned off leaves
+  that ID empty until the next start (none does). A source's command (`source.rendered`) stays
+  after its plugin is turned off, and refuses, naming the plugin. Reprocessing *As recorded* with a
+  plugin that's off fails with that message; offering to turn it on is with the profile lists'
+  question, not yet in the reprocessing window. Calibration files from an off plugin load as before
+  (21.4 says they should name it).
+
+Steps 2 and 3, 2026-11-11:
+
+- **The app names no plugin.** A step's settings are in its card, titled as its plugin describes
+  itself; the quit dialog names a step's changed settings after its plugin the same way. The
+  app's own list of settings sections keeps only the core's: a plugin source's settings are under
+  its title and line (`SourceInfo::title`, `summary`). *Fit to the screen* changes the setting a
+  procedure names as its targets' amplitude (`ProcedureInfo::amplitude_setting`, in
+  `calibration.list`). The diagram's placeholders (`--mock-calibration`, with the torsion step) are
+  gone; `--calibrate` starts the first calibration in use that has a grid.
+- **Every plugin source the same way.** Teledyne cameras had an entry of their own in the source
+  list; now every source a plugin gives is listed as it describes itself, and one that lists its
+  devices (`SourceInfo::list`, the command `<name>.list`, now `{"devices": [{"title", "detail",
+  …}]}`) has *Look for devices* in its card. `engine.describe` no longer says whether faces can be
+  tracked or Spinnaker is there (`face_tracking`, `spinnaker`); its `plugin_source_info` says which
+  sources list devices (`lists`).
+- **The default analysis comes from what's on:** an analysis says it runs by default
+  (`AnalysisInfo::by_default`); a profile that names no analysis, and a new tracker, run every one
+  that does (`default_analysis()`). The core registers no analysis of its own.
+- **Moved out of the core,** with their tests: saccades and blinks into the `events` plugin
+  (`plugins/events`, on at first); `gaze.embedding` into `saccadejs`, registered with
+  `eyes.saccadejs`, still on the core's regression (`gaze_regression.hpp`). Their output
+  definitions stay in the core's library (`oi/eyes/embedding`, `oi/model/gaze_embedding`).
+- **Still to do:** the head (question 8); the labels of the core path's settings in Adjust
+  (*Pupil threshold*, *Glint threshold*) are made by the app from their paths.

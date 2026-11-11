@@ -62,7 +62,9 @@ main ones:
 | `outputs.describe`, `outputs.produced` | the output definitions the engine has, each with its `source` (`core`, or the plugin module that brought it); the outputs the plugins in use produce |
 | `recording.columns` | the columns the next recording's samples file will have |
 | `samples.layout` | how samples are laid out, to read full samples (below): `views`, `producers`, `entries` (each output's `id`, definition `hash`, `instances`, `numbers`), `definitions` (each output's definition: a client without the module that made one registers it from there), `generation` |
-| `engine.describe` | what this engine can do: `capabilities` (`video_files`, `face_tracking`, `spinnaker`, `sample_videos`), `camera_views`, `folders`, `endpoints` |
+| `engine.describe` | what this engine can do: `capabilities` (`video_files`, `plugin_sources` and `plugin_source_info`: the sources of the plugins that are on, which of them list their devices; `sample_videos`), `plugins` (as `plugins.list`), `camera_views`, `folders`, `endpoints` |
+| `plugins.list` | the plugins found, on or off: `name`, `title`, `description`, `status`, `on`, `shipped`, `provides`, `in_use` |
+| `plugins.set` | `name`, `on`: turn a plugin on or off on the engine's computer, while idle (not one the profile uses) |
 | `traces.recent` | `since` (engine time), `max_points`, `columns`: the last seconds of the traces the Monitor plots, `{"t": [...], "columns": {name: [...]}}`, null where nothing was measured |
 | `events.recent` | `since`: the recent events (the last 500), as `event` notifications give them |
 

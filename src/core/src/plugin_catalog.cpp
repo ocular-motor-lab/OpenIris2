@@ -152,7 +152,7 @@ Json describe_plugins(const std::string& id) {
   load_plugins();
   Json all = Json::array();
 
-  for (const auto& info : FrameSetStageRegistry::instance().stages()) {
+  for (const auto& info : FrameSetStageRegistry::instance().all()) {
     if (!id.empty() && info.name != id) continue;
     auto stage = info.create();
     if (!stage) continue;
@@ -163,7 +163,7 @@ Json describe_plugins(const std::string& id) {
   }
 
   // Eye stages, in the order they were registered (the core's: in the order frames go through them).
-  for (const auto& info : StageRegistry::instance().stages()) {
+  for (const auto& info : StageRegistry::instance().all()) {
     if (!id.empty() && info.name != id) continue;
     auto stage = info.create();
     if (!stage) continue;
@@ -174,7 +174,7 @@ Json describe_plugins(const std::string& id) {
     all.push_back(declaration_json(info.name, "eye_stage", info.description, d.declaration(), scratch));
   }
 
-  for (const auto& info : CalibrationRegistry::instance().plugins()) {
+  for (const auto& info : CalibrationRegistry::instance().all()) {
     if (!id.empty() && info.name != id) continue;
     auto plugin = info.create();
     if (!plugin) continue;
@@ -184,7 +184,7 @@ Json describe_plugins(const std::string& id) {
     all.push_back(declaration_json(info.name, "calibration", info.description, d.declaration(), scratch));
   }
 
-  for (const auto& info : AnalysisRegistry::instance().plugins()) {
+  for (const auto& info : AnalysisRegistry::instance().all()) {
     if (!id.empty() && info.name != id) continue;
     auto plugin = info.create();
     if (!plugin) continue;

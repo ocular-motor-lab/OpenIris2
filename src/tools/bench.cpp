@@ -18,8 +18,10 @@
 #include "openiris/clock.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/plugin_loader.hpp"
 
 int main(int argc, char** argv) {
+  oi::set_plugins_all_on();  // a tool: every plugin on, whatever this computer chose (PLUGINS-SPEC 21.8)
   double seconds = 10;
   double rate = 1000;
   double noise = 2;

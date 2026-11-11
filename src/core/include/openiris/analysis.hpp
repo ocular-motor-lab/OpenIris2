@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/output_store.hpp"
+#include "openiris/registry.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
 
@@ -53,24 +54,21 @@ struct AnalysisInfo {
   std::string name;
   std::string description;
   std::function<AnalysisPluginPtr()> create;
+  /// Runs when a profile names no analysis (PLUGINS-SPEC 21.2): the default analysis is every one
+  /// that says so, of the plugins that are on.
+  bool by_default = false;
 };
 
-class AnalysisRegistry {
+/// The analysis of the plugins that are on (registry.hpp).
+class AnalysisRegistry : public Registry<AnalysisInfo> {
  public:
   static AnalysisRegistry& instance();
-  void add(AnalysisInfo info);
-  [[nodiscard]] const std::vector<AnalysisInfo>& plugins() const { return plugins_; }
-  [[nodiscard]] AnalysisPluginPtr create(const std::string& name) const;
-  /// Who registered it: "core", or a plugin's name (PLUGINS-SPEC 17); empty if unknown.
-  [[nodiscard]] std::string plugin_of(const std::string& name) const;
-
- private:
-  std::vector<AnalysisInfo> plugins_;
-  std::map<std::string, std::string> registered_by_;
+  [[nodiscard]] AnalysisPluginPtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
-/// Registers the built-in analysis plugins: "saccades.velocity" and "blinks.status".
-void register_builtin_analysis();
+/// The analysis a profile that names none runs: every registered one that runs by default, in
+/// the order registered.
+nlohmann::json default_analysis();
 
 /// Declares analysis plugins, in order, as producers `first_producer`, `first_producer + 1`… (they
 /// run after every plugin of the live path). Returns their declarations, for the layout.

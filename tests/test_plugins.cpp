@@ -34,14 +34,14 @@ TEST_CASE("plugins: the plugins of this build are loaded, and say what they regi
     REQUIRE((m.status == "loaded" || m.status == "built in"));
   }
   // Every stage, source and calibration is stamped with who registered it.
-  for (const auto& s : StageRegistry::instance().stages()) REQUIRE_FALSE(StageRegistry::instance().plugin_of(s.name).empty());
-  for (const auto& s : SourceRegistry::instance().sources()) REQUIRE_FALSE(SourceRegistry::instance().plugin_of(s.name).empty());
+  for (const auto& s : StageRegistry::instance().all()) REQUIRE_FALSE(StageRegistry::instance().plugin_of(s.name).empty());
+  for (const auto& s : SourceRegistry::instance().all()) REQUIRE_FALSE(SourceRegistry::instance().plugin_of(s.name).empty());
   REQUIRE(StageRegistry::instance().create("pupil.centroid") != nullptr);
   REQUIRE(StageRegistry::instance().plugin_of("pupil.centroid") == "core");
 #if defined(OPENIRIS_TEST_HAVE_SPINNAKER)
   const PluginModule* spinnaker = find_module(modules, "spinnaker");
   REQUIRE(spinnaker != nullptr);
-  REQUIRE(SourceRegistry::instance().find("spinnaker") != nullptr);
+  REQUIRE(SourceRegistry::instance().find("spinnaker").has_value());
   REQUIRE(SourceRegistry::instance().plugin_of("spinnaker") == "spinnaker");
 #endif
 }
@@ -68,8 +68,8 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
   REQUIRE(good.name == "test_good");
   REQUIRE(good.version == "1.2.3");
   REQUIRE(StageRegistry::instance().create("test.module_stage") != nullptr);
-  const SourceInfo* source = SourceRegistry::instance().find("test_source");
-  REQUIRE(source != nullptr);
+  const auto source = SourceRegistry::instance().find("test_source");
+  REQUIRE(source.has_value());
   REQUIRE(SourceRegistry::instance().plugin_of("test_source") == "test_good");
 
   // Its own output loaded with it (PLUGINS-SPEC 18.10), and its stage provides it.

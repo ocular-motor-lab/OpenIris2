@@ -5,6 +5,6 @@
 #include "face.hpp"
 #include "openiris/plugin.hpp"
 
-OI_PLUGIN(mediapipe, OI_CORE_VERSION, "Webcams: face, head pose, irises and eyelids with MediaPipe's networks (OpenCV DNN)") {
+OI_PLUGIN(mediapipe, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
   oi::register_face_stages();
 }

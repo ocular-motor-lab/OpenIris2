@@ -40,6 +40,13 @@ namespace oi {
 /// ~/.local/share/openiris2/plugins) on Linux. Empty if the system gives no home folder.
 [[nodiscard]] std::filesystem::path user_plugin_folder();
 
+/// The per-user folder for what's chosen on this computer, not in any profile: the app's
+/// preferences, which plugins are on (plugins_file(), plugin_loader.hpp).
+/// ~/Library/Application Support/OpenIris2 on macOS, %APPDATA%\\OpenIris2 on Windows,
+/// $XDG_CONFIG_HOME/OpenIris2 (or ~/.config/OpenIris2) on Linux. Empty if the system gives no home
+/// folder.
+[[nodiscard]] std::filesystem::path preferences_folder();
+
 /// Where recordings, profiles and logs go unless set otherwise (SPEC 19.1): ~/OpenIris2
 /// (%USERPROFILE%\\OpenIris2 on Windows), a folder no cloud service syncs by default. A computer
 /// whose ~/Documents/OpenIris2 already holds sessions or profiles keeps using it (nothing is

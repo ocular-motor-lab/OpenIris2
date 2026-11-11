@@ -29,6 +29,9 @@ else()
 endif()
 
 oi_add_plugin(varjo
+  TITLE "Varjo headsets"
+  DESCRIPTION "Varjo headsets: the eye cameras, the head's pose with each frame, Varjo's own gaze"
+  GIVES varjo head.varjo eyes.varjo
   ENTRY plugin.cpp
   SOURCES ${_varjo_sources}
   LIBRARIES ${_varjo_libraries}

@@ -18,10 +18,12 @@
 #include "openiris/clock.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/plugin_loader.hpp"
 
 using namespace oi;
 
 int main(int argc, char** argv) {
+  oi::set_plugins_all_on();  // a tool: every plugin on, whatever this computer chose (PLUGINS-SPEC 21.8)
   int index = 0;
   double seconds = 10;
   for (int i = 1; i < argc; ++i) {
