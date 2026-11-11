@@ -1179,17 +1179,35 @@ one set of lights. Its source, as for any model ([8.2](#82-models-are-small-and-
 (the settings: the default), from the device (a headset that knows its cameras), or fitted by a
 procedure.
 
-**Procedures** (question 2):
+**How it's calibrated** (decision 2):
 
-- **Typed in:** the settings, with the numbers a profile for a known rig carries (the lab's rigs,
-  the rendered eyes' rigs, a Varjo headset). The default, and enough for the eye model to start.
-- **A printed pattern** (a checkerboard) held where the eye goes, at a few angles: the lens (focal
-  length, distortion) and the pixel size at that distance. The standard method (OpenCV's camera
-  calibration). Once per rig, in Tools (UI-SPEC's "camera calibration later").
+- **Typed in, first:** the settings, with the numbers a profile for a known rig carries (the lab's
+  rigs, the rendered eyes' rigs, a Varjo headset). The default, and enough for the eye model to
+  start.
+- **A camera calibration tool, later** (Tools, UI-SPEC's "camera calibration later"), copied from
+  the one the old OpenIris got on 2026-11-04 (*Tools > Camera calibration*: `CameraCalibrator.cs`,
+  `CameraCalibrationTarget.cs`, `CameraCalibrationForm.cs`, `tools/make-calibration-target.py`, its
+  manual page `camera-calibration.md`), with the PI's permission: it's the PI's code (UC Berkeley,
+  2026), so the license question of 8.5.1 doesn't stop it. Eye cameras see 3 to 4 cm with a few mm
+  of depth of focus, so the usual tilted checkerboard is mostly out of focus; instead a printed page
+  of flat dot grids, one per eye at the eyes' place, facing forward, moves in known steps along the
+  head's forward axis (a micrometer stage or spacers), and how the dots grow and move gives each
+  camera's pixels per mm at the eye, focal length, distance, direction seen from the eye, roll, and
+  radial distortion (k1). Both eyes at once; the printer's scale measured on the page's rulers.
+  Without the steps it still gives the pixels per mm and the roll, the distance assumed.
 - **From the device:** a headset's own calibration of its cameras, when its SDK gives it
-  ([VARJO-SPEC](VARJO-SPEC.md) question 6).
+  ([VARJO-SPEC](VARJO-SPEC.md) question 6). Not asked for yet.
 - **The mirror, checked by a grid:** whether the pupil moves left or right when the eye turns to the
-  subject's right tells it; the grid says when the setting is wrong.
+  subject's right tells it; the grid says when the setting is wrong. Not asked for yet.
+
+**As the old OpenIris has it** (2026-11-02, "Camera extrinsics and lights as system settings, kept
+in the calibration"): per camera, the intrinsics (focal length for the whole sensor, the principal
+point at its center, square pixels) and the extrinsics (OpenCV's rotation and translation from the
+head frame, x forward, y left, z up, mm, origin at the center of the eye the camera looks at, or
+between the eyes for a camera that sees both, to the camera's); the lights in mm from the point
+between the eyes, with the distance between the eyes; all of them settings of the eye-tracking
+system (the rig), copied into each calibration when it's made. Unknown extrinsics: the camera faces
+the eye at 50 mm. OpenIris 2 starts from the same model.
 
 **Who reads it:** the 3D eye model (where the eye can be, the lens, the lights for the cornea's
 center); the regressions' average eye (8.8: the gain from the pixel size and the camera's
@@ -1268,12 +1286,8 @@ kind of input, so it needs no setting (question 8).
 
 **Open questions (8.9 and 8.10)**
 
-1. **The split:** the camera calibration holds the rig (lens, mirror, lights, the camera's place in
-   the rig) and the eye model fits where this subject's eye is relative to the camera, as above?
-   Or the camera calibration holds the camera's direction seen from each eye and the pixel size,
-   as the view's settings do now, and the eye model no longer fits them?
-2. **Which procedures first:** typed in; a printed pattern; from the device; the mirror checked by
-   a grid.
+1. *Answered (decision 1, below):* the rig, and the subject.
+2. *Answered (decision 2, below):* typed in first; the old OpenIris's tool later.
 3. **The lens:** orthographic as now, or a focal length and distortion? A headset's cameras are a
    few cm from the eye behind a wide lens, where it matters; a desk rig's at 50 cm, hardly.
 4. **A webcam's place relative to the screen:** part of the camera calibration (today a setting of
@@ -1286,6 +1300,19 @@ kind of input, so it needs no setting (question 8).
 9. **The webcam's scale and roll:** also divide by the eye's width (corner to corner), so leaning
    toward the camera doesn't change gaze, and turn the points level with the eye's corners, so
    tilting the head doesn't?
+10. **Where the rig's numbers are kept:** in the profile, or with the computer the rig is attached
+    to, as the old OpenIris's system settings (and each calibration file keeps a copy, as there)?
+
+**Decisions (2026-11-11)**
+
+1. **The camera calibration is the rig; the eye model is the subject.** The camera calibration holds
+   each camera's lens, mirror, lights and place in the rig (and so where an eye usually is); the eye
+   model goes on fitting where this subject's eye is relative to the camera, starting from the rig's
+   typical place, with the globe, the cornea and kappa. The camera settings leave the eye model's
+   card; the iris's true width stays with the eye.
+2. **Typed in first; a tool later.** The rig's numbers are typed in (or carried by a rig's profile)
+   to start with. A camera calibration tool comes later, copied from the old OpenIris's (2026-11-04)
+   with the PI's permission; not built now.
 
 ## 9. Frame sources
 
