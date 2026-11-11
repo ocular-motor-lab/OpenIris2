@@ -521,9 +521,9 @@ What the eye pipeline processes is a **view: one eye as seen by one camera.**
 
 ### 4.2 Scopes
 
-**Proposed (draft):** five bands per frame (whole frame, each view, each eye, both eyes, after
-each sample), the eyes a profile tracks, and several views per eye
-([19](#19-eyes-views-and-where-steps-run-draft)).
+**Proposed (draft):** each step is about one thing (the frame set, a camera, an eye or a view)
+and runs once for each; any number of cameras per eye; the order from the connections, with no
+fixed places ([19](#19-eyes-views-and-where-steps-run-draft)).
 
 **One kind of stage, which says how much it wants to see:** its scope is its input.
 
@@ -1787,8 +1787,8 @@ and a refit registers one this build lacks. A remote client gets them in `sample
 ### 18.12 Not in this change [open]
 
 1. **A step that needs both eyes' results** (a binocular stage after the eye steps). Today that
-   is analysis or calibration ([4.2](#42-scopes)). **Proposed (draft):** a both-eyes band after
-   the eyes ([19.3](#193-five-bands)).
+   is analysis or calibration ([4.2](#42-scopes)). **Proposed (draft):** a frame-set step placed
+   after the eyes by what it reads ([19.2](#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each)).
 2. **A second copy with its own subject parameters** (two pupil finders with different
    thresholds): shared settings are shared by every step that reads them.
 3. **Consumers choosing a step** (`step:output ID`, 18.8): the recording, remote clients, streams
@@ -1822,181 +1822,128 @@ and a refit registers one this build lacks. A remote client gets them in `sample
 
 ### 19.1 What's missing
 
-- **Every profile has two eyes, one view each.** A frame set holds one region per eye; when two
-  cameras say they see the same eye, the first one wins. The app always shows two eyes, even
-  when the setup films one.
-- **Nothing runs after both eyes but the calibrations.** A step runs on the whole frame, before
-  the eyes, or on one eye. A step that needs both eyes' results (vergence) can only be analysis
-  or a calibration.
-- **"Both eyes" means two different things,** and nothing tells them apart:
-  - **joint:** one image or one set of numbers for both eyes together, never split into eyes
-    (SaccadeJS's strip across both eyes);
-  - **combined:** each eye processed on its own, then the two put together (vergence from the two
-    lines of sight, one gaze from the two eyes').
-- **Several views of one eye** (two cameras per eye, for 3D) are in the design (4.1) but can't be
-  set up, and nothing can combine an eye's views.
+- **Two eyes, one view each, always.** A frame set holds one region per eye; when two cameras see
+  the same eye, the first one wins. The app always shows two eyes.
+- **Fixed places for steps.** A step runs on the whole frame before the eyes, or on one eye;
+  only calibrations run after both eyes. Nothing can combine an eye's cameras, or both eyes'
+  results (vergence), except as a calibration or analysis.
+- **"Both eyes" means two things** that nothing tells apart: one image of both eyes together
+  (SaccadeJS's strip), or each eye on its own and then together (vergence).
 
-### 19.2 The words
+### 19.2 One rule: a step is about one thing, and runs once for each
 
-| Word | Means | Example |
+Each frame set holds four kinds of things:
+
+| Thing | How many | Example |
 |---|---|---|
-| **Camera** | One camera: a frame per frame set | camera 0 |
-| **View** | One eye as one camera sees it: the eye, the camera, and the eye's region of its frame ([4.1](#41-views)) | "left · camera 0" |
-| **Tracked eye** | An eye the profile tracks: it has one or more views | left |
-| **Band** | Where in each frame a step runs: on the whole frame, on each view, on each eye, on both eyes, or after each sample | "each view" |
+| **The frame set** | one | everything this instant |
+| **A camera** | one per camera | camera 2, the scene camera |
+| **An eye** | left, right, or both: the eyes some view sees | the left eye |
+| **A view** | one eye in one camera ([4.1](#41-views)) | the left eye in camera 0 |
 
-### 19.3 Five bands
+A view belongs to one camera and one eye; cameras and eyes belong to the frame set.
 
-Each frame set goes through five bands, in this order:
+- **Every output is about one thing** (its scope): the pupil center about a view, a calibrated
+  gaze about an eye, the head pose or a both-eyes gaze about the frame set, a face mesh about a
+  camera.
+- **Every step is about one kind of thing** (its plugin says which), and **runs once for each**
+  in the frame set: the pupil step once per view, a 3D pupil once per eye, SaccadeJS once per
+  frame set.
+- **A step reads what's about its own thing, what contains it, and what it contains:** a view
+  step its view and its camera's and eye's outputs; an eye step all of its views; a frame-set
+  step everything. Never a sibling's: a view never sees another view, an eye never the other
+  eye.
+- **The order follows the connections** (18.4), with nothing else fixed: a step runs after what
+  it reads. **Things that don't read each other run at the same time** (the two eyes, three
+  cameras), planned when the pipeline changes, not per frame.
 
-```
-the cameras' frames (one frame set)
-  │
-  ▼  1  WHOLE FRAME     once: every camera's frame. Face mesh, head pose, eye regions,
-  │                     a joint network (SaccadeJS: one strip, both eyes)
-  ├──────── split: each tracked eye's views ─────────┐
-  ▼  2  EACH VIEW       once per view: one eye in    ▼  the other eye, at the same time
-  │                     one camera. Pupil, glints, iris, P4
-  ▼  3  EACH EYE        once per eye: all of that eye's views.
-  │                     Combine its cameras (a 3D pupil, the better view)
-  ├──────── join: both eyes done ────────────────────┘
-  ▼  4  BOTH EYES       once: both eyes' results. The calibrations' every-frame part (gaze),
-  │                     vergence, one gaze from the two eyes'
-  ▼  the sample is published
-     5  AFTER EACH SAMPLE   its own thread: saccades, blinks
-```
+That's all. There are no bands to learn; where a step sits follows from what it's about and what
+it reads:
 
-| Band | Runs | Reads | Produces | Plugin kind | Profile list |
-|---|---|---|---|---|---|
-| 1 Whole frame | once per frame set, on the live thread | the cameras' frames, earlier whole-frame outputs | whole-frame outputs; may define the views | frame-set stage | `frameset` |
-| 2 Each view | once per view, on its eye's thread | its view's image and outputs, whole-frame outputs | per-view outputs | stage, scope view | `eye` |
-| 3 Each eye | once per eye, after its views, on its thread | all of its eye's views' outputs | per-eye outputs | stage, scope eye | `eye` |
-| 4 Both eyes | once per frame set, after the join, on the live thread | everything before it | whole-frame outputs (both eyes), and per-eye outputs (a calibration's gaze for each eye) | both-eyes step; calibration | `both`, `calibration` |
-| 5 After each sample | on the analysis thread | samples | measures, events | analysis | `analysis` |
+- **Before the eyes** ("split"): a frame-set or camera step that eye steps read: the face mesh, the
+  eye regions found on it.
+- **After the eyes** ("join"): a frame-set step that reads eye outputs: vergence, a gaze from both
+  eyes', a calibration's both-eyes gaze.
+- **Combining an eye's cameras:** an eye step that reads its views (a 3D pupil).
 
-- **A plugin's scope says its band;** the profile doesn't choose it. A step runs after what it reads
-  within its band (18.4); a band reads only what the bands before it produced in this frame.
-  Feedback goes back through models, from the next frame on ([3.3](#33-models)).
-- **A view step never sees another view, an eye step only its own eye.** That's what lets the
-  eyes run at the same time, and lets the same steps serve one eye, two eyes, or two cameras per
-  eye. Whole-frame and both-eyes steps see everything.
-- **The calibrations' every-frame part is a both-eyes step,** as it is already: it runs after the
-  eyes, on the live thread. Both-eyes steps and calibrations are one band, ordered together by
-  their connections; the profile keeps them in two lists (`both`, `calibration`) because
-  calibrations also have procedures and models.
+Two things stay as they are: **models** are the way back, from one frame to the next
+([3.3](#33-models)); **analysis** runs on samples, after each is sent, on its own thread
+([7](#7-analysis-plugins)).
 
-### 19.4 Which eyes a profile tracks, and their views
+### 19.3 The two kinds of "both"
 
-- **The profile says which eyes it tracks:** `"eyes": ["left", "right"]` (the default), `["left"]`,
-  `["right"]`, or `[]`. An eye it doesn't track has no views: the steps of bands 2 and 3 don't run
-  for it, its outputs don't exist, and the app doesn't show it. `[]` is a profile with nothing
-  per eye: whole-frame and both-eyes steps only (a webcam network, and nothing else).
-- **What each camera sees makes the views** (`cameras.N.sees`): a camera that sees one eye gives
-  that eye a view, its whole image; one that sees both eyes gives a view of each, in the regions
-  `eyes.left.*` and `eyes.right.*`; one that sees the face gives none by itself. Several cameras
-  may see the same eye: each gives it a view ("the first one wins" goes).
-- **A whole-frame step can define views:** the eye regions found on the face camera every frame
-  (19.6). It declares them (`gives: views`, for which camera), so their number is known when
-  the profile loads: the sample's layout needs it.
-- **Views are named by eye and camera** ("left · camera 0"), and ordered left first, then by
-  camera. The sidecar records each view's eye and camera.
-- Changing `eyes` or what a camera sees plans the steps again, like a pipeline change: only while
-  idle.
+Both are frame-set outputs; what they read tells them apart:
 
-### 19.5 Two cameras per eye
+- **Joint:** made from one image of both eyes, before any eye step, never split into eyes.
+  SaccadeJS (a strip across both eyes → `oi/eyes/embedding`, and from it `gaze.embedding`'s
+  both-eyes gaze).
+- **Combined:** made from each eye's results, after them. Vergence; one gaze from the two eyes';
+  how well the eyes move together.
 
-An example: four cameras, 0 and 1 on the left eye, 2 and 3 on the right, for the pupil in 3D.
+A calibration gives what its inputs allow: from a joint input, a both-eyes gaze only (there's
+nothing per eye in it); from each eye's measures, each eye's gaze, and a combined step can make a
+both-eyes gaze from those.
 
-- **Views:** left · camera 0, left · camera 1, right · camera 2, right · camera 3.
-- **Each view (band 2):** the pupil step runs on each view, four instances, each with its own state
-  across frames; its per-view outputs have four instances.
-- **Each eye (band 3):** an eye step combines an eye's two views, for example:
-  - `pupil.stereo`: the pupil center in 3D from the two views, with the rig's geometry (a model:
-    where each camera is, fitted by a procedure that shows the cameras a target);
-  - `views.best`: the view that sees the pupil best on this frame (an eyelid or a reflection on
-    the other).
-  Their outputs are per eye, with IDs of their own (`oi/pupil/center_3d`), not the per-view ones:
-  an ID has one scope.
-- **Both eyes (band 4):** a calibration reads what it needs. An eye model in 3D reads the per-eye
-  3D pupil. A regression can read both views of an eye as more inputs (the pupil in camera 0 and
-  in camera 1, together): two cameras help a regression without any 3D.
-- **Connections** are per step, not per view: an input connected to a step reads every instance
-  of it the reader may see: an eye step its own eye's views, a both-eyes step all of them.
-- **Threads:** each eye's thread runs its views one after the other, then its eye steps; the two
-  eyes run at the same time, as now. A thread per view is for later, if a four-camera rig at high
-  rates needs it (19.10).
-- **Settings:** an eye's subject parameters (its pupil threshold) are shared by its views; two
-  cameras lit differently may need their own (19.10).
-- **Columns:** an eye's first view keeps the plain names (`left_pupil_center_x`); its other views
-  are named by camera (`left_cam1_pupil_center_x`). This settles question 3 of
+### 19.4 Cameras and views
+
+- **What each camera sees makes the views** (`cameras.N.sees`): one eye (a view of it, its whole
+  image), both eyes (a view of each, in its regions), or something else (a face, a scene: no
+  view by itself). **Any number of cameras may see an eye**, each giving it a view.
+- **A step can define views:** eye regions found on a face camera every frame. It declares which
+  views it gives (which eye, which camera), so the views are known when the profile loads: the
+  sample's layout needs their number.
+- **The eyes are those some view sees:** a camera on the left eye only tracks the left eye, and
+  the app shows only it. A profile whose steps define no views (a webcam network alone) has no
+  eyes: only frame-set and camera outputs.
+- **Views are named by eye and camera** ("left · camera 0"); the sidecar records each view's eye
+  and camera. In columns, an eye's first view keeps the plain names (`left_pupil_center_x`), its
+  others are named by camera (`left_cam1_pupil_center_x`), settling question 3 of
   [15](#15-open-questions).
-- **The app:** an eye's panel in Adjust · Eyes shows its views side by side, each with its camera;
-  Cameras shows every camera with the regions on it.
+- **An eye's subject parameters** (its pupil threshold) are shared by its views (19.7).
 
-### 19.6 The two kinds of "both"
+### 19.5 Examples
 
-| Kind | What | Band | Examples |
+| Setup | Cameras | Views | Steps, by what they're about |
 |---|---|---|---|
-| **Joint** | One image or one set of numbers for both eyes, never split | 1 (whole frame) | SaccadeJS: a strip across both eyes → `oi/eyes/embedding`; from it, `gaze.embedding`'s both-eyes gaze |
-| **Combined** | Each eye on its own, then together | 4 (both eyes) | vergence from the two gaze directions; one gaze from the two eyes'; how well the eyes move together |
+| One camera per eye | 0 left, 1 right | L·0, R·1 | view: pupil first pass, glints, pupil · eye: gaze (eye model) |
+| One eye | 0 left | L·0 | view: the same · eye: gaze (left) |
+| One camera, both eyes | 0 both | L·0, R·0 | the same as one camera per eye |
+| Two cameras per eye | 0, 1 left; 2, 3 right | L·0, L·1, R·2, R·3 | view: pupil (×4) · eye: 3D pupil from its two views (×2) · eye: gaze from the 3D pupil |
+| Eye cameras and a scene camera | 0 left, 1 right, 2 scene | L·0, R·1 | view: pupil · camera 2: markers on the scene · frame set: where on the scene each eye looks |
+| Webcam (MediaPipe) | 0 face | L·0, R·0, from eye regions | camera 0: face mesh, head pose, eye regions · view: iris · eye: gaze |
+| Webcam (SaccadeJS) | 0 face | none needed | camera 0: face mesh · frame set: SaccadeJS, then its both-eyes gaze |
+| Vergence | 0 left, 1 right | L·0, R·1 | view: pupil · eye: gaze · frame set: vergence, after both eyes' gaze |
 
-- Both give whole-frame outputs (one per frame set). Which kind an output is shows in where its
-  step runs and what it reads (its connections).
-- **A calibration gives what its inputs allow.** From a joint input (`gaze.embedding`) it gives
-  only a both-eyes gaze: there is nothing per eye in it. From each eye's measures (`gaze.pupil`,
-  `gaze.eye_model`) it gives each eye's gaze, and a combined step can make a both-eyes gaze
-  from those.
-- **The webcam, as it becomes:** the face step gives the face mesh and the head pose only; an
-  **eye regions** step (whole frame) cuts each eye's region from the mesh's eye corners, defining
-  the views; the iris step runs on each view; SaccadeJS stays a whole-frame step beside them.
-  Each step then does one job, and the split into eyes is a box of its own in the diagram.
+### 19.6 What changes
 
-### 19.7 Setups
+**In the core:**
+1. **Frame sets hold views,** not one region per eye: {eye, camera, region or corners}, up to 8
+   (`kMaxViews`), from what each camera sees and the views steps declare; the sample is laid out
+   for them (the layout already takes any list of views).
+2. **Scopes:** frame set, camera, eye, view (camera is new; the others exist as output scopes).
+   A plugin declares its scope; each step runs once per thing of that kind.
+3. **One list of steps:** the profile's `frameset`, `eye` and `calibration` lists become one,
+   `steps`, since what each step is about comes from its plugin; `analysis` stays its own. A
+   calibration is a step with procedures; its every-frame part is placed like any step.
+4. **The schedule:** worked out when the pipeline changes, from the connections and the things;
+   the live thread and its helper run the two eyes at the same time, as now.
+5. **Profiles** let several cameras see an eye; recordings name views by camera.
 
-| Setup | Cameras see | Tracked eyes | Views | 1 Whole frame | 2 Each view | 3 Each eye | 4 Both eyes |
-|---|---|---|---|---|---|---|---|
-| One camera per eye (infrared) | 0 left, 1 right | left, right | L·0, R·1 | | pupil first pass, glints, pupil | | `gaze.eye_model` |
-| One eye | 0 left | left | L·0 | | the same | | `gaze.pupil` (left) |
-| One camera, both eyes | 0 both eyes | left, right | L·0, R·0 (regions) | | the same | | `gaze.eye_model` |
-| DPI | 0 left (or each eye its own) | left | L·0 | | P1, pupil hull, P4 | | `gaze.dpi` |
-| Webcam (MediaPipe) | 0 face | left, right | L·0, R·0 (eye regions) | face, eye regions | iris | | head reference, `gaze.pupil` |
-| Webcam (SaccadeJS) | 0 face | none, or left and right for the iris | none, or L·0, R·0 | face, SaccadeJS (and eye regions) | (iris) | | `gaze.embedding` (both eyes) |
-| Two cameras per eye | 0, 1 left; 2, 3 right | left, right | L·0, L·1, R·2, R·3 | | pupil, per view | `pupil.stereo` | an eye model in 3D |
-| Vergence | as one camera per eye | left, right | L·0, R·1 | | as usual | | gaze for each eye, then vergence |
+**In the app:**
+- **The Data pipeline:** a row per kind of thing (frame set, each camera, each eye, each view),
+  boxes left to right in the order they run, so a step before the eyes and one after them sit in
+  the same row on either side. A box says how many times it runs when not once ("× 4 views").
+- **Adjust · Eyes:** a panel per eye some view sees, its views side by side. No eyes: the cameras.
+- **Monitor, Calibrate, the gaze overlay:** each eye that has the output, in its color, and "both"
+  only where a both-eyes output exists.
 
-### 19.8 What the app shows
-
-- **The Data pipeline:** the five bands, top to bottom (Whole frame, Each view, Each eye, Both
-  eyes, After each sample; the procedures below, During calibration). Each view's band says
-  which views it runs on ("left · camera 0, right · camera 1"); a step's box says how many
-  times it runs when that's not once ("× 4, each camera"). A joint step like SaccadeJS visibly
-  never enters the per-eye bands.
-- **Adjust · Eyes:** a panel per tracked eye, its views side by side. A profile with no tracked
-  eyes shows the cameras instead.
-- **Monitor, Calibrate, the gaze overlay:** each tracked eye that has the output (its color), and
-  "both" only where a both-eyes output exists. An eye not tracked never shows.
-
-### 19.9 What changes in the core
-
-1. **Frame sets hold views,** not one region per eye: a list of {eye, camera, region or corners},
-   up to 8 (`kMaxViews`). Built when the profile loads, from the tracked eyes, what each camera
-   sees, and the views whole-frame steps declare; the sample is laid out for them (the layout
-   already takes any list of views).
-2. **Band 2 runs per view, band 3 per eye,** on the two eyes' threads: a view's instances of the
-   view steps, then the eye's eye steps (a new kind: an eye stage, given all its views).
-3. **Band 4 gets both-eyes steps** (a new kind, given the sample after the join), ordered with
-   the calibrations' every-frame part by their connections.
-4. **Profiles** gain `eyes` and the `both` list; `cameras.N.sees` lets several cameras see an eye.
-5. **Recordings** name views by camera (19.5) and record each view's eye and camera.
-
-### 19.10 Not in this draft [open]
+### 19.7 Not in this draft [open]
 
 1. **Subject parameters per view,** for two cameras that see an eye differently.
-2. **A thread per view,** for rigs with many cameras at high rates.
-3. **The rig's geometry** (where each camera is) as a model, and the procedure that fits it, for
-   stereo eye steps.
-4. **A joint step after the split:** a network that takes both eyes' own images together (two
-   views) would be a both-eyes step reading the views' images, once images are step outputs
-   ([3.2](#32-images)).
-5. **The eye regions step's settings** (how much around the eye's corners, the image size), now
-   split between the face and iris steps.
+2. **More than two threads,** for rigs with many cameras at high rates.
+3. **The rig's geometry** (where each camera is) as a model, and the procedure that fits it, for a
+   3D pupil from two cameras.
+4. **A joint step on two views' images** (a network taking both eyes' own images together): a
+   frame-set step reading the views' images, once images are step outputs ([3.2](#32-images)).
+5. **The eye regions step's settings** (how much around the eye's corners, the image size), split
+   today between the face and iris steps.
