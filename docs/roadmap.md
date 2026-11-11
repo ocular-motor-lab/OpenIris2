@@ -81,6 +81,9 @@ Not ordered within a group. When one moves to Next it gets a row above.
 
 ### App
 
+- **One add button per kind in the Data pipeline** (the PI, 2026-11-11): *Add source*, *Add
+  tracking step*, *Add calibration*, *Add analysis step*, instead of one *Add a step* listing
+  everything; with the plugin manager (Next 1), each lists only what's on.
 - **Adding and removing sinks** in the Data pipeline ([UI-SPEC 4](spec/UI-SPEC.md)).
 - **Camera calibration** (lens and intrinsics) as a tool.
 - **A lighter app for remote use only** ([ENGINE-SPEC 13, question 2](spec/ENGINE-SPEC.md#13-open-questions)).
