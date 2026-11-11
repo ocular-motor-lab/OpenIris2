@@ -7,9 +7,11 @@
 // are small discs: their reflections in the cornea and the lens are the Purkinje images P1 to P4.
 // The camera is a pinhole, seeing the eye directly or through a hot mirror.
 //
-// Everything is a function of the parameters, the camera (0: left eye, 1: right) and the eye's
-// state, so every frame is repeatable, and the ground truth comes from the same tracer as the
-// image: the pupil's center as seen through the cornea, P1–P4 of every LED, gaze and torsion.
+// Everything is a function of the parameters, the camera, the eye it sees and the eye's state, so
+// every frame is repeatable, and the ground truth comes from the same tracer as the image: the
+// pupil's center as seen through the cornea, P1–P4 of every LED, gaze and torsion. The cameras
+// come in rigs (RENDERED-EYE-SPEC 6.1): one per eye, one for one eye, one that sees both eyes, or
+// three per eye; an eye looks the same from each camera (its iris, its lids, its lashes).
 #pragma once
 
 #include <array>
@@ -19,6 +21,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "openiris/measures.hpp"
 #include "openiris/output_types.hpp"
@@ -31,8 +34,15 @@ enum class RenderedSetup : std::uint8_t { Goggles, Headset, Desk, Dpi, Custom };
 /// Which lights (RENDERED-EYE-SPEC 5).
 enum class RenderedLights : std::uint8_t { One, Two, Ring, Coaxial, Custom };
 
+/// How many cameras, and which eyes each sees (RENDERED-EYE-SPEC 6.1).
+enum class RenderedCameraRig : std::uint8_t { OnePerEye, OneEye, BothEyes, ThreePerEye };
+
 const char* to_string(RenderedSetup s);
 const char* to_string(RenderedLights l);
+const char* to_string(RenderedCameraRig r);
+
+/// The most cameras a rig has (three per eye).
+constexpr int kRenderedMaxCameras = 6;
 
 /// An LED as seen from the eye's center of rotation.
 struct RenderedLed {
@@ -83,7 +93,10 @@ struct RenderedEyeParams {
   int iris_seed = 1;             ///< Which iris (the right eye's is iris_seed + 1000).
   double led_power = 1.0;        ///< Irradiance at the eye, 1: the sclera at about 190 gray levels.
   double led_radius = 1.5;       ///< mm, the LEDs' discs with custom lights or a custom setup.
-  std::array<RenderedCameraParams, 2> cameras;
+  RenderedCameraRig rig = RenderedCameraRig::OnePerEye;
+  Eye rig_eye = Eye::Right;      ///< The eye a one-eye rig's camera sees.
+  double ipd = 63.0;             ///< mm between the eyes' centers of rotation (for a camera that sees both).
+  std::array<RenderedCameraParams, kRenderedMaxCameras> cameras;
 
   RenderedEyeParams();
 };
@@ -96,7 +109,21 @@ struct RenderedRig {
   std::array<RenderedLed, 4> led{};
   double led_radius = 1.5;
 };
+/// Where camera `camera` is. A camera that sees both eyes is placed from the point midway between
+/// their centers of rotation; the others from the center of rotation of the eye they see.
 RenderedRig rendered_rig(const RenderedEyeParams& p, int camera);
+
+/// An eye a camera sees, and the sensor's columns it fills: [x0, x1).
+struct RenderedEyeView {
+  Eye eye = Eye::Left;
+  int x0 = 0;
+  int x1 = 0;
+};
+/// How many cameras the rig has.
+int rendered_camera_count(const RenderedEyeParams& p);
+/// The eyes camera `camera` sees (none past the rig's cameras): one, on the whole sensor, or both,
+/// each on its half, the subject's left eye on the right half (the camera faces the subject).
+std::vector<RenderedEyeView> rendered_eyes_of(const RenderedEyeParams& p, int camera);
 
 /// What an eye is doing at one moment.
 struct RenderedEyeState {
@@ -154,11 +181,18 @@ struct RenderedEyeTruth {
   double mm_per_px = kNaN;  ///< At the pupil.
 };
 
-/// The ground truth of a frame (RENDERED-EYE-SPEC 9).
+/// The ground truth of a frame (RENDERED-EYE-SPEC 9): eye `eye` as camera `camera` sees it,
+/// in the camera's full-sensor pixels.
+RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye eye, const RenderedEyeState& s);
+/// The same for the camera's first eye.
 RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, const RenderedEyeState& s);
 
 /// Renders the sensor region `roi` of camera `camera` (frame size = roi size), with the camera's
-/// exposure and gain and noise. `noise_seed` varies the noise between frames.
+/// exposure and gain and noise; each eye it sees in its state (states[index(eye)]). `noise_seed`
+/// varies the noise between frames.
+void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera,
+                            const std::array<RenderedEyeState, kEyeCount>& states, const Rect& roi, std::uint64_t noise_seed);
+/// The same with every eye in state `s`.
 void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, const RenderedEyeState& s, const Rect& roi,
                          std::uint64_t noise_seed);
 
@@ -167,7 +201,7 @@ Rect rendered_roi(const RenderedEyeParams& p, int camera);
 /// The frame period: 1 / frame_rate, never shorter than the longest exposure.
 double rendered_period(const RenderedEyeParams& p);
 
-/// Two cameras, one rendered eye each.
+/// Rendered cameras: two, one per eye, unless the rig says otherwise.
 class RenderedEyeSource : public FrameSource {
  public:
   explicit RenderedEyeSource(RenderedEyeParams params = {});
@@ -176,6 +210,8 @@ class RenderedEyeSource : public FrameSource {
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;
+  /// Each camera's eyes; a camera that sees both gives each eye its half (within its ROI).
+  [[nodiscard]] std::vector<EyeRegion> views() const override;
 
   void declare_settings(Settings& settings) override;
   void start(Pacing pacing) override;
@@ -185,28 +221,31 @@ class RenderedEyeSource : public FrameSource {
   /// The subject looks at the target 0.15 s after it appears, and holds still on it.
   void show_target(bool visible, double h_deg, double v_deg) override;
 
-  [[nodiscard]] RenderedEyeParams params() const {
-    std::lock_guard lock(params_mutex_);
-    return params_;
-  }
-  /// The eye's state when the camera took a recent frame (the last 512 frames are kept).
+  /// The parameters, as the settings are now.
+  [[nodiscard]] RenderedEyeParams params() const;
+  /// An eye's state when the camera took a recent frame (the last 512 frames are kept).
+  [[nodiscard]] std::optional<RenderedEyeState> state(int camera, Eye eye, std::uint64_t frame_number) const;
+  /// The ground truth of a recent frame: eye `eye` as the camera saw it.
+  [[nodiscard]] std::optional<RenderedEyeTruth> truth(int camera, Eye eye, std::uint64_t frame_number) const;
+  /// The same for the camera's first eye.
   [[nodiscard]] std::optional<RenderedEyeState> state(int camera, std::uint64_t frame_number) const;
-  /// The ground truth of a recent frame.
   [[nodiscard]] std::optional<RenderedEyeTruth> truth(int camera, std::uint64_t frame_number) const;
 
  private:
-  void refresh_params();
+  /// Reads the settings into params_ when they changed (params_mutex_ held).
+  void refresh_params() const;
   [[nodiscard]] RenderedEyeState state_at(Eye eye, double t, const RenderedEyeParams& p) const;
+  [[nodiscard]] std::array<RenderedEyeState, kEyeCount> states_at(double t, const RenderedEyeParams& p) const;
 
-  RenderedEyeParams params_;
+  mutable RenderedEyeParams params_;
   mutable std::mutex params_mutex_;
-  std::array<std::uint64_t, 2> seen_version_{0, 0};
+  mutable std::uint64_t seen_version_ = 0;
   Settings* settings_ = nullptr;
   std::atomic<double> t0_{0.0};
-  std::array<std::uint64_t, 2> next_{0, 0};
-  std::array<double, 2> anchor_t_{0, 0};
-  std::array<std::uint64_t, 2> anchor_k_{0, 0};
-  std::array<double, 2> period_{0, 0};
+  std::array<std::uint64_t, kRenderedMaxCameras> next_{};
+  std::array<double, kRenderedMaxCameras> anchor_t_{};
+  std::array<std::uint64_t, kRenderedMaxCameras> anchor_k_{};
+  std::array<double, kRenderedMaxCameras> period_{};
   std::atomic<bool> stopping_{false};
   std::atomic<bool> target_visible_{false};
   std::atomic<double> target_h_{0.0};
@@ -215,11 +254,11 @@ class RenderedEyeSource : public FrameSource {
   // Recent frames' states, for the truth.
   struct Kept {
     std::uint64_t frame_number;
-    RenderedEyeState state;
+    std::array<RenderedEyeState, kEyeCount> states;
     RenderedEyeParams params;
   };
   mutable std::mutex kept_mutex_;
-  std::array<std::deque<Kept>, 2> kept_;
+  std::array<std::deque<Kept>, kRenderedMaxCameras> kept_;
 };
 
 }  // namespace oi

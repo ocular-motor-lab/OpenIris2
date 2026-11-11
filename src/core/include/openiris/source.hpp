@@ -55,8 +55,11 @@ class FrameSource {
   [[nodiscard]] virtual std::string name() const = 0;
   [[nodiscard]] virtual std::vector<CameraInfo> cameras() const = 0;
   [[nodiscard]] virtual Capabilities capabilities() const { return {}; }
-  /// Which camera and region shows each eye.
+  /// Which camera and region shows each eye (the first, when several cameras see one).
   [[nodiscard]] virtual std::array<EyeRegion, kEyeCount> eye_mapping() const = 0;
+  /// Every view (PLUGINS-SPEC 19.4): each eye as each camera sees it, with its region, the left
+  /// eye's first. Default: the eyes eye_mapping() gives, one view each.
+  [[nodiscard]] virtual std::vector<EyeRegion> views() const;
 
   /// Declares the source's own settings (under "source.<name>.").
   virtual void declare_settings(Settings& settings) {}

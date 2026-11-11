@@ -390,7 +390,6 @@ struct Output {
   const T& operator*() const { return *value; }
 };
 
-inline constexpr int kMaxViews = 8;
 
 /// What the core knows about a view on a frame (PLUGINS-SPEC 4.1): which camera, which part of
 /// it, and when that camera's frame was taken.
@@ -586,5 +585,7 @@ void write_number(SampleBlock& block, const FieldColumn& column, int i, double v
 /// ellipse's center. For readers that know only the ID, such as a setting's preview (UI-SPEC 8.2).
 /// Empty when no plugin of the profile provides it, or it isn't measured (status not good).
 std::optional<Point> read_point(const SampleBlock& block, std::string_view id, Eye eye);
+/// The same for one view (an eye's output for the view's eye).
+std::optional<Point> read_point_of_view(const SampleBlock& block, std::string_view id, int view);
 
 }  // namespace oi

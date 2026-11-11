@@ -15,7 +15,9 @@ inline constexpr std::array<Eye, kEyeCount> kEyes{Eye::Left, Eye::Right};
 const char* to_string(Eye eye);
 inline int index(Eye eye) { return static_cast<int>(eye); }
 
-inline constexpr int kMaxCameras = 4;
+inline constexpr int kMaxCameras = 8;
+/// Views a frame set can hold: each eye as each camera sees it (PLUGINS-SPEC 4.1, 19).
+inline constexpr int kMaxViews = 8;
 
 /// A view's region as four corners (PLUGINS-SPEC 4.1), in full-sensor coordinates: the outer
 /// pixel edges of the view's image at its top-left, top-right, bottom-right and bottom-left, so an
@@ -29,14 +31,15 @@ struct Corners {
   [[nodiscard]] Rect bounding_box() const;
 };
 
-/// Where an eye is: which camera of the set, and which region of that camera's frame (in
-/// full-sensor coordinates). An empty region means the whole frame. camera < 0: eye not tracked.
-/// A frame-set stage may also give the region's corners (a rotated or skewed ROI); `region` is
-/// then their bounding box.
+/// A view (PLUGINS-SPEC 4.1): which eye, which camera of the set, and which region of that
+/// camera's frame (in full-sensor coordinates). An empty region means the whole frame. camera < 0:
+/// not tracked. A frame-set stage may also give the region's corners (a rotated or skewed ROI);
+/// `region` is then their bounding box.
 struct EyeRegion {
   int camera = -1;
   Rect region;
   Corners corners;
+  Eye eye = Eye::Left;  ///< The eye it shows.
   [[nodiscard]] bool tracked() const { return camera >= 0; }
 };
 
@@ -44,10 +47,36 @@ struct FrameSet {
   std::uint64_t sequence = 0;  ///< Counts FrameSets from the start of tracking.
   std::array<FrameRef, kMaxCameras> frames;
   int camera_count = 0;
-  std::array<EyeRegion, kEyeCount> eyes;
+  /// The views, the left eye's first, each eye's in camera order (PLUGINS-SPEC 19.4): fixed for a
+  /// run; a frame-set stage may move their regions (a face stage finding the eyes).
+  std::array<EyeRegion, kMaxViews> views{};
+  int view_count = 0;
 
   [[nodiscard]] const FrameRef& frame(int camera) const { return frames.at(static_cast<std::size_t>(camera)); }
-  [[nodiscard]] const EyeRegion& eye(Eye e) const { return eyes[static_cast<std::size_t>(index(e))]; }
+  /// An eye's first view; an untracked one if the eye has none.
+  [[nodiscard]] const EyeRegion& eye(Eye e) const {
+    for (int v = 0; v < view_count; ++v) {
+      if (views[static_cast<std::size_t>(v)].eye == e) return views[static_cast<std::size_t>(v)];
+    }
+    static const EyeRegion none{};
+    return none;
+  }
+  /// An eye's first view, to change its region (nullptr if the eye has none).
+  [[nodiscard]] EyeRegion* first_view(Eye e) {
+    for (int v = 0; v < view_count; ++v) {
+      if (views[static_cast<std::size_t>(v)].eye == e) return &views[static_cast<std::size_t>(v)];
+    }
+    return nullptr;
+  }
+  /// Sets the views (at most kMaxViews).
+  template <class List>
+  void set_views(const List& list) {
+    view_count = 0;
+    for (const EyeRegion& r : list) {
+      if (view_count == kMaxViews) break;
+      views[static_cast<std::size_t>(view_count++)] = r;
+    }
+  }
   /// The frame number of the first camera: the set's frame number.
   [[nodiscard]] std::uint64_t frame_number() const {
     return camera_count > 0 && frames[0] ? frames[0]->info().frame_number : 0;

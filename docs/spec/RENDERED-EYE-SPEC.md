@@ -236,6 +236,27 @@ the center of rotation:
 The sensor is 640 × 480 by default (`width`, `height`), with a hardware ROI, exposure and gain
 per camera as in the synthetic source.
 
+### 6.1 Rigs
+
+How many cameras, and which eyes each sees (`source.rendered.rig`), for trying the tracker's
+views ([PLUGINS-SPEC 19](PLUGINS-SPEC.md)) on every arrangement it has to handle:
+
+| Rig | Cameras | What each sees |
+|---|---|---|
+| `one per eye` (default) | 2 | camera0 the left eye, camera1 the right, placed by the setup |
+| `one eye` | 1 | the eye `source.rendered.eye` says (default right), placed by the setup |
+| `both eyes` | 1 | both eyes, the subject's left eye on the right half of the image (the camera faces the subject) |
+| `three per eye` | 6 | camera0–2 the left eye, camera3–5 the right: the setup's camera, one 20° temporal of it and one 20° nasal |
+
+A camera that sees **both eyes** is placed from the point midway between the eyes' centers of
+rotation (`source.rendered.ipd` apart, 63 mm by default) instead of from one eye: on the midline,
+55 cm away, 15° below, a 30 mm lens on 5.5 µm pixels (about 0.1 mm per pixel: both eyes fit on a
+1280-pixel sensor), its lights beside it (the `custom` setup and lights apply as for the other
+rigs, from the midpoint). It is rendered as two scenes on one sensor: each half of the image is
+traced in its eye's frame, so each eye is exact and the halves meet at the midline, where there
+is only skin; the face's texture is continuous across. Each eye's iris, lids and lashes are its
+own whatever camera sees it, so the three cameras of an eye see the same eye.
+
 ## 7. Eye movements
 
 Per eye, a function of time only (deterministic):
@@ -314,13 +335,17 @@ of a frame it received: `RenderedEyeSource::truth(camera, frame_number)`.
 
 `source.rendered` (command and profile source type `rendered`, from the plugin `rendered`), class
 `RenderedEyeSource`. Two
-cameras, one eye each. Like the synthetic source: hardware timestamps, a movable ROI, exposure and
+cameras, one eye each, unless the rig says otherwise ([6.1](#61-rigs)): its views give a camera
+that sees both eyes a half each. Like the synthetic source: hardware timestamps, a movable ROI, exposure and
 gain, `grab_full_frame()` for centering the ROI, `show_target()` for calibration.
 
 | Setting (`source.rendered.`) | Default | |
 |---|---|---|
 | `frame_rate` | 60 Hz | Applies at start |
 | `width`, `height` | 640, 480 px | The sensor. Apply at start |
+| `rig` | `one per eye` | The cameras ([6.1](#61-rigs)). Applies at start |
+| `eye` | `right` | The eye of a `one eye` rig |
+| `ipd` | 63 mm | Between the eyes' centers of rotation, for a camera that sees both |
 | `setup` | `goggles` | Camera preset ([6](#6-camera)) |
 | `lights` | `one` | Light preset ([5](#5-lights)) |
 | `noise` | 2 gray levels | Sensor noise |
@@ -346,12 +371,17 @@ gain, `grab_full_frame()` for centering the ROI, `show_target()` for calibration
 Changing the setup or the lights is a choice among presets; their geometry is in code
 (`rendered_rig()`), and the `camera<N>.*` settings apply only when the choice is `custom`.
 
-**Built-in profile "Rendered eyes, ray traced":** the rendered source at 60 Hz, the standard
-infrared pipeline (`pupil.centroid.approx`, `glints.blob`, `pupil.centroid`), the eye-model
-calibration started from the goggles' geometry (0.045 mm per pixel, camera 10° below), and a
-hardware ROI of 320 × 240 on each eye (x 140 and 180, y 150): a quarter of the pixels to render.
+**Built-in profiles**, one per rig, with the standard infrared pipeline (`pupil.centroid.approx`,
+`glints.blob`, `pupil.centroid`) and the eye-model calibration started from the camera's geometry:
 
-**Tool:** `openiris2-render --out DIR [--setup …] [--lights …] [--times 0,0.5] [--gaze h,v]
+| Profile | Rig | Rate | Hardware ROI | Calibration starts at |
+|---|---|---|---|---|
+| "Rendered eyes, one camera per eye" | `one per eye` | 60 Hz | 320 × 240 on each eye (x 140 and 180, y 150): a quarter of the pixels to render | 0.045 mm/px, camera 10° below |
+| "Rendered eyes, one camera on one eye" | `one eye`, the right | 60 Hz | 320 × 240 (x 180, y 150) | the same |
+| "Rendered eyes, one camera for both eyes" | `both eyes`, 1280 × 480 sensor | 60 Hz | 1280 × 240 (y 120) | 0.099 mm/px, camera 15° below |
+| "Rendered eyes, three cameras per eye" | `three per eye` | 30 Hz (six images to render) | 320 × 240 on each | each eye's first camera, the goggles': 0.045 mm/px, 10° below |
+
+**Tool:** `openiris2-render --out DIR [--setup …] [--lights …] [--rig …] [--camera N] [--times 0,0.5] [--gaze h,v]
 [--overlay] [--bench N]` writes frames as PGM (PPM with the truth drawn on them), prints their
 ground truth, and times the renderer.
 

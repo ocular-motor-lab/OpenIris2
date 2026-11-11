@@ -243,6 +243,10 @@ class Tracker {
   [[nodiscard]] Json pipeline_list() const;
   /// Where each eye is: the source's mapping, or the eyes.* settings (spec 8).
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const;
+  /// Every view (PLUGINS-SPEC 19.4): each eye as each camera sees it (cameras.N.sees), its region
+  /// from the eye's settings, the source's, or half of a camera that sees both eyes; the left
+  /// eye's first. eye_mapping() is each eye's first.
+  [[nodiscard]] std::vector<EyeRegion> views() const;
   /// The analysis steps (run on live samples), as set_steps keeps them.
   [[nodiscard]] Json analysis_config() const;
   void set_analysis(const Json& steps);  ///< Only while idle.
@@ -353,6 +357,10 @@ class Tracker {
   /// Installs a source (lifecycle held, idle). With `keep_camera_views`, what each camera sees
   /// stays as set (videos standing in for the cameras); otherwise it starts as the source says.
   void install_source(FrameSourcePtr source, bool keep_camera_views);
+  /// What each camera sees (cameras.<N>.sees, UI-SPEC 5.2): declared for every camera the source
+  /// has now (a rig may add cameras), and following what the source says unless someone chose
+  /// otherwise. `reset`: everything as the source says.
+  void sync_camera_views(bool reset);
   /// Ends the playback (lifecycle held, idle): the profile's models and eye regions come back, and
   /// its camera views too with `views` (the source installed is the profile's cameras).
   void restore_aside(const PlaybackState& pb, bool views);
@@ -459,7 +467,9 @@ class Tracker {
   Pacing pacing_ = Pacing::RealTime;
   std::unique_ptr<FramePool> pool_;
   mutable std::mutex pool_mutex_;  // guards replacing pool_ against stats() on other threads
-  std::array<std::unique_ptr<Pipeline>, kEyeCount> pipelines_;  // one per view: a view per eye for now
+  std::vector<std::unique_ptr<Pipeline>> pipelines_;  // one per view (PLUGINS-SPEC 19.5); at least one, to declare
+  std::vector<EyeRegion> run_views_;                  // the views: fixed while tracking, set by make_pipelines
+  std::vector<std::string> camera_view_defaults_;     // what the source said each camera sees, when last set from it
   std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
   // The plugins' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by
   // profile_mutex_, replaced only while idle.

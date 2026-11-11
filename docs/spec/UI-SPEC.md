@@ -222,25 +222,33 @@ For fitting the subject and checking the rig. Two views:
   per eye: they're shown once, below both eyes. In the Cameras view a face camera shows the face
   outline, the square it was searched in, each eye's square and the face score; its eyes are found
   on every frame, so it has no eye regions to drag.
-- **One panel per eye, as if looking at the subject:** the right eye on the left of the screen, the
-  left eye on the right. This is the default; a setting can swap it.
+- **One panel per eye some camera sees, as if looking at the subject:** the right eye on the left
+  of the screen, the left eye on the right. This is the default; a setting can swap it. A camera
+  on one eye only: one panel, the width of the window. No camera on either eye: both panels, each
+  saying so.
 - **Each panel shows the eye's region,** whatever camera it comes from: with one camera per eye,
   its frame (or the region set in it); with one camera seeing both eyes, the half that shows that
   eye. Fixed to the region: no zoom or pan.
+- **Several cameras on an eye** ([PLUGINS-SPEC 19.4](PLUGINS-SPEC.md#194-cameras-and-views)):
+  the panel shows each view's image side by side, labeled with its camera ("Left eye · camera 1"),
+  each with what was measured on it; the eye's subject parameters below apply to all of them.
 - **The eye's subject parameters sit under its image** ([5.3](#53-subject-parameters)).
 - Each eye keeps its color everywhere: **left eye blue, right eye orange** (labels, traces,
   controls).
 
 ### 5.2 Cameras view
 
-Every camera, whole sensor, arranged as the profile says. The frame appears where the camera's
-region of interest (ROI) is on the sensor; the rest of the sensor is dark. Used for:
+Every camera, whole sensor, up to three in a row (six cameras: two rows). The frame appears
+where the camera's region of interest (ROI) is on the sensor; the rest of the sensor is dark.
+Used for:
 
 - **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
   eyes, scene, retina, nothing, or a view a plugin adds (setting `cameras.<N>.sees`; it starts as
-  the source says). Which camera tracks which eye follows from it. Each eye's region is a
-  rectangle drawn on its camera that you drag and resize; with no region set it's what the source
-  says, all the camera sends when it sees one eye, or half of what it sends when it sees both.
+  the source says, and follows it when the source's cameras change, unless you chose otherwise).
+  Which camera tracks which eye follows from it. Each eye's region is a rectangle drawn on its
+  camera that you drag and resize; with no region set it's what the source says, all the camera
+  sends when it sees one eye, or half of what it sends when it sees both. The region setting is the
+  eye's first view's: an eye's other cameras are outlined in its color, the whole image they send.
 - **The hardware ROI and the eye regions are different things,** the same with one camera per eye
   or one for both. The ROI is the camera's: what the sensor sends, set once for consistent videos
   and frame rate. An eye region is where the eye steps look within it: to separate the eyes in a

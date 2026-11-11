@@ -53,7 +53,7 @@ class MoveEyesStage : public FrameSetStage {
   }
   void reset() override { ++resets; }
   void process(FrameSet& set, const SettingsSnapshot&, SampleBlock& s) override {
-    set.eyes[0].region = Rect{8, 8, 120, 100};
+    if (EyeRegion* left = set.first_view(Eye::Left)) left->region = Rect{8, 8, 120, 100};
     s.write(head_, 0, Status::Good).euler = head_euler_from_ypr(12, 0, 0);
     s.set(iris_, s.layout().view_of(Eye::Left), {.center = {5, kNaN}}, Status::Good);
     s.set(iris_, s.layout().view_of(Eye::Right), {.center = {7, kNaN}}, Status::Good);

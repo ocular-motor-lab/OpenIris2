@@ -59,7 +59,10 @@ if(Python3_Interpreter_FOUND)
 endif()
 
 include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
-catch_discover_tests(openiris_tests)
+# The tests on the rendered eyes ray trace on every core: each runs alone (CTest gives it all the
+# parallel level it runs at), so neither they nor the real-time tests beside them run short of time.
+catch_discover_tests(openiris_tests TEST_SPEC "~[rendered]" TEST_LIST openiris_fast_tests)
+catch_discover_tests(openiris_tests TEST_SPEC "[rendered]" TEST_LIST openiris_rendered_tests PROPERTIES PROCESSORS 64)
 
 if(OPENIRIS_WITH_LSL)
   # A separate program: liblsl can't share one with the engine's networking.

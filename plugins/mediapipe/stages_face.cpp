@@ -567,7 +567,7 @@ class FaceMediaPipeStage : public FrameSetStage {
   void process(FrameSet& set, const SettingsSnapshot& settings, SampleBlock& sample) override {
     const double t0 = now();
     // The camera that sees the face: the one the eyes are mapped to.
-    const int cam = set.eyes[0].camera >= 0 ? set.eyes[0].camera : set.eyes[1].camera;
+    const int cam = set.eye(Eye::Left).camera >= 0 ? set.eye(Eye::Left).camera : set.eye(Eye::Right).camera;
     if (cam < 0 || cam >= set.camera_count || !set.frame(cam)) return;
     if (!engine_) engine_ = std::make_unique<FaceEngine>(models_or_throw());
     const Frame& f = *set.frame(cam);
@@ -614,16 +614,19 @@ class FaceMediaPipeStage : public FrameSetStage {
     sample.write(position_, 0, h.status).position = head_position_from_camera(h.x, h.y, h.z);
 
     // Each eye's region: four corners, level with the eye's corners, 2.3 eye widths wide.
+    // The views of each eye on this camera (PLUGINS-SPEC 19.4).
     for (std::size_t e = 0; e < 2; ++e) {
       const Quad q = corners_of(engine_->eye_squares()[e]);
-      auto& reg = set.eyes[e];
-      reg.camera = cam;
-      reg.corners.set = true;
-      for (int i = 0; i < 4; ++i) {
-        reg.corners.xy[static_cast<std::size_t>(2 * i)] = q[static_cast<std::size_t>(i)].x + ox;
-        reg.corners.xy[static_cast<std::size_t>(2 * i + 1)] = q[static_cast<std::size_t>(i)].y + oy;
+      for (int v = 0; v < set.view_count; ++v) {
+        auto& reg = set.views[static_cast<std::size_t>(v)];
+        if (index(reg.eye) != static_cast<int>(e) || reg.camera != cam) continue;
+        reg.corners.set = true;
+        for (int i = 0; i < 4; ++i) {
+          reg.corners.xy[static_cast<std::size_t>(2 * i)] = q[static_cast<std::size_t>(i)].x + ox;
+          reg.corners.xy[static_cast<std::size_t>(2 * i + 1)] = q[static_cast<std::size_t>(i)].y + oy;
+        }
+        reg.region = reg.corners.bounding_box();
       }
-      reg.region = reg.corners.bounding_box();
     }
     face.process_time = ms_since(t0);
   }

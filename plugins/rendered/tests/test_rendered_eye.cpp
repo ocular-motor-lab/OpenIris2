@@ -8,12 +8,16 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <sstream>
+#include <fstream>
+#include <filesystem>
 #include <numbers>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "openiris/clock.hpp"
+#include "openiris/playback.hpp"
 #include "openiris/pupil.hpp"
 #include "rendered_eye.hpp"
 #include "openiris/settings.hpp"
@@ -518,7 +522,7 @@ TEST_CASE("rendered eyes: the source gives frames, their truth, and its settings
 
 TEST_CASE("rendered eyes: the tracker tracks them with their profile, against the truth", "[rendered]") {
   Tracker t;
-  REQUIRE(t.load_profile("Rendered eyes, ray traced").empty());
+  REQUIRE(t.load_profile("Rendered eyes, one camera per eye").empty());
   t.commands().invoke("tracking.start");
   const double start = now();
   while (t.stats().live_processed < 30 && now() - start < 30) sleep_until(now() + 0.05);
@@ -551,9 +555,153 @@ TEST_CASE("rendered eyes: the tracker tracks them with their profile, against th
   WARN("the tracker's pupil (default pipeline, rendered-eyes profile) within " << worst << " px of the truth");
 }
 
+TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth", "[rendered]") {
+  // The four rigs (RENDERED-EYE-SPEC 6.1), each with its profile: the views the tracker makes, and
+  // the pupil in each against the ray tracer's truth for that camera and eye.
+  struct Case {
+    const char* profile;
+    RenderedCameraRig rig;
+    std::vector<std::pair<int, Eye>> views;  // camera and eye, in the tracker's order
+  };
+  const std::vector<Case> cases = {
+      {"Rendered eyes, one camera per eye", RenderedCameraRig::OnePerEye, {{0, Eye::Left}, {1, Eye::Right}}},
+      {"Rendered eyes, one camera on one eye", RenderedCameraRig::OneEye, {{0, Eye::Right}}},
+      {"Rendered eyes, one camera for both eyes", RenderedCameraRig::BothEyes, {{0, Eye::Left}, {0, Eye::Right}}},
+      {"Rendered eyes, three cameras per eye", RenderedCameraRig::ThreePerEye,
+       {{0, Eye::Left}, {1, Eye::Left}, {2, Eye::Left}, {3, Eye::Right}, {4, Eye::Right}, {5, Eye::Right}}},
+  };
+  for (const Case& k : cases) {
+    INFO(k.profile);
+    Tracker t;
+    REQUIRE(t.load_profile(k.profile).empty());
+    RenderedEyeParams p;  // as the profile has it: the rig, and the sensor of the camera for both eyes
+    p.rig = k.rig;
+    if (k.rig == RenderedCameraRig::BothEyes) p.width = 1280, p.height = 480;
+    REQUIRE(static_cast<int>(t.source_contract()["cameras"].size()) == rendered_camera_count(p));
+    t.commands().invoke("tracking.start");
+    REQUIRE(wait_until([&] { return t.stats().live_processed >= 20; }, 30.0));
+    int compared = 0;
+    double worst = 0;
+    for (int n = 0; n < 6; ++n) {
+      const auto s = t.latest_sample();
+      REQUIRE(s);
+      REQUIRE(s->layout().view_count() == static_cast<int>(k.views.size()));
+      for (int v = 0; v < s->layout().view_count(); ++v) {
+        const Eye eye = s->layout().view_eye(v);
+        const ViewInfo& vi = s->info.views[static_cast<std::size_t>(v)];
+        REQUIRE(vi.camera == k.views[static_cast<std::size_t>(v)].first);
+        REQUIRE(eye == k.views[static_cast<std::size_t>(v)].second);
+        if (k.rig == RenderedCameraRig::BothEyes) {
+          // Each eye in its half: the left eye on the right.
+          REQUIRE(vi.region.x == (eye == Eye::Left ? 640 : 0));
+          REQUIRE(vi.region.width == 640);
+        }
+        const RenderedEyeTruth truth = rendered_eye_truth(p, vi.camera, eye, rendered_eye_state(eye, vi.hw_timestamp, p));
+        if (truth.pupil_edge_visible < 1.0) continue;  // a blink, or a lash over the edge
+        const auto c = s->read<out::PupilCenter>(v);
+        REQUIRE(c.good());
+        const double err = std::hypot(c->center.x - truth.pupil_x, c->center.y - truth.pupil_y);
+        INFO("view " << v << ", camera " << vi.camera << ", " << to_string(eye) << " eye: " << err << " px from the truth"
+                     << " (found " << c->center.x << ", " << c->center.y << "; truth " << truth.pupil_x << ", " << truth.pupil_y
+                     << "; region " << vi.region.x << "," << vi.region.y << " " << vi.region.width << "x" << vi.region.height
+                     << "; t " << vi.hw_timestamp << ")");
+        REQUIRE(err < 1.5);
+        worst = std::max(worst, err);
+        ++compared;
+      }
+      sleep_until(now() + 0.1);
+    }
+    t.commands().invoke("tracking.stop");
+    REQUIRE(compared >= 3 * static_cast<int>(k.views.size()));
+    WARN(k.profile << ": every view's pupil within " << worst << " px of the truth");
+  }
+}
+
+TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what each sees", "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Rendered eyes, one camera per eye").empty());
+  auto sees = [&](int c) {
+    const int i = t.settings().index_of("cameras." + std::to_string(c) + ".sees");
+    REQUIRE(i >= 0);
+    return std::get<std::string>(t.settings().snapshot()->value(i));
+  };
+  auto views_when_tracking = [&] {
+    t.commands().invoke("tracking.start");
+    REQUIRE(wait_until([&] { return static_cast<bool>(t.latest_sample()); }, 20.0));
+    const int n = t.latest_sample()->layout().view_count();
+    t.commands().invoke("tracking.stop");
+    return n;
+  };
+  REQUIRE(sees(1) == "right eye");
+  // Six cameras: camera1 is the left eye's second, camera2 to camera5 are new.
+  REQUIRE(t.settings().set("source.rendered.rig", std::string("three per eye")).empty());
+  REQUIRE(views_when_tracking() == 6);
+  REQUIRE(sees(1) == "left eye");
+  REQUIRE(sees(5) == "right eye");
+  // A choice of the user's stays: camera 4 sees nothing.
+  REQUIRE(t.settings().set("cameras.4.sees", std::string("nothing")).empty());
+  REQUIRE(views_when_tracking() == 5);
+  REQUIRE(sees(4) == "nothing");
+  // Back to one per eye.
+  REQUIRE(t.settings().set("source.rendered.rig", std::string("one per eye")).empty());
+  REQUIRE(views_when_tracking() == 2);
+  REQUIRE(sees(1) == "right eye");
+  // The camera for both eyes: one camera, both views on it.
+  REQUIRE(t.settings().set("source.rendered.rig", std::string("both eyes")).empty());
+  REQUIRE(views_when_tracking() == 2);
+  REQUIRE(sees(0) == "both eyes");
+}
+
+TEST_CASE("rendered eyes: six cameras recorded, then reprocessed with their six views", "[rendered]") {
+  namespace fs = std::filesystem;
+  const fs::path data = fs::temp_directory_path() / ("openiris2-test-rig6-" + std::to_string(static_cast<long long>(now() * 1e6)));
+  fs::create_directories(data);
+  auto header = [](const fs::path& file) {
+    std::ifstream in(file);
+    std::string line;
+    std::getline(in, line);
+    std::vector<std::string> cells;
+    std::stringstream ss(line);
+    for (std::string cell; std::getline(ss, cell, '\t');) cells.push_back(cell);
+    return cells;
+  };
+  auto has = [](const std::vector<std::string>& h, const std::string& name) {
+    return std::find(h.begin(), h.end(), name) != h.end();
+  };
+  std::string folder;
+  {
+    Tracker t;
+    REQUIRE(t.load_profile("Rendered eyes, three cameras per eye").empty());
+    t.settings().set("recording.folder", data.string());
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "six"}}).at("folder").get<std::string>();
+    REQUIRE(wait_until([&] { return t.stats().recorder.framesets_written > 20; }, 20.0));
+    t.commands().invoke("tracking.stop");
+  }
+  // Each eye's first view keeps the plain names; its others are numbered (PLUGINS-SPEC 19.4).
+  const auto orig = header(fs::path(folder) / "six_samples.tsv");
+  REQUIRE(has(orig, "left_pupil_center_x"));
+  REQUIRE(has(orig, "left_2_pupil_center_x"));
+  REQUIRE(has(orig, "left_3_pupil_center_x"));
+  REQUIRE(has(orig, "right_3_pupil_center_x"));
+  REQUIRE_FALSE(has(orig, "left_4_pupil_center_x"));
+  // Replayed as recorded: the six videos stand in for the cameras, with the same six views.
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  t.commands().invoke("playback.recording", {{"folder", folder}});
+  REQUIRE(t.load_profile(kAsRecordedProfile).empty());
+  const std::string out = t.reprocess({{"name", "again"}});
+  REQUIRE(t.wait_until_finished(60.0));
+  t.stop();
+  CHECK(header(fs::path(out) / "again_samples.tsv") == orig);
+  t.close_playback();
+  std::error_code ec;
+  fs::remove_all(data, ec);
+}
+
 TEST_CASE("rendered eyes: camera.center_roi finds the eye on the whole sensor, past the lashes", "[rendered]") {
   Tracker t;
-  REQUIRE(t.load_profile("Rendered eyes, ray traced").empty());
+  REQUIRE(t.load_profile("Rendered eyes, one camera per eye").empty());
   auto& set = t.settings();
   set.set("source.rendered.motion", 0.0);  // a still eye
   // A small ROI in the top left corner, on the lashes: the pupil is outside it.

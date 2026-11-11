@@ -494,7 +494,11 @@ struct Scene {
   double fundus = 0;
   double canthus = 0;
   std::shared_ptr<const IrisTexture> iris;
-  std::uint64_t skin_seed = 0;
+  std::uint64_t skin_seed = 0;  // the eye's (its sclera)
+  // The face's skin: its texture's seed and where this eye is on the face (a camera that sees both
+  // eyes sees one face, its texture continuous between them).
+  std::uint64_t face_seed = 0;
+  V3 face_shift{0, 0, 0};
   std::vector<Segment> lashes;
   std::vector<LashRange> lash_ranges;
 
@@ -756,7 +760,10 @@ Sample shade(const Scene& sc, double u, double v) {
   const V3 d = sc.cam.ray(u, v);
   const LidHit lh = trace_lids(sc, sc.cam.pos, d);
   // The skin: the same texture on the lids and the face, so the seam between them doesn't show.
-  auto skin = [&](V3 q) { return kAlbedoSkin * (1.0 + 0.06 * value_noise(0.8 * q, sc.skin_seed) + 0.03 * value_noise(3.0 * q, sc.skin_seed + 1)); };
+  auto skin = [&](V3 q) {
+    q = q + sc.face_shift;
+    return kAlbedoSkin * (1.0 + 0.06 * value_noise(0.8 * q, sc.face_seed) + 0.03 * value_noise(3.0 * q, sc.face_seed + 1));
+  };
   if (lh.kind == LidKind::Face) {
     out.radiance = skin(lh.p) * sc.irradiance(lh.p, V3{1, 0, 0}, false);
     out.id = kFace;
@@ -929,17 +936,24 @@ void add_lashes(Scene& sc, std::uint64_t seed) {
   }
 }
 
-Scene make_scene(const RenderedEyeParams& p, int camera, const RenderedEyeState& s) {
+/// Whether camera `camera` sees both eyes.
+bool sees_both(const RenderedEyeParams& p, int camera) { return rendered_eyes_of(p, camera).size() > 1; }
+
+Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const RenderedEyeState& s) {
   Scene sc;
   const RenderedRig rig = rendered_rig(p, camera);
-  sc.nasal_sign = camera == 0 ? 1.0 : -1.0;
+  sc.nasal_sign = eye == Eye::Left ? 1.0 : -1.0;
   sc.width = p.width;
   sc.height = p.height;
+  // Where the rig is placed from, in this eye's frame: its center of rotation, or for a camera
+  // that sees both eyes, the point midway between them (toward the nose: the subject's right, −y,
+  // for the left eye).
+  const V3 origin = sees_both(p, camera) ? V3{0, sc.nasal_sign * -0.5 * p.ipd, 0} : V3{0, 0, 0};
 
   // The camera.
   Camera& c = sc.cam;
-  c.pos = rig.distance * fick_dir(rig.azimuth, rig.elevation);
-  c.fwd = normalize(V3{kEntrancePupilX, 0, 0} - c.pos);
+  c.pos = origin + rig.distance * fick_dir(rig.azimuth, rig.elevation);
+  c.fwd = normalize(origin + V3{kEntrancePupilX, 0, 0} - c.pos);
   V3 right0 = normalize(cross(c.fwd, V3{0, 0, 1}));
   if (norm(cross(c.fwd, V3{0, 0, 1})) < 1e-9) right0 = V3{0, 1, 0};
   const V3 down0 = cross(c.fwd, right0);
@@ -976,7 +990,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, const RenderedEyeState&
     const RenderedLed& led = rig.led[static_cast<std::size_t>(j)];
     Light& l = sc.leds[static_cast<std::size_t>(j)];
     const double dist = std::max(led.distance, kLidR + 1.0);
-    l.h = dist * fick_dir(led.azimuth, led.elevation);
+    l.h = origin + dist * fick_dir(led.azimuth, led.elevation);
     l.o = sc.R_oh * l.h;
     l.normal_o = sc.R_oh * normalize(-l.h);
     l.axis_h = normalize(-l.h);
@@ -999,9 +1013,13 @@ Scene make_scene(const RenderedEyeParams& p, int camera, const RenderedEyeState&
     sc.fundus = fundus;
     sc.canthus = kAlbedoCanthus * open;
   }
-  sc.iris = iris_texture(static_cast<std::uint64_t>(p.iris_seed + (camera == 0 ? 0 : 1000)));
-  sc.skin_seed = static_cast<std::uint64_t>(camera) * 101 + 3;
-  if (p.lashes) add_lashes(sc, static_cast<std::uint64_t>(camera) + 11);
+  // The eye's own: the same from every camera.
+  const auto e = static_cast<std::uint64_t>(index(eye));
+  sc.iris = iris_texture(static_cast<std::uint64_t>(p.iris_seed) + e * 1000);
+  sc.skin_seed = e * 101 + 3;
+  sc.face_seed = sees_both(p, camera) ? 3 : sc.skin_seed;
+  sc.face_shift = -1.0 * origin;
+  if (p.lashes) add_lashes(sc, e + 11);
   return sc;
 }
 
@@ -1305,12 +1323,44 @@ const char* to_string(RenderedLights l) {
   }
   return "one";
 }
+const char* to_string(RenderedCameraRig r) {
+  switch (r) {
+    case RenderedCameraRig::OnePerEye: return "one per eye";
+    case RenderedCameraRig::OneEye: return "one eye";
+    case RenderedCameraRig::BothEyes: return "both eyes";
+    case RenderedCameraRig::ThreePerEye: return "three per eye";
+  }
+  return "one per eye";
+}
+
+int rendered_camera_count(const RenderedEyeParams& p) {
+  switch (p.rig) {
+    case RenderedCameraRig::OnePerEye: return 2;
+    case RenderedCameraRig::OneEye: return 1;
+    case RenderedCameraRig::BothEyes: return 1;
+    case RenderedCameraRig::ThreePerEye: return 6;
+  }
+  return 2;
+}
+
+std::vector<RenderedEyeView> rendered_eyes_of(const RenderedEyeParams& p, int camera) {
+  if (camera < 0 || camera >= rendered_camera_count(p)) return {};
+  const int w = p.width;
+  switch (p.rig) {
+    case RenderedCameraRig::OnePerEye: return {{camera == 0 ? Eye::Left : Eye::Right, 0, w}};
+    case RenderedCameraRig::OneEye: return {{p.rig_eye, 0, w}};
+    case RenderedCameraRig::BothEyes: return {{Eye::Left, w / 2, w}, {Eye::Right, 0, w / 2}};
+    case RenderedCameraRig::ThreePerEye: return {{camera < 3 ? Eye::Left : Eye::Right, 0, w}};
+  }
+  return {};
+}
 
 RenderedEyeParams::RenderedEyeParams() {
-  // Custom lights start as the One preset of the goggles, temporal for each eye.
-  for (int c = 0; c < 2; ++c) {
+  // Custom lights start as the One preset of the goggles, temporal for each eye (the cameras'
+  // eyes with one per eye; past those, with three per eye).
+  for (int c = 0; c < kRenderedMaxCameras; ++c) {
     auto& cam = cameras[static_cast<std::size_t>(c)];
-    const double temporal = c == 0 ? -1.0 : 1.0;
+    const double temporal = (c < 2 ? c == 0 : c < 3) ? -1.0 : 1.0;
     cam.led[0] = {temporal * 14.0, -24.0, 40.0};
     cam.led[1] = {-temporal * 14.0, -24.0, 40.0};
     cam.led[2] = {0.0, 5.0, 40.0};
@@ -1320,10 +1370,13 @@ RenderedEyeParams::RenderedEyeParams() {
 
 RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
   RenderedRig r;
-  const double temporal = camera == 0 ? -1.0 : 1.0;  // the temporal side's azimuth sign
+  const auto eyes = rendered_eyes_of(p, camera);
+  const bool both = eyes.size() > 1;
+  // The temporal side's azimuth sign (a camera that sees both eyes: the subject's right).
+  const double temporal = both || (!eyes.empty() && eyes[0].eye == Eye::Right) ? 1.0 : -1.0;
   const double nasal = -temporal;
   double light_distance = 40, offset = 14;
-  const auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, 1))];
+  const auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, kRenderedMaxCameras - 1))];
   switch (p.setup) {
     case RenderedSetup::Goggles:
       r = {true, 70, 0, -10, 0, 8, 6};
@@ -1351,6 +1404,20 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
       r.led_radius = p.led_radius;
       light_distance = 0.6 * cam.distance;
       break;
+  }
+  if (both && p.setup != RenderedSetup::Custom) {
+    // One camera for both eyes: on the midline, 55 cm away and 15° below, a lens that fits both
+    // eyes on the sensor (about 0.1 mm per pixel), its LED beside it.
+    r = {false, 550, 0, -15, 0, 30, 5.5};
+    r.led_radius = 6;
+    light_distance = 530;
+    offset = 6;
+  }
+  if (p.rig == RenderedCameraRig::ThreePerEye && p.setup != RenderedSetup::Custom) {
+    // Three cameras on each eye: the setup's, one 20° temporal of it and one 20° nasal.
+    const int k = camera % 3;
+    if (k == 1) r.azimuth += 20 * temporal;
+    if (k == 2) r.azimuth += 20 * nasal;
   }
   const double az = r.azimuth, el = r.elevation;
   switch (p.lights) {
@@ -1404,8 +1471,19 @@ RenderedEyeState rendered_eye_looking(Eye eye, double t, double h_deg, double v_
   return s;
 }
 
+namespace {
+Eye first_eye(const RenderedEyeParams& p, int camera) {
+  const auto eyes = rendered_eyes_of(p, camera);
+  return eyes.empty() ? (camera == 0 ? Eye::Left : Eye::Right) : eyes[0].eye;
+}
+}  // namespace
+
 RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, const RenderedEyeState& s) {
-  const Scene sc = make_scene(p, camera, s);
+  return rendered_eye_truth(p, camera, first_eye(p, camera), s);
+}
+
+RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye eye, const RenderedEyeState& s) {
+  const Scene sc = make_scene(p, camera, eye, s);
   RenderedEyeTruth t;
   // Gaze.
   {
@@ -1536,7 +1614,28 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, cons
 
 void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, const RenderedEyeState& s, const Rect& roi,
                          std::uint64_t noise_seed) {
-  const Scene sc = make_scene(p, camera, s);
+  render_rendered_camera(frame, p, camera, {s, s}, roi, noise_seed);
+}
+
+void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera,
+                            const std::array<RenderedEyeState, kEyeCount>& states, const Rect& roi, std::uint64_t noise_seed) {
+  // Each eye the camera sees is a scene of its own, on its columns of the sensor.
+  struct Part {
+    Scene sc;
+    int x0, x1;  // full-sensor columns
+  };
+  std::vector<Part> parts;
+  for (const auto& view : rendered_eyes_of(p, camera)) {
+    parts.push_back({make_scene(p, camera, view.eye, states[static_cast<std::size_t>(index(view.eye))]), view.x0, view.x1});
+  }
+  if (parts.empty()) parts.push_back({make_scene(p, camera, first_eye(p, camera), states[0]), 0, p.width});
+  // The scene of a column of the sensor (a pixel's rays all use its column's).
+  auto scene = [&](int sx) -> const Scene& {
+    for (const Part& part : parts) {
+      if (sx >= part.x0 && sx < part.x1) return part.sc;
+    }
+    return parts.back().sc;
+  };
   const int w = roi.width, h = roi.height;
   const int threads = p.threads > 0 ? p.threads : Workers::instance().size();
   const std::size_t n = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
@@ -1559,7 +1658,7 @@ void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, c
   parallel_rows(h, threads, [&](int y0, int y1) {
     for (int y = y0; y < y1; ++y) {
       for (int x = 0; x < w; ++x) {
-        const Sample smp = shade(sc, roi.x + x, roi.y + y);
+        const Sample smp = shade(scene(roi.x + x), roi.x + x, roi.y + y);
         const std::size_t i = static_cast<std::size_t>(y) * w + x;
         rad[i] = static_cast<float>(smp.radiance);
         ids[i] = smp.id;
@@ -1571,11 +1670,14 @@ void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, c
   const int ns = std::clamp(p.samples, 1, 8);
   if (ns > 1) {
     std::vector<Rect> windows;
-    for (int j = 0; j < sc.nleds; ++j) {
-      for (int k = 0; k < 4; ++k) {
-        double u = 0, v = 0;
-        if (solve_purkinje(sc, k, j, u, v) || (k >= 2 && solve_purkinje(sc, k, j, u, v, kNoIris))) {
-          windows.push_back(Rect{static_cast<int>(std::floor(u)) - 5 - roi.x, static_cast<int>(std::floor(v)) - 5 - roi.y, 12, 12});
+    for (const Part& part : parts) {
+      const Scene& sc = part.sc;
+      for (int j = 0; j < sc.nleds; ++j) {
+        for (int k = 0; k < 4; ++k) {
+          double u = 0, v = 0;
+          if (solve_purkinje(sc, k, j, u, v) || (k >= 2 && solve_purkinje(sc, k, j, u, v, kNoIris))) {
+            windows.push_back(Rect{static_cast<int>(std::floor(u)) - 5 - roi.x, static_cast<int>(std::floor(v)) - 5 - roi.y, 12, 12});
+          }
         }
       }
     }
@@ -1608,6 +1710,7 @@ void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, c
         for (int x = 0; x < w; ++x) {
           const std::size_t i = static_cast<std::size_t>(y) * w + x;
           if (!flag[i]) continue;
+          const Scene& sc = scene(roi.x + x);
           double sum = 0;
           for (int sy = 0; sy < ns; ++sy) {
             for (int sx = 0; sx < ns; ++sx) {
@@ -1621,8 +1724,13 @@ void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, c
   }
 
   // Lashes, in front of everything: each covers part of a pixel (the most any of its segments
-  // does), and lashes over each other combine, front to back in a fixed order.
-  if (!sc.lash_ranges.empty()) {
+  // does), and lashes over each other combine, front to back in a fixed order. Each eye's on its
+  // own columns.
+  for (const Part& part : parts) {
+    const Scene& sc = part.sc;
+    if (sc.lash_ranges.empty()) continue;
+    const int cx0 = std::max(part.x0 - roi.x, 0), cx1 = std::min(part.x1 - roi.x, w) - 1;
+    if (cx0 > cx1) continue;
     parallel_rows(h, threads, [&](int y0, int y1) {
       std::vector<double> through(static_cast<std::size_t>(w)), light(static_cast<std::size_t>(w)), cover(static_cast<std::size_t>(w));
       for (int y = y0; y < y1; ++y) {
@@ -1631,7 +1739,7 @@ void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, c
         std::fill(light.begin(), light.end(), 0.0);
         for (const LashRange& r : sc.lash_ranges) {
           if (sy < r.ymin || sy > r.ymax) continue;
-          const int xa = std::max(r.xmin - roi.x, 0), xb = std::min(r.xmax - roi.x, w - 1);
+          const int xa = std::max(r.xmin - roi.x, cx0), xb = std::min(r.xmax - roi.x, cx1);
           if (xa > xb) continue;
           std::fill(cover.begin() + xa, cover.begin() + xb + 1, 0.0);
           for (std::size_t k = r.first; k < r.last; ++k) {
@@ -1691,7 +1799,7 @@ void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, c
   }
 
   // The sensor: exposure, gain, noise, 8 bits.
-  const auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, 1))];
+  const auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, kRenderedMaxCameras - 1))];
   const double gain = std::pow(10.0, cam.gain_db / 20.0);
   const auto scale = static_cast<float>(cam.exposure_ms / 0.8 * gain);
   const auto sigma = static_cast<float>(p.noise * gain);
@@ -1711,7 +1819,7 @@ void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, c
 }
 
 Rect rendered_roi(const RenderedEyeParams& p, int camera) {
-  const Rect& r = p.cameras[static_cast<std::size_t>(camera)].roi;
+  const Rect& r = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, kRenderedMaxCameras - 1))].roi;
   if (r.width <= 0 || r.height <= 0) return Rect{0, 0, p.width, p.height};
   constexpr int kMin = 16;
   const int w = std::clamp(r.width, kMin, p.width);
@@ -1723,7 +1831,7 @@ Rect rendered_roi(const RenderedEyeParams& p, int camera) {
 
 double rendered_period(const RenderedEyeParams& p) {
   double period = 1.0 / p.frame_rate;
-  for (const auto& c : p.cameras) period = std::max(period, c.exposure_ms / 1000.0);
+  for (int c = 0; c < rendered_camera_count(p); ++c) period = std::max(period, p.cameras[static_cast<std::size_t>(c)].exposure_ms / 1000.0);
   return period;
 }
 
@@ -1731,13 +1839,26 @@ double rendered_period(const RenderedEyeParams& p) {
 
 RenderedEyeSource::RenderedEyeSource(RenderedEyeParams params) : params_(params) {}
 
-std::vector<CameraInfo> RenderedEyeSource::cameras() const {
+RenderedEyeParams RenderedEyeSource::params() const {
   std::lock_guard lock(params_mutex_);
-  const double rate = 1.0 / rendered_period(params_);
-  return {
-      {"rendered left", FrameRole::Eye, params_.width, params_.height, rate},
-      {"rendered right", FrameRole::Eye, params_.width, params_.height, rate},
-  };
+  refresh_params();
+  return params_;
+}
+
+std::vector<CameraInfo> RenderedEyeSource::cameras() const {
+  const RenderedEyeParams p = params();
+  const double rate = 1.0 / rendered_period(p);
+  std::vector<CameraInfo> out;
+  const int n = rendered_camera_count(p);
+  for (int c = 0; c < n; ++c) {
+    const auto eyes = rendered_eyes_of(p, c);
+    std::string name = "rendered ";
+    if (eyes.size() > 1) name += "both eyes";
+    else name += to_string(eyes[0].eye);
+    if (p.rig == RenderedCameraRig::ThreePerEye) name += " " + std::to_string(c % 3 + 1);
+    out.push_back({name, FrameRole::Eye, p.width, p.height, rate});
+  }
+  return out;
 }
 
 Capabilities RenderedEyeSource::capabilities() const {
@@ -1748,10 +1869,36 @@ Capabilities RenderedEyeSource::capabilities() const {
   return c;
 }
 
+std::vector<EyeRegion> RenderedEyeSource::views() const {
+  const RenderedEyeParams p = params();
+  std::vector<EyeRegion> out;
+  for (Eye e : kEyes) {
+    for (int c = 0; c < rendered_camera_count(p); ++c) {
+      const auto eyes = rendered_eyes_of(p, c);
+      for (const auto& v : eyes) {
+        if (v.eye != e) continue;
+        EyeRegion r;
+        r.camera = c;
+        r.eye = e;
+        if (eyes.size() > 1) {
+          // Its half of the sensor, within what the camera sends.
+          const Rect roi = rendered_roi(p, c);
+          const int x0 = std::max(v.x0, roi.x), x1 = std::min(v.x1, roi.x + roi.width);
+          if (x1 > x0) r.region = Rect{x0, roi.y, x1 - x0, roi.height};
+        }
+        out.push_back(r);
+      }
+    }
+  }
+  return out;
+}
+
 std::array<EyeRegion, kEyeCount> RenderedEyeSource::eye_mapping() const {
   std::array<EyeRegion, kEyeCount> m{};
-  m[0].camera = 0;
-  m[1].camera = 1;
+  for (const auto& v : views()) {
+    auto& r = m[static_cast<std::size_t>(index(v.eye))];
+    if (r.camera < 0) r = v;
+  }
   return m;
 }
 
@@ -1765,6 +1912,16 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           false);
   settings.declare_int(p + "width", d.width, 64, 2048, "px", "Sensor width.", false);
   settings.declare_int(p + "height", d.height, 64, 2048, "px", "Sensor height.", false);
+  settings.declare_choice(p + "rig", to_string(d.rig), {"one per eye", "one eye", "both eyes", "three per eye"},
+                          "The cameras. one per eye: two cameras (camera0 the left eye, camera1 the right). one eye: one "
+                          "camera, on the eye chosen below. both eyes: one camera on the midline, 55 cm away, that sees "
+                          "both eyes (the left eye on the right half of its image; the setup applies only when custom). "
+                          "three per eye: six cameras (camera0-2 the left eye, camera3-5 the right), the setup's and one "
+                          "20° to each side of it.",
+                          false);
+  settings.declare_choice(p + "eye", to_string(d.rig_eye), {"left", "right"}, "The eye a one-eye rig sees.", false);
+  settings.declare_double(p + "ipd", d.ipd, 40, 80, "mm",
+                          "Distance between the eyes' centers of rotation, for a camera that sees both.", false);
   settings.declare_choice(p + "setup", to_string(d.setup), {"goggles", "headset", "desk", "dpi", "custom"},
                           "Where the camera is. goggles: through a hot mirror, 10° below, 70 mm from the eye (mirrored "
                           "image). headset: directly, from 30° below and 20° temporal, 45 mm away. desk: a camera per eye "
@@ -1799,7 +1956,7 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "Brightness of the LEDs (1: the sclera at about 190 gray levels at 0.8 ms).");
   settings.declare_double(p + "led_radius", d.led_radius, 0.1, 20, "mm",
                           "Radius of each LED's disc, with custom lights or a custom setup.");
-  for (int c = 0; c < 2; ++c) {
+  for (int c = 0; c < kRenderedMaxCameras; ++c) {
     const std::string cp = p + "camera" + std::to_string(c) + ".";
     const auto& cam = d.cameras[static_cast<std::size_t>(c)];
     settings.declare_bool(cp + "mirror", cam.mirror, "Custom setup: the camera sees the eye through a mirror.");
@@ -1833,9 +1990,11 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   }
 }
 
-void RenderedEyeSource::refresh_params() {
+void RenderedEyeSource::refresh_params() const {
   if (!settings_) return;
   const auto snap = settings_->snapshot();
+  if (snap->version() == seen_version_) return;
+  seen_version_ = snap->version();
   auto idx = [&](const std::string& path) { return settings_->index_of(path); };
   auto get_d = [&](const std::string& path, double& out) {
     if (const int i = idx(path); i >= 0) out = std::get<double>(snap->value(i));
@@ -1854,6 +2013,14 @@ void RenderedEyeSource::refresh_params() {
   get_d(p + "frame_rate", params_.frame_rate);
   get_i(p + "width", params_.width);
   get_i(p + "height", params_.height);
+  const std::string rig = get_s(p + "rig");
+  for (auto r : {RenderedCameraRig::OnePerEye, RenderedCameraRig::OneEye, RenderedCameraRig::BothEyes, RenderedCameraRig::ThreePerEye}) {
+    if (rig == to_string(r)) params_.rig = r;
+  }
+  const std::string eye = get_s(p + "eye");
+  if (eye == "left") params_.rig_eye = Eye::Left;
+  if (eye == "right") params_.rig_eye = Eye::Right;
+  get_d(p + "ipd", params_.ipd);
   const std::string setup = get_s(p + "setup");
   for (auto s : {RenderedSetup::Goggles, RenderedSetup::Headset, RenderedSetup::Desk, RenderedSetup::Dpi, RenderedSetup::Custom}) {
     if (setup == to_string(s)) params_.setup = s;
@@ -1880,7 +2047,7 @@ void RenderedEyeSource::refresh_params() {
   get_i(p + "iris_seed", params_.iris_seed);
   get_d(p + "led_power", params_.led_power);
   get_d(p + "led_radius", params_.led_radius);
-  for (int c = 0; c < 2; ++c) {
+  for (int c = 0; c < kRenderedMaxCameras; ++c) {
     const std::string cp = p + "camera" + std::to_string(c) + ".";
     auto& cam = params_.cameras[static_cast<std::size_t>(c)];
     get_b(cp + "mirror", cam.mirror);
@@ -1911,6 +2078,7 @@ void RenderedEyeSource::start(Pacing pacing) {
   FrameSource::start(pacing);
   {
     std::lock_guard lock(params_mutex_);
+    seen_version_ = 0;  // read them all again
     refresh_params();
   }
   {
@@ -1918,10 +2086,10 @@ void RenderedEyeSource::start(Pacing pacing) {
     for (auto& k : kept_) k.clear();
   }
   stopping_ = false;
-  next_ = {0, 0};
-  anchor_t_ = {0, 0};
-  anchor_k_ = {0, 0};
-  period_ = {0, 0};
+  next_ = {};
+  anchor_t_ = {};
+  anchor_k_ = {};
+  period_ = {};
   t0_ = now() + 0.01;
 }
 
@@ -1941,17 +2109,25 @@ RenderedEyeState RenderedEyeSource::state_at(Eye eye, double t, const RenderedEy
                               target_v_.load() + 0.01 * std::cos(kTwoPi * 27.0 * t), p);
 }
 
-std::optional<RenderedEyeState> RenderedEyeSource::state(int camera, std::uint64_t frame_number) const {
-  if (camera < 0 || camera > 1) return std::nullopt;
+std::array<RenderedEyeState, kEyeCount> RenderedEyeSource::states_at(double t, const RenderedEyeParams& p) const {
+  return {state_at(Eye::Left, t, p), state_at(Eye::Right, t, p)};
+}
+
+namespace {
+bool camera_in_rig(const RenderedEyeParams& p, int camera) { return camera >= 0 && camera < rendered_camera_count(p); }
+}  // namespace
+
+std::optional<RenderedEyeState> RenderedEyeSource::state(int camera, Eye eye, std::uint64_t frame_number) const {
+  if (camera < 0 || camera >= kRenderedMaxCameras) return std::nullopt;
   std::lock_guard lock(kept_mutex_);
   for (const auto& k : kept_[static_cast<std::size_t>(camera)]) {
-    if (k.frame_number == frame_number) return k.state;
+    if (k.frame_number == frame_number) return k.states[static_cast<std::size_t>(index(eye))];
   }
   return std::nullopt;
 }
 
-std::optional<RenderedEyeTruth> RenderedEyeSource::truth(int camera, std::uint64_t frame_number) const {
-  if (camera < 0 || camera > 1) return std::nullopt;
+std::optional<RenderedEyeTruth> RenderedEyeSource::truth(int camera, Eye eye, std::uint64_t frame_number) const {
+  if (camera < 0 || camera >= kRenderedMaxCameras) return std::nullopt;
   std::optional<Kept> found;
   {
     std::lock_guard lock(kept_mutex_);
@@ -1960,20 +2136,24 @@ std::optional<RenderedEyeTruth> RenderedEyeSource::truth(int camera, std::uint64
     }
   }
   if (!found) return std::nullopt;
-  return rendered_eye_truth(found->params, camera, found->state);
+  return rendered_eye_truth(found->params, camera, eye, found->states[static_cast<std::size_t>(index(eye))]);
+}
+
+std::optional<RenderedEyeState> RenderedEyeSource::state(int camera, std::uint64_t frame_number) const {
+  return state(camera, first_eye(params(), camera), frame_number);
+}
+
+std::optional<RenderedEyeTruth> RenderedEyeSource::truth(int camera, std::uint64_t frame_number) const {
+  return truth(camera, first_eye(params(), camera), frame_number);
 }
 
 bool RenderedEyeSource::grab_full_frame(int camera, Frame& frame) {
-  if (camera < 0 || camera > 1) return false;
-  RenderedEyeParams p;
-  {
-    std::lock_guard lock(params_mutex_);
-    p = params_;
-  }
+  const RenderedEyeParams p = params();
+  if (!camera_in_rig(p, camera)) return false;
   const double t = std::max(0.0, now() - t0_.load());
   const Rect sensor{0, 0, p.width, p.height};
   frame.resize(p.width, p.height);
-  render_rendered_eye(frame, p, camera, state_at(camera == 0 ? Eye::Left : Eye::Right, t, p), sensor, 1);
+  render_rendered_camera(frame, p, camera, states_at(t, p), sensor, 1);
   auto& info = frame.mutable_info();
   info.camera = camera;
   info.role = FrameRole::Eye;
@@ -1984,19 +2164,8 @@ bool RenderedEyeSource::grab_full_frame(int camera, Frame& frame) {
 
 bool RenderedEyeSource::grab(int camera, Frame& frame) {
   if (stopping_) return false;
-  if (camera < 0 || camera > 1) return false;
-  RenderedEyeParams p;
-  {
-    std::lock_guard lock(params_mutex_);
-    if (settings_) {
-      const std::uint64_t v = settings_->snapshot()->version();
-      if (v != seen_version_[static_cast<std::size_t>(camera)]) {
-        seen_version_[static_cast<std::size_t>(camera)] = v;
-        refresh_params();
-      }
-    }
-    p = params_;
-  }
+  const RenderedEyeParams p = params();
+  if (!camera_in_rig(p, camera)) return false;
   const double period = rendered_period(p);
   const auto c = static_cast<std::size_t>(camera);
   auto& k = next_[c];
@@ -2022,13 +2191,12 @@ bool RenderedEyeSource::grab(int camera, Frame& frame) {
   const double t = frame_time(n);
   const Rect roi = rendered_roi(p, camera);
   frame.resize(roi.width, roi.height);
-  const Eye eye = camera == 0 ? Eye::Left : Eye::Right;
-  const RenderedEyeState state = state_at(eye, t, p);
-  render_rendered_eye(frame, p, camera, state, roi, n * 2 + static_cast<std::uint64_t>(camera));
+  const auto states = states_at(t, p);
+  render_rendered_camera(frame, p, camera, states, roi, n * kRenderedMaxCameras + static_cast<std::uint64_t>(camera));
   {
     std::lock_guard lock(kept_mutex_);
     auto& kept = kept_[c];
-    kept.push_back({n, state, p});
+    kept.push_back({n, states, p});
     while (kept.size() > 512) kept.pop_front();
   }
   auto& info = frame.mutable_info();

@@ -2,11 +2,12 @@
 // their ground truth, and times the renderer.
 //
 //   openiris2-render --out DIR [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]
-//                    [--camera 0|1] [--times 0,0.5,1.2] [--gaze h,v] [--width 640] [--height 480] [--overlay]
+//                    [--rig "one per eye"|"one eye"|"both eyes"|"three per eye"] [--camera N] [--times 0,0.5,1.2] [--gaze h,v] [--width 640] [--height 480] [--overlay]
 //                    [--noise 2] [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]
 //
 // Images are PGM (gray), or PPM with --overlay (the truth drawn on them: pupil center blue, as
 // seen without the cornea cyan, P1 red, P2 orange, P3 magenta, P4 green, lid margins yellow).
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -31,7 +32,7 @@ struct Rgb {
 void usage() {
   std::fprintf(stderr,
                "usage: openiris2-render --out DIR [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]\n"
-               "       [--camera 0|1] [--times 0,0.5] [--gaze h,v] [--width 640] [--height 480] [--overlay] [--noise 2]\n"
+               "       [--rig \"one per eye\"|\"one eye\"|\"both eyes\"|\"three per eye\"] [--camera N] [--times 0,0.5] [--gaze h,v] [--width 640] [--height 480] [--overlay] [--noise 2]\n"
                "       [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]\n");
 }
 
@@ -81,8 +82,16 @@ int main(int argc, char** argv) {
         if (s == to_string(v)) p.lights = v, ok = true;
       }
       if (!ok) return usage(), 2;
+    } else if (a == "--rig") {
+      const std::string s = next();
+      bool ok = false;
+      for (auto v : {RenderedCameraRig::OnePerEye, RenderedCameraRig::OneEye, RenderedCameraRig::BothEyes,
+                     RenderedCameraRig::ThreePerEye}) {
+        if (s == to_string(v)) p.rig = v, ok = true;
+      }
+      if (!ok) return usage(), 2;
     } else if (a == "--camera") {
-      camera = std::atoi(next().c_str()) == 1 ? 1 : 0;
+      camera = std::clamp(std::atoi(next().c_str()), 0, kRenderedMaxCameras - 1);
     } else if (a == "--times") {
       times.clear();
       std::stringstream ss(next());
@@ -122,19 +131,26 @@ int main(int argc, char** argv) {
   }
   if (!out.empty()) std::filesystem::create_directories(out);
 
+  if (camera >= rendered_camera_count(p)) {
+    std::fprintf(stderr, "the %s rig has %d cameras\n", to_string(p.rig), rendered_camera_count(p));
+    return 2;
+  }
   FramePool pool(1, p.width, p.height);
   const Rect sensor{0, 0, p.width, p.height};
-  const Eye eye = camera == 0 ? Eye::Left : Eye::Right;
+  const Eye eye = rendered_eyes_of(p, camera)[0].eye;
   for (const double t : times) {
     FrameRef ref = pool.acquire();
     Frame& f = *ref.writable();
     f.resize(p.width, p.height);
     const RenderedEyeState s = still ? rendered_eye_looking(eye, t, gaze_h, gaze_v, p) : rendered_eye_state(eye, t, p);
     const auto t0 = std::chrono::steady_clock::now();
-    render_rendered_eye(f, p, camera, s, sensor, static_cast<std::uint64_t>(t * 1000));
+    render_rendered_eye(f, p, camera, s, sensor, static_cast<std::uint64_t>(t * 1000));  // both eyes the same
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    const RenderedEyeTruth tr = rendered_eye_truth(p, camera, s);
-    std::printf("t=%.3f s  %s/%s camera %d: %.1f ms\n", t, to_string(p.setup), to_string(p.lights), camera, ms);
+    std::vector<RenderedEyeTruth> truths;  // each eye the camera sees
+    for (const auto& v : rendered_eyes_of(p, camera)) truths.push_back(rendered_eye_truth(p, camera, v.eye, s));
+    const RenderedEyeTruth& tr = truths[0];
+    std::printf("t=%.3f s  %s/%s/%s camera %d: %.1f ms\n", t, to_string(p.rig), to_string(p.setup), to_string(p.lights),
+                camera, ms);
     std::printf("  gaze h %.2f v %.2f torsion %.2f deg, pupil %.2f mm\n", tr.h, tr.v, tr.torsion, tr.pupil_diameter_mm);
     std::printf("  pupil (through the cornea) %.2f, %.2f px; without the cornea %.2f, %.2f px; area %.0f px2; edge visible %.0f%%\n",
                 tr.pupil_x, tr.pupil_y, tr.pupil_unrefracted_x, tr.pupil_unrefracted_y, tr.pupil_area,
@@ -150,8 +166,10 @@ int main(int argc, char** argv) {
     }
     if (out.empty()) continue;
     char name[256];
-    std::snprintf(name, sizeof name, "%s/%s_%s_cam%d_t%.3f.%s", out.c_str(), to_string(p.setup), to_string(p.lights), camera, t,
-                  overlay ? "ppm" : "pgm");
+    std::string rig = to_string(p.rig);
+    std::replace(rig.begin(), rig.end(), ' ', '-');
+    std::snprintf(name, sizeof name, "%s/%s_%s_%s_cam%d_t%.3f.%s", out.c_str(), rig.c_str(), to_string(p.setup),
+                  to_string(p.lights), camera, t, overlay ? "ppm" : "pgm");
     std::FILE* file = std::fopen(name, "wb");
     if (!file) {
       std::fprintf(stderr, "can't write %s\n", name);
@@ -166,17 +184,19 @@ int main(int argc, char** argv) {
           img[static_cast<std::size_t>(y) * p.width + x] = {g, g, g};
         }
       }
-      mark(img, p.width, p.height, tr.pupil_unrefracted_x, tr.pupil_unrefracted_y, {0, 220, 255}, 4);
-      mark(img, p.width, p.height, tr.pupil_x, tr.pupil_y, {40, 80, 255}, 6);
-      const Rgb colors[4] = {{255, 40, 40}, {255, 150, 0}, {230, 0, 230}, {0, 230, 0}};
-      for (int j = 0; j < tr.leds; ++j) {
-        for (int k = 0; k < 4; ++k) {
-          const auto& pi = tr.purkinje[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)];
-          if (pi.found) mark(img, p.width, p.height, pi.x, pi.y, colors[k], 3);
+      for (const RenderedEyeTruth& e : truths) {
+        mark(img, p.width, p.height, e.pupil_unrefracted_x, e.pupil_unrefracted_y, {0, 220, 255}, 4);
+        mark(img, p.width, p.height, e.pupil_x, e.pupil_y, {40, 80, 255}, 6);
+        const Rgb colors[4] = {{255, 40, 40}, {255, 150, 0}, {230, 0, 230}, {0, 230, 0}};
+        for (int j = 0; j < e.leds; ++j) {
+          for (int k = 0; k < 4; ++k) {
+            const auto& pi = e.purkinje[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)];
+            if (pi.found) mark(img, p.width, p.height, pi.x, pi.y, colors[k], 3);
+          }
         }
+        mark(img, p.width, p.height, e.pupil_x, e.upper_lid_y, {255, 230, 0}, 5);
+        mark(img, p.width, p.height, e.pupil_x, e.lower_lid_y, {255, 230, 0}, 5);
       }
-      mark(img, p.width, p.height, tr.pupil_x, tr.upper_lid_y, {255, 230, 0}, 5);
-      mark(img, p.width, p.height, tr.pupil_x, tr.lower_lid_y, {255, 230, 0}, 5);
       std::fwrite(img.data(), 3, img.size(), file);
     } else {
       for (int y = 0; y < p.height; ++y) std::fwrite(f.row(y), 1, static_cast<std::size_t>(p.width), file);

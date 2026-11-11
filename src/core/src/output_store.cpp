@@ -794,13 +794,14 @@ double read_number(const SampleBlock& block, const FieldColumn& c, int i) {
 
 static_assert(offsetof(Ellipse, center) == 0, "read_point reads an ellipse's center as a point");
 
-std::optional<Point> read_point(const SampleBlock& block, std::string_view id, Eye eye) {
+namespace {
+std::optional<Point> read_point_at(const SampleBlock& block, std::string_view id, Eye eye, int view) {
   const OutputDef* def = OutputCatalog::instance().find(id);
   if (!def) return std::nullopt;
   const SampleLayout& layout = block.layout();
   const SampleLayout::Entry* e = layout.entry(def->index);
   if (!e) return std::nullopt;
-  const int instance = def->scope == Scope::View ? layout.view_of(eye) : def->scope == Scope::Eye ? index(eye) : 0;
+  const int instance = def->scope == Scope::View ? view : def->scope == Scope::Eye ? index(eye) : 0;
   if (instance < 0 || instance >= e->count) return std::nullopt;
   const std::byte* p = block.data() + e->offset + static_cast<std::size_t>(instance) * e->stride;
   SlotHeader h;
@@ -813,6 +814,17 @@ std::optional<Point> read_point(const SampleBlock& block, std::string_view id, E
     return point;
   }
   return std::nullopt;
+}
+}  // namespace
+
+std::optional<Point> read_point(const SampleBlock& block, std::string_view id, Eye eye) {
+  return read_point_at(block, id, eye, block.layout().view_of(eye));
+}
+
+std::optional<Point> read_point_of_view(const SampleBlock& block, std::string_view id, int view) {
+  const SampleLayout& layout = block.layout();
+  if (view < 0 || view >= layout.view_count()) return std::nullopt;
+  return read_point_at(block, id, layout.view_eye(view), view);
 }
 
 }  // namespace oi

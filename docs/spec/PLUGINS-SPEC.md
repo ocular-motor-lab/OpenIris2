@@ -1850,7 +1850,11 @@ and a refit registers one this build lacks. A remote client gets them in `sample
 
 ## 19. Eyes, views and where steps run (draft)
 
-**Status:** draft for review, 2026-11-10. Not built. It builds on views and scopes
+**Status:** draft for review, 2026-11-10. Built so far: any number of views (19.4, and 19.6's
+first item and Adjust · Eyes), tried on the rendered eyes' four rigs (one camera per eye, one
+eye, one camera for both, three per eye; RENDERED-EYE-SPEC 6.1); each view's eye steps run on
+its eye's thread, and calibrations read each eye's first view. Not built: cameras as a scope,
+steps that define views, one list of steps, combining an eye's views. It builds on views and scopes
 ([4](#4-views-and-scopes)) and steps ([18](#18-steps-and-connections-not-slots)), and answers
 18.12's first question (a step that needs both eyes' results).
 
@@ -1931,8 +1935,8 @@ both-eyes gaze from those.
   eyes: only frame-set and camera outputs.
 - **Views are named by eye and camera** ("left · camera 0"); the sidecar records each view's eye
   and camera. In columns, an eye's first view keeps the plain names (`left_pupil_center_x`), its
-  others are named by camera (`left_cam1_pupil_center_x`), settling question 3 of
-  [15](#15-open-questions).
+  others are numbered among the eye's views (`left_2_pupil_center_x`, the sidecar giving each
+  view's camera), settling question 3 of [15](#15-open-questions).
 - **An eye's subject parameters** (its pupil threshold) are shared by its views (19.7).
 
 ### 19.5 Examples

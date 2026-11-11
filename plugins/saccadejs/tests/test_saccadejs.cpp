@@ -146,7 +146,7 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   FrameSet set;
   set.camera_count = 1;
   set.frames[0] = f;
-  set.eyes[0].camera = set.eyes[1].camera = 0;
+  set.set_views(std::vector<EyeRegion>{{.camera = 0, .eye = Eye::Left}, {.camera = 0, .eye = Eye::Right}});
 
   Settings settings;
   auto face = FrameSetStageRegistry::instance().create("face.mediapipe");

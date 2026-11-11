@@ -235,6 +235,7 @@ struct RecorderConfig {
   int compression_level = 1;     ///< zstd level.
   std::size_t queue_frames = 4000;
   std::optional<std::array<EyeRegion, kEyeCount>> eyes;  ///< The eye mapping used, if not the source's.
+  std::vector<EyeRegion> views;  ///< Every view used (PLUGINS-SPEC 19.4); empty: the source's.
 };
 
 class Recorder {

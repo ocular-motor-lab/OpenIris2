@@ -804,13 +804,15 @@ class App {
     }
     return out;
   }
-  /// Where each eye is (source.describe): its camera and region.
-  [[nodiscard]] std::array<oi::EyeRegion, oi::kEyeCount> eye_mapping() {
-    std::array<oi::EyeRegion, oi::kEyeCount> m{};
+  /// Every view (source.describe): its eye, camera and region; the left eye's first, each eye's in
+  /// camera order, as the samples have them (PLUGINS-SPEC 19.4).
+  [[nodiscard]] std::vector<oi::EyeRegion> views_list() {
+    std::vector<oi::EyeRegion> out;
     const auto source = client_->query("source.describe");
-    for (const auto& e : source->at("eyes")) {
-      const int i = e.value("eye", "") == "right" ? 1 : 0;
-      oi::EyeRegion& r = m[static_cast<std::size_t>(i)];
+    if (!source->contains("views")) return out;
+    for (const auto& e : source->at("views")) {
+      oi::EyeRegion r;
+      r.eye = e.value("eye", "") == "right" ? oi::Eye::Right : oi::Eye::Left;
       r.camera = e.value("camera", -1);
       const oi::Json& g = e.at("region");
       r.region = {g.value("x", 0), g.value("y", 0), g.value("width", 0), g.value("height", 0)};
@@ -818,9 +820,20 @@ class App {
         r.corners.set = true;
         r.corners.xy = e["corners"].get<std::array<double, 8>>();
       }
+      out.push_back(r);
+    }
+    return out;
+  }
+  /// Each eye's first view: its camera and region (camera -1: no camera sees it).
+  static std::array<oi::EyeRegion, oi::kEyeCount> first_views(const std::vector<oi::EyeRegion>& views) {
+    std::array<oi::EyeRegion, oi::kEyeCount> m{};
+    for (const auto& v : views) {
+      auto& r = m[static_cast<std::size_t>(oi::index(v.eye))];
+      if (r.camera < 0) r = v;
     }
     return m;
   }
+  [[nodiscard]] std::array<oi::EyeRegion, oi::kEyeCount> eye_mapping() { return first_views(views_list()); }
   /// A Monitor panel (UI-SPEC 6.1): a built-in kind, or any output by its ID.
   struct PanelInfo {
     std::string id, title, units, help, output;
@@ -3178,71 +3191,111 @@ class App {
 
   // ---- Adjust · Eyes (UI-SPEC 5.1) ----
 
+  /// One view's image in the Eyes view: its region of the camera image, what was measured on it, and
+  /// the preview of the setting in use.
+  void draw_eye_view_image(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample, oi::Eye eye, int view,
+                           const oi::EyeRegion& m, ImVec2 box0, ImVec2 box, const std::string& label) {
+    const int e = oi::index(eye);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const oi::Frame* f = m.camera >= 0 && m.camera < static_cast<int>(frames.size()) && frames[static_cast<std::size_t>(m.camera)]
+                             ? frames[static_cast<std::size_t>(m.camera)].get()
+                             : nullptr;
+    const EyeOutputs er = sample ? view_outputs(*sample, eye, view) : EyeOutputs{};
+    const EyeOutputs* resampled = nullptr;
+    if (er.tracked && er.resampled() && er.camera >= 0 && er.camera < static_cast<int>(frames.size()) &&
+        frames[static_cast<std::size_t>(er.camera)]) {
+      resampled = &er;
+    }
+    if (resampled) {
+      // A webcam: the level, fixed-scale eye image that follows the head (UI-SPEC 5.1).
+      if (textures_.size() < frames.size()) textures_.resize(frames.size());
+      const oi::Frame& cf = *frames[static_cast<std::size_t>(resampled->camera)];
+      textures_[static_cast<std::size_t>(resampled->camera)].update(cf);
+      draw_resampled_eye(dl, textures_[static_cast<std::size_t>(resampled->camera)], cf, *resampled, box0, box);
+      const float side = std::min(box.x, box.y);
+      const ImVec2 q0(box0.x + (box.x - side) * 0.5f, box0.y + (box.y - side) * 0.5f);
+      chip(ImVec2(q0.x + 10, q0.y + 10), label.c_str(), eye_color(eye));
+      if (!resampled->iris.good()) chip(ImVec2(q0.x + 10, q0.y + 40), "Iris not found", col::kWarn);
+    } else if (f) {
+      if (textures_.size() < frames.size()) textures_.resize(frames.size());
+      textures_[static_cast<std::size_t>(m.camera)].update(*f);
+      const oi::Rect r = visible_region(*f, m.region);
+      const oi::Rect& roi = f->info().roi;
+      const float scale = std::min(box.x / static_cast<float>(r.width), box.y / static_cast<float>(r.height));
+      const ImVec2 sz(static_cast<float>(r.width) * scale, static_cast<float>(r.height) * scale);
+      const ImVec2 p0(box0.x + (box.x - sz.x) * 0.5f, box0.y + (box.y - sz.y) * 0.5f);
+      const ImVec2 p1(p0.x + sz.x, p0.y + sz.y);
+      const ImVec2 uv0(static_cast<float>(r.x - roi.x) / static_cast<float>(f->width()),
+                       static_cast<float>(r.y - roi.y) / static_cast<float>(f->height()));
+      const ImVec2 uv1(static_cast<float>(r.x - roi.x + r.width) / static_cast<float>(f->width()),
+                       static_cast<float>(r.y - roi.y + r.height) / static_cast<float>(f->height()));
+      dl->AddImageRounded(textures_[static_cast<std::size_t>(m.camera)].im(), p0, p1, uv0, uv1, IM_COL32_WHITE, 8);
+      // Preview of the parameter in use (from the previous frame's controls).
+      if (preview_.eye == e) draw_preview(dl, *f, r, p0, scale, eye, view, sample);
+      if (er.tracked) draw_overlay(p0, scale, r, er);
+      if (er.tracked && !er.pupil.good()) chip(ImVec2(p0.x + 10, p0.y + 40), "Pupil not found", col::kWarn);
+      chip(ImVec2(p0.x + 10, p0.y + 10), label.c_str(), eye_color(eye));
+    } else {
+      const char* t = "No image yet";
+      const ImVec2 ts = ImGui::CalcTextSize(t);
+      dl->AddText(ImVec2(box0.x + (box.x - ts.x) * 0.5f, box0.y + box.y * 0.5f), col::kTextFaint, t);
+    }
+  }
+
   void draw_eyes_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
-    const auto mapping = eye_mapping();
+    const auto views = views_list();
     const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
     const oi::Eye order[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
+    // A column for each eye a camera sees (PLUGINS-SPEC 19.6); with none, both, to say so.
+    std::vector<oi::Eye> shown;
+    for (oi::Eye eye : order) {
+      for (const auto& v : views) {
+        if (v.eye == eye) {
+          shown.push_back(eye);
+          break;
+        }
+      }
+    }
+    const bool none = shown.empty();
+    if (none) shown = {order[0], order[1]};
+    const int columns = static_cast<int>(shown.size());
     const float gap = 16;
-    const float col_w = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
-    const float img_h = std::clamp(ImGui::GetContentRegionAvail().y * 0.52f, 200.0f, col_w * 0.75f);
+    const float col_w = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+    const float img_h = std::clamp(ImGui::GetContentRegionAvail().y * 0.52f, 200.0f, std::max(200.0f, col_w * 0.75f));
     ShownPreview next_preview;
 
-    for (int k = 0; k < 2; ++k) {
-      const oi::Eye eye = order[k];
+    for (int k = 0; k < columns; ++k) {
+      const oi::Eye eye = shown[static_cast<std::size_t>(k)];
       const int e = oi::index(eye);
       if (k > 0) ImGui::SameLine(0, gap);
       ImGui::PushID(e);
       ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
       ImGui::BeginChild("##eye", ImVec2(col_w, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
       ImGui::PopStyleColor();
-      // Image of the eye's region.
-      const auto& m = mapping[static_cast<std::size_t>(e)];
-      const oi::Frame* f = m.camera >= 0 && m.camera < static_cast<int>(frames.size()) && frames[static_cast<std::size_t>(m.camera)]
-                               ? frames[static_cast<std::size_t>(m.camera)].get()
-                               : nullptr;
-      const ImVec2 box(ImGui::GetContentRegionAvail().x, img_h);
-      const ImVec2 box0 = ImGui::GetCursorScreenPos();
-      ImGui::Dummy(box);
-      ImDrawList* dl = ImGui::GetWindowDrawList();
-      const EyeOutputs er = sample ? eye_outputs(*sample, eye) : EyeOutputs{};
-      const EyeOutputs* resampled = nullptr;
-      if (er.tracked && er.resampled() && er.camera >= 0 && er.camera < static_cast<int>(frames.size()) &&
-          frames[static_cast<std::size_t>(er.camera)]) {
-        resampled = &er;
+      // The eye's images, one per view, side by side.
+      std::vector<int> mine;
+      for (int v = 0; v < static_cast<int>(views.size()); ++v) {
+        if (views[static_cast<std::size_t>(v)].eye == eye) mine.push_back(v);
       }
-      if (resampled) {
-        // A webcam: the level, fixed-scale eye image that follows the head (UI-SPEC 5.1).
-        if (textures_.size() < frames.size()) textures_.resize(frames.size());
-        const oi::Frame& cf = *frames[static_cast<std::size_t>(resampled->camera)];
-        textures_[static_cast<std::size_t>(resampled->camera)].update(cf);
-        draw_resampled_eye(dl, textures_[static_cast<std::size_t>(resampled->camera)], cf, *resampled, box0, box);
-        const float side = std::min(box.x, box.y);
-        const ImVec2 q0(box0.x + (box.x - side) * 0.5f, box0.y + (box.y - side) * 0.5f);
-        chip(ImVec2(q0.x + 10, q0.y + 10), eye_name(eye), eye_color(eye));
-        if (!resampled->iris.good()) chip(ImVec2(q0.x + 10, q0.y + 40), "Iris not found", col::kWarn);
-      } else if (f) {
-        if (textures_.size() < frames.size()) textures_.resize(frames.size());
-        textures_[static_cast<std::size_t>(m.camera)].update(*f);
-        const oi::Rect r = visible_region(*f, m.region);
-        const oi::Rect& roi = f->info().roi;
-        const float scale = std::min(box.x / static_cast<float>(r.width), box.y / static_cast<float>(r.height));
-        const ImVec2 sz(static_cast<float>(r.width) * scale, static_cast<float>(r.height) * scale);
-        const ImVec2 p0(box0.x + (box.x - sz.x) * 0.5f, box0.y + (box.y - sz.y) * 0.5f);
-        const ImVec2 p1(p0.x + sz.x, p0.y + sz.y);
-        const ImVec2 uv0(static_cast<float>(r.x - roi.x) / static_cast<float>(f->width()),
-                         static_cast<float>(r.y - roi.y) / static_cast<float>(f->height()));
-        const ImVec2 uv1(static_cast<float>(r.x - roi.x + r.width) / static_cast<float>(f->width()),
-                         static_cast<float>(r.y - roi.y + r.height) / static_cast<float>(f->height()));
-        dl->AddImageRounded(textures_[static_cast<std::size_t>(m.camera)].im(), p0, p1, uv0, uv1, IM_COL32_WHITE, 8);
-        // Preview of the parameter in use (from the previous frame's controls).
-        if (preview_.eye == e) draw_preview(dl, *f, r, p0, scale, eye, sample);
-        if (er.tracked) draw_overlay(p0, scale, r, er);
-        if (er.tracked && !er.pupil.good()) chip(ImVec2(p0.x + 10, p0.y + 40), "Pupil not found", col::kWarn);
-        chip(ImVec2(p0.x + 10, p0.y + 10), eye_name(eye), eye_color(eye));
-      } else {
+      const float inner = ImGui::GetContentRegionAvail().x;
+      const int n = std::max<int>(1, static_cast<int>(mine.size()));
+      const float vgap = 8;
+      const float box_w = (inner - vgap * static_cast<float>(n - 1)) / static_cast<float>(n);
+      const float box_h = n > 1 ? std::min(img_h, box_w * 0.75f) : img_h;
+      const ImVec2 row0 = ImGui::GetCursorScreenPos();
+      ImGui::Dummy(ImVec2(inner, box_h));
+      if (mine.empty()) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
         const char* t = "No camera shows this eye. See Cameras.";
         const ImVec2 ts = ImGui::CalcTextSize(t);
-        dl->AddText(ImVec2(box0.x + (box.x - ts.x) * 0.5f, box0.y + box.y * 0.5f), col::kTextFaint, t);
+        dl->AddText(ImVec2(row0.x + (inner - ts.x) * 0.5f, row0.y + box_h * 0.5f), col::kTextFaint, t);
+      }
+      for (std::size_t i = 0; i < mine.size(); ++i) {
+        const oi::EyeRegion& m = views[static_cast<std::size_t>(mine[i])];
+        const std::string label = mine.size() > 1 ? std::string(eye_name(eye)) + " · camera " + std::to_string(m.camera)
+                                                  : std::string(eye_name(eye));
+        const ImVec2 b0(row0.x + static_cast<float>(i) * (box_w + vgap), row0.y);
+        draw_eye_view_image(frames, sample, eye, mine[i], m, b0, ImVec2(box_w, box_h), label);
       }
       ImGui::Spacing();
 
@@ -3272,10 +3325,12 @@ class App {
         ImGui::EndTable();
       }
       ImGui::Spacing();
-      const oi::Eye other = eye == oi::Eye::Left ? oi::Eye::Right : oi::Eye::Left;
-      const std::string copy = std::string("Copy to ") + (other == oi::Eye::Left ? "left eye" : "right eye");
-      if (ui::icon_button("copy", Icon::None, copy.c_str(), Tone::Ghost)) copy_subject_parameters(eye, other);
-      if (ImGui::IsItemHovered()) ui::tooltip("Give the other eye the same subject parameters as this one.");
+      if (columns > 1) {
+        const oi::Eye other = eye == oi::Eye::Left ? oi::Eye::Right : oi::Eye::Left;
+        const std::string copy = std::string("Copy to ") + (other == oi::Eye::Left ? "left eye" : "right eye");
+        if (ui::icon_button("copy", Icon::None, copy.c_str(), Tone::Ghost)) copy_subject_parameters(eye, other);
+        if (ImGui::IsItemHovered()) ui::tooltip("Give the other eye the same subject parameters as this one.");
+      }
       ImGui::EndChild();
       ImGui::PopID();
     }
@@ -5118,10 +5173,11 @@ class App {
     [[nodiscard]] bool resampled() const { return view && view->corners.set; }
   };
 
-  static EyeOutputs eye_outputs(const oi::SampleBlock& s, oi::Eye eye) {
+  static EyeOutputs eye_outputs(const oi::SampleBlock& s, oi::Eye eye) { return view_outputs(s, eye, s.layout().view_of(eye)); }
+  /// The same for one view (the sample's view `v`, if it is one of `eye`'s).
+  static EyeOutputs view_outputs(const oi::SampleBlock& s, oi::Eye eye, int v) {
     EyeOutputs o;
-    const int v = s.layout().view_of(eye);
-    if (v < 0) return o;
+    if (v < 0 || v >= s.layout().view_count() || s.layout().view_eye(v) != eye) return o;
     o.view = &s.info.views[static_cast<std::size_t>(v)];
     o.tracked = o.view->tracked;
     o.camera = o.view->camera;
@@ -5275,7 +5331,7 @@ class App {
   /// Draws what the parameter in use does, on the eye image (UI-SPEC 5.3), from the preview its
   /// setting declares (UI-SPEC 8.2): a tint of the pixels a gray level selects, a circle, or the
   /// two circles of a range.
-  void draw_preview(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye,
+  void draw_preview(ImDrawList* dl, const oi::Frame& f, const oi::Rect& r, ImVec2 p0, float scale, oi::Eye eye, int view,
                     const oi::SampleRef& sample) {
     const auto settings = client_->settings();
     const auto snap = settings->snapshot();
@@ -5296,7 +5352,7 @@ class App {
       // Tint the pixels the gray level selects.
       const double level = value(pv.level);
       const double width = pv.test == Test::Band ? value(pv.width) : 0;
-      Texture& t = tints_[static_cast<std::size_t>(oi::index(eye))];
+      Texture& t = tints_[static_cast<std::size_t>(std::clamp(view, 0, oi::kMaxViews - 1))];
       t.rgba.assign(static_cast<std::size_t>(r.width) * static_cast<std::size_t>(r.height) * 4, 0);
       const oi::Rect& roi = f.info().roi;
       const ImVec4 c = ImGui::ColorConvertU32ToFloat4(color);
@@ -5321,7 +5377,7 @@ class App {
     // Circles: around the point output it names (the pupil), else the image's center.
     ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
     if (sample && !pv.center.empty()) {
-      if (const auto pc = oi::read_point(*sample, pv.center, eye)) {
+      if (const auto pc = oi::read_point_of_view(*sample, pv.center, view)) {
         c = ImVec2(p0.x + static_cast<float>((pc->x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc->y - r.y + 0.5) * scale));
       }
     }
@@ -5354,15 +5410,19 @@ class App {
   }
 
   void draw_cameras_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
-    const auto mapping = eye_mapping();
+    const auto views = views_list();
+    const auto mapping = first_views(views);
     const auto cams = cameras();
-    // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it.
+    // Every camera: its whole sensor, the frame where its ROI is, the eye regions on it. Up to
+    // three in a row (six cameras: two rows).
     const std::size_t n = frames.size();
+    const std::size_t per_row = std::max<std::size_t>(1, std::min<std::size_t>(n, 3));
+    const std::size_t rows = (n + per_row - 1) / per_row;
     const float gap = 28;  // more than two grab margins, so neighbors don't overlap
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float controls_h = ImGui::GetTextLineHeightWithSpacing() * 2 + 5 * ImGui::GetFrameHeightWithSpacing() + 40;
-    const float cell_w = (avail.x - gap * static_cast<float>(n - 1)) / static_cast<float>(n);
-    const float cell_h = std::max(120.0f, avail.y - controls_h);
+    const float cell_w = (avail.x - gap * static_cast<float>(per_row - 1)) / static_cast<float>(per_row);
+    const float cell_h = std::max(120.0f, avail.y / static_cast<float>(std::max<std::size_t>(rows, 1)) - controls_h);
     if (textures_.size() < n) textures_.resize(n);
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     for (std::size_t c = 0; c < n; ++c) {
@@ -5375,7 +5435,8 @@ class App {
       const oi::Rect sensor{0, 0, sensor_w, sensor_h};
       const std::string prefix = camera_prefix(static_cast<int>(c));
       const bool has_roi = !prefix.empty() && client_->settings()->index_of(prefix + "roi.x") >= 0;
-      if (c > 0) ImGui::SameLine(0, gap);
+      if (c % per_row != 0) ImGui::SameLine(0, gap);
+      else if (c > 0) ImGui::Dummy(ImVec2(0, 8));
       ImGui::BeginGroup();
       ImGui::PushID(static_cast<int>(c));
       const float scale = std::min(cell_w / static_cast<float>(sensor_w), cell_h / static_cast<float>(sensor_h));
@@ -5430,14 +5491,21 @@ class App {
         draw_face_overlay(dl, *sample, static_cast<int>(c), to_screen);
         dl->PopClipRect();
       }
-      // The eye regions: drag to move, a corner to resize.
-      for (oi::Eye eye : oi::kEyes) {
+      // The eye regions: drag to move, a corner to resize. An eye's region setting is its first
+      // view's; its other views (more cameras on the eye) are outlined, the whole image they send.
+      for (const auto& m : views) {
+        const oi::Eye eye = m.eye;
         const int e = oi::index(eye);
-        const auto& m = mapping[static_cast<std::size_t>(e)];
         if (m.camera != static_cast<int>(c) || face_camera) continue;
         const oi::Rect r = visible_region(f, m.region);
         const ImVec2 a = to_screen(r.x, r.y);
         const ImVec2 b = to_screen(r.x + r.width, r.y + r.height);
+        const auto& first = mapping[static_cast<std::size_t>(e)];
+        if (first.camera != m.camera) {
+          dl->AddRect(a, b, eye_color(eye), 3, 0, 1.5f);
+          chip(ImVec2(a.x + 8, a.y + 8), eye_name(eye), eye_color(eye));
+          continue;
+        }
         handles(a, b, eye_color(eye), drag_.eye == e ? 3.0f : 2.0f);
         chip(ImVec2(a.x + 8, a.y + 8), eye_name(eye), eye_color(eye));
         if (hovered && drag_.eye < 0 && hover_mode < 0) hover_mode = hit(a, b);
@@ -5952,8 +6020,8 @@ class App {
       ImDrawList* dl = ImGui::GetWindowDrawList();
       dl->AddImageRounded(textures_[c].im(), p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 6);
       if (sample) {
-        for (oi::Eye eye : oi::kEyes) {
-          const EyeOutputs er = eye_outputs(*sample, eye);
+        for (int v = 0; v < sample->layout().view_count(); ++v) {
+          const EyeOutputs er = view_outputs(*sample, sample->layout().view_eye(v), v);
           if (er.tracked && er.camera == static_cast<int>(c)) draw_overlay(p0, scale, f.info().roi, er);
         }
       }
@@ -6411,7 +6479,7 @@ class App {
   double latency_added_ms_ = 0;
   oi::TrackerStats stats_;
   std::vector<CameraTexture> textures_;
-  std::array<Texture, 2> tints_;
+  std::array<Texture, oi::kMaxViews> tints_;  // one per view
   std::vector<Toast> toasts_;
   std::mutex toast_mutex_;
   std::string error_;

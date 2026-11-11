@@ -722,6 +722,13 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
     }
   }
   const auto mapping = config_.eyes ? *config_.eyes : source.eye_mapping();
+  // Every view: each eye as each camera saw it (PLUGINS-SPEC 19.4), in the samples' view order.
+  nlohmann::json views_json = nlohmann::json::array();
+  for (const auto& v : config_.views.empty() ? source.views() : config_.views) {
+    views_json.push_back({{"eye", to_string(v.eye)},
+                          {"camera", v.camera},
+                          {"region", {v.region.x, v.region.y, v.region.width, v.region.height}}});
+  }
   nlohmann::json eyes = nlohmann::json::object();
   for (Eye e : kEyes) {
     const auto& r = mapping[static_cast<std::size_t>(index(e))];
@@ -767,6 +774,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
        {{"name", source.name()},
         {"cameras", cam_json},
         {"eyes", eyes},
+        {"views", views_json},
         {"capabilities",
          {{"seekable", caps.seekable},
           {"hardware_timestamps", caps.hardware_timestamps},
@@ -992,6 +1000,18 @@ class RecordingSource : public FrameSource {
       }
       if (r.camera >= static_cast<int>(cams_.size())) r.camera = -1;
     }
+    // Every view, when the sidecar lists them (PLUGINS-SPEC 19.4): several cameras per eye.
+    if (side.is_object() && side.contains("source") && side["source"].contains("views")) {
+      for (const auto& j : side["source"]["views"]) {
+        EyeRegion r;
+        r.eye = j.value("eye", "left") == "right" ? Eye::Right : Eye::Left;
+        r.camera = j.value("camera", -1);
+        if (j.contains("region") && j["region"].size() == 4) {
+          r.region = Rect{j["region"][0], j["region"][1], j["region"][2], j["region"][3]};
+        }
+        if (r.camera >= 0 && r.camera < static_cast<int>(cams_.size())) views_.push_back(r);
+      }
+    }
   }
 
   [[nodiscard]] std::string name() const override { return "recording"; }
@@ -1010,6 +1030,7 @@ class RecordingSource : public FrameSource {
     return caps;
   }
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return mapping_; }
+  [[nodiscard]] std::vector<EyeRegion> views() const override { return views_.empty() ? FrameSource::views() : views_; }
 
   void start(Pacing pacing) override {
     FrameSource::start(pacing);
@@ -1093,6 +1114,7 @@ class RecordingSource : public FrameSource {
   };
   std::vector<std::unique_ptr<Cam>> cams_;
   std::array<EyeRegion, kEyeCount> mapping_{};
+  std::vector<EyeRegion> views_;  // from the sidecar, when it lists them
   std::int64_t count_ = 0;
   double rate_ = 30.0;
   bool loop_ = true;

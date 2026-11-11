@@ -317,7 +317,7 @@ class SaccadeJsStage : public FrameSetStage {
       sample.write(embedding_, 0, lm ? lm.status() : Status::NoFace);
       return;
     }
-    const int cam = set.eyes[0].camera >= 0 ? set.eyes[0].camera : set.eyes[1].camera;
+    const int cam = set.eye(Eye::Left).camera >= 0 ? set.eye(Eye::Left).camera : set.eye(Eye::Right).camera;
     if (cam < 0 || cam >= set.camera_count || !set.frame(cam)) {
       sample.write(embedding_, 0, Status::NoFace);
       return;

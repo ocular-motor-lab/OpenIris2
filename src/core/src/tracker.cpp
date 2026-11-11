@@ -472,19 +472,27 @@ void Tracker::make_pipelines() {
     if (!stage) throw CommandError("unknown frame-set stage \"" + s.plugin + "\"" + not_loaded_hint());
     set_stages.push_back(std::move(stage));
   }
-  std::array<std::unique_ptr<Pipeline>, kEyeCount> pipelines;
-  for (Eye e : kEyes) {
-    auto p = std::make_unique<Pipeline>(e);
+  // One pipeline per view: each view has its own instances of the eye steps (PLUGINS-SPEC 19.5).
+  // With no views (nothing sees an eye) one is still made, to declare them.
+  std::vector<EyeRegion> views;
+  {
+    std::shared_lock lock(source_mutex_);
+    if (source_) views = this->views();
+  }
+  std::vector<std::unique_ptr<Pipeline>> pipelines;
+  for (std::size_t v = 0; v < std::max<std::size_t>(views.size(), 1); ++v) {
+    auto p = std::make_unique<Pipeline>(v < views.size() ? views[v].eye : Eye::Left);
     for (const auto& s : eye) {
       auto stage = StageRegistry::instance().create(s.plugin);
       if (!stage) throw CommandError("unknown eye stage \"" + s.plugin + "\"" + not_loaded_hint());
       p->add(std::move(stage));
     }
-    pipelines[static_cast<std::size_t>(index(e))] = std::move(p);
+    pipelines.push_back(std::move(p));
   }
   frameset_stages_ = std::move(set_stages);
   frameset_steps_ = frameset;
   pipelines_ = std::move(pipelines);
+  run_views_ = std::move(views);
   eye_steps_ = eye;
   made_pipelines_ = true;
 }
@@ -557,11 +565,11 @@ void Tracker::declare_plugins() {
       first.push_back(d.take());
       refs.push_back({StepGroup::FrameSet, static_cast<int>(i)});
     }
-    if (pipelines_[0] && pipelines_[1]) {
-      const auto left = pipelines_[0]->stages();
-      for (std::size_t i = 0; i < left.size(); ++i) {
+    if (!pipelines_.empty()) {
+      const auto model = pipelines_[0]->stages();
+      for (std::size_t i = 0; i < model.size(); ++i) {
         Declarations d(settings_, "pipeline." + eye_steps_[i].id + ".", eye_steps_[i].id, k++);
-        left[i]->declare(d);
+        model[i]->declare(d);
         first.push_back(d.take());
         refs.push_back({StepGroup::Eye, static_cast<int>(i)});
       }
@@ -624,18 +632,20 @@ void Tracker::declare_plugins() {
     frameset_stages_[i]->declare(d);
     decls.push_back(d.take());
   }
-  if (pipelines_[0] && pipelines_[1]) {
+  if (!pipelines_.empty()) {
     // One instance per view, one declaration: the instances share their producer index.
-    const auto left = pipelines_[0]->stages();
-    const auto right = pipelines_[1]->stages();
-    for (std::size_t i = 0; i < left.size(); ++i) {
+    const auto model = pipelines_[0]->stages();
+    for (std::size_t i = 0; i < model.size(); ++i) {
       const std::string prefix = "pipeline." + eye_steps_[i].id + ".";
       Declarations d(settings_, prefix, eye_steps_[i].id, k);
-      left[i]->declare(d);
+      model[i]->declare(d);
       decls.push_back(d.take());
-      if (i < right.size()) {
-        Declarations other(settings_, prefix, eye_steps_[i].id, k);
-        right[i]->declare(other);
+      for (std::size_t v = 1; v < pipelines_.size(); ++v) {
+        const auto others = pipelines_[v]->stages();
+        if (i < others.size()) {
+          Declarations other(settings_, prefix, eye_steps_[i].id, k);
+          others[i]->declare(other);
+        }
       }
       ++k;
     }
@@ -664,7 +674,9 @@ void Tracker::declare_plugins() {
   SampleLayoutPtr layout;
   std::vector<std::string> problems = plan.problems;
   try {
-    layout = SampleLayout::build(decls, {Eye::Left, Eye::Right}, connections);
+    std::vector<Eye> view_eyes;
+    for (const auto& v : run_views_) view_eyes.push_back(v.eye);
+    layout = SampleLayout::build(decls, std::move(view_eyes), connections);
   } catch (const LayoutError& e) {
     for (const auto& p : e.problems()) problems.push_back(p);
   }
@@ -806,31 +818,14 @@ void Tracker::build_analysis() {
   declare_plugins();
 }
 
-std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
+std::vector<EyeRegion> Tracker::views() const {
   const auto snap = settings_.snapshot();
   auto num = [&](const std::string& path) {
     const int i = settings_.index_of(path);
     return i < 0 ? 0 : static_cast<int>(std::get<std::int64_t>(snap->value(i)));
   };
   const auto cams = source_->cameras();
-  const auto from_source = source_->eye_mapping();
-  // Which camera shows each eye: from what each camera sees (the first camera wins if two say so).
-  // A camera that sees the face shows both eyes; a frame-set stage (face detection) finds where.
-  std::array<EyeRegion, kEyeCount> m{};
-  std::array<bool, kEyeCount> face{};
-  for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
-    const int i = settings_.index_of("cameras." + std::to_string(c) + ".sees");
-    const std::string sees = i < 0 ? default_camera_view(c) : std::get<std::string>(snap->value(i));
-    const bool both = sees == "both eyes" || sees == "face";
-    if ((sees == "left eye" || both) && m[0].camera < 0) {
-      m[0].camera = c;
-      face[0] = sees == "face";
-    }
-    if ((sees == "right eye" || both) && m[1].camera < 0) {
-      m[1].camera = c;
-      face[1] = sees == "face";
-    }
-  }
+  const auto from_source = source_->views();
   // What a camera sends: its hardware ROI (source.<name>.camera<N>.roi.*, UI-SPEC 5.2), kept
   // within the sensor; the whole sensor without one. The ROI is the camera's, fixed for consistent
   // videos and frame rate; the eye regions are where the eye steps look within it.
@@ -843,35 +838,70 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
     const int w = std::min(roi.width, sensor.width), h = std::min(roi.height, sensor.height);
     return Rect{std::clamp(roi.x, 0, sensor.width - w), std::clamp(roi.y, 0, sensor.height - h), w, h};
   };
-  // Where in the image: the region set (within what the camera sends; one wholly outside it is
-  // ignored), else the source's, else half of what the camera sends when it shows both eyes (it
-  // faces the subject: the subject's right eye is on the left), else all of it.
-  for (Eye e : kEyes) {
-    auto& r = m[static_cast<std::size_t>(index(e))];
-    if (r.camera < 0) continue;
-    const std::string p = std::string("eyes.") + to_string(e) + ".";
-    Rect set{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
-    const Rect sent = sends(r.camera);
-    if (set.width > 0 && set.height > 0 && sent.width > 0 && sent.height > 0) {
-      const int x0 = std::max(set.x, sent.x), y0 = std::max(set.y, sent.y);
-      const int x1 = std::min(set.x + set.width, sent.x + sent.width);
-      const int y1 = std::min(set.y + set.height, sent.y + sent.height);
-      set = x1 > x0 && y1 > y0 ? Rect{x0, y0, x1 - x0, y1 - y0} : Rect{};
+  // Every camera that sees an eye gives it a view (PLUGINS-SPEC 19.4); a camera that sees both
+  // eyes, or the face, gives both a view, in two regions (or as a frame-set stage finds them).
+  std::vector<EyeRegion> eyes[kEyeCount];
+  for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
+    const int i = settings_.index_of("cameras." + std::to_string(c) + ".sees");
+    const std::string sees = i < 0 ? default_camera_view(c) : std::get<std::string>(snap->value(i));
+    const bool face = sees == "face";
+    const bool both = sees == "both eyes" || face;
+    const std::string source_sees = camera_view_of(*source_, c);
+    for (Eye e : kEyes) {
+      if (!(both || sees == std::string(to_string(e)) + " eye")) continue;
+      EyeRegion r;
+      r.camera = c;
+      r.eye = e;
+      // Where in the image: the eye's region set (its first view only; within what the camera
+      // sends, one wholly outside it is ignored), else the source's when it sees the camera as
+      // the settings do, else half of what the camera sends when it shows both eyes (it faces
+      // the subject: the subject's right eye is on the left), else all of it.
+      auto& list = eyes[static_cast<std::size_t>(index(e))];
+      Rect set;
+      if (list.empty()) {
+        const std::string p = std::string("eyes.") + to_string(e) + ".";
+        set = Rect{num(p + "x"), num(p + "y"), num(p + "width"), num(p + "height")};
+      }
+      const Rect sent = sends(c);
+      if (set.width > 0 && set.height > 0 && sent.width > 0 && sent.height > 0) {
+        const int x0 = std::max(set.x, sent.x), y0 = std::max(set.y, sent.y);
+        const int x1 = std::min(set.x + set.width, sent.x + sent.width);
+        const int y1 = std::min(set.y + set.height, sent.y + sent.height);
+        set = x1 > x0 && y1 > y0 ? Rect{x0, y0, x1 - x0, y1 - y0} : Rect{};
+      }
+      const EyeRegion* src = nullptr;
+      for (const auto& v : from_source) {
+        if (v.eye == e && v.camera == c) src = &v;
+      }
+      if (set.width > 0 && set.height > 0) {
+        r.region = set;
+      } else if (face) {
+        r.region = {};  // the whole image, until a frame-set stage finds the eye
+      } else if (src && source_sees == sees) {
+        r.region = src->region;  // the source's (a recording's regions, a rendered rig's halves)
+        r.corners = src->corners;
+      } else if (both) {
+        const int half = sent.width / 2;
+        r.region = e == Eye::Left ? Rect{sent.x + half, sent.y, sent.width - half, sent.height}
+                                  : Rect{sent.x, sent.y, half, sent.height};
+      }
+      list.push_back(r);
     }
-    const auto& src = from_source[static_cast<std::size_t>(index(e))];
-    if (set.width > 0 && set.height > 0) {
-      r.region = set;
-    } else if (face[static_cast<std::size_t>(index(e))]) {
-      r.region = {};  // the whole image, until a frame-set stage finds the eye
-    } else if (src.camera == r.camera &&
-               (m[0].camera != m[1].camera || from_source[0].camera == from_source[1].camera)) {
-      // The source's region, when its layout matches (a recording's regions, for example).
-      r.region = src.region;
-    } else if (m[0].camera == m[1].camera) {
-      const int half = sent.width / 2;
-      r.region = e == Eye::Left ? Rect{sent.x + half, sent.y, sent.width - half, sent.height}
-                                : Rect{sent.x, sent.y, half, sent.height};
+  }
+  std::vector<EyeRegion> out;
+  for (const auto& list : eyes) {
+    for (const auto& r : list) {
+      if (static_cast<int>(out.size()) < kMaxViews) out.push_back(r);
     }
+  }
+  return out;
+}
+
+std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
+  std::array<EyeRegion, kEyeCount> m{};
+  for (const auto& v : views()) {
+    auto& r = m[static_cast<std::size_t>(index(v.eye))];
+    if (r.camera < 0) r = v;
   }
   return m;
 }
@@ -925,9 +955,12 @@ Json Tracker::source_contract() const {
 std::string camera_view_of(const FrameSource& source, int camera) {
   const auto cams0 = source.cameras();
   if (camera < static_cast<int>(cams0.size()) && cams0[static_cast<std::size_t>(camera)].role == FrameRole::Face) return "face";
-  const auto m = source.eye_mapping();
-  const bool left = m[0].camera == camera;
-  const bool right = m[1].camera == camera;
+  bool left = false, right = false;
+  for (const auto& v : source.views()) {
+    if (v.camera != camera) continue;
+    left = left || v.eye == Eye::Left;
+    right = right || v.eye == Eye::Right;
+  }
   if (left && right) return "both eyes";
   if (left) return "left eye";
   if (right) return "right eye";
@@ -1469,12 +1502,38 @@ void Tracker::use_source(FrameSourcePtr source) {
   if (pb) restore_aside(*pb, false);
 }
 
+void Tracker::sync_camera_views(bool reset) {
+  std::shared_lock lock(source_mutex_);
+  if (!source_) return;
+  const auto snap = settings_.snapshot();
+  const int n = static_cast<int>(source_->cameras().size());
+  camera_view_defaults_.resize(std::max<std::size_t>(camera_view_defaults_.size(), static_cast<std::size_t>(n)));
+  for (int c = 0; c < n; ++c) {
+    const std::string path = "cameras." + std::to_string(c) + ".sees";
+    const std::string def = camera_view_of(*source_, c);
+    std::string& followed = camera_view_defaults_[static_cast<std::size_t>(c)];
+    const int i = settings_.index_of(path);
+    if (i < 0) {
+      settings_.declare_choice(path, def, camera_views(),
+                               "What this camera sees. Eyes are tracked; other views (scene, retina…) are recorded, and "
+                               "plugins can add views of their own.");
+      settings_.set(path, def, ChangeOrigin::Code);
+    } else {
+      const auto* now = std::get_if<std::string>(&snap->value(i));
+      // Unless someone chose otherwise: what the source says now (a rig changed its cameras).
+      if (reset || (now && *now == followed && *now != def)) settings_.set(path, def, ChangeOrigin::Code);
+    }
+    followed = def;
+  }
+}
+
 void Tracker::install_source(FrameSourcePtr source, bool keep_camera_views) {
   source->declare_settings(settings_);
   {
     // What each camera sees (UI-SPEC 5.2): starts as the new source says, unless videos stand in
     // for the cameras (SPEC 16.1): they see what the cameras saw.
     const auto cams = source->cameras();
+    camera_view_defaults_.assign(cams.size(), std::string());
     for (int c = 0; c < static_cast<int>(cams.size()); ++c) {
       const std::string path = "cameras." + std::to_string(c) + ".sees";
       const std::string def = camera_view_of(*source, c);
@@ -1482,6 +1541,7 @@ void Tracker::install_source(FrameSourcePtr source, bool keep_camera_views) {
                                "What this camera sees. Eyes are tracked; other views (scene, retina…) are recorded, and "
                                "plugins can add views of their own.");
       if (!keep_camera_views) settings_.set(path, def, ChangeOrigin::Code);
+      camera_view_defaults_[static_cast<std::size_t>(c)] = def;
     }
   }
   {
@@ -1496,6 +1556,9 @@ void Tracker::install_source(FrameSourcePtr source, bool keep_camera_views) {
     std::unique_lock lock(source_mutex_);
     source_ = std::move(source);
   }
+  // The views follow the source's cameras: the steps get one instance per view again.
+  make_pipelines();
+  declare_plugins();
   changed({"source", "plugins", "profile"});
 }
 
@@ -1849,6 +1912,8 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
   }
   try {
     pacing_ = pacing;
+    // The cameras the source has now (a rig's settings may have changed them), and what each sees.
+    sync_camera_views(false);
     // Fresh stage state for this run; the plugins declared and the samples laid out. A profile
     // whose plugins don't fit together doesn't start (PLUGINS-SPEC 5), before any hardware opens.
     build_pipelines();
@@ -2104,6 +2169,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   cfg.compression_level = static_cast<int>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.compression_level"))));
   cfg.queue_frames = pool_ ? pool_->capacity() : 4000;
   cfg.eyes = eye_mapping();
+  cfg.views = run_views_;
 
   Json extra = {{"pacing", pacing_ == Pacing::RealTime ? "real_time" : "as_fast_as_possible"},
                 {"profile", current_profile()},
@@ -2242,12 +2308,27 @@ void Tracker::sync_loop() {
   set_phase(kSlot, Phase::PopIngest);
   const int n = static_cast<int>(source_->cameras().size());
   // The eye regions can change while tracking (dragged in the UI): re-read them when the
-  // settings change. Checking the version is cheap.
-  auto mapping = eye_mapping();
+  // settings change. Checking the version is cheap. The views themselves (which eye, which
+  // camera) are the run's: their regions follow the settings, not their number.
+  std::vector<EyeRegion> mapping = run_views_;
+  auto refresh_regions = [&] {
+    const auto fresh = views();
+    for (auto& v : mapping) {
+      for (const auto& f : fresh) {
+        if (f.eye == v.eye && f.camera == v.camera) {
+          v.region = f.region;
+          v.corners = f.corners;
+          break;
+        }
+      }
+    }
+  };
+  refresh_regions();
   std::uint64_t mapping_version = settings_.snapshot()->version();
   // Frames waiting for their partners, at most 64 per camera (trimmed below): fixed rings, so
   // sync never allocates.
-  std::array<Ring<FrameRef>, kMaxCameras> pending{Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65)};
+  std::array<Ring<FrameRef>, kMaxCameras> pending{Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65),
+                                                  Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65)};
   std::uint64_t sequence = 0;
   double rate_t0 = now();
   try {
@@ -2283,12 +2364,12 @@ void Tracker::sync_loop() {
 
         if (const std::uint64_t v = settings_.snapshot()->version(); v != mapping_version) {
           mapping_version = v;
-          mapping = eye_mapping();
+          refresh_regions();
         }
         FrameSet set;
         set.sequence = sequence++;
         set.camera_count = n;
-        set.eyes = mapping;
+        set.set_views(mapping);
         for (int c = 0; c < n; ++c) {
           auto& q = pending[static_cast<std::size_t>(c)];
           set.frames[static_cast<std::size_t>(c)] = std::move(q.front());
@@ -2348,22 +2429,24 @@ void Tracker::sync_loop() {
 }
 
 void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& s, SampleBlock& sample) {
-  const int view = sample.layout().view_of(eye);
-  if (view < 0) return;
-  ViewInfo& info = sample.info.views[static_cast<std::size_t>(view)];
-  const EyeRegion& reg = set.eye(eye);
-  if (!reg.tracked() || reg.camera >= set.camera_count) return;
-  const FrameRef& f = set.frame(reg.camera);
-  if (!f) return;
-  info.tracked = true;
-  info.camera = reg.camera;
-  info.frame_number = f->info().frame_number;
-  info.hw_timestamp = f->info().hw_timestamp;
-  info.region = reg.region.empty() ? f->info().roi : reg.region;
-  info.corners = reg.corners;
-  EyeImage image{f.get(), eye, reg.region, reg.corners};
-  ViewContext context{image, view, s, sample, info};
-  pipelines_[static_cast<std::size_t>(index(eye))]->process(context);
+  // Each of the eye's views in turn, each with its own instances of the steps (PLUGINS-SPEC 19.5).
+  const int views = std::min({set.view_count, sample.layout().view_count(), static_cast<int>(pipelines_.size())});
+  for (int view = 0; view < views; ++view) {
+    const EyeRegion& reg = set.views[static_cast<std::size_t>(view)];
+    if (reg.eye != eye || !reg.tracked() || reg.camera >= set.camera_count) continue;
+    const FrameRef& f = set.frame(reg.camera);
+    if (!f) continue;
+    ViewInfo& info = sample.info.views[static_cast<std::size_t>(view)];
+    info.tracked = true;
+    info.camera = reg.camera;
+    info.frame_number = f->info().frame_number;
+    info.hw_timestamp = f->info().hw_timestamp;
+    info.region = reg.region.empty() ? f->info().roi : reg.region;
+    info.corners = reg.corners;
+    EyeImage image{f.get(), eye, reg.region, reg.corners};
+    ViewContext context{image, view, s, sample, info};
+    pipelines_[static_cast<std::size_t>(view)]->process(context);
+  }
 }
 
 void Tracker::helper_loop() {
@@ -3098,14 +3181,13 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   }
   auto problems = settings_.load_json(values, ChangeOrigin::Profile);
   {
-    // What each camera sees starts as the source says, unless the profile says otherwise (the
-    // reset above gave every camera the first source's default).
-    std::shared_lock source_lock(source_mutex_);
-    if (source_) {
-      const int n = static_cast<int>(source_->cameras().size());
-      for (int c = 0; c < n; ++c) {
-        const std::string path = "cameras." + std::to_string(c) + ".sees";
-        if (!values.contains(path)) settings_.set(path, camera_view_of(*source_, c), ChangeOrigin::Code);
+    // What each camera sees starts as the source says (with the profile's settings: a rig may have
+    // more cameras), unless the profile says otherwise (the reset above gave every camera the first
+    // source's default).
+    sync_camera_views(true);
+    for (const auto& [path, v] : values.items()) {
+      if (path.rfind("cameras.", 0) == 0 && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0) {
+        settings_.load_json({{path, v}}, ChangeOrigin::Profile);
       }
     }
   }
@@ -3477,22 +3559,35 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"source.describe",
                  "What the source produces, from its cameras and what each sees: {\"id\", \"outputs\", \"cameras\" "
-                 "(name, sees, role, sensor width and height, frame rate), \"capabilities\", \"eyes\" (each eye's camera "
-                 "and region, corners when a stage gives them)}.",
+                 "(name, sees, role, sensor width and height, frame rate), \"capabilities\", \"views\" (every view: its "
+                 "eye, camera and region, corners when a stage gives them; the left eye's first, each eye's in camera "
+                 "order), \"eyes\" (each eye's first view; camera -1 when no camera sees it)}.",
                  StateSet::all(), [this](const Json&) {
                    Json out = source_contract();
-                   Json eyes = Json::array();
+                   auto view_json = [](Eye e, const EyeRegion& r) {
+                     Json j = {{"eye", to_string(e)},
+                               {"camera", r.camera},
+                               {"region", {{"x", r.region.x}, {"y", r.region.y}, {"width", r.region.width}, {"height", r.region.height}}}};
+                     if (r.corners.set) j["corners"] = r.corners.xy;
+                     return j;
+                   };
+                   Json eyes = Json::array(), views = Json::array();
                    if (source()) {
-                     const auto m = eye_mapping();
+                     std::vector<EyeRegion> list;
+                     {
+                       std::shared_lock lock(source_mutex_);
+                       if (source_) list = this->views();
+                     }
+                     for (const auto& r : list) views.push_back(view_json(r.eye, r));
                      for (Eye e : kEyes) {
-                       const EyeRegion& r = m[static_cast<std::size_t>(index(e))];
-                       Json j = {{"eye", to_string(e)},
-                                 {"camera", r.camera},
-                                 {"region", {{"x", r.region.x}, {"y", r.region.y}, {"width", r.region.width}, {"height", r.region.height}}}};
-                       if (r.corners.set) j["corners"] = r.corners.xy;
-                       eyes.push_back(std::move(j));
+                       EyeRegion first;
+                       for (const auto& r : list) {
+                         if (r.eye == e && first.camera < 0) first = r;
+                       }
+                       eyes.push_back(view_json(e, first));
                      }
                    }
+                   out["views"] = std::move(views);
                    out["eyes"] = std::move(eyes);
                    out["playback"] = playback();  // what plays in place of the cameras (SPEC 16)
                    return out;

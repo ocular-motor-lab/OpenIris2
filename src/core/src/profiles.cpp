@@ -30,21 +30,84 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
-          {"name", "Rendered eyes, ray traced"},
+          {"name", "Rendered eyes, one camera per eye"},
           {"description",
            "A physical eye model (Le Grand's eye, iris, lids, lashes) seen through goggles under an infrared LED, "
-           "ray traced, with exact ground truth: the pupil through the cornea, P1 to P4, torsion. 60 Hz."},
+           "ray traced, with exact ground truth: the pupil through the cornea, P1 to P4, torsion. A camera on each "
+           "eye, 60 Hz."},
           {"source", {{"type", "rendered"}}},
           {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model"}},
           // A 320 x 240 region on each eye: 4 times faster to render. The calibration starts from
           // the goggles' geometry.
           {"settings",
-           {{"source.rendered.frame_rate", 60.0},
+           {{"source.rendered.rig", "one per eye"}, {"source.rendered.frame_rate", 60.0},
             {"source.rendered.camera0.roi.x", 140}, {"source.rendered.camera0.roi.y", 150},
             {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
             {"source.rendered.camera1.roi.x", 180}, {"source.rendered.camera1.roi.y", 150},
             {"source.rendered.camera1.roi.width", 320}, {"source.rendered.camera1.roi.height", 240},
+            {"calibration.eye.mm_per_px", 0.045}, {"calibration.eye.camera_elevation", -10.0}}},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Rendered eyes, one camera on one eye"},
+          {"description",
+           "The rendered eyes with a single camera, on the right eye: a monocular tracker. The left eye isn't "
+           "tracked. 60 Hz."},
+          {"source", {{"type", "rendered"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
+          {"calibration", {"gaze.eye_model"}},
+          {"settings",
+           {{"source.rendered.rig", "one eye"}, {"source.rendered.eye", "right"}, {"source.rendered.frame_rate", 60.0},
+            {"source.rendered.camera0.roi.x", 180}, {"source.rendered.camera0.roi.y", 150},
+            {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
+            {"calibration.eye.mm_per_px", 0.045}, {"calibration.eye.camera_elevation", -10.0}}},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Rendered eyes, one camera for both eyes"},
+          {"description",
+           "The rendered eyes seen by one camera on the midline, 55 cm away and 15° below, as a remote tracker sees "
+           "them: both eyes in one image, about 0.1 mm per pixel, the left eye on the right half. Each eye is tracked "
+           "in its half. 60 Hz."},
+          {"source", {{"type", "rendered"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
+          {"calibration", {"gaze.eye_model"}},
+          // A 1280 x 480 sensor, a band 240 px tall across both eyes.
+          {"settings",
+           {{"source.rendered.rig", "both eyes"}, {"source.rendered.frame_rate", 60.0},
+            {"source.rendered.width", 1280}, {"source.rendered.height", 480},
+            {"source.rendered.camera0.roi.x", 0}, {"source.rendered.camera0.roi.y", 120},
+            {"source.rendered.camera0.roi.width", 1280}, {"source.rendered.camera0.roi.height", 240},
+            // At 0.1 mm per pixel the lashes are thick and dark (40 to 55 gray levels): below the
+            // default threshold. The pupil is about 20.
+            {"pipeline.pupil.threshold", 32.0},
+            {"calibration.eye.mm_per_px", 0.099}, {"calibration.eye.camera_elevation", -15.0}}},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Rendered eyes, three cameras per eye"},
+          {"description",
+           "The rendered eyes, each seen by three cameras through the goggles' mirror: the goggles' camera, one 20° "
+           "temporal and one 20° nasal of it. Six cameras; each image is tracked on its own. 30 Hz."},
+          {"source", {{"type", "rendered"}}},
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
+          // The calibration reads each eye's first camera, the goggles' (combining the views is to come).
+          {"calibration", {"gaze.eye_model"}},
+          {"settings",
+           {{"source.rendered.rig", "three per eye"}, {"source.rendered.frame_rate", 30.0},
+            {"source.rendered.camera0.roi.x", 140}, {"source.rendered.camera0.roi.y", 150},
+            {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
+            {"source.rendered.camera1.roi.x", 140}, {"source.rendered.camera1.roi.y", 150},
+            {"source.rendered.camera1.roi.width", 320}, {"source.rendered.camera1.roi.height", 240},
+            {"source.rendered.camera2.roi.x", 140}, {"source.rendered.camera2.roi.y", 150},
+            {"source.rendered.camera2.roi.width", 320}, {"source.rendered.camera2.roi.height", 240},
+            {"source.rendered.camera3.roi.x", 180}, {"source.rendered.camera3.roi.y", 150},
+            {"source.rendered.camera3.roi.width", 320}, {"source.rendered.camera3.roi.height", 240},
+            {"source.rendered.camera4.roi.x", 180}, {"source.rendered.camera4.roi.y", 150},
+            {"source.rendered.camera4.roi.width", 320}, {"source.rendered.camera4.roi.height", 240},
+            {"source.rendered.camera5.roi.x", 180}, {"source.rendered.camera5.roi.y", 150},
+            {"source.rendered.camera5.roi.width", 320}, {"source.rendered.camera5.roi.height", 240},
             {"calibration.eye.mm_per_px", 0.045}, {"calibration.eye.camera_elevation", -10.0}}},
       },
       {

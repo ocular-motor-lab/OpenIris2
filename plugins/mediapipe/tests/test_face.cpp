@@ -165,7 +165,7 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
   FrameSet set;
   set.camera_count = 1;
   set.frames[0] = f;
-  set.eyes[0].camera = set.eyes[1].camera = 0;
+  set.set_views(std::vector<EyeRegion>{{.camera = 0, .eye = Eye::Left}, {.camera = 0, .eye = Eye::Right}});
 
   load_plugins();
   Settings settings;
@@ -199,7 +199,7 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
   REQUIRE(sample->read<out::HeadOrientation>().good());
   for (int e = 0; e < 2; ++e) {
     INFO("eye " << e);
-    const auto& reg = set.eyes[static_cast<std::size_t>(e)];
+    const auto& reg = set.eye(static_cast<Eye>(e));
     REQUIRE(reg.corners.set);
     REQUIRE(reg.region == reg.corners.bounding_box());
     // Top-left to top-right runs along the eye, left to right in the image (a level face).
