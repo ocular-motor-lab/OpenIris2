@@ -7,6 +7,10 @@
 #include <cmath>
 #include <functional>
 #include <string>
+#include <utility>
+#include <vector>
+
+#include "dpi.hpp"
 
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
@@ -138,6 +142,66 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates P4 - P1 with the profile", 
     INFO("gaze " << gaze->h << ", " << gaze->v << " deg");
     CHECK(std::abs(gaze->h - 4.0) < 0.5);
     CHECK(std::abs(gaze->v + 3.0) < 0.5);
+  }
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("dpi: an average eye's P4 - P1 is Le Grand's, as the rendered eyes trace it (PLUGINS-SPEC 8.8)", "[rendered]") {
+  // gaze.dpi's map before a grid turns P4 - P1 on a sphere of kP4P1AverageRadiusMm: the slope of
+  // P4 - P1 per degree in the rendered eye, at its pixel size, over ±6°.
+  const RenderedEyeParams p = dpi_setup();
+  constexpr double kRad = 3.14159265358979323846 / 180.0;
+  for (int cam = 0; cam < 2; ++cam) {
+    const Eye eye = cam == 0 ? Eye::Left : Eye::Right;
+    for (int axis = 0; axis < 2; ++axis) {
+      auto p4_p1 = [&](double a) {
+        const auto t = rendered_eye_truth(p, cam, rendered_eye_looking(eye, 0.0, axis == 0 ? a : 0.0, axis == 1 ? a : 0.0, p));
+        const auto& p1 = t.purkinje[0][0];
+        const auto& p4 = t.purkinje[0][3];
+        REQUIRE(p1.found);
+        REQUIRE(p4.found);
+        return std::pair{axis == 0 ? p4.x - p1.x : p4.y - p1.y, t.mm_per_px};
+      };
+      const auto [lo, mm_lo] = p4_p1(-6.0);
+      const auto [hi, mm_hi] = p4_p1(6.0);
+      const double mm_per_deg = std::abs(hi - lo) / 12.0 * 0.5 * (mm_lo + mm_hi);
+      const double radius = mm_per_deg / kRad;
+      INFO("camera " << cam << (axis == 0 ? " horizontal" : " vertical") << ": " << radius << " mm");
+      CHECK(std::abs(radius - dpi::kP4P1AverageRadiusMm) < 0.03 * dpi::kP4P1AverageRadiusMm);
+    }
+  }
+}
+
+TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (PLUGINS-SPEC 8.8)", "[rendered]") {
+  // The profile has the camera's place and pixel size: one target, no grid, gives gaze from Le
+  // Grand's eye's P4 - P1, checked against where the rendered eyes look.
+  Tracker t;
+  REQUIRE(t.load_profile("Rendered eyes, DPI").empty());
+  set(t, "calibration.gaze.dpi.settle", 0.3);
+  set(t, "calibration.gaze.dpi.collect", 0.3);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "one_point"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 60.0));
+  const Json result = t.calibration_status()["result"];
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+  const auto model = t.models().get("oi/model/gaze_dpi");
+  REQUIRE(model);
+  CHECK(model->values["default"] == true);
+  for (const auto& [h, v] : std::vector<std::pair<double, double>>{{4.0, -3.0}, {-5.0, 4.0}}) {
+    t.source()->show_target(true, h, v);
+    sleep_until(now() + 0.5);
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    for (const Eye eye : kEyes) {
+      INFO(to_string(eye) << " eye looking at " << h << ", " << v);
+      const auto gaze = s->read<out::GazeAngles>(eye);
+      REQUIRE(gaze.good());
+      INFO("gaze " << gaze->h << ", " << gaze->v << " deg");
+      CHECK(std::abs(gaze->h - h) < 0.5);
+      CHECK(std::abs(gaze->v - v) < 0.5);
+    }
   }
   t.commands().invoke("tracking.stop");
 }

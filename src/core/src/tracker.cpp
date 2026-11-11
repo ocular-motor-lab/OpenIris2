@@ -1145,12 +1145,18 @@ Json Tracker::calibration_list() const {
     for (const auto& p : c->procedures(*snap)) {
       Json targets = Json::array();
       for (const auto& t : p.targets) targets.push_back({t.h, t.v});
-      procs.push_back({{"id", p.id},
-                       {"name", p.name},
-                       {"description", p.description},
-                       {"targets", targets},
-                       {"settle", p.settle_seconds},
-                       {"collect", p.collect_seconds}});
+      Json proc = {{"id", p.id},
+                   {"name", p.name},
+                   {"description", p.description},
+                   {"targets", targets},
+                   {"settle", p.settle_seconds},
+                   {"collect", p.collect_seconds},
+                   {"ready", p.needs_model.empty() || models_.get(p.needs_model) != nullptr}};
+      if (!p.needs_model.empty()) {
+        proc["needs_model"] = p.needs_model;
+        proc["needs"] = p.needs;
+      }
+      procs.push_back(std::move(proc));
     }
     plugins.push_back({{"name", c->name()}, {"procedures", procs}});
   }
@@ -1182,6 +1188,7 @@ void Tracker::start_procedure(const std::string& plugin, const std::string& proc
     }
   }
   if (!info) throw CommandError("\"" + plugin + "\" has no procedure \"" + procedure + "\"");
+  if (!info->needs_model.empty() && !models_.get(info->needs_model)) throw CommandError(info->needs);
   if (info->targets.empty()) info->targets.push_back({0.0, 0.0});
   {
     std::lock_guard lock(procedure_mutex_);

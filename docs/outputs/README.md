@@ -50,7 +50,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/eyes/embedding`](oi/eyes/embedding.json) | Eye embedding | values (vector, up to 256): a network's feature vector, both eyes; quality = the frame's usability *(draft)* |
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Gaze (both eyes) | h, v (deg), from gaze.embedding *(draft)* |
 | [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | gaze.pupil's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
-| [`oi/model/gaze_dpi`](oi/model/gaze_dpi.json) | Gaze from P4 − P1 (model) | gaze.dpi's fits per eye, drift checks *(draft)* |
+| [`oi/model/gaze_dpi`](oi/model/gaze_dpi.json) | Gaze from P4 − P1 (model) | gaze.dpi's fits per eye, the drift one target found *(draft)* |
 | [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | gaze.embedding's fit for both eyes, the network it belongs to, drift checks *(draft)* |
 | [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(draft)* |
 

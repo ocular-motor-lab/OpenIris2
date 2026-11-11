@@ -290,31 +290,58 @@ TEST_CASE("head fixed: the pose set, every frame, so the head reference works wi
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("gaze from a fixed gain: one look at the center, then degrees") {
+TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)") {
   Tracker t;
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.gain"})}});
-  // Synthetic eyes: 150 px per radian near the center.
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.gain.horizontal"}, {"value", 150.0 * 3.14159265358979323846 / 180.0}});
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.gain.vertical"}, {"value", 150.0 * 3.14159265358979323846 / 180.0}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  // Synthetic eyes turn the pupil 150 px per unit sine: an average eye (10.4 mm) at this pixel size.
+  t.commands().invoke("settings.set", {{"path", "view.mm_per_px"}, {"value", 10.4 / 150.0}});
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.gain"}, {"procedure", "center"}});
+  // No grid yet: one target is enough.
+  const Json list = t.calibration_list();
+  for (const auto& p : list["plugins"]) {
+    for (const auto& proc : p["procedures"]) CHECK(proc["ready"] == true);
+  }
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.pupil"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  REQUIRE(t.models().get("oi/model/gaze_center"));
-  t.source()->show_target(true, 6.0, -4.0);
-  std::this_thread::sleep_for(std::chrono::milliseconds(400));
-  const auto s = t.latest_sample();
-  REQUIRE(s);
-  for (int e = 0; e < kEyeCount; ++e) {
-    INFO("eye " << e);
-    const auto gaze = s->read<out::GazeAngles>(kEyes[static_cast<std::size_t>(e)]);
-    REQUIRE(gaze.good());
-    CHECK_THAT(gaze->h, Catch::Matchers::WithinAbs(6.0, 0.3));
-    CHECK_THAT(gaze->v, Catch::Matchers::WithinAbs(-4.0, 0.3));
+  const auto model = t.models().get("oi/model/gaze_pupil");
+  REQUIRE(model);
+  CHECK(model->values["default"] == true);
+  CHECK(model->values["drift"].empty());  // nothing to compare with yet
+  // The truth: where the synthetic eyes look.
+  for (const auto& [h, v] : std::vector<std::pair<double, double>>{{6.0, -4.0}, {-8.0, 5.0}}) {
+    t.source()->show_target(true, h, v);
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    for (int e = 0; e < kEyeCount; ++e) {
+      INFO("eye " << e << " looking at " << h << ", " << v);
+      const auto gaze = s->read<out::GazeAngles>(kEyes[static_cast<std::size_t>(e)]);
+      REQUIRE(gaze.good());
+      CHECK_THAT(gaze->h, Catch::Matchers::WithinAbs(h, 0.3));
+      CHECK_THAT(gaze->v, Catch::Matchers::WithinAbs(v, 0.3));
+    }
   }
   t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("gaze.embedding: one target needs a grid first (PLUGINS-SPEC 8.8)") {
+  Tracker t;
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.embedding"})}});
+  const Json list = t.calibration_list();
+  bool seen = false;
+  for (const auto& p : list["plugins"]) {
+    for (const auto& proc : p["procedures"]) {
+      if (proc["id"] != "one_point") continue;
+      seen = true;
+      CHECK(proc["ready"] == false);
+      CHECK(proc["needs_model"] == "oi/model/gaze_embedding");
+      CHECK(proc["needs"].get<std::string>().find("13 targets first") != std::string::npos);
+    }
+  }
+  CHECK(seen);
 }
 
 namespace {

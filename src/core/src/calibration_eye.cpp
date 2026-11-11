@@ -146,7 +146,8 @@ class EyeModelCalibration : public CalibrationPlugin {
                "Where each eye looks, from a model of the eye: the pupil turning on a sphere around the eye's center, "
                "seen by the camera, and the angle between the pupil's axis and the line of sight. Starts from typical "
                "values: one look at a target is enough for roughly right gaze, and a grid of targets fits the model "
-               "to the subject and corrects what's left.",
+               "to the subject and corrects what's left. After a grid, one target places it again and says how far "
+               "off it was (the drift).",
                "PLUGINS-SPEC 8.5. Per eye: the pupil (or the pupil-to-glint vector, whose sphere's radius is the "
                "pupil's distance minus the cornea's offset) on a sphere around the center of rotation, seen "
                "orthographically from the camera's direction (azimuth, elevation, image roll, mirror), and kappa as an "
@@ -158,21 +159,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                "remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third "
                "angle of the eye's orientation (0, Fick, otherwise).");
     Settings& s = d.settings();
-    scale_ = Param<double>{s.declare_double(d.prefix() + "mm_per_px", 0.07, 0.001, 2, "mm/px",
-                                            "Size of a pixel at the eye, to start from, when no step gives the iris's "
-                                            "size: the iris's width (about 11.7 mm) divided by its width in pixels. A "
-                                            "grid calibration corrects it.")};
-    iris_mm_ = Param<double>{s.declare_double(d.prefix() + "iris_mm", 11.7, 8, 16, "mm",
-                                              "The iris's true width, for the pixel size at the eye when a step gives "
-                                              "its width in the image (Iris size): about 11.7 mm in adults.")};
-    direct_ = Param<bool>{s.declare_bool(d.prefix() + "direct_view", false,
-                                         "The camera sees the eye directly, not through a mirror: the pupil moves left "
-                                         "in the image when the eye turns to the subject's right.")};
-    azimuth_ = Param<double>{s.declare_double(d.prefix() + "camera_azimuth", 0, -60, 60, "deg",
-                                              "Where the camera is, seen from the eye: positive to the subject's right.")};
-    elevation_ = Param<double>{s.declare_double(d.prefix() + "camera_elevation", 0, -60, 60, "deg",
-                                                "Where the camera is, seen from the eye: positive above (a camera "
-                                                "below the eye, looking up, is negative).")};
+    geo_ = ViewGeometry::declare(s);  // the camera's place and the pixel size, the view's (PLUGINS-SPEC 8.8)
     use_glints_ = Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
                                              "Use the pupil-to-glint vector instead of the pupil: follows the camera "
                                              "moving relative to the head (a headset slipping).")};
@@ -354,14 +341,14 @@ class EyeModelCalibration : public CalibrationPlugin {
       if (iris.good() && iris->diameter > 0) diameters.push_back(iris->diameter);
     }
     from_iris = !diameters.empty();
-    return from_iris ? s.get(iris_mm_) / median(diameters) : s.get(scale_);
+    return from_iris ? s.get(geo_.iris_mm[e]) / median(diameters) : s.get(geo_.mm_per_px[e]);
   }
 
   /// Typical values and the camera's settings.
   Parameters start(int e, const SettingsSnapshot& s) const {
     Parameters p;
-    p.azimuth = s.get(azimuth_);
-    p.elevation = s.get(elevation_);
+    p.azimuth = s.get(geo_.azimuth[e]);
+    p.elevation = s.get(geo_.elevation[e]);
     // Nasal: to the subject's right for the left eye.
     p.kappa_h = e == 0 ? EyePopulation::kappa_nasal_deg : -EyePopulation::kappa_nasal_deg;
     return p;
@@ -455,6 +442,8 @@ class EyeModelCalibration : public CalibrationPlugin {
     m.source = "fitted";
     m.by = "gaze.eye_model: Calibrate, 1 target";
     m.values = Json::object();
+    m.values["drift"] = current && current->values.contains("drift") ? current->values["drift"] : Json::array();
+    m.quality = Json::object();
     Json kept_correction = correction ? correction->values : Json::object();
     bool correction_changed = false;
     std::string summary;
@@ -469,7 +458,7 @@ class EyeModelCalibration : public CalibrationPlugin {
       Parameters p = start(e, s);
       bool from_iris = false;
       double mm_per_px = pixel_size(samples, e, s, from_iris);
-      bool direct = s.get(direct_);
+      bool direct = s.get(geo_.direct[e]);
       bool from_model = false;
       if (current && current->values.contains(eye_key(e))) {
         Parameters q;
@@ -483,12 +472,41 @@ class EyeModelCalibration : public CalibrationPlugin {
           from_iris = false;
         }
       }
+      // After a grid: how far the fitted model was off at the target before placing it again (the
+      // drift, PLUGINS-SPEC 8.8). A model placed by one target only has nothing to compare with.
+      const Json fitted = from_model ? current->values[eye_key(e)].value("fitted", Json::array({"center"}))
+                                     : Json::array({"center"});
+      const bool after_grid = from_model && fitted.size() > 1;
+      double drift = kNaN;
+      const double old_cx = p.cx, old_cy = p.cy;
+      if (after_grid) {
+        double h = 0, v = 0;
+        if (eye_unproject(geometry(p, mm_per_px, glints, direct), obs.front().x, obs.front().y, h, v)) {
+          if (correction && correction->values.contains(eye_key(e))) {
+            const Json& c = correction->values[eye_key(e)];
+            const int terms = std::clamp(c.value("terms", 0), 0, 6);
+            double t[6];
+            correction_terms(h, v, terms, t);
+            for (int k = 0; k < terms; ++k) {
+              h += c["h"][static_cast<std::size_t>(k)].get<double>() * t[k];
+              v += c["v"][static_cast<std::size_t>(k)].get<double>() * t[k];
+            }
+          }
+          drift = std::hypot(h - obs.front().h, v - obs.front().v);
+        }
+      }
       if (!place(p, mm_per_px, glints, direct, obs.front())) {
         summary += std::string(summary.empty() ? "" : "; ") + eye_key(e) + ": the target is out of the model's reach";
         continue;
       }
-      const Json fitted = from_model ? current->values[eye_key(e)].value("fitted", Json::array({"center"}))
-                                     : Json::array({"center"});
+      if (!std::isnan(drift)) {
+        m.values["drift"].push_back({{"time", wall_time_now()}, {"group", eye_key(e)}, {"error_deg", drift},
+                                     {"shift_px", {p.cx - old_cx, p.cy - old_cy}}});
+        m.quality["drift_deg"][eye_key(e)] = drift;
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "%s was %.2f° off", eye_key(e), drift);
+        summary += std::string(summary.empty() ? "" : "; ") + buf;
+      }
       m.values[eye_key(e)] = encode(p, mm_per_px, glints, direct, fitted);
       if (from_iris) {
         char buf[96];
@@ -500,7 +518,7 @@ class EyeModelCalibration : public CalibrationPlugin {
         correction_changed = true;
       }
     }
-    if (m.values.empty()) {
+    if (m.values.size() <= 1) {  // only the drift list: no eye placed
       result.message = summary;
       return result;
     }
@@ -518,7 +536,6 @@ class EyeModelCalibration : public CalibrationPlugin {
   FitResult fit_grid(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s) {
     FitResult result;
     const bool glints = s.get(use_glints_);
-    const bool direct = s.get(direct_);
     Model eye;
     eye.id = "oi/model/eye";
     eye.source = "fitted";
@@ -541,6 +558,7 @@ class EyeModelCalibration : public CalibrationPlugin {
       }
       bool from_iris = false;
       const double mm_per_px = pixel_size(samples, e, s, from_iris);
+      const bool direct = s.get(geo_.direct[e]);
       const Parameters prior = start(e, s);
       Parameters p = prior;
       // Start from the target nearest straight ahead.
@@ -707,8 +725,9 @@ class EyeModelCalibration : public CalibrationPlugin {
     }
   }
 
-  Param<double> scale_, iris_mm_, azimuth_, elevation_, amplitude_, settle_, collect_;
-  Param<bool> direct_, use_glints_;
+  ViewGeometry geo_;
+  Param<double> amplitude_, settle_, collect_;
+  Param<bool> use_glints_;
   Param<int> grid_;
   In<out::PupilCenter> center_;
   In<out::Glints> glints_;
@@ -723,6 +742,58 @@ class EyeModelCalibration : public CalibrationPlugin {
 };
 
 }  // namespace
+
+ViewGeometry ViewGeometry::declare(Settings& s) {
+  auto per_eye = [&](const char* path, ParamType type, Value def, double min, double max, const char* units,
+                     const char* help) {
+    ParamDesc d;
+    d.path = path;
+    d.type = type;
+    d.default_value = std::move(def);
+    d.min = min;
+    d.max = max;
+    d.units = units;
+    d.help = help;
+    return s.declare_per_eye(std::move(d));
+  };
+  ViewGeometry g;
+  g.mm_per_px.index = per_eye("view.mm_per_px", ParamType::Double, 0.07, 0.001, 2, "mm/px",
+                              "Size of a pixel at the eye, to start from, when no step gives the iris's size: the "
+                              "iris's width (about 11.7 mm) divided by its width in pixels. A grid calibration "
+                              "corrects it.");
+  g.iris_mm.index = per_eye("view.iris_mm", ParamType::Double, 11.7, 8, 16, "mm",
+                            "The iris's true width, for the pixel size at the eye when a step gives its width in the "
+                            "image (Iris size): about 11.7 mm in adults.");
+  g.direct.index = per_eye("view.direct_view", ParamType::Bool, false, 0, 0, "",
+                           "The camera sees the eye directly, not through a mirror: the pupil moves left in the image "
+                           "when the eye turns to the subject's right.");
+  g.azimuth.index = per_eye("view.camera_azimuth", ParamType::Double, 0.0, -60, 60, "deg",
+                            "Where the camera is, seen from the eye: positive to the subject's right.");
+  g.elevation.index = per_eye("view.camera_elevation", ParamType::Double, 0.0, -60, 60, "deg",
+                              "Where the camera is, seen from the eye: positive above (a camera below the eye, "
+                              "looking up, is negative).");
+  return g;
+}
+
+EyeCamera ViewGeometry::camera(const SettingsSnapshot& s, int eye) const {
+  return {s.get(azimuth[eye]), s.get(elevation[eye]), 0.0, s.get(direct[eye])};
+}
+
+bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px, std::array<double, 4>& deg_per_px) {
+  if (!(radius_mm > 0) || !(mm_per_px > 0)) return false;
+  EyeGeometry g;
+  g.gain = radius_mm / mm_per_px;
+  g.camera = camera;
+  constexpr double kStep = 1.0;  // deg: the map's slope at straight ahead
+  double x0 = 0, y0 = 0, xh = 0, yh = 0, xv = 0, yv = 0;
+  if (!eye_project(g, 0, 0, x0, y0) || !eye_project(g, kStep, 0, xh, yh) || !eye_project(g, 0, kStep, xv, yv)) return false;
+  // px per degree, then its inverse.
+  const double a = (xh - x0) / kStep, b = (xv - x0) / kStep, c = (yh - y0) / kStep, d = (yv - y0) / kStep;
+  const double det = a * d - b * c;
+  if (std::abs(det) < 1e-12) return false;
+  deg_per_px = {d / det, -b / det, -c / det, a / det};
+  return true;
+}
 
 EyeCameraAxes eye_camera_axes(const EyeCamera& c) {
   const CameraAxes a = camera_axes(c);

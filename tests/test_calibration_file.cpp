@@ -184,13 +184,13 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   CHECK(t.models().get("oi/model/gaze_pupil")->file == file.string());
 
   // A drift check of the loaded calibration: only the offset changes, and its file names the first.
-  const Json drift = run_procedure(t, "gaze.pupil", "drift");
+  const Json drift = run_procedure(t, "gaze.pupil", "one_point");
   INFO(drift.dump());
   REQUIRE(drift["ok"] == true);
   const fs::path drift_file = drift["file"].get<std::string>();
   const Json drift_saved = read_calibration_file(drift_file);
   CHECK(drift_saved["from"] == file.string());
-  CHECK(drift_saved["procedure"] == "drift");
+  CHECK(drift_saved["procedure"] == "one_point");
   CHECK(drift_saved["frames"]["rows"].size() > 3);
   const auto updated = t.models().get("oi/model/gaze_pupil");
   REQUIRE(updated);
@@ -215,8 +215,9 @@ TEST_CASE("calibration files: a failed run is saved too, and a recording keeps a
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
   const std::string session = t.commands().invoke("recording.start", {{"name", "cal"}}).at("folder").get<std::string>();
 
-  // A drift check with nothing to check: it fails, and is saved with its frames.
-  const Json result = run_procedure(t, "gaze.pupil", "drift");
+  // One target with no pupil found (nothing is darker than 0): it fails, and is saved with its frames.
+  set(t, "pipeline.pupil.threshold", 0.0);
+  const Json result = run_procedure(t, "gaze.pupil", "one_point");
   INFO(result.dump());
   REQUIRE(result["ok"] == false);
   REQUIRE(result["file"].is_string());

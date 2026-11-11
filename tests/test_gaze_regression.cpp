@@ -79,7 +79,7 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
   }
 
   // A drift check: one look at the center re-zeroes the map and records how far off it was.
-  const Json drift = run_procedure(t, "gaze.pupil", "drift");
+  const Json drift = run_procedure(t, "gaze.pupil", "one_point");
   INFO(drift.dump());
   REQUIRE(drift["ok"] == true);
   WARN(drift["message"].get<std::string>());
@@ -141,8 +141,10 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
       g.glints.items[0].position = {330 + 5 * h + sx, 250 - 5 * v + sy};
     }
   };
-  const auto procs = plugin->procedures(*snap);
-  REQUIRE(procs[0].id == "grid");
+  auto procs = plugin->procedures(*snap);
+  // The grid (one target comes first in the list).
+  std::erase_if(procs, [](const ProcedureInfo& p) { return p.id != "grid"; });
+  REQUIRE(procs.size() == 1);
   std::vector<TaggedSample> collected;
   for (std::size_t k = 0; k < procs[0].targets.size(); ++k) {
     for (int f = 0; f < 10; ++f) {

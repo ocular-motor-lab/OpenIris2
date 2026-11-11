@@ -285,12 +285,12 @@ It's one JSON object, a key per line, the frames a row per line:
 | `plugin`, `procedure`, `name` | `gaze.pupil`, `grid`, `Calibrate, 9 targets` |
 | `time`, `participant` | local time it was written (`2026-11-10T14:22:33`), `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
-| `from` | the file it came from: a refit, or a drift check of a loaded calibration (`null` otherwise) |
+| `from` | the file it came from: a refit, or one target on a loaded calibration (`null` otherwise) |
 | `recording` | the session folder it ran in (`null`: not recording) |
 | `targets`, `settle`, `collect` | `[[h, v], …]` in degrees, and the seconds per target |
 | `settings` | `{path: value}`: the plugin's settings (`calibration.<plugin>.*`) and the display's |
 | `models` | the models fitted, as the sidecar writes models: `id`, `source`, `by`, `time`, `values`, `quality` |
-| `models_before` | the models in effect when it started (a drift check's base) |
+| `models_before` | the models in effect when it started (one target's base) |
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `plugin`, `name`, `version`, `sha256` |
 | `inputs` | the outputs the frames hold: `id`, `hash` (its definition's; a refit refuses a changed one) and `definition` (the whole definition, so a refit works without the module that made it) |
 | `statuses` | the status codes' names: `{"0": "not_measured", "1": "good", …}` |

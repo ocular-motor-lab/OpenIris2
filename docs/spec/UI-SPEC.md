@@ -624,8 +624,14 @@ other step; this tab runs them.
   this profile tracks. Add Face (MediaPipe) first.") and can't run. **Run** starts it; a progress
   bar shows the target and the phase (settling, collecting), with **Stop**; the result (error,
   or why it wasn't fitted) stays below it.
-- **Models in effect:** each model, where it came from, when, by which procedure, and how good;
-  the reset arrow forgets it (its calibrated data stops). Loading a profile starts uncalibrated.
+- **Models in effect:** each model, where it came from, when, by which procedure, and how good
+  (the error on left-out targets, the drift one target found after a grid, or "an average eye,
+  placed by one target"); the reset arrow forgets it (its calibrated data stops). Loading a profile
+  starts uncalibrated.
+- **One target and the grid:** every gaze calibration has *Calibrate, 1 target* and *Calibrate, 9
+  targets* ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)). A
+  procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
+  and says why.
 - **On a file** (videos or a recording in place of the cameras): procedures don't run (a recorded
   subject can't look at targets); the tab says so in amber and greys **Run**. A recording's models
   are in effect as recorded, changing at the frames they changed (SPEC 16.2).

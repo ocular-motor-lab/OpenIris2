@@ -24,6 +24,10 @@ namespace oi::dpi {
 /// Largest smoothing radius (pipeline.dpi.blur).
 inline constexpr int kMaxBlur = 10;
 
+/// The sphere P4 − P1 turns on in an average eye (Le Grand's), mm: gaze.dpi's map before a grid
+/// (PLUGINS-SPEC 8.8).
+inline constexpr double kP4P1AverageRadiusMm = 6.5;
+
 /// Part of an eye image smoothed with a binomial kernel of radius r (2r + 1 taps: [1 2 1]/4 for
 /// r = 1, [1 4 6 4 1]/16 for r = 2), close to a Gaussian of σ = √(r / 2). Pixels beyond the eye's
 /// region repeat its edge. Keeps its memory between frames.

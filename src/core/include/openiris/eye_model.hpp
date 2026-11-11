@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/output_types.hpp"
+#include "openiris/settings.hpp"
 
 namespace oi {
 
@@ -65,6 +66,23 @@ struct EyeCameraAxes {
   Vec3 right, down, toward;
 };
 [[nodiscard]] EyeCameraAxes eye_camera_axes(const EyeCamera& c);
+
+/// Where each eye's camera is, seen from the eye, and the size of a pixel at the eye (PLUGINS-SPEC
+/// 8.8): settings of the view, per eye (`view.mm_per_px.left`…; the base path sets both), shared
+/// by every calibration that starts from an average eye. Declaring them again returns the same.
+struct ViewGeometry {
+  EyeParam<double> mm_per_px, iris_mm, azimuth, elevation;
+  EyeParam<bool> direct;
+  static ViewGeometry declare(Settings& s);
+  /// The camera of an eye (0 left, 1 right), its image not rolled.
+  [[nodiscard]] EyeCamera camera(const SettingsSnapshot& s, int eye) const;
+};
+
+/// An average eye's linear map at straight ahead: degrees per pixel (row-major: h from x and y,
+/// then v), for a point that turns on a sphere of `radius_mm` around the eye's center (the
+/// pupil: 10.4 mm; P4 − P1 in Le Grand's eye: about 6.5 mm), seen from `camera`. False if the
+/// camera can't see it.
+bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px, std::array<double, 4>& deg_per_px);
 
 /// One eye's geometry from `oi/model/eye`'s values for that eye, for the pupil itself (not the
 /// pupil-to-glint vector). `glints`: the model was fitted on the pupil-to-glint vector, whose

@@ -44,7 +44,6 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), targets | gaze angles, screen point | core |
 | [`gaze.dpi`](#gazedpi) | calibration | P4 − P1, targets | gaze angles, screen point | dpi |
 | [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, targets | gaze on the screen, both eyes (angles and mm) | core |
-| [`gaze.gain`](#gazegain) | calibration | pupil, one target | gaze angles | core |
 | [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center | core |
 | [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints | core |
@@ -421,13 +420,37 @@ minimum and a maximum duration.
 **Two kinds of gaze calibration.** The **3D eye model** (`gaze.eye_model`) is a model of each
 eye's shape: one look at a target already gives roughly right gaze, a grid of targets fits it to
 the subject, it gives the eye's 3D orientation (which torsion needs), and it holds beyond the
-targets. A **regression** learns a map from a measure to gaze from a grid of targets, every time,
-with no model of the eye; it works on any measure, and the app names it after its input:
-*Regression (pupil)* (`gaze.pupil`), *Regression (DPI)* (`gaze.dpi`), *Regression (webcam
-network)* (`gaze.embedding`). *Fixed gain* (`gaze.gain`) is the quickest: a gain typed in and one
-look at the center. Their buttons in Calibrate are *Calibrate, 1 target*, *Calibrate, 9 targets*
-(or as many as the grid has) and *Drift check*; *Set head reference* and *Set torsion reference*
-set the references.
+targets. A **regression** learns a map from a measure to gaze from a grid of targets, with no
+model of the eye; it works on any measure, and the app names it after its input: *Regression
+(pupil)* (`gaze.pupil`), *Regression (DPI)* (`gaze.dpi`), *Regression (webcam network)*
+(`gaze.embedding`).
+
+**Two buttons, the same in every gaze calibration** ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
+
+- *Calibrate, 1 target*: one look at the center target. **Before a grid** it places an average
+  eye: the 3D eye model's typical values, or a regression's linear map with an average eye's gain
+  (the pupil: 10.4 mm from the eye's center; P4 − P1: 6.5 mm, Le Grand's eye), at the view's pixel
+  size and from its camera's place ([*Cameras at the eye*](#cameras-at-the-eye), below). **After a
+  grid** it moves the fitted model so that look is straight ahead and records how far off it was:
+  the **drift**, which *Models in effect* shows. The webcam network has no average eye: its one
+  target waits for a grid (the button says so).
+- *Calibrate, 9 targets* (or as many as the grid has): fits the model to the subject.
+
+*Set head reference* and *Set torsion reference* set the references.
+
+### Cameras at the eye
+
+Where each eye's camera is and the size of a pixel at the eye: what the calibrations start from
+before a grid fits them, shared by all of them. Per eye (`view.mm_per_px.left`, `.right`); the
+path without the eye sets both. Under *Cameras at the eye* in Settings · Data pipeline.
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `view.mm_per_px` | 0.07 mm/px | 0.001–2 | Size of a pixel at the eye, to start from, when no step gives the iris's size: the iris's width (about 11.7 mm) divided by its width in pixels. A grid calibration corrects it. |
+| `view.iris_mm` | 11.7 mm | 8–16 | The iris's true width, for the pixel size at the eye when a step gives its width in the image (Iris size): about 11.7 mm in adults. |
+| `view.direct_view` | off |  | The camera sees the eye directly, not through a mirror: the pupil moves left in the image when the eye turns to the subject's right. |
+| `view.camera_azimuth` | 0 deg | -60–60 | Where the camera is, seen from the eye: positive to the subject's right. |
+| `view.camera_elevation` | 0 deg | -60–60 | Where the camera is, seen from the eye: positive above (a camera below the eye, looking up, is negative). |
 
 **Each eye, both together, and vergence** ([PLUGINS-SPEC 20](spec/PLUGINS-SPEC.md#20-gaze-each-eye-both-together-and-vergence-draft)):
 a calibration that gives each eye's gaze also gives **both eyes together**
@@ -449,15 +472,12 @@ eyes (`gaze.embedding`) gives both together directly, and no vergence.
 | **From** | the core |
 | **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/model/eye`: the eye's geometry, as the camera sees it · `oi/model/gaze_correction`: what the model leaves, from a grid calibration |
 | **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) |
-| **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target · Calibrate (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
+| **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target; after a grid, it records the drift · Calibrate (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
+
+Its camera and pixel size are the view's ([*Cameras at the eye*](#cameras-at-the-eye)).
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `calibration.gaze.eye_model.mm_per_px` | 0.07 mm/px | 0.001–2 | Size of a pixel at the eye, to start from, when no step gives the iris's size: the iris's width (about 11.7 mm) divided by its width in pixels. A grid calibration corrects it. |
-| `calibration.gaze.eye_model.iris_mm` | 11.7 mm | 8–16 | The iris's true width, for the pixel size at the eye when a step gives its width in the image (Iris size): about 11.7 mm in adults. |
-| `calibration.gaze.eye_model.direct_view` | off |  | The camera sees the eye directly, not through a mirror: the pupil moves left in the image when the eye turns to the subject's right. |
-| `calibration.gaze.eye_model.camera_azimuth` | 0 deg | -60–60 | Where the camera is, seen from the eye: positive to the subject's right. |
-| `calibration.gaze.eye_model.camera_elevation` | 0 deg | -60–60 | Where the camera is, seen from the eye: positive above (a camera below the eye, looking up, is negative). |
 | `calibration.gaze.eye_model.use_glints` | off |  | Use the pupil-to-glint vector instead of the pupil: follows the camera moving relative to the head (a headset slipping). |
 | `calibration.gaze.eye_model.grid` | 3 | 3–7 | Targets per row and column of the grid: 3 gives 9 targets, 5 gives 25. |
 | `calibration.gaze.eye_model.amplitude` | 10 deg | 1–40 | How far the grid's outer targets are from the center. |
@@ -470,8 +490,9 @@ eyes (`gaze.embedding`) gives both together directly, and no vergence.
 finds glints it uses the first one too, so that a slip of the camera (or goggles, or a head
 drifting in a chin rest) isn't taken for gaze; on a frame that loses the glint, a fit without it
 takes over and the sample's quality says so. It picks its own model and reports its error on
-**targets left out of the fit**, the number to report. A **drift check** (one look at the center
-between blocks) re-zeroes it and records how far off it was.
+**targets left out of the fit**, the number to report. Before a grid, *Calibrate, 1 target* gives
+an average eye's map; after one, it re-zeroes the map and records how far off it was (the drift),
+between blocks for example.
 
 **For developers:** PLUGINS-SPEC 8.6. One of three thin plugins (with [`gaze.dpi`](#gazedpi) and
 [`gaze.embedding`](#gazeembedding)) over a shared base, `GazeRegression` (`gaze_regression.hpp`):
@@ -484,9 +505,9 @@ records its inputs' definition hashes and isn't applied when they change.
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/pupil/center` (per eye) · `oi/glints` (can use: the first glint) · `oi/model/gaze_pupil` |
+| **Reads** | `oi/pupil/center` (per eye) · `oi/glints` (can use: the first glint) · `oi/iris/size` (can use: the pixel size at the eye, for an average eye's map) · `oi/model/gaze_pupil` |
 | **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` (mm, at `calibration.display.distance`) · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
-| **Procedures** | Calibrate (`grid`): 9, 13 or 25 targets · Drift check (`drift`): one target at the center |
+| **Procedures** | Calibrate, 1 target (`one_point`): an average eye's map before a grid, the drift after one · Calibrate (`grid`): 9, 13 or 25 targets |
 
 The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
 `calibration.gaze.embedding.*`), with the defaults of each:
@@ -499,8 +520,7 @@ The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
 | `calibration.gaze.pupil.amplitude` | 10 deg (dpi: 8) | 1–40 | How far the outer targets are from the center. |
 | `calibration.gaze.pupil.settle` | 0.6 s (embedding: 1.0) | 0.05–5 | After a target appears, before collecting. |
 | `calibration.gaze.pupil.collect` | 0.8 s (embedding: 0.5) | 0.05–10 | Collected per target. |
-| `calibration.gaze.pupil.invariance` | 3 mm | 0–20 | A shift of the eye in the image by up to this isn't gaze (0: off). Used with a glint. `gaze.pupil` only. |
-| `calibration.gaze.pupil.mm_per_px` | 0.05 | 0.001–1 | The image's scale at the eye, for the invariance's range. `gaze.pupil` only. |
+| `calibration.gaze.pupil.invariance` | 3 mm | 0–20 | A shift of the eye in the image by up to this isn't gaze (0: off). Used with a glint, at the view's pixel size (`view.mm_per_px`). `gaze.pupil` only. |
 | `calibration.gaze.pupil.weighting` | quality | quality, uniform | Weight frames by their inputs' quality, or equally. |
 
 ### gaze.dpi
@@ -518,7 +538,7 @@ iris beyond about ±10°) and no invariance: P4 − P1 already ignores a shift o
 | **From** | the `dpi` plugin |
 | **Reads** | `dpi/p4_p1` (per eye) · `oi/model/gaze_dpi` |
 | **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
-| **Procedures** | Calibrate (`grid`) · Drift check (`drift`) |
+| **Procedures** | Calibrate, 1 target (`one_point`): an average eye's map before a grid (P4 − P1 on a 6.5 mm sphere, Le Grand's eye), the drift after one · Calibrate (`grid`) |
 
 ### gaze.embedding
 
@@ -538,27 +558,7 @@ network's model file changed.
 | **From** | the core |
 | **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` |
 | **Produces** | `oi/gaze/conjugate_angles` · `oi/gaze/conjugate_screen_point` |
-| **Procedures** | Calibrate (`grid`): 13 targets by default · Drift check (`drift`) |
-
-### gaze.gain
-
-**For users:** Where each eye looks, in degrees, from a gain set by hand (pixels per degree) and one look at the center target. For quick checks, or when the gain is known from the camera setup; the 3D eye model or a regression on targets is more accurate.
-
-**For developers:** Linear: h = (x - x0) / gain_h, v = -(y - y0) / gain_v per eye, from the pupil center; x0, y0 are the median pupil center while the subject looks at the center target. Ignores the sine of the rotation and any cross terms: good within about 10 degrees.
-
-| | |
-|---|---|
-| **From** | the core |
-| **Reads** | `oi/pupil/center`: per eye · `oi/model/gaze_center`: where the pupil is looking straight ahead |
-| **Produces** | `oi/gaze/angles`: horizontal and vertical angle per eye, deg · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` |
-| **Procedures** | Calibrate, 1 target (`center`): one look at the center target |
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| `calibration.gaze.gain.horizontal` | 10 px/deg | 0.1–1000 | Pupil movement in the image per degree of horizontal eye rotation. |
-| `calibration.gaze.gain.vertical` | 10 px/deg | 0.1–1000 | Pupil movement in the image per degree of vertical eye rotation. |
-| `calibration.gaze.gain.mirror` | off |  | The image is mirrored: the pupil moves left in the image when the eye turns to the subject's right (a camera in front of the subject, not through a mirror). |
-| `calibration.gaze.gain.collect` | 0.8 s | 0.1–5 | How long the pupil is averaged at the center target. |
+| **Procedures** | Calibrate, 1 target (`one_point`): after a grid only (no average eye for a network's numbers), re-zeroes it and records the drift · Calibrate (`grid`): 13 targets by default |
 
 ### torsion.reference
 

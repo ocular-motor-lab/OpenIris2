@@ -68,8 +68,8 @@ A face stage gives `views` and, through the core, each eye's `image`. Their defi
 
 **Fixed values are plugins too.** What a setup doesn't measure is given by a plugin from its
 settings, declaring the same outputs: `head.fixed` (a frame-set stage: head orientation and position
-for a head that doesn't move) and `gaze.gain` (a calibration: gaze from pixels per degree, its
-center from one look at the center target, `oi/model/gaze_center`).
+for a head that doesn't move), and the view's camera settings for an average eye's start
+([8.8](#88-one-target-and-a-model-from-the-start)).
 
 All plugins are compiled into the application and register themselves with one line
 ([SPEC 12.4](SPEC.md#124-building-and-loading)).
@@ -774,8 +774,9 @@ cornea's 5.7 mm offset for the vector), seen orthographically from the camera's 
 (azimuth, elevation, image roll, through a mirror or not); kappa is an offset of the Fick angles
 (5° nasal). The pixel size at the eye comes from the iris's width in the image when a step gives
 it (`oi/iris/size`: `iris.manual`, typed in below each eye in Adjust, with a circle to match; the
-iris's true width, `calibration.gaze.eye_model.iris_mm`, is 11.7 mm), else from a setting
-(`calibration.gaze.eye_model.mm_per_px`); the camera's direction is a setting too. One target places the eye
+iris's true width, `view.iris_mm`, is 11.7 mm), else from a setting (`view.mm_per_px`); the
+camera's direction is a setting too (`view.camera_azimuth`, `.camera_elevation`, `.direct_view`):
+the view's, per eye, shared with the regressions ([8.8](#88-one-target-and-a-model-from-the-start)). One target places the eye
 in the image, keeping what a grid fitted (so it re-zeroes after the camera moved) or starting from
 typical values with that pixel size, which sets the eye's size in the image. It is the default
 calibration (the webcam profile uses `gaze.pupil` on the iris center until the eye model reads
@@ -880,22 +881,23 @@ of what surrounds them:
 - Headsets that give only their own gaze, not images, are outside this set: their gaze can come in
   through a source that outputs measures directly ([9](#9-frame-sources)).
 
-`gaze.gain` and `head.reference` stay until the eye model and the head pose box exist; the new sets
-replace them. `gaze.pupil` ([8.6](#86-one-regression-for-gaze)) replaced `gaze.poly`.
+`head.reference` stays until the head pose box exists. `gaze.pupil` ([8.6](#86-one-regression-for-gaze))
+replaced `gaze.poly`; one target on its average eye's map replaced `gaze.gain`
+([8.8](#88-one-target-and-a-model-from-the-start)).
 
 ### 8.6 One regression for gaze
 
 **Status:** design agreed 2026-11-10, and revised the same day into thin plugins (below).
 Implemented: the regression library (`regression.hpp`), the base class (`gaze_regression.hpp`,
 `calibration_regression.cpp`), `gaze.pupil` and `gaze.embedding` in the core, `gaze.dpi` in the
-`dpi` plugin; the fit and the choice of model, the invariance, fallbacks, drift checks, angles and
+`dpi` plugin; the fit and the choice of model, the invariance, fallbacks, one target (8.8), angles and
 screen points. Not yet: the fixate-and-move block, the left-out error over moving frames, and the
 warning when the eye moved past the invariance's range.
 
 Every gaze calibration that isn't a physical model is a regression: measured signals in (the
 pupil, the pupil and a glint, P4 − P1, a network's embedding), gaze out. They share **one
 implementation**: the regression library and a base class, `GazeRegression`, which does the
-targets, the fit, the invariance, the fallbacks, the drift check and `apply()`. Each kind of input
+targets, the fit, the invariance, the fallbacks, one target and `apply()`. Each kind of input
 is its own **thin plugin**, a subclass whose inputs are fixed and typed in its `declare()`:
 
 | Plugin | Inputs | Model | Targets |
@@ -948,10 +950,11 @@ So:
   calibration varied it; otherwise its coefficients are noise, so it's left out, and the plugin warns
   when the head moves away from where it was during the calibration
   ([16.4](#164-calibration-by-regression-on-features)).
-- **Drift checks:** a single known target between blocks (the subject looks at a center dot). By
-  default it **re-zeroes** the map (an offset, which takes up small head turns and leftover drift)
-  and **reports** how far gaze was off, recorded with the session. Adding a check's frames to a
-  full refit is a profile option. A drift check needs no movement from the subject, so it suits
+- **One target after a grid** ([8.8](#88-one-target-and-a-model-from-the-start)): a single known
+  target between blocks (the subject looks at the center). By default it **re-zeroes** the map (an
+  offset, which takes up small head turns and leftover drift) and **reports** how far gaze was off
+  (the drift), recorded with the session. Adding a check's frames to a
+  full refit is a profile option. One target needs no movement from the subject, so it suits
   bite bars and chin rests.
 
 **The honest error** includes movement: when there are moving frames, a stretch of them is left out
@@ -977,17 +980,17 @@ eyes).
 **The model** is each plugin's own (`oi/model/gaze_pupil`, `oi/model/gaze_dpi`,
 `oi/model/gaze_embedding`). It records each input by name and output ID, with that output
 definition's hash (and a network's SHA-256 for learned features); the order and λ chosen, the
-errors, the invariance and its range, the fallback models, and every drift check (time, offset,
-error). A model whose inputs' definitions or network changed isn't applied.
+errors, the invariance and its range, the fallback models, and the drift each one target found
+after the fit (time, offset, error). A model whose inputs' definitions or network changed isn't applied.
 
 `gaze.eye_model` (a physical model with population priors) stays a separate plugin; the eye
-model's correction after the model reuses the regression's fitting code. *Being revised:*
-[8.8](#88-one-target-and-a-model-from-the-start) (decided, not built) gives each regression a default model,
-merges the drift check with one target, and removes `gaze.gain`.
+model's correction after the model reuses the regression's fitting code. Before a grid, a
+regression's one target gives an average eye's map ([8.8](#88-one-target-and-a-model-from-the-start)).
 
-**In the interface:** the Calibrate tab offers each plugin's two procedures (Calibrate, Drift
-check) and fits the targets to the screen; the result shows the order and λ chosen and the
-left-out errors (targets, and movement when there was any), and the drift checks over the session.
+**In the interface:** the Calibrate tab offers each plugin's two procedures (*Calibrate, 1 target*
+and *Calibrate, 9 targets*) and fits the targets to the screen; the result shows the order and λ
+chosen and the left-out errors (targets, and movement when there was any), and *Models in effect*
+the last drift.
 The Data pipeline shows their inputs as any plugin's.
 
 ### 8.7 Calibration files
@@ -1001,7 +1004,7 @@ again or corrected later, without the subject.
   (no participant: date-time first). During a recording a copy goes in the session folder's
   `calibrations/` (SPEC 15.1). It holds the plugin, procedure, targets, timing and settings used
   (the plugin's and the display's); the models fitted, with their quality (the left-out errors),
-  and the models in effect when it started (what the fit could read, a drift check's base); the
+  and the models in effect when it started (what the fit could read, one target's base); the
   build and the model files' fingerprints; and **every collected frame**: its frame number and
   time, the target showing and where, which views were filmed, and each input's numbers, status
   and quality, a column per field of the outputs the plugin reads (the ones the profile provided).
@@ -1017,19 +1020,20 @@ again or corrected later, without the subject.
   changed (order, λ, invariance…), and writes a new file whose `from` names the first. The models
   in effect don't change: load the new file for that. The same settings give the same model
   (the numbers are kept exactly).
-- **Updating offsets:** a drift check run on a calibration loaded from a file (one target, a
-  "look at the center" moment) re-zeroes its offset from new frames, without a full calibration,
+- **Updating offsets:** one target run on a calibration loaded from a file (a "look at the
+  center" moment) re-zeroes its offset from new frames, without a full calibration,
   and its file's `from` names the file the calibration came from.
 
 ### 8.8 One target, and a model from the start
 
-**Status:** draft, 2026-11-11, from the PI: every gaze calibration has a default model it can use
+**Status:** built 2026-11-11, from the PI: every gaze calibration has a default model it can use
 from the start, and one target shifts it; one target and the drift check are the same thing; Fixed
-gain isn't needed. Decided 2026-11-11 (the decisions at the end); not built.
+gain isn't needed. Decided the same day (the decisions at the end); "As built" says how.
 
 **What changes**
 
-- **Every gaze calibration gives gaze from the start,** from a default model, before any target:
+- **Every gaze calibration gives gaze from one target,** before any grid, from a default model
+  that the target places (where the eye is in the image, or the map's offset):
   - *3D eye model:* typical values (an average eye, the camera's direction, the pixel size at the
     eye), as now ([8.5](#85-the-basic-sets)).
   - *Regression (pupil):* a default map: the gain an average eye gives at that pixel size, with
@@ -1040,8 +1044,8 @@ gain isn't needed. Decided 2026-11-11 (the decisions at the end); not built.
 - **One procedure for one target,** the same in every gaze calibration: *Calibrate, 1 target*.
   The subject looks at the center target, and the model in effect, the default or a fitted one,
   is shifted so that look is straight ahead. For the 3D eye model the shift is where each eye is
-  in the image, keeping what a grid fitted (today's one target); for a regression, an offset of
-  the map in gaze angles, per eye (today's drift check). It replaces three procedures: the eye
+  in the image, keeping what a grid fitted (what its one target did before); for a regression, an
+  offset of the map in gaze angles, per eye (what the drift check did). It replaces three procedures: the eye
   model's one target, the regressions' drift check, and Fixed gain's center look.
 - **N targets** fits the model, as now: *Calibrate, 9 targets* (or as many as the grid has). So
   every gaze calibration has the same two buttons in Calibrate.
@@ -1064,7 +1068,7 @@ gain isn't needed. Decided 2026-11-11 (the decisions at the end); not built.
 1. **The pupil regression's default is a linear map with an average eye's gain:** degrees per
    pixel from an average eye's size and the pixel size at the eye, the signs from the camera's
    direction; one target sets its offset. The settings it needs are the 3D eye model's today
-   (`calibration.gaze.eye_model.mm_per_px`, `.camera_azimuth`, `.camera_elevation`,
+   (they were `calibration.gaze.eye_model.mm_per_px`, `.camera_azimuth`, `.camera_elevation`,
    `.direct_view`); they become the view's, shared by every calibration, as proposed with it.
 2. **DPI's default is an average eye's gain too:** how far P4 − P1 moves per degree in Le Grand's
    eye (the rendered eyes' model), at the pixel size at the eye; one target sets its offset. The
@@ -1072,6 +1076,54 @@ gain isn't needed. Decided 2026-11-11 (the decisions at the end); not built.
 3. **The webcam network has no default:** SaccadeJS ships its network, not a population map from
    its numbers to gaze. Its regression gives gaze only after a grid; until then its *Calibrate,
    1 target* is greyed and says why. A population default is research for later.
+
+**As built** (2026-11-11)
+
+- **Procedures:** every gaze calibration has `one_point` (*Calibrate, 1 target*) and `grid`
+  (*Calibrate, N targets*), one target first. A procedure that needs a model in effect says so
+  (`needs_model`, `needs` in `calibration.list`, with `ready`); `calibration.start` refuses it, and
+  the Calibrate tab greys its *Run* with the reason. Only the webcam network's one target has one.
+- **The view's settings:** `view.mm_per_px`, `view.iris_mm`, `view.camera_azimuth`,
+  `view.camera_elevation`, `view.direct_view`, per eye (`ViewGeometry`, `eye_model.hpp`), declared
+  by every calibration that needs them, the same settings. The regression's invariance range uses
+  the view's pixel size too (its own `mm_per_px` setting is gone).
+- **An average eye's map** (`average_eye_map()`, `eye_model.hpp`): the slope at straight ahead of
+  the eye model's projection, for a point on a sphere of the given radius at the view's pixel size
+  (from the iris's width when a step gives it), from its camera's place, inverted to degrees per
+  pixel. In the model it's an ordinary linear fit centered on the input at the target, with
+  `default: true`, so nothing else changes to apply it or to move it.
+- **DPI's radius:** 6.5 mm (`dpi::kP4P1AverageRadiusMm`), measured on the rendered eyes: P4 − P1
+  moves 0.114 mm per degree in Le Grand's eye, the same way as the pupil (0.182 mm per degree, a
+  10.45 mm sphere through the cornea), linear to within 1 % over ±6°. A test checks it to 3 %.
+- **Drift:** each one target after a grid appends `{time, group, error_deg, …}` to the model's
+  `drift`, and `quality.drift_deg` per eye has the last; *Models in effect* shows it. For the 3D eye
+  model, "after a grid" means its model fitted more than the eye's place.
+- **Tested against the truth:** on synthetic eyes, the pupil regression's one target gives gaze
+  within 0.3° at (6°, −4°) and (−8°, 5°); on rendered eyes, DPI's within 0.25° at (4°, −3°) and
+  (−5°, 4°), with no grid; the 3D eye model's one target after a grid finds under 0.3° of drift when
+  nothing moved, and keeps what the grid fitted.
+- **The rendered DPI profile** has the view's settings for its camera (0.0255 mm/px, seen
+  directly), so one target works there out of the box.
+
+**How each sample's gaze was made: a flag in the data (draft, 2026-11-11)**
+
+Asked by the PI: a sample from an average eye isn't as good as one from a fitted model, and the
+data file should say so, and perhaps other things about how sure the calibration is (out of the
+range it was fitted on). Not built. Proposed:
+
+- **A new output from every gaze calibration,** `oi/gaze/basis` (*How the gaze was made*), per
+  eye, and for both eyes together when the calibration gives that, so its fields are columns in
+  the samples file (`left_gaze_basis_model`, `left_gaze_basis_outside_deg`…):
+  - `model` (a label): `average` (an average eye placed by one target), `fitted` (a grid's
+    model), or `fallback` (a grid's reduced model this frame: an optional input missing, a lost
+    glint).
+  - `outside_deg` (a number): how far this gaze is beyond the targets the model was fitted on, in
+    degrees; 0 inside their range; NaN for an average eye, which has no range.
+- **Quality stays where it is:** every output's header has it (0 to 1), as now; the fallback's
+  lower quality says how much worse it predicted.
+- **Nothing per frame worth measuring:** a label and a number per eye, written with the gaze.
+- **Question:** a label and a number, as proposed, or one label only (`average`, `fitted`,
+  `fitted, outside`…), simpler to read but coarser?
 
 ## 9. Frame sources
 
@@ -1482,7 +1534,7 @@ brings a dependency of its own beyond OpenCV's basic modules:
 | The engine: frame pool, sync, the live path, state, commands, settings, profiles, the output store and sample layout, recording and replay, the log, versions, the remote API (`src/remote`) | Everything else is built on it |
 | The frame source interface and the basic sources: synthetic eyes, video files and the sample videos, webcams, recordings | Milestone 1 runs on them, and tests need them; their one optional dependency, OpenCV's video module, is the core's |
 | The infrared stages: `pupil.centroid` and its first pass, `glints.blob`, `head.fixed`, `iris.manual`, `torsion.iris` | A plain build still tracks, and they are the reference for the live path's speed |
-| The basic calibrations: `gaze.eye_model` (the default), `gaze.pupil`, `gaze.embedding`, `gaze.gain`, `head.reference` | The basic sets ([8.5](#85-the-basic-sets)) |
+| The basic calibrations: `gaze.eye_model` (the default), `gaze.pupil`, `gaze.embedding`, `head.reference` | The basic sets ([8.5](#85-the-basic-sets)) |
 | The basic analysis: `saccades.velocity`, `blinks.status` | The engine's default analysis: a missing module would otherwise drop saccade events from every profile, or stop every profile from loading ([17.7](#177-when-a-plugin-is-missing)); no dependency |
 | The registries of every kind of plugin, the analysis thread, the plugin catalog (`plugins.describe`) and the loader | They're what plugins plug into |
 
@@ -2229,7 +2281,7 @@ lab may want its own), and the webcam network's calibration, which only SaccadeJ
 | The engine, the registries, the loader and the catalog, settings, profiles, recording and replay, the log, the remote API | Everything else plugs into them |
 | The sources that play files and test: video files and the sample videos, recordings, synthetic eyes; webcams | Playing a file is the engine's ([SPEC 16](SPEC.md#16-offline-processing)); every test and the first profile run on synthetic eyes; webcams need only OpenCV's video module, which the core has anyway |
 | One infrared path: `pupil.centroid` and its first pass, `glints.blob`, `gaze.eye_model`, `iris.manual`, `torsion.iris` and `torsion.reference` | A plain build still tracks, calibrates and measures torsion; the reference for the live path's speed; `iris.manual` is how the eye model gets its scale without glints |
-| The other basic calibration: `gaze.pupil` (the regression on the pupil, and a glint) | The regression is the usual method, and the webcam path's; which calibration is the default is question 9. `gaze.gain` goes ([8.8](#88-one-target-and-a-model-from-the-start)) |
+| The other basic calibration: `gaze.pupil` (the regression on the pupil, and a glint) | The regression is the usual method, and the webcam path's; which calibration is the default is question 9. `gaze.gain` is gone ([8.8](#88-one-target-and-a-model-from-the-start)) |
 | For now, the head: `head.fixed`, `head.reference` | How head movements are calibrated is to be thought through first (question 8) |
 | The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence-draft)) | Plugins use it (DPI's `gaze.dpi` uses the regression, torsion the geometry) |
 

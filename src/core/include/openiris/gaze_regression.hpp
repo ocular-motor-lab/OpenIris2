@@ -1,10 +1,11 @@
 // What the gaze calibrations by regression share (PLUGINS-SPEC 8.6): gaze.pupil and gaze.embedding
 // (calibration_regression.cpp), gaze.dpi (plugins/dpi). Each is a thin subclass: its inputs are
 // fixed and typed, declared in declare_inputs() with require<…>() and can_use<…>() and read in
-// read(). This base does the rest with the regression library (regression.hpp): the targets and
-// the drift check, the fit (ridge, order and λ chosen by left-out targets), the declared
-// invariance to a shift of the eye image, fallback fits for missing optional inputs, the weights,
-// the model and its provenance, and apply(), which allocates nothing.
+// read(). This base does the rest with the regression library (regression.hpp): the targets, one
+// target (an average eye's map before a grid, the drift after one: PLUGINS-SPEC 8.8), the fit
+// (ridge, order and λ chosen by left-out targets), the declared invariance to a shift of the eye
+// image, fallback fits for missing optional inputs, the weights, the model and its provenance, and
+// apply(), which allocates nothing.
 //
 // A new combination of inputs is a new subclass.
 #pragma once
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "openiris/calibration.hpp"
+#include "openiris/eye_model.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/regression.hpp"
 
@@ -41,6 +43,10 @@ struct GazeRegressionSetup {
   double settle = 0.6;             ///< s, before collecting at a target.
   double collect = 0.8;            ///< s, collected per target.
   double invariance_mm = 0;        ///< Default range of the declared invariance (0: none, no setting).
+  /// Before a grid, one target sets an average eye's linear map (PLUGINS-SPEC 8.8): input 0 (a
+  /// position, x and y px) turning on a sphere of this radius around the eye's center, seen from
+  /// the view's camera at its pixel size. 0: no default, a grid first (a network's numbers).
+  double average_radius_mm = 0;
 };
 
 class GazeRegression : public CalibrationPlugin {
@@ -90,11 +96,16 @@ class GazeRegression : public CalibrationPlugin {
   [[nodiscard]] nlohmann::json inputs_json(const SampleLayout& layout, const std::vector<int>& used) const;
   void decode(const std::shared_ptr<const Model>& model);
   void write(SampleBlock& s, int group, Status status, double h, double v, double quality, double distance);
-  FitResult drift_check(const std::vector<TaggedSample>& samples, const ModelStore& models);
+  /// One target: the drift after a grid (re-zeroes the fitted map, and records how far off it was),
+  /// or an average eye's map (average_map()) before one.
+  FitResult one_target(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s);
+  FitResult average_map(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s);
 
   GazeRegressionSetup setup_;
   Param<std::string> order_, targets_, weighting_;
-  Param<double> lambda_, amplitude_, settle_, collect_, invariance_, mm_per_px_, distance_;
+  Param<double> lambda_, amplitude_, settle_, collect_, invariance_, distance_;
+  ViewGeometry geo_;  // the pixel size at the eye and the camera's place: the view's
+  In<out::IrisSize> iris_;
   Out<out::GazeAngles> angles_;
   Out<out::GazeScreenPoint> screen_;
   Out<out::GazeConjugateAngles> both_angles_;

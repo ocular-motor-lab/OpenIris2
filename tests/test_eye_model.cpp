@@ -243,7 +243,7 @@ TEST_CASE("a grid fits the eye and the camera, corrects what's left, and one tar
     INFO((glints ? "pupil-to-glint vector" : "pupil"));
     Bench bench;
     bench.settings.set("calibration.gaze.eye_model.use_glints", glints);
-    bench.settings.set("calibration.gaze.eye_model.camera_elevation", -15.0);  // roughly where it is
+    bench.settings.set("view.camera_elevation", -15.0);  // roughly where it is
     // Not a typical eye, a camera below and to the side, and a pixel size the settings don't know.
     Subject subject;
     subject.glints = glints;
@@ -304,7 +304,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   Tracker t;
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
   // Synthetic eyes turn the pupil 150 px per unit sine: a typical eye at this pixel size.
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.mm_per_px"}, {"value", 10.4 / 150}});
+  t.commands().invoke("settings.set", {{"path", "view.mm_per_px"}, {"value", 10.4 / 150}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
@@ -345,6 +345,20 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   }
   look(6, -4, 0.3);
   look(-8, 7, 0.3);
+
+  // One target after the grid (PLUGINS-SPEC 8.8): the drift, how far the fitted model was off at
+  // the target before placing the eye again. Nothing moved, so it's small, and gaze stays right.
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
+  INFO(t.calibration_status().dump());
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  const auto eye = t.models().get("oi/model/eye");
+  REQUIRE(eye);
+  REQUIRE(eye->values["drift"].size() == 2);  // one per eye
+  for (const auto& d : eye->values["drift"]) CHECK(d["error_deg"].get<double>() < 0.3);
+  CHECK(eye->quality["drift_deg"].contains("left"));
+  CHECK(eye->values["left"]["fitted"].size() > 1);  // what the grid fitted is kept
+  look(6, -4, 0.3);
   t.commands().invoke("tracking.stop");
 }
 
@@ -355,7 +369,7 @@ TEST_CASE("the iris's width typed in: the eye model gets the pixel size from it,
   REQUIRE(t.plugin_problems().empty());
   // A wrong pixel size; synthetic eyes turn the pupil 150 px per unit sine, a typical eye (10.4 mm)
   // at 0.0693 mm/px, where a typical iris (11.7 mm) is 168.8 px wide.
-  t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.mm_per_px"}, {"value", 0.1}});
+  t.commands().invoke("settings.set", {{"path", "view.mm_per_px"}, {"value", 0.1}});
   t.commands().invoke("settings.set", {{"path", "pipeline.iris.manual.diameter.left"}, {"value", 11.7 / (10.4 / 150)}});
   t.commands().invoke("settings.set", {{"path", "pipeline.iris.manual.diameter.right"}, {"value", 11.7 / (10.4 / 150)}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
@@ -397,8 +411,8 @@ TEST_CASE("the eye model lists its settings, so the interface shows them") {
   REQUIRE(plugin.size() == 1);
   std::set<std::string> paths;
   for (const auto& st : plugin[0]["settings"]) paths.insert(st.value("path", ""));
-  CHECK(paths.count("calibration.gaze.eye_model.mm_per_px"));
-  CHECK(paths.count("calibration.gaze.eye_model.iris_mm"));
+  CHECK(paths.count("view.mm_per_px"));
+  CHECK(paths.count("view.iris_mm"));
   const auto iris = describe_plugins("iris.manual");
   REQUIRE(iris.size() == 1);
   // It works on any view: it doesn't need a step that finds the eye regions (a face stage's views).

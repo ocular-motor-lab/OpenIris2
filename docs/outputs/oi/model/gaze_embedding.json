@@ -4,7 +4,7 @@
   "kind": "model",
   "status": "draft",
   "user": "What gaze.embedding learned: how a webcam network's numbers map to where the subject looks on the screen, both eyes together.",
-  "developer": "From gaze.embedding (PLUGINS-SPEC 8.6, 16.4). Values: the inputs used (name, output ID, its definition's hash, the producer and its model files' SHA-256); for both eyes together (both): the fits (all inputs first), each with its order, lambda, intercept, standardization, coefficients and errors, and the offset drift checks set; the drift checks (time, error, offset). Quality: the left-out error for both eyes, deg (both_left_out_deg), and the last drift check's (both_drift_deg). The format is the one every regression calibration shares (gaze_regression.hpp).",
+  "developer": "From gaze.embedding (PLUGINS-SPEC 8.6, 16.4). Values: the inputs used (name, output ID, its definition's hash, the producer and its model files' SHA-256); for both eyes together (both): the fits (all inputs first), each with its order, lambda, intercept, standardization, coefficients and errors, and the offset one target sets; the drift each one target found after the grid (time, error, offset). Quality: the left-out error for both eyes, deg (both_left_out_deg), and the last drift (drift_deg: {both}). The format is the one every regression calibration shares (gaze_regression.hpp).",
   "fields": [
     {
       "id": "groups",

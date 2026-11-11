@@ -81,6 +81,10 @@ struct ProcedureInfo {
   std::vector<Target> targets;
   double settle_seconds = 0.6;   ///< After a target appears, before collecting (the eye gets there).
   double collect_seconds = 0.8;  ///< Collected per target.
+  /// A model that must be in effect before it can run (a network's one target needs a grid first),
+  /// and why, for people. Empty: none.
+  std::string needs_model;
+  std::string needs;
 };
 
 /// One sample collected during a procedure, with the target shown: a copy, kept until the fit.

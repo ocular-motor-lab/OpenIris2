@@ -64,14 +64,16 @@ void GazeRegression::declare(Declarations& d) {
                                                  "A shift of the eye in the image by up to this much isn't gaze: camera "
                                                  "or goggle slip, a head drifting in a chin rest (0: off). Used when a "
                                                  "glint is there.")};
-    mm_per_px_ = Param<double>{s.declare_double(p + "mm_per_px", 0.05, 0.001, 1, "mm/px",
-                                                "The image's scale at the eye, for the invariance's range.")};
+  }
+  if (setup_.invariance_mm > 0 || setup_.average_radius_mm > 0) geo_ = ViewGeometry::declare(s);
+  if (setup_.average_radius_mm > 0) {
+    iris_ = d.can_use<out::IrisSize>("The iris's width in the image: the pixel size at the eye, for an average eye's map.");
   }
   weighting_ = Param<std::string>{s.declare_choice(p + "weighting", "quality", {"quality", "uniform"},
                                                    "Weight each frame by its inputs' quality, or count every frame the same.")};
   distance_ = Param<double>{s.declare_double("calibration.display.distance", 600, 100, 5000, "mm",
                                              "From the subject's eyes to the screen.")};
-  d.reads_model(setup_.model_id, "The fitted maps, their inputs, and the drift checks.");
+  d.reads_model(setup_.model_id, "The maps, their inputs, and the drift found by one target.");
   if (setup_.binocular) {
     both_angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together, deg.");
     both_screen_ = d.provide<out::GazeConjugateScreenPoint>("On the screen, mm from its center.");
@@ -83,10 +85,16 @@ void GazeRegression::declare(Declarations& d) {
   std::vector<DeclaredItem> reads;
   for (const auto& in : setup_.inputs) reads.push_back({in.def->id, "At each target.", !in.optional});
   reads.push_back({"targets", "Where each target was."});
+  std::vector<DeclaredItem> one = reads;
+  if (setup_.average_radius_mm > 0) one.push_back({"oi/iris/size", "The pixel size at the eye, for an average eye's map.", false});
+  d.procedure({"one_point", "Calibrate, 1 target",
+               setup_.average_radius_mm > 0
+                   ? "One target at the center. Before a grid: an average eye's map, placed on it. After one: re-zeroes "
+                     "the map and records how far off it was (the drift)."
+                   : "One target at the center, after a grid: re-zeroes the map and records how far off it was (the drift).",
+               one, {{setup_.model_id, "The map placed, or re-zeroed with the drift."}}});
   d.procedure({"grid", "Calibrate", "Targets on a grid; the subject looks at each until it moves.", reads,
                {{setup_.model_id, "The maps, and their errors on left-out targets."}}});
-  d.procedure({"drift", "Drift check", "One target at the center: re-zeroes the map and records how far off it was.",
-               reads, {{setup_.model_id, "The new offset, and the check."}}});
 }
 
 std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s) const {
@@ -104,14 +112,19 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
   grid.description = "Look at each target until it moves.";
   grid.settle_seconds = s.get(settle_);
   grid.collect_seconds = s.get(collect_);
-  ProcedureInfo drift;
-  drift.id = "drift";
-  drift.name = "Drift check";
-  drift.description = "Look at the dot in the center.";
-  drift.targets = {Target{0, 0}};
-  drift.settle_seconds = s.get(settle_);
-  drift.collect_seconds = std::max(0.5, s.get(collect_));
-  return {grid, drift};
+  ProcedureInfo one;
+  one.id = "one_point";
+  one.name = "Calibrate, 1 target";
+  one.description = "Look at the center target.";
+  one.targets = {Target{0, 0}};
+  one.settle_seconds = s.get(settle_);
+  one.collect_seconds = std::max(0.5, s.get(collect_));
+  if (setup_.average_radius_mm <= 0) {
+    // No average eye for a network's numbers: one target re-zeroes a grid's map.
+    one.needs_model = setup_.model_id;
+    one.needs = "Calibrate with " + std::to_string(grid.targets.size()) + " targets first: there's no average map to start from.";
+  }
+  return {one, grid};
 }
 
 std::vector<int> GazeRegression::groups() const {
@@ -253,7 +266,7 @@ RegressionFit fit_from_json(const Json& j) {
 
 FitResult GazeRegression::fit(const std::string& procedure, const std::vector<TaggedSample>& samples,
                               const ModelStore& models, const SettingsSnapshot& s) {
-  if (procedure == "drift") return drift_check(samples, models);
+  if (procedure == "one_point") return one_target(samples, models, s);
   FitResult result;
   if (samples.empty()) {
     result.message = "nothing collected";
@@ -269,7 +282,8 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
     if (!in.optional) required.push_back(k);
   }
   const double invariance_mm = setup_.invariance_mm > 0 ? s.get(invariance_) : 0.0;
-  const double r_px = invariance_mm > 0 ? invariance_mm / s.get(mm_per_px_) : 0.0;
+  // The invariance's range in the eye's image, at its view's pixel size.
+  auto r_px_of = [&](int g) { return invariance_mm > 0 && g < kEyeCount ? invariance_mm / s.get(geo_.mm_per_px[g]) : 0.0; };
   int positions = 0;
   for (int k : all) positions += setup_.inputs[static_cast<std::size_t>(k)].position ? 1 : 0;
   const bool by_quality = s.get(weighting_) == "quality";
@@ -280,7 +294,7 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
   m.source = "fitted";
   m.by = name();
   m.values = {{"inputs", inputs_json(layout, all)},
-              {"invariance", {{"mm", invariance_mm}, {"px", r_px}, {"applied", r_px > 0 && positions >= 2}}},
+              {"invariance", {{"mm", invariance_mm}, {"applied", invariance_mm > 0 && positions >= 2}}},
               {"groups", Json::object()},
               {"drift", Json::array()}};
   m.quality = Json::object();
@@ -304,7 +318,7 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
     std::string why;
     for (const auto& set : sets) {
       std::vector<int> sizes;
-      const auto rows = rows_for(samples, g, set, by_quality, r_px, sizes);
+      const auto rows = rows_for(samples, g, set, by_quality, r_px_of(g), sizes);
       if (rows.empty()) {
         why = "no frames with every input";
         continue;
@@ -322,7 +336,7 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
     }
     any = true;
     const Json& full = variants[0];
-    m.values["groups"][group_key(g)] = {{"variants", variants}, {"offset", {0.0, 0.0}}};
+    m.values["groups"][group_key(g)] = {{"variants", variants}, {"offset", {0.0, 0.0}}, {"invariance_px", r_px_of(g)}};
     m.quality[std::string(group_key(g)) + "_left_out_deg"] = full["loo_deg"];
     char buf[160];
     const double loo = full["loo_deg"].is_number() ? full["loo_deg"].get<double>() : kNaN;
@@ -475,12 +489,16 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
   }
 }
 
-/// One target at the center: the offset that puts the map's mean on it, and how far off it was.
-FitResult GazeRegression::drift_check(const std::vector<TaggedSample>& samples, const ModelStore& models) {
+/// One target at the center (PLUGINS-SPEC 8.8): after a grid, the offset that puts the fitted map's
+/// mean on it, and how far off it was (the drift); before one, an average eye's map placed on it.
+FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, const ModelStore& models,
+                                     const SettingsSnapshot& s) {
   FitResult result;
   const auto current = models.get(setup_.model_id);
-  if (!current) {
-    result.message = "calibrate first: a drift check corrects an existing calibration";
+  const bool after_grid = current && !current->values.value("default", false);
+  if (!after_grid) {
+    if (setup_.average_radius_mm > 0) return average_map(samples, s);
+    result.message = "calibrate with a grid first: there's no average map to start from";
     return result;
   }
   if (current.get() != decoded_.get()) decode(current);
@@ -490,6 +508,7 @@ FitResult GazeRegression::drift_check(const std::vector<TaggedSample>& samples, 
   }
   Model m = *current;
   m.wall_time = wall_time_now();
+  if (!m.quality.is_object()) m.quality = Json::object();
   std::string summary;
   bool checked = false;
   for (const int g : groups()) {
@@ -527,19 +546,111 @@ FitResult GazeRegression::drift_check(const std::vector<TaggedSample>& samples, 
     m.values["groups"][group_key(g)]["offset"] = {dg.offset[0], dg.offset[1]};
     m.values["drift"].push_back({{"time", m.wall_time}, {"group", group_key(g)}, {"error_deg", error},
                                  {"offset_deg", {dg.offset[0], dg.offset[1]}}});
-    m.quality[std::string(group_key(g)) + "_drift_deg"] = error;
+    m.quality["drift_deg"][group_key(g)] = error;
     checked = true;
     char text[96];
     std::snprintf(text, sizeof text, "%s was %.2f° off", group_key(g), error);
     summary += std::string(summary.empty() ? "" : "; ") + text;
   }
   result.ok = checked;
-  result.message = summary.empty() ? "nothing to check" : "drift check: " + summary + "; re-zeroed";
+  result.message = summary.empty() ? "nothing to check" : summary + "; re-zeroed";
   if (result.ok) {
     m.source = "fitted";
-    m.by = name() + ": drift check";
+    m.by = name() + ": Calibrate, 1 target";
     result.models.push_back(std::move(m));
   }
+  return result;
+}
+
+namespace {
+
+double median_of(std::vector<double> v) {
+  if (v.empty()) return kNaN;
+  const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
+  std::nth_element(v.begin(), mid, v.end());
+  return *mid;
+}
+
+}  // namespace
+
+/// Before a grid: an average eye's linear map (degrees per pixel at the view's pixel size, from its
+/// camera's place), centered on input 0 at the target. It's an ordinary linear fit in the model, so
+/// apply() and one target after it need nothing else; `default` marks it.
+FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s) {
+  FitResult result;
+  if (samples.empty()) {
+    result.message = "nothing collected";
+    return result;
+  }
+  const SampleLayout& layout = samples.front().sample->layout();
+  Model m;
+  m.id = setup_.model_id;
+  m.source = "fitted";
+  m.by = name() + ": Calibrate, 1 target";
+  m.wall_time = wall_time_now();
+  m.values = {{"default", true},
+              {"average_eye", {{"radius_mm", setup_.average_radius_mm}}},
+              {"inputs", inputs_json(layout, {0})},
+              {"groups", Json::object()},
+              {"drift", Json::array()}};
+  m.quality = {{"default", true}};
+  std::string summary;
+  auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
+  bool any = false;
+  for (const int g : groups()) {
+    if (g >= kEyeCount) continue;  // a both-eyes input has no average eye
+    std::vector<double> xs, ys, iris, buf;
+    Target at{0, 0};
+    for (const auto& t : samples) {
+      buf.clear();
+      double q = 1;
+      if (read(*t.sample, g, 0, buf, q) && buf.size() == 2) {
+        xs.push_back(buf[0]);
+        ys.push_back(buf[1]);
+        at = t.at;
+      }
+      const int view = tracked_view(*t.sample, g);
+      if (view < 0) continue;
+      const auto ir = t.sample->get(iris_, view);
+      if (ir.good() && ir->diameter > 0) iris.push_back(ir->diameter);
+    }
+    if (xs.size() < 3) {
+      note(std::string(group_key(g)) + ": too few frames");
+      continue;
+    }
+    const bool from_iris = !iris.empty();
+    const double mm_per_px = from_iris ? s.get(geo_.iris_mm[g]) / median_of(iris) : s.get(geo_.mm_per_px[g]);
+    std::array<double, 4> a{};
+    if (!average_eye_map(geo_.camera(s, g), setup_.average_radius_mm, mm_per_px, a)) {
+      note(std::string(group_key(g)) + ": the camera can't see the eye (check the view's camera settings)");
+      continue;
+    }
+    RegressionFit f;
+    f.ok = true;
+    f.inputs = 2;
+    f.order = 1;
+    f.intercept = true;
+    f.mean = {median_of(xs), median_of(ys)};
+    f.scale = {1.0, 1.0};
+    f.coef_h = {a[0], a[1]};
+    f.coef_v = {a[2], a[3]};
+    f.loo_error = kNaN;
+    f.rms_error = kNaN;
+    f.rows = static_cast<int>(xs.size());
+    f.groups = 1;
+    m.values["groups"][group_key(g)] = {{"variants", Json::array({fit_to_json({0}, {2}, f)})},
+                                        {"offset", {at.h, at.v}},
+                                        {"mm_per_px", mm_per_px},
+                                        {"from_iris", from_iris}};
+    any = true;
+    char buf2[128];
+    std::snprintf(buf2, sizeof buf2, "%s: an average eye at %.4f mm/px%s", group_key(g), mm_per_px,
+                  from_iris ? " (from the iris)" : "");
+    note(buf2);
+  }
+  result.ok = any;
+  result.message = summary;
+  if (any) result.models.push_back(std::move(m));
   return result;
 }
 
@@ -552,6 +663,7 @@ GazeRegressionSetup pupil_setup() {
   s.model_id = "oi/model/gaze_pupil";
   s.inputs = {{"pupil", &out::PupilCenter::def(), false, true}, {"glint", &out::Glints::def(), true, true}};
   s.invariance_mm = 3;  // a camera or goggle slip of up to 3 mm isn't gaze (with a glint)
+  s.average_radius_mm = EyePopulation::pupil_distance_mm;  // the entrance pupil turns on this sphere
   return s;
 }
 
@@ -565,7 +677,8 @@ class GazePupil : public GazeRegression {
     d.describe("Regression (pupil)",
                "Where the subject looks, from the pupil (and a glint, when the profile finds glints: then a slip of "
                "the camera isn't taken for gaze), after they look at targets. It picks its own model and reports its "
-               "error on targets left out of the fit.",
+               "error on targets left out of the fit. Before a grid, one target gives an average eye's map; after "
+               "one, it re-zeroes the map and says how far off it was (the drift).",
                "PLUGINS-SPEC 8.6. Ridge regression per eye from the pupil center and the first glint (optional), "
                "unpenalized intercept, standardized; linear and second order both fitted, the order and lambda kept "
                "are those that best predict left-out targets. With a glint, shifted copies of every frame (invariance "

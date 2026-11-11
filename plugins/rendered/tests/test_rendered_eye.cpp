@@ -768,6 +768,15 @@ double torsion_against_truth(bool eye_model, double motion, double amplitude, in
   REQUIRE(t.models().get("oi/model/torsion_reference")->values["left"]["frame"] == (eye_model ? "eye" : "image"));
   REQUIRE(set.set("source.rendered.motion", motion).empty());
   REQUIRE(set.set("source.rendered.torsion", amplitude).empty());
+  // Frames already rendered (or rendering) have the old eye: only the ones after these count, with
+  // a margin for the frames in flight.
+  std::array<std::uint64_t, kEyeCount> from{};
+  if (const auto s0 = t.latest_sample()) {
+    for (const Eye eye : kEyes) {
+      const int view = s0->layout().view_of(eye);
+      if (view >= 0) from[static_cast<std::size_t>(eye)] = s0->info.views[static_cast<std::size_t>(view)].frame_number + 10;
+    }
+  }
   RenderedEyeParams p;
   p.motion = motion;
   p.torsion = amplitude;
@@ -782,6 +791,7 @@ double torsion_against_truth(bool eye_model, double motion, double amplitude, in
     for (const Eye eye : kEyes) {
       const int view = s->layout().view_of(eye);
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
+      if (vi.frame_number <= from[static_cast<std::size_t>(eye)]) continue;
       const RenderedEyeTruth truth = rendered_eye_truth(p, vi.camera, eye, rendered_eye_state(eye, vi.hw_timestamp, p));
       const auto m = s->read<out::TorsionAngle>(view);
       if (truth.pupil_edge_visible < 1.0 || !m.good()) continue;

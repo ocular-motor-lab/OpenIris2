@@ -861,7 +861,7 @@ TEST_CASE("plugins that don't fit together: tracking doesn't start, and says why
   Tracker t;
   REQUIRE(t.plugin_problems().empty());
   // Two plugins that provide the gaze fit (PLUGINS-SPEC 18.6): each its own.
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil", "gaze.gain"})}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil", "gaze.eye_model"})}});
   REQUIRE(t.plugin_problems().empty());
   // A step whose input nothing produces: the problem is noted, and tracking waits for the fix.
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});

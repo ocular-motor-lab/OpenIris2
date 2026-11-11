@@ -198,11 +198,11 @@ const Section kSections[] = {
     {"analysis.blinks.status.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
     {"analysis.", "Analysis", "", true, Tab::Processing},
     {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
+    {"view.", "Cameras at the eye", "Where each eye's camera is and the size of a pixel at the eye: what the calibrations start from, before a grid fits them.", false, Tab::Processing},
     {"calibration.gaze.eye_model.", "3D eye model", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
     {"calibration.gaze.pupil.", "Regression (pupil)", "The model, the targets and their timing, and the slip a glint makes up for.", true, Tab::Processing},
     {"calibration.gaze.dpi.", "Regression (DPI)", "The model, the targets and their timing.", true, Tab::Processing},
     {"calibration.gaze.embedding.", "Regression (webcam network)", "The penalty, the targets and their timing.", true, Tab::Processing},
-    {"calibration.gaze.gain.", "Fixed gain", "Pixels per degree, and the center look.", true, Tab::Processing},
     {"calibration.head.reference.", "Head reference", "", true, Tab::Processing},
     {"calibration.", "Calibration", "", true, Tab::Processing},
     {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
@@ -2639,6 +2639,20 @@ class App {
   /// A short summary of a model's quality, for people.
   static std::string quality_text(const oi::Json& q) {
     char buf[128];
+    // What one target found after a grid (PLUGINS-SPEC 8.8), and an average eye's map.
+    std::string drift;
+    if (q.contains("drift_deg") && q["drift_deg"].is_object()) {
+      for (const auto& [eye, v] : q["drift_deg"].items()) {
+        if (!v.is_number()) continue;
+        std::snprintf(buf, sizeof buf, " %.2f° %s,", v.get<double>(), eye.c_str());
+        drift += buf;
+      }
+      if (!drift.empty()) {
+        drift.pop_back();
+        drift = "drift" + drift;
+      }
+    }
+    if (q.value("default", false)) return "an average eye, placed by one target";
     if (q.contains("error_deg") && q["error_deg"].is_object() && !q["error_deg"].empty()) {
       std::string out = "error";
       for (const auto& [eye, v] : q["error_deg"].items()) {
@@ -2646,8 +2660,9 @@ class App {
         out += buf;
       }
       out.pop_back();
-      return out;
+      return drift.empty() ? out : out + " · " + drift;
     }
+    if (!drift.empty()) return drift;
     if (q.contains("spread_deg")) {
       std::snprintf(buf, sizeof buf, "moved %.1f° while collecting", q["spread_deg"].get<double>());
       return buf;
@@ -2739,6 +2754,9 @@ class App {
           ImGui::TextColored(col::vec(col::kWarn), "Needs %s, which nothing in this profile tracks.%s",
                              output_name(m).c_str(), producer_hint(m, 1000).c_str());
         }
+        if (!proc.value("ready", true) && proc.contains("needs")) {
+          ui::caption("%s", proc["needs"].get<std::string>().c_str());
+        }
         ImGui::PopTextWrapPos();
         const bool mine = active && status.value("plugin", "") == pname && status.value("procedure", "") == pid;
         if (mine) {
@@ -2751,7 +2769,8 @@ class App {
           ImGui::SameLine();
           if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Danger, true, 0, 82)) run("calibration.stop");
         } else {
-          const bool can = !active && missing.empty() && !on_file;
+          const bool ready = proc.value("ready", true);
+          const bool can = !active && missing.empty() && !on_file && ready;
           if (ui::icon_button("run", Icon::Play, "Run", can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
             run("calibration.start", {{"plugin", pname}, {"procedure", pid}});
           }
@@ -2759,6 +2778,7 @@ class App {
             ui::tooltip("%s", on_file          ? "Not on a video or recording."
                               : active         ? "Another procedure is running."
                               : !missing.empty() ? "Something it needs isn't tracked."
+                              : !ready         ? proc.value("needs", std::string("Needs another procedure first.")).c_str()
                                                  : "Shows the targets and fits when done. Esc stops.");
           }
         }

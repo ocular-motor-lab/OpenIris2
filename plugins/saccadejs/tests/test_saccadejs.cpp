@@ -243,8 +243,10 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
                              0.002 * n01(rng));
     }
   };
-  const auto procs = plugin->procedures(*snap);
-  REQUIRE(procs[0].id == "grid");
+  auto procs = plugin->procedures(*snap);
+  // The grid (one target comes first in the list).
+  std::erase_if(procs, [](const ProcedureInfo& p) { return p.id != "grid"; });
+  REQUIRE(procs.size() == 1);
   REQUIRE(procs[0].targets.size() == 13);  // SaccadeJS's 13 by default
   std::vector<TaggedSample> collected;
   for (std::size_t k = 0; k < procs[0].targets.size(); ++k) {
