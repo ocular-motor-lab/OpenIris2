@@ -91,11 +91,12 @@ TEST_CASE("video: pause holds the frame and keeps re-processing it; seek jumps")
   REQUIRE(t.stats().live_processed > before + 3);   // processed again and again
   // A setting change applies to the paused frame.
   t.settings().set("pipeline.pupil.angles", std::int64_t{16});
-  REQUIRE(wait_for([&] { return t.latest_sample()->read<out::PupilContour>(Eye::Left)->contour.count == 16; }, 2.0));
+  // Limits are generous: they only bound a failure (a busy machine shouldn't look like one).
+  REQUIRE(wait_for([&] { return t.latest_sample()->read<out::PupilContour>(Eye::Left)->contour.count == 16; }, 10.0));
   t.commands().invoke("playback.step", {{"frames", 5}});
-  REQUIRE(wait_for([&] { return t.latest_sample()->info.source_position == 1005; }, 3.0));
+  REQUIRE(wait_for([&] { return t.latest_sample()->info.source_position == 1005; }, 10.0));
   t.commands().invoke("playback.play");
-  REQUIRE(wait_for([&] { return t.latest_sample()->info.source_position > 1010; }, 3.0));
+  REQUIRE(wait_for([&] { return t.latest_sample()->info.source_position > 1010; }, 10.0));
   t.stop();
 }
 
@@ -161,7 +162,7 @@ TEST_CASE("sample videos: choosing them only reads their sizes; Start decodes th
   REQUIRE(t.state() == State::Idle);
 }
 
-TEST_CASE("sample videos: tracked live in real time, past the end of the loop") {
+TEST_CASE("sample videos: tracked live in real time, past the end of the loop", "[realtime]") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   Tracker t;
   t.commands().invoke("source.samples", {{"frame_rate", 1000.0}});

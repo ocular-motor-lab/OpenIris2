@@ -2090,6 +2090,7 @@ void RenderedEyeSource::start(Pacing pacing) {
   anchor_t_ = {};
   anchor_k_ = {};
   period_ = {};
+  skipped_to_ = 0;
   t0_ = now() + 0.01;
 }
 
@@ -2183,7 +2184,14 @@ bool RenderedEyeSource::grab(int camera, Frame& frame) {
     constexpr double kBuffer = 0.05;
     const double t0 = t0_.load();
     const double late = now() - (t0 + frame_time(k));
-    if (late > kBuffer) k += static_cast<std::uint64_t>((late - kBuffer) / period) + 1;
+    if (late > kBuffer) {
+      k += static_cast<std::uint64_t>((late - kBuffer) / period) + 1;
+      // The rig's cameras are triggered together: the others lose these frames too.
+      std::uint64_t to = skipped_to_.load();
+      while (k > to && !skipped_to_.compare_exchange_weak(to, k)) {
+      }
+    }
+    k = std::max(k, skipped_to_.load());
     sleep_until(t0 + frame_time(k));
     if (stopping_) return false;
   }

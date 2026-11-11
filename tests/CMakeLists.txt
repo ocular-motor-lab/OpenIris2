@@ -59,10 +59,12 @@ if(Python3_Interpreter_FOUND)
 endif()
 
 include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
-# The tests on the rendered eyes ray trace on every core: each runs alone (CTest gives it all the
-# parallel level it runs at), so neither they nor the real-time tests beside them run short of time.
-catch_discover_tests(openiris_tests TEST_SPEC "~[rendered]" TEST_LIST openiris_fast_tests)
-catch_discover_tests(openiris_tests TEST_SPEC "[rendered]" TEST_LIST openiris_rendered_tests PROPERTIES PROCESSORS 64)
+# Two kinds of tests run alone (CTest gives each all the parallel level it runs at): those on the
+# rendered eyes, which ray trace on every core, and those that run in real time ([realtime]: frames
+# per second, a calibration's timing), which would measure how busy the machine is beside the
+# others rather than the code. ("[.timing]" is a hidden benchmark's tag, not these.)
+catch_discover_tests(openiris_tests TEST_SPEC "~[rendered]~[realtime]" TEST_LIST openiris_fast_tests)
+catch_discover_tests(openiris_tests TEST_SPEC "[rendered],[realtime]" TEST_LIST openiris_alone_tests PROPERTIES PROCESSORS 64)
 
 if(OPENIRIS_WITH_LSL)
   # A separate program: liblsl can't share one with the engine's networking.

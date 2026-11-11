@@ -250,6 +250,15 @@ OI_TEST_TIME_SCALE=15 ctest --test-dir build-tsan --output-on-failure
 
 `OI_TEST_TIME_SCALE` stretches the tests' time limits for slow builds and slow machines.
 
+## Running the tests
+
+`ctest --test-dir build -j8` runs them in parallel, about a minute. Two kinds run alone, each with
+the machine to itself (`tests/CMakeLists.txt`): those tagged `[rendered]`, which ray trace on
+every core, and those tagged `[realtime]`, which check something in real time (frames per second,
+a calibration's settling and collecting) and would otherwise measure how busy the machine is
+rather than the code. A new test that does either gets the tag. Elsewhere, a test's time limit
+only bounds a failure: make it generous, so a busy moment doesn't look like one.
+
 ## A minimal OpenCV from source
 
 Only the modules OpenIris 2 uses. `dnn` and `calib3d` (and the modules they need) are for face

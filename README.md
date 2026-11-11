@@ -24,11 +24,13 @@ and head pose with MediaPipe's networks (the "Webcam (MediaPipe)" profile), and 
 
 | | Implemented | Not yet |
 |---|---|---|
-| **Milestone 1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, sample videos looping as live cameras, video files, recordings and playback (pause, seek, re-process), offline processing, pupil pipeline (centroid, radial shape), declared settings, profiles, command registry, user interface, benchmark | Raw video conversion to FFV1/MKV (needs FFmpeg) |
-| **Milestone 2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, latency test analyses (validated on a simulated loop), webcams with face tracking (face, eyes, irises, head pose) | Spinnaker cameras (one, or two triggered together: tested at 500 Hz), the latency test on a real camera |
-| **Milestone 3** | Glint detection, analysis plugins (saccade and blink detection, live and offline) | Calibration and the 3D eye model, iris, eyelids, torsion, DPI |
+| **Milestone 1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, ray-traced eyes with exact ground truth (four camera rigs: one per eye, one eye, one for both, three per eye), sample videos looping as live cameras, video files, recordings and playback (pause, seek, re-process), offline processing, conversion to and from standard videos (FFV1/MKV, MP4), pupil pipeline (centroid, radial shape), steps and connections, any number of cameras per eye, declared settings, profiles, command registry, user interface, benchmark | — |
+| **Milestone 2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, Teledyne cameras through Spinnaker (one, or two triggered together: tested at 500 Hz), latency test analyses (validated on a simulated loop), webcams with face tracking (face, eye regions, irises, eyelids, head pose) and SaccadeJS gaze on the screen | The latency test on a real camera |
+| **Milestone 3** | Glint detection, analysis plugins (saccade and blink detection, live and offline), calibration (3D eye model, pupil and pupil–glint regression, fixed gain) giving each eye's gaze, both eyes together and vergence, DPI (P1, P4, P4 − P1 and its calibration, tried on ray-traced eyes) | Torsion (the step is a placeholder), DPI on real images, calibrating one eye at a time, validation |
 
-Reliability: 210 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan. The workflow
+What's next: the [roadmap](docs/roadmap.md).
+
+Reliability: about 265 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan. The workflow
 that runs them on Windows, Linux and macOS (`.github/workflows`) is switched off for now: run
 `ctest` before committing.
 

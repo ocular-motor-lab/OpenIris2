@@ -111,7 +111,7 @@ std::string record_session(const fs::path& data) {
 
 }  // namespace
 
-TEST_CASE("playback: a recording keeps every model fitted while recording, as an event") {
+TEST_CASE("playback: a recording keeps every model fitted while recording, as an event", "[realtime]") {
   const fs::path data = temp_folder("pb-models");
   const std::string folder = record_session(data);
   const auto session = read_recorded_session(folder);
@@ -137,7 +137,7 @@ TEST_CASE("playback: a recording keeps every model fitted while recording, as an
   remove_folder(data);
 }
 
-TEST_CASE("reprocessing a recording with another stage: a complete new session, lined up with the original") {
+TEST_CASE("reprocessing a recording with another stage: a complete new session, lined up with the original", "[realtime]") {
   const fs::path data = temp_folder("pb-reprocess");
   const std::string folder = record_session(data);
   const std::string name = session_name(folder);
@@ -298,7 +298,7 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
   remove_folder(data);
 }
 
-TEST_CASE("a calibration plugin that can't use the recording's calibration doesn't run") {
+TEST_CASE("a calibration plugin that can't use the recording's calibration doesn't run", "[realtime]") {
   const fs::path data = temp_folder("pb-compat");
   const std::string folder = record_session(data);  // calibrated with gaze.eye_model
   Tracker t;
@@ -322,7 +322,7 @@ TEST_CASE("a calibration plugin that can't use the recording's calibration doesn
   remove_folder(data);
 }
 
-TEST_CASE("playback replays the recording's events and models at their frames, again after a jump back") {
+TEST_CASE("playback replays the recording's events and models at their frames, again after a jump back", "[realtime]") {
   const fs::path data = temp_folder("pb-jump");
   const std::string folder = record_session(data);
   const auto session = read_recorded_session(folder);

@@ -29,12 +29,13 @@ In order. Each says why now, what done looks like, and what it needs.
 
 | # | Feature | Why now | Done when | Size |
 |---|---|---|---|---|
-| 1 | **Housekeeping** | The README's status table is days out of date (it says calibration, iris, torsion and DPI aren't built); some timing tests fail now and then when the whole suite runs at once; the simulated six-camera rig loses frame sets when the computer is busy, because each camera skips late frames on its own. | README status matches what's built and links here; the timing tests pass ten full runs in a row; the rendered cameras skip frames together. | S |
-| 2 | **Calibrating one eye at a time** ([PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)) | Eye misalignment needs each eye fitted only on targets it saw: an occluder, a headset, a haploscope. Without it a covered eye's data spoil the fit. | A procedure can show its targets to both eyes, the left or the right; each eye's fit uses only its targets; the covered eye is recorded; tested on rendered eyes with one eye turned. | M |
-| 3 | **Validation** ([UI-SPEC 11, question 2](spec/UI-SPEC.md#11-open-questions)) | Experiments need the error on fresh targets, without changing the fit, and to accept a fit after seeing it. | A *Validate* procedure for every gaze calibration: error per target and overall, per eye and both; the Calibrate tab shows it; accept or redo. | M |
-| 4 | **Real cameras, end to end** | 1.0 is "when the lab runs real experiments" ([SPEC 5.1](spec/SPEC.md#51-version-numbers)). Spinnaker, the latency test and DPI have only run on simulated eyes. | One and two Teledyne cameras tracked and recorded at 500 Hz; the latency test on a real camera; DPI on real images (needs images). | M, needs the hardware |
-| 5 | **Steps, the rest of PLUGINS-SPEC 19** ([19.6](spec/PLUGINS-SPEC.md#196-what-changes)) | The profile still has separate lists (frame set, eye, calibration, analysis) where a step's plugin should say what it runs on; the Data pipeline should show rows for the whole frame, each eye and both eyes. | One list of steps; plugins declare what they're about; the Data pipeline in rows by kind, with the counts it shows today. | L |
-| 6 | **Images as step outputs and the Debug tab** ([PLUGINS-SPEC 3.2](spec/PLUGINS-SPEC.md#32-images)) | A step can't hand an image to the next (a mask, a cut-out); there's nowhere to see a step's intermediate images. Needed before steps that read two views' images. | Image outputs that live one frame; recordable as a video; a Debug tab showing them live. | L |
+| 1 | **Torsion** ([PLUGINS-SPEC 8.5](spec/PLUGINS-SPEC.md#85-the-basic-sets)) | The PI's call (2026-11-10). `torsion.iris` is a placeholder that measures nothing; torsional vergence needs it in both eyes. | A reference taken looking straight ahead; each frame, the iris unwrapped around the pupil and matched to it; checked against the rendered eyes' exact torsion; torsional vergence from it. | M–L |
+| 2 | **Varjo headset: eye tracking and head movements** | The PI's call (2026-11-10): eye tracking in a headset, with the head's movements and their calibration (a reference). Built in its own session and branch, from the Varjo plugin on GitHub. | Its design written; the plugin built (a stub without the SDK); head pose and `head.reference` tested on a simulated stream; what needs a headset and Windows said plainly. | L |
+| 3 | **Targets from another program, and for one eye** ([ENGINE-SPEC 5.11](spec/ENGINE-SPEC.md#511-calibration-targets-three-places), [PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)) | Targets can be shown in three places: the tracking computer's screen, a remote app's, or a separate program over the API. Only the separate program (PsychoPy, Psychtoolbox, a VR application) can show a target to one eye: an occluder, a headset, a haploscope. Eye misalignment needs each eye fitted only on the targets it saw. Today the API can start a calibration and follow it, but a program can't show its own targets, say when each appeared, or say which eyes see it. | First a design (the presenter messages, ENGINE-SPEC 13 question 3), reviewed. Then: a program registers as a presenter, shows OpenIris's targets or leads with its own, says when each appeared (engine time) and which eyes see it; each eye's fit uses only its targets; the covered eye is recorded; a Python example leads a 9-point calibration; tested on rendered eyes with one eye turned. | L |
+| 4 | **Validation** ([UI-SPEC 11, question 2](spec/UI-SPEC.md#11-open-questions)) | Experiments need the error on fresh targets, without changing the fit, and to accept a fit after seeing it. | A *Validate* procedure for every gaze calibration: error per target and overall, per eye and both; the Calibrate tab shows it; accept or redo. | M |
+| 5 | **Real cameras, end to end** | 1.0 is "when the lab runs real experiments" ([SPEC 5.1](spec/SPEC.md#51-version-numbers)). Two Teledyne cameras have run at 500 Hz, but no real session yet: calibration, recording and analysis on real eyes; the latency test and DPI have only run on simulated eyes. | A session on real eyes with two Teledyne cameras: calibrated, recorded, analyzed; the latency test on a real camera; DPI on real images (needs images). | M, needs the hardware |
+| 6 | **Steps, the rest of PLUGINS-SPEC 19** ([19.6](spec/PLUGINS-SPEC.md#196-what-changes)) | The profile still has separate lists (frame set, eye, calibration, analysis) where a step's plugin should say what it runs on; the Data pipeline should show rows for the whole frame, each eye and both eyes. | One list of steps; plugins declare what they're about; the Data pipeline in rows by kind, with the counts it shows today. | L |
+| 7 | **Images as step outputs and the Debug tab** ([PLUGINS-SPEC 3.2](spec/PLUGINS-SPEC.md#32-images)) | A step can't hand an image to the next (a mask, a cut-out); there's nowhere to see a step's intermediate images. Needed before steps that read two views' images. | Image outputs that live one frame; recordable as a video; a Debug tab showing them live. | L |
 
 ## Backlog
 
@@ -46,13 +47,11 @@ Not ordered within a group. When one moves to Next it gets a row above.
   mean ([PLUGINS-SPEC 20.6](spec/PLUGINS-SPEC.md#206-decisions-2026-11-10), question 3: which is
   the better default for near targets).
 - **Phoria:** where the covered eye points while the other fixates, as a measure of its own (after
-  Next 2).
-- **Torsion end to end:** check `torsion.iris` against the rendered eyes' truth; torsional vergence
-  with torsion in both eyes.
+  Next 3).
+- **One eye at a time in the app's own target window,** if a setup there can cover an eye (an
+  occluder the app controls): for now only a separate program can.
 - **Free head:** pupil and glints with the head moving, the fixate-and-move block
   ([PLUGINS-SPEC 8.6](spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)).
-- **Presenters:** another program (an experiment) shows the targets and tells the engine when each
-  appeared ([ENGINE-SPEC 13, question 3](spec/ENGINE-SPEC.md#13-open-questions)).
 - **Fitting again from a recording** of a calibration ([SPEC 23, question 6](spec/SPEC.md#23-open-questions)).
 - **An eye model backtracked from a regression's fit** ([PLUGINS-SPEC 15, question 9](spec/PLUGINS-SPEC.md#15-open-questions)).
 
@@ -112,6 +111,7 @@ Recent, newest first (the specs have the details).
 
 | Date | Feature |
 |---|---|
+| 2026-11-10 | Housekeeping: the README's status; the rendered cameras skip frames together; real-time tests (`[realtime]`) run alone, generous limits elsewhere, the stress test's frame limit fixed (two batches of ten full runs: 7 and 7 clean in a row while the machine was quiet; the other runs failed only while something else used every core, the app tracking rendered eyes or a full build, and took 2 to 7 times as long) |
 | 2026-11-10 | Gaze for each eye, both eyes together (conjugate) and vergence, from every calibration (PLUGINS-SPEC 20) |
 | 2026-11-10 | Webcams: face, eye regions and SaccadeJS's one image of both eyes as separate steps (PLUGINS-SPEC 19.4) |
 | 2026-11-10 | Each camera on an eye has its own subject settings |

@@ -246,6 +246,9 @@ class RenderedEyeSource : public FrameSource {
   std::array<double, kRenderedMaxCameras> anchor_t_{};
   std::array<std::uint64_t, kRenderedMaxCameras> anchor_k_{};
   std::array<double, kRenderedMaxCameras> period_{};
+  /// The frame a late camera skipped to: the rig's other cameras skip to it too, as cameras
+  /// triggered together lose the same frames, so the frame sets stay complete.
+  std::atomic<std::uint64_t> skipped_to_{0};
   std::atomic<bool> stopping_{false};
   std::atomic<bool> target_visible_{false};
   std::atomic<double> target_h_{0.0};

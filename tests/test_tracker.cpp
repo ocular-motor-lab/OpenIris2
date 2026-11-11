@@ -388,7 +388,10 @@ TEST_CASE("random commands from several threads never crash, hang or leak") {
     REQUIRE(ran.load() > 50);  // enough to have exercised it; the point is no crash, hang or leak
     t.stop();
     REQUIRE(t.state() == State::Idle);
-    REQUIRE(t.stats().pool_in_use <= 2);
+    // What stays held after stopping, for display: the newest frame set the cameras gave and the
+    // newest one processed. The same set usually, but not when the live path was skipping sets:
+    // at most two frames per camera, never more (a leak would grow).
+    REQUIRE(t.stats().pool_in_use <= 2 * t.source()->cameras().size());
   }
   remove_folder(data);
 }
@@ -662,7 +665,7 @@ TEST_CASE("synthetic cameras: hardware ROI, exposure and gain") {
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("synthetic cameras: changing the exposure while tracking doesn't stall the cameras") {
+TEST_CASE("synthetic cameras: changing the exposure while tracking doesn't stall the cameras", "[realtime]") {
   // Before the tracker, so they outlive it: its threads call the listener until it's destroyed.
   std::mutex m;
   std::vector<double> arrivals;
