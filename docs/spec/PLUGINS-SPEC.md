@@ -30,6 +30,7 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 18. [Steps and connections, not slots](#18-steps-and-connections-not-slots)
 19. [Eyes, views and where steps run (draft)](#19-eyes-views-and-where-steps-run-draft)
 20. [Gaze: each eye, both together, and vergence (draft)](#20-gaze-each-eye-both-together-and-vergence-draft)
+21. [Turning plugins on and off (draft)](#21-turning-plugins-on-and-off-draft)
 
 ---
 
@@ -1416,6 +1417,9 @@ it.
 
 ### 17.1 What stays in the core
 
+*Being revised:* [21](#21-turning-plugins-on-and-off-draft) (draft) moves torsion, the head steps,
+the regression calibrations and saccades and blinks out of the core, into plugins shipped with it.
+
 The core (`src/core`, the library `openiris_core`) keeps what every setup needs, and nothing that
 brings a dependency of its own beyond OpenCV's basic modules:
 
@@ -2136,3 +2140,162 @@ or on the screen (not necessarily both), the best that what's measured allows.
    almost always be there, in angles or on the screen.
 5. **Torsional vergence:** inside `vergence` (t), in the same angles as h and v: Fick by default,
    as eye orientation.
+
+## 21. Turning plugins on and off (draft)
+
+**Status:** draft, 2026-11-11, asked by the PI. Not built; the questions are in 21.9. It revises
+[17.1](#171-what-stays-in-the-core) (what stays in the core) and adds a Plugins tab to Settings
+([UI-SPEC 4](UI-SPEC.md)).
+
+**Why.** Every plugin found is loaded and offered everywhere. The Profiles list has 15 built-in
+profiles, five of them rendered rigs and two each for Varjo headsets and DPI. *Add a step*, each step's
+choice of plugin, the calibrations and the sources list every one. A lab with two infrared cameras
+sees webcam networks, simulators and a headset it doesn't have. A step's settings appear only when
+a profile uses it, so the crowding is in the lists of choices, not the settings. And much of what
+a lab may never use is in the core, where it can't be removed at all: torsion, four calibrations
+beyond the eye model, saccades and blinks.
+
+### 21.1 What changes
+
+- **Everything that's a choice is a plugin:** a step, a calibration, an analysis, a source. The
+  core is the engine, the files it plays, and one infrared path that tracks and calibrates (21.2).
+- **Plugins are shipped with OpenIris 2 or added.** *Shipped* plugins are built from `plugins/`
+  in this repository and installed with the program, as modules ([17.2](#172-built-as-modules-or-built-in));
+  *added* ones are a lab's own, in the user's plugins folder ([17.5](#175-where-plugins-are-looked-for)).
+- **Each can be turned off on a computer.** An off plugin isn't loaded, so nothing of it is
+  offered anywhere (21.4); on is the default.
+- **A plugin is turned on and off as a whole.** One plugin can give several pieces (`mediapipe`:
+  the face, the eye regions, the iris); they go together.
+
+### 21.2 What stays in the core
+
+| Stays in the core | Why |
+|---|---|
+| The engine, the registries, the loader and the catalog, settings, profiles, recording and replay, the log, the remote API | Everything else plugs into them |
+| The sources that play files and test: video files and the sample videos, recordings, synthetic eyes; webcams | Playing a file is the engine's ([SPEC 16](SPEC.md#16-offline-processing)); every test and the first profile run on synthetic eyes; webcams need only OpenCV's video module, which the core has anyway |
+| One infrared path: `pupil.centroid` and its first pass, `glints.blob`, `gaze.eye_model`, `iris.manual` | A plain build still tracks and calibrates; the reference for the live path's speed; `iris.manual` is how the eye model gets its scale without glints |
+| The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence-draft)) | Plugins use it (DPI's `gaze.dpi` uses the regression, torsion the geometry) |
+
+Moving out, each a shipped plugin with its own folder in `plugins/`, its tests with it:
+
+| Plugin | Gives | Used by the built-in profiles |
+|---|---|---|
+| `torsion` | `torsion.iris`, `torsion.reference` | Rendered eyes, one camera per eye |
+| `head` | `head.fixed`, `head.reference` | Webcam (MediaPipe), the two Varjo profiles (`head.reference`) |
+| `regression` | `gaze.pupil`, `gaze.gain` | Webcam (MediaPipe) (`gaze.pupil`) |
+| `events` | `saccades.velocity`, `blinks.status` | All but Webcam (SaccadeJS), as the default analysis |
+| `saccadejs` (already a plugin) | gains `gaze.embedding`, which only SaccadeJS's numbers use | Webcam (SaccadeJS) |
+
+The plugins already out of the core stay as they are: `mediapipe`, `saccadejs`, `dpi`, `rendered`,
+`varjo`, `spinnaker`.
+
+Two things that depend on these today change with them:
+
+- **The default analysis.** A profile without an analysis list gets `saccades.velocity` and
+  `blinks.status` (the tracker's default). After the move, the default is whatever the `events`
+  plugin gives, and nothing if it's off. The built-in profiles name theirs.
+- **The app names no plugin.** It has settings headings for each calibration (*Gaze (pupil)*: "the model,
+  the targets and their timing…"), knows which calibrations' targets *Fit to the screen* changes,
+  and has a placeholder torsion step in the Data pipeline. Each plugin describes these itself instead (its settings
+  group's name and line; which setting is its targets' amplitude), so an off plugin leaves no
+  trace in the interface and the app works with plugins it has never heard of.
+
+### 21.3 On and off
+
+- **Per computer**: the computer the engine runs on. The list is in `plugins.json`, in the same
+  per-user folder as the app's preferences (`~/Library/Application Support/OpenIris2` on macOS,
+  `%APPDATA%\OpenIris2` on Windows, `~/.config/OpenIris2` on Linux). The loader reads it, so the
+  app and `openiris2-serve` agree. It lists only what's off (`{"off": ["rendered", "varjo"]}`),
+  so a new plugin, shipped or added, starts on.
+- **Off means not loaded at start.** Its module isn't opened: no SDK loaded, nothing registered,
+  no settings declared, nothing in any list. That also makes starting faster for a plugin with a
+  heavy SDK.
+- **Turning one on loads it at once.** Turning one off removes its pieces from every list at once
+  (the registries skip it), and it isn't loaded at the next start; a module can't be unloaded
+  ([17.3](#173-the-entry-points)). Only while not tracking.
+- **The current profile's plugins can't be turned off.** The switch says which of the profile's
+  steps use it.
+- **The core can't be turned off.** With the plugins built in (`OPENIRIS_BUILTIN_PLUGINS`), off
+  only removes a plugin's pieces from the lists.
+- **Commands, as everything the interface does:** `plugins.describe` gains `on` and `shipped`;
+  `plugins.set {"name", "on"}` turns one on or off, only while not tracking, from a remote
+  interface too.
+
+### 21.4 Where an off plugin goes
+
+- **Lists:** none of its steps, calibrations, analysis or sources are offered: *Add a step*, a
+  step's choice of plugin, the source menu. The Plugins help window lists it under *Off*.
+- **Profiles:** a built-in profile that needs an off plugin isn't listed, so turning off
+  `rendered` removes the five rendered profiles. The user's own profiles stay listed, marked with
+  what they need ("Needs Torsion, which is off"); choosing one offers to turn it on.
+- **Recordings** made with it still play: their samples are data and carry their output
+  definitions ([18.10](#1810-output-definitions-load-with-their-module)). Reprocessing one *As
+  recorded* needs it, and offers to turn it on.
+- **Calibration files** whose models came from it load with a message naming it; its models
+  aren't put in effect.
+
+### 21.5 The Plugins tab
+
+Settings gets a tab, *Plugins*, between *Data pipeline* and *System*:
+
+```
+┌─ Plugins ─────────────────────────────────────────── [ search ] ┐
+│ Shipped with OpenIris 2                                         │
+│ (●) Torsion          Torsion from the iris pattern.             │
+│                      Gives: Torsion (iris pattern), Set torsion │
+│                      reference                                  │
+│ ( ) Rendered eyes    Ray-traced eyes with exact truth, to test. │
+│ (●) Varjo headsets   Can't load: Varjo's SDK isn't installed.   │
+│ (●) Teledyne cameras Spinnaker 4.2                              │
+│ Added on this computer                                          │
+│ (●) mylab-saccades   …/Application Support/OpenIris2/plugins    │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+Each plugin has a switch, its name and one line. A row opens to show what it gives, its version,
+where it came from, and whether it loaded (and why not, [17.4](#174-built-for-this-core-or-refused),
+[17.7](#177-when-a-plugin-is-missing)). The switches grey while tracking, and for a plugin the
+current profile uses (the tooltip names its steps). One that can't load can still be turned
+off, which stops its message. The search box filters as in Profiles.
+
+### 21.6 What it costs
+
+Nothing per frame: an off plugin is simply not there. Fewer modules loaded makes starting faster
+and uses less memory.
+
+### 21.7 Built in this order
+
+1. The switch: `plugins.json`, the loader skipping what's off, the registries skipping what's
+   turned off while running, `plugins.set`, and the Plugins tab.
+2. The app stops naming plugins (21.2), and the default analysis comes from what's on.
+3. Moving the pieces out of the core, one plugin at a time, each with its tests and docs:
+   `torsion`, `head`, `regression`, `events`, `gaze.embedding` into `saccadejs`.
+
+### 21.8 Tested
+
+- An off plugin isn't loaded, and none of its pieces is in any registry or list.
+- Turning one on while idle makes its pieces available. Turning off one the current profile
+  uses is refused, naming the steps.
+- A built-in profile needing an off plugin isn't listed; a user's profile is listed and marked.
+  Choosing it says what to turn on.
+- With every shipped plugin off, the core alone still tracks and calibrates synthetic eyes, and
+  the app lists only the core's.
+- A recording made with a plugin that's now off plays back.
+- Every test still runs with every plugin on, wherever its code now lives.
+
+### 21.9 Open questions
+
+1. **Per computer or per profile?** Proposed: per computer (21.3). The lists of choices are about
+   what a lab has and uses, which is the computer's; a profile already says which plugins it uses.
+2. **A profile that uses an off plugin:** proposed: hide the built-in ones and mark the user's
+   own, offering to turn the plugin on (21.4). Or refuse to load them with a message, as for a
+   plugin that's missing ([17.7](#177-when-a-plugin-is-missing)).
+3. **What's on at first:** every shipped plugin, so nothing disappears by surprise? Or a choice
+   at the first start ("this computer is for: infrared cameras, webcams, a headset, testing"),
+   turning on only what that needs.
+4. **What stays in the core** (21.2): one infrared path that tracks and calibrates, plus the
+   sources that play files, synthetic eyes and webcams? Or a core that's only the engine, with
+   even the pupil step a plugin that can't be turned off.
+5. **How fine:** whole plugins (proposed), or each step on its own?
+6. **When a change takes effect:** at once while not tracking (proposed), or at the next start.
+7. **Names** of the new plugins: `torsion`, `head`, `regression` (with `gaze.gain`), `events`.
