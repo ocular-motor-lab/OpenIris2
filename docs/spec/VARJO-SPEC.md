@@ -199,7 +199,7 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
 
 ## 10. The head and Varjo's gaze from the source (draft)
 
-**Status:** draft, 2026-11-11, not built; the design agreed (10.8), questions 2 and 3 open. Asked by the PI: *"the head from varjo should be a
+**Status:** draft, 2026-11-11, not built; the design agreed (10.8), question 3 open. Asked by the PI: *"the head from varjo should be a
 source, not a step, varjo eye tracking should be a source too, if it fits the scheme"*. The
 questions are in 10.7. It changes the source contract
 ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs-draft)).
@@ -246,25 +246,24 @@ and Varjo's gaze and pupil (`varjo/gaze`, `varjo/pupil`) are one per eye.
 
 - It declares them as a step does: which outputs, with their descriptions. Its settings stay
   `source.<name>.*`.
-- **What it gives travels with the frames.** When the two eye images of one Varjo frame are paired
-  up, the source adds what came with that frame: the head's pose, and Varjo's gaze sample nearest
-  it. They go everywhere the frames go, including the recording.
+- **It writes them into each frame's sample.** For every frame, before the whole-frame steps run,
+  the source writes what came with that frame: the head's pose, and Varjo's gaze sample nearest it.
 - **In the Data pipeline the source comes first, under the name *Source*.** A step that reads the
   head's orientation (`head.reference`) is connected to it, as it would be to a step. The name
   is the same whatever the source is, so the connection holds when a recording takes the
   headset's place.
-- **They're recorded with the frames, for every frame** (question 2). The engine records every
-  frame the cameras deliver, even the rare frames the live path skips when the computer falls
-  behind ([SPEC 7.1](SPEC.md#71-overview)). What the source gives is raw data, like the images, so
-  it's recorded the same way: a small file beside the videos, with every number exact. It's also
-  in the samples file, in its usual columns, for whoever reads the data.
-- **A recording gives them back.** When a recording plays or is reprocessed, it gives back what the
-  headset gave, frame by frame, under the same name *Source*. What reads them works as it did
-  while recording: the head reference, Varjo's gaze in the Monitor. This also settles an open
-  point of [SPEC 16.2](SPEC.md#162-replaying-a-recording): *"measures that came from the source
-  itself can't be made again from video"*.
-- **What it costs:** for the Varjo source, a lookup when each frame set is paired and a copy into
-  the sample, where today two steps each do a lookup. Nothing for any other source.
+- **They're recorded in the samples file,** in their usual columns, like any output (decision 2).
+  When the computer falls behind, the live path skips a frame now and then; its images are
+  recorded ([SPEC 7.1](SPEC.md#71-overview)), but it has no sample, so its head pose and Varjo's
+  gaze aren't kept. That's rare, and each skip is reported.
+- **A recording gives them back.** When a recording plays or is reprocessed, it reads them from its
+  samples file and gives them back frame by frame, under the same name *Source*. What reads them
+  works as it did while recording: the head reference, Varjo's gaze in the Monitor. A frame that
+  has no row gives *not measured*. This also settles an open point of
+  [SPEC 16.2](SPEC.md#162-replaying-a-recording): *"measures that came from the source itself
+  can't be made again from video"*.
+- **What it costs:** for the Varjo source, one lookup per frame, where today two steps each do
+  one. Nothing for any other source.
 - The *provides measures* capability goes: what the source declares says what it gives.
 
 **The varjo plugin:**
@@ -289,9 +288,9 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
 
 - **Keep the steps, tied to their source.** That fixes nothing about recordings, which can't give
   back what a step made. And the steps would still measure nothing.
-- **Values only in the samples, not with the frames.** Simpler: the source writes into each sample,
-  and a recording reads them back from its samples file. But the frames the live path skipped have
-  no sample, so their head pose would be lost while their images are kept. That's question 2.
+- **Recorded with the frames as well,** in a small file beside the videos, so a frame the live path
+  skipped keeps its head pose and Varjo's gaze like its images. Not chosen (decision 2): skips are
+  rare, and the samples file is simpler.
 
 ### 10.5 What doesn't change
 
@@ -305,19 +304,15 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
   head reference, gaze relative to the head while the head moves.
 - `head.reference` connected to the source. With another source, it says it needs the head.
 - A simulated headset recorded, then played: the head pose and Varjo's gaze come back frame by
-  frame, equal to the truth, after a seek too, and for frames the live path skipped. The head
-  reference set on the recording gives what it gave live.
+  frame, equal to the recorded values, after a seek too. The head reference set on the recording
+  gives what it gave live.
 - In the core: a test source that gives one output, connected to a step, recorded and played back.
 - In the app: the source card and its outputs, in the profile "Varjo headset (simulated)".
 
 ### 10.7 Open questions
 
 1. *Answered (10.8, 1):* yes, this design.
-2. **Recorded with the frames, or only in the samples?** With the frames, every frame keeps its head
-   pose and Varjo's gaze, like its images, even a frame the live path skipped. It's more work: the
-   frame sets carry the values, and a small file beside the videos. In the samples only, it's
-   simpler, but skipped frames lose them (rare, and each skip is reported). *Proposed:* with the
-   frames.
+2. *Answered (10.8, 2):* in the samples file only.
 3. **Varjo's gaze: one value per camera frame, or at its own rate?** Today, and in this design,
    Varjo's gaze is matched to the camera frames: the sample nearest each one. If Varjo's gaze runs
    at the cameras' rate (both 200 Hz: question 4), nothing is lost. If it's faster, or out of step,
@@ -330,3 +325,6 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
 1. **The source gives the head's pose and Varjo's gaze and pupil** (10.3), and `head.varjo` and
    `eyes.varjo` are removed. A source can give outputs of its own, under the name *Source* in the
    step plan (PLUGINS-SPEC 9.1).
+2. **Recorded in the samples file only** (10.3), as any output, and read back from it when a
+   recording plays. A frame the live path skipped keeps its images but not its head pose or
+   Varjo's gaze: rare, and simpler than a file of their own beside the videos.
