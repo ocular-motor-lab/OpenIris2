@@ -2411,10 +2411,8 @@ and uses less memory.
    on at first.
 5. *Answered (21.10, 2):* sets.
 6. *Answered (21.10, 7):* at once.
-7. *Partly answered (21.10, 8 and 9):* torsion stays in the core; saccades and blinks are an
-   analysis plugin. Left, what's on at first among the rest: proposed `spinnaker` on (the
-   infrared path's real cameras; where Spinnaker isn't installed it only says so in the Plugins
-   tab), `rendered` and `saccadejs` off.
+7. *Answered (21.10, 8 to 10):* torsion in the core; saccades and blinks an analysis plugin;
+   `spinnaker` on at first, `rendered` and `saccadejs` off.
 8. **The head:** how head movements are calibrated, before deciding where `head.fixed` and
    `head.reference` go; perhaps as part of the default calibration. A decision of 2026-11-09
    ([14](#14-decisions)) has a *head pose box*, with an optional zero, replace `head.reference`;
@@ -2455,3 +2453,7 @@ and uses less memory.
 8. **Torsion stays in the core** (`torsion.iris`, `torsion.reference`), part of the infrared path.
 9. **Saccades and blinks are an analysis plugin,** shipped and on at first (`events`: the name
    to confirm).
+10. **The rest of what's on at first:** `spinnaker` on (the infrared path's real cameras; where
+    Spinnaker isn't installed it only says so in the Plugins tab); `rendered` (for testing) and
+    `saccadejs` (the second webcam path) off. With decision 6: on at first are the core,
+    `mediapipe`, `events` and `spinnaker`; off are `varjo`, `dpi`, `rendered` and `saccadejs`.
