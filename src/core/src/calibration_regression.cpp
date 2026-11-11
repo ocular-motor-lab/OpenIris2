@@ -83,7 +83,7 @@ void GazeRegression::declare(Declarations& d) {
   std::vector<DeclaredItem> reads;
   for (const auto& in : setup_.inputs) reads.push_back({in.def->id, "At each target.", !in.optional});
   reads.push_back({"targets", "Where each target was."});
-  d.procedure({"grid", "Fit gaze", "Targets on a grid; the subject looks at each until it moves.", reads,
+  d.procedure({"grid", "Calibrate", "Targets on a grid; the subject looks at each until it moves.", reads,
                {{setup_.model_id, "The maps, and their errors on left-out targets."}}});
   d.procedure({"drift", "Drift check", "One target at the center: re-zeroes the map and records how far off it was.",
                reads, {{setup_.model_id, "The new offset, and the check."}}});
@@ -100,7 +100,7 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
       for (double v : {a / 2, -a / 2}) grid.targets.push_back({h, v});
     }
   }
-  grid.name = "Fit gaze, " + std::to_string(grid.targets.size()) + " targets";
+  grid.name = "Calibrate, " + std::to_string(grid.targets.size()) + " targets";
   grid.description = "Look at each target until it moves.";
   grid.settle_seconds = s.get(settle_);
   grid.collect_seconds = s.get(collect_);
@@ -562,7 +562,7 @@ class GazePupil : public GazeRegression {
 
  protected:
   void declare_inputs(Declarations& d) override {
-    d.describe("Gaze (pupil)",
+    d.describe("Regression (pupil)",
                "Where the subject looks, from the pupil (and a glint, when the profile finds glints: then a slip of "
                "the camera isn't taken for gaze), after they look at targets. It picks its own model and reports its "
                "error on targets left out of the fit.",
@@ -624,7 +624,7 @@ class GazeEmbedding : public GazeRegression {
 
  protected:
   void declare_inputs(Declarations& d) override {
-    d.describe("Gaze on the screen (webcam network)",
+    d.describe("Regression (webcam network)",
                "Where the subject looks on the screen, from a webcam network's numbers for both eyes (SaccadeJS), "
                "after they look at targets. No model of the eye: valid for this screen and head position.",
                "PLUGINS-SPEC 8.6, 16.4. SaccadeJS's ridge regression from oi/eyes/embedding: linear, lambda 3, no "

@@ -104,7 +104,7 @@ The truth for each frame is available to the tests (the head's pose, each eye's 
 The PI asked (2026-11-10) that head calibration work with the headset: "mostly setting a
 reference". It's the core's `head.reference` calibration, in both Varjo profiles:
 
-- **Reset head reference** (the Calibrate tab): look straight ahead, head at rest; the median yaw,
+- **Set head reference** (the Calibrate tab): look straight ahead, head at rest; the median yaw,
   pitch and roll over half a second become the reference (`oi/model/head_reference`).
 - Then every frame, `oi/head/relative`: the head's yaw, pitch and roll relative to that rest
   posture. Varjo's yaw 0 is arbitrary, so this is the head angle people want to read.

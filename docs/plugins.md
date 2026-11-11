@@ -418,6 +418,17 @@ minimum and a maximum duration.
 
 ## Calibration
 
+**Two kinds of gaze calibration.** The **3D eye model** (`gaze.eye_model`) is a model of each
+eye's shape: one look at a target already gives roughly right gaze, a grid of targets fits it to
+the subject, it gives the eye's 3D orientation (which torsion needs), and it holds beyond the
+targets. A **regression** learns a map from a measure to gaze from a grid of targets, every time,
+with no model of the eye; it works on any measure, and the app names it after its input:
+*Regression (pupil)* (`gaze.pupil`), *Regression (DPI)* (`gaze.dpi`), *Regression (webcam
+network)* (`gaze.embedding`). *Fixed gain* (`gaze.gain`) is the quickest: a gain typed in and one
+look at the center. Their buttons in Calibrate are *Calibrate, 1 target*, *Calibrate, 9 targets*
+(or as many as the grid has) and *Drift check*; *Set head reference* and *Set torsion reference*
+set the references.
+
 **Each eye, both together, and vergence** ([PLUGINS-SPEC 20](spec/PLUGINS-SPEC.md#20-gaze-each-eye-both-together-and-vergence-draft)):
 a calibration that gives each eye's gaze also gives **both eyes together**
 (`oi/gaze/conjugate_angles`, and `oi/gaze/conjugate_screen_point` when it gives each eye's point
@@ -438,7 +449,7 @@ eyes (`gaze.embedding`) gives both together directly, and no vergence.
 | **From** | the core |
 | **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/model/eye`: the eye's geometry, as the camera sees it · `oi/model/gaze_correction`: what the model leaves, from a grid calibration |
 | **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) |
-| **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target · Fit eye model (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
+| **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target · Calibrate (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -475,7 +486,7 @@ records its inputs' definition hashes and isn't applied when they change.
 | **From** | the core |
 | **Reads** | `oi/pupil/center` (per eye) · `oi/glints` (can use: the first glint) · `oi/model/gaze_pupil` |
 | **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` (mm, at `calibration.display.distance`) · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
-| **Procedures** | Fit gaze (`grid`): 9, 13 or 25 targets · Drift check (`drift`): one target at the center |
+| **Procedures** | Calibrate (`grid`): 9, 13 or 25 targets · Drift check (`drift`): one target at the center |
 
 The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
 `calibration.gaze.embedding.*`), with the defaults of each:
@@ -507,7 +518,7 @@ iris beyond about ±10°) and no invariance: P4 − P1 already ignores a shift o
 | **From** | the `dpi` plugin |
 | **Reads** | `dpi/p4_p1` (per eye) · `oi/model/gaze_dpi` |
 | **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
-| **Procedures** | Fit gaze (`grid`) · Drift check (`drift`) |
+| **Procedures** | Calibrate (`grid`) · Drift check (`drift`) |
 
 ### gaze.embedding
 
@@ -527,11 +538,11 @@ network's model file changed.
 | **From** | the core |
 | **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` |
 | **Produces** | `oi/gaze/conjugate_angles` · `oi/gaze/conjugate_screen_point` |
-| **Procedures** | Fit gaze (`grid`): 13 targets by default · Drift check (`drift`) |
+| **Procedures** | Calibrate (`grid`): 13 targets by default · Drift check (`drift`) |
 
 ### gaze.gain
 
-**For users:** Where each eye looks, in degrees, from a gain set by hand (pixels per degree) and one look at the center target. For quick checks, or when the gain is known from the camera setup; Gaze (targets) is more accurate.
+**For users:** Where each eye looks, in degrees, from a gain set by hand (pixels per degree) and one look at the center target. For quick checks, or when the gain is known from the camera setup; the 3D eye model or a regression on targets is more accurate.
 
 **For developers:** Linear: h = (x - x0) / gain_h, v = -(y - y0) / gain_v per eye, from the pupil center; x0, y0 are the median pupil center while the subject looks at the center target. Ignores the sine of the rotation and any cross terms: good within about 10 degrees.
 
@@ -540,7 +551,7 @@ network's model file changed.
 | **From** | the core |
 | **Reads** | `oi/pupil/center`: per eye · `oi/model/gaze_center`: where the pupil is looking straight ahead |
 | **Produces** | `oi/gaze/angles`: horizontal and vertical angle per eye, deg · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` |
-| **Procedures** | Set gaze center (`center`): one look at the center target |
+| **Procedures** | Calibrate, 1 target (`center`): one look at the center target |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -572,7 +583,7 @@ the time span only, so loading one means setting the reference again.
 | **From** | the core |
 | **Reads** | `oi/head/orientation`: from a face stage, a headset (head.varjo), or Head fixed · `oi/model/head_reference`: the reference |
 | **Produces** | `oi/head/relative`: yaw, pitch, roll relative to the reference, deg |
-| **Procedures** | Reset head reference (`reset`): half a second looking straight ahead, head at rest |
+| **Procedures** | Set head reference (`reset`): half a second looking straight ahead, head at rest |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|

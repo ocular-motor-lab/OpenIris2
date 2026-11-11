@@ -984,7 +984,7 @@ error). A model whose inputs' definitions or network changed isn't applied.
 population priors) stay separate plugins; the eye model's correction after the model reuses the
 regression's fitting code.
 
-**In the interface:** the Calibrate tab offers each plugin's two procedures (Fit gaze, Drift
+**In the interface:** the Calibrate tab offers each plugin's two procedures (Calibrate, Drift
 check) and fits the targets to the screen; the result shows the order and λ chosen and the
 left-out errors (targets, and movement when there was any), and the drift checks over the session.
 The Data pipeline shows their inputs as any plugin's.
@@ -2195,7 +2195,7 @@ Two things that depend on these today change with them:
 - **The default analysis.** A profile without an analysis list gets `saccades.velocity` and
   `blinks.status` (the tracker's default). After the move, the default is whatever the `events`
   plugin gives, and nothing if it's off. The built-in profiles name theirs.
-- **The app names no plugin.** It has settings headings for each calibration (*Gaze (pupil)*: "the model,
+- **The app names no plugin.** It has settings headings for each calibration (*Regression (pupil)*: "the model,
   the targets and their timing…"), knows which calibrations' targets *Fit to the screen* changes,
   and has a placeholder torsion step in the Data pipeline. Each plugin describes these itself instead (its settings
   group's name and line; which setting is its targets' amplitude), so an off plugin leaves no

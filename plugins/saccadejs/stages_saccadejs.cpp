@@ -286,8 +286,8 @@ class SaccadeJsStage : public FrameSetStage {
   void declare(Declarations& d) override {
     d.describe("Eye embedding (SaccadeJS)",
                "A trained network (SaccadeJS) that turns one picture of both eyes into numbers describing how they "
-               "look, for webcam gaze. Needs Face (MediaPipe) before it, and a gaze calibration (Gaze on the screen, "
-               "webcam) to turn the numbers into where the subject looks. The eyes aren't split: it gives one image, "
+               "look, for webcam gaze. Needs Face (MediaPipe) before it, and a gaze calibration (Regression, "
+               "webcam network) to turn the numbers into where the subject looks. The eyes aren't split: it gives one image, "
                "both eyes together, and no eye step runs on it.",
                "SaccadeJS eye-embedding (de Leeuw et al.), run with ONNX Runtime: a 144 x 36 strip cut from the face "
                "mesh's points 226, 446, 27, 257, 23 and 253 (1% padding), grayscale, bilinear resize, CLAHE (clip 2, "

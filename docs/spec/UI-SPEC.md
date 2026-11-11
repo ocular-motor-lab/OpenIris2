@@ -605,13 +605,13 @@ other step; this tab runs them.
 
 ```
 ┌─ Procedures ───────────────────┐ ┌─ Gaze  ● left ● right ● both ───┐ ┌──────┐
-│ Fit gaze model Gaze (targets)  │ │    ○          ○          ◉      │ │  ◐   │
+│ Calibrate, 9 targets 3D eye m… │ │    ○          ○          ◉      │ │  ◐   │
 │ Look at each target… 9 targets │ │                                 │ │      │
-│ Makes: Gaze model.             │ │    ○          ○ ·~~●     ○      │ └──────┘
+│ Makes: Eye model, correction.  │ │    ○          ○ ·~~●     ○      │ └──────┘
 │ [▶ Run]  Done 10:42: error 0.2°│ │                                 │ ┌──────┐
-│ Reset head reference …         │ │    ○          ○          ○      │ │  ◐   │
+│ Set head reference …           │ │    ○          ○          ○      │ │  ◐   │
 ├─ Models in effect ─────────────┤ │                                 │ │      │
-│ ● Gaze model             ↺     │ │                                 │ └──────┘
+│ ● Eye model              ↺     │ │                                 │ └──────┘
 │ fitted 10:42 · error 0.2° …    │ │                                 │  (eyes)
 ├─ Targets are shown on ─────────┤ │                                 │
 │ Screen 2 · 1920 × 1080 · 527 mm│ │                                 │

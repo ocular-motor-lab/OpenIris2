@@ -142,7 +142,7 @@ class EyeModelCalibration : public CalibrationPlugin {
   [[nodiscard]] std::string name() const override { return "gaze.eye_model"; }
 
   void declare(Declarations& d) override {
-    d.describe("Gaze (eye model)",
+    d.describe("3D eye model",
                "Where each eye looks, from a model of the eye: the pupil turning on a sphere around the eye's center, "
                "seen by the camera, and the angle between the pupil's axis and the line of sight. Starts from typical "
                "values: one look at a target is enough for roughly right gaze, and a grid of targets fits the model "
@@ -202,7 +202,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                   {"targets", "Where the target was."}},
                  {{"oi/model/eye", "Where each eye is in the image; the rest kept, or typical values."}}});
     d.procedure({"grid",
-                 "Fit eye model",
+                 "Calibrate",
                  "Targets on a grid (9 by default); the subject looks at each until it moves.",
                  {{"oi/pupil/center", "At each target."},
                   {"oi/glints", "With use_glints.", false},
@@ -223,7 +223,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     ProcedureInfo grid;
     grid.id = "grid";
     const int n = s.get(grid_);
-    grid.name = "Fit eye model, " + std::to_string(n * n) + " targets";
+    grid.name = "Calibrate, " + std::to_string(n * n) + " targets";
     grid.description = "Look at each target until it moves.";
     grid.targets = grid_targets(n, s.get(amplitude_));
     grid.settle_seconds = s.get(settle_);
@@ -522,7 +522,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     Model eye;
     eye.id = "oi/model/eye";
     eye.source = "fitted";
-    eye.by = "gaze.eye_model: Fit eye model";
+    eye.by = "gaze.eye_model: Calibrate, grid";
     eye.values = Json::object();
     Model correction;
     correction.id = "oi/model/gaze_correction";

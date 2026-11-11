@@ -282,7 +282,7 @@ It's one JSON object, a key per line, the frames a row per line:
 | Key | |
 |---|---|
 | `format`, `version` | `"openiris2-calibration"`, 1 |
-| `plugin`, `procedure`, `name` | `gaze.pupil`, `grid`, `Fit gaze, 9 targets` |
+| `plugin`, `procedure`, `name` | `gaze.pupil`, `grid`, `Calibrate, 9 targets` |
 | `time`, `participant` | local time it was written (`2026-11-10T14:22:33`), `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
 | `from` | the file it came from: a refit, or a drift check of a loaded calibration (`null` otherwise) |

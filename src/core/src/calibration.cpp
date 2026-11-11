@@ -193,10 +193,10 @@ class GazeGainCalibration : public CalibrationPlugin {
   [[nodiscard]] std::string name() const override { return "gaze.gain"; }
 
   void declare(Declarations& d) override {
-    d.describe("Gaze (fixed gain)",
+    d.describe("Fixed gain",
                "Where each eye looks, in degrees, from a gain set by hand (pixels per degree) and one look at the "
-               "center target. For quick checks, or when the gain is known from the camera setup; Gaze (targets) is "
-               "more accurate.",
+               "center target. For quick checks, or when the gain is known from the camera setup; the 3D eye model "
+               "or a regression on targets is more accurate.",
                "Linear: h = (x - x0) / gain_h, v = -(y - y0) / gain_v per eye, from the pupil center; x0, y0 are the "
                "median pupil center while the subject looks at the center target. Ignores the sine of the rotation "
                "and any cross terms: good within about 10 degrees.");
@@ -216,7 +216,7 @@ class GazeGainCalibration : public CalibrationPlugin {
     gaze_ = d.provide<out::GazeAngles>("Horizontal and vertical angle per eye, deg.");
     both_.declare(d, false);
     d.procedure({"center",
-                 "Set gaze center",
+                 "Calibrate, 1 target",
                  "One look at the center target.",
                  {{"oi/pupil/center", "At the center target."}, {"targets", "The center target."}},
                  {{"oi/model/gaze_center", "The pupil's center looking straight ahead, per eye."}}});
@@ -237,7 +237,7 @@ class GazeGainCalibration : public CalibrationPlugin {
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
     ProcedureInfo p;
     p.id = "center";
-    p.name = "Set gaze center";
+    p.name = "Calibrate, 1 target";
     p.description = "Look at the center target.";
     p.targets = {{0.0, 0.0}};
     p.settle_seconds = 0.4;
@@ -251,7 +251,7 @@ class GazeGainCalibration : public CalibrationPlugin {
     Model m;
     m.id = "oi/model/gaze_center";
     m.source = "fitted";
-    m.by = "gaze.gain: Set gaze center";
+    m.by = "gaze.gain: Calibrate, 1 target";
     std::string missing;
     for (int e = 0; e < kEyeCount; ++e) {
       std::vector<double> xs, ys;
@@ -343,7 +343,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
     d.reads_model("oi/model/head_reference", "The reference.");
     relative_ = d.provide<out::HeadRelative>("Yaw, pitch, roll relative to the reference, deg.");
     d.procedure({"reset",
-                 "Reset head reference",
+                 "Set head reference",
                  "Half a second looking straight ahead, head at rest.",
                  {{"oi/head/orientation", "While looking straight ahead."}},
                  {{"oi/model/head_reference", "Yaw, pitch and roll at rest."}}});
@@ -352,7 +352,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
     ProcedureInfo p;
     p.id = "reset";
-    p.name = "Reset head reference";
+    p.name = "Set head reference";
     p.description = "Look straight ahead at the target, head at rest.";
     p.targets = {{0.0, 0.0}};
     p.settle_seconds = 0.3;

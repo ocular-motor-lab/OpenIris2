@@ -26,7 +26,7 @@ class GazeDpi : public GazeRegression {
 
  protected:
   void declare_inputs(Declarations& d) override {
-    d.describe("Gaze (DPI)",
+    d.describe("Regression (DPI)",
                "Where the subject looks, from P4 − P1 (dual Purkinje imaging), after they look at targets. It picks "
                "its own model and reports its error on targets left out of the fit.",
                "PLUGINS-SPEC 8.6, DPI-SPEC 8. Ridge regression per eye from dpi/p4_p1, unpenalized intercept, "

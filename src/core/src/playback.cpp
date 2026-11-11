@@ -37,7 +37,7 @@ double number(const std::string& s) {
   return end == s.c_str() ? kNaN : v;
 }
 
-// The plugin a model's `by` names: "gaze.eye_model: Fit eye model" → "gaze.eye_model".
+// The plugin a model's `by` names: "gaze.eye_model: Calibrate, grid" → "gaze.eye_model".
 std::string fitter_of(const Model& m) { return m.by.substr(0, m.by.find(':')); }
 
 }  // namespace

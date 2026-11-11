@@ -167,7 +167,7 @@ struct DeclaredItem {
 /// models it fits.
 struct DeclaredProcedure {
   std::string id;    ///< "grid"
-  std::string name;  ///< "Fit gaze model"
+  std::string name;  ///< "Calibrate"
   std::string user;  ///< What the subject does.
   std::vector<DeclaredItem> inputs;
   std::vector<DeclaredItem> outputs;
