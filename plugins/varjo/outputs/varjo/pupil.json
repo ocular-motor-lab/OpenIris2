@@ -1,0 +1,23 @@
+{
+  "id": "varjo/pupil",
+  "name": "Varjo's pupil",
+  "kind": "measure",
+  "scope": "eye",
+  "status": "draft",
+  "user": "The headset's own estimate of this eye's pupil diameter, in mm, and how open the eye is (1 fully open, 0 closed).",
+  "developer": "From Varjo's eye measurements (varjo_EyeMeasurements), with the gaze sample varjo/gaze uses. Status good when Varjo sees the eye (tracked, or seen but not tracked), not measured otherwise; the values are Varjo's own (0 when it doesn't know).",
+  "fields": [
+    {
+      "id": "diameter",
+      "name": "Varjo's pupil diameter",
+      "type": "number",
+      "units": "mm"
+    },
+    {
+      "id": "openness",
+      "name": "Varjo's eye openness",
+      "type": "number",
+      "help": "1: fully open; 0: closed."
+    }
+  ]
+}

@@ -323,12 +323,12 @@ class HeadReferenceCalibration : public CalibrationPlugin {
   void declare(Declarations& d) override {
     d.describe("Head reference",
                "The head's pose relative to a moment looking straight ahead, so head angles start at zero. Needs a "
-               "camera that sees the face, or Head fixed.",
+               "camera that sees the face, a headset that tracks the head (Varjo), or Head fixed.",
                "The median head yaw, pitch and roll over the collection period is the reference; applied by "
                "subtracting the angles (good for small rotations).");
     collect_ = Param<double>{d.settings().declare_double(d.prefix() + "collect", 0.5, 0.1, 5, "s",
                                                          "How long the head is averaged while looking straight ahead.")};
-    orientation_ = d.require<out::HeadOrientation>("From a face stage, or Head fixed.");
+    orientation_ = d.require<out::HeadOrientation>("From a face stage, a headset (head.varjo), or Head fixed.");
     d.reads_model("oi/model/head_reference", "The reference.");
     relative_ = d.provide<out::HeadRelative>("Yaw, pitch, roll relative to the reference, deg.");
     d.procedure({"reset",
@@ -363,7 +363,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
       roll.push_back(r);
     }
     if (yaw.size() < 5) {
-      result.message = "no head pose: this needs a camera that sees the face";
+      result.message = "no head pose: this needs a camera that sees the face, a headset, or Head fixed";
       return result;
     }
     const double my = median(yaw);
