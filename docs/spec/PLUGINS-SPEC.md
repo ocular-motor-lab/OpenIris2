@@ -134,7 +134,7 @@ measures, images and models, which other plugins can read, and events, which onl
   the app and the documentation; it can be reworded freely. The same holds for an output's fields,
   for settings and for plugins.
 - **IDs are namespaced by type library,** as in ROS (`geometry_msgs/msg/Pose`): `oi/pupil/center`,
-  `oi/glints/points`, `oi/iris/ellipse`, `oi/head/orientation` ship with OpenIris 2; `dpi/p4` belongs to a DPI library
+  `oi/glints`, `oi/iris/ellipse`, `oi/head/orientation` ship with OpenIris 2; `dpi/p4` belongs to a DPI library
   of definitions. The prefix names **where the definition lives, not who produces it**: any
   plugin may produce `dpi/p4`.
 - **IDs describe the output, not the plugin.** Two stages that provide `oi/pupil/center` are
@@ -348,7 +348,7 @@ struct PupilCenter {
 void declare(Declarations& d) override {
   threshold_ = d.setting(...);                 // settings, as before
   approx_ = d.require<PupilApproxCenter>();    // inputs
-  glints_ = d.can_use<GlintsPoints>();
+  glints_ = d.can_use<Glints>();
   center_ = d.provide<PupilCenter>();          // outputs
   size_ = d.provide<PupilSize>();
 }
@@ -595,7 +595,7 @@ Within each list a step runs after the steps it reads, otherwise in the profile'
 |---|---|---|
 | Name, scope | `pupil.centroid`, one view | `face.mediapipe`, frame set |
 | Pixels | luminance (any camera) | color, or luminance on a monochrome camera ([SPEC 8.1](SPEC.md#81-pixels-and-color)) |
-| Requires / can use | requires `oi/pupil_approx/center`; can use `oi/glints/points`, `mask` | requires a frame with role `eye` or `face` |
+| Requires / can use | requires `oi/pupil_approx/center`; can use `oi/glints`, `mask` | requires a frame with role `eye` or `face` |
 | Outputs | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour` (32 angles); debug image `pupil.threshold` | `oi/face/landmarks`, `oi/head/orientation`; the two **views** (each eye's region as four corners, [4.1](#41-views)) |
 | Settings | threshold, softness, min area, max radius (subject, per eye) | detection confidence, eye image size |
 | Overlay | the pupil contour, unseen angles, the center | the face box, landmarks |
@@ -851,7 +851,7 @@ is its own **thin plugin**, a subclass whose inputs are fixed and typed in its `
 
 | Plugin | Inputs | Model | Targets |
 |---|---|---|---|
-| `gaze.pupil` (core) | `oi/pupil/center`; can use: the first glint of `oi/glints/points` | order and λ chosen; with a glint, invariance ±3 mm | 9 at ±10° |
+| `gaze.pupil` (core) | `oi/pupil/center`; can use: the first glint of `oi/glints` | order and λ chosen; with a glint, invariance ±3 mm | 9 at ±10° |
 | `gaze.dpi` (`dpi` plugin) | `dpi/p4_p1` (already unchanged by a shift of the eye image: no invariance) | order and λ chosen (affine, as Ryan's gains and rotation, or second order) | 9 at ±8° (P4 hides behind the iris beyond about ±10°) |
 | `gaze.embedding` (core) | `oi/eyes/embedding` (both eyes) | SaccadeJS's: linear, λ 3, no intercept, raw numbers, frames weighted by the network's rating | 13 at ±10° |
 | pupil and glints, free head (not yet) | pupil, P1 (and more glints); can use: head pose | with the fixate-and-move block | |
@@ -862,7 +862,7 @@ recording made with them reprocesses at its own commit.
 
 **Why thin plugins.** The first version, the same day, was one plugin, `gaze.regression`, whose
 inputs were output fields named in a setting: presets, and a custom list
-(`oi/pupil/center:center@, oi/glints/points:glints[0].position@?`). That needed inputs declared at
+(`oi/pupil/center:center@, oi/glints:glints[0].position@?`). That needed inputs declared at
 run time and read through the layout's field table, a syntax for the list, presets that were
 plugins in all but name, and a tracker that declared the plugins again whenever a setting changed
 what one reads. Thin plugins keep every input visible and typed in `declare()`, as in every other
@@ -1215,7 +1215,7 @@ measured here.
 | 2026-11-08 | Each plugin declares everything (settings, inputs, outputs, models, events) in one `declare()`; that is its contract, with no separate registration. |
 | 2026-11-08 | A measure's definition states where it lives: per view, per eye or per frame set. |
 | 2026-11-08 | A sample is ready twice: published (stages and calibration, on the live thread) and complete (analysis outputs added, on the analysis thread). Each consumer gets it at the earliest moment its chosen outputs are there; the recording writes complete samples. |
-| 2026-11-09 | Column names come from the output IDs: eye, ID without `oi/`, field path; a field named like its facet or family left out; list items numbered from 1 (`left_pupil_center_x`, `left_glints_points_2_position_x`, `head_orientation_euler_z`). |
+| 2026-11-09 | Column names come from the output IDs: eye, ID without `oi/`, field path; a field named like its facet or family left out; list items numbered from 1 (`left_pupil_center_x`, `left_glints_2_position_x`, `head_orientation_euler_z`). |
 | 2026-11-09 | Every recorded output has a status column (`held`, `not_tracked` included); a quality column only when its definition says what its quality means (`"quality"` in the definition). |
 | 2026-11-09 | Remote samples (TCP and UDP) are flat JSON objects keyed like the samples file's columns, timing included (`frame_number`, `hw_timestamp`, `host_time`, `latency`). |
 | 2026-11-09 | A stream that names no outputs gets a core set: `oi/pupil/center`, `oi/pupil/size`, `oi/gaze/angles`, `oi/head/orientation`. |
@@ -1733,7 +1733,7 @@ max_radius, angles, glint_level), `pipeline.glints.threshold`, `pipeline.dpi.blu
 - **Columns:** when several steps produce an output, the first in the order they run keeps the
   plain names, so the Monitor's traces, the streams and scripts still find them; the others'
   columns end in `__` and their step's ID, every character but letters and digits made `_`:
-  `left_glints_points_1_position_x` (glints.blob) and `left_glints_points_1_position_x__glints_blob_2`.
+  `left_glints_1_position_x` (glints.blob) and `left_glints_1_position_x__glints_blob_2`.
   The sidecar's `columns` give each one's `step`. One producer: plain names, as before.
 - **Recordings:** the sidecar's `pipeline`, `calibration` and `analysis` are the steps, with every
   connection; `plugins` the modules and their versions; `outputs` the definitions (18.10).

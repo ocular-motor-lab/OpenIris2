@@ -69,7 +69,7 @@ they run:
 | Step | Ryan's step | Requires (can use) | Provides |
 |---|---|---|---|
 | `pupil.centroid.approx` (the core's) | 2. rough center | — | `oi/pupil_approx/center`, `oi/pupil_approx/size` |
-| **`glints.p1`** | 4. P1 | (`oi/pupil_approx/center`) | **`dpi/p1`**, `oi/glints/points` (P1, labeled) |
+| **`glints.p1`** | 4. P1 | (`oi/pupil_approx/center`) | **`dpi/p1`**, `oi/glints` (P1, labeled) |
 | **`pupil.hull`** | 3. pupil fit | (`oi/pupil_approx/center`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
 | **`dpi.p4`** | 5. P4 | `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_p1`** |
 
@@ -78,7 +78,7 @@ they run:
 - **P1 is a glint,** found before the refined pupil (neither reads the other, so the profile's
   order decides). It searches around the rough pupil center instead of the fitted one; with a
   200 px search circle the difference doesn't matter. It also writes P1 as an ordinary glint
-  (`oi/glints/points`, one item, labeled `P1`), so everything that knows glints works with no
+  (`oi/glints`, one item, labeled `P1`), so everything that knows glints works with no
   change: the app draws it, and a pupil-to-glint calibration can use it.
 - **The pupil** is Ryan's convex-hull method, as its own pupil stage. It provides the core pupil
   facets, so everything after it (calibration, the Monitor, recordings) sees an ordinary pupil.
@@ -274,7 +274,7 @@ To check on a real rig:
 ## 9. Open questions
 
 1. Whether `dpi/p1` should exist at all, given P1 is also written as a glint labeled `P1`
-   (`oi/glints/points`). Kept for now: DPI consumers get a pair of facets with the same fields, and
+   (`oi/glints`). Kept for now: DPI consumers get a pair of facets with the same fields, and
    recordings get clear columns.
 2. Whether a DPI rig wants a monocular profile (one camera, one eye).
 3. The interface: drawing P4 and its search regions (see the hand-over notes for the UI session).

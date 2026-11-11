@@ -355,6 +355,8 @@ bool record_list_has(const std::vector<std::string>& list, const std::string& ou
   for (const auto& p : list) {
     if (p == output) return true;
     if (!p.empty() && p.back() == '*' && output.compare(0, p.size() - 1, p, 0, p.size() - 1) == 0) return true;
+    // "oi/glints/*": the family's own output too (oi/glints), when it has one.
+    if (p.size() > 2 && p.compare(p.size() - 2, 2, "/*") == 0 && output == p.substr(0, p.size() - 2)) return true;
   }
   return false;
 }

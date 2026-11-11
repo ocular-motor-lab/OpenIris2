@@ -52,7 +52,7 @@ facet or family is left out, and list items are numbered from 1.
 |---|---|
 | `oi/pupil/center`, `center.x` | `left_pupil_center_x` |
 | `oi/pupil/size`, `area` | `left_pupil_size_area` |
-| `oi/glints/points`, item 2's `position.x` | `left_glints_points_2_position_x` |
+| `oi/glints`, item 2's `position.x` | `left_glints_2_position_x` |
 | `oi/gaze/angles`, `h` | `left_gaze_angles_h` |
 | `oi/head/orientation`, `euler.z` | `head_orientation_euler_z` |
 
@@ -60,8 +60,8 @@ facet or family is left out, and list items are numbered from 1.
 [PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)), the first
 step in the order they run keeps the plain names, so the traces, streams and scripts that look for
 them still find them. The others' columns end in `__` and their step's ID, every character but
-letters and digits made `_`: `left_glints_points_1_position_x` (glints.blob) and
-`left_glints_points_1_position_x__glints_blob_2`. The sidecar's `columns` say which step made
+letters and digits made `_`: `left_glints_1_position_x` (glints.blob) and
+`left_glints_1_position_x__glints_blob_2`. The sidecar's `columns` say which step made
 each column (`step`).
 
 - Timing, always: `frame_number`, `source_position`, `hw_timestamp` (camera clock, s), `host_time`
@@ -299,7 +299,7 @@ The frames' columns: `frame` (the frame number), `time` (when it arrived, host s
 frame), then one per field of each input: `<output>[<instance>].<path>`, the instance being the view
 (a view's output), the eye (0 left, 1 right) or 0 (the frame set's). `status` and `quality` are the
 output's; arrays hold their values in use (`[…]`), and a list's items have a column per field
-(`oi/glints/points[0].glints[0].position.x`). `null` is a value not measured.
+(`oi/glints[0].glints[0].position.x`). `null` is a value not measured.
 
 ```python
 import json, pandas as pd

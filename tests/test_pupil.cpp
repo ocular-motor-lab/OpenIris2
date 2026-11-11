@@ -304,7 +304,7 @@ GlintsMeasure measure_glints(const Rendered& r, int max_count = 2) {
   ViewContext v{img, 0, *snap, *sample, sample->info.views[0]};
   stage->process(v);
   // As a GlintsMeasure, which the checks below read.
-  const auto g = sample->read<out::GlintsPoints>(0);
+  const auto g = sample->read<out::Glints>(0);
   GlintsMeasure m;
   m.status = g.status();
   m.count = g->glints.count;

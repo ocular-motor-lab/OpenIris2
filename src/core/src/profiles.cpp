@@ -156,7 +156,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
-          {"name", "Webcam"},
+          {"name", "Webcam (MediaPipe)"},
           {"description",
            "A webcam filming the face: face, eyes, irises and head pose (MediaPipe's networks). The iris "
            "stands in for the pupil. Much less precise than an infrared eye tracker."},

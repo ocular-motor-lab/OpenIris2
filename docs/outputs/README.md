@@ -31,7 +31,7 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/pupil/size`](oi/pupil/size.json) | Pupil size | area, diameter |
 | [`oi/pupil/contour`](oi/pupil/contour.json) | Pupil contour | contour (radial, 32 angles) |
 | [`oi/pupil/ellipse`](oi/pupil/ellipse.json) | Pupil ellipse | ellipse |
-| [`oi/glints/points`](oi/glints/points.json) | Glints | list of: position, size, light, Purkinje image |
+| [`oi/glints`](oi/glints.json) | Glints | list of: position, size, light, Purkinje image |
 | [`oi/eyelids/opening`](oi/eyelids/opening.json) | Eye opening | upper, lower, opening |
 | [`oi/eyelids/outline`](oi/eyelids/outline.json) | Eye outline | outline (polygon), width, height |
 | [`oi/eyelids/profile`](oi/eyelids/profile.json) | Eyelid shape | upper, lower (profiles, 16 columns) |
@@ -101,7 +101,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 
 | Key | Meaning |
 |---|---|
-| `id` | Unique and stable: `library/family/facet`. Changing the fields means a new ID. |
+| `id` | Unique and stable: `library/family/facet` (`oi/pupil/center`), or `library/family` for a family with one output (`oi/glints`). Changing the fields means a new ID. |
 | `name` | Display name, for people; can be reworded freely. |
 | `kind` | `measure` (numbers, kept every sample), `model` (fitted now and then by a procedure, PLUGINS-SPEC 8.2), `image`, `region`, `timing`, `stimulus` (what sources and the core hand on; no fields yet). |
 | `quality` | Optional: what the output's quality (0 to 1) means, when its producers give one; the recording then has a quality column for it. |
@@ -167,10 +167,10 @@ polygons, `sequence` for Euler angles) name the setting and its default. A size 
 In recordings, a field's columns are named from its output's ID (decided 2026-11-09): the eye
 (`left_`, `right_`) for per-view and per-eye outputs, the ID without `oi/`, then the field and its
 part; a field named like its facet or family is left out, list items are numbered from 1:
-`left_pupil_center_x`, `left_pupil_size_area`, `left_glints_points_2_position_x`,
+`left_pupil_center_x`, `left_pupil_size_area`, `left_glints_2_position_x`,
 `head_orientation_euler_z`. When several steps produce an output, the first in the order they run
 keeps the plain names and the others' end in their step
-(`left_glints_points_1_position_x__glints_blob_2`). See
+(`left_glints_1_position_x__glints_blob_2`). See
 [file-formats.md](../file-formats.md#samples-_samplestsv).
 **[open]** names with several views per eye: for now the second view of an eye is `left_2_…`.
 

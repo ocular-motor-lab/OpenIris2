@@ -3802,7 +3802,7 @@ class App {
     };
     // The 3D eye model, fitted from pupil outlines while the eye looks around.
     node("eyemodel.fit", "Eye model fit", FlowKind::Calibrated, 0, 1,
-         {{"oi/pupil/contour", true}, {"oi/glints/points", false}}, {{"oi/model/eye", true}});
+         {{"oi/pupil/contour", true}, {"oi/glints", false}}, {{"oi/model/eye", true}});
     // Torsion: every frame against a reference image it captures itself, unwrapped with the eye model.
     // The real torsion.iris (a wrapper, PLUGINS-SPEC 8.5) takes this placeholder's place when it's in
     // the pipeline.
@@ -5382,7 +5382,7 @@ class App {
     oi::Output<oi::out::PupilCenter> pupil;
     oi::Output<oi::out::PupilSize> size;
     oi::Output<oi::out::PupilContour> contour;
-    oi::Output<oi::out::GlintsPoints> glints;
+    oi::Output<oi::out::Glints> glints;
     oi::Output<oi::out::IrisCenter> iris;
     oi::Output<oi::out::IrisEllipse> iris_ellipse;
     oi::Output<oi::out::EyelidsOutline> outline;
@@ -5401,7 +5401,7 @@ class App {
     o.pupil = s.read<oi::out::PupilCenter>(v);
     o.size = s.read<oi::out::PupilSize>(v);
     o.contour = s.read<oi::out::PupilContour>(v);
-    o.glints = s.read<oi::out::GlintsPoints>(v);
+    o.glints = s.read<oi::out::Glints>(v);
     o.iris = s.read<oi::out::IrisCenter>(v);
     o.iris_ellipse = s.read<oi::out::IrisEllipse>(v);
     o.outline = s.read<oi::out::EyelidsOutline>(v);

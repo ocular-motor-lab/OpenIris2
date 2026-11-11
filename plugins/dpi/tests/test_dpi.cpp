@@ -424,13 +424,13 @@ TEST_CASE("the DPI stages run as a pipeline and write their outputs") {
   REQUIRE(p1.good());
   REQUIRE(distance(p1->p1.x, p1->p1.y, s.p1_x, s.p1_y) < 0.05);
   // P1 is the eye's glint too, labeled P1.
-  const auto glints = sample->read<out::GlintsPoints>(view);
+  const auto glints = sample->read<out::Glints>(view);
   REQUIRE(glints.good());
   REQUIRE(glints->glints.count == 1);
   REQUIRE(glints->glints.items[0].position.x == p1->p1.x);
   REQUIRE(glints->glints.items[0].size == p1->size);
   REQUIRE(glints->glints.items[0].purkinje == 0);  // "P1"
-  REQUIRE(out::GlintsPoints::def().fields[0].items[3].values[0] == "P1");
+  REQUIRE(out::Glints::def().fields[0].items[3].values[0] == "P1");
 
   const auto p4 = sample->read<out::dpi::P4>(view);
   REQUIRE(p4.good());
@@ -452,7 +452,7 @@ TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither")
     const auto sample = pl.run(r.image());
     REQUIRE(sample->read<out::PupilCenter>(view).good());
     REQUIRE(sample->read<out::dpi::P1>(view).status() == Status::Failed);
-    REQUIRE(sample->read<out::GlintsPoints>(view)->glints.count == 0);
+    REQUIRE(sample->read<out::Glints>(view)->glints.count == 0);
     REQUIRE(sample->read<out::dpi::P4>(view).status() == Status::Failed);
     REQUIRE(sample->read<out::dpi::P4P1>(view).status() == Status::Failed);
     REQUIRE(std::isnan(sample->read<out::dpi::P4P1>(view)->p4_p1.x));
@@ -527,7 +527,7 @@ TEST_CASE("the DPI stages are in plugins.describe, with their outputs and settin
   auto has = [](const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); };
 
   const Json p1 = find("glints.p1");
-  CHECK(ids(p1["outputs"]) == std::vector<std::string>{"dpi/p1", "oi/glints/points"});
+  CHECK(ids(p1["outputs"]) == std::vector<std::string>{"dpi/p1", "oi/glints"});
   CHECK(has(settings(p1), "pipeline.glints.threshold"));
   CHECK(has(settings(p1), "pipeline.glints.p1.roi_radius"));
   CHECK(has(settings(p1), "pipeline.dpi.search_radius"));

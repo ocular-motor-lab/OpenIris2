@@ -663,7 +663,7 @@ class GlintP1Stage : public Stage {
     d.uses("image", "The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to search; without it, anywhere in the eye's region.");
     p1_ = d.provide<out::dpi::P1>("Position and size of P1.");
-    glints_ = d.provide<out::GlintsPoints>("P1 as the eye's one glint, labeled P1.");
+    glints_ = d.provide<out::Glints>("P1 as the eye's one glint, labeled P1.");
   }
 
   void process(ViewContext& v) override {
@@ -702,7 +702,7 @@ class GlintP1Stage : public Stage {
   Param<std::string> rough_;
   In<out::PupilApproxCenter> approx_;
   Out<out::dpi::P1> p1_;
-  Out<out::GlintsPoints> glints_;
+  Out<out::Glints> glints_;
   dpi::Workspace work_;
 };
 

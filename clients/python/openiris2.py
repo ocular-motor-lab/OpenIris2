@@ -19,7 +19,7 @@ Commands are the same as in the user interface: oi.commands() lists them.
 A sample is a dict keyed like the recording's samples file (frame_number, hw_timestamp,
 host_time, left_pupil_center_status, left_pupil_center_x, left_gaze_angles_h…), None when not
 measured. Streams carry the pupil's center and size, the gaze angles and the head's orientation
-unless you ask for other outputs by ID: oi.samples(outputs=["oi/pupil/*", "oi/glints/points"]).
+unless you ask for other outputs by ID: oi.samples(outputs=["oi/pupil/*", "oi/glints"]).
 
 Eye images, a few per second, each with the sample of the same frame (docs/remote.md):
 

@@ -742,7 +742,7 @@ recover them.
 - Columns are fixed for the whole session.
 - **Several producers:** when several steps produce the same output, the first in the order they
   run keeps the plain names; the others' columns end in their step
-  (`left_glints_points_1_position_x__glints_blob_2`,
+  (`left_glints_1_position_x__glints_blob_2`,
   [PLUGINS-SPEC 18.8](PLUGINS-SPEC.md#188-files-names-and-commands)).
 - **Raw measures are always saved.** Calibrated columns come from the calibration in effect, so a
   session can be re-calibrated offline without re-tracking.

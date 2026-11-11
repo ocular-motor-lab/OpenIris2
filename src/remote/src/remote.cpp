@@ -942,7 +942,7 @@ Json legacy_data_json(const SampleBlock* s) {
     }
     const ViewInfo& info = s->info.views[static_cast<std::size_t>(view)];
     Json crs = Json::array();
-    if (const auto g = s->read<out::GlintsPoints>(view)) {
+    if (const auto g = s->read<out::Glints>(view)) {
       for (int k = 0; k < g->glints.count; ++k) {
         const auto& p = g->glints.items[static_cast<std::size_t>(k)].position;
         crs.push_back({{"X", number(p.x)}, {"Y", number(p.y)}});

@@ -240,7 +240,7 @@ int main(int argc, char** argv) {
         if (d.json.value("kind", "") != "measure") continue;
         const std::string id = d.json.at("id");
         const auto slash = id.find('/');
-        if (slash == std::string::npos) fail(d, "a measure's id is library/family/facet");
+        if (slash == std::string::npos) fail(d, "a measure's id is library/family/facet, or library/family");
         if (!ids.insert(id).second) fail(d, "another file already defines " + id);
         d.library = id.substr(0, slash);
         if (plugin && d.library == "oi") fail(d, "oi/ outputs are the core's (docs/outputs/oi): a plugin defines its own library");

@@ -9,7 +9,7 @@ To build without internet (or when GitHub's downloads are failing), fetch the ar
 `scripts/fetch-deps.sh`: it saves them to `.deps-cache`, which CMake then uses.
 
 OpenCV is optional: with it, OpenIris 2 can play video files and use webcams; with its `dnn` and
-`calib3d` modules too, the `mediapipe` plugin tracks faces (the Webcam profile). Without it,
+`calib3d` modules too, the `mediapipe` plugin tracks faces (the "Webcam (MediaPipe)" profile). Without it,
 everything else works. ONNX Runtime (for the `saccadejs` plugin) downloads itself, prebuilt; the
 Spinnaker SDK (for the `spinnaker` plugin, Teledyne cameras) is used when it's installed.
 

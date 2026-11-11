@@ -143,8 +143,8 @@ TEST_CASE("column names follow the output IDs") {
   CHECK(column_name(GazeBinocularAngles::def(), -1, "h") == "gaze_binocular_angles_h");
   CHECK(std::find(base_trace_columns().begin(), base_trace_columns().end(), "gaze_binocular_angles_v") !=
         base_trace_columns().end());
-  CHECK(column_name(GlintsPoints::def(), 0, "glints[1].position.x") == "left_glints_points_2_position_x");
-  CHECK(column_name(GlintsPoints::def(), 0, "glints.count") == "left_glints_points_count");
+  CHECK(column_name(Glints::def(), 0, "glints[1].position.x") == "left_glints_2_position_x");
+  CHECK(column_name(Glints::def(), 0, "glints.count") == "left_glints_count");
   CHECK(column_name(IrisEllipse::def(), 0, "ellipse.major") == "left_iris_ellipse_major");
   CHECK(column_name(EyelidsOpening::def(), 0, "opening") == "left_eyelids_opening");
   CHECK(column_name(EyelidsOpening::def(), 0, "upper") == "left_eyelids_opening_upper");
@@ -189,18 +189,18 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   const auto center = pupil.provide<out::PupilCenter>();
   const auto contour = pupil.provide<out::PupilContour>();
   Declarations glints(settings, "pipeline.glints.blob.", "test.glints", 1);
-  const auto points = glints.provide<out::GlintsPoints>();
+  const auto points = glints.provide<out::Glints>();
   const auto layout = SampleLayout::build({pupil.take(), glints.take()}, {Eye::Left, Eye::Right});
 
   const SampleTable only_pupil(*layout, {"oi/pupil/*"}, nlohmann::json::object());
   CHECK(has_column(only_pupil, "left_pupil_center_x"));
-  CHECK_FALSE(has_column(only_pupil, "left_glints_points_count"));
+  CHECK_FALSE(has_column(only_pupil, "left_glints_count"));
   CHECK(has_column(only_pupil, "hw_timestamp"));  // timing: always
 
   const SampleTable t(*layout, {"*"}, {{"pipeline.glints.blob.max_count", 3}});
-  CHECK(has_column(t, "left_glints_points_3_position_x"));
-  CHECK_FALSE(has_column(t, "left_glints_points_4_position_x"));
-  CHECK(has_column(t, "left_glints_points_1_purkinje"));
+  CHECK(has_column(t, "left_glints_3_position_x"));
+  CHECK_FALSE(has_column(t, "left_glints_4_position_x"));
+  CHECK(has_column(t, "left_glints_1_purkinje"));
 
   auto first = SampleBlock::make(layout);
   first->info.frame_number = 10;
@@ -217,10 +217,10 @@ TEST_CASE("the record list, list sizes, and what the status says") {
   CHECK(c[column_index(t, "left_pupil_center_x")] == "1.5000");
   CHECK(c[column_index(t, "left_pupil_center_quality")] == "0.750");
   CHECK(c[column_index(t, "right_pupil_center_status")] == "not_tracked");
-  CHECK(c[column_index(t, "left_glints_points_count")] == "1");
-  CHECK(c[column_index(t, "left_glints_points_1_purkinje")] == "P1");
-  CHECK(c[column_index(t, "left_glints_points_1_source")].empty());  // no label
-  CHECK(c[column_index(t, "left_glints_points_2_position_x")] == "NaN");  // beyond the count
+  CHECK(c[column_index(t, "left_glints_count")] == "1");
+  CHECK(c[column_index(t, "left_glints_1_purkinje")] == "P1");
+  CHECK(c[column_index(t, "left_glints_1_source")].empty());  // no label
+  CHECK(c[column_index(t, "left_glints_2_position_x")] == "NaN");  // beyond the count
 
   auto second = SampleBlock::make(layout);
   second->info.frame_number = 11;

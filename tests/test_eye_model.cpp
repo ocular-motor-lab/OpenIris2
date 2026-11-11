@@ -44,7 +44,7 @@ struct Bench {
   Settings settings;
   CalibrationPluginPtr plugin;
   Out<out::PupilCenter> center;
-  Out<out::GlintsPoints> glints;
+  Out<out::Glints> glints;
   Out<out::IrisSize> iris;
   double iris_px = 0;  // the iris's width in the samples; 0: not measured
   std::shared_ptr<const SampleLayout> layout;
@@ -56,7 +56,7 @@ struct Bench {
     REQUIRE(plugin);
     Declarations stage(settings, "test.", "test.pupil", 0);
     center = stage.provide<out::PupilCenter>();
-    glints = stage.provide<out::GlintsPoints>();
+    glints = stage.provide<out::Glints>();
     iris = stage.provide<out::IrisSize>();
     Declarations eye(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
     plugin->declare(eye);

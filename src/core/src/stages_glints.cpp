@@ -61,7 +61,7 @@ class GlintBlobStage : public Stage {
     d.uses("image", "The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Limits the search to around the pupil; the whole image otherwise.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far around the pupil to search.");
-    glints_ = d.provide<out::GlintsPoints>("Position and size of each glint.");
+    glints_ = d.provide<out::Glints>("Position and size of each glint.");
   }
 
   void process(ViewContext& v) override {
@@ -191,7 +191,7 @@ class GlintBlobStage : public Stage {
 
   In<out::PupilApproxCenter> approx_;
   In<out::PupilApproxSize> approx_size_;
-  Out<out::GlintsPoints> glints_;
+  Out<out::Glints> glints_;
   EyeParam<double> threshold_;
   Param<double> min_area_;
   Param<double> max_area_;

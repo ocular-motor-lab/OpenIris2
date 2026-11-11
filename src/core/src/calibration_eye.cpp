@@ -181,7 +181,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                                              "After a target appears, time for the eye to get there before collecting.")};
     collect_ = Param<double>{s.declare_double(d.prefix() + "collect", 0.8, 0.05, 10, "s", "Collected per target.")};
     center_ = d.require<out::PupilCenter>("Per eye.");
-    glints_ = d.can_use<out::GlintsPoints>("With use_glints: the pupil-to-glint vector.");
+    glints_ = d.can_use<out::Glints>("With use_glints: the pupil-to-glint vector.");
     torsion_ = d.can_use<out::TorsionAngle>("The third angle of the eye's orientation, when measured.");
     iris_ = d.can_use<out::IrisSize>("The iris's width in the image: the pixel size at the eye, for the eye's size.");
     d.reads_model("oi/model/eye", "The eye's geometry, as the camera sees it.");
@@ -193,7 +193,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                  "Calibrate, 1 target",
                  "One look at the center target.",
                  {{"oi/pupil/center", "At the target."},
-                  {"oi/glints/points", "With use_glints.", false},
+                  {"oi/glints", "With use_glints.", false},
                   {"oi/iris/size", "The eye's size in the image, from the iris; or the pixel size set.", false},
                   {"targets", "Where the target was."}},
                  {{"oi/model/eye", "Where each eye is in the image; the rest kept, or typical values."}}});
@@ -201,7 +201,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                  "Fit eye model",
                  "Targets on a grid (9 by default); the subject looks at each until it moves.",
                  {{"oi/pupil/center", "At each target."},
-                  {"oi/glints/points", "With use_glints.", false},
+                  {"oi/glints", "With use_glints.", false},
                   {"oi/iris/size", "The pixel size to start from.", false},
                   {"targets", "Where each target was."}},
                  {{"oi/model/eye", "The eye's geometry, fitted."},
@@ -697,7 +697,7 @@ class EyeModelCalibration : public CalibrationPlugin {
   Param<bool> direct_, use_glints_;
   Param<int> grid_;
   In<out::PupilCenter> center_;
-  In<out::GlintsPoints> glints_;
+  In<out::Glints> glints_;
   In<out::TorsionAngle> torsion_;
   In<out::IrisSize> iris_;
   Out<out::GazeAngles> angles_;

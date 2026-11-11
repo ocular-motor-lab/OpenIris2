@@ -99,7 +99,7 @@ TEST_CASE("shm: readers see the newest sample and sequential records") {
   REQUIRE(status >= 0);
   REQUIRE(x >= 0);
   REQUIRE(reader.field("left_gaze_angles_h") >= 0);  // the eye model is in use (no model yet: NaN)
-  REQUIRE(reader.field("left_glints_points_count") == -1);  // not a default stream output
+  REQUIRE(reader.field("left_glints_count") == -1);  // not a default stream output
   REQUIRE(reader.latest(r));
   REQUIRE(r[static_cast<std::size_t>(status)] == static_cast<double>(Status::Good));
   REQUIRE(std::isfinite(r[static_cast<std::size_t>(x)]));
@@ -251,7 +251,7 @@ TEST_CASE("shm: when tracking starts with other plugins, the fields change and r
   const double end = now() + 5.0 * time_scale();
   while (reader.count() < 10 && now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   t.stop();
-  REQUIRE(reader.field("left_glints_points_count") >= 0);  // everything: the glints too
+  REQUIRE(reader.field("left_glints_count") >= 0);  // everything: the glints too
   const std::uint64_t before = reader.count();
   std::vector<double> r;
   REQUIRE(reader.get(before - 1, r));
@@ -260,7 +260,7 @@ TEST_CASE("shm: when tracking starts with other plugins, the fields change and r
   t.start();
   while (reader.count() < before + 10 && now() < end + 5.0 * time_scale()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   t.stop();
-  REQUIRE(reader.field("left_glints_points_count") == -1);
+  REQUIRE(reader.field("left_glints_count") == -1);
   REQUIRE(reader.field("left_pupil_center_x") >= 0);
   REQUIRE_FALSE(reader.get(before - 1, r));  // written with the old fields
   REQUIRE(reader.latest(r));

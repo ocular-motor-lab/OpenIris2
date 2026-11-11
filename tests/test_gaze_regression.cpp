@@ -61,7 +61,7 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
     CHECK(model->values["groups"][eye]["variants"].size() == 2);  // with the glint, and without
   }
   CHECK(model->values["inputs"][0]["output"] == "oi/pupil/center");
-  CHECK(model->values["inputs"][1]["output"] == "oi/glints/points");
+  CHECK(model->values["inputs"][1]["output"] == "oi/glints");
 
   t.source()->show_target(true, 6.0, -4.0);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
@@ -121,7 +121,7 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
   Settings settings;
   Declarations net(settings, "pipeline.test.", "test.eye", 0);
   const auto pupil = net.provide<out::PupilCenter>();
-  const auto glints = net.provide<out::GlintsPoints>();
+  const auto glints = net.provide<out::Glints>();
   auto plugin = CalibrationRegistry::instance().create("gaze.pupil");
   REQUIRE(plugin);
   Declarations cd(settings, "calibration.gaze.pupil.", "gaze.pupil", 1);

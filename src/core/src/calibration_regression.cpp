@@ -546,7 +546,7 @@ namespace {
 GazeRegressionSetup pupil_setup() {
   GazeRegressionSetup s;
   s.model_id = "oi/model/gaze_pupil";
-  s.inputs = {{"pupil", &out::PupilCenter::def(), false, true}, {"glint", &out::GlintsPoints::def(), true, true}};
+  s.inputs = {{"pupil", &out::PupilCenter::def(), false, true}, {"glint", &out::Glints::def(), true, true}};
   s.invariance_mm = 3;  // a camera or goggle slip of up to 3 mm isn't gaze (with a glint)
   return s;
 }
@@ -568,7 +568,7 @@ class GazePupil : public GazeRegression {
                "mm) declare that a common shift of the eye image isn't gaze; a fallback fit without the glint is used "
                "when it's lost (quality below 1).");
     pupil_ = d.require<out::PupilCenter>("Per eye.");
-    glints_ = d.can_use<out::GlintsPoints>("The first glint, when there is one.");
+    glints_ = d.can_use<out::Glints>("The first glint, when there is one.");
   }
 
   bool read(const SampleBlock& s, int group, int k, std::vector<double>& x, double& quality) const override {
@@ -590,7 +590,7 @@ class GazePupil : public GazeRegression {
 
  private:
   In<out::PupilCenter> pupil_;
-  In<out::GlintsPoints> glints_;
+  In<out::Glints> glints_;
 };
 
 // ---- gaze.embedding: a webcam network's numbers for both eyes (SaccadeJS's method) ----

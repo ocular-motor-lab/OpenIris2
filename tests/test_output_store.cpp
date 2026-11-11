@@ -55,13 +55,13 @@ const FieldColumn& column(const SampleLayout& layout, const std::string& id, int
 struct Pipeline {
   TestProfile profile;
   Out<out::PupilApproxCenter> approx;
-  Out<out::GlintsPoints> glints;
+  Out<out::Glints> glints;
   Out<out::PupilCenter> center;
   Out<out::PupilContour> contour;
   Out<out::GazeAngles> gaze;
   Out<out::HeadOrientation> head;
   In<out::PupilApproxCenter> approx_in;
-  In<out::GlintsPoints> glints_in;
+  In<out::Glints> glints_in;
   In<out::PupilCenter> center_in;
   In<out::PupilEllipse> ellipse_in;  // "can use", provided by nobody
   SampleLayoutPtr layout;
@@ -71,11 +71,11 @@ struct Pipeline {
     profile.add("pupil.approx", [&](Declarations& d) { approx = d.provide<out::PupilApproxCenter>(); });
     profile.add("glints.blob", [&](Declarations& d) {
       d.can_use<out::PupilApproxCenter>("Where to search.");
-      glints = d.provide<out::GlintsPoints>();
+      glints = d.provide<out::Glints>();
     });
     profile.add("pupil.centroid", [&](Declarations& d) {
       approx_in = d.require<out::PupilApproxCenter>();
-      glints_in = d.can_use<out::GlintsPoints>();
+      glints_in = d.can_use<out::Glints>();
       ellipse_in = d.can_use<out::PupilEllipse>();
       center = d.provide<out::PupilCenter>();
       contour = d.provide<out::PupilContour>();
@@ -157,15 +157,15 @@ TEST_CASE("an output ID means one thing: the same definition again is the same o
 }
 
 TEST_CASE("a definition goes to JSON and back, and the one read lays out without its C++ type") {
-  const nlohmann::json j = output_def_json(out::GlintsPoints::def());
+  const nlohmann::json j = output_def_json(out::Glints::def());
   OutputDef back = output_def_from_json(j);
-  REQUIRE(back.id == "oi/glints/points");
-  REQUIRE(back.hash == out::GlintsPoints::kHash);
-  REQUIRE(back.size == sizeof(out::GlintsPoints));
+  REQUIRE(back.id == "oi/glints");
+  REQUIRE(back.hash == out::Glints::kHash);
+  REQUIRE(back.size == sizeof(out::Glints));
   REQUIRE(back.init == nullptr);
   REQUIRE(back.fields.size() == 1);
   REQUIRE(back.fields[0].items.size() == 4);
-  REQUIRE(back.fields[0].item_size == sizeof(out::GlintsPoints::GlintsItem));
+  REQUIRE(back.fields[0].item_size == sizeof(out::Glints::GlintsItem));
   REQUIRE(back.fields[0].items[3].values == std::vector<std::string>{"P1", "P2", "P3", "P4"});
   REQUIRE_THROWS_AS(output_def_from_json(nlohmann::json::object()), std::invalid_argument);
 
@@ -180,7 +180,7 @@ TEST_CASE("a definition goes to JSON and back, and the one read lays out without
   p.provides.push_back({d, ""});
   const auto layout = SampleLayout::build({p}, {Eye::Left, Eye::Right});
   const auto block = SampleBlock::make(layout);
-  const out::GlintsPoints empty;
+  const out::Glints empty;
   const SampleLayout::Entry* e = layout->entry(d->index);
   REQUIRE(e != nullptr);
   const std::byte* value = block->data() + e->offset + sizeof(SlotHeader);
@@ -213,15 +213,15 @@ TEST_CASE("generated types start empty and describe their fields") {
   REQUIRE(out::GazeAngles::kScope == Scope::Eye);
   REQUIRE(out::HeadOrientation::kScope == Scope::Frame);
 
-  const out::GlintsPoints g;
+  const out::Glints g;
   REQUIRE(g.glints.count == 0);
   REQUIRE(std::isnan(g.glints.items[7].size));
   REQUIRE(g.glints.items[0].source == kNoLabel);
-  const OutputDef& gd = out::GlintsPoints::def();
+  const OutputDef& gd = out::Glints::def();
   REQUIRE(gd.fields.size() == 1);
   REQUIRE(gd.fields[0].type == FieldType::List);
   REQUIRE(gd.fields[0].capacity == 8);
-  REQUIRE(gd.fields[0].item_size == sizeof(out::GlintsPoints::GlintsItem));
+  REQUIRE(gd.fields[0].item_size == sizeof(out::Glints::GlintsItem));
   REQUIRE(gd.fields[0].items.size() == 4);
   REQUIRE(gd.fields[0].items[3].values == std::vector<std::string>{"P1", "P2", "P3", "P4"});
 
@@ -273,7 +273,7 @@ TEST_CASE("the load check names every problem in the profile") {
     TestProfile p;
     p.add("pupil.centroid", [](Declarations& d) {
       d.require<out::PupilApproxCenter>();
-      d.can_use<out::GlintsPoints>();  // fine: only "can use"
+      d.can_use<out::Glints>();  // fine: only "can use"
     });
     REQUIRE(problems_of(p) == std::vector<std::string>{"pupil.centroid needs oi/pupil_approx/center: no plugin in the profile provides it"});
   }
@@ -281,14 +281,14 @@ TEST_CASE("the load check names every problem in the profile") {
     TestProfile p;
     p.add("pupil.centroid", [](Declarations& d) {
       d.require<out::PupilApproxCenter>();
-      d.can_use<out::GlintsPoints>();
+      d.can_use<out::Glints>();
     });
     p.add("pupil.approx", [](Declarations& d) { d.provide<out::PupilApproxCenter>(); });
-    p.add("glints.blob", [](Declarations& d) { d.provide<out::GlintsPoints>(); });
+    p.add("glints.blob", [](Declarations& d) { d.provide<out::Glints>(); });
     const auto problems = problems_of(p);
     REQUIRE(problems.size() == 2);
     REQUIRE(problems[0] == "pupil.centroid needs oi/pupil_approx/center, but pupil.approx, which provides it, runs after it");
-    REQUIRE(problems[1] == "pupil.centroid can use oi/glints/points, but glints.blob, which provides it, runs after it");
+    REQUIRE(problems[1] == "pupil.centroid can use oi/glints, but glints.blob, which provides it, runs after it");
   }
   SECTION("an analysis output read by a stage") {
     TestProfile p;
@@ -449,11 +449,11 @@ TEST_CASE("the field table finds every number of every output") {
   g.glints.items[0].position = {1.5, 2.5};
   g.glints.items[0].purkinje = 0;
   g.glints.items[1].position = {9, 9};  // beyond the count: unused
-  REQUIRE(read_number(b, column(l, "oi/glints/points", 0, "glints.count")) == 1);
-  REQUIRE(read_number(b, column(l, "oi/glints/points", 0, "glints[0].position.x")) == 1.5);
-  REQUIRE(read_number(b, column(l, "oi/glints/points", 0, "glints[0].purkinje")) == 0);
-  REQUIRE(std::isnan(read_number(b, column(l, "oi/glints/points", 0, "glints[1].position.x"))));
-  REQUIRE(column(l, "oi/glints/points", 0, "glints[7].size").item == 7);
+  REQUIRE(read_number(b, column(l, "oi/glints", 0, "glints.count")) == 1);
+  REQUIRE(read_number(b, column(l, "oi/glints", 0, "glints[0].position.x")) == 1.5);
+  REQUIRE(read_number(b, column(l, "oi/glints", 0, "glints[0].purkinje")) == 0);
+  REQUIRE(std::isnan(read_number(b, column(l, "oi/glints", 0, "glints[1].position.x"))));
+  REQUIRE(column(l, "oi/glints", 0, "glints[7].size").item == 7);
 
   // Arrays: one column with a length; values beyond the count are unused.
   auto& c = b.write(p.contour, 0, Status::Good);
@@ -480,6 +480,6 @@ TEST_CASE("declarations keep what the help shows") {
   REQUIRE(glints.inputs.size() == 1);
   REQUIRE_FALSE(glints.inputs[0].required);
   REQUIRE(glints.inputs[0].note == "Where to search.");
-  REQUIRE(glints.provides.at(0).def == &out::GlintsPoints::def());
+  REQUIRE(glints.provides.at(0).def == &out::Glints::def());
   REQUIRE(p.profile.plugins.at(4).models_read.at(0).id == "oi/model/gaze_pupil");
 }

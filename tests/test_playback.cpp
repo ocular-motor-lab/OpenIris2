@@ -206,8 +206,8 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   }
   CHECK(compared > n / 2);
   // Columns: the glints are gone, the head is new, the pupil is still there.
-  CHECK(orig.column("left_glints_points_1_position_x") >= 0);
-  CHECK(again.column("left_glints_points_1_position_x") < 0);
+  CHECK(orig.column("left_glints_1_position_x") >= 0);
+  CHECK(again.column("left_glints_1_position_x") < 0);
   CHECK(again.column("left_pupil_center_x") >= 0);
   CHECK(again.column("head_orientation_euler_z") >= 0);
   // Calibrated gaze once the recorded model applies, not before.

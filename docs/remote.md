@@ -164,7 +164,7 @@ fields, named from the output's ID. `null` for values not measured.
 ```
 
 **Which outputs:** `outputs` in `remote.subscribe` or `remote.udp`, a list of output IDs or
-prefixes ending in `*` (`["oi/gaze/angles", "oi/pupil/*"]`, `["*"]` for everything). Without it,
+prefixes ending in `*` (`["oi/gaze/angles", "oi/pupil/*"]`, `["*"]` for everything; `oi/glints/*` includes `oi/glints` itself). Without it,
 the default: `oi/pupil/center`, `oi/pupil/size`, `oi/gaze/angles`, `oi/head/orientation`, those the
 plugins in use produce. Statuses are `good`, `no_pupil`, `blink`, `no_face`…, `held` (repeated from
 an earlier frame), `not_tracked` (the eye's camera had no frame). Pupil positions are in

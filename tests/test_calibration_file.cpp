@@ -119,7 +119,7 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   CHECK(has("target"));
   CHECK(has("oi/pupil/center[0].center.x"));
   CHECK(has("oi/pupil/center[1].status"));
-  CHECK(has("oi/glints/points[0].glints.count"));
+  CHECK(has("oi/glints[0].glints.count"));
   // The model in effect knows its file.
   const auto fitted = t.models().get("oi/model/gaze_pupil");
   REQUIRE(fitted);

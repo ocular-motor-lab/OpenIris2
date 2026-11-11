@@ -18,13 +18,13 @@ with OpenIris("127.0.0.1", port) as oi:
         assert frames == sorted(frames), "samples out of order"
         latest = stream.latest(timeout=5)
         assert latest["left_pupil_center_status"] == "good", latest
-        assert "left_glints_points_count" not in latest, "not a default output"
+        assert "left_glints_count" not in latest, "not a default output"
     with oi.samples(outputs=["oi/glints/*"]) as stream:
         s = stream.latest(timeout=5)
-        assert "left_glints_points_count" in s and "left_pupil_center_x" not in s, s
+        assert "left_glints_count" in s and "left_pupil_center_x" not in s, s
     with oi.samples() as stream:  # the default outputs again, not the last ones asked for
         s = stream.latest(timeout=5)
-        assert s["left_pupil_center_status"] == "good" and "left_glints_points_count" not in s, s
+        assert s["left_pupil_center_status"] == "good" and "left_glints_count" not in s, s
     # Eye images, with the sample of their frame.
     with oi.images(rate=10, eyes=["right"]) as stream:
         frame = stream.next(timeout=5)

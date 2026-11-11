@@ -197,7 +197,7 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
     for (const auto& c : side["columns"]) names.insert(c["name"].get<std::string>());
     REQUIRE(names.count("frame_number"));
     REQUIRE(names.count("left_pupil_center_x"));
-    REQUIRE(names.count("left_glints_points_1_position_x"));
+    REQUIRE(names.count("left_glints_1_position_x"));
     REQUIRE_FALSE(names.count("head_orientation_euler_z"));
     REQUIRE_FALSE(names.count("left_iris_center_x"));
   }
@@ -781,7 +781,7 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
   REQUIRE(list["in_use"]["eye"][1]["step"] == "glints.blob");
   REQUIRE(list["steps"]["glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "pupil.centroid.approx");
   // The eye model reads the glints, from the step that produces them (PLUGINS-SPEC 18.3).
-  REQUIRE(list["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob");
+  REQUIRE(list["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob");
   REQUIRE(list["steps"]["gaze.eye_model"]["list"] == "calibration");
   t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
   REQUIRE(t.pipeline_config()["eye"].size() == 2);
@@ -795,16 +795,16 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
   const Json again = t.commands().invoke("pipeline.list");
   REQUIRE(again["order"][0] == "pupil.centroid.approx");
   REQUIRE(again["steps"]["glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "pupil.centroid.approx");
-  REQUIRE(again["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob");
+  REQUIRE(again["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob");
   // A second copy of a plugin is a step of its own, with its own settings.
   REQUIRE(t.add_step("glints.blob") == "glints.blob-2");
   REQUIRE(t.settings().index_of("pipeline.glints.blob-2.max_count") >= 0);
   REQUIRE(t.plugin_problems().empty());
   // The eye model still reads the first one's glints; connected to the second, it reads those.
-  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob");
-  t.connect_step("gaze.eye_model", "oi/glints/points", "glints.blob-2");
-  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob-2");
-  REQUIRE_THROWS_AS(t.connect_step("gaze.eye_model", "oi/glints/points", "pupil.centroid"), CommandError);  // no glints
+  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob");
+  t.connect_step("gaze.eye_model", "oi/glints", "glints.blob-2");
+  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob-2");
+  REQUIRE_THROWS_AS(t.connect_step("gaze.eye_model", "oi/glints", "pupil.centroid"), CommandError);  // no glints
   REQUIRE_THROWS_AS(t.connect_step("gaze.eye_model", "oi/nothing", "glints.blob"), CommandError);
   // The recording names each one's columns after its step (PLUGINS-SPEC 18.8), none twice.
   {
@@ -814,8 +814,8 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
     for (const auto& c : columns) {
       REQUIRE(names.insert(c.name).second);
       // The first step keeps the plain names; the second's name it.
-      first = first || (c.output == "oi/glints/points" && c.step == "glints.blob" && c.name.find("__") == std::string::npos);
-      second = second || (c.output == "oi/glints/points" && c.step == "glints.blob-2" && c.name.size() > 15 &&
+      first = first || (c.output == "oi/glints" && c.step == "glints.blob" && c.name.find("__") == std::string::npos);
+      second = second || (c.output == "oi/glints" && c.step == "glints.blob-2" && c.name.size() > 15 &&
                           c.name.substr(c.name.size() - 15) == "__glints_blob_2");
       if (c.output == "oi/pupil/center") REQUIRE(c.name.find("__") == std::string::npos);  // one producer: plain
     }
@@ -824,7 +824,7 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
   }
   // Removed: what it fed connects to the first again.
   t.remove_step("glints.blob-2");
-  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints/points"]["from"] == "glints.blob");
+  REQUIRE(t.pipeline_list()["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob");
   t.commands().invoke("tracking.start");
   REQUIRE_THROWS_AS(t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}}), CommandError);
   t.commands().invoke("tracking.stop");
@@ -969,7 +969,7 @@ TEST_CASE("the record list chooses which outputs' columns a recording keeps") {
   CHECK(has("frame_number"));    // timing: always
   CHECK(has("left_pupil_center_x"));    // oi/pupil/center
   CHECK(has("left_pupil_size_area"));   // oi/pupil/size
-  CHECK_FALSE(has("left_glints_points_1_position_x"));
+  CHECK_FALSE(has("left_glints_1_position_x"));
   CHECK_FALSE(has("head_orientation_euler_z"));
   CHECK_FALSE(has("left_gaze_angles_h"));
   nlohmann::json side;
@@ -987,7 +987,7 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   const auto folder = fs::temp_directory_path() / "oi_unsaved_test";
   fs::remove_all(folder);
   t.commands().invoke("settings.set", {{"path", "profiles.folder"}, {"value", folder.string()}});
-  t.load_profile("Webcam");
+  t.load_profile("Webcam (MediaPipe)");
   CHECK(t.unsaved_changes().empty());
   // The session's name and participant change every recording: not a change to the profile.
   t.commands().invoke("settings.set", {{"path", "recording.participant"}, {"value", "S01"}});
@@ -1003,7 +1003,7 @@ TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
   // Saved: nothing unsaved, and loading it again gives the camera chosen.
   t.save_profile("My webcam");
   CHECK(t.unsaved_changes().empty());
-  t.load_profile("Webcam");
+  t.load_profile("Webcam (MediaPipe)");
   t.load_profile("My webcam");
   CHECK(t.unsaved_changes().empty());
   CHECK(t.commands().invoke("settings.get", {{"path", "source.webcam.camera"}}) == 1);

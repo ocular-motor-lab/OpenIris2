@@ -180,7 +180,7 @@ filtered by area, with sub-pixel centers; keeps the ones closest to the pupil.
 |---|---|
 | **From** | the core |
 | **Reads** | eye image · approximate pupil center and diameter, to limit the search (`oi/pupil_approx/center`) |
-| **Produces** | glints: position and size (`oi/glints/points`) |
+| **Produces** | glints: position and size (`oi/glints`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -215,7 +215,7 @@ glints and their part of the edge as unseen.
 | `pipeline.pupil.glint_level` | 230 gray level | 0–256 | Pixels this bright are glints: the pupil edge behind them is unseen. |
 
 > **Could use the glints:** it runs after `glints.blob` but finds glint pixels with its own
-> brightness level instead of reading `oi/glints/points`.
+> brightness level instead of reading `oi/glints`.
 
 ---
 
@@ -294,7 +294,7 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 
 | Stage | Reads | Produces |
 |---|---|---|
-| `glints.p1` | eye image · approximate pupil center (can use) | `dpi/p1` · `oi/glints/points` (one glint, labeled P1) |
+| `glints.p1` | eye image · approximate pupil center (can use) | `dpi/p1` · `oi/glints` (one glint, labeled P1) |
 | `pupil.hull` | eye image · approximate pupil center (can use) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
 | `dpi.p4` | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) | `dpi/p4`, `dpi/p4_p1` |
 
@@ -368,7 +368,7 @@ minimum and a maximum duration.
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/pupil/center`: per eye · `oi/glints/points` (if there): with use_glints: the pupil-to-glint vector · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/model/eye`: the eye's geometry, as the camera sees it · `oi/model/gaze_correction`: what the model leaves, from a grid calibration |
+| **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/model/eye`: the eye's geometry, as the camera sees it · `oi/model/gaze_correction`: what the model leaves, from a grid calibration |
 | **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame |
 | **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target · Fit eye model (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
 
@@ -405,7 +405,7 @@ records its inputs' definition hashes and isn't applied when they change.
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/pupil/center` (per eye) · `oi/glints/points` (can use: the first glint) · `oi/model/gaze_pupil` |
+| **Reads** | `oi/pupil/center` (per eye) · `oi/glints` (can use: the first glint) · `oi/model/gaze_pupil` |
 | **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` (mm, at `calibration.display.distance`) |
 | **Procedures** | Fit gaze (`grid`): 9, 13 or 25 targets · Drift check (`drift`): one target at the center |
 

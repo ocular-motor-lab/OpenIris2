@@ -113,7 +113,7 @@ struct Column {
 /// per-view and per-eye outputs; `view_rank` > 0 numbers further views of an eye), the ID without
 /// "oi/", then the field's path, leaving out a field named like the output's facet or family,
 /// and numbering list items from 1: left_pupil_center_x, left_pupil_size_area,
-/// left_glints_points_2_position_x, head_orientation_euler_z.
+/// left_glints_2_position_x, head_orientation_euler_z.
 std::string column_name(const OutputDef& output, int eye, const std::string& field_path, int view_rank = 0);
 /// A step's ID as part of a column name ("glints.blob-2" → "glints_blob_2"): when several steps
 /// produce an output, the first in the order they run keeps the plain names (what traces, streams
