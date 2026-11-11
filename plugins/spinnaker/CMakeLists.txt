@@ -19,6 +19,10 @@ message(STATUS "OpenIris 2: Spinnaker SDK found (${SPINNAKER_LIBRARY}), spinnake
 add_library(openiris_spinnaker_sdk INTERFACE)
 target_include_directories(openiris_spinnaker_sdk SYSTEM INTERFACE ${SPINNAKER_INCLUDE_DIR})
 target_link_libraries(openiris_spinnaker_sdk INTERFACE ${SPINNAKER_LIBRARY})
+if(WIN32)
+  # Spinnaker.h includes windows.h, whose min/max macros break std::min/std::max.
+  target_compile_definitions(openiris_spinnaker_sdk INTERFACE NOMINMAX)
+endif()
 if(NOT WIN32)
   # libSpinnaker finds its own GenApi libraries through the run-time search path.
   get_filename_component(_spin_lib_dir ${SPINNAKER_LIBRARY} DIRECTORY)

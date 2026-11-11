@@ -2029,7 +2029,13 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     for (auto& a : analysis_) a->reset();
     for (auto& g : grabbed_) g = 0;
     for (auto& g : gaps_) g = 0;
-    pool_exhausted_ = framesets_ = unpaired_ = live_processed_ = live_skipped_ = analysis_dropped_ = 0;
+    for (auto& g : lost_no_free_frame_) g = 0;
+    pool_exhausted_ = lost_recording_behind_ = framesets_ = unpaired_ = live_processed_ = live_skipped_ = analysis_dropped_ = 0;
+    {
+      std::lock_guard lock(drop_report_mutex_);
+      drop_reported_ = {};
+      drop_report_time_ = now();
+    }
 
     for (auto& p : phases_) p.store(static_cast<int>(Phase::Idle));
     {
@@ -2213,6 +2219,7 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   // Made while a file plays: what it came from (SPEC 16.4, 16.5).
   if (Json from = derived_from(); !from.is_null()) extra["derived_from"] = std::move(from);
   auto recorder = std::make_shared<Recorder>(cfg, *source_, settings_.to_json(), extra);
+  report_drops(true);  // losses until now aren't the recording's
   {
     std::lock_guard lock(recorder_mutex_);
     recorder_ = recorder;
@@ -2230,6 +2237,7 @@ void Tracker::stop_recording() {
     recorder = recorder_;
   }
   if (!recorder) return;
+  report_drops(true);  // the last second's losses, into the recording and its summary
   add_event("core", "recording stopped");
   {
     std::lock_guard lock(recorder_mutex_);
@@ -2272,6 +2280,63 @@ void Tracker::add_event(Event e) {
   for (const auto& [id, cb] : event_callbacks_) cb(e);
 }
 
+Tracker::DropTotals Tracker::drop_totals() const {
+  DropTotals d;
+  for (int c = 0; c < kMaxCameras; ++c) {
+    const std::uint64_t gaps = gaps_[static_cast<std::size_t>(c)].load();
+    const std::uint64_t no_frame = std::min(gaps, lost_no_free_frame_[static_cast<std::size_t>(c)].load());
+    d.camera += gaps - no_frame;
+    d.no_free_frame += no_frame;
+  }
+  d.recording_behind = std::min(d.no_free_frame, lost_recording_behind_.load());
+  d.no_free_frame -= d.recording_behind;  // the causes don't overlap
+  d.unpaired = unpaired_.load();
+  std::shared_ptr<Recorder> rec;
+  {
+    std::lock_guard lock(recorder_mutex_);
+    rec = recorder_;
+  }
+  if (rec) d.not_recorded = rec->stats().framesets_dropped;
+  return d;
+}
+
+void Tracker::report_drops(bool now_anyway) {
+  std::lock_guard lock(drop_report_mutex_);
+  const double t = now();
+  if (!now_anyway && t - drop_report_time_ < 1.0) return;
+  const DropTotals d = drop_totals();
+  // A new recorder counts its own drops from zero.
+  if (d.not_recorded < drop_reported_.not_recorded) drop_reported_.not_recorded = 0;
+  auto since = [](std::uint64_t now_total, std::uint64_t then) { return now_total > then ? now_total - then : 0; };
+  const DropTotals delta{since(d.camera, drop_reported_.camera), since(d.no_free_frame, drop_reported_.no_free_frame),
+                         since(d.recording_behind, drop_reported_.recording_behind), since(d.unpaired, drop_reported_.unpaired),
+                         since(d.not_recorded, drop_reported_.not_recorded)};
+  drop_reported_ = d;
+  drop_report_time_ = t;
+  if (delta.camera + delta.no_free_frame + delta.recording_behind + delta.unpaired + delta.not_recorded == 0) return;
+
+  Event e;
+  e.time = t;
+  e.frame_number = last_frame_number_.load();
+  e.source = "core";
+  e.type = "frames_dropped";
+  e.data = Json::object();
+  std::string text;
+  auto part = [&](const char* key, std::uint64_t n, const char* words) {
+    if (n == 0) return;
+    e.data[key] = n;
+    text += (text.empty() ? "" : ", ") + std::to_string(n) + " " + words;
+  };
+  part("camera", delta.camera, "lost by the cameras");
+  part("recording_behind", delta.recording_behind, "lost because recording fell behind (no free frame)");
+  part("no_free_frame", delta.no_free_frame, "lost for want of a free frame");
+  part("unpaired", delta.unpaired, "without a partner");
+  part("not_recorded", delta.not_recorded, "frame sets tracked but not recorded");
+  e.message = "frames dropped: " + text;
+  log(LogLevel::Warning, "core", e.message);
+  add_event(std::move(e));
+}
+
 void Tracker::camera_loop(int camera) {
   // Raised priorities only in real time: offline, nothing paces the cameras and they work flat out,
   // which at raised priority could crowd out every other thread (Windows runs priorities strictly).
@@ -2283,6 +2348,11 @@ void Tracker::camera_loop(int camera) {
   } exit_marker{this, camera};
   std::uint64_t last_number = 0;
   bool have_last = false;
+  // Since the last frame this camera got: it waited for a free pool frame, and whether the
+  // recording's queue then held most of the pool. Frames the camera delivered meanwhile were lost
+  // for want of memory, not by the camera.
+  bool waited_for_frame = false;
+  bool recording_held_pool = false;
   const int cameras = static_cast<int>(source_->cameras().size());
   try {
     while (running_) {
@@ -2303,6 +2373,16 @@ void Tracker::camera_loop(int camera) {
         set_phase(camera, Phase::PoolWait);
         // No free frame: in real time the camera's frame is lost (counted); offline we wait.
         pool_exhausted_.fetch_add(1, std::memory_order_relaxed);
+        if (!waited_for_frame) {
+          waited_for_frame = true;
+          std::shared_ptr<Recorder> rec;
+          {
+            std::lock_guard lock(recorder_mutex_);
+            rec = recorder_;
+          }
+          // Each queued set holds one frame per camera.
+          recording_held_pool = rec && rec->queue_depth() * static_cast<std::size_t>(cameras) * 2 >= pool_->in_use();
+        }
         std::this_thread::sleep_for(std::chrono::microseconds(200));
         if (pacing_ == Pacing::RealTime) {
           // Let the source advance past the frame we couldn't take.
@@ -2318,7 +2398,15 @@ void Tracker::camera_loop(int camera) {
         return;
       }
       const auto n = f->info().frame_number;
-      if (have_last && n > last_number + 1) gaps_[static_cast<std::size_t>(camera)].fetch_add(n - last_number - 1);
+      if (have_last && n > last_number + 1) {
+        const std::uint64_t missing = n - last_number - 1;
+        gaps_[static_cast<std::size_t>(camera)].fetch_add(missing);
+        if (waited_for_frame) {
+          lost_no_free_frame_[static_cast<std::size_t>(camera)].fetch_add(missing);
+          if (recording_held_pool) lost_recording_behind_.fetch_add(missing);
+        }
+      }
+      waited_for_frame = recording_held_pool = false;
       if (have_last && n <= last_number) have_last = false;  // seek or loop: numbering restarts
       last_number = n;
       have_last = true;
@@ -2372,6 +2460,7 @@ void Tracker::sync_loop() {
                                                   Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65), Ring<FrameRef>(65)};
   std::uint64_t sequence = 0;
   double rate_t0 = now();
+  double next_drop_check = rate_t0 + 1.0;
   try {
     while (auto item = ingest_->pop()) {
       FrameRef f = std::move(*item);
@@ -2452,6 +2541,11 @@ void Tracker::sync_loop() {
         }
       }
       (void)rate_t0;
+      // Losses, at most once a second; checked here because sync sees every frame.
+      if (const double t = now(); t >= next_drop_check) {
+        next_drop_check = t + 1.0;
+        report_drops(false);
+      }
     }
     // Ingest closed: either stopping, or the source ended. Let the live path drain and finish.
     if (running_) {
@@ -2885,7 +2979,9 @@ TrackerStats Tracker::stats() const {
   for (int c = 0; c < n; ++c) {
     st.grabbed.push_back(grabbed_[static_cast<std::size_t>(c)].load());
     st.camera_gaps.push_back(gaps_[static_cast<std::size_t>(c)].load());
+    st.lost_no_free_frame.push_back(lost_no_free_frame_[static_cast<std::size_t>(c)].load());
   }
+  st.lost_recording_behind = lost_recording_behind_.load();
   st.finished = finished_.load();
   st.pool_exhausted = pool_exhausted_.load();
   st.framesets = framesets_.load();
@@ -2962,6 +3058,8 @@ TrackerStats stats_from_json(const Json& j) {
   s.source = j.value("source", std::string());
   s.grabbed = j.value("grabbed", std::vector<std::uint64_t>{});
   s.camera_gaps = j.value("camera_gaps", std::vector<std::uint64_t>{});
+  s.lost_no_free_frame = j.value("lost_no_free_frame", std::vector<std::uint64_t>{});
+  s.lost_recording_behind = j.value("lost_recording_behind", std::uint64_t{0});
   s.pool_exhausted = j.value("pool_exhausted", std::uint64_t{0});
   s.framesets = j.value("framesets", std::uint64_t{0});
   s.unpaired = j.value("unpaired", std::uint64_t{0});
@@ -3039,6 +3137,8 @@ Json Tracker::stats_json() const {
       {"source", s.source},
       {"grabbed", s.grabbed},
       {"camera_gaps", s.camera_gaps},
+      {"lost_no_free_frame", s.lost_no_free_frame},
+      {"lost_recording_behind", s.lost_recording_behind},
       {"pool_exhausted", s.pool_exhausted},
       {"framesets", s.framesets},
       {"unpaired", s.unpaired},

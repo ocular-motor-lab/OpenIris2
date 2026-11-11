@@ -58,8 +58,13 @@ struct TrackerStats {
   bool finished = false;                   ///< A non-looping source ended and every frame was processed.
   std::string source;
   std::vector<std::uint64_t> grabbed;      ///< Frames per camera.
-  std::vector<std::uint64_t> camera_gaps;  ///< Missing frame numbers per camera (camera drops).
-  std::uint64_t pool_exhausted = 0;        ///< Grabs skipped because no frame was free.
+  std::vector<std::uint64_t> camera_gaps;  ///< Missing frame numbers per camera: every frame lost before tracking.
+  /// Of the camera gaps, per camera, frames lost because no pool frame was free when the camera
+  /// had one; the rest the camera itself (or its cable, driver) lost.
+  std::vector<std::uint64_t> lost_no_free_frame;
+  /// Of those, frames lost while the recording's queue held most of the pool: recording fell behind.
+  std::uint64_t lost_recording_behind = 0;
+  std::uint64_t pool_exhausted = 0;        ///< Times a camera waited for a free frame (200 µs each), not frames.
   std::uint64_t framesets = 0;
   std::uint64_t unpaired = 0;              ///< Frames without a partner from the other camera.
   std::uint64_t live_processed = 0;
@@ -397,6 +402,17 @@ class Tracker {
                                    const std::vector<TaggedSample>& samples);
   void camera_loop(int camera);
   void sync_loop();
+  /// Frames lost since the last report, by cause, as a frames_dropped event (into the recording,
+  /// to remote clients) and a warning in the log. At most once a second unless `now_anyway`
+  /// (recording starting or stopping: its summary must add up).
+  void report_drops(bool now_anyway);
+  struct DropTotals {
+    std::uint64_t camera = 0, no_free_frame = 0, recording_behind = 0, unpaired = 0, not_recorded = 0;
+  };
+  DropTotals drop_totals() const;
+  std::mutex drop_report_mutex_;
+  double drop_report_time_ = 0;
+  DropTotals drop_reported_{};
   void live_loop();
   void helper_loop();
   void analysis_loop();
@@ -524,6 +540,8 @@ class Tracker {
   std::array<std::atomic<std::uint64_t>, kMaxCameras> grabbed_{};
   std::array<std::atomic<std::uint64_t>, kMaxCameras> gaps_{};
   std::atomic<std::uint64_t> pool_exhausted_{0};
+  std::array<std::atomic<std::uint64_t>, kMaxCameras> lost_no_free_frame_{};
+  std::atomic<std::uint64_t> lost_recording_behind_{0};
   std::atomic<std::uint64_t> framesets_{0};
   std::atomic<std::uint64_t> unpaired_{0};
   std::atomic<std::uint64_t> live_processed_{0};

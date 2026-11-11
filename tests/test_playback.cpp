@@ -111,6 +111,51 @@ std::string record_session(const fs::path& data) {
 
 }  // namespace
 
+TEST_CASE("a recording says how many frames were lost, by cause: in its events and its summary", "[realtime]") {
+  const fs::path data = temp_folder("lost");
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.settings().set("recording.folder", data.string());
+  t.commands().invoke("tracking.start");
+  const std::string folder = t.commands().invoke("recording.start", {{"name", "lost"}}).at("folder").get<std::string>();
+  REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 30; }, 5.0));
+  // As the core reports them, once a second while frames are being lost.
+  Event e;
+  e.source = "core";
+  e.type = "frames_dropped";
+  e.message = "frames dropped: test";
+  e.data = {{"camera", 3}, {"recording_behind", 5}};
+  t.add_event(e);
+  e.data = {{"recording_behind", 2}, {"unpaired", 1}};
+  t.add_event(e);
+  t.commands().invoke("tracking.stop");
+
+  const Json lost = read_json(fs::path(folder) / "lost_samples.json")["summary"]["frames_lost"];
+  // At least the reported ones (a slow machine may really lose some on top).
+  REQUIRE(lost["camera"].get<std::uint64_t>() >= 3);
+  REQUIRE(lost["recording_behind"].get<std::uint64_t>() >= 7);
+  REQUIRE(lost["unpaired"].get<std::uint64_t>() >= 1);
+  REQUIRE(lost.contains("no_free_frame"));
+  REQUIRE(lost["not_recorded"].get<std::uint64_t>() == t.stats().recorder.framesets_dropped);
+  const Table events = read_tsv(fs::path(folder) / "lost_events.tsv");
+  int dropped_rows = 0;
+  for (const auto& r : events.rows) dropped_rows += r.size() > 4 && r[static_cast<std::size_t>(events.column("type"))] == "frames_dropped" ? 1 : 0;
+  REQUIRE(dropped_rows >= 2);
+  remove_folder(data);
+}
+
+TEST_CASE("frames lost are none on a clean run, and the stats say so by cause", "[realtime]") {
+  Tracker t;
+  t.settings().set("source.synthetic.frame_rate", 250.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().framesets > 200; }, 5.0));
+  const auto s = t.stats();
+  t.commands().invoke("tracking.stop");
+  REQUIRE(s.lost_no_free_frame.size() == s.camera_gaps.size());
+  for (std::size_t c = 0; c < s.camera_gaps.size(); ++c) REQUIRE(s.lost_no_free_frame[c] <= s.camera_gaps[c]);
+  REQUIRE(s.lost_recording_behind == 0);  // not recording
+}
+
 TEST_CASE("playback: a recording keeps every model fitted while recording, as an event", "[realtime]") {
   const fs::path data = temp_folder("pb-models");
   const std::string folder = record_session(data);
