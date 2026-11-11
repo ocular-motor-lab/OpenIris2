@@ -241,6 +241,9 @@ For fitting the subject and checking the rig. Two views:
 - **Each panel shows the eye's region,** whatever camera it comes from: with one camera per eye,
   its frame (or the region set in it); with one camera seeing both eyes, the half that shows that
   eye. Fixed to the region: no zoom or pan.
+- **An image of both eyes together** (a webcam network's strip, PLUGINS-SPEC 19.4): one panel,
+  *Both eyes*, the whole width, above the eyes' own (alone when no image is one eye's), showing
+  where its step cut it in that frame, at most 4 times its pixels.
 - **Several cameras on an eye** ([PLUGINS-SPEC 19.4](PLUGINS-SPEC.md#194-cameras-and-views)):
   the panel shows each view's image side by side, labeled with its camera ("Left eye · camera 1"),
   each with what was measured on it, and under each image its own subject parameters, one slider

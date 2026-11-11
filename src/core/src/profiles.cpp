@@ -161,7 +161,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "A webcam filming the face: face, eyes, irises and head pose (MediaPipe's networks). The iris "
            "stands in for the pupil. Much less precise than an infrared eye tracker."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
-          {"pipeline", {{"frameset", {"face.mediapipe"}}, {"eye", {"iris.mediapipe"}}}},
+          // The face, then each eye's image from it, then the iris in each (PLUGINS-SPEC 19.4).
+          {"pipeline", {{"frameset", {"face.mediapipe", "eyes.mediapipe"}}, {"eye", {"iris.mediapipe"}}}},
           // A regression on the iris center (gaze.pupil) until the eye model reads the view's scale (a
           // webcam's changes with the distance) and the eye corners (PLUGINS-SPEC 8.5).
           {"calibration", {"head.reference", "gaze.pupil"}},
@@ -182,8 +183,11 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "becomes 128 numbers, and a calibration on targets maps them to where the subject looks on the "
            "screen. No model of the eye: gaze on the screen, for this distance and head position."},
           {"source", {{"type", "webcam"}, {"index", 0}}},
-          {"pipeline", {{"frameset", {"face.mediapipe", "eyes.saccadejs"}}, {"eye", {"iris.mediapipe"}}}},
+          // The face, then one image of both eyes for the network: the eyes aren't split, so no eye steps.
+          {"pipeline", {{"frameset", {"face.mediapipe", "eyes.saccadejs"}}, {"eye", nlohmann::json::array()}}},
           {"calibration", {"gaze.embedding"}},
+          // Saccades and blinks read each eye's pupil, which this profile doesn't have.
+          {"analysis", nlohmann::json::array()},
           {"settings", nlohmann::json::object()},
           // Gaze on the screen first: what this profile is for, once calibrated (both eyes, mm).
           {"monitor", {{"panels", {"oi/gaze/binocular_screen_point", "horizontal", "vertical", "head"}}}},

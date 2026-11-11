@@ -280,12 +280,15 @@ namespace {
 class SaccadeJsStage : public FrameSetStage {
  public:
   [[nodiscard]] std::string name() const override { return "eyes.saccadejs"; }
+  /// One image of both eyes together: its strip (PLUGINS-SPEC 19.4).
+  [[nodiscard]] ViewsGiven views_given() const override { return ViewsGiven::BothEyes; }
 
   void declare(Declarations& d) override {
     d.describe("Eye embedding (SaccadeJS)",
-               "A trained network (SaccadeJS) that turns a picture of both eyes into numbers describing how they look, "
-               "for webcam gaze. Needs the face stage before it, and a gaze calibration (Gaze on the screen, webcam) "
-               "to turn the numbers into where the subject looks.",
+               "A trained network (SaccadeJS) that turns one picture of both eyes into numbers describing how they "
+               "look, for webcam gaze. Needs Face (MediaPipe) before it, and a gaze calibration (Gaze on the screen, "
+               "webcam) to turn the numbers into where the subject looks. The eyes aren't split: it gives one image, "
+               "both eyes together, and no eye step runs on it.",
                "SaccadeJS eye-embedding (de Leeuw et al.), run with ONNX Runtime: a 144 x 36 strip cut from the face "
                "mesh's points 226, 446, 27, 257, 23 and 253 (1% padding), grayscale, bilinear resize, CLAHE (clip 2, "
                "8 x 8 tiles), exactly as the network was trained (preprocessing contract 1). Outputs the embedding "
@@ -305,6 +308,7 @@ class SaccadeJsStage : public FrameSetStage {
                                                     "OpenIris 2). Another file must take the same input.",
                                                     false)};
     d.uses("frame/face", "The whole frame of the camera that sees the face.");
+    d.gives("views", "One image of both eyes: the strip the network sees, in the camera image.");
     landmarks_ = d.require<out::FaceLandmarks>("Where to cut the strip: mesh points around the eyes.");
     embedding_ = d.provide<out::EyesEmbedding>("128 numbers per frame, and the frame's usability (0 to 1) as quality.");
   }
@@ -317,7 +321,7 @@ class SaccadeJsStage : public FrameSetStage {
       sample.write(embedding_, 0, lm ? lm.status() : Status::NoFace);
       return;
     }
-    const int cam = set.eye(Eye::Left).camera >= 0 ? set.eye(Eye::Left).camera : set.eye(Eye::Right).camera;
+    const int cam = set.face_camera();
     if (cam < 0 || cam >= set.camera_count || !set.frame(cam)) {
       sample.write(embedding_, 0, Status::NoFace);
       return;
@@ -334,6 +338,11 @@ class SaccadeJsStage : public FrameSetStage {
     if (!saccadejs_strip_box(local_.data(), n, f.width(), f.height(), left, top, right, bottom)) {
       sample.write(embedding_, 0, Status::NoFace);
       return;
+    }
+    // The strip is the view of both eyes on this camera, in full-sensor pixels.
+    for (int v = 0; v < set.view_count; ++v) {
+      auto& reg = set.views[static_cast<std::size_t>(v)];
+      if (reg.both && reg.camera == cam) reg.region = Rect{left + f.info().roi.x, top + f.info().roi.y, right - left, bottom - top};
     }
     saccadejs_prepare(f.row(top) + left, right - left, bottom - top, f.stride(), strip_.data());
     for (std::size_t i = 0; i < strip_.size(); ++i) input_[i] = strip_[i];

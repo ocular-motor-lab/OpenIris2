@@ -1853,8 +1853,9 @@ and a refit registers one this build lacks. A remote client gets them in `sample
 **Status:** draft for review, 2026-11-10. Built so far: any number of views (19.4, and 19.6's
 first item and Adjust · Eyes), tried on the rendered eyes' four rigs (one camera per eye, one
 eye, one camera for both, three per eye; RENDERED-EYE-SPEC 6.1); each view's eye steps run on
-its eye's thread, and calibrations read each eye's first view. Not built: cameras as a scope,
-steps that define views, one list of steps, combining an eye's views. It builds on views and scopes
+its eye's thread, and calibrations read each eye's first view; steps that give views on a face
+camera, each eye's or one of both eyes (the two webcam profiles). Not built: cameras as a scope,
+one list of steps, combining an eye's views. It builds on views and scopes
 ([4](#4-views-and-scopes)) and steps ([18](#18-steps-and-connections-not-slots)), and answers
 18.12's first question (a step that needs both eyes' results).
 
@@ -1928,8 +1929,13 @@ both-eyes gaze from those.
   image), both eyes (a view of each, in its regions), or something else (a face, a scene: no
   view by itself). **Any number of cameras may see an eye**, each giving it a view.
 - **A step can define views:** eye regions found on a face camera every frame. It declares which
-  views it gives (which eye, which camera), so the views are known when the profile loads: the
-  sample's layout needs their number.
+  views it gives, so the views are known when the profile loads: the sample's layout needs their
+  number. Built 2026-11-10: a frame-set step says it gives **each eye's** view (`eyes.mediapipe`,
+  Eye regions) or **one view of both eyes together** (`eyes.saccadejs`, its strip), on each
+  camera that sees the face, and sets their regions every frame. A camera that sees the face gives
+  only the views its steps give. A view of both eyes comes after the eyes' views; no eye step runs
+  on it, and the samples have no eye outputs for it; its region is in the sample (for the
+  interface) and the recording.
 - **The eyes are those some view sees:** a camera on the left eye only tracks the left eye, and
   the app shows only it. A profile whose steps define no views (a webcam network alone) has no
   eyes: only frame-set and camera outputs.

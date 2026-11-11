@@ -727,7 +727,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   // Every view: each eye as each camera saw it (PLUGINS-SPEC 19.4), in the samples' view order.
   nlohmann::json views_json = nlohmann::json::array();
   for (const auto& v : config_.views.empty() ? source.views() : config_.views) {
-    views_json.push_back({{"eye", to_string(v.eye)},
+    views_json.push_back({{"eye", v.both ? "both" : to_string(v.eye)},
                           {"camera", v.camera},
                           {"region", {v.region.x, v.region.y, v.region.width, v.region.height}}});
   }
@@ -1007,6 +1007,7 @@ class RecordingSource : public FrameSource {
       for (const auto& j : side["source"]["views"]) {
         EyeRegion r;
         r.eye = j.value("eye", "left") == "right" ? Eye::Right : Eye::Left;
+        r.both = j.value("eye", "left") == "both";
         r.camera = j.value("camera", -1);
         if (j.contains("region") && j["region"].size() == 4) {
           r.region = Rect{j["region"][0], j["region"][1], j["region"][2], j["region"][3]};

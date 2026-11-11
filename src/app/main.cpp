@@ -815,6 +815,7 @@ class App {
     for (const auto& e : source->at("views")) {
       oi::EyeRegion r;
       r.eye = e.value("eye", "") == "right" ? oi::Eye::Right : oi::Eye::Left;
+      r.both = e.value("eye", "") == "both";
       r.camera = e.value("camera", -1);
       const oi::Json& g = e.at("region");
       r.region = {g.value("x", 0), g.value("y", 0), g.value("width", 0), g.value("height", 0)};
@@ -830,6 +831,7 @@ class App {
   static std::array<oi::EyeRegion, oi::kEyeCount> first_views(const std::vector<oi::EyeRegion>& views) {
     std::array<oi::EyeRegion, oi::kEyeCount> m{};
     for (const auto& v : views) {
+      if (v.both) continue;
       auto& r = m[static_cast<std::size_t>(oi::index(v.eye))];
       if (r.camera < 0) r = v;
     }
@@ -3315,27 +3317,89 @@ class App {
     }
   }
 
+  /// An image of both eyes together (PLUGINS-SPEC 19.4): where its step cut it in this frame (a
+  /// webcam network's strip), from the sample.
+  void draw_both_view_image(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample, int view,
+                            const oi::EyeRegion& m, ImVec2 box0, ImVec2 box) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const oi::Frame* f = m.camera >= 0 && m.camera < static_cast<int>(frames.size()) && frames[static_cast<std::size_t>(m.camera)]
+                             ? frames[static_cast<std::size_t>(m.camera)].get()
+                             : nullptr;
+    const oi::ViewInfo* info = sample && view < oi::kMaxViews ? &sample->info.views[static_cast<std::size_t>(view)] : nullptr;
+    oi::Rect r = info && info->tracked ? info->region : oi::Rect{};
+    if (f && !r.empty()) {
+      const oi::Rect& roi = f->info().roi;
+      const int x0 = std::max(r.x, roi.x), y0 = std::max(r.y, roi.y);
+      const int x1 = std::min(r.x + r.width, roi.x + roi.width), y1 = std::min(r.y + r.height, roi.y + roi.height);
+      r = x1 > x0 && y1 > y0 ? oi::Rect{x0, y0, x1 - x0, y1 - y0} : oi::Rect{};
+    }
+    if (!f || r.empty()) {
+      const char* t = !f ? "No image yet" : "Looking for the face";
+      const ImVec2 ts = ImGui::CalcTextSize(t);
+      dl->AddText(ImVec2(box0.x + (box.x - ts.x) * 0.5f, box0.y + box.y * 0.5f), col::kTextFaint, t);
+      chip(ImVec2(box0.x + 10, box0.y + 10), "Both eyes", col::kBoth);
+      return;
+    }
+    if (textures_.size() < frames.size()) textures_.resize(frames.size());
+    textures_[static_cast<std::size_t>(m.camera)].update(*f);
+    const oi::Rect& roi = f->info().roi;
+    // At most 4 times its pixels: a small strip stays readable rather than blocks.
+    const float scale = std::min({box.x / static_cast<float>(r.width), box.y / static_cast<float>(r.height), 4.0f});
+    const ImVec2 sz(static_cast<float>(r.width) * scale, static_cast<float>(r.height) * scale);
+    const ImVec2 p0(box0.x + (box.x - sz.x) * 0.5f, box0.y + (box.y - sz.y) * 0.5f);
+    const ImVec2 uv0(static_cast<float>(r.x - roi.x) / static_cast<float>(f->width()),
+                     static_cast<float>(r.y - roi.y) / static_cast<float>(f->height()));
+    const ImVec2 uv1(static_cast<float>(r.x - roi.x + r.width) / static_cast<float>(f->width()),
+                     static_cast<float>(r.y - roi.y + r.height) / static_cast<float>(f->height()));
+    dl->AddImageRounded(textures_[static_cast<std::size_t>(m.camera)].im(), p0, ImVec2(p0.x + sz.x, p0.y + sz.y), uv0, uv1,
+                        IM_COL32_WHITE, 8);
+    chip(ImVec2(p0.x + 10, p0.y + 10), "Both eyes", col::kBoth);
+  }
+
   void draw_eyes_view(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     const auto views = views_list();
     const bool facing = std::get<std::string>(value_of("ui.eye_order")) != "by name";
     const oi::Eye order[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
-    // A column for each eye a camera sees (PLUGINS-SPEC 19.6); with none, both, to say so.
+    // A column for each eye a camera sees (PLUGINS-SPEC 19.6); with none, both, to say so, unless
+    // there's an image of both eyes together (a webcam network's strip): it's shown alone.
     std::vector<oi::Eye> shown;
     for (oi::Eye eye : order) {
       for (const auto& v : views) {
-        if (v.eye == eye) {
+        if (v.eye == eye && !v.both) {
           shown.push_back(eye);
           break;
         }
       }
     }
+    std::vector<int> together;  // views of both eyes at once
+    for (int v = 0; v < static_cast<int>(views.size()); ++v) {
+      if (views[static_cast<std::size_t>(v)].both) together.push_back(v);
+    }
     const bool none = shown.empty();
-    if (none) shown = {order[0], order[1]};
+    if (none && together.empty()) shown = {order[0], order[1]};
     const int columns = static_cast<int>(shown.size());
     const float gap = 16;
-    const float col_w = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+    const float col_w = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(std::max(columns, 1) - 1)) /
+                        static_cast<float>(std::max(columns, 1));
     const float img_h = std::clamp(ImGui::GetContentRegionAvail().y * 0.52f, 200.0f, std::max(200.0f, col_w * 0.75f));
     ShownPreview next_preview;
+
+    // Images of both eyes together: the whole width, above the eyes' own.
+    for (int v : together) {
+      const oi::EyeRegion& m = views[static_cast<std::size_t>(v)];
+      ImGui::PushID(1000 + v);
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, col::kPanel);
+      ImGui::BeginChild("##both", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
+      ImGui::PopStyleColor();
+      const float w = ImGui::GetContentRegionAvail().x;
+      const ImVec2 b0 = ImGui::GetCursorScreenPos();
+      const ImVec2 box(w, std::clamp(w * 0.3f, 120.0f, img_h));
+      ImGui::Dummy(box);
+      draw_both_view_image(frames, sample, v, m, b0, box);
+      ImGui::EndChild();
+      ImGui::PopID();
+      if (columns > 0) ImGui::Spacing();
+    }
 
     for (int k = 0; k < columns; ++k) {
       const oi::Eye eye = shown[static_cast<std::size_t>(k)];
@@ -3944,7 +4008,10 @@ class App {
     }
     // The images: one per view, each eye's.
     int views[2] = {0, 0};
-    for (const auto& v : source.value("views", oi::Json::array())) ++views[v.value("eye", "") == "right" ? 1 : 0];
+    for (const auto& v : source.value("views", oi::Json::array())) {
+      const std::string eye = v.value("eye", "");
+      if (eye != "both") ++views[eye == "right" ? 1 : 0];  // an image of both eyes has no eye steps
+    }
     const int all = views[0] + views[1];
     std::string images;
     if (all == 0) {
@@ -5737,7 +5804,7 @@ class App {
       for (const auto& m : views) {
         const oi::Eye eye = m.eye;
         const int e = oi::index(eye);
-        if (m.camera != static_cast<int>(c) || face_camera) continue;
+        if (m.both || m.camera != static_cast<int>(c) || face_camera) continue;
         const oi::Rect r = visible_region(f, m.region);
         const ImVec2 a = to_screen(r.x, r.y);
         const ImVec2 b = to_screen(r.x + r.width, r.y + r.height);

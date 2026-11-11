@@ -123,14 +123,42 @@ TEST_CASE("a profile's frame-set stages are a list of names") {
   REQUIRE_FALSE(validate_profile(p).empty());
 }
 
-TEST_CASE("a camera that sees the face tracks both eyes in the whole image") {
+TEST_CASE("a camera that sees the face gives the views its frame-set steps give") {
+  // PLUGINS-SPEC 19.4: none without a step that gives them; each eye's (eye regions); one of both
+  // eyes together (a strip). Test steps here, so this doesn't need the webcam plugins.
+  struct Gives : FrameSetStage {
+    ViewsGiven given;
+    explicit Gives(ViewsGiven g) : given(g) {}
+    [[nodiscard]] std::string name() const override { return given == ViewsGiven::EachEye ? "test.each_eye" : "test.both_eyes"; }
+    [[nodiscard]] ViewsGiven views_given() const override { return given; }
+    void declare(Declarations& d) override { d.describe("Gives views", "For a test.", ""); }
+    void process(FrameSet&, const SettingsSnapshot&, SampleBlock&) override {}
+  };
+  static const bool registered = [] {
+    FrameSetStageRegistry::instance().add({"test.each_eye", "", [] { return std::make_unique<Gives>(ViewsGiven::EachEye); }});
+    FrameSetStageRegistry::instance().add({"test.both_eyes", "", [] { return std::make_unique<Gives>(ViewsGiven::BothEyes); }});
+    return true;
+  }();
+  (void)registered;
   Tracker t;
   REQUIRE(t.settings().set("cameras.0.sees", std::string("face")).empty());
   REQUIRE(t.settings().set("cameras.1.sees", std::string("nothing")).empty());
-  const auto m = t.eye_mapping();
-  REQUIRE(m[0].camera == 0);
-  REQUIRE(m[1].camera == 0);
-  REQUIRE(m[0].region.empty());  // a face stage finds the eyes in every frame
-  REQUIRE(m[1].region.empty());
+  REQUIRE(t.views().empty());
+  t.commands().invoke("pipeline.set", {{"frameset", {"test.each_eye"}}});
+  auto v = t.views();
+  REQUIRE(v.size() == 2);
+  REQUIRE((v[0].camera == 0 && v[0].eye == Eye::Left && !v[0].both));
+  REQUIRE((v[1].camera == 0 && v[1].eye == Eye::Right && !v[1].both));
+  REQUIRE(v[0].region.empty());  // the step finds the eyes in every frame
+  t.commands().invoke("pipeline.set", {{"frameset", {"test.both_eyes"}}});
+  v = t.views();
+  REQUIRE(v.size() == 1);
+  REQUIRE((v[0].camera == 0 && v[0].both));
+  REQUIRE(t.eye_mapping()[0].camera == -1);  // no eye has a view of its own
+  // The samples have no eye outputs for it.
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return static_cast<bool>(t.latest_sample()); }, 10.0));
+  REQUIRE(t.latest_sample()->layout().view_count() == 0);
+  t.commands().invoke("tracking.stop");
 }
 

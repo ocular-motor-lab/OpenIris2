@@ -469,6 +469,7 @@ class Tracker {
   mutable std::mutex pool_mutex_;  // guards replacing pool_ against stats() on other threads
   std::vector<std::unique_ptr<Pipeline>> pipelines_;  // one per view (PLUGINS-SPEC 19.5); at least one, to declare
   std::vector<EyeRegion> run_views_;                  // the views: fixed while tracking, set by make_pipelines
+  std::atomic<int> views_given_{0};                   // the frame-set steps' views on a face camera: 1 each eye, 2 both eyes
   std::vector<std::string> camera_view_defaults_;     // what the source said each camera sees, when last set from it
   std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
   // The plugins' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by

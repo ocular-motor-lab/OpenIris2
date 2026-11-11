@@ -40,6 +40,9 @@ struct EyeRegion {
   Rect region;
   Corners corners;
   Eye eye = Eye::Left;  ///< The eye it shows.
+  /// One image of both eyes together (a strip across them, PLUGINS-SPEC 19.3): no eye step runs on
+  /// it, a step that reads both eyes at once does. `eye` doesn't apply. After the eyes' views.
+  bool both = false;
   [[nodiscard]] bool tracked() const { return camera >= 0; }
 };
 
@@ -51,12 +54,23 @@ struct FrameSet {
   /// run; a frame-set stage may move their regions (a face stage finding the eyes).
   std::array<EyeRegion, kMaxViews> views{};
   int view_count = 0;
+  /// The cameras that see the face (cameras.N.sees is "face"), one bit each: where face steps look.
+  std::uint32_t face_cameras = 0;
+
+  /// The first camera that sees the face, or -1.
+  [[nodiscard]] int face_camera() const {
+    for (int c = 0; c < camera_count; ++c) {
+      if (face_cameras & (1u << c)) return c;
+    }
+    return -1;
+  }
 
   [[nodiscard]] const FrameRef& frame(int camera) const { return frames.at(static_cast<std::size_t>(camera)); }
   /// An eye's first view; an untracked one if the eye has none.
   [[nodiscard]] const EyeRegion& eye(Eye e) const {
     for (int v = 0; v < view_count; ++v) {
-      if (views[static_cast<std::size_t>(v)].eye == e) return views[static_cast<std::size_t>(v)];
+      const EyeRegion& r = views[static_cast<std::size_t>(v)];
+      if (r.eye == e && !r.both) return r;
     }
     static const EyeRegion none{};
     return none;
@@ -64,7 +78,8 @@ struct FrameSet {
   /// An eye's first view, to change its region (nullptr if the eye has none).
   [[nodiscard]] EyeRegion* first_view(Eye e) {
     for (int v = 0; v < view_count; ++v) {
-      if (views[static_cast<std::size_t>(v)].eye == e) return &views[static_cast<std::size_t>(v)];
+      EyeRegion& r = views[static_cast<std::size_t>(v)];
+      if (r.eye == e && !r.both) return &r;
     }
     return nullptr;
   }

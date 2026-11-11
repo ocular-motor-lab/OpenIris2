@@ -146,7 +146,9 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   FrameSet set;
   set.camera_count = 1;
   set.frames[0] = f;
-  set.set_views(std::vector<EyeRegion>{{.camera = 0, .eye = Eye::Left}, {.camera = 0, .eye = Eye::Right}});
+  set.face_cameras = 1;  // camera 0 sees the face
+  // No view of each eye: one of both eyes, the strip (PLUGINS-SPEC 19.4).
+  set.set_views(std::vector<EyeRegion>{{.camera = 0, .both = true}});
 
   Settings settings;
   auto face = FrameSetStageRegistry::instance().create("face.mediapipe");
@@ -157,7 +159,8 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   face->declare(fd);
   Declarations ed(settings, "pipeline.eyes.saccadejs.", "eyes.saccadejs", 1);
   eyes->declare(ed);
-  const auto layout = SampleLayout::build({fd.take(), ed.take()}, {Eye::Left, Eye::Right});
+  REQUIRE(eyes->views_given() == ViewsGiven::BothEyes);
+  const auto layout = SampleLayout::build({fd.take(), ed.take()}, {});
   const auto snap = settings.snapshot();
   auto sample = SampleBlock::make(layout);
   face->process(set, *snap, *sample);
@@ -167,6 +170,11 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   const auto e = sample->read<out::EyesEmbedding>();
   REQUIRE(e.good());
   REQUIRE(e->values.count == 128);
+  // Its strip is the view of both eyes, in full-sensor pixels, across both eyes.
+  const Rect strip = set.views[0].region;
+  REQUIRE(strip.width > 2 * strip.height);
+  REQUIRE(strip.x >= 50);
+  REQUIRE(strip.y >= 20);
   for (int i = 0; i < 128; ++i) REQUIRE(std::isfinite(e->values.values[static_cast<std::size_t>(i)]));
   const double q = e.header->quality;
   INFO("usability " << q);

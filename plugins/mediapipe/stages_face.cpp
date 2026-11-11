@@ -1,5 +1,6 @@
-// The webcam stages (face.hpp), the mediapipe plugin: face.mediapipe (frame set: face, head pose,
-// each eye's region as four corners) and iris.mediapipe (per eye: iris and eyelids in that region).
+// The webcam stages (face.hpp), the mediapipe plugin: face.mediapipe (frame set: face, landmarks,
+// head pose), eyes.mediapipe (frame set: each eye's region as four corners, from the landmarks) and
+// iris.mediapipe (per eye: iris and eyelids in that region).
 // Built only with OpenCV's dnn and calib3d modules.
 #include "face.hpp"
 
@@ -527,20 +528,20 @@ FaceFinding FaceFinder::find(const std::uint8_t* image, int width, int height, i
 
 namespace {
 
-/// The face step (frame set): face, head pose, and each eye's region as four corners.
+/// The face step (frame set): the face, its mesh and the head pose. The eyes' images are another
+/// step's (eyes.mediapipe, or a strip of both eyes: eyes.saccadejs).
 class FaceMediaPipeStage : public FrameSetStage {
  public:
   [[nodiscard]] std::string name() const override { return "face.mediapipe"; }
 
   void declare(Declarations& d) override {
     d.describe("Face (MediaPipe)",
-               "Finds the face in a camera that sees it, such as a webcam: how the head is turned, and where each eye "
-               "is. Use it with an eye stage, such as Iris and eyelids (MediaPipe), that measures inside each eye's "
-               "region.",
+               "Finds the face in a camera that sees it, such as a webcam: its outline, its mesh of landmarks, and how "
+               "the head is turned. Steps after it use the landmarks: Eye regions (MediaPipe) gives each eye its "
+               "image; Eye embedding (SaccadeJS) cuts one image of both eyes.",
                "MediaPipe's face detection and face landmark networks, run with OpenCV DNN. The detector runs only when "
                "the face is lost; otherwise the mesh looks where the face was in the previous frame. Head pose from six "
-               "landmarks and the camera's field of view. Each eye's region is four corners (PLUGINS-SPEC 4.1): a "
-               "square level with the eye's corners, 2.3 eye widths wide, smoothed with a One Euro filter.");
+               "landmarks and the camera's field of view. Runs on the first camera that sees the face.");
     Settings& s = d.settings();
     const std::string& prefix = d.prefix();
     min_score_ = Param<double>{s.declare_double(prefix + "min_score", 0.5, 0.05, 0.99, "",
@@ -548,12 +549,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     fov_ = Param<double>{s.declare_double(prefix + "field_of_view", 65, 10, 170, "deg",
                                           "The camera's horizontal field of view, for the head position. From the "
                                           "camera's specifications; it changes the distances, little else.")};
-    smooth_ = Param<bool>{s.declare_bool(prefix + "smoothing", true,
-                                         "Smooth where the eye regions are, so the eye images stay still. Doesn't "
-                                         "smooth the measures.")};
     d.uses("frame/face", "The whole frame of the camera that sees the face.");
-    d.gives("views", "Each eye's region, as four corners in the camera image.");
-    d.gives("image", "Each eye's image, cut out of the frame along its region (by the core).");
     orientation_ = d.provide<out::HeadOrientation>("Yaw, pitch, roll, and the same as a quaternion.");
     position_ = d.provide<out::HeadPosition>("From the face's size and the field of view.");
     face_ = d.provide<out::FaceDetection>("Detection score, outline, and where the face was searched.");
@@ -566,8 +562,8 @@ class FaceMediaPipeStage : public FrameSetStage {
 
   void process(FrameSet& set, const SettingsSnapshot& settings, SampleBlock& sample) override {
     const double t0 = now();
-    // The camera that sees the face: the one the eyes are mapped to.
-    const int cam = set.eye(Eye::Left).camera >= 0 ? set.eye(Eye::Left).camera : set.eye(Eye::Right).camera;
+    // The camera that sees the face.
+    const int cam = set.face_camera();
     if (cam < 0 || cam >= set.camera_count || !set.frame(cam)) return;
     if (!engine_) engine_ = std::make_unique<FaceEngine>(models_or_throw());
     const Frame& f = *set.frame(cam);
@@ -575,7 +571,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     FaceEngine::Settings s;
     s.min_score = settings.get(min_score_);
     s.fov = settings.get(fov_);
-    s.smooth = settings.get(smooth_);
+    s.smooth = false;  // the eye squares are eyes.mediapipe's, with their own smoothing
     const FaceFinding found = engine_->track(image, f.info().hw_timestamp, f.info().frame_number, s);
 
     // Results in full-sensor coordinates: the frame's ROI offset.
@@ -612,33 +608,80 @@ class FaceMediaPipeStage : public FrameSetStage {
     o.euler = head_euler_from_ypr(h.yaw, h.pitch, h.roll);
     o.quaternion = quaternion_from_euler_zyx(o.euler);
     sample.write(position_, 0, h.status).position = head_position_from_camera(h.x, h.y, h.z);
-
-    // Each eye's region: four corners, level with the eye's corners, 2.3 eye widths wide.
-    // The views of each eye on this camera (PLUGINS-SPEC 19.4).
-    for (std::size_t e = 0; e < 2; ++e) {
-      const Quad q = corners_of(engine_->eye_squares()[e]);
-      for (int v = 0; v < set.view_count; ++v) {
-        auto& reg = set.views[static_cast<std::size_t>(v)];
-        if (index(reg.eye) != static_cast<int>(e) || reg.camera != cam) continue;
-        reg.corners.set = true;
-        for (int i = 0; i < 4; ++i) {
-          reg.corners.xy[static_cast<std::size_t>(2 * i)] = q[static_cast<std::size_t>(i)].x + ox;
-          reg.corners.xy[static_cast<std::size_t>(2 * i + 1)] = q[static_cast<std::size_t>(i)].y + oy;
-        }
-        reg.region = reg.corners.bounding_box();
-      }
-    }
     face.process_time = ms_since(t0);
   }
 
  private:
   std::unique_ptr<FaceEngine> engine_;
   Param<double> min_score_, fov_;
-  Param<bool> smooth_;
   Out<out::HeadOrientation> orientation_;
   Out<out::HeadPosition> position_;
   Out<out::FaceDetection> face_;
   Out<out::FaceLandmarks> landmarks_;
+};
+
+/// The eye regions step (frame set): each eye's view on the camera that sees the face, from the face
+/// mesh's eye corners (PLUGINS-SPEC 19.4).
+class EyeRegionsMediaPipeStage : public FrameSetStage {
+ public:
+  [[nodiscard]] std::string name() const override { return "eyes.mediapipe"; }
+  [[nodiscard]] ViewsGiven views_given() const override { return ViewsGiven::EachEye; }
+
+  void declare(Declarations& d) override {
+    d.describe("Eye regions (MediaPipe)",
+               "Gives each eye its image, cut from the camera that sees the face where the face mesh puts the eye. "
+               "Use it after Face (MediaPipe), and before eye steps such as Iris and eyelids (MediaPipe), which "
+               "measure in each eye's image.",
+               "From the face mesh's two corners of each eye: a square level with them, 2.3 eye widths wide, as four "
+               "corners (PLUGINS-SPEC 4.1), smoothed with a One Euro filter so the eye images stay still. A view of "
+               "each eye on the camera that sees the face (PLUGINS-SPEC 19.4): the eye steps run on each, the left "
+               "eye's and the right eye's at the same time.");
+    smooth_ = Param<bool>{d.settings().declare_bool(d.prefix() + "smoothing", true,
+                                                    "Smooth where the eye regions are, so the eye images stay still. "
+                                                    "Doesn't smooth the measures.")};
+    landmarks_ = d.require<out::FaceLandmarks>("Where each eye's corners are.");
+    d.gives("views", "Each eye's region, as four corners in the camera image.");
+    d.gives("image", "Each eye's image, cut out of the frame along its region (by the core).");
+  }
+
+  void reset() override { fresh_ = true; }
+
+  void process(FrameSet& set, const SettingsSnapshot& settings, SampleBlock& sample) override {
+    const auto lm = sample.get(landmarks_);
+    const int needed = std::max({kLeftEyeInner, kLeftEyeOuter, kRightEyeInner, kRightEyeOuter}) + 1;
+    const int cam = set.face_camera();
+    if (!lm.good() || lm->points.count < needed || cam < 0 || !set.frame(cam)) {
+      fresh_ = true;  // no face: no eye regions, and the eye steps say so
+      return;
+    }
+    auto at = [&](int i) {
+      const Point& p = lm->points.points[static_cast<std::size_t>(i)];
+      return Point2{p.x, p.y};
+    };
+    const double t = set.frame(cam)->info().hw_timestamp;
+    const bool smooth = settings.get(smooth_);
+    // Without mirroring, the subject's right eye is on the left of the image.
+    const std::array<RotatedSquare, 2> squares = {eyes_[0].update(at(kLeftEyeInner), at(kLeftEyeOuter), t, fresh_, smooth),
+                                                  eyes_[1].update(at(kRightEyeOuter), at(kRightEyeInner), t, fresh_, smooth)};
+    fresh_ = false;
+    for (int v = 0; v < set.view_count; ++v) {
+      auto& reg = set.views[static_cast<std::size_t>(v)];
+      if (reg.both || reg.camera != cam) continue;
+      const Quad q = corners_of(squares[static_cast<std::size_t>(index(reg.eye))]);
+      reg.corners.set = true;
+      for (int i = 0; i < 4; ++i) {
+        reg.corners.xy[static_cast<std::size_t>(2 * i)] = q[static_cast<std::size_t>(i)].x;
+        reg.corners.xy[static_cast<std::size_t>(2 * i + 1)] = q[static_cast<std::size_t>(i)].y;
+      }
+      reg.region = reg.corners.bounding_box();
+    }
+  }
+
+ private:
+  Param<bool> smooth_;
+  In<out::FaceLandmarks> landmarks_;
+  std::array<EyeSmoother, 2> eyes_;
+  bool fresh_ = true;
 };
 
 /// The eye step (per eye): iris and eyelids in the eye's region. Needs a region given as corners
@@ -669,7 +712,7 @@ class IrisMediaPipeStage : public Stage {
                                         "Use the iris center and size as the pupil's, for cameras where the pupil "
                                         "isn't visible (visible light).",
                                         false)};
-    d.uses("views", "The eye's region as four corners, from a face stage.");
+    d.uses("views", "The eye's region as four corners, from Eye regions (MediaPipe).");
     face_ = d.can_use<out::FaceDetection>("Whether a face was found: without one, this stage's outputs say so.");
     center_ = d.provide<out::IrisCenter>("Iris center.");
     ellipse_ = d.provide<out::IrisEllipse>("A circle: the iris radius from its four edge points.");
@@ -774,11 +817,15 @@ class IrisMediaPipeStage : public Stage {
 
 void register_face_stages() {
   FrameSetStageRegistry::instance().add({"face.mediapipe",
-                                         "Face, head pose and each eye's region, from a camera that sees the face "
+                                         "The face, its landmarks and the head pose, from a camera that sees the face "
                                          "(MediaPipe's networks).",
                                          [] { return std::make_unique<FaceMediaPipeStage>(); }});
+  FrameSetStageRegistry::instance().add({"eyes.mediapipe",
+                                         "Each eye's image on the camera that sees the face, from the face mesh's eye "
+                                         "corners.",
+                                         [] { return std::make_unique<EyeRegionsMediaPipeStage>(); }});
   StageRegistry::instance().add({"iris.mediapipe",
-                                 "Iris and eyelids in each eye's region from a face stage (MediaPipe's iris "
+                                 "Iris and eyelids in each eye's image from Eye regions (MediaPipe's iris "
                                  "network). The iris can stand in for the pupil.",
                                  [] { return std::make_unique<IrisMediaPipeStage>(); }});
 }

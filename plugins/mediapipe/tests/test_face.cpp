@@ -165,23 +165,31 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
   FrameSet set;
   set.camera_count = 1;
   set.frames[0] = f;
+  set.face_cameras = 1;  // camera 0 sees the face
   set.set_views(std::vector<EyeRegion>{{.camera = 0, .eye = Eye::Left}, {.camera = 0, .eye = Eye::Right}});
 
   load_plugins();
   Settings settings;
   auto face = FrameSetStageRegistry::instance().create("face.mediapipe");
+  auto regions = FrameSetStageRegistry::instance().create("eyes.mediapipe");
   REQUIRE(face);
+  REQUIRE(regions);
+  REQUIRE(face->views_given() == ViewsGiven::None);  // the face only: the eyes are the next step's
+  REQUIRE(regions->views_given() == ViewsGiven::EachEye);
   Declarations face_declared(settings, "pipeline.face.mediapipe.", "face.mediapipe", 0);
   face->declare(face_declared);
+  Declarations regions_declared(settings, "pipeline.eyes.mediapipe.", "eyes.mediapipe", 1);
+  regions->declare(regions_declared);
   std::array<StagePtr, 2> iris{StageRegistry::instance().create("iris.mediapipe"),
                                StageRegistry::instance().create("iris.mediapipe")};
   REQUIRE(iris[0]);
   // One instance per view, one declaration (PLUGINS-SPEC 3.10).
-  Declarations iris_declared(settings, "pipeline.iris.mediapipe.", "iris.mediapipe", 1);
+  Declarations iris_declared(settings, "pipeline.iris.mediapipe.", "iris.mediapipe", 2);
   iris[0]->declare(iris_declared);
-  Declarations other(settings, "pipeline.iris.mediapipe.", "iris.mediapipe", 1);
+  Declarations other(settings, "pipeline.iris.mediapipe.", "iris.mediapipe", 2);
   iris[1]->declare(other);
-  const auto layout = SampleLayout::build({face_declared.take(), iris_declared.take()}, {Eye::Left, Eye::Right});
+  const auto layout = SampleLayout::build({face_declared.take(), regions_declared.take(), iris_declared.take()},
+                                          {Eye::Left, Eye::Right});
   const auto snap = settings.snapshot();
   auto sample = SampleBlock::make(layout);
 
@@ -197,6 +205,8 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
   face->process(set, *snap, *sample);
   REQUIRE(sample->read<out::FaceDetection>().good());
   REQUIRE(sample->read<out::HeadOrientation>().good());
+  REQUIRE_FALSE(set.eye(Eye::Left).corners.set);  // the face step doesn't place the eyes
+  regions->process(set, *snap, *sample);
   for (int e = 0; e < 2; ++e) {
     INFO("eye " << e);
     const auto& reg = set.eye(static_cast<Eye>(e));
@@ -221,6 +231,71 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
     REQUIRE(c->center.x > reg.region.x);
     REQUIRE(c->center.x < reg.region.x + reg.region.width);
   }
+}
+
+TEST_CASE("the webcam profiles on a face video: MediaPipe gives each eye an image, SaccadeJS one of both") {
+  // PLUGINS-SPEC 19.4: the face step finds the face; Eye regions gives each eye its image (the iris
+  // step runs on each); SaccadeJS gives one image of both eyes (no eye steps).
+  if (find_face_models().empty()) SKIP("face tracking models not found");
+  const GrayImage img = face_image();
+  if (img.empty()) SKIP("no face photo (set OPENIRIS_FACE_IMAGE)");
+  // The photo as a short video: a numbered image sequence plays like one.
+  const fs::path dir = fs::temp_directory_path() / ("openiris2-test-face-" + std::to_string(static_cast<long long>(now() * 1e6)));
+  fs::create_directories(dir);
+  for (int i = 0; i < 30; ++i) {
+    char name[32];
+    std::snprintf(name, sizeof name, "face_%03d.pgm", i);
+    std::FILE* out = std::fopen((dir / name).string().c_str(), "wb");
+    REQUIRE(out);
+    std::fprintf(out, "P5\n%d %d\n255\n", img.width, img.height);
+    std::fwrite(img.pixels.data(), 1, img.pixels.size(), out);
+    std::fclose(out);
+  }
+  const std::string video = (dir / "face_%03d.pgm").string();
+  auto track = [&](Tracker& t) {
+    t.commands().invoke("playback.videos", {{"files", {video}}});
+    t.commands().invoke("tracking.start");
+    SampleRef s;
+    const double end = now() + 20;
+    while (now() < end) {
+      s = t.latest_sample();
+      if (s && s->read<out::FaceLandmarks>().good()) break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    t.commands().invoke("tracking.stop");
+    return s;
+  };
+  {
+    Tracker t;
+    REQUIRE(t.load_profile("Webcam (MediaPipe)").empty());
+    const auto views = t.views();
+    REQUIRE(views.size() == 2);
+    REQUIRE((!views[0].both && views[0].eye == Eye::Left && !views[1].both && views[1].eye == Eye::Right));
+    const auto s = track(t);
+    REQUIRE(s);
+    REQUIRE(s->layout().view_count() == 2);
+    for (int v = 0; v < 2; ++v) {
+      INFO("view " << v);
+      REQUIRE(s->info.views[static_cast<std::size_t>(v)].corners.set);  // placed by Eye regions
+      REQUIRE(s->read<out::IrisCenter>(v).good());                      // measured in it
+    }
+  }
+  if (FrameSetStageRegistry::instance().create("eyes.saccadejs")) {
+    Tracker t;
+    REQUIRE(t.load_profile("Webcam (SaccadeJS)").empty());
+    const auto views = t.views();
+    REQUIRE(views.size() == 1);
+    REQUIRE(views[0].both);
+    const auto s = track(t);
+    REQUIRE(s);
+    REQUIRE(s->layout().view_count() == 0);  // no eye outputs: the eyes aren't split
+    const ViewInfo& strip = s->info.views[0];
+    REQUIRE(strip.tracked);
+    REQUIRE(strip.region.width > 2 * strip.region.height);  // across both eyes
+    REQUIRE(s->read<out::EyesEmbedding>().good());
+  }
+  std::error_code ec;
+  fs::remove_all(dir, ec);
 }
 
 TEST_CASE("the models are looked for next to the program before the source tree") {

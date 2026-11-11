@@ -21,8 +21,8 @@ The order a frame goes through:
 ```
 source ─► frame-set stages ─► eye stages, per eye, in run order ──► analysis (both eyes)
           face.mediapipe      pupil.centroid.approx → glints.blob    saccades.velocity
-          (webcam profiles)   → pupil.centroid                       blinks.status
-                              (webcam: iris.mediapipe)
+          → eyes.mediapipe    → pupil.centroid                       blinks.status
+          (or eyes.saccadejs) (webcam: iris.mediapipe)
                               (DPI: pupil.centroid.approx → glints.p1
                                → pupil.hull → dpi.p4)
 ```
@@ -34,8 +34,9 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 
 | Plugin | Kind | Reads | Produces | From |
 |---|---|---|---|---|
-| [`face.mediapipe`](#facemediapipe) | frame-set stage | the whole frame | head pose, face, landmarks, eye regions (four corners) | mediapipe |
-| [`eyes.saccadejs`](#eyessaccadejs) | frame-set stage | the whole frame, face landmarks | eye embedding (128 numbers, both eyes), frame usability | saccadejs |
+| [`face.mediapipe`](#facemediapipe) | frame-set stage | the whole frame | head pose, face, landmarks | mediapipe |
+| [`eyes.mediapipe`](#eyesmediapipe) | frame-set stage | face landmarks | each eye's image (its region as four corners) | mediapipe |
+| [`eyes.saccadejs`](#eyessaccadejs) | frame-set stage | the whole frame, face landmarks | one image of both eyes (the strip), eye embedding (128 numbers), frame usability | saccadejs |
 | [`head.fixed`](#headfixed) | frame-set stage | settings | head pose of a head that doesn't move | core |
 | [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), targets | gaze angles, direction, eye orientation | core |
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), targets | gaze angles, screen point | core |
@@ -64,36 +65,55 @@ Run once per frame, on the whole image, before the eyes are processed.
 
 ### face.mediapipe
 
-**For users:** finds the face in a camera that sees it (a webcam): how the head is turned, and where
-each eye is. Use it with an eye stage, such as [`iris.mediapipe`](#irismediapipe), that measures
-inside each eye's region. Needs a build with OpenCV's DNN module.
+**For users:** finds the face in a camera that sees it (a webcam): its outline, its mesh of
+landmarks, and how the head is turned. The eyes' images are the next step's:
+[`eyes.mediapipe`](#eyesmediapipe) gives each eye its image, [`eyes.saccadejs`](#eyessaccadejs)
+one image of both eyes. Needs a build with OpenCV's DNN module.
 
 **For developers:** MediaPipe's face detection and face landmark networks, run with OpenCV DNN.
 The detector runs only when the face is lost; otherwise the mesh looks where the face was in the
-previous frame. Head pose from six landmarks and the camera's field of view. Each eye's region is
-**four corners** in the camera image ([PLUGINS-SPEC 4.1](spec/PLUGINS-SPEC.md#41-views)): a square
-level with the eye's corners, 2.3 eye widths wide, smoothed with a One Euro filter.
+previous frame. Head pose from six landmarks and the camera's field of view. Runs on the first
+camera that sees the face.
 
 | | |
 |---|---|
 | **From** | the [mediapipe](../plugins/mediapipe/README.md) plugin |
-| **Reads** | the whole frame of the eye camera |
-| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`oi/face/landmarks`) · head: yaw, pitch, roll, position (`oi/head/orientation`, `oi/head/position`) · per eye: the eye's region as four corners, for the eye stages |
+| **Reads** | the whole frame of the camera that sees the face |
+| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`oi/face/landmarks`) · head: yaw, pitch, roll, position (`oi/head/orientation`, `oi/head/position`) |
 | **Settings** | see below |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.face.mediapipe.min_score` | 0.5 | 0.05–0.99 | How sure the networks must be that they see a face. |
 | `pipeline.face.mediapipe.field_of_view` | 65 deg | 10–170 | The camera's horizontal field of view, for the head position. |
-| `pipeline.face.mediapipe.smoothing` | on | | Smooth where the eye regions are, so the eye images stay still (not the measures). |
+
+### eyes.mediapipe
+
+**For users:** *Eye regions (MediaPipe).* Gives each eye its image, cut from the camera that sees
+the face where the face mesh puts the eye: the eye steps (such as
+[`iris.mediapipe`](#irismediapipe)) then run on each eye's image, both eyes at the same time.
+Comes after [`face.mediapipe`](#facemediapipe). The profile **Webcam (MediaPipe)** has them.
+
+**For developers:** from the face mesh's two corners of each eye, a square level with them, 2.3 eye
+widths wide, as **four corners** in the camera image
+([PLUGINS-SPEC 4.1](spec/PLUGINS-SPEC.md#41-views)), smoothed with a One Euro filter. It gives a
+view of each eye on the camera that sees the face
+([PLUGINS-SPEC 19.4](spec/PLUGINS-SPEC.md#194-cameras-and-views)); without a face, no regions,
+and the eye steps say so.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `pipeline.eyes.mediapipe.smoothing` | on | Smooth where the eye regions are, so the eye images stay still (not the measures). |
 
 ### eyes.saccadejs
 
 **For users:** webcam gaze with [SaccadeJS](https://saccade.jspsych.org)'s eye network (de Leeuw et
 al.): a picture of both eyes becomes 128 numbers that describe how they look, and a calibration on
 targets ([`gaze.embedding`](#gazeembedding)) turns them into where the subject looks on the screen. Comes
-after [`face.mediapipe`](#facemediapipe), which finds the eyes. The profile **Webcam (SaccadeJS)**
-has both. Needs a build with ONNX Runtime (the default) and OpenCV.
+after [`face.mediapipe`](#facemediapipe), whose landmarks say where to cut. The eyes aren't split:
+it gives **one image of both eyes** (the strip it cuts, shown in Adjust · Eyes as *Both eyes*), no
+eye steps run on it, and its gaze is both eyes together. The profile **Webcam (SaccadeJS)** has
+both steps and no eye steps. Needs a build with ONNX Runtime (the default) and OpenCV.
 
 **For developers:** a 144 × 36 strip spanning both eyes, cut by the face mesh's points 226, 446,
 27, 257, 23 and 253 (1% padding), resized and equalized (CLAHE) exactly as the network was trained,
@@ -223,7 +243,7 @@ glints and their part of the edge as unseen.
 
 **For users:** finds the iris and the eyelids in each eye's region, and whether the eye is closed (a
 blink). In visible light the pupil is rarely visible, so the iris can stand in for it. Needs eye
-regions from a face stage ([`face.mediapipe`](#facemediapipe)); does nothing without them.
+regions from [`eyes.mediapipe`](#eyesmediapipe); does nothing without them.
 
 **For developers:** MediaPipe's iris landmark network, run with OpenCV DNN on the eye's region
 resampled to 64 × 64 (mirrored for the right eye: the network was trained on left eyes). Iris

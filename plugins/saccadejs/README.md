@@ -6,7 +6,8 @@ Gaze on the screen from a webcam with the eye network of [SaccadeJS](https://sac
 
 - **`eyes.saccadejs`** (frame-set stage): cuts a strip spanning both eyes from the face mesh of
   `face.mediapipe`, prepares it exactly as the network was trained, and gives 128 numbers that
-  describe how the eyes look (`oi/eyes/embedding`) with how usable the frame is.
+  describe how the eyes look (`oi/eyes/embedding`) with how usable the frame is. The strip is its
+  one image of both eyes (PLUGINS-SPEC 19.4): the eyes aren't split, and no eye step runs on it.
 The core's calibration [`gaze.embedding`](../../docs/plugins.md#gazeembedding) (SaccadeJS's ridge
 regression) maps those numbers to where the subject looks on
 the screen (`oi/gaze/binocular_screen_point`), fitted while they look at targets.

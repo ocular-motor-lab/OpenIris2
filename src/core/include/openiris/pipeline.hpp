@@ -125,10 +125,20 @@ class Pipeline {
 /// A stage that sees the whole frame set, once per set, before the eye pipelines (PLUGINS-SPEC
 /// 4.2): face detection, head pose, finding the eyes in a wide image. Frame-set stages run in the
 /// order the profile lists them. One instance per run, so it may keep state across frames.
+/// The views a frame-set step gives on each camera that sees the face (PLUGINS-SPEC 19.4).
+enum class ViewsGiven : std::uint8_t {
+  None,
+  EachEye,   ///< A view of each eye (eye regions found on the face): eye steps run on them.
+  BothEyes,  ///< One view of both eyes together (a strip across them): no eye step runs on it.
+};
+
 class FrameSetStage {
  public:
   virtual ~FrameSetStage() = default;
   [[nodiscard]] virtual std::string name() const = 0;
+  /// The views it gives on each camera that sees the face, and sets the regions of every frame.
+  /// Known before it's declared: the views make the samples' layout.
+  [[nodiscard]] virtual ViewsGiven views_given() const { return ViewsGiven::None; }
   /// As Stage::declare; settings under d.prefix() ("pipeline.<name>.").
   virtual void declare(Declarations& d) = 0;
   /// Called when tracking starts: forget what earlier frames showed.
