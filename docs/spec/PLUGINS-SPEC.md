@@ -629,6 +629,13 @@ core stays simple.
   of one listed after it. No hidden ordering.
 - `reset()` as for stages; re-runnable offline on any recording with different settings.
 
+**Saccades read gaze** (decided 2026-11-11, the PI; not built): `saccades.velocity` requires each
+eye's gaze angles (`oi/gaze/angles`), not the pupil's center in pixels, so its threshold is in deg/s
+and its amplitudes and peak speeds in degrees. Every gaze calibration gives those angles (the 3D eye
+model and every regression), from one target on ([8.8](#88-one-target-and-a-model-from-the-start));
+until then there are no saccades. **[open]** With the webcam network, which gives gaze only for both
+eyes together, whether it reads those.
+
 ## 8. Calibration (draft)
 
 **Status:** draft from the 2026-11-08 discussion. A first slice is implemented
@@ -1131,6 +1138,154 @@ has the word in its column.
 - **The range** is recorded with the model when a grid is fitted (`range_deg`: the outermost
   targets, h and v) and kept when one target moves it.
 - **Nothing per frame worth measuring:** a small number per eye, written with the gaze.
+
+### 8.9 The camera calibration (draft)
+
+**Status:** draft for review, 2026-11-11, from the PI: "Add a camera calibration, a lot of the
+settings should move from eye model to there." Not built. Questions at the end of 8.10.
+
+**What's there now.** What the calibrations know about the camera is five settings of the view,
+per eye ([8.8](#88-one-target-and-a-model-from-the-start)): the pixel size at the eye
+(`view.mm_per_px`), the iris's true width (`view.iris_mm`), the camera's direction seen from the
+eye (`view.camera_azimuth`, `.camera_elevation`), and whether the camera sees the eye through a
+mirror (`view.direct_view`). They show in the eye model's card. The eye model's grid fits the
+direction again, and the image's roll, together with the eye. Nothing knows the lens (the camera
+is taken as orthographic), where the lights are (for the glints), or where a webcam is relative to
+the screen (a setting of the head pose box).
+
+**The split proposed: the rig, and the subject.**
+
+- **The camera calibration is about the rig,** done once per rig or given by the device, not per
+  subject. For each camera:
+  - its **lens**: the focal length (and so the pixel size at any distance) and its distortion;
+  - whether it sees the eye through a **mirror** (a hot mirror);
+  - where its **lights** are (the glints' LEDs), relative to the camera;
+  - where the camera is **in the rig**: relative to the chin rest or bite bar (and so to where an
+    eye usually is), to the headset's eye box, or to the screen (a webcam).
+- **The eye model is about the subject,** fitted each session as now: where this subject's eye is
+  relative to the camera (its distance and direction, from which the pixel size at the eye and
+  the camera's direction seen from the eye follow), the globe, the cornea and kappa. It starts from
+  where the rig says an eye usually is.
+- **The iris's true width stays with the eye** (`view.iris_mm`): it's the subject's.
+
+Why split there: the camera's direction seen from the eye isn't only the rig's, since each subject's
+eye sits a little differently in the chin rest or the headset. The lens and the mirror don't change
+between subjects; the eye's place does. Today's settings mix the two, and the grid refits them
+together with kappa, which trades off against the camera's direction.
+
+**The model:** `oi/model/camera`, one per camera ([19.2](#192-one-rule-a-step-is-about-one-thing-and-runs-once-for-each):
+a camera is a thing), shared by its views: a camera that sees both eyes has one lens, one mirror,
+one set of lights. Its source, as for any model ([8.2](#82-models-are-small-and-separate)): typed in
+(the settings: the default), from the device (a headset that knows its cameras), or fitted by a
+procedure.
+
+**Procedures** (question 2):
+
+- **Typed in:** the settings, with the numbers a profile for a known rig carries (the lab's rigs,
+  the rendered eyes' rigs, a Varjo headset). The default, and enough for the eye model to start.
+- **A printed pattern** (a checkerboard) held where the eye goes, at a few angles: the lens (focal
+  length, distortion) and the pixel size at that distance. The standard method (OpenCV's camera
+  calibration). Once per rig, in Tools (UI-SPEC's "camera calibration later").
+- **From the device:** a headset's own calibration of its cameras, when its SDK gives it
+  ([VARJO-SPEC](VARJO-SPEC.md) question 6).
+- **The mirror, checked by a grid:** whether the pupil moves left or right when the eye turns to the
+  subject's right tells it; the grid says when the setting is wrong.
+
+**Who reads it:** the 3D eye model (where the eye can be, the lens, the lights for the cornea's
+center); the regressions' average eye (8.8: the gain from the pixel size and the camera's
+direction); a regression's common mode in mm (8.10); the head pose box (where a webcam is relative
+to the screen, and its field of view for the head's distance); a 3D pupil from two cameras
+([19.7](#197-not-in-this-draft-open), question 3); and stages whose settings are in mm (every view
+has a pixel size, decided 2026-11-08).
+
+**In the data flow:** a *Camera* box at the start of the calibration band, next to *Target
+display*, with dashed model lines to the steps that read it. Its settings leave the eye model's
+card.
+
+### 8.10 What a calibration reads (draft)
+
+**Status:** draft for review, 2026-11-11, from the PI. Not built.
+
+The PI: the eye model's fit and the regression could have any number of inputs, chosen as the
+recording chooses among all the signals. For the eye model each signal has a clear role, and the
+fit does the best it can with the signals it can use. For a regression, the average (the common
+mode) gives the head's movement, and the inputs minus the common mode go into the model; perhaps
+not for embeddings, whose average may carry the eye's position, the head already discounted.
+
+**Choosing the inputs, as Recording chooses outputs.** A calibration's card lists the signals it
+can use, with a switch each, as Recording's card lists outputs (UI-SPEC 4): on (used), off (left
+out), greyed with the reason (nothing in the pipeline gives it). The choice is saved in the profile
+and in each calibration file ([8.7](#87-calibration-files)), so a refit can try another. Two ways
+to make that list (question 5):
+
+- **(a) Each calibration lists what it knows how to use,** in its `declare()` as now, each signal
+  with its role (optional inputs, [5](#5-requirements-and-checks)); a switch connects or
+  disconnects it ([18.3](#183-connections)). A new kind of signal is a change to the calibration,
+  or a new thin plugin ([8.6](#86-one-regression-for-gaze)).
+- **(b) Any measured signal:** the list is every point, number and vector the pipeline produces.
+  That's what `gaze.regression` was on 2026-11-10, with the inputs typed in a setting; the PI found
+  it too complicated, and it became thin plugins. Switches would replace the typing, but the engine
+  side comes back: inputs chosen at run time, read through the layout's field table, the
+  calibration declared again whenever the choice changes.
+
+**The eye model: a role for each signal.** The fit uses what's switched on and does what those
+signals allow:
+
+| Signal | Its role |
+|---|---|
+| Pupil center (required) | the eye's rotation: the pupil turns on a sphere around the globe's center |
+| Pupil ellipse | the pupil's axis from its shape (roundness and tilt): the rotation without knowing the globe's place; over many frames, the globe's center |
+| Glints, with the lights' places (8.9) | the cornea's center in 3D: follows the camera moving relative to the eye (a headset slipping, a head in a chin rest) |
+| Iris size or ellipse | the eye's distance (the pixel size at the eye); its shape, the axis as for the pupil |
+| Eye corners (webcam) | where the eye is in the head: the head moving relative to the camera |
+| Torsion | the third angle of the eye's orientation (as now) |
+
+A signal missing on a frame: the model does with what's there, and the sample's `basis` says so
+(`fallback`, 8.8).
+
+**A regression: the common mode is the head.** For the points a regression reads from one eye
+image (the pupil, the glints, P4, the eye corners):
+
+- **Their average is the common mode:** what moves them all together, the head or the camera.
+- **The model reads each point minus the common mode,** so a shift of the eye across the image
+  doesn't change gaze, exactly and however far. It replaces the shifted copies of 8.6, their range
+  in mm, and the warning past that range. Moving toward or away from the camera changes the image's
+  scale, which it doesn't take out (question 9).
+- **The common mode is reported,** per eye, as how far the eye moved in the image since the
+  calibration (mm, through the camera's pixel size). It moves a little with gaze too (a glint moves
+  about half as much as the pupil when the eye turns); the calibration, with the head still, shows
+  how much, so what gaze doesn't explain is the head's or the camera's movement.
+- **One point alone** (the pupil without a glint) has no common mode: it's read as it is, as now,
+  and a shift of the eye can't be told from a turn.
+- **Points from different cameras** have a common mode each.
+- **P4 − P1 is this already,** for two points: `gaze.dpi` reading P1 and P4 as points would fit
+  the same model.
+
+**Embeddings and other inputs that aren't points** (a network's numbers, the pupil's size) go in as
+they are: their average isn't a shift of anything, and SaccadeJS's network already sees the eyes cut
+out along the face's landmarks, so the head is mostly taken out before it. This follows from the
+kind of input, so it needs no setting (question 8).
+
+**Open questions (8.9 and 8.10)**
+
+1. **The split:** the camera calibration holds the rig (lens, mirror, lights, the camera's place in
+   the rig) and the eye model fits where this subject's eye is relative to the camera, as above?
+   Or the camera calibration holds the camera's direction seen from each eye and the pixel size,
+   as the view's settings do now, and the eye model no longer fits them?
+2. **Which procedures first:** typed in; a printed pattern; from the device; the mirror checked by
+   a grid.
+3. **The lens:** orthographic as now, or a focal length and distortion? A headset's cameras are a
+   few cm from the eye behind a wide lens, where it matters; a desk rig's at 50 cm, hardly.
+4. **A webcam's place relative to the screen:** part of the camera calibration (today a setting of
+   the head pose box)?
+5. **Choosing inputs:** (a), each calibration's own list with switches, or (b), any signal?
+6. **The eye model's roles:** which to build first: glints with the lights (slippage), the pupil's
+   ellipse, the eye corners (webcam)?
+7. **The common mode** replaces the shifted copies (8.6) in every regression?
+8. **Embeddings:** in as they are, by kind, or a switch per input to subtract the common mode?
+9. **The webcam's scale and roll:** also divide by the eye's width (corner to corner), so leaning
+   toward the camera doesn't change gaze, and turn the points level with the eye's corners, so
+   tilting the head doesn't?
 
 ## 9. Frame sources
 
