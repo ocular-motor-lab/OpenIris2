@@ -1,0 +1,120 @@
+# Roadmap
+
+What's left to build, in the order we plan to build it, and how a feature goes from an idea to
+code. Written 2026-11-10 from the open items in the specifications, the parts built this week that
+aren't finished, and what testing turned up. The specifications say *how* each thing works; this
+file says *what's next* and *why*.
+
+## How a feature gets built
+
+So nothing is built on a whim, and nothing is left half done:
+
+1. **Ideas go in the [backlog](#backlog) first,** with a line on why. Not straight into code, even
+   a good one that comes up while building something else.
+2. **We work from [Next](#next), one feature at a time,** in order. The PI reorders it.
+3. **Design before code** for anything bigger than a fix: a short section in the right spec,
+   marked *draft*, with its open questions; the PI answers them; it becomes *decided*.
+4. **Built means finished:** tests (including the ones that check against ground truth), the docs
+   and spec updated, checked in the app, all tests passing. Then committed; pushed when the PI
+   says so.
+5. **Fixes** (a bug, a wording) can go straight in, noted in the commit.
+6. **This file is updated** when a feature is done (it moves to [Done](#done)), and when the order
+   changes.
+
+Sizes are rough: **S** an afternoon, **M** a day or two, **L** a week or more.
+
+## Next
+
+In order. Each says why now, what done looks like, and what it needs.
+
+| # | Feature | Why now | Done when | Size |
+|---|---|---|---|---|
+| 1 | **Housekeeping** | The README's status table is days out of date (it says calibration, iris, torsion and DPI aren't built); some timing tests fail now and then when the whole suite runs at once; the simulated six-camera rig loses frame sets when the computer is busy, because each camera skips late frames on its own. | README status matches what's built and links here; the timing tests pass ten full runs in a row; the rendered cameras skip frames together. | S |
+| 2 | **Calibrating one eye at a time** ([PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)) | Eye misalignment needs each eye fitted only on targets it saw: an occluder, a headset, a haploscope. Without it a covered eye's data spoil the fit. | A procedure can show its targets to both eyes, the left or the right; each eye's fit uses only its targets; the covered eye is recorded; tested on rendered eyes with one eye turned. | M |
+| 3 | **Validation** ([UI-SPEC 11, question 2](spec/UI-SPEC.md#11-open-questions)) | Experiments need the error on fresh targets, without changing the fit, and to accept a fit after seeing it. | A *Validate* procedure for every gaze calibration: error per target and overall, per eye and both; the Calibrate tab shows it; accept or redo. | M |
+| 4 | **Real cameras, end to end** | 1.0 is "when the lab runs real experiments" ([SPEC 5.1](spec/SPEC.md#51-version-numbers)). Spinnaker, the latency test and DPI have only run on simulated eyes. | One and two Teledyne cameras tracked and recorded at 500 Hz; the latency test on a real camera; DPI on real images (needs images). | M, needs the hardware |
+| 5 | **Steps, the rest of PLUGINS-SPEC 19** ([19.6](spec/PLUGINS-SPEC.md#196-what-changes)) | The profile still has separate lists (frame set, eye, calibration, analysis) where a step's plugin should say what it runs on; the Data pipeline should show rows for the whole frame, each eye and both eyes. | One list of steps; plugins declare what they're about; the Data pipeline in rows by kind, with the counts it shows today. | L |
+| 6 | **Images as step outputs and the Debug tab** ([PLUGINS-SPEC 3.2](spec/PLUGINS-SPEC.md#32-images)) | A step can't hand an image to the next (a mask, a cut-out); there's nowhere to see a step's intermediate images. Needed before steps that read two views' images. | Image outputs that live one frame; recordable as a video; a Debug tab showing them live. | L |
+
+## Backlog
+
+Not ordered within a group. When one moves to Next it gets a row above.
+
+### Calibration and gaze
+
+- **The eye model's own both-eyes gaze,** from where the two lines of sight cross, instead of the
+  mean ([PLUGINS-SPEC 20.6](spec/PLUGINS-SPEC.md#206-decisions-2026-11-10), question 3: which is
+  the better default for near targets).
+- **Phoria:** where the covered eye points while the other fixates, as a measure of its own (after
+  Next 2).
+- **Torsion end to end:** check `torsion.iris` against the rendered eyes' truth; torsional vergence
+  with torsion in both eyes.
+- **Free head:** pupil and glints with the head moving, the fixate-and-move block
+  ([PLUGINS-SPEC 8.6](spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)).
+- **Presenters:** another program (an experiment) shows the targets and tells the engine when each
+  appeared ([ENGINE-SPEC 13, question 3](spec/ENGINE-SPEC.md#13-open-questions)).
+- **Fitting again from a recording** of a calibration ([SPEC 23, question 6](spec/SPEC.md#23-open-questions)).
+- **An eye model backtracked from a regression's fit** ([PLUGINS-SPEC 15, question 9](spec/PLUGINS-SPEC.md#15-open-questions)).
+
+### Cameras and views
+
+- **Combining an eye's cameras:** a 3D pupil from two or three cameras, with the rig's geometry as
+  a model and a procedure that fits it ([PLUGINS-SPEC 19.7](spec/PLUGINS-SPEC.md#197-not-in-this-draft-open), items 2 and 3).
+- **More than two processing threads,** for many cameras at high rates; **batching** a network
+  over all views at once (19.7, items 2 and 6).
+- **The eye regions step's settings:** the size around the eye and the image size (19.7, item 5).
+- **A scene camera:** where the subject looks in the scene (markers).
+- **Auxiliary sensors:** an IMU, a DAQ, triggers, at their own rates
+  ([PLUGINS-SPEC 15, question 4](spec/PLUGINS-SPEC.md#15-open-questions)).
+- **More pixel formats** (16-bit, Bayer) ([SPEC 8.1](spec/SPEC.md#81-pixels-and-color)).
+
+### Webcams
+
+- **Asking for the camera nicely:** the app waits silently on macOS's camera permission; it should
+  say so.
+- **Saccades and blinks from the conjugate gaze,** for profiles with no pupil per eye (SaccadeJS).
+
+### Files and offline
+
+- **Analysis again on recorded samples,** without tracking again ([SPEC 16](spec/SPEC.md#16-offline-processing)).
+- **Settings edits applied when replaying *As recorded*** (SPEC 23, question 6).
+- **The shapes file's format** ([SPEC 23, question 3](spec/SPEC.md#23-open-questions)).
+
+### App
+
+- **Adding and removing sinks** in the Data pipeline ([UI-SPEC 4](spec/UI-SPEC.md)).
+- **Camera calibration** (lens and intrinsics) as a tool.
+- **A lighter app for remote use only** ([ENGINE-SPEC 13, question 2](spec/ENGINE-SPEC.md#13-open-questions)).
+- **Interface choices per computer** rather than in profiles (ENGINE-SPEC 13, question 1).
+
+### Platforms
+
+- **Windows and Linux builds** of the app and the plugins as modules (designed, not built:
+  [PLUGINS-SPEC 17](spec/PLUGINS-SPEC.md#17-loading-plugins)), on a reference machine
+  ([SPEC 6.1](spec/SPEC.md#61-reference-machine)).
+- **The tests on every platform** again (the GitHub workflow is switched off).
+
+## Decisions waiting on the PI
+
+Not code: answers that unblock code.
+
+- **License,** with IPIRA ([SPEC 19](spec/SPEC.md#19-technology)).
+- **The eyelids' optional representation:** profile, landmarks, or neither ([SPEC 10.5](spec/SPEC.md#105-eyelids)).
+- **The core outputs:** review the proposed definitions in [docs/outputs](outputs/README.md); whether the
+  face's outputs become core.
+- **Lists in samples:** whether numbered columns up to a maximum are enough for every list (an ML
+  detector's blobs) ([PLUGINS-SPEC 15, question 6](spec/PLUGINS-SPEC.md#15-open-questions)).
+- **The Windows and Linux reference machine.**
+
+## Done
+
+Recent, newest first (the specs have the details).
+
+| Date | Feature |
+|---|---|
+| 2026-11-10 | Gaze for each eye, both eyes together (conjugate) and vergence, from every calibration (PLUGINS-SPEC 20) |
+| 2026-11-10 | Webcams: face, eye regions and SaccadeJS's one image of both eyes as separate steps (PLUGINS-SPEC 19.4) |
+| 2026-11-10 | Each camera on an eye has its own subject settings |
+| 2026-11-10 | Any number of cameras per eye; rendered eyes in four rigs, a profile each |
+| 2026-11-10 | The Data pipeline: calibration in a band of its own; boxes say what they run on |
+| 2026-11-10 | Steps and connections instead of slots (PLUGINS-SPEC 18) |
