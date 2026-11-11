@@ -1285,10 +1285,7 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
 8. *Dropped with it:* embeddings go in as they are, as every input does.
 9. *Dropped with it:* the webcam's scale and roll.
 10. *Answered (decision 4, below):* with the cameras, on the computer.
-11. **The shifted copies** (8.6): keep them? With the head still through a grid, the calibration
-    never shows the eye moving across the image, so any mix of P1 and P4 (or of the pupil and a
-    glint) fits the targets equally well; the shifted copies are what teach the fit that they go
-    near 1 and −1, while still letting them differ a little.
+11. *Answered (decision 10, below):* keep the shifted copies.
 12. **Coordinate frames and references,** now that each camera is fixed to the world or to the head
     (decision 9): the head's frame and the world's, what each eye's angles are relative to, and the
     head movement math that follows. The PI: "that will matter for head movement math and for how
@@ -1338,6 +1335,11 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
    (the PI): a desktop screen and eye tracker (cameras and screen fixed to the world) and a VR
    headset (cameras and displays fixed to the head); the others (a head-mounted tracker in front of
    a screen, a webcam) mix the two.
+10. **The shifted copies stay** (8.6, as built). With the head still through a grid, the calibration
+    never shows the eye moving across the image, so any mix of P1 and P4 (or of the pupil and a
+    glint) fits the targets equally well; the copies, shifted by up to a few mm (set per rig) with
+    the same target, are what teach the fit that the two go near 1 and −1, while still letting them
+    differ a little.
 
 ## 9. Frame sources
 
