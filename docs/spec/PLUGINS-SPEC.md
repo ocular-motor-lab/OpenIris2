@@ -1099,6 +1099,7 @@ and it borrows from mature frameworks:
 | Models | side packets | properties | parameters |
 | Feedback through models | back edges | — | — |
 | Views (per eye, per camera) | loop calculators | — | — |
+| Running a step per eye or camera, and joining ([19](#19-eyes-views-and-where-steps-run-draft)) | `BeginLoop` / `EndLoop`; inputs wait for one timestamp | `tee`, aggregators; DeepStream's `nvstreammux` batches cameras | one node per namespace; `message_filters` pairs by time |
 | Describe command | — | `gst-inspect` | `ros2 interface show` |
 | Profiles | graph configs (`.pbtxt`) | pipeline descriptions | launch files |
 
@@ -1125,6 +1126,39 @@ and it borrows from mature frameworks:
 
 Models from these frameworks (MediaPipe's face landmarks, for example) can still run inside an
 OpenIris 2 stage.
+
+### 12.1 Splitting into views and joining them
+
+How others run a step once per camera or eye, and bring the results back together (the problem
+of [19](#19-eyes-views-and-where-steps-run-draft)). From what these frameworks document; not
+measured here.
+
+- **ROS:** the same node is launched once per camera, each under its own namespace (`/left/…`,
+  `/right/…`); how many is up to the launch file, not to what the cameras see. A node that needs
+  several inputs (`stereo_image_proc`: depth from the left and right images) pairs their messages
+  with `message_filters`, by equal or nearby time stamps. There is no notion of an eye or a view:
+  every connection is a named topic. Each node runs when messages arrive, with no lock-step per
+  frame, so order and latency aren't guaranteed, and each hop costs time that a 1000 Hz tracker
+  can't spend.
+- **MediaPipe** (the framework, not only its models) is the closest. A calculator with several
+  inputs waits until each has a packet with the same time stamp: joining is the default. Splitting
+  is explicit: `BeginLoop` and `EndLoop` calculators run a subgraph once per item found (each face,
+  each hand) and collect the results into a list.
+- **Bonsai:** joins are operators the user picks (`Zip` pairs by arrival, `WithLatestFrom` and
+  `CombineLatest` by latest value); a branch per camera is copied by hand. Flexible, but the wrong
+  operator quietly pairs frames from different moments.
+- **GStreamer and NVIDIA DeepStream:** `tee` splits a stream, aggregators join. DeepStream's
+  `nvstreammux` **batches** the frames of several cameras, so one call of a network processes all
+  of them, much faster than one call each.
+
+**What OpenIris 2 takes from them:**
+
+- **Joins by the same frame set, not nearby times** (as MediaPipe): the sync thread already makes
+  frame sets, so a join waits for the same instant and never pairs two moments.
+- **How many times a step runs comes from the setup** (unlike ROS's launch files): from the views
+  that what each camera sees makes ([19.4](#194-cameras-and-views)).
+- **Batching** (as DeepStream): a step declared per view may ask for all its views at once, to
+  run its network once per frame ([19.7](#197-not-in-this-draft-open)).
 
 ## 13. Changes to the main specification
 
@@ -1947,3 +1981,6 @@ both-eyes gaze from those.
    frame-set step reading the views' images, once images are step outputs ([3.2](#32-images)).
 5. **The eye regions step's settings** (how much around the eye's corners, the image size), split
    today between the face and iris steps.
+6. **Batching:** a step declared per view that asks for all its views at once, so a network runs
+   once per frame on all of them, as DeepStream batches cameras ([12.1](#121-splitting-into-views-and-joining-them)).
+   It still reads and writes each view's outputs as its own; only the call is shared.
