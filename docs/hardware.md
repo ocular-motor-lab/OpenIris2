@@ -81,3 +81,21 @@ allows) and gain. Smaller images, shorter ones especially, allow higher frame ra
 
 When tracking stops, the cameras are set back to running on their own, so SpinView finds them
 working.
+
+## Varjo headsets
+
+The `varjo` plugin tracks the eyes from a Varjo headset's own eye cameras, with the head's pose from
+the headset's tracking ([VARJO-SPEC](spec/VARJO-SPEC.md)). Not yet run on a headset: what to check
+first is in VARJO-SPEC 9.
+
+- **Windows only:** Varjo Base installed and running, the headset connected. Varjo's own eye
+  tracking calibrated in Varjo Base if you want its gaze beside OpenIris's (`eyes.varjo`).
+- **Varjo's Native SDK** (from Varjo's developer site): configure with
+  `-DOPENIRIS_VARJO_SDK_DIR=<the SDK's folder>` (the one with `include/Varjo.h` and
+  `lib/VarjoLib.lib`); CMake prints `Varjo SDK found` when it finds it, and copies the SDK's
+  `bin/VarjoLib.dll` next to the plugin.
+- **The eye camera stream** may need allowing in Varjo Base (or a license): without it, Start says
+  the headset offers no eye camera stream.
+- **Settings** `source.varjo.*`: `swap_eyes` if the left and right eyes come out swapped (close one
+  eye to check), `gaze` to leave out Varjo's gaze. The profile "Varjo headset (simulated)" runs the
+  same steps on a simulated headset, on any computer.

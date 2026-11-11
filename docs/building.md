@@ -11,7 +11,9 @@ To build without internet (or when GitHub's downloads are failing), fetch the ar
 OpenCV is optional: with it, OpenIris 2 can play video files and use webcams; with its `dnn` and
 `calib3d` modules too, the `mediapipe` plugin tracks faces (the "Webcam (MediaPipe)" profile). Without it,
 everything else works. ONNX Runtime (for the `saccadejs` plugin) downloads itself, prebuilt; the
-Spinnaker SDK (for the `spinnaker` plugin, Teledyne cameras) is used when it's installed.
+Spinnaker SDK (for the `spinnaker` plugin, Teledyne cameras) is used when it's installed, and so is
+Varjo's Native SDK on Windows (for the `varjo` plugin to drive a headset: `OPENIRIS_VARJO_SDK_DIR`;
+without it the plugin has its simulated headset only).
 
 ## macOS
 
@@ -48,7 +50,7 @@ For video files, install OpenCV (for example with vcpkg) and pass `-DOpenCV_DIR=
 
 Everything beyond the core is a plugin in `plugins/`, built as a module that every program loads
 when it starts ([PLUGINS-SPEC 17](spec/PLUGINS-SPEC.md#17-loading-plugins)): `build/bin/plugins/`
-holds `openiris-mediapipe`, `openiris-saccadejs` and `openiris-spinnaker` (`.dylib`, `.dll` or
+holds `openiris-mediapipe`, `openiris-saccadejs`, `openiris-spinnaker`, `openiris-varjo` and the others (`.dylib`, `.dll` or
 `.so`), and the core is a shared library the programs and the plugins share. The log says which
 plugins were found, which loaded, and why one didn't; so does `openiris2 --describe` (on macOS,
 `build/bin/OpenIris2.app/Contents/MacOS/OpenIris2 --describe`).

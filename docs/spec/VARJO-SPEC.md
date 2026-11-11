@@ -47,8 +47,9 @@ The plugin `varjo` (in `plugins/varjo/`) registers:
   `source.varjo.swap_eyes` for question 1), 8-bit images at the stream's size and rate, read when
   tracking starts. Both images of one Varjo frame carry Varjo's frame number, so the engine pairs
   them exactly, as cameras on a hardware trigger ([SPEC 7.3](SPEC.md#73-paths-and-threads)); their
-  timestamp is the stream's (seconds on Varjo's clock). Each image is copied once, from Varjo's
-  buffer straight into a frame of the pool: nothing is allocated per frame.
+  timestamp is the stream's (seconds on Varjo's clock). Each image is copied from Varjo's buffer
+  into a ring allocated when the headset opens (16 frames per eye), then into the engine's frame:
+  nothing is allocated per frame, and Varjo's callback returns at once.
 - **`head.varjo`, a whole-frame step:** `oi/head/orientation` and `oi/head/position` for every
   frame, from the pose that came **with that frame**. The step finds it by the frame's number (and
   checks its timestamp), so the head and the eyes are always the same moment, with no
@@ -85,8 +86,10 @@ head does.
 needs no SDK and runs anywhere. It gives what the headset would, with known truth:
 
 - **Eye images:** the core's synthetic eyes, 640 × 480, 200 Hz, both eyes.
-- **A head that moves:** yaw, pitch and roll, and position, as slow sines (settings: how far,
-  `source.varjo.simulated.head`, degrees). The pose is given with each frame, as Varjo does.
+- **A head that moves:** yaw, pitch and roll, and position, as slow sines around a rest posture
+  (settings `source.varjo.simulated.head`, how far, and `source.varjo.simulated.rest_yaw`,
+  `rest_pitch`, `rest_roll`). The pose goes through Varjo's matrix and axes, as the headset's does,
+  and comes with each frame.
 - **Eyes that move in the head**, on their own schedule (sines at other frequencies), so the gaze
   relative to the head doesn't follow the head. Or, during a calibration, **looking at the
   target**: in a headset the display moves with the head, so a target's angles are relative to
@@ -138,12 +141,14 @@ relative to the eyes, which sets the 1-point calibration's starting point) isn't
 **Tested (on the simulated headset, `plugins/varjo/tests`):**
 
 - the conversion of Varjo's pose and gaze into OpenIris's axes (known matrices and vectors);
-- each frame's head pose is that frame's own: the head turns fast enough (100°/s) that a
-  frame early or late would be off by half a degree, and the samples match the truth to 10⁻⁹°;
+- each frame's head pose is that frame's own: the head turns fast enough (up to 58°/s) that a
+  pose a frame late would be off by up to 0.3° (checked: a source made to do that fails the test),
+  and the samples match the truth to 10⁻⁹°;
 - the head's position, in mm;
-- the gaze relative to the head after a calibration, while the head moves: it follows the eyes,
-  not the head;
-- the head reference: known poses give the known relative pose after the reference is set;
+- the gaze relative to the head after a calibration (the eye model, 9 targets that move with the
+  head), while the head turns 60°: within 0.1° of the eyes' angles in the head;
+- the head reference: the head held at rest turned 40°, the reference is 40°; then, as the head
+  moves around it, the relative pose is the movement, to 10⁻⁶°;
 - Varjo's own gaze, through `eyes.varjo`;
 - without the source running, the steps give *not measured*;
 - the profiles load.
