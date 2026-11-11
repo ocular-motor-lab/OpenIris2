@@ -54,6 +54,7 @@ facet or family is left out, and list items are numbered from 1.
 | `oi/pupil/size`, `area` | `left_pupil_size_area` |
 | `oi/glints`, item 2's `position.x` | `left_glints_2_position_x` |
 | `oi/gaze/angles`, `h` | `left_gaze_angles_h` |
+| `oi/gaze/angles`, `basis` (how it was made) | `left_gaze_angles_basis` |
 | `oi/gaze/conjugate_angles`, `h` (both eyes together) | `gaze_conjugate_angles_h` |
 | `oi/gaze/vergence`, `h` (left minus right) | `gaze_vergence_h` |
 | `oi/head/orientation`, `euler.z` | `head_orientation_euler_z` |
@@ -75,6 +76,12 @@ each column (`step`).
 - Lists (glints) have as many items as their step's size setting says
   (`pipeline.glints.blob.max_count`), `…_count` items in use, the others `NaN`. Labels (a glint's
   Purkinje image) are text, empty when unknown.
+- **How each sample's gaze was made** ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
+  `left_gaze_angles_basis`, `right_gaze_angles_basis` and `gaze_conjugate_angles_basis`, next to
+  h and v: `fitted` (a grid's model), `fitted, outside` (more than 1° beyond its targets),
+  `fallback` (its reduced model this frame, a lost glint), `fallback, outside`, or `average` (an
+  average eye placed by one target, no grid yet). Both eyes together take the worse of the two.
+  Empty without gaze.
 - Geometry (contours, outlines) goes to the shapes file, not to columns.
 - With a face stage, each eye's region as four corners: `left_view_x0`, `left_view_y0` … `left_view_x3`,
   `left_view_y3` (the top-left, top-right, bottom-right and bottom-left of the eye image).

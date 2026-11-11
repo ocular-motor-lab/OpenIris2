@@ -329,8 +329,9 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   // Typical values only: the synthetic eye isn't quite a sphere seen from the front (its
-  // camera is tilted), so roughly right.
+  // camera is tilted), so roughly right; the data says it's an average eye.
   look(6, -4, 0.5);
+  CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kAverage);
 
   const Json started = t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
   CHECK(started["targets"] == 9);
@@ -344,7 +345,12 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
     CHECK(correction->quality["error_deg"][eye].get<double>() < 0.3);
   }
   look(6, -4, 0.3);
+  CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kFitted);
   look(-8, 7, 0.3);
+  // Beyond the grid's ±10° by more than 1°: the model extrapolates, and the data says so.
+  t.source()->show_target(true, 14, 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kFittedOutside);
 
   // One target after the grid (PLUGINS-SPEC 8.8): the drift, how far the fitted model was off at
   // the target before placing the eye again. Nothing moved, so it's small, and gaze stays right.

@@ -87,6 +87,8 @@ class GazeRegression : public CalibrationPlugin {
     std::vector<Variant> variants;  ///< The full fit first.
     std::array<double, 2> offset{0, 0};
   };
+  bool average_ = false;                      // the model is an average eye's map (no grid)
+  double range_h_ = kNaN, range_v_ = kNaN;    // the grid's outermost targets, deg
 
   [[nodiscard]] std::vector<int> groups() const;
   [[nodiscard]] RegressionOptions options(const SettingsSnapshot& s) const;
@@ -95,7 +97,8 @@ class GazeRegression : public CalibrationPlugin {
                                                     std::vector<int>& sizes) const;
   [[nodiscard]] nlohmann::json inputs_json(const SampleLayout& layout, const std::vector<int>& used) const;
   void decode(const std::shared_ptr<const Model>& model);
-  void write(SampleBlock& s, int group, Status status, double h, double v, double quality, double distance);
+  void write(SampleBlock& s, int group, Status status, double h, double v, double quality, double distance,
+             Label basis = kNoLabel);
   /// One target: the drift after a grid (re-zeroes the fitted map, and records how far off it was),
   /// or an average eye's map (average_map()) before one.
   FitResult one_target(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s);

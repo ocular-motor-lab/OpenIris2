@@ -6,7 +6,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <random>
+#include <sstream>
 #include <thread>
 
 #include "openiris/calibration.hpp"
@@ -322,9 +326,42 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
       REQUIRE(gaze.good());
       CHECK_THAT(gaze->h, Catch::Matchers::WithinAbs(h, 0.3));
       CHECK_THAT(gaze->v, Catch::Matchers::WithinAbs(v, 0.3));
+      CHECK(gaze->basis == gaze_basis::kAverage);  // said in the data (PLUGINS-SPEC 8.8)
     }
+    const auto both = s->read<out::GazeConjugateAngles>();
+    REQUIRE(both.good());
+    CHECK(both->basis == gaze_basis::kAverage);
   }
+  // And in the data file: the word, in its column next to h and v.
+  const std::filesystem::path data =
+      std::filesystem::temp_directory_path() / ("openiris2-test-basis-" + std::to_string(std::random_device{}()));
+  t.settings().set("recording.folder", data.string());
+  const std::string folder = t.commands().invoke("recording.start", {{"name", "basis"}}).at("folder").get<std::string>();
+  REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 50; }, 5.0));
+  t.commands().invoke("recording.stop");
   t.commands().invoke("tracking.stop");
+  std::ifstream in(std::filesystem::path(folder) / "basis_samples.tsv");
+  std::string header, row;
+  REQUIRE(std::getline(in, header));
+  REQUIRE(std::getline(in, row));
+  auto cells = [](const std::string& line) {
+    std::vector<std::string> out;
+    std::stringstream ss(line);
+    std::string cell;
+    while (std::getline(ss, cell, '\t')) out.push_back(cell);
+    return out;
+  };
+  const auto names = cells(header), values = cells(row);
+  for (const char* column : {"left_gaze_angles_basis", "right_gaze_angles_basis", "gaze_conjugate_angles_basis"}) {
+    INFO(column);
+    const auto it = std::find(names.begin(), names.end(), column);
+    REQUIRE(it != names.end());
+    const auto i = static_cast<std::size_t>(it - names.begin());
+    REQUIRE(i < values.size());
+    CHECK(values[i] == "average");
+  }
+  std::error_code ec;
+  std::filesystem::remove_all(data, ec);
 }
 
 TEST_CASE("gaze.embedding: one target needs a grid first (PLUGINS-SPEC 8.8)") {
@@ -384,4 +421,31 @@ TEST_CASE("the traces carry the gaze for both eyes, for the Calibrate tab's plot
   const auto& h = traces.columns[static_cast<std::size_t>(at - traces.names.begin())];
   REQUIRE_FALSE(h.empty());
   CHECK(h.back() == 3.0f);
+}
+
+TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the definitions list them (PLUGINS-SPEC 8.8)") {
+  using namespace gaze_basis;
+  CHECK(of(true, false, 0, 0, kNaN, kNaN) == kAverage);
+  CHECK(of(true, true, 30, 0, 10, 10) == kAverage);  // an average eye has no range
+  CHECK(of(false, false, 10.9, -10.9, 10, 10) == kFitted);
+  CHECK(of(false, false, 11.1, 0, 10, 10) == kFittedOutside);
+  CHECK(of(false, false, 0, -11.1, 10, 10) == kFittedOutside);
+  CHECK(of(false, true, 0, 0, 10, 10) == kFallback);
+  CHECK(of(false, true, 0, 20, 10, 10) == kFallbackOutside);
+  CHECK(of(false, false, 40, 40, kNaN, kNaN) == kFitted);  // no range recorded: never outside
+  // The constants are the definitions' values, in order, for each eye and both together.
+  for (const OutputDef* def : {&out::GazeAngles::def(), &out::GazeConjugateAngles::def()}) {
+    INFO(def->id);
+    const FieldDef* basis = nullptr;
+    for (const auto& f : def->fields) {
+      if (f.id == "basis") basis = &f;
+    }
+    REQUIRE(basis);
+    REQUIRE(basis->values.size() == 5);
+    CHECK(basis->values[kFitted] == "fitted");
+    CHECK(basis->values[kFittedOutside] == "fitted, outside");
+    CHECK(basis->values[kFallback] == "fallback");
+    CHECK(basis->values[kFallbackOutside] == "fallback, outside");
+    CHECK(basis->values[kAverage] == "average");
+  }
 }

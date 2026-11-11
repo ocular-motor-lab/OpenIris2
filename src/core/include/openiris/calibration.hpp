@@ -100,6 +100,21 @@ struct FitResult {
   std::vector<Model> models;
 };
 
+/// How each sample's gaze was made (PLUGINS-SPEC 8.8): the `basis` label of oi/gaze/angles and
+/// oi/gaze/conjugate_angles, its definitions' values in order, from best to worst.
+namespace gaze_basis {
+inline constexpr Label kFitted = 0;            ///< A grid's model.
+inline constexpr Label kFittedOutside = 1;     ///< More than kOutsideDeg beyond its targets.
+inline constexpr Label kFallback = 2;          ///< A grid's reduced model: an optional input missing.
+inline constexpr Label kFallbackOutside = 3;
+inline constexpr Label kAverage = 4;           ///< An average eye placed by one target, no grid yet.
+/// Beyond the outermost targets of a grid by more than this (deg, h or v): outside.
+inline constexpr double kOutsideDeg = 1.0;
+/// The label for gaze (h, v): from an average eye, or a grid's model (its reduced one when
+/// `fallback`) fitted on targets out to (range_h, range_v) deg; a NaN range is never outside.
+[[nodiscard]] Label of(bool average, bool fallback, double h, double v, double range_h, double range_v);
+}  // namespace gaze_basis
+
 /// What a calibration gives for both eyes from its per-eye gaze (PLUGINS-SPEC 20): the conjugate
 /// gaze (the mean of the eyes measured this frame, or the one) and the vergence (left minus right
 /// of their Fick angles). A calibration that gives each eye's gaze declares it with its own outputs
@@ -113,6 +128,7 @@ class BothEyesGaze {
     double torsion = kNaN;                ///< Fick T, deg, clockwise as seen by the subject; NaN: not measured.
     double x = kNaN, y = kNaN;            ///< On the screen, mm (as oi/gaze/screen_point); NaN: not given.
     double quality = 1.0;
+    Label basis = kNoLabel;  ///< How it was made (gaze_basis); both eyes take the worse.
   };
   /// `screen`: the calibration gives each eye's point on the screen, so it gives both eyes' too.
   void declare(Declarations& d, bool screen);

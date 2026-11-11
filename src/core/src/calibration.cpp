@@ -12,6 +12,14 @@
 
 namespace oi {
 
+Label gaze_basis::of(bool average, bool fallback, double h, double v, double range_h, double range_v) {
+  if (average) return kAverage;
+  const bool outside = (std::isfinite(range_h) && std::abs(h) > range_h + kOutsideDeg) ||
+                       (std::isfinite(range_v) && std::abs(v) > range_v + kOutsideDeg);
+  if (fallback) return outside ? kFallbackOutside : kFallback;
+  return outside ? kFittedOutside : kFitted;
+}
+
 void BothEyesGaze::declare(Declarations& d, bool screen) {
   angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together: the mean of the eyes measured, or the one.");
   vergence_ = d.provide<out::GazeVergence>("Left minus right, when both eyes are measured.");
@@ -27,10 +35,11 @@ void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& e
   const Status missing = !lg ? l.status : r.status;
   // Both together: the mean, or the one eye measured (PLUGINS-SPEC 20.3).
   if (lg && rg) {
-    s.set(angles_, 0, {.h = (l.h + r.h) / 2, .v = (l.v + r.v) / 2}, Status::Good, std::min(l.quality, r.quality));
+    s.set(angles_, 0, {.h = (l.h + r.h) / 2, .v = (l.v + r.v) / 2, .basis = std::max(l.basis, r.basis)}, Status::Good,
+          std::min(l.quality, r.quality));
   } else if (lg || rg) {
     const EyeGaze& e = lg ? l : r;
-    s.set(angles_, 0, {.h = e.h, .v = e.v}, Status::Good, e.quality);
+    s.set(angles_, 0, {.h = e.h, .v = e.v, .basis = e.basis}, Status::Good, e.quality);
   } else {
     s.write(angles_, 0, missing);
   }

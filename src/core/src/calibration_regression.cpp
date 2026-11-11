@@ -293,9 +293,16 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
   m.id = setup_.model_id;
   m.source = "fitted";
   m.by = name();
+  // How far the targets went: beyond them the map extrapolates (the gaze basis, 8.8).
+  double range_h = 0, range_v = 0;
+  for (const auto& t : samples) {
+    range_h = std::max(range_h, std::abs(t.at.h));
+    range_v = std::max(range_v, std::abs(t.at.v));
+  }
   m.values = {{"inputs", inputs_json(layout, all)},
               {"invariance", {{"mm", invariance_mm}, {"applied", invariance_mm > 0 && positions >= 2}}},
               {"groups", Json::object()},
+              {"range_deg", {{"h", range_h}, {"v", range_v}}},
               {"drift", Json::array()}};
   m.quality = Json::object();
   std::string summary;
@@ -375,8 +382,15 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
   decoded_ = model;
   valid_ = false;
   for (auto& g : decoded_groups_) g = {};
+  average_ = false;
+  range_h_ = range_v_ = kNaN;
   if (!model) return;
   const Json& v = model->values;
+  average_ = v.value("default", false);
+  if (v.contains("range_deg")) {
+    range_h_ = v["range_deg"].value("h", kNaN);
+    range_v_ = v["range_deg"].value("v", kNaN);
+  }
   // The inputs must be the ones fitted on: unchanged definitions, the same networks.
   for (const auto& r : v.value("inputs", Json::array())) {
     const std::string input = r.value("name", "");
@@ -469,23 +483,26 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
       const double full = dg.variants.front().fit.loo_error, mine = use->fit.loo_error;
       q = std::isnan(full) || std::isnan(mine) || mine <= 0 ? 0.5 : std::min(1.0, full / mine);
     }
-    write(s, g, Status::Good, h, v, q, distance);
+    write(s, g, Status::Good, h, v, q, distance,
+          gaze_basis::of(average_, use != &dg.variants.front(), h, v, range_h_, range_v_));
   }
   if (!setup_.binocular) both_eyes_.write(s, eyes_now_);
 }
 
-void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance) {
+void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance,
+                           Label basis) {
   const double sx = distance * std::tan(h * kDeg), sy = distance * std::tan(v * kDeg);
   if (g == 2) {
-    s.set(both_angles_, 0, {.h = h, .v = v}, status, quality);
+    s.set(both_angles_, 0, {.h = h, .v = v, .basis = basis}, status, quality);
     auto& p = s.write(both_screen_, 0, status, quality);
     p.point = {sx, sy};
   } else {
-    s.set(angles_, g, {.h = h, .v = v}, status, quality);
+    s.set(angles_, g, {.h = h, .v = v, .basis = basis}, status, quality);
     auto& p = s.write(screen_, g, status, quality);
     p.point = {sx, sy};
     p.point_px = {kNaN, kNaN};
-    eyes_now_[static_cast<std::size_t>(g)] = {.status = status, .h = h, .v = v, .x = sx, .y = sy, .quality = quality};
+    eyes_now_[static_cast<std::size_t>(g)] = {.status = status, .h = h, .v = v, .x = sx, .y = sy, .quality = quality,
+                                              .basis = basis};
   }
 }
 

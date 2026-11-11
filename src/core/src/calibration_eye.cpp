@@ -268,11 +268,12 @@ class EyeModelCalibration : public CalibrationPlugin {
           measured_torsion = true;
         }
       }
-      s.set(angles_, e, {.h = h, .v = v}, Status::Good);
+      const Label basis = gaze_basis::of(m.average, false, h, v, m.range_h, m.range_v);
+      s.set(angles_, e, {.h = h, .v = v, .basis = basis}, Status::Good);
       s.set(direction_, e, {.direction = fick_direction(h, v)}, Status::Good);
       s.set(orientation_, e, {.quaternion = fick_quaternion(h, v, torsion), .euler = {.z = h, .y = v, .x = torsion}},
             Status::Good);
-      b = {.status = Status::Good, .h = h, .v = v, .torsion = measured_torsion ? torsion : kNaN};
+      b = {.status = Status::Good, .h = h, .v = v, .torsion = measured_torsion ? torsion : kNaN, .basis = basis};
     }
     both_.write(s, both);  // both eyes together, and the vergence (PLUGINS-SPEC 20)
   }
@@ -281,6 +282,8 @@ class EyeModelCalibration : public CalibrationPlugin {
   struct Decoded {
     bool valid = false;
     bool glints = false;
+    bool average = true;  // placed by one target only: no grid fitted it
+    double range_h = kNaN, range_v = kNaN;  // the grid's outermost targets, deg
     EyeGeometry geometry;
     int terms = 0;  // of the correction; 0: none
     std::array<double, 6> h{}, v{};
@@ -418,6 +421,12 @@ class EyeModelCalibration : public CalibrationPlugin {
           decode_eye(eye->values[eye_key(e)], p, mm_per_px, d.glints, direct)) {
         d.valid = true;
         d.geometry = geometry(p, mm_per_px, d.glints, direct);
+        const Json& ev = eye->values[eye_key(e)];
+        d.average = ev.value("fitted", Json::array({"center"})).size() <= 1;
+        if (ev.contains("range_deg")) {
+          d.range_h = ev["range_deg"].value("h", kNaN);
+          d.range_v = ev["range_deg"].value("v", kNaN);
+        }
         if (correction && correction->values.contains(eye_key(e))) {
           const Json& c = correction->values[eye_key(e)];
           d.terms = std::clamp(c.value("terms", 0), 0, 6);
@@ -508,6 +517,10 @@ class EyeModelCalibration : public CalibrationPlugin {
         summary += std::string(summary.empty() ? "" : "; ") + buf;
       }
       m.values[eye_key(e)] = encode(p, mm_per_px, glints, direct, fitted);
+      // A grid's range stays with what it fitted.
+      if (from_model && current->values[eye_key(e)].contains("range_deg")) {
+        m.values[eye_key(e)]["range_deg"] = current->values[eye_key(e)]["range_deg"];
+      }
       if (from_iris) {
         char buf[96];
         std::snprintf(buf, sizeof buf, "%s: %.4f mm/px from the iris", eye_key(e), mm_per_px);
@@ -618,6 +631,13 @@ class EyeModelCalibration : public CalibrationPlugin {
       const double rms = std::sqrt(sum2 / static_cast<double>(rows.size()));
       eye.values[eye_key(e)] = encode(p, mm_per_px, glints, direct,
                                       Json::array({"center", "pupil_distance", "camera", "kappa"}));
+      // How far the targets went: beyond them the model extrapolates (the gaze basis, 8.8).
+      double range_h = 0, range_v = 0;
+      for (const auto& o : obs) {
+        range_h = std::max(range_h, std::abs(o.h));
+        range_v = std::max(range_v, std::abs(o.v));
+      }
+      eye.values[eye_key(e)]["range_deg"] = {{"h", range_h}, {"v", range_v}};
       eye.quality["model_error_deg"][eye_key(e)] = model_rms;
       eye.quality["targets"][eye_key(e)] = rows.size();
       correction.values[eye_key(e)] = {{"terms", terms}, {"scale_deg", kCorrectionScale}, {"h", ch}, {"v", cv}};

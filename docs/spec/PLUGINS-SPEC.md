@@ -1105,25 +1105,32 @@ gain isn't needed. Decided the same day (the decisions at the end); "As built" s
 - **The rendered DPI profile** has the view's settings for its camera (0.0255 mm/px, seen
   directly), so one target works there out of the box.
 
-**How each sample's gaze was made: a flag in the data (draft, 2026-11-11)**
+**How each sample's gaze was made: a label in the data (2026-11-11)**
 
 Asked by the PI: a sample from an average eye isn't as good as one from a fitted model, and the
-data file should say so, and perhaps other things about how sure the calibration is (out of the
-range it was fitted on). Not built. Proposed:
+data file should say so, with other things about how sure the calibration is (out of the range
+it was fitted on). Decided the same day: **one label**, not a label and a number. Built the same
+day: the 3D eye model and every regression write it; tests check each value, and that a recording
+has the word in its column.
 
-- **A new output from every gaze calibration,** `oi/gaze/basis` (*How the gaze was made*), per
-  eye, and for both eyes together when the calibration gives that, so its fields are columns in
-  the samples file (`left_gaze_basis_model`, `left_gaze_basis_outside_deg`…):
-  - `model` (a label): `average` (an average eye placed by one target), `fitted` (a grid's
-    model), or `fallback` (a grid's reduced model this frame: an optional input missing, a lost
-    glint).
-  - `outside_deg` (a number): how far this gaze is beyond the targets the model was fitted on, in
-    degrees; 0 inside their range; NaN for an average eye, which has no range.
-- **Quality stays where it is:** every output's header has it (0 to 1), as now; the fallback's
-  lower quality says how much worse it predicted.
-- **Nothing per frame worth measuring:** a label and a number per eye, written with the gaze.
-- **Question:** a label and a number, as proposed, or one label only (`average`, `fitted`,
-  `fitted, outside`…), simpler to read but coarser?
+- **`basis`, a field of the gaze angles** (`oi/gaze/angles`, per eye, and
+  `oi/gaze/conjugate_angles`, both eyes together): one column next to h and v
+  (`left_gaze_angles_basis`, `gaze_conjugate_angles_basis`), from every gaze calibration. Its
+  values, from best to worst:
+  - `fitted`: a grid's model.
+  - `fitted, outside`: a grid's model, more than 1° beyond the targets it was fitted on
+    (horizontally or vertically): the model is extrapolating.
+  - `fallback`: a grid's reduced model this frame, an optional input missing (a lost glint).
+  - `fallback, outside`.
+  - `average`: an average eye placed by one target, no grid yet (it has no range).
+- **Both eyes together** take the worse of the eyes they're made from; a calibration on a picture
+  of both eyes (the webcam network) labels its own.
+- **Empty** when there's no gaze (the status says why).
+- **Quality stays where it is,** in every output's header (0 to 1); the label says why it's what
+  it is.
+- **The range** is recorded with the model when a grid is fitted (`range_deg`: the outermost
+  targets, h and v) and kept when one target moves it.
+- **Nothing per frame worth measuring:** a small number per eye, written with the gaze.
 
 ## 9. Frame sources
 

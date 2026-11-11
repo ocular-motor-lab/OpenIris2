@@ -436,6 +436,11 @@ model of the eye; it works on any measure, and the app names it after its input:
   target waits for a grid (the button says so).
 - *Calibrate, 9 targets* (or as many as the grid has): fits the model to the subject.
 
+**Every sample says how its gaze was made:** `basis`, a label next to h and v in the gaze angles
+(`left_gaze_angles_basis` in the samples file): `fitted`, `fitted, outside` (more than 1° beyond
+the grid's targets: the model extrapolates), `fallback` (a reduced model this frame, a lost glint),
+`fallback, outside`, or `average` (one target on an average eye, no grid yet).
+
 *Set head reference* and *Set torsion reference* set the references.
 
 ### Cameras at the eye

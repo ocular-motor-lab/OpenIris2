@@ -117,6 +117,7 @@ Recent, newest first (the specs have the details).
 
 | Date | Feature |
 |---|---|
+| 2026-11-11 | How each sample's gaze was made, in the data (PLUGINS-SPEC 8.8): `basis` next to h and v (`fitted`, `fitted, outside`, `fallback`, `fallback, outside`, `average`) from every gaze calibration |
 | 2026-11-11 | One target and a model from the start (PLUGINS-SPEC 8.8): every gaze calibration has *Calibrate, 1 target* and *Calibrate, N targets*; before a grid, one target places an average eye (the 3D eye model's typical values; the pupil regression's map, within 0.3° on synthetic eyes; DPI's, from Le Grand's eye, within 0.25° on rendered eyes); after one, it records the drift; Fixed gain removed; the camera's place and pixel size are the view's, per eye. Open: the webcam network still needs a grid first |
 | 2026-11-11 | Calibration names: 3D eye model, Regression (pupil, DPI, webcam network) |
 | 2026-11-11 | No backward compatibility: old setting names, a webcam's number in a profile's source, old command names removed |
