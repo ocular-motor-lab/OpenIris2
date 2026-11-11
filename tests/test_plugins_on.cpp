@@ -5,7 +5,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
+#include <functional>
+#include <thread>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -13,10 +16,13 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/analysis.hpp"
 #include "openiris/app_folders.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/commands.hpp"
+#include "openiris/outputs.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/playback.hpp"
 #include "openiris/plugin.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/plugin_loader.hpp"
@@ -69,6 +75,34 @@ std::string env(const char* name) {
   const char* v = std::getenv(name);
   return v != nullptr ? v : "";
 }
+
+bool wait_for(const std::function<bool()>& done, double seconds) {
+  const char* scale = std::getenv("OI_TEST_TIME_SCALE");
+  const auto end = std::chrono::steady_clock::now() +
+                   std::chrono::duration<double>(seconds * (scale ? std::max(1.0, std::atof(scale)) : 1.0));
+  while (std::chrono::steady_clock::now() < end) {
+    if (done()) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return done();
+}
+
+/// Every shipped plugin off for the scope, then on again (the next test in this program needs them).
+struct AllShippedOff {
+  std::vector<std::string> names;
+  AllShippedOff() {
+    load_plugins();
+    int count = 0;
+    const ShippedPlugin* shipped = shipped_plugins(count);
+    for (int i = 0; i < count; ++i) {
+      names.emplace_back(shipped[i].name);
+      set_plugin_on(shipped[i].name, false);
+    }
+  }
+  ~AllShippedOff() {
+    for (const auto& n : names) set_plugin_on(n, true);
+  }
+};
 
 }  // namespace
 
@@ -201,6 +235,90 @@ TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the
   }
   std::error_code ec;
   fs::remove_all(dir, ec);
+}
+
+TEST_CASE("plugins: with every shipped plugin off, the core alone tracks and calibrates synthetic eyes") {
+  const AllShippedOff off;
+  // Nothing of a shipped plugin is left (a test's own module, added, may be), and no analysis of
+  // theirs runs by default.
+  auto none_shipped = [&](const auto& registry) {
+    for (const auto& x : registry.all()) {
+      INFO(x.name);
+      const std::string from = registry.plugin_of(x.name);
+      REQUIRE(std::find(off.names.begin(), off.names.end(), from) == off.names.end());
+    }
+  };
+  none_shipped(StageRegistry::instance());
+  none_shipped(FrameSetStageRegistry::instance());
+  none_shipped(CalibrationRegistry::instance());
+  none_shipped(AnalysisRegistry::instance());
+  none_shipped(SourceRegistry::instance());
+  REQUIRE(StageRegistry::instance().find("pupil.centroid").has_value());
+  for (const auto& a : default_analysis()) REQUIRE(AnalysisRegistry::instance().plugin_of(a) != "events");
+
+  Tracker t;
+  REQUIRE(t.analysis_config() == default_analysis());
+  // The profiles listed are the core's own: no webcams, no rendered eyes.
+  std::vector<std::string> names;
+  for (const auto& p : t.profiles()) names.push_back(p.name);
+  INFO(Json(names).dump());
+  REQUIRE(std::find(names.begin(), names.end(), "Synthetic eyes, 1000 Hz") != names.end());
+  REQUIRE(std::find(names.begin(), names.end(), "Webcam (MediaPipe)") == names.end());
+  for (const auto& n : names) REQUIRE(n.rfind("Rendered eyes", 0) != 0);
+
+  t.load_profile("Synthetic eyes, 1000 Hz");
+  REQUIRE(t.plugin_problems().empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
+  INFO(t.calibration_status().dump());
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  t.source()->show_target(true, 5.0, -3.0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  const auto sample = t.latest_sample();
+  REQUIRE(sample);
+  const auto gaze = sample->read<out::GazeAngles>(Eye::Left);
+  REQUIRE(gaze.good());
+  CHECK(std::abs(gaze->h - 5.0) < 1.5);
+  CHECK(std::abs(gaze->v + 3.0) < 1.5);
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("plugins: a recording made with a plugin that's now off still plays back") {
+  const fs::path data = temp_folder("plugins-recording");
+  std::string folder;
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("recording.folder", data.string());
+    t.add_step("glints.p1");  // DPI's
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "dpi"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));
+    t.commands().invoke("tracking.stop");
+  }
+  set_plugin_on("dpi", false);
+  {
+    Tracker t;
+    t.commands().invoke("playback.recording", {{"folder", folder}});
+    REQUIRE(t.playback()["kind"] == "recording");
+    // Its own steps need DPI: listed, marked, and loading them says what to turn on.
+    const auto list = t.profiles();
+    const auto as_recorded =
+        std::find_if(list.begin(), list.end(), [](const auto& p) { return p.name == kAsRecordedProfile; });
+    REQUIRE(as_recorded != list.end());
+    REQUIRE(as_recorded->needs == std::vector<std::string>{"dpi"});
+    REQUIRE_THROWS_AS(t.load_profile(kAsRecordedProfile), CommandError);
+    // Played with the profile's steps, it plays.
+    t.commands().invoke("tracking.start");
+    REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 5.0));
+    t.commands().invoke("tracking.stop");
+    t.close_playback();
+  }
+  set_plugin_on("dpi", true);
+  std::error_code ec;
+  fs::remove_all(data, ec);
 }
 
 // Run by the next test in a program of its own, started with a plugins.json: rendered on (it's off

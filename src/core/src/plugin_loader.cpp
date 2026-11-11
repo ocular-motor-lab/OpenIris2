@@ -422,7 +422,6 @@ void load_plugins() {
     // The core's own, first: a plugin may replace one of them, by registering the same name.
     register_builtin_stages();
     register_builtin_calibrations();
-    register_builtin_analysis();
 
     int count = 0;
     const BuiltinPlugin* builtin = builtin_plugins(count);

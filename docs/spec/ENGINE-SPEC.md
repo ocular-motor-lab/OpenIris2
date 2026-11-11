@@ -187,9 +187,12 @@ server listen to; the map from topics to queries is `queries_for_topic` in the c
 - **`engine.describe`:** what this engine can do, for the interface to offer only that:
 
   ```json
-  {"capabilities": {"video_files": true, "face_tracking": true, "spinnaker": true, "plugin_sources": ["spinnaker"],
+  {"capabilities": {"video_files": true, "plugin_sources": ["spinnaker"],
+                    "plugin_source_info": [{"name": "spinnaker", "title": "Teledyne cameras", "summary": "…",
+                                            "description": "…", "lists": true}],
                     "sample_videos": ["…/left.mp4", "…/right.mp4"]},
-   "plugins": [{"name": "mediapipe", "version": "0.1.0", "status": "loaded", "provides": ["face.mediapipe", "iris.mediapipe"], …}],
+   "plugins": [{"name": "mediapipe", "title": "Webcams (MediaPipe)", "version": "0.1.0", "status": "loaded",
+                "on": true, "shipped": true, "provides": ["face.mediapipe", "eyes.mediapipe", "iris.mediapipe"], …}],
    "camera_views": ["left eye", "right eye", "both eyes", "face", "scene", "retina", "nothing"],
    "endpoints": [{"name": "JSON-RPC (TCP)", "address": "127.0.0.1:9010", "ok": true}, …],
    "folders": {"recordings": "…", "profiles": "…", "log": "…"}}

@@ -33,7 +33,7 @@ struct PluginModule {
   bool on = true;  ///< On on this computer: its pieces are in the registries (when it loaded).
 };
 
-/// Registers the core's own stages, calibrations and analysis plugins, then the built-in plugins,
+/// Registers the core's own stages and calibrations, then the built-in plugins,
 /// then loads the modules in plugin_folders(), logging what it finds. Once per process (later calls
 /// return at once); thread-safe. Called by every Tracker; call it before using the registries
 /// without one.

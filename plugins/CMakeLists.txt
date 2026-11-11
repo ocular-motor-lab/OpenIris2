@@ -30,6 +30,10 @@ function(oi_add_plugin name)
   if(NOT P_TITLE OR NOT P_DESCRIPTION OR NOT P_GIVES)
     message(FATAL_ERROR "oi_add_plugin(${name}): give its TITLE, DESCRIPTION and GIVES")
   endif()
+  if(P_UNPARSED_ARGUMENTS)
+    # A semicolon in a quoted TITLE or DESCRIPTION splits it (CMake's lists): the rest lands here.
+    message(FATAL_ERROR "oi_add_plugin(${name}): unexpected ${P_UNPARSED_ARGUMENTS} (no semicolons in TITLE or DESCRIPTION)")
+  endif()
   set(lib oi_plugin_${name})
   # As C++ text: quotes and backslashes escaped.
   string(REPLACE "\\" "\\\\" _title "${P_TITLE}")
@@ -91,7 +95,7 @@ function(oi_add_plugin name)
 endfunction()
 
 # Each plugin, unless switched off.
-foreach(_plugin dpi mediapipe rendered saccadejs spinnaker varjo)
+foreach(_plugin dpi events mediapipe rendered saccadejs spinnaker varjo)
   string(TOUPPER ${_plugin} _upper)
   option(OPENIRIS_PLUGIN_${_upper} "Build the ${_plugin} plugin (plugins/${_plugin})" ON)
   if(OPENIRIS_PLUGIN_${_upper})

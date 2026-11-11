@@ -50,7 +50,7 @@ Engine::Engine() {
                              for (const auto& e : endpoints()) {
                                channels.push_back({{"name", e.name}, {"address", e.address}, {"ok", e.ok}});
                              }
-                             // Face tracking and Teledyne cameras come from plugins (PLUGINS-SPEC 17).
+                             // The sources of the plugins that are on (PLUGINS-SPEC 17, 21).
                              Json sources = Json::array();
                              Json source_info = Json::array();  // for the interface's source list
                              for (const auto& s : SourceRegistry::instance().all()) {
@@ -58,12 +58,11 @@ Engine::Engine() {
                                source_info.push_back({{"name", s.name},
                                                       {"title", s.title.empty() ? s.name : s.title},
                                                       {"summary", s.summary},
-                                                      {"description", s.description}});
+                                                      {"description", s.description},
+                                                      {"lists", static_cast<bool>(s.list)}});
                              }
                              return Json{{"capabilities",
                                           {{"video_files", video_files_supported()},
-                                           {"face_tracking", FrameSetStageRegistry::instance().create("face.mediapipe") != nullptr},
-                                           {"spinnaker", SourceRegistry::instance().find("spinnaker").has_value()},
                                            {"sample_videos", find_sample_videos()},
                                            {"plugin_sources", sources},
                                            {"plugin_source_info", source_info}}},

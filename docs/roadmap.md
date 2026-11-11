@@ -29,13 +29,12 @@ In order. Each says why now, what done looks like, and what it needs.
 
 | # | Feature | Why now | Done when | Size |
 |---|---|---|---|---|
-| 1 | **A plugin manager, and much of the core as plugins** ([PLUGINS-SPEC 21](spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off), decided but the head; step 1, the switch, built) | The PI's call (2026-11-11): a lab sees every plugin's steps, sources and profiles, including webcams, simulators and a headset it doesn't have; and saccades and blinks are in the core, where they can't be turned off. | Plugins turned on and off per its answers, in a Plugins tab of Settings and by command; the app naming no plugin; saccades and blinks moved into an analysis plugin shipped with OpenIris 2, the webcam network's calibration into `saccadejs`, each with its tests; the core alone still tracking and calibrating. | L |
-| 2 | **Targets from another program, and for one eye** ([ENGINE-SPEC 5.11](spec/ENGINE-SPEC.md#511-calibration-targets-three-places), [PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)) | Targets can be shown in three places: the tracking computer's screen, a remote app's, or a separate program over the API. Only the separate program (PsychoPy, Psychtoolbox, a VR application) can show a target to one eye: an occluder, a headset, a haploscope. Eye misalignment needs each eye fitted only on the targets it saw. Today the API can start a calibration and follow it, but a program can't show its own targets, say when each appeared, or say which eyes see it. | First a design (the presenter messages, ENGINE-SPEC 13 question 3), reviewed. Then: a program registers as a presenter, shows OpenIris's targets or leads with its own, says when each appeared (engine time) and which eyes see it; each eye's fit uses only its targets; the covered eye is recorded; a Python example leads a 9-point calibration; tested on rendered eyes with one eye turned. | L |
-| 3 | **Validation** ([UI-SPEC 11, question 2](spec/UI-SPEC.md#11-open-questions)) | Experiments need the error on fresh targets, without changing the fit, and to accept a fit after seeing it. | A *Validate* procedure for every gaze calibration: error per target and overall, per eye and both; the Calibrate tab shows it; accept or redo. | M |
-| 4 | **Real cameras, end to end** | 1.0 is "when the lab runs real experiments" ([SPEC 5.1](spec/SPEC.md#51-version-numbers)). Two Teledyne cameras have run at 500 Hz, but no real session yet: calibration, recording and analysis on real eyes; the latency test and DPI have only run on simulated eyes. | A session on real eyes with two Teledyne cameras: calibrated, recorded, analyzed; the latency test on a real camera; DPI on real images (needs images). | M, needs the hardware |
-| 5 | **Steps, the rest of PLUGINS-SPEC 19** ([19.6](spec/PLUGINS-SPEC.md#196-what-changes)) | The profile still has separate lists (frame set, eye, calibration, analysis) where a step's plugin should say what it runs on; the Data pipeline should show rows for the whole frame, each eye and both eyes. | One list of steps; plugins declare what they're about; the Data pipeline in rows by kind, with the counts it shows today. | L |
-| 6 | **Images as step outputs and the Debug tab** ([PLUGINS-SPEC 3.2](spec/PLUGINS-SPEC.md#32-images)) | A step can't hand an image to the next (a mask, a cut-out); there's nowhere to see a step's intermediate images. Needed before steps that read two views' images. | Image outputs that live one frame; recordable as a video; a Debug tab showing them live. | L |
-| 7 | **Varjo headsets, on the headset** ([VARJO-SPEC](spec/VARJO-SPEC.md)) | Built and tested on a simulated headset (2026-11-11); the real headset needs Windows, Varjo Base and the SDK, and none were at hand. | The `varjo` plugin tracks the headset's eye cameras on Windows, head pose per frame and Varjo's own gaze beside it; the spec's open questions answered on the headset (which eye is which, the pose's timing, the images' orientation, who draws the targets in the headset). | M, needs the headset and Windows |
+| 1 | **Targets from another program, and for one eye** ([ENGINE-SPEC 5.11](spec/ENGINE-SPEC.md#511-calibration-targets-three-places), [PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)) | Targets can be shown in three places: the tracking computer's screen, a remote app's, or a separate program over the API. Only the separate program (PsychoPy, Psychtoolbox, a VR application) can show a target to one eye: an occluder, a headset, a haploscope. Eye misalignment needs each eye fitted only on the targets it saw. Today the API can start a calibration and follow it, but a program can't show its own targets, say when each appeared, or say which eyes see it. | First a design (the presenter messages, ENGINE-SPEC 13 question 3), reviewed. Then: a program registers as a presenter, shows OpenIris's targets or leads with its own, says when each appeared (engine time) and which eyes see it; each eye's fit uses only its targets; the covered eye is recorded; a Python example leads a 9-point calibration; tested on rendered eyes with one eye turned. | L |
+| 2 | **Validation** ([UI-SPEC 11, question 2](spec/UI-SPEC.md#11-open-questions)) | Experiments need the error on fresh targets, without changing the fit, and to accept a fit after seeing it. | A *Validate* procedure for every gaze calibration: error per target and overall, per eye and both; the Calibrate tab shows it; accept or redo. | M |
+| 3 | **Real cameras, end to end** | 1.0 is "when the lab runs real experiments" ([SPEC 5.1](spec/SPEC.md#51-version-numbers)). Two Teledyne cameras have run at 500 Hz, but no real session yet: calibration, recording and analysis on real eyes; the latency test and DPI have only run on simulated eyes. | A session on real eyes with two Teledyne cameras: calibrated, recorded, analyzed; the latency test on a real camera; DPI on real images (needs images). | M, needs the hardware |
+| 4 | **Steps, the rest of PLUGINS-SPEC 19** ([19.6](spec/PLUGINS-SPEC.md#196-what-changes)) | The profile still has separate lists (frame set, eye, calibration, analysis) where a step's plugin should say what it runs on; the Data pipeline should show rows for the whole frame, each eye and both eyes. | One list of steps; plugins declare what they're about; the Data pipeline in rows by kind, with the counts it shows today. | L |
+| 5 | **Images as step outputs and the Debug tab** ([PLUGINS-SPEC 3.2](spec/PLUGINS-SPEC.md#32-images)) | A step can't hand an image to the next (a mask, a cut-out); there's nowhere to see a step's intermediate images. Needed before steps that read two views' images. | Image outputs that live one frame; recordable as a video; a Debug tab showing them live. | L |
+| 6 | **Varjo headsets, on the headset** ([VARJO-SPEC](spec/VARJO-SPEC.md)) | Built and tested on a simulated headset (2026-11-11); the real headset needs Windows, Varjo Base and the SDK, and none were at hand. | The `varjo` plugin tracks the headset's eye cameras on Windows, head pose per frame and Varjo's own gaze beside it; the spec's open questions answered on the headset (which eye is which, the pose's timing, the images' orientation, who draws the targets in the headset). | M, needs the headset and Windows |
 
 ## Backlog
 
@@ -47,7 +46,7 @@ Not ordered within a group. When one moves to Next it gets a row above.
   mean ([PLUGINS-SPEC 20.6](spec/PLUGINS-SPEC.md#206-decisions-2026-11-10), question 3: which is
   the better default for near targets).
 - **Phoria:** where the covered eye points while the other fixates, as a measure of its own (after
-  Next 2).
+  Next 1).
 - **One eye at a time in the app's own target window,** if a setup there can cover an eye (an
   occluder the app controls): for now only a separate program can.
 - **Free head:** pupil and glints with the head moving, the fixate-and-move block
@@ -83,7 +82,7 @@ Not ordered within a group. When one moves to Next it gets a row above.
 
 - **One add button per kind in the Data pipeline** (the PI, 2026-11-11): *Add source*, *Add
   tracking step*, *Add calibration*, *Add analysis step*, instead of one *Add a step* listing
-  everything; with the plugin manager (Next 1), each lists only what's on.
+  everything; with the plugin manager (built), each lists only what's on.
 - **Adding and removing sinks** in the Data pipeline ([UI-SPEC 4](spec/UI-SPEC.md)).
 - **Camera calibration** (lens and intrinsics) as a tool.
 - **A lighter app for remote use only** ([ENGINE-SPEC 13, question 2](spec/ENGINE-SPEC.md#13-open-questions)).
@@ -110,6 +109,9 @@ Not code: answers that unblock code.
 - **Lists in samples:** whether numbered columns up to a maximum are enough for every list (an ML
   detector's blobs) ([PLUGINS-SPEC 15, question 6](spec/PLUGINS-SPEC.md#15-open-questions)).
 - **The Windows and Linux reference machine.**
+- **The head:** how head movements are calibrated, perhaps as part of the default calibration;
+  `head.fixed` and `head.reference` stay in the core until then
+  ([PLUGINS-SPEC 21.9, question 8](spec/PLUGINS-SPEC.md#219-open-questions)).
 
 ## Done
 
@@ -117,6 +119,7 @@ Recent, newest first (the specs have the details).
 
 | Date | Feature |
 |---|---|
+| 2026-11-11 | A plugin manager (PLUGINS-SPEC 21): plugins turned on and off per computer, in Settings, Plugins and by command (`plugins.set`, `plugins.list`); an off plugin isn't loaded; at first only the core, MediaPipe, Teledyne cameras and Saccades and blinks are on; built-in profiles needing an off plugin are hidden, yours marked and offered to turn it on; the app names no plugin (Teledyne cameras listed like any plugin source, *Fit to the screen* from the procedure); saccades and blinks moved into the `events` plugin, the webcam network's calibration into `saccadejs`; the core alone tracks and calibrates. Open: the head (question 8) |
 | 2026-11-11 | How each sample's gaze was made, in the data (PLUGINS-SPEC 8.8): `basis` next to h and v (`fitted`, `fitted, outside`, `fallback`, `fallback, outside`, `average`) from every gaze calibration |
 | 2026-11-11 | One target and a model from the start (PLUGINS-SPEC 8.8): every gaze calibration has *Calibrate, 1 target* and *Calibrate, N targets*; before a grid, one target places an average eye (the 3D eye model's typical values; the pupil regression's map, within 0.3° on synthetic eyes; DPI's, from Le Grand's eye, within 0.25° on rendered eyes); after one, it records the drift; Fixed gain removed; the camera's place and pixel size are the view's, per eye. Open: the webcam network still needs a grid first |
 | 2026-11-11 | Calibration names: 3D eye model, Regression (pupil, DPI, webcam network) |

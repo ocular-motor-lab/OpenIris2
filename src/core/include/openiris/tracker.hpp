@@ -449,7 +449,7 @@ class Tracker {
   // analysis_): set by make_*, put in run order by declare_plugins.
   std::vector<StepSpec> frameset_steps_, eye_steps_, calibration_steps_, analysis_steps_;
   bool made_pipelines_ = false, made_calibrations_ = false, made_analysis_ = false;
-  Json analysis_config_ = Json::array({"saccades.velocity", "blinks.status"});
+  Json analysis_config_ = Json::array();  // default_analysis(), once the plugins are loaded
   std::vector<AnalysisPluginPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
   Json calibration_config_ = Json::array({"gaze.eye_model"});

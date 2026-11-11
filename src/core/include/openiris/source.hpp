@@ -111,7 +111,9 @@ struct SourceInfo {
   /// Makes the source from the profile's source object ({"type": name, …}). Opens no device
   /// (FrameSource::open() does); throws with a clear message if it can't be made.
   std::function<FrameSourcePtr(const nlohmann::json& spec)> create;
-  /// Optional: the devices connected now, for the command <name>.list.
+  /// Optional: the devices connected now, for the command <name>.list: {"devices": [{"title":
+  /// "Blackfly S BFS-U3-16S2M", "detail": "serial 12345", …}]}, each with its own fields too; an
+  /// interface shows the title and the detail.
   std::function<nlohmann::json()> list;
   std::string title;    ///< For people, in the source list: "Rendered eyes". Empty: the name.
   std::string summary;  ///< One line under the title: what it is. Empty: none.

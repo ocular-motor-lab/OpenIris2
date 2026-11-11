@@ -41,10 +41,10 @@ int main(int argc, char** argv) {
   try {
     Tracker t;  // loads the plugins
     if (!SourceRegistry::instance().find("spinnaker").has_value()) {
-      std::fprintf(stderr, "no Spinnaker: the spinnaker plugin isn't loaded%s\n", plugins_not_loaded_note().c_str());
+      std::fprintf(stderr, "no Spinnaker: the spinnaker plugin isn't loaded%s\n", plugins_not_loaded_note("spinnaker").c_str());
       return 1;
     }
-    const Json found = t.commands().invoke("spinnaker.list").value("cameras", Json::array());
+    const Json found = t.commands().invoke("spinnaker.list").value("devices", Json::array());
     std::printf("%zu Spinnaker camera(s):\n", found.size());
     for (const auto& c : found) {
       std::printf("  %s, serial %s\n", c.value("model", "").c_str(), c.value("serial", "").c_str());

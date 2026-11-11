@@ -165,7 +165,8 @@ class EyeModelCalibration : public CalibrationPlugin {
                                              "moving relative to the head (a headset slipping).")};
     grid_ = Param<int>{s.declare_int(d.prefix() + "grid", 3, 3, 7, "",
                                      "Targets per row and column of the grid: 3 gives 9 targets, 5 gives 25.")};
-    amplitude_ = Param<double>{s.declare_double(d.prefix() + "amplitude", 10, 1, 40, "deg",
+    amplitude_path_ = d.prefix() + "amplitude";
+    amplitude_ = Param<double>{s.declare_double(amplitude_path_, 10, 1, 40, "deg",
                                                 "How far the grid's outer targets are from the center.")};
     settle_ = Param<double>{s.declare_double(d.prefix() + "settle", 0.6, 0.05, 5, "s",
                                              "After a target appears, time for the eye to get there before collecting.")};
@@ -213,6 +214,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     grid.name = "Calibrate, " + std::to_string(n * n) + " targets";
     grid.description = "Look at each target until it moves.";
     grid.targets = grid_targets(n, s.get(amplitude_));
+    grid.amplitude_setting = amplitude_path_;
     grid.settle_seconds = s.get(settle_);
     grid.collect_seconds = s.get(collect_);
     return {one, grid};
@@ -747,6 +749,7 @@ class EyeModelCalibration : public CalibrationPlugin {
 
   ViewGeometry geo_;
   Param<double> amplitude_, settle_, collect_;
+  std::string amplitude_path_;
   Param<bool> use_glints_;
   Param<int> grid_;
   In<out::PupilCenter> center_;

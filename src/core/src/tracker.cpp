@@ -99,6 +99,7 @@ const char* Tracker::phase_name(Phase p) {
 
 Tracker::Tracker() {
   load_plugins();  // the core's stages and calibrations, then the plugins (PLUGINS-SPEC 17)
+  analysis_config_ = default_analysis();  // what's on runs by default (PLUGINS-SPEC 21.2)
 
   settings_.declare_double("engine.pool_seconds", 1.0, 0.1, 10.0, "s",
                            "Frames kept in memory, in seconds of all cameras: absorbs disk hiccups while recording.",
@@ -1157,6 +1158,7 @@ Json Tracker::calibration_list() const {
         proc["needs_model"] = p.needs_model;
         proc["needs"] = p.needs;
       }
+      if (!p.amplitude_setting.empty()) proc["amplitude_setting"] = p.amplitude_setting;
       procs.push_back(std::move(proc));
     }
     plugins.push_back({{"name", c->name()}, {"procedures", procs}});
@@ -3376,7 +3378,8 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   }
   Json steps = {{"frameset", pipeline.value("frameset", Json::array())}, {"eye", pipeline.value("eye", Json::array())}};
   if (profile.contains("calibration")) steps["calibration"] = profile["calibration"];
-  if (profile.contains("analysis")) steps["analysis"] = profile["analysis"];
+  // A profile that names no analysis runs the default: what the plugins that are on run by default.
+  steps["analysis"] = profile.contains("analysis") ? profile["analysis"] : default_analysis();
   set_steps(steps);
   if (!playing) use_source(std::move(source));  // else the file keeps playing; its cameras come back on close
   set_source_spec(spec);

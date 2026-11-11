@@ -86,6 +86,9 @@ struct ProcedureInfo {
   /// and why, for people. Empty: none.
   std::string needs_model;
   std::string needs;
+  /// The setting that is its targets' amplitude, in degrees from the center, if one is: what an
+  /// interface changes to fit the targets on the screen. Empty: none.
+  std::string amplitude_setting;
 };
 
 /// One sample collected during a procedure, with the target shown: a copy, kept until the fit.
@@ -176,14 +179,14 @@ class CalibrationRegistry : public Registry<CalibrationInfo> {
   [[nodiscard]] CalibrationPluginPtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
-/// Registers the built-in calibration plugins: "gaze.eye_model" (the default: gaze from a model of
-/// the eye), "gaze.pupil" and "gaze.embedding" (gaze by a regression fitted on targets),
-/// "gaze.gain" and "head.reference" (the head pose relative to a moment looking straight ahead).
+/// Registers the core's calibration plugins: "gaze.eye_model" (gaze from a model of the eye),
+/// "gaze.pupil" (gaze by a regression fitted on targets) and "head.reference" (the head pose
+/// relative to a moment looking straight ahead). "torsion.reference" comes with the torsion stages.
 void register_builtin_calibrations();
 /// "gaze.eye_model": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
 void register_eye_model_calibration();
-/// "gaze.pupil" and "gaze.embedding": gaze by regression (PLUGINS-SPEC 8.6), in
-/// calibration_regression.cpp; their base is gaze_regression.hpp.
+/// "gaze.pupil": gaze by regression (PLUGINS-SPEC 8.6), in calibration_regression.cpp; its base,
+/// which plugins' regressions share, is gaze_regression.hpp.
 void register_regression_calibrations();
 
 /// The targets of an n × n grid (n odd) spanning ±amplitude degrees, center first.

@@ -14,9 +14,11 @@ OI_PLUGIN(spinnaker, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
        "source.spinnaker.*; the cameras open when tracking starts.",
        [](const json&) { return oi::make_spinnaker_source(); },
        [] {
-         json cameras = json::array();
-         for (const auto& c : oi::list_spinnaker_cameras()) cameras.push_back({{"serial", c.serial}, {"model", c.model}});
-         return json{{"available", oi::spinnaker_available()}, {"cameras", cameras}};
+         json devices = json::array();
+         for (const auto& c : oi::list_spinnaker_cameras()) {
+           devices.push_back({{"title", c.model}, {"detail", "serial " + c.serial}, {"serial", c.serial}, {"model", c.model}});
+         }
+         return json{{"available", oi::spinnaker_available()}, {"devices", devices}};
        },
        "Teledyne cameras",
        "Spinnaker: one camera, or two triggered together"});

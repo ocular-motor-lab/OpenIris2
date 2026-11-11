@@ -14,15 +14,17 @@ itself: `openiris2 --describe`.
 | Plugin | Gives | Needs |
 |---|---|---|
 | [`dpi`](dpi/README.md) | `glints.p1`, `pupil.hull` and `dpi.p4` (eye stages), `gaze.dpi` (calibration): dual Purkinje imaging, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`) | nothing beyond the core |
+| [`events`](events/README.md) | `saccades.velocity` and `blinks.status` (analysis): saccades and blinks, live, as events; the default analysis | nothing beyond the core |
 | [`mediapipe`](mediapipe/README.md) | `face.mediapipe` and `eyes.mediapipe` (frame-set stages), `iris.mediapipe` (eye stage): webcams | OpenCV's `dnn` and `calib3d` modules |
 | [`rendered`](rendered/README.md) | the `rendered` source (eyes ray traced from a physical eye model, with exact ground truth), `openiris2-render` | — |
-| [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage): webcam gaze on the screen, with the core's `gaze.embedding` | ONNX Runtime |
+| [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage) and `gaze.embedding` (calibration): webcam gaze on the screen | ONNX Runtime, the `mediapipe` plugin |
 | [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
 | [`varjo`](varjo/README.md) | the `varjo` source (a Varjo headset's eye cameras, or a simulated headset), `head.varjo` and `eyes.varjo` (frame-set stages): the head's pose with each frame, Varjo's own gaze, with its own outputs (`varjo/gaze`, `varjo/pupil`) | Varjo's Native SDK for a real headset (Windows); nothing for the simulated one |
 
-The core keeps the engine, the basic sources (synthetic eyes, video files, webcams, recordings),
-the infrared pupil and glint stages, the basic calibrations and the saccade and blink detection
-([PLUGINS-SPEC 17.1](../docs/spec/PLUGINS-SPEC.md#171-what-stays-in-the-core)).
+The core keeps the engine, the sources that play files and test (synthetic eyes, video files,
+recordings) and webcams, and one infrared path that tracks, calibrates and measures torsion: the
+pupil and glint stages, `iris.manual`, the 3D eye model, the regression on the pupil, the head
+and torsion references ([PLUGINS-SPEC 21.2](../docs/spec/PLUGINS-SPEC.md#212-what-stays-in-the-core)).
 
 ## Writing a plugin
 

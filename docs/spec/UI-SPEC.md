@@ -181,7 +181,6 @@ plugin that's off) keeps its values but isn't shown.
     writes models; it sits before the step that uses its model, so its model line goes to the
     right. Lines that carry the last value (models) are dashed; a model input shows its state
     ("fitted 10:42", amber "none yet"). Clicking a procedure shows its plugin's card.
-    `--mock-calibration` adds placeholders for the plugins not built yet.
   - **What each box runs on**, under its title (2026-11-10, PLUGINS-SPEC 19.4): the source, its
     cameras and what they see ("6 cameras, 3 per eye", "1 camera: right eye", "1 camera: face");
     an eye step, how many images it runs on each frame ("× 2 images, one per eye", "× 6 images, 3

@@ -2256,8 +2256,8 @@ or on the screen (not necessarily both), the best that what's measured allows.
 ## 21. Turning plugins on and off
 
 **Status:** 2026-11-11, asked by the PI; decided (21.10) except the head (21.9, question 8), which
-stays in the core until it's settled and doesn't hold up the rest. Step 1 of 21.7 (the switch)
-built ([21.11](#2111-as-built)); steps 2 and 3 to come. It revises
+stays in the core until it's settled and doesn't hold up the rest. Built, all three steps of 21.7
+([21.11](#2111-as-built)). It revises
 [17.1](#171-what-stays-in-the-core) (what stays in the core) and adds a Plugins tab to Settings
 ([UI-SPEC 4](UI-SPEC.md)).
 
@@ -2307,7 +2307,8 @@ Two things that depend on these today change with them:
 
 - **The default analysis.** A profile without an analysis list gets `saccades.velocity` and
   `blinks.status` (the tracker's default). After the move, the default is whatever the `events`
-  plugin gives, and nothing if it's off. The built-in profiles name theirs.
+  plugin gives, and nothing if it's off. The built-in profiles name none, so they take the default
+  and turning `events` off hides none of them (as built: 21.11).
 - **The app names no plugin.** It has settings headings for each calibration (*Regression (pupil)*: "the model,
   the targets and their timing…"), knows which calibrations' targets *Fit to the screen* changes,
   and has a placeholder torsion step in the Data pipeline. Each plugin describes these itself instead (its settings
@@ -2489,9 +2490,34 @@ Step 1 of 21.7, 2026-11-11:
 - **The app:** the Plugins tab ([UI-SPEC 4](UI-SPEC.md)); the profile lists mark the user's
   profiles that need an off plugin, and loading one asks to turn it on. The lists of choices read
   `plugins.describe` again when which plugins are on changes.
-- **Not done:** a plugin that replaced one of the core's pieces (same ID) and is turned off leaves
+- **Not done (step 1):** a plugin that replaced one of the core's pieces (same ID) and is turned off leaves
   that ID empty until the next start (none does). A source's command (`source.rendered`) stays
   after its plugin is turned off, and refuses, naming the plugin. Reprocessing *As recorded* with a
   plugin that's off fails with that message; offering to turn it on is with the profile lists'
   question, not yet in the reprocessing window. Calibration files from an off plugin load as before
   (21.4 says they should name it).
+
+Steps 2 and 3, 2026-11-11:
+
+- **The app names no plugin.** A step's settings are in its card, titled as its plugin describes
+  itself; the quit dialog names a step's changed settings after its plugin the same way. The
+  app's own list of settings sections keeps only the core's: a plugin source's settings are under
+  its title and line (`SourceInfo::title`, `summary`). *Fit to the screen* changes the setting a
+  procedure names as its targets' amplitude (`ProcedureInfo::amplitude_setting`, in
+  `calibration.list`). The diagram's placeholders (`--mock-calibration`, with the torsion step) are
+  gone; `--calibrate` starts the first calibration in use that has a grid.
+- **Every plugin source the same way.** Teledyne cameras had an entry of their own in the source
+  list; now every source a plugin gives is listed as it describes itself, and one that lists its
+  devices (`SourceInfo::list`, the command `<name>.list`, now `{"devices": [{"title", "detail",
+  …}]}`) has *Look for devices* in its card. `engine.describe` no longer says whether faces can be
+  tracked or Spinnaker is there (`face_tracking`, `spinnaker`); its `plugin_source_info` says which
+  sources list devices (`lists`).
+- **The default analysis comes from what's on:** an analysis says it runs by default
+  (`AnalysisInfo::by_default`); a profile that names no analysis, and a new tracker, run every one
+  that does (`default_analysis()`). The core registers no analysis of its own.
+- **Moved out of the core,** with their tests: saccades and blinks into the `events` plugin
+  (`plugins/events`, on at first); `gaze.embedding` into `saccadejs`, registered with
+  `eyes.saccadejs`, still on the core's regression (`gaze_regression.hpp`). Their output
+  definitions stay in the core's library (`oi/eyes/embedding`, `oi/model/gaze_embedding`).
+- **Still to do:** the head (question 8); the labels of the core path's settings in Adjust
+  (*Pupil threshold*, *Glint threshold*) are made by the app from their paths.
