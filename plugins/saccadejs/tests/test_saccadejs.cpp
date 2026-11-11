@@ -60,6 +60,7 @@ Json read_json(const fs::path& p) {
 }  // namespace
 
 TEST_CASE("the strip is prepared exactly as SaccadeJS's training pipeline (its reference images)") {
+  if (!video_files_supported()) SKIP("built without OpenCV: can't read the reference images");
   const Json cases = read_json(kData / "cases.json");
   // Resize to 144 x 36, then CLAHE: every case's final image, byte for byte.
   for (const auto& rc : cases["resize_cases"]) {

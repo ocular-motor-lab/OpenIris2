@@ -31,6 +31,17 @@ namespace {
 using asio::ip::tcp;
 using asio::ip::udp;
 
+// A listening port that's ours alone. On Windows SO_REUSEADDR lets a second program bind a port that's
+// already listening (two OpenIris on one port, neither told), so it's SO_EXCLUSIVEADDRUSE there; elsewhere
+// SO_REUSEADDR only lets a restarted server take its port back from connections still closing.
+void claim_port(tcp::acceptor& acceptor) {
+#if defined(_WIN32)
+  acceptor.set_option(asio::detail::socket_option::boolean<SOL_SOCKET, SO_EXCLUSIVEADDRUSE>(true));
+#else
+  acceptor.set_option(tcp::acceptor::reuse_address(true));
+#endif
+}
+
 // JSON-RPC 2.0 error codes.
 constexpr int kParseError = -32700;
 constexpr int kInvalidRequest = -32600;
@@ -166,7 +177,7 @@ class RemoteServer::Impl {
     const auto address = asio::ip::make_address(config.bind);
     const tcp::endpoint endpoint(address, config.port);
     acceptor_.open(endpoint.protocol());
-    acceptor_.set_option(tcp::acceptor::reuse_address(true));
+    claim_port(acceptor_);
     acceptor_.bind(endpoint);
     acceptor_.listen();
     port_ = acceptor_.local_endpoint().port();
@@ -965,7 +976,7 @@ class LegacyServer::Impl {
     const auto address = asio::ip::make_address(config.bind);
     const tcp::endpoint te(address, config.tcp_port);
     acceptor_.open(te.protocol());
-    acceptor_.set_option(tcp::acceptor::reuse_address(true));
+    claim_port(acceptor_);
     acceptor_.bind(te);
     acceptor_.listen();
     udp_.open(udp::v4());
@@ -1123,7 +1134,7 @@ void declare_remote_settings(Settings& settings) {
   settings.declare_bool("remote.shm", true,
                         "Publish samples in shared memory (openiris2_samples) for programs on this computer.", false);
   settings.declare_bool("remote.legacy", true,
-                        "Accept OpenIris's text protocol (STARTRECORDING, GETDATA…) on TCP 9002 and UDP 9003, so "
+                        "Accept OpenIris's text protocol (STARTRECORDING, GETDATAâ€¦) on TCP 9002 and UDP 9003, so "
                         "existing scripts keep working. Same address as remote.bind.",
                         false);
   settings.declare_bool("remote.enabled", true, "Accept remote control (JSON-RPC over TCP).", false);

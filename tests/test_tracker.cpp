@@ -987,6 +987,7 @@ TEST_CASE("the record list chooses which outputs' columns a recording keeps") {
 }
 
 TEST_CASE("unsaved changes: what differs from the profile as loaded or saved") {
+  if (!video_files_supported()) SKIP("built without OpenCV: no webcams");
   Tracker t;
   const auto folder = fs::temp_directory_path() / "oi_unsaved_test";
   fs::remove_all(folder);

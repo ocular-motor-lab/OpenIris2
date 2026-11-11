@@ -11,8 +11,10 @@ foreach(_variant good wrongcore wrongapi clash)
   target_compile_definitions(openiris-test_${_variant} PRIVATE TEST_PLUGIN_NAME=test_${_variant})
   set_target_properties(openiris-test_${_variant} PROPERTIES
     PREFIX "" SUFFIX ${OI_MODULE_SUFFIX}
-    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules)
+    # $<0:> keeps multi-config generators (Visual Studio, Xcode) from adding a Release/ or Debug/
+    # folder, where the tests wouldn't look.
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules$<0:>
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules$<0:>)
 endforeach()
 # Two with outputs of their own (PLUGINS-SPEC 18.10): test_good defines test/score, test_clash the
 # same ID with another field, so it must be refused.
