@@ -1,5 +1,10 @@
 // Frame sources (spec 12.1, 12.2): cameras, videos, recordings, synthetic eyes.
 //
+// A source may also give outputs of its own besides its images (PLUGINS-SPEC 9.1): what its
+// hardware measures with each frame (a headset's head pose). It declares them as a frame-set step
+// does, writes them into each frame's sample before the frame-set steps run, and is the step
+// "source" that other steps' inputs connect to.
+//
 // The engine runs one thread per camera, each calling grab() in a loop. A source paces itself:
 // grab() blocks until the camera's next frame is due (real time), or returns at once when the
 // engine processes as fast as it can (offline). Seekable sources (videos, recordings) can also
@@ -23,7 +28,13 @@
 
 namespace oi {
 
+class Declarations;
+class SampleBlock;
 class Settings;
+
+/// The step ID of a source's own outputs (PLUGINS-SPEC 9.1), whatever the source: connections to
+/// it hold when a recording takes the place of the source that made it.
+inline constexpr const char* kSourceStep = "source";
 
 struct CameraInfo {
   std::string name;
@@ -40,7 +51,6 @@ struct Capabilities {
   bool exposure_control = false;
   bool hardware_timestamps = false;
   bool illuminator_geometry = false;
-  bool provides_measures = false;
 };
 
 /// How a source paces frames.
@@ -64,6 +74,17 @@ class FrameSource {
 
   /// Declares the source's own settings (under "source.<name>.").
   virtual void declare_settings(Settings& settings) {}
+
+  /// Optional (PLUGINS-SPEC 9.1): the outputs the source gives besides its images, declared as a
+  /// frame-set step declares them (provide<T>(), describe()). Called whenever the pipeline is built
+  /// (a profile loading, a source chosen, Start), so what it gives may follow settings that apply
+  /// at Start. Its settings are declare_settings()'s. Default: none.
+  virtual void declare(Declarations& d) {}
+  /// For each frame set, on the live thread, before the frame-set steps: writes the outputs it
+  /// declared for the set's frames (found by their numbers, times or positions). Called only when
+  /// it declared some. Must not block, nor allocate after a run's first frame (a recording maps its
+  /// columns then): what came with each frame is the source's to keep until then.
+  virtual void write(const FrameSet& set, SampleBlock& sample) {}
 
   /// Takes the hardware (opens the camera). Called by the engine when tracking starts, before it
   /// asks for the frame sizes, and never before: choosing a source (a profile, the source list)

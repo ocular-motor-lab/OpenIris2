@@ -280,8 +280,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "tracking for every frame, and Varjo's own gaze beside OpenIris's to compare (VARJO-SPEC). Set the head "
            "reference to read the head's angles from a rest posture. Not yet checked on a headset."},
           {"source", {{"type", "varjo"}}},
-          {"pipeline",
-           {{"frameset", {"head.varjo", "eyes.varjo"}}, {"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
+          // The head and Varjo's gaze come from the source itself (VARJO-SPEC 10): no whole-frame steps.
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model", "head.reference"}},
           {"settings", {{"source.varjo.input", "headset"}}},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
@@ -294,8 +294,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "that turns and moves, Varjo's gaze, all with known truth. Calibrate, set the head reference, and watch "
            "gaze stay relative to the head while it moves."},
           {"source", {{"type", "varjo"}}},
-          {"pipeline",
-           {{"frameset", {"head.varjo", "eyes.varjo"}}, {"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
+          // The head and Varjo's gaze come from the source itself (VARJO-SPEC 10): no whole-frame steps.
+          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model", "head.reference"}},
           // The synthetic eyes turn the pupil 150 px per unit sine: a typical eye at this pixel size.
           {"settings", {{"source.varjo.input", "simulated"}, {"view.mm_per_px", 0.0693}}},

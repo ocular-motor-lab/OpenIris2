@@ -10,6 +10,7 @@ using Json = nlohmann::json;
 
 const char* to_string(StepGroup group) {
   switch (group) {
+    case StepGroup::Source: return "source";
     case StepGroup::FrameSet: return "frameset";
     case StepGroup::Eye: return "eye";
     case StepGroup::Calibration: return "calibration";
@@ -142,7 +143,7 @@ StepPlan plan_steps(const std::vector<StepNode>& nodes) {
 
   // The order (PLUGINS-SPEC 18.4): each list in turn; in a list, a step after every step of the
   // list it reads, and otherwise in the profile's order.
-  for (StepGroup g : {StepGroup::FrameSet, StepGroup::Eye, StepGroup::Calibration, StepGroup::Analysis}) {
+  for (StepGroup g : {StepGroup::Source, StepGroup::FrameSet, StepGroup::Eye, StepGroup::Calibration, StepGroup::Analysis}) {
     std::vector<int> members;
     for (std::size_t i = 0; i < n; ++i) {
       if (nodes[i].group == g) members.push_back(static_cast<int>(i));

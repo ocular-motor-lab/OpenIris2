@@ -1,6 +1,8 @@
-// The source "varjo" (VARJO-SPEC 3, 4): the headset's two eye cameras, or a simulated headset with
-// known truth. Either way, each frame's head pose (and Varjo's gaze) goes into the frame record
-// before the frame is delivered, for head.varjo and eyes.varjo.
+// The source "varjo" (VARJO-SPEC 3, 4, 10): the headset's two eye cameras, or a simulated headset
+// with known truth. Either way, each frame's head pose (and Varjo's gaze) goes into the source's
+// frame record before the frame is delivered, and the source gives them as outputs of its own
+// (PLUGINS-SPEC 9.1): the head's orientation and position, and Varjo's gaze and pupil, written into
+// each frame's sample before the whole-frame steps run.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -12,9 +14,11 @@
 #include "openiris/eye_model.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/log.hpp"
+#include "openiris/pipeline.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/synthetic.hpp"
 #include "varjo.hpp"
+#include "varjo/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 #include "varjo_headset.hpp"
 
 namespace oi::varjo {
@@ -72,8 +76,9 @@ class VarjoSource : public FrameSource {
                                   "order, the first channel the left eye (VARJO-SPEC 9, question 1). Applies at Start.",
                                   false);
     gaze_ = settings.declare_bool("source.varjo.gaze", true,
-                                  "Headset: also read Varjo's own gaze, for the step eyes.varjo (unfiltered, at its "
-                                  "highest rate). Applies at Start.",
+                                  "Also give Varjo's own gaze and pupil (varjo/gaze, varjo/pupil), beside OpenIris's: "
+                                  "read from Varjo's gaze API, unfiltered, at its highest rate, the sample nearest each "
+                                  "frame. Off: they aren't in the samples. Applies at Start.",
                                   false);
     head_ = settings.declare_double("source.varjo.simulated.head", 30, 0, 90, "deg",
                                     "Simulated headset: how far the head turns (yaw; pitch and roll less), as slow sines.");
@@ -90,11 +95,75 @@ class VarjoSource : public FrameSource {
                                        "Simulated headset: the head's rest posture, roll (+ right ear down).");
   }
 
+  // What the source gives besides its images (VARJO-SPEC 10): the head's pose with each frame,
+  // and Varjo's gaze and pupil unless source.varjo.gaze is off.
+  void declare(Declarations& d) override {
+    d.describe("Varjo headset",
+               "The headset's own tracking, with every frame of its eye cameras: the head's orientation and position "
+               "at the moment each frame was taken, and Varjo's own gaze and pupil size for each eye, beside "
+               "OpenIris's (source.varjo.gaze). The head's angles are in the headset's tracking space, where straight "
+               "ahead is wherever Varjo's origin faces: set the head reference (Calibrate) to read them from a rest "
+               "posture.",
+               "The pose that came with each frame (varjo_StreamFrame::hmdPose), found by the frame's number and "
+               "checked against its timestamp: no interpolation. Varjo's axes (x right, y up, -z forward, m) become "
+               "SPEC 9.2's (x forward, y left, z up, mm). Varjo's gaze: the sample nearest the frame's timestamp, "
+               "within half a frame period; none, and it's not measured. Gaze rays become head-frame directions and "
+               "Fick angles (VARJO-SPEC 3, 9, 10).");
+    orientation_ = d.provide<out::HeadOrientation>("The headset's orientation in Varjo's tracking space, with each frame.");
+    position_ = d.provide<out::HeadPosition>("The headset's position in Varjo's tracking space, mm.");
+    gives_gaze_ = get_bool(gaze_, true);
+    if (gives_gaze_) {
+      gaze_out_ = d.provide<out::varjo::Gaze>("Each eye's line of sight, as Varjo measures it.");
+      pupil_out_ = d.provide<out::varjo::Pupil>("Each eye's pupil diameter (mm) and openness, as Varjo measures them.");
+    }
+  }
+
+  void write(const FrameSet& set, SampleBlock& sample) override {
+    // The first camera's frame: the set's number and moment (both of the headset's are the same).
+    if (set.camera_count <= 0 || !set.frames[0]) return;  // every output stays not measured
+    const FrameInfo& f = set.frames[0]->info();
+    HeadPose p;
+    if (record_.pose(f.frame_number, f.hw_timestamp, p)) {
+      auto& o = sample.write(orientation_, 0, Status::Good);
+      o.quaternion = p.orientation;
+      o.euler = p.euler;
+      sample.write(position_, 0, Status::Good).position = p.position;
+    }
+    if (!gives_gaze_) return;
+    // The frame period, from the frames themselves (Varjo says its rate only once the stream runs).
+    if (std::isfinite(last_time_) && f.frame_number > last_number_) {
+      const double period = (f.hw_timestamp - last_time_) / static_cast<double>(f.frame_number - last_number_);
+      if (period > 0 && period < 0.1) period_ = period;
+    }
+    last_number_ = f.frame_number;
+    last_time_ = f.hw_timestamp;
+    const double tolerance = std::isfinite(period_) ? period_ / 2 : 0.0025;  // 200 Hz until known
+    GazeSample g;
+    if (!record_.gaze_near(f.hw_timestamp, tolerance, g)) return;
+    for (const Eye eye : kEyes) {
+      const int i = index(eye);
+      const EyeSample& e = g.eyes[static_cast<std::size_t>(i)];
+      // Varjo's status: 3 tracked, 2 tracked but the headset moved since its calibration, 1 seen
+      // but not tracked (a saccade, a blink), 0 not seen.
+      const Status status = e.status >= 2 ? Status::Good : e.status == 1 ? Status::Failed : Status::NotMeasured;
+      auto& gz = sample.write(gaze_out_, i, status, e.status == 3 ? 1.0 : e.status == 2 ? 0.5 : kNaN);
+      if (status == Status::Good) {
+        gz.direction = e.direction;
+        fick_angles(e.direction, gz.h, gz.v);
+      }
+      if (e.status >= 1) {
+        auto& pu = sample.write(pupil_out_, i, Status::Good);
+        pu.diameter = e.pupil_mm;
+        pu.openness = e.openness;
+      }
+    }
+  }
+
   void open() override {
     if (simulated()) return;  // nothing to open
     std::lock_guard lock(mutex_);
     if (headset_) return;
-    headset_ = open_headset(get_bool(swap_, false), get_bool(gaze_, true));
+    headset_ = open_headset(get_bool(swap_, false), get_bool(gaze_, true), record_);
     const StreamInfo s = headset_->stream();
     log_info("varjo", "eye cameras: " + std::to_string(s.width) + " x " + std::to_string(s.height) + " at " +
                           std::to_string(s.frame_rate) + " Hz");
@@ -108,12 +177,15 @@ class VarjoSource : public FrameSource {
     }
     if (h) h->stop();
     h.reset();
-    frame_record().reset();  // nothing of this run is about the frames of whatever comes next
+    record_.reset();  // nothing of this run is about the frames of whatever comes next
   }
 
   void start(Pacing pacing) override {
     FrameSource::start(pacing);
-    frame_record().reset();
+    record_.reset();
+    last_number_ = 0;
+    last_time_ = kNaN;
+    period_ = kNaN;
     stopping_ = false;
     running_sim_ = simulated();
     if (!running_sim_) {
@@ -174,7 +246,7 @@ class VarjoSource : public FrameSource {
 
   // The simulated headset: frames on time (real time) or at once (offline), both cameras with the
   // same frame numbers. Camera 0's grab writes the frame record (the pose, Varjo's gaze): a frame set
-  // is complete only once camera 0's frame is in, so the steps always find it.
+  // is complete only once camera 0's frame is in, so write() always finds it.
   bool grab_simulated(int camera, Frame& frame) {
     SimulatedParams p;
     p.head = get_double(head_, p.head);
@@ -207,7 +279,7 @@ class VarjoSource : public FrameSource {
       double m[16];
       varjo_matrix_from_head(quaternion_from_euler_zyx(head_euler_from_ypr(truth.yaw, truth.pitch, truth.roll)),
                              truth.position, m);
-      frame_record().put_pose(n, t, head_pose_from_varjo(m));
+      record_.put_pose(n, t, head_pose_from_varjo(m));
       GazeSample g;
       g.time = t;
       for (std::size_t i = 0; i < 2; ++i) {
@@ -215,7 +287,7 @@ class VarjoSource : public FrameSource {
         varjo_gaze_from_head_direction(fick_direction(truth.h[i], truth.v[i]), f);
         g.eyes[i] = {.status = 3, .direction = head_direction_from_varjo_gaze(f), .pupil_mm = truth.pupil_mm[i], .openness = 1.0};
       }
-      frame_record().put_gaze(g);
+      record_.put_gaze(g);
     }
 
     // The eye, drawn by the core's synthetic eyes at this eye's angles in the head.
@@ -248,6 +320,19 @@ class VarjoSource : public FrameSource {
     info.source_position = -1;
     return true;
   }
+
+  // Each frame's pose and Varjo's gaze samples, as they came (the headset's threads, or the
+  // simulated camera 0), for write() on the live thread. Outlives the headset, which writes it.
+  FrameRecord record_;
+  Out<out::HeadOrientation> orientation_;
+  Out<out::HeadPosition> position_;
+  Out<out::varjo::Gaze> gaze_out_;
+  Out<out::varjo::Pupil> pupil_out_;
+  bool gives_gaze_ = true;
+  // Varjo's gaze nearest each frame: the frame period, measured (the live thread's).
+  std::uint64_t last_number_ = 0;
+  double last_time_ = kNaN;
+  double period_ = kNaN;
 
   Settings* settings_ = nullptr;
   int input_ = -1, swap_ = -1, gaze_ = -1, head_ = -1, eyes_ = -1, noise_ = -1;

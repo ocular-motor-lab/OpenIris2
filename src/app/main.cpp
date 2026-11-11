@@ -5182,6 +5182,7 @@ class App {
     const oi::Json* entry = catalog_entry(step.plugin);
     const std::string plugin_name = entry ? entry->value("name", step.plugin) : step.plugin;
     auto step_name = [&](const std::string& id) {
+      if (id == "source") return std::string("Source");  // the source's own outputs (PLUGINS-SPEC 9.1)
       for (const auto& s : steps) {
         if (s.id != id) continue;
         const oi::Json* e = catalog_entry(s.plugin);
