@@ -26,6 +26,23 @@ cmake --build build
 Without Homebrew, CMake and Ninja can be installed with `pip install --user cmake ninja`, and a
 minimal OpenCV built from source (see below).
 
+**In a folder iCloud Drive syncs** (Desktop and Documents, when "Desktop & Documents Folders" is
+on): build in `build.nosync`, which iCloud doesn't upload, with `build` as a link to it so every
+command here stays the same. Otherwise iCloud uploads every build's hundreds of megabytes and
+leaves conflict copies (`build 2.ninja`, `libopeniris_imgui 2.a`). Better still, keep the whole
+repository out of iCloud: it syncs `.git` too, and leaves copies there (`.git/index 2`).
+
+**The first launch after a build can take minutes:** macOS checks every new program and library
+the first time it opens (measured 2026-11-11 on this machine: 2 to 5 minutes, inside iCloud or
+not); later launches take seconds. Giving the program that starts it Developer Tools access
+(System Settings, Privacy & Security, Developer Tools) may avoid it; not tried yet.
+
+```bash
+cmake -S . -B build.nosync -G Ninja
+ln -s build.nosync build
+cmake --build build
+```
+
 ## Linux
 
 ```bash
