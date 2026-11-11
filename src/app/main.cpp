@@ -3,10 +3,11 @@
 //
 // The interface follows the session (UI-SPEC 3):
 //   - Setup, only while idle: profile, source, all settings, the latency test.
-//   - While tracking, two tabs:
+//   - While tracking, three tabs:
 //       Adjust, with two views: Eyes (one panel per eye with its subject parameters) and Cameras
 //       (whole frames: which camera shows each eye, and its region, dragged on the image);
-//       Monitor: trace panels chosen by the profile, detected events, camera thumbnails.
+//       Monitor: trace panels chosen by the profile, detected events, camera thumbnails;
+//       Calibrate: the procedures, the models in effect, the gaze over the targets, camera thumbnails.
 // A top bar (start, record) and a status bar are always there.
 //
 // Every action goes through the command registry or the settings, so everything done here can be
@@ -2654,12 +2655,14 @@ class App {
     return {};
   }
 
-  void draw_calibrate() {
+  void draw_calibrate(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     const oi::Json list = calibration_list();
     const oi::Json status = calibration_status();
     const bool active = status.value("active", false);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float left_w = std::clamp(avail.x * 0.36f, 340.0f, 470.0f);
+    const float thumbs_w = thumbs_width(avail.x);
+    const float gap = 16;
     std::vector<FlowNode> nodes = flow_nodes();
 
     ImGui::BeginChild("##calleft", ImVec2(left_w, 0));
@@ -2878,10 +2881,14 @@ class App {
     ui::end_card();
     ImGui::EndChild();
 
-    ImGui::SameLine(0, 16);
-    ImGui::BeginChild("##calright");
+    // The gaze field in the middle; the eyes, small as in Monitor, on the right: to see the pupil
+    // is found while the subject looks at the targets.
+    ImGui::SameLine(0, gap);
+    ImGui::BeginChild("##calright", ImVec2(std::max(100.0f, avail.x - left_w - thumbs_w - 2 * gap), 0));
     draw_gaze_field(list, status);
     ImGui::EndChild();
+    ImGui::SameLine(0, gap);
+    draw_camera_thumbs(frames, sample);
   }
 
   /// Where the eyes look, in degrees, over the targets of the gaze procedure: the targets as
@@ -3238,7 +3245,7 @@ class App {
     } else if (view_ == View::Cameras) {
       draw_cameras_view(frames, display.sample);
     } else if (view_ == View::Calibrate) {
-      draw_calibrate();
+      draw_calibrate(frames, display.sample);
     } else {
       draw_monitor(frames, display.sample);
     }
@@ -6155,7 +6162,7 @@ class App {
 
   void draw_monitor(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float thumbs_w = std::clamp(avail.x * 0.2f, 200.0f, 300.0f);
+    const float thumbs_w = thumbs_width(avail.x);
     const float gap = 16;
 
     // Data.
@@ -6317,23 +6324,64 @@ class App {
     }
     ImGui::EndChild();
 
-    // Camera thumbnails: click one to open Adjust.
     ImGui::SameLine(0, gap);
+    draw_camera_thumbs(frames, sample);
+  }
+
+  /// The width of the camera thumbnails' column in Monitor and Calibrate.
+  static float thumbs_width(float avail_x) { return std::clamp(avail_x * 0.2f, 200.0f, 300.0f); }
+
+  /// Each camera's image, small, with what was found on it: a column filling the rest of the row,
+  /// in two or three columns when one doesn't fit its height (three cameras per eye). Click one to
+  /// open Adjust.
+  void draw_camera_thumbs(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     ImGui::BeginChild("##thumbs", ImVec2(0, 0));
     if (textures_.size() < frames.size()) textures_.resize(frames.size());
+    std::vector<std::size_t> shown;
     for (std::size_t c = 0; c < frames.size(); ++c) {
-      if (!frames[c]) continue;
+      if (frames[c]) shown.push_back(c);
+    }
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float gap = ImGui::GetStyle().ItemSpacing.y * 2;
+    // The fewest columns (at most three) that fit the height; images keep their aspect.
+    auto width_for = [&](int cols) { return (avail.x - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols); };
+    auto height_for = [&](int cols) {
+      const float w = width_for(cols);
+      float total = 0;
+      for (std::size_t k = 0; k < shown.size(); k += static_cast<std::size_t>(cols)) {
+        float row = 0;
+        for (std::size_t m = k; m < std::min(shown.size(), k + static_cast<std::size_t>(cols)); ++m) {
+          const oi::Frame& f = *frames[shown[m]];
+          row = std::max(row, static_cast<float>(f.height()) * w / static_cast<float>(f.width()));
+        }
+        total += row + gap;
+      }
+      return total;
+    };
+    int cols = 1;
+    while (cols < 3 && cols < static_cast<int>(shown.size()) && height_for(cols) > avail.y) ++cols;
+    const float w = width_for(cols);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    float row_y = origin.y, row_h = 0;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (std::size_t k = 0; k < shown.size(); ++k) {
+      const std::size_t c = shown[k];
+      const int col_i = static_cast<int>(k % static_cast<std::size_t>(cols));
+      if (col_i == 0 && k > 0) {
+        row_y += row_h + gap;
+        row_h = 0;
+      }
       const oi::Frame& f = *frames[c];
       textures_[c].update(f);
-      const float w = ImGui::GetContentRegionAvail().x;
       const float scale = w / static_cast<float>(f.width());
       const ImVec2 sz(w, static_cast<float>(f.height()) * scale);
-      const ImVec2 p0 = ImGui::GetCursorScreenPos();
+      row_h = std::max(row_h, sz.y);
+      const ImVec2 p0(origin.x + static_cast<float>(col_i) * (w + gap), row_y);
+      ImGui::SetCursorScreenPos(p0);
       ImGui::PushID(static_cast<int>(c));
       if (ImGui::InvisibleButton("##thumb", sz)) view_ = last_adjust_view_;
       const bool hovered = ImGui::IsItemHovered();
       ImGui::PopID();
-      ImDrawList* dl = ImGui::GetWindowDrawList();
       dl->AddImageRounded(textures_[c].im(), p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 6);
       if (sample) {
         for (int v = 0; v < sample->layout().view_count(); ++v) {
@@ -6345,8 +6393,10 @@ class App {
         dl->AddRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), col::kAccent, 6, 0, 2);
         ui::tooltip("Open Adjust");
       }
-      ImGui::Spacing();
     }
+    // The content's extent, for scrolling when even three columns don't fit.
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, row_y + row_h));
+    ImGui::Dummy(ImVec2(0, 0));
     ImGui::EndChild();
   }
 

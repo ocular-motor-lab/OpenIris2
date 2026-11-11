@@ -385,7 +385,8 @@ For running the experiment. The traces are large; the cameras are small.
 - **Events on every panel:** saccades and blinks from the analysis plugins
   ([SPEC 12.5](SPEC.md#125-analysis-plugins)) as shaded spans; events sent by other programs (for
   example the stimulus program, through the remote API) as ticks with their text.
-- **Camera thumbnails** with their overlays, to glance at. Clicking one opens Adjust.
+- **Camera thumbnails** with their overlays, to glance at, in two or three columns when one
+  doesn't fit. Clicking one opens Adjust. Calibrate shows the same.
 - **No settings, and no event marking, in Monitor.** The interface doesn't add events by hand;
   events come from programs, through the remote API.
 
@@ -587,6 +588,7 @@ What the current interface already does, kept as rules:
 | 2026-11-09 | Videos and recordings play **in place of the cameras**, not as a source of the profile: the source's card opens them (one video per camera; a recording with this profile's steps or its own, *As recorded*), and Setup and the card say what plays, with **Reprocess** and **Back to the cameras**. While reprocessing, the playback bar is a progress bar; on a file, Calibrate's procedures don't run; a remote window can't open or control files ([SPEC 16](SPEC.md#16-offline-processing)). |
 | 2026-11-10 | The Data pipeline shows **steps and connections** ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)): boxes are steps, in the order they run, and lines are the connections. A step's card has its **Plugin** (another of the same kind that produces some of the same outputs can take its place), its **Inputs** with the step each comes from (a menu when several could, *None* for an optional one), **Read by** and **Remove this step**. **Add a step** lists every plugin not in use: P1 couldn't be added while the blob finder held the glints slot. Slots and their titles are gone. |
 | 2026-11-10 | **Calibration gets a band of its own** in the Data pipeline, between *every frame* and *after each sample*, in its own color: its every-frame step and its procedures together. **Boxes say what they run on**: the source its cameras, an eye step how many images, a calibration which eyes. |
+| 2026-11-11 | **Calibrate shows the eyes,** small, as Monitor's camera thumbnails, to see the pupil is found while the subject looks at the targets (the PI). Both lay them out in two or three columns when one doesn't fit. |
 
 ## 11. Open questions
 
@@ -602,19 +604,19 @@ A tab of the main window while tracking, next to Adjust and Monitor. Calibration
 other step; this tab runs them.
 
 ```
-┌─ Procedures ───────────────────┐ ┌─ Gaze  ● left ● right ─────────────────┐
-│ Fit gaze model Gaze (targets)  │ │      ○          ○          ◉            │
-│ Look at each target… 9 targets │ │                                        │
-│ Makes: Gaze model.             │ │      ○          ○ ·~~●     ○            │
-│ [▶ Run]  Done 10:42: error 0.2°│ │                                        │
-│ Reset head reference …         │ │      ○          ○          ○            │
-├─ Models in effect ─────────────┤ │                                        │
-│ ● Gaze model             ↺     │ │                                        │
-│ fitted 10:42 · error 0.2° …    │ │                                        │
-├─ Targets are shown on ─────────┤ │                                        │
-│ Screen 2 · 1920 × 1080 · 527 mm│ │                                        │
-│ Monitor · Distance · Width     │ │                                        │
-└────────────────────────────────┘ └────────────────────────────────────────┘
+┌─ Procedures ───────────────────┐ ┌─ Gaze  ● left ● right ● both ───┐ ┌──────┐
+│ Fit gaze model Gaze (targets)  │ │    ○          ○          ◉      │ │  ◐   │
+│ Look at each target… 9 targets │ │                                 │ │      │
+│ Makes: Gaze model.             │ │    ○          ○ ·~~●     ○      │ └──────┘
+│ [▶ Run]  Done 10:42: error 0.2°│ │                                 │ ┌──────┐
+│ Reset head reference …         │ │    ○          ○          ○      │ │  ◐   │
+├─ Models in effect ─────────────┤ │                                 │ │      │
+│ ● Gaze model             ↺     │ │                                 │ └──────┘
+│ fitted 10:42 · error 0.2° …    │ │                                 │  (eyes)
+├─ Targets are shown on ─────────┤ │                                 │
+│ Screen 2 · 1920 × 1080 · 527 mm│ │                                 │
+│ Monitor · Distance · Width     │ │                                 │
+└────────────────────────────────┘ └─────────────────────────────────┘
 ```
 
 - **Procedures:** every procedure of the calibration plugins in use, each with what it makes and
@@ -647,6 +649,9 @@ other step; this tab runs them.
   shows its targets (the subject shouldn't see it), and empty until a gaze calibration is fitted.
 - **Gaze:** the targets of the gaze procedure as rings (the one shown filled), and each eye's
   calibrated gaze with a short trail; "Not calibrated" until a model exists.
+- **The eyes:** each camera's image, small, with what was found on it, as in Monitor: to see the
+  pupil is still found while the subject looks at the targets. In two or three columns when one
+  doesn't fit (three cameras per eye). Clicking one opens Adjust.
 - **The target window:** full screen, mid-gray, a white disk that shrinks while the eye gets there
   and holds while samples are collected, with a black center; Esc stops.
 - **Monitor** can show calibrated gaze (Gaze horizontal, Gaze vertical panels). Showing only

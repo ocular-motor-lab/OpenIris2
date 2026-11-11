@@ -71,10 +71,11 @@ for real eyes, video files or a recording; you can also drop them on the window)
 **Start**. The sample videos come from the [OpenIris](https://github.com/ocular-motor-lab/OpenIris)
 repository, found next to this one or through `OPENIRIS_SAMPLE_VIDEOS`.
 
-While tracking there are two tabs ([UI-SPEC](docs/spec/UI-SPEC.md)): **Adjust**, where each eye has its own
+While tracking there are three tabs ([UI-SPEC](docs/spec/UI-SPEC.md)): **Adjust**, where each eye has its own
 subject parameters next to its image (and **Cameras** shows the whole frames, where you drag each
-eye's region), and **Monitor**, with trace panels you choose, detected saccades and blinks, and
-camera thumbnails. Enter starts and stops, R records. **Process** tracks a video or recording from start to end as fast as possible
+eye's region); **Monitor**, with trace panels you choose, detected saccades and blinks, and
+camera thumbnails; and **Calibrate**, with the procedures, the models in effect, the gaze over the
+targets and the eyes. Enter starts and stops, R records. **Process** tracks a video or recording from start to end as fast as possible
 (about 26× real time for the sample videos). See
 [Building](docs/building.md) for each platform, and [File formats](docs/file-formats.md) for what
 a recording contains.
