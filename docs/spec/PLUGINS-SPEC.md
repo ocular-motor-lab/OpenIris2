@@ -1294,7 +1294,7 @@ kind of input, so it needs no setting (question 8).
    few cm from the eye behind a wide lens, where it matters; a desk rig's at 50 cm, hardly.
 4. *Answered by decisions 3 and 4:* the screen is part of the rig, so a webcam's place relative to
    it is a rig number, not a setting of the head pose box.
-5. **Choosing inputs:** (a), each calibration's own list with switches, or (b), any signal?
+5. *Answered (decision 5, below):* (a), each calibration's own list.
 6. **The eye model's roles:** which to build first: glints with the lights (slippage), the pupil's
    ellipse, the eye corners (webcam)?
 7. **The common mode** replaces the shifted copies (8.6) in every regression?
@@ -1323,6 +1323,11 @@ kind of input, so it needs no setting (question 8).
    synthetic eyes) gives it as the start. The screen is part of the rig (Calibrate's *Targets are
    shown on* shows the same numbers). Every recording and calibration file keeps a copy of the rig
    it used.
+5. **Each calibration lists the signals it knows how to use,** each with its role, typed in its
+   `declare()` as now; its card shows them with a switch each, as Recording's card does outputs
+   (on, off, greyed when nothing gives it), saved in the profile and in each calibration file. Not
+   any signal in the pipeline: that was `gaze.regression` (2026-11-10). The thin regressions stay
+   (8.6), each with its own list.
 
 ## 9. Frame sources
 
