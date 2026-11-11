@@ -980,9 +980,10 @@ definition's hash (and a network's SHA-256 for learned features); the order and 
 errors, the invariance and its range, the fallback models, and every drift check (time, offset,
 error). A model whose inputs' definitions or network changed isn't applied.
 
-`gaze.gain` (a fixed gain and one look at the center) and `gaze.eye_model` (a physical model with
-population priors) stay separate plugins; the eye model's correction after the model reuses the
-regression's fitting code.
+`gaze.eye_model` (a physical model with population priors) stays a separate plugin; the eye
+model's correction after the model reuses the regression's fitting code. *Being revised:*
+[8.8](#88-one-target-and-a-model-from-the-start-draft) (draft) gives each regression a default model,
+merges the drift check with one target, and removes `gaze.gain`.
 
 **In the interface:** the Calibrate tab offers each plugin's two procedures (Calibrate, Drift
 check) and fits the targets to the screen; the result shows the order and λ chosen and the
@@ -1019,6 +1020,51 @@ again or corrected later, without the subject.
 - **Updating offsets:** a drift check run on a calibration loaded from a file (one target, a
   "look at the center" moment) re-zeroes its offset from new frames, without a full calibration,
   and its file's `from` names the file the calibration came from.
+
+### 8.8 One target, and a model from the start (draft)
+
+**Status:** draft, 2026-11-11, from the PI: every gaze calibration has a default model it can use
+from the start, and one target shifts it; one target and the drift check are the same thing; Fixed
+gain isn't needed. Not built; the questions are at the end.
+
+**What changes**
+
+- **Every gaze calibration gives gaze from the start,** from a default model, before any target:
+  - *3D eye model:* typical values (an average eye, the camera's direction, the pixel size at the
+    eye), as now ([8.5](#85-the-basic-sets)).
+  - *Regression (pupil):* a default map: the gain an average eye gives at that pixel size, with
+    the signs from the camera's direction (question 1).
+  - *Regression (DPI):* a typical gain for P4 − P1 (question 2).
+  - *Regression (webcam network):* none: the network's numbers mean nothing until a grid is
+    fitted (question 3).
+- **One procedure for one target,** the same in every gaze calibration: *Calibrate, 1 target*.
+  The subject looks at the center target, and the model in effect, the default or a fitted one,
+  is shifted so that look is straight ahead. For the 3D eye model the shift is where each eye is
+  in the image, keeping what a grid fitted (today's one target); for a regression, an offset of
+  the map in gaze angles, per eye (today's drift check). It replaces three procedures: the eye
+  model's one target, the regressions' drift check, and Fixed gain's center look.
+- **N targets** fits the model, as now: *Calibrate, 9 targets* (or as many as the grid has). So
+  every gaze calibration has the same two buttons in Calibrate.
+- **Drift is what one target finds after a fit:** each run records how far gaze was off and the
+  shift it made (time, offset, error), and Calibrate lists them over the session, for every gaze
+  calibration. A one-target run on the default model is the calibration itself: there's nothing to
+  compare with.
+- **Fixed gain goes:** `gaze.gain`, its model (`oi/model/gaze_center`) and its settings. The pupil
+  regression's default with one target does what it did, with the gain worked out instead of
+  typed in.
+
+**Open questions**
+
+1. **The pupil regression's default:** a linear map with an average eye's gain at the pixel size
+   at the eye (proposed), or the 3D eye model's own typical prediction, so both kinds start from
+   the same numbers? Either needs the camera's direction and the pixel size at the eye, which
+   are the 3D eye model's settings today (`calibration.gaze.eye_model.mm_per_px`,
+   `.camera_azimuth`, `.camera_elevation`, `.direct_view`): they'd become the view's, shared by
+   every calibration, rather than one calibration's.
+2. **DPI's default:** a typical gain for P4 − P1 (degrees per pixel at the camera's
+   magnification), or nothing until a grid is fitted?
+3. **The webcam network:** its one target works only after a grid (the button says so), or a
+   default from SaccadeJS's own data, if it has one?
 
 ## 9. Frame sources
 
@@ -2176,7 +2222,7 @@ lab may want its own), and the webcam network's calibration, which only SaccadeJ
 | The engine, the registries, the loader and the catalog, settings, profiles, recording and replay, the log, the remote API | Everything else plugs into them |
 | The sources that play files and test: video files and the sample videos, recordings, synthetic eyes; webcams | Playing a file is the engine's ([SPEC 16](SPEC.md#16-offline-processing)); every test and the first profile run on synthetic eyes; webcams need only OpenCV's video module, which the core has anyway |
 | One infrared path: `pupil.centroid` and its first pass, `glints.blob`, `gaze.eye_model`, `iris.manual`, `torsion.iris` and `torsion.reference` | A plain build still tracks, calibrates and measures torsion; the reference for the live path's speed; `iris.manual` is how the eye model gets its scale without glints |
-| The other basic calibrations: `gaze.pupil` (the regression on the pupil, and a glint), `gaze.gain` | The regression is the usual method, and the webcam path's; which calibration is the default is question 9 |
+| The other basic calibration: `gaze.pupil` (the regression on the pupil, and a glint) | The regression is the usual method, and the webcam path's; which calibration is the default is question 9. `gaze.gain` goes ([8.8](#88-one-target-and-a-model-from-the-start-draft)) |
 | For now, the head: `head.fixed`, `head.reference` | How head movements are calibrated is to be thought through first (question 8) |
 | The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence-draft)) | Plugins use it (DPI's `gaze.dpi` uses the regression, torsion the geometry) |
 
