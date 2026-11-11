@@ -79,6 +79,16 @@ int main(int argc, char** argv) {
                   el, grabbed.c_str(), static_cast<unsigned long long>(st.framesets), st.live_rate,
                   static_cast<unsigned long long>(st.unpaired), static_cast<unsigned long long>(st.camera_gaps.empty() ? 0 : st.camera_gaps[0]),
                   static_cast<unsigned long long>(st.camera_gaps.size() > 1 ? st.camera_gaps[1] : 0), lines.c_str(), st.latency.median * 1000);
+      std::uint64_t gaps = 0, no_frame = 0;
+      for (auto g : st.camera_gaps) gaps += g;
+      for (auto g : st.lost_no_free_frame) no_frame += g;
+      if (gaps > 0) {
+        // Where the camera gaps came from: the cameras themselves, or no free frame to put them in
+        // (and of those, while the recording's queue held the pool).
+        std::printf("        lost: by the cameras %llu, no free frame %llu (recording behind %llu)\n",
+                    static_cast<unsigned long long>(gaps - no_frame), static_cast<unsigned long long>(no_frame),
+                    static_cast<unsigned long long>(st.lost_recording_behind));
+      }
       std::fflush(stdout);
       if (st.state == State::Error) {
         std::fprintf(stderr, "error: %s\n", st.error.c_str());

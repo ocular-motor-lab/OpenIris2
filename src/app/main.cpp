@@ -6573,9 +6573,22 @@ class App {
     const auto& s = stats_;
     ImGui::PushFont(ui::fonts().small);
     const float y = (h - ImGui::GetTextLineHeight()) * 0.5f;
-    std::uint64_t gaps = 0;
-    for (auto g : s.camera_gaps) gaps += g;
-    const std::uint64_t dropped = gaps + s.pool_exhausted + s.recorder.framesets_dropped;
+    // Frames lost before tracking and recording (camera gaps), by cause; frames the live path
+    // skipped (recorded, trackable offline); frame sets tracked but not recorded.
+    std::uint64_t lost = 0, no_frame = 0;
+    for (auto g : s.camera_gaps) lost += g;
+    for (auto g : s.lost_no_free_frame) no_frame += g;
+    no_frame = std::min(no_frame, lost);
+    const std::uint64_t behind = std::min(s.lost_recording_behind, no_frame);
+    const std::uint64_t by_cameras = lost - no_frame;
+    const std::uint64_t not_recorded = s.recording ? s.recorder.framesets_dropped : 0;
+    // Red while it's still going up, amber once it has stopped for a few seconds.
+    const double t_now = ImGui::GetTime();
+    if (lost + not_recorded != lost_seen_) {
+      if (lost + not_recorded > lost_seen_) lost_rising_until_ = t_now + 3.0;
+      lost_seen_ = lost + not_recorded;
+    }
+    const bool rising = t_now < lost_rising_until_;
     auto item = [&](ImU32 dot, const char* text, const char* help) {
       ImGui::SetCursorPosY(y);
       ui::dot_text(dot, "%s", text);
@@ -6598,9 +6611,37 @@ class App {
       const ImU32 lat_col = std::isnan(p999) ? col::kTextFaint : p999 < 2 ? col::kGood : p999 < 5 ? col::kWarn : col::kBad;
       std::snprintf(buf, sizeof buf, "Latency 99.9%%: %.2f ms", p999);
       item(lat_col, buf, "Frame arrival to sample published, for 99.9% of the last 10 000 samples. Target: under 2 ms.");
-      std::snprintf(buf, sizeof buf, "Dropped: %llu", static_cast<unsigned long long>(dropped));
-      item(dropped == 0 ? col::kGood : col::kBad, buf,
-           "Frames lost anywhere: missing from a camera, no free memory, or not recorded. Should stay 0.");
+      auto ull = [](std::uint64_t v) { return static_cast<unsigned long long>(v); };
+      if (lost == 0) {
+        item(col::kGood, "Lost: 0", "Frames lost before tracking and recording. Should stay 0.");
+      } else {
+        // Name the main cause.
+        const char* cause = behind >= by_cameras && behind >= no_frame - behind ? "recording behind"
+                            : by_cameras >= no_frame                             ? "by the cameras"
+                                                                                 : "no free frame";
+        std::snprintf(buf, sizeof buf, "Lost: %llu (%s)", ull(lost), cause);
+        char help[400];
+        std::snprintf(help, sizeof help,
+                      "Frames that never reached tracking or the recording (gaps in frame_number).\n"
+                      "  by the cameras (camera, cable, driver): %llu\n"
+                      "  no free frame, recording behind: %llu\n"
+                      "  no free frame, other: %llu\n"
+                      "Each second with losses is a frames_dropped event in the recording and the log.",
+                      ull(by_cameras), ull(behind), ull(no_frame - behind));
+        item(rising ? col::kBad : col::kWarn, buf, help);
+      }
+      const std::uint64_t offered = s.live_processed + s.live_skipped;
+      const double skipped = offered > 0 ? 100.0 * static_cast<double>(s.live_skipped) / static_cast<double>(offered) : 0.0;
+      if (skipped >= 0.5) {
+        std::snprintf(buf, sizeof buf, "Live: skipping %.0f%%", skipped);
+        item(col::kWarn, buf,
+             "The live pipeline is slower than the cameras and tracks only the newest frames. "
+             "The others are still recorded and can be tracked offline.");
+      }
+      if (not_recorded > 0) {
+        std::snprintf(buf, sizeof buf, "Not recorded: %llu", ull(not_recorded));
+        item(rising ? col::kBad : col::kWarn, buf, "Frame sets tracked live but not saved: the recording's queue was full.");
+      }
       std::snprintf(buf, sizeof buf, "Pipeline: %.2f ms", s.process_time_median * 1e3);
       item(col::kTextFaint, buf, "Median processing time per frame set (both eyes).");
     }
@@ -6765,11 +6806,18 @@ class App {
             row("Live rate", "%.0f Hz", s.live_rate);
             row("Frame sets", "%.0f Hz", s.frameset_rate);
             row("Frames grabbed", "%llu", ull(grabbed));
-            row("Camera gaps", "%llu", ull(gaps));
+            std::uint64_t no_frame = 0;
+            for (auto g : s.lost_no_free_frame) no_frame += g;
+            no_frame = std::min(no_frame, gaps);
+            const std::uint64_t behind = std::min(s.lost_recording_behind, no_frame);
+            row("Frames lost", "%llu", ull(gaps));
+            row("  by the cameras", "%llu", ull(gaps - no_frame));
+            row("  recording behind", "%llu", ull(behind));
+            row("  no free frame, other", "%llu", ull(no_frame - behind));
             row("Unpaired frames", "%llu", ull(s.unpaired));
             row("Live skipped", "%llu", ull(s.live_skipped));
             row("Frame pool", "%zu / %zu in use", s.pool_in_use, s.pool_capacity);
-            row("Pool exhausted", "%llu", ull(s.pool_exhausted));
+            row("Waits for a free frame", "%llu", ull(s.pool_exhausted));
             row("Latency median", "%.3f ms", s.latency.median * 1e3);
             row("Latency 99%", "%.3f ms", s.latency.p99 * 1e3);
             row("Latency 99.9%", "%.3f ms", s.latency.p999 * 1e3);
@@ -6882,6 +6930,9 @@ class App {
   double latency_display_hz_ = 144;
   double latency_added_ms_ = 0;
   oi::TrackerStats stats_;
+  // The status bar's losses: the total last seen, and until when to show them as still rising.
+  std::uint64_t lost_seen_ = 0;
+  double lost_rising_until_ = 0;
   std::vector<CameraTexture> textures_;
   std::array<Texture, oi::kMaxViews> tints_;  // one per view
   std::vector<Toast> toasts_;

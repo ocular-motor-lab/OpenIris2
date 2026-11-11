@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -256,6 +257,9 @@ class Recorder {
   void close();
 
   [[nodiscard]] RecorderStats stats() const;
+  /// Frame sets waiting to be written: cheap, for the camera threads to tell whether the
+  /// recording is what holds the frame pool.
+  [[nodiscard]] std::size_t queue_depth() const { return frames_.size(); }
   [[nodiscard]] const std::filesystem::path& folder() const { return config_.folder; }
 
  private:
@@ -287,6 +291,10 @@ class Recorder {
   std::atomic<std::uint64_t> samples_written_{0};
   std::atomic<std::uint64_t> events_written_{0};
   std::atomic<std::uint64_t> data_dropped_{0};
+  // Frames lost while recording, by cause: the sum of the core's frames_dropped events, for the
+  // summary.
+  std::mutex losses_mutex_;
+  nlohmann::json losses_ = nlohmann::json::object();
   bool closed_ = false;
 };
 

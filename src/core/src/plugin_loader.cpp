@@ -159,6 +159,12 @@ PluginModule load_module_locked(const fs::path& file) {
   // Its own folder is searched for the libraries it needs (ONNX Runtime next to it, for example).
   HMODULE handle = LoadLibraryExW(file.wstring().c_str(), nullptr,
                                   LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  if (handle == nullptr && GetLastError() == ERROR_MOD_NOT_FOUND) {
+    // A library it needs isn't there: also look on PATH, where vendor SDKs put theirs (the
+    // Spinnaker installer adds its bin64 folder; packages can't ship its DLLs). Its own folder
+    // still comes first.
+    handle = LoadLibraryExW(file.wstring().c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+  }
   if (handle == nullptr) {
     m.status = "failed";
     m.reason = "Windows couldn't load it: " + windows_error(GetLastError());

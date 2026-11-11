@@ -832,6 +832,14 @@ void Recorder::push(SampleRef sample) {
 }
 
 void Recorder::push(const Event& event) {
+  if (event.type == "frames_dropped" && event.data.is_object()) {
+    std::lock_guard lock(losses_mutex_);
+    for (const auto& [cause, n] : event.data.items()) {
+      if (n.is_number_integer() && n.get<std::int64_t>() >= 0) {
+        losses_[cause] = losses_.value(cause, std::uint64_t{0}) + n.get<std::uint64_t>();
+      }
+    }
+  }
   DataItem item;
   item.is_event = true;
   item.event = event;
@@ -937,6 +945,15 @@ void Recorder::write_sidecar(bool final) {
     };
     for (const auto& w : writers_) {
       if (!w->error().empty()) sidecar_["summary"]["video_errors"].push_back(w->error());
+    }
+    // Frames that never reached the recording, by cause (the frames_dropped events): zeros when
+    // nothing was lost, so a reader can tell "none" from "not counted".
+    {
+      std::lock_guard lock(losses_mutex_);
+      nlohmann::json lost = {{"camera", 0}, {"no_free_frame", 0}, {"recording_behind", 0}, {"unpaired", 0}};
+      for (const auto& [cause, n] : losses_.items()) lost[cause] = n;
+      lost["not_recorded"] = st.framesets_dropped;
+      sidecar_["summary"]["frames_lost"] = std::move(lost);
     }
   }
   std::ofstream out(config_.folder / (config_.name + "_samples.json"));
