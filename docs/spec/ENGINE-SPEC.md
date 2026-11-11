@@ -162,7 +162,8 @@ Three ways to run:
 |---|---|---|
 | `settings.schema` | Settings are declared (a plugin or the source changes, an interface declares one) | `settings.describe` |
 | `profile` | A profile is loaded, saved, renamed or deleted; the plugins in use, the Adjust list or the Monitor panels change; any setting changes (the unsaved changes may have) | `profile.status`, `profile.list`, `settings.describe` |
-| `plugins` | The source, the pipeline, the analysis or calibration plugins in use change | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `samples.layout` (step 7) |
+| `plugins` | The source, the pipeline, the analysis or calibration plugins in use change | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `samples.layout` (step 7), `plugins.list` |
+| `plugins.on` | A plugin is turned on or off ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)) | `plugins.list`, `plugins.describe`, `profile.list`, `engine.describe`, `pipeline.list`, `analysis.list`, `calibration.list` |
 | `source` | The source changes, or a setting under `source.`, `cameras.` or `eyes.` | `source.describe`, `recording.columns` |
 | `recording` | What recordings keep changes, or a setting under `recording.` | `recording.outputs`, `recording.columns` |
 | `calibration` | A procedure starts, starts collecting, moves to the next target, ends; a model is fitted or reset; the plugins in use change; a setting under `calibration.` (the targets) | `calibration.status`, `calibration.list`, `models.list` |
@@ -171,8 +172,8 @@ Three ways to run:
 
 Notices are merged: a server sends one `changed` for what changed within 20 ms, naming each topic
 once. `status` and `calibration.status` change all the time (rates, a procedure's progress): a
-client fetches them again whenever it shows them; `plugins.describe` and `outputs.describe` never
-change while an engine runs. **Built** (step 5): `Tracker::on_change` is what clients and the
+client fetches them again whenever it shows them; `outputs.describe` never changes while an engine
+runs, and `plugins.describe` only when a plugin is turned on or off (`plugins.on`). **Built** (step 5): `Tracker::on_change` is what clients and the
 server listen to; the map from topics to queries is `queries_for_topic` in the client library.
 
 ### 5.3 Hello and what the engine is
@@ -402,6 +403,7 @@ Targets need a screen the subject faces. They go through a **presenter**
 | Profile | `profile.status`, `monitor.panels` | new |
 | | `profile.list`, `.load`, `.save`, `.rename`, `.delete` | exist |
 | Plugins | `plugins.describe`, `pipeline.list`, `analysis.list`, `calibration.list` | exist |
+| | `plugins.list`, `plugins.set` ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)) | built |
 | Outputs | `outputs.describe`, `outputs.produced`, `recording.columns`, `samples.layout` | built |
 | Source | `source.describe` | grows |
 | Images | `remote.subscribe` `images` with `cameras` and `sample: "full"` | built |

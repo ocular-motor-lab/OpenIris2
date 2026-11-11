@@ -1,4 +1,5 @@
 add_executable(openiris_tests
+  test_all_plugins_on.cpp
   test_analysis.cpp
   test_calibration.cpp
   test_camera_video.cpp
@@ -22,6 +23,7 @@ add_executable(openiris_tests
   test_state_commands.cpp
   test_plugin_catalog.cpp
   test_plugins.cpp
+  test_plugins_on.cpp
   test_pupil.cpp
   test_profiles.cpp
   test_recording.cpp
@@ -49,7 +51,8 @@ if(TARGET openiris_test_plugins)
     OPENIRIS_MODULE_SUFFIX="${OI_MODULE_SUFFIX}")
 endif()
 
-target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+  OPENIRIS_TESTS_EXE="$<TARGET_FILE:openiris_tests>")  # a test starts it again (test_plugins_on.cpp)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

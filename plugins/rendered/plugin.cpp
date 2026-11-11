@@ -6,7 +6,7 @@
 #include "openiris/source.hpp"
 #include "rendered_eye.hpp"
 
-OI_PLUGIN(rendered, OI_CORE_VERSION, "Rendered eyes: Le Grand's eye ray traced, with exact ground truth") {
+OI_PLUGIN(rendered, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
   oi::SourceRegistry::instance().add(
       {"rendered",
        "Use rendered eyes: a physical eye model (Le Grand's eye, iris, lids, lashes), ray traced, with exact ground "

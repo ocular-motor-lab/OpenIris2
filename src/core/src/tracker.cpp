@@ -198,8 +198,9 @@ Tracker::~Tracker() {
 }
 
 namespace {
-// For an error about something no plugin provides: which plugins didn't load, and why.
-std::string not_loaded_hint() { return plugins_not_loaded_note(); }
+// For an error about `id`, which no plugin on provides: the plugin that gives it, if off; or
+// which plugins didn't load, and why.
+std::string not_loaded_hint(const std::string& id) { return plugins_not_loaded_note(id); }
 
 template <class List>
 bool registered(const List& list, const std::string& name) {
@@ -211,10 +212,10 @@ bool registered(const List& list, const std::string& name) {
 
 /// Which list a plugin's steps go in, by its kind; nullopt if no plugin has that ID.
 std::optional<StepGroup> group_of_plugin(const std::string& plugin) {
-  if (registered(FrameSetStageRegistry::instance().stages(), plugin)) return StepGroup::FrameSet;
-  if (registered(StageRegistry::instance().stages(), plugin)) return StepGroup::Eye;
-  if (registered(CalibrationRegistry::instance().plugins(), plugin)) return StepGroup::Calibration;
-  if (registered(AnalysisRegistry::instance().plugins(), plugin)) return StepGroup::Analysis;
+  if (registered(FrameSetStageRegistry::instance().all(), plugin)) return StepGroup::FrameSet;
+  if (registered(StageRegistry::instance().all(), plugin)) return StepGroup::Eye;
+  if (registered(CalibrationRegistry::instance().all(), plugin)) return StepGroup::Calibration;
+  if (registered(AnalysisRegistry::instance().all(), plugin)) return StepGroup::Analysis;
   return std::nullopt;
 }
 
@@ -240,7 +241,7 @@ std::vector<StepSpec> parse_steps(const Json& list, StepGroup g) {
   std::set<std::string> plugins;
   for (const auto& s : steps) {
     const auto kind = group_of_plugin(s.plugin);
-    if (!kind) throw CommandError("no plugin \"" + s.plugin + "\" for the " + to_string(g) + " list" + not_loaded_hint());
+    if (!kind) throw CommandError("no plugin \"" + s.plugin + "\" for the " + to_string(g) + " list" + not_loaded_hint(s.plugin));
     if (*kind != g) {
       throw CommandError(s.plugin + " is " + group_noun(*kind) + ": it goes in the " + to_string(*kind) + " list, not " +
                          to_string(g));
@@ -333,7 +334,7 @@ void Tracker::set_pipeline(const Json& lists) {
 
 std::string Tracker::add_step(const std::string& plugin) {
   const auto group = group_of_plugin(plugin);
-  if (!group) throw CommandError("no plugin \"" + plugin + "\"" + not_loaded_hint());
+  if (!group) throw CommandError("no plugin \"" + plugin + "\"" + not_loaded_hint(plugin));
   Json lists = step_lists();
   std::vector<std::string> taken;
   for (const auto& [key, list] : lists.items()) {
@@ -417,7 +418,7 @@ void Tracker::connect_step(const std::string& step, const std::string& input, co
 
 std::string Tracker::replace_step(const std::string& step, const std::string& plugin) {
   const auto group = group_of_plugin(plugin);
-  if (!group) throw CommandError("no plugin \"" + plugin + "\"" + not_loaded_hint());
+  if (!group) throw CommandError("no plugin \"" + plugin + "\"" + not_loaded_hint(plugin));
   Json lists = step_lists();
   const auto [key, at] = find_step(lists, step);
   if (key.empty()) throw CommandError("no step \"" + step + "\" in the profile");
@@ -470,7 +471,7 @@ void Tracker::make_pipelines() {
   int given = 0;
   for (const auto& s : frameset) {
     auto stage = FrameSetStageRegistry::instance().create(s.plugin);
-    if (!stage) throw CommandError("unknown frame-set stage \"" + s.plugin + "\"" + not_loaded_hint());
+    if (!stage) throw CommandError("unknown frame-set stage \"" + s.plugin + "\"" + not_loaded_hint(s.plugin));
     // The views it gives on a face camera (PLUGINS-SPEC 19.4): they're known before it's declared.
     if (stage->views_given() == ViewsGiven::EachEye) given |= 1;
     if (stage->views_given() == ViewsGiven::BothEyes) given |= 2;
@@ -492,7 +493,7 @@ void Tracker::make_pipelines() {
     auto p = std::make_unique<Pipeline>(v < eye_views ? views[v].eye : Eye::Left);
     for (const auto& s : eye) {
       auto stage = StageRegistry::instance().create(s.plugin);
-      if (!stage) throw CommandError("unknown eye stage \"" + s.plugin + "\"" + not_loaded_hint());
+      if (!stage) throw CommandError("unknown eye stage \"" + s.plugin + "\"" + not_loaded_hint(s.plugin));
       p->add(std::move(stage));
     }
     pipelines.push_back(std::move(p));
@@ -515,7 +516,7 @@ void Tracker::make_calibrations() {
   std::vector<CalibrationPluginPtr> plugins;
   for (const auto& s : steps) {
     auto p = CalibrationRegistry::instance().create(s.plugin);
-    if (!p) throw CommandError("unknown calibration plugin \"" + s.plugin + "\"" + not_loaded_hint());
+    if (!p) throw CommandError("unknown calibration plugin \"" + s.plugin + "\"" + not_loaded_hint(s.plugin));
     plugins.push_back(std::move(p));
   }
   calibrations_ = std::move(plugins);
@@ -533,7 +534,7 @@ void Tracker::make_analysis() {
   std::vector<AnalysisPluginPtr> plugins;
   for (const auto& s : steps) {
     auto p = AnalysisRegistry::instance().create(s.plugin);
-    if (!p) throw CommandError("unknown analysis plugin \"" + s.plugin + "\"" + not_loaded_hint());
+    if (!p) throw CommandError("unknown analysis plugin \"" + s.plugin + "\"" + not_loaded_hint(s.plugin));
     if (!p->causal()) throw CommandError("\"" + p->name() + "\" needs future samples: it can only run offline");
     plugins.push_back(std::move(p));
   }
@@ -1061,10 +1062,10 @@ std::vector<std::string> Tracker::produced_outputs() const {
 
 Json Tracker::pipeline_list() const {
   Json available = Json::array();
-  for (const auto& s : FrameSetStageRegistry::instance().stages()) {
+  for (const auto& s : FrameSetStageRegistry::instance().all()) {
     available.push_back({{"name", s.name}, {"description", s.description}, {"scope", "frameset"}});
   }
-  for (const auto& s : StageRegistry::instance().stages()) {
+  for (const auto& s : StageRegistry::instance().all()) {
     available.push_back({{"name", s.name}, {"description", s.description}, {"scope", "eye"}});
   }
   const Json lists = step_lists();
@@ -3201,8 +3202,79 @@ FrameSourcePtr Tracker::make_source(const Json& spec) const {
     return make_webcam_source(0, 0, 0, 0.0);  // which camera, and its size: the source's settings
   }
   // A plugin's (PLUGINS-SPEC 17): Spinnaker cameras, for example.
-  if (const SourceInfo* plugin = SourceRegistry::instance().find(type)) return plugin->create(spec);
-  throw CommandError("unknown source type \"" + type + "\"" + not_loaded_hint());
+  if (const auto plugin = SourceRegistry::instance().find(type)) return plugin->create(spec);
+  throw CommandError("unknown source type \"" + type + "\"" + not_loaded_hint(type));
+}
+
+void Tracker::add_source_commands() {
+  // The sources plugins add (PLUGINS-SPEC 17): source.<name> chooses one, <name>.list lists its
+  // devices (spinnaker.list). A plugin turned off leaves its commands, refusing (its source is gone).
+  const StateSet idle{State::Idle, State::Error};
+  for (const auto& info : SourceRegistry::instance().all()) {
+    const std::string type = info.name;
+    if (commands_.available("source." + type)) continue;
+    commands_.add({"source." + type, info.description, idle, [this, type](const Json&) {
+                     const Json spec = {{"type", type}};
+                     use_source(make_source(spec));
+                     set_source_spec(spec);
+                     return Json{{"source", type}};
+                   }});
+    if (info.list) {
+      commands_.add({type + ".list", "The devices of the source \"" + type + "\" connected now.", StateSet::all(),
+                     [type](const Json&) {
+                       const auto i = SourceRegistry::instance().find(type);
+                       return i && i->list ? i->list() : Json::object();
+                     }});
+    }
+  }
+}
+
+std::vector<std::string> Tracker::plugin_uses(const std::string& plugin) const {
+  std::vector<std::string> out;
+  if (plugin.empty() || plugin == "core") return out;
+  std::string type;
+  {
+    std::lock_guard lock(profile_mutex_);
+    type = source_spec_.value("type", "");
+  }
+  if (!type.empty() && plugin_giving(type) == plugin) out.push_back("the source (" + type + ")");
+  const Json lists = step_lists();
+  for (const auto& [key, list] : lists.items()) {
+    for (const auto& step : steps_of(list, StepGroup::Eye)) {
+      if (plugin_giving(step.plugin) == plugin) out.push_back(step.id);
+    }
+  }
+  return out;
+}
+
+Json Tracker::set_plugin(const std::string& name, bool on) {
+  {
+    std::lock_guard lifecycle(lifecycle_mutex_);
+    const State s = states_.state();
+    if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before turning a plugin on or off");
+    if (!on) {
+      if (const auto uses = plugin_uses(name); !uses.empty()) {
+        std::string list;
+        for (const auto& u : uses) list += (list.empty() ? "" : ", ") + u;
+        throw CommandError(plugin_title(name) + " can't be turned off: the profile uses it (" + list + ")");
+      }
+    }
+    try {
+      set_plugin_on(name, on);
+    } catch (const std::invalid_argument& e) {
+      throw CommandError(e.what());
+    }
+    if (on) add_source_commands();
+  }
+  add_event("core", "plugin " + name + (on ? " on" : " off"));
+  changed({"plugins.on"});
+  for (auto& m : plugin_modules_json()) {
+    if (m.value("name", "") == name) {
+      m["in_use"] = plugin_uses(name);
+      return m;
+    }
+  }
+  return Json::object();
 }
 
 void Tracker::apply_webcam_params(const Json& p) {
@@ -3233,11 +3305,15 @@ std::vector<ProfileInfo> Tracker::profiles() const {
     // While a recording is open, its own stages and settings are a profile too (SPEC 16.2).
     std::lock_guard lock(profile_mutex_);
     if (playback_ && playback_->session) {
+      // Listed even when it needs a plugin that's off: reprocessing as recorded says which.
       out.push_back({kAsRecordedProfile, "The steps and settings \"" + playback_->session->name + "\" was recorded with.",
-                     true, {}});
+                     true, {}, plugins_off_for(as_recorded_profile(*playback_->session, source_spec_))});
     }
   }
-  for (const auto& p : built_in_profiles()) out.push_back({p["name"], p.value("description", ""), true, {}});
+  // A built-in profile that needs a plugin that's off isn't listed (PLUGINS-SPEC 21.4).
+  for (const auto& p : built_in_profiles()) {
+    if (plugins_off_for(p).empty()) out.push_back({p["name"], p.value("description", ""), true, {}});
+  }
   const auto snap = settings_.snapshot();
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
   std::error_code ec;
@@ -3248,7 +3324,7 @@ std::vector<ProfileInfo> Tracker::profiles() const {
       std::ifstream in(entry.path());
       const Json j = Json::parse(in, nullptr, false);
       if (!j.is_object() || !validate_profile(j).empty()) continue;
-      user.push_back({j["name"], j.value("description", ""), false, entry.path()});
+      user.push_back({j["name"], j.value("description", ""), false, entry.path(), plugins_off_for(j)});
     }
     std::sort(user.begin(), user.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
     out.insert(out.end(), user.begin(), user.end());
@@ -3744,37 +3820,36 @@ void Tracker::register_commands() {
                    apply_webcam_params(p);
                    return Json{{"source", "webcam"}};
                  }});
-  // The sources plugins add (PLUGINS-SPEC 17): source.<name> chooses one, <name>.list lists its
-  // devices (spinnaker.list).
-  for (const auto& info : SourceRegistry::instance().sources()) {
-    const std::string type = info.name;
-    commands_.add({"source." + type, info.description, idle, [this, type](const Json&) {
-                     const Json spec = {{"type", type}};
-                     use_source(make_source(spec));
-                     set_source_spec(spec);
-                     return Json{{"source", type}};
-                   }});
-    if (info.list) {
-      commands_.add({type + ".list", "The devices of the source \"" + type + "\" connected now.", StateSet::all(),
-                     [type](const Json&) {
-                       const SourceInfo* i = SourceRegistry::instance().find(type);
-                       return i != nullptr && i->list ? i->list() : Json::object();
-                     }});
-    }
-  }
+  add_source_commands();
   commands_.add({"plugins.describe",
-                 "Every plugin loaded: what it reads and produces, its descriptions and settings, and which "
-                 "module registered it; {\"id\": plugin} for one. `modules`: the plugin modules found, loaded "
-                 "or not and why.",
-                 StateSet::all(), [](const Json& p) {
-                   // `modules`: the plugins found, loaded or not and why (PLUGINS-SPEC 17.7).
+                 "Every plugin that's on: what it reads and produces, its descriptions and settings, and which "
+                 "module registered it; {\"id\": plugin} for one. `modules`: the plugins found, on or off, loaded "
+                 "or not and why, and `in_use`: what of each the profile uses.",
+                 StateSet::all(), [this](const Json& p) {
+                   // `modules`: the plugins found, loaded or not and why (PLUGINS-SPEC 17.7, 21).
+                   Json modules = plugin_modules_json();
+                   for (auto& m : modules) m["in_use"] = plugin_uses(m.value("name", ""));
                    return Json{{"plugins", describe_plugins(p.value("id", ""))},
                                {"kinds", plugin_kinds()},
-                               {"modules", plugin_modules_json()}};
+                               {"modules", std::move(modules)}};
                  }});
+  commands_.add({"plugins.list",
+                 "The plugins found, on or off (plugins.describe's modules, without the plugins' declarations): "
+                 "each with its name, title, description, status, on, shipped, provides, and in_use (what of it "
+                 "the profile uses).",
+                 StateSet::all(), [this](const Json&) {
+                   Json modules = plugin_modules_json();
+                   for (auto& m : modules) m["in_use"] = plugin_uses(m.value("name", ""));
+                   return modules;
+                 }});
+  commands_.add({"plugins.set",
+                 "Turn a plugin on or off on this computer, at once (PLUGINS-SPEC 21.3): {\"name\": \"dpi\", \"on\": "
+                 "true}. Off takes all it gives out of every list; not while tracking, nor one the profile uses. "
+                 "Returns the plugin, as in plugins.describe's modules.",
+                 idle, [this](const Json& p) { return set_plugin(p.at("name").get<std::string>(), p.at("on").get<bool>()); }});
   commands_.add({"analysis.list", "Analysis plugins available, and the ones running.", StateSet::all(), [this](const Json&) {
                    Json available = Json::array();
-                   for (const auto& a : AnalysisRegistry::instance().plugins()) {
+                   for (const auto& a : AnalysisRegistry::instance().all()) {
                      available.push_back({{"name", a.name}, {"description", a.description}});
                    }
                    return Json{{"available", available}, {"running", analysis_config()}};
@@ -3884,10 +3959,16 @@ void Tracker::register_commands() {
                  idle, [this](const Json& p) {
                    return Json{{"step", replace_step(p.at("step").get<std::string>(), p.at("plugin").get<std::string>())}};
                  }});
-  commands_.add({"profile.list", "Built-in and user profiles.", StateSet::all(), [this](const Json&) {
+  commands_.add({"profile.list",
+                 "Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are "
+                 "off, [{name, title}]}. A built-in profile that needs one isn't listed.", StateSet::all(), [this](const Json&) {
                    Json out = Json::array();
                    for (const auto& p : profiles()) {
-                     out.push_back({{"name", p.name}, {"description", p.description}, {"built_in", p.built_in}});
+                     // What it needs that's off, by name and title (PLUGINS-SPEC 21.4).
+                     Json needs = Json::array();
+                     for (const auto& n : p.needs) needs.push_back({{"name", n}, {"title", plugin_title(n)}});
+                     out.push_back({{"name", p.name}, {"description", p.description}, {"built_in", p.built_in},
+                                    {"needs", std::move(needs)}});
                    }
                    return out;
                  }});
@@ -4164,7 +4245,7 @@ void Tracker::register_commands() {
   // Queries (ENGINE-SPEC 6.1): asked without parameters they change nothing, so they aren't logged
   // as events, and an interface can ask for them every frame.
   commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "calibration.files", "models.list",
-                         "profile.list", "recording.outputs", "source.describe", "plugins.describe",
+                         "profile.list", "recording.outputs", "source.describe", "plugins.describe", "plugins.list",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
                          "outputs.produced", "recording.columns", "samples.layout"});
   // Playback and reprocessing run only on the engine's computer (SPEC 16.6, ENGINE-SPEC 7.3).

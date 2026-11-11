@@ -29,6 +29,9 @@ struct ProfileInfo {
   std::string description;
   bool built_in = false;
   std::filesystem::path file;  ///< Empty for built-in profiles.
+  /// The plugins it uses that are off on this computer (PLUGINS-SPEC 21.4): loading it fails
+  /// until they're turned on.
+  std::vector<std::string> needs = {};
 };
 
 /// The profiles that ship with OpenIris 2.
@@ -36,6 +39,13 @@ const std::vector<nlohmann::json>& built_in_profiles();
 
 /// A file name for a profile name ("My rig" → "My rig.json"), refusing path separators.
 std::string profile_file_name(const std::string& name);
+
+/// The plugins a profile uses, by name, in the order it uses them: its source's and its steps'
+/// (plugin_giving()); the core's left out, and what no plugin gives.
+std::vector<std::string> plugins_used(const nlohmann::json& profile);
+
+/// Of those, the ones that are off on this computer.
+std::vector<std::string> plugins_off_for(const nlohmann::json& profile);
 
 /// Checks a profile's structure. Returns a list of problems (empty if fine).
 std::vector<std::string> validate_profile(const nlohmann::json& profile);

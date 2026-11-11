@@ -19,6 +19,7 @@
 
 #include "openiris/frame.hpp"
 #include "openiris/frameset.hpp"
+#include "openiris/registry.hpp"
 
 namespace oi {
 
@@ -116,18 +117,10 @@ struct SourceInfo {
   std::string summary;  ///< One line under the title: what it is. Empty: none.
 };
 
-class SourceRegistry {
+/// The sources of the plugins that are on (registry.hpp).
+class SourceRegistry : public Registry<SourceInfo> {
  public:
   static SourceRegistry& instance();
-  void add(SourceInfo info);
-  [[nodiscard]] const std::vector<SourceInfo>& sources() const { return sources_; }
-  [[nodiscard]] const SourceInfo* find(const std::string& name) const;  ///< nullptr if unknown.
-  /// Who registered it: a plugin's name (PLUGINS-SPEC 17); empty if unknown.
-  [[nodiscard]] std::string plugin_of(const std::string& name) const;
-
- private:
-  std::vector<SourceInfo> sources_;
-  std::map<std::string, std::string> plugins_;
 };
 
 }  // namespace oi

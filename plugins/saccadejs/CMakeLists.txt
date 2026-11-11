@@ -6,6 +6,9 @@ if(NOT OPENIRIS_HAVE_ONNXRUNTIME)
   return()
 endif()
 oi_add_plugin(saccadejs
+  TITLE "SaccadeJS"
+  DESCRIPTION "Webcam gaze on the screen with SaccadeJS's eye network (ONNX Runtime)"
+  GIVES eyes.saccadejs
   ENTRY plugin.cpp
   SOURCES stages_saccadejs.cpp
   LIBRARIES onnxruntime::onnxruntime

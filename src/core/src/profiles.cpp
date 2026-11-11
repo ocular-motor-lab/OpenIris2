@@ -2,7 +2,43 @@
 
 #include <algorithm>
 
+#include "openiris/plugin_loader.hpp"
+#include "openiris/steps.hpp"
+
 namespace oi {
+
+std::vector<std::string> plugins_used(const nlohmann::json& profile) {
+  std::vector<std::string> out;
+  auto use = [&](const std::string& id) {
+    const std::string p = plugin_giving(id);
+    if (!p.empty() && p != "core" && std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
+  };
+  if (profile.contains("source") && profile["source"].is_object()) use(profile["source"].value("type", ""));
+  auto steps = [&](const nlohmann::json& list, const char* what) {
+    try {
+      for (const auto& s : steps_from_json(list, what)) use(s.plugin);
+    } catch (const std::invalid_argument&) {
+      // A list that isn't one: validate_profile() and loading say so.
+    }
+  };
+  if (profile.contains("pipeline") && profile["pipeline"].is_object()) {
+    for (const char* key : {"frameset", "eye"}) {
+      if (profile["pipeline"].contains(key)) steps(profile["pipeline"][key], key);
+    }
+  }
+  for (const char* key : {"calibration", "analysis"}) {
+    if (profile.contains(key)) steps(profile[key], key);
+  }
+  return out;
+}
+
+std::vector<std::string> plugins_off_for(const nlohmann::json& profile) {
+  std::vector<std::string> out;
+  for (const auto& p : plugins_used(profile)) {
+    if (!plugin_on(p)) out.push_back(p);
+  }
+  return out;
+}
 
 const std::vector<nlohmann::json>& built_in_profiles() {
   static const std::vector<nlohmann::json> profiles = {

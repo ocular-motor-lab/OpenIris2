@@ -13,27 +13,9 @@ AnalysisRegistry& AnalysisRegistry::instance() {
   return r;
 }
 
-void AnalysisRegistry::add(AnalysisInfo info) {
-  registered_by_[info.name] = registering_plugin();
-  for (auto& p : plugins_) {
-    if (p.name == info.name) {
-      p = std::move(info);
-      return;
-    }
-  }
-  plugins_.push_back(std::move(info));
-}
-
-std::string AnalysisRegistry::plugin_of(const std::string& name) const {
-  const auto it = registered_by_.find(name);
-  return it == registered_by_.end() ? std::string() : it->second;
-}
-
 AnalysisPluginPtr AnalysisRegistry::create(const std::string& name) const {
-  for (const auto& p : plugins_) {
-    if (p.name == name) return p.create();
-  }
-  return nullptr;
+  const auto p = find(name);
+  return p ? p->create() : nullptr;
 }
 
 namespace {

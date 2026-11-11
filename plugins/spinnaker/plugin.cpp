@@ -6,7 +6,7 @@
 #include "openiris/source.hpp"
 #include "spinnaker.hpp"
 
-OI_PLUGIN(spinnaker, OI_CORE_VERSION, "Teledyne cameras through the Spinnaker SDK") {
+OI_PLUGIN(spinnaker, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
   using nlohmann::json;
   oi::SourceRegistry::instance().add(
       {"spinnaker",

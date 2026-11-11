@@ -7,6 +7,10 @@ if(NOT (OPENIRIS_WITH_OPENCV AND OpenCV_FOUND AND TARGET opencv_dnn AND TARGET o
 endif()
 message(STATUS "OpenIris 2: OpenCV dnn and calib3d found, mediapipe plugin (webcam face tracking)")
 oi_add_plugin(mediapipe
+  TITLE "Webcams (MediaPipe)"
+  DESCRIPTION "Webcams: face, head pose, irises and eyelids with MediaPipe's networks (OpenCV DNN)"
+  GIVES face.mediapipe eyes.mediapipe iris.mediapipe
+  ON_AT_FIRST
   ENTRY plugin.cpp
   SOURCES stages_face.cpp
   LIBRARIES opencv_core opencv_imgproc opencv_dnn opencv_calib3d

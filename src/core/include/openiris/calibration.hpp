@@ -25,6 +25,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/output_store.hpp"
+#include "openiris/registry.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
 
@@ -168,18 +169,11 @@ struct CalibrationInfo {
   std::function<CalibrationPluginPtr()> create;
 };
 
-class CalibrationRegistry {
+/// The calibrations of the plugins that are on (registry.hpp).
+class CalibrationRegistry : public Registry<CalibrationInfo> {
  public:
   static CalibrationRegistry& instance();
-  void add(CalibrationInfo info);
-  [[nodiscard]] const std::vector<CalibrationInfo>& plugins() const { return plugins_; }
-  [[nodiscard]] CalibrationPluginPtr create(const std::string& name) const;
-  /// Who registered it: "core", or a plugin's name (PLUGINS-SPEC 17); empty if unknown.
-  [[nodiscard]] std::string plugin_of(const std::string& name) const;
-
- private:
-  std::vector<CalibrationInfo> plugins_;
-  std::map<std::string, std::string> registered_by_;
+  [[nodiscard]] CalibrationPluginPtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
 /// Registers the built-in calibration plugins: "gaze.eye_model" (the default: gaze from a model of

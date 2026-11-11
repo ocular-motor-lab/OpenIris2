@@ -98,6 +98,23 @@ fs::path user_plugin_folder() {
 #endif
 }
 
+fs::path preferences_folder() {
+#if defined(_WIN32)
+  if (const char* appdata = std::getenv("APPDATA"); appdata && *appdata) return fs::path(appdata) / "OpenIris2";
+  return {};
+#else
+  const char* home = std::getenv("HOME");
+#if defined(__APPLE__)
+  if (!home || !*home) return {};
+  return fs::path(home) / "Library" / "Application Support" / "OpenIris2";
+#else
+  if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg) return fs::path(xdg) / "OpenIris2";
+  if (!home || !*home) return {};
+  return fs::path(home) / ".config" / "OpenIris2";
+#endif
+#endif
+}
+
 std::vector<fs::path> plugin_folders() {
   std::vector<fs::path> out;
   if (const char* env = std::getenv("OPENIRIS_PLUGINS"); env && *env) {

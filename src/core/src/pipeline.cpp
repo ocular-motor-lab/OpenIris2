@@ -25,27 +25,9 @@ StageRegistry& StageRegistry::instance() {
   return registry;
 }
 
-void StageRegistry::add(StageInfo info) {
-  plugins_[info.name] = registering_plugin();
-  for (auto& s : stages_) {
-    if (s.name == info.name) {
-      s = std::move(info);
-      return;
-    }
-  }
-  stages_.push_back(std::move(info));
-}
-
-std::string StageRegistry::plugin_of(const std::string& name) const {
-  const auto it = plugins_.find(name);
-  return it == plugins_.end() ? std::string() : it->second;
-}
-
 StagePtr StageRegistry::create(const std::string& name) const {
-  for (const auto& s : stages_) {
-    if (s.name == name) return s.create();
-  }
-  return nullptr;
+  const auto s = find(name);
+  return s ? s->create() : nullptr;
 }
 
 FrameSetStageRegistry& FrameSetStageRegistry::instance() {
@@ -53,27 +35,9 @@ FrameSetStageRegistry& FrameSetStageRegistry::instance() {
   return registry;
 }
 
-void FrameSetStageRegistry::add(FrameSetStageInfo info) {
-  plugins_[info.name] = registering_plugin();
-  for (auto& s : stages_) {
-    if (s.name == info.name) {
-      s = std::move(info);
-      return;
-    }
-  }
-  stages_.push_back(std::move(info));
-}
-
-std::string FrameSetStageRegistry::plugin_of(const std::string& name) const {
-  const auto it = plugins_.find(name);
-  return it == plugins_.end() ? std::string() : it->second;
-}
-
 FrameSetStagePtr FrameSetStageRegistry::create(const std::string& name) const {
-  for (const auto& s : stages_) {
-    if (s.name == name) return s.create();
-  }
-  return nullptr;
+  const auto s = find(name);
+  return s ? s->create() : nullptr;
 }
 
 void Pipeline::add(StagePtr stage) {

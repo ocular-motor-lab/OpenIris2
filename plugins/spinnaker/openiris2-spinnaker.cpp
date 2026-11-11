@@ -19,6 +19,7 @@
 using namespace oi;
 
 int main(int argc, char** argv) {
+  oi::set_plugins_all_on();  // a tool: every plugin on, whatever this computer chose (PLUGINS-SPEC 21.8)
   start_log(default_log_folder(), "openiris2-spinnaker");
   int cameras = 0;
   double rate = 0, seconds = 5;
@@ -39,7 +40,7 @@ int main(int argc, char** argv) {
   }
   try {
     Tracker t;  // loads the plugins
-    if (SourceRegistry::instance().find("spinnaker") == nullptr) {
+    if (!SourceRegistry::instance().find("spinnaker").has_value()) {
       std::fprintf(stderr, "no Spinnaker: the spinnaker plugin isn't loaded%s\n", plugins_not_loaded_note().c_str());
       return 1;
     }

@@ -10,7 +10,7 @@
 #include "openiris/plugin.hpp"
 #include "saccadejs.hpp"
 
-OI_PLUGIN(saccadejs, OI_CORE_VERSION, "Webcam gaze on the screen with SaccadeJS's eye network (ONNX Runtime)") {
+OI_PLUGIN(saccadejs, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
   // The ONNX Runtime found must give the API this was built with. An older one (Windows has its own
   // in System32, found when the build's isn't next to the plugin) gives none, and the stage would
   // crash the program when made: the plugin fails instead, saying why, and the program goes on.

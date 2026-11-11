@@ -105,7 +105,10 @@ plugin that's off) keeps its values but isn't shown.
   Double-click loads. **Load**, **Save** (into the
   loaded profile), **Save as…**, **Rename…**, **Delete…** (commands `profile.load`, `profile.save`,
   `profile.rename`, `profile.delete`). Editing a profile is: load it, change things in the other
-  tabs, Save. Built-in profiles are read-only: Save as… a new name.
+  tabs, Save. Built-in profiles are read-only: Save as… a new name. A built-in profile that needs a
+  plugin that's off isn't listed; one of yours is marked with what it needs (*Needs DPI, which is
+  off*, in amber), and loading it asks to turn that on first
+  ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)).
 - **Data pipeline:** everything from the sources to calibrated data and events, as one **data flow
   diagram** on the left and, at the side, the card of the box selected. Clicking a box selects it
   (outlined in the accent color) and shows its card in the side column; the diagram never moves.
@@ -200,6 +203,12 @@ plugin that's off) keeps its values but isn't shown.
     (MediaPipe) first."). Adding puts the step where what it reads places it (`pipeline.add`) and
     never replaces one: P1 can be added next to the blob finder. Another plugin in a step's place
     is chosen in its "Plugin".
+- **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): every plugin found, under
+  *Shipped with OpenIris 2* and *Added on this computer*, one line each: a switch, its title and
+  its line (or, in amber, why it can't load), with a **search** above and how many are on. A row
+  opens to show what it gives, what of it the profile uses, whether it's loaded, its version and
+  where it came from. A change takes effect at once (`plugins.set`) and is kept for this computer.
+  The switches grey while tracking, and for a plugin the profile uses (hover names its steps).
 - **System:** what a recording saves and where (also reachable from the Recording and Camera videos
   boxes in the pipeline), then the engine, profiles folder, remote control and interface.
 

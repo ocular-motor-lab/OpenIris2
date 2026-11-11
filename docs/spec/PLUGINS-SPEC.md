@@ -2256,7 +2256,8 @@ or on the screen (not necessarily both), the best that what's measured allows.
 ## 21. Turning plugins on and off
 
 **Status:** 2026-11-11, asked by the PI; decided (21.10) except the head (21.9, question 8), which
-stays in the core until it's settled and doesn't hold up the rest. Not built. It revises
+stays in the core until it's settled and doesn't hold up the rest. Step 1 of 21.7 (the switch)
+built ([21.11](#2111-as-built)); steps 2 and 3 to come. It revises
 [17.1](#171-what-stays-in-the-core) (what stays in the core) and adds a Plugins tab to Settings
 ([UI-SPEC 4](UI-SPEC.md)).
 
@@ -2320,8 +2321,8 @@ Two things that depend on these today change with them:
   `%APPDATA%\OpenIris2` on Windows, `~/.config/OpenIris2` on Linux). The loader reads it, so the
   app and `openiris2-serve` agree. It holds only what someone chose
   (`{"dpi": true, "rendered": false}`); a plugin not in it is as it is at first.
-- **At first,** a shipped plugin is on or off as it says itself (`on_at_first` in its information,
-  [17.3](#173-the-entry-points)): only a few are on (which: question 7). A plugin added to the
+- **At first,** a shipped plugin is on or off as its build says (`ON_AT_FIRST` in its
+  `oi_add_plugin`, [21.11](#2111-as-built)): only a few are on (which: question 7). A plugin added to the
   user's plugins folder is on: someone put it there to use it. Installing will later ask what the
   computer is mostly for and turn on what that needs (not designed yet).
 - **Off means not loaded at start.** Its module isn't opened: no SDK loaded, nothing registered,
@@ -2455,3 +2456,42 @@ and uses less memory.
     eye's 3D orientation, which torsion needs, and holds beyond the targets), the regression on the
     pupil for webcams (the eye model can't read a webcam's eye yet), as the built-in profiles have
     it. Both start from an average eye with one target (8.8), so the default only picks the method.
+
+### 21.11 As built
+
+Step 1 of 21.7, 2026-11-11:
+
+- **What the core knows of a plugin without opening it.** A shipped plugin's title, line, what it
+  gives and whether it's on at first are in its build: `oi_add_plugin(dpi TITLE "DPI" DESCRIPTION
+  "…" GIVES glints.p1 pupil.hull dpi.p4 gaze.dpi [ON_AT_FIRST] …)`. The build writes them into the
+  core (`shipped_plugins()`), and the module's own description (`OI_PLUGIN_DESCRIPTION`) comes from
+  the same line. Reading them from the module, as 21.3 first said, would open it, loading its
+  SDK. A module's file is named after its plugin (`openiris-dpi.dylib`): that's how an off one is
+  known without opening it. An added plugin has none of this until it's loaded; it's on at first.
+  A test checks that every shipped plugin registers exactly what its GIVES says.
+- **The choices:** `plugins.json` in the per-user folder (`preferences_folder()`), holding only
+  what differs from how each plugin is at first, written whole on each change. The app and
+  `openiris2-serve` follow it; the tests and the other tools turn every plugin on
+  (`set_plugins_all_on()`, or `$OPENIRIS_PLUGINS_ALL_ON`) and neither read nor write it.
+- **The registries are one type** (`Registry<Info>`, `registry.hpp`), safe from any thread: their
+  lists are copies. Turning a plugin off takes its pieces out of all five, kept aside by the
+  loader; turning it on puts them back, or opens its module if it wasn't loaded. Which plugin gave
+  a piece stays known while it's out, so a message can say *"glints.p1 (it comes from DPI, which
+  is off: turn it on in Settings, Plugins)"*. Built in (`OPENIRIS_BUILTIN_PLUGINS`), a plugin is
+  always registered and off only takes its pieces out.
+- **Commands:** `plugins.set {"name", "on"}` (only while idle; refused for a plugin the profile
+  uses, naming its steps); `plugins.list`, the plugins found with `on`, `shipped`, `title`,
+  `provides` and `in_use` (what of each the profile uses), cheap enough for an interface to read
+  after every change; `plugins.describe`'s `modules` are the same. A change notice, `plugins.on`,
+  makes every list of choices stale ([ENGINE-SPEC 5.2](ENGINE-SPEC.md#52-change-notices)).
+  `profile.list` gives each profile's `needs` (its plugins that are off, with their titles) and
+  leaves out the built-in ones that have any.
+- **The app:** the Plugins tab ([UI-SPEC 4](UI-SPEC.md)); the profile lists mark the user's
+  profiles that need an off plugin, and loading one asks to turn it on. The lists of choices read
+  `plugins.describe` again when which plugins are on changes.
+- **Not done:** a plugin that replaced one of the core's pieces (same ID) and is turned off leaves
+  that ID empty until the next start (none does). A source's command (`source.rendered`) stays
+  after its plugin is turned off, and refuses, naming the plugin. Reprocessing *As recorded* with a
+  plugin that's off fails with that message; offering to turn it on is with the profile lists'
+  question, not yet in the reprocessing window. Calibration files from an off plugin load as before
+  (21.4 says they should name it).

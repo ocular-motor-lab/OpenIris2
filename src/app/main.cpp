@@ -45,6 +45,7 @@
 
 #include "openiris/log.hpp"
 #include "openiris/analysis.hpp"
+#include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/rotated_square.hpp"
@@ -172,11 +173,11 @@ std::string preview_words(const nlohmann::json& p, const nlohmann::json& definit
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
 /// The Settings window's tabs (UI-SPEC 4), following the data from camera to file.
 // Settings tabs: Profiles · Data pipeline (sources and every step: tracking,
-// calibration, analysis) · System (recording too). Acquiring is the sources' group of settings,
+// calibration, analysis) · Plugins (which are on, PLUGINS-SPEC 21.5) · System (recording too). Acquiring is the sources' group of settings,
 // shown in the pipeline when the source box is selected. Calibrations run in the Calibrate tab.
-enum class Tab { Main, Acquiring, Processing, Recording, System };
-constexpr Tab kShownTabs[] = {Tab::Main, Tab::Processing, Tab::System};
-constexpr const char* kShownTabNames[] = {"Profiles", "Data pipeline", "System"};
+enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System };
+constexpr Tab kShownTabs[] = {Tab::Main, Tab::Processing, Tab::Plugins, Tab::System};
+constexpr const char* kShownTabNames[] = {"Profiles", "Data pipeline", "Plugins", "System"};
 
 struct Section {
   const char* prefix;
@@ -242,20 +243,9 @@ std::string format_duration(double seconds) {
   return buf;
 }
 
-/// The app's own preferences (not part of any profile): the usual per-user folder.
+/// The app's own preferences (not part of any profile), in the per-user folder.
 fs::path preferences_file() {
-  fs::path base;
-#if defined(_WIN32)
-  if (const char* appdata = std::getenv("APPDATA")) base = fs::path(appdata) / "OpenIris2";
-#elif defined(__APPLE__)
-  if (const char* home = std::getenv("HOME")) base = fs::path(home) / "Library" / "Application Support" / "OpenIris2";
-#else
-  if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg) {
-    base = fs::path(xdg) / "OpenIris2";
-  } else if (const char* home = std::getenv("HOME")) {
-    base = fs::path(home) / ".config" / "OpenIris2";
-  }
-#endif
+  const fs::path base = oi::preferences_folder();
   return base.empty() ? fs::path() : base / "preferences.json";
 }
 
@@ -431,6 +421,7 @@ class App {
       }
       read_capabilities();
     }
+    refresh_plugins();
     stats_ = client_->status();
     if (remember_profile_ && !busy_) {
       const std::string current = current_profile();
@@ -765,7 +756,9 @@ class App {
     std::vector<oi::ProfileInfo> out;
     const auto list = client_->query("profile.list");  // held: a command elsewhere may replace it
     for (const auto& p : *list) {
-      out.push_back({p.value("name", std::string()), p.value("description", std::string()), p.value("built_in", false), {}});
+      oi::ProfileInfo info{p.value("name", std::string()), p.value("description", std::string()), p.value("built_in", false), {}};
+      for (const auto& n : p.value("needs", oi::Json::array())) info.needs.push_back(n.value("name", ""));
+      out.push_back(std::move(info));
     }
     return out;
   }
@@ -1464,8 +1457,16 @@ class App {
             ui::group_header("Yours");
             any_user = true;
           }
-          if (ImGui::Selectable(p.name.c_str(), p.name == current)) {
-            in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+          const std::string label = p.needs.empty() ? p.name : p.name + "  (needs " + needs_text(p.needs) + ")";
+          if (ImGui::Selectable(label.c_str(), p.name == current)) {
+            if (p.needs.empty()) {
+              in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+            } else {
+              // The question to turn its plugins on is asked in Settings, Profiles.
+              selected_profile_ = p.name;
+              choose_profile(p);
+              open_settings(static_cast<int>(Tab::Main));
+            }
           }
           if (ImGui::IsItemHovered() && !p.description.empty()) ui::tooltip("%s", p.description.c_str());
         }
@@ -1552,6 +1553,166 @@ class App {
     return text.substr(0, lo) + dots;
   }
 
+  /// A plugin whose title, name, description or pieces have every word typed.
+  static bool plugin_matches(const oi::Json& m, const std::string& query) {
+    auto lower = [](std::string t) {
+      for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      return t;
+    };
+    std::string text = lower(m.value("title", "") + "\n" + m.value("name", "") + "\n" + m.value("description", ""));
+    for (const auto& id : m.value("provides", oi::Json::array())) text += "\n" + lower(id.get<std::string>());
+    std::stringstream words(lower(query));
+    for (std::string w; words >> w;) {
+      if (text.find(w) == std::string::npos) return false;
+    }
+    return true;
+  }
+
+  /// Turns a plugin on or off, off the UI thread: turning one on may load a module and its SDK.
+  void set_plugin(const std::string& name, bool on) {
+    const std::string title = plugin_title(name);
+    in_background((on ? "Turning on " : "Turning off ") + title + "…", [this, name, on, title] {
+      if (run("plugins.set", {{"name", name}, {"on", on}})) notify(title + (on ? " is on" : " is off"));
+    });
+  }
+
+  /// Settings, Plugins (PLUGINS-SPEC 21.5): every plugin found, shipped with OpenIris 2 or added
+  /// on this computer, with a switch. A change takes effect at once, not while tracking; one the
+  /// profile uses can't be turned off. A row opens to show what it gives, its version, where it
+  /// came from and, when it didn't load, why.
+  void draw_plugins_tab(bool can_change) {
+    const oi::Json modules = plugin_modules();  // a copy: a switch below may read them again
+    ImGui::SetNextItemWidth(std::min(420.0f, ImGui::GetContentRegionAvail().x));
+    ImGui::InputTextWithHint("##search", "Search plugins", plugins_search_, sizeof plugins_search_);
+    const std::string query = plugins_search_;
+    int on = 0, total = 0;
+    for (const auto& m : modules) {
+      if (m.value("status", "") == "skipped") continue;
+      ++total;
+      on += m.value("on", true) ? 1 : 0;
+    }
+    ImGui::SameLine(0, 14);
+    ImGui::AlignTextToFramePadding();
+    ui::caption("%d of %d on", on, total);
+    ImGui::PushTextWrapPos(0);
+    ui::caption("%s", "What's on is chosen for this computer. A plugin that's off isn't loaded, and nothing of it is "
+                      "offered anywhere. The core is always on: the engine, the files it plays, and one infrared "
+                      "path that tracks, calibrates and measures torsion.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::BeginChild("##plugins", ImVec2(0, 0), ImGuiChildFlags_FrameStyle);
+    for (int pass = 0; pass < 2; ++pass) {
+      ui::group_header(pass == 0 ? "Shipped with OpenIris 2" : "Added on this computer", pass == 0);
+      bool any = false, any_at_all = false;
+      for (const auto& m : modules) {
+        if (m.value("shipped", false) != (pass == 0) || m.value("status", "") == "skipped") continue;
+        any_at_all = true;
+        if (!plugin_matches(m, query)) continue;
+        any = true;
+        draw_plugin_row(m, can_change);
+      }
+      if (!any) {
+        ui::caption("%s", any_at_all ? "None matches."
+                          : pass == 0 ? "None."
+                                      : "None. A plugin put in the user's plugins folder is listed here, on.");
+      }
+    }
+    ImGui::EndChild();
+  }
+
+  void draw_plugin_row(const oi::Json& m, bool can_change) {
+    const std::string name = m.value("name", "");
+    const std::string title = m.value("title", name);
+    const bool is_on = m.value("on", true);
+    const std::string status = m.value("status", "");
+    const auto in_use = m.value("in_use", std::vector<std::string>{});
+    const bool locked = is_on && !in_use.empty();
+    ImGui::PushID(name.c_str());
+    const float line = ImGui::GetTextLineHeight();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
+    if (ui::toggle("on", is_on, can_change && !locked && !busy_)) set_plugin(name, !is_on);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      std::string uses;
+      for (const auto& u : in_use) uses += (uses.empty() ? "" : ", ") + u;
+      if (locked) {
+        ui::tooltip("The profile uses it: %s. Change those steps to turn it off.", uses.c_str());
+      } else if (!can_change) {
+        ui::tooltip("%s", "Stop tracking to turn plugins on or off.");
+      } else {
+        ui::tooltip("%s", is_on ? "On: click to turn it off." : "Off: click to turn it on.");
+      }
+    }
+    ImGui::SameLine(0, 12);
+    ImGui::PushStyleColor(ImGuiCol_Text, is_on ? col::kText : col::kTextDim);
+    const bool open = ImGui::TreeNodeEx("##row", ImGuiTreeNodeFlags_None, "%s", title.c_str());
+    ImGui::PopStyleColor();
+    // Its line, or why it didn't load (an off one that can't load says nothing: PLUGINS-SPEC 21.5).
+    ImGui::SameLine(0, 14);
+    const bool failed = is_on && (status == "refused" || status == "failed");
+    ImFont* small = ui::fonts().small;
+    const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
+    const std::string text = failed ? "Can't load: " + m.value("reason", "") : m.value("description", "");
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const std::string fitted = fit_text(small, small_px, text, ImGui::GetContentRegionAvail().x - 8);
+    ImGui::GetWindowDrawList()->AddText(small, small_px, ImVec2(p0.x, p0.y + (line - small_px) * 0.5f),
+                                        failed ? col::kWarn : col::kTextDim, fitted.c_str());
+    ImGui::NewLine();
+    if (open) {
+      ImGui::Indent(line * 1.9f + 12);
+      ImGui::PushTextWrapPos(0);
+      if (!text.empty() && fitted != text) ui::caption("%s", text.c_str());
+      // What it gives, by name where it's on (its pieces declare their names).
+      std::string gives;
+      for (const auto& id_json : m.value("provides", oi::Json::array())) {
+        const std::string id = id_json.get<std::string>();
+        std::string label = id;
+        if (const oi::Json* p = catalog_entry(id); p != nullptr && p->value("name", id) != id) {
+          label = p->value("name", id) + " (" + id + ")";
+        }
+        gives += (gives.empty() ? "" : ", ") + label;
+      }
+      ui::caption("Gives: %s", gives.empty() ? "nothing yet" : gives.c_str());
+      if (locked) {
+        std::string uses;
+        for (const auto& u : in_use) uses += (uses.empty() ? "" : ", ") + u;
+        ui::caption("Used by the profile: %s", uses.c_str());
+      }
+      const std::string version = m.value("version", "");
+      const std::string file = m.value("file", "");
+      const std::string state = status == "loaded" || status == "built in"
+                                    ? (is_on ? "Loaded" : "Loaded, off: it isn't loaded at the next start")
+                                : status == "not loaded" ? "Not loaded: it was off when OpenIris started"
+                                : status == "refused"    ? "Refused: " + m.value("reason", "")
+                                : status == "failed"     ? "Failed to load: " + m.value("reason", "")
+                                                         : status;
+      ui::caption("%s%s", state.c_str(), version.empty() ? "" : ("  ·  version " + version).c_str());
+      ui::caption("From: %s", file.empty() ? "built into this program" : file.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::Unindent(line * 1.9f + 12);
+      ImGui::TreePop();
+    }
+    ImGui::PopID();
+  }
+
+  /// Loads a profile, first asking to turn on the plugins it needs that are off (PLUGINS-SPEC 21.4).
+  void choose_profile(const oi::ProfileInfo& p) {
+    if (!p.needs.empty()) {
+      profile_needing_ = p.name;
+      ask_profile_needs_ = true;  // the question opens in the tab's scope (draw_profile_tab)
+      return;
+    }
+    in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+  }
+
+  /// What a profile needs that's off: "DPI and Rendered eyes".
+  std::string needs_text(const std::vector<std::string>& needs) {
+    std::string out;
+    for (std::size_t i = 0; i < needs.size(); ++i) {
+      out += (i == 0 ? "" : i + 1 == needs.size() ? " and " : ", ") + plugin_title(needs[i]);
+    }
+    return out;
+  }
+
   void draw_profile_tab() {
     {
       const auto list = profiles();
@@ -1596,11 +1757,15 @@ class App {
           const float row_w = ImGui::GetContentRegionAvail().x;
           if (ImGui::Selectable("##row", p.name == selected_profile_, ImGuiSelectableFlags_AllowDoubleClick)) {
             selected_profile_ = p.name;
-            if (ImGui::IsMouseDoubleClicked(0) && idle() && !busy_) {
-              in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
-            }
+            if (ImGui::IsMouseDoubleClicked(0) && idle() && !busy_) choose_profile(p);
           }
-          if (ImGui::IsItemHovered() && !p.description.empty()) ui::tooltip("%s", p.description.c_str());
+          if (ImGui::IsItemHovered() && !p.needs.empty()) {
+            ui::tooltip("%s%sNeeds %s, which %s off on this computer: loading it offers to turn %s on.",
+                        p.description.c_str(), p.description.empty() ? "" : "\n\n", needs_text(p.needs).c_str(),
+                        p.needs.size() == 1 ? "is" : "are", p.needs.size() == 1 ? "it" : "them");
+          } else if (ImGui::IsItemHovered() && !p.description.empty()) {
+            ui::tooltip("%s", p.description.c_str());
+          }
           ImDrawList* dl = ImGui::GetWindowDrawList();
           const float text_y = p0.y + (ImGui::GetTextLineHeight() - small_px) * 0.5f;
           const std::string name = fit_text(ImGui::GetFont(), ImGui::GetFontSize(), p.name,
@@ -1610,7 +1775,13 @@ class App {
             const float x = p0.x + 4 + ImGui::CalcTextSize(name.c_str()).x + 10;
             dl->AddText(small, small_px, ImVec2(x, text_y), col::kAccent, loaded_tag);
           }
-          if (!p.description.empty()) {
+          if (!p.needs.empty()) {
+            // Marked with what it needs that's off (PLUGINS-SPEC 21.4).
+            const std::string d = fit_text(small, small_px, "Needs " + needs_text(p.needs) + ", which " +
+                                                                (p.needs.size() == 1 ? "is" : "are") + " off",
+                                           row_w - name_w - 8);
+            dl->AddText(small, small_px, ImVec2(p0.x + name_w, text_y), col::kWarn, d.c_str());
+          } else if (!p.description.empty()) {
             const std::string d = fit_text(small, small_px, p.description, row_w - name_w - 8);
             dl->AddText(small, small_px, ImVec2(p0.x + name_w, text_y), col::kTextDim, d.c_str());
           }
@@ -1638,7 +1809,9 @@ class App {
       }
       ImGui::Spacing();
       if (ui::icon_button("load", Icon::Play, "Load", Tone::Primary, exists && idle() && !busy_, 0, 110)) {
-        in_background("Loading " + selected_profile_ + "…", [this, name = selected_profile_] { load_profile_ui(name); });
+        for (const auto& p : list) {
+          if (p.name == selected_profile_) choose_profile(p);
+        }
       }
       if (!idle() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("Stop tracking to load a profile.");
       ImGui::SameLine();
@@ -1700,6 +1873,30 @@ class App {
         if (ui::icon_button("yes", Icon::None, "Delete", Tone::Danger)) {
           if (run("profile.delete", {{"name", selected_profile_}})) notify("Profile deleted: " + selected_profile_);
           selected_profile_.clear();
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+      }
+      if (std::exchange(ask_profile_needs_, false)) ImGui::OpenPopup("Turn plugins on");
+      if (ImGui::BeginPopup("Turn plugins on")) {
+        std::vector<std::string> needs;
+        for (const auto& p : list) {
+          if (p.name == profile_needing_) needs = p.needs;
+        }
+        const std::string what = needs_text(needs);
+        ImGui::Text("\"%s\" needs %s, which %s off on this computer.", profile_needing_.c_str(), what.c_str(),
+                    needs.size() == 1 ? "is" : "are");
+        ImGui::TextUnformatted(needs.size() == 1 ? "Turn it on and load the profile?" : "Turn them on and load the profile?");
+        ImGui::Spacing();
+        if (ui::icon_button("yes", Icon::None, "Turn on and load", Tone::Primary, idle() && !busy_)) {
+          in_background("Loading " + profile_needing_ + "…", [this, name = profile_needing_, needs] {
+            for (const auto& n : needs) {
+              if (!run("plugins.set", {{"name", n}, {"on", true}})) return;
+            }
+            load_profile_ui(name);
+          });
           ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -3623,6 +3820,9 @@ class App {
       case Tab::Processing:
         draw_tracking_steps(can_change);
         return;
+      case Tab::Plugins:
+        draw_plugins_tab(can_change);
+        return;
       case Tab::Recording:
       case Tab::System:
         // Recording's settings first: what it saves and where; then the engine, remote control…
@@ -3631,15 +3831,46 @@ class App {
     }
   }
 
-  /// The plugin catalog of the engine's build (plugins.describe), read once.
+  /// The plugins found, on or off (plugins.list, cheap), once a frame; when which are on changes,
+  /// here or from another interface, what they declare is read again (plugins.describe), so every
+  /// list of choices follows at once (PLUGINS-SPEC 21.3).
+  void refresh_plugins() {
+    const auto list = client_->query("plugins.list");
+    if (!list || !list->is_array()) return;
+    plugin_modules_ = *list;
+    std::string on;
+    for (const auto& m : plugin_modules_) on += m.value("name", "") + (m.value("on", true) ? "+" : "-") + m.value("status", "") + ";";
+    if (plugins_described_ != nullptr && on == plugins_on_) return;
+    const auto d = client_->query("plugins.describe");
+    if (!d || !d->is_object() || !d->contains("plugins")) return;
+    const bool again = plugins_described_ != nullptr;
+    plugins_described_ = d;
+    plugins_on_ = on;
+    plugin_catalog_ = d->at("plugins");
+    plugin_kinds_ = d->value("kinds", oi::Json::array());
+    if (again) read_capabilities();  // the sources plugins give
+  }
+  /// Every plugin that's on: what it reads and produces, its settings (plugins.describe).
   const oi::Json& catalog() {
-    if (plugin_catalog_.is_null()) plugin_catalog_ = client_->query("plugins.describe")->at("plugins");
+    if (plugins_described_ == nullptr) refresh_plugins();
     return plugin_catalog_;
   }
   /// The kinds of plugins, in the order frames go through them, with what each means.
   const oi::Json& kinds() {
-    if (plugin_kinds_.is_null()) plugin_kinds_ = client_->query("plugins.describe")->at("kinds");
+    if (plugins_described_ == nullptr) refresh_plugins();
     return plugin_kinds_;
+  }
+  /// The plugins found, on or off (plugins.describe's modules).
+  const oi::Json& plugin_modules() {
+    if (plugins_described_ == nullptr) refresh_plugins();
+    return plugin_modules_;
+  }
+  /// A plugin's title, for people ("DPI").
+  std::string plugin_title(const std::string& name) {
+    for (const auto& m : plugin_modules()) {
+      if (m.value("name", "") == name) return m.value("title", name);
+    }
+    return name;
   }
   /// The engine's output definitions (outputs.describe), read once.
   const oi::Json& output_definitions() {
@@ -6968,11 +7199,17 @@ class App {
   bool show_settings_ = false;
   bool show_help_ = false;
   bool show_about_ = false;
-  oi::Json plugin_catalog_;      // plugins.describe, read once
+  std::shared_ptr<const oi::Json> plugins_described_;  // plugins.describe, as last read
+  std::string plugins_on_;       // which plugins were on and loaded then
+  oi::Json plugin_catalog_;      // its plugins: every one that's on
+  oi::Json plugin_modules_;      // plugins.list: the plugins found, on or off
+  char plugins_search_[128] = {};
+  std::string profile_needing_;  // a profile chosen whose plugins are off: the question to turn them on
+  bool ask_profile_needs_ = false;
   bool video_files_ = false;     // the engine can play video files (engine.describe)
   bool face_tracking_ = false;   // the engine can track faces
   bool spinnaker_ = false;       // the engine has the Spinnaker SDK (Teledyne cameras)
-  oi::Json plugin_kinds_;        // plugin_kinds(), read once
+  oi::Json plugin_kinds_;        // plugin_kinds()
   oi::Json output_definitions_;  // docs/outputs/**/*.json, compiled in
   std::string help_selected_;
   std::string help_output_;      // the output whose definition is shown

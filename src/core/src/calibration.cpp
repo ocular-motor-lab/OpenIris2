@@ -132,27 +132,9 @@ CalibrationRegistry& CalibrationRegistry::instance() {
   return r;
 }
 
-void CalibrationRegistry::add(CalibrationInfo info) {
-  registered_by_[info.name] = registering_plugin();
-  for (auto& p : plugins_) {
-    if (p.name == info.name) {
-      p = std::move(info);
-      return;
-    }
-  }
-  plugins_.push_back(std::move(info));
-}
-
-std::string CalibrationRegistry::plugin_of(const std::string& name) const {
-  const auto it = registered_by_.find(name);
-  return it == registered_by_.end() ? std::string() : it->second;
-}
-
 CalibrationPluginPtr CalibrationRegistry::create(const std::string& name) const {
-  for (const auto& p : plugins_) {
-    if (p.name == name) return p.create();
-  }
-  return nullptr;
+  const auto p = find(name);
+  return p ? p->create() : nullptr;
 }
 
 std::vector<Target> grid_targets(int n, double amplitude) {
