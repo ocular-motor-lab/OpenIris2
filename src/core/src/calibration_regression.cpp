@@ -93,7 +93,7 @@ void GazeRegression::declare(Declarations& d) {
                      "the map and records how far off it was (the drift)."
                    : "One target at the center, after a grid: re-zeroes the map and records how far off it was (the drift).",
                one, {{setup_.model_id, "The map placed, or re-zeroed with the drift."}}});
-  d.procedure({"grid", "Calibrate", "Targets on a grid; the subject looks at each until it moves.", reads,
+  d.procedure({"grid", "Calibrate, a grid of targets", "Targets on a grid; the subject looks at each until it moves.", reads,
                {{setup_.model_id, "The maps, and their errors on left-out targets."}}});
 }
 

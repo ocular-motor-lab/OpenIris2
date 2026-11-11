@@ -189,7 +189,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                   {"targets", "Where the target was."}},
                  {{"oi/model/eye", "Where each eye is in the image; the rest kept, or typical values."}}});
     d.procedure({"grid",
-                 "Calibrate",
+                 "Calibrate, a grid of targets",
                  "Targets on a grid (9 by default); the subject looks at each until it moves.",
                  {{"oi/pupil/center", "At each target."},
                   {"oi/glints", "With use_glints.", false},
@@ -744,10 +744,11 @@ class EyeModelCalibration : public CalibrationPlugin {
 }  // namespace
 
 ViewGeometry ViewGeometry::declare(Settings& s) {
-  auto per_eye = [&](const char* path, ParamType type, Value def, double min, double max, const char* units,
-                     const char* help) {
+  auto per_eye = [&](const char* path, const char* label, ParamType type, Value def, double min, double max,
+                     const char* units, const char* help) {
     ParamDesc d;
     d.path = path;
+    d.label = label;
     d.type = type;
     d.default_value = std::move(def);
     d.min = min;
@@ -757,19 +758,19 @@ ViewGeometry ViewGeometry::declare(Settings& s) {
     return s.declare_per_eye(std::move(d));
   };
   ViewGeometry g;
-  g.mm_per_px.index = per_eye("view.mm_per_px", ParamType::Double, 0.07, 0.001, 2, "mm/px",
+  g.mm_per_px.index = per_eye("view.mm_per_px", "Pixel size", ParamType::Double, 0.07, 0.001, 2, "mm/px",
                               "Size of a pixel at the eye, to start from, when no step gives the iris's size: the "
                               "iris's width (about 11.7 mm) divided by its width in pixels. A grid calibration "
                               "corrects it.");
-  g.iris_mm.index = per_eye("view.iris_mm", ParamType::Double, 11.7, 8, 16, "mm",
+  g.iris_mm.index = per_eye("view.iris_mm", "Iris width", ParamType::Double, 11.7, 8, 16, "mm",
                             "The iris's true width, for the pixel size at the eye when a step gives its width in the "
                             "image (Iris size): about 11.7 mm in adults.");
-  g.direct.index = per_eye("view.direct_view", ParamType::Bool, false, 0, 0, "",
+  g.direct.index = per_eye("view.direct_view", "Seen directly", ParamType::Bool, false, 0, 0, "",
                            "The camera sees the eye directly, not through a mirror: the pupil moves left in the image "
                            "when the eye turns to the subject's right.");
-  g.azimuth.index = per_eye("view.camera_azimuth", ParamType::Double, 0.0, -60, 60, "deg",
+  g.azimuth.index = per_eye("view.camera_azimuth", "Camera azimuth", ParamType::Double, 0.0, -60, 60, "deg",
                             "Where the camera is, seen from the eye: positive to the subject's right.");
-  g.elevation.index = per_eye("view.camera_elevation", ParamType::Double, 0.0, -60, 60, "deg",
+  g.elevation.index = per_eye("view.camera_elevation", "Camera elevation", ParamType::Double, 0.0, -60, 60, "deg",
                               "Where the camera is, seen from the eye: positive above (a camera below the eye, "
                               "looking up, is negative).");
   return g;

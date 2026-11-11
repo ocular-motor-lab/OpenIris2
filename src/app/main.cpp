@@ -4927,7 +4927,25 @@ class App {
         if (it != owners.end() && it->second != step.id) continue;
       }
       if (st.value("per_eye", false)) {
-        per_eye.push_back(humanize(path.substr(path.rfind('.') + 1)));
+        if (st.value("role", "") == "subject") {
+          per_eye.push_back(humanize(path.substr(path.rfind('.') + 1)));
+          continue;
+        }
+        // Per eye but not a subject parameter (where each eye's camera is): a row per eye, here.
+        for (const char* eye : {"left", "right"}) {
+          const int idx = client_->settings()->index_of(path + "." + eye);
+          if (idx < 0 || idx >= snap->size()) continue;
+          if (!any) {
+            ImGui::Spacing();
+            if (!ImGui::BeginTable("##stepsettings", 2, ImGuiTableFlags_SizingStretchProp)) return;
+            ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+            ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+            any = true;
+          }
+          const auto& d = descs[static_cast<std::size_t>(idx)];
+          const std::string base = d.label.empty() ? humanize(path.substr(path.rfind('.') + 1)) : d.label;
+          draw_setting_row(d, snap->value(idx), base + ", " + eye);
+        }
         continue;
       }
       const int idx = client_->settings()->index_of(path);
@@ -4995,7 +5013,7 @@ class App {
     }
     if (step.list == "calibration" && entry && entry->contains("procedures")) {
       std::string procs;
-      for (const auto& pc : (*entry)["procedures"]) procs += (procs.empty() ? "" : ", ") + pc.value("name", "");
+      for (const auto& pc : (*entry)["procedures"]) procs += (procs.empty() ? "" : " · ") + pc.value("name", "");
       ui::caption("Calibrated by: %s, in the Calibrate tab while tracking.", procs.c_str());
     }
     ImGui::PopTextWrapPos();
