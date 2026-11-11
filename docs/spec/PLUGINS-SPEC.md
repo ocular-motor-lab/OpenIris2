@@ -629,7 +629,8 @@ core stays simple.
   of one listed after it. No hidden ordering.
 - `reset()` as for stages; re-runnable offline on any recording with different settings.
 
-**Saccades read gaze** (decided 2026-11-11, the PI; not built): `saccades.velocity` requires each
+**Saccades read gaze** (decided 2026-11-11, the PI; not built): `saccades.velocity` (the `events`
+plugin) requires each
 eye's gaze angles (`oi/gaze/angles`), not the pupil's center in pixels, so its threshold is in deg/s
 and its amplitudes and peak speeds in degrees. Every gaze calibration gives those angles (the 3D eye
 model and every regression), from one target on ([8.8](#88-one-target-and-a-model-from-the-start));
@@ -1275,8 +1276,7 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
 
 1. *Answered (decision 1, below):* the rig, and the subject.
 2. *Answered (decision 2, below):* typed in first; the old OpenIris's tool later.
-3. **The lens:** orthographic as now, or a focal length and distortion? A headset's cameras are a
-   few cm from the eye behind a wide lens, where it matters; a desk rig's at 50 cm, hardly.
+3. *Answered (decision 11, below):* room for the full lens model, with defaults.
 4. *Answered by decisions 3 and 4:* the screen is part of the rig, so a webcam's place relative to
    it is a rig number, not a setting of the head pose box.
 5. *Answered (decision 5, below):* each calibration's own list.
@@ -1347,6 +1347,12 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
     the same target, are what teach the fit that the two go near 1 and −1, while still letting them
     differ a little. Kept for now; the PI, on hearing how it works: "quite a hack. Not sure
     completely how I feel about that" (question 14).
+11. **The lens: room for the full model, with defaults** (the PI). The camera model has the full
+    lens, as OpenCV describes it: focal length, principal point, and distortion (k1, k2, p1, p2,
+    k3); some may stay at their defaults (distortion 0, the principal point at the sensor's center,
+    square pixels; the focal length from the pixel size at the eye and the distance) until the tool
+    or the device measures them. What uses them can start simpler (the eye model is orthographic
+    today) and take more of the lens as headsets need it, without the model changing.
 
 ## 9. Frame sources
 
