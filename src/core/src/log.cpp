@@ -18,6 +18,9 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+// After windows.h. The crash report's backtrace.
+#include <dbghelp.h>
+#pragma comment(lib, "dbghelp.lib")
 #else
 #include <execinfo.h>
 #include <fcntl.h>
@@ -104,11 +107,76 @@ void on_fatal_signal(int sig) {
   std::raise(sig);
 }
 #else
+// The crashed thread's stack, from the exception's context: module + offset for every frame, and
+// the function and line where symbols (.pdb) are next to the program. Allocates and takes
+// DbgHelp's lock: acceptable here, the process is going down anyway.
+void write_windows_backtrace(EXCEPTION_POINTERS* info) {
+  if (info == nullptr || info->ContextRecord == nullptr) return;
+  HANDLE process = GetCurrentProcess();
+  HANDLE thread = GetCurrentThread();
+  SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+  const bool symbols = SymInitialize(process, nullptr, TRUE) != FALSE;
+  CONTEXT context = *info->ContextRecord;
+  STACKFRAME64 frame{};
+  frame.AddrPC.Offset = context.Rip;
+  frame.AddrPC.Mode = AddrModeFlat;
+  frame.AddrFrame.Offset = context.Rbp;
+  frame.AddrFrame.Mode = AddrModeFlat;
+  frame.AddrStack.Offset = context.Rsp;
+  frame.AddrStack.Mode = AddrModeFlat;
+  char buf[1024];
+  for (int i = 0; i < 48; ++i) {
+    if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, process, thread, &frame, &context, nullptr, SymFunctionTableAccess64,
+                     SymGetModuleBase64, nullptr) ||
+        frame.AddrPC.Offset == 0) {
+      break;
+    }
+    const DWORD64 pc = frame.AddrPC.Offset;
+    char module[MAX_PATH] = "?";
+    DWORD64 base = 0;
+    HMODULE m = nullptr;
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCSTR>(pc), &m)) {
+      base = reinterpret_cast<DWORD64>(m);
+      char path[MAX_PATH];
+      if (GetModuleFileNameA(m, path, MAX_PATH) > 0) {
+        const char* slash = std::strrchr(path, '\\');
+        std::snprintf(module, sizeof module, "%s", slash ? slash + 1 : path);
+      }
+    }
+    int len = std::snprintf(buf, sizeof buf, "  %2d  %s+0x%llx", i, module, static_cast<unsigned long long>(pc - base));
+    if (symbols) {
+      alignas(SYMBOL_INFO) char storage[sizeof(SYMBOL_INFO) + 256];
+      auto* sym = reinterpret_cast<SYMBOL_INFO*>(storage);
+      sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+      sym->MaxNameLen = 255;
+      DWORD64 displacement = 0;
+      if (SymFromAddr(process, pc, &displacement, sym)) {
+        len += std::snprintf(buf + len, sizeof buf - static_cast<std::size_t>(len), "  %s", sym->Name);
+        IMAGEHLP_LINE64 line{};
+        line.SizeOfStruct = sizeof(line);
+        DWORD column = 0;
+        if (SymGetLineFromAddr64(process, pc, &column, &line) && len < static_cast<int>(sizeof buf)) {
+          const char* file = std::strrchr(line.FileName, '\\');
+          std::snprintf(buf + len, sizeof buf - static_cast<std::size_t>(len), "  (%s:%lu)", file ? file + 1 : line.FileName,
+                        line.LineNumber);
+        }
+      }
+    }
+    crash_write(buf);
+    crash_write("\n");
+  }
+  if (symbols) SymCleanup(process);
+}
+
 LONG WINAPI on_unhandled_exception(EXCEPTION_POINTERS* info) {
   char buf[160];
   std::snprintf(buf, sizeof buf, "\n*** CRASH: exception 0x%08lX in thread %s\n",
                 info && info->ExceptionRecord ? info->ExceptionRecord->ExceptionCode : 0UL, current_thread_name());
   crash_write(buf);
+  crash_write("Backtrace:\n");
+  write_windows_backtrace(info);
+  crash_write("*** end of crash report\n");
   return EXCEPTION_CONTINUE_SEARCH;
 }
 #endif
