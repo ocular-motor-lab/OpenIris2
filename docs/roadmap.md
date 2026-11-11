@@ -80,6 +80,13 @@ Not ordered within a group. When one moves to Next it gets a row above.
 
 ### App
 
+- **A plugin manager, and much of the core as plugins** (the PI, 2026-11-11): turn plugins on and
+  off, so a lab sees only what it uses and the step lists, calibrations and settings aren't
+  crowded with options it doesn't. Much of what the core has built in today would become plugins
+  shipped with it, on by default: torsion, the calibrations beyond the eye model, saccades and
+  blinks ([PLUGINS-SPEC 17.1](spec/PLUGINS-SPEC.md#171-what-stays-in-the-core) says what stays in the core
+  and why; it would be revised). Needs a design first: where the switch is (this computer or the
+  profile), what a profile using a plugin that's off does, and what stays in the core.
 - **Adding and removing sinks** in the Data pipeline ([UI-SPEC 4](spec/UI-SPEC.md)).
 - **Camera calibration** (lens and intrinsics) as a tool.
 - **A lighter app for remote use only** ([ENGINE-SPEC 13, question 2](spec/ENGINE-SPEC.md#13-open-questions)).
@@ -110,6 +117,7 @@ Recent, newest first (the specs have the details).
 
 | Date | Feature |
 |---|---|
+| 2026-11-11 | Calibrate shows the eyes, small, as Monitor's camera thumbnails (both in two or three columns when one doesn't fit) |
 | 2026-11-11 | Varjo headsets on a simulated headset (VARJO-SPEC): the `varjo` source (both eye cameras), the head's pose with each frame, Varjo's own gaze and pupil beside OpenIris's, `head.reference`, two profiles. Open: the real headset and Windows (Next 6), the spec's 12 questions; the head reference is exact only for a rest posture turned, not tilted |
 | 2026-11-10 | Torsion from the iris (`torsion.iris`, `torsion.reference`): within 0.2° of the ray-traced eyes' exact torsion; torsional vergence from it (PLUGINS-SPEC 8.5.1). Open: the reference in calibration files, the filter on real irises |
 | 2026-11-10 | Housekeeping: the README's status; the rendered cameras skip frames together; real-time tests (`[realtime]`) run alone, generous limits elsewhere, the stress test's frame limit fixed (two batches of ten full runs: 7 and 7 clean in a row while the machine was quiet; the other runs failed only while something else used every core, the app tracking rendered eyes or a full build, and took 2 to 7 times as long) |
