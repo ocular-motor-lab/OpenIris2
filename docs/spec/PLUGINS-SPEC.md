@@ -1140,6 +1140,48 @@ for seekable sources pause, seek and step. A source may also **output measures d
 smart camera, an FPGA, see [SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)): it declares them
 like a stage, and the stages that would compute them are left out.
 
+### 9.1 A source's own outputs (draft)
+
+**Status:** draft, 2026-11-11, not built; for the Varjo headset's head pose and gaze
+([VARJO-SPEC 10](VARJO-SPEC.md#10-the-head-and-varjos-gaze-from-the-source-draft), whose
+questions 2 and 3 decide the open points here). Today a source declares only its settings, hands
+over images, isn't a producer in the step plan, and a recording replays no measures. A source that
+receives measures from its hardware has had to pass them to a frame-set step through the plugin's
+own memory.
+
+- **Declared like a frame-set step's.** A source may declare outputs (`provide<T>()`, any scope:
+  frame set, eye or view) and describe them. It's declared when the pipeline is built (a profile
+  loading, Start), so what it gives may follow its settings that apply at Start.
+- **Written when the frame set is made, not on the live thread.** When the sync thread completes a
+  frame set, it asks the source to write that set's values, by the set's frame numbers and times,
+  into a small block that travels with the set: the **source's part** of the sample. It's laid out
+  with the rest, from a pool sized like the frames', and absent for a source that declares nothing.
+  The source keeps what came with each frame until then, by frame number. It must not block.
+- **Into the sample:** the live thread copies the source's part into the frame's sample before the
+  frame-set steps run. The source's outputs are laid out first, so it's one copy.
+- **In the step plan the source is producer 0, step ID `source`,** whatever its type, so
+  connections hold when a recording replaces it. Inputs connect to it as to any step (18.3). It
+  can't be added or removed: it comes with the source. `pipeline.list` and `source.describe` list
+  its outputs; its columns have the plain names, the first producer's (18.8).
+- **Recorded with the frames.** The recorder gets every frame set, including those the live path
+  skips ([SPEC 7.3](SPEC.md#73-paths-and-threads)), and writes each set's source part to
+  `<name>_source.bin`: per set, its frame number and the part's numbers as float64, fixed-size
+  records. The sidecar describes their fields with their definitions (18.10). The samples file
+  has them too, as columns.
+- **Replayed.** The recording source declares the outputs the recorded source gave (from the
+  sidecar), reads each frame's record by frame number, and gives it as its own source part:
+  statuses, qualities and values as recorded, exact. Those outputs then have a producer
+  (`source`), and the steps connected to it run as they did live. This closes
+  [SPEC 16.2](SPEC.md#162-replaying-a-recording)'s open point on measures from the source.
+- **Replaces** SPEC 12.2's *provides measures* capability (the declaration says it) and SPEC
+  22.1's "the pipeline leaves out the steps that would compute them": with connections nothing is
+  left out; a step reads the source's output or another step's.
+- **Open** (VARJO-SPEC 10.7): question 2, whether the source's values are recorded with the frames
+  as above, or only in the samples (simpler: the source writes on the live thread and the recording
+  source reads the samples file, but frames the live path skipped lose them). Question 3, whether
+  a source can give a stream at its own rate (Varjo's gaze), which is the auxiliary sensors'
+  ([SPEC 12.1](SPEC.md#121-types)), not built.
+
 ## 10. What every plugin can declare
 
 Besides its inputs and outputs, each plugin can declare the following, all in the same
