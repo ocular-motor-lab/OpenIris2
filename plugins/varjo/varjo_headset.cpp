@@ -52,7 +52,7 @@ void check(varjo_Session* session, const std::string& what) {
 
 class VarjoHeadset final : public Headset {
  public:
-  VarjoHeadset(bool swap_eyes, bool gaze) : swap_(swap_eyes), gaze_(gaze) {
+  VarjoHeadset(bool swap_eyes, bool gaze, FrameRecord& record) : record_(record), swap_(swap_eyes), gaze_(gaze) {
     if (varjo_IsAvailable() != varjo_True) {
       throw std::runtime_error("Varjo: no Varjo system found. Is Varjo Base running, with the headset connected?");
     }
@@ -159,7 +159,7 @@ class VarjoHeadset final : public Headset {
 
   void init_gaze() {
     if (varjo_IsGazeAllowed(session_) != varjo_True) {
-      log_warning("varjo", "Varjo's gaze isn't allowed (Varjo Base's privacy settings): eyes.varjo will give nothing");
+      log_warning("varjo", "Varjo's gaze isn't allowed (Varjo Base's privacy settings): varjo/gaze will be not measured");
       gaze_ = false;
       return;
     }
@@ -170,7 +170,7 @@ class VarjoHeadset final : public Headset {
     varjo_GazeInitWithParameters(session_, params, 2);
     const std::string e = varjo_error(session_);
     if (!e.empty()) {
-      log_warning("varjo", "Varjo's gaze couldn't start (" + e + "): eyes.varjo will give nothing");
+      log_warning("varjo", "Varjo's gaze couldn't start (" + e + "): varjo/gaze will be not measured");
       gaze_ = false;
     }
   }
@@ -185,15 +185,15 @@ class VarjoHeadset final : public Headset {
     const double arrival = now();
     const auto number = static_cast<std::uint64_t>(frame->frameNumber);
     const double time = static_cast<double>(frame->metadata.eyeCamera.timestamp) * 1e-9;
-    // The pose first: the steps look it up once the frames are delivered. An all-zero matrix is no
-    // pose (VARJO-SPEC 9, question 2).
+    // The pose first: the source looks it up once the frames are delivered (VARJO-SPEC 10). An
+    // all-zero matrix is no pose (VARJO-SPEC 9, question 2).
     double m[16];
     bool pose = false;
     for (int i = 0; i < 16; ++i) {
       m[i] = frame->hmdPose.value[i];
       pose = pose || m[i] != 0.0;
     }
-    if (pose) frame_record().put_pose(number, time, head_pose_from_varjo(m));
+    if (pose) record_.put_pose(number, time, head_pose_from_varjo(m));
 
     std::array<bool, 2> got{false, false};
     {
@@ -258,12 +258,13 @@ class VarjoHeadset final : public Headset {
                        .pupil_mm = pupil[e],
                        .openness = open[e]};
         }
-        frame_record().put_gaze(s);
+        record_.put_gaze(s);
       }
       if (n < kGazeBatch) std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
   }
 
+  FrameRecord& record_;  // the source's
   varjo_Session* session_ = nullptr;
   bool swap_;
   bool gaze_;
@@ -283,8 +284,8 @@ class VarjoHeadset final : public Headset {
 
 bool headset_supported() { return true; }
 
-std::unique_ptr<Headset> open_headset(bool swap_eyes, bool gaze) {
-  return std::make_unique<VarjoHeadset>(swap_eyes, gaze);
+std::unique_ptr<Headset> open_headset(bool swap_eyes, bool gaze, FrameRecord& record) {
+  return std::make_unique<VarjoHeadset>(swap_eyes, gaze, record);
 }
 
 }  // namespace oi::varjo

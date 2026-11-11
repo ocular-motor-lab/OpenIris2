@@ -2,8 +2,11 @@
 // own setup or reprocessed with other stages, local only.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -18,6 +21,7 @@
 #include <vector>
 
 #include "openiris/clock.hpp"
+#include "openiris/outputs.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/video_source.hpp"
@@ -457,4 +461,150 @@ TEST_CASE("playback and reprocessing are local only") {
   CHECK(listed);
   // Not playback: still remote.
   CHECK_NOTHROW(t.commands().invoke("status", Json::object(), remote));
+}
+
+namespace {
+// A source that gives an output of its own besides its images (PLUGINS-SPEC 9.1), as a headset
+// gives the head's pose: the head's yaw is a hundredth of a degree per frame number.
+class HeadGivingSource : public FrameSource {
+ public:
+  [[nodiscard]] std::string name() const override { return "head giving"; }
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    return {{"camera A", FrameRole::Eye, 64, 48, 200.0}, {"camera B", FrameRole::Eye, 64, 48, 200.0}};
+  }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
+    EyeRegion left{0, Rect{0, 0, 64, 48}, {}};
+    EyeRegion right{1, Rect{0, 0, 64, 48}, {}};
+    right.eye = Eye::Right;
+    return {left, right};
+  }
+  void declare(Declarations& d) override { head_ = d.provide<out::HeadOrientation>("What the hardware says."); }
+  void write(const FrameSet& set, SampleBlock& sample) override {
+    if (set.camera_count <= 0 || !set.frames[0]) return;
+    auto& o = sample.write(head_, 0, Status::Good);
+    o.euler = {.z = 0.01 * static_cast<double>(set.frames[0]->info().frame_number), .y = 0, .x = 0};
+    o.quaternion = {1, 0, 0, 0};
+  }
+  void start(Pacing p) override {
+    pacing_ = p;
+    stopped_ = false;
+    next_ = {0, 0};
+    t0_ = now();
+  }
+  void stop() override { stopped_ = true; }
+  bool grab(int camera, Frame& frame) override {
+    if (stopped_) return false;
+    auto& n = next_[static_cast<std::size_t>(camera)];
+    if (pacing_ == Pacing::RealTime) sleep_until(t0_ + static_cast<double>(n) * 0.005);
+    frame.resize(64, 48);
+    std::fill(frame.mutable_data(), frame.mutable_data() + 64 * 48, std::uint8_t{128});
+    auto& info = frame.mutable_info();
+    info.camera = camera;
+    info.frame_number = n;
+    info.hw_timestamp = static_cast<double>(n) * 0.005;
+    info.host_timestamp = now();
+    info.roi = Rect{0, 0, 64, 48};
+    ++n;
+    return !stopped_;
+  }
+
+ private:
+  Out<out::HeadOrientation> head_;
+  std::atomic<bool> stopped_{false};
+  std::array<std::uint64_t, 2> next_{0, 0};
+  double t0_ = 0;
+};
+}  // namespace
+
+TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded, and given back by the recording", "[realtime]") {
+  const fs::path data = temp_folder("pb-source-outputs");
+  std::string folder;
+  {
+    Tracker t;
+    t.settings().set("recording.folder", data.string());
+    // A source that gives nothing isn't a step.
+    CHECK(t.commands().invoke("pipeline.list")["order"][0] != "source");
+    t.use_source(std::make_unique<HeadGivingSource>());
+    t.commands().invoke("calibration.set", {{"plugins", {"head.reference"}}});
+    INFO(Json(t.plugin_problems()).dump());
+    REQUIRE(t.plugin_problems().empty());
+    const Json listing = t.commands().invoke("pipeline.list");
+    REQUIRE(listing["order"][0] == "source");
+    CHECK(listing["steps"]["source"]["list"] == "source");
+    CHECK(listing["steps"]["head.reference"]["inputs"]["oi/head/orientation"]["from"] == "source");
+    bool described = false;
+    const Json contract = t.commands().invoke("source.describe");
+    for (const auto& o : contract["outputs"]) described = described || o["id"] == "oi/head/orientation";
+    CHECK(described);
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "given"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 100; }, 10.0));
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    const auto head = s->read<out::HeadOrientation>();
+    REQUIRE(head.good());
+    CHECK(head->euler.z == 0.01 * static_cast<double>(s->info.frame_number));
+    t.commands().invoke("tracking.stop");
+  }
+  const std::string name = session_name(folder);
+  const Json side = read_json(fs::path(folder) / (name + "_samples.json"));
+  std::vector<std::string> given;
+  for (const auto& c : side["columns"]) {
+    if (c.value("step", "") == "source") given.push_back(c["name"].get<std::string>());
+  }
+  REQUIRE_FALSE(given.empty());
+
+  // Reprocessed: the recording gives the head back under the same step, frame by frame.
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("calibration.set", {{"plugins", {"head.reference"}}});
+  INFO(Json(t.plugin_problems()).dump());
+  REQUIRE(t.plugin_problems().empty());
+  REQUIRE(t.commands().invoke("pipeline.list")["steps"]["head.reference"]["inputs"]["oi/head/orientation"]["from"] == "source");
+  const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
+  REQUIRE(t.wait_until_finished(30.0 * time_scale()));
+  t.commands().invoke("tracking.stop");
+  const Table orig = read_tsv(fs::path(folder) / (name + "_samples.tsv"));
+  const Table again = read_tsv(fs::path(out) / "reprocessed_samples.tsv");
+  const int fn = orig.column("frame_number");
+  std::map<std::string, std::size_t> by_frame;
+  for (std::size_t i = 0; i < again.rows.size(); ++i) by_frame[again.rows[i][static_cast<std::size_t>(again.column("frame_number"))]] = i;
+  int compared = 0;
+  for (const auto& row : orig.rows) {
+    const auto it = by_frame.find(row[static_cast<std::size_t>(fn)]);
+    REQUIRE(it != by_frame.end());
+    for (const auto& c : given) {
+      INFO(c << " at frame " << row[static_cast<std::size_t>(fn)]);
+      REQUIRE(again.column(c) >= 0);
+      REQUIRE(again.rows[it->second][static_cast<std::size_t>(again.column(c))] == row[static_cast<std::size_t>(orig.column(c))]);
+    }
+    ++compared;
+  }
+  CHECK(compared > 100);
+
+  // Played (not reprocessed), paused and moved: each position gives that frame's head, found by
+  // the recorded frame number (in playback the frames are numbered afresh).
+  const Table frames = read_tsv(fs::path(folder) / (name + "_frames.tsv"));
+  std::vector<double> numbers;  // camera 0's recorded frame numbers: the positions
+  for (const auto& r : frames.rows) {
+    if (r[0] == "0") numbers.push_back(std::stod(r[static_cast<std::size_t>(frames.column("frame_number"))]));
+  }
+  REQUIRE(numbers.size() > 60);
+  t.commands().invoke("tracking.start");
+  t.commands().invoke("playback.pause");
+  for (const std::int64_t position : {std::int64_t{57}, std::int64_t{12}, std::int64_t{40}}) {
+    t.commands().invoke("playback.seek", {{"position", position}});
+    REQUIRE(wait_for([&] {
+      const auto s = t.latest_sample();
+      return s && s->info.source_position == position;
+    }, 5.0));
+    const auto s = t.latest_sample();
+    const auto head = s->read<out::HeadOrientation>();
+    INFO("position " << position);
+    REQUIRE(head.good());
+    CHECK(std::abs(head->euler.z - 0.01 * numbers[static_cast<std::size_t>(position)]) < 1e-4);  // 4 decimals in the file
+  }
+  t.commands().invoke("tracking.stop");
+  remove_folder(data);
 }

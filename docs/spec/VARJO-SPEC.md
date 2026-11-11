@@ -2,8 +2,9 @@
 
 **Status:** draft, 2026-11-10. Built (the `varjo` plugin) and tested on a **simulated headset**
 only: no headset, and no Windows computer, were at hand. Section 8 lists what that leaves
-untested; section 9 the open questions. **Section 10 (2026-11-11, agreed, not built):** the head's
-pose and Varjo's gaze given by the source itself, instead of by two steps.
+untested; section 9 the open questions. **Section 10 (2026-11-11, built):** the head's pose and
+Varjo's gaze given by the source itself, instead of by two steps; sections 3, 4, 6 and 8 describe
+it as built.
 
 **Where it comes from.** The lab's plugin for the old OpenIris, `ocular-motor-lab/VarjoOpenIris`
 on GitHub (commit `abef3e2`, August 2025). It's a re-implementation in OpenIris 2's style, from a
@@ -40,9 +41,9 @@ Read from the SDK's headers (version 4.5):
 
 Varjo's axes (SDK, "unless otherwise specified"): right-handed, **x right, y up, −z forward**, meters.
 
-## 3. In OpenIris 2: one source, two whole-frame steps
+## 3. In OpenIris 2: one source, which also gives the head and Varjo's gaze
 
-The plugin `varjo` (in `plugins/varjo/`) registers:
+The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
 
 - **The source `varjo`:** two cameras, camera 0 the left eye and camera 1 the right (setting
   `source.varjo.swap_eyes` for question 1), 8-bit images at the stream's size and rate, read when
@@ -51,30 +52,27 @@ The plugin `varjo` (in `plugins/varjo/`) registers:
   timestamp is the stream's (seconds on Varjo's clock). Each image is copied from Varjo's buffer
   into a ring allocated when the headset opens (16 frames per eye), then into the engine's frame:
   nothing is allocated per frame, and Varjo's callback returns at once.
-- **`head.varjo`, a whole-frame step:** `oi/head/orientation` and `oi/head/position` for every
-  frame, from the pose that came **with that frame**. The step finds it by the frame's number (and
+- **The head, given by the source:** `oi/head/orientation` and `oi/head/position` for every
+  frame, from the pose that came **with that frame**. The source finds it by the frame's number (and
   checks its timestamp), so the head and the eyes are always the same moment, with no
   interpolation. The pose is turned into OpenIris's axes ([SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data):
   x forward, y left, z up, mm): forward = −z, left = −x, up = y. The world is Varjo's tracking space:
   where yaw 0 points is wherever Varjo's origin faces; the **head reference** sets the zero
   (section 5).
-- **`eyes.varjo`, a whole-frame step:** Varjo's own eye tracking, beside OpenIris's, to compare:
+- **Varjo's gaze, given by the source** (unless `source.varjo.gaze` is off): Varjo's own eye
+  tracking, beside OpenIris's, to compare:
   `varjo/gaze` (each eye's line of sight in the head frame, as a unit vector and as Fick angles)
   and `varjo/pupil` (each eye's pupil diameter in mm and openness, 0 to 1). Matched to each frame by
   time: the gaze sample nearest the frame's timestamp, within half a frame period; none, and the
   status is *not measured*. They're the plugin's own outputs, not `oi/gaze/…`: OpenIris's gaze is
   measured from the images by the steps that follow; Varjo's is a second opinion, recorded beside it.
 
-The head's pose reaches the step through the plugin itself: the source keeps the pose of each
-frame it delivered (the last 1024), and the step reads it. Neither the frames nor the core carry
-it. When sources can give measures directly ([SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras),
-[PLUGINS-SPEC 9](PLUGINS-SPEC.md#9-frame-sources)), the two steps can become the source's own
-outputs (proposed in section 10). Until then:
-
-- A profile lists the source and the steps.
-- One Varjo source runs at a time in a program; there's one headset per computer anyway.
-- Without the Varjo source running (another source, a recording playing), the steps give *not
-  measured*.
+These are the source's own outputs ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)):
+the source keeps the pose of each frame it delivered (the last 1024) and Varjo's gaze samples (the
+last 256) in a record of its own, and writes them into each frame's sample before the whole-frame
+steps run. In the Data pipeline they come from the step **Source**, which the head reference reads.
+They're recorded in the samples file, and a recording gives them back when it plays (10.3). With
+another source, nothing gives them, and what needs the head says so.
 
 The eye steps are the infrared set's ([PLUGINS-SPEC 8.5](PLUGINS-SPEC.md#85-the-basic-sets),
 "head-mounted and VR"): the pupil's first pass, the glints (the headset's ring of LEDs), the pupil.
@@ -95,7 +93,7 @@ needs no SDK and runs anywhere. It gives what the headset would, with known trut
   relative to the head doesn't follow the head. Or, during a calibration, **looking at the
   target**: in a headset the display moves with the head, so a target's angles are relative to
   the head, and the simulated eyes take them, whatever the head is doing.
-- **Varjo's own gaze:** the true eye angles, with each frame, so `eyes.varjo` has something to
+- **Varjo's own gaze:** the true eye angles, with each frame, so the source has Varjo's gaze to
   give.
 
 The truth for each frame is available to the tests (the head's pose, each eye's angles).
@@ -118,9 +116,10 @@ reference". It's the core's `head.reference` calibration, in both Varjo profiles
 
 ## 6. The built-in profiles
 
-- **Varjo headset:** the source `varjo` (headset); whole-frame steps `head.varjo` and `eyes.varjo`;
-  eye steps `pupil.centroid.approx`, `glints.blob`, `pupil.centroid`; calibration `gaze.eye_model`
-  and `head.reference`. Monitor: horizontal, vertical, the head.
+- **Varjo headset:** the source `varjo` (headset), which gives the head and Varjo's gaze; no
+  whole-frame steps; eye steps `pupil.centroid.approx`, `glints.blob`, `pupil.centroid`; calibration
+  `gaze.eye_model` and `head.reference` (reading the head from the source). Monitor: horizontal,
+  vertical, the head.
 - **Varjo headset (simulated):** the same, with `source.varjo.input` set to simulated: try the
   whole thing on any computer, calibrate, set the head reference.
 
@@ -150,8 +149,11 @@ relative to the eyes, which sets the 1-point calibration's starting point) isn't
   head), while the head turns 60°: within 0.1° of the eyes' angles in the head;
 - the head reference: the head held at rest turned 40°, the reference is 40°; then, as the head
   moves around it, the relative pose is the movement, to 10⁻⁶°;
-- Varjo's own gaze, through `eyes.varjo`;
-- without the source running, the steps give *not measured*;
+- Varjo's own gaze, given by the source; with `source.varjo.gaze` off, the source doesn't give it;
+- the source is the step *Source* in `pipeline.list`, and the head reference reads the head from
+  it; with synthetic eyes instead, the head reference says it needs `oi/head/orientation`;
+- a recording of the simulated headset, reprocessed: the head and Varjo's gaze come back frame by
+  frame, every column the source gave equal to the recorded one;
 - the profiles load.
 
 **Not tested (needs a headset, Windows and Varjo Base):** everything in `varjo_headset.cpp`:
@@ -197,12 +199,14 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
     keeps them in its samples, but reprocessing it gives *not measured* until the recording source
     gives recorded measures back (SPEC 22.1). Section 10 proposes how (10.3).
 
-## 10. The head and Varjo's gaze from the source (draft)
+## 10. The head and Varjo's gaze from the source
 
-**Status:** 2026-11-11, agreed (10.8), not built. Asked by the PI: *"the head from varjo should be a
+**Status:** 2026-11-11, agreed (10.8) and built: the core (PLUGINS-SPEC 9.1), the varjo plugin, its
+profiles and tests, the app's Data pipeline (the source's outputs, an input from *Source*). Asked by
+the PI: *"the head from varjo should be a
 source, not a step, varjo eye tracking should be a source too, if it fits the scheme"*. The
 questions are in 10.7. It changes the source contract
-([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs-draft)).
+([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)).
 
 ### 10.1 Why
 
@@ -298,7 +302,7 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
 - The outputs' names (IDs) and the samples file's columns.
 - Calibration: the eye model on OpenIris's measures, the head reference on the head.
 
-### 10.6 Tested, once built
+### 10.6 Tested (2026-11-11)
 
 - The varjo tests as now, without the steps: each frame's head pose is its own, Varjo's gaze, the
   head reference, gaze relative to the head while the head moves.
@@ -306,7 +310,8 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
 - A simulated headset recorded, then played: the head pose and Varjo's gaze come back frame by
   frame, equal to the recorded values, after a seek too. The head reference set on the recording
   gives what it gave live.
-- In the core: a test source that gives one output, connected to a step, recorded and played back.
+- In the core: a test source that gives one output, connected to a step, recorded, reprocessed,
+  and played paused and moved (each position gives its frame's value).
 - In the app: the source card and its outputs, in the profile "Varjo headset (simulated)".
 
 ### 10.7 Open questions

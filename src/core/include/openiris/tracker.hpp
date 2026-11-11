@@ -441,6 +441,10 @@ class Tracker {
   // Each list's steps, parallel to what runs them (frameset_stages_, pipelines_, calibrations_,
   // analysis_): set by make_*, put in run order by declare_plugins.
   std::vector<StepSpec> frameset_steps_, eye_steps_, calibration_steps_, analysis_steps_;
+  // The source's own outputs (PLUGINS-SPEC 9.1): the step "source", producer 0, when the source
+  // declares any. Set by declare_plugins; the live path asks the source to write them.
+  StepSpec source_step_;
+  std::atomic<bool> source_writes_{false};
   bool made_pipelines_ = false, made_calibrations_ = false, made_analysis_ = false;
   Json analysis_config_ = Json::array({"saccades.velocity", "blinks.status"});
   std::vector<AnalysisPluginPtr> analysis_;  // run on the analysis thread, never the live thread

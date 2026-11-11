@@ -220,6 +220,7 @@ std::optional<StepGroup> group_of_plugin(const std::string& plugin) {
 
 const char* group_noun(StepGroup g) {
   switch (g) {
+    case StepGroup::Source: return "a source";
     case StepGroup::FrameSet: return "a whole-frame stage";
     case StepGroup::Eye: return "an eye stage";
     case StepGroup::Calibration: return "a calibration plugin";
@@ -565,8 +566,25 @@ void Tracker::declare_plugins() {
   };
   std::vector<Ref> refs;
   std::vector<PluginDeclaration> first;
+  // The source's own outputs come first, when it gives any (PLUGINS-SPEC 9.1): producer 0.
+  auto declare_source = [&](int k) -> std::optional<PluginDeclaration> {
+    if (!source_) return std::nullopt;
+    Declarations d(settings_, "source." + source_->name() + ".", kSourceStep, k);
+    source_->declare(d);
+    PluginDeclaration decl = d.take();
+    if (decl.provides.empty()) return std::nullopt;
+    return decl;
+  };
+  bool with_source = false;
   {
     int k = 0;
+    if (auto decl = declare_source(k)) {
+      source_step_ = {kSourceStep, source_->name(), Json::object()};
+      first.push_back(std::move(*decl));
+      refs.push_back({StepGroup::Source, 0});
+      with_source = true;
+      ++k;
+    }
     for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
       Declarations d(settings_, "pipeline." + frameset_steps_[i].id + ".", frameset_steps_[i].id, k++);
       frameset_stages_[i]->declare(d);
@@ -598,7 +616,8 @@ void Tracker::declare_plugins() {
   std::vector<StepNode> nodes;
   for (std::size_t n = 0; n < refs.size(); ++n) {
     const Ref& r = refs[n];
-    const StepSpec* spec = r.group == StepGroup::FrameSet      ? &frameset_steps_[static_cast<std::size_t>(r.index)]
+    const StepSpec* spec = r.group == StepGroup::Source        ? &source_step_
+                           : r.group == StepGroup::FrameSet    ? &frameset_steps_[static_cast<std::size_t>(r.index)]
                            : r.group == StepGroup::Eye         ? &eye_steps_[static_cast<std::size_t>(r.index)]
                            : r.group == StepGroup::Calibration ? &calibration_steps_[static_cast<std::size_t>(r.index)]
                                                                : &analysis_steps_[static_cast<std::size_t>(r.index)];
@@ -617,6 +636,7 @@ void Tracker::declare_plugins() {
       const int n = plan.order[p];
       run_position[static_cast<std::size_t>(n)] = static_cast<int>(p);
       const Ref& r = refs[static_cast<std::size_t>(n)];
+      if (r.group == StepGroup::Source) continue;  // in no list
       (r.group == StepGroup::FrameSet ? fs : r.group == StepGroup::Eye ? eye : r.group == StepGroup::Calibration ? cal : an)
           .push_back(r.index);
     }
@@ -635,6 +655,10 @@ void Tracker::declare_plugins() {
   // 4. Declared again in that order, each producer at its place (its handles say where it is).
   std::vector<PluginDeclaration> decls;
   int k = 0;
+  if (with_source) {
+    if (auto decl = declare_source(k)) decls.push_back(std::move(*decl));
+    ++k;
+  }
   for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
     Declarations d(settings_, "pipeline." + frameset_steps_[i].id + ".", frameset_steps_[i].id, k++);
     frameset_stages_[i]->declare(d);
@@ -695,6 +719,7 @@ void Tracker::declare_plugins() {
     for (const auto& p : e.problems()) problems.push_back(p);
   }
   if (!problems.empty()) layout.reset();
+  source_writes_.store(with_source, std::memory_order_relaxed);
   {
     std::lock_guard lock(profile_mutex_);
     declarations_ = std::move(decls);
@@ -935,6 +960,13 @@ std::array<EyeRegion, kEyeCount> Tracker::eye_mapping() const {
 std::string Tracker::default_camera_view(int camera) const { return camera_view_of(*source_, camera); }
 
 Json Tracker::source_contract() const {
+  // Its own outputs (PLUGINS-SPEC 9.1), as it declared them: the step "source". Read first, so the
+  // profile's lock is never taken under the source's.
+  std::vector<std::pair<std::string, std::string>> own;
+  for (const auto& d : declarations()) {
+    if (d.plugin != kSourceStep) continue;
+    for (const auto& o : d.provides) own.emplace_back(o.def->id, o.note.empty() ? o.def->name : o.note);
+  }
   std::shared_lock lock(source_mutex_);
   Json out = {{"id", source_ ? source_->name() : std::string()}, {"outputs", Json::array()}, {"cameras", Json::array()}};
   if (!source_) return out;
@@ -969,12 +1001,12 @@ Json Tracker::source_contract() const {
     else add("frame/" + view, name);
   }
   if (!cams.empty()) add("samples", "Each frame's time stamp and number");
+  for (const auto& [id, note] : own) add(id, note);
   const Capabilities caps = source_->capabilities();
   out["capabilities"] = {{"seekable", caps.seekable},
                          {"movable_roi", caps.movable_roi},
                          {"exposure_control", caps.exposure_control},
-                         {"hardware_timestamps", caps.hardware_timestamps},
-                         {"provides_measures", caps.provides_measures}};
+                         {"hardware_timestamps", caps.hardware_timestamps}};
   return out;
 }
 
@@ -1079,6 +1111,10 @@ Json Tracker::pipeline_list() const {
   for (const char* key : {"frameset", "eye", "calibration", "analysis"}) {
     for (const auto& s : steps_of(lists.value(key, Json::array()), StepGroup::Eye)) info[s.id] = {rank, key, s.plugin, s.inputs};
     ++rank;
+  }
+  // The source's own outputs (PLUGINS-SPEC 9.1): the step "source", before every list.
+  for (const auto& d : decls) {
+    if (d.plugin == kSourceStep) info[kSourceStep] = {-1, "source", source_step_.plugin, Json::object()};
   }
   // Whether step a reads step b, directly or not: b then can't feed a step a feeds (a loop).
   auto reads = [&](const std::string& a, const std::string& b) {
@@ -2665,7 +2701,9 @@ void Tracker::live_loop() {
         replay_started_ = true;
       }
 
-      // Frame-set stages first (face detection): they may move the eyes and measure some things.
+      // What the source gave with these frames (PLUGINS-SPEC 9.1: a headset's head pose), then the
+      // frame-set stages (face detection): they may move the eyes and measure some things.
+      if (source_writes_.load(std::memory_order_relaxed)) source_->write(*set, b);
       for (auto& stage : frameset_stages_) stage->process(*set, *settings, b);
       // A view of both eyes together: where its steps found it, for the interface and the file.
       for (int v = 0; v < set->view_count; ++v) {

@@ -7,14 +7,17 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <ctime>
 #include <functional>
 #include <iomanip>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 #include <zstd.h>
 
@@ -607,6 +610,30 @@ void SampleTable::numbers(const SampleBlock& s, double* out) const {
   for (std::size_t k = 0; k < cells_.size(); ++k) out[k] = value(k, s).number;
 }
 
+void SampleTable::write(std::size_t k, double x, SampleBlock& s) const {
+  const Cell& c = cells_.at(k);
+  switch (c.kind) {
+    case Kind::Status: {
+      if (std::isnan(x)) return;
+      FieldColumn held = c.column;  // the slot header's `held`, next to its status
+      held.offset += offsetof(SlotHeader, held);
+      held.scalar = ScalarType::Bool;
+      held.length = 1;
+      const bool is_held = x == kStatusHeld;
+      const double status = is_held ? static_cast<double>(Status::Good)
+                            : x == kStatusNotTracked ? static_cast<double>(Status::NotMeasured)
+                                                     : x;
+      write_number(s, c.column, 0, status);
+      write_number(s, held, 0, is_held ? 1.0 : 0.0);
+      return;
+    }
+    case Kind::Number:
+    case Kind::Count:
+    case Kind::Label: write_number(s, c.column, 0, x); return;
+    default: return;
+  }
+}
+
 const std::vector<std::string>& default_stream_outputs() {
   static const std::vector<std::string> outputs{"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles", "oi/head/orientation"};
   return outputs;
@@ -777,10 +804,7 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
         {"cameras", cam_json},
         {"eyes", eyes},
         {"views", views_json},
-        {"capabilities",
-         {{"seekable", caps.seekable},
-          {"hardware_timestamps", caps.hardware_timestamps},
-          {"provides_measures", caps.provides_measures}}}}},
+        {"capabilities", {{"seekable", caps.seekable}, {"hardware_timestamps", caps.hardware_timestamps}}}}},
       {"columns", columns},
       {"column_names",
        "eye, output ID without oi/, field path; a field named like its facet or family left out; list items from 1 "
@@ -1005,6 +1029,8 @@ class RecordingSource : public FrameSource {
     // The eye mapping is kept in the sidecar; milestone 1 records whole frames, one eye per camera.
     std::ifstream in(folder / (name + "_samples.json"));
     nlohmann::json side = nlohmann::json::parse(in, nullptr, false);
+    samples_file_ = folder / (name + "_samples.tsv");
+    read_given(side);
     for (Eye e : kEyes) {
       auto& r = mapping_[static_cast<std::size_t>(index(e))];
       r.camera = -1;
@@ -1035,6 +1061,31 @@ class RecordingSource : public FrameSource {
   }
 
   [[nodiscard]] std::string name() const override { return "recording"; }
+
+  // What the recorded source gave besides its images (PLUGINS-SPEC 9.1), given back: the same
+  // outputs, read from the samples file, frame by frame.
+  void declare(Declarations& d) override {
+    if (given_.outputs.empty()) return;
+    d.describe("As recorded",
+               "What the recording's source gave besides its images (a headset's head pose), as its samples file has it.",
+               "The columns the samples file has from the step \"source\", given back by frame number. A frame the "
+               "live path skipped while recording has no row: not measured (PLUGINS-SPEC 9.1).");
+    for (const OutputDef* def : given_.outputs) d.provide(*def, "As the recording's source gave it.");
+  }
+  void open() override { load_given(); }
+  void write(const FrameSet& set, SampleBlock& sample) override {
+    if (given_.rows.empty() || set.camera_count <= 0 || !set.frames[0]) return;
+    const std::int64_t pos = set.frames[0]->info().source_position;
+    if (pos < 0 || pos >= count_) return;
+    const std::uint64_t frame = cams_[0]->reader.record(static_cast<std::size_t>(pos)).info.frame_number;
+    // The columns of this run's layout, matched by name: once per layout (the run's first frame).
+    if (sample.layout_ptr() != given_.layout) map_given(sample.layout_ptr());
+    const auto it = std::lower_bound(given_.rows.begin(), given_.rows.end(), std::make_pair(frame, std::size_t{0}));
+    if (it == given_.rows.end() || it->first != frame) return;  // no row: skipped live, not measured
+    const double* row = given_.values.data() + it->second * given_.names.size();
+    for (const auto& [k, j] : given_.map) given_.table->write(k, row[j], sample);
+  }
+
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::vector<CameraInfo> out;
     for (const auto& c : cams_) {
@@ -1122,6 +1173,153 @@ class RecordingSource : public FrameSource {
   void set_looping(bool looping) override { loop_ = looping; }
 
  private:
+  // The recorded source's columns (PLUGINS-SPEC 9.1): those the sidecar says came from the step
+  // "source", whose definitions this build has or the recording carries (18.10).
+  void read_given(const nlohmann::json& side) {
+    if (!side.is_object() || !side.contains("columns") || !side["columns"].is_array()) return;
+    std::map<std::string, nlohmann::json> carried;
+    if (side.contains("outputs") && side["outputs"].is_array()) {
+      for (const auto& d : side["outputs"]) {
+        if (d.is_object()) carried[d.value("id", "")] = d;
+      }
+    }
+    for (const auto& c : side["columns"]) {
+      if (!c.is_object() || c.value("step", "") != kSourceStep) continue;
+      const std::string id = c.value("output", "");
+      const OutputDef* def = OutputCatalog::instance().find(id);
+      if (!def) {
+        const auto it = carried.find(id);
+        if (it == carried.end()) continue;
+        try {
+          OutputCatalog::instance().add({output_def_from_json(it->second)}, "recording");
+        } catch (const std::exception&) {
+          continue;  // its ID means something else here: not given back
+        }
+        def = OutputCatalog::instance().find(id);
+        if (!def) continue;
+      }
+      if (std::find(given_.outputs.begin(), given_.outputs.end(), def) == given_.outputs.end()) given_.outputs.push_back(def);
+      given_.names.push_back(c.value("name", ""));
+      given_.fields.push_back(c.value("field", ""));
+      given_.defs.push_back(def);
+    }
+  }
+
+  // A cell of the samples file as SampleTable::numbers() has it: a status as its code, a label as
+  // its index, NaN when empty.
+  [[nodiscard]] double given_number(std::string_view text, std::size_t j) const {
+    if (text.empty()) return kNaN;
+    const std::string& field = given_.fields[j];
+    if (field == "status") {
+      if (text == "held") return kStatusHeld;
+      if (text == "not_tracked") return kStatusNotTracked;
+      for (int i = 0; i <= static_cast<int>(Status::NoFace); ++i) {
+        if (text == to_string(static_cast<Status>(i))) return i;
+      }
+      return kNaN;
+    }
+    const std::string t(text);
+    char* end = nullptr;
+    const double x = std::strtod(t.c_str(), &end);
+    if (end != t.c_str() && *end == '\0') return x;
+    // A label: its index among the values its field lists (the field's own name ends the path).
+    const std::string leaf = field.substr(field.rfind('.') == std::string::npos ? 0 : field.rfind('.') + 1);
+    std::function<double(const std::vector<FieldDef>&)> find = [&](const std::vector<FieldDef>& fields) {
+      for (const FieldDef& f : fields) {
+        if (f.type == FieldType::Label && leaf.rfind(f.id, 0) == 0) {
+          for (std::size_t v = 0; v < f.values.size(); ++v) {
+            if (f.values[v] == t) return static_cast<double>(v);
+          }
+        }
+        if (!f.items.empty()) {
+          const double x2 = find(f.items);
+          if (!std::isnan(x2)) return x2;
+        }
+      }
+      return kNaN;
+    };
+    return find(given_.defs[j]->fields);
+  }
+
+  // Reads the recorded source's columns from the samples file, when tracking starts: a few numbers
+  // per frame, kept for the run.
+  void load_given() {
+    if (given_.names.empty() || given_.loaded) return;
+    given_.loaded = true;
+    std::ifstream in(samples_file_);
+    std::string line;
+    if (!std::getline(in, line)) return;
+    auto split = [](const std::string& l, std::vector<std::string_view>& out) {
+      out.clear();
+      std::size_t start = 0;
+      while (true) {
+        const std::size_t tab = l.find('\t', start);
+        out.emplace_back(l.data() + start, (tab == std::string::npos ? l.size() : tab) - start);
+        if (tab == std::string::npos) break;
+        start = tab + 1;
+      }
+    };
+    std::vector<std::string_view> cells;
+    split(line, cells);
+    std::vector<int> at(given_.names.size(), -1);
+    int frame_at = -1;
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+      if (cells[i] == "frame_number") frame_at = static_cast<int>(i);
+      for (std::size_t j = 0; j < given_.names.size(); ++j) {
+        if (cells[i] == given_.names[j]) at[j] = static_cast<int>(i);
+      }
+    }
+    if (frame_at < 0) return;
+    while (std::getline(in, line)) {
+      split(line, cells);
+      if (static_cast<std::size_t>(frame_at) >= cells.size()) continue;
+      const std::string number(cells[static_cast<std::size_t>(frame_at)]);
+      given_.rows.emplace_back(std::strtoull(number.c_str(), nullptr, 10), given_.rows.size());
+      for (std::size_t j = 0; j < given_.names.size(); ++j) {
+        const int a = at[j];
+        given_.values.push_back(a >= 0 && static_cast<std::size_t>(a) < cells.size()
+                                    ? given_number(cells[static_cast<std::size_t>(a)], j)
+                                    : kNaN);
+      }
+    }
+    std::stable_sort(given_.rows.begin(), given_.rows.end(),
+                     [](const auto& a, const auto& b) { return a.first < b.first; });
+  }
+
+  // Which column of this layout's table each recorded column fills, by name: the source is the
+  // first producer, so its columns have the plain names, as they had when recording.
+  void map_given(const SampleLayoutPtr& layout) {
+    given_.layout = layout;
+    given_.map.clear();
+    given_.table.reset();
+    if (!layout) return;
+    std::vector<std::string> ids;
+    for (const OutputDef* def : given_.outputs) ids.push_back(def->id);
+    given_.table.emplace(*layout, ids, nlohmann::json::object());
+    const auto& columns = given_.table->columns();
+    for (std::size_t k = 0; k < columns.size(); ++k) {
+      if (columns[k].step != kSourceStep) continue;
+      for (std::size_t j = 0; j < given_.names.size(); ++j) {
+        if (given_.names[j] == columns[k].name) given_.map.emplace_back(k, j);
+      }
+    }
+  }
+
+  struct Given {
+    std::vector<const OutputDef*> outputs;  // declared, in the recorded order
+    std::vector<std::string> names;         // each recorded column's name
+    std::vector<std::string> fields;        // and its field ("status", "euler.z"…)
+    std::vector<const OutputDef*> defs;     // and its output
+    bool loaded = false;
+    std::vector<std::pair<std::uint64_t, std::size_t>> rows;  // frame number → row, sorted
+    std::vector<double> values;                               // rows × names
+    SampleLayoutPtr layout;                                   // what `table` and `map` are for
+    std::optional<SampleTable> table;
+    std::vector<std::pair<std::size_t, std::size_t>> map;  // table column → recorded column
+  };
+  Given given_;
+  fs::path samples_file_;
+
   struct Cam {
     explicit Cam(const fs::path& f) : reader(f) {}
     OividReader reader;

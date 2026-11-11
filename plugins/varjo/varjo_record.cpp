@@ -214,9 +214,4 @@ bool FrameRecord::gaze_near(double time, double tolerance, GazeSample& out) cons
   return found;
 }
 
-FrameRecord& frame_record() {
-  static FrameRecord record;
-  return record;
-}
-
 }  // namespace oi::varjo

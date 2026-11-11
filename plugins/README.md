@@ -15,7 +15,7 @@ itself: `openiris2 --describe`.
 | [`rendered`](rendered/README.md) | the `rendered` source (eyes ray traced from a physical eye model, with exact ground truth), `openiris2-render` | — |
 | [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage): webcam gaze on the screen, with the core's `gaze.embedding` | ONNX Runtime |
 | [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
-| [`varjo`](varjo/README.md) | the `varjo` source (a Varjo headset's eye cameras, or a simulated headset), `head.varjo` and `eyes.varjo` (frame-set stages): the head's pose with each frame, Varjo's own gaze, with its own outputs (`varjo/gaze`, `varjo/pupil`) | Varjo's Native SDK for a real headset (Windows); nothing for the simulated one |
+| [`varjo`](varjo/README.md) | the `varjo` source (a Varjo headset's eye cameras, or a simulated headset), which also gives the head's pose with each frame and Varjo's own gaze, with the plugin's own outputs (`varjo/gaze`, `varjo/pupil`) | Varjo's Native SDK for a real headset (Windows); nothing for the simulated one |
 
 The core keeps the engine, the basic sources (synthetic eyes, video files, webcams, recordings),
 the infrared pupil and glint stages, the basic calibrations and the saccade and blink detection

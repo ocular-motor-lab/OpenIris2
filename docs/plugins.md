@@ -38,8 +38,6 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`eyes.mediapipe`](#eyesmediapipe) | frame-set stage | face landmarks | each eye's image (its region as four corners) | mediapipe |
 | [`eyes.saccadejs`](#eyessaccadejs) | frame-set stage | the whole frame, face landmarks | one image of both eyes (the strip), eye embedding (128 numbers), frame usability | saccadejs |
 | [`head.fixed`](#headfixed) | frame-set stage | settings | head pose of a head that doesn't move | core |
-| [`head.varjo`](#headvarjo) | frame-set stage | the Varjo source's pose with each frame | head pose from a Varjo headset's tracking | varjo |
-| [`eyes.varjo`](#eyesvarjo) | frame-set stage | the Varjo source's gaze samples | Varjo's own gaze and pupil, per eye (`varjo/gaze`, `varjo/pupil`) | varjo |
 | [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), targets | gaze angles, direction, eye orientation | core |
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), targets | gaze angles, screen point | core |
 | [`gaze.dpi`](#gazedpi) | calibration | P4 − P1, targets | gaze angles, screen point | dpi |
@@ -153,34 +151,6 @@ threads on an M2 Pro (PLUGINS-SPEC 16).
 | `pipeline.head.fixed.pitch` | 0 deg | -90–90 | Head pitch (+ chin up). |
 | `pipeline.head.fixed.roll` | 0 deg | -90–90 | Head roll (+ right ear down). |
 | `pipeline.head.fixed.distance` | 600 mm | 50–5000 | From the eyes to the screen, straight ahead. |
-
-### head.varjo
-
-**For users:** The head's orientation and position, from the Varjo headset's own tracking, for every frame of its eye cameras: the head at the moment each frame was taken. The angles are in the headset's tracking space, where straight ahead is wherever Varjo's origin faces: set the head reference (Calibrate) to read them from a rest posture.
-
-**For developers:** Reads the pose the source varjo stored with each frame (`varjo_StreamFrame::hmdPose`), found by the frame's number and checked against its timestamp: no interpolation. Varjo's axes (x right, y up, −z forward, m) become SPEC 9.2's (x forward, y left, z up, mm). Not measured without the source `varjo` running ([VARJO-SPEC 3](spec/VARJO-SPEC.md#3-in-openiris-2-one-source-two-whole-frame-steps)).
-
-| | |
-|---|---|
-| **From** | the [varjo](../plugins/varjo/README.md) plugin |
-| **Reads** | `samples`: every frame: the head's pose the source varjo gave with it (the headset's tracking) |
-| **Produces** | `oi/head/orientation`: the headset's orientation in Varjo's tracking space · `oi/head/position`: the headset's position in Varjo's tracking space, mm |
-
-No settings.
-
-### eyes.varjo
-
-**For users:** The headset's own gaze and pupil size for each eye, beside OpenIris's: Varjo's estimate, recorded to compare. Needs Varjo's own calibration (in Varjo Base) to be right.
-
-**For developers:** Reads the gaze samples the source varjo collects from Varjo's gaze API (unfiltered, at its highest rate), and takes the one nearest the frame's timestamp, within half a frame period; none, and the outputs are not measured. Gaze rays become head-frame directions (SPEC 9.2) and Fick angles ([VARJO-SPEC 3, 9](spec/VARJO-SPEC.md)).
-
-| | |
-|---|---|
-| **From** | the [varjo](../plugins/varjo/README.md) plugin |
-| **Reads** | `samples`: every frame: Varjo's gaze sample nearest it, collected by the source varjo |
-| **Produces** | `varjo/gaze`: each eye's line of sight, as Varjo measures it (direction in the head frame, and h, v in degrees) · `varjo/pupil`: each eye's pupil diameter (mm) and openness, as Varjo measures them |
-
-No settings.
 
 ---
 
@@ -586,7 +556,7 @@ the time span only, so loading one means setting the reference again.
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/head/orientation`: from a face stage, a headset (head.varjo), or Head fixed · `oi/model/head_reference`: the reference |
+| **Reads** | `oi/head/orientation`: from a face stage, a headset's source (varjo), or Head fixed · `oi/model/head_reference`: the reference |
 | **Produces** | `oi/head/relative`: yaw, pitch, roll relative to the reference, deg |
 | **Procedures** | Set head reference (`reset`): half a second looking straight ahead, head at rest |
 
@@ -597,7 +567,11 @@ the time span only, so loading one means setting the reference again.
 ## Sources
 
 Frame sources produce the frames, which camera shows each eye, and their capabilities. Chosen in
-Setup or with a remote command.
+Setup or with a remote command. A source can also give outputs of its own, what its hardware
+measures with each frame (a headset's head pose): they come first, from the step **Source**, and
+steps connect to them as to any step's
+([PLUGINS-SPEC 9.1](spec/PLUGINS-SPEC.md#91-a-sources-own-outputs)). A recording gives back
+what its source gave, from its samples file.
 
 | Source | Command | Produces | Capabilities |
 |---|---|---|---|
@@ -605,7 +579,7 @@ Setup or with a remote command.
 | Rendered eyes, from the [rendered](../plugins/rendered/README.md) plugin | `source.rendered` | two cameras by default (`source.rendered.rig`: one per eye, one eye, one camera for both eyes, three per eye): a physical eye model ray traced, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Sample videos | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
-| Recorded session | `playback.recording` (local only) | the recording's cameras (SPEC 16.2) | seekable |
+| Recorded session | `playback.recording` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable |
 | Webcam | `source.webcam` | one camera (both eyes, or a face with `face.mediapipe`) | — |
 | Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `source.spinnaker` (`spinnaker.list` lists them) | one camera, or two triggered together; settings `source.spinnaker.*` | movable ROI, exposure control, hardware timestamps |
-| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `source.varjo` | the headset's two eye cameras (Windows, with Varjo's SDK), with the head's pose for `head.varjo` and Varjo's gaze for `eyes.varjo`; or a simulated headset anywhere (`source.varjo.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.*` | hardware timestamps |
+| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `source.varjo` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the head's pose with each frame (`oi/head/orientation`, `oi/head/position`) and Varjo's own gaze and pupil per eye (`varjo/gaze`, `varjo/pupil`; off with `source.varjo.gaze`); or a simulated headset anywhere (`source.varjo.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.*` | hardware timestamps |

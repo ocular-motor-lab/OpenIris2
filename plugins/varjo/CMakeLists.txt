@@ -1,10 +1,10 @@
 # The varjo plugin: Varjo headsets (docs/spec/VARJO-SPEC.md). The headset's eye cameras as a source,
-# the head's pose that comes with each frame (head.varjo) and Varjo's own gaze (eyes.varjo), plus a
-# simulated headset with known truth. Always built: the simulated headset needs nothing. Varjo's
+# which also gives the head's pose that comes with each frame and Varjo's own gaze (VARJO-SPEC 10),
+# plus a simulated headset with known truth. Always built: the simulated headset needs nothing. Varjo's
 # Native SDK, for a real headset, is for Windows only (and isn't in this repository: it's Varjo's);
 # where it's found, the plugin drives the headset too.
 set(OPENIRIS_VARJO_SDK_DIR "" CACHE PATH "Where Varjo's Native SDK is (the folder with include/Varjo.h and lib/VarjoLib.lib)")
-set(_varjo_sources varjo_record.cpp varjo_source.cpp stages_varjo.cpp)
+set(_varjo_sources varjo_record.cpp varjo_source.cpp)
 set(_varjo_libraries "")
 if(WIN32)
   find_path(VARJO_INCLUDE_DIR Varjo.h
