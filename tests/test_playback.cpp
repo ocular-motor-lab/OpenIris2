@@ -581,7 +581,8 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
     }
     ++compared;
   }
-  CHECK(compared > 100);
+  CHECK(compared == static_cast<int>(orig.rows.size()));  // every row (the live path may skip a frame)
+  CHECK(compared > 50);
 
   // Played (not reprocessed), paused and moved: each position gives that frame's head, found by
   // the recorded frame number (in playback the frames are numbered afresh).

@@ -571,8 +571,11 @@ TEST_CASE("varjo: a recording gives the head and Varjo's gaze back, frame by fra
     }
     ++compared;
   }
-  CHECK(compared > 200);
-  CHECK(good > 200);
+  // Every row the recording has (the live path may have skipped a few frames, which then have
+  // none), each with the head measured.
+  CHECK(compared == static_cast<int>(orig.rows.size()));
+  CHECK(compared > 100);
+  CHECK(good >= compared);
   // And the reprocessed session says they came from the source.
   const Json side2 = read_json(fs::path(out) / "reprocessed_samples.json");
   int from_source = 0;
