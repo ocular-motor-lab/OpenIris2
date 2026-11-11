@@ -22,6 +22,13 @@ target_link_libraries(openiris_spinnaker_sdk INTERFACE ${SPINNAKER_LIBRARY})
 if(WIN32)
   # Spinnaker.h includes windows.h, whose min/max macros break std::min/std::max.
   target_compile_definitions(openiris_spinnaker_sdk INTERFACE NOMINMAX)
+  # The SDK's DLL loads when a camera is first listed or opened, not with the plugin: once loaded,
+  # its own cleanup at exit can wait for a thread Windows has already ended, and the program never
+  # exits (about half the time). The plugin checks at load that the DLL is there (plugin.cpp).
+  get_filename_component(_spin_name ${SPINNAKER_LIBRARY} NAME_WE)
+  target_link_options(openiris_spinnaker_sdk INTERFACE /DELAYLOAD:${_spin_name}.dll)
+  target_link_libraries(openiris_spinnaker_sdk INTERFACE delayimp)
+  target_compile_definitions(openiris_spinnaker_sdk INTERFACE OI_SPINNAKER_DLL=L"${_spin_name}.dll")
 endif()
 if(NOT WIN32)
   # libSpinnaker finds its own GenApi libraries through the run-time search path.
