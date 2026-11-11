@@ -139,6 +139,14 @@ if(OPENIRIS_BUILD_TESTS)
 endif()
 
 if(OPENIRIS_WITH_OPENCV)
+  # Packages with only Release and Debug builds (OpenCV's Windows package): RelWithDebInfo and
+  # MinSizeRel use Release, not Debug, whose C++ runtime doesn't match.
+  if(NOT DEFINED CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO)
+    set(CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO RelWithDebInfo Release "")
+  endif()
+  if(NOT DEFINED CMAKE_MAP_IMPORTED_CONFIG_MINSIZEREL)
+    set(CMAKE_MAP_IMPORTED_CONFIG_MINSIZEREL MinSizeRel Release "")
+  endif()
   find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs videoio)
   if(OpenCV_FOUND)
     message(STATUS "OpenIris 2: OpenCV ${OpenCV_VERSION} found, video file sources enabled")

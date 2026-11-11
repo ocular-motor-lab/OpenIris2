@@ -1,6 +1,13 @@
 // The spinnaker plugin (PLUGINS-SPEC 17): Teledyne cameras through Teledyne's Spinnaker SDK,
 // as the source "spinnaker" (the command source.spinnaker; spinnaker.list lists the cameras).
+#include <stdexcept>
+
 #include <nlohmann/json.hpp>
+
+#if defined(OI_SPINNAKER_DLL)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #include "openiris/plugin.hpp"
 #include "openiris/source.hpp"
@@ -8,6 +15,16 @@
 
 OI_PLUGIN(spinnaker, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
   using nlohmann::json;
+#if defined(OI_SPINNAKER_DLL)
+  // On Windows the SDK's DLL is delay-loaded (CMakeLists.txt): see that it's there, without
+  // running it, so a computer without the SDK gets the plugin not loaded, with the reason,
+  // rather than a crash when a camera is first listed.
+  if (HMODULE dll = LoadLibraryExW(OI_SPINNAKER_DLL, nullptr, LOAD_LIBRARY_AS_DATAFILE)) {
+    FreeLibrary(dll);
+  } else {
+    throw std::runtime_error("the Spinnaker SDK isn't installed (no Spinnaker_v140.dll on PATH): install it from Teledyne");
+  }
+#endif
   oi::SourceRegistry::instance().add(
       {"spinnaker",
        "Use Teledyne cameras (Spinnaker SDK): one, or two wired so one triggers the other. Their settings are "

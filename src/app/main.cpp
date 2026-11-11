@@ -2845,6 +2845,9 @@ class App {
 
   /// A short summary of a model's quality, for people.
   static std::string quality_text(const oi::Json& q) {
+    // A model without a quality (the torsion reference's is null) has nothing to say; value() on
+    // anything but an object throws.
+    if (!q.is_object()) return {};
     char buf[128];
     // What one target found after a grid (PLUGINS-SPEC 8.8), and an average eye's map.
     std::string drift;
