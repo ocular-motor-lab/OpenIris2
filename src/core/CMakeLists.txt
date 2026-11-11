@@ -137,6 +137,20 @@ if(OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
   target_compile_definitions(openiris_core PRIVATE OPENIRIS_HAVE_OPENCV)
   target_include_directories(openiris_core PRIVATE ${OpenCV_INCLUDE_DIRS})
   target_link_libraries(openiris_core PRIVATE ${OpenCV_LIBS})
+  if(WIN32)
+    # OpenCV's DLLs next to the programs, so they run from the build folder without OpenCV on PATH:
+    # the ones the core links, and the FFmpeg plugin OpenCV loads by name to read videos.
+    list(GET OpenCV_LIBS 0 _ocv_first)
+    get_target_property(_ocv_dll ${_ocv_first} IMPORTED_LOCATION_RELEASE)
+    if(_ocv_dll)
+      get_filename_component(_ocv_bin ${_ocv_dll} DIRECTORY)
+      file(GLOB _ocv_ffmpeg ${_ocv_bin}/opencv_videoio_ffmpeg*.dll)
+    endif()
+    add_custom_command(TARGET openiris_core POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:openiris_core> ${_ocv_ffmpeg}
+              $<TARGET_FILE_DIR:openiris_core>
+      COMMAND_EXPAND_LISTS)
+  endif()
 endif()
 
 if(WIN32)
