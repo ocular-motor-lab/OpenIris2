@@ -931,7 +931,9 @@ few dozen lines (`plugins/dpi/calibration_dpi.cpp`).
 **optional** (`can_use<…>()`, [5](#5-requirements-and-checks)). They're given raw: with the pupil
 and a glint the model learns p − P1 itself rather than the plugin fixing it.
 
-**Model.** Ridge regression, one per output coordinate, on the inputs' standardized numbers, with an
+**Model.** (Revised 2026-11-11, [8.10](#810-what-a-calibration-reads-draft) decision 8: linear by
+default, quadratic, cubic and interaction terms options that are off by default, in place of
+choosing the order by left-out targets. Not built.) Ridge regression, one per output coordinate, on the inputs' standardized numbers, with an
 unpenalized intercept. Two orders are fitted, linear and second order (squares and cross terms, what
 the old `gaze.poly` used), and the penalty λ is chosen over a range: the order and λ kept are those that
 best predict **targets left out** of the fit (leave-one-target-out), and that error is the
@@ -1161,7 +1163,8 @@ the screen (a setting of the head pose box).
   - whether it sees the eye through a **mirror** (a hot mirror);
   - where its **lights** are (the glints' LEDs), relative to the camera;
   - where the camera is **in the rig**: relative to the chin rest or bite bar (and so to where an
-    eye usually is), to the headset's eye box, or to the screen (a webcam).
+    eye usually is), to the headset's eye box, or to the screen (a webcam);
+  - what it's **fixed to: the world or the head** (decision 9), as every display is too.
 - **The eye model is about the subject,** fitted each session as now: where this subject's eye is
   relative to the camera (its distance and direction, from which the pixel size at the eye and
   the camera's direction seen from the eye follow), the globe, the cornea and kappa. It starts from
@@ -1224,32 +1227,19 @@ with dashed model lines to the steps that read it; clicking it opens the tab.
 
 ### 8.10 What a calibration reads (draft)
 
-**Status:** draft for review, 2026-11-11, from the PI. Not built.
+**Status:** reviewed with the PI 2026-11-11 (decisions at the end); not built.
 
-The PI: the eye model's fit and the regression could have any number of inputs, chosen as the
-recording chooses among all the signals. For the eye model each signal has a clear role, and the
-fit does the best it can with the signals it can use. For a regression, the average (the common
-mode) gives the head's movement, and the inputs minus the common mode go into the model; perhaps
-not for embeddings, whose average may carry the eye's position, the head already discounted.
+**Where it started.** The PI: the eye model's fit and the regression could have any number of
+inputs, chosen as Recording chooses among the signals; for the eye model each signal has a clear
+role, and the fit does the best it can with those it has; for a regression, the inputs' average
+(the common mode) would be the head's movement, and the inputs minus it would go into the model,
+perhaps not for embeddings. Then, the same day: "Let's not try to make the calibration so
+configurable."
 
-**Choosing the inputs, as Recording chooses outputs.** A calibration's card lists the signals it
-can use, with a switch each, as Recording's card lists outputs (UI-SPEC 4): on (used), off (left
-out), greyed with the reason (nothing in the pipeline gives it). The choice is saved in the profile
-and in each calibration file ([8.7](#87-calibration-files)), so a refit can try another. Two ways
-to make that list (question 5):
-
-- **(a) Each calibration lists what it knows how to use,** in its `declare()` as now, each signal
-  with its role (optional inputs, [5](#5-requirements-and-checks)); a switch connects or
-  disconnects it ([18.3](#183-connections)). A new kind of signal is a change to the calibration,
-  or a new thin plugin ([8.6](#86-one-regression-for-gaze)).
-- **(b) Any measured signal:** the list is every point, number and vector the pipeline produces.
-  That's what `gaze.regression` was on 2026-11-10, with the inputs typed in a setting; the PI found
-  it too complicated, and it became thin plugins. Switches would replace the typing, but the engine
-  side comes back: inputs chosen at run time, read through the layout's field table, the
-  calibration declared again whenever the choice changes.
-
-**The eye model: a role for each signal.** The fit uses what's switched on and does what those
-signals allow:
+**The eye model: known signals, each with its role.** The eye model knows which signals it can use,
+and what each one is for; on a frame some are there and some aren't, and its fit, written for the
+eye model alone, knows what to do without any of them. Nothing to configure. The roles, as the plan
+(which to build, and when, is decided later: decision 6):
 
 | Signal | Its role |
 |---|---|
@@ -1263,28 +1253,23 @@ signals allow:
 A signal missing on a frame: the model does with what's there, and the sample's `basis` says so
 (`fallback`, 8.8).
 
-**A regression: the common mode is the head.** For the points a regression reads from one eye
-image (the pupil, the glints, P4, the eye corners):
+**A regression: all its inputs, stacked.** A regression puts all its inputs side by side in one
+vector of numbers (each point's x and y, a vector's numbers) and regresses gaze on it. **Linear by
+default; quadratic, cubic and interaction terms are options, off by default** (decision 8). It
+learns the inputs' combination itself: given P1 and P4 it finds coefficients near 1 and −1, and can
+make them a little different when the system is a little nonlinear, which a fixed P4 − P1 can't
+(decision 7).
 
-- **Their average is the common mode:** what moves them all together, the head or the camera.
-- **The model reads each point minus the common mode,** so a shift of the eye across the image
-  doesn't change gaze, exactly and however far. It replaces the shifted copies of 8.6, their range
-  in mm, and the warning past that range. Moving toward or away from the camera changes the image's
-  scale, which it doesn't take out (question 9).
-- **The common mode is reported,** per eye, as how far the eye moved in the image since the
-  calibration (mm, through the camera's pixel size). It moves a little with gaze too (a glint moves
-  about half as much as the pupil when the eye turns); the calibration, with the head still, shows
-  how much, so what gaze doesn't explain is the head's or the camera's movement.
-- **One point alone** (the pupil without a glint) has no common mode: it's read as it is, as now,
-  and a shift of the eye can't be told from a turn.
-- **Points from different cameras** have a common mode each.
-- **P4 − P1 is this already,** for two points: `gaze.dpi` reading P1 and P4 as points would fit
-  the same model.
+**What each calibration reads** is its own list, fixed in its `declare()` (decision 5); it uses
+each one the pipeline gives. An optional input can be disconnected in its card, as any step's
+([18.3](#183-connections)); there are no other switches.
 
-**Embeddings and other inputs that aren't points** (a network's numbers, the pupil's size) go in as
-they are: their average isn't a shift of anything, and SaccadeJS's network already sees the eyes cut
-out along the face's landmarks, so the head is mostly taken out before it. This follows from the
-kind of input, so it needs no setting (question 8).
+**Head movement from the eye images: an idea for head calibration.** The average of an eye image's
+points moves mostly with the head or the camera: in DPI, (P1 + P4) / 2, through the rig's pixel
+size, is the eye's movement relative to the camera, in mm. Rather than inside each eye calibration,
+that could be a head calibration step that gives calibrated head data, which an eye calibration
+then reads to give its own calibrated data. The PI is "not sure": it belongs with where head
+calibration goes ([21.9](#219-open-questions), question 8) and with the rig's frames (decision 9).
 
 **Open questions (8.9 and 8.10)**
 
@@ -1294,15 +1279,21 @@ kind of input, so it needs no setting (question 8).
    few cm from the eye behind a wide lens, where it matters; a desk rig's at 50 cm, hardly.
 4. *Answered by decisions 3 and 4:* the screen is part of the rig, so a webcam's place relative to
    it is a rig number, not a setting of the head pose box.
-5. *Answered (decision 5, below):* (a), each calibration's own list.
-6. **The eye model's roles:** which to build first: glints with the lights (slippage), the pupil's
-   ellipse, the eye corners (webcam)?
-7. **The common mode** replaces the shifted copies (8.6) in every regression?
-8. **Embeddings:** in as they are, by kind, or a switch per input to subtract the common mode?
-9. **The webcam's scale and roll:** also divide by the eye's width (corner to corner), so leaning
-   toward the camera doesn't change gaze, and turn the points level with the eye's corners, so
-   tilting the head doesn't?
+5. *Answered (decision 5, below):* each calibration's own list.
+6. *Set aside (decision 6, below):* too complicated for now.
+7. *Answered (decision 7, below):* no common mode.
+8. *Dropped with it:* embeddings go in as they are, as every input does.
+9. *Dropped with it:* the webcam's scale and roll.
 10. *Answered (decision 4, below):* with the cameras, on the computer.
+11. **The shifted copies** (8.6): keep them? With the head still through a grid, the calibration
+    never shows the eye moving across the image, so any mix of P1 and P4 (or of the pupil and a
+    glint) fits the targets equally well; the shifted copies are what teach the fit that they go
+    near 1 and −1, while still letting them differ a little.
+12. **Coordinate frames and references,** now that each camera is fixed to the world or to the head
+    (decision 9): the head's frame and the world's, what each eye's angles are relative to, and the
+    head movement math that follows. The PI: "that will matter for head movement math and for how
+    we decide what coordinate systems and references we use."
+13. **DPI's inputs:** P1 and P4 as two points (the PI's example), rather than P4 − P1 as one?
 
 **Decisions (2026-11-11)**
 
@@ -1311,8 +1302,8 @@ kind of input, so it needs no setting (question 8).
    model goes on fitting where this subject's eye is relative to the camera, starting from the rig's
    typical place, with the globe, the cornea and kappa. The camera settings leave the eye model's
    card; the iris's true width stays with the eye.
-2. **Typed in first; a tool later.** The rig's numbers are typed in (or carried by a rig's profile)
-   to start with. A camera calibration tool comes later, copied from the old OpenIris's (2026-11-04)
+2. **Typed in first; a tool later.** The rig's numbers are typed in (or given by the source) to
+   start with. A camera calibration tool comes later, copied from the old OpenIris's (2026-11-04)
    with the PI's permission; not built now.
 3. **Settings · Rig:** a tab before Data pipeline draws the rig in 3D with its measurements (cameras,
    eyes, head, lights, screen) and edits them; a button there opens the camera calibration tool.
@@ -1323,11 +1314,30 @@ kind of input, so it needs no setting (question 8).
    synthetic eyes) gives it as the start. The screen is part of the rig (Calibrate's *Targets are
    shown on* shows the same numbers). Every recording and calibration file keeps a copy of the rig
    it used.
-5. **Each calibration lists the signals it knows how to use,** each with its role, typed in its
-   `declare()` as now; its card shows them with a switch each, as Recording's card does outputs
-   (on, off, greyed when nothing gives it), saved in the profile and in each calibration file. Not
-   any signal in the pipeline: that was `gaze.regression` (2026-11-10). The thin regressions stay
-   (8.6), each with its own list.
+5. **Each calibration has its own list of the signals it can use,** fixed in its `declare()` as now,
+   and uses each one the pipeline gives. Not any signal in the pipeline: that was `gaze.regression`
+   (2026-11-10). The thin regressions stay (8.6). First with a switch per signal, as Recording's
+   card; revised the same day (the PI: not so configurable): no switches beyond disconnecting an
+   optional input, as for any step.
+6. **The eye model's roles are the plan, not the next step** (the PI: "too complicated for now"):
+   the table above says what each signal would add; which to build, and when, is decided later.
+7. **No common mode.** A regression is given its inputs as they are and learns their combination;
+   the inputs' average isn't subtracted, for points or embeddings. The average as the head's
+   movement goes to head calibration (above).
+8. **A regression's terms:** linear by default; quadratic, cubic and interaction terms are options,
+   off by default. This replaces choosing between linear and second order by left-out targets
+   (8.6); λ is still chosen by them. Cubic terms need more than 9 targets (with two inputs, 10
+   coefficients per coordinate).
+9. **Each part of the rig is fixed to the world or to the head** (the PI): every camera, with its
+   lights, and every display says which. World-fixed: a desk camera, a webcam, a remote tracker, a
+   screen (a chin rest or bite bar keeps the head still in front of them, but they're still the
+   world's). Head-fixed: a headset's or goggles' cameras, a scene camera, a VR display. A head-fixed
+   camera sees the eye in the head's frame; what a world-fixed one sees needs the head's pose to get
+   there. This sets the head movement math and the coordinate frames (question 12). The Rig tab
+   draws the two groups, the head-fixed parts moving with the head. **The two most distinct cases**
+   (the PI): a desktop screen and eye tracker (cameras and screen fixed to the world) and a VR
+   headset (cameras and displays fixed to the head); the others (a head-mounted tracker in front of
+   a screen, a webcam) mix the two.
 
 ## 9. Frame sources
 

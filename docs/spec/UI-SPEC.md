@@ -110,13 +110,15 @@ plugin that's off) keeps its values but isn't shown.
   drawn in 3D with its measurements, and edited there ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration-draft)).
   - **The drawing:** the head with its two eyes, each camera (with the cone of what it sees, to its
     eye or the face), its lights, the screen (or a headset's displays), a scene camera; a chin rest,
-    bite bar or headset outline for what the cameras are fixed to. Labeled measurements on it: the
+    bite bar or headset outline. Each camera and display is **fixed to the world or to the head**
+    (a desktop screen and eye tracker, or a VR headset, the two most distinct cases): the
+    head-fixed parts are drawn with the head and move with it. Labeled measurements on it: the
     distance from each eye to its camera and the camera's direction seen from the eye, the distance
     between the eyes, the screen's size and distance, the lights' places. Drag to turn it; three
     views to snap to (from above, from the side, from the subject). Drawn as lines in the window
     (no 3D engine), only while the tab is open: no cost to tracking.
-  - **The card** at the side, as in Data pipeline: clicking a camera shows its numbers (lens,
-    mirror, place), the screen its size and distance (the same settings as Calibrate's *Targets are
+  - **The card** at the side, as in Data pipeline: clicking a camera shows its numbers (fixed to
+    the world or the head, lens, mirror, place), the screen its size and distance (the same settings as Calibrate's *Targets are
     shown on*), the head the distance between the eyes and where the eyes usually are. Changes
     redraw at once. Each number says where it came from: typed in, the source (a headset that
     knows its cameras), or the camera calibration tool, with its date.
