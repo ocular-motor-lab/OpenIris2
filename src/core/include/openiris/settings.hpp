@@ -306,12 +306,5 @@ class Settings {
 
 std::string to_display_string(const Value& v);
 
-/// Settings renamed since they were first written (PLUGINS-SPEC 17.7): a calibration's and an
-/// analysis plugin's settings are named after the plugin (`calibration.gaze.eye_model.grid`, was
-/// `calibration.eye.grid`). The current path of an old one, or `path` itself. Settings::set and
-/// index_of take old names too, so profiles, recordings and scripts that use them keep working.
-[[nodiscard]] std::string current_setting_path(const std::string& path);
-/// A {path: value} object with the old names replaced by the current ones.
-[[nodiscard]] nlohmann::json with_current_setting_paths(const nlohmann::json& values);
 
 }  // namespace oi

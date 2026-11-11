@@ -307,7 +307,7 @@ TEST_CASE("a seek is a jump in the samples: the sample says so, and plugins star
     t.set_analysis(Json::array({"test.count_resets"}));
     std::atomic<std::int64_t> position{-1};
     t.on_sample([&](const SampleRef& s) { position = s->info.source_position; });
-    t.commands().invoke("source.recording", {{"folder", session.string()}, {"loop", false}});
+    t.commands().invoke("playback.recording", {{"folder", session.string()}, {"loop", false}});
     resets = 0;
     jumps_seen = 0;
     t.commands().invoke("tracking.start");

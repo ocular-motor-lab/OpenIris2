@@ -46,14 +46,14 @@ bool wait_for(const std::function<bool()>& done, double seconds) {
 TEST_CASE("video: a missing file is refused clearly") {
   if (!video_files_supported()) SKIP("built without OpenCV");
   Tracker t;
-  REQUIRE_THROWS_AS(t.commands().invoke("source.video", {{"files", {"/no/such/video.mp4"}}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("playback.videos", {{"files", {"/no/such/video.mp4"}}}), CommandError);
   REQUIRE(t.source()->name() == "synthetic");
 }
 
 TEST_CASE("video: played start to end as fast as possible, every frame pair is tracked") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   Tracker t;
-  t.commands().invoke("source.video", {{"files", files()}, {"loop", false}});
+  t.commands().invoke("playback.videos", {{"files", files()}, {"loop", false}});
   const auto count = t.source()->frame_count();
   REQUIRE(count > 100);
   REQUIRE(t.source()->cameras().size() == 2);
@@ -73,7 +73,7 @@ TEST_CASE("video: played start to end as fast as possible, every frame pair is t
 TEST_CASE("video: pause holds the frame and keeps re-processing it; seek jumps") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   Tracker t;
-  t.commands().invoke("source.video", {{"files", files()}});
+  t.commands().invoke("playback.videos", {{"files", files()}});
   t.start();
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 5.0));
   t.commands().invoke("playback.pause");

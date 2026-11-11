@@ -3091,7 +3091,7 @@ FrameSourcePtr Tracker::make_source(const Json& spec) const {
   }
   if (type == "recording") return make_recording_source(spec.at("folder").get<std::string>(), spec.value("loop", true));
   if (type == "webcam") {
-    return make_webcam_source(spec.value("index", 0), spec.value("width", 0), spec.value("height", 0), spec.value("fps", 0.0));
+    return make_webcam_source(0, 0, 0, 0.0);  // which camera, and its size: the source's settings
   }
   // A plugin's (PLUGINS-SPEC 17): Spinnaker cameras, for example.
   if (const SourceInfo* plugin = SourceRegistry::instance().find(type)) return plugin->create(spec);
@@ -3099,7 +3099,7 @@ FrameSourcePtr Tracker::make_source(const Json& spec) const {
 }
 
 void Tracker::apply_webcam_params(const Json& p) {
-  // Older profiles and remote clients give the camera in the source itself.
+  // The source.webcam command's parameters, as the webcam's settings.
   static const std::pair<const char*, const char*> kParams[] = {
       {"index", "source.webcam.camera"}, {"width", "source.webcam.width"}, {"height", "source.webcam.height"},
       {"fps", "source.webcam.fps"}};
@@ -3221,8 +3221,7 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   const Json playing_values = playing ? describes_source_values() : Json();
   // Layers (spec 13.2): defaults, then the profile.
   settings_.reset_to_defaults(is_machine_setting);
-  // A profile written before a setting was renamed still sets it (and doesn't look changed).
-  Json values = with_current_setting_paths(profile.value("settings", Json::object()));
+  Json values = profile.value("settings", Json::object());
   for (auto it = values.begin(); it != values.end();) {
     if (is_machine_setting(it.key())) it = values.erase(it);
     else ++it;
@@ -3237,17 +3236,6 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
       if (path.rfind("cameras.", 0) == 0 && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0) {
         settings_.load_json({{path, v}}, ChangeOrigin::Profile);
       }
-    }
-  }
-  // A webcam given as {"type": "webcam", "index": 1} (older profiles): the camera is a setting now.
-  if (spec.value("type", "") == "webcam") {
-    Json legacy = Json::object();
-    for (const char* key : {"index", "width", "height", "fps"}) {
-      if (spec.contains(key)) legacy[key] = spec[key];
-    }
-    if (!values.contains("source.webcam.camera") && legacy.contains("index")) apply_webcam_params({{"index", legacy["index"]}});
-    for (const char* key : {"width", "height", "fps"}) {
-      if (legacy.contains(key) && !values.contains(std::string("source.webcam.") + key)) apply_webcam_params({{key, legacy[key]}});
     }
   }
   if (playing) {
@@ -3392,10 +3380,7 @@ Json Tracker::profile_content() const {
     }
     for (const auto& [path, value] : playback_->aside.items()) values[path] = value;
   }
-  Json source = source_spec_;
-  // A webcam's camera and size are settings now: older profiles' copies in the source don't count.
-  if (source.is_object() && source.value("type", "") == "webcam") source = {{"type", "webcam"}};
-  return {{"source", source},
+  return {{"source", source_spec_},
           {"pipeline", pipeline_config_},
           {"analysis", analysis_config_},
           {"calibration", calibration_config_},
@@ -3583,7 +3568,6 @@ void Tracker::register_commands() {
                  "Videos replace the cameras, one per camera, in camera order: {\"files\": [...]}, \"loop\" (default "
                  "true). The profile's camera views, eye regions and models stay; playback.close brings the cameras back.",
                  idle, open_videos_command});
-  commands_.add({"source.video", "The older name of playback.videos.", idle, open_videos_command});
   auto open_recording_command = [this](const Json& p) {
     open_recording(p.at("folder").get<std::string>(), p.value("as_recorded", false), p.value("loop", true));
     return Json{{"source", "recording"}, {"playback", playback()}};
@@ -3671,7 +3655,6 @@ void Tracker::register_commands() {
                      }});
     }
   }
-  commands_.add({"source.recording", "The older name of playback.recording.", idle, open_recording_command});
   commands_.add({"plugins.describe",
                  "Every plugin loaded: what it reads and produces, its descriptions and settings, and which "
                  "module registered it; {\"id\": plugin} for one. `modules`: the plugin modules found, loaded "
@@ -4079,8 +4062,7 @@ void Tracker::register_commands() {
                          "outputs.produced", "recording.columns", "samples.layout"});
   // Playback and reprocessing run only on the engine's computer (SPEC 16.6, ENGINE-SPEC 7.3).
   commands_.set_local_only({"playback.videos", "playback.recording", "playback.close", "playback.pause",
-                            "playback.play", "playback.seek", "playback.step", "source.video", "source.recording",
-                            "processing.run"});
+                            "playback.play", "playback.seek", "playback.step", "processing.run"});
 }
 
 }  // namespace oi

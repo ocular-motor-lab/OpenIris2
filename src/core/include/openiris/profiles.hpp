@@ -1,18 +1,19 @@
-// Profiles (spec 13.1): what users choose. A profile names the frame source, the stage in each
-// pipeline slot, and settings. Built-in profiles ship with OpenIris 2 and are read-only; users
+// Profiles (spec 13.1): what users choose. A profile names the frame source, its steps
+// (PLUGINS-SPEC 18) and settings. Built-in profiles ship with OpenIris 2 and are read-only; users
 // save their own copies, stored as JSON files:
 //
 //   {
 //     "openiris2_profile": 1,
 //     "name": "My rig",
 //     "description": "...",
-//     "source": {"type": "synthetic"} | {"type": "video", "files": [...]} | {"type": "recording", "folder": "..."},
-//     "pipeline": {"pupil_approx": "pupil.centroid.approx", "pupil": "pupil.centroid"},
+//     "source": {"type": "synthetic"},
+//     "pipeline": {"eye": ["pupil.centroid.approx", "glints.blob", "pupil.centroid"]},
+//     "calibration": ["gaze.eye_model"],
 //     "settings": {"pipeline.pupil.threshold": 55, ...}
 //   }
 //
-// Settings are layered (spec 13.2): defaults, then the profile's values. Values missing from a
-// profile keep their defaults, so a profile saved by an older version still loads.
+// Settings are layered (spec 13.2): defaults, then the profile's values; a value a profile doesn't
+// give keeps its default.
 #pragma once
 
 #include <filesystem>

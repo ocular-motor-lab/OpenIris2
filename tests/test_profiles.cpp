@@ -241,19 +241,12 @@ TEST_CASE("a profile keeps the FLIR cameras: listed, and loaded back with their 
   remove_folder(dir);
 }
 
-TEST_CASE("settings renamed after their plugin: the old names still work, in profiles and by name") {
-  // A calibration's and an analysis plugin's settings are named after the plugin (PLUGINS-SPEC 17.7).
-  REQUIRE(current_setting_path("calibration.eye.settle") == "calibration.gaze.eye_model.settle");
-  REQUIRE(current_setting_path("calibration.gaze.settle") == "calibration.gaze.poly.settle");
-  REQUIRE(current_setting_path("calibration.gaze.eye_model.settle") == "calibration.gaze.eye_model.settle");
-  REQUIRE(current_setting_path("analysis.saccades.threshold") == "analysis.saccades.velocity.threshold");
-  REQUIRE(current_setting_path("pipeline.pupil.threshold") == "pipeline.pupil.threshold");
-
+TEST_CASE("settings are named after their plugin, with no old names") {
+  // A calibration's and an analysis plugin's settings are named after the plugin (PLUGINS-SPEC 18.7).
   const fs::path dir = temp_folder("renamed");
   {
     Tracker t;
     t.settings().set("profiles.folder", dir.string());
-    // Every calibration and analysis setting is under its plugin's ID.
     for (const auto& d : t.settings().descriptors()) {
       for (const char* kind : {"calibration.", "analysis."}) {
         if (d.path.rfind(kind, 0) != 0 || d.path.rfind("calibration.display.", 0) == 0) continue;
@@ -261,21 +254,20 @@ TEST_CASE("settings renamed after their plugin: the old names still work, in pro
         const bool named = d.path.rfind("calibration.gaze.", 0) == 0 || d.path.rfind("calibration.head.reference.", 0) == 0 ||
                            d.path.rfind("analysis.saccades.velocity.", 0) == 0 || d.path.rfind("analysis.blinks.status.", 0) == 0;
         REQUIRE(named);
-        REQUIRE(current_setting_path(d.path) == d.path);  // no current name is an old one
       }
     }
-    // By name, from a script.
-    REQUIRE(t.settings().set("analysis.saccades.threshold", 250.0).empty());
-    REQUIRE(setting(t, "analysis.saccades.velocity.threshold") == 250.0);
-    REQUIRE(t.settings().index_of("analysis.saccades.threshold") == t.settings().index_of("analysis.saccades.velocity.threshold"));
-
-    // A profile saved before the rename loads, and isn't changed by loading.
+    // A name from before isn't another name for the setting (no backward compatibility while
+    // OpenIris 2 is being built).
+    REQUIRE(t.settings().index_of("analysis.saccades.threshold") < 0);
+    REQUIRE_FALSE(t.settings().set("analysis.saccades.threshold", 250.0).empty());
+    const double before = setting(t, "analysis.saccades.velocity.threshold");
     std::ofstream(dir / "before.json") << R"({"openiris2_profile": 1, "name": "Before",
-      "settings": {"analysis.saccades.threshold": 222, "analysis.blinks.min_duration": 0.05}})";
-    REQUIRE(t.load_profile("Before").empty());
-    REQUIRE(setting(t, "analysis.saccades.velocity.threshold") == 222.0);
-    REQUIRE(setting(t, "analysis.blinks.status.min_duration") == 0.05);
-    REQUIRE(t.commands().invoke("profile.status")["unsaved"].empty());
+      "settings": {"analysis.saccades.threshold": 222}})";
+    // A profile that uses one says so, and the setting keeps its value.
+    const auto problems = t.load_profile("Before");
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].find("analysis.saccades.threshold") != std::string::npos);
+    REQUIRE(setting(t, "analysis.saccades.velocity.threshold") == before);
   }
   remove_folder(dir);
 }

@@ -442,8 +442,8 @@ need one value per eye.
 - A setting is declared **per eye** once. It then holds two values, addressed as
   `pipeline.pupil.threshold.left` and `pipeline.pupil.threshold.right` in the interface, profiles,
   the remote API and the logs.
-- Setting the bare path (`pipeline.pupil.threshold`) sets both eyes: older profiles and simple
-  scripts keep working.
+- Setting the bare path (`pipeline.pupil.threshold`) sets both eyes, for a script that doesn't
+  need them apart.
 - A stage reads the value for the eye it is processing, from the same per-frame snapshot as
   everything else ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)).
 - **An eye seen by several cameras** (2026-11-10): each of its other cameras' images has its

@@ -46,7 +46,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
             {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
             {"source.rendered.camera1.roi.x", 180}, {"source.rendered.camera1.roi.y", 150},
             {"source.rendered.camera1.roi.width", 320}, {"source.rendered.camera1.roi.height", 240},
-            {"calibration.eye.mm_per_px", 0.045}, {"calibration.eye.camera_elevation", -10.0}}},
+            {"calibration.gaze.eye_model.mm_per_px", 0.045}, {"calibration.gaze.eye_model.camera_elevation", -10.0}}},
       },
       {
           {"openiris2_profile", 1},
@@ -61,7 +61,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            {{"source.rendered.rig", "one eye"}, {"source.rendered.eye", "right"}, {"source.rendered.frame_rate", 60.0},
             {"source.rendered.camera0.roi.x", 180}, {"source.rendered.camera0.roi.y", 150},
             {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
-            {"calibration.eye.mm_per_px", 0.045}, {"calibration.eye.camera_elevation", -10.0}}},
+            {"calibration.gaze.eye_model.mm_per_px", 0.045}, {"calibration.gaze.eye_model.camera_elevation", -10.0}}},
       },
       {
           {"openiris2_profile", 1},
@@ -82,7 +82,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
             // At 0.1 mm per pixel the lashes are thick and dark (40 to 55 gray levels): below the
             // default threshold. The pupil is about 20.
             {"pipeline.pupil.threshold", 32.0},
-            {"calibration.eye.mm_per_px", 0.099}, {"calibration.eye.camera_elevation", -15.0}}},
+            {"calibration.gaze.eye_model.mm_per_px", 0.099}, {"calibration.gaze.eye_model.camera_elevation", -15.0}}},
       },
       {
           {"openiris2_profile", 1},
@@ -108,7 +108,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
             {"source.rendered.camera4.roi.width", 320}, {"source.rendered.camera4.roi.height", 240},
             {"source.rendered.camera5.roi.x", 180}, {"source.rendered.camera5.roi.y", 150},
             {"source.rendered.camera5.roi.width", 320}, {"source.rendered.camera5.roi.height", 240},
-            {"calibration.eye.mm_per_px", 0.045}, {"calibration.eye.camera_elevation", -10.0}}},
+            {"calibration.gaze.eye_model.mm_per_px", 0.045}, {"calibration.gaze.eye_model.camera_elevation", -10.0}}},
       },
       {
           {"openiris2_profile", 1},
@@ -160,7 +160,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"description",
            "A webcam filming the face: face, eyes, irises and head pose (MediaPipe's networks). The iris "
            "stands in for the pupil. Much less precise than an infrared eye tracker."},
-          {"source", {{"type", "webcam"}, {"index", 0}}},
+          {"source", {{"type", "webcam"}}},
           // The face, then each eye's image from it, then the iris in each (PLUGINS-SPEC 19.4).
           {"pipeline", {{"frameset", {"face.mediapipe", "eyes.mediapipe"}}, {"eye", {"iris.mediapipe"}}}},
           // A regression on the iris center (gaze.pupil) until the eye model reads the view's scale (a
@@ -182,7 +182,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
            "A webcam filming the face, with SaccadeJS's eye network (de Leeuw et al.): a picture of both eyes "
            "becomes 128 numbers, and a calibration on targets maps them to where the subject looks on the "
            "screen. No model of the eye: gaze on the screen, for this distance and head position."},
-          {"source", {{"type", "webcam"}, {"index", 0}}},
+          {"source", {{"type", "webcam"}}},
           // The face, then one image of both eyes for the network: the eyes aren't split, so no eye steps.
           {"pipeline", {{"frameset", {"face.mediapipe", "eyes.saccadejs"}}, {"eye", nlohmann::json::array()}}},
           {"calibration", {"gaze.embedding"}},

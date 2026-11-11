@@ -645,7 +645,8 @@ Each setting is declared once, with:
 
 Each setting has one path (for example `pipeline.pupil.threshold`) used by the UI, profiles, the
 remote API and the logs. The UI builds its forms from the declarations. Profiles are saved as JSON,
-with a schema version and migrations for renamed settings.
+with a schema version. Until OpenIris 2 is in use, a renamed setting has no old name and nothing
+converts older profiles.
 
 ### 13.4 Applying and logging changes
 
@@ -925,8 +926,8 @@ runs its own engine, so it isn't remote.
 
 | Command | Does | Allowed |
 |---|---|---|
-| `playback.videos {files}` | Videos replace the cameras, one per camera ([16.1](#161-videos-replace-cameras)). `source.video` is the older name. | Idle |
-| `playback.recording {folder, as_recorded}` | Opens a recording as the source ([16.2](#162-replaying-a-recording)); with `as_recorded`, also loads the profile *As recorded*. `source.recording` is the older name. | Idle |
+| `playback.videos {files}` | Videos replace the cameras, one per camera ([16.1](#161-videos-replace-cameras)). | Idle |
+| `playback.recording {folder, as_recorded}` | Opens a recording as the source ([16.2](#162-replaying-a-recording)); with `as_recorded`, also loads the profile *As recorded*. | Idle |
 | `playback.close` | Back to the profile's cameras: its camera views, eye regions and models | Idle |
 | `playback.play`, `.pause`, `.seek {position}`, `.step {frames}` | Playback controls ([16.4](#164-playback)) | Tracking, Recording; not while reprocessing |
 | `processing.run {folder} or {files}, name, as_recorded` | Reprocesses into a new session ([16.5](#165-reprocessing)); returns its folder at once, `finished` in the status says when it's done | Idle |

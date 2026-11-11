@@ -398,8 +398,7 @@ TEST_CASE("videos replace the cameras: one per camera, and the profile stays") {
 TEST_CASE("playback and reprocessing are local only") {
   Tracker t;
   const Caller remote{ChangeOrigin::Remote, 3};
-  for (const char* name : {"playback.videos", "playback.recording", "playback.close", "playback.seek", "source.video",
-                           "source.recording", "processing.run"}) {
+  for (const char* name : {"playback.videos", "playback.recording", "playback.close", "playback.seek", "processing.run"}) {
     INFO(name);
     try {
       t.commands().invoke(name, {{"folder", "/nowhere"}, {"files", Json::array({"a.avi"})}}, remote);
