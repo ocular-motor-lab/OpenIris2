@@ -1,0 +1,29 @@
+{
+  "id": "varjo/gaze",
+  "name": "Varjo's gaze",
+  "kind": "measure",
+  "scope": "eye",
+  "status": "draft",
+  "user": "Where the headset's own eye tracker says this eye looks, in degrees from straight ahead in the head: horizontal (right positive) and vertical (up positive). Varjo's estimate, recorded beside OpenIris's to compare.",
+  "developer": "From Varjo's gaze API (varjo_GetGazeDataArray): the eye's gaze ray, turned into the head frame of SPEC 9.2, and its Fick angles. The gaze sample nearest the frame's timestamp, within half a frame period (VARJO-SPEC 3). Status good when Varjo tracks the eye (quality 1, or 0.5 when Varjo says the headset moved since its calibration), failed when it sees the eye but can't track it (a saccade, a blink), not measured otherwise.",
+  "fields": [
+    {
+      "id": "direction",
+      "name": "Varjo's gaze direction",
+      "type": "vector3",
+      "help": "Unit vector in the head frame (x forward, y left, z up)."
+    },
+    {
+      "id": "h",
+      "name": "Varjo's gaze horizontal",
+      "type": "number",
+      "units": "deg"
+    },
+    {
+      "id": "v",
+      "name": "Varjo's gaze vertical",
+      "type": "number",
+      "units": "deg"
+    }
+  ]
+}

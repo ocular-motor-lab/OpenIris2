@@ -235,6 +235,35 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
+          {"name", "Varjo headset"},
+          {"description",
+           "A Varjo headset's eye cameras (Windows, Varjo Base running), with the head's pose from the headset's own "
+           "tracking for every frame, and Varjo's own gaze beside OpenIris's to compare (VARJO-SPEC). Set the head "
+           "reference to read the head's angles from a rest posture. Not yet checked on a headset."},
+          {"source", {{"type", "varjo"}}},
+          {"pipeline",
+           {{"frameset", {"head.varjo", "eyes.varjo"}}, {"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
+          {"calibration", {"gaze.eye_model", "head.reference"}},
+          {"settings", {{"source.varjo.input", "headset"}}},
+          {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Varjo headset (simulated)"},
+          {"description",
+           "The Varjo headset's profile on a simulated headset, on any computer: synthetic eyes at 200 Hz, a head "
+           "that turns and moves, Varjo's gaze, all with known truth. Calibrate, set the head reference, and watch "
+           "gaze stay relative to the head while it moves."},
+          {"source", {{"type", "varjo"}}},
+          {"pipeline",
+           {{"frameset", {"head.varjo", "eyes.varjo"}}, {"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
+          {"calibration", {"gaze.eye_model", "head.reference"}},
+          // The synthetic eyes turn the pupil 150 px per unit sine: a typical eye at this pixel size.
+          {"settings", {{"source.varjo.input", "simulated"}, {"calibration.gaze.eye_model.mm_per_px", 0.0693}}},
+          {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
+      },
+      {
+          {"openiris2_profile", 1},
           {"name", "Latency test"},
           {"description",
            "Pupil only, no filtering (spec 17.2). In milestone 1 with synthetic eyes; with a camera from milestone 2."},
@@ -266,7 +295,8 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
       if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) problems.emplace_back("video source needs \"files\"");
     } else if (type == "recording") {
       if (!s.contains("folder") || !s["folder"].is_string()) problems.emplace_back("recording source needs \"folder\"");
-    } else if (type != "synthetic" && type != "rendered" && type != "webcam" && type != "samples" && type != "spinnaker") {
+    } else if (type != "synthetic" && type != "rendered" && type != "webcam" && type != "samples" && type != "spinnaker" &&
+               type != "varjo") {
       problems.push_back("unknown source type \"" + type + "\"");
     }
   }

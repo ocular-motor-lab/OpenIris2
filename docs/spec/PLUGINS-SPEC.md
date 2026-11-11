@@ -860,7 +860,8 @@ of what surrounds them:
   frame is the result. When the head's pose in the world is wanted (walking, VR), it comes from
   the headset's own tracking (the VR application sends it, as a remote client) or from an IMU (an
   auxiliary sensor, [15](#15-open-questions)), through a head pose plugin that gives the same
-  outputs as the head pose box.
+  outputs as the head pose box. The first is Varjo's headsets (`head.varjo`, with the eye cameras
+  as the source: [VARJO-SPEC](VARJO-SPEC.md)).
 - **No screen.** In VR the display is fixed to the head: `oi/model/viewing` is a head-fixed display
   (per-eye field of view and resolution, from the VR application), and its projection gives where
   each eye looks on it, without the head's pose. Head-mounted, it's a scene camera: its projection
