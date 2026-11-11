@@ -921,9 +921,9 @@ reduced model. An optional input the profile doesn't produce at all (no glint st
 of the fit: one model, at full quality.
 
 **Outputs.** Always gaze **angles** (degrees from straight ahead, the targets' space): per eye
-(`oi/gaze/angles`) when the inputs are per eye, one for both eyes (`oi/gaze/binocular_angles`) for
+(`oi/gaze/angles`) when the inputs are per eye, one for both eyes (`oi/gaze/conjugate_angles`) for
 `gaze.embedding`, whose input covers both. When the viewing geometry is a screen, also the **screen point** (mm), from the angles
-and the viewing distance (`oi/gaze/screen_point`, or `oi/gaze/binocular_screen_point` for both
+and the viewing distance (`oi/gaze/screen_point`, or `oi/gaze/conjugate_screen_point` for both
 eyes).
 
 **The model** is each plugin's own (`oi/model/gaze_pupil`, `oi/model/gaze_dpi`,
@@ -1234,7 +1234,7 @@ measured here.
 | 2026-11-09 | Learned models run with ONNX Runtime, the same on every platform (prebuilt per platform, hash-pinned), on the CPU by default for repeatable numbers; accelerators (CoreML) are a choice that's recorded ([16](#16-learned-models)). |
 | 2026-11-09 | Every learned model file is recorded with its SHA-256, the published release it matches and what ran it (`model_files` in the sidecar, and the log). |
 | 2026-11-09 | Feature vectors (a network's embedding) are outputs of a new field type, `vector`; their meaning comes only from the network that made them, and a calibration fitted on one network's numbers refuses another's. |
-| 2026-11-09 | Webcam gaze from SaccadeJS (de Leeuw et al.): `eyes.saccadejs` (the network) and `gaze.ridge` (a ridge map to the screen, no eye model): gaze on the screen for both eyes together (`oi/gaze/binocular_screen_point`), the simplest version; an eye model may be backtracked from the fit later. |
+| 2026-11-09 | Webcam gaze from SaccadeJS (de Leeuw et al.): `eyes.saccadejs` (the network) and `gaze.ridge` (a ridge map to the screen, no eye model): gaze on the screen for both eyes together (`oi/gaze/conjugate_screen_point`), the simplest version; an eye model may be backtracked from the fit later. |
 | 2026-11-09 | A learned model's preprocessing is reproduced exactly, in the arithmetic it was trained with (OpenCV's x86 resize, CLAHE and gray conversion, written out), and checked byte for byte against its authors' reference data. |
 | 2026-11-09 | A slow stage runs inline like any other; if the pipeline is slower than the camera, tracking skips frames (counted) and the recording keeps them all. No background stages for now. |
 | 2026-11-10 | Plugins are modules loaded when a program starts (from `OPENIRIS_PLUGINS`, next to the program, then the user's plugins folder), or built in for tests and packages; one `OI_PLUGIN` registration either way. The core is a shared library and keeps the engine, the basic sources, the infrared stages and the basic calibrations ([17](#17-loading-plugins)). |
@@ -1325,7 +1325,7 @@ a README saying where it came from.
   space: a consumer fitted on it (a calibration model) records the network's SHA-256 and refuses
   another's numbers. Its length can differ between networks, but not within a session.
 - **Binocular outputs:** a picture spanning both eyes gives one output per frame set (scope
-  `frame`), not one per eye; so does whatever is fitted on it (`oi/gaze/binocular_screen_point`).
+  `frame`), not one per eye; so does whatever is fitted on it (`oi/gaze/conjugate_screen_point`).
 
 ### 16.4 Calibration by regression on features
 
@@ -2001,9 +2001,10 @@ both-eyes gaze from those.
 
 ## 20. Gaze: each eye, both together, and vergence (draft)
 
-**Status:** draft, reviewed 2026-11-10 (answers in 20.6). Not built. It follows 19.3's two kinds
-of "both" for calibrated gaze: what a calibration gives for each eye, for both eyes together, and
-how far apart the two eyes point.
+**Status:** reviewed 2026-11-10 (answers in 20.6); built the same day, except 20.4 (targets for
+one eye) and the eye model's own both-together. It follows 19.3's two kinds of "both" for
+calibrated gaze: what a calibration gives for each eye, for both eyes together, and how far apart
+the two eyes point.
 
 ### 20.1 What's there and what's missing
 
@@ -2012,8 +2013,8 @@ how far apart the two eyes point.
 | `oi/gaze/angles` | eye | h, v (deg) | per-eye calibrations: the eye model, the pupil regression, DPI |
 | `oi/gaze/screen_point` | eye | point (mm), point_px | the regression, with the screen's geometry |
 | `oi/gaze/direction`, `oi/gaze/eye_orientation` | eye | unit vector; quaternion and Euler angles | the eye model |
-| `oi/gaze/binocular_angles` | frame | h, v (deg) | joint inputs only (the webcam network) |
-| `oi/gaze/binocular_screen_point` | frame | point (mm) | joint inputs only |
+| `oi/gaze/conjugate_angles` | frame | h, v (deg) | joint inputs only (the webcam network) |
+| `oi/gaze/conjugate_screen_point` | frame | point (mm) | joint inputs only |
 
 Missing: gaze for both eyes together when each eye is calibrated on its own; **vergence**; and
 which eye saw each target, so a calibration can fit an eye from only what it saw (an occluder, a
@@ -2045,12 +2046,14 @@ or on the screen (not necessarily both), the best that what's measured allows.
 | Per eye, one eye only (a monocular rig, or the other eye lost) | that eye | that eye's | no |
 | Joint (SaccadeJS's embedding, `gaze.embedding`) | no | fitted directly | no |
 
-- **A calibration may give both together itself,** however its model sees fit (the eye model
-  from where the two lines of sight cross; a joint input fitted directly).
-- **Otherwise one core step gives it,** *Both eyes* (`gaze.both`), in the calibration band after
-  the calibrations, every frame: the mean of the two eyes' angles (and screen points), or the one
-  eye that's measured. It also gives `vergence` from any per-eye calibration, so none has to
-  compute it. A combined step (19.3).
+- **They're all outputs of the same calibration** (decided 2026-11-10): the one that gives each
+  eye's gaze gives both together and the vergence too, every frame. A calibration on a joint input
+  fits both together directly.
+- **The same way in every calibration:** the core's `BothEyesGaze` (calibration.hpp), which a
+  calibration declares with its outputs and fills from its per-eye gaze at the end of `apply()`:
+  the mean of the two eyes' angles (and screen points), or the one eye that's measured; the
+  vergence, left minus right. A calibration whose model knows better (the eye model, from where
+  the two lines of sight cross) may give its own both-together instead: not yet.
 - **This frame:** an eye not measured (a blink) gives no vergence, and both together falls back to
   the other eye.
 
@@ -2067,9 +2070,11 @@ or on the screen (not necessarily both), the best that what's measured allows.
 
 ### 20.5 Shown
 
-- **Monitor:** the *Gaze* panels show left, right and both together; a *Vergence* panel (h, v).
+- **Monitor:** the *Gaze* panels show left, right and both together (white); vergence is a panel
+  added by its output (*Add panel*, `oi/gaze/vergence`: h, v, t).
 - **Calibrate:** the plot shows each eye's points and the both-together point (white); the gaze
-  overlay on the screen stays one dot per eye (as asked, 2026-11-10).
+  overlay on the screen stays one dot per eye (as asked, 2026-11-10), both together only when no
+  eye has its own (a webcam network).
 - **Recordings:** `conjugate_angles_h`, `_v`, `vergence_h`, `_v` columns, next to each eye's.
 
 ### 20.6 Decisions (2026-11-10)
@@ -2077,8 +2082,9 @@ or on the screen (not necessarily both), the best that what's measured allows.
 1. **Names:** *conjugate*, for both eyes together.
 2. **Signs:** left minus right: h > 0 converging, v > 0 left eye higher.
 3. **Both together from two eyes:** what the calibration's model gives; without one, the mean of
-   the two eyes' (the *Both eyes* step). Still open whether the mean or the crossing point is the
-   better default for near targets.
+   the two eyes'. Still open whether the mean or the crossing point is the better default for
+   near targets.
+6. **All outputs of the same calibration,** not a separate step.
 4. **One eye calibrated, or one lost this frame:** both together is that eye's gaze. It should
    almost always be there, in angles or on the screen.
 5. **Torsional vergence:** inside `vergence` (t), in the same angles as h and v: Fick by default,

@@ -1,0 +1,24 @@
+{
+  "id": "oi/gaze/conjugate_angles",
+  "name": "Conjugate gaze",
+  "kind": "measure",
+  "scope": "frame",
+  "status": "draft",
+  "quality": "1 when every input was there; less when a fallback model without a missing optional input was used (its left-out error relative to the full model's).",
+  "user": "Where the subject looks, both eyes together, in degrees from straight ahead: horizontal (right positive) and vertical (up positive). Almost always there when gaze is calibrated: the mean of the two eyes' gaze, the one eye's when only one is measured, or fitted directly from a picture of both eyes (a webcam network).",
+  "developer": "PLUGINS-SPEC 20. Fick angles H and V, as oi/gaze/angles. From the calibration that gives each eye's gaze: the mean of the eyes measured this frame (a calibration's model may give a better one), the one eye's when the other isn't measured (a blink, a monocular rig). gaze.embedding fits it directly from oi/eyes/embedding, with no per-eye gaze. Quality: the lowest of the eyes used.",
+  "fields": [
+    {
+      "id": "h",
+      "name": "Conjugate horizontal",
+      "type": "number",
+      "units": "deg"
+    },
+    {
+      "id": "v",
+      "name": "Conjugate vertical",
+      "type": "number",
+      "units": "deg"
+    }
+  ]
+}

@@ -2913,8 +2913,8 @@ class App {
       float gaze_v[3];
     };
     std::vector<TrailPoint> trail(traces.t.size(), TrailPoint{{NAN, NAN, NAN}, {NAN, NAN, NAN}});
-    static const char* const kH[] = {"left_gaze_angles_h", "right_gaze_angles_h", "gaze_binocular_angles_h"};
-    static const char* const kV[] = {"left_gaze_angles_v", "right_gaze_angles_v", "gaze_binocular_angles_v"};
+    static const char* const kH[] = {"left_gaze_angles_h", "right_gaze_angles_h", "gaze_conjugate_angles_h"};
+    static const char* const kV[] = {"left_gaze_angles_v", "right_gaze_angles_v", "gaze_conjugate_angles_v"};
     for (int e = 0; e < 3; ++e) {
       const auto* h = traces.column(kH[e]);
       const auto* v = traces.column(kV[e]);
@@ -3161,7 +3161,8 @@ class App {
                         eye_color(eye)});
       }
     }
-    if (const auto b = sample->read<oi::out::GazeBinocularScreenPoint>(); b.good()) {
+    // One dot per eye (as asked); both eyes together only when no eye has its own (a webcam network).
+    if (const auto b = sample->read<oi::out::GazeConjugateScreenPoint>(); dots.empty() && b.good()) {
       dots.push_back({at_mm(b->point.x, b->point.y), col::kBoth});
     }
     if (dots.empty()) return;
@@ -6177,6 +6178,8 @@ class App {
     };
     const auto x = per_eye("pupil_center_x"), y = per_eye("pupil_center_y"), d = per_eye("pupil_size_diameter");
     const auto gh = per_eye("gaze_angles_h"), gv = per_eye("gaze_angles_v");
+    // Both eyes together (PLUGINS-SPEC 20): on the gaze panels, in white, when there is one.
+    const std::vector<double> conj_h = column("gaze_conjugate_angles_h"), conj_v = column("gaze_conjugate_angles_v");
     const std::array<std::vector<double>, 3> head = {column("head_yaw"), column("head_pitch"), column("head_roll")};
     std::array<std::vector<double>, 2> v;  // speed, from the position
     for (int e = 0; e < 2; ++e) {
@@ -6294,6 +6297,11 @@ class App {
             if ((e == 0 && !show_left_) || (e == 1 && !show_right_)) continue;
             ImPlot::SetNextLineStyle(col::vec(e == 0 ? col::kLeft : col::kRight));
             ImPlot::PlotLine(e == 0 ? "left" : "right", t.data(), data[e].data(), static_cast<int>(n));
+          }
+          if (panels[pi] == "gaze_h" || panels[pi] == "gaze_v") {
+            const std::vector<double>& c = panels[pi] == "gaze_h" ? conj_h : conj_v;
+            ImPlot::SetNextLineStyle(col::vec(col::kBoth));
+            ImPlot::PlotLine("both", t.data(), c.data(), static_cast<int>(n));
           }
         }
         ImPlot::EndPlot();

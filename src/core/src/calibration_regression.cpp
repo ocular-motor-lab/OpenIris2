@@ -73,11 +73,12 @@ void GazeRegression::declare(Declarations& d) {
                                              "From the subject's eyes to the screen.")};
   d.reads_model(setup_.model_id, "The fitted maps, their inputs, and the drift checks.");
   if (setup_.binocular) {
-    both_angles_ = d.provide<out::GazeBinocularAngles>("Both eyes together, deg.");
-    both_screen_ = d.provide<out::GazeBinocularScreenPoint>("On the screen, mm from its center.");
+    both_angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together, deg.");
+    both_screen_ = d.provide<out::GazeConjugateScreenPoint>("On the screen, mm from its center.");
   } else {
     angles_ = d.provide<out::GazeAngles>("Per eye, deg.");
     screen_ = d.provide<out::GazeScreenPoint>("Per eye, on the screen, mm from its center.");
+    both_eyes_.declare(d, true);
   }
   std::vector<DeclaredItem> reads;
   for (const auto& in : setup_.inputs) reads.push_back({in.def->id, "At each target.", !in.optional});
@@ -415,6 +416,7 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
   if (model.get() != decoded_.get()) decode(model);
   if (!valid_) return;
   const double distance = settings.get(distance_);
+  eyes_now_ = {};
   for (const int g : groups()) {
     const Decoded& dg = decoded_groups_[static_cast<std::size_t>(g)];
     if (dg.variants.empty()) continue;
@@ -455,6 +457,7 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
     }
     write(s, g, Status::Good, h, v, q, distance);
   }
+  if (!setup_.binocular) both_eyes_.write(s, eyes_now_);
 }
 
 void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance) {
@@ -468,6 +471,7 @@ void GazeRegression::write(SampleBlock& s, int g, Status status, double h, doubl
     auto& p = s.write(screen_, g, status, quality);
     p.point = {sx, sy};
     p.point_px = {kNaN, kNaN};
+    eyes_now_[static_cast<std::size_t>(g)] = {.status = status, .h = h, .v = v, .x = sx, .y = sy, .quality = quality};
   }
 }
 

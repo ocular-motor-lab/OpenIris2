@@ -737,7 +737,7 @@ void Tracker::plan_traces() {
   plan->layout = layout;
   plan->names = base_trace_columns();
   // The outputs the base columns come from (base_trace_columns), then the panels'.
-  std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles", "oi/gaze/binocular_angles"};
+  std::vector<std::string> outputs = {"oi/pupil/center", "oi/pupil/size", "oi/gaze/angles", "oi/gaze/conjugate_angles"};
   for (const auto& panel : panels) {
     const PanelKind* kind = find_panel_kind(panel);
     const std::string output = kind ? kind->output : panel;

@@ -190,7 +190,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"analysis", nlohmann::json::array()},
           {"settings", nlohmann::json::object()},
           // Gaze on the screen first: what this profile is for, once calibrated (both eyes, mm).
-          {"monitor", {{"panels", {"oi/gaze/binocular_screen_point", "horizontal", "vertical", "head"}}}},
+          {"monitor", {{"panels", {"oi/gaze/conjugate_screen_point", "horizontal", "vertical", "head"}}}},
           {"adjust",
            {{"add", {"pipeline.face.mediapipe.min_score", "pipeline.face.mediapipe.field_of_view"}},
             {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",

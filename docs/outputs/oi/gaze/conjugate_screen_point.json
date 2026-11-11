@@ -1,0 +1,17 @@
+{
+  "id": "oi/gaze/conjugate_screen_point",
+  "name": "Conjugate gaze on the screen",
+  "kind": "measure",
+  "scope": "frame",
+  "status": "draft",
+  "user": "Where on the screen the subject looks, both eyes together, in mm from the screen's center (x right, y up): the mean of the two eyes' points, the one eye's when only one is measured, or fitted directly from a picture of both eyes (a webcam network).",
+  "developer": "PLUGINS-SPEC 20. Screen coordinates (SPEC 9.2: mm from the screen's center, x right, y up). From the calibration that gives each eye's point on the screen (oi/gaze/screen_point): their mean, or the one measured. gaze.embedding fits it directly (its angles projected on the screen at calibration.display.distance): no eye model, valid for the screen and head position of the calibration.",
+  "fields": [
+    {
+      "id": "point",
+      "name": "Conjugate gaze on the screen",
+      "type": "point",
+      "units": "mm"
+    }
+  ]
+}

@@ -93,6 +93,32 @@ struct FitResult {
   std::vector<Model> models;
 };
 
+/// What a calibration gives for both eyes from its per-eye gaze (PLUGINS-SPEC 20): the conjugate
+/// gaze (the mean of the eyes measured this frame, or the one) and the vergence (left minus right
+/// of their Fick angles). A calibration that gives each eye's gaze declares it with its own outputs
+/// and writes it at the end of apply(), so every calibration gives all of them, the same way.
+class BothEyesGaze {
+ public:
+  /// An eye's gaze this frame, as the calibration found it.
+  struct EyeGaze {
+    Status status = Status::NotMeasured;  ///< Good: h and v are measured.
+    double h = kNaN, v = kNaN;            ///< Fick angles, deg (as oi/gaze/angles).
+    double torsion = kNaN;                ///< Fick T, deg, clockwise as seen by the subject; NaN: not measured.
+    double x = kNaN, y = kNaN;            ///< On the screen, mm (as oi/gaze/screen_point); NaN: not given.
+    double quality = 1.0;
+  };
+  /// `screen`: the calibration gives each eye's point on the screen, so it gives both eyes' too.
+  void declare(Declarations& d, bool screen);
+  /// Writes the conjugate gaze, the vergence and (if declared) the conjugate point on the screen.
+  void write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& eyes) const;
+
+ private:
+  Out<out::GazeConjugateAngles> angles_;
+  Out<out::GazeConjugateScreenPoint> screen_;
+  Out<out::GazeVergence> vergence_;
+  bool screen_on_ = false;
+};
+
 class CalibrationPlugin {
  public:
   virtual ~CalibrationPlugin() = default;

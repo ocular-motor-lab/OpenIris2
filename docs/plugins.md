@@ -379,6 +379,15 @@ minimum and a maximum duration.
 
 ## Calibration
 
+**Each eye, both together, and vergence** ([PLUGINS-SPEC 20](spec/PLUGINS-SPEC.md#20-gaze-each-eye-both-together-and-vergence-draft)):
+a calibration that gives each eye's gaze also gives **both eyes together**
+(`oi/gaze/conjugate_angles`, and `oi/gaze/conjugate_screen_point` when it gives each eye's point
+on the screen): the mean of the eyes measured this frame, or the one eye's when the other isn't (a
+blink, a monocular rig). It also gives the **vergence** (`oi/gaze/vergence`): left minus right of
+the Fick angles, h > 0 converging, v > 0 the left eye higher, t > 0 incyclovergence (when torsion
+is measured in both eyes), only when both eyes are measured. A calibration on a picture of both
+eyes (`gaze.embedding`) gives both together directly, and no vergence.
+
 ### gaze.eye_model
 
 **For users:** Where each eye looks, from a model of the eye: the pupil turning on a sphere around the eye's center, seen by the camera, and the angle between the pupil's axis and the line of sight. Starts from typical values: one look at a target is enough for roughly right gaze, and a grid of targets fits the model to the subject and corrects what's left.
@@ -389,7 +398,7 @@ minimum and a maximum duration.
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/model/eye`: the eye's geometry, as the camera sees it · `oi/model/gaze_correction`: what the model leaves, from a grid calibration |
-| **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame |
+| **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) |
 | **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target · Fit eye model (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
 
 | Setting | Default | Range | What it does |
@@ -426,7 +435,7 @@ records its inputs' definition hashes and isn't applied when they change.
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/pupil/center` (per eye) · `oi/glints` (can use: the first glint) · `oi/model/gaze_pupil` |
-| **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` (mm, at `calibration.display.distance`) |
+| **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` (mm, at `calibration.display.distance`) · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
 | **Procedures** | Fit gaze (`grid`): 9, 13 or 25 targets · Drift check (`drift`): one target at the center |
 
 The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
@@ -458,7 +467,7 @@ iris beyond about ±10°) and no invariance: P4 − P1 already ignores a shift o
 |---|---|
 | **From** | the `dpi` plugin |
 | **Reads** | `dpi/p4_p1` (per eye) · `oi/model/gaze_dpi` |
-| **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` |
+| **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
 | **Procedures** | Fit gaze (`grid`) · Drift check (`drift`) |
 
 ### gaze.embedding
@@ -478,7 +487,7 @@ network's model file changed.
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` |
-| **Produces** | `oi/gaze/binocular_angles` · `oi/gaze/binocular_screen_point` |
+| **Produces** | `oi/gaze/conjugate_angles` · `oi/gaze/conjugate_screen_point` |
 | **Procedures** | Fit gaze (`grid`): 13 targets by default · Drift check (`drift`) |
 
 ### gaze.gain
@@ -491,7 +500,7 @@ network's model file changed.
 |---|---|
 | **From** | the core |
 | **Reads** | `oi/pupil/center`: per eye · `oi/model/gaze_center`: where the pupil is looking straight ahead |
-| **Produces** | `oi/gaze/angles`: horizontal and vertical angle per eye, deg |
+| **Produces** | `oi/gaze/angles`: horizontal and vertical angle per eye, deg · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` |
 | **Procedures** | Set gaze center (`center`): one look at the center target |
 
 | Setting | Default | Range | What it does |

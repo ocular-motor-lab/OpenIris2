@@ -214,12 +214,12 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
   const auto layout = SampleLayout::build({net.take(), cd.take()}, {Eye::Left, Eye::Right});
   // The Monitor plots it: a panel of the output, its point's two numbers (the webcam gaze profile
   // shows it first).
-  REQUIRE(panel_columns("oi/gaze/binocular_screen_point", layout.get(), Json::object()) ==
-          std::vector<std::string>{"gaze_binocular_screen_point_point_x", "gaze_binocular_screen_point_point_y"});
+  REQUIRE(panel_columns("oi/gaze/conjugate_screen_point", layout.get(), Json::object()) ==
+          std::vector<std::string>{"gaze_conjugate_screen_point_point_x", "gaze_conjugate_screen_point_point_y"});
   bool shown = false;
   for (const auto& p : built_in_profiles()) {
     if (p.value("name", "") == "Webcam (SaccadeJS)") {
-      shown = p["monitor"]["panels"][0] == "oi/gaze/binocular_screen_point" &&
+      shown = p["monitor"]["panels"][0] == "oi/gaze/conjugate_screen_point" &&
               p["calibration"][0] == "gaze.embedding";
     }
   }
@@ -271,7 +271,7 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
   auto s = SampleBlock::make(layout);
   embed(40, -25, *s, 0.9);
   plugin->apply(*s, models, *snap);
-  const auto g = s->read<out::GazeBinocularScreenPoint>();
+  const auto g = s->read<out::GazeConjugateScreenPoint>();
   REQUIRE(g.good());
   REQUIRE(g->point.x == Approx(40).margin(8));
   REQUIRE(g->point.y == Approx(-25).margin(8));

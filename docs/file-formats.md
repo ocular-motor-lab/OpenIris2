@@ -54,6 +54,8 @@ facet or family is left out, and list items are numbered from 1.
 | `oi/pupil/size`, `area` | `left_pupil_size_area` |
 | `oi/glints`, item 2's `position.x` | `left_glints_2_position_x` |
 | `oi/gaze/angles`, `h` | `left_gaze_angles_h` |
+| `oi/gaze/conjugate_angles`, `h` (both eyes together) | `gaze_conjugate_angles_h` |
+| `oi/gaze/vergence`, `h` (left minus right) | `gaze_vergence_h` |
 | `oi/head/orientation`, `euler.z` | `head_orientation_euler_z` |
 
 **When several steps produce an output** (two glint finders,

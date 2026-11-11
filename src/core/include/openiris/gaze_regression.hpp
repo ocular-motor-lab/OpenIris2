@@ -97,8 +97,11 @@ class GazeRegression : public CalibrationPlugin {
   Param<double> lambda_, amplitude_, settle_, collect_, invariance_, mm_per_px_, distance_;
   Out<out::GazeAngles> angles_;
   Out<out::GazeScreenPoint> screen_;
-  Out<out::GazeBinocularAngles> both_angles_;
-  Out<out::GazeBinocularScreenPoint> both_screen_;
+  Out<out::GazeConjugateAngles> both_angles_;
+  Out<out::GazeConjugateScreenPoint> both_screen_;
+  // Per eye: both eyes together and the vergence from them (PLUGINS-SPEC 20), this frame's eyes.
+  BothEyesGaze both_eyes_;
+  std::array<BothEyesGaze::EyeGaze, kEyeCount> eyes_now_{};
   std::shared_ptr<const Model> decoded_;
   bool valid_ = false;
   std::array<Decoded, 3> decoded_groups_{};

@@ -12,6 +12,47 @@
 
 namespace oi {
 
+void BothEyesGaze::declare(Declarations& d, bool screen) {
+  angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together: the mean of the eyes measured, or the one.");
+  vergence_ = d.provide<out::GazeVergence>("Left minus right, when both eyes are measured.");
+  screen_on_ = screen;
+  if (screen) screen_ = d.provide<out::GazeConjugateScreenPoint>("Both eyes together, on the screen.");
+}
+
+void BothEyesGaze::write(SampleBlock& s, const std::array<EyeGaze, kEyeCount>& eyes) const {
+  const EyeGaze& l = eyes[0];
+  const EyeGaze& r = eyes[1];
+  const bool lg = l.status == Status::Good, rg = r.status == Status::Good;
+  // Why it's missing: the first eye's reason that isn't "good".
+  const Status missing = !lg ? l.status : r.status;
+  // Both together: the mean, or the one eye measured (PLUGINS-SPEC 20.3).
+  if (lg && rg) {
+    s.set(angles_, 0, {.h = (l.h + r.h) / 2, .v = (l.v + r.v) / 2}, Status::Good, std::min(l.quality, r.quality));
+  } else if (lg || rg) {
+    const EyeGaze& e = lg ? l : r;
+    s.set(angles_, 0, {.h = e.h, .v = e.v}, Status::Good, e.quality);
+  } else {
+    s.write(angles_, 0, missing);
+  }
+  // Left minus right: h > 0 converging, v > 0 left eye higher, t > 0 incyclovergence.
+  if (lg && rg) {
+    const double t = std::isfinite(l.torsion) && std::isfinite(r.torsion) ? l.torsion - r.torsion : kNaN;
+    s.set(vergence_, 0, {.h = l.h - r.h, .v = l.v - r.v, .t = t}, Status::Good, std::min(l.quality, r.quality));
+  } else {
+    s.write(vergence_, 0, missing == Status::Good ? Status::NotMeasured : missing);
+  }
+  if (!screen_on_) return;
+  const bool ls = lg && std::isfinite(l.x) && std::isfinite(l.y), rs = rg && std::isfinite(r.x) && std::isfinite(r.y);
+  if (ls || rs) {
+    const double x = ls && rs ? (l.x + r.x) / 2 : ls ? l.x : r.x;
+    const double y = ls && rs ? (l.y + r.y) / 2 : ls ? l.y : r.y;
+    const double q = ls && rs ? std::min(l.quality, r.quality) : ls ? l.quality : r.quality;
+    s.write(screen_, 0, Status::Good, q).point = {x, y};
+  } else {
+    s.write(screen_, 0, missing == Status::Good ? Status::NotMeasured : missing);
+  }
+}
+
 using Json = nlohmann::json;
 
 Json Model::to_json() const {
@@ -162,6 +203,7 @@ class GazeGainCalibration : public CalibrationPlugin {
     center_ = d.require<out::PupilCenter>("Per eye.");
     d.reads_model("oi/model/gaze_center", "Where the pupil is looking straight ahead.");
     gaze_ = d.provide<out::GazeAngles>("Horizontal and vertical angle per eye, deg.");
+    both_.declare(d, false);
     d.procedure({"center",
                  "Set gaze center",
                  "One look at the center target.",
@@ -241,18 +283,23 @@ class GazeGainCalibration : public CalibrationPlugin {
     }
     const double gh = settings.get(gain_h_) * (settings.get(mirror_) ? -1.0 : 1.0);
     const double gv = settings.get(gain_v_);
+    std::array<BothEyesGaze::EyeGaze, kEyeCount> both{};
     for (int e = 0; e < kEyeCount; ++e) {
       const Center& c = centers_[static_cast<std::size_t>(e)];
       if (!c.valid) continue;
       double x = 0, y = 0;
       bool tracked = false;
       if (!pupil(s, e, x, y, tracked)) {
-        s.write(gaze_, e, tracked ? Status::NoPupil : Status::NotMeasured);
+        both[static_cast<std::size_t>(e)].status = tracked ? Status::NoPupil : Status::NotMeasured;
+        s.write(gaze_, e, both[static_cast<std::size_t>(e)].status);
         continue;
       }
       // Image y grows downward; v is + up.
-      s.set(gaze_, e, {.h = (x - c.x) / gh, .v = -(y - c.y) / gv}, Status::Good);
+      const double h = (x - c.x) / gh, v = -(y - c.y) / gv;
+      s.set(gaze_, e, {.h = h, .v = v}, Status::Good);
+      both[static_cast<std::size_t>(e)] = {.status = Status::Good, .h = h, .v = v};
     }
+    both_.write(s, both);  // both eyes together, and the vergence (PLUGINS-SPEC 20)
   }
 
  private:
@@ -264,6 +311,7 @@ class GazeGainCalibration : public CalibrationPlugin {
   Param<bool> mirror_;
   In<out::PupilCenter> center_;
   Out<out::GazeAngles> gaze_;
+  BothEyesGaze both_;
   std::shared_ptr<const Model> decoded_;
   std::array<Center, kEyeCount> centers_{};
 };

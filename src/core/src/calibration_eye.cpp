@@ -189,6 +189,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     angles_ = d.provide<out::GazeAngles>("Fick angles of the line of sight, per eye, deg.");
     direction_ = d.provide<out::GazeDirection>("The line of sight, a unit vector in the head frame.");
     orientation_ = d.provide<out::GazeEyeOrientation>("The eye's orientation in the head frame.");
+    both_.declare(d, false);
     d.procedure({"one_point",
                  "Calibrate, 1 target",
                  "One look at the center target.",
@@ -236,18 +237,22 @@ class EyeModelCalibration : public CalibrationPlugin {
     const auto eye = models.get("oi/model/eye");
     const auto correction = models.get("oi/model/gaze_correction");
     if (eye.get() != decoded_eye_.get() || correction.get() != decoded_correction_.get()) decode(eye, correction);
+    std::array<BothEyesGaze::EyeGaze, kEyeCount> both{};
     for (int e = 0; e < kEyeCount; ++e) {
       const Decoded& m = eyes_[static_cast<std::size_t>(e)];
       if (!m.valid) continue;
+      auto& b = both[static_cast<std::size_t>(e)];
       double x = 0, y = 0;
       bool tracked = false;
       if (!input(s, e, m.glints, x, y, tracked)) {
-        not_measured(s, e, tracked ? Status::NoPupil : Status::NotMeasured);
+        b.status = tracked ? Status::NoPupil : Status::NotMeasured;
+        not_measured(s, e, b.status);
         continue;
       }
       double h = 0, v = 0;
       if (!eye_unproject(m.geometry, x, y, h, v)) {
-        not_measured(s, e, Status::Failed);
+        b.status = Status::Failed;
+        not_measured(s, e, b.status);
         continue;
       }
       if (m.terms > 0) {
@@ -264,16 +269,22 @@ class EyeModelCalibration : public CalibrationPlugin {
       // Torsion as the torsion stage gives it (clockwise as displayed), clockwise as seen by the
       // subject: the same through a mirror, the other way when the camera faces the eye.
       double torsion = 0.0;
+      bool measured_torsion = false;
       const int view = s.layout().view_of(static_cast<Eye>(e));
       if (view >= 0) {
         const auto t = s.get(torsion_, view);
-        if (t.good()) torsion = m.geometry.camera.direct_view ? -t->angle : t->angle;
+        if (t.good()) {
+          torsion = m.geometry.camera.direct_view ? -t->angle : t->angle;
+          measured_torsion = true;
+        }
       }
       s.set(angles_, e, {.h = h, .v = v}, Status::Good);
       s.set(direction_, e, {.direction = fick_direction(h, v)}, Status::Good);
       s.set(orientation_, e, {.quaternion = fick_quaternion(h, v, torsion), .euler = {.z = h, .y = v, .x = torsion}},
             Status::Good);
+      b = {.status = Status::Good, .h = h, .v = v, .torsion = measured_torsion ? torsion : kNaN};
     }
+    both_.write(s, both);  // both eyes together, and the vergence (PLUGINS-SPEC 20)
   }
 
  private:
@@ -703,6 +714,7 @@ class EyeModelCalibration : public CalibrationPlugin {
   Out<out::GazeAngles> angles_;
   Out<out::GazeDirection> direction_;
   Out<out::GazeEyeOrientation> orientation_;
+  BothEyesGaze both_;
   std::shared_ptr<const Model> decoded_eye_, decoded_correction_;
   std::array<Decoded, kEyeCount> eyes_{};
 };

@@ -129,11 +129,77 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
     CHECK_THAT(gaze->h, Catch::Matchers::WithinAbs(6.0, 0.5));
     CHECK_THAT(gaze->v, Catch::Matchers::WithinAbs(-4.0, 0.5));
   }
+  // The same calibration gives both eyes together and the vergence (PLUGINS-SPEC 20): the
+  // synthetic eyes look at the same point, so they don't converge.
+  const auto both = s->read<out::GazeConjugateAngles>();
+  REQUIRE(both.good());
+  CHECK_THAT(both->h, Catch::Matchers::WithinAbs(6.0, 0.5));
+  CHECK_THAT(both->v, Catch::Matchers::WithinAbs(-4.0, 0.5));
+  const auto vergence = s->read<out::GazeVergence>();
+  REQUIRE(vergence.good());
+  CHECK_THAT(vergence->h, Catch::Matchers::WithinAbs(0.0, 0.5));
+  CHECK_THAT(vergence->v, Catch::Matchers::WithinAbs(0.0, 0.5));
+  CHECK(std::isnan(vergence->t));  // no torsion measured
+  CHECK(s->read<out::GazeConjugateScreenPoint>().good());
 
   // Forgetting the model stops the calibrated data.
   t.commands().invoke("models.reset", {{"id", "oi/model/gaze_pupil"}});
   CHECK_FALSE(t.models().get("oi/model/gaze_pupil"));
   t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("both eyes together and the vergence, from a calibration's per-eye gaze") {
+  // PLUGINS-SPEC 20: what every per-eye calibration gives, through BothEyesGaze.
+  Settings settings;
+  Declarations d(settings, "calibration.test.", "test", 0);
+  BothEyesGaze both;
+  both.declare(d, true);
+  const auto layout = SampleLayout::build({d.take()}, {Eye::Left, Eye::Right});
+  using G = BothEyesGaze::EyeGaze;
+  {
+    // Converging 4 deg, the left eye 1 deg higher, the tops of the eyes turned 2 deg toward each
+    // other (the left eye clockwise, the right counterclockwise, as the subject sees them).
+    auto s = SampleBlock::make(layout);
+    both.write(*s, {G{.status = Status::Good, .h = 3, .v = 1.5, .torsion = 1, .x = 30, .y = 10},
+                    G{.status = Status::Good, .h = -1, .v = 0.5, .torsion = -1, .x = -10, .y = 6}});
+    const auto c = s->read<out::GazeConjugateAngles>();
+    REQUIRE(c.good());
+    CHECK(c->h == 1.0);
+    CHECK(c->v == 1.0);
+    const auto v = s->read<out::GazeVergence>();
+    REQUIRE(v.good());
+    CHECK(v->h == 4.0);  // left minus right: converging is positive
+    CHECK(v->v == 1.0);  // the left eye higher is positive
+    CHECK(v->t == 2.0);  // incyclovergence is positive
+    const auto p = s->read<out::GazeConjugateScreenPoint>();
+    REQUIRE(p.good());
+    CHECK(p->point.x == 10.0);
+    CHECK(p->point.y == 8.0);
+  }
+  {
+    // The left eye lost (a blink): both together is the right eye's, no vergence.
+    auto s = SampleBlock::make(layout);
+    both.write(*s, {G{.status = Status::NoPupil}, G{.status = Status::Good, .h = -1, .v = 0.5, .x = -10, .y = 6}});
+    REQUIRE(s->read<out::GazeConjugateAngles>().good());
+    CHECK(s->read<out::GazeConjugateAngles>()->h == -1.0);
+    CHECK(s->read<out::GazeConjugateScreenPoint>()->point.x == -10.0);
+    CHECK(s->read<out::GazeVergence>().status() == Status::NoPupil);
+  }
+  {
+    // Torsion in one eye only: h and v vergence, no torsional.
+    auto s = SampleBlock::make(layout);
+    both.write(*s, {G{.status = Status::Good, .h = 1, .v = 0, .torsion = 3}, G{.status = Status::Good, .h = 0, .v = 0}});
+    REQUIRE(s->read<out::GazeVergence>().good());
+    CHECK(std::isnan(s->read<out::GazeVergence>()->t));
+    CHECK_FALSE(s->read<out::GazeConjugateScreenPoint>().good());  // no screen points given
+  }
+  {
+    // Neither eye: nothing.
+    auto s = SampleBlock::make(layout);
+    both.write(*s, {G{.status = Status::NotMeasured}, G{.status = Status::NoPupil}});
+    CHECK_FALSE(s->read<out::GazeConjugateAngles>().good());
+    CHECK_FALSE(s->read<out::GazeVergence>().good());
+  }
 }
 
 TEST_CASE("the eye model is the default calibration") {
@@ -254,12 +320,12 @@ TEST_CASE("gaze from a fixed gain: one look at the center, then degrees") {
 namespace {
 // A calibration that gives one gaze for both eyes, as a webcam network's does (gaze.embedding),
 // fixed: for the traces' test.
-class BothEyesGaze : public CalibrationPlugin {
+class JointGazeForTest : public CalibrationPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "test.both_eyes"; }
   void declare(Declarations& d) override {
     d.describe("Both eyes (test)", "One gaze for both eyes (tests).", "Writes 3°, -2°.");
-    out_ = d.provide<out::GazeBinocularAngles>();
+    out_ = d.provide<out::GazeConjugateAngles>();
   }
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override { return {}; }
   FitResult fit(const std::string&, const std::vector<TaggedSample>&, const ModelStore&, const SettingsSnapshot&) override {
@@ -272,12 +338,12 @@ class BothEyesGaze : public CalibrationPlugin {
   }
 
  private:
-  Out<out::GazeBinocularAngles> out_;
+  Out<out::GazeConjugateAngles> out_;
 };
 }  // namespace
 
 TEST_CASE("the traces carry the gaze for both eyes, for the Calibrate tab's plot") {
-  CalibrationRegistry::instance().add({"test.both_eyes", "One gaze for both eyes (tests).", [] { return std::make_unique<BothEyesGaze>(); }});
+  CalibrationRegistry::instance().add({"test.both_eyes", "One gaze for both eyes (tests).", [] { return std::make_unique<JointGazeForTest>(); }});
   Tracker t;
   t.settings().set("source.synthetic.frame_rate", 500.0);
   t.set_calibration(Json::array({"test.both_eyes"}));
@@ -286,7 +352,7 @@ TEST_CASE("the traces carry the gaze for both eyes, for the Calibrate tab's plot
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
   const auto traces = t.trace_since(-1e300, 200);
   t.commands().invoke("tracking.stop");
-  const auto at = std::find(traces.names.begin(), traces.names.end(), "gaze_binocular_angles_h");
+  const auto at = std::find(traces.names.begin(), traces.names.end(), "gaze_conjugate_angles_h");
   REQUIRE(at != traces.names.end());
   const auto& h = traces.columns[static_cast<std::size_t>(at - traces.names.begin())];
   REQUIRE_FALSE(h.empty());

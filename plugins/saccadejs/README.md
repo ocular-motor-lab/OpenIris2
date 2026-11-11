@@ -10,7 +10,7 @@ Gaze on the screen from a webcam with the eye network of [SaccadeJS](https://sac
   one image of both eyes (PLUGINS-SPEC 19.4): the eyes aren't split, and no eye step runs on it.
 The core's calibration [`gaze.embedding`](../../docs/plugins.md#gazeembedding) (SaccadeJS's ridge
 regression) maps those numbers to where the subject looks on
-the screen (`oi/gaze/binocular_screen_point`), fitted while they look at targets.
+the screen (`oi/gaze/conjugate_screen_point`), fitted while they look at targets.
 
 Needs the `mediapipe` plugin for the face mesh. Built only with ONNX Runtime, which CMake downloads
 (`OPENIRIS_WITH_ONNXRUNTIME`). Settings and outputs: [docs/plugins.md](../../docs/plugins.md#eyessaccadejs).
