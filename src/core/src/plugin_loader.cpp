@@ -1,9 +1,14 @@
 #include "openiris/plugin_loader.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <map>
 #include <mutex>
 #include <set>
+#include <sstream>
 
 #include <nlohmann/json.hpp>
 
@@ -56,6 +61,139 @@ std::string& current() {
   return name;
 }
 
+using Json = nlohmann::json;
+
+/// Which plugins someone turned on or off on this computer (plugins_file()).
+Json& choices() {
+  static Json j = Json::object();
+  return j;
+}
+
+const ShippedPlugin* shipped(const std::string& name) {
+  int count = 0;
+  const ShippedPlugin* list = shipped_plugins(count);
+  for (int i = 0; i < count; ++i) {
+    if (name == list[i].name) return &list[i];
+  }
+  return nullptr;
+}
+
+/// What a shipped plugin says it gives.
+std::vector<std::string> gives_of(const ShippedPlugin& p) {
+  std::vector<std::string> out;
+  std::istringstream in(p.gives);
+  for (std::string id; in >> id;) out.push_back(id);
+  return out;
+}
+
+/// Whether a plugin is on at first: a shipped one as it says, an added one on.
+bool on_at_first(const std::string& name) {
+  const ShippedPlugin* s = shipped(name);
+  return s == nullptr || s->on_at_first;
+}
+
+/// Whether a plugin is on: as chosen on this computer, else as it is at first.
+bool chosen_on(const std::string& name) {
+  if (plugins_all_on()) return true;
+  const Json& c = choices();
+  if (const auto it = c.find(name); it != c.end() && it->is_boolean()) return it->get<bool>();
+  return on_at_first(name);
+}
+
+Json read_choices() {
+  const fs::path file = plugins_file();
+  if (file.empty() || plugins_all_on()) return Json::object();
+  std::ifstream in(file);
+  if (!in) return Json::object();
+  Json j = Json::parse(in, nullptr, false);
+  if (!j.is_object()) {
+    log_warning("plugins", file.string() + " isn't a JSON object: every plugin is as it is at first");
+    return Json::object();
+  }
+  return j;
+}
+
+/// Keeps a choice in plugins_file(): only what differs from how the plugin is at first.
+void save_choice(const std::string& name, bool on) {
+  if (plugins_all_on()) return;
+  const fs::path file = plugins_file();
+  if (file.empty()) return;
+  Json j = read_choices();  // as on the disk now: another program may have changed it
+  if (on == on_at_first(name)) {
+    j.erase(name);
+  } else {
+    j[name] = on;
+  }
+  choices() = j;
+  std::error_code ec;
+  fs::create_directories(file.parent_path(), ec);
+  const fs::path tmp = fs::path(file).concat(".tmp");
+  {
+    std::ofstream out(tmp, std::ios::trunc);
+    out << j.dump(2) << '\n';
+    if (!out) {
+      log_warning("plugins", "couldn't write " + tmp.string() + ": the choice lasts until the program ends");
+      return;
+    }
+  }
+  fs::rename(tmp, file, ec);
+  if (ec) log_warning("plugins", "couldn't write " + file.string() + ": " + ec.message());
+}
+
+/// A plugin's pieces while it's off (taken out of the registries), by plugin.
+struct Parked {
+  std::vector<SourceInfo> sources;
+  std::vector<FrameSetStageInfo> frame_set_stages;
+  std::vector<StageInfo> eye_stages;
+  std::vector<CalibrationInfo> calibrations;
+  std::vector<AnalysisInfo> analysis;
+};
+std::map<std::string, Parked>& parked() {
+  static std::map<std::string, Parked> map;
+  return map;
+}
+
+void park(const std::string& name) {
+  if (parked().count(name) != 0) return;
+  parked()[name] = Parked{SourceRegistry::instance().take_out(name), FrameSetStageRegistry::instance().take_out(name),
+                          StageRegistry::instance().take_out(name), CalibrationRegistry::instance().take_out(name),
+                          AnalysisRegistry::instance().take_out(name)};
+}
+
+void unpark(const std::string& name) {
+  const auto it = parked().find(name);
+  if (it == parked().end()) return;
+  Parked& p = it->second;
+  SourceRegistry::instance().put_back(std::move(p.sources), name);
+  FrameSetStageRegistry::instance().put_back(std::move(p.frame_set_stages), name);
+  StageRegistry::instance().put_back(std::move(p.eye_stages), name);
+  CalibrationRegistry::instance().put_back(std::move(p.calibrations), name);
+  AnalysisRegistry::instance().put_back(std::move(p.analysis), name);
+  parked().erase(it);
+}
+
+/// What the core knows of a plugin without its module: shipped or added, its title.
+void describe(PluginModule& m) {
+  const ShippedPlugin* s = shipped(m.name);
+  m.shipped = s != nullptr;
+  m.title = s != nullptr ? s->title : m.name;
+  if (s != nullptr) m.description = s->description;
+}
+
+/// A module's plugin name, from its file: openiris-<name>.
+std::string name_of_file(const fs::path& file) {
+  std::string name = file.stem().string();
+  if (name.rfind(kModulePrefix, 0) == 0) name = name.substr(std::strlen(kModulePrefix));
+  return name;
+}
+
+PluginModule* module_named(const std::string& name) {
+  for (auto& m : modules()) {
+    if (m.name == name && m.status != "skipped") return &m;
+  }
+  return nullptr;
+}
+
 /// Why a module built as `info` can't run in this core; empty if it can. The API version is
 /// checked first: only then is the rest of the structure known to be there.
 std::string refusal(const OiPluginInfo* info) {
@@ -100,19 +238,30 @@ void run_registration(PluginModule& m, OiPluginRegisterFn register_plugin) {
   }
 }
 
-/// What a plugin registered, from the registries' stamps.
+/// What a plugin registered, from the registries' stamps (or what was taken out, while it's off).
 std::vector<std::string> provided_by(const std::string& plugin) {
   std::vector<std::string> out;
+  if (const auto it = parked().find(plugin); it != parked().end()) {
+    auto names = [&](const auto& list) {
+      for (const auto& x : list) out.push_back(x.name);
+    };
+    names(it->second.sources);
+    names(it->second.frame_set_stages);
+    names(it->second.eye_stages);
+    names(it->second.calibrations);
+    names(it->second.analysis);
+    return out;
+  }
   auto add = [&](const auto& registry, const auto& list) {
     for (const auto& x : list) {
       if (registry.plugin_of(x.name) == plugin) out.push_back(x.name);
     }
   };
-  add(SourceRegistry::instance(), SourceRegistry::instance().sources());
-  add(FrameSetStageRegistry::instance(), FrameSetStageRegistry::instance().stages());
-  add(StageRegistry::instance(), StageRegistry::instance().stages());
-  add(CalibrationRegistry::instance(), CalibrationRegistry::instance().plugins());
-  add(AnalysisRegistry::instance(), AnalysisRegistry::instance().plugins());
+  add(SourceRegistry::instance(), SourceRegistry::instance().all());
+  add(FrameSetStageRegistry::instance(), FrameSetStageRegistry::instance().all());
+  add(StageRegistry::instance(), StageRegistry::instance().all());
+  add(CalibrationRegistry::instance(), CalibrationRegistry::instance().all());
+  add(AnalysisRegistry::instance(), AnalysisRegistry::instance().all());
   return out;
 }
 
@@ -127,7 +276,10 @@ void log_module(const PluginModule& m) {
   const std::string from = m.file.empty() ? "built in" : m.file.string();
   if (m.status == "loaded" || m.status == "built in") {
     const auto provides = provided_by(m.name);
-    log_info("plugins", what + " (" + from + "): " + (provides.empty() ? "registered nothing" : join(provides)));
+    log_info("plugins", what + " (" + from + "): " + (provides.empty() ? "registered nothing" : join(provides)) +
+                            (m.on ? "" : "; off, so none of it is offered"));
+  } else if (m.status == "not loaded") {
+    log_info("plugins", m.name + " (" + from + ") is off: not loaded");
   } else if (m.status == "skipped") {
     log_info("plugins", what + " (" + from + ") skipped: " + m.reason);
   } else {
@@ -150,8 +302,7 @@ std::string windows_error(DWORD code) {
 PluginModule load_module_locked(const fs::path& file) {
   PluginModule m;
   m.file = file;
-  m.name = file.stem().string();
-  if (m.name.rfind(kModulePrefix, 0) == 0) m.name = m.name.substr(std::strlen(kModulePrefix));
+  m.name = name_of_file(file);
 
   // The module stays loaded even if refused: unloading code that already ran (its static
   // initializers) isn't worth the risk, and it costs only memory.
@@ -245,14 +396,32 @@ bool plugins_built_in() {
 #endif
 }
 
+fs::path plugins_file() {
+  const fs::path folder = preferences_folder();
+  return folder.empty() ? fs::path() : folder / "plugins.json";
+}
+
+namespace {
+std::atomic<bool> g_all_on{false};
+}  // namespace
+
+bool plugins_all_on() {
+  if (g_all_on.load()) return true;
+  const char* v = std::getenv("OPENIRIS_PLUGINS_ALL_ON");
+  return v != nullptr && *v != '\0' && std::string(v) != "0";
+}
+
+void set_plugins_all_on() { g_all_on = true; }
+
 void load_plugins() {
   static std::once_flag once;
   std::call_once(once, [] {
     std::lock_guard lock(loader_mutex());
+    choices() = read_choices();
+    if (plugins_all_on()) log_info("plugins", "every plugin is on ($OPENIRIS_PLUGINS_ALL_ON)");
     // The core's own, first: a plugin may replace one of them, by registering the same name.
     register_builtin_stages();
     register_builtin_calibrations();
-    register_builtin_analysis();
 
     int count = 0;
     const BuiltinPlugin* builtin = builtin_plugins(count);
@@ -264,7 +433,11 @@ void load_plugins() {
       m.description = info->description;
       m.core_build = info->core_build;
       m.status = "built in";
+      describe(m);
+      m.on = chosen_on(m.name);
       run_registration(m, builtin[i].register_plugin);
+      // Built in, it's always registered: off only takes its pieces out of the lists.
+      if (!m.on) park(m.name);
       modules().push_back(m);
       log_module(m);
     }
@@ -280,7 +453,21 @@ void load_plugins() {
     log_info("plugins", "looking for plugins in " + where);
     for (const auto& folder : folders_searched()) {
       for (const auto& file : modules_in(folder)) {
+        // An off plugin's module isn't opened (PLUGINS-SPEC 21.3): no SDK loaded, nothing registered.
+        if (const std::string name = name_of_file(file); !chosen_on(name)) {
+          if (module_named(name) != nullptr) continue;  // a copy of one already found
+          PluginModule m;
+          m.name = name;
+          m.file = file;
+          m.status = "not loaded";
+          m.on = false;
+          describe(m);
+          modules().push_back(m);
+          log_module(m);
+          continue;
+        }
         PluginModule m = load_module_locked(file);
+        describe(m);
         modules().push_back(m);
         log_module(m);
       }
@@ -292,9 +479,63 @@ PluginModule load_plugin_module(const fs::path& file) {
   load_plugins();
   std::lock_guard lock(loader_mutex());
   PluginModule m = load_module_locked(file);
+  describe(m);
   modules().push_back(m);
   log_module(m);
   return m;
+}
+
+PluginModule set_plugin_on(const std::string& name, bool on) {
+  load_plugins();
+  std::lock_guard lock(loader_mutex());
+  if (name == "core") throw std::invalid_argument("the core can't be turned off");
+  PluginModule* m = module_named(name);
+  if (m == nullptr) throw std::invalid_argument("no plugin named \"" + name + "\"");
+  if (on && m->status == "not loaded") {
+    PluginModule loaded = load_module_locked(m->file);
+    describe(loaded);
+    *m = std::move(loaded);
+    log_module(*m);
+  } else if (on) {
+    unpark(name);
+  } else if (m->status == "loaded" || m->status == "built in") {
+    park(name);
+  }
+  m->on = on;
+  save_choice(name, on);
+  log_info("plugins", m->title + (on ? " turned on" : " turned off"));
+  return *m;
+}
+
+bool plugin_on(const std::string& name) {
+  std::lock_guard lock(loader_mutex());
+  const PluginModule* m = module_named(name);
+  return m == nullptr || m->on;
+}
+
+std::string plugin_giving(const std::string& id) {
+  for (const std::string& p : {SourceRegistry::instance().plugin_of(id), FrameSetStageRegistry::instance().plugin_of(id),
+                               StageRegistry::instance().plugin_of(id), CalibrationRegistry::instance().plugin_of(id),
+                               AnalysisRegistry::instance().plugin_of(id)}) {
+    if (!p.empty()) return p;
+  }
+  int count = 0;
+  const ShippedPlugin* list = shipped_plugins(count);
+  for (int i = 0; i < count; ++i) {
+    for (const auto& g : gives_of(list[i])) {
+      if (g == id) return list[i].name;
+    }
+  }
+  return {};
+}
+
+std::string plugin_title(const std::string& name) {
+  {
+    std::lock_guard lock(loader_mutex());
+    if (const PluginModule* m = module_named(name); m != nullptr && !m->title.empty()) return m->title;
+  }
+  const ShippedPlugin* s = shipped(name);
+  return s != nullptr ? s->title : name;
 }
 
 std::vector<PluginModule> plugin_modules() {
@@ -306,22 +547,40 @@ nlohmann::json plugin_modules_json() {
   std::lock_guard lock(loader_mutex());
   nlohmann::json out = nlohmann::json::array();
   for (const auto& m : modules()) {
-    nlohmann::json j = {{"name", m.name},       {"version", m.version},       {"description", m.description},
-                        {"file", m.file.string()}, {"status", m.status},     {"reason", m.reason},
-                        {"core_build", m.core_build}};
-    j["provides"] = (m.status == "loaded" || m.status == "built in") ? provided_by(m.name) : std::vector<std::string>{};
+    nlohmann::json j = {{"name", m.name},
+                        {"title", m.title.empty() ? m.name : m.title},
+                        {"version", m.version},
+                        {"description", m.description},
+                        {"file", m.file.string()},
+                        {"status", m.status},
+                        {"reason", m.reason},
+                        {"core_build", m.core_build},
+                        {"on", m.on},
+                        {"shipped", m.shipped}};
+    std::vector<std::string> provides;
+    if (m.status == "loaded" || m.status == "built in") {
+      provides = provided_by(m.name);
+    } else if (const ShippedPlugin* s = shipped(m.name)) {
+      provides = gives_of(*s);
+    }
+    j["provides"] = provides;
     out.push_back(std::move(j));
   }
   return out;
 }
 
-std::string plugins_not_loaded_note() {
+std::string plugins_not_loaded_note(const std::string& id) {
+  if (!id.empty()) {
+    if (const std::string p = plugin_giving(id); !p.empty() && p != "core" && !plugin_on(p)) {
+      return " (it comes from " + plugin_title(p) + ", which is off: turn it on in Settings, Plugins)";
+    }
+  }
   std::lock_guard lock(loader_mutex());
   std::vector<std::string> failed;
   bool any = false;
   for (const auto& m : modules()) {
     any = true;
-    if (m.status == "refused" || m.status == "failed") failed.push_back(m.name + ", " + m.reason);
+    if (m.on && (m.status == "refused" || m.status == "failed")) failed.push_back(m.name + ", " + m.reason);
   }
   if (!failed.empty()) {
     std::string s;

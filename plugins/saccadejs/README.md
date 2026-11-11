@@ -8,9 +8,12 @@ Gaze on the screen from a webcam with the eye network of [SaccadeJS](https://sac
   `face.mediapipe`, prepares it exactly as the network was trained, and gives 128 numbers that
   describe how the eyes look (`oi/eyes/embedding`) with how usable the frame is. The strip is its
   one image of both eyes (PLUGINS-SPEC 19.4): the eyes aren't split, and no eye step runs on it.
-The core's calibration [`gaze.embedding`](../../docs/plugins.md#gazeembedding) (SaccadeJS's ridge
-regression) maps those numbers to where the subject looks on
-the screen (`oi/gaze/conjugate_screen_point`), fitted while they look at targets.
+- **`gaze.embedding`** (calibration, [docs](../../docs/plugins.md#gazeembedding)): SaccadeJS's ridge
+  regression maps those numbers to where the subject looks on the screen
+  (`oi/gaze/conjugate_screen_point`), fitted while they look at targets. It's the core's regression
+  (`gaze_regression.hpp`), set up as SaccadeJS fits it.
+
+Off at first: turn it on in Settings, Plugins ([PLUGINS-SPEC 21](../../docs/spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
 
 Needs the `mediapipe` plugin for the face mesh. Built only with ONNX Runtime, which CMake downloads
 (`OPENIRIS_WITH_ONNXRUNTIME`). Settings and outputs: [docs/plugins.md](../../docs/plugins.md#eyessaccadejs).

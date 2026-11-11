@@ -29,7 +29,11 @@ if(NOT WIN32)
   target_link_options(openiris_spinnaker_sdk INTERFACE "LINKER:-rpath,${_spin_lib_dir}")
 endif()
 
-oi_add_plugin(spinnaker ENTRY plugin.cpp SOURCES spinnaker_source.cpp LIBRARIES openiris_spinnaker_sdk)
+oi_add_plugin(spinnaker
+  TITLE "Teledyne cameras"
+  DESCRIPTION "Teledyne (FLIR) cameras through the Spinnaker SDK"
+  GIVES spinnaker
+  ON_AT_FIRST ENTRY plugin.cpp SOURCES spinnaker_source.cpp LIBRARIES openiris_spinnaker_sdk)
 
 # A check of the cameras without the user interface, through the plugin.
 add_executable(openiris2-spinnaker openiris2-spinnaker.cpp)

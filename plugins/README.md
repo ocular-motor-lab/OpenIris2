@@ -2,8 +2,11 @@
 
 Everything OpenIris 2 can do beyond its core is a plugin: one folder here each, with its code, its
 tests and a README. Each is built as a module (`openiris-<name>.dylib`, `.dll` or `.so`, in
-`build/bin/plugins`) that every OpenIris 2 program loads when it starts, so the core stays small and
-a missing dependency (a camera's SDK, ONNX Runtime) leaves out only the plugin that needs it. The
+`build/bin/plugins`) that every OpenIris 2 program loads when it starts, if it's on, so the core
+stays small and a missing dependency (a camera's SDK, ONNX Runtime) leaves out only the plugin that
+needs it. Which are on is chosen per computer, in Settings, Plugins
+([PLUGINS-SPEC 21](../docs/spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)); at first only
+`mediapipe` and `spinnaker` are. The
 design is in [PLUGINS-SPEC 17](../docs/spec/PLUGINS-SPEC.md#17-loading-plugins); what each plugin
 reads, produces and lets you set is in [docs/plugins.md](../docs/plugins.md), or from the program
 itself: `openiris2 --describe`.
@@ -11,15 +14,17 @@ itself: `openiris2 --describe`.
 | Plugin | Gives | Needs |
 |---|---|---|
 | [`dpi`](dpi/README.md) | `glints.p1`, `pupil.hull` and `dpi.p4` (eye stages), `gaze.dpi` (calibration): dual Purkinje imaging, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`) | nothing beyond the core |
-| [`mediapipe`](mediapipe/README.md) | `face.mediapipe` (frame-set stage), `iris.mediapipe` (eye stage): webcams | OpenCV's `dnn` and `calib3d` modules |
+| [`events`](events/README.md) | `saccades.velocity` and `blinks.status` (analysis): saccades and blinks, live, as events; the default analysis | nothing beyond the core |
+| [`mediapipe`](mediapipe/README.md) | `face.mediapipe` and `eyes.mediapipe` (frame-set stages), `iris.mediapipe` (eye stage): webcams | OpenCV's `dnn` and `calib3d` modules |
 | [`rendered`](rendered/README.md) | the `rendered` source (eyes ray traced from a physical eye model, with exact ground truth), `openiris2-render` | — |
-| [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage): webcam gaze on the screen, with the core's `gaze.embedding` | ONNX Runtime |
+| [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage) and `gaze.embedding` (calibration): webcam gaze on the screen | ONNX Runtime, the `mediapipe` plugin |
 | [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
 | [`varjo`](varjo/README.md) | the `varjo` source (a Varjo headset's eye cameras, or a simulated headset), which also gives the head's pose with each frame and Varjo's own gaze, with the plugin's own outputs (`varjo/gaze`, `varjo/pupil`) | Varjo's Native SDK for a real headset (Windows); nothing for the simulated one |
 
-The core keeps the engine, the basic sources (synthetic eyes, video files, webcams, recordings),
-the infrared pupil and glint stages, the basic calibrations and the saccade and blink detection
-([PLUGINS-SPEC 17.1](../docs/spec/PLUGINS-SPEC.md#171-what-stays-in-the-core)).
+The core keeps the engine, the sources that play files and test (synthetic eyes, video files,
+recordings) and webcams, and one infrared path that tracks, calibrates and measures torsion: the
+pupil and glint stages, `iris.manual`, the 3D eye model, the regression on the pupil, the head
+and torsion references ([PLUGINS-SPEC 21.2](../docs/spec/PLUGINS-SPEC.md#212-what-stays-in-the-core)).
 
 ## Writing a plugin
 
@@ -27,6 +32,10 @@ A folder with a `CMakeLists.txt`, added to the list in [CMakeLists.txt](CMakeLis
 
 ```cmake
 oi_add_plugin(myplugin
+  TITLE "My pupil finder"           # for people, in Settings, Plugins
+  DESCRIPTION "What it does, in one line"
+  GIVES pupil.mine                  # the IDs of what it registers (a test checks them)
+  ON_AT_FIRST                       # on until someone turns it off; leave out: off until turned on
   ENTRY plugin.cpp                  # the file with OI_PLUGIN
   SOURCES my_stage.cpp              # its code
   LIBRARIES some::dependency        # what it links
@@ -34,13 +43,15 @@ oi_add_plugin(myplugin
   TESTS tests/test_my_stage.cpp)    # compiled into openiris_tests
 ```
 
-and one registration, in `plugin.cpp`, which registers its pieces exactly as the core does:
+The title, line, what it gives and whether it's on at first are known to the core without opening
+the module, so a plugin that's off is listed but never loaded; its module's file is named after
+it. Then one registration, in `plugin.cpp`, which registers its pieces exactly as the core does:
 
 ```cpp
 #include "openiris/plugin.hpp"
 #include "openiris/pipeline.hpp"
 
-OI_PLUGIN(myplugin, OI_CORE_VERSION, "What it does, in one line") {
+OI_PLUGIN(myplugin, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {  // the DESCRIPTION above
   oi::StageRegistry::instance().add({"pupil.mine", "My pupil stage.",
                                      [] { return std::make_unique<MyPupilStage>(); }});
 }

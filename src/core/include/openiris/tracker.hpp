@@ -243,6 +243,11 @@ class Tracker {
   void connect_step(const std::string& step, const std::string& input, const Json& from);
   /// Changes a step's plugin, in its place; returns its ID (the new plugin's, if free).
   std::string replace_step(const std::string& step, const std::string& plugin);
+  /// Turns a plugin on or off on this computer (PLUGINS-SPEC 21.3): only while not tracking, and
+  /// not off while the profile uses it. Returns it as plugins.describe's modules list it.
+  Json set_plugin(const std::string& name, bool on);
+  /// What of a plugin the profile uses: its steps' IDs, and "the source (type)".
+  [[nodiscard]] std::vector<std::string> plugin_uses(const std::string& plugin) const;
   /// pipeline.list: the stages there are, the steps, their order and each input's connection
   /// with the steps that could feed it.
   [[nodiscard]] Json pipeline_list() const;
@@ -337,7 +342,7 @@ class Tracker {
   void remove_event_listener(int id);
   /// Called when part of what an interface shows changes (ENGINE-SPEC 5.2), with its topics:
   /// "settings.schema", "profile" (current, unsaved changes, Adjust list, panels), "plugins" (in
-  /// use, their outputs), "source" (cameras, eyes), "recording" (record list, columns),
+  /// use, their outputs), "source" (cameras, eyes), "recording" (record list, columns), "plugins.on" (a plugin turned on or off: every list of choices),
   /// "calibration" (procedures, models), "engine" (its channels and folders). On the thread that
   /// made the change, sometimes with the
   /// tracker's locks held: keep it short, and don't call back into the tracker from it.
@@ -348,6 +353,8 @@ class Tracker {
 
  private:
   void register_commands();
+  /// source.<name> for each source plugins give, not added yet (at start, and when one is turned on).
+  void add_source_commands();
   // Playback (SPEC 16): what replaces the cameras, and what it set aside of the profile.
   struct PlaybackState {
     std::string kind;  // "videos" or "recording"
@@ -446,7 +453,7 @@ class Tracker {
   StepSpec source_step_;
   std::atomic<bool> source_writes_{false};
   bool made_pipelines_ = false, made_calibrations_ = false, made_analysis_ = false;
-  Json analysis_config_ = Json::array({"saccades.velocity", "blinks.status"});
+  Json analysis_config_ = Json::array();  // default_analysis(), once the plugins are loaded
   std::vector<AnalysisPluginPtr> analysis_;  // run on the analysis thread, never the live thread
   std::vector<AnalysisEvent> analysis_events_;  // reused: no allocation per sample
   Json calibration_config_ = Json::array({"gaze.eye_model"});

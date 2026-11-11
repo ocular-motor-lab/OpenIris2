@@ -45,6 +45,7 @@
 
 #include "openiris/log.hpp"
 #include "openiris/analysis.hpp"
+#include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/rotated_square.hpp"
@@ -172,63 +173,43 @@ std::string preview_words(const nlohmann::json& p, const nlohmann::json& definit
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
 /// The Settings window's tabs (UI-SPEC 4), following the data from camera to file.
 // Settings tabs: Profiles · Data pipeline (sources and every step: tracking,
-// calibration, analysis) · System (recording too). Acquiring is the sources' group of settings,
+// calibration, analysis) · Plugins (which are on, PLUGINS-SPEC 21.5) · System (recording too). Acquiring is the sources' group of settings,
 // shown in the pipeline when the source box is selected. Calibrations run in the Calibrate tab.
-enum class Tab { Main, Acquiring, Processing, Recording, System };
-constexpr Tab kShownTabs[] = {Tab::Main, Tab::Processing, Tab::System};
-constexpr const char* kShownTabNames[] = {"Profiles", "Data pipeline", "System"};
+enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System };
+constexpr Tab kShownTabs[] = {Tab::Main, Tab::Processing, Tab::Plugins, Tab::System};
+constexpr const char* kShownTabNames[] = {"Profiles", "Data pipeline", "Plugins", "System"};
 
 struct Section {
-  const char* prefix;
-  const char* title;
-  const char* description;
+  std::string prefix;
+  std::string title;
+  std::string description;
   bool plugin;  // a plugin's settings: labeled with the plugin
   Tab tab;
 };
-const Section kSections[] = {
-    {"pipeline.face.mediapipe.", "Face", "The face, the head pose and where each eye is, from a webcam.", true, Tab::Processing},
-    {"pipeline.head.fixed.", "Head fixed", "The head's pose and distance, for a head that doesn't move.", true, Tab::Processing},
-    {"pipeline.iris.", "Iris", "The iris and the eyelids in each eye image.", true, Tab::Processing},
-    {"pipeline.pupil.centroid.approx.", "Pupil · first pass", "A quick, coarse search that tells the main pass where to look.", true, Tab::Processing},
-    {"pipeline.pupil.", "Pupil", "The pupil's center and radial shape.", true, Tab::Processing},
-    {"pipeline.glints.", "Glints", "Corneal reflections of the lights.", true, Tab::Processing},
-    {"pipeline.dpi.", "DPI", "P4, and what the dual Purkinje steps share.", true, Tab::Processing},
-    {"pipeline.", "Pipeline", "", true, Tab::Processing},
-    {"analysis.saccades.velocity.", "Saccades", "Live saccade detection from eye velocity.", true, Tab::Processing},
-    {"analysis.blinks.status.", "Blinks", "Live blink detection from lost pupils.", true, Tab::Processing},
-    {"analysis.", "Analysis", "", true, Tab::Processing},
-    {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
-    {"view.", "Cameras at the eye", "Where each eye's camera is and the size of a pixel at the eye: what the calibrations start from, before a grid fits them.", false, Tab::Processing},
-    {"calibration.gaze.eye_model.", "3D eye model", "Where the camera is and its pixel size at the eye, to start from; the grid's targets and timing.", true, Tab::Processing},
-    {"calibration.gaze.pupil.", "Regression (pupil)", "The model, the targets and their timing, and the slip a glint makes up for.", true, Tab::Processing},
-    {"calibration.gaze.dpi.", "Regression (DPI)", "The model, the targets and their timing.", true, Tab::Processing},
-    {"calibration.gaze.embedding.", "Regression (webcam network)", "The penalty, the targets and their timing.", true, Tab::Processing},
-    {"calibration.head.reference.", "Head reference", "", true, Tab::Processing},
-    {"calibration.", "Calibration", "", true, Tab::Processing},
-    {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
-    {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras. "
-              "Hidden when a step finds the eyes every frame (a webcam's face step).", false, Tab::Acquiring},
-    {"source.synthetic.", "Synthetic eyes (simple)", "The drawn eyes: fast, for speed tests.", true, Tab::Acquiring},
-    {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
-    {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Acquiring},
-    {"source.spinnaker.", "Teledyne cameras",
-     "Teledyne cameras (Spinnaker): one, or two wired so one triggers the other. Size and rate apply at Start; position, "
-     "exposure and gain move live.",
-     true, Tab::Acquiring},
-    {"source.", "Source", "", true, Tab::Acquiring},
-    {"recording.", "Recording", "What a recording saves, and where.", false, Tab::Recording},
-    {"engine.", "Engine", "Memory and timing of the processing threads.", false, Tab::System},
-    {"profiles.", "Profiles", "Where your own profiles are saved.", false, Tab::System},
-    {"remote.", "Remote control", "Network and shared-memory access. Changes apply after restarting.", false, Tab::System},
-    {"ui.", "Interface", "How this window shows things.", false, Tab::System},
-    {"", "Other", "", false, Tab::System},
-};
-
-const Section& section_of(const std::string& path) {
-  for (const auto& s : kSections) {
-    if (path.rfind(s.prefix, 0) == 0) return s;
-  }
-  return kSections[std::size(kSections) - 1];
+/// The core's sections. A plugin's settings are shown with its step (its card) or, for a source,
+/// in a section titled as the source describes itself (App::section_of): the app names no plugin.
+const std::vector<Section>& core_sections() {
+  static const std::vector<Section> list = {
+      {"pipeline.", "Pipeline", "", true, Tab::Processing},
+      {"analysis.", "Analysis", "", true, Tab::Processing},
+      {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
+      {"view.", "Cameras at the eye", "Where each eye's camera is and the size of a pixel at the eye: what the calibrations start from, before a grid fits them.", false, Tab::Processing},
+      {"calibration.", "Calibration", "", true, Tab::Processing},
+      {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
+      {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras. "
+                "Hidden when a step finds the eyes every frame (a webcam's face step).", false, Tab::Acquiring},
+      {"source.synthetic.", "Synthetic eyes (simple)", "The drawn eyes: fast, for speed tests.", true, Tab::Acquiring},
+      {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
+      {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Acquiring},
+      {"source.", "Source", "", true, Tab::Acquiring},
+      {"recording.", "Recording", "What a recording saves, and where.", false, Tab::Recording},
+      {"engine.", "Engine", "Memory and timing of the processing threads.", false, Tab::System},
+      {"profiles.", "Profiles", "Where your own profiles are saved.", false, Tab::System},
+      {"remote.", "Remote control", "Network and shared-memory access. Changes apply after restarting.", false, Tab::System},
+      {"ui.", "Interface", "How this window shows things.", false, Tab::System},
+      {"", "Other", "", false, Tab::System},
+  };
+  return list;
 }
 
 std::string format_duration(double seconds) {
@@ -242,20 +223,9 @@ std::string format_duration(double seconds) {
   return buf;
 }
 
-/// The app's own preferences (not part of any profile): the usual per-user folder.
+/// The app's own preferences (not part of any profile), in the per-user folder.
 fs::path preferences_file() {
-  fs::path base;
-#if defined(_WIN32)
-  if (const char* appdata = std::getenv("APPDATA")) base = fs::path(appdata) / "OpenIris2";
-#elif defined(__APPLE__)
-  if (const char* home = std::getenv("HOME")) base = fs::path(home) / "Library" / "Application Support" / "OpenIris2";
-#else
-  if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg) {
-    base = fs::path(xdg) / "OpenIris2";
-  } else if (const char* home = std::getenv("HOME")) {
-    base = fs::path(home) / ".config" / "OpenIris2";
-  }
-#endif
+  const fs::path base = oi::preferences_folder();
   return base.empty() ? fs::path() : base / "preferences.json";
 }
 
@@ -319,7 +289,7 @@ struct Tick {
 
 // ---- The app ----
 
-enum class SourceKind { Synthetic, Samples, Video, Recording, Webcam, Spinnaker, Plugin };
+enum class SourceKind { Synthetic, Samples, Video, Recording, Webcam, Plugin };
 enum class View { Eyes, Cameras, Monitor, Calibrate };
 
 class App {
@@ -362,13 +332,11 @@ class App {
   void read_capabilities() {
     const oi::Json caps = client_->query("engine.describe")->at("capabilities");
     video_files_ = caps.value("video_files", false);
-    face_tracking_ = caps.value("face_tracking", false);
-    spinnaker_ = caps.value("spinnaker", false);
     plugin_sources_.clear();
     for (const auto& s : caps.value("plugin_source_info", oi::Json::array())) {
       const std::string name = s.value("name", "");
-      if (name.empty() || name == "spinnaker") continue;  // Teledyne cameras have their own entry
-      plugin_sources_.push_back({name, s.value("title", name), s.value("summary", "")});
+      if (name.empty()) continue;
+      plugin_sources_.push_back({name, s.value("title", name), s.value("summary", ""), s.value("lists", false)});
     }
     const auto samples = caps.value("sample_videos", std::vector<std::string>{});
     sample_videos_ = samples;
@@ -431,6 +399,7 @@ class App {
       }
       read_capabilities();
     }
+    refresh_plugins();
     stats_ = client_->status();
     if (remember_profile_ && !busy_) {
       const std::string current = current_profile();
@@ -647,6 +616,17 @@ class App {
 
   // For --smoke and screenshots.
   void command(const std::string& name, const oi::Json& params = oi::Json::object()) { run(name, params); }
+  /// --calibrate: the grid of the first calibration in use that has one.
+  void start_grid() {
+    for (const auto& p : client_->query("calibration.list")->value("plugins", oi::Json::array())) {
+      for (const auto& proc : p.value("procedures", oi::Json::array())) {
+        if (proc.value("id", "") == "grid") {
+          run("calibration.start", {{"plugin", p.value("name", "")}, {"procedure", "grid"}});
+          return;
+        }
+      }
+    }
+  }
   void load_profile(const std::string& name) {
     if (!capabilities_read_) {
       pending_profile_ = name;  // a remote engine not reached yet: once it is
@@ -664,7 +644,6 @@ class App {
   /// setting's (base) path, or a preview shorthand ("edge-band"): the first subject setting in use
   /// that declares it.
   void force_preview(const std::string& which) { forced_preview_ = which; }
-  void mock_calibration() { mock_calibration_ = true; }
   void target_window(bool on) { target_window_ = on; }
   void gaze_overlay(bool on) { gaze_overlay_ = on; }
   void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
@@ -707,7 +686,7 @@ class App {
   void shutdown() {
     if (worker_.joinable()) worker_.join();
     if (latency_thread_.joinable()) latency_thread_.join();
-    if (spinnaker_thread_.joinable()) spinnaker_thread_.join();
+    if (devices_thread_.joinable()) devices_thread_.join();
     client_.reset();                   // waits for a command it's running
     if (engine_) engine_->shutdown();  // the channels close, then tracking stops
     for (auto& t : textures_) t.release();
@@ -765,7 +744,9 @@ class App {
     std::vector<oi::ProfileInfo> out;
     const auto list = client_->query("profile.list");  // held: a command elsewhere may replace it
     for (const auto& p : *list) {
-      out.push_back({p.value("name", std::string()), p.value("description", std::string()), p.value("built_in", false), {}});
+      oi::ProfileInfo info{p.value("name", std::string()), p.value("description", std::string()), p.value("built_in", false), {}};
+      for (const auto& n : p.value("needs", oi::Json::array())) info.needs.push_back(n.value("name", ""));
+      out.push_back(std::move(info));
     }
     return out;
   }
@@ -1107,20 +1088,21 @@ class App {
     if (name == "video") return SourceKind::Video;
     if (name == "recording") return SourceKind::Recording;
     if (name == "webcam") return SourceKind::Webcam;
-    if (name == "spinnaker") return SourceKind::Spinnaker;
     for (const auto& p : plugin_sources_) {
       if (p.name == name) return SourceKind::Plugin;  // a plugin's source (rendered eyes…)
     }
     return SourceKind::Synthetic;
   }
 
-  static std::string source_title(const std::string& name) {
+  [[nodiscard]] std::string source_title(const std::string& name) const {
     if (name == "synthetic") return "synthetic eyes (simple)";
     if (name == "samples") return "sample videos (looping)";
     if (name == "video") return "video files";
     if (name == "recording") return "recorded session";
     if (name == "webcam") return "webcam";
-    if (name == "spinnaker") return "Teledyne cameras";
+    for (const auto& p : plugin_sources_) {
+      if (p.name == name) return p.title;
+    }
     return name;
   }
 
@@ -1464,8 +1446,16 @@ class App {
             ui::group_header("Yours");
             any_user = true;
           }
-          if (ImGui::Selectable(p.name.c_str(), p.name == current)) {
-            in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+          const std::string label = p.needs.empty() ? p.name : p.name + "  (needs " + needs_text(p.needs) + ")";
+          if (ImGui::Selectable(label.c_str(), p.name == current)) {
+            if (p.needs.empty()) {
+              in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+            } else {
+              // The question to turn its plugins on is asked in Settings, Profiles.
+              selected_profile_ = p.name;
+              choose_profile(p);
+              open_settings(static_cast<int>(Tab::Main));
+            }
           }
           if (ImGui::IsItemHovered() && !p.description.empty()) ui::tooltip("%s", p.description.c_str());
         }
@@ -1552,6 +1542,166 @@ class App {
     return text.substr(0, lo) + dots;
   }
 
+  /// A plugin whose title, name, description or pieces have every word typed.
+  static bool plugin_matches(const oi::Json& m, const std::string& query) {
+    auto lower = [](std::string t) {
+      for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      return t;
+    };
+    std::string text = lower(m.value("title", "") + "\n" + m.value("name", "") + "\n" + m.value("description", ""));
+    for (const auto& id : m.value("provides", oi::Json::array())) text += "\n" + lower(id.get<std::string>());
+    std::stringstream words(lower(query));
+    for (std::string w; words >> w;) {
+      if (text.find(w) == std::string::npos) return false;
+    }
+    return true;
+  }
+
+  /// Turns a plugin on or off, off the UI thread: turning one on may load a module and its SDK.
+  void set_plugin(const std::string& name, bool on) {
+    const std::string title = plugin_title(name);
+    in_background((on ? "Turning on " : "Turning off ") + title + "…", [this, name, on, title] {
+      if (run("plugins.set", {{"name", name}, {"on", on}})) notify(title + (on ? " is on" : " is off"));
+    });
+  }
+
+  /// Settings, Plugins (PLUGINS-SPEC 21.5): every plugin found, shipped with OpenIris 2 or added
+  /// on this computer, with a switch. A change takes effect at once, not while tracking; one the
+  /// profile uses can't be turned off. A row opens to show what it gives, its version, where it
+  /// came from and, when it didn't load, why.
+  void draw_plugins_tab(bool can_change) {
+    const oi::Json modules = plugin_modules();  // a copy: a switch below may read them again
+    ImGui::SetNextItemWidth(std::min(420.0f, ImGui::GetContentRegionAvail().x));
+    ImGui::InputTextWithHint("##search", "Search plugins", plugins_search_, sizeof plugins_search_);
+    const std::string query = plugins_search_;
+    int on = 0, total = 0;
+    for (const auto& m : modules) {
+      if (m.value("status", "") == "skipped") continue;
+      ++total;
+      on += m.value("on", true) ? 1 : 0;
+    }
+    ImGui::SameLine(0, 14);
+    ImGui::AlignTextToFramePadding();
+    ui::caption("%d of %d on", on, total);
+    ImGui::PushTextWrapPos(0);
+    ui::caption("%s", "What's on is chosen for this computer. A plugin that's off isn't loaded, and nothing of it is "
+                      "offered anywhere. The core is always on: the engine, the files it plays, and one infrared "
+                      "path that tracks, calibrates and measures torsion.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::BeginChild("##plugins", ImVec2(0, 0), ImGuiChildFlags_FrameStyle);
+    for (int pass = 0; pass < 2; ++pass) {
+      ui::group_header(pass == 0 ? "Shipped with OpenIris 2" : "Added on this computer", pass == 0);
+      bool any = false, any_at_all = false;
+      for (const auto& m : modules) {
+        if (m.value("shipped", false) != (pass == 0) || m.value("status", "") == "skipped") continue;
+        any_at_all = true;
+        if (!plugin_matches(m, query)) continue;
+        any = true;
+        draw_plugin_row(m, can_change);
+      }
+      if (!any) {
+        ui::caption("%s", any_at_all ? "None matches."
+                          : pass == 0 ? "None."
+                                      : "None. A plugin put in the user's plugins folder is listed here, on.");
+      }
+    }
+    ImGui::EndChild();
+  }
+
+  void draw_plugin_row(const oi::Json& m, bool can_change) {
+    const std::string name = m.value("name", "");
+    const std::string title = m.value("title", name);
+    const bool is_on = m.value("on", true);
+    const std::string status = m.value("status", "");
+    const auto in_use = m.value("in_use", std::vector<std::string>{});
+    const bool locked = is_on && !in_use.empty();
+    ImGui::PushID(name.c_str());
+    const float line = ImGui::GetTextLineHeight();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
+    if (ui::toggle("on", is_on, can_change && !locked && !busy_)) set_plugin(name, !is_on);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      std::string uses;
+      for (const auto& u : in_use) uses += (uses.empty() ? "" : ", ") + u;
+      if (locked) {
+        ui::tooltip("The profile uses it: %s. Change those steps to turn it off.", uses.c_str());
+      } else if (!can_change) {
+        ui::tooltip("%s", "Stop tracking to turn plugins on or off.");
+      } else {
+        ui::tooltip("%s", is_on ? "On: click to turn it off." : "Off: click to turn it on.");
+      }
+    }
+    ImGui::SameLine(0, 12);
+    ImGui::PushStyleColor(ImGuiCol_Text, is_on ? col::kText : col::kTextDim);
+    const bool open = ImGui::TreeNodeEx("##row", ImGuiTreeNodeFlags_None, "%s", title.c_str());
+    ImGui::PopStyleColor();
+    // Its line, or why it didn't load (an off one that can't load says nothing: PLUGINS-SPEC 21.5).
+    ImGui::SameLine(0, 14);
+    const bool failed = is_on && (status == "refused" || status == "failed");
+    ImFont* small = ui::fonts().small;
+    const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
+    const std::string text = failed ? "Can't load: " + m.value("reason", "") : m.value("description", "");
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const std::string fitted = fit_text(small, small_px, text, ImGui::GetContentRegionAvail().x - 8);
+    ImGui::GetWindowDrawList()->AddText(small, small_px, ImVec2(p0.x, p0.y + (line - small_px) * 0.5f),
+                                        failed ? col::kWarn : col::kTextDim, fitted.c_str());
+    ImGui::NewLine();
+    if (open) {
+      ImGui::Indent(line * 1.9f + 12);
+      ImGui::PushTextWrapPos(0);
+      if (!text.empty() && fitted != text) ui::caption("%s", text.c_str());
+      // What it gives, by name where it's on (its pieces declare their names).
+      std::string gives;
+      for (const auto& id_json : m.value("provides", oi::Json::array())) {
+        const std::string id = id_json.get<std::string>();
+        std::string label = id;
+        if (const oi::Json* p = catalog_entry(id); p != nullptr && p->value("name", id) != id) {
+          label = p->value("name", id) + " (" + id + ")";
+        }
+        gives += (gives.empty() ? "" : ", ") + label;
+      }
+      ui::caption("Gives: %s", gives.empty() ? "nothing yet" : gives.c_str());
+      if (locked) {
+        std::string uses;
+        for (const auto& u : in_use) uses += (uses.empty() ? "" : ", ") + u;
+        ui::caption("Used by the profile: %s", uses.c_str());
+      }
+      const std::string version = m.value("version", "");
+      const std::string file = m.value("file", "");
+      const std::string state = status == "loaded" || status == "built in"
+                                    ? (is_on ? "Loaded" : "Loaded, off: it isn't loaded at the next start")
+                                : status == "not loaded" ? "Not loaded: it was off when OpenIris started"
+                                : status == "refused"    ? "Refused: " + m.value("reason", "")
+                                : status == "failed"     ? "Failed to load: " + m.value("reason", "")
+                                                         : status;
+      ui::caption("%s%s", state.c_str(), version.empty() ? "" : ("  ·  version " + version).c_str());
+      ui::caption("From: %s", file.empty() ? "built into this program" : file.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::Unindent(line * 1.9f + 12);
+      ImGui::TreePop();
+    }
+    ImGui::PopID();
+  }
+
+  /// Loads a profile, first asking to turn on the plugins it needs that are off (PLUGINS-SPEC 21.4).
+  void choose_profile(const oi::ProfileInfo& p) {
+    if (!p.needs.empty()) {
+      profile_needing_ = p.name;
+      ask_profile_needs_ = true;  // the question opens in the tab's scope (draw_profile_tab)
+      return;
+    }
+    in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+  }
+
+  /// What a profile needs that's off: "DPI and Rendered eyes".
+  std::string needs_text(const std::vector<std::string>& needs) {
+    std::string out;
+    for (std::size_t i = 0; i < needs.size(); ++i) {
+      out += (i == 0 ? "" : i + 1 == needs.size() ? " and " : ", ") + plugin_title(needs[i]);
+    }
+    return out;
+  }
+
   void draw_profile_tab() {
     {
       const auto list = profiles();
@@ -1596,11 +1746,15 @@ class App {
           const float row_w = ImGui::GetContentRegionAvail().x;
           if (ImGui::Selectable("##row", p.name == selected_profile_, ImGuiSelectableFlags_AllowDoubleClick)) {
             selected_profile_ = p.name;
-            if (ImGui::IsMouseDoubleClicked(0) && idle() && !busy_) {
-              in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
-            }
+            if (ImGui::IsMouseDoubleClicked(0) && idle() && !busy_) choose_profile(p);
           }
-          if (ImGui::IsItemHovered() && !p.description.empty()) ui::tooltip("%s", p.description.c_str());
+          if (ImGui::IsItemHovered() && !p.needs.empty()) {
+            ui::tooltip("%s%sNeeds %s, which %s off on this computer: loading it offers to turn %s on.",
+                        p.description.c_str(), p.description.empty() ? "" : "\n\n", needs_text(p.needs).c_str(),
+                        p.needs.size() == 1 ? "is" : "are", p.needs.size() == 1 ? "it" : "them");
+          } else if (ImGui::IsItemHovered() && !p.description.empty()) {
+            ui::tooltip("%s", p.description.c_str());
+          }
           ImDrawList* dl = ImGui::GetWindowDrawList();
           const float text_y = p0.y + (ImGui::GetTextLineHeight() - small_px) * 0.5f;
           const std::string name = fit_text(ImGui::GetFont(), ImGui::GetFontSize(), p.name,
@@ -1610,7 +1764,13 @@ class App {
             const float x = p0.x + 4 + ImGui::CalcTextSize(name.c_str()).x + 10;
             dl->AddText(small, small_px, ImVec2(x, text_y), col::kAccent, loaded_tag);
           }
-          if (!p.description.empty()) {
+          if (!p.needs.empty()) {
+            // Marked with what it needs that's off (PLUGINS-SPEC 21.4).
+            const std::string d = fit_text(small, small_px, "Needs " + needs_text(p.needs) + ", which " +
+                                                                (p.needs.size() == 1 ? "is" : "are") + " off",
+                                           row_w - name_w - 8);
+            dl->AddText(small, small_px, ImVec2(p0.x + name_w, text_y), col::kWarn, d.c_str());
+          } else if (!p.description.empty()) {
             const std::string d = fit_text(small, small_px, p.description, row_w - name_w - 8);
             dl->AddText(small, small_px, ImVec2(p0.x + name_w, text_y), col::kTextDim, d.c_str());
           }
@@ -1638,7 +1798,9 @@ class App {
       }
       ImGui::Spacing();
       if (ui::icon_button("load", Icon::Play, "Load", Tone::Primary, exists && idle() && !busy_, 0, 110)) {
-        in_background("Loading " + selected_profile_ + "…", [this, name = selected_profile_] { load_profile_ui(name); });
+        for (const auto& p : list) {
+          if (p.name == selected_profile_) choose_profile(p);
+        }
       }
       if (!idle() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("Stop tracking to load a profile.");
       ImGui::SameLine();
@@ -1706,6 +1868,30 @@ class App {
         if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
       }
+      if (std::exchange(ask_profile_needs_, false)) ImGui::OpenPopup("Turn plugins on");
+      if (ImGui::BeginPopup("Turn plugins on")) {
+        std::vector<std::string> needs;
+        for (const auto& p : list) {
+          if (p.name == profile_needing_) needs = p.needs;
+        }
+        const std::string what = needs_text(needs);
+        ImGui::Text("\"%s\" needs %s, which %s off on this computer.", profile_needing_.c_str(), what.c_str(),
+                    needs.size() == 1 ? "is" : "are");
+        ImGui::TextUnformatted(needs.size() == 1 ? "Turn it on and load the profile?" : "Turn them on and load the profile?");
+        ImGui::Spacing();
+        if (ui::icon_button("yes", Icon::None, "Turn on and load", Tone::Primary, idle() && !busy_)) {
+          in_background("Loading " + profile_needing_ + "…", [this, name = profile_needing_, needs] {
+            for (const auto& n : needs) {
+              if (!run("plugins.set", {{"name", n}, {"on", true}})) return;
+            }
+            load_profile_ui(name);
+          });
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+      }
     }
   }
 
@@ -1738,17 +1924,9 @@ class App {
          videos && local()},
         {SourceKind::Recording, "A recording",
          local() ? "Play it back or reprocess it, as recorded or with other steps" : "Only on the engine's computer", local()},
-        {SourceKind::Webcam, "Webcam",
-         !videos                         ? "Needs a build with OpenCV"
-         : face_tracking_                ? "A camera filming the face: face, eyes, irises, head pose"
-                                         : "A camera on this computer (this build can't track faces)",
-         videos},
-        {SourceKind::Spinnaker, "Teledyne cameras",
-         spinnaker_ ? "Spinnaker: one camera, or two triggered together"
-                                   : "Needs the Spinnaker SDK (docs/hardware.md)",
-         spinnaker_},
+        {SourceKind::Webcam, "Webcam", videos ? "A camera on this computer" : "Needs a build with OpenCV", videos},
     };
-    // Sources from plugins (PLUGINS-SPEC 17): each its own entry.
+    // Sources from plugins that are on (PLUGINS-SPEC 17, 21): each its own entry.
     for (const auto& ps : plugin_sources_) options.push_back({SourceKind::Plugin, ps.title, ps.summary, true, ps.name});
     auto is_choice = [&](const Option& o) {
       return o.kind == source_choice_ && (o.kind != SourceKind::Plugin || o.plugin == plugin_choice_);
@@ -1766,14 +1944,13 @@ class App {
       source_choice_ = o.kind;
       if (o.kind == SourceKind::Plugin) plugin_choice_ = o.plugin;
       if (active) return;
-      if (o.kind == SourceKind::Plugin && run("source." + o.plugin)) notify(o.title + " chosen.");
+      if (o.kind == SourceKind::Plugin && run("source." + o.plugin)) {
+        notify(o.title + " chosen.");
+        list_devices(o.plugin);
+      }
       // Sources that need nothing more switch at once; files and folders wait for Use below.
       if (o.kind == SourceKind::Synthetic) run("source.synthetic");
       if (o.kind == SourceKind::Webcam && run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
-      if (o.kind == SourceKind::Spinnaker && run("source.spinnaker")) {
-        notify("Teledyne cameras chosen: they open when you press Start.");
-        list_spinnaker();
-      }
       if (o.kind == SourceKind::Samples && run("source.samples")) {
         notify("Sample videos chosen: they load when you press Start, then loop until you stop.");
       }
@@ -1818,8 +1995,36 @@ class App {
     switch (source_choice_) {
       case SourceKind::Synthetic:
       case SourceKind::Samples:
-      case SourceKind::Plugin:  // its settings are in its box of the Data pipeline
+      case SourceKind::Plugin: {
+        // Its settings are with it, below. A source that lists its devices (a camera's SDK): the
+        // ones connected now, looked for only while stopped and when asked (it may take the
+        // devices for a moment).
+        const PluginSource* ps = nullptr;
+        for (const auto& p : plugin_sources_) {
+          if (p.name == plugin_choice_) ps = &p;
+        }
+        if (ps == nullptr || !ps->lists) break;
+        oi::Json found;
+        {
+          std::lock_guard lock(devices_mutex_);
+          if (devices_source_ == ps->name) found = devices_found_;
+        }
+        if (devices_listing_) {
+          ui::caption("Looking for %s…", ps->title.c_str());
+        } else if (found.is_null()) {
+          ui::caption("Connected: not looked for yet.");
+        } else if (found.empty()) {
+          ui::dot_text(col::kWarn, "None found. Check the cable (docs/hardware.md).");
+        } else {
+          for (const auto& d : found) {
+            const std::string detail = d.value("detail", "");
+            ui::dot_text(col::kGood, "%s%s%s", d.value("title", "").c_str(), detail.empty() ? "" : " · ", detail.c_str());
+          }
+        }
+        if (ui::icon_button("listdev", Icon::None, "Look for devices", Tone::Ghost, idle())) list_devices(ps->name);
+        if (ImGui::IsItemHovered()) ui::tooltip("Lists the ones connected now (only while stopped).");
         break;
+      }
       case SourceKind::Video: {
         // One video per camera of the setup, in camera order, each standing in for its camera.
         const auto views = camera_views_now();
@@ -1896,59 +2101,28 @@ class App {
         ui::caption("The operating system may ask for permission to use the camera.");
         break;
       }
-      case SourceKind::Spinnaker: {
-        if (kind_of(stats_.source) != SourceKind::Spinnaker) {
-          if (ui::icon_button("usespin", Icon::Play, "Use", Tone::Primary, spinnaker_, 0,
-                              ImGui::GetContentRegionAvail().x)) {
-            if (run("source.spinnaker")) notify("Teledyne cameras chosen: they open when you press Start.");
-            list_spinnaker();
-          }
-        }
-        // The cameras connected now (listing takes the Spinnaker system briefly: only while
-        // stopped, and on demand).
-        oi::Json found;
-        {
-          std::lock_guard lock(spinnaker_mutex_);
-          found = spinnaker_found_;
-        }
-        if (spinnaker_listing_) {
-          ui::caption("Looking for Teledyne cameras…");
-        } else if (found.is_null()) {
-          ui::caption("Connected cameras: not looked for yet.");
-        } else if (found.empty()) {
-          ui::dot_text(col::kWarn, "No Teledyne camera found. Check the USB cable (docs/hardware.md).");
-        } else {
-          for (const auto& cam : found) {
-            ui::dot_text(col::kGood, "%s · serial %s", cam.value("model", "").c_str(), cam.value("serial", "").c_str());
-          }
-        }
-        if (ui::icon_button("listspin", Icon::None, "Look for cameras", Tone::Ghost, idle() && spinnaker_)) {
-          list_spinnaker();
-        }
-        if (ImGui::IsItemHovered()) ui::tooltip("Lists the Teledyne cameras connected now, with their serial numbers (only while stopped).");
-        ui::caption("How many cameras, the frame rate and each camera's serial are its settings below. They open when you "
-                    "press Start.");
-        break;
-      }
     }
     ImGui::EndDisabled();
   }
 
-  /// Lists the Teledyne cameras connected (spinnaker.list), in the background: it takes the Spinnaker
-  /// system for a moment.
-  void list_spinnaker() {
-    if (!spinnaker_ || !idle() || spinnaker_listing_) return;
-    if (spinnaker_thread_.joinable()) spinnaker_thread_.join();
-    spinnaker_listing_ = true;
-    spinnaker_thread_ = std::thread([this] {
-      oi::Json cams = oi::Json::array();
+  /// Lists the devices a plugin's source finds connected (<name>.list), in the background: it may
+  /// take them for a moment.
+  void list_devices(const std::string& source) {
+    bool lists = false;
+    for (const auto& p : plugin_sources_) lists = lists || (p.name == source && p.lists);
+    if (!lists || !idle() || devices_listing_) return;
+    if (devices_thread_.joinable()) devices_thread_.join();
+    devices_listing_ = true;
+    devices_thread_ = std::thread([this, source] {
+      oi::Json devices = oi::Json::array();
       try {
-        cams = client_->call("spinnaker.list").value("cameras", oi::Json::array());
+        devices = client_->call(source + ".list").value("devices", oi::Json::array());
       } catch (const std::exception&) {
       }
-      std::lock_guard lock(spinnaker_mutex_);
-      spinnaker_found_ = cams;
-      spinnaker_listing_ = false;
+      std::lock_guard lock(devices_mutex_);
+      devices_source_ = source;
+      devices_found_ = devices;
+      devices_listing_ = false;
     });
   }
 
@@ -1992,8 +2166,32 @@ class App {
 
   // ---- Quitting with unsaved changes (UI-SPEC 7) ----
 
-  /// A change for people: "Webcam · Camera", "Data pipeline steps".
-  static std::string change_label(const std::string& what) {
+  /// Where a setting appears in the full list: a plugin source's settings in a section titled as
+  /// the source describes itself, the core's in theirs.
+  [[nodiscard]] Section section_of(const std::string& path) const {
+    for (const auto& ps : plugin_sources_) {
+      const std::string prefix = "source." + ps.name + ".";
+      if (path.rfind(prefix, 0) == 0) return {prefix, ps.title, ps.summary, true, Tab::Acquiring};
+    }
+    for (const auto& s : core_sections()) {
+      if (path.rfind(s.prefix, 0) == 0) return s;
+    }
+    return core_sections().back();
+  }
+  /// Its place in the list: the core's sections in order, a plugin source's with the sources.
+  [[nodiscard]] static int section_order(const Section& s) {
+    const auto& core = core_sections();
+    for (std::size_t i = 0; i < core.size(); ++i) {
+      if (core[i].prefix == s.prefix) return static_cast<int>(i);
+    }
+    for (std::size_t i = 0; i < core.size(); ++i) {
+      if (core[i].prefix == "source.") return static_cast<int>(i);
+    }
+    return static_cast<int>(core.size());
+  }
+
+  /// A change for people: "Webcam · Camera", "Glints (blob) · Threshold", "Data pipeline steps".
+  std::string change_label(const std::string& what) {
     static const std::pair<const char*, const char*> kParts[] = {
         {"pipeline", "Data pipeline steps"}, {"source", "The source"},      {"analysis", "Steps on the samples"},
         {"calibration", "Calibrations"},      {"record", "What recordings keep"}, {"monitor", "Monitor panels"},
@@ -2001,9 +2199,16 @@ class App {
     for (const auto& [key, label] : kParts) {
       if (what == key) return label;
     }
-    const Section& sec = section_of(what);
-    const std::string prefix = sec.prefix;
-    return std::string(sec.title) + " · " + humanize(what.rfind(prefix, 0) == 0 ? what.substr(prefix.size()) : what);
+    // A step's own setting: named after its plugin, as the plugin describes itself.
+    for (const auto& st : steps_in_use()) {
+      const std::string own = step_prefix(st);
+      if (what.rfind(own, 0) != 0) continue;
+      const oi::Json* p = catalog_entry(st.plugin);
+      return (p != nullptr ? p->value("name", st.id) : st.id) + " · " + humanize(what.substr(own.size()));
+    }
+    const Section sec = section_of(what);
+    const std::string& prefix = sec.prefix;
+    return sec.title + " · " + humanize(what.rfind(prefix, 0) == 0 ? what.substr(prefix.size()) : what);
   }
 
   void draw_quit_dialog() {
@@ -2351,7 +2556,8 @@ class App {
     std::string filter = settings_filter_;
     for (char& c : filter) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
-    std::map<int, std::vector<int>> by_section;
+    std::map<std::pair<int, std::string>, std::vector<int>> by_section;  // (order, prefix) → settings
+    std::map<std::string, Section> sections;
     for (int i = 0; i < static_cast<int>(descs.size()); ++i) {
       const auto& d = descs[static_cast<std::size_t>(i)];
       if (!filter.empty()) {
@@ -2359,14 +2565,15 @@ class App {
         for (char& c : hay) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         if (hay.find(filter) == std::string::npos) continue;
       }
-      const Section& s = section_of(d.path);
+      const Section s = section_of(d.path);
       if (tab && s.tab != *tab && !(also && s.tab == *also)) continue;
       if (!in_use(d.path)) continue;
-      by_section[static_cast<int>(&s - kSections)].push_back(i);
+      by_section[{section_order(s), s.prefix}].push_back(i);
+      sections.emplace(s.prefix, s);
     }
     if (by_section.empty()) ui::caption("No setting matches \"%s\".", settings_filter_);
-    for (const auto& [index, items] : by_section) {
-      const Section& s = kSections[index];
+    for (const auto& [key, items] : by_section) {
+      const Section& s = sections.at(key.second);
       // A plugin's section says which plugin it belongs to.
       std::string title = s.title;
       if (s.plugin) {
@@ -2387,7 +2594,7 @@ class App {
         }
         if (!plugin.empty()) title += "  ·  " + plugin;
       }
-      title += "###" + std::string(s.title);  // keep the id when the plugin changes
+      title += "###" + s.prefix;  // keep the id when the plugin changes
       ImGui::PushStyleColor(ImGuiCol_Header, col::kField);
       ImGui::PushStyleColor(ImGuiCol_HeaderHovered, col::kFieldHover);
       ImGui::PushStyleColor(ImGuiCol_HeaderActive, col::kFieldActive);
@@ -2396,21 +2603,21 @@ class App {
       const bool open = ImGui::CollapsingHeader(title.c_str(), open_first ? ImGuiTreeNodeFlags_DefaultOpen : 0);
       ImGui::PopStyleColor(3);
       if (!open) continue;
-      if (s.description[0]) ui::caption("%s", s.description);
-      ImGui::PushID(s.title);
+      if (!s.description.empty()) ui::caption("%s", s.description.c_str());
+      ImGui::PushID(s.prefix.c_str());
       if (ImGui::BeginTable("##rows", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.42f);
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
         for (int i : items) {
           if (i >= snap->size()) continue;
           const auto& d = descs[static_cast<std::size_t>(i)];
-          std::string label = d.path.substr(std::string(s.prefix).size());
+          std::string label = d.path.substr(s.prefix.size());
           if (label.empty()) label = d.path;
           draw_setting_row(d, snap->value(i), humanize(label));
         }
         ImGui::EndTable();
       }
-      if (std::string(s.prefix) == "recording.") draw_synced_folder_warning();
+      if (s.prefix == "recording.") draw_synced_folder_warning();
       ImGui::PopID();
       ImGui::Spacing();
     }
@@ -2737,11 +2944,8 @@ class App {
         if (off_screen) {
           ImGui::TextColored(col::vec(col::kWarn), "Some targets are off the screen: they reach ±%.0f° × ±%.0f°, the screen shows ±%.1f° × ±%.1f°.",
                              reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
-          // A grid's size is its amplitude setting: offer to fit it.
-          const bool regression = pname == "gaze.pupil" || pname == "gaze.dpi" || pname == "gaze.embedding";
-          const std::string amplitude = regression || (pname == "gaze.eye_model" && pid == "grid")
-                                            ? "calibration." + pname + ".amplitude"
-                                            : std::string();
+          // A grid's size is its amplitude setting, when the procedure names one: offer to fit it.
+          const std::string amplitude = proc.value("amplitude_setting", "");
           if (!amplitude.empty()) {
             const double fit = std::floor(std::min(scr.half_h_deg, scr.half_v_deg) * 0.95);
             char lab[64];
@@ -3623,6 +3827,9 @@ class App {
       case Tab::Processing:
         draw_tracking_steps(can_change);
         return;
+      case Tab::Plugins:
+        draw_plugins_tab(can_change);
+        return;
       case Tab::Recording:
       case Tab::System:
         // Recording's settings first: what it saves and where; then the engine, remote control…
@@ -3631,15 +3838,46 @@ class App {
     }
   }
 
-  /// The plugin catalog of the engine's build (plugins.describe), read once.
+  /// The plugins found, on or off (plugins.list, cheap), once a frame; when which are on changes,
+  /// here or from another interface, what they declare is read again (plugins.describe), so every
+  /// list of choices follows at once (PLUGINS-SPEC 21.3).
+  void refresh_plugins() {
+    const auto list = client_->query("plugins.list");
+    if (!list || !list->is_array()) return;
+    plugin_modules_ = *list;
+    std::string on;
+    for (const auto& m : plugin_modules_) on += m.value("name", "") + (m.value("on", true) ? "+" : "-") + m.value("status", "") + ";";
+    if (plugins_described_ != nullptr && on == plugins_on_) return;
+    const auto d = client_->query("plugins.describe");
+    if (!d || !d->is_object() || !d->contains("plugins")) return;
+    const bool again = plugins_described_ != nullptr;
+    plugins_described_ = d;
+    plugins_on_ = on;
+    plugin_catalog_ = d->at("plugins");
+    plugin_kinds_ = d->value("kinds", oi::Json::array());
+    if (again) read_capabilities();  // the sources plugins give
+  }
+  /// Every plugin that's on: what it reads and produces, its settings (plugins.describe).
   const oi::Json& catalog() {
-    if (plugin_catalog_.is_null()) plugin_catalog_ = client_->query("plugins.describe")->at("plugins");
+    if (plugins_described_ == nullptr) refresh_plugins();
     return plugin_catalog_;
   }
   /// The kinds of plugins, in the order frames go through them, with what each means.
   const oi::Json& kinds() {
-    if (plugin_kinds_.is_null()) plugin_kinds_ = client_->query("plugins.describe")->at("kinds");
+    if (plugins_described_ == nullptr) refresh_plugins();
     return plugin_kinds_;
+  }
+  /// The plugins found, on or off (plugins.describe's modules).
+  const oi::Json& plugin_modules() {
+    if (plugins_described_ == nullptr) refresh_plugins();
+    return plugin_modules_;
+  }
+  /// A plugin's title, for people ("DPI").
+  std::string plugin_title(const std::string& name) {
+    for (const auto& m : plugin_modules()) {
+      if (m.value("name", "") == name) return m.value("title", name);
+    }
+    return name;
   }
   /// The engine's output definitions (outputs.describe), read once.
   const oi::Json& output_definitions() {
@@ -3780,7 +4018,6 @@ class App {
     // procedure); 2: after each sample (analysis). Calibration's lanes share a band.
     int lane = 0;
     std::string note;  // under the title: what it runs on ("× 6 images, 3 per eye")
-    bool placeholder = false;  // --mock-calibration: not a real plugin
     std::vector<FlowPort> inputs, outputs;
     std::map<std::string, std::string> model_state;  // model input → "fitted 10:42", "default", "none yet"
     int column = 0;
@@ -3875,48 +4112,6 @@ class App {
     }
   }
 
-  /// Placeholder calibration plugins (--mock-calibration, UI-SPEC 4), to see how calibration
-  /// reads in the diagram before the calibration core exists. Not real plugins.
-  void add_placeholders(std::vector<FlowNode>& nodes) {
-    auto node = [&](const char* id, const char* name, FlowKind kind, int order, int lane,
-                    std::vector<FlowPort> in, std::vector<FlowPort> out) {
-      FlowNode n;
-      n.id = id;
-      n.name = name;
-      n.kind = kind;
-      n.order = order;
-      n.lane = lane;
-      n.placeholder = true;
-      n.inputs = std::move(in);
-      n.outputs = std::move(out);
-      nodes.push_back(std::move(n));
-      return static_cast<int>(nodes.size()) - 1;
-    };
-    // The 3D eye model, fitted from pupil outlines while the eye looks around.
-    node("eyemodel.fit", "Eye model fit", FlowKind::Calibrated, 0, 1,
-         {{"oi/pupil/contour", true}, {"oi/glints", false}}, {{"oi/model/eye", true}});
-    // Torsion: every frame against a reference image it captures itself, unwrapped with the eye model.
-    // The real torsion.iris (a wrapper, PLUGINS-SPEC 8.5) takes this placeholder's place when it's in
-    // the pipeline.
-    bool real_torsion = false;
-    for (const auto& n : nodes) real_torsion = real_torsion || n.id == "torsion.iris";
-    if (!real_torsion) {
-      node("torsion.iris.mock", "Torsion (iris pattern)", FlowKind::Eye, kFirstEyeOrder + 30, 0,
-           {{"image", true}, {"oi/model/eye", true}, {"oi/model/torsion_reference", true}}, {{"oi/torsion/angle", true}});
-    }
-    node("torsion.iris.reference", "Set torsion reference", FlowKind::Eye, 0, 1,
-                               {{"image", true}, {"oi/model/eye", true}}, {{"oi/model/torsion_reference", true}});
-    // A step working on calibrated data, as most analysis will.
-    node("fixations.gaze", "Fixations (gaze)", FlowKind::Analysis, 101, 2, {{"oi/gaze/angles", true}},
-         {{"event/fixation_start", true}, {"event/fixation_end", true}});
-    for (auto& n : nodes) {
-      if (n.id == "torsion.iris.reference") n.model_state = {{"oi/model/eye", "fitted 10:42"}};
-      if (n.id == "torsion.iris.mock" || n.id == "torsion.iris") {
-        n.model_state = {{"oi/model/eye", "fitted 10:42"}, {"oi/model/torsion_reference", "none yet"}};
-      }
-    }
-  }
-
   /// Whether `from` feeds `to` through `id`. Backward lines (a model, or anything from a step that
   /// runs later, such as an analysis prediction) carry the last value.
   static bool feeds(const FlowNode& from, const FlowNode& to, const std::string& id) {
@@ -3967,10 +4162,9 @@ class App {
     {
       int number = 0;
       for (auto& n : nodes) {
-        if (n.steps && n.lane != 1 && !n.placeholder && n.kind != FlowKind::Camera) n.number = ++number;
+        if (n.steps && n.lane != 1 && n.kind != FlowKind::Camera) n.number = ++number;
       }
     }
-    if (mock_calibration_) add_placeholders(nodes);
     // The source's outputs: its contract, from its cameras and what each sees.
     const oi::Json source = source_contract();
     for (const auto& o : source["outputs"]) nodes[0].outputs.push_back({o.value("id", ""), true});
@@ -4275,7 +4469,7 @@ class App {
     for (std::size_t k = 0; k < nodes.size(); ++k) {
       ImGui::SetCursorScreenPos(ImVec2(origin.x + nodes[k].pos.x, origin.y + nodes[k].pos.y));
       ImGui::PushID(static_cast<int>(k));
-      if (ImGui::InvisibleButton("##node", nodes[k].size) && !nodes[k].placeholder) {
+      if (ImGui::InvisibleButton("##node", nodes[k].size)) {
         // Select it: its card shows in the column at the side (a procedure: its plugin's card).
         const std::string id = nodes[k].id.substr(0, nodes[k].id.find('#'));
         selected_step_ = selected_step_ == id ? std::string() : id;
@@ -4283,10 +4477,7 @@ class App {
       if (ImGui::IsItemHovered()) {
         hovered = static_cast<int>(k);
         const FlowNode& n = nodes[k];
-        if (n.placeholder) {
-          ui::tooltip("%s\nA placeholder (--mock-calibration): no such plugin yet.%s", n.id.c_str(),
-                      n.lane == 1 ? "\nRuns only during a calibration, from the Calibrate tab." : "");
-        } else if (n.id == "display") {
+        if (n.id == "display") {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
           ui::tooltip("Where calibration targets are shown, and the screen's size and distance.\nClick: its settings, at the side.");
         } else if (n.lane == 1) {
@@ -4358,7 +4549,7 @@ class App {
       else dl->AddRect(p0, p1, border, 6, 0, selected ? 2.5f : hot || !missing.empty() ? 1.5f : 1.0f);
       if (n.lane == 3) dl->AddRectFilled(p0, ImVec2(p0.x + 4, p1.y), col::kCalibration, 6, ImDrawFlags_RoundCornersLeft);
       const std::string shown_title = title(n);
-      dl->AddText(body, body_px, ImVec2(p0.x + pad, p0.y + pad), n.placeholder ? col::kTextDim : col::kText,
+      dl->AddText(body, body_px, ImVec2(p0.x + pad, p0.y + pad), col::kText,
                   shown_title.c_str(), nullptr, width - 2 * pad);
       if (!n.note.empty()) {
         const float y = p0.y + pad + title_h(n) - note_h(n) + 1;
@@ -6954,8 +7145,9 @@ class App {
   std::string plugin_choice_;  // SourceKind::Plugin: which plugin source
   struct PluginSource {
     std::string name, title, summary;
+    bool lists = false;  // it lists its devices (<name>.list)
   };
-  std::vector<PluginSource> plugin_sources_;  // from engine.describe (rendered eyes…), not Spinnaker
+  std::vector<PluginSource> plugin_sources_;  // from engine.describe: the sources of the plugins that are on
   View view_ = View::Eyes;
   View last_adjust_view_ = View::Eyes;
   int view_request_ = -1;
@@ -6969,26 +7161,30 @@ class App {
   bool show_settings_ = false;
   bool show_help_ = false;
   bool show_about_ = false;
-  oi::Json plugin_catalog_;      // plugins.describe, read once
+  std::shared_ptr<const oi::Json> plugins_described_;  // plugins.describe, as last read
+  std::string plugins_on_;       // which plugins were on and loaded then
+  oi::Json plugin_catalog_;      // its plugins: every one that's on
+  oi::Json plugin_modules_;      // plugins.list: the plugins found, on or off
+  char plugins_search_[128] = {};
+  std::string profile_needing_;  // a profile chosen whose plugins are off: the question to turn them on
+  bool ask_profile_needs_ = false;
   bool video_files_ = false;     // the engine can play video files (engine.describe)
-  bool face_tracking_ = false;   // the engine can track faces
-  bool spinnaker_ = false;       // the engine has the Spinnaker SDK (Teledyne cameras)
-  oi::Json plugin_kinds_;        // plugin_kinds(), read once
+  oi::Json plugin_kinds_;        // plugin_kinds()
   oi::Json output_definitions_;  // docs/outputs/**/*.json, compiled in
   std::string help_selected_;
   std::string help_output_;      // the output whose definition is shown
   bool remember_profile_ = false;  // off in smoke and screenshot runs
   std::string remembered_profile_;
   int settings_tab_request_ = -1;
-  std::mutex spinnaker_mutex_;
-  oi::Json spinnaker_found_;  // spinnaker.list's cameras; null until looked for
-  std::atomic<bool> spinnaker_listing_{false};
-  std::thread spinnaker_thread_;
+  std::mutex devices_mutex_;
+  std::string devices_source_;  // the source whose devices were looked for
+  oi::Json devices_found_;      // its <name>.list's devices; null until looked for
+  std::atomic<bool> devices_listing_{false};
+  std::thread devices_thread_;
   bool quit_dialog_ = false;     // open the "Save changes?" dialog next frame
   bool quit_confirmed_ = false;  // the user chose to quit (saved or not)
   bool quit_built_in_ = false;   // the profile can't be saved over: save as a new one
   std::vector<std::string> quit_changes_;
-  bool mock_calibration_ = false;  // --mock-calibration: placeholder calibration plugins in the diagram
   char profile_search_[128] = {};  // the profile list's search field
   char profiles_tab_search_[128] = {};  // Settings · Profiles' search field
   bool play_process_ = false;  // the main screen's files popup: Process (true) or Play
@@ -7094,7 +7290,6 @@ int main(int argc, char** argv) {
   std::vector<std::string> sets;  // --set PATH=VALUE
   std::vector<std::pair<std::string, std::string>> runs;  // --run COMMAND JSON
   bool quit_dialog = false;
-  bool mock_calibration = false;
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
   bool gaze_overlay = false;
@@ -7131,7 +7326,6 @@ int main(int argc, char** argv) {
     }
     else if (a == "--log-window") log_window = true;
     else if (a == "--about") about_window = true;
-    else if (a == "--mock-calibration") mock_calibration = true;
     else if (a == "--calibrate") calibrate = true;
     else if (a == "--target-window") target_window = true;
     else if (a == "--gaze-overlay") gaze_overlay = true;
@@ -7227,7 +7421,6 @@ int main(int argc, char** argv) {
     // The profile used last time: only for the app's own engine; one it connects to stays as it is.
     if (smoke <= 0 && profile.empty() && app.local()) app.restore_last_profile();
     if (!preview.empty()) app.force_preview(preview);
-    if (mock_calibration) app.mock_calibration();
     if (smoke > 0) app.target_window(target_window);
     if (gaze_overlay) app.gaze_overlay(true);
     if (advanced) app.show_advanced();
@@ -7252,7 +7445,7 @@ int main(int argc, char** argv) {
             app.command(name, p.is_object() ? p : oi::Json::object());
           }
           if (!stay_idle) app.command("tracking.start");
-          if (calibrate) app.command("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+          if (calibrate) app.start_grid();
           if (view >= 0) app.select_view(view);
           for (const auto& kv : sets) {
             const auto eq = kv.find('=');

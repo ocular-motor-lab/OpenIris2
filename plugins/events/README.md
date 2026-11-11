@@ -1,0 +1,16 @@
+# events: saccades and blinks
+
+Two analysis steps on the samples ([PLUGINS-SPEC 7](../../docs/spec/PLUGINS-SPEC.md#7-analysis-plugins)),
+live, on their own thread, so they never delay tracking:
+
+- **`saccades.velocity`**: a saccade starts when the eye's speed passes a threshold and ends when
+  it falls back below it; shorter ones are noise. The start is sent at once, for saccade-contingent
+  experiments; the end with the amplitude, the duration and the peak speed.
+- **`blinks.status`**: a blink is the pupil lost for longer than a minimum and shorter than a
+  maximum.
+
+Both run by default: a profile that names no analysis runs them. On at first (it's the analysis
+every infrared profile uses), and can be turned off in Settings, Plugins, for a lab that uses its
+own ([PLUGINS-SPEC 21](../../docs/spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)). Needs nothing
+beyond the core. Settings and events: [docs/plugins.md](../../docs/plugins.md#saccadesvelocity).
+Tests: `tests/test_events.cpp`, against the synthetic eyes' known saccades and scripted blinks.

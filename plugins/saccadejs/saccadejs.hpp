@@ -13,6 +13,8 @@ namespace oi {
 
 /// Registers "eyes.saccadejs".
 void register_saccadejs_stage();
+/// "gaze.embedding": gaze on the screen from the network's numbers, by regression (SaccadeJS's).
+void register_saccadejs_calibration();
 /// ONNX Runtime's version ("1.31.1").
 [[nodiscard]] std::string onnxruntime_version();
 

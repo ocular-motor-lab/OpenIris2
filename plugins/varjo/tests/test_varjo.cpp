@@ -289,7 +289,7 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
   Tracker t;
   REQUIRE(SourceRegistry::instance().plugin_of("varjo") == "varjo");
   // No steps of its own (VARJO-SPEC 10): the source gives what came with each frame.
-  for (const auto& s : FrameSetStageRegistry::instance().stages()) CHECK(s.name.find("varjo") == std::string::npos);
+  for (const auto& s : FrameSetStageRegistry::instance().all()) CHECK(s.name.find("varjo") == std::string::npos);
   t.commands().invoke("source.varjo");
   REQUIRE(t.source()->cameras().size() == 2);
   REQUIRE(t.source()->cameras()[0].width == 640);

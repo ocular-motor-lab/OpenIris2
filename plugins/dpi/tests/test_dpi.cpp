@@ -553,7 +553,7 @@ TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
   REQUIRE(it != profiles.end());
   REQUIRE(validate_profile(*it).empty());
   Tracker t;
-  if (SourceRegistry::instance().find("spinnaker") != nullptr) {
+  if (SourceRegistry::instance().find("spinnaker").has_value()) {
     REQUIRE(t.load_profile("DPI rig").empty());
     CHECK(t.settings().to_json().at("pipeline.pupil.threshold.left") == 30.0);
     CHECK(t.settings().to_json().at("pipeline.glints.threshold.right") == 245.0);

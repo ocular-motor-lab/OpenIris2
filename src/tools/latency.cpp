@@ -10,8 +10,10 @@
 
 #include "openiris/latency.hpp"
 #include "openiris/tracker.hpp"
+#include "openiris/plugin_loader.hpp"
 
 int main(int argc, char** argv) {
+  oi::set_plugins_all_on();  // a tool: every plugin on, whatever this computer chose (PLUGINS-SPEC 21.8)
   oi::LatencySimulation sim;
   double seconds = 6;
   for (int i = 1; i + 1 < argc; i += 2) {

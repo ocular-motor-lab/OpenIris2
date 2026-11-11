@@ -7,7 +7,7 @@
 #include "openiris/source.hpp"
 #include "varjo.hpp"
 
-OI_PLUGIN(varjo, OI_CORE_VERSION, "Varjo headsets: the eye cameras, the head's pose with each frame, Varjo's own gaze") {
+OI_PLUGIN(varjo, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
   oi::SourceRegistry::instance().add(
       {"varjo",
        "Use a Varjo headset's eye cameras (Windows, Varjo Base running), giving the head's pose from the headset's "

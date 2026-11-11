@@ -16,6 +16,7 @@
 
 #include "openiris/measures.hpp"
 #include "openiris/output_store.hpp"
+#include "openiris/registry.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
 
@@ -87,19 +88,11 @@ struct StageInfo {
   std::function<StagePtr()> create;
 };
 
-/// The stages compiled into this build.
-class StageRegistry {
+/// The eye stages of the plugins that are on (registry.hpp).
+class StageRegistry : public Registry<StageInfo> {
  public:
   static StageRegistry& instance();
-  void add(StageInfo info);
-  [[nodiscard]] const std::vector<StageInfo>& stages() const { return stages_; }
   [[nodiscard]] StagePtr create(const std::string& name) const;  ///< nullptr if unknown.
-  /// Who registered it: "core", or a plugin's name (PLUGINS-SPEC 17); empty if unknown.
-  [[nodiscard]] std::string plugin_of(const std::string& name) const;
-
- private:
-  std::vector<StageInfo> stages_;
-  std::map<std::string, std::string> plugins_;
 };
 
 /// Registers the built-in stages (called once by the engine).
@@ -162,18 +155,11 @@ struct FrameSetStageInfo {
   std::function<FrameSetStagePtr()> create;
 };
 
-class FrameSetStageRegistry {
+/// The whole-frame stages of the plugins that are on (registry.hpp).
+class FrameSetStageRegistry : public Registry<FrameSetStageInfo> {
  public:
   static FrameSetStageRegistry& instance();
-  void add(FrameSetStageInfo info);
-  [[nodiscard]] const std::vector<FrameSetStageInfo>& stages() const { return stages_; }
   [[nodiscard]] FrameSetStagePtr create(const std::string& name) const;  ///< nullptr if unknown.
-  /// Who registered it: "core", or a plugin's name (PLUGINS-SPEC 17); empty if unknown.
-  [[nodiscard]] std::string plugin_of(const std::string& name) const;
-
- private:
-  std::vector<FrameSetStageInfo> stages_;
-  std::map<std::string, std::string> plugins_;
 };
 
 /// Registers the fixed-value stages ("head.fixed"): what a setup doesn't measure, from settings.

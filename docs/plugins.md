@@ -41,7 +41,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), targets | gaze angles, direction, eye orientation | core |
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), targets | gaze angles, screen point | core |
 | [`gaze.dpi`](#gazedpi) | calibration | P4 − P1, targets | gaze angles, screen point | dpi |
-| [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, targets | gaze on the screen, both eyes (angles and mm) | core |
+| [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, targets | gaze on the screen, both eyes (angles and mm) | saccadejs |
 | [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center | core |
 | [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints | core |
@@ -52,8 +52,8 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`iris.manual`](#irismanual) | eye stage | settings (per eye) | iris size, typed in | core |
 | [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion | core |
 | [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
-| [`saccades.velocity`](#saccadesvelocity) | analysis | pupil center, timestamps | saccade events | core |
-| [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | core |
+| [`saccades.velocity`](#saccadesvelocity) | analysis | pupil center, timestamps | saccade events | events |
+| [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | events |
 | [Sources](#sources) | frame sources | cameras, files | frames, eye regions | core, rendered, spinnaker, varjo |
 
 ---
@@ -343,7 +343,9 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 
 ## Analysis
 
-Run on samples (both eyes), live or offline, in the order the profile lists them.
+Run on samples (both eyes), live or offline, in the order the profile lists them. A profile that
+names none runs the ones that say they run by default, of the plugins that are on: saccades and
+blinks, from the [`events`](../plugins/events/README.md) plugin (on at first).
 
 ### saccades.velocity
 
@@ -355,7 +357,7 @@ rose above the recent baseline. In pixels until calibration exists.
 
 | | |
 |---|---|
-| **From** | the core |
+| **From** | the [events](../plugins/events/README.md) plugin |
 | **Reads** | pupil center per eye (`oi/pupil/center`), hardware timestamps |
 | **Produces** | events: saccade start and end, with amplitude and peak speed |
 
@@ -374,7 +376,7 @@ minimum and a maximum duration.
 
 | | |
 |---|---|
-| **From** | the core |
+| **From** | the [events](../plugins/events/README.md) plugin |
 | **Reads** | pupil status per eye |
 | **Produces** | events: blink start and end |
 
@@ -530,7 +532,7 @@ network's model file changed.
 
 | | |
 |---|---|
-| **From** | the core |
+| **From** | the [saccadejs](../plugins/saccadejs/README.md) plugin |
 | **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` |
 | **Produces** | `oi/gaze/conjugate_angles` · `oi/gaze/conjugate_screen_point` |
 | **Procedures** | Calibrate, 1 target (`one_point`): after a grid only (no average eye for a network's numbers), re-zeroes it and records the drift · Calibrate (`grid`): 13 targets by default |
