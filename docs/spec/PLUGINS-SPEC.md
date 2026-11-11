@@ -1184,7 +1184,7 @@ procedure.
 - **Typed in, first:** the settings, with the numbers a profile for a known rig carries (the lab's
   rigs, the rendered eyes' rigs, a Varjo headset). The default, and enough for the eye model to
   start.
-- **A camera calibration tool, later** (Tools, UI-SPEC's "camera calibration later"), copied from
+- **A camera calibration tool, later,** opened from Settings · Rig (decision 3), copied from
   the one the old OpenIris got on 2026-11-04 (*Tools > Camera calibration*: `CameraCalibrator.cs`,
   `CameraCalibrationTarget.cs`, `CameraCalibrationForm.cs`, `tools/make-calibration-target.py`, its
   manual page `camera-calibration.md`), with the PI's permission: it's the PI's code (UC Berkeley,
@@ -1216,9 +1216,11 @@ to the screen, and its field of view for the head's distance); a 3D pupil from t
 ([19.7](#197-not-in-this-draft-open), question 3); and stages whose settings are in mm (every view
 has a pixel size, decided 2026-11-08).
 
-**In the data flow:** a *Camera* box at the start of the calibration band, next to *Target
-display*, with dashed model lines to the steps that read it. Its settings leave the eye model's
-card.
+**Where it's seen and typed in: Settings · Rig** (decision 3, [UI-SPEC 4](UI-SPEC.md#4-setup)), a
+tab before Data pipeline that draws the rig in 3D (the head and eyes, the cameras, the lights, the
+screen) with its measurements, and edits them. The camera settings leave the eye model's card for
+it. In the data flow, a *Rig* box at the start of the calibration band, next to *Target display*,
+with dashed model lines to the steps that read it; clicking it opens the tab.
 
 ### 8.10 What a calibration reads (draft)
 
@@ -1290,8 +1292,8 @@ kind of input, so it needs no setting (question 8).
 2. *Answered (decision 2, below):* typed in first; the old OpenIris's tool later.
 3. **The lens:** orthographic as now, or a focal length and distortion? A headset's cameras are a
    few cm from the eye behind a wide lens, where it matters; a desk rig's at 50 cm, hardly.
-4. **A webcam's place relative to the screen:** part of the camera calibration (today a setting of
-   the head pose box)?
+4. *Answered by decisions 3 and 4:* the screen is part of the rig, so a webcam's place relative to
+   it is a rig number, not a setting of the head pose box.
 5. **Choosing inputs:** (a), each calibration's own list with switches, or (b), any signal?
 6. **The eye model's roles:** which to build first: glints with the lights (slippage), the pupil's
    ellipse, the eye corners (webcam)?
@@ -1300,8 +1302,7 @@ kind of input, so it needs no setting (question 8).
 9. **The webcam's scale and roll:** also divide by the eye's width (corner to corner), so leaning
    toward the camera doesn't change gaze, and turn the points level with the eye's corners, so
    tilting the head doesn't?
-10. **Where the rig's numbers are kept:** in the profile, or with the computer the rig is attached
-    to, as the old OpenIris's system settings (and each calibration file keeps a copy, as there)?
+10. *Answered (decision 4, below):* with the cameras, on the computer.
 
 **Decisions (2026-11-11)**
 
@@ -1313,6 +1314,15 @@ kind of input, so it needs no setting (question 8).
 2. **Typed in first; a tool later.** The rig's numbers are typed in (or carried by a rig's profile)
    to start with. A camera calibration tool comes later, copied from the old OpenIris's (2026-11-04)
    with the PI's permission; not built now.
+3. **Settings · Rig:** a tab before Data pipeline draws the rig in 3D with its measurements (cameras,
+   eyes, head, lights, screen) and edits them; a button there opens the camera calibration tool.
+   Not built.
+4. **The rig is saved with the cameras:** on the computer they're attached to, for the source and its
+   cameras (by serial number), so every profile that uses those cameras gets it, as the old
+   OpenIris's system settings. A source that knows its own geometry (Varjo, the rendered eyes, the
+   synthetic eyes) gives it as the start. The screen is part of the rig (Calibrate's *Targets are
+   shown on* shows the same numbers). Every recording and calibration file keeps a copy of the rig
+   it used.
 
 ## 9. Frame sources
 
