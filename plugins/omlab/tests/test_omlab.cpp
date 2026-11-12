@@ -20,6 +20,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/playback.hpp"
+#include "openiris/plugin_loader.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -305,6 +306,7 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
 TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed with it", "[realtime]") {
   // SaccadeJS's regression taught by ARKit's gaze in the file (OMLAB-SPEC 5.1): the whole file once,
   // as fast as possible, nothing recorded; then every frame's gaze from that map, labelled "taught".
+  load_plugins();  // the saccadejs plugin's calibration
   if (!CalibrationRegistry::instance().create("gaze.embedding")) SKIP("the saccadejs plugin isn't built here");
   FrameSetStageRegistry::instance().add(
       {"test.embedding_from_reference", "test", [] { return std::make_unique<EmbeddingFromReference>(); }});
