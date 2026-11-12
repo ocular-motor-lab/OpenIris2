@@ -219,6 +219,9 @@ struct RecorderStats {
   std::size_t queue_depth = 0;
   std::size_t queue_peak = 0;
   std::size_t queue_capacity = 0;
+  /// The camera videos couldn't be written (the disk full, ffmpeg gone): from then on the frame
+  /// sets are counted in framesets_dropped, not written. The log says why.
+  bool video_failed = false;
 };
 
 struct RecorderConfig {
@@ -273,6 +276,12 @@ class Recorder {
   void video_loop();
   void data_loop();
   void write_sidecar(bool final);
+  // Cameras 1, 2...: each compresses and writes its frame of a set on a thread of its own while
+  // the video thread does camera 0's, so the cameras use as many cores; the video thread waits
+  // for all before the next set, so the files are written in the same order as by one thread.
+  struct CameraWorker;
+  std::vector<std::unique_ptr<CameraWorker>> camera_workers_;
+  std::atomic<bool> video_failed_{false};
 
   RecorderConfig config_;
   nlohmann::json sidecar_;

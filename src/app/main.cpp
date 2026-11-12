@@ -1479,8 +1479,12 @@ class App {
 
   void metric(const char* name, const char* value, float w, float h, const char* help) {
     ImGui::BeginGroup();
-    const float total = ImGui::GetFontSize() * (13.0f + 18.0f) / 15.0f + 2;
-    ImGui::SetCursorPosY((h - total) * 0.5f);
+    // The height as drawn below: the name's line, the spacing less the 6 px pulled up, the value's
+    // line (from the fonts themselves, so the value isn't cut off at the bottom of the header).
+    const float scale = ImGui::GetIO().FontGlobalScale;
+    const float total = ui::fonts().small->FontSize * scale + ImGui::GetStyle().ItemSpacing.y - 6 +
+                        ui::fonts().title->FontSize * scale;
+    ImGui::SetCursorPosY(std::max(0.0f, (h - total) * 0.5f));
     ImGui::PushFont(ui::fonts().small);
     ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
     ImGui::TextUnformatted(name);

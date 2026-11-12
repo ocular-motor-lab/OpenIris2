@@ -312,6 +312,11 @@ PluginModule load_module_locked(const fs::path& file) {
   // The module stays loaded even if refused: unloading code that already ran (its static
   // initializers) isn't worth the risk, and it costs only memory.
 #if defined(_WIN32)
+  // No message boxes from Windows while loading: a file that isn't a library, or one built for
+  // another processor, otherwise opens a dialog and the program waits on it (forever where nobody
+  // sees it). The module fails instead, with the reason, like any other.
+  DWORD previous_mode = 0;
+  SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &previous_mode);
   // Its own folder is searched for the libraries it needs (ONNX Runtime next to it, for example).
   HMODULE handle = LoadLibraryExW(file.wstring().c_str(), nullptr,
                                   LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
@@ -321,9 +326,11 @@ PluginModule load_module_locked(const fs::path& file) {
     // still comes first.
     handle = LoadLibraryExW(file.wstring().c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
   }
+  const DWORD load_error = GetLastError();
+  SetThreadErrorMode(previous_mode, nullptr);
   if (handle == nullptr) {
     m.status = "failed";
-    m.reason = "Windows couldn't load it: " + windows_error(GetLastError());
+    m.reason = "Windows couldn't load it: " + windows_error(load_error);
     return m;
   }
   auto info_fn = reinterpret_cast<OiPluginInfoFn>(reinterpret_cast<void*>(GetProcAddress(handle, "oi_plugin_info")));

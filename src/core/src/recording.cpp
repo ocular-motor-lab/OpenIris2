@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <condition_variable>
 #include <cstring>
 #include <ctime>
 #include <functional>
@@ -22,6 +23,7 @@
 #include <zstd.h>
 
 #include "openiris/clock.hpp"
+#include "openiris/log.hpp"
 
 namespace oi {
 
@@ -133,6 +135,8 @@ void OividWriter::write(const Frame& frame) {
   put<std::uint32_t>(p, static_cast<std::uint32_t>(size));
   put<std::uint32_t>(p, 0);
   out_.write(reinterpret_cast<const char*>(buffer_.data()), static_cast<std::streamsize>(kRecordHeaderSize + size));
+  // A stream that fails says nothing: without this a full disk would leave the file cut short, unnoticed.
+  if (!out_) throw std::runtime_error("can't write a camera's frames (is the disk full?)");
   ++frames_;
   raw_bytes_ += raw;
   stored_bytes_ += kRecordHeaderSize + size;
@@ -686,6 +690,58 @@ void SampleTable::write_shapes(const SampleBlock& s, std::ostream& out) const {
 // Recorder
 // ---------------------------------------------------------------------------------------------
 
+// A camera's writer on a thread of its own: given one frame at a time, it writes it and says
+// whether that worked.
+struct Recorder::CameraWorker {
+  std::thread thread;
+  std::mutex mutex;
+  std::condition_variable cv;
+  const Frame* job = nullptr;  // the frame to write; null when done
+  std::string error;           // why the last one failed
+  bool quit = false;
+
+  void run(FrameWriter& writer) {
+    std::unique_lock lock(mutex);
+    for (;;) {
+      cv.wait(lock, [&] { return quit || job != nullptr; });
+      if (job == nullptr) return;  // quit, nothing left
+      const Frame* frame = job;
+      lock.unlock();
+      std::string why;
+      try {
+        writer.write(*frame);
+      } catch (const std::exception& e) {
+        why = e.what();
+      } catch (...) {
+        why = "unknown error";
+      }
+      lock.lock();
+      error = std::move(why);
+      job = nullptr;
+      cv.notify_all();
+    }
+  }
+  void give(const Frame& frame) {
+    std::lock_guard lock(mutex);
+    job = &frame;
+    cv.notify_all();
+  }
+  /// Waits for the frame given; returns why it failed, or nothing.
+  std::string wait() {
+    std::unique_lock lock(mutex);
+    cv.wait(lock, [&] { return job == nullptr; });
+    return std::move(error);
+  }
+  void stop() {
+    {
+      std::lock_guard lock(mutex);
+      quit = true;
+      cv.notify_all();
+    }
+    if (thread.joinable()) thread.join();
+  }
+};
+
 Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohmann::json& settings,
                    const nlohmann::json& extra)
     : config_(std::move(config)), frames_(config_.queue_frames), data_(kRecorderDataQueue) {
@@ -834,9 +890,20 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   for (const auto& [k, v] : extra.items()) sidecar_[k] = v;
   write_sidecar(false);
 
+  for (std::size_t c = 1; c < writers_.size(); ++c) {
+    auto w = std::make_unique<CameraWorker>();
+    CameraWorker* worker = w.get();
+    FrameWriter* writer = writers_[c].get();
+    w->thread = std::thread([worker, writer, c] {
+      configure_current_thread("oi-record-cam" + std::to_string(c), ThreadPriority::High);
+      worker->run(*writer);
+    });
+    camera_workers_.push_back(std::move(w));
+  }
   video_thread_ = std::thread([this] { video_loop(); });
   data_thread_ = std::thread([this] { data_loop(); });
 }
+
 
 Recorder::~Recorder() { close(); }
 
@@ -885,12 +952,43 @@ void Recorder::push_item(DataItem item) {
 
 void Recorder::video_loop() {
   configure_current_thread("oi-record-video", ThreadPriority::High);
-  std::string line;
   while (auto set = frames_.pop()) {
-    for (int c = 0; c < set->camera_count && c < static_cast<int>(writers_.size()); ++c) {
+    // Once the videos can't be written, the sets are only counted, so the frames go back to the
+    // cameras at once and tracking goes on; the log and the sidecar say what happened.
+    if (video_failed_.load(std::memory_order_relaxed)) {
+      dropped_.fetch_add(1, std::memory_order_relaxed);
+      continue;
+    }
+    const int n = std::min(set->camera_count, static_cast<int>(writers_.size()));
+    // Cameras 1, 2... on their own threads, camera 0 here, at the same time.
+    for (int c = 1; c < n; ++c) {
+      if (const FrameRef& f = set->frame(c)) camera_workers_[static_cast<std::size_t>(c - 1)]->give(*f);
+    }
+    std::string error;
+    if (n > 0 && set->frame(0)) {
+      try {
+        writers_[0]->write(*set->frame(0));
+      } catch (const std::exception& e) {
+        error = e.what();
+      } catch (...) {
+        error = "unknown error";
+      }
+    }
+    for (int c = 1; c < n; ++c) {
+      if (!set->frame(c)) continue;
+      std::string e = camera_workers_[static_cast<std::size_t>(c - 1)]->wait();
+      if (error.empty() && !e.empty()) error = "camera " + std::to_string(c) + ": " + e;
+    }
+    if (!error.empty()) {
+      video_failed_.store(true, std::memory_order_relaxed);
+      dropped_.fetch_add(1, std::memory_order_relaxed);
+      log(LogLevel::Error, "recording",
+          "the camera videos can't be written, so no more frames are recorded (samples and events still are): " + error);
+      continue;
+    }
+    for (int c = 0; c < n; ++c) {
       const FrameRef& f = set->frame(c);
       if (!f) continue;
-      writers_[static_cast<std::size_t>(c)]->write(*f);
       const FrameInfo& i = f->info();
       char buf[256];
       std::snprintf(buf, sizeof buf, "%d\t%llu\t%lld\t%.6f\t%.6f\t%d\t%d\t%d\t%d\t%d\n", c,
@@ -932,8 +1030,15 @@ void Recorder::close() {
   frames_.close();
   data_.close();
   if (video_thread_.joinable()) video_thread_.join();
+  for (auto& w : camera_workers_) w->stop();  // after the video thread: it waits for them
   if (data_thread_.joinable()) data_thread_.join();
-  for (auto& w : writers_) w->close();
+  for (auto& w : writers_) {
+    try {
+      w->close();
+    } catch (const std::exception& e) {
+      log(LogLevel::Error, "recording", std::string("closing a camera video: ") + e.what());
+    }
+  }
   samples_.close();
   events_.close();
   frames_tsv_.close();
@@ -956,6 +1061,7 @@ RecorderStats Recorder::stats() const {
   s.queue_depth = frames_.size();
   s.queue_peak = frames_.peak();
   s.queue_capacity = frames_.capacity();
+  s.video_failed = video_failed_.load(std::memory_order_relaxed);
   return s;
 }
 
@@ -967,6 +1073,7 @@ void Recorder::write_sidecar(bool final) {
     sidecar_["summary"] = {
         {"framesets_recorded", st.framesets_written},
         {"framesets_dropped_by_recording", st.framesets_dropped},
+        {"video_failed", st.video_failed},  // the camera videos stopped: the log says why
         {"samples", st.samples_written},
         {"events", st.events_written},
         {"data_items_dropped", data_dropped_.load()},

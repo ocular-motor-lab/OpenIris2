@@ -2751,7 +2751,11 @@ Tracker::DropTotals Tracker::drop_totals() const {
     std::lock_guard lock(recorder_mutex_);
     rec = recorder_;
   }
-  if (rec) d.not_recorded = rec->stats().framesets_dropped;
+  if (rec) {
+    const RecorderStats st = rec->stats();
+    d.not_recorded = st.framesets_dropped;
+    d.video_failed = st.video_failed;
+  }
   return d;
 }
 
@@ -2786,7 +2790,10 @@ void Tracker::report_drops(bool now_anyway) {
   part("recording_behind", delta.recording_behind, "lost because recording fell behind (no free frame)");
   part("no_free_frame", delta.no_free_frame, "lost for want of a free frame");
   part("unpaired", delta.unpaired, "without a partner");
-  part("not_recorded", delta.not_recorded, "frame sets tracked but not recorded");
+  part("not_recorded", delta.not_recorded,
+       d.video_failed ? "frame sets tracked but not recorded (the camera videos can't be written: the log says why)"
+                      : "frame sets tracked but not recorded");
+  if (d.video_failed) e.data["video_failed"] = true;
   e.message = "frames dropped: " + text;
   log(LogLevel::Warning, "core", e.message);
   add_event(std::move(e));

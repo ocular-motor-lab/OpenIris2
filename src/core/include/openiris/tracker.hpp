@@ -456,6 +456,7 @@ class Tracker {
   void report_drops(bool now_anyway);
   struct DropTotals {
     std::uint64_t camera = 0, no_free_frame = 0, recording_behind = 0, unpaired = 0, not_recorded = 0;
+    bool video_failed = false;  // the recording's camera videos can't be written
   };
   DropTotals drop_totals() const;
   std::mutex drop_report_mutex_;
