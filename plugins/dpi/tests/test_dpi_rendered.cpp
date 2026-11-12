@@ -108,9 +108,9 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
                                                                        << " px, P4 within " << worst4 << " px of the truth");
 }
 
-TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates P4 - P1 with the profile", "[rendered]") {
+TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the profile", "[rendered]") {
   // The rendered eyes look at each target (0.15 s after it appears) and hold still on it, so the
-  // fit's error on left-out targets and the gaze on a new target say how well P4 - P1 follows the
+  // fit's error on left-out targets and the gaze on a new target say how well P1 and P4 follow the
   // eye's rotation through the profile's stages.
   Tracker t;
   REQUIRE(t.load_profile("Rendered eyes, DPI").empty());  // calibrated by gaze.dpi

@@ -1,6 +1,6 @@
-// The regression behind gaze.pupil, gaze.dpi and gaze.embedding (PLUGINS-SPEC 8.6), on its own: it
-// recovers known maps, chooses the order by left-out targets, reproduces SaccadeJS's published fit, and learns that a
-// common shift of the eye image isn't a change of gaze from shifted copies of the frames.
+// The regression behind gaze.pupil, gaze.dpi and gaze.embedding (PLUGINS-SPEC 8.6, 8.10), on its own:
+// it recovers known maps (linear by default, more terms when asked), reproduces SaccadeJS's published
+// fit, and learns that a common shift of the eye image isn't a change of gaze from a rule in the fit.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -52,19 +52,20 @@ double error_at(const RegressionFit& fit, const std::vector<double>& x, double h
 
 }  // namespace
 
-TEST_CASE("regression: a linear map is recovered, and linear is chosen over second order") {
+TEST_CASE("regression: a linear map is recovered, linear by default") {
   // A pupil moving 12 px per degree, rotated a little, plus an offset.
   auto pupil = [](double h, double v) { return std::vector<double>{320 + 12 * h + 1.5 * v, 240 - 11 * v + 0.8 * h}; };
   const auto rows = grid_rows(pupil, 0.3);
   const RegressionFit fit = fit_regression(rows, {});
   REQUIRE(fit.ok);
-  REQUIRE(fit.order == 1);
+  REQUIRE(fit.terms.linear());
+  REQUIRE(fit.features() == 2);
   REQUIRE(fit.groups == 13);
   REQUIRE(fit.loo_error < 0.1);
   REQUIRE(error_at(fit, pupil(3, -7), 3, -7) < 0.1);
 }
 
-TEST_CASE("regression: a curved map needs second order, and left-out targets choose it") {
+TEST_CASE("regression: a curved map needs quadratic and interaction terms, which are options") {
   // The pupil's image position flattens toward the edges (as the eye's rotation does).
   auto pupil = [](double h, double v) {
     const double k = 3.14159265358979 / 180;
@@ -72,14 +73,29 @@ TEST_CASE("regression: a curved map needs second order, and left-out targets cho
                                240 - 600 * std::sin(v * k) + 30 * std::pow(std::sin(h * k) * 5, 2)};
   };
   const auto rows = grid_rows(pupil, 0.2);
-  const RegressionFit fit = fit_regression(rows, {});
+  const RegressionFit lin = fit_regression(rows, {});  // the default: linear
+  REQUIRE(lin.ok);
+  REQUIRE(lin.terms.linear());
+  RegressionOptions more;
+  more.terms = {.quadratic = true, .interactions = true};
+  const RegressionFit fit = fit_regression(rows, more);
   REQUIRE(fit.ok);
-  REQUIRE(fit.order == 2);
-  RegressionOptions linear;
-  linear.orders = {1};
-  const RegressionFit lin = fit_regression(rows, linear);
+  REQUIRE(fit.terms == more.terms);
+  REQUIRE(fit.features() == 2 + 2 + 1);
   REQUIRE(fit.loo_error < 0.5 * lin.loo_error);
   REQUIRE(error_at(fit, pupil(6, 4), 6, 4) < 0.15);
+  // Cubic terms: one more per input.
+  RegressionOptions cubic = more;
+  cubic.terms.cubic = true;
+  const RegressionFit c = fit_regression(rows, cubic);
+  REQUIRE(c.ok);
+  REQUIRE(c.features() == 2 + 2 + 2 + 1);
+  REQUIRE(error_at(c, pupil(6, 4), 6, 4) < 0.15);
+  REQUIRE(regression_terms_text(cubic.terms) == "linear, quadratic, cubic and interactions");
+  // With too many inputs for them, only the linear terms.
+  RegressionOptions few = more;
+  few.max_terms_inputs = 1;
+  REQUIRE(fit_regression(rows, few).terms.linear());
 }
 
 TEST_CASE("regression: with SaccadeJS's options it gives SaccadeJS's published kernel") {
@@ -96,7 +112,6 @@ TEST_CASE("regression: with SaccadeJS's options it gives SaccadeJS's published k
     rows.push_back(r);
   }
   RegressionOptions o;
-  o.orders = {1};
   o.lambdas = {c["lambda"].get<double>()};
   o.intercept = false;
   o.standardize = false;
@@ -111,40 +126,44 @@ TEST_CASE("regression: with SaccadeJS's options it gives SaccadeJS's published k
   REQUIRE(worst < 1e-5);
 }
 
-TEST_CASE("regression: shifted copies teach it that a common shift of the eye image isn't gaze") {
+TEST_CASE("regression: a rule in the fit teaches it that a common shift of the eye image isn't gaze") {
   // Pupil and P1 both move with gaze (P1 less), and both move together when the camera slips.
   auto eye = [](double h, double v, double sx, double sy) {
     return std::vector<double>{320 + 12 * h + sx, 240 - 12 * v + sy, 330 + 5 * h + sx, 250 - 5 * v + sy};
   };
   const auto still = grid_rows([&](double h, double v) { return eye(h, v, 0, 0); }, 0.3);
-  // Without the invariance: a fit on raw pupil and P1 can't tell a slip from gaze.
+  // Without the rule: a fit on raw pupil and P1 can't tell a slip from gaze.
   const RegressionFit plain = fit_regression(still, {});
   REQUIRE(plain.ok);
-  // With it: copies of every frame shifted by ±r px, same target.
-  std::vector<RegressionRow> augmented = still;
+  // With it: the fitted gaze shouldn't change when both points move together by ±r px (PLUGINS-SPEC
+  // 8.10, decision 12). No made-up frames: the rows are the same.
+  RegressionOptions rule;
   constexpr double r = 20;
-  for (const auto& row : still) {
-    for (double dx : {-r, 0.0, r}) {
-      for (double dy : {-r, 0.0, r}) {
-        if (dx == 0 && dy == 0) continue;
-        RegressionRow c = row;
-        c.x[0] += dx;
-        c.x[2] += dx;
-        c.x[1] += dy;
-        c.x[3] += dy;
-        augmented.push_back(c);
-      }
+  for (double dx : {-r, 0.0, r}) {
+    for (double dy : {-r, 0.0, r}) {
+      if (dx != 0 || dy != 0) rule.invariant_shifts.push_back({dx, dy, dx, dy});
     }
   }
-  const RegressionFit inv = fit_regression(augmented, {});
+  const RegressionFit inv = fit_regression(still, rule);
   REQUIRE(inv.ok);
-  // A camera slip of 15 px, looking at (4, -3): only the invariant fit stays right.
+  REQUIRE(inv.rows == plain.rows);
+  // A camera slip of 15 px, looking at (4, -3): only the fit with the rule stays right.
   const auto slipped = eye(4, -3, 15, -10);
   const double e_plain = error_at(plain, slipped, 4, -3);
   const double e_inv = error_at(inv, slipped, 4, -3);
-  WARN("after a 15 px slip: plain fit " << e_plain << " deg off, with the invariance " << e_inv << " deg");
+  WARN("after a 15 px slip: plain fit " << e_plain << " deg off, with the rule " << e_inv << " deg");
   REQUIRE(e_inv < 0.3);
   REQUIRE(e_plain > 1.0);
+  // It learns the difference: the pupil's and P1's weights nearly cancel, without being forced to.
+  const double sum_x = inv.coef_h[0] / inv.scale[0] + inv.coef_h[2] / inv.scale[2];
+  REQUIRE(std::abs(sum_x) < 0.01 * std::abs(inv.coef_h[0] / inv.scale[0]));
+  // Still right with the camera where it was, and on the targets left out.
+  REQUIRE(error_at(inv, eye(4, -3, 0, 0), 4, -3) < 0.15);
+  REQUIRE(inv.loo_error < 0.15);
+  // A shift of the wrong size is refused.
+  RegressionOptions bad;
+  bad.invariant_shifts = {{1.0, 1.0}};
+  REQUIRE_FALSE(fit_regression(still, bad).ok);
 }
 
 TEST_CASE("regression: refuses what it can't fit") {

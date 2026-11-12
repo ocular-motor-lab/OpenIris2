@@ -629,14 +629,19 @@ core stays simple.
   of one listed after it. No hidden ordering.
 - `reset()` as for stages; re-runnable offline on any recording with different settings.
 
-**Saccades read gaze** (decided 2026-11-11, the PI; not built): `saccades.velocity` (the `events`
-plugin) requires **the gaze of both eyes together** (`oi/gaze/conjugate_angles`, [20](#20-gaze-each-eye-both-together-and-vergence-draft)),
+**Saccades read gaze** (decided 2026-11-11, the PI; built the same day): `saccades.velocity` (the
+`events` plugin) requires **the gaze of both eyes together** (`oi/gaze/conjugate_angles`, [20](#20-gaze-each-eye-both-together-and-vergence-draft)),
 always, not the pupil's center in pixels nor each eye's gaze (the PI: "saccades should always use
 the binocular gaze"). Its threshold is in deg/s and its amplitudes and peak speeds in degrees, and
 its events are for both eyes, not per eye. Every gaze calibration gives that gaze (the 3D eye model
 and the per-eye regressions from their two eyes, or the one measured; the webcam network directly),
 from one target on ([8.8](#88-one-target-and-a-model-from-the-start)); until then there are no
-saccades. So the SaccadeJS profile gets saccades too.
+saccades. So the SaccadeJS profile gets saccades too (it names `saccades.velocity` alone: it has no
+pupil for blinks), and the latency test, with no gaze calibration, names no analysis. **The
+threshold is 30°/s by default** (the PI), the common value for real eyes; the synthetic eyes' smooth
+movement reaches about 70°/s, so their tests set 100°/s. Events carry `"eye": "both"`,
+`amplitude_deg`, `speed_deg_s` and `peak_speed_deg_s`. The golden recording has an eye model in
+effect, so it keeps a saccade.
 
 ## 8. Calibration (draft)
 
@@ -933,9 +938,11 @@ few dozen lines (`plugins/dpi/calibration_dpi.cpp`).
 **optional** (`can_use<…>()`, [5](#5-requirements-and-checks)). They're given raw: with the pupil
 and a glint the model learns p − P1 itself rather than the plugin fixing it.
 
-**Model.** (Revised 2026-11-11, [8.10](#810-what-a-calibration-reads-draft) decision 8: linear by
-default, quadratic, cubic and interaction terms options that are off by default, in place of
-choosing the order by left-out targets. Not built.) Ridge regression, one per output coordinate, on the inputs' standardized numbers, with an
+**Model.** (Revised 2026-11-11, [8.10](#810-what-a-calibration-reads-draft) decision 8, and built
+the same day: linear by default, quadratic, cubic and interaction terms options that are off by
+default (`quadratic`, `cubic`, `interactions`), in place of choosing the order by left-out targets;
+the model records `terms` instead of `order`. Decision 12 replaced the shifted copies below with a
+rule in the fit.) Ridge regression, one per output coordinate, on the inputs' standardized numbers, with an
 unpenalized intercept. Two orders are fitted, linear and second order (squares and cross terms, what
 the old `gaze.poly` used), and the penalty λ is chosen over a range: the order and λ kept are those that
 best predict **targets left out** of the fit (leave-one-target-out), and that error is the
@@ -1324,7 +1331,10 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
 8. **A regression's terms:** linear by default; quadratic, cubic and interaction terms are options,
    off by default. This replaces choosing between linear and second order by left-out targets
    (8.6); λ is still chosen by them. Cubic terms need more than 9 targets (with two inputs, 10
-   coefficients per coordinate).
+   coefficients per coordinate). **Built 2026-11-11:** `RegressionTerms` in the library; the
+   settings `calibration.<plugin>.quadratic`, `.cubic`, `.interactions` (not in `gaze.embedding`);
+   squares, cubes and pairwise products of the standardized inputs; more than 12 inputs, linear
+   only.
 9. **Each part of the rig is fixed to the world or to the head** (the PI): every camera, with its
    lights, and every display says which. World-fixed: a desk camera, a webcam, a remote tracker, a
    screen (a chin rest or bite bar keeps the head still in front of them, but they're still the
@@ -1352,7 +1362,11 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
     fitted gaze changes when all of an eye image's points move together, over the same range (a few
     mm, per rig). The same math as the copies (the change is a quadratic form in the coefficients,
     so the made-up rows fold into one penalty matrix), with no made-up frames, and stated plainly in
-    the model and the calibration file. It replaces decision 10's copies; not built. **An option of
+    the model and the calibration file. It replaces decision 10's copies; **built 2026-11-11**
+    (`RegressionOptions::invariant_shifts`: for every frame and each of the 8 shifts of ±r px in x,
+    y and both, the frame's weight times (φ(x + s) − φ(x))·β squared, in the frame's target's share
+    of the fit so a target left out takes its part along; the model's `invariance` says `rule`). On
+    the library's test, a 15 px slip moves gaze 0.006° with the rule, 1.9° without. **An option of
     each regression that reads points in an eye image** (the PI: "the embedding does not need to
     follow that rule"): `gaze.pupil` with a glint and `gaze.dpi`, on by default, its range in mm
     (0 turns it off, as `gaze.pupil`'s `invariance` setting does today). `gaze.embedding` doesn't
@@ -1361,7 +1375,9 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
 13. **DPI's calibration reads P1 and P4 as two points** (the PI), not P4 − P1 as one signal: the fit
     finds their weights, near +1 and −1, and may weigh them a little differently where the system is
     slightly nonlinear; the rule of decision 12 is what keeps a common shift from being gaze. The
-    one-target default still starts from an average eye's P4 − P1 gain (8.8). Not built.
+    one-target default still starts from an average eye's P4 − P1 gain (8.8). **Built 2026-11-11:**
+    `gaze.dpi` reads `dpi/p1` and `dpi/p4` (the rule at 3 mm by default); its average eye's map is
+    the point P4 − P1 (`average_weights` {−1, +1}).
 
 ### 8.11 Frames and references
 

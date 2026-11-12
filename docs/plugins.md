@@ -40,7 +40,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`head.fixed`](#headfixed) | frame-set stage | settings | head pose of a head that doesn't move | core |
 | [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), targets | gaze angles, direction, eye orientation | core |
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), targets | gaze angles, screen point | core |
-| [`gaze.dpi`](#gazedpi) | calibration | P4 − P1, targets | gaze angles, screen point | dpi |
+| [`gaze.dpi`](#gazedpi) | calibration | P1 and P4, targets | gaze angles, screen point | dpi |
 | [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, targets | gaze on the screen, both eyes (angles and mm) | saccadejs |
 | [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center | core |
@@ -52,7 +52,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`iris.manual`](#irismanual) | eye stage | settings (per eye) | iris size, typed in | core |
 | [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion | core |
 | [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
-| [`saccades.velocity`](#saccadesvelocity) | analysis | pupil center, timestamps | saccade events | events |
+| [`saccades.velocity`](#saccadesvelocity) | analysis | both eyes' gaze, timestamps | saccade events | events |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | events |
 | [Sources](#sources) | frame sources | cameras, files | frames, eye regions | core, rendered, spinnaker, varjo |
 
@@ -349,21 +349,24 @@ blinks, from the [`events`](../plugins/events/README.md) plugin (on at first).
 
 ### saccades.velocity
 
-**For users:** detects saccades from how fast the eye moves, live, so a stimulus program can react
-to them.
+**For users:** detects saccades from how fast the eyes move, live, so a stimulus program can react
+to them. It reads the gaze of both eyes together, in degrees, so it finds saccades once a
+calibration gives gaze (one target is enough); a profile without a gaze calibration can't run it.
 
-**For developers:** causal velocity threshold on the pupil center; onset walked back to where speed
-rose above the recent baseline. In pixels until calibration exists.
+**For developers:** causal velocity threshold on `oi/gaze/conjugate_angles` (deg/s from the Fick
+angles h and v); onset walked back to where speed rose above the recent baseline. Its events are for
+both eyes (`"eye": "both"`), with `amplitude_deg`, `speed_deg_s` and `peak_speed_deg_s`
+(PLUGINS-SPEC 7).
 
 | | |
 |---|---|
 | **From** | the [events](../plugins/events/README.md) plugin |
-| **Reads** | pupil center per eye (`oi/pupil/center`), hardware timestamps |
+| **Reads** | both eyes' gaze (`oi/gaze/conjugate_angles`), hardware timestamps |
 | **Produces** | events: saccade start and end, with amplitude and peak speed |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `analysis.saccades.velocity.threshold` | 300 px/s | 10–100 000 | Speed above which the eye is in a saccade. |
+| `analysis.saccades.velocity.threshold` | 30 deg/s | 1–2000 | Speed above which the eyes are in a saccade. (The synthetic eyes' smooth movement reaches about 70°/s: raise it with them.) |
 | `analysis.saccades.velocity.min_duration` | 0.006 s | 0–0.1 | Shorter movements above the threshold are discarded as noise. |
 | `analysis.saccades.velocity.window` | 0.003 s | 0.0005–0.05 | Time over which speed is measured. |
 
@@ -466,18 +469,20 @@ Its camera and pixel size are the view's ([*Cameras at the eye*](#cameras-at-the
 **For users:** Where the subject looks, from the pupil, after they look at targets. When the profile
 finds glints it uses the first one too, so that a slip of the camera (or goggles, or a head
 drifting in a chin rest) isn't taken for gaze; on a frame that loses the glint, a fit without it
-takes over and the sample's quality says so. It picks its own model and reports its error on
-**targets left out of the fit**, the number to report. Before a grid, *Calibrate, 1 target* gives
+takes over and the sample's quality says so. Linear unless you turn on more terms (quadratic,
+cubic, interactions); it reports its error on **targets left out of the fit**, the number to report. Before a grid, *Calibrate, 1 target* gives
 an average eye's map; after one, it re-zeroes the map and records how far off it was (the drift),
 between blocks for example.
 
 **For developers:** PLUGINS-SPEC 8.6. One of three thin plugins (with [`gaze.dpi`](#gazedpi) and
 [`gaze.embedding`](#gazeembedding)) over a shared base, `GazeRegression` (`gaze_regression.hpp`):
 each declares fixed, typed inputs and reads them; the base fits a ridge regression per eye
-(unpenalized intercept, standardized inputs), linear and second order both, and keeps the order and
-λ that best predict left-out targets. With a glint, shifted copies of every frame (±`invariance`
-mm) declare that a common shift of the eye image isn't gaze. The model (`oi/model/gaze_pupil`)
-records its inputs' definition hashes and isn't applied when they change.
+(unpenalized intercept, standardized inputs), linear by default with quadratic, cubic and
+interaction terms as options (PLUGINS-SPEC 8.10), and keeps the λ that best predicts left-out
+targets. With a glint, a rule in the fit: the pupil and the glint moving together (±`invariance`
+mm) isn't gaze, a penalty on how much the fitted gaze changes under such shifts (no made-up
+frames). The model (`oi/model/gaze_pupil`) records its inputs' definition hashes and isn't applied
+when they change.
 
 | | |
 |---|---|
@@ -491,29 +496,34 @@ The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `calibration.gaze.pupil.order` | choose | choose, linear, second | The model: chosen by left-out targets, or fixed. Not in `gaze.embedding` (linear). |
+| `calibration.gaze.pupil.quadratic` | off | on, off | Also each input squared. Not in `gaze.embedding` (linear). |
+| `calibration.gaze.pupil.cubic` | off | on, off | Also each input cubed (needs more than 9 targets). Not in `gaze.embedding`. |
+| `calibration.gaze.pupil.interactions` | off | on, off | Also each pair of inputs multiplied. Not in `gaze.embedding`. |
 | `calibration.gaze.pupil.lambda` | 0 (embedding: 3) | 0–10⁶ | Ridge penalty (0: chosen by left-out targets). |
 | `calibration.gaze.pupil.targets` | 9 (embedding: 13) | 9, 13, 25 | 3 × 3, 3 × 3 and 4 between (SaccadeJS), or 5 × 5. |
 | `calibration.gaze.pupil.amplitude` | 10 deg (dpi: 8) | 1–40 | How far the outer targets are from the center. |
 | `calibration.gaze.pupil.settle` | 0.6 s (embedding: 1.0) | 0.05–5 | After a target appears, before collecting. |
 | `calibration.gaze.pupil.collect` | 0.8 s (embedding: 0.5) | 0.05–10 | Collected per target. |
-| `calibration.gaze.pupil.invariance` | 3 mm | 0–20 | A shift of the eye in the image by up to this isn't gaze (0: off). Used with a glint, at the view's pixel size (`view.mm_per_px`). `gaze.pupil` only. |
+| `calibration.gaze.pupil.invariance` | 3 mm | 0–20 | A rule in the fit: all the eye image's points moving together by up to this isn't gaze (0: off). Needs two points: the pupil with a glint, or P1 and P4; at the view's pixel size (`view.mm_per_px`). Not in `gaze.embedding`. |
 | `calibration.gaze.pupil.weighting` | quality | quality, uniform | Weight frames by their inputs' quality, or equally. |
 
 ### gaze.dpi
 
-**For users:** Where the subject looks, from P4 − P1 ([DPI](#dual-purkinje-imaging-dpi)), after
+**For users:** Where the subject looks, from P1 and P4 ([DPI](#dual-purkinje-imaging-dpi)), after
 they look at targets: the calibration of the built-in DPI profiles. The same procedures and settings
 as [`gaze.pupil`](#gazepupil) (`calibration.gaze.dpi.*`), with targets at ±8° (P4 hides behind the
-iris beyond about ±10°) and no invariance: P4 − P1 already ignores a shift of the eye image.
+iris beyond about ±10°). P1 and P4 are two points: the fit finds their weights, near +1 and −1, and
+can weigh them a little differently where the system is slightly nonlinear; the rule in the fit
+(`invariance`, 3 mm) keeps both moving together from being gaze.
 
-**For developers:** PLUGINS-SPEC 8.6, DPI-SPEC 8. A thin plugin over the core's `GazeRegression`
-(`plugins/dpi/calibration_dpi.cpp`); linear is gain, offset and rotation, as Ryan's.
+**For developers:** PLUGINS-SPEC 8.6, 8.10 (decisions 12, 13), DPI-SPEC 8. A thin plugin over the
+core's `GazeRegression` (`plugins/dpi/calibration_dpi.cpp`); linear is gain, offset and rotation of
+P4 − P1, as Ryan's, when the weights cancel.
 
 | | |
 |---|---|
 | **From** | the `dpi` plugin |
-| **Reads** | `dpi/p4_p1` (per eye) · `oi/model/gaze_dpi` |
+| **Reads** | `dpi/p1`, `dpi/p4` (per eye) · `oi/model/gaze_dpi` |
 | **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
 | **Procedures** | Calibrate, 1 target (`one_point`): an average eye's map before a grid (P4 − P1 on a 6.5 mm sphere, Le Grand's eye), the drift after one · Calibrate (`grid`) |
 
@@ -522,8 +532,8 @@ iris beyond about ±10°) and no invariance: P4 − P1 already ignores a shift o
 **For users:** Where the subject looks on the screen, from a webcam network's numbers for both
 eyes ([`eyes.saccadejs`](#eyessaccadejs)), after they look at targets: SaccadeJS's method. No model
 of the eye: valid for the screen and the head position of the calibration. The same procedures and
-settings as [`gaze.pupil`](#gazepupil) (`calibration.gaze.embedding.*`), without the order (always
-linear) and the invariance.
+settings as [`gaze.pupil`](#gazepupil) (`calibration.gaze.embedding.*`), without the extra terms
+(always linear) and the shift rule (its numbers aren't points in an image).
 
 **For developers:** PLUGINS-SPEC 8.6, 16.4. SaccadeJS's ridge regression: no intercept, the
 network's raw numbers, every frame weighted by the network's rating (+ 10⁻⁷), λ 3. Fitted in

@@ -47,9 +47,16 @@ void GazeRegression::declare(Declarations& d) {
   declare_inputs(d);
   Settings& s = d.settings();
   const std::string p = d.prefix();
-  if (setup_.order_setting) {
-    order_ = Param<std::string>{s.declare_choice(p + "order", "choose", {"choose", "linear", "second"},
-                                                 "The model: chosen by left-out targets, or fixed.")};
+  if (setup_.terms_setting) {
+    // Linear by default; more terms are options (PLUGINS-SPEC 8.10, decision 8).
+    quadratic_ = Param<bool>{s.declare_bool(p + "quadratic", false,
+                                            "Also each input squared: for a map that curves (more targets help).")};
+    cubic_ = Param<bool>{s.declare_bool(p + "cubic", false,
+                                        "Also each input cubed: for a map that curves more toward the edges. Needs more "
+                                        "than 9 targets.")};
+    interactions_ = Param<bool>{s.declare_bool(p + "interactions", false,
+                                               "Also each pair of inputs multiplied: for a map whose horizontal part "
+                                               "changes with the vertical (a camera seeing the eye at an angle).")};
   }
   lambda_ = Param<double>{s.declare_double(p + "lambda", setup_.lambda, 0, 1e6, "",
                                            "Ridge penalty (0: chosen by left-out targets).")};
@@ -63,9 +70,9 @@ void GazeRegression::declare(Declarations& d) {
   collect_ = Param<double>{s.declare_double(p + "collect", setup_.collect, 0.05, 10, "s", "Collected per target.")};
   if (setup_.invariance_mm > 0) {
     invariance_ = Param<double>{s.declare_double(p + "invariance", setup_.invariance_mm, 0, 20, "mm",
-                                                 "A shift of the eye in the image by up to this much isn't gaze: camera "
-                                                 "or goggle slip, a head drifting in a chin rest (0: off). Used when a "
-                                                 "glint is there.")};
+                                                 "A rule in the fit: all the eye image's points moving together by up "
+                                                 "to this much isn't gaze (camera or goggle slip, a head drifting in a "
+                                                 "chin rest). 0: off. Needs two points or more.")};
   }
   if (setup_.invariance_mm > 0 || setup_.average_radius_mm > 0) geo_ = ViewGeometry::declare(s);
   if (setup_.average_radius_mm > 0) {
@@ -136,20 +143,15 @@ std::vector<int> GazeRegression::groups() const {
 
 RegressionOptions GazeRegression::options(const SettingsSnapshot& s) const {
   RegressionOptions o = setup_.options;
-  if (setup_.order_setting) {
-    const std::string order = s.get(order_);
-    if (order == "choose") o.orders = {1, 2};
-    if (order == "linear") o.orders = {1};
-    if (order == "second") o.orders = {2};
-  }
+  if (setup_.terms_setting) o.terms = {.quadratic = s.get(quadratic_), .cubic = s.get(cubic_), .interactions = s.get(interactions_)};
   if (s.get(lambda_) > 0) o.lambdas = {s.get(lambda_)};
   return o;
 }
 
 /// The rows of one group for a set of inputs: one per frame with every input of the set good,
-/// frames far from their target's median dropped, and shifted copies for the invariance.
+/// frames far from their target's median dropped.
 std::vector<RegressionRow> GazeRegression::rows_for(const std::vector<TaggedSample>& samples, int group,
-                                                    const std::vector<int>& set, bool by_quality, double r_px,
+                                                    const std::vector<int>& set, bool by_quality,
                                                     std::vector<int>& sizes) const {
   std::vector<RegressionRow> rows;
   std::vector<double> buf;
@@ -201,30 +203,31 @@ std::vector<RegressionRow> GazeRegression::rows_for(const std::vector<TaggedSamp
     }
     rows.swap(kept);
   }
-  // The invariance: copies shifted by ±r px, with every position input of the eye moving together.
+  return rows;
+}
+
+std::vector<std::vector<double>> GazeRegression::shifts_for(const std::vector<int>& set, const std::vector<int>& sizes,
+                                                            double r_px) const {
   std::vector<std::size_t> xs;  // the x column of each position input (y follows)
   std::size_t col = 0;
   for (std::size_t j = 0; j < set.size(); ++j) {
     if (setup_.inputs[static_cast<std::size_t>(set[j])].position && sizes[j] == 2) xs.push_back(col);
-    col += static_cast<std::size_t>(sizes[j]);
+    col += static_cast<std::size_t>(std::max(0, sizes[j]));
   }
-  if (r_px > 0 && xs.size() >= 2) {
-    const std::size_t original = rows.size();
-    for (std::size_t i = 0; i < original; ++i) {
-      for (double dx : {-r_px, 0.0, r_px}) {
-        for (double dy : {-r_px, 0.0, r_px}) {
-          if (dx == 0 && dy == 0) continue;
-          RegressionRow c = rows[i];
-          for (auto x : xs) {
-            c.x[x] += dx;
-            c.x[x + 1] += dy;
-          }
-          rows.push_back(std::move(c));
-        }
+  std::vector<std::vector<double>> out;
+  if (!(r_px > 0) || xs.size() < 2) return out;
+  for (double dx : {-r_px, 0.0, r_px}) {
+    for (double dy : {-r_px, 0.0, r_px}) {
+      if (dx == 0 && dy == 0) continue;
+      std::vector<double> shift(col, 0.0);
+      for (auto x : xs) {
+        shift[x] = dx;
+        shift[x + 1] = dy;
       }
+      out.push_back(std::move(shift));
     }
   }
-  return rows;
+  return out;
 }
 
 namespace {
@@ -232,7 +235,7 @@ namespace {
 Json fit_to_json(const std::vector<int>& inputs, const std::vector<int>& sizes, const RegressionFit& f) {
   return {{"inputs", inputs},
           {"sizes", sizes},
-          {"order", f.order},
+          {"terms", {{"quadratic", f.terms.quadratic}, {"cubic", f.terms.cubic}, {"interactions", f.terms.interactions}}},
           {"lambda", f.lambda},
           {"intercept", f.intercept},
           {"mean", f.mean},
@@ -249,7 +252,11 @@ Json fit_to_json(const std::vector<int>& inputs, const std::vector<int>& sizes, 
 
 RegressionFit fit_from_json(const Json& j) {
   RegressionFit f;
-  f.order = j.value("order", 1);
+  if (j.contains("terms") && j["terms"].is_object()) {
+    f.terms = {.quadratic = j["terms"].value("quadratic", false),
+               .cubic = j["terms"].value("cubic", false),
+               .interactions = j["terms"].value("interactions", false)};
+  }
   f.lambda = j.value("lambda", 0.0);
   f.intercept = j.value("intercept", true);
   f.mean = j.value("mean", std::vector<double>{});
@@ -261,7 +268,7 @@ RegressionFit fit_from_json(const Json& j) {
   f.loo_error = j.contains("loo_deg") && j["loo_deg"].is_number() ? j["loo_deg"].get<double>() : kNaN;
   f.inputs = static_cast<int>(f.mean.size());
   f.ok = !f.coef_h.empty() && f.coef_h.size() == f.coef_v.size() &&
-         static_cast<int>(f.coef_h.size()) == regression_features(f.inputs, f.order);
+         static_cast<int>(f.coef_h.size()) == regression_features(f.inputs, f.terms);
   return f;
 }
 
@@ -303,7 +310,11 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
     range_v = std::max(range_v, std::abs(t.at.v));
   }
   m.values = {{"inputs", inputs_json(layout, all)},
-              {"invariance", {{"mm", invariance_mm}, {"applied", invariance_mm > 0 && positions >= 2}}},
+              {"invariance",
+               {{"mm", invariance_mm},
+                {"applied", invariance_mm > 0 && positions >= 2},
+                {"rule", "a penalty in the fit: all the eye image's points moving together, within this range, "
+                         "doesn't change gaze"}}},
               {"groups", Json::object()},
               {"range_deg", {{"h", range_h}, {"v", range_v}}},
               {"drift", Json::array()}};
@@ -328,12 +339,14 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
     std::string why;
     for (const auto& set : sets) {
       std::vector<int> sizes;
-      const auto rows = rows_for(samples, g, set, by_quality, r_px_of(g), sizes);
+      const auto rows = rows_for(samples, g, set, by_quality, sizes);
       if (rows.empty()) {
         why = "no frames with every input";
         continue;
       }
-      const RegressionFit f = fit_regression(rows, opts);
+      RegressionOptions set_opts = opts;
+      set_opts.invariant_shifts = shifts_for(set, sizes, r_px_of(g));
+      const RegressionFit f = fit_regression(rows, set_opts);
       if (!f.ok) {
         why = f.why;
         continue;
@@ -350,8 +363,9 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
     m.quality[std::string(group_key(g)) + "_left_out_deg"] = full["loo_deg"];
     char buf[160];
     const double loo = full["loo_deg"].is_number() ? full["loo_deg"].get<double>() : kNaN;
+    const RegressionFit terms_of = fit_from_json(full);
     std::snprintf(buf, sizeof buf, "%s %.2f° on left-out targets (%s, λ %g)", group_key(g), loo,
-                  full["order"].get<int>() == 2 ? "second order" : "linear", full["lambda"].get<double>());
+                  regression_terms_text(terms_of.terms).c_str(), full["lambda"].get<double>());
     summary += std::string(summary.empty() ? "" : "; ") + buf;
   }
   result.ok = any;
@@ -438,7 +452,8 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
   values_.assign(setup_.inputs.size(), {});
   for (auto& b : values_) b.reserve(max_values + 2);
   x_.reserve(max_values + 2);
-  work_.assign(static_cast<std::size_t>(regression_features(static_cast<int>(max_values), 2)) + max_values + 2, 0.0);
+  constexpr RegressionTerms kAll{.quadratic = true, .cubic = true, .interactions = true};
+  work_.assign(static_cast<std::size_t>(regression_features(static_cast<int>(max_values), kAll)) + max_values + 2, 0.0);
   for (const auto& d : decoded_groups_) valid_ = valid_ || !d.variants.empty();
 }
 
@@ -480,11 +495,13 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
     use->fit.predict(x_.data(), h, v, work_);
     h += dg.offset[0];
     v += dg.offset[1];
-    // A fallback fit's quality: how much worse it predicted left-out targets than the full one.
+    // A fallback fit's quality: how much worse it predicted left-out targets than the full one,
+    // and below 1 even when it did as well: it's without an input.
     double q = 1.0;
     if (use != &dg.variants.front()) {
+      constexpr double kFallbackBest = 0.99;
       const double full = dg.variants.front().fit.loo_error, mine = use->fit.loo_error;
-      q = std::isnan(full) || std::isnan(mine) || mine <= 0 ? 0.5 : std::min(1.0, full / mine);
+      q = std::isnan(full) || std::isnan(mine) || mine <= 0 ? 0.5 : std::min(kFallbackBest, full / mine);
     }
     write(s, g, Status::Good, h, v, q, distance,
           gaze_basis::of(average_, use != &dg.variants.front(), h, v, range_h_, range_v_));
@@ -594,8 +611,9 @@ double median_of(std::vector<double> v) {
 }  // namespace
 
 /// Before a grid: an average eye's linear map (degrees per pixel at the view's pixel size, from its
-/// camera's place), centered on input 0 at the target. It's an ordinary linear fit in the model, so
-/// apply() and one target after it need nothing else; `default` marks it.
+/// camera's place), centered on the inputs at the target, of the point the setup's weights make from
+/// them (input 0 alone; DPI's P4 − P1). It's an ordinary linear fit in the model, so apply() and one
+/// target after it need nothing else; `default` marks it.
 FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s) {
   FitResult result;
   if (samples.empty()) {
@@ -603,6 +621,13 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
     return result;
   }
   const SampleLayout& layout = samples.front().sample->layout();
+  std::vector<int> used;  // the inputs the average eye's point is made of, and their weights
+  std::vector<double> weights;
+  for (std::size_t k = 0; k < setup_.average_weights.size() && k < setup_.inputs.size(); ++k) {
+    if (setup_.average_weights[k] == 0) continue;
+    used.push_back(static_cast<int>(k));
+    weights.push_back(setup_.average_weights[k]);
+  }
   Model m;
   m.id = setup_.model_id;
   m.source = "fitted";
@@ -610,7 +635,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
   m.wall_time = wall_time_now();
   m.values = {{"default", true},
               {"average_eye", {{"radius_mm", setup_.average_radius_mm}}},
-              {"inputs", inputs_json(layout, {0})},
+              {"inputs", inputs_json(layout, used)},
               {"groups", Json::object()},
               {"drift", Json::array()}};
   m.quality = {{"default", true}};
@@ -619,14 +644,21 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
   bool any = false;
   for (const int g : groups()) {
     if (g >= kEyeCount) continue;  // a both-eyes input has no average eye
-    std::vector<double> xs, ys, iris, buf;
+    std::vector<std::vector<double>> columns(2 * used.size());  // each input's x and y
+    std::vector<double> iris, buf, row;
     Target at{0, 0};
     for (const auto& t : samples) {
-      buf.clear();
+      row.clear();
       double q = 1;
-      if (read(*t.sample, g, 0, buf, q) && buf.size() == 2) {
-        xs.push_back(buf[0]);
-        ys.push_back(buf[1]);
+      bool ok = true;
+      for (int k : used) {
+        buf.clear();
+        ok = ok && read(*t.sample, g, k, buf, q) && buf.size() == 2;
+        if (!ok) break;
+        row.insert(row.end(), buf.begin(), buf.end());
+      }
+      if (ok) {
+        for (std::size_t c = 0; c < row.size(); ++c) columns[c].push_back(row[c]);
         at = t.at;
       }
       const int view = tracked_view(*t.sample, g);
@@ -634,7 +666,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
       const auto ir = t.sample->get(iris_, view);
       if (ir.good() && ir->diameter > 0) iris.push_back(ir->diameter);
     }
-    if (xs.size() < 3) {
+    if (used.empty() || columns[0].size() < 3) {
       note(std::string(group_key(g)) + ": too few frames");
       continue;
     }
@@ -647,18 +679,19 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
     }
     RegressionFit f;
     f.ok = true;
-    f.inputs = 2;
-    f.order = 1;
+    f.inputs = static_cast<int>(columns.size());
     f.intercept = true;
-    f.mean = {median_of(xs), median_of(ys)};
-    f.scale = {1.0, 1.0};
-    f.coef_h = {a[0], a[1]};
-    f.coef_v = {a[2], a[3]};
+    for (const auto& c : columns) f.mean.push_back(median_of(c));
+    f.scale.assign(columns.size(), 1.0);
+    for (double w : weights) {
+      f.coef_h.insert(f.coef_h.end(), {w * a[0], w * a[1]});
+      f.coef_v.insert(f.coef_v.end(), {w * a[2], w * a[3]});
+    }
     f.loo_error = kNaN;
     f.rms_error = kNaN;
-    f.rows = static_cast<int>(xs.size());
+    f.rows = static_cast<int>(columns[0].size());
     f.groups = 1;
-    m.values["groups"][group_key(g)] = {{"variants", Json::array({fit_to_json({0}, {2}, f)})},
+    m.values["groups"][group_key(g)] = {{"variants", Json::array({fit_to_json(used, std::vector<int>(used.size(), 2), f)})},
                                         {"offset", {at.h, at.v}},
                                         {"mm_per_px", mm_per_px},
                                         {"from_iris", from_iris}};
@@ -696,14 +729,14 @@ class GazePupil : public GazeRegression {
   void declare_inputs(Declarations& d) override {
     d.describe("Regression (pupil)",
                "Where the subject looks, from the pupil (and a glint, when the profile finds glints: then a slip of "
-               "the camera isn't taken for gaze), after they look at targets. It picks its own model and reports its "
-               "error on targets left out of the fit. Before a grid, one target gives an average eye's map; after "
-               "one, it re-zeroes the map and says how far off it was (the drift).",
-               "PLUGINS-SPEC 8.6. Ridge regression per eye from the pupil center and the first glint (optional), "
-               "unpenalized intercept, standardized; linear and second order both fitted, the order and lambda kept "
-               "are those that best predict left-out targets. With a glint, shifted copies of every frame (invariance "
-               "mm) declare that a common shift of the eye image isn't gaze; a fallback fit without the glint is used "
-               "when it's lost (quality below 1).");
+               "the camera isn't taken for gaze), after they look at targets. Linear unless you ask for more terms; "
+               "it reports its error on targets left out of the fit. Before a grid, one target gives an average "
+               "eye's map; after one, it re-zeroes the map and says how far off it was (the drift).",
+               "PLUGINS-SPEC 8.6, 8.10. Ridge regression per eye from the pupil center and the first glint "
+               "(optional), unpenalized intercept, standardized; linear, with quadratic, cubic and interaction terms "
+               "as options; lambda chosen by left-out targets. With a glint, a rule in the fit (invariance mm): the "
+               "pupil and the glint moving together isn't gaze, a penalty on the fitted gaze changing under such "
+               "shifts. A fallback fit without the glint is used when it's lost (quality below 1).");
     pupil_ = d.require<out::PupilCenter>("Per eye.");
     glints_ = d.can_use<out::Glints>("The first glint, when there is one.");
   }

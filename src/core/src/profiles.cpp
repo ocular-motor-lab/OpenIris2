@@ -225,8 +225,9 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           // The face, then one image of both eyes for the network: the eyes aren't split, so no eye steps.
           {"pipeline", {{"frameset", {"face.mediapipe", "eyes.saccadejs"}}, {"eye", nlohmann::json::array()}}},
           {"calibration", {"gaze.embedding"}},
-          // Saccades and blinks read each eye's pupil, which this profile doesn't have.
-          {"analysis", nlohmann::json::array()},
+          // Saccades read both eyes' gaze, which its calibration gives; blinks read each eye's pupil,
+          // which this profile doesn't have.
+          {"analysis", {"saccades.velocity"}},
           {"settings", nlohmann::json::object()},
           // Gaze on the screen first: what this profile is for, once calibrated (both eyes, mm).
           {"monitor", {{"panels", {"oi/gaze/conjugate_screen_point", "horizontal", "vertical", "head"}}}},
@@ -309,6 +310,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"source", {{"type", "synthetic"}}},
           {"pipeline", {{"eye", {"pupil.centroid.approx", "pupil.centroid"}}}},
           {"calibration", nlohmann::json::array()},
+          // No gaze, so no saccades (they read it); and nothing beside the pupil, for the latency.
+          {"analysis", nlohmann::json::array()},
           {"settings", {{"pipeline.pupil.angles", 16}, {"source.synthetic.glint", false}}},
       },
   };

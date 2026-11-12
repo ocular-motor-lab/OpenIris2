@@ -868,7 +868,6 @@ TEST_CASE("plugins that don't fit together: tracking doesn't start, and says why
   t.remove_step("pupil.centroid");
   REQUIRE(t.plugin_problems() ==
           std::vector<std::string>{"gaze.pupil needs oi/pupil/center: no plugin in the profile provides it",
-                                   "saccades.velocity needs oi/pupil/center: no plugin in the profile provides it",
                                    "blinks.status needs oi/pupil/center: no plugin in the profile provides it"});
   try {
     t.commands().invoke("tracking.start");

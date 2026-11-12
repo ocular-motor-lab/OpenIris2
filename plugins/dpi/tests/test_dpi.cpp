@@ -562,7 +562,7 @@ TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
     t.set_pipeline((*it)["pipeline"]);
     t.set_calibration((*it)["calibration"]);
   }
-  // Calibrated by gaze.dpi, which reads P4 − P1.
+  // Calibrated by gaze.dpi, which reads P1 and P4.
   CHECK((*it)["calibration"] == Json::array({"gaze.dpi"}));
   CHECK(t.plugin_problems().empty());
   // Its Monitor panel plots P4 − P1, x and y, for both eyes.

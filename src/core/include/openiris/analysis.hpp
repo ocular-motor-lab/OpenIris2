@@ -3,7 +3,7 @@
 // (offline only). Live events are pushed immediately through the same channels as other events
 // (remote clients, recording), so stimulus programs can react to, say, a saccade's onset.
 //
-// milestone 1 and 2 measures are in image pixels (calibration arrives in milestone 3), so thresholds are in px and px/s.
+// Measures are in their own units: saccades read calibrated gaze, in degrees (PLUGINS-SPEC 7).
 #pragma once
 
 #include <functional>
@@ -27,7 +27,7 @@ struct AnalysisEvent {
   double time = kNaN;
   std::uint64_t frame_number = 0;  ///< The sample it was detected on.
   std::string type;                ///< e.g. "saccade_start"
-  nlohmann::json data;             ///< e.g. {"eye": "left", "amplitude_px": 12.3}
+  nlohmann::json data;             ///< e.g. {"eye": "both", "amplitude_deg": 4.2}
 };
 
 class AnalysisPlugin {

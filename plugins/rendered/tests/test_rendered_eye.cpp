@@ -748,6 +748,8 @@ double torsion_against_truth(bool eye_model, double motion, double amplitude, in
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
   t.commands().invoke("calibration.set",
                       {{"plugins", eye_model ? Json::array({"gaze.eye_model", "torsion.reference"}) : Json::array({"torsion.reference"})}});
+  if (!eye_model) t.set_analysis(Json::array({"blinks.status"}));  // no gaze, so no saccades (PLUGINS-SPEC 7)
+  INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
   REQUIRE(wait_until([&] { return t.stats().live_processed > 30; }, 20.0));
