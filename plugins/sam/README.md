@@ -57,6 +57,32 @@ with `regions.json` such as
 position), then processes the file with it: `left_gaze_angles_h`, `_v` and the others in the
 samples file.
 
+## What to expect
+
+First trials, 2026-11-12, on three clinical videos from NOVEL (the Neuro-Ophthalmology Virtual
+Education Library), each section processed with `--reference` on an M2 Pro with CoreML:
+
+| Video | Section | Iris found (right / left eye) |
+| --- | --- | --- |
+| Acquired pendular nystagmus, 1280 × 720, eyes close up | steady gaze | 100% / 99% |
+| | blinks | 85% / 83% |
+| | saccades to every side | 60% / 56% |
+| Congenital nystagmus, 852 × 480, whole face | head turned, pendular nystagmus | 99% / 92% |
+| | facing, looking hard to each side | about 55% / 40% |
+| | albinism, occluder over one eye | about 50% / 35% |
+| Latent nystagmus, 480 × 272, whole face | both parts | under 15% (one eye 47%) |
+
+Where it finds the iris, the circle sits on its edge: within 0.5–0.8 px horizontally (1–1.7 px
+vertically) of SAM's video mode on color frames, in the steady section. It doesn't find it:
+
+- when the eye turns hard into a corner, most of all with a light iris: the masks catch the pupil
+  or a sliver of iris, and the stage says failed rather than measure;
+- in videos too small for it: at 480 × 272 an iris is about 20 px across, under heavy lids;
+- with no face found (with a face stage), or an occluder over the eye.
+
+The frames are gray (OpenIris 2's frames carry no color yet): with color, SAM separated the iris
+from the lash line on its own; in gray it needs the clicks on the lids.
+
 ## Tests
 
 `tests/test_sam.cpp`: the geometry, without the network (a mask's edge from its logits, the robust

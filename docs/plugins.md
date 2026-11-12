@@ -303,7 +303,8 @@ pixels, looked for within the region set for the eye only (not the pixels that g
 square: a clip's black band with white captions is such a disc). With a face stage's regions the
 iris's size is kept through the loss (they follow the eye, so it doesn't change there), and the
 fresh start must match it: an occluder held over the eye is a dark disc too, much bigger. With a
-rectangle set for the camera it's learned again (a cut can change the zoom). Too little iris:
+rectangle set for the camera it's learned again (a cut can change the zoom). A face stage that
+found no face gives no eye region: no face, as `iris.mediapipe` says. Too little iris:
 blink. **Not yet reliable** in strong side gaze with a light iris: when
 most of the iris hides in the eye's corner, its masks catch the pupil or part of the iris, and the
 stage says so (failed) rather than measure.
