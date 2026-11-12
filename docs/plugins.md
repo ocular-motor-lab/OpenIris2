@@ -22,7 +22,7 @@ The order a frame goes through:
 source ─► frame-set stages ─► eye stages, per eye, in run order ──► analysis (both eyes)
           face.mediapipe      pupil.centroid.approx → glints.blob    saccades.velocity
           → eyes.mediapipe    → pupil.centroid                       blinks.status
-          (or eyes.saccadejs) (webcam: iris.mediapipe)
+          (or eyes.saccadejs) (webcam: iris.mediapipe; videos: iris.sam)
                               (DPI: pupil.centroid.approx → glints.p1
                                → pupil.hull → dpi.p4)
 ```
@@ -42,6 +42,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), the rig (and its screen for the targets) | gaze angles, screen point | core |
 | [`gaze.dpi`](#gazedpi) | calibration | P1 and P4, the rig (and its screen for the targets) | gaze angles, screen point | dpi |
 | [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, the rig (and its screen for the targets) | gaze on the screen, both eyes (angles and mm) | saccadejs |
+| [`gaze.iris`](#gazeiris) | calibration | iris center and size, the rig | rough gaze angles relative to straight ahead | sam |
 | [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center | core |
 | [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints | core |
@@ -49,6 +50,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`pupil.centroid`](#pupilcentroid) | eye stage | eye image, approximate pupil | pupil center, size, contour | core |
 | [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | pupil center, size, ellipse | dpi |
 | [`iris.mediapipe`](#irismediapipe) | eye stage | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | mediapipe |
+| [`iris.sam`](#irissam) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) | sam |
 | [`iris.manual`](#irismanual) | eye stage | settings (per eye) | iris size, typed in | core |
 | [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion | core |
 | [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
@@ -266,6 +268,47 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 > ([PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)). An
 > explicit "pupil from iris" step would be cleaner
 > ([PLUGINS-SPEC 3.5](spec/PLUGINS-SPEC.md#35-small-outputs-facets)).
+
+### iris.sam
+
+**For users:** finds the iris in each eye's image with a large segmentation network (Meta's
+Segment Anything 2.1), for videos of eyes in visible light: phones, clinical videos. It works at
+the network's full 1024 × 1024 input, so a close-up of the eyes keeps its detail (MediaPipe's iris
+network sees 64 × 64), and it needs no face: it works on the eye regions set for the camera
+(`eyes.left.*`, `eyes.right.*`) or on those a face stage finds. **Slow**: about 0.4 s per
+eye and frame with CoreML on an M2 Pro, about 1 s on the CPU; for processing files, not live.
+
+**For developers:** SAM 2.1 small, image encoder and prompt-and-mask decoder exported to ONNX
+(`plugins/sam/export_onnx.py`; the files aren't in the repository, [models/sam2](../models/sam2/README.md)),
+run by ONNX Runtime. The view is resampled to 1024 × 1024 at one scale (a rectangle grows to a
+square around its center), gray as three channels. Two masks a frame, prompted from the last frame
+where the iris was found: the iris (a box 1.1 radii around its circle, negative clicks 1.3 radii
+above and below it on the lids, and that frame's mask) and the sclera (clicks 1.45 radii either
+side, negative ones on the iris and the lids, and its mask). The clicks on the lids matter on gray frames:
+without color a dark iris's mask bleeds into the lash line. The iris is a
+robust circle (RANSAC start, then Tukey's weights) through the iris mask's edge (its logits' zero
+crossings, sub-pixel) where the sclera mask lies 0.06 and 0.14 radii outside it: lids and lashes
+cut the iris without sclera beyond, so they don't pull it. Only the mask's outline counts, not the
+edges of holes in it (a reflection on the cornea). The iris doesn't change size: its usual radius
+(the median of the last 31 good frames) sizes the next prompts, a circle more than 15% off it is
+refused, and when the circle fails its checks the center alone is fitted at that radius (a lid's
+edge that got through lies inside the circle and falls away; the frame's size is then not
+measured). The first frame, or 15 frames after the iris was lost (a cut, a long blink), starts
+afresh from the darkest disc ringed by brighter pixels. Too little iris: blink.
+
+| | |
+|---|---|
+| **From** | the [sam](../plugins/sam/README.md) plugin |
+| **Reads** | the eye's image: its region, or the four corners a face stage gives |
+| **Produces** | iris center (`oi/iris/center`), its circle (`oi/iris/ellipse`) and diameter (`oi/iris/size`) · **pupil center and size, the iris's** (`oi/pupil/center`, `oi/pupil/size`, with `iris_as_pupil`) |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.iris.sam.runtime` | CPU | CPU, CoreML | What runs the image encoder: the CPU gives the same numbers everywhere (about 1 s per eye and frame); CoreML (macOS) about 2.5 times faster (on 600 of the encoder's 678 operations), in lower precision. |
+| `pipeline.iris.sam.threads` | 4 | 1–16 | Processor cores the networks may use. |
+| `pipeline.iris.sam.max_rms` | 0.05 radii | 0.005–0.2 | How far the iris's edge may stray from its circle for the circle to count. |
+| `pipeline.iris.sam.iris_as_pupil` | on | | Use the iris center and size as the pupil's. Can't change while tracking. |
+| `pipeline.iris.sam.encoder_file`, `decoder_file` | (models/sam2) | | Other files for the two networks. |
 
 ### iris.manual
 
@@ -581,6 +624,33 @@ model, `oi/model/torsion_reference`, first holds the time span each eye was coll
 torsion step averages its kept patterns of those frames into it (per eye: rings, angles, the frame
 it was sampled in, the pattern). A recording keeps the completed model; a calibration file holds
 the time span only, so loading one means setting the reference again.
+
+### gaze.iris
+
+**For users:** rough angles for each eye from where its iris is, for videos with no targets (phones,
+clinical videos). The iris's width in the image gives the scale (the subject's iris width,
+`view.iris_mm`, 11.7 mm unless set), and a reference gives straight ahead: a moment of looking at
+the center (**Straight ahead, now**: on a video, the next frame), or the middle of where the eye
+was over the whole file (**Straight ahead, the middle of the file**; `openiris2-process
+--reference`). Relative to the camera: a head that moves moves these angles too. Set the rig for the
+camera that filmed: a phone sees the eyes directly (`rig.camera0.mirror` off) from about 30–40 cm
+(`rig.camera0.distance`); otherwise the horizontal angle has the wrong sign or each eye a wrong
+direction.
+
+**For developers:** per eye, mm per pixel = `view.iris_mm` over the median iris diameter of the
+samples (`oi/iris/size`, else `oi/iris/ellipse`'s major axis); straight ahead = their median iris
+center. Then the core's eye model (PLUGINS-SPEC 8.5): the center turns on a sphere of 10.4 mm (the
+entrance pupil's distance from the center of rotation; the iris plane is about as far), seen
+orthographically from the rig's camera direction, kappa zero, placed so that the reference is
+(0, 0). Gaze basis `average`. The whole-file procedure is one that learns from every frame of a
+file (`ProcedureInfo::reference`, as `gaze.embedding`'s reference tracker), on `oi/iris/center`.
+
+| | |
+|---|---|
+| **From** | the [sam](../plugins/sam/README.md) plugin |
+| **Reads** | `oi/iris/center` · `oi/iris/size` or `oi/iris/ellipse` · the rig (`oi/model/camera`) · `sam/model/gaze_iris` |
+| **Produces** | `oi/gaze/angles` per eye · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` |
+| **Procedures** | Straight ahead, now (`straight_ahead`): one target at the center · Straight ahead, the middle of the file (`whole_file`): every frame of a file, as fast as possible, nothing recorded |
 
 ### head.reference
 

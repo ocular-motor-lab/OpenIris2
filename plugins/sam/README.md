@@ -1,0 +1,62 @@
+# sam: the iris in videos (SAM 2.1)
+
+Eye movements from videos of eyes in visible light (phones, clinical videos such as NOVEL's), where
+MediaPipe's iris network sees each eye at 64 × 64 pixels and a close-up of the eyes has no whole
+face for it to find. Two pieces:
+
+- **`iris.sam`** (eye stage): the iris in each eye's region with Meta's
+  [Segment Anything 2.1](https://github.com/facebookresearch/sam2) (small), run by ONNX Runtime at
+  the network's 1024 × 1024 input. Each frame it segments the iris and the sclera, prompted from the
+  last frame, and fits a circle to the iris's edge where the sclera lies beyond it: lids and lashes
+  cut the iris, but never with sclera beyond, so they don't pull the circle. Gives `oi/iris/center`,
+  `oi/iris/ellipse`, `oi/iris/size` and (by default) the pupil's center and size as the iris's.
+- **`gaze.iris`** (calibration): rough eye angles from the iris alone. The iris's width in the
+  image gives the scale at the eye (the subject's iris width, 11.7 mm unless set), and a reference
+  gives straight ahead: a moment of looking at the center, or the median over a whole file. Angles
+  are relative to the camera: a moving head moves them too.
+
+**Slow.** About 0.4 s per eye and frame with CoreML on an M2 Pro, about 1 s on the CPU: for
+processing files (`openiris2-process`, or a file played in the app), not live tracking.
+
+## Model files
+
+`models/sam2/sam2.1_hiera_small.encoder.onnx` and `.decoder.onnx` (about 155 MB together) aren't in
+the repository. Make them once with [`export_onnx.py`](export_onnx.py) (its header has the commands:
+Python with torch, onnx and Meta's sam2 package, and Meta's checkpoint), into `models/sam2` or a
+`sam2` folder of `$OPENIRIS_MODELS`. [models/sam2/README.md](../../models/sam2/README.md) has the
+SHA-256 of the files used so far.
+
+## Processing a video
+
+Two profiles: **Video of the face (SAM)**, when the whole face shows (`face.mediapipe` and
+`eyes.mediapipe` find each eye's region, `iris.sam` the iris in it), and **Video close-up (SAM)**,
+when the eyes are close up and there's no whole face: then a rectangle per eye on the camera
+(`eyes.left.*`, `eyes.right.*`, with `cameras.0.sees` = `both eyes`; the subject's right eye is on
+the image's left). The rig: a phone films the eyes directly (`rig.camera0.mirror` false) from about
+30–40 cm (`rig.camera0.distance`); the rig belongs to the computer, not the profile, so set it in
+Settings or in the file passed with `--settings`.
+
+```bash
+openiris2-process clip.mp4 --profile "Video close-up (SAM)" --settings regions.json --reference --output out
+```
+
+with `regions.json` such as
+
+```json
+{
+  "cameras.0.sees": "both eyes",
+  "eyes.right.x": 100, "eyes.right.y": 250, "eyes.right.width": 440, "eyes.right.height": 270,
+  "eyes.left.x": 790, "eyes.left.y": 250, "eyes.left.width": 460, "eyes.left.height": 270,
+  "rig.camera0.mirror": false,
+  "rig.camera0.distance": 350
+}
+```
+
+`--reference` first runs `gaze.iris`'s whole-file procedure (straight ahead = the median iris
+position), then processes the file with it: `left_gaze_angles_h`, `_v` and the others in the
+samples file.
+
+## Tests
+
+`tests/test_sam.cpp`: the geometry, without the network (a mask's edge from its logits, the robust
+circle, a lid-cut iris, the first look for the iris).
