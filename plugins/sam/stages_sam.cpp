@@ -215,8 +215,27 @@ class IrisSamStage : public Stage {
     // from the darkest disc, the size learned afresh.
     const bool fresh = !have_ || lost_ > kLostFrames;
     if (fresh && lost_ > kLostFrames) radii_.clear();
-    const double usual = radii_.size() >= 5 ? median_radius() : (have_ ? last_r_ : 0.0);
-    if (fresh) {
+    // In the network's input's pixels: with a face stage's regions, the iris keeps its size there
+    // when the face comes closer or the eye turns into a corner.
+    const double usual_in = radii_.size() >= 5 ? median_radius() : (have_ ? last_r_in_ : 0.0);
+    bool feed_masks = has_masks_;
+    if (!fresh && lost_ > 0 && radii_.size() >= 5) {
+      // Lost since the last frame (a fast movement can take the iris out of the last box): look for
+      // it again, the darkest disc of its usual size; the last masks only if it's still there.
+      const sam::Pt last = map.input(last_c_);
+      const double r_in = usual_in;
+      sam::Pt c;
+      double r = 0;
+      if (sam::find_dark_disc(input_gray_.ptr<std::uint8_t>(), kInput, kInput, static_cast<int>(input_gray_.step),
+                              {0.85 * r_in, r_in, 1.2 * r_in}, c, r)) {
+        prompt_c_ = c;
+        prompt_r_ = r_in;
+        feed_masks = std::hypot(c.x - last.x, c.y - last.y) < 0.5 * r_in;
+      } else {
+        prompt_c_ = last;
+        prompt_r_ = r_in;
+      }
+    } else if (fresh) {
       sam::Pt c;
       double r = 0;
       const std::vector<double> radii = {0.04 * kInput, 0.06 * kInput, 0.085 * kInput, 0.12 * kInput, 0.16 * kInput};
@@ -228,12 +247,14 @@ class IrisSamStage : public Stage {
       prompt_c_ = c;
       prompt_r_ = r;
       has_masks_ = false;
+      feed_masks = false;
     } else {
       prompt_c_ = map.input(last_c_);
-      prompt_r_ = usual / map.scale_at(prompt_c_);
+      prompt_r_ = usual_in;
     }
     const sam::Pt c = prompt_c_;
     const double r = prompt_r_;
+    const double usual = usual_in * map.scale_at(c);  // camera pixels, here
     const float box[] = {static_cast<float>(c.x - 1.1 * r), static_cast<float>(c.y - 1.1 * r),
                          static_cast<float>(c.x + 1.1 * r), static_cast<float>(c.y + 1.1 * r)};
     // The iris: its box, and two clicks that aren't it on the lids above and below it, which keep the
@@ -242,14 +263,14 @@ class IrisSamStage : public Stage {
             {box[2], box[3]},
             {static_cast<float>(c.x), static_cast<float>(c.y - 1.3 * r)},
             {static_cast<float>(c.x), static_cast<float>(c.y + 1.3 * r)}},
-           {2.0F, 3.0F, 0.0F, 0.0F}, iris_low_, iris_next_);
+           {2.0F, 3.0F, 0.0F, 0.0F}, iris_low_, feed_masks, iris_next_);
     // The sclera: clicks on the white either side, and ones that aren't it on the iris and the lids.
     decode({{static_cast<float>(c.x - 1.45 * r), static_cast<float>(c.y)},
             {static_cast<float>(c.x + 1.45 * r), static_cast<float>(c.y)},
             {static_cast<float>(c.x), static_cast<float>(c.y)},
             {static_cast<float>(c.x), static_cast<float>(c.y - 1.3 * r)},
             {static_cast<float>(c.x), static_cast<float>(c.y + 1.3 * r)}},
-           {1.0F, 1.0F, 0.0F, 0.0F, 0.0F}, sclera_low_, sclera_next_);
+           {1.0F, 1.0F, 0.0F, 0.0F, 0.0F}, sclera_low_, feed_masks, sclera_next_);
 
     // The masks at the input's size (as SAM's own post-processing: bilinear, half-pixel centers).
     cv::resize(cv::Mat(kLowRes, kLowRes, CV_32F, iris_next_.data()), iris_full_, cv::Size(kInput, kInput), 0, 0,
@@ -280,6 +301,12 @@ class IrisSamStage : public Stage {
         plausible = true;
       }
     }
+    // The iris is darker than what's beside it (the white of the eye, or skin at a corner): a circle
+    // on something else (the masks on the sclera after a fast movement) isn't it.
+    if (plausible) {
+      const sam::Pt ci = map.input({circle.cx, circle.cy});
+      plausible = darker_inside(ci, circle.r / map.scale_at(ci));
+    }
     if (!plausible) {
       ++lost_;
       // Little or no iris: the lids are closed (or it went out of view).
@@ -291,8 +318,8 @@ class IrisSamStage : public Stage {
     lost_ = 0;
     last_c_ = {circle.cx, circle.cy};
     if (measured_size) {
-      last_r_ = circle.r;
-      radii_.push_back(circle.r);
+      last_r_in_ = circle.r / map.scale_at(map.input({circle.cx, circle.cy}));
+      radii_.push_back(last_r_in_);
       if (radii_.size() > kRadii) radii_.erase(radii_.begin());
     }
     iris_low_ = iris_next_;
@@ -320,6 +347,29 @@ class IrisSamStage : public Stage {
  private:
   static constexpr int kLostFrames = 15;     // frames without the iris before looking for it afresh
   static constexpr std::size_t kRadii = 31;  // good frames' radii kept, for the usual size
+
+  /// Whether the disc (half its radius) is darker than the sides beside it (1.35 radii, within 35° of
+  /// horizontal) by 12 gray levels, in the network's input image.
+  [[nodiscard]] bool darker_inside(sam::Pt c, double r) const {
+    auto at = [&](double x, double y) {
+      const int xi = std::clamp(static_cast<int>(std::lround(x)), 0, kInput - 1);
+      const int yi = std::clamp(static_cast<int>(std::lround(y)), 0, kInput - 1);
+      return static_cast<double>(input_gray_.at<std::uint8_t>(yi, xi));
+    };
+    std::vector<double> in, beside;
+    constexpr double kDeg = 3.14159265358979323846 / 180.0;
+    for (int a = 0; a < 360; a += 15)
+      in.push_back(at(c.x + 0.5 * r * std::cos(a * kDeg), c.y + 0.5 * r * std::sin(a * kDeg)));
+    for (int a = -35; a <= 35; a += 5) {
+      beside.push_back(at(c.x + 1.35 * r * std::cos(a * kDeg), c.y + 1.35 * r * std::sin(a * kDeg)));
+      beside.push_back(at(c.x - 1.35 * r * std::cos(a * kDeg), c.y + 1.35 * r * std::sin(a * kDeg)));
+    }
+    auto median = [](std::vector<double> v) {
+      std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
+      return v[v.size() / 2];
+    };
+    return median(beside) - median(in) > 12.0;
+  }
 
   [[nodiscard]] double median_radius() const {
     std::vector<double> v = radii_;
@@ -435,7 +485,7 @@ class IrisSamStage : public Stage {
   /// One decoder run: points in the input's pixels with their labels (the padding point added),
   /// the previous low-resolution mask as a prompt when there is one; `out` gets the new one.
   void decode(const std::vector<std::array<float, 2>>& points, const std::vector<float>& labels,
-              const std::vector<float>& previous, std::vector<float>& out) {
+              const std::vector<float>& previous, bool with_mask, std::vector<float>& out) {
     std::vector<float> coords, labs;
     for (const auto& p : points) {
       coords.push_back(p[0]);
@@ -447,7 +497,7 @@ class IrisSamStage : public Stage {
     labs.push_back(-1.0F);
     const auto n = static_cast<std::int64_t>(labs.size());
     const std::int64_t cshape[3] = {1, n, 2}, lshape[2] = {1, n}, mshape[4] = {1, 1, kLowRes, kLowRes}, hshape[1] = {1};
-    float has = has_masks_ ? 1.0F : 0.0F;
+    float has = with_mask ? 1.0F : 0.0F;
     std::vector<float> mask = previous;
     std::vector<Ort::Value> in;
     for (auto& f : features_) in.push_back(std::move(f));
@@ -489,7 +539,7 @@ class IrisSamStage : public Stage {
   bool have_ = false, has_masks_ = false;
   int lost_ = 0;
   sam::Pt last_c_, prompt_c_;
-  double last_r_ = 0.0, prompt_r_ = 0.0;
+  double last_r_in_ = 0.0, prompt_r_ = 0.0;
   std::vector<double> radii_;
 };
 

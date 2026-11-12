@@ -1997,6 +1997,13 @@ general segmentation network, Meta's SAM 2.1, needs neither training nor a face:
   prompts and refuses circles more than 15% off it; when a frame's circle fails, the center alone
   is fitted at that radius. Without this, one bad fit made the next prompt bigger, its masks worse,
   and the next fits worse: the plugin found that eye on 62% of frames; with it, 98%.
+- **Fast movements and corners.** A saccade can take the iris out of the last frame's box; SAM then
+  segments what's in it (the white of the eye) and the circle lands there. So a circle must be
+  darker inside than beside it, and a frame after a loss looks for the iris again (the darkest
+  disc of its usual size). Strong side gaze with a light iris is still the weak case: with most of
+  the iris in the eye's corner, the masks catch the pupil or a sliver, and the stage reports
+  failed. On a NOVEL clip of a girl with blue eyes looking hard to each side, about half the
+  frames of that stretch. [open]
 - **Slow, and that's fine for files.** About 1 s per eye and frame on the CPU and 0.2 s with
   CoreML on an M2 Pro: offline (SPEC 16.5 processes every frame), not live. CoreML took only 600 of
   the encoder's 678 operations, in 27 pieces, until the export rewrote its windowing (Hiera's
@@ -2011,8 +2018,10 @@ general segmentation network, Meta's SAM 2.1, needs neither training nor a face:
 - **Rough angles without targets** (`gaze.iris`): the iris's width (11.7 mm) gives the scale and a
   reference gives straight ahead (one target, or the median over the whole file, a procedure that
   learns from every frame as the reference tracker's does), on the core's eye model with kappa
-  zero. In the camera's frame: a moving head (a phone in the hand) moves them. Eye corners from a
-  face stage as the head's reference are [open].
+  zero. With a face stage, each iris position is first carried into where the eye's corners were
+  (midpoint, angle, spacing): the eye in the head, the head's shift, roll and distance out. A
+  close-up has no face: its angles are in the camera's frame, and a moving head or phone moves
+  them; the skin around the eyes as the head's reference there is [open].
 
 
 ## 17. Loading plugins

@@ -3,8 +3,10 @@
 // gives straight ahead, either a moment of looking at the center (one target) or the median over a
 // whole file. The eye turns the iris on a sphere of the population's radius (10.4 mm), seen by the
 // camera as the rig places it (the core's eye model, PLUGINS-SPEC 8.5, with no kappa: straight
-// ahead is the reference by definition). Angles are relative to that reference, in the camera's
-// frame: a head that moves moves them too.
+// ahead is the reference by definition). Angles are relative to that reference. With a face stage,
+// the eye's corners on the face mesh are the head's place: each iris position is first carried into
+// where the corners were at the reference (their midpoint, angle and spacing), so the angles are the
+// eye's in the head; without one, they're in the camera's frame and a head that moves moves them.
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -21,6 +23,38 @@ namespace oi {
 namespace {
 
 constexpr const char* kModel = "sam/model/gaze_iris";
+
+// Each eye's corners in the face mesh's numbering (oi/face/landmarks, MediaPipe's), the one on the
+// image's left first: the left eye's inner (362) and outer (263), the right eye's outer (33) and
+// inner (133), as eyes.mediapipe cuts the eyes' regions.
+constexpr int kCorners[kEyeCount][2] = {{362, 263}, {33, 133}};
+
+/// Where an eye's corners are: their midpoint, the angle of the line through them, and how far
+/// apart they are.
+struct EyeCorners {
+  double x = 0.0, y = 0.0, angle = 0.0, length = 0.0;
+};
+
+bool corners_of(const Output<out::FaceLandmarks>& lm, int eye, EyeCorners& c) {
+  if (!lm.good()) return false;
+  const int a = kCorners[eye][0], b = kCorners[eye][1];
+  if (lm->points.count <= std::max(a, b)) return false;
+  const auto& pa = lm->points.points[static_cast<std::size_t>(a)];
+  const auto& pb = lm->points.points[static_cast<std::size_t>(b)];
+  if (!std::isfinite(pa.x) || !std::isfinite(pb.x)) return false;
+  c = {(pa.x + pb.x) / 2, (pa.y + pb.y) / 2, std::atan2(pb.y - pa.y, pb.x - pa.x),
+       std::hypot(pb.x - pa.x, pb.y - pa.y)};
+  return c.length > 1.0;
+}
+
+/// A point seen with the corners at `now`, where it would be with them at `ref`: the head's
+/// movement in the image (shift, roll, distance) taken out.
+void to_reference(const EyeCorners& now, const EyeCorners& ref, double& x, double& y) {
+  const double dx = x - now.x, dy = y - now.y;
+  const double turn = ref.angle - now.angle, scale = ref.length / now.length;
+  x = ref.x + scale * (std::cos(turn) * dx - std::sin(turn) * dy);
+  y = ref.y + scale * (std::sin(turn) * dx + std::cos(turn) * dy);
+}
 
 double median(std::vector<double> v) {
   if (v.empty()) return kNaN;
@@ -40,19 +74,28 @@ class IrisCalibration : public CalibrationPlugin {
                "Where each eye points, roughly, from where its iris is: the iris's width in the image gives the "
                "scale (the subject's iris width, 11.7 mm unless set), and a reference gives straight ahead: a moment "
                "of looking at the center, or the middle of where the eye was over a whole video. For videos with no "
-               "targets (clinical, phones). Relative to the camera: a head that moves moves these angles too. Set "
-               "the rig for the camera that filmed (no mirror, how far it was).",
+               "targets (clinical, phones). With a face stage, the eye's corners keep the head's movement out (the "
+               "eye in the head); without one, a head that moves moves these angles too. Set the rig for the camera "
+               "that filmed (no mirror, how far it was).",
                "Per eye: mm per pixel = the iris width setting (view.iris_mm) over the median iris diameter "
                "(oi/iris/size, else oi/iris/ellipse's major axis) of the samples; straight ahead = the median iris "
                "center (oi/iris/center) of the samples. The core's eye model (PLUGINS-SPEC 8.5): the center on a "
                "sphere of 10.4 mm (the entrance pupil's distance from the center of rotation; the iris plane is about "
                "as far), seen orthographically from the rig's camera direction, kappa zero, placed so the reference "
                "is (0, 0). Straight ahead: one target (the frames collected; on a file, the next frame), or the "
-               "whole file (every frame; openiris2-process --reference). Gaze basis: average.");
+               "whole file (every frame; openiris2-process --reference). With head = eye corners and the face "
+               "mesh (oi/face/landmarks), each iris position (and diameter) is first carried into the corners' "
+               "median place, angle and spacing over the samples: the head's shift, roll and distance taken out. "
+               "Gaze basis: average.");
     iris_mm_ = IrisWidth::declare(d.settings());
+    head_ = Param<std::string>{d.settings().declare_choice(
+        d.prefix() + "head", "eye corners", {"eye corners", "camera"},
+        "What the angles are relative to: the head, from the eye's corners on the face (when a face stage finds "
+        "them), or the camera.")};
     center_ = d.require<out::IrisCenter>("Per eye: where the iris is.");
     size_ = d.can_use<out::IrisSize>("The iris's width in the image: the scale at the eye.");
     ellipse_ = d.can_use<out::IrisEllipse>("Its major axis, when no step gives the iris's width.");
+    landmarks_ = d.can_use<out::FaceLandmarks>("The eye's corners: where the head is (head = eye corners).");
     d.reads_model("oi/model/camera", "The rig: the camera's direction, and whether it sees the eye through a mirror.");
     d.reads_model(kModel, "The reference and the scale.");
     angles_ = d.provide<out::GazeAngles>("Fick angles, deg, relative to the reference.");
@@ -92,21 +135,46 @@ class IrisCalibration : public CalibrationPlugin {
     m.source = "fitted";
     m.by = std::string("gaze.iris: ") + (procedure == "whole_file" ? "the whole file" : "straight ahead");
     std::string message;
+    const bool use_corners = s.get(head_) == "eye corners";
     for (int e = 0; e < kEyeCount; ++e) {
+      // The head's place: the corners' median midpoint, angle and spacing, if most frames give them.
+      std::vector<double> cx, cy, ca, cl;
+      int with_iris = 0;
+      for (const auto& t : samples) {
+        const int view = t.sample->layout().view_of(static_cast<Eye>(e));
+        if (view < 0 || !t.sample->get(center_, view).good()) continue;
+        ++with_iris;
+        EyeCorners k;
+        if (use_corners && corners_of(t.sample->get(landmarks_), e, k)) {
+          cx.push_back(k.x);
+          cy.push_back(k.y);
+          ca.push_back(k.angle);
+          cl.push_back(k.length);
+        }
+      }
+      const bool head = use_corners && !cx.empty() && 2 * static_cast<int>(cx.size()) >= with_iris;
+      const EyeCorners ref = head ? EyeCorners{median(cx), median(cy), median(ca), median(cl)} : EyeCorners{};
       std::vector<double> xs, ys, diameters;
       for (const auto& t : samples) {
         const int view = t.sample->layout().view_of(static_cast<Eye>(e));
         if (view < 0) continue;
         const auto c = t.sample->get(center_, view);
         if (!c.good()) continue;
-        xs.push_back(c->center.x);
-        ys.push_back(c->center.y);
+        double x = c->center.x, y = c->center.y, scale = 1.0;
+        if (head) {
+          EyeCorners k;
+          if (!corners_of(t.sample->get(landmarks_), e, k)) continue;
+          to_reference(k, ref, x, y);
+          scale = ref.length / k.length;
+        }
+        xs.push_back(x);
+        ys.push_back(y);
         const auto sz = t.sample->get(size_, view);
         if (sz.good() && sz->diameter > 0) {
-          diameters.push_back(sz->diameter);
+          diameters.push_back(scale * sz->diameter);
         } else {
           const auto el = t.sample->get(ellipse_, view);
-          if (el.good() && el->ellipse.major > 0) diameters.push_back(el->ellipse.major);
+          if (el.good() && el->ellipse.major > 0) diameters.push_back(scale * el->ellipse.major);
         }
       }
       const char* eye = e == 0 ? "left" : "right";
@@ -132,9 +200,11 @@ class IrisCalibration : public CalibrationPlugin {
                          {"elevation", view.camera_place.elevation},
                          {"roll", view.camera_place.roll},
                          {"direct_view", view.camera_place.direct_view}}}};
+      if (head) m.values[eye]["corners"] = {{"x", ref.x}, {"y", ref.y}, {"angle", ref.angle}, {"length", ref.length}};
       m.quality[eye] = {{"frames", xs.size()}, {"spread_px", median(dev)}};
-      char buf[160];
-      std::snprintf(buf, sizeof buf, "%s: iris %.1f px (%.3f mm/px), %zu frames", eye, diameter, mm_per_px, xs.size());
+      char buf[200];
+      std::snprintf(buf, sizeof buf, "%s: iris %.1f px (%.3f mm/px), %zu frames, %s", eye, diameter, mm_per_px,
+                    xs.size(), head ? "in the head (eye corners)" : "in the camera");
       message += std::string(message.empty() ? "" : "; ") + buf;
     }
     if (m.values.is_null() || m.values.empty()) {
@@ -167,8 +237,19 @@ class IrisCalibration : public CalibrationPlugin {
         s.write(angles_, e, b.status);
         continue;
       }
+      double x = c->center.x, y = c->center.y;
+      if (g.head) {
+        // The head's movement out: where the iris would be with the corners where they were.
+        EyeCorners k;
+        if (!corners_of(s.get(landmarks_), e, k)) {
+          b.status = Status::NotMeasured;
+          s.write(angles_, e, b.status);
+          continue;
+        }
+        to_reference(k, g.corners, x, y);
+      }
       double h = 0, v = 0;
-      if (!eye_unproject(g.geometry, c->center.x, c->center.y, h, v)) {
+      if (!eye_unproject(g.geometry, x, y, h, v)) {
         b.status = Status::Failed;
         s.write(angles_, e, b.status);
         continue;
@@ -183,6 +264,8 @@ class IrisCalibration : public CalibrationPlugin {
   struct EyeFit {
     bool valid = false;
     EyeGeometry geometry;
+    bool head = false;  ///< Relative to the eye's corners, where they were at the reference.
+    EyeCorners corners;
   };
 
   void decode(const std::shared_ptr<const Model>& model) {
@@ -212,11 +295,18 @@ class IrisCalibration : public CalibrationPlugin {
       geo.center_x = j.value("x", 0.0) - px;
       geo.center_y = j.value("y", 0.0) - py;
       g.geometry = geo;
+      if (j.contains("corners")) {
+        const auto& k = j["corners"];
+        g.corners = {k.value("x", 0.0), k.value("y", 0.0), k.value("angle", 0.0), k.value("length", 0.0)};
+        g.head = g.corners.length > 0;
+      }
       g.valid = true;
     }
   }
 
   IrisWidth iris_mm_;
+  Param<std::string> head_;
+  In<out::FaceLandmarks> landmarks_;
   In<out::IrisCenter> center_;
   In<out::IrisSize> size_;
   In<out::IrisEllipse> ellipse_;

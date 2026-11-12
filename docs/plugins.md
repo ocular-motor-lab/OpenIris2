@@ -290,11 +290,18 @@ robust circle (RANSAC start, then Tukey's weights) through the iris mask's edge 
 crossings, sub-pixel) where the sclera mask lies 0.06 and 0.14 radii outside it: lids and lashes
 cut the iris without sclera beyond, so they don't pull it. Only the mask's outline counts, not the
 edges of holes in it (a reflection on the cornea). The iris doesn't change size: its usual radius
-(the median of the last 31 good frames) sizes the next prompts, a circle more than 15% off it is
+(the median of the last 31 good frames, in the network's input pixels, so a face stage's region
+keeps it when the face comes closer) sizes the next prompts, a circle more than 15% off it is
 refused, and when the circle fails its checks the center alone is fitted at that radius (a lid's
 edge that got through lies inside the circle and falls away; the frame's size is then not
-measured). The first frame, or 15 frames after the iris was lost (a cut, a long blink), starts
-afresh from the darkest disc ringed by brighter pixels. Too little iris: blink.
+measured). A circle must also be darker inside (half its radius) than beside it (1.35 radii, near
+horizontal) by 12 gray levels: masks that slid onto the white of the eye after a fast movement
+don't count. After a frame without the iris, the next one looks for it again (the darkest disc of
+its usual size), with the last masks only if it's still there. The first frame, or 15 frames after
+the iris was lost (a cut, a long blink), starts afresh from the darkest disc ringed by brighter
+pixels. Too little iris: blink. **Not yet reliable** in strong side gaze with a light iris: when
+most of the iris hides in the eye's corner, its masks catch the pupil or part of the iris, and the
+stage says so (failed) rather than measure.
 
 | | |
 |---|---|
@@ -632,25 +639,33 @@ clinical videos). The iris's width in the image gives the scale (the subject's i
 `view.iris_mm`, 11.7 mm unless set), and a reference gives straight ahead: a moment of looking at
 the center (**Straight ahead, now**: on a video, the next frame), or the middle of where the eye
 was over the whole file (**Straight ahead, the middle of the file**; `openiris2-process
---reference`). Relative to the camera: a head that moves moves these angles too. Set the rig for the
-camera that filmed: a phone sees the eyes directly (`rig.camera0.mirror` off) from about 30–40 cm
-(`rig.camera0.distance`); otherwise the horizontal angle has the wrong sign or each eye a wrong
-direction.
+--reference`). **The eye in the head** when a face stage finds the face: the eye's corners on it
+are the head's place, so the head turning, tilting or coming closer doesn't move the angles. With
+no face (a close-up of the eyes) they're relative to the camera: a head or a phone that moves moves
+them too. Set the rig for the camera that filmed: a phone sees the eyes directly
+(`rig.camera0.mirror` off) from about 30–40 cm (`rig.camera0.distance`); otherwise the horizontal
+angle has the wrong sign or each eye a wrong direction.
 
 **For developers:** per eye, mm per pixel = `view.iris_mm` over the median iris diameter of the
 samples (`oi/iris/size`, else `oi/iris/ellipse`'s major axis); straight ahead = their median iris
-center. Then the core's eye model (PLUGINS-SPEC 8.5): the center turns on a sphere of 10.4 mm (the
-entrance pupil's distance from the center of rotation; the iris plane is about as far), seen
-orthographically from the rig's camera direction, kappa zero, placed so that the reference is
-(0, 0). Gaze basis `average`. The whole-file procedure is one that learns from every frame of a
-file (`ProcedureInfo::reference`, as `gaze.embedding`'s reference tracker), on `oi/iris/center`.
+center. With `head` = eye corners and the face mesh (`oi/face/landmarks`: the left eye's 362 and
+263, the right eye's 33 and 133, MediaPipe's numbering, as `eyes.mediapipe` cuts the eyes) in at
+least half the samples, each iris position (and diameter) is first carried into the corners'
+median midpoint, angle and spacing: the head's shift, roll and distance taken out (not its yaw or
+pitch, which move the iris and the corners differently). Then the core's eye model (PLUGINS-SPEC
+8.5): the center turns on a sphere of 10.4 mm (the entrance pupil's distance from the center of
+rotation; the iris plane is about as far), seen orthographically from the rig's camera direction,
+kappa zero, placed so that the reference is (0, 0). Gaze basis `average`. The whole-file procedure
+is one that learns from every frame of a file (`ProcedureInfo::reference`, as `gaze.embedding`'s
+reference tracker), on `oi/iris/center`.
 
 | | |
 |---|---|
 | **From** | the [sam](../plugins/sam/README.md) plugin |
-| **Reads** | `oi/iris/center` · `oi/iris/size` or `oi/iris/ellipse` · the rig (`oi/model/camera`) · `sam/model/gaze_iris` |
+| **Reads** | `oi/iris/center` · `oi/iris/size` or `oi/iris/ellipse` · `oi/face/landmarks` (if there) · the rig (`oi/model/camera`) · `sam/model/gaze_iris` |
 | **Produces** | `oi/gaze/angles` per eye · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` |
 | **Procedures** | Straight ahead, now (`straight_ahead`): one target at the center · Straight ahead, the middle of the file (`whole_file`): every frame of a file, as fast as possible, nothing recorded |
+| **Settings** | `calibration.gaze.iris.head`: eye corners (default: the eye in the head when a face stage finds the corners) or camera |
 
 ### head.reference
 

@@ -12,8 +12,9 @@ face for it to find. Two pieces:
   `oi/iris/ellipse`, `oi/iris/size` and (by default) the pupil's center and size as the iris's.
 - **`gaze.iris`** (calibration): rough eye angles from the iris alone. The iris's width in the
   image gives the scale at the eye (the subject's iris width, 11.7 mm unless set), and a reference
-  gives straight ahead: a moment of looking at the center, or the median over a whole file. Angles
-  are relative to the camera: a moving head moves them too.
+  gives straight ahead: a moment of looking at the center, or the median over a whole file. With a
+  face stage, the eye's corners on the face are the head's place: the angles are the eye's in the
+  head. With no face (a close-up), they're relative to the camera: a moving head moves them too.
 
 **Slow.** About 0.2 s per eye and frame with CoreML on an M2 Pro, about 1 s on the CPU: for
 processing files (`openiris2-process`, or a file played in the app), not live tracking.
