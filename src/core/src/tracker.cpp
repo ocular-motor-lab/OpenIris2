@@ -41,19 +41,28 @@ constexpr std::size_t kEventMemory = 500;
 
 // Once per folder and program: a recordings folder a cloud service syncs (large raw videos get
 // uploaded, and may be removed from the disk until opened again).
+// Likewise one on a USB drive (it shares the cameras' bus and stalls now and then: frames lost).
 void warn_if_synced(const std::string& folder) {
   static std::mutex mutex;
   static std::set<std::string> warned;
   const std::string service = cloud_sync_of(folder);
-  if (service.empty()) return;
+  const std::string usb = usb_drive_of(folder);
+  if (service.empty() && usb.empty()) return;
   {
     std::lock_guard lock(mutex);
     if (!warned.insert(folder).second) return;
   }
-  log_warning("recording", "the recordings folder " + folder + " is synced by " + service +
-                               ": large recordings get uploaded, and may be removed from this computer until opened. "
-                               "Choose one it doesn't sync (recording.folder), such as " +
-                               recommended_data_folder().string());
+  if (!service.empty()) {
+    log_warning("recording", "the recordings folder " + folder + " is synced by " + service +
+                                 ": large recordings get uploaded, and may be removed from this computer until opened. "
+                                 "Choose one it doesn't sync (recording.folder), such as " +
+                                 recommended_data_folder().string());
+  }
+  if (!usb.empty()) {
+    log_warning("recording", "the recordings folder " + folder + " is on a USB drive (" + usb +
+                                 "): with USB cameras at high frame rates, writing to it can fall behind and frames "
+                                 "are lost. Record onto an internal drive (recording.folder) for those.");
+  }
 }
 
 std::string timestamp_for_folder() {

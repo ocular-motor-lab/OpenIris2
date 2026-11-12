@@ -74,7 +74,10 @@ Engine::Engine() {
                                            {"log", log_path().parent_path().string()},
                                            // A cloud service syncing the recordings (iCloud Drive…),
                                            // SPEC 19.1.
-                                           {"recordings_synced_by", cloud_sync_of(text("recording.folder"))}}},
+                                           {"recordings_synced_by", cloud_sync_of(text("recording.folder"))},
+                                           // The USB drive the recordings go onto, if they do:
+                                           // with USB cameras, frames can be lost at high rates.
+                                           {"recordings_usb_drive", usb_drive_of(text("recording.folder"))}}},
                                          {"endpoints", channels}};
                            },
                            true});

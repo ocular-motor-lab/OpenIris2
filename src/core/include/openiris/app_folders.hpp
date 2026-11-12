@@ -64,4 +64,11 @@ namespace oi {
 /// Windows: it's inside the folder OneDrive names ($OneDrive). Linux: always empty.
 [[nodiscard]] std::string cloud_sync_of(const std::filesystem::path& folder);
 
+/// The drive `folder` is on when it's connected by USB: its name ("WD My Passport 264F"), or "a
+/// USB drive" when it gives none; empty for an internal drive or one that can't tell. With USB
+/// cameras it shares their bus, and at high frame rates its writes stall now and then: the
+/// recording falls behind and frames are lost (two cameras at 500 Hz: lost onto a USB drive, none
+/// onto the internal one). Windows only (the drive's bus type); elsewhere always empty, for now.
+[[nodiscard]] std::string usb_drive_of(const std::filesystem::path& folder);
+
 }  // namespace oi

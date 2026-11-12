@@ -9,6 +9,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <winioctl.h>
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
 #include <sys/xattr.h>
@@ -210,6 +211,54 @@ std::string cloud_sync_of(const fs::path& folder) {
   return {};
 #else
   (void)p;
+  return {};
+#endif
+}
+
+std::string usb_drive_of(const fs::path& folder) {
+#if defined(_WIN32)
+  std::error_code ec;
+  fs::path p = fs::absolute(folder, ec);
+  if (ec) return {};
+  p = p.lexically_normal();
+  // The folder may not exist yet: the nearest folder above it that does is on the same drive.
+  while (!p.empty() && !fs::exists(p, ec) && p != p.parent_path()) p = p.parent_path();
+  wchar_t mount[MAX_PATH] = {};
+  wchar_t volume[MAX_PATH] = {};
+  if (!GetVolumePathNameW(p.wstring().c_str(), mount, MAX_PATH)) return {};
+  if (!GetVolumeNameForVolumeMountPointW(mount, volume, MAX_PATH)) return {};  // a network share: no
+  std::wstring device(volume);  // \\?\Volume{...}\ : opened without the last backslash
+  if (!device.empty() && device.back() == L'\\') device.pop_back();
+  // No access asked: only the drive's description is read, which needs no rights.
+  HANDLE h = CreateFileW(device.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return {};
+  STORAGE_PROPERTY_QUERY query{};
+  query.PropertyId = StorageDeviceProperty;
+  query.QueryType = PropertyStandardQuery;
+  alignas(STORAGE_DEVICE_DESCRIPTOR) unsigned char buffer[1024] = {};
+  DWORD got = 0;
+  const BOOL ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof query, buffer, sizeof buffer, &got, nullptr);
+  CloseHandle(h);
+  if (!ok || got < sizeof(STORAGE_DEVICE_DESCRIPTOR)) return {};
+  const auto* d = reinterpret_cast<const STORAGE_DEVICE_DESCRIPTOR*>(buffer);
+  if (d->BusType != BusTypeUsb) return {};
+  // The drive's own name, as its maker gives it (vendor and product, trimmed).
+  auto text_at = [&](DWORD offset) {
+    std::string s;
+    if (offset == 0 || offset >= got) return s;
+    for (const char* c = reinterpret_cast<const char*>(buffer) + offset; c < reinterpret_cast<const char*>(buffer) + got && *c; ++c) {
+      s += *c;
+    }
+    while (!s.empty() && s.back() == ' ') s.pop_back();
+    while (!s.empty() && s.front() == ' ') s.erase(s.begin());
+    return s;
+  };
+  std::string name = text_at(d->VendorIdOffset);
+  const std::string product = text_at(d->ProductIdOffset);
+  if (!product.empty()) name += (name.empty() ? "" : " ") + product;
+  return name.empty() ? "a USB drive" : name;
+#else
+  (void)folder;
   return {};
 #endif
 }

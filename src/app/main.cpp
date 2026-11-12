@@ -1116,13 +1116,22 @@ class App {
     if (!engine || !engine->contains("folders")) return;
     const oi::Json& f = engine->at("folders");
     const std::string service = f.value("recordings_synced_by", "");
-    if (service.empty()) return;
+    const std::string usb = f.value("recordings_usb_drive", "");
+    if (service.empty() && usb.empty()) return;
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ui::dot_text(col::kWarn,
-                 "%s syncs the recordings folder: large recordings get uploaded, and may be removed from this "
-                 "computer until they're opened again. Record into a folder it doesn't sync.",
-                 service.c_str());
+    if (!service.empty()) {
+      ui::dot_text(col::kWarn,
+                   "%s syncs the recordings folder: large recordings get uploaded, and may be removed from this "
+                   "computer until they're opened again. Record into a folder it doesn't sync.",
+                   service.c_str());
+    }
+    if (!usb.empty()) {
+      ui::dot_text(col::kWarn,
+                   "The recordings folder is on a USB drive (%s). With USB cameras at high frame rates, writing to "
+                   "it can fall behind and frames are lost: record onto an internal drive for those.",
+                   usb.c_str());
+    }
     ImGui::PopTextWrapPos();
   }
   /// Back to the profile's value, or the default (settings.reset).

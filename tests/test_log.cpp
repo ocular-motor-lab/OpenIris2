@@ -148,6 +148,11 @@ TEST_CASE("the data folder is ~/OpenIris2, unless ~/Documents/OpenIris2 already 
   CHECK(oi::recommended_data_folder() == current);
   // A temporary folder isn't synced by a cloud service.
   CHECK(oi::cloud_sync_of(home).empty());
+  // Nor on a USB drive (the system's temporary folder is on the internal one), even one that
+  // doesn't exist yet; and a folder on a USB drive, if the test is given one, is named as such.
+  CHECK(oi::usb_drive_of(home).empty());
+  CHECK(oi::usb_drive_of(home / "not" / "yet").empty());
+  if (const char* usb = std::getenv("OPENIRIS_TEST_USB_FOLDER"); usb && *usb) CHECK_FALSE(oi::usb_drive_of(usb).empty());
   // $OPENIRIS_DATA comes first.
 #if defined(_WIN32)
   _putenv_s("OPENIRIS_DATA", (home / "elsewhere").string().c_str());
