@@ -1,10 +1,10 @@
-// Varjo headsets (docs/spec/VARJO-SPEC.md): the headset's eye cameras as a source, the head's pose
-// that comes with each of their frames, and Varjo's own gaze beside OpenIris's.
+// Varjo headsets (docs/spec/VARJO-SPEC.md): the headset's eye cameras as a source, which also gives
+// the head's pose that comes with each of their frames, and Varjo's own gaze beside OpenIris's.
 //
-// The source ("varjo") delivers the images; the pose and Varjo's gaze reach the two whole-frame
-// steps ("head.varjo", "eyes.varjo") through this plugin's frame record: the source writes what
-// came with each frame before the frame is delivered, the steps read it by the frame's number
-// (VARJO-SPEC 3). One Varjo source runs at a time in a program.
+// The source ("varjo") delivers the images, and gives the pose and Varjo's gaze as outputs of its
+// own (VARJO-SPEC 10, PLUGINS-SPEC 9.1): what came with each frame goes into the source's frame
+// record before the frame is delivered, and the source writes it into the frame's sample, found by
+// the frame's number.
 //
 // Axes: Varjo's are right-handed, x right, y up, -z forward, meters (the SDK's convention), and its
 // gaze rays are assumed +z forward (VARJO-SPEC 9, question 5). OpenIris's are SPEC 9.2's: x forward,
@@ -46,7 +46,8 @@ void varjo_gaze_from_head_direction(const Vec3& d, double (&forward)[3]);
 void fick_angles(const Vec3& d, double& h_deg, double& v_deg);
 
 // ---------------------------------------------------------------------------------------------
-// What came with each frame: the record the source writes and the steps read.
+// What came with each frame: the record the headset (or the simulated one) writes as frames arrive,
+// and the source reads when it writes each frame's sample.
 
 /// Varjo's own eye tracking for one moment: each eye's gaze and pupil.
 struct EyeSample {
@@ -63,9 +64,9 @@ struct GazeSample {
 };
 
 /// The frames' record: each frame's head pose by its number (the last kPoses frames), and
-/// Varjo's gaze samples by time (the last kGazes). One writer for each (the source's frame thread,
-/// its gaze thread), any number of readers, no locks: a reader that races a writer on a slot sees
-/// the slot as missing, never a mix of two samples.
+/// Varjo's gaze samples by time (the last kGazes). One writer for each (the headset's frame thread,
+/// its gaze thread), any number of readers (the live thread), no locks: a reader that races a
+/// writer on a slot sees the slot as missing, never a mix of two samples. Each source has its own.
 class FrameRecord {
  public:
   static constexpr int kPoses = 1024;
@@ -106,9 +107,6 @@ class FrameRecord {
   std::atomic<std::uint64_t> gaze_count_{0};
 };
 
-/// The program's record (one headset per computer, one Varjo source at a time).
-FrameRecord& frame_record();
-
 // ---------------------------------------------------------------------------------------------
 // The simulated headset (VARJO-SPEC 4).
 
@@ -147,10 +145,8 @@ struct Look {
 /// True when this build drives a real headset (Varjo's SDK was found).
 [[nodiscard]] bool headset_supported();
 /// The source "varjo": the headset's eye cameras, or the simulated headset
-/// (source.varjo.input). Opens nothing until tracking starts.
+/// (source.varjo.input), with the head's pose and Varjo's gaze as its own outputs. Opens nothing
+/// until tracking starts.
 FrameSourcePtr make_source();
-
-/// Registers head.varjo and eyes.varjo.
-void register_stages();
 
 }  // namespace oi::varjo

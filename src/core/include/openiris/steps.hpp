@@ -19,8 +19,9 @@
 
 namespace oi {
 
-/// The four lists, in the order they run in each frame (PLUGINS-SPEC 18.4).
-enum class StepGroup : std::uint8_t { FrameSet, Eye, Calibration, Analysis };
+/// The four lists, in the order they run in each frame (PLUGINS-SPEC 18.4), after the source's own
+/// outputs (PLUGINS-SPEC 9.1: the step "source", in no list).
+enum class StepGroup : std::uint8_t { Source, FrameSet, Eye, Calibration, Analysis };
 const char* to_string(StepGroup group);
 
 /// One step of a profile.
@@ -49,8 +50,8 @@ struct StepNode {
 
 /// The order steps run in and what they read.
 struct StepPlan {
-  /// Node indexes, in the order they run: the frame-set steps, then the eye steps, the
-  /// calibrations and the analysis, each list after the steps it reads (PLUGINS-SPEC 18.4).
+  /// Node indexes, in the order they run: the source, the frame-set steps, then the eye steps,
+  /// the calibrations and the analysis, each list after the steps it reads (PLUGINS-SPEC 18.4).
   std::vector<int> order;
   /// Per node, per input in the order its plugin declared them: the node it reads, or -1.
   std::vector<std::vector<int>> from;

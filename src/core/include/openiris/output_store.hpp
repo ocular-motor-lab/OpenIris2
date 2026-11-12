@@ -207,6 +207,9 @@ class Declarations {
     declaration_.provides.push_back({&T::def(), std::move(note)});
     return Out<T>(producer_, static_cast<int>(declaration_.provides.size()) - 1);
   }
+  /// An output known only at run time, by its definition: a recording giving back what its source
+  /// gave (PLUGINS-SPEC 9.1). Written through the field table (write_number), not a typed handle.
+  void provide(const OutputDef& def, std::string note = {}) { declaration_.provides.push_back({&def, std::move(note)}); }
   template <OutputType T>
   In<T> require(std::string note = {}) {
     declaration_.inputs.push_back({&T::def(), true, std::move(note)});

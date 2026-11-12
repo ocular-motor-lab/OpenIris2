@@ -871,8 +871,8 @@ of what surrounds them:
   frame is the result. When the head's pose in the world is wanted (walking, VR), it comes from
   the headset's own tracking (the VR application sends it, as a remote client) or from an IMU (an
   auxiliary sensor, [15](#15-open-questions)), through a head pose plugin that gives the same
-  outputs as the head pose box. The first is Varjo's headsets (`head.varjo`, with the eye cameras
-  as the source: [VARJO-SPEC](VARJO-SPEC.md)).
+  outputs as the head pose box. The first is Varjo's headsets: the source gives the head's pose
+  with its eye cameras' frames ([9.1](#91-a-sources-own-outputs), [VARJO-SPEC](VARJO-SPEC.md)).
 - **No screen.** In VR the display is fixed to the head: `oi/model/viewing` is a head-fixed display
   (per-eye field of view and resolution, from the VR application), and its projection gives where
   each eye looks on it, without the head's pose. Head-mounted, it's a scene camera: its projection
@@ -1459,8 +1459,67 @@ and roll.
 Unchanged from [SPEC 12](SPEC.md#12-plugins) and the current code, described as outputs: frames,
 the **views** (which camera and region shows each eye, see [4.1](#41-views)), capabilities, and
 for seekable sources pause, seek and step. A source may also **output measures directly** (a
-smart camera, an FPGA, see [SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)): it declares them
-like a stage, and the stages that would compute them are left out.
+smart camera, an FPGA, a headset's head pose, see [SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)):
+it declares them like a stage, and steps read them from the step `source` (9.1).
+
+### 9.1 A source's own outputs
+
+**Status:** agreed and built 2026-11-11, for the Varjo headset's head pose and gaze
+([VARJO-SPEC 10](VARJO-SPEC.md#10-the-head-and-varjos-gaze-from-the-source), whose
+decisions in 10.8 are this design). **As implemented** notes below say how. Today a source declares only its settings, hands
+over images, isn't a producer in the step plan, and a recording replays no measures. A source that
+receives measures from its hardware has had to pass them to a frame-set step through the plugin's
+own memory.
+
+- **Declared like a frame-set step's.** A source may declare outputs (`provide<T>()`, any scope:
+  frame set, eye or view) and describe them. It's declared when the pipeline is built (a profile
+  loading, Start), so what it gives may follow its settings that apply at Start.
+- **Written on the live thread, first.** For each frame set, before the frame-set steps, the core
+  asks the source to write its outputs into the sample through its handles, by the set's frame
+  numbers and times: one call, made only for a source that declares outputs. The source keeps
+  what came with each frame until then, by frame number; it must not block.
+- **In the step plan the source is producer 0, step ID `source`,** whatever its type, so
+  connections hold when a recording replaces it. Inputs connect to it as to any step (18.3). It
+  can't be added or removed: it comes with the source. `pipeline.list` and `source.describe` list
+  its outputs; its columns have the plain names, the first producer's (18.8).
+- **Recorded in the samples,** as any output: columns in the samples file, the sidecar's `columns`
+  naming their `step` as `source`, their definitions in its `outputs` (18.10). A frame set the
+  live path skipped ([SPEC 7.3](SPEC.md#73-paths-and-threads)) has no sample, so its values aren't
+  kept (VARJO-SPEC 10.8, decision 2: rare, and simpler than a file of their own).
+- **Replayed.** The recording source declares the outputs the recorded source gave (the sidecar's
+  columns with step `source`), reads those columns from the samples file when it opens, and writes
+  each frame's values by frame number: statuses, qualities and values as recorded (to the samples
+  file's decimals). A frame with no row gives *not measured*; only what the record list kept
+  comes back (by default, everything). Those outputs then have a producer (`source`), and the
+  steps connected to it run as they did live. This closes
+  [SPEC 16.2](SPEC.md#162-replaying-a-recording)'s open point on measures from the source.
+- **Replaces** SPEC 12.2's *provides measures* capability (the declaration says it) and SPEC
+  22.1's "the pipeline leaves out the steps that would compute them": with connections nothing is
+  left out; a step reads the source's output or another step's.
+- **Per frame set only** (VARJO-SPEC 10.8, decision 3). A source gives one value per frame set;
+  a stream at its own rate (Varjo's gaze) waits for the auxiliary sensors'
+  ([SPEC 12.1](SPEC.md#121-types)), not built.
+
+**As implemented:**
+
+- `FrameSource::declare(Declarations&)` and `FrameSource::write(const FrameSet&, SampleBlock&)`,
+  both optional; `kSourceStep` (`"source"`). The tracker declares the source first, as producer 0,
+  only when it provides something, so nothing changes for a source that gives nothing; the live
+  path calls `write()` before the frame-set stages, only then. `StepGroup::Source` runs before the
+  four lists and is in none of them; profiles don't list it.
+- `pipeline.list`: `source` first in `order`, and in `steps` with `list` `"source"`, its `plugin`
+  the source's name, no inputs; it's among an input's `candidates`. `source.describe`'s `outputs`
+  add the source's own. The app names it *Source* in an input's menu; the diagram's line comes from
+  the source's box. `Capabilities::provides_measures` is gone, from `source.describe` and the
+  sidecar too.
+- The recording source: `declare()` gives the outputs of the sidecar's columns whose `step` is
+  `source` (registering a definition this build lacks from the sidecar's `outputs`); `open()`
+  reads those columns from the samples file, as numbers (a status as its code, a label as its
+  index); `write()` finds the row by camera 0's recorded frame number at the set's position (also
+  in plain playback, where frames are numbered afresh), and writes it through a `SampleTable` of
+  the run's layout, matched by column name (`SampleTable::write`, the opposite of `numbers()`),
+  made on the run's first frame. `Declarations::provide(const OutputDef&)` declares an output
+  known only at run time.
 
 ## 10. What every plugin can declare
 

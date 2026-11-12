@@ -157,6 +157,11 @@ class SampleTable {
   /// The row as numbers, one per column (shared memory): a status as its code (kStatusHeld,
   /// kStatusNotTracked), a label as its index; NaN when missing.
   void numbers(const SampleBlock& sample, double* out) const;
+  /// The opposite, for one column (a recording giving back what its source gave, PLUGINS-SPEC
+  /// 9.1): writes column k's number into a sample of this table's layout. A status from its code
+  /// (held: good, marked held; not tracked: not measured), a label from its index; NaN writes
+  /// nothing for a status. Timing and view-corner columns are the core's: not written.
+  void write(std::size_t k, double number, SampleBlock& sample) const;
   /// The sample's shapes, as records of the shapes file (docs/file-formats.md).
   void write_shapes(const SampleBlock& sample, std::ostream& out) const;
 

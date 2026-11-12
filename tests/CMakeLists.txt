@@ -47,7 +47,15 @@ if(TARGET oi_plugin_spinnaker)
 endif()
 if(TARGET openiris_test_plugins)
   add_dependencies(openiris_tests openiris_test_plugins)
-  target_compile_definitions(openiris_tests PRIVATE OPENIRIS_TEST_PLUGINS_DIR="${OI_TEST_PLUGINS_DIR}"
+  # Multi-config generators (Visual Studio, Xcode) put each configuration's modules in a folder of
+  # its own (modules/Release, modules/Debug): the tests look in theirs.
+  get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+  if(_multi_config)
+    set(_test_modules "${OI_TEST_PLUGINS_DIR}/$<CONFIG>")
+  else()
+    set(_test_modules "${OI_TEST_PLUGINS_DIR}")
+  endif()
+  target_compile_definitions(openiris_tests PRIVATE OPENIRIS_TEST_PLUGINS_DIR="${_test_modules}"
     OPENIRIS_MODULE_SUFFIX="${OI_MODULE_SUFFIX}")
 endif()
 

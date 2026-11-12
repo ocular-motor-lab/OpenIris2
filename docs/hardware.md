@@ -84,12 +84,12 @@ working.
 
 ## Varjo headsets
 
-The `varjo` plugin tracks the eyes from a Varjo headset's own eye cameras, with the head's pose from
-the headset's tracking ([VARJO-SPEC](spec/VARJO-SPEC.md)). Not yet run on a headset: what to check
-first is in VARJO-SPEC 9.
+The `varjo` plugin tracks the eyes from a Varjo headset's own eye cameras. The source also gives the
+head's pose from the headset's tracking with each frame, and Varjo's own gaze
+([VARJO-SPEC](spec/VARJO-SPEC.md)). Not yet run on a headset: what to check first is in VARJO-SPEC 9.
 
 - **Windows only:** Varjo Base installed and running, the headset connected. Varjo's own eye
-  tracking calibrated in Varjo Base if you want its gaze beside OpenIris's (`eyes.varjo`).
+  tracking calibrated in Varjo Base if you want its gaze beside OpenIris's (`varjo/gaze`).
 - **Varjo's Native SDK** (from Varjo's developer site): configure with
   `-DOPENIRIS_VARJO_SDK_DIR=<the SDK's folder>` (the one with `include/Varjo.h` and
   `lib/VarjoLib.lib`); CMake prints `Varjo SDK found` when it finds it, and copies the SDK's

@@ -1,9 +1,10 @@
 // The varjo plugin (VARJO-SPEC), on the simulated headset: Varjo's axes become OpenIris's, each
 // frame's head pose is that frame's own, gaze stays relative to the head while it moves, the head
-// reference gives the known relative pose, and Varjo's gaze comes through. The plugin's code is
-// linked into the tests (the conversions, the record, the simulated subject's truth); the source and
-// steps the tracker runs come from the loaded module, as in the programs, so the truth here is
-// computed from each sample's own frame time.
+// reference gives the known relative pose, Varjo's gaze comes through, and a recording gives the
+// head and Varjo's gaze back (VARJO-SPEC 10). The plugin's code is linked into the tests (the
+// conversions, the record, the simulated subject's truth); the source the tracker runs comes from
+// the loaded module, as in the programs, so the truth here is computed from each sample's own frame
+// time.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -11,8 +12,13 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <map>
 #include <mutex>
+#include <random>
+#include <sstream>
 #include <numbers>
 #include <thread>
 #include <vector>
@@ -135,12 +141,43 @@ struct Collector {
   }
 };
 
-/// A tracker on the simulated headset, with the headset's steps (no calibration).
+/// A tracker on the simulated headset, which gives the head and Varjo's gaze itself (no
+/// calibration, no whole-frame steps).
 void simulated_headset(Tracker& t) {
   t.commands().invoke("source.varjo");
   REQUIRE(t.settings().set("source.varjo.input", std::string("simulated")).empty());
-  t.commands().invoke("pipeline.set", {{"frameset", {"head.varjo", "eyes.varjo"}},
-                                       {"eye", {"pupil.centroid.approx", "pupil.centroid"}}});
+  t.commands().invoke("pipeline.set", {{"frameset", Json::array()}, {"eye", {"pupil.centroid.approx", "pupil.centroid"}}});
+}
+
+/// A samples file's rows, keyed by its header.
+struct Table {
+  std::vector<std::string> header;
+  std::vector<std::vector<std::string>> rows;
+  [[nodiscard]] int column(const std::string& name) const {
+    for (std::size_t i = 0; i < header.size(); ++i) {
+      if (header[i] == name) return static_cast<int>(i);
+    }
+    return -1;
+  }
+};
+Table read_tsv(const std::filesystem::path& file) {
+  auto split = [](const std::string& line) {
+    std::vector<std::string> out;
+    std::stringstream ss(line);
+    std::string cell;
+    while (std::getline(ss, cell, '\t')) out.push_back(cell);
+    return out;
+  };
+  Table t;
+  std::ifstream in(file);
+  std::string line;
+  if (std::getline(in, line)) t.header = split(line);
+  while (std::getline(in, line)) t.rows.push_back(split(line));
+  return t;
+}
+Json read_json(const std::filesystem::path& file) {
+  std::ifstream in(file);
+  return Json::parse(in);
 }
 
 }  // namespace
@@ -216,7 +253,8 @@ TEST_CASE("varjo: Varjo's axes become OpenIris's") {
 }
 
 TEST_CASE("varjo: the frame record keeps each frame's pose, and forgets a run once it's over") {
-  varjo::FrameRecord& r = varjo::frame_record();
+  const auto record = std::make_unique<varjo::FrameRecord>();  // each source has its own
+  varjo::FrameRecord& r = *record;
   r.reset();
   varjo::HeadPose p;
   p.euler = {.z = 1, .y = 2, .x = 3};
@@ -247,14 +285,42 @@ TEST_CASE("varjo: the frame record keeps each frame's pose, and forgets a run on
   CHECK_FALSE(r.gaze_near(10.0 + 0.005 * 390, 0.0025, g));
 }
 
-TEST_CASE("varjo: the plugin gives the source and both steps, and without the SDK says so on Start") {
+TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's gaze; without the SDK, Start says so") {
   Tracker t;
   REQUIRE(SourceRegistry::instance().plugin_of("varjo") == "varjo");
-  REQUIRE(FrameSetStageRegistry::instance().plugin_of("head.varjo") == "varjo");
-  REQUIRE(FrameSetStageRegistry::instance().plugin_of("eyes.varjo") == "varjo");
+  // No steps of its own (VARJO-SPEC 10): the source gives what came with each frame.
+  for (const auto& s : FrameSetStageRegistry::instance().all()) CHECK(s.name.find("varjo") == std::string::npos);
   t.commands().invoke("source.varjo");
   REQUIRE(t.source()->cameras().size() == 2);
   REQUIRE(t.source()->cameras()[0].width == 640);
+  auto gives = [&] {
+    std::vector<std::string> ids;
+    const Json described = t.commands().invoke("source.describe");
+    for (const auto& o : described["outputs"]) ids.push_back(o["id"].get<std::string>());
+    return ids;
+  };
+  auto has = [](const std::vector<std::string>& ids, const char* id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
+  {
+    const auto ids = gives();
+    CHECK(has(ids, "oi/head/orientation"));
+    CHECK(has(ids, "oi/head/position"));
+    CHECK(has(ids, "varjo/gaze"));
+    CHECK(has(ids, "varjo/pupil"));
+    const Json listing = t.commands().invoke("pipeline.list");
+    REQUIRE(listing["order"][0] == "source");  // the first producer (PLUGINS-SPEC 9.1)
+    CHECK(listing["steps"]["source"]["list"] == "source");
+    CHECK(listing["steps"]["source"]["plugin"] == "varjo");
+  }
+  // Varjo's gaze off: the source doesn't give it (at the next build of the pipeline: Start).
+  REQUIRE(t.settings().set("source.varjo.gaze", false).empty());
+  t.commands().invoke("pipeline.set", {{"frameset", Json::array()}});
+  {
+    const auto ids = gives();
+    CHECK(has(ids, "oi/head/orientation"));
+    CHECK_FALSE(has(ids, "varjo/gaze"));
+    CHECK_FALSE(has(ids, "varjo/pupil"));
+  }
+  REQUIRE(t.settings().set("source.varjo.gaze", true).empty());
   if (!varjo::headset_supported()) {
     // The headset (the default): choosing it opens nothing; starting says what's missing.
     try {
@@ -312,18 +378,18 @@ TEST_CASE("varjo: each frame's head pose is that frame's own, and Varjo's gaze i
   CHECK(worst_frame_step > 0.2);  // so a pose one frame off would have failed above
 }
 
-TEST_CASE("varjo: without the Varjo source running, its steps give nothing") {
-  Tracker t;  // synthetic eyes
-  t.commands().invoke("pipeline.set", {{"frameset", {"head.varjo", "eyes.varjo"}}});
-  Collector c(t);
-  t.start(Pacing::AsFastAsPossible);
-  REQUIRE(wait_for([&] { return c.size() >= 50; }, 30.0));
-  t.stop();
-  for (const Row& r : c.take()) {
-    REQUIRE_FALSE(r.head);
-    REQUIRE_FALSE(r.varjo[0]);
-    REQUIRE_FALSE(r.varjo[1]);
-  }
+TEST_CASE("varjo: the head reference reads the head from the source; with another source it says it needs one") {
+  Tracker t;
+  REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
+  REQUIRE(t.plugin_problems().empty());
+  const Json listing = t.commands().invoke("pipeline.list");
+  CHECK(listing["steps"]["head.reference"]["inputs"]["oi/head/orientation"]["from"] == "source");
+  // Synthetic eyes give no head: the head reference can't run, and says why.
+  t.commands().invoke("source.synthetic");
+  bool said = false;
+  for (const auto& p : t.plugin_problems()) said = said || (p.find("head.reference") != std::string::npos && p.find("oi/head/orientation") != std::string::npos);
+  INFO(Json(t.plugin_problems()).dump());
+  CHECK(said);
 }
 
 TEST_CASE("varjo: the profiles load, the headset's and the simulated one", "[realtime]") {
@@ -333,7 +399,7 @@ TEST_CASE("varjo: the profiles load, the headset's and the simulated one", "[rea
     REQUIRE(t.load_profile(name).empty());
     const Json lists = t.step_lists();
     CHECK(lists["calibration"].dump().find("head.reference") != std::string::npos);
-    CHECK(lists["frameset"].dump().find("head.varjo") != std::string::npos);
+    CHECK(lists["frameset"].empty());  // the head and Varjo's gaze are the source's
   }
   Tracker t;
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
@@ -438,4 +504,83 @@ TEST_CASE("varjo: gaze stays relative to the head while the head moves", "[realt
   CHECK(worst < 1.0);
   WARN("gaze from the simulated headset's eye images within " << worst << "° of the truth, the head turning "
                                                               << head_max - head_min << "°");
+}
+
+TEST_CASE("varjo: a recording gives the head and Varjo's gaze back, frame by frame", "[realtime]") {
+  // Recorded on the simulated headset, then reprocessed: the source is then the recording, which
+  // gives back what the headset gave, from its samples file (VARJO-SPEC 10.8, decision 2), under the
+  // same step "source"; the head reference reads it as it did live.
+  namespace fs = std::filesystem;
+  static std::mt19937_64 rng(std::random_device{}());
+  const fs::path data = fs::temp_directory_path() / ("openiris2-test-varjo-" + std::to_string(rng()));
+  fs::create_directories(data);
+  std::string folder;
+  {
+    Tracker t;
+    REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
+    REQUIRE(t.settings().set("recording.folder", data.string()).empty());
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "varjo"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 200; }, 10.0));
+    t.commands().invoke("tracking.stop");
+  }
+  const Json side = read_json(fs::path(folder) / "varjo_samples.json");
+  std::vector<std::string> given;  // the columns the source gave
+  for (const auto& c : side["columns"]) {
+    if (c.value("step", "") == "source") given.push_back(c["name"].get<std::string>());
+  }
+  INFO(side["columns"].dump());
+  REQUIRE(given.size() >= 10);  // the head (status, quaternion, angles, position), Varjo's gaze and pupil per eye
+
+  Tracker t;
+  REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
+  REQUIRE(t.settings().set("recording.folder", data.string()).empty());
+  t.commands().invoke("playback.recording", {{"folder", folder}});
+  {
+    INFO(Json(t.plugin_problems()).dump());
+    REQUIRE(t.plugin_problems().empty());
+    const Json listing = t.commands().invoke("pipeline.list");
+    REQUIRE(listing["order"][0] == "source");
+    CHECK(listing["steps"]["source"]["plugin"] == "recording");
+    CHECK(listing["steps"]["head.reference"]["inputs"]["oi/head/orientation"]["from"] == "source");
+  }
+  const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
+  REQUIRE(t.wait_until_finished(60.0 * time_scale()));
+  t.commands().invoke("tracking.stop");
+
+  const Table orig = read_tsv(fs::path(folder) / "varjo_samples.tsv");
+  const Table again = read_tsv(fs::path(out) / "reprocessed_samples.tsv");
+  REQUIRE(again.rows.size() >= orig.rows.size());
+  const int fn = orig.column("frame_number");
+  const int fn2 = again.column("frame_number");
+  REQUIRE(fn >= 0);
+  REQUIRE(fn2 >= 0);
+  std::map<std::string, std::size_t> by_frame;
+  for (std::size_t i = 0; i < again.rows.size(); ++i) by_frame[again.rows[i][static_cast<std::size_t>(fn2)]] = i;
+  int compared = 0, good = 0;
+  for (const auto& row : orig.rows) {
+    const auto it = by_frame.find(row[static_cast<std::size_t>(fn)]);
+    REQUIRE(it != by_frame.end());
+    const auto& row2 = again.rows[it->second];
+    for (const auto& name : given) {
+      const int a = orig.column(name), b = again.column(name);
+      INFO(name << " at frame " << row[static_cast<std::size_t>(fn)]);
+      REQUIRE(b >= 0);
+      REQUIRE(row2[static_cast<std::size_t>(b)] == row[static_cast<std::size_t>(a)]);
+      good += row[static_cast<std::size_t>(a)] == "good" ? 1 : 0;
+    }
+    ++compared;
+  }
+  // Every row the recording has (the live path may have skipped a few frames, which then have
+  // none), each with the head measured.
+  CHECK(compared == static_cast<int>(orig.rows.size()));
+  CHECK(compared > 100);
+  CHECK(good >= compared);
+  // And the reprocessed session says they came from the source.
+  const Json side2 = read_json(fs::path(out) / "reprocessed_samples.json");
+  int from_source = 0;
+  for (const auto& c : side2["columns"]) from_source += c.value("step", "") == "source" ? 1 : 0;
+  CHECK(from_source == static_cast<int>(given.size()));
+  std::error_code ec;
+  fs::remove_all(data, ec);
 }

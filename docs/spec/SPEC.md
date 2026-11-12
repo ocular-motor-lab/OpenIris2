@@ -544,7 +544,7 @@ changes sections 10 to 12.
 
 | Type | Provides | Requires |
 |---|---|---|
-| **Frame source** | Cameras, the eye mapping, **capabilities** | — |
+| **Frame source** | Cameras, the eye mapping, **capabilities**, and outputs of its own its hardware measures with each frame ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)) | — |
 | **Pipeline stage** | Measures, as a step of the pipeline | Measures from the steps its inputs are connected to, sometimes capabilities |
 | **Calibration** | Eye model, gaze mapping | Measures, sometimes capabilities |
 | **Auxiliary sensor** | Timestamped streams (head orientation, triggers…) | — |
@@ -560,8 +560,9 @@ A short, fixed list:
 - **hardware timestamps**
 - **illuminator geometry** known (needed by DPI or a 3D eye model)
 - **stimulus channel** connected (needed by remote-driven calibration)
-- **provides measures** (the source computes some measures itself, see
-  [22.1](#221-fpgas-and-smart-cameras))
+
+A source that measures something itself says so by declaring those outputs, not by a capability
+([22.1](#221-fpgas-and-smart-cameras), [PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)).
 
 ### 12.3 Rules
 
@@ -855,8 +856,10 @@ computer ([16.6](#166-local-only)).
 **Outputs.** The new session has the columns of what the processing profile makes and records,
 nothing else. Outputs the recording had that the new stages don't make aren't copied (they're
 still in the original session); new outputs get columns as usual. The sidecar lists both
-differences. **[open]** Measures that came from the source itself ([22.1](#221-fpgas-and-smart-cameras))
-can't be made again from video: copying them from the original samples, by frame number.
+differences. Measures that came from the source itself ([22.1](#221-fpgas-and-smart-cameras)) can't
+be made again from video: the recording gives them back, from its samples file by frame number, as
+the step `source` ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)); a frame the
+live path skipped while recording has no row, and gives *not measured*.
 
 **Views from a face stage.** A recording keeps what each camera sent, and what each camera saw.
 The eye views of a camera that saw the face come from the processing profile's face stage, run
@@ -1071,10 +1074,11 @@ taken now that costs little.
 Some hardware tracks on the camera itself (an FPGA or an on-sensor processor), at kHz rates.
 OpenIris 2 won't target FPGA development, but it can host such devices:
 
-- **A frame source may deliver measures, not just frames.** It declares the **provides measures**
-  capability and which core measures it fills (for example `pupil` and `glints`). The pipeline
-  leaves out the steps that would compute them. Steps that read them (torsion, DPI) can still run,
-  if the source also sends images.
+- **A frame source may deliver measures, not just frames.** It declares the outputs it gives (for
+  example `pupil` and `glints`), as a step does, and is the step `source` that other steps' inputs
+  connect to ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs); built for a
+  Varjo headset's head pose and gaze). Nothing computes them again unless a profile has a step that
+  does; steps that read them (torsion, DPI) can still run, if the source also sends images.
 - **Images are optional.** A source may send measures only, measures with images at a lower rate,
   or full images. Recording saves whatever arrives.
 - Source-provided measures carry the same timestamps and the same frame accounting as everything

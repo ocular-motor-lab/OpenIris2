@@ -186,7 +186,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
                "subtracting the angles (good for small rotations).");
     collect_ = Param<double>{d.settings().declare_double(d.prefix() + "collect", 0.5, 0.1, 5, "s",
                                                          "How long the head is averaged while looking straight ahead.")};
-    orientation_ = d.require<out::HeadOrientation>("From a face stage, a headset (head.varjo), or Head fixed.");
+    orientation_ = d.require<out::HeadOrientation>("From a face stage, a headset's source (varjo), or Head fixed.");
     d.reads_model("oi/model/head_reference", "The reference.");
     relative_ = d.provide<out::HeadRelative>("Yaw, pitch, roll relative to the reference, deg.");
     d.procedure({"reset",
