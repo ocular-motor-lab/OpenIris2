@@ -249,9 +249,10 @@ class IrisSamStage : public Stage {
     } else if (fresh) {
       sam::Pt c;
       double r = 0;
-      const std::vector<double> radii =
-          known_size ? std::vector<double>{0.85 * usual_in, usual_in, 1.2 * usual_in}
-                     : std::vector<double>{0.04 * kInput, 0.06 * kInput, 0.085 * kInput, 0.12 * kInput, 0.16 * kInput};
+      // Every size an iris may have here, and its usual one when known (the size check then refuses
+      // a disc that isn't it, such as an occluder).
+      std::vector<double> radii = {0.04 * kInput, 0.06 * kInput, 0.085 * kInput, 0.12 * kInput, 0.16 * kInput};
+      if (known_size) radii.insert(radii.end(), {0.85 * usual_in, usual_in, 1.2 * usual_in});
       if (!sam::find_dark_disc(input_gray_.ptr<std::uint8_t>(), kInput, kInput, static_cast<int>(input_gray_.step),
                                radii, c, r, within)) {
         write_status(v, Status::Failed);
