@@ -68,6 +68,7 @@ struct GroupSums {
   std::vector<double> a, bh, bv;  // P x P, P, P
   std::vector<double> mean_phi;   // P
   double th = 0, tv = 0, w = 0;
+  double tth = 0, ttv = 0;  // the targets' weighted sums of squares (the left-out error by row)
 };
 
 }  // namespace
@@ -190,6 +191,8 @@ RegressionFit fit_regression(const std::vector<RegressionRow>& rows, const Regre
     }
     g.th += w * r.h;
     g.tv += w * r.v;
+    g.tth += w * r.h * r.h;
+    g.ttv += w * r.v * r.v;
     g.w += w;
     // The rule: gaze shouldn't change under each shift, so (φ(x + s) − φ(x))·β is penalized.
     for (const auto& shift : options.invariant_shifts) {
@@ -229,7 +232,7 @@ RegressionFit fit_regression(const std::vector<RegressionRow>& rows, const Regre
   for (const double lambda : options.lambdas) {
     double loo = kNan;
     if (G >= 3) {
-      double e2 = 0;
+      double e2 = 0, rows_w = 0;
       bool solved = true;
       std::vector<double> m(PP * PP), bh(PP), bv(PP), ch, cv;
       for (const auto& g : sums) {
@@ -243,6 +246,22 @@ RegressionFit fit_regression(const std::vector<RegressionRow>& rows, const Regre
           solved = false;
           break;
         }
+        if (options.loo_by_row) {
+          // Σ w (φ·c − t)² over the group's rows, from its sums: cᵀAc − 2 c·b + Σ w t².
+          double qh = 0, qv = 0;
+          for (std::size_t i = 0; i < PP; ++i) {
+            double ah = 0, av = 0;
+            for (std::size_t j = 0; j < PP; ++j) {
+              ah += g.a[i * PP + j] * ch[j];
+              av += g.a[i * PP + j] * cv[j];
+            }
+            qh += ch[i] * (ah - 2 * g.bh[i]);
+            qv += cv[i] * (av - 2 * g.bv[i]);
+          }
+          e2 += std::max(0.0, qh + g.tth) + std::max(0.0, qv + g.ttv);
+          rows_w += g.w;
+          continue;
+        }
         double ph = 0, pv = 0;
         for (std::size_t k = 0; k < PP; ++k) {
           ph += g.mean_phi[k] * ch[k];
@@ -251,7 +270,7 @@ RegressionFit fit_regression(const std::vector<RegressionRow>& rows, const Regre
         e2 += std::pow(ph - g.th, 2) + std::pow(pv - g.tv, 2);
       }
       if (!solved) continue;
-      loo = std::sqrt(e2 / static_cast<double>(G));
+      loo = options.loo_by_row ? std::sqrt(e2 / rows_w) : std::sqrt(e2 / static_cast<double>(G));
     }
     tried.push_back({lambda, loo});
   }

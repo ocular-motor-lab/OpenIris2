@@ -417,8 +417,20 @@ class App {
     // A non-looping run (offline processing) ended: stop, which closes its session.
     if (stats_.finished && running()) {
       const std::string folder = stats_.recording_folder;
+      const bool taught = stats_.teaching;
       run("tracking.stop");
-      notify(folder.empty() ? "Finished: every frame processed." : "Reprocessed. The new session is in " + folder);
+      if (taught) {
+        // Calibrated on the reference tracker (OMLAB-SPEC 5.1): what it found.
+        const auto st = client_->query("calibration.status");
+        const oi::Json result = st && st->contains("result") ? (*st)["result"] : oi::Json();
+        const bool ok = result.is_object() && result.value("ok", false);
+        notify(std::string(ok ? "Calibrated on the reference tracker: " : "Not calibrated: ") +
+                   (result.is_object() ? result.value("message", std::string()) : std::string()) +
+                   (ok ? ". Reprocess to apply it to every frame." : ""),
+               !ok);
+      } else {
+        notify(folder.empty() ? "Finished: every frame processed." : "Reprocessed. The new session is in " + folder);
+      }
       if (!folder.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", folder.c_str());
     }
     // Recording timer and the folder to play back afterwards.
@@ -3133,7 +3145,15 @@ class App {
     const bool on_file = !stats_.playback.empty();
     if (on_file) {
       ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(col::vec(col::kWarn), "Procedures don't run on videos or recordings: a recorded subject can't look at targets.");
+      ImGui::TextColored(col::vec(col::kWarn), "Procedures with targets don't run on videos or recordings: a recorded subject can't look at targets.");
+      bool taught = false;
+      for (const auto& p : list["plugins"]) {
+        for (const auto& proc : p["procedures"]) taught = taught || proc.contains("reference");
+      }
+      if (taught) {
+        ui::caption("Calibrate on the reference tracker runs on it: the whole file once, as fast as possible, the "
+                    "reference tracker's gaze (an OMLab Mobile recording's ARKit) as every frame's target.");
+      }
       if (stats_.playback == "recording") ui::caption("The recording's calibration is in effect, as it was recorded.");
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
@@ -3201,10 +3221,15 @@ class App {
         }
         ImGui::PopTextWrapPos();
         const bool mine = active && status.value("plugin", "") == pname && status.value("procedure", "") == pid;
+        const bool taught = proc.contains("reference");  // no targets: the file, start to end (OMLAB-SPEC 5.1)
         if (mine) {
           char label[96];
-          std::snprintf(label, sizeof label, "Target %d of %d · %s", status.value("target", 0) + 1, status.value("targets", 0),
-                        status.value("phase", "").c_str());
+          if (taught) {
+            std::snprintf(label, sizeof label, "Through the file · %s", status.value("phase", "").c_str());
+          } else {
+            std::snprintf(label, sizeof label, "Target %d of %d · %s", status.value("target", 0) + 1,
+                          status.value("targets", 0), status.value("phase", "").c_str());
+          }
           ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
           ImGui::ProgressBar(status.value("progress", 0.0f), ImVec2(-90, ImGui::GetFrameHeight()), label);
           ImGui::PopStyleColor();
@@ -3212,15 +3237,17 @@ class App {
           if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Danger, true, 0, 82)) run("calibration.stop");
         } else {
           const bool ready = proc.value("ready", true);
-          const bool can = !active && missing.empty() && !on_file && ready;
+          const bool can = !active && missing.empty() && (taught || !on_file) && ready;
           if (ui::icon_button("run", Icon::Play, "Run", can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
             run("calibration.start", {{"plugin", pname}, {"procedure", pid}});
           }
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ui::tooltip("%s", on_file          ? "Not on a video or recording."
+            ui::tooltip("%s", on_file && !taught ? "Not on a video or recording."
                               : active         ? "Another procedure is running."
                               : !missing.empty() ? "Something it needs isn't tracked."
                               : !ready         ? proc.value("needs", std::string("Needs another procedure first.")).c_str()
+                              : taught         ? "Plays the whole file once, as fast as possible, and fits to the reference "
+                                                 "tracker's gaze. Then Reprocess uses it."
                                                  : "Shows the targets and fits when done. Esc stops.");
           }
         }
@@ -7013,7 +7040,10 @@ class App {
       // Reprocessing runs from start to end, and a remote window doesn't control playback
       // (SPEC 16.5, 16.6): how far it is, no controls.
       char label[128];
-      std::snprintf(label, sizeof label, "%s %lld of %lld frames", stats_.reprocessing ? "Reprocessing:" : "Playing on the engine's computer:",
+      std::snprintf(label, sizeof label, "%s %lld of %lld frames",
+                    stats_.teaching       ? "Calibrating on the reference tracker:"
+                    : stats_.reprocessing ? "Reprocessing:"
+                                          : "Playing on the engine's computer:",
                     static_cast<long long>(stats_.position + 1), static_cast<long long>(last + 1));
       const float progress = last > 0 ? static_cast<float>(stats_.position) / static_cast<float>(last) : 0.0f;
       ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));

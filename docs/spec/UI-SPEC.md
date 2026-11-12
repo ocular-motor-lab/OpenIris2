@@ -677,6 +677,10 @@ other step; this tab runs them.
   are in effect as recorded, changing at the frames they changed (SPEC 16.2). **Draft
   ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)):** *Calibrate, 1
   target* runs on a paused frame; *N targets* on a file that gives its targets, while it plays.
+  **Built (2026-11-11):** *Calibrate on the reference tracker* runs on a file that gives another
+  tracker's gaze ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)): its progress is "Through
+  the file", the playback bar says "Calibrating on the reference tracker: 208 of 613 frames", and a
+  notice gives the result when it ends, with "Reprocess to apply it to every frame".
 - **Targets that don't fit:** the tab says how far the target screen reaches at the viewing
   distance (a laptop at 60 cm: about ±14° × ±9°). A procedure whose targets go beyond it says so,
   and the gaze grid offers **Fit to the screen**; the gaze field outlines the screen. A target

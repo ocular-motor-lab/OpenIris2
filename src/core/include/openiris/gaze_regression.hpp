@@ -54,6 +54,9 @@ struct GazeRegressionSetup {
   /// That point, from the position inputs: each input's weight (input 0 alone by default; DPI's is
   /// P4 − P1: {−1, +1}).
   std::vector<double> average_weights{1.0};
+  /// Offers "Calibrate on the reference tracker" (OMLAB-SPEC 5.1): fitted to another tracker's gaze
+  /// given with the frames (oi/gaze/reference), every frame a target, instead of to targets.
+  bool teachable = false;
 };
 
 class GazeRegression : public CalibrationPlugin {
@@ -114,6 +117,14 @@ class GazeRegression : public CalibrationPlugin {
   /// or an average eye's map (average_map()) before one.
   FitResult one_target(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s);
   FitResult average_map(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s);
+  /// Taught by the reference tracker (OMLAB-SPEC 5.1): every frame collected, its target the
+  /// reference's gaze, frames with the head turned away or the reference's eyes moving left out;
+  /// the left-out error by fifths of the file, frame by frame.
+  FitResult teach(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s);
+  bool taught_ = false;  // the model in effect was taught, not fitted on targets
+  In<out::GazeReference> reference_;
+  In<out::HeadOrientation> head_;
+  Param<double> teach_head_, teach_speed_;
 
   GazeRegressionSetup setup_;
   Param<bool> quadratic_, cubic_, interactions_;

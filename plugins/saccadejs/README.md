@@ -11,7 +11,9 @@ Gaze on the screen from a webcam with the eye network of [SaccadeJS](https://sac
 - **`gaze.embedding`** (calibration, [docs](../../docs/plugins.md#gazeembedding)): SaccadeJS's ridge
   regression maps those numbers to where the subject looks on the screen
   (`oi/gaze/conjugate_screen_point`), fitted while they look at targets. It's the core's regression
-  (`gaze_regression.hpp`), set up as SaccadeJS fits it.
+  (`gaze_regression.hpp`), set up as SaccadeJS fits it. On an OMLab Mobile recording it can be
+  fitted with no targets, to ARKit's gaze in each frame: *Calibrate on the reference tracker*
+  ([OMLAB-SPEC 5.1](../../docs/spec/OMLAB-SPEC.md#51-arkit-as-the-teacher)).
 
 Off at first: turn it on in Settings, Plugins ([PLUGINS-SPEC 21](../../docs/spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
 

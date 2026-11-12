@@ -24,6 +24,8 @@ GazeRegressionSetup embedding_setup() {
   s.targets = 13;
   s.settle = 1.0;
   s.collect = 0.5;
+  // No targets in OMLab Mobile's recordings: ARKit's gaze teaches it (OMLAB-SPEC 5.1).
+  s.teachable = true;
   return s;
 }
 

@@ -3,8 +3,9 @@
 **Status:** draft, 2026-11-11; the PI agreed to the design the same day ("The rest is good"), and
 to calibrating with ARKit as the teacher ([5.1](#51-arkit-as-the-teacher)).
 **The import (sections 2 to 4) built the same day,** with the drafts' answers to questions 2 to 4
-for now (the PI: "Use the more recent one", taken as the go-ahead): "As built" at the end of section
-5. Not built: the calibrations of section 5. The questions left are in [section 6](#6-questions), to
+for now (the PI: "Use the more recent one", taken as the go-ahead); **ARKit as the teacher (5.1)
+built the same evening** ("Yes, build the teacher"), with the drafts' answers to questions 6 to 8:
+"As built" at the end of section 5. Not built: calibrating on the demos' targets (5.2). The questions left are in [section 6](#6-questions), to
 be asked one at a time.
 
 **What for (the PI, 2026-11-11):** "import omlabmobile videos and data for postprocessing with
@@ -146,10 +147,12 @@ are some (5.2).
   - **The timing comes from SaccadeJS:** it reads each frame on its own, where ARKit seems to smooth
     its eye angles. So its saccades may be sharper than ARKit's (onsets, peak speeds), on ARKit's
     scale. To be checked (5.3).
-- **Frames left out of the fit:** ARKit not tracking (its angles missing), blinks (ARKit's
-  `eyeBlink` values, or the network's low rating), and, in the draft, the eyes moving: only frames
-  where ARKit's angles are still (fixations), so ARKit's smoothing during saccades doesn't blur the
-  fit (question 6).
+- **Frames left out of the fit:** ARKit not tracking (its angles missing), blinks (the network's
+  low rating weighs them down), and, in the draft, the eyes moving: only frames where ARKit's angles
+  are still (fixations), so ARKit's smoothing during saccades doesn't blur the fit (question 6).
+  **And the head turned away** (the PI, the same evening: "exclude portions where the head is
+  looking away from the screen"): frames with the head turned more than 20° from facing the camera,
+  from the face stage's head pose.
 - **The teacher is an output:** `oi/gaze/reference` (new, the core's), another tracker's gaze given
   with the frames: here ARKit's, from the OMLab source (section 4). Later, Varjo's own gaze or a
   reference tracker could teach the same way.
@@ -217,6 +220,39 @@ iPad).
   every frame, ARKit's gaze on every frame (−25° to +29° across, −13° to +14° up and down), gaze
   not measured (no calibration yet, as expected); and in the app, played in place of the cameras.
 
+### As built (2026-11-11): the teacher
+
+- **The procedure** `reference`, *Calibrate on the reference tracker*, of the regressions whose
+  setup says `teachable` (`gaze.embedding` only, for now). `calibration.list` gives it `reference`
+  (`oi/gaze/reference`), no targets, and `ready` only on a file that gives that output.
+  `calibration.start` runs it **tracking or not**: the tracker stops, plays the file open from its
+  first frame to its last as fast as possible (as reprocessing, `recorded_timing`), records
+  nothing, collects every frame (every n-th past 12,000), fits on the last frame (or when the file
+  ends), saves the calibration's file and keeps the model; then the file plays again, idle. The
+  status says `teaching` (the app's playback bar: "Calibrating on the reference tracker: 208 of 613
+  frames"; at the end a notice with the result and "Reprocess to apply it to every frame").
+- **The fit:** SaccadeJS's (no intercept, λ 3, weighted by the network's rating), every kept frame a
+  row whose target is the reference's gaze (both eyes; each eye's for a per-eye regression). Left
+  out: no reference; the head turned more than `calibration.gaze.embedding.reference_head` (20°)
+  from facing the camera, from `oi/head/orientation` (the angle its forward axis is turned); the
+  reference's gaze faster than `reference_speed` (30°/s) to either neighbouring frame. **The
+  left-out error is frame by frame** (a new option of the regression, `loo_by_row`: the RMS over
+  every left-out frame of |prediction − its own target|), each fifth of the file left out in turn.
+- **The model** has `taught` (by, what was left out and how many frames, the settings, "agreement
+  with the reference tracker, not accuracy") and `range_deg` (the reference's own range); the gaze's
+  `basis` is `taught`, or `taught, outside` beyond that range (two new values of the label, before
+  `average`).
+- **From a terminal:** `openiris2-process FOLDER --profile "Webcam (SaccadeJS)" --reference` teaches,
+  then reprocesses with it.
+- **Checked on the PI's recording** `file_2026-11-11_192709`: 2.64° from ARKit on left-out
+  stretches; 325 of 613 frames used (42 with the head turned more than 20°, 246 with ARKit's gaze
+  faster than 30°/s: the PI moved the eyes a lot); 35 s for the teaching and the reprocessing
+  together. Reprocessed, every frame has gaze, `taught`; against ARKit (mostly frames it was fitted
+  on) r = 0.98 horizontally (RMS 3.3°) and 0.99 vertically (1.1°). **SaccadeJS isn't sharper here:**
+  frame to frame it moves 32°/s at the median (noise) against ARKit's 13°/s, and its fastest
+  movements are no faster than ARKit's. A recording with the Saccades demo's targets (5.3) would say
+  which is closer to the truth. And in the app: the run's progress on the playback bar.
+
 ## 6. Questions
 
 1. *Answered (2026-11-11):* the PI's recording `file_2026-11-11_192709` (10 s, no targets), fetched
@@ -229,6 +265,8 @@ iPad).
 5. **Targets from a computer's messages** (the lab's MATLAB `IPAD` experiments): read their format
    too, now or later? Which program writes them?
 6. **The teacher's frames:** only those where ARKit's angles are still (fixations, draft), or every
-   frame ARKit tracks?
-7. **The teacher's stretch:** the whole file (draft), or a stretch chosen on the playback bar?
-8. **The label:** `taught` for gaze fitted to another tracker (draft), or another word?
+   frame ARKit tracks? *Built with the draft's answer* (30°/s, a setting; 0: every frame).
+7. **The teacher's stretch:** the whole file (draft), or a stretch chosen on the playback bar? *Built
+   with the draft's answer.*
+8. **The label:** `taught` for gaze fitted to another tracker (draft), or another word? *Built with
+   the draft's answer.*

@@ -89,6 +89,7 @@ struct TrackerStats {
   std::string playback_name;  ///< The recording's session, or the videos' file names.
   std::string playback_title;  ///< What kind of recording plays, for people ("OMLab Mobile recording").
   bool reprocessing = false;  ///< From start to end into a new session: no scrolling.
+  bool teaching = false;      ///< From start to end for a calibration taught by the reference (OMLAB-SPEC 5.1).
   std::string error;
 };
 
@@ -421,6 +422,22 @@ class Tracker {
   /// On the analysis thread, for each sample while a procedure runs: moves through its targets
   /// and collects; at the end, fits.
   void advance_procedure(const SampleBlock& s);
+  /// What a procedure collected, taken for its fit (procedure_mutex_ held): the run stays active,
+  /// fitting, until the result is stored.
+  struct CollectedRun {
+    CalibrationPlugin* plugin = nullptr;
+    std::string procedure, name;
+    std::vector<TaggedSample> samples;
+    CalibrationRunInfo info;
+  };
+  CollectedRun take_collected_locked();
+  /// Fits what was collected, keeps the models and the result, saves its file (analysis thread).
+  void fit_collected(CollectedRun c, std::uint64_t frame_number);
+  /// Calibrating on the reference tracker (OMLAB-SPEC 5.1): the file open, from its first frame to
+  /// its last, as fast as possible, nothing recorded; the procedure collects every frame.
+  void teach(const std::string& plugin, const ProcedureInfo& info);
+  /// The file ended before its last frame reached the procedure: fit what was collected.
+  void finish_teaching(std::uint64_t frame_number);
   /// Writes a procedure run's file (and its copy in the session folder); its path, or "" (logged).
   std::string save_calibration_run(CalibrationRunInfo info, const FitResult& result,
                                    const std::vector<TaggedSample>& samples);
@@ -487,6 +504,9 @@ class Tracker {
     bool collecting = false;
     bool fitting = false;  // collected: the plugin is fitting; still active until the result is stored
     double phase_start = kNaN;  // host time the current phase began (NaN: not begun)
+    // Taught by the reference (OMLAB-SPEC 5.1): no targets, the file's frames from first to last.
+    bool teaching = false;
+    std::int64_t total = 0, stride = 1, position = -1;
     std::vector<TaggedSample> samples;
     std::vector<Model> models_before;  // in effect when it started: the file records them
   };
@@ -502,6 +522,7 @@ class Tracker {
   mutable std::mutex profile_mutex_;
   std::optional<PlaybackState> playback_;  // guarded by profile_mutex_; changed only while idle
   std::atomic<bool> reprocessing_{false};     // processing.run: from start to end, no scrolling
+  std::atomic<bool> teaching_{false};         // ... for a calibration taught by the reference: nothing recorded
   std::atomic<bool> recorded_timing_{false};  // frames carry the recorded times: no latency
   // Replay (live thread; set by start() before the threads run).
   std::shared_ptr<const RecordedSession> replay_;

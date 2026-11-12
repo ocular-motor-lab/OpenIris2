@@ -9,6 +9,13 @@ Open the recording's folder (as the app makes it, or unzipped from its export) i
 card, *A recording*, or drop it on the window; play, pause and scroll it, or **Reprocess** it into
 a new session. From a terminal: `openiris2-process FOLDER --profile "Webcam (SaccadeJS)"`.
 
+**No targets? ARKit teaches the calibration** ([OMLAB-SPEC 5.1](../../docs/spec/OMLAB-SPEC.md#51-arkit-as-the-teacher)):
+with the recording open, Calibrate, *Calibrate on the reference tracker* plays the whole file once,
+as fast as possible, and fits SaccadeJS's numbers to ARKit's gaze frame by frame (leaving out frames
+with the head turned away and fast eye movements); then **Reprocess**. Gaze is labelled `taught`:
+as right as ARKit on average. From a terminal, both at once:
+`openiris2-process FOLDER --profile "Webcam (SaccadeJS)" --reference`.
+
 - **The frames:** the front camera's video (`camera_<UUID>.mp4`, OMLab Mobile 1.1 or later, Video:
   Camera), upright as the phone was held, in gray as every video. Each frame is on ARKit's clock
   (its presentation time plus the first frame's ARKit time, read from the file's own table of

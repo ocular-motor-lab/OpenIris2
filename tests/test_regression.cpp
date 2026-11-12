@@ -173,3 +173,32 @@ TEST_CASE("regression: refuses what it can't fit") {
   rows[1].x = {1.0};
   REQUIRE_FALSE(fit_regression(rows, {}).ok);
 }
+
+TEST_CASE("regression: the left-out error frame by frame, for targets that change within a group (a reference tracker)") {
+  // Every frame its own target, as when another tracker's gaze teaches the fit (OMLAB-SPEC 5.1):
+  // gaze wandering smoothly, the stretches of the recording as the groups left out.
+  std::mt19937 rng(7);
+  std::normal_distribution<double> n01(0, 1);
+  std::vector<RegressionRow> rows;
+  const int n = 1000;
+  for (int i = 0; i < n; ++i) {
+    RegressionRow r;
+    r.h = 12 * std::sin(i * 0.013);
+    r.v = 8 * std::cos(i * 0.021);
+    r.x = {320 + 12 * r.h + n01(rng) * 1.2, 240 - 11 * r.v + n01(rng) * 1.2};  // 0.1 deg of noise
+    r.group = i * 5 / n;
+    rows.push_back(r);
+  }
+  RegressionOptions by_row;
+  by_row.loo_by_row = true;
+  const RegressionFit f = fit_regression(rows, by_row);
+  REQUIRE(f.ok);
+  REQUIRE(f.groups == 5);
+  // About the noise, frame by frame: sqrt(0.1² + 0.11²) ≈ 0.15 deg.
+  CHECK(f.loo_error > 0.08);
+  CHECK(f.loo_error < 0.25);
+  // By group it compares each stretch's mean, where the noise averages away: a different number.
+  const RegressionFit g = fit_regression(rows, {});
+  REQUIRE(g.ok);
+  CHECK(g.loo_error < f.loo_error / 3);
+}

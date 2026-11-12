@@ -16,6 +16,7 @@
 #include <thread>
 
 #include "omlab.hpp"
+#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/frame.hpp"
 #include "openiris/playback.hpp"
@@ -56,6 +57,31 @@ Grabbed grab(FrameSource& s) {
 // The gray each frame was made with: 20 + 16 k, in video's range (16 to 235), stretched to 0 to 255
 // when it's read.
 int gray_of(int k) { return static_cast<int>(std::lround((20 + 16 * k - 16) * 255.0 / 219.0)); }
+
+// A webcam network's numbers for the tests: the reference tracker's gaze itself, so a map taught
+// by it is known (the identity), and it can be checked without a face in the frames.
+class EmbeddingFromReference : public FrameSetStage {
+ public:
+  [[nodiscard]] std::string name() const override { return "test.embedding_from_reference"; }
+  void declare(Declarations& d) override {
+    d.describe("Embedding from the reference (tests)", "The reference tracker's gaze as a network's numbers.", "For tests.");
+    reference_ = d.require<out::GazeReference>();
+    embedding_ = d.provide<out::EyesEmbedding>();
+  }
+  void reset() override {}
+  void process(FrameSet&, const SettingsSnapshot&, SampleBlock& s) override {
+    const auto r = s.get(reference_);
+    if (!r.good() || !std::isfinite(r->h)) return;
+    auto& e = s.write(embedding_, 0, Status::Good, 1.0);
+    e.values.count = 2;
+    e.values.values[0] = r->h;
+    e.values.values[1] = r->v;
+  }
+
+ private:
+  In<out::GazeReference> reference_;
+  Out<out::EyesEmbedding> embedding_;
+};
 
 fs::path temp_folder(const std::string& name) {
   static std::mt19937_64 rng(std::random_device{}());
@@ -271,6 +297,89 @@ TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's
   std::string all((std::istreambuf_iterator<char>(events)), std::istreambuf_iterator<char>());
   CHECK(all.find("trial,1,duration,0.05,xdeg,5") != std::string::npos);
   CHECK(all.find("OMLab Mobile") != std::string::npos);
+  t.commands().invoke("playback.close");
+  std::error_code ec;
+  fs::remove_all(data, ec);
+}
+
+TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed with it", "[realtime]") {
+  // SaccadeJS's regression taught by ARKit's gaze in the file (OMLAB-SPEC 5.1): the whole file once,
+  // as fast as possible, nothing recorded; then every frame's gaze from that map, labelled "taught".
+  if (!CalibrationRegistry::instance().create("gaze.embedding")) SKIP("the saccadejs plugin isn't built here");
+  FrameSetStageRegistry::instance().add(
+      {"test.embedding_from_reference", "test", [] { return std::make_unique<EmbeddingFromReference>(); }});
+  const fs::path data = temp_folder("omlab-teach");
+  Tracker t;
+  REQUIRE(t.settings().set("recording.folder", data.string()).empty());
+  t.set_steps({{"frameset", Json::array({"test.embedding_from_reference"})},
+               {"eye", Json::array()},
+               {"calibration", Json::array({"gaze.embedding"})},
+               {"analysis", Json::array()}});
+  // The test's reference moves a degree a frame: every frame counts, none left out for its speed.
+  REQUIRE(t.settings().set("calibration.gaze.embedding.reference_speed", 0.0).empty());
+  // Not before a file that gives a reference tracker's gaze is open.
+  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.embedding"}, {"procedure", "reference"}}),
+                  CommandError);
+  t.commands().invoke("playback.open", {{"path", kFolder.string()}});
+  {
+    const Json list = t.commands().invoke("calibration.list");
+    INFO(list.dump());
+    REQUIRE(list["plugins"][0]["procedures"].size() == 3);
+    const Json& taught = list["plugins"][0]["procedures"][2];
+    CHECK(taught["id"] == "reference");
+    CHECK(taught["reference"] == "oi/gaze/reference");
+    CHECK(taught["ready"] == true);
+    CHECK(taught["targets"].empty());
+  }
+  // Runs the file itself, tracking or not.
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.embedding"}, {"procedure", "reference"}});
+  CHECK(t.stats().teaching);
+  REQUIRE(t.wait_until_finished(30.0));
+  t.commands().invoke("tracking.stop");
+  CHECK_FALSE(t.stats().teaching);
+  const Json result = t.calibration_status()["result"];
+  INFO(result.dump());
+  REQUIRE(result["ok"] == true);
+  CHECK(result["samples"] == 11);  // every frame of the file
+  CHECK(std::string(result["message"]).find("from the reference on left-out stretches (10 of 11 frames)") != std::string::npos);
+  const auto model = t.models().get("oi/model/gaze_embedding");
+  REQUIRE(model);
+  CHECK(model->values["taught"]["by"] == "oi/gaze/reference");
+  CHECK(model->values["taught"]["frames"]["both"]["frames"] == 10);  // the last frame has no reference
+  CHECK(model->quality["both_left_out_deg"].get<double>() < 0.5);
+  CHECK(model->values["range_deg"]["h"] == 10.5);  // the reference's own range: both eyes', (10 + 11) / 2
+  // No session recorded: only the calibration's file (PLUGINS-SPEC 8.7).
+  for (const auto& e : fs::directory_iterator(data)) CHECK(e.path().filename() == "calibrations");
+
+  // Reprocessed with it: the reference's gaze back, labelled taught.
+  const std::string out = t.commands().invoke("processing.run", {{"name", "taught"}}).at("folder").get<std::string>();
+  REQUIRE(t.wait_until_finished(30.0));
+  t.commands().invoke("tracking.stop");
+  std::ifstream in(fs::path(out) / "taught_samples.tsv");
+  std::string line;
+  REQUIRE(std::getline(in, line));
+  const auto header = split_tabs(line);
+  auto column = [&](const std::string& name) {
+    for (std::size_t i = 0; i < header.size(); ++i) {
+      if (header[i] == name) return static_cast<int>(i);
+    }
+    return -1;
+  };
+  const int gh = column("gaze_conjugate_angles_h"), basis = column("gaze_conjugate_angles_basis"),
+            rh = column("gaze_reference_h");
+  REQUIRE(gh >= 0);
+  REQUIRE(basis >= 0);
+  REQUIRE(rh >= 0);
+  int compared = 0;
+  while (std::getline(in, line)) {
+    const auto row = split_tabs(line);
+    if (row[static_cast<std::size_t>(rh)] == "NaN") continue;
+    INFO(line);
+    CHECK_THAT(std::stod(row[static_cast<std::size_t>(gh)]), WithinAbs(std::stod(row[static_cast<std::size_t>(rh)]), 0.5));
+    CHECK(row[static_cast<std::size_t>(basis)] == "taught");
+    ++compared;
+  }
+  CHECK(compared == 10);
   t.commands().invoke("playback.close");
   std::error_code ec;
   fs::remove_all(data, ec);

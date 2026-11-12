@@ -89,6 +89,10 @@ struct ProcedureInfo {
   /// The setting that is its targets' amplitude, in degrees from the center, if one is: what an
   /// interface changes to fit the targets on the screen. Empty: none.
   std::string amplitude_setting;
+  /// Taught by another tracker's gaze given with the frames (this output, "oi/gaze/reference"),
+  /// not by targets (OMLAB-SPEC 5.1): no targets; on a file, every frame of it from start to end, as
+  /// fast as possible, nothing recorded. Empty: a procedure with targets.
+  std::string reference;
 };
 
 /// One sample collected during a procedure, with the target shown: a copy, kept until the fit.
@@ -111,12 +115,16 @@ inline constexpr Label kFitted = 0;            ///< A grid's model.
 inline constexpr Label kFittedOutside = 1;     ///< More than kOutsideDeg beyond its targets.
 inline constexpr Label kFallback = 2;          ///< A grid's reduced model: an optional input missing.
 inline constexpr Label kFallbackOutside = 3;
-inline constexpr Label kAverage = 4;           ///< An average eye placed by one target, no grid yet.
+inline constexpr Label kTaught = 4;            ///< Fitted to another tracker's gaze, not to targets (OMLAB-SPEC 5.1).
+inline constexpr Label kTaughtOutside = 5;     ///< Beyond the range that tracker's gaze covered.
+inline constexpr Label kAverage = 6;           ///< An average eye placed by one target, no grid yet.
 /// Beyond the outermost targets of a grid by more than this (deg, h or v): outside.
 inline constexpr double kOutsideDeg = 1.0;
 /// The label for gaze (h, v): from an average eye, or a grid's model (its reduced one when
-/// `fallback`) fitted on targets out to (range_h, range_v) deg; a NaN range is never outside.
-[[nodiscard]] Label of(bool average, bool fallback, double h, double v, double range_h, double range_v);
+/// `fallback`) fitted on targets out to (range_h, range_v) deg, or a model `taught` by another
+/// tracker over that range; a NaN range is never outside.
+[[nodiscard]] Label of(bool average, bool fallback, double h, double v, double range_h, double range_v,
+                       bool taught = false);
 }  // namespace gaze_basis
 
 /// What a calibration gives for both eyes from its per-eye gaze (PLUGINS-SPEC 20): the conjugate
