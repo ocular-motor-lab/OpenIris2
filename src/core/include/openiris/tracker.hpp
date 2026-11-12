@@ -90,6 +90,7 @@ struct TrackerStats {
   std::string playback_title;  ///< What kind of recording plays, for people ("OMLab Mobile recording").
   bool reprocessing = false;  ///< From start to end into a new session: no scrolling.
   bool teaching = false;      ///< From start to end for a calibration taught by the reference (OMLAB-SPEC 5.1).
+  bool playback_calibrated = false;  ///< A model was fitted on the file playing: it holds for every frame (SPEC 16.9).
   std::string error;
 };
 

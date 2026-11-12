@@ -479,6 +479,7 @@ class App {
     }
     handle_shortcuts();
     draw_quit_dialog();
+    draw_reprocess_dialog();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const ImVec2 origin = vp->WorkPos;
@@ -633,7 +634,7 @@ class App {
     if (!local()) return;  // local only (SPEC 16.6)
     const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
     if (ui::icon_button("reproc", Icon::StepForward, "Reprocess", Tone::Neutral, idle() && !busy_, 0, w)) {
-      if (run("processing.run", {{"name", "reprocessed"}})) notify("Reprocessing every frame into a new session…");
+      ask_reprocess({{"name", "reprocessed"}}, {}, false);  // what's open
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip("Track every frame once, from start to end, as fast as possible, into a new session. The original "
@@ -694,6 +695,8 @@ class App {
   /// The user chose in the dialog to quit.
   [[nodiscard]] bool quit_now() const { return quit_confirmed_; }
   void show_quit_dialog() { quit_dialog_ = true; }
+  /// For screenshots: the playback bar's Reprocess, asked.
+  void show_reprocess_dialog() { ask_reprocess({{"name", "reprocessed"}}, {}, true); }
   /// Selects a box in the Data pipeline (--step, for screenshots).
   void select_step(const std::string& id) { selected_step_ = id; }
   void open_step_help() { open_step_help_ = true; }
@@ -1174,6 +1177,7 @@ class App {
   void handle_shortcuts() {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || ImGui::IsAnyItemActive()) return;
+    if (reprocess_dialog_open_) return;  // Enter or Space would act behind the dialog
     // During a calibration the subject may be at the keyboard: only Esc (stop) does anything.
     if (calibration_status().value("active", false)) return;
     // Playback is local only, and reprocessing doesn't scroll (SPEC 16.5, 16.6).
@@ -1246,7 +1250,7 @@ class App {
       if (play_process_) {
         const oi::Json p = play_videos_ == 0 ? oi::Json{{"path", folder}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}}
                                              : oi::Json{{"files", files}, {"name", "reprocessed"}};
-        if (run("processing.run", p)) notify("Processing every frame into a new session…");
+        ask_reprocess(p, play_videos_ == 0 ? "the recording in " + fs::path(folder).filename().string() : "the videos", false);
       } else {
         const bool opened = play_videos_ == 0 ? run("playback.open", {{"path", folder}, {"as_recorded", as_recorded_}})
                                               : run("playback.videos", {{"files", files}});
@@ -2308,7 +2312,7 @@ class App {
         }
         ImGui::SameLine();
         if (ui::icon_button("procvid", Icon::StepForward, "Reprocess", Tone::Neutral, complete, 0, w)) {
-          if (run("processing.run", {{"files", files}, {"name", "reprocessed"}})) notify("Reprocessing every frame into a new session…");
+          ask_reprocess({{"files", files}, {"name", "reprocessed"}}, "the videos", false);
         }
         if (ImGui::IsItemHovered()) ui::tooltip("Track every frame once, from start to end, as fast as possible, into a new session.");
         break;
@@ -2337,9 +2341,8 @@ class App {
         }
         ImGui::SameLine();
         if (ui::icon_button("procrec", Icon::StepForward, "Reprocess", Tone::Neutral, have, 0, w)) {
-          if (run("processing.run", {{"path", std::string(recording_folder_)}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}})) {
-            notify("Reprocessing every frame into a new session…");
-          }
+          ask_reprocess({{"path", std::string(recording_folder_)}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}},
+                        "the recording in " + fs::path(recording_folder_).filename().string(), false);
         }
         if (ImGui::IsItemHovered()) {
           ui::tooltip("Track every frame once, from start to end, into a new session next to the others. The original "
@@ -2465,6 +2468,103 @@ class App {
     const Section sec = section_of(what);
     const std::string& prefix = sec.prefix;
     return sec.title + " · " + humanize(what.rfind(prefix, 0) == 0 ? what.substr(prefix.size()) : what);
+  }
+
+  /// Reprocess asks first (the PI, 2026-11-11): what it will do, then Reprocess or Cancel. `what`:
+  /// the file, for people (empty: what's open). `from_bar`: the playback bar's, which comes back to
+  /// the frame it was on.
+  void ask_reprocess(oi::Json params, std::string what, bool from_bar) {
+    reprocess_params_ = std::move(params);
+    reprocess_what_ = std::move(what);
+    reprocess_from_bar_ = from_bar;
+    reprocess_at_ = stats_.position;
+    reprocess_models_.clear();
+    if (const auto list = client_->query("calibration.list"); list && list->contains("models")) {
+      for (const auto& m : (*list)["models"]) reprocess_models_.push_back(output_name(m.value("id", "")));
+    }
+    reprocess_folder_.clear();
+    if (const auto engine = client_->query("engine.describe"); engine && engine->contains("folders")) {
+      reprocess_folder_ = engine->at("folders").value("recordings", std::string());
+    }
+    reprocess_ask_ = true;
+  }
+
+  void draw_reprocess_dialog() {
+    if (reprocess_ask_) {
+      reprocess_ask_ = false;
+      ImGui::OpenPopup("Reprocess?");
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.4f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(560, 0));
+    reprocess_dialog_open_ = ImGui::BeginPopupModal("Reprocess?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+    if (!reprocess_dialog_open_) return;
+    std::string what = reprocess_what_;
+    if (what.empty()) {
+      what = stats_.playback == "recording" ? "the recording " + stats_.playback_name
+             : stats_.playback == "videos"  ? "the videos " + stats_.playback_name
+                                            : "the " + stats_.playback_title + " " + stats_.playback_name;
+    }
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::PushTextWrapPos(0);
+    ImGui::Text("Reprocess %s?", what.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopFont();
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    const bool as_recorded = reprocess_params_.value("as_recorded", false);
+    const bool open_file = !reprocess_params_.contains("path") && !reprocess_params_.contains("files");
+    const bool recording = open_file ? stats_.playback == "recording" : reprocess_params_.contains("path");
+    ImGui::Bullet();
+    if (open_file && stats_.frame_count > 0) {
+      ImGui::Text("Every frame (%lld) tracked again, from the first to the last, as fast as this computer allows.",
+                  static_cast<long long>(stats_.frame_count));
+    } else {
+      ImGui::TextUnformatted("Every frame tracked again, from the first to the last, as fast as this computer allows.");
+    }
+    ImGui::Bullet();
+    if (as_recorded) {
+      ImGui::TextUnformatted("With its own steps and settings, as recorded.");
+    } else {
+      ImGui::Text("With the steps of the profile \"%s\", and the settings as they are now.", current_profile().c_str());
+    }
+    ImGui::Bullet();
+    std::string models;
+    for (const auto& m : reprocess_models_) models += (models.empty() ? "" : ", ") + m;
+    if (recording && !(open_file && stats_.playback_calibrated)) {
+      ImGui::TextUnformatted(open_file ? "With the recording's own calibration, as it was recorded."
+                                       : "An OpenIris recording: with its own calibration, as it was recorded; another "
+                                         "program's (OMLab Mobile): with the calibration in effect now.");
+    } else if (models.empty()) {
+      ImGui::TextUnformatted("No calibration in effect: no calibrated gaze.");
+    } else {
+      ImGui::Text("With the calibration in effect now, for every frame: %s.", models.c_str());
+    }
+    ImGui::Bullet();
+    ImGui::Text("Into a new session%s%s; the original isn't changed.", reprocess_folder_.empty() ? "" : " in ",
+                reprocess_folder_.c_str());
+    if (reprocess_from_bar_ || running()) {
+      ImGui::Bullet();
+      ImGui::TextUnformatted(reprocess_from_bar_ ? "Playback stops while it runs; then the file opens here again, paused where it is now."
+                                                 : "Tracking stops while it runs.");
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    if (ui::icon_button("reproc-go", Icon::StepForward, "Reprocess", Tone::Primary)) {
+      if (run("processing.run", reprocess_params_)) {
+        if (reprocess_from_bar_) resume_at_ = reprocess_at_;
+        notify("Reprocessing every frame into a new session…");
+      }
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("reproc-cancel", Icon::None, "Cancel", Tone::Ghost) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
   }
 
   void draw_quit_dialog() {
@@ -7102,11 +7202,7 @@ class App {
     // The whole file again, with the settings and calibration in effect now (SPEC 16.9).
     ImGui::SameLine(0, 12);
     if (ui::icon_button("reproc-bar", Icon::StepForward, "Reprocess", Tone::Neutral, !stats_.recording, fh, rw)) {
-      const std::int64_t at = stats_.position;
-      if (run("processing.run", {{"name", "reprocessed"}})) {
-        resume_at_ = at;
-        notify("Reprocessing every frame into a new session, with these settings and this calibration…");
-      }
+      ask_reprocess({{"name", "reprocessed"}}, {}, true);
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip("%s", stats_.recording ? "Stop recording first."
@@ -7494,6 +7590,14 @@ class App {
   std::string last_source_;
   std::string last_playback_;  // what played in place of the cameras when last drawn
   std::int64_t resume_at_ = -1;  // reprocessing from the playback bar: where to pause when it's done
+  // Reprocess, asked first (draw_reprocess_dialog).
+  bool reprocess_ask_ = false;
+  bool reprocess_dialog_open_ = false;
+  bool reprocess_from_bar_ = false;
+  oi::Json reprocess_params_ = oi::Json::object();
+  std::string reprocess_what_, reprocess_folder_;
+  std::vector<std::string> reprocess_models_;
+  std::int64_t reprocess_at_ = -1;
   std::string last_recording_;
   bool was_recording_ = false;
   bool was_tracking_ = false;
@@ -7648,6 +7752,7 @@ int main(int argc, char** argv) {
   std::vector<std::string> sets;  // --set PATH=VALUE
   std::vector<std::pair<std::string, std::string>> runs;  // --run COMMAND JSON
   bool quit_dialog = false;
+  bool reprocess_dialog = false;
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
   bool gaze_overlay = false;
@@ -7676,6 +7781,7 @@ int main(int argc, char** argv) {
       i += 2;
     }
     else if (a == "--quit-dialog") quit_dialog = true;
+    else if (a == "--reprocess-dialog") reprocess_dialog = true;
     else if (a == "--help-window") help_window = true;
     else if (a == "--step-help") step_help = true;
     else if (a == "--help-page" && i + 1 < argc) {
@@ -7813,6 +7919,7 @@ int main(int argc, char** argv) {
             app.command("settings.set", {{"path", kv.substr(0, eq)}, {"value", value}});
           }
           if (quit_dialog) app.show_quit_dialog();
+          if (reprocess_dialog) app.show_reprocess_dialog();
           if (!app.last_error().empty()) {
             std::fprintf(stderr, "smoke: %s\n", app.last_error().c_str());
             exit_code = 1;

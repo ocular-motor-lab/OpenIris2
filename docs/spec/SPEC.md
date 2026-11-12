@@ -1045,7 +1045,13 @@ from one button, there.
 - **Reprocess on the playback bar,** at its right end, greyed while recording. `processing.run` is
   allowed while a file plays (not recording): it stops tracking and reprocesses the file from its
   first frame with the settings and models in effect. When it's done, the app opens the file again,
-  paused where it was (question 3, the draft's answer). One click (question 4, the draft's answer).
+  paused where it was (question 3, the draft's answer).
+- **Every Reprocess asks first** (question 4, answered by the PI: "there should be a dialog warning
+  and asking if you want to continue"): a dialog says what will happen (every frame, how many; the
+  profile's steps and the settings as they are; which calibration: the recording's own, the one in
+  effect now and its models, or none; the folder of the new session, the original unchanged; and,
+  from the playback bar, that playback stops and comes back paused where it is), with **Reprocess**
+  and **Cancel** (Esc). The keyboard's shortcuts do nothing while it's open.
 - **Not built:** the file's own target for one target (question 2: the center only, for now).
 
 ## 17. Timing and latency

@@ -2088,7 +2088,10 @@ void Tracker::close_playback() {
 Json Tracker::playback() const {
   std::lock_guard lock(profile_mutex_);
   if (!playback_) return nullptr;
-  Json j = {{"kind", playback_->kind}, {"reprocessing", reprocessing_.load()}, {"teaching", teaching_.load()}};
+  Json j = {{"kind", playback_->kind},
+            {"reprocessing", reprocessing_.load()},
+            {"teaching", teaching_.load()},
+            {"calibrated_on_file", calibrated_on_file_.load()}};
   if (playback_->kind == "videos") {
     j["files"] = playback_->files;
   } else {
@@ -3347,6 +3350,7 @@ TrackerStats Tracker::stats() const {
   st.playback_title = std::move(playback_title);
   st.reprocessing = reprocessing_.load();
   st.teaching = teaching_.load();
+  st.playback_calibrated = calibrated_on_file_.load();
   const int n = source_ ? static_cast<int>(source_->cameras().size()) : 0;
   for (int c = 0; c < n; ++c) {
     st.grabbed.push_back(grabbed_[static_cast<std::size_t>(c)].load());
@@ -3476,6 +3480,7 @@ TrackerStats stats_from_json(const Json& j) {
     s.playback_title = pb->value("title", std::string());
     s.reprocessing = pb->value("reprocessing", false);
     s.teaching = pb->value("teaching", false);
+    s.playback_calibrated = pb->value("calibrated_on_file", false);
     if (pb->contains("session")) {
       s.playback_name = pb->value("session", std::string());
     } else if (pb->contains("files") && (*pb)["files"].is_array()) {

@@ -557,7 +557,9 @@ What the current interface already does, kept as rules:
   engine's computer" (SPEC 16.5, 16.6). **Reprocess** at its right end (built 2026-11-11): the
   whole file again, with the settings and the calibration in effect now, then back to the frame it
   was on, paused ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft));
-  greyed while recording.
+  greyed while recording. **Every Reprocess asks first** (here, in Setup and in the source's card):
+  a dialog says what it will do (frames, steps, calibration, where the new session goes), with
+  **Reprocess** and **Cancel**.
 - Videos and recording folders can be dropped on the window.
 - Slow work (loading videos) runs in the background, with a message; the window never freezes.
 - Every control has a tooltip: what it does, its units, its default, and its setting path.
