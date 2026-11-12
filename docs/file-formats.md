@@ -44,6 +44,11 @@ their names, units and descriptions are listed in the sidecar (`columns`, each w
 record list (`record.outputs`, also in the sidecar) can leave outputs out, and then their columns
 are absent; outputs no plugin produces have no columns. Read columns by name, never by position.
 
+Each row is a frame set the recording has: its frames are in `_frames.tsv` and the videos, so
+reprocessing makes the row again. A frame set the live path skipped while recording (in real
+time, the computer busy) has no row; one it was still processing when recording started isn't
+the recording's, and has none either.
+
 **Names come from the output's ID** (decided 2026-11-09): the eye (`left_`, `right_`) for per-view
 and per-eye outputs, the ID without `oi/`, then the field and its part; a field named like its
 facet or family is left out, and list items are numbered from 1.

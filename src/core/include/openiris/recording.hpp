@@ -251,10 +251,12 @@ class Recorder {
            const nlohmann::json& extra);
   ~Recorder();
 
-  /// Queues a FrameSet's frames. Never blocks the caller; a full queue counts a drop.
+  /// Queues a FrameSet's frames. Never blocks the caller; a full queue counts a drop. The first
+  /// one given is where the recording starts.
   void push(const FrameSet& set);
   /// Queues a sample (shared, not copied) or an event. A full queue counts a drop, or waits with
-  /// wait_for_room.
+  /// wait_for_room. A sample of a frame set from before the recording's first is left out: the
+  /// live path was still on it when recording started, and its frames aren't recorded.
   void push(SampleRef sample);
   void push(const Event& event);
 
@@ -290,6 +292,9 @@ class Recorder {
   std::ofstream shapes_;
   std::thread video_thread_;
   std::thread data_thread_;
+  // The sequence of the first frame set given (none yet: the largest), so every sample row is of a
+  // frame set the recording has.
+  std::atomic<std::uint64_t> first_sequence_{~std::uint64_t{0}};
   std::atomic<std::uint64_t> queued_{0};
   std::atomic<std::uint64_t> written_{0};
   std::atomic<std::uint64_t> dropped_{0};
