@@ -1,6 +1,7 @@
 // The whole engine with synthetic eyes: live path, recording, playback of a recording.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -11,7 +12,10 @@
 #include <fstream>
 #include <random>
 #include <set>
+#include <sstream>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -99,6 +103,14 @@ std::size_t count_lines(const fs::path& p) {
   std::string line;
   while (std::getline(in, line)) ++n;
   return n;
+}
+
+std::vector<std::string> split_tabs(const std::string& line) {
+  std::vector<std::string> cells;
+  std::stringstream s(line);
+  std::string cell;
+  while (std::getline(s, cell, '\t')) cells.push_back(cell);
+  return cells;
 }
 
 }  // namespace
@@ -311,6 +323,7 @@ TEST_CASE("processing a recording tracks every frame set into a new session and 
   }
   Tracker t;
   t.settings().set("recording.folder", data.string());
+  const std::uint64_t version = t.settings().snapshot()->version();
   const std::string out = t.commands().invoke("processing.run", {{"folder", folder}, {"name", "proc"}}).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(30.0 * time_scale()));
   REQUIRE(t.stats().finished);
@@ -319,8 +332,18 @@ TEST_CASE("processing a recording tracks every frame set into a new session and 
   // One sample per recorded frame set, and no raw video in the processed session.
   REQUIRE(count_lines(fs::path(out) / "proc_samples.tsv") == 1 + recorded);
   REQUIRE_FALSE(fs::exists(fs::path(out) / "proc_cam0.oivid"));
-  // The setting that processing changed is restored.
+  // Processing leaves the settings alone: the raw video setting as it was, and every sample made
+  // with the settings from before it started.
   REQUIRE(t.settings().to_json()["recording.raw_video"] == true);
+  {
+    std::ifstream in(fs::path(out) / "proc_samples.tsv");
+    std::string line;
+    std::getline(in, line);
+    const auto columns = split_tabs(line);
+    const auto column = std::find(columns.begin(), columns.end(), "settings_version") - columns.begin();
+    REQUIRE(column < static_cast<std::ptrdiff_t>(columns.size()));
+    while (std::getline(in, line)) REQUIRE(split_tabs(line)[static_cast<std::size_t>(column)] == std::to_string(version));
+  }
   remove_folder(data);
 }
 
