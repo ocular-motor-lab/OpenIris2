@@ -252,6 +252,15 @@ iPad).
   frame to frame it moves 32°/s at the median (noise) against ARKit's 13°/s, and its fastest
   movements are no faster than ARKit's. A recording with the Saccades demo's targets (5.3) would say
   which is closer to the truth. And in the app: the run's progress on the playback bar.
+- **A second recording,** `file_2026-11-11_213409` (12.5 s, the same evening): 2.44° from ARKit on
+  left-out stretches, 460 of 747 frames (9 with the head turned, 278 moving); r = 0.98 both ways;
+  jitter while still 0.25° (SaccadeJS) against 0.06° (ARKit); **no lag** between them (their speeds
+  match best unshifted, in both recordings). The PI: "not much improvement ... if any", and
+  vertically prefers SaccadeJS. At blinks ARKit's vertical angle is dragged down by the lids (−10°
+  to −17° at 5.9 s; SaccadeJS less), and SaccadeJS's own rating falls to 0.1.
+- **Open (the PI: "not now"):** the network's rating doesn't reach the gaze's quality
+  (`GazeRegression::apply` writes the fallback ratio only), so frames in a blink are good gaze;
+  carrying it through would flag them.
 
 ## 6. Questions
 
