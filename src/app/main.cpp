@@ -769,6 +769,7 @@ class App {
   }
   /// The user chose in the dialog to quit.
   [[nodiscard]] bool quit_now() const { return quit_confirmed_; }
+  [[nodiscard]] bool recording() const { return stats_.recording; }
   void show_quit_dialog() { quit_dialog_ = true; }
   /// For screenshots: the playback bar's Reprocess, asked.
   void show_reprocess_dialog() { ask_reprocess({{"name", "reprocessed"}}, {}, true); }
@@ -8325,6 +8326,18 @@ int main(int argc, char** argv) {
       }
       if (!screenshot.empty() && glfwWindowShouldClose(window)) save_screenshot(screenshot, w, h);
       glfwSwapBuffers(window);
+      // At most 120 frames a second, and 30 while recording. Vsync paces the window where it works;
+      // where it doesn't, the window would draw as fast as it can. And where the drawing is done
+      // without a graphics card (a remote desktop draws in software), 60 frames a second take a
+      // whole core: while recording, that core goes to the recording (two cameras at 500 Hz on an
+      // 8-core Xeon: 1.3 cores drawing at 60, 0.4 at 30).
+      {
+        static auto next_frame = std::chrono::steady_clock::now();
+        const auto now_t = std::chrono::steady_clock::now();
+        const auto period = std::chrono::microseconds(app.recording() ? 33333 : 8333);
+        next_frame = std::max(next_frame + period, now_t);
+        if (next_frame > now_t) std::this_thread::sleep_until(next_frame);
+      }
     }
     if (smoke > 0) std::printf("%s\n", app.status().dump(2).c_str());
     g_app = nullptr;

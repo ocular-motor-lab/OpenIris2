@@ -164,7 +164,9 @@ Tracker::Tracker() {
                            "and standard (Python, VLC). mp4: H.264, lossy, opens everywhere (MATLAB, QuickTime). mkv and "
                            "mp4 need ffmpeg and must keep up with the cameras; openiris2-convert converts afterwards.");
   settings_.declare_bool("recording.shapes", true, "Record the pupil radial shapes.");
-  settings_.declare_int("recording.compression_level", 1, 1, 19, "", "zstd level for .oivid raw frames (1 is fastest).");
+  settings_.declare_int("recording.compression_level", 1, -7, 19, "",
+                        "zstd level for .oivid raw frames: 1 is the fastest that compresses well; below 0 faster still, "
+                        "for noisy images at high rates, with bigger files.");
   settings_.declare_int("recording.keep_free_mb", 1000, 0, 100000000, "MB",
                         "A recording stops by itself when its disk has less free than this (or than ten seconds of "
                         "recording), so its files close whole instead of being cut off by a full disk.");

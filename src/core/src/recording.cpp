@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <condition_variable>
+#include <deque>
 #include <cstring>
 #include <ctime>
 #include <functional>
@@ -94,33 +95,52 @@ OividWriter::OividWriter(const fs::path& file, const OividHeader& header, int co
   put<std::uint32_t>(p, static_cast<std::uint32_t>(header.role));
   put<std::uint32_t>(p, kCompressionZstd);
   out_.write(reinterpret_cast<const char*>(h), kHeaderSize);
-  cctx_ = ZSTD_createCCtx();
 }
 
 OividWriter::~OividWriter() {
   close();
-  ZSTD_freeCCtx(static_cast<ZSTD_CCtx*>(cctx_));
+  free_context(cctx_);
 }
 
 void OividWriter::write(const Frame& frame) {
+  encode(frame, level_, cctx_, scratch_);
+  append(scratch_);
+}
+
+void OividWriter::free_context(void* context) { ZSTD_freeCCtx(static_cast<ZSTD_CCtx*>(context)); }
+
+void OividWriter::append(const Encoded& record) {
+  out_.write(reinterpret_cast<const char*>(record.bytes.data()), static_cast<std::streamsize>(record.bytes.size()));
+  // A stream that fails says nothing: without this a full disk would leave the file cut short, unnoticed.
+  if (!out_) throw std::runtime_error("can't write a camera's frames (is the disk full?)");
+  ++frames_;
+  raw_bytes_ += record.raw;
+  stored_bytes_ += record.bytes.size();
+}
+
+void OividWriter::encode(const Frame& frame, int level, void*& context, Encoded& out) {
+  if (context == nullptr) context = ZSTD_createCCtx();
+  auto* cctx = static_cast<ZSTD_CCtx*>(context);
   const std::size_t raw = static_cast<std::size_t>(frame.width()) * static_cast<std::size_t>(frame.height());
   const std::size_t bound = ZSTD_compressBound(raw);
-  buffer_.resize(kRecordHeaderSize + bound);
-  std::uint8_t* dst = buffer_.data() + kRecordHeaderSize;
+  out.bytes.resize(kRecordHeaderSize + bound);
+  std::uint8_t* dst = out.bytes.data() + kRecordHeaderSize;
   std::size_t size;
   if (frame.stride() == frame.width()) {
-    size = ZSTD_compressCCtx(static_cast<ZSTD_CCtx*>(cctx_), dst, bound, frame.data(), raw, level_);
+    size = ZSTD_compressCCtx(cctx, dst, bound, frame.data(), raw, level);
   } else {
     std::vector<std::uint8_t> packed(raw);
     for (int y = 0; y < frame.height(); ++y) {
       std::memcpy(packed.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(frame.width()), frame.row(y),
                   static_cast<std::size_t>(frame.width()));
     }
-    size = ZSTD_compressCCtx(static_cast<ZSTD_CCtx*>(cctx_), dst, bound, packed.data(), raw, level_);
+    size = ZSTD_compressCCtx(cctx, dst, bound, packed.data(), raw, level);
   }
   if (ZSTD_isError(size)) throw std::runtime_error(std::string("zstd: ") + ZSTD_getErrorName(size));
+  out.bytes.resize(kRecordHeaderSize + size);
+  out.raw = raw;
   const FrameInfo& i = frame.info();
-  std::uint8_t* p = buffer_.data();
+  std::uint8_t* p = out.bytes.data();
   put<std::uint32_t>(p, kRecordMagic);
   put<std::uint64_t>(p, i.frame_number);
   put<double>(p, i.hw_timestamp);
@@ -134,12 +154,6 @@ void OividWriter::write(const Frame& frame) {
   put<std::int32_t>(p, frame.height());
   put<std::uint32_t>(p, static_cast<std::uint32_t>(size));
   put<std::uint32_t>(p, 0);
-  out_.write(reinterpret_cast<const char*>(buffer_.data()), static_cast<std::streamsize>(kRecordHeaderSize + size));
-  // A stream that fails says nothing: without this a full disk would leave the file cut short, unnoticed.
-  if (!out_) throw std::runtime_error("can't write a camera's frames (is the disk full?)");
-  ++frames_;
-  raw_bytes_ += raw;
-  stored_bytes_ += kRecordHeaderSize + size;
 }
 
 void OividWriter::close() {
@@ -742,6 +756,33 @@ struct Recorder::CameraWorker {
   }
 };
 
+// The compressing pool: a frame set in flight, its frames compressed by any thread, written in
+// order once all are.
+struct Recorder::Pipeline {
+  struct Set {
+    FrameSet frames;  // each frame let go as soon as it's compressed: back to the cameras' pool
+    int n = 0;
+    std::vector<bool> present;
+    std::vector<FrameInfo> info;
+    std::vector<int> width, height;
+    std::vector<OividWriter::Encoded> out;
+    std::vector<std::string> errors;
+    int left = 0;  // frames still to compress; guarded by mutex
+  };
+  struct Job {
+    std::shared_ptr<Set> set;
+    int camera = 0;
+  };
+  std::mutex mutex;
+  std::condition_variable jobs_ready, set_done, room;
+  std::deque<Job> jobs;
+  std::deque<std::shared_ptr<Set>> in_flight;  // in the order they came
+  std::size_t max_in_flight = 8;
+  bool closing = false;
+  std::vector<std::thread> encoders;
+  std::thread writer;
+};
+
 Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohmann::json& settings,
                    const nlohmann::json& extra)
     : config_(std::move(config)), frames_(config_.queue_frames), data_(kRecorderDataQueue) {
@@ -890,18 +931,161 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   for (const auto& [k, v] : extra.items()) sidecar_[k] = v;
   write_sidecar(false);
 
-  for (std::size_t c = 1; c < writers_.size(); ++c) {
-    auto w = std::make_unique<CameraWorker>();
-    CameraWorker* worker = w.get();
-    FrameWriter* writer = writers_[c].get();
-    w->thread = std::thread([worker, writer, c] {
-      configure_current_thread("oi-record-cam" + std::to_string(c), ThreadPriority::High);
-      worker->run(*writer);
+  bool all_oivid = !writers_.empty();
+  for (const auto& w : writers_) all_oivid = all_oivid && dynamic_cast<OividWriter*>(w.get()) != nullptr;
+  if (all_oivid) {
+    // Two compressing threads per camera, at most half the computer's cores (the other half for the
+    // cameras, tracking and the interface), at least two.
+    const unsigned cores = std::max(2u, std::thread::hardware_concurrency());
+    const std::size_t n = std::clamp<std::size_t>(2 * writers_.size(), 2, std::max<std::size_t>(2, cores / 2));
+    pipeline_ = std::make_unique<Pipeline>();
+    pipeline_->max_in_flight = 4 * n;
+    for (std::size_t i = 0; i < n; ++i) {
+      pipeline_->encoders.emplace_back([this, i] {
+        configure_current_thread("oi-record-zstd" + std::to_string(i), ThreadPriority::High);
+        pipeline_encode();
+      });
+    }
+    pipeline_->writer = std::thread([this] {
+      configure_current_thread("oi-record-write", ThreadPriority::High);
+      pipeline_write();
     });
-    camera_workers_.push_back(std::move(w));
+  } else {
+    for (std::size_t c = 1; c < writers_.size(); ++c) {
+      auto w = std::make_unique<CameraWorker>();
+      CameraWorker* worker = w.get();
+      FrameWriter* writer = writers_[c].get();
+      w->thread = std::thread([worker, writer, c] {
+        configure_current_thread("oi-record-cam" + std::to_string(c), ThreadPriority::High);
+        worker->run(*writer);
+      });
+      camera_workers_.push_back(std::move(w));
+    }
   }
   video_thread_ = std::thread([this] { video_loop(); });
   data_thread_ = std::thread([this] { data_loop(); });
+}
+
+
+
+void Recorder::pipeline_dispatch() {
+  Pipeline& p = *pipeline_;
+  while (auto set = frames_.pop()) {
+    if (video_failed_.load(std::memory_order_relaxed)) {
+      dropped_.fetch_add(1, std::memory_order_relaxed);
+      continue;
+    }
+    auto s = std::make_shared<Pipeline::Set>();
+    s->n = std::min(set->camera_count, static_cast<int>(writers_.size()));
+    s->present.assign(static_cast<std::size_t>(s->n), false);
+    s->info.resize(static_cast<std::size_t>(s->n));
+    s->width.assign(static_cast<std::size_t>(s->n), 0);
+    s->height.assign(static_cast<std::size_t>(s->n), 0);
+    s->out.resize(static_cast<std::size_t>(s->n));
+    s->errors.resize(static_cast<std::size_t>(s->n));
+    for (int c = 0; c < s->n; ++c) {
+      const FrameRef& f = set->frame(c);
+      if (!f) continue;
+      const auto k = static_cast<std::size_t>(c);
+      s->present[k] = true;
+      s->info[k] = f->info();
+      s->width[k] = f->width();
+      s->height[k] = f->height();
+      ++s->left;
+    }
+    s->frames = std::move(*set);
+    std::unique_lock lock(p.mutex);
+    p.room.wait(lock, [&] { return p.in_flight.size() < p.max_in_flight; });
+    p.in_flight.push_back(s);
+    for (int c = 0; c < s->n; ++c) {
+      if (s->present[static_cast<std::size_t>(c)]) p.jobs.push_back({s, c});
+    }
+    p.jobs_ready.notify_all();
+    p.set_done.notify_all();  // a set without frames is done already
+  }
+  std::lock_guard lock(p.mutex);
+  p.closing = true;
+  p.jobs_ready.notify_all();
+  p.set_done.notify_all();
+}
+
+void Recorder::pipeline_encode() {
+  Pipeline& p = *pipeline_;
+  void* context = nullptr;
+  const int level = static_cast<OividWriter*>(writers_[0].get())->level();
+  for (;;) {
+    Pipeline::Job job;
+    {
+      std::unique_lock lock(p.mutex);
+      p.jobs_ready.wait(lock, [&] { return p.closing || !p.jobs.empty(); });
+      if (p.jobs.empty()) break;  // closing, nothing left
+      job = std::move(p.jobs.front());
+      p.jobs.pop_front();
+    }
+    const auto k = static_cast<std::size_t>(job.camera);
+    try {
+      OividWriter::encode(*job.set->frames.frame(job.camera), level, context, job.set->out[k]);
+    } catch (const std::exception& e) {
+      job.set->errors[k] = e.what();
+    }
+    job.set->frames.frames[k] = FrameRef();  // back to the pool now
+    std::lock_guard lock(p.mutex);
+    if (--job.set->left == 0) p.set_done.notify_all();
+  }
+  OividWriter::free_context(context);
+}
+
+void Recorder::pipeline_write() {
+  Pipeline& p = *pipeline_;
+  for (;;) {
+    std::shared_ptr<Pipeline::Set> s;
+    {
+      std::unique_lock lock(p.mutex);
+      p.set_done.wait(lock, [&] { return (!p.in_flight.empty() && p.in_flight.front()->left == 0) || (p.closing && p.in_flight.empty()); });
+      if (p.in_flight.empty()) break;  // closing, all written
+      s = std::move(p.in_flight.front());
+      p.in_flight.pop_front();
+      p.room.notify_all();
+    }
+    if (video_failed_.load(std::memory_order_relaxed)) {
+      dropped_.fetch_add(1, std::memory_order_relaxed);
+      continue;
+    }
+    std::string error;
+    for (int c = 0; c < s->n && error.empty(); ++c) {
+      const auto k = static_cast<std::size_t>(c);
+      if (!s->present[k]) continue;
+      if (!s->errors[k].empty()) {
+        error = "camera " + std::to_string(c) + ": " + s->errors[k];
+        break;
+      }
+      try {
+        static_cast<OividWriter*>(writers_[k].get())->append(s->out[k]);
+      } catch (const std::exception& e) {
+        error = "camera " + std::to_string(c) + ": " + e.what();
+      }
+    }
+    if (!error.empty()) {
+      video_failed_.store(true, std::memory_order_relaxed);
+      dropped_.fetch_add(1, std::memory_order_relaxed);
+      log(LogLevel::Error, "recording",
+          "the camera videos can't be written, so no more frames are recorded (samples and events still are): " + error);
+      continue;
+    }
+    for (int c = 0; c < s->n; ++c) {
+      const auto k = static_cast<std::size_t>(c);
+      if (s->present[k]) write_frame_lines(c, s->info[k], s->width[k], s->height[k]);
+    }
+    written_.fetch_add(1, std::memory_order_relaxed);
+  }
+}
+
+void Recorder::write_frame_lines(int camera, const FrameInfo& i, int width, int height) {
+  char buf[256];
+  std::snprintf(buf, sizeof buf, "%d\t%llu\t%lld\t%.6f\t%.6f\t%d\t%d\t%d\t%d\t%d\n", camera,
+                static_cast<unsigned long long>(i.frame_number), static_cast<long long>(i.source_position),
+                i.hw_timestamp, i.host_timestamp, i.roi.x, i.roi.y, width, height, static_cast<int>(i.lines));
+  frames_tsv_ << buf;
 }
 
 
@@ -952,6 +1136,10 @@ void Recorder::push_item(DataItem item) {
 
 void Recorder::video_loop() {
   configure_current_thread("oi-record-video", ThreadPriority::High);
+  if (pipeline_) {
+    pipeline_dispatch();
+    return;
+  }
   while (auto set = frames_.pop()) {
     // Once the videos can't be written, the sets are only counted, so the frames go back to the
     // cameras at once and tracking goes on; the log and the sidecar say what happened.
@@ -988,13 +1176,7 @@ void Recorder::video_loop() {
     }
     for (int c = 0; c < n; ++c) {
       const FrameRef& f = set->frame(c);
-      if (!f) continue;
-      const FrameInfo& i = f->info();
-      char buf[256];
-      std::snprintf(buf, sizeof buf, "%d\t%llu\t%lld\t%.6f\t%.6f\t%d\t%d\t%d\t%d\t%d\n", c,
-                    static_cast<unsigned long long>(i.frame_number), static_cast<long long>(i.source_position),
-                    i.hw_timestamp, i.host_timestamp, i.roi.x, i.roi.y, f->width(), f->height(), static_cast<int>(i.lines));
-      frames_tsv_ << buf;
+      if (f) write_frame_lines(c, f->info(), f->width(), f->height());
     }
     written_.fetch_add(1, std::memory_order_relaxed);
   }
@@ -1031,6 +1213,14 @@ void Recorder::close() {
   data_.close();
   if (video_thread_.joinable()) video_thread_.join();
   for (auto& w : camera_workers_) w->stop();  // after the video thread: it waits for them
+  if (pipeline_) {
+    // The video thread has handed out everything and said it's closing: the encoders finish what's
+    // left, the writer writes it in order.
+    for (auto& t : pipeline_->encoders) {
+      if (t.joinable()) t.join();
+    }
+    if (pipeline_->writer.joinable()) pipeline_->writer.join();
+  }
   if (data_thread_.joinable()) data_thread_.join();
   for (auto& w : writers_) {
     try {

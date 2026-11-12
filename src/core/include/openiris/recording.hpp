@@ -62,6 +62,20 @@ class OividWriter : public FrameWriter {
   ~OividWriter() override;
   void write(const Frame& frame) override;
   void close() override;
+
+  /// A frame's record as stored: its header and compressed pixels.
+  struct Encoded {
+    std::vector<std::uint8_t> bytes;
+    std::uint64_t raw = 0;  ///< Pixels before compression.
+  };
+  /// Compresses a frame into its record, on any thread, with that thread's own context (made on
+  /// first use, freed with free_context). Throws if compression fails. write() is encode + append;
+  /// the recorder encodes on several threads and appends in order.
+  static void encode(const Frame& frame, int level, void*& context, Encoded& out);
+  static void free_context(void* context);
+  /// Appends a record encode() made. Throws if it can't be written (the disk full).
+  void append(const Encoded& record);
+  [[nodiscard]] int level() const { return level_; }
   // Read from other threads (statistics) while the recording thread writes.
   [[nodiscard]] std::uint64_t frames() const override { return frames_.load(std::memory_order_relaxed); }
   [[nodiscard]] std::uint64_t raw_bytes() const override { return raw_bytes_.load(std::memory_order_relaxed); }
@@ -71,7 +85,7 @@ class OividWriter : public FrameWriter {
   std::ofstream out_;
   int level_;
   void* cctx_ = nullptr;
-  std::vector<std::uint8_t> buffer_;
+  Encoded scratch_;  // write()'s record
   std::atomic<std::uint64_t> frames_{0};
   std::atomic<std::uint64_t> raw_bytes_{0};
   std::atomic<std::uint64_t> stored_bytes_{0};
@@ -282,6 +296,16 @@ class Recorder {
   struct CameraWorker;
   std::vector<std::unique_ptr<CameraWorker>> camera_workers_;
   std::atomic<bool> video_failed_{false};
+  // When every camera writes .oivid: frames are compressed on a pool of threads, several frames of
+  // a camera at once (one core can't compress a noisy camera at 500 Hz), and written in order by
+  // one thread. The video thread hands them out.
+  struct Pipeline;
+  std::unique_ptr<Pipeline> pipeline_;
+  void pipeline_dispatch();
+  void pipeline_encode();
+  void pipeline_write();
+  /// The frame set's lines in _frames.tsv (the camera videos written).
+  void write_frame_lines(int camera, const FrameInfo& info, int width, int height);
 
   RecorderConfig config_;
   nlohmann::json sidecar_;
