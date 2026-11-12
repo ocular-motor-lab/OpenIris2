@@ -296,8 +296,10 @@ class IrisSamStage : public Stage {
         [&](sam::Pt p) { return map.camera(p); }, [&](sam::Pt p) { return map.input(p); });
     const double max_rms = v.settings.get(max_rms_) * (fit.ok ? fit.circle.r : 1.0);
     // Its size: within 15% of the usual one once there is one (a fit through a lid's edge is bigger).
+    // A fresh start with the size known may be 30% off it (a face stage's region changes a little
+    // when the eye turns hard to a side): an occluder over the eye is several times bigger.
     const bool size_ok = (fresh && !known_size) || usual <= 0 ||
-                         (radii_.size() >= 5 ? std::abs(fit.circle.r - usual) <= 0.15 * usual
+                         (radii_.size() >= 5 ? std::abs(fit.circle.r - usual) <= (fresh ? 0.3 : 0.15) * usual
                                              : fit.circle.r > 0.6 * usual && fit.circle.r < 1.6 * usual);
     // An iris fills a fair part of an eye's region, never all of it nor a speck: between 1.5% and 20%
     // of the input's width (a face stage's region, 2.3 eye widths, has it at about 9%).
