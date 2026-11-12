@@ -181,16 +181,21 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
    target on the right: `varjo/gaze` h should be positive.
 6. **The images and the eye model:** are they upside down or mirrored; where are the cameras
    relative to the eyes (from below, at what angle)? This sets the eye model's camera direction
-   in the profile, and the 1-point calibration's starting point.
+   in the profile, and the 1-point calibration's starting point. Where it goes is decided: the
+   headset's rig, given by the source, its cameras fixed to the head
+   ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration-draft), 8.10 decisions 1, 4 and 9);
+   the numbers are still to measure.
 7. **Glint LEDs:** each frame says which LEDs were on. Do they change from frame to frame? If so,
    the glints stage needs it, and it should be recorded.
 8. **Access to the eye cameras:** Varjo may require a setting in Varjo Base, or a license, for the
    eye camera stream. To check on the lab's headset.
-9. **The head reference with a tilted rest posture:** `head.reference` subtracts Euler angles. A
-   quaternion form (the head pose box's, [PLUGINS-SPEC 8.5](PLUGINS-SPEC.md#85-the-basic-sets))
-   would be exact for any rest posture.
-10. **Gaze in the world:** an output combining the head's orientation and each eye's (a core output,
-    since a webcam's head pose would use it too).
+9. *Answered (2026-11-11, [PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references),
+   decisions 2 and 4):* the headset's world keeps gravity's up and zeroes only the heading at rest,
+   taken by the eye's one target, applied by quaternions (exact for any rest posture);
+   `head.reference` goes. Not built. To check on the headset: that Varjo's tracking space has
+   gravity's up.
+10. *Answered (2026-11-11, PLUGINS-SPEC 8.11, decision 3):* gaze in the world is a core output,
+    per eye and both together, whenever the head's pose is known. Not built.
 11. **Targets in the headset.** OpenIris doesn't draw into the headset. A calibration's targets have
     to be shown by the VR application, following OpenIris's procedure over the remote API, or leading
     it ([ENGINE-SPEC 13, question 3](ENGINE-SPEC.md#13-open-questions); the roadmap's
