@@ -3383,12 +3383,18 @@ void Tracker::live_loop() {
       const bool both = set->eye(Eye::Left).tracked() && set->eye(Eye::Right).tracked();
       if (both) {
         // Right eye on the helper thread, left eye here, in parallel: each writes its own view's
-        // slots of the same sample.
+        // slots of the same sample. The frame set and the sample are this loop's: the helper uses
+        // them until it says it's done, so a left eye's step that throws waits for it too.
         helper_set_ = &*set;
         helper_settings_ = settings.get();
         helper_block_ = &b;
         const std::uint64_t job = helper_job_->increment();
-        process_eye(*set, Eye::Left, *settings, b);
+        try {
+          process_eye(*set, Eye::Left, *settings, b);
+        } catch (...) {
+          helper_done_->wait_at_least(job, spin_seconds_);
+          throw;
+        }
         set_phase(kSlot, Phase::WaitHelper);
         helper_done_->wait_at_least(job, spin_seconds_);
       } else {

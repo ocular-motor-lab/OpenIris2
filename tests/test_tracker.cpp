@@ -12,6 +12,7 @@
 #include <fstream>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -22,6 +23,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/latency.hpp"
+#include "openiris/pipeline.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/tracker.hpp"
@@ -304,6 +306,42 @@ TEST_CASE("the live helper hands every frame set back (no lost wakeups)") {
   INFO("frame sets with both eyes: " << both.load() << ", state " << to_string(t.state()));
   REQUIRE(done);
   t.stop();
+}
+
+namespace {
+// An eye step that fails on the left eye; on the right eye it takes a while first.
+class ThrowsOnLeftStage : public Stage {
+ public:
+  [[nodiscard]] std::string name() const override { return "test.throws_on_left"; }
+  void declare(Declarations& d) override { d.describe("Throws on the left eye", "For a test.", "Writes nothing."); }
+  void process(ViewContext& v) override {
+    if (v.eye() == Eye::Left) throw std::runtime_error("the left eye's step failed");
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    right_done = true;
+  }
+  static inline std::atomic<bool> right_done{false};
+};
+}  // namespace
+
+TEST_CASE("an eye's step that throws: tracking goes to its error state once the other eye is done with the frame") {
+  // The left eye on the live thread, the right eye on the helper, on the same frame set and sample:
+  // the live thread lets go of them (and says why tracking failed) only after the helper is done.
+  StageRegistry::instance().add(
+      {"test.throws_on_left", "Throws on the left eye (tests).", [] { return std::make_unique<ThrowsOnLeftStage>(); }});
+  ThrowsOnLeftStage::right_done = false;
+  Tracker t;
+  Watchdog dog(t, 90);
+  t.add_step("test.throws_on_left");
+  REQUIRE(t.plugin_problems().empty());
+  t.start(Pacing::AsFastAsPossible);
+  REQUIRE(wait_for([&] { return t.state() == State::Error; }, 10.0));
+  CHECK(ThrowsOnLeftStage::right_done);
+  const auto st = t.stats();
+  CHECK(st.error == "live: the left eye's step failed");
+  CHECK_FALSE(st.finished);
+  CHECK_FALSE(t.wait_until_finished(0.1));
+  t.stop();
+  REQUIRE(t.state() == State::Idle);
 }
 
 TEST_CASE("processing a recording tracks every frame set into a new session and finishes") {
