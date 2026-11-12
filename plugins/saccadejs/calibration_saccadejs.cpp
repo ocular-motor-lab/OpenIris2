@@ -16,11 +16,10 @@ GazeRegressionSetup embedding_setup() {
   s.inputs = {{"embedding", &out::EyesEmbedding::def(), false, false}};
   s.binocular = true;
   // SaccadeJS's published fit: linear, λ 3, no intercept, raw numbers, weights + 1e-7.
-  s.options.orders = {1};
   s.options.intercept = false;
   s.options.standardize = false;
   s.options.weight_eps = 1e-7;
-  s.order_setting = false;
+  s.terms_setting = false;
   s.lambda = 3;
   s.targets = 13;
   s.settle = 1.0;

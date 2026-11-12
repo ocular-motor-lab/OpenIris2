@@ -198,7 +198,7 @@ void require_same(const std::string& what, const std::vector<std::vector<std::st
 
 /// A session of synthetic eyes written frame by frame at fixed times, so it's the same on every
 /// run (live synthetic eyes follow the clock): 200 frames at 500 Hz from 0.4 s, with the
-/// simulated saccade at 0.6 s.
+/// simulated saccade at 0.6 s, and an eye model in effect.
 fs::path write_fixed_session(const fs::path& data) {
   const fs::path session = data / "golden";
   fs::create_directories(session);
@@ -228,8 +228,25 @@ fs::path write_fixed_session(const fs::path& data) {
     }
     w.close();
   }
+  // A 3D eye model in effect, as if recorded, so the session has gaze and saccades (they read both
+  // eyes' gaze, PLUGINS-SPEC 7): each eye placed where the synthetic eyes put the pupil looking
+  // straight ahead, an average eye at their scale (150 px per unit sine), no kappa.
+  Json eye = {{"drift", Json::array()}};
+  for (Eye e : kEyes) {
+    double x = 0, y = 0;
+    synthetic_gaze_position(e, 0, 0, sp, x, y);
+    eye[to_string(e)] = {{"input", "pupil"},
+                         {"center_px", {{"x", x}, {"y", y}}},
+                         {"pupil_distance_mm", 10.4},
+                         {"mm_per_px", 10.4 / 150.0},
+                         {"camera", {{"azimuth", 0.0}, {"elevation", 0.0}, {"roll", 0.0}, {"direct_view", false}}},
+                         {"kappa_deg", {{"h", 0.0}, {"v", 0.0}}},
+                         {"fitted", Json::array({"center"})}};
+  }
+  const Json model = {{"id", "oi/model/eye"}, {"source", "loaded"}, {"by", "gaze.eye_model"}, {"values", eye}};
   std::ofstream(session / "golden_samples.json")
-      << Json{{"source", {{"eyes", {{"left", {{"camera", 0}}}, {"right", {{"camera", 1}}}}}}}}.dump(2);
+      << Json{{"source", {{"eyes", {{"left", {{"camera", 0}}}, {"right", {{"camera", 1}}}}}}}, {"models", Json::array({model})}}
+             .dump(2);
   return session;
 }
 
@@ -244,6 +261,9 @@ TEST_CASE("processing a fixed recording gives the same samples and events as bef
   {
     Tracker t;
     t.settings().set("recording.folder", data.string());
+    // The synthetic eyes' smooth movement reaches about 70°/s: above the default (30°/s), below
+    // their saccades.
+    t.settings().set("analysis.saccades.velocity.threshold", 100.0);
     out = t.commands().invoke("processing.run", {{"folder", session.string()}, {"name", "proc"}}).at("folder").get<std::string>();
     REQUIRE(t.wait_until_finished(60.0 * time_scale()));
     t.commands().invoke("tracking.stop");
@@ -260,9 +280,9 @@ TEST_CASE("processing a fixed recording gives the same samples and events as bef
       if (rows[i][4] != "saccade_start") continue;
       ++starts;
       REQUIRE(std::stod(rows[i][1]) < std::stod(rows[i][0]));
-      REQUIRE(Json::parse(rows[i][6])["eye"].is_string());
+      REQUIRE(Json::parse(rows[i][6])["eye"] == "both");
     }
-    REQUIRE(starts == 2);
+    REQUIRE(starts == 1);  // the saccade at 0.6 s, of both eyes' gaze
   }
 
   if (std::getenv("OI_UPDATE_GOLDEN")) {

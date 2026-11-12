@@ -4,7 +4,8 @@
 only: no headset, and no Windows computer, were at hand. Section 8 lists what that leaves
 untested; section 9 the open questions. **Section 10 (2026-11-11, built):** the head's pose and
 Varjo's gaze given by the source itself, instead of by two steps; sections 3, 4, 6 and 8 describe
-it as built.
+it as built. **Section 11 (2026-11-11, decided, not built):** calibration targets drawn by the VR
+application.
 
 **Where it comes from.** The lab's plugin for the old OpenIris, `ocular-motor-lab/VarjoOpenIris`
 on GitHub (commit `abef3e2`, August 2025). It's a re-implementation in OpenIris 2's style, from a
@@ -181,20 +182,24 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
    target on the right: `varjo/gaze` h should be positive.
 6. **The images and the eye model:** are they upside down or mirrored; where are the cameras
    relative to the eyes (from below, at what angle)? This sets the eye model's camera direction
-   in the profile, and the 1-point calibration's starting point.
+   in the profile, and the 1-point calibration's starting point. Where it goes is decided: the
+   headset's rig, given by the source, its cameras fixed to the head
+   ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration-draft), 8.10 decisions 1, 4 and 9);
+   the numbers are still to measure.
 7. **Glint LEDs:** each frame says which LEDs were on. Do they change from frame to frame? If so,
    the glints stage needs it, and it should be recorded.
 8. **Access to the eye cameras:** Varjo may require a setting in Varjo Base, or a license, for the
    eye camera stream. To check on the lab's headset.
-9. **The head reference with a tilted rest posture:** `head.reference` subtracts Euler angles. A
-   quaternion form (the head pose box's, [PLUGINS-SPEC 8.5](PLUGINS-SPEC.md#85-the-basic-sets))
-   would be exact for any rest posture.
-10. **Gaze in the world:** an output combining the head's orientation and each eye's (a core output,
-    since a webcam's head pose would use it too).
-11. **Targets in the headset.** OpenIris doesn't draw into the headset. A calibration's targets have
-    to be shown by the VR application, following OpenIris's procedure over the remote API, or leading
-    it ([ENGINE-SPEC 13, question 3](ENGINE-SPEC.md#13-open-questions); the roadmap's
-    *Presenters*). Until then, calibration in the headset needs that application.
+9. *Answered (2026-11-11, [PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references),
+   decisions 2 and 4):* the headset's world keeps gravity's up and zeroes only the heading at rest,
+   taken by the eye's one target, applied by quaternions (exact for any rest posture);
+   `head.reference` goes. Not built. To check on the headset: that Varjo's tracking space has
+   gravity's up.
+10. *Answered (2026-11-11, PLUGINS-SPEC 8.11, decision 3):* gaze in the world is a core output,
+    per eye and both together, whenever the head's pose is known. Not built.
+11. *Answered (2026-11-11, section 11):* the VR application draws them, as a presenter over the
+    remote API; one distance; one eye at a time offered. Waits for the presenters' messages
+    ([ENGINE-SPEC 13, question 3](ENGINE-SPEC.md#13-open-questions)).
 12. **Reprocessing a recording.** The head's pose and Varjo's gaze aren't in the frames: a recording
     keeps them in its samples, but reprocessing it gives *not measured* until the recording source
     gives recorded measures back (SPEC 22.1). Section 10 proposes how (10.3).
@@ -332,3 +337,68 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
    frame, as now. If Varjo's gaze turns out faster than the cameras, or out of step (question 4),
    the samples between frames aren't kept. Its own rate waits for streams at their own rate beside
    the samples (the auxiliary sensors of [SPEC 12.1](SPEC.md#121-types)).
+
+## 11. Targets in the headset (draft)
+
+**Status:** reviewed 2026-11-11, from the PI (question 11 of section 9); decisions at the end. Not
+built.
+
+**What's there now.** A procedure is led by the engine: it picks the targets (angles from straight
+ahead), shows each for a settling time and then collects for a while, and at each target emits an
+event and tells the source (`show_target`: the synthetic eyes look at it). The interface's target
+window draws them on a screen. Nothing draws them in a headset: the subject sees the VR
+application, not OpenIris's window. Presenters, who shows the targets wherever they are, are
+designed ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters),
+[ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)): either side may lead,
+and a presenter on another computer says when each target appeared, in the engine's time; their
+messages aren't (ENGINE-SPEC 13, question 3).
+
+**What a headset changes:**
+
+- **The display is fixed to the head** ([PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references)):
+  a target's direction from each eye comes from where it's drawn, in the head's frame, with no
+  head pose needed. Targets are given as directions in the head's frame, as now.
+- **Depth is free.** On a screen every target is at the screen's distance; in a headset a target
+  can be drawn at any distance, and each eye's direction to it differs by the eyes' separation
+  (Varjo gives the IPD it's set to). So a headset's target is a direction from between the eyes
+  plus a distance.
+- **A target can be shown to one eye** ([PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)):
+  a headset draws each eye's image apart.
+- **The display's field of view** (per eye, from the headset) bounds the targets, as a screen's
+  size does (Calibrate's *Targets that don't fit*). Part of the rig: a head-fixed display
+  (PLUGINS-SPEC 8.10, decision 9).
+
+**Who draws the targets** (question 1):
+
+- **(a) The VR application,** told by OpenIris over the remote API (a presenter: it registers,
+  draws each target OpenIris asks for and says when it appeared, or leads with its own). Works with
+  any headset and any engine (Unity, Unreal, a custom one); each experiment adds it.
+- **(b) OpenIris itself,** drawing the targets as its own layer in the headset through Varjo's SDK,
+  over whatever application is running: nothing to add to the experiment, and *Run* in Calibrate
+  works as on a desktop. Varjo's compositor combines several applications' layers by priority, so
+  this may be possible: to check in the SDK and on the headset (that a second application can draw
+  over the first, and its timing). Varjo only.
+- **(c) A ready-made package for Unity** (later Unreal) that an experiment adds: it is (a) written
+  once, registering as the presenter and drawing OpenIris's targets itself.
+
+**Open questions**
+
+1. *Answered (decision 1, below):* the VR application.
+2. *Answered (decision 2, below):* one distance.
+3. *Answered (decision 3, below):* from the start.
+
+**Decisions (2026-11-11)**
+
+1. **The VR application draws the targets,** over the remote API, as a presenter (option (a)):
+   it registers with its display (head-fixed, each eye's field of view), draws each target OpenIris
+   asks for and says when it appeared in the engine's time, or leads with its own targets ("target
+   at … now"), as presenters do (PLUGINS-SPEC 8.3). OpenIris doesn't draw into the headset itself,
+   and ships no Unity package for now. So the presenters' messages (ENGINE-SPEC 13, question 3)
+   are what a headset's calibration waits for.
+2. **One distance for every target:** a setting, 1 m by default, the headset's counterpart of a
+   screen's viewing distance, sent with each target; each eye's direction to it follows from the
+   eyes' separation (the IPD Varjo reports). Targets at several depths aren't offered.
+3. **One eye at a time, from the start:** a headset's procedures offer both eyes (the default), left
+   eye only, or right eye only; the application is told which eye sees each target and draws it for
+   that eye alone; each eye's fit uses only the targets it saw, and the covered eye is still
+   recorded (PLUGINS-SPEC 20.4).

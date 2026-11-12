@@ -3,9 +3,10 @@
 // fixed and typed, declared in declare_inputs() with require<…>() and can_use<…>() and read in
 // read(). This base does the rest with the regression library (regression.hpp): the targets, one
 // target (an average eye's map before a grid, the drift after one: PLUGINS-SPEC 8.8), the fit
-// (ridge, order and λ chosen by left-out targets), the declared invariance to a shift of the eye
-// image, fallback fits for missing optional inputs, the weights, the model and its provenance, and
-// apply(), which allocates nothing.
+// (ridge, linear unless more terms are asked for, λ chosen by left-out targets), the rule that a
+// common shift of the eye image's points isn't gaze (a penalty in the fit, PLUGINS-SPEC 8.10),
+// fallback fits for missing optional inputs, the weights, the model and its provenance, and apply(),
+// which allocates nothing.
 //
 // A new combination of inputs is a new subclass.
 #pragma once
@@ -30,23 +31,29 @@ struct GazeRegressionSetup {
     std::string name;              ///< "pupil", "glint": in the model and its messages.
     const OutputDef* def = nullptr;  ///< The output it comes from (the model records its hash).
     bool optional = false;         ///< Fallback fits are made without it; read when it's there.
-    bool position = false;         ///< x, y in the eye image: shifts with the image (the invariance).
+    bool position = false;         ///< x, y in the eye image: shifts with the image (the shift rule).
   };
   std::string model_id;            ///< "oi/model/gaze_pupil"
   std::vector<Input> inputs;       ///< In the order read() numbers them.
   bool binocular = false;          ///< One fit for both eyes (frame-scope inputs), else one per eye.
   RegressionOptions options;       ///< What's tried; the settings narrow it.
-  bool order_setting = true;       ///< Offer a choice of order (false: options.orders as given).
+  bool terms_setting = true;       ///< Offer quadratic, cubic and interaction terms (false: options.terms as given).
   double lambda = 0;               ///< The penalty's default (0: chosen by left-out targets).
   int targets = 9;                 ///< 9 (3 x 3), 13 (3 x 3 and 4 between) or 25 (5 x 5).
   double amplitude = 10;           ///< deg, the outer targets.
   double settle = 0.6;             ///< s, before collecting at a target.
   double collect = 0.8;            ///< s, collected per target.
-  double invariance_mm = 0;        ///< Default range of the declared invariance (0: none, no setting).
-  /// Before a grid, one target sets an average eye's linear map (PLUGINS-SPEC 8.8): input 0 (a
-  /// position, x and y px) turning on a sphere of this radius around the eye's center, seen from
-  /// the view's camera at its pixel size. 0: no default, a grid first (a network's numbers).
+  /// The shift rule's default range (PLUGINS-SPEC 8.10, decision 12): a shift of all the eye
+  /// image's points together by up to this much isn't gaze. 0: no rule, and no setting (inputs that
+  /// aren't points in an image, such as a network's numbers).
+  double invariance_mm = 0;
+  /// Before a grid, one target sets an average eye's linear map (PLUGINS-SPEC 8.8): a point turning
+  /// on a sphere of this radius around the eye's center, seen from the view's camera at its pixel
+  /// size. 0: no default, a grid first (a network's numbers).
   double average_radius_mm = 0;
+  /// That point, from the position inputs: each input's weight (input 0 alone by default; DPI's is
+  /// P4 − P1: {−1, +1}).
+  std::vector<double> average_weights{1.0};
 };
 
 class GazeRegression : public CalibrationPlugin {
@@ -93,8 +100,12 @@ class GazeRegression : public CalibrationPlugin {
   [[nodiscard]] std::vector<int> groups() const;
   [[nodiscard]] RegressionOptions options(const SettingsSnapshot& s) const;
   [[nodiscard]] std::vector<RegressionRow> rows_for(const std::vector<TaggedSample>& samples, int group,
-                                                    const std::vector<int>& set, bool by_quality, double r_px,
+                                                    const std::vector<int>& set, bool by_quality,
                                                     std::vector<int>& sizes) const;
+  /// The shift rule's shifts for a set of inputs: all its position inputs moved together by ±r px,
+  /// in x, y and both; none with fewer than two.
+  [[nodiscard]] std::vector<std::vector<double>> shifts_for(const std::vector<int>& set, const std::vector<int>& sizes,
+                                                            double r_px) const;
   [[nodiscard]] nlohmann::json inputs_json(const SampleLayout& layout, const std::vector<int>& used) const;
   void decode(const std::shared_ptr<const Model>& model);
   void write(SampleBlock& s, int group, Status status, double h, double v, double quality, double distance,
@@ -105,7 +116,8 @@ class GazeRegression : public CalibrationPlugin {
   FitResult average_map(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s);
 
   GazeRegressionSetup setup_;
-  Param<std::string> order_, targets_, weighting_;
+  Param<bool> quadratic_, cubic_, interactions_;
+  Param<std::string> targets_, weighting_;
   Param<double> lambda_, amplitude_, settle_, collect_, invariance_, distance_;
   std::string amplitude_path_;
   ViewGeometry geo_;  // the pixel size at the eye and the camera's place: the view's

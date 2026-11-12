@@ -145,13 +145,12 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   CHECK_THAT(after->h, WithinAbs(h_before, 0.3));
   CHECK_THAT(after->v, WithinAbs(v_before, 0.3));
 
-  // Fitted again from its frames with the order and λ it chose, fixed: the same model.
+  // Fitted again from its frames with the λ it chose, fixed: the same model (linear, the default).
   const Json& full = fitted->values["groups"]["left"]["variants"][0];
-  const std::string order = full["order"].get<int>() == 2 ? "second" : "linear";
+  CHECK(full["terms"] == Json{{"quadratic", false}, {"cubic", false}, {"interactions", false}});
   const Json same = t.commands().invoke(
-      "calibration.refit", {{"file", file.string()},
-                            {"settings", {{"calibration.gaze.pupil.order", order},
-                                          {"calibration.gaze.pupil.lambda", full["lambda"].get<double>()}}}});
+      "calibration.refit",
+      {{"file", file.string()}, {"settings", {{"calibration.gaze.pupil.lambda", full["lambda"].get<double>()}}}});
   INFO(same.dump().substr(0, 400));
   REQUIRE(same["ok"] == true);
   CHECK(same["samples"] == result["samples"]);
@@ -160,27 +159,28 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   REQUIRE(fs::exists(refit_file));
   CHECK(refit_file != file);
   CHECK(read_calibration_file(refit_file)["from"] == file.string());
-  // The settings fix the order and λ for both eyes, taken from the left eye's full fit (the
-  // fallback without the glint chose its own). The right eye is the same model only when it chose
-  // the same; otherwise it now uses the left's.
+  // The setting fixes λ for both eyes, taken from the left eye's full fit (the fallback without the
+  // glint chose its own). The right eye is the same model only when it chose the same λ; otherwise
+  // it now uses the left's.
   for (const char* eye : {"left", "right"}) {
     const Json& a = fitted->values["groups"][eye]["variants"][0];
     const Json& b = same["models"][0]["values"]["groups"][eye]["variants"][0];
-    CHECK(b["order"] == full["order"]);
+    CHECK(b["terms"] == full["terms"]);
     CHECK(b["lambda"] == full["lambda"]);
-    if (a["order"] != full["order"] || a["lambda"] != full["lambda"]) continue;
+    if (a["lambda"] != full["lambda"]) continue;
     for (const char* c : {"coef_h", "coef_v", "mean", "scale"}) {
       REQUIRE(a[c].size() == b[c].size());
       for (std::size_t i = 0; i < a[c].size(); ++i) CHECK_THAT(b[c][i].get<double>(), WithinAbs(a[c][i].get<double>(), 1e-9));
     }
     CHECK_THAT(b["b_h"].get<double>(), WithinAbs(a["b_h"].get<double>(), 1e-9));
   }
-  // With another order, another model; the models in effect don't change.
-  const std::string other = order == "linear" ? "second" : "linear";
+  // With more terms, another model; the models in effect don't change.
   const Json changed = t.commands().invoke(
-      "calibration.refit", {{"file", file.string()}, {"settings", {{"calibration.gaze.pupil.order", other}}}});
+      "calibration.refit", {{"file", file.string()},
+                            {"settings", {{"calibration.gaze.pupil.quadratic", true}, {"calibration.gaze.pupil.interactions", true}}}});
   REQUIRE(changed["ok"] == true);
-  CHECK(changed["models"][0]["values"]["groups"]["left"]["variants"][0]["order"] == (other == "second" ? 2 : 1));
+  CHECK(changed["models"][0]["values"]["groups"]["left"]["variants"][0]["terms"] ==
+        Json{{"quadratic", true}, {"cubic", false}, {"interactions", true}});
   CHECK(t.models().get("oi/model/gaze_pupil")->file == file.string());
 
   // A drift check of the loaded calibration: only the offset changes, and its file names the first.

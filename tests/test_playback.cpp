@@ -360,9 +360,11 @@ TEST_CASE("a calibration plugin that can't use the recording's calibration doesn
   CHECK(problems[0].find("gaze.pupil makes oi/gaze") != std::string::npos);
   CHECK(problems[0].find("use gaze.eye_model") != std::string::npos);
   REQUIRE_THROWS(t.start(Pacing::AsFastAsPossible));
-  // Without it (no calibrated gaze), it runs.
+  // Without it (no calibrated gaze, so no saccades: they read it), it runs.
   t.set_calibration(Json::array());
+  t.set_analysis(Json::array({"blinks.status"}));
   CHECK(t.plugin_problems().empty());
+  t.set_analysis(Json::array({"saccades.velocity", "blinks.status"}));
   // And calibration procedures don't run on a file.
   t.set_calibration(Json::array({"gaze.eye_model"}));
   t.commands().invoke("tracking.start");
@@ -526,6 +528,7 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
     CHECK(t.commands().invoke("pipeline.list")["order"][0] != "source");
     t.use_source(std::make_unique<HeadGivingSource>());
     t.commands().invoke("calibration.set", {{"plugins", {"head.reference"}}});
+    t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
     INFO(Json(t.plugin_problems()).dump());
     REQUIRE(t.plugin_problems().empty());
     const Json listing = t.commands().invoke("pipeline.list");
@@ -559,6 +562,7 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
   t.settings().set("recording.folder", data.string());
   t.commands().invoke("playback.recording", {{"folder", folder}});
   t.commands().invoke("calibration.set", {{"plugins", {"head.reference"}}});
+  t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   REQUIRE(t.commands().invoke("pipeline.list")["steps"]["head.reference"]["inputs"]["oi/head/orientation"]["from"] == "source");

@@ -108,7 +108,7 @@ After `remote.subscribe`:
 
 ```
 ← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.3, "happened": 12.3, "frame": 4567, "source": "state", "type": "", "message": "tracking", "data": null}}
-← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.31, "happened": 12.302, "frame": 4570, "source": "saccades.velocity", "type": "saccade_start", "message": "saccade_start", "data": {"eye": "left", "onset_t": 4.5682, "speed_px_s": 344.4}}}
+← {"jsonrpc": "2.0", "method": "event", "params": {"time": 12.31, "happened": 12.302, "frame": 4570, "source": "saccades.velocity", "type": "saccade_start", "message": "saccade_start", "data": {"eye": "both", "onset_t": 4.5682, "speed_deg_s": 135.1}}}
 ← {"jsonrpc": "2.0", "method": "sample", "params": { …sample… }}
 ```
 

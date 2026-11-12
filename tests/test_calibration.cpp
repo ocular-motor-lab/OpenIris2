@@ -82,6 +82,7 @@ TEST_CASE("a procedure needs tracking, and a plugin in use") {
   Tracker t;
   REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}}), CommandError);
   t.commands().invoke("calibration.set", {{"plugins", Json::array()}});
+  t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
   t.commands().invoke("tracking.start");
   REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}}), CommandError);
   t.commands().invoke("tracking.stop");
@@ -268,6 +269,8 @@ TEST_CASE("head fixed: the pose set, every frame, so the head reference works wi
   t.commands().invoke("settings.set", {{"path", "pipeline.head.fixed.yaw"}, {"value", 3.0}});
   t.commands().invoke("settings.set", {{"path", "pipeline.head.fixed.distance"}, {"value", 570.0}});
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"head.reference"})}});
+  // No gaze calibration: blinks only (saccades read the gaze, PLUGINS-SPEC 7).
+  t.set_analysis(Json::array({"blinks.status"}));
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
   {

@@ -91,7 +91,7 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("gaze.dpi: P4 - P1 on the DPI synthetic eyes") {
+TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes") {
   Tracker t;
   REQUIRE(t.load_profile("Synthetic eyes, DPI").empty());  // calibrated by gaze.dpi
   REQUIRE(t.plugin_problems().empty());
@@ -105,7 +105,10 @@ TEST_CASE("gaze.dpi: P4 - P1 on the DPI synthetic eyes") {
   WARN("gaze.dpi: " << result["message"].get<std::string>());
   const auto model = t.models().get("oi/model/gaze_dpi");
   REQUIRE(model);
-  CHECK(model->values["inputs"][0]["output"] == "dpi/p4_p1");
+  // P1 and P4 as two points (PLUGINS-SPEC 8.10, decision 13), with the shift rule.
+  CHECK(model->values["inputs"][0]["output"] == "dpi/p1");
+  CHECK(model->values["inputs"][1]["output"] == "dpi/p4");
+  CHECK(model->values["invariance"]["applied"] == true);
   t.source()->show_target(true, 4.0, -3.0);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();

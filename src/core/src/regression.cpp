@@ -11,12 +11,18 @@ namespace {
 
 constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
 
-void expand(const double* z, int n, int order, double* out) {
+void expand(const double* z, int n, const RegressionTerms& t, double* out) {
   int k = 0;
   for (int i = 0; i < n; ++i) out[k++] = z[i];
-  if (order >= 2) {
+  if (t.quadratic) {
+    for (int i = 0; i < n; ++i) out[k++] = z[i] * z[i];
+  }
+  if (t.cubic) {
+    for (int i = 0; i < n; ++i) out[k++] = z[i] * z[i] * z[i];
+  }
+  if (t.interactions) {
     for (int i = 0; i < n; ++i) {
-      for (int j = i; j < n; ++j) out[k++] = z[i] * z[j];
+      for (int j = i + 1; j < n; ++j) out[k++] = z[i] * z[j];
     }
   }
 }
@@ -66,14 +72,29 @@ struct GroupSums {
 
 }  // namespace
 
-int regression_features(int inputs, int order) { return order >= 2 ? inputs + inputs * (inputs + 1) / 2 : inputs; }
+int regression_features(int inputs, const RegressionTerms& t) {
+  return inputs * (1 + (t.quadratic ? 1 : 0) + (t.cubic ? 1 : 0)) + (t.interactions ? inputs * (inputs - 1) / 2 : 0);
+}
+
+std::string regression_terms_text(const RegressionTerms& t) {
+  std::vector<const char*> parts{"linear"};
+  if (t.quadratic) parts.push_back("quadratic");
+  if (t.cubic) parts.push_back("cubic");
+  if (t.interactions) parts.push_back("interactions");
+  std::string out;
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    out += i == 0 ? "" : i + 1 == parts.size() ? " and " : ", ";
+    out += parts[i];
+  }
+  return out;
+}
 
 void RegressionFit::predict(const double* x, double& h, double& v, std::vector<double>& work) const {
   const int p = features();
   if (static_cast<int>(work.size()) < p + inputs) work.resize(static_cast<std::size_t>(p + inputs));
   double* z = work.data() + p;
   for (int i = 0; i < inputs; ++i) z[i] = (x[i] - mean[static_cast<std::size_t>(i)]) / scale[static_cast<std::size_t>(i)];
-  expand(z, inputs, order, work.data());
+  expand(z, inputs, terms, work.data());
   h = b_h;
   v = b_v;
   for (int k = 0; k < p; ++k) {
@@ -132,144 +153,135 @@ RegressionFit fit_regression(const std::vector<RegressionRow>& rows, const Regre
   for (const auto& r : rows) group_index.emplace(r.group, group_index.size());
   const std::size_t G = group_index.size();
   fit.groups = static_cast<int>(G);
+  fit.terms = n <= options.max_terms_inputs ? options.terms : RegressionTerms{};
+  for (const auto& shift : options.invariant_shifts) {
+    if (shift.size() != N) {
+      fit.why = "a shift with a different number of inputs";
+      return fit;
+    }
+  }
 
+  // The groups' sums: the normal equations' pieces, with the rule's penalty (when shifts are
+  // given) in each row's group, so a group left out takes its own share of it along.
+  const int p = regression_features(n, fit.terms);
+  const int P = p + (options.intercept ? 1 : 0);
+  const auto PP = static_cast<std::size_t>(P);
+  const std::size_t off = options.intercept ? 1 : 0;
+  std::vector<GroupSums> sums(G);
+  for (auto& g : sums) {
+    g.a.assign(PP * PP, 0.0);
+    g.bh.assign(PP, 0.0);
+    g.bv.assign(PP, 0.0);
+    g.mean_phi.assign(PP, 0.0);
+  }
+  std::vector<double> z(N), zs(N), phi(PP), phi_s(PP), d(PP);
+  for (const auto& r : rows) {
+    GroupSums& g = sums[group_index[r.group]];
+    for (std::size_t i = 0; i < N; ++i) z[i] = (r.x[i] - fit.mean[i]) / fit.scale[i];
+    if (options.intercept) phi[0] = 1.0;
+    expand(z.data(), n, fit.terms, phi.data() + off);
+    const double w = r.w + options.weight_eps;
+    for (std::size_t i = 0; i < PP; ++i) {
+      const double wi = w * phi[i];
+      for (std::size_t j = i; j < PP; ++j) g.a[i * PP + j] += wi * phi[j];
+      g.bh[i] += wi * r.h;
+      g.bv[i] += wi * r.v;
+      g.mean_phi[i] += wi;
+    }
+    g.th += w * r.h;
+    g.tv += w * r.v;
+    g.w += w;
+    // The rule: gaze shouldn't change under each shift, so (φ(x + s) − φ(x))·β is penalized.
+    for (const auto& shift : options.invariant_shifts) {
+      for (std::size_t i = 0; i < N; ++i) zs[i] = (r.x[i] + shift[i] - fit.mean[i]) / fit.scale[i];
+      if (options.intercept) phi_s[0] = 1.0;
+      expand(zs.data(), n, fit.terms, phi_s.data() + off);
+      for (std::size_t i = 0; i < PP; ++i) d[i] = phi_s[i] - phi[i];
+      for (std::size_t i = off; i < PP; ++i) {
+        const double wi = w * d[i];
+        for (std::size_t j = i; j < PP; ++j) g.a[i * PP + j] += wi * d[j];
+      }
+    }
+  }
+  for (auto& g : sums) {
+    for (std::size_t i = 0; i < PP; ++i) {
+      for (std::size_t j = 0; j < i; ++j) g.a[i * PP + j] = g.a[j * PP + i];
+      g.mean_phi[i] /= g.w;
+    }
+    g.th /= g.w;
+    g.tv /= g.w;
+  }
+  std::vector<double> total(PP * PP, 0.0), th(PP, 0.0), tv(PP, 0.0);
+  for (const auto& g : sums) {
+    for (std::size_t k = 0; k < PP * PP; ++k) total[k] += g.a[k];
+    for (std::size_t k = 0; k < PP; ++k) {
+      th[k] += g.bh[k];
+      tv[k] += g.bv[k];
+    }
+  }
+
+  // Every λ, each group left out in turn.
   struct Candidate {
-    int order;
     double lambda;
     double loo;
   };
   std::vector<Candidate> tried;
-  std::vector<double> z(N);
-
-  // Per order: the groups' sums, then every λ with each group left out in turn.
-  std::map<int, std::vector<GroupSums>> sums_by_order;
-  for (const int order : options.orders) {
-    if (order >= 2 && n > options.max_second_order_inputs) continue;
-    const int p = regression_features(n, order);
-    const int P = p + (options.intercept ? 1 : 0);
-    const auto PP = static_cast<std::size_t>(P);
-    std::vector<GroupSums> sums(G);
-    for (auto& g : sums) {
-      g.a.assign(PP * PP, 0.0);
-      g.bh.assign(PP, 0.0);
-      g.bv.assign(PP, 0.0);
-      g.mean_phi.assign(PP, 0.0);
-    }
-    std::vector<double> phi(PP);
-    for (const auto& r : rows) {
-      GroupSums& g = sums[group_index[r.group]];
-      for (std::size_t i = 0; i < N; ++i) z[i] = (r.x[i] - fit.mean[i]) / fit.scale[i];
-      if (options.intercept) phi[0] = 1.0;
-      expand(z.data(), n, order, phi.data() + (options.intercept ? 1 : 0));
-      const double w = r.w + options.weight_eps;
-      for (std::size_t i = 0; i < PP; ++i) {
-        const double wi = w * phi[i];
-        for (std::size_t j = i; j < PP; ++j) g.a[i * PP + j] += wi * phi[j];
-        g.bh[i] += wi * r.h;
-        g.bv[i] += wi * r.v;
-        g.mean_phi[i] += wi;
-      }
-      g.th += w * r.h;
-      g.tv += w * r.v;
-      g.w += w;
-    }
-    for (auto& g : sums) {
-      for (std::size_t i = 0; i < PP; ++i) {
-        for (std::size_t j = 0; j < i; ++j) g.a[i * PP + j] = g.a[j * PP + i];
-        g.mean_phi[i] /= g.w;
-      }
-      g.th /= g.w;
-      g.tv /= g.w;
-    }
-    std::vector<double> total(PP * PP, 0.0), th(PP, 0.0), tv(PP, 0.0);
-    for (const auto& g : sums) {
-      for (std::size_t k = 0; k < PP * PP; ++k) total[k] += g.a[k];
-      for (std::size_t k = 0; k < PP; ++k) {
-        th[k] += g.bh[k];
-        tv[k] += g.bv[k];
-      }
-    }
-    for (const double lambda : options.lambdas) {
-      double loo = kNan;
-      if (G >= 3) {
-        double e2 = 0;
-        bool solved = true;
-        std::vector<double> m(PP * PP), bh(PP), bv(PP), ch, cv;
-        for (const auto& g : sums) {
-          for (std::size_t k = 0; k < PP * PP; ++k) m[k] = total[k] - g.a[k];
-          for (std::size_t k = 0; k < PP; ++k) {
-            bh[k] = th[k] - g.bh[k];
-            bv[k] = tv[k] - g.bv[k];
-          }
-          for (std::size_t i = options.intercept ? 1 : 0; i < PP; ++i) m[i * PP + i] += lambda;
-          if (!solve2(m, P, bh, bv, ch, cv)) {
-            solved = false;
-            break;
-          }
-          double ph = 0, pv = 0;
-          for (std::size_t k = 0; k < PP; ++k) {
-            ph += g.mean_phi[k] * ch[k];
-            pv += g.mean_phi[k] * cv[k];
-          }
-          e2 += std::pow(ph - g.th, 2) + std::pow(pv - g.tv, 2);
+  for (const double lambda : options.lambdas) {
+    double loo = kNan;
+    if (G >= 3) {
+      double e2 = 0;
+      bool solved = true;
+      std::vector<double> m(PP * PP), bh(PP), bv(PP), ch, cv;
+      for (const auto& g : sums) {
+        for (std::size_t k = 0; k < PP * PP; ++k) m[k] = total[k] - g.a[k];
+        for (std::size_t k = 0; k < PP; ++k) {
+          bh[k] = th[k] - g.bh[k];
+          bv[k] = tv[k] - g.bv[k];
         }
-        if (!solved) continue;
-        loo = std::sqrt(e2 / static_cast<double>(G));
+        for (std::size_t i = off; i < PP; ++i) m[i * PP + i] += lambda;
+        if (!solve2(m, P, bh, bv, ch, cv)) {
+          solved = false;
+          break;
+        }
+        double ph = 0, pv = 0;
+        for (std::size_t k = 0; k < PP; ++k) {
+          ph += g.mean_phi[k] * ch[k];
+          pv += g.mean_phi[k] * cv[k];
+        }
+        e2 += std::pow(ph - g.th, 2) + std::pow(pv - g.tv, 2);
       }
-      tried.push_back({order, lambda, loo});
+      if (!solved) continue;
+      loo = std::sqrt(e2 / static_cast<double>(G));
     }
-    sums_by_order[order] = std::move(sums);
+    tried.push_back({lambda, loo});
   }
   if (tried.empty()) {
-    fit.why = "nothing could be fitted (no order allowed, or the inputs don't vary)";
+    fit.why = "nothing could be fitted (the inputs don't vary)";
     return fit;
   }
 
-  // The choice: the smallest left-out error, preferring linear when within 2 % (fewer terms).
+  // The choice: the smallest left-out error; with too few groups to validate, λ = 1 if offered
+  // (a fixed λ is used as given).
   const Candidate* best = nullptr;
-  const bool validated = !std::isnan(tried.front().loo);
-  if (validated) {
+  if (!std::isnan(tried.front().loo)) {
     for (const auto& c : tried) {
       if (!best || c.loo < best->loo) best = &c;
     }
-    if (best->order >= 2) {
-      const Candidate* lin = nullptr;
-      for (const auto& c : tried) {
-        if (c.order == 1 && (!lin || c.loo < lin->loo)) lin = &c;
-      }
-      if (lin && lin->loo <= 1.02 * best->loo) best = lin;
-    }
   } else {
-    // Too few groups to validate: linear, and λ = 1 if offered (a fixed λ is used as given).
     for (const auto& c : tried) {
-      if (c.order != 1) continue;
       if (!best || std::abs(std::log(c.lambda)) < std::abs(std::log(best->lambda))) best = &c;
     }
-    if (!best) best = &tried.front();
   }
-  fit.order = best->order;
   fit.lambda = best->lambda;
   fit.loo_error = best->loo;
 
   // The final fit, on every row.
-  const auto& sums = sums_by_order[fit.order];
-  const int p = regression_features(n, fit.order);
-  const int P = p + (options.intercept ? 1 : 0);
-  const auto PP = static_cast<std::size_t>(P);
-  std::vector<double> m(PP * PP, 0.0), bh(PP, 0.0), bv(PP, 0.0), ch, cv;
-  for (const auto& g : sums) {
-    for (std::size_t k = 0; k < PP * PP; ++k) m[k] += g.a[k];
-    for (std::size_t k = 0; k < PP; ++k) {
-      bh[k] += g.bh[k];
-      bv[k] += g.bv[k];
-    }
-  }
-  for (std::size_t i = options.intercept ? 1 : 0; i < PP; ++i) m[i * PP + i] += fit.lambda;
-  if (!solve2(m, P, bh, bv, ch, cv)) {
+  std::vector<double> m = total, ch, cv;
+  for (std::size_t i = off; i < PP; ++i) m[i * PP + i] += fit.lambda;
+  if (!solve2(m, P, th, tv, ch, cv)) {
     fit.why = "the fit is singular (the inputs don't vary with the targets)";
     return fit;
   }
-  const std::size_t off = options.intercept ? 1 : 0;
   fit.b_h = options.intercept ? ch[0] : 0.0;
   fit.b_v = options.intercept ? cv[0] : 0.0;
   fit.coef_h.assign(ch.begin() + static_cast<std::ptrdiff_t>(off), ch.end());

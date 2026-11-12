@@ -1,5 +1,5 @@
-// The events plugin (PLUGINS-SPEC 21): saccades from the eyes' speed, blinks from the pupil being
-// lost, as analysis on the samples (PLUGINS-SPEC 7). Shipped with OpenIris 2 and on at first: every
+// The events plugin (PLUGINS-SPEC 21): saccades from how fast both eyes' gaze moves, blinks from the
+// pupil being lost, as analysis on the samples (PLUGINS-SPEC 7). Shipped with OpenIris 2 and on at first: every
 // infrared profile runs them, as the default analysis.
 #include "events.hpp"
 
@@ -19,152 +19,155 @@ const ViewInfo* view_of(const SampleBlock& s, int eye, int& view) {
   return view < 0 ? nullptr : &s.info.views[static_cast<std::size_t>(view)];
 }
 
-// Velocity-threshold saccade detection, per eye, causal.
+// Velocity-threshold saccade detection on the gaze of both eyes together, causal (PLUGINS-SPEC 7:
+// saccades read the binocular gaze, always, in degrees).
 //
 // Speed is measured over a short window (about 3 ms) to tame noise while keeping latency low. A
 // saccade starts when the speed exceeds the threshold and lasts until it falls back below it;
 // shorter than the minimum duration, it's discarded (noise). The start event is sent at once (for
-// saccade-contingent experiments), the end event with amplitude, duration and peak speed.
+// saccade-contingent experiments), the end event with amplitude, duration and peak speed. Until a
+// calibration gives gaze, there are no saccades.
 class SaccadeDetector : public AnalysisPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "saccades.velocity"; }
   void declare(Declarations& d) override {
     d.describe("Saccades (velocity)",
-               "Detects saccades from how fast the eye moves, live, so a stimulus program can react to them.",
-               "Causal velocity threshold on the pupil center; the onset is walked back to where speed rose above the "
-               "recent baseline. In pixels until calibration exists.");
+               "Detects saccades from how fast the eyes move, live, so a stimulus program can react to them. Reads "
+               "the gaze of both eyes together, in degrees, so it finds saccades once a calibration gives gaze "
+               "(one target is enough).",
+               "Causal velocity threshold on oi/gaze/conjugate_angles (deg/s, from the Fick angles h and v); the "
+               "onset is walked back to where speed rose above the recent baseline. Events are for both eyes.");
     Settings& s = d.settings();
-    threshold_ = Param<double>{s.declare_double(d.prefix() + "threshold", 300, 10, 100000, "px/s",
-                                                "Speed above which the eye is in a saccade (pixels until calibration).")};
+    threshold_ = Param<double>{s.declare_double(d.prefix() + "threshold", 30, 1, 2000, "deg/s",
+                                                "Speed above which the eyes are in a saccade.")};
     min_duration_ = Param<double>{s.declare_double(d.prefix() + "min_duration", 0.006, 0, 0.1, "s",
                                                    "Shorter movements above the threshold are discarded as noise.")};
     window_ = Param<double>{s.declare_double(d.prefix() + "window", 0.003, 0.0005, 0.05, "s",
                                              "Time over which speed is measured.")};
-    center_ = d.require<out::PupilCenter>("Per eye.");
+    gaze_ = d.require<out::GazeConjugateAngles>("Both eyes together, from the gaze calibration.");
     d.uses("samples", "Hardware timestamps.");
     d.emits("event/saccade_start", "Live.");
     d.emits("event/saccade_end", "With amplitude and peak speed.");
   }
-  void reset() override { eyes_ = {}; }
+  void reset() override { st_ = {}; }
 
   void process(const SampleBlock& s, const SettingsSnapshot& set, std::vector<AnalysisEvent>& out) override {
-    for (int e = 0; e < kEyeCount; ++e) {
-      int view = -1;
-      const ViewInfo* vi = view_of(s, e, view);
-      const auto c = vi ? s.get(center_, view) : Output<out::PupilCenter>{};
-      EyeState& st = eyes_[static_cast<std::size_t>(e)];
-      const double arrival = s.info.times.arrival;
-      if (!vi || !vi->tracked || !c.good() || std::isnan(vi->hw_timestamp)) {
-        // The pupil is lost: a saccade already announced ends here, saying so.
-        end_early(e, st, arrival, s.info.frame_number, "lost", out);
-        st.history.clear();
-        st.speeds.clear();
-        continue;
-      }
-      const double t = vi->hw_timestamp;  // camera clock: exact intervals
-      if (!st.history.empty() && t < st.history.back().t) {
-        // Time went back (a seek the core didn't mark): start afresh.
-        end_early(e, st, arrival, s.info.frame_number, "interrupted", out);
-        st.history.clear();
-        st.speeds.clear();
-      }
-      st.last_t = t;
-      const double cx = c->center.x, cy = c->center.y;
-      st.history.push_back({t, cx, cy});
-      const double window = set.get(window_);
-      while (st.history.size() > 2 && st.history.front().t < t - window - 1e-9) st.history.pop_front();
-      if (st.history.size() < 2) continue;
-      const auto& a = st.history.front();
-      const double dt = t - a.t;
-      if (dt <= 0) continue;
-      const double speed = std::hypot(cx - a.x, cy - a.y) / dt;
-      st.speeds.push_back({t, speed, cx, cy});
-      while (st.speeds.size() > 2 && st.speeds.front().t < t - 0.1) st.speeds.pop_front();
-      const char* eye = to_string(static_cast<Eye>(e));
-      if (!st.in_saccade && speed > set.get(threshold_)) {
-        st.in_saccade = true;
-        // The threshold is crossed partway in. The movement began where the speed last rose above
-        // the baseline (the slowest speed in the last 100 ms: slow drift or pursuit) by a margin.
-        // A fixed level would walk back into drifts or pursuit faster than it.
-        double baseline = st.speeds.front().speed;
-        for (const auto& sp : st.speeds) baseline = std::min(baseline, sp.speed);
-        const double onset_level = baseline + 0.15 * set.get(threshold_);
-        std::size_t k = st.speeds.size() - 1;
-        while (k > 0 && st.speeds[k - 1].speed > onset_level) --k;
-        const double window_back = std::max(0.0, set.get(window_) / 2.0);  // speed is centered half a window back
-        st.start_t = st.speeds[k].t - window_back;
-        st.start_x = st.speeds[k].x;
-        st.start_y = st.speeds[k].y;
-        st.peak = speed;
-        st.announced = false;
-        st.start_frame = s.info.frame_number;
-      } else if (st.in_saccade) {
-        st.peak = std::max(st.peak, speed);
-        if (speed <= set.get(threshold_)) {
-          st.in_saccade = false;
-          const double duration = t - st.start_t;
-          if (st.announced) {
-            // When it ended: where the speed fell, centered half a window back like its onset.
-            const double window_back = std::max(0.0, set.get(window_) / 2.0);
-            out.push_back({arrival - window_back, s.info.frame_number, "saccade_end",
-                           {{"eye", eye},
-                            {"duration_s", duration},
-                            {"amplitude_px", std::hypot(cx - st.start_x, cy - st.start_y)},
-                            {"peak_speed_px_s", st.peak}}});
-          }
+    const auto g = s.get(gaze_);
+    const double arrival = s.info.times.arrival;
+    const double t = camera_time(s);
+    if (!g.good() || std::isnan(t)) {
+      // No gaze (not calibrated yet, both eyes lost): a saccade already announced ends here.
+      end_early(st_, arrival, s.info.frame_number, "lost", out);
+      st_.history.clear();
+      st_.speeds.clear();
+      return;
+    }
+    if (!st_.history.empty() && t < st_.history.back().t) {
+      // Time went back (a seek the core didn't mark): start afresh.
+      end_early(st_, arrival, s.info.frame_number, "interrupted", out);
+      st_.history.clear();
+      st_.speeds.clear();
+    }
+    st_.last_t = t;
+    const double h = g->h, v = g->v;
+    st_.history.push_back({t, h, v});
+    const double window = set.get(window_);
+    while (st_.history.size() > 2 && st_.history.front().t < t - window - 1e-9) st_.history.pop_front();
+    if (st_.history.size() < 2) return;
+    const auto& a = st_.history.front();
+    const double dt = t - a.t;
+    if (dt <= 0) return;
+    const double speed = std::hypot(h - a.h, v - a.v) / dt;
+    st_.speeds.push_back({t, speed, h, v});
+    while (st_.speeds.size() > 2 && st_.speeds.front().t < t - 0.1) st_.speeds.pop_front();
+    const double threshold = set.get(threshold_);
+    if (!st_.in_saccade && speed > threshold) {
+      st_.in_saccade = true;
+      // The threshold is crossed partway in. The movement began where the speed last rose above
+      // the baseline (the slowest speed in the last 100 ms: slow drift or pursuit) by a margin.
+      // A fixed level would walk back into drifts or pursuit faster than it.
+      double baseline = st_.speeds.front().speed;
+      for (const auto& sp : st_.speeds) baseline = std::min(baseline, sp.speed);
+      const double onset_level = baseline + 0.15 * threshold;
+      std::size_t k = st_.speeds.size() - 1;
+      while (k > 0 && st_.speeds[k - 1].speed > onset_level) --k;
+      const double window_back = std::max(0.0, window / 2.0);  // speed is centered half a window back
+      st_.start_t = st_.speeds[k].t - window_back;
+      st_.start_h = st_.speeds[k].h;
+      st_.start_v = st_.speeds[k].v;
+      st_.peak = speed;
+      st_.announced = false;
+    } else if (st_.in_saccade) {
+      st_.peak = std::max(st_.peak, speed);
+      if (speed <= threshold) {
+        st_.in_saccade = false;
+        const double duration = t - st_.start_t;
+        if (st_.announced) {
+          // When it ended: where the speed fell, centered half a window back like its onset.
+          const double window_back = std::max(0.0, window / 2.0);
+          out.push_back({arrival - window_back, s.info.frame_number, "saccade_end",
+                         {{"eye", "both"},
+                          {"duration_s", duration},
+                          {"amplitude_deg", std::hypot(h - st_.start_h, v - st_.start_v)},
+                          {"peak_speed_deg_s", st_.peak}}});
         }
       }
-      // Announce the start once it has lasted the minimum duration (still early in the saccade).
-      if (st.in_saccade && !st.announced && t - st.start_t >= set.get(min_duration_)) {
-        st.announced = true;
-        // It happened at its onset: on the host clock, this sample's arrival less how long before
-        // it the onset was on the camera's clock.
-        out.push_back({arrival - (t - st.start_t), s.info.frame_number, "saccade_start",
-                       {{"eye", eye}, {"onset_t", st.start_t}, {"speed_px_s", speed}}});
-      }
+    }
+    // Announce the start once it has lasted the minimum duration (still early in the saccade).
+    if (st_.in_saccade && !st_.announced && t - st_.start_t >= set.get(min_duration_)) {
+      st_.announced = true;
+      // It happened at its onset: on the host clock, this sample's arrival less how long before
+      // it the onset was on the camera's clock.
+      out.push_back({arrival - (t - st_.start_t), s.info.frame_number, "saccade_start",
+                     {{"eye", "both"}, {"onset_t", st_.start_t}, {"speed_deg_s", speed}}});
     }
   }
 
   void close_spans(double time, std::uint64_t frame_number, std::vector<AnalysisEvent>& out) override {
-    for (int e = 0; e < kEyeCount; ++e) end_early(e, eyes_[static_cast<std::size_t>(e)], time, frame_number, "interrupted", out);
+    end_early(st_, time, frame_number, "interrupted", out);
   }
 
  private:
   struct Point {
-    double t, x, y;
+    double t, h, v;
   };
   struct Speed {
-    double t, speed, x, y;
+    double t, speed, h, v;
   };
-  struct EyeState {
+  struct State {
     std::deque<Point> history;
     std::deque<Speed> speeds;  // the last 100 ms, to find a saccade's onset
     bool in_saccade = false;
     bool announced = false;
-    double start_t = 0, start_x = 0, start_y = 0, peak = 0;
+    double start_t = 0, start_h = 0, start_v = 0, peak = 0;
     double last_t = kNaN;  // camera clock of the last sample seen
-    std::uint64_t start_frame = 0;
   };
 
-  /// Ends a saccade cut short (the pupil lost, a jump, tracking stopped): an announced start always
-  /// gets its end (PLUGINS-SPEC 3.9), with "ended" saying why and the duration seen.
-  static void end_early(int e, EyeState& st, double time, std::uint64_t frame_number, const char* why,
+  /// The camera clock of a sample: the frame set's, else its first view's that has one.
+  static double camera_time(const SampleBlock& s) {
+    if (!std::isnan(s.info.hw_timestamp)) return s.info.hw_timestamp;
+    for (const auto& v : s.info.views) {
+      if (v.tracked && !std::isnan(v.hw_timestamp)) return v.hw_timestamp;
+    }
+    return kNaN;
+  }
+
+  /// Ends a saccade cut short (gaze lost, a jump, tracking stopped): an announced start always gets
+  /// its end (PLUGINS-SPEC 3.9), with "ended" saying why and the duration seen.
+  static void end_early(State& st, double time, std::uint64_t frame_number, const char* why,
                         std::vector<AnalysisEvent>& out) {
     if (st.in_saccade && st.announced) {
       out.push_back({time, frame_number, "saccade_end",
-                     {{"eye", to_string(static_cast<Eye>(e))},
-                      {"ended", why},
-                      {"duration_s", st.last_t - st.start_t},
-                      {"peak_speed_px_s", st.peak}}});
+                     {{"eye", "both"}, {"ended", why}, {"duration_s", st.last_t - st.start_t}, {"peak_speed_deg_s", st.peak}}});
     }
     st.in_saccade = false;
     st.announced = false;
   }
-  std::array<EyeState, kEyeCount> eyes_{};
+  State st_{};
   Param<double> threshold_;
   Param<double> min_duration_;
   Param<double> window_;
-  In<out::PupilCenter> center_;
+  In<out::GazeConjugateAngles> gaze_;
 };
 
 // Blink detection from the pupil's status, per eye, causal: the pupil lost for at least a minimum

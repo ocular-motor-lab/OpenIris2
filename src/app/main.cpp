@@ -4017,12 +4017,13 @@ class App {
     bool steps = false;
     std::map<std::string, std::string> from;
     int number = 0;  // a step's place in the order steps run, as its card says (0: not a step)
-    // 0: every frame; 3: calibration, every frame (after the eyes); 1: during calibration (a
-    // procedure); 2: after each sample (analysis). Calibration's lanes share a band.
+    // 0: every frame; 3: calibration, every frame (after the eyes); 1: during calibration (the
+    // target display); 2: after each sample (analysis). Calibration's lanes share a band.
     int lane = 0;
     std::string note;  // under the title: what it runs on ("× 6 images, 3 per eye")
+    std::string procedures;  // a calibration's procedures, named in its box ("1 target · a grid of targets")
     std::vector<FlowPort> inputs, outputs;
-    std::map<std::string, std::string> model_state;  // model input → "fitted 10:42", "default", "none yet"
+    std::map<std::string, std::string> model_state;  // model input or output → "fitted 10:42", "default", "none yet"
     int column = 0;
     ImVec2 pos, size;
   };
@@ -4067,10 +4068,13 @@ class App {
     return n;
   }
 
-  /// The calibration plugins in use: the every-frame part on top (calibrated data), each procedure
-  /// in the bottom lane. Model inputs show their state from the model store.
+  /// The calibration plugins in use: one box each (UI-SPEC 4, 2026-11-11), its every-frame part
+  /// (calibrated data) with the procedures it offers named inside it, run from the Calibrate tab.
+  /// They read the same signals and make the same models, so boxes of their own only drew the same
+  /// lines again. The models its procedures make are its outputs, with their state from the model
+  /// store; a model it makes and reads itself isn't an input too.
   void add_calibration_nodes(std::vector<FlowNode>& nodes) {
-    int procedures = 0;
+    bool targets = false;
     std::map<std::string, std::string> state;
     for (const auto& m : calibration_list()["models"]) {
       const std::string src = m.value("source", "");
@@ -4078,33 +4082,41 @@ class App {
     }
     int position = 0;
     for (const auto& c : steps_in("calibration")) {
-      const std::string name = c.id;
       FlowNode top = step_node(c, position++);
-      top.lane = 3;  // its own band, with its procedures: every frame, after the eyes
+      top.lane = 3;  // its own band: every frame, after the eyes
+      std::set<std::string> makes;
+      std::string procedures;
+      if (const oi::Json* e = catalog_entry(c.plugin); e && e->contains("procedures")) {
+        for (const auto& pc : (*e)["procedures"]) {
+          std::string name = pc.value("name", pc.value("id", ""));
+          constexpr std::string_view kCalibrate = "Calibrate, ";
+          if (name.rfind(kCalibrate, 0) == 0) name = name.substr(kCalibrate.size());
+          procedures += (procedures.empty() ? "" : " · ") + name;
+          for (const auto& i : pc["inputs"]) {
+            if (i.value("id", "") != "targets") continue;
+            targets = true;
+            const bool have = std::any_of(top.inputs.begin(), top.inputs.end(), [](const FlowPort& p) { return p.id == "targets"; });
+            if (!have) top.inputs.push_back({"targets", true});
+          }
+          for (const auto& o : pc["outputs"]) {
+            const std::string id = o.value("id", "");
+            makes.insert(id);
+            const bool have = std::any_of(top.outputs.begin(), top.outputs.end(), [&](const FlowPort& p) { return p.id == id; });
+            if (!have) top.outputs.push_back({id, true});
+          }
+        }
+      }
+      std::erase_if(top.inputs, [&](const FlowPort& p) { return makes.count(p.id) > 0; });
+      for (const auto& id : makes) top.model_state[id] = state.count(id) ? state[id] : "none yet";
       for (const auto& in : top.inputs) {
         if (is_model(in.id)) top.model_state[in.id] = state.count(in.id) ? state[in.id] : "none yet";
       }
-      nodes.push_back(top);
-      const oi::Json* e = catalog_entry(c.plugin);
-      if (!e || !e->contains("procedures")) continue;
-      for (const auto& pc : (*e)["procedures"]) {
-        ++procedures;
-        FlowNode b;
-        b.id = name + "#" + pc.value("id", "");
-        b.name = pc.value("name", b.id);
-        b.kind = FlowKind::Calibrated;
-        b.lane = 1;
-        // It collects what its calibration step reads: the same connections.
-        b.steps = true;
-        b.from = top.from;
-        for (const auto& i : pc["inputs"]) b.inputs.push_back({i.value("id", ""), i.value("required", true)});
-        for (const auto& o : pc["outputs"]) b.outputs.push_back({o.value("id", ""), true});
-        nodes.push_back(std::move(b));
-      }
+      top.procedures = procedures;
+      nodes.push_back(std::move(top));
     }
     // Where the targets are shown: the procedures' targets come from it. Part of calibration, not
-    // of the source (PLUGINS-SPEC 8.5: what the subject looks at).
-    if (procedures > 0) {
+    // of the source (PLUGINS-SPEC 8.5: what the subject looks at); used only while calibrating.
+    if (targets) {
       FlowNode d;
       d.id = "display";
       d.name = "Target display";
@@ -4271,6 +4283,7 @@ class App {
       if (n.kind == FlowKind::Camera) n.note = cams;
       else if (n.kind == FlowKind::Eye && n.lane == 0) n.note = images;
       else if (n.lane == 3) n.note = eyes_of(n);
+      if (n.lane == 3 && !n.procedures.empty()) n.note += (n.note.empty() ? "" : "\n") + ("Calibrate: " + n.procedures);
     }
   }
 
@@ -4356,12 +4369,10 @@ class App {
     const float row = small_px + 5;
     const float gap_x = 26, gap_y = 12, pad = 8;
     int columns = 1;
-    bool procedures = false;
     bool calibration = false;  // a calibration band (lanes 3 and 1)
     bool analysis = false;     // a band of analysis steps (lane 2: their own thread, after each sample)
     for (const auto& n : nodes) {
       columns = std::max(columns, n.column + 1);
-      procedures = procedures || n.lane == 1;
       calibration = calibration || n.lane == 1 || n.lane == 3;
       analysis = analysis || n.lane == 2;
     }
@@ -4455,9 +4466,8 @@ class App {
       dl->AddText(small, small_px, at, col::kCalibration, name);
       const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, name).x;
       dl->AddText(small, small_px, ImVec2(at.x + w + 8, at.y), col::kTextFaint,
-                  procedures ? "(every frame too, after the eyes: from the measures to gaze with its model. Dashed: what "
-                               "fits the model, run from the Calibrate tab)"
-                             : "(every frame too, after the eyes: from the measures to gaze with its model)");
+                  "(every frame too, after the eyes: from the measures to gaze with its model; what fits the model, "
+                  "named in each box, runs from the Calibrate tab)");
     }
     if (analysis) {
       const float y = origin.y + top2 - lane_label - 13;
@@ -4483,15 +4493,12 @@ class App {
         if (n.id == "display") {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
           ui::tooltip("Where calibration targets are shown, and the screen's size and distance.\nClick: its settings, at the side.");
-        } else if (n.lane == 1) {
-          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-          ui::tooltip("%s\nRuns during a calibration: start it in the Calibrate tab, while tracking.\nClick: its plugin's settings, at the side.",
-                      n.id.c_str());
         } else if (n.lane == 3) {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-          ui::tooltip("%s\nRuns every frame, after the eyes: the measures to gaze, with the model its calibration "
-                      "fitted.\nClick: its settings, at the side.",
-                      n.id.c_str());
+          ui::tooltip("%s\nRuns every frame, after the eyes: the measures to gaze, with the model it fitted.%s\nClick: "
+                      "its settings, at the side.",
+                      n.id.c_str(),
+                      n.procedures.empty() ? "" : "\nWhat fits the model runs from the Calibrate tab, while tracking.");
         } else {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
           ui::tooltip("%s\nClick: its settings, at the side.", n.kind == FlowKind::Camera ? "camera" : n.id.c_str());
@@ -4581,7 +4588,13 @@ class App {
         for (std::size_t j = 0; j < nodes.size() && !used; ++j) {
           if (j != k) used = feeds(n, nodes[j], id);
         }
-        const std::string label = output_name(id);
+        std::string label = output_name(id);
+        ImU32 label_col = used ? col::kTextDim : col::kTextFaint;
+        if (auto st = n.model_state.find(id); st != n.model_state.end()) {
+          // A model its procedures make: where it stands.
+          label += " · " + st->second;
+          label_col = st->second.rfind("none", 0) == 0 ? col::kWarn : col::kTextDim;
+        }
         const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, label.c_str()).x;
         // A dot for each sink that takes it, in the sink's color. Recording's can be clicked: a
         // filled dot is recorded, a ring could be and isn't.
@@ -4606,8 +4619,7 @@ class App {
           }
           dx -= 8;
         }
-        dl->AddText(small, small_px, ImVec2(at.x - 9 - w, at.y - small_px * 0.5f),
-                    used ? col::kTextDim : col::kTextFaint, label.c_str());
+        dl->AddText(small, small_px, ImVec2(at.x - 9 - w, at.y - small_px * 0.5f), label_col, label.c_str());
       }
       dl->PopClipRect();
       // Ports on the edges.

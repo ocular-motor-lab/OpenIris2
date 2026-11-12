@@ -8,7 +8,20 @@ calibrations.
 OpenIris 2 is a redesign of [OpenIris](https://github.com/ocular-motor-lab/OpenIris) in C++. It
 targets Windows, Linux and macOS.
 
-**Status:** version 0.1.0, before a first release ([version numbers](docs/spec/SPEC.md#51-version-numbers)), in development on `main`: milestone 1 in progress, with parts of milestones 2 and 3. What's next: the [roadmap](docs/roadmap.md). See the [specification](docs/spec/SPEC.md), the [user interface specification](docs/spec/UI-SPEC.md), the [plugin contracts](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
+## Goals and design principles
+
+1. **Multiplatform:** Windows, Linux and macOS.
+2. **Extendable and flexible:** from webcams to headsets to high-speed infrared cameras. Cameras,
+   tracking steps, calibrations and analyses are plugins.
+3. **Fast enough for gaze-contingent experiments, and never losing a frame:** live samples go out
+   at once, with measured latency ([Anderson, Cooper & Otero-Millan, 2026](https://doi.org/10.3758/s13428-025-02864-3)),
+   and every frame is recorded.
+4. **Standardization:** common terms and data formats across setups, a hard goal still open;
+   meanwhile, existing standards wherever there are some.
+
+## Status
+
+**Version 0.1.0**, before a first release ([version numbers](docs/spec/SPEC.md#51-version-numbers)), in development on `main`: milestone 1 in progress, with parts of milestones 2 and 3. What's next: the [roadmap](docs/roadmap.md). See the [specification](docs/spec/SPEC.md), the [user interface specification](docs/spec/UI-SPEC.md), the [plugin contracts](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
 
 Milestone 1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
 looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
@@ -20,17 +33,15 @@ and head pose with MediaPipe's networks (the "Webcam (MediaPipe)" profile), and 
 
 ![Monitor: horizontal and vertical traces with detected saccades](docs/images/ui-monitor.png)
 
-## Status
-
 | | Implemented | Not yet |
 |---|---|---|
 | **Milestone 1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, ray-traced eyes with exact ground truth (four camera rigs: one per eye, one eye, one for both, three per eye), sample videos looping as live cameras, video files, recordings and playback (pause, seek, re-process), offline processing, conversion to and from standard videos (FFV1/MKV, MP4), pupil pipeline (centroid, radial shape), steps and connections, any number of cameras per eye, declared settings, profiles, command registry, user interface, benchmark | — |
 | **Milestone 2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, Teledyne cameras through Spinnaker (one, or two triggered together: tested at 500 Hz), latency test analyses (validated on a simulated loop), webcams with face tracking (face, eye regions, irises, eyelids, head pose) and SaccadeJS gaze on the screen | The latency test on a real camera |
-| **Milestone 3** | Glint detection, analysis plugins (saccade and blink detection, live and offline, now the `events` plugin), calibration (3D eye model, pupil and pupil–glint regression) giving each eye's gaze, both eyes together and vergence, torsion from the iris (within 0.2° on ray-traced eyes), DPI (P1, P4, P4 − P1 and its calibration, tried on ray-traced eyes) | Torsion on real eyes, DPI on real images, calibrating one eye at a time, validation |
+| **Milestone 3** | Glint detection, analysis plugins (saccades from calibrated gaze and blinks, live and offline, the `events` plugin), calibration (3D eye model, pupil and pupil–glint regression) giving each eye's gaze, both eyes together and vergence, torsion from the iris (within 0.2° on ray-traced eyes), DPI (P1, P4 and a calibration from both, tried on ray-traced eyes) | Torsion on real eyes, DPI on real images, calibrating one eye at a time, validation |
 
 What's next: the [roadmap](docs/roadmap.md).
 
-Reliability: about 265 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan. The workflow
+Reliability: about 290 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan. The workflow
 that runs them on Windows, Linux and macOS (`.github/workflows`) is switched off for now: run
 `ctest` before committing.
 
@@ -120,13 +131,3 @@ The commands are the same as in the user interface (`oi.commands()` lists them).
 Otero-Millan (2026), *Behavior Research Methods* 58, 16. In milestone 1 it runs on a simulated loop whose
 true latency is known: the analyses recover it within 0.1 ms, and added delays show up as in the
 paper's validation. With a real camera, the same analyses measure a real setup.
-
-## Goals
-
-- **No dropped frames:** every frame the cameras deliver is recorded and can be tracked offline.
-- **Real-time gaze-contingent:** the live path processes the newest frame and pushes each sample
-  right away. Latency is measured, using the method in Anderson, Cooper & Otero-Millan (2026),
-  *Behavior Research Methods* 58, 16, https://doi.org/10.3758/s13428-025-02864-3.
-- **Stackable pipelines:** for example DPI and torsion together.
-- **Reproducible:** each recording holds the raw video, all the settings and the software version.
-- **Easy to extend:** cameras, pipeline stages, calibrations and sensors are plugins.
