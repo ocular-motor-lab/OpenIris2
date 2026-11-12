@@ -1820,21 +1820,19 @@ std::string Tracker::reprocess(const Json& p) {
   }
   // From start to end, no loop; a recording keeps its recorded frame numbers and times.
   install_source(playback_source(pb, true), true);
+  // No raw video (the recorder leaves it out while reprocessing), and no setting changes for it:
+  // the samples carry the settings' version from before the first frame.
   reprocessing_ = true;
   recorded_timing_ = pb.kind == "recording";
-  const std::string raw_before = settings_.to_json().at("recording.raw_video").dump();
-  settings_.set("recording.raw_video", false);  // the raw video is the original's
   try {
     start(Pacing::AsFastAsPossible, p.value("name", std::string("reprocessed")));
   } catch (...) {
-    settings_.set_json("recording.raw_video", Json::parse(raw_before), ChangeOrigin::Code);
     reprocessing_ = false;
     recorded_timing_ = false;
     if (states_.state() == State::Error) states_.transition(State::Idle);
     install_source(playback_source(pb, false), true);
     throw;
   }
-  settings_.set_json("recording.raw_video", Json::parse(raw_before), ChangeOrigin::Code);
   std::lock_guard lock(recorder_mutex_);
   return recorder_ ? recorder_->folder().string() : std::string();
 }
@@ -2231,7 +2229,8 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
       fs::path(text("recording.folder")) / ((participant.empty() ? "" : participant + "_") + cfg.name + "_" + timestamp_for_folder());
   cfg.folder = base;
   for (int n = 2; fs::exists(cfg.folder); ++n) cfg.folder = fs::path(base.string() + "-" + std::to_string(n));
-  cfg.raw_video = flag("recording.raw_video");
+  // A reprocessed session has no raw video: it's the original's (SPEC 16.5).
+  cfg.raw_video = flag("recording.raw_video") && !reprocessing_;
   cfg.video_format = parse_video_format(text("recording.video_format")).value_or(VideoFormat::Oivid);
   cfg.shapes = flag("recording.shapes");
   cfg.outputs = record_outputs();
