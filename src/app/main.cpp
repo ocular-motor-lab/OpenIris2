@@ -1329,9 +1329,20 @@ class App {
     } else if (!check.value("synced_by", "").empty()) {
       std::snprintf(label, sizeof label, "Synced folder");
     }
+    // Shorter when the header is narrow, down to the dot alone: never over Rate and Latency, which
+    // start where draw_header puts them (two 92 px columns and the 40 px menu from the right).
+    char brief[32] = "Disk";
+    if (left.is_number() && left.get<double>() < 15 * 60) {
+      std::snprintf(brief, sizeof brief, "%.0f min", std::floor(left.get<double>() / 60));
+    }
     ImGui::SameLine(0, 14);
+    const float limit = ImGui::GetWindowWidth() - 2 * 92.0f - 40 - 16 - 12 - 12;
+    const float x = ImGui::GetCursorPosX();
+    auto fits = [&](const char* text) { return x + ImGui::GetFontSize() + ImGui::CalcTextSize(text).x <= limit; };
+    const char* shown = fits(label) ? label : fits(brief) ? brief : "";
+    if (!fits(shown)) return;  // not even the dot
     ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
-    ui::dot_text(level == "bad" ? col::kBad : col::kWarn, "%s", label);
+    ui::dot_text(level == "bad" ? col::kBad : col::kWarn, "%s", shown);
     if (ImGui::IsItemHovered()) {
       std::string help;
       for (const auto& p : problems) help += "• " + p.value("text", std::string()) + "\n";
@@ -1519,11 +1530,26 @@ class App {
       if (ui::icon_button("rec", Icon::Record, "Record", Tone::Neutral, can("recording.start"), big, 150)) {
         start_recording();
       }
+      // What the disk check found (recording.check), on the button itself: a badge in its corner,
+      // red or amber, always in view however narrow the window; the problems when hovered.
+      const oi::Json check = recording_check();
+      const std::string check_level = check.is_object() ? check.value("level", "ok") : "ok";
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ui::tooltip(running() ? "Record a session (R)" : "Start tracking first, then record (R)");
+        std::string tip = running() ? "Record a session (R)" : "Start tracking first, then record (R)";
+        if (check_level != "ok") {
+          tip += "\n";
+          for (const auto& p : check.value("problems", oi::Json::array())) tip += "\n• " + p.value("text", std::string());
+        }
+        ui::tooltip("%s", tip.c_str());
       }
       const ImVec2 a = ImGui::GetItemRectMin();
       const ImVec2 b = ImGui::GetItemRectMax();
+      if (check_level != "ok") {
+        const float r = std::round(big * 0.13f);
+        const ImVec2 c(b.x - r - 3, a.y + r + 3);
+        ImGui::GetWindowDrawList()->AddCircleFilled(c, r + 1.5f, col::kBackground);
+        ImGui::GetWindowDrawList()->AddCircleFilled(c, r, check_level == "bad" ? col::kBad : col::kWarn);
+      }
       if (can("recording.start")) {
         const float isz = std::round(big * 0.36f);
         const float content = isz + big * 0.25f + ImGui::CalcTextSize("Record").x;
