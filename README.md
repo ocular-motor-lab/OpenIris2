@@ -10,23 +10,14 @@ targets Windows, Linux and macOS.
 
 ## Goals and design principles
 
-1. **Multiplatform.** The same program on Windows, Linux and macOS, written in C++ with
-   cross-platform libraries.
-2. **Extendable and flexible, from webcams to headsets to high-speed infrared cameras.** One
-   framework for very different setups: a laptop's webcam finding the face, a VR headset's eye
-   cameras and head pose, or infrared cameras at hundreds of frames per second in a lab rig.
-   Cameras, tracking steps, calibrations and analyses are plugins. Each says what it reads and what
-   it makes, so a new one fits in without changing the rest, plugins can be stacked (DPI and
-   torsion together) or swapped, and a missing input shows when a profile loads, never in the
-   middle of a recording.
-3. **Fast enough for gaze-contingent experiments, and never losing a frame.** The live path
-   processes the newest frame and sends each sample out at once, and its latency is measured, with
-   the closed-loop method of Anderson, Cooper & Otero-Millan (2026), *Behavior Research Methods*
-   58, 16 ([doi](https://doi.org/10.3758/s13428-025-02864-3)). At the same time every frame the
-   cameras deliver is recorded, with its camera's timestamp, so whatever couldn't be tracked live
-   can be tracked again offline.
-4. **Standardization.** Common terms and data formats across setups: a hard goal, still open.
-   Meanwhile, existing standards are used wherever there are some.
+1. **Multiplatform:** Windows, Linux and macOS.
+2. **Extendable and flexible:** from webcams to headsets to high-speed infrared cameras. Cameras,
+   tracking steps, calibrations and analyses are plugins.
+3. **Fast enough for gaze-contingent experiments, and never losing a frame:** live samples go out
+   at once, with measured latency ([Anderson, Cooper & Otero-Millan, 2026](https://doi.org/10.3758/s13428-025-02864-3)),
+   and every frame is recorded.
+4. **Standardization:** common terms and data formats across setups, a hard goal still open;
+   meanwhile, existing standards wherever there are some.
 
 ## Status
 
