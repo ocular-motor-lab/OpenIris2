@@ -97,6 +97,15 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **Deploying and installing:** packages for each platform, and an installer that asks what the
   computer is mostly for (infrared cameras, webcams, a headset, testing) and turns on the plugins
   that needs ([PLUGINS-SPEC 21.10](spec/PLUGINS-SPEC.md#2110-decisions-2026-11-11), decision 4).
+- **A headless tracker on a small board** (Raspberry Pi 5, NVIDIA Jetson Orin Nano;
+  [SPEC 22.2](spec/SPEC.md#222-embedded-linux-boards)): `openiris2-serve` with only the core's
+  infrared path, run from the app on another computer. Nothing in the code is x86-only, and ONNX
+  Runtime's ARM Linux build is wired in; what's missing is a Linux build that has ever run (the
+  Linux build is untested), real-time priority for the live threads on Linux (`SCHED_FIFO`, left
+  to do in `thread_util.cpp`), and measuring the rate a board holds (`openiris2-bench`). Cameras:
+  USB webcams through OpenCV; Spinnaker's ARM Linux version for Teledyne cameras (to check); the
+  Pi's own camera modules would need a source plugin. Recording needs NVMe, not an SD card. Comes
+  after the Linux build above.
 
 ## Decisions waiting on the PI
 
