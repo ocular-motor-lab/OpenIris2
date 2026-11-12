@@ -69,7 +69,7 @@ Education Library), each section processed with `--reference` on an M2 Pro with 
 | | saccades to every side | 60% / 56% |
 | Congenital nystagmus, 852 × 480, whole face | head turned, pendular nystagmus | 99% / 92% |
 | | facing, looking hard to each side | about 55% / 40% |
-| | albinism, occluder over one eye | about 50% / 35% |
+| | albinism, occluder over one eye (no face found: no iris) | about 30% / 45% |
 | Latent nystagmus, 480 × 272, whole face | both parts | under 15% (one eye 47%) |
 
 Where it finds the iris, the circle sits on its edge: within 0.5–0.8 px horizontally (1–1.7 px
