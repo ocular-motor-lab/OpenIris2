@@ -71,4 +71,13 @@ namespace oi {
 /// onto the internal one). Windows only (the drive's bus type); elsewhere always empty, for now.
 [[nodiscard]] std::string usb_drive_of(const std::filesystem::path& folder);
 
+/// Bytes free on the drive `folder` is on (the nearest folder above it that exists, if it doesn't
+/// yet), for this user; negative if that can't be told.
+[[nodiscard]] double disk_free_bytes(const std::filesystem::path& folder);
+
+/// How fast the drive `folder` is on takes data: writes `bytes` to a temporary file there (in the
+/// nearest folder above it that exists), straight to the disk, not into the system's cache, then
+/// deletes it. Bytes per second; 0 if it can't write there.
+[[nodiscard]] double measure_write_speed(const std::filesystem::path& folder, std::size_t bytes = std::size_t{64} << 20);
+
 }  // namespace oi

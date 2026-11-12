@@ -246,6 +246,11 @@ class RemoteClient::Impl {
       calibration_polled_ = t;
       asio::post(io_, [this] { fetch("calibration.status"); });
     }
+    // Disk space and speed for the next recording (an older engine without it just says no).
+    if (t - check_polled_ >= 1.0) {
+      check_polled_ = t;
+      asio::post(io_, [this] { fetch("recording.check"); });
+    }
     if (t - clock_polled_ >= kClockEvery) {
       clock_polled_ = t;
       asio::post(io_, [this] { fetch("status"); });  // its reply's "now" measures the clock too
@@ -767,7 +772,7 @@ class RemoteClient::Impl {
   // The interface thread's.
   std::mutex replies_mutex_;
   std::deque<std::pair<Done, Reply>> replies_;
-  double traces_polled_ = 0, calibration_polled_ = 0, clock_polled_ = 0;
+  double traces_polled_ = 0, calibration_polled_ = 0, clock_polled_ = 0, check_polled_ = 0;
 };
 
 RemoteClient::RemoteClient(std::string host, std::uint16_t port) : impl_(std::make_unique<Impl>(std::move(host), port)) {}

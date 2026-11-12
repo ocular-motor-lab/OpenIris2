@@ -468,7 +468,17 @@ class App {
       read_capabilities();
     }
     refresh_plugins();
+    const bool was_recording = stats_.recording;
     stats_ = client_->status();
+    // A recording the engine stopped by itself, the disk nearly full: say so, not only in the log.
+    if (was_recording && !stats_.recording) {
+      for (const auto& ev : client_->recent_events()) {
+        if (ev.type == "disk_full" && ev.time > disk_full_seen_) {
+          disk_full_seen_ = ev.time;
+          notify(ev.message, true);
+        }
+      }
+    }
     if (remember_profile_ && !busy_) {
       const std::string current = current_profile();
       if (!current.empty() && current != remembered_profile_) {
@@ -543,6 +553,7 @@ class App {
     }
     handle_shortcuts();
     draw_quit_dialog();
+    draw_record_confirm();
     draw_reprocess_dialog();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -1233,9 +1244,97 @@ class App {
 
   void toggle_recording() {
     if (can("recording.start")) {
-      run("recording.start", {{"name", std::string(session_)}});
+      start_recording();
     } else if (can("recording.stop")) {
       run("recording.stop");
+    }
+  }
+
+  /// The engine's check of the next recording (recording.check): null if it has none.
+  [[nodiscard]] oi::Json recording_check() {
+    try {
+      const auto q = client_->query("recording.check");
+      return q ? *q : oi::Json();
+    } catch (const std::exception&) {
+      return oi::Json();  // an older engine
+    }
+  }
+
+  /// Record: at once, unless the disk check says it won't go well (too little space, too slow a
+  /// disk), then after asking.
+  void start_recording() {
+    const oi::Json check = recording_check();
+    if (check.is_object() && check.value("level", "ok") == "bad") {
+      record_confirm_ = check;
+      record_confirm_open_ = true;
+      return;
+    }
+    run("recording.start", {{"name", std::string(session_)}});
+  }
+
+  void draw_record_confirm() {
+    if (std::exchange(record_confirm_open_, false)) ImGui::OpenPopup("Record anyway?");
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.4f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(560, 0));
+    if (!ImGui::BeginPopupModal("Record anyway?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::TextUnformatted("This recording may not go well");
+    ImGui::PopFont();
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    for (const auto& p : record_confirm_.value("problems", oi::Json::array())) {
+      ui::dot_text(p.value("level", "warn") == "bad" ? col::kBad : col::kWarn, "%s", p.value("text", "").c_str());
+    }
+    ImGui::Spacing();
+    ui::caption("Recordings go to %s (Settings, System, Recording). A recording stops by itself before the disk is full.",
+                record_confirm_.value("folder", "").c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    if (ui::icon_button("rec-anyway", Icon::Record, "Record anyway", Tone::Danger, can("recording.start"))) {
+      run("recording.start", {{"name", std::string(session_)}});
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("rec-cancel", Icon::None, "Cancel", Tone::Ghost) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
+
+  /// Next to Record, before recording: what the disk check found, only when something's wrong
+  /// (red when the recording won't fit or keep up, amber when it may not). Hover for the details.
+  void draw_record_check_chip(float h) {
+    const oi::Json check = recording_check();
+    if (!check.is_object()) return;
+    const std::string level = check.value("level", "ok");
+    if (level == "ok") return;
+    const oi::Json problems = check.value("problems", oi::Json::array());
+    if (problems.empty()) return;
+    // The label: the worst problem, in a few words.
+    char label[64] = "Disk";
+    const oi::Json left = check.value("seconds_left", oi::Json());
+    const std::string first = problems[0].value("text", "");
+    if (left.is_number() && left.get<double>() < 15 * 60) {
+      std::snprintf(label, sizeof label, "%.0f min of disk left", std::floor(left.get<double>() / 60));
+    } else if (first.find("writes") != std::string::npos) {
+      std::snprintf(label, sizeof label, "Slow disk");
+    } else if (!check.value("usb_drive", "").empty()) {
+      std::snprintf(label, sizeof label, "USB drive");
+    } else if (!check.value("synced_by", "").empty()) {
+      std::snprintf(label, sizeof label, "Synced folder");
+    }
+    ImGui::SameLine(0, 14);
+    ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
+    ui::dot_text(level == "bad" ? col::kBad : col::kWarn, "%s", label);
+    if (ImGui::IsItemHovered()) {
+      std::string help;
+      for (const auto& p : problems) help += "• " + p.value("text", std::string()) + "\n";
+      help += "\nRecordings go to " + check.value("folder", std::string()) + " (Settings, System, Recording).";
+      ui::tooltip("%s", help.c_str());
     }
   }
 
@@ -1416,7 +1515,7 @@ class App {
       if (ImGui::IsItemHovered()) ui::tooltip("Stop recording (R). Saved in\n%s", stats_.recording_folder.c_str());
     } else {
       if (ui::icon_button("rec", Icon::Record, "Record", Tone::Neutral, can("recording.start"), big, 150)) {
-        run("recording.start", {{"name", std::string(session_)}});
+        start_recording();
       }
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ui::tooltip(running() ? "Record a session (R)" : "Start tracking first, then record (R)");
@@ -1455,6 +1554,7 @@ class App {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip("Name of the next recording, e.g. baseline. The folder is participant_session_date-time.");
     }
+    if (!stats_.recording) draw_record_check_chip(h);
     if (stats_.recording) {
       ImGui::SameLine(0, 12);
       ImGui::SetCursorPosY((h - ImGui::GetTextLineHeight()) * 0.5f);
@@ -7511,6 +7611,31 @@ class App {
                       ull(by_cameras), ull(behind), ull(no_frame - behind));
         item(rising ? col::kBad : col::kWarn, buf, help);
       }
+      // While recording, the disk, early: these must stay in view (the bar may not fit everything).
+      if (s.recording) {
+        if (s.recorder.video_failed) {
+          item(col::kBad, "Videos not saved",
+               "The camera videos can't be written (the disk full?): the log says why. Samples and events are still saved.");
+        } else if (s.recorder.queue_capacity > 0 && s.recorder.queue_depth * 4 > s.recorder.queue_capacity) {
+          item(col::kBad, "Recording falling behind",
+               "Frames are waiting to be written, and once the queue is full they're lost: the disk, or the "
+               "computer, isn't keeping up. An internal drive, fewer cameras or a lower rate help.");
+        }
+        if (!std::isnan(s.disk_seconds_left)) {
+          const double minutes = s.disk_seconds_left / 60;
+          if (minutes >= 120) {
+            std::snprintf(buf, sizeof buf, "Disk: %.0f h left", std::floor(minutes / 60));
+          } else {
+            std::snprintf(buf, sizeof buf, "Disk: %.0f min left", std::floor(minutes));
+          }
+          char disk_help[300];
+          std::snprintf(disk_help, sizeof disk_help,
+                        "%.1f GB free; this recording writes %.0f MB/s. It stops by itself before the disk is full, "
+                        "so its files close whole (recording.keep_free_mb).",
+                        s.disk_free_bytes / 1e9, s.recording_bytes_per_second / 1e6);
+          item(minutes < 3 ? col::kBad : minutes < 15 ? col::kWarn : col::kTextFaint, buf, disk_help);
+        }
+      }
       const std::uint64_t offered = s.live_processed + s.live_skipped;
       const double skipped = offered > 0 ? 100.0 * static_cast<double>(s.live_skipped) / static_cast<double>(offered) : 0.0;
       if (skipped >= 0.5) {
@@ -7529,9 +7654,11 @@ class App {
     if (s.recording) {
       const double ratio =
           s.recorder.stored_bytes ? static_cast<double>(s.recorder.raw_bytes) / static_cast<double>(s.recorder.stored_bytes) : 0;
-      std::snprintf(buf, sizeof buf, "Recorded %llu frames (%.1fx compression)",
-                    static_cast<unsigned long long>(s.recorder.framesets_written), ratio);
-      item(col::kRecord, buf, s.recording_folder.c_str());
+      char help[300];
+      std::snprintf(help, sizeof help, "%llu frame sets recorded (%.1fx compression), in\n%s",
+                    static_cast<unsigned long long>(s.recorder.framesets_written), ratio, s.recording_folder.c_str());
+      std::snprintf(buf, sizeof buf, "Recorded %llu", static_cast<unsigned long long>(s.recorder.framesets_written));
+      item(col::kRecord, buf, help);
     }
     if (json_rpc_open()) {
       const std::size_t clients = remote_clients();
@@ -7887,6 +8014,9 @@ class App {
   std::atomic<bool> devices_listing_{false};
   std::thread devices_thread_;
   bool quit_dialog_ = false;     // open the "Save changes?" dialog next frame
+  bool record_confirm_open_ = false;  // open "Record anyway?" next frame
+  double disk_full_seen_ = 0;         // the last "recording stopped: disk full" event shown
+  oi::Json record_confirm_;           // the disk check it shows
   bool quit_confirmed_ = false;  // the user chose to quit (saved or not)
   bool quit_built_in_ = false;   // the profile can't be saved over: save as a new one
   std::vector<std::string> quit_changes_;

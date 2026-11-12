@@ -80,6 +80,12 @@ struct TrackerStats {
   std::string recording_folder;
   double recording_started = kNaN;         ///< now() when the recording started; NaN when not recording.
   RecorderStats recorder;
+  // While recording (NaN otherwise), checked once a second: the recording's drive.
+  double disk_free_bytes = kNaN;           ///< Free on it.
+  double recording_bytes_per_second = kNaN;  ///< Written onto it, the last seconds.
+  /// At that rate, until the recording stops by itself for want of space (recording.keep_free_mb,
+  /// or ten seconds of recording, is kept free so its files close whole).
+  double disk_seconds_left = kNaN;
   bool seekable = false;
   bool paused = false;
   std::int64_t position = 0;
@@ -174,6 +180,12 @@ class Tracker {
   /// Starts recording into <recording.folder>/<name>_<date-time>/. Returns the folder.
   std::string start_recording(const std::string& name = {});
   void stop_recording();
+  /// Whether the next recording fits and keeps up (the query recording.check): the recordings
+  /// folder's drive, its free space as minutes of recording at the current cameras and format,
+  /// how fast it writes (measured in the background, never while recording), whether it's a USB
+  /// drive or synced; "level" ok, warn or bad, and "problems" [{level, text}] for people. At
+  /// most once a second; between, the last answer.
+  [[nodiscard]] Json recording_check();
 
   void add_event(const std::string& source, const std::string& message);
   /// The same, for an event about a given frame (analysis plugins: the frame of the sample).
@@ -657,6 +669,30 @@ class Tracker {
   mutable std::mutex recorder_mutex_;
   std::shared_ptr<Recorder> recorder_;
   double recording_started_ = kNaN;  // now() when recorder_ was made; guarded by recorder_mutex_
+
+  // The recording's drive (recording_check, and once a second while recording from the sync thread).
+  void check_disk_while_recording();
+  /// The disk is nearly full: the recording stops while its files can still close whole. Its
+  /// recorder closes on a thread of its own (the sync thread doesn't wait for the queue to empty);
+  /// nothing happens if another thread is already starting or stopping.
+  void stop_recording_for_disk(double free_bytes);
+  void remember_compression(const Recorder& recorder);
+  std::atomic<double> disk_free_{kNaN};
+  std::atomic<double> disk_rate_{kNaN};
+  double disk_last_bytes_ = 0;    // sync thread only
+  double disk_last_time_ = kNaN;  // sync thread only
+  std::atomic<double> last_compression_{0.0};  // raw / stored of the last .oivid recording
+  std::mutex closers_mutex_;
+  std::vector<std::thread> closers_;  // recorders closing after an automatic stop; joined at the end
+  std::mutex check_mutex_;
+  Json check_cache_;
+  double check_time_ = -1;
+  std::string usb_folder_, usb_name_;  // the last folder's USB drive, guarded by check_mutex_
+  std::mutex speed_mutex_;
+  std::string speed_folder_;  // the folder the write speed was measured in
+  double speed_ = kNaN;       // its bytes per second
+  bool speed_running_ = false;
+  std::thread speed_thread_;
 };
 
 }  // namespace oi

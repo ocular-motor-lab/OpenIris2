@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "openiris/app_folders.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/playback.hpp"
@@ -145,6 +146,72 @@ TEST_CASE("a recording says how many frames were lost, by cause: in its events a
   int dropped_rows = 0;
   for (const auto& r : events.rows) dropped_rows += r.size() > 4 && r[static_cast<std::size_t>(events.column("type"))] == "frames_dropped" ? 1 : 0;
   REQUIRE(dropped_rows >= 2);
+  remove_folder(data);
+}
+
+TEST_CASE("the disk: its free space and write speed are told, and recording.check says whether a recording fits") {
+  const fs::path data = temp_folder("disk-check");
+  REQUIRE(disk_free_bytes(data) > 0);
+  REQUIRE(disk_free_bytes(data / "not" / "yet") > 0);  // the folder above that exists
+  REQUIRE(measure_write_speed(data, std::size_t{8} << 20) > 0);
+  REQUIRE(std::distance(fs::directory_iterator(data), fs::directory_iterator()) == 0);  // its file deleted
+
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  Json c = t.commands().invoke("recording.check");
+  REQUIRE(c["folder"] == data.string());
+  REQUIRE(c["free_bytes"].get<double>() > 0);
+  REQUIRE(c["bytes_per_second"].get<double>() > 0);  // the synthetic cameras, over a cautious compression
+  REQUIRE(c["seconds_left"].get<double>() > 0);
+  REQUIRE(c["level"].is_string());
+  // The write speed comes in the background, once.
+  REQUIRE(wait_for([&] {
+    sleep_until(now() + 1.1);  // past the answer's second
+    c = t.commands().invoke("recording.check");
+    return !c["measuring_write_speed"].get<bool>();
+  }, 30.0));
+  REQUIRE(c["write_bytes_per_second"].get<double>() > 0);
+  // Keeping more free than the disk has: no recording fits, and it says so.
+  t.settings().set("recording.keep_free_mb", std::int64_t{100000000});
+  sleep_until(now() + 1.1);
+  c = t.commands().invoke("recording.check");
+  REQUIRE(c["level"] == "bad");
+  REQUIRE(c["seconds_left"].get<double>() == 0);
+  REQUIRE(c["problems"][0]["text"].get<std::string>().find("min of recording") != std::string::npos);
+  remove_folder(data);
+}
+
+TEST_CASE("a recording stops by itself before the disk is full, with its files whole, and tracking goes on", "[realtime]") {
+  const fs::path data = temp_folder("disk-full");
+  std::string folder;
+  {
+    Tracker t;
+    t.settings().set("source.synthetic.frame_rate", 250.0);
+    t.settings().set("recording.folder", data.string());
+    t.commands().invoke("tracking.start");
+    folder = t.commands().invoke("recording.start", {{"name", "full"}}).at("folder").get<std::string>();
+    REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 30; }, 5.0));
+    REQUIRE(wait_for([&] { return t.stats().disk_free_bytes > 0; }, 5.0));  // measured once a second while recording
+    REQUIRE(wait_for([&] { return t.stats().disk_seconds_left > 0; }, 5.0));  // from the second measure on
+    // The disk "nearly full": more must be kept free than there is.
+    t.settings().set("recording.keep_free_mb", std::int64_t{100000000});
+    REQUIRE(wait_for([&] { return t.state() == State::Tracking; }, 5.0));
+    REQUIRE_FALSE(t.stats().recording);
+    bool told = false;
+    for (const auto& e : t.recent_events()) told = told || (e.type == "disk_full" && e.message.find("nearly full") != std::string::npos);
+    REQUIRE(told);
+    // Tracking goes on.
+    const auto before = t.stats().framesets;
+    REQUIRE(wait_for([&] { return t.stats().framesets > before + 20; }, 5.0));
+    t.commands().invoke("tracking.stop");
+  }  // the recorder has finished closing
+  const Json side = read_json(fs::path(folder) / "full_samples.json");
+  REQUIRE(side.contains("summary"));  // written when its files closed
+  REQUIRE(side["summary"]["framesets_recorded"].get<std::uint64_t>() > 30);
+  bool in_events = false;
+  std::ifstream ev(fs::path(folder) / "full_events.tsv");
+  for (std::string line; std::getline(ev, line);) in_events = in_events || line.find("disk_full") != std::string::npos;
+  REQUIRE(in_events);  // in the recording too
   remove_folder(data);
 }
 

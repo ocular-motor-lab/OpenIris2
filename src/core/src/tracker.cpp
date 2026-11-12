@@ -37,6 +37,12 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr double kHistorySeconds = 10.0;
+// What a recording writes besides the camera videos (samples, events, frame lists, shapes): a
+// generous bound, bytes per second.
+constexpr double kRecordingDataRate = 200e3;
+// Kept free while recording, besides recording.keep_free_mb: this long at the rate written (the disk
+// is checked every second, and the queue holds about a second of frames).
+constexpr double kDiskReserveSeconds = 10.0;
 constexpr std::size_t kEventMemory = 500;
 
 // Once per folder and program: a recordings folder a cloud service syncs (large raw videos get
@@ -159,6 +165,9 @@ Tracker::Tracker() {
                            "mp4 need ffmpeg and must keep up with the cameras; openiris2-convert converts afterwards.");
   settings_.declare_bool("recording.shapes", true, "Record the pupil radial shapes.");
   settings_.declare_int("recording.compression_level", 1, 1, 19, "", "zstd level for .oivid raw frames (1 is fastest).");
+  settings_.declare_int("recording.keep_free_mb", 1000, 0, 100000000, "MB",
+                        "A recording stops by itself when its disk has less free than this (or than ten seconds of "
+                        "recording), so its files close whole instead of being cut off by a full disk.");
 
   settings_.set_static_gate([this] {
     const State s = states_.state();
@@ -223,6 +232,15 @@ Tracker::Tracker() {
 
 Tracker::~Tracker() {
   stop();
+  // A recording stopped for want of space finishes closing; a write test finishes.
+  {
+    std::lock_guard lock(closers_mutex_);
+    for (auto& t : closers_) {
+      if (t.joinable()) t.join();
+    }
+    closers_.clear();
+  }
+  if (speed_thread_.joinable()) speed_thread_.join();
   {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
@@ -2714,6 +2732,207 @@ void Tracker::stop_recording() {
   settings_.set_logging(false);
   if (states_.state() == State::Recording) states_.transition(State::Tracking);
   recorder->close();  // flushes the queues; the threads above no longer push to it
+  remember_compression(*recorder);
+}
+
+void Tracker::remember_compression(const Recorder& recorder) {
+  const RecorderStats st = recorder.stats();
+  if (st.raw_bytes > 0 && st.stored_bytes > 0) {
+    last_compression_.store(static_cast<double>(st.raw_bytes) / static_cast<double>(st.stored_bytes));
+  }
+}
+
+void Tracker::check_disk_while_recording() {
+  std::shared_ptr<Recorder> rec;
+  {
+    std::lock_guard lock(recorder_mutex_);
+    rec = recorder_;
+  }
+  if (!rec) {
+    disk_free_.store(kNaN);
+    disk_rate_.store(kNaN);
+    disk_last_time_ = kNaN;
+    return;
+  }
+  // Written per second: the camera videos (the samples, events and frame lists add little).
+  const double t = now();
+  const double bytes = static_cast<double>(rec->stats().stored_bytes);
+  if (!std::isnan(disk_last_time_) && t > disk_last_time_ && bytes >= disk_last_bytes_) {
+    const double rate = (bytes - disk_last_bytes_) / (t - disk_last_time_) + kRecordingDataRate;
+    const double before = disk_rate_.load();
+    disk_rate_.store(std::isnan(before) ? rate : 0.7 * before + 0.3 * rate);
+  }
+  disk_last_bytes_ = bytes;
+  disk_last_time_ = t;
+  const double free = disk_free_bytes(rec->folder());
+  disk_free_.store(free < 0 ? kNaN : free);
+  if (free < 0) return;
+  const auto snap = settings_.snapshot();
+  const double keep = 1e6 * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
+  const double rate = disk_rate_.load();
+  if (free < std::max(keep, std::isnan(rate) ? 0.0 : kDiskReserveSeconds * rate)) stop_recording_for_disk(free);
+}
+
+void Tracker::stop_recording_for_disk(double free_bytes) {
+  // Not if a command is starting or stopping meanwhile: stop() waits for this thread while it holds
+  // the lock. The next second tries again.
+  std::unique_lock lifecycle(lifecycle_mutex_, std::try_to_lock);
+  if (!lifecycle.owns_lock()) return;
+  std::shared_ptr<Recorder> rec;
+  {
+    std::lock_guard lock(recorder_mutex_);
+    rec = recorder_;
+  }
+  if (!rec) return;
+  report_drops(true);
+  char text[400];
+  std::snprintf(text, sizeof text,
+                "recording stopped: the disk is nearly full (%.1f GB free in %s). Its files are closed and whole; "
+                "free some space or record elsewhere (recording.folder) to go on.",
+                free_bytes / 1e9, rec->folder().parent_path().string().c_str());
+  log_error("recording", text);
+  Event e;
+  e.source = "core";
+  e.type = "disk_full";
+  e.message = text;
+  e.data = {{"free_bytes", free_bytes}, {"folder", rec->folder().string()}};
+  add_event(std::move(e));  // into the recording too: it's still attached
+  {
+    std::lock_guard lock(recorder_mutex_);
+    recorder_.reset();
+  }
+  settings_.set_logging(false);
+  if (states_.state() == State::Recording) states_.transition(State::Tracking);
+  disk_free_.store(kNaN);
+  disk_rate_.store(kNaN);
+  disk_last_time_ = kNaN;
+  // What's queued is written while tracking goes on.
+  std::lock_guard lock(closers_mutex_);
+  closers_.emplace_back([this, rec] {
+    configure_current_thread("oi-record-close", ThreadPriority::Normal);
+    rec->close();
+    remember_compression(*rec);
+  });
+}
+
+Json Tracker::recording_check() {
+  const double t = now();
+  {
+    std::lock_guard lock(check_mutex_);
+    if (check_time_ >= 0 && t - check_time_ < 1.0) return check_cache_;
+  }
+  const auto snap = settings_.snapshot();
+  auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
+  const std::string folder = text("recording.folder");
+  const std::string format = text("recording.video_format");
+  const bool raw_video = std::get<bool>(snap->value(settings_.index_of("recording.raw_video")));
+  const double keep = 1e6 * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
+  const bool recording = states_.state() == State::Recording;
+
+  // Bytes per second: measured while recording; else the cameras' pixels per second over how much
+  // the format shrinks them (.oivid: as the last recording did, else a cautious 3x).
+  double raw = 0;
+  {
+    std::shared_lock source_lock(source_mutex_);
+    if (source_) {
+      for (const auto& c : source_->cameras()) raw += static_cast<double>(c.width) * c.height * std::max(0.0, c.frame_rate);
+    }
+  }
+  const double shrink = format == "mp4" ? 20.0 : format == "mkv" ? 2.0 : last_compression_.load() > 1.0 ? last_compression_.load() : 3.0;
+  double rate = (raw_video ? raw / shrink : 0.0) + kRecordingDataRate;
+  bool measured = false;
+  if (recording && disk_rate_.load() > 0) {
+    rate = disk_rate_.load();
+    measured = true;
+  }
+  const double free = disk_free_bytes(folder);
+  const double seconds_left = free < 0 ? kNaN : std::max(0.0, free - keep) / rate;
+
+  std::string usb;
+  {
+    std::lock_guard lock(check_mutex_);
+    if (usb_folder_ != folder) {
+      usb_folder_ = folder;
+      usb_name_ = usb_drive_of(folder);
+    }
+    usb = usb_name_;
+  }
+  const std::string synced = cloud_sync_of(folder);
+
+  // The drive's write speed: measured once per folder, in the background, never while recording.
+  double speed = kNaN;
+  bool measuring = false;
+  {
+    std::lock_guard lock(speed_mutex_);
+    if (speed_folder_ == folder) {
+      speed = speed_;
+    } else if (speed_running_) {
+      measuring = true;
+    } else if (!recording) {
+      if (speed_thread_.joinable()) speed_thread_.join();  // done: speed_running_ is false
+      speed_running_ = true;
+      measuring = true;
+      speed_thread_ = std::thread([this, folder] {
+        configure_current_thread("oi-disk-test", ThreadPriority::Normal);
+        const double s = measure_write_speed(folder);
+        std::lock_guard lock(speed_mutex_);
+        speed_folder_ = folder;
+        speed_ = s > 0 ? s : kNaN;
+        speed_running_ = false;
+      });
+    }
+  }
+
+  // For people: what may go wrong, worst first.
+  Json problems = Json::array();
+  int level = 0;  // 0 ok, 1 warn, 2 bad
+  auto problem = [&](int l, const std::string& message) {
+    problems.push_back({{"level", l == 2 ? "bad" : "warn"}, {"text", message}});
+    level = std::max(level, l);
+  };
+  const std::string drive = fs::path(folder).root_name().string().empty() ? folder : fs::path(folder).root_name().string();
+  char buf[400];
+  if (!std::isnan(seconds_left) && seconds_left < 15 * 60) {
+    std::snprintf(buf, sizeof buf, "Only about %.0f min of recording fit on %s (%.1f GB free).", std::floor(seconds_left / 60),
+                  drive.c_str(), free / 1e9);
+    problem(seconds_left < 3 * 60 ? 2 : 1, buf);
+  }
+  if (!std::isnan(speed) && raw_video && rate > kRecordingDataRate) {
+    if (speed < 1.5 * rate) {
+      std::snprintf(buf, sizeof buf, "%s writes only %.0f MB/s; recording needs about %.0f MB/s: frames will be lost.",
+                    drive.c_str(), speed / 1e6, rate / 1e6);
+      problem(2, buf);
+    } else if (speed < 3 * rate) {
+      std::snprintf(buf, sizeof buf, "%s writes %.0f MB/s, not much more than the %.0f MB/s recording needs: it may fall behind.",
+                    drive.c_str(), speed / 1e6, rate / 1e6);
+      problem(1, buf);
+    }
+  }
+  if (!usb.empty()) {
+    problem(1, "The recordings folder is on a USB drive (" + usb +
+                   "): with USB cameras at high frame rates, writing to it can fall behind and frames are lost.");
+  }
+  if (!synced.empty()) {
+    problem(1, synced + " syncs the recordings folder: large recordings get uploaded, and may be removed from this computer.");
+  }
+
+  auto number = [](double v) { return std::isnan(v) ? Json(nullptr) : Json(v); };
+  Json out = {{"folder", folder},
+              {"free_bytes", free < 0 ? Json(nullptr) : Json(free)},
+              {"bytes_per_second", rate},
+              {"rate_measured", measured},
+              {"seconds_left", number(seconds_left)},
+              {"keep_free_bytes", keep},
+              {"write_bytes_per_second", number(speed)},
+              {"measuring_write_speed", measuring},
+              {"usb_drive", usb},
+              {"synced_by", synced},
+              {"level", level == 2 ? "bad" : level == 1 ? "warn" : "ok"},
+              {"problems", problems}};
+  std::lock_guard lock(check_mutex_);
+  check_cache_ = out;
+  check_time_ = t;
+  return out;
 }
 
 void Tracker::add_event(const std::string& source, const std::string& message) {
@@ -3020,6 +3239,7 @@ void Tracker::sync_loop() {
       if (const double t = now(); t >= next_drop_check) {
         next_drop_check = t + 1.0;
         report_drops(false);
+        check_disk_while_recording();  // and stops the recording before the disk is full
       }
     }
     // Ingest closed: either stopping, or the source ended. Let the live path drain and finish.
@@ -3517,6 +3737,16 @@ TrackerStats Tracker::stats() const {
       st.recorder = recorder_->stats();
     }
   }
+  if (st.recording) {
+    st.disk_free_bytes = disk_free_.load();
+    st.recording_bytes_per_second = disk_rate_.load();
+    if (!std::isnan(st.disk_free_bytes) && st.recording_bytes_per_second > 0) {
+      const auto snap = settings_.snapshot();
+      const double keep = 1e6 * static_cast<double>(std::get<std::int64_t>(snap->value(settings_.index_of("recording.keep_free_mb"))));
+      const double limit = std::max(keep, kDiskReserveSeconds * st.recording_bytes_per_second);
+      st.disk_seconds_left = std::max(0.0, st.disk_free_bytes - limit) / st.recording_bytes_per_second;
+    }
+  }
   return st;
 }
 
@@ -3576,6 +3806,12 @@ TrackerStats stats_from_json(const Json& j) {
     s.recorder.queue_depth = r->value("queue_depth", std::size_t{0});
     s.recorder.queue_peak = r->value("queue_peak", std::size_t{0});
     s.recorder.queue_capacity = r->value("queue_capacity", std::size_t{0});
+    s.recorder.video_failed = r->value("video_failed", false);
+  }
+  if (const auto d = j.find("disk"); d != j.end() && d->is_object()) {
+    s.disk_free_bytes = num(*d, "free_bytes");
+    s.recording_bytes_per_second = num(*d, "bytes_per_second");
+    s.disk_seconds_left = num(*d, "seconds_left");
   }
   s.seekable = j.value("seekable", false);
   s.paused = j.value("paused", false);
@@ -3655,7 +3891,13 @@ Json Tracker::stats_json() const {
         {"stored_bytes", s.recorder.stored_bytes},
         {"queue_depth", s.recorder.queue_depth},
         {"queue_peak", s.recorder.queue_peak},
-        {"queue_capacity", s.recorder.queue_capacity}}},
+        {"queue_capacity", s.recorder.queue_capacity},
+        {"video_failed", s.recorder.video_failed}}},
+      // While recording: the recording's drive (null otherwise).
+      {"disk",
+       {{"free_bytes", std::isnan(s.disk_free_bytes) ? Json(nullptr) : Json(s.disk_free_bytes)},
+        {"bytes_per_second", std::isnan(s.recording_bytes_per_second) ? Json(nullptr) : Json(s.recording_bytes_per_second)},
+        {"seconds_left", std::isnan(s.disk_seconds_left) ? Json(nullptr) : Json(s.disk_seconds_left)}}},
       // Playback of files and recordings (the playback bar): position and frame_count in frames.
       {"seekable", s.seekable},
       {"paused", s.paused},
@@ -4520,6 +4762,10 @@ void Tracker::register_commands() {
                    stop_recording();
                    return Json::object();
                  }});
+  commands_.add({"recording.check",
+                 "Whether the next recording fits and keeps up: the drive's free space as minutes of recording, how "
+                 "fast it writes, a USB or synced drive; level ok, warn or bad, with problems for people.",
+                 StateSet::all(), [this](const Json&) { return recording_check(); }, true});
 
   auto seekable = [this]() -> FrameSource& {
     if (!source_ || !source_->capabilities().seekable) throw CommandError("the source can't seek");

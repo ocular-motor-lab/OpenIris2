@@ -1,16 +1,23 @@
 #include "openiris/app_folders.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include <io.h>
 #include <windows.h>
 #include <winioctl.h>
-#elif defined(__APPLE__)
+#else
+#include <unistd.h>
+#endif
+#if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #include <sys/xattr.h>
 #endif
@@ -213,6 +220,66 @@ std::string cloud_sync_of(const fs::path& folder) {
   (void)p;
   return {};
 #endif
+}
+
+namespace {
+// The folder, or the nearest one above it that exists.
+fs::path existing(const fs::path& folder) {
+  std::error_code ec;
+  fs::path p = fs::absolute(folder, ec);
+  if (ec) return {};
+  p = p.lexically_normal();
+  while (!p.empty() && !fs::exists(p, ec) && p != p.parent_path()) p = p.parent_path();
+  return fs::exists(p, ec) ? p : fs::path();
+}
+}  // namespace
+
+double disk_free_bytes(const fs::path& folder) {
+  const fs::path p = existing(folder);
+  if (p.empty()) return -1;
+  std::error_code ec;
+  const fs::space_info s = fs::space(p, ec);
+  if (ec || s.available == static_cast<std::uintmax_t>(-1)) return -1;
+  return static_cast<double>(s.available);
+}
+
+double measure_write_speed(const fs::path& folder, std::size_t bytes) {
+  const fs::path dir = existing(folder);
+  if (dir.empty() || bytes == 0) return 0;
+  const fs::path file = dir / ".openiris-write-test.tmp";
+  std::FILE* f = nullptr;
+#if defined(_WIN32)
+  if (_wfopen_s(&f, file.wstring().c_str(), L"wb") != 0) f = nullptr;
+#else
+  f = std::fopen(file.c_str(), "wb");
+#endif
+  if (f == nullptr) return 0;
+  // Data that doesn't compress, in blocks like a recording's.
+  std::vector<unsigned char> block(std::size_t{4} << 20);
+  std::uint32_t x = 2463534242u;
+  for (auto& b : block) {
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    b = static_cast<unsigned char>(x);
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  bool ok = true;
+  for (std::size_t done = 0; done < bytes && ok; done += block.size()) {
+    ok = std::fwrite(block.data(), 1, std::min(block.size(), bytes - done), f) == std::min(block.size(), bytes - done);
+  }
+  ok = ok && std::fflush(f) == 0;
+  // Onto the disk itself: the system's cache would otherwise take it all at once.
+#if defined(_WIN32)
+  ok = ok && _commit(_fileno(f)) == 0;
+#else
+  ok = ok && ::fsync(::fileno(f)) == 0;
+#endif
+  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  std::fclose(f);
+  std::error_code ec;
+  fs::remove(file, ec);
+  return ok && seconds > 0 ? static_cast<double>(bytes) / seconds : 0;
 }
 
 std::string usb_drive_of(const fs::path& folder) {

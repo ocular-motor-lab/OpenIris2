@@ -74,7 +74,11 @@ const std::vector<std::string>& queries_for_topic(const std::string& topic) {
   return it == kTopics.end() ? kNone : it->second;
 }
 
-bool is_volatile_query(const std::string& query) { return query == "status" || query == "calibration.status"; }
+// recording.check too: free space and the rate change while tracking (the engine answers it from a
+// cache at most once a second).
+bool is_volatile_query(const std::string& query) {
+  return query == "status" || query == "calibration.status" || query == "recording.check";
+}
 
 bool SettingsView::editing(const std::string& path) const {
   return std::find(editing_.begin(), editing_.end(), path) != editing_.end();
