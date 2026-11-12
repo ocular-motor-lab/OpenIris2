@@ -24,7 +24,10 @@ SaccadeJS: [the plugin](../../plugins/saccadejs/README.md), [PLUGINS-SPEC 16](PL
 Read from the app's code (`~/Developer/OcularMotorLabMobile`, commit `3feef53`, version 1.1
 build 4) and its `docs/DATA_FORMAT.md`; checked on one recording of 2026-11-11 (iPhone 14 Pro Max,
 `iPhone15,3`, iOS 27.0.1, app 1.1 build 3, 10 s): 1440 × 1080 turned 90° by its track, 613 frames
-for 613 rows, frames 16.7 ms apart (18.3 at most).
+for 613 rows, frames 16.7 ms apart (18.3 at most). A second, made with the Saccades demo (12 s, stopped after
+four targets): the video stops 2.8 s before the data, as the fourth target appears (110 rows
+without a picture, after a 0.74 s pause in ARKit's rows); matched by time, each of the 538 frames
+falls on its row to within 0.83 ms, no row twice.
 
 - **The app:** ARKit face tracking on an iPhone's or iPad's front (TrueDepth) camera, about 60 Hz.
   Usually a computer drives it over UDP (start, stop, free-text messages) and shows the stimuli
@@ -180,6 +183,13 @@ Measured: the error at the targets (offset and gain), horizontal and vertical ap
 saccades: their onsets after the target moves, and their peak speeds against their amplitudes. It
 tells how much the teacher loses against real targets, whether its saccades are sharper than
 ARKit's, and how accurate ARKit is on a phone.
+
+**Targets that fit the screen.** The demo places its targets in degrees at the measured distance and
+draws them even when they fall off the screen. At 43 cm, an iPhone 14 Pro Max's screen (7.1 ×
+15.4 cm) spans ±4.7° across and ±10.3° along: held upright, the demo's ±5° and ±10° targets to the
+sides are off the screen (the second recording above: ARKit's eyes didn't move for them). The
+check needs targets the subject can see: the phone on a stand, the targets within the screen (or an
+iPad).
 
 ## 6. Questions
 
