@@ -110,6 +110,10 @@ int main(int argc, char** argv) {
                 static_cast<double>(st.live_processed) / dt);
     return 0;
   } catch (const std::exception& e) {
+    // Failed (the engine's error state among others): non-zero, so a script running many files
+    // can tell. A session folder already made stays, its events saying why. What was printed
+    // first comes first, also when both go to one file.
+    std::fflush(stdout);
     std::fprintf(stderr, "error: %s\n", e.what());
     return 1;
   }

@@ -915,7 +915,9 @@ blinks) aren't: the processing profile's analysis plugins find them again.
 - Every recorded frame set is tracked once, so a reprocessed session is complete even where the
   live path skipped frames when it was recorded. Analysis plugins see every sample.
 - From the interface, the command `processing.run`, or `openiris2-process` (one session or video
-  at a time).
+  at a time). When processing fails (a step throws, the engine goes to its error state),
+  `openiris2-process` prints the error and exits with status 1; the new session's folder stays,
+  its events saying why, with the samples it got (often none).
 - **[later]** Analysis plugins run again on recorded samples without tracking again; batches of
   folders.
 
