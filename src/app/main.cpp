@@ -430,6 +430,15 @@ class App {
                !ok);
       } else {
         notify(folder.empty() ? "Finished: every frame processed." : "Reprocessed. The new session is in " + folder);
+        if (resume_at_ >= 0) {
+          // Reprocessed from the playback bar (SPEC 16.9): the file again, paused where it was.
+          const std::int64_t at = resume_at_;
+          resume_at_ = -1;
+          if (run("tracking.start")) {
+            run("playback.pause");
+            run("playback.seek", {{"position", at}});
+          }
+        }
       }
       if (!folder.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", folder.c_str());
     }
@@ -524,7 +533,7 @@ class App {
     if (show_latency_) draw_latency_window();
     poll_log();
     if (show_log_) draw_log_window();
-    if (running() && target_window_) draw_target_window();
+    if (running() && target_window_ && stats_.playback.empty()) draw_target_window();  // no subject to show a file
     if (running() && gaze_overlay_) draw_gaze_overlay();
     draw_toasts(ImVec2(origin.x + size.x, origin.y + size.y - status_h));
   }
@@ -3145,7 +3154,9 @@ class App {
     const bool on_file = !stats_.playback.empty();
     if (on_file) {
       ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(col::vec(col::kWarn), "Procedures with targets don't run on videos or recordings: a recorded subject can't look at targets.");
+      ImGui::TextColored(col::vec(col::kWarn), "On a video or recording, one target takes the next frame as the subject "
+                                               "looking at the center (no target is shown); procedures with more targets don't "
+                                               "run (a recorded subject can't look at them).");
       bool taught = false;
       for (const auto& p : list["plugins"]) {
         for (const auto& proc : p["procedures"]) taught = taught || proc.contains("reference");
@@ -3237,17 +3248,22 @@ class App {
           if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Danger, true, 0, 82)) run("calibration.stop");
         } else {
           const bool ready = proc.value("ready", true);
-          const bool can = !active && missing.empty() && (taught || !on_file) && ready;
+          // On a file: the reference tracker, or one target, taking the next frame (SPEC 16.9).
+          const bool one = proc["targets"].size() == 1;
+          const bool can = !active && missing.empty() && (taught || !on_file || one) && ready;
           if (ui::icon_button("run", Icon::Play, "Run", can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
             run("calibration.start", {{"plugin", pname}, {"procedure", pid}});
           }
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ui::tooltip("%s", on_file && !taught ? "Not on a video or recording."
+            ui::tooltip("%s", on_file && !taught && !one ? "Not on a video or recording: a recorded subject can't look at targets."
                               : active         ? "Another procedure is running."
                               : !missing.empty() ? "Something it needs isn't tracked."
                               : !ready         ? proc.value("needs", std::string("Needs another procedure first.")).c_str()
                               : taught         ? "Plays the whole file once, as fast as possible, and fits to the reference "
                                                  "tracker's gaze. Then Reprocess uses it."
+                              : on_file        ? "Takes the next frame as the subject looking at the center (pause on it, "
+                                                 "or run it at that moment). Then Reprocess on the playback bar uses it for "
+                                                 "every frame."
                                                  : "Shows the targets and fits when done. Esc stops.");
           }
         }
@@ -7071,7 +7087,8 @@ class App {
     ImGui::PushFont(ui::fonts().mono);
     const float cw = ImGui::CalcTextSize("000000 / 000000").x;
     ImGui::PopFont();
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - cw - 12);
+    const float rw = ImGui::CalcTextSize("Reprocess").x + fh + 24;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - cw - 12 - rw - 12);
     int pos = static_cast<int>(stats_.position);
     const int max_pos = static_cast<int>(std::max<std::int64_t>(0, stats_.frame_count - 1));
     ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 14);
@@ -7082,6 +7099,20 @@ class App {
     ImGui::PushFont(ui::fonts().mono);
     ImGui::TextColored(col::vec(col::kTextDim), "%s", counter);
     ImGui::PopFont();
+    // The whole file again, with the settings and calibration in effect now (SPEC 16.9).
+    ImGui::SameLine(0, 12);
+    if (ui::icon_button("reproc-bar", Icon::StepForward, "Reprocess", Tone::Neutral, !stats_.recording, fh, rw)) {
+      const std::int64_t at = stats_.position;
+      if (run("processing.run", {{"name", "reprocessed"}})) {
+        resume_at_ = at;
+        notify("Reprocessing every frame into a new session, with these settings and this calibration…");
+      }
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", stats_.recording ? "Stop recording first."
+                                         : "Track every frame once, from start to end, as fast as possible, into a new "
+                                           "session, with the settings and calibration in effect now. Then back here, paused.");
+    }
   }
 
   // ---- Status bar and details ----
@@ -7462,6 +7493,7 @@ class App {
   std::string busy_text_;
   std::string last_source_;
   std::string last_playback_;  // what played in place of the cameras when last drawn
+  std::int64_t resume_at_ = -1;  // reprocessing from the playback bar: where to pause when it's done
   std::string last_recording_;
   bool was_recording_ = false;
   bool was_tracking_ = false;

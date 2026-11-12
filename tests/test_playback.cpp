@@ -365,10 +365,11 @@ TEST_CASE("a calibration plugin that can't use the recording's calibration doesn
   t.set_analysis(Json::array({"blinks.status"}));
   CHECK(t.plugin_problems().empty());
   t.set_analysis(Json::array({"saccades.velocity", "blinks.status"}));
-  // And calibration procedures don't run on a file.
+  // And procedures with targets don't run on a file (one target does: SPEC 16.9).
   t.set_calibration(Json::array({"gaze.eye_model"}));
   t.commands().invoke("tracking.start");
-  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}}),
+                    CommandError);
   t.commands().invoke("tracking.stop");
   remove_folder(data);
 }
@@ -675,5 +676,78 @@ TEST_CASE("a recording's rows are its own frame sets: one still being processed 
     INFO("the row of frame " << r[static_cast<std::size_t>(fn)]);
     REQUIRE(recorded.count(r[static_cast<std::size_t>(fn)]));
   }
+  remove_folder(data);
+}
+
+TEST_CASE("one target on a recording, playing or paused, held for every frame, then reprocessed from the playback bar",
+          "[realtime]") {
+  // SPEC 16.9: one target any time (no target shown: the next frame is the subject looking at the
+  // center), then the whole file reprocessed with that calibration. The recording's own steps aside.
+  const fs::path data = temp_folder("pb-one");
+  const std::string folder = record_session(data);
+  const auto session = read_recorded_session(folder);
+  std::int64_t model_at = -1;
+  for (const auto& c : session.model_changes) {
+    if (c.model && c.model->id == "oi/model/eye") model_at = c.position;
+  }
+  REQUIRE(model_at > 10);
+
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  t.settings().set("calibration.gaze.eye_model.settle", 0.1);
+  t.settings().set("calibration.gaze.eye_model.collect", 0.2);
+  t.commands().invoke("playback.open", {{"path", folder}});
+  t.commands().invoke("tracking.start");
+  // A grid: refused (a recorded subject can't look at targets).
+  CHECK_THROWS_AS(t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}}),
+                  CommandError);
+  // One target while it plays: the next frame, no target shown.
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 10.0));
+  CHECK(t.calibration_status()["result"]["samples"] == 1);
+  t.commands().invoke("playback.pause");
+  // Paused before the recording's own model: none in effect.
+  t.commands().invoke("playback.seek", {{"position", 5}});
+  REQUIRE(wait_for([&] {
+    auto s = t.latest_sample();
+    return s && s->info.source_position == 5;
+  }, 5.0));
+  t.commands().invoke("models.reset", {{"id", "oi/model/eye"}});
+  REQUIRE_FALSE(t.models().get("oi/model/eye"));
+  // Paused: the frame on screen.
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  REQUIRE(wait_for([&] { return !t.calibration_status().value("active", true); }, 10.0));
+  INFO(t.calibration_status().dump());
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  CHECK(t.calibration_status()["result"]["samples"] == 1);
+  const auto mine = t.models().get("oi/model/eye");
+  REQUIRE(mine);
+  const double fitted_at = mine->fitted_at;
+  // Jumps don't bring the recording's models back over it: it holds for every frame.
+  for (const std::int64_t at : {model_at + 5, std::int64_t{2}}) {
+    t.commands().invoke("playback.seek", {{"position", at}});
+    REQUIRE(wait_for([&] {
+      auto s = t.latest_sample();
+      return s && s->info.source_position == at;
+    }, 5.0));
+    const auto now_in_effect = t.models().get("oi/model/eye");
+    REQUIRE(now_in_effect);
+    CHECK(now_in_effect->fitted_at == fitted_at);
+  }
+  // Reprocessed while it plays (the playback bar), every frame with this calibration.
+  const std::string out = t.commands().invoke("processing.run", {{"name", "again"}}).at("folder").get<std::string>();
+  REQUIRE(t.wait_until_finished(60.0 * time_scale()));
+  t.commands().invoke("tracking.stop");
+  const Json side = read_json(fs::path(out) / "again_samples.json");
+  CHECK(side["derived_from"].contains("calibration"));
+  const Table again = read_tsv(fs::path(out) / "again_samples.tsv");
+  const int gaze = again.column("left_gaze_angles_status");
+  REQUIRE(gaze >= 0);
+  REQUIRE(again.rows.size() > static_cast<std::size_t>(model_at));
+  CHECK(again.rows.front()[static_cast<std::size_t>(gaze)] == "good");  // from the first frame, before the recording's model
+  // None of the recording's model events were replayed into it.
+  std::ifstream events(fs::path(out) / "again_events.tsv");
+  const std::string all((std::istreambuf_iterator<char>(events)), std::istreambuf_iterator<char>());
+  CHECK(all.find("model fitted") == std::string::npos);  // the recording's model, fitted later, wasn't applied
   remove_folder(data);
 }

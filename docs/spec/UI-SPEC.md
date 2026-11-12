@@ -554,9 +554,10 @@ What the current interface already does, kept as rules:
 - **The playback bar** (under the tabs while a file plays): back, play or pause, forward, the
   position slider and the frame counter. While reprocessing it is a progress bar ("Reprocessing:
   1234 of 5000 frames"), without controls; a remote window shows the same bar, "Playing on the
-  engine's computer" (SPEC 16.5, 16.6). **Draft:** **Reprocess** at its right end: the whole file
-  again, with the settings and the calibration in effect now
-  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)).
+  engine's computer" (SPEC 16.5, 16.6). **Reprocess** at its right end (built 2026-11-11): the
+  whole file again, with the settings and the calibration in effect now, then back to the frame it
+  was on, paused ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft));
+  greyed while recording.
 - Videos and recording folders can be dropped on the window.
 - Slow work (loading videos) runs in the background, with a message; the window never freezes.
 - Every control has a tooltip: what it does, its units, its default, and its setting path.
@@ -672,11 +673,14 @@ other step; this tab runs them.
   targets* ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)). A
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
   and says why.
-- **On a file** (videos or a recording in place of the cameras): procedures don't run (a recorded
-  subject can't look at targets); the tab says so in amber and greys **Run**. A recording's models
+- **On a file** (videos or a recording in place of the cameras): procedures with more than one
+  target don't run (a recorded subject can't look at targets); the tab says so in amber and greys
+  their **Run**. A recording's models
   are in effect as recorded, changing at the frames they changed (SPEC 16.2). **Draft
-  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)):** *Calibrate, 1
-  target* runs on a paused frame; *N targets* on a file that gives its targets, while it plays.
+  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)):** *N targets* on
+  a file that gives its targets, while it plays. **Built:** *Calibrate, 1 target* runs any time on a
+  file, playing or paused, and takes the next frame as the subject looking at the center; no target
+  window opens over a file.
   **Built (2026-11-11):** *Calibrate on the reference tracker* runs on a file that gives another
   tracker's gaze ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)): its progress is "Through
   the file", the playback bar says "Calibrating on the reference tracker: 208 of 613 frames", and a

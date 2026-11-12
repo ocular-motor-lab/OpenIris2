@@ -507,6 +507,9 @@ class Tracker {
     // Taught by the reference (OMLAB-SPEC 5.1): no targets, the file's frames from first to last.
     bool teaching = false;
     std::int64_t total = 0, stride = 1, position = -1;
+    // One target on a file (SPEC 16.9): no target shown; the next frame is the one where the
+    // subject looks at the center.
+    bool next_frame = false;
     std::vector<TaggedSample> samples;
     std::vector<Model> models_before;  // in effect when it started: the file records them
   };
@@ -523,6 +526,10 @@ class Tracker {
   std::optional<PlaybackState> playback_;  // guarded by profile_mutex_; changed only while idle
   std::atomic<bool> reprocessing_{false};     // processing.run: from start to end, no scrolling
   std::atomic<bool> teaching_{false};         // ... for a calibration taught by the reference: nothing recorded
+  // A model was fitted on the file while it played (one target on a paused frame, the reference
+  // tracker): the models in effect hold for every frame, and a recording's own stop being replayed
+  // (SPEC 16.9). Cleared when another file opens or it closes.
+  std::atomic<bool> calibrated_on_file_{false};
   std::atomic<bool> recorded_timing_{false};  // frames carry the recorded times: no latency
   // Replay (live thread; set by start() before the threads run).
   std::shared_ptr<const RecordedSession> replay_;
