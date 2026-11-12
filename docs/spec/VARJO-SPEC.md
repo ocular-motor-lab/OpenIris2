@@ -337,3 +337,53 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
    frame, as now. If Varjo's gaze turns out faster than the cameras, or out of step (question 4),
    the samples between frames aren't kept. Its own rate waits for streams at their own rate beside
    the samples (the auxiliary sensors of [SPEC 12.1](SPEC.md#121-types)).
+
+## 11. Targets in the headset (draft)
+
+**Status:** draft for review, 2026-11-11, from the PI (question 11 of section 9). Not built.
+
+**What's there now.** A procedure is led by the engine: it picks the targets (angles from straight
+ahead), shows each for a settling time and then collects for a while, and at each target emits an
+event and tells the source (`show_target`: the synthetic eyes look at it). The interface's target
+window draws them on a screen. Nothing draws them in a headset: the subject sees the VR
+application, not OpenIris's window. Presenters, who shows the targets wherever they are, are
+designed ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters),
+[ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)): either side may lead,
+and a presenter on another computer says when each target appeared, in the engine's time; their
+messages aren't (ENGINE-SPEC 13, question 3).
+
+**What a headset changes:**
+
+- **The display is fixed to the head** ([PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references)):
+  a target's direction from each eye comes from where it's drawn, in the head's frame, with no
+  head pose needed. Targets are given as directions in the head's frame, as now.
+- **Depth is free.** On a screen every target is at the screen's distance; in a headset a target
+  can be drawn at any distance, and each eye's direction to it differs by the eyes' separation
+  (Varjo gives the IPD it's set to). So a headset's target is a direction from between the eyes
+  plus a distance.
+- **A target can be shown to one eye** ([PLUGINS-SPEC 20.4](PLUGINS-SPEC.md#204-which-eye-saw-the-target)):
+  a headset draws each eye's image apart.
+- **The display's field of view** (per eye, from the headset) bounds the targets, as a screen's
+  size does (Calibrate's *Targets that don't fit*). Part of the rig: a head-fixed display
+  (PLUGINS-SPEC 8.10, decision 9).
+
+**Who draws the targets** (question 1):
+
+- **(a) The VR application,** told by OpenIris over the remote API (a presenter: it registers,
+  draws each target OpenIris asks for and says when it appeared, or leads with its own). Works with
+  any headset and any engine (Unity, Unreal, a custom one); each experiment adds it.
+- **(b) OpenIris itself,** drawing the targets as its own layer in the headset through Varjo's SDK,
+  over whatever application is running: nothing to add to the experiment, and *Run* in Calibrate
+  works as on a desktop. Varjo's compositor combines several applications' layers by priority, so
+  this may be possible: to check in the SDK and on the headset (that a second application can draw
+  over the first, and its timing). Varjo only.
+- **(c) A ready-made package for Unity** (later Unreal) that an experiment adds: it is (a) written
+  once, registering as the presenter and drawing OpenIris's targets itself.
+
+**Open questions**
+
+1. **Who draws:** (a), (b), (c), or which first?
+2. **Depth:** every target at one distance (a setting, say 1 m), or targets at two or more
+   distances, which shows the fit where each eye is (from how the directions change with depth)
+   and calibrates vergence?
+3. **One eye at a time** in a headset (20.4): offered in its procedures from the start?
