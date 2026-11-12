@@ -214,7 +214,10 @@ class IrisSamStage : public Stage {
     // next prompt bigger); else, at first or after the iris was lost for a while (a cut, a blink),
     // from the darkest disc, the size learned afresh.
     const bool fresh = !have_ || lost_ > kLostFrames;
-    if (fresh && lost_ > kLostFrames) radii_.clear();
+    // A face stage's region keeps the iris's size through a loss (an occluder, a long blink): it
+    // follows the eye. A rectangle set for the camera doesn't through a cut to another zoom.
+    if (fresh && lost_ > kLostFrames && !image.corners.set) radii_.clear();
+    const bool known_size = radii_.size() >= 5;
     // In the network's input's pixels: with a face stage's regions, the iris keeps its size there
     // when the face comes closer or the eye turns into a corner.
     const double usual_in = radii_.size() >= 5 ? median_radius() : (have_ ? last_r_in_ : 0.0);
@@ -246,7 +249,9 @@ class IrisSamStage : public Stage {
     } else if (fresh) {
       sam::Pt c;
       double r = 0;
-      const std::vector<double> radii = {0.04 * kInput, 0.06 * kInput, 0.085 * kInput, 0.12 * kInput, 0.16 * kInput};
+      const std::vector<double> radii =
+          known_size ? std::vector<double>{0.85 * usual_in, usual_in, 1.2 * usual_in}
+                     : std::vector<double>{0.04 * kInput, 0.06 * kInput, 0.085 * kInput, 0.12 * kInput, 0.16 * kInput};
       if (!sam::find_dark_disc(input_gray_.ptr<std::uint8_t>(), kInput, kInput, static_cast<int>(input_gray_.step),
                                radii, c, r, within)) {
         write_status(v, Status::Failed);
@@ -291,7 +296,7 @@ class IrisSamStage : public Stage {
         [&](sam::Pt p) { return map.camera(p); }, [&](sam::Pt p) { return map.input(p); });
     const double max_rms = v.settings.get(max_rms_) * (fit.ok ? fit.circle.r : 1.0);
     // Its size: within 15% of the usual one once there is one (a fit through a lid's edge is bigger).
-    const bool size_ok = fresh || usual <= 0 ||
+    const bool size_ok = (fresh && !known_size) || usual <= 0 ||
                          (radii_.size() >= 5 ? std::abs(fit.circle.r - usual) <= 0.15 * usual
                                              : fit.circle.r > 0.6 * usual && fit.circle.r < 1.6 * usual);
     // An iris fills a fair part of an eye's region, never all of it nor a speck: between 1.5% and 20%
