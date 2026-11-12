@@ -1,13 +1,16 @@
 # OpenIris 2: OMLab Mobile recordings
 
-**Status:** draft, 2026-11-11. Nothing built. The questions are in [section 7](#7-questions), to be
-asked one at a time.
+**Status:** draft, 2026-11-11; the PI agreed to the design the same day ("The rest is good").
+Nothing built. The questions left are in [section 6](#6-questions), to be asked one at a time.
 
 **What for (the PI, 2026-11-11):** "import omlabmobile videos and data for postprocessing with
-webcam saccadejs", and try monocular tracking by processing each recording three times: with the
-original strip of both eyes, with the left eye mirrored into the right eye's place, and with the
-right eye mirrored into the left eye's place. The monocular tracking is meant for the **cover
-test**.
+webcam saccadejs".
+
+**Dropped the same day:** tracking one eye at a time, for the cover test, by mirroring one eye into
+the other's place in SaccadeJS's strip. The mirror image turns the opposite way, so the eye moving
+left or right looks like the eyes converging and diverging, which the network never saw (the PI:
+"Left and right is a problem. Forget about it!"). ARKit's own angles for each eye come with every
+frame ([section 4](#4-the-apps-data-with-each-frame)).
 
 **Related:** files in place of the cameras and reprocessing ([SPEC 16](SPEC.md#16-offline-processing));
 files a plugin reads and reprocessing from the playback bar are drafted there in
@@ -116,100 +119,17 @@ from the frame's row, so they're in the reprocessed session's samples next to Op
 - **Draft:** on a file that gives `oi/target`, *Calibrate, N targets* runs while the file plays
   ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)): no target is shown;
   it collects at each target the file had, from when it appeared plus the settle time, and fits when
-  the targets end (or when stopped). The error on left-out targets as now (it's the number the
-  experiment needs, section 6).
+  the targets end (or when stopped). The error on left-out targets as now.
 - Then **Reprocess** with that calibration, from the playback bar (SPEC 16.9).
 
-## 6. One eye at a time, for the cover test: an experiment
-
-### 6.1 Would it work?
-
-**Maybe, and the cover test is a better case for it than monocular tracking in general.** It's
-cheap to try, and it should be tried as an experiment, not promised.
-
-- **What SaccadeJS does:** one picture, a 144 × 36 strip spanning both eyes, cut where the face
-  mesh says the eyes are; the network turns it into 128 numbers; a ridge regression, fitted on this
-  subject while they look at targets, maps the numbers to the screen. The network was almost
-  certainly trained only on both eyes looking at the same point.
-- **The left eye mirrored into the right eye's place** gives a symmetric face that looks normal. Up
-  and down, the copy moves with the eye: as in training. **Left and right, the copy turns the
-  opposite way:** the strip shows the eyes converging and diverging by as much as the gaze moves,
-  something the network never saw. Two outcomes are possible:
-  - some of its 128 numbers still follow each half of the strip, and the regression finds them:
-    horizontal works too;
-  - or what it learned adds the two eyes up, and opposite movements cancel: horizontal is weak or
-    lost, vertical still works.
-- **A copy without mirroring** keeps both eyes turning the same way, but the eye is the wrong shape
-  for its side (its nasal corner on the temple's side, the nose bridge at the edge): out of
-  training in another way. Free to run alongside (question 6).
-- **What's in its favour:** whatever a mirrored strip's regression learns can only come from that
-  eye: the other eye isn't in the picture. Fitted on targets both eyes looked at, it's monocular by
-  construction, if it fits at all.
-- **Why the cover test suits it:** while one eye is covered, the normal strip shows an occluder or
-  a hand over one eye, which the network never saw, so the both-eyes strip likely fails then. The
-  visible eye mirrored puts two eyes back in the picture. So during a cover, the visible eye's
-  mirrored strip may be the only one of the three that gives sensible numbers.
-- **What a camera can't do:** a visible-light camera can't see the eye behind the cover. What can
-  be measured is what the clinical test reads: **each eye's refixation when it's uncovered** (the
-  alternate cover test), and whether the uncovered eye moves when the other is covered (a tropia).
-  Those movements are mostly horizontal (eso, exo), the direction the mirror puts at risk: the
-  experiment must look at horizontal on its own.
-- **Which eye is covered:** possibly from each strip's own rating (the network's usability, low in a
-  blink), which may drop when its eye is covered; otherwise from the messages. To check.
-
-### 6.2 The strips
-
-A setting of `eyes.saccadejs`, `pipeline.eyes.saccadejs.strip`, applied before the strip is resized
-and equalized as trained:
-
-| Value | The strip |
-|---|---|
-| Both eyes (default) | as trained: unchanged |
-| Left eye, mirrored | the subject's left eye, and its mirror image in the right eye's place |
-| Right eye, mirrored | the subject's right eye, and its mirror image in the left eye's place |
-| Left eye, copied | the left eye, and the same picture, not mirrored, in the right eye's place (question 6) |
-| Right eye, copied | the same for the right eye (question 6) |
-
-- **Split at the middle of the face,** halfway between the inner eye corners (mesh points 133 and
-  362), not at the box's middle: with the head turned, the nearer eye is wider (question 7).
-- **The kept half** runs from its padded outer edge to the split; the strip becomes that half and
-  its mirror image (twice its width), so both "eyes" are the same size.
-- **Which eye is which:** the subject's, as the face mesh numbers them; in OMLab Mobile's video,
-  which isn't mirrored, the subject's left eye is on the image's right.
-- The views and the strip shown in Adjust are the strip as the network saw it.
-
-### 6.3 Running it
-
-**Three reprocessings** (or five, with the copies), each with its strip and its own calibration
-on the Saccades demo (section 5): each new session has its gaze on the screen, its error on
-left-out targets, and ARKit's own eye angles beside it (section 4). The MediaPipe face mesh runs
-each time: slower, but offline. **Later, if it works:** one pass giving each eye's gaze in the
-standard per-eye columns (question 8).
-
-### 6.4 Testing it
-
-1. **Each strip on left-out targets** of the Saccades demo, against both eyes', horizontal and
-   vertical apart: does each strip follow its eye at all?
-2. **A known movement of one eye:** a base-out prism (10Δ, about 5.7°) put before one eye while the
-   subject fixates the center: the eye behind it turns in by about that much and the other stays.
-   Each eye's strip should show it, and only its own.
-3. **The cover test on a subject with a measured phoria** (a prism cover test): the refixation each
-   eye's strip finds on uncovering, against the prisms.
-4. **ARKit's own eye angles** (`omlab/eyes`), every frame: how they compare, and whether ARKit's two
-   eyes really move independently.
-5. **Each strip's rating while its eye is covered:** whether it tells which eye is covered.
-
-## 7. Questions
+## 6. Questions
 
 1. **The recordings to work with:** on-device Saccades demo, with camera video (build 1.1 or later)?
-   Where are some? Nothing can be tested without one, and the experiment needs the demo's targets.
+   Where are some? Nothing can be tested without one, and SaccadeJS's calibration needs the demo's
+   targets (section 5).
 2. **Folder, or the app's export zip too** (opened without unpacking it first)?
 3. **The app's data with each frame:** all of section 4, or only the eye angles and the target?
 4. **Rows whose picture the phone dropped:** no sample in OpenIris (draft: the app's file keeps
    them), or a sample with the app's data and no picture?
 5. **Targets from a computer's messages** (the lab's MATLAB `IPAD` experiments): read their format
    too, now or later? Which program writes them?
-6. **The copies without mirroring:** run them as two more strips, or only the mirrored ones?
-7. **Where to split:** halfway between the inner corners (draft), or the strip's middle?
-8. **If it works:** one pass giving each eye's gaze (left and right columns, conjugate, vergence),
-   instead of three sessions?

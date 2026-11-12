@@ -1910,9 +1910,6 @@ byte for byte against the authors' reference images (`plugins/saccadejs/tests/da
 finds the eyes is a port too; the crop it gives can differ slightly from SaccadeJS's in a browser,
 which only a comparison on the same video can measure.
 
-**Draft (2026-11-11):** one eye mirrored into the other's place, a setting of `eyes.saccadejs`,
-to try tracking one eye at a time for the cover test ([OMLAB-SPEC 6](OMLAB-SPEC.md#6-one-eye-at-a-time-for-the-cover-test-an-experiment)).
-
 
 ## 17. Loading plugins
 

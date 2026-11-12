@@ -947,8 +947,8 @@ files or folder, the session, `reprocessing`), with `seekable`, `paused`, `posit
 
 ### 16.8 Files a plugin reads (draft)
 
-**Status:** draft, 2026-11-11, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)). Not
-built.
+**Status:** draft, 2026-11-11, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)); the PI
+agreed to it the same day. Not built.
 
 - **A plugin may add a kind of file that plays in place of the cameras,** as videos and recordings
   do: a recording another program made. It registers a reader: a name (`omlab`), a title ("OMLab
@@ -968,7 +968,8 @@ built.
 
 ### 16.9 Reprocessing what plays, from the playback bar (draft)
 
-**Status:** draft, 2026-11-11. Not built. Questions at the end.
+**Status:** draft, 2026-11-11; the PI agreed to it the same day. Not built. Questions at the end,
+to be asked one at a time.
 
 **The workflow (the PI):** play a file to adjust the settings; while it's paused, perhaps
 calibrate on one target; then reprocess the whole file with those settings and that calibration,
