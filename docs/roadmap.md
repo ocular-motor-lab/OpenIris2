@@ -104,8 +104,12 @@ Not ordered within a group. When one moves to Next it gets a row above.
   Linux build is untested), real-time priority for the live threads on Linux (`SCHED_FIFO`, left
   to do in `thread_util.cpp`), and measuring the rate a board holds (`openiris2-bench`). Cameras:
   USB webcams through OpenCV; Spinnaker's ARM Linux version for Teledyne cameras (to check); the
-  Pi's own camera modules would need a source plugin. Recording needs NVMe, not an SD card. Comes
-  after the Linux build above.
+  Pi's own camera modules would need a source plugin. No camera videos recorded on the board (the
+  PI, 2026-11-11): the samples are, and the app on the other computer sees the eyes through the
+  images it already streams at a low rate (up to 15 Hz, [remote.md](remote.md#eye-images)). Rates
+  measured on an M2 Pro: 0.24 to 0.32 ms per frame for both eyes (160 × 120 to 640 × 480); a board
+  is perhaps three times slower per core, so 500 Hz likely and 1000 Hz to measure. Comes after the
+  Linux build above.
 
 ## Decisions waiting on the PI
 
