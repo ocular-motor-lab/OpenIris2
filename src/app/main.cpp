@@ -57,6 +57,7 @@
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/sample_codec.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/version.hpp"
 #include "openiris/video_source.hpp"
@@ -197,7 +198,7 @@ const std::vector<Section>& core_sections() {
       {"analysis.", "Analysis", "", true, Tab::Processing},
       {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
       {"view.", "The eyes", "The subject's iris, for the pixel size at the eye when a step measures it. Where the cameras are is the rig's (Settings, Rig).", false, Tab::Processing},
-      {"rig.", "Rig", "Each camera's lens, mirror, place and lights (Settings, Rig).", false, Tab::Rig},
+      {"rig.", "Rig", "Each camera's lens, mirror and place, and the lights (Settings, Rig).", false, Tab::Rig},
       {"calibration.", "Calibration", "", true, Tab::Processing},
       {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
       {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras. "
@@ -691,10 +692,12 @@ class App {
     if (worker_.joinable()) worker_.join();
     if (latency_thread_.joinable()) latency_thread_.join();
     if (devices_thread_.joinable()) devices_thread_.join();
+    if (rig_preview_thread_.joinable()) rig_preview_thread_.join();
     client_.reset();                   // waits for a command it's running
     if (engine_) engine_->shutdown();  // the channels close, then tracking stops
     for (auto& t : textures_) t.release();
     for (auto& t : tints_) t.release();
+    for (auto& [n, pv] : rig_previews_) pv.texture.release();
   }
 
  private:
@@ -1696,41 +1699,55 @@ class App {
     oi::CameraRig rig;
   };
 
-  /// The cameras' rigs as the settings have them now.
-  std::vector<RigCamera> rig_cameras(double& eye_distance) {
+  /// The source's cameras' rigs, and what they share, as the settings have them now.
+  std::vector<RigCamera> rig_cameras(oi::RigShared& shared) {
     const auto snap = client_->settings()->snapshot();
     std::vector<RigCamera> out;
     const oi::Json described = *client_->query("source.describe");
     const oi::Json cams = described.value("cameras", oi::Json::array());
     // The source's cameras only: a camera of an earlier source keeps its settings, unused.
-    const int count = cams.empty() ? 0 : static_cast<int>(cams.size());
+    const int count = static_cast<int>(cams.size());
     for (int c = 0; c < count && snap->index_of(oi::camera_rig_prefix(c) + "distance") >= 0; ++c) {
       RigCamera rc;
       rc.n = c;
       rc.rig = oi::camera_rig(*snap, c);
-      if (c < static_cast<int>(cams.size())) rc.name = cams[static_cast<std::size_t>(c)].value("name", "");
+      rc.name = cams[static_cast<std::size_t>(c)].value("name", "");
       if (const int i = snap->index_of("cameras." + std::to_string(c) + ".sees"); i >= 0) {
         if (const auto* t = std::get_if<std::string>(&snap->value(i))) rc.sees = *t;
       }
       out.push_back(std::move(rc));
     }
-    eye_distance = oi::rig_eye_distance(*snap);
+    shared = oi::rig_shared(*snap);
     return out;
   }
 
-  /// The rig in 3D, from in front of the subject, turned by dragging: the head and the eyes, each
-  /// camera (through a mirror: its image in it, dashed) with its line to the eye and its lights,
-  /// what it's fixed to by color, and the screen. Millimetres, orthographic.
-  void draw_rig_3d(const std::vector<RigCamera>& cams, double eye_distance, ImVec2 size) {
+  /// The rig in 3D, from in front of the subject: the head and the eyes; each camera with its line
+  /// to the eye (dashed through a mirror: its image in the mirror), head-fixed parts in the accent
+  /// color, world-fixed in amber; the lights; the screen the targets are shown on, with each eye's
+  /// line of sight to its center. Millimetres, orthographic. Drag to turn it, scroll to zoom, drag
+  /// with the right button to move it, double-click to see everything again.
+  void draw_rig_3d(const std::vector<RigCamera>& cams, const oi::RigShared& shared, ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("##rig3d", size);
+    ImGui::InvisibleButton("##rig3d", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+    const ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
-      const ImVec2 d = ImGui::GetIO().MouseDelta;
-      rig_yaw_ += d.x * 0.4f;
-      rig_pitch_ = std::clamp(rig_pitch_ + d.y * 0.4f, -89.0f, 89.0f);
+      rig_yaw_ += io.MouseDelta.x * 0.4f;
+      rig_pitch_ = std::clamp(rig_pitch_ + io.MouseDelta.y * 0.4f, -89.0f, 89.0f);
     }
-    if (ImGui::IsItemHovered()) ui::tooltip("%s", "Drag to turn it. Head-fixed parts move with the head; world-fixed ones stay.");
+    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {
+      rig_pan_.x += io.MouseDelta.x;
+      rig_pan_.y += io.MouseDelta.y;
+    }
+    if (ImGui::IsItemHovered()) {
+      if (io.MouseWheel != 0) rig_zoom_ = std::clamp(rig_zoom_ * std::pow(1.15f, io.MouseWheel), 0.2f, 40.0f);
+      if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        rig_zoom_ = 1;
+        rig_pan_ = ImVec2(0, 0);
+      }
+      ui::tooltip("%s", "Drag to turn it, scroll to zoom, right-drag to move it, double-click to see it all.\nHead-fixed "
+                        "parts move with the head; world-fixed ones stay.");
+    }
     const double yaw = rig_yaw_ * 3.14159265358979 / 180.0, pitch = rig_pitch_ * 3.14159265358979 / 180.0;
     struct P3 {
       double x, y, z;
@@ -1745,7 +1762,7 @@ class App {
       const double r = 3.14159265358979 / 180.0;
       return P3{std::cos(el * r) * std::cos(az * r), -std::cos(el * r) * std::sin(az * r), std::sin(el * r)};
     };
-    const double half = eye_distance * 0.5;
+    const double half = shared.eye_distance * 0.5;
     const P3 left_eye{0, half, 0}, right_eye{0, -half, 0}, middle{0, 0, 0};
     auto origin_of = [&](const RigCamera& c) {
       if (c.sees == "left eye") return left_eye;
@@ -1756,40 +1773,60 @@ class App {
       const P3 d = fick(az, el);
       return P3{from.x + d.x * dist, from.y + d.y * dist, from.z + d.z * dist};
     };
-    // Fit what's drawn: the eyes, the head, the cameras and their lights.
-    std::vector<P3> pts = {left_eye, right_eye, {-90, 0, 0}, {20, 0, 0}, {0, 0, 60}, {0, 0, -60}};
-    for (const auto& c : cams) {
-      pts.push_back(place(origin_of(c), c.rig.azimuth, c.rig.elevation, c.rig.distance));
-      for (const auto& l : c.rig.lights) pts.push_back(place(origin_of(c), l.azimuth, l.elevation, l.distance));
-    }
+    // The screen straight ahead, at its distance, as big as Calibrate's Targets are shown on says.
+    const TargetScreen scr = target_screen();
+    const double sd = scr.distance_mm;
+    const double sw = scr.width_mm > 0 ? scr.width_mm : 520.0;
+    const double sh = scr.size.x > 0 ? sw * scr.size.y / scr.size.x : sw * 0.5625;
+    const P3 screen[4] = {{sd, sw / 2, sh / 2}, {sd, -sw / 2, sh / 2}, {sd, -sw / 2, -sh / 2}, {sd, sw / 2, -sh / 2}};
+    const P3 screen_center{sd, 0, 0};
+    // Fit everything drawn; then the zoom and the pan.
+    std::vector<P3> pts = {left_eye, right_eye, {-160, 0, 0}, {0, 0, 85}, {0, 0, -85}};
+    for (const auto& q : screen) pts.push_back(q);
+    for (const auto& c : cams) pts.push_back(place(origin_of(c), c.rig.azimuth, c.rig.elevation, c.rig.distance));
+    for (const auto& l : shared.lights) pts.push_back({l.x, l.y, l.z});
     float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
     for (const auto& q : pts) {
       const ImVec2 v = view(q);
       minx = std::min(minx, v.x), maxx = std::max(maxx, v.x), miny = std::min(miny, v.y), maxy = std::max(maxy, v.y);
     }
     const float margin = 40;
-    const float scale = std::min((size.x - 2 * margin) / std::max(1.0f, maxx - minx), (size.y - 2 * margin) / std::max(1.0f, maxy - miny));
-    const ImVec2 center(p0.x + size.x * 0.5f - scale * (minx + maxx) * 0.5f, p0.y + size.y * 0.5f - scale * (miny + maxy) * 0.5f);
+    const float scale = rig_zoom_ * std::min((size.x - 2 * margin) / std::max(1.0f, maxx - minx),
+                                             (size.y - 2 * margin) / std::max(1.0f, maxy - miny));
+    const ImVec2 center(p0.x + size.x * 0.5f + rig_pan_.x - scale * (minx + maxx) * 0.5f,
+                        p0.y + size.y * 0.5f + rig_pan_.y - scale * (miny + maxy) * 0.5f);
     auto to_screen = [&](P3 q) {
       const ImVec2 v = view(q);
       return ImVec2(center.x + v.x * scale, center.y + v.y * scale);
     };
+    dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
     ImFont* small = ui::fonts().small;
     const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
-    // The head and the eyes, each with its line of sight straight ahead.
-    dl->AddCircle(to_screen({-75, 0, 0}), 85.0f * scale, col::kBorder, 48, 1.5f);
+    auto label = [&](ImVec2 at, ImU32 color, const char* text) {
+      const float tw = small->CalcTextSizeA(small_px, FLT_MAX, 0, text).x;
+      const float tx = at.x + 10 + tw > p0.x + size.x - 4 ? at.x - 10 - tw : at.x + 10;  // on the side with room
+      dl->AddText(small, small_px, ImVec2(tx, at.y - small_px * 0.5f), color, text);
+    };
+    // The screen, world-fixed, and each eye's line of sight to its center.
+    for (int k = 0; k < 4; ++k) dl->AddLine(to_screen(screen[k]), to_screen(screen[(k + 1) % 4]), col::kWarn, 1.5f);
+    char screen_label[64];
+    std::snprintf(screen_label, sizeof screen_label, "screen, %.0f mm away", sd);
+    label(to_screen(screen[0]), col::kWarn, screen_label);
     for (const P3 e : {left_eye, right_eye}) {
-      dl->AddCircle(to_screen(e), 12.0f * scale, col::kTextDim, 32, 1.5f);
-      dl->AddLine(to_screen(e), to_screen({e.x + 25, e.y, e.z}), col::kTextFaint, 1.0f);
+      dl->AddLine(to_screen(e), to_screen(screen_center), e.y > 0 ? col::kLeft : col::kRight, 1.5f);
     }
-    dl->AddText(small, small_px, to_screen({0, half, -16}), col::kTextDim, "left eye");
-    dl->AddText(small, small_px, to_screen({0, -half, -16}), col::kTextDim, "right eye");
-    // Head-fixed in the accent color, world-fixed in amber.
+    dl->AddCircleFilled(to_screen(screen_center), 4.0f, col::kWarn);
+    label(to_screen(screen_center), col::kTextDim, "its center");
+    // The head and the eyes.
+    dl->AddCircle(to_screen({-75, 0, 0}), 85.0f * scale, col::kBorder, 48, 1.5f);
+    for (const P3 e : {left_eye, right_eye}) dl->AddCircle(to_screen(e), 12.0f * scale, e.y > 0 ? col::kLeft : col::kRight, 32, 1.5f);
+    dl->AddText(small, small_px, to_screen({0, half, -16}), col::kLeftLight, "left eye");
+    dl->AddText(small, small_px, to_screen({0, -half, -16}), col::kRightLight, "right eye");
+    // The cameras.
     for (const auto& c : cams) {
       const ImU32 color = c.rig.head_fixed ? col::kAccent : col::kWarn;
       const P3 from = origin_of(c);
-      const P3 at = place(from, c.rig.azimuth, c.rig.elevation, c.rig.distance);
-      const ImVec2 a = to_screen(from), b = to_screen(at);
+      const ImVec2 a = to_screen(from), b = to_screen(place(from, c.rig.azimuth, c.rig.elevation, c.rig.distance));
       if (c.rig.mirror) {
         dashed_line(dl, a, b, color, 1.2f);
       } else {
@@ -1801,45 +1838,132 @@ class App {
       } else {
         dl->AddRectFilled(ImVec2(b.x - r, b.y - r), ImVec2(b.x + r, b.y + r), col::alpha(color, 160), 2);
       }
-      char label[96];
-      std::snprintf(label, sizeof label, "camera %d%s", c.n, c.rig.mirror ? " (its image in the mirror)" : "");
-      // Beside its box, on the side with room.
-      const float tw = small->CalcTextSizeA(small_px, FLT_MAX, 0, label).x;
-      const float tx = b.x + r + 4 + tw > p0.x + size.x - 4 ? b.x - r - 4 - tw : b.x + r + 4;
-      dl->AddText(small, small_px, ImVec2(tx, b.y - small_px * 0.5f), color, label);
-      for (const auto& l : c.rig.lights) {
-        const ImVec2 q = to_screen(place(from, l.azimuth, l.elevation, l.distance));
-        dl->AddCircleFilled(q, 3.0f, col::kCalibration);
-      }
+      char text[96];
+      std::snprintf(text, sizeof text, "camera %d%s", c.n, c.rig.mirror ? " (its image in the mirror)" : "");
+      label(b, color, text);
     }
-    dl->AddText(small, small_px, ImVec2(p0.x + 8, p0.y + 6), col::kTextFaint, "drag to turn");
+    // The lights, head-fixed or world-fixed as the rig says.
+    for (const auto& l : shared.lights) {
+      const ImVec2 q = to_screen({l.x, l.y, l.z});
+      dl->AddCircleFilled(q, 3.5f, col::kCalibration);
+      if (!shared.lights_head_fixed) dl->AddCircle(q, 6.0f, col::kWarn, 16, 1.0f);
+    }
+    dl->PopClipRect();
     const float ly = p0.y + size.y - small_px - 8;
-    dl->AddRectFilled(ImVec2(p0.x + 8, ly + 2), ImVec2(p0.x + 16, ly + 10), col::kAccent, 2);
-    dl->AddText(small, small_px, ImVec2(p0.x + 20, ly), col::kTextDim, "fixed to the head");
-    dl->AddRectFilled(ImVec2(p0.x + 128, ly + 2), ImVec2(p0.x + 136, ly + 10), col::kWarn, 2);
-    dl->AddText(small, small_px, ImVec2(p0.x + 140, ly), col::kTextDim, "to the world");
-    dl->AddCircleFilled(ImVec2(p0.x + 232, ly + 6), 3.0f, col::kCalibration);
-    dl->AddText(small, small_px, ImVec2(p0.x + 240, ly), col::kTextDim, "lights");
+    float x = p0.x + 8;
+    auto key = [&](ImU32 color, bool dot, const char* text) {
+      if (dot) {
+        dl->AddCircleFilled(ImVec2(x + 4, ly + 6), 3.0f, color);
+      } else {
+        dl->AddRectFilled(ImVec2(x, ly + 2), ImVec2(x + 8, ly + 10), color, 2);
+      }
+      dl->AddText(small, small_px, ImVec2(x + 12, ly), col::kTextDim, text);
+      x += 12 + small->CalcTextSizeA(small_px, FLT_MAX, 0, text).x + 16;
+    };
+    key(col::kAccent, false, "fixed to the head");
+    key(col::kWarn, false, "to the world");
+    key(col::kCalibration, true, "lights");
+    key(col::kLeft, false, "lines of sight");
   }
 
-  /// Settings, Rig: each camera's place, lens, mirror and lights, kept for that camera on this
-  /// computer (every profile that uses it gets it), and the screen the targets are shown on.
+  /// A preview of what a camera would see, drawn by a source that simulates eyes (rig.preview),
+  /// fetched again in the background whenever its rig changes, one at a time.
+  struct RigPreview {
+    std::string wanted;   // the rig it should show (its settings, as text)
+    std::string fetched;  // the rig the image or the error is for
+    Texture texture;
+    std::vector<std::uint8_t> gray;
+    int width = 0, height = 0;
+    bool fresh = false;   // gray changed: upload it
+    std::string by, error;
+  };
+
+  void request_rig_previews(const std::vector<RigCamera>& cams, const oi::RigShared& shared) {
+    double display = 600;
+    {
+      const auto snap = client_->settings()->snapshot();
+      if (const int i = snap->index_of("calibration.display.distance"); i >= 0) {
+        if (const auto* d = std::get_if<double>(&snap->value(i))) display = *d;
+      }
+    }
+    int next = -1;
+    {
+      std::lock_guard lock(rig_preview_mutex_);
+      for (const auto& c : cams) {
+        RigPreview& pv = rig_previews_[c.n];
+        pv.wanted = oi::to_json(c.rig).dump() + oi::to_json(shared).dump() + c.sees + std::to_string(display);
+        if (pv.wanted != pv.fetched && next < 0) next = c.n;
+      }
+      for (auto& [n, pv] : rig_previews_) {
+        if (pv.fresh) {
+          pv.texture.rgba.resize(static_cast<std::size_t>(pv.width) * static_cast<std::size_t>(pv.height) * 4);
+          for (std::size_t i = 0; i < pv.gray.size(); ++i) {
+            const std::uint8_t g = pv.gray[i];
+            pv.texture.rgba[4 * i] = pv.texture.rgba[4 * i + 1] = pv.texture.rgba[4 * i + 2] = g;
+            pv.texture.rgba[4 * i + 3] = 255;
+          }
+          pv.texture.upload(pv.width, pv.height);
+          pv.fresh = false;
+        }
+      }
+    }
+    if (next < 0 || rig_preview_busy_) return;
+    if (rig_preview_thread_.joinable()) rig_preview_thread_.join();
+    rig_preview_busy_ = true;
+    std::string wanted;
+    {
+      std::lock_guard lock(rig_preview_mutex_);
+      wanted = rig_previews_[next].wanted;
+    }
+    rig_preview_thread_ = std::thread([this, next, wanted] {
+      std::vector<std::uint8_t> gray;
+      int w = 0, h = 0;
+      std::string by, error;
+      try {
+        const oi::Json r = client_->call("rig.preview", {{"camera", next}, {"width", 320}});
+        gray = oi::base64_decode(r.value("pixels", ""));
+        w = r.value("width", 0);
+        h = r.value("height", 0);
+        by = r.value("by", "");
+        if (gray.size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h)) error = "the preview came back damaged";
+      } catch (const std::exception& e) {
+        error = e.what();
+      }
+      std::lock_guard lock(rig_preview_mutex_);
+      RigPreview& pv = rig_previews_[next];
+      pv.fetched = wanted;
+      pv.error = error;
+      pv.by = by;
+      if (error.empty()) {
+        pv.gray = std::move(gray);
+        pv.width = w;
+        pv.height = h;
+        pv.fresh = true;
+      }
+      rig_preview_busy_ = false;
+    });
+  }
+
+  /// Settings, Rig: each camera's place, lens and mirror, and what they share (the lights, the
+  /// eyes' distance), kept on this computer (every profile that uses those cameras gets them); the
+  /// screen the targets are shown on; and what each camera would see, drawn.
   void draw_rig_tab(bool can_change) {
-    double eye_distance = 63;
-    const auto cams = rig_cameras(eye_distance);
+    oi::RigShared shared;
+    const auto cams = rig_cameras(shared);
+    request_rig_previews(cams, shared);
     const auto descs = client_->settings()->descriptors();
     const auto snap = client_->settings()->snapshot();
     ImGui::PushTextWrapPos(0);
-    ui::caption("%s", "Where each camera is, relative to where an eye usually is, and its lens: the same for every "
-                      "subject, kept for each camera on this computer, so every profile that uses it gets it. The eye "
-                      "model fits where this subject's eye is, starting from here. A source that knows its geometry "
-                      "(the rendered and synthetic eyes) gives it to start with.");
+    ui::caption("%s", "Where each camera is, relative to where an eye usually is, its lens, and the lights: the same for "
+                      "every subject, kept on this computer, so every profile that uses these cameras gets them. The eye "
+                      "model fits where this subject's eye is, starting from here. A source that knows its geometry (the "
+                      "rendered and synthetic eyes) gives it to start with.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float left_w = std::max(320.0f, avail.x * 0.52f);
     ImGui::BeginChild("##rigview", ImVec2(left_w, 0), ImGuiChildFlags_FrameStyle);
-    draw_rig_3d(cams, eye_distance, ImGui::GetContentRegionAvail());
+    draw_rig_3d(cams, shared, ImGui::GetContentRegionAvail());
     ImGui::EndChild();
     ImGui::SameLine(0, 14);
     ImGui::BeginChild("##rigcards");
@@ -1863,12 +1987,31 @@ class App {
       ImGui::SameLine(0, 10);
       ImGui::AlignTextToFramePadding();
       ui::caption("%s%s%s", c.name.c_str(), c.name.empty() || c.sees.empty() ? "" : " · ", c.sees.empty() ? "" : ("sees " + c.sees).c_str());
-      // What the calibrations start from, per eye it sees.
+      // What it would see, drawn, and what the calibrations start from at each eye it sees.
+      {
+        std::lock_guard lock(rig_preview_mutex_);
+        const RigPreview& pv = rig_previews_[c.n];
+        if (pv.texture.id != 0 && pv.width > 0) {
+          const float w = std::min(ImGui::GetContentRegionAvail().x, 360.0f);
+          ImGui::Image(pv.texture.im(), ImVec2(w, w * static_cast<float>(pv.height) / static_cast<float>(pv.width)));
+          if (ImGui::IsItemHovered()) {
+            ui::tooltip("What this camera would see of a typical subject's eyes looking at the screen's center, with the "
+                        "rig as it is%s.%s",
+                        pv.by.empty() ? "" : (": drawn by " + pv.by).c_str(), pv.wanted != pv.fetched ? " Drawing again…" : "");
+          }
+        } else if (!pv.error.empty()) {
+          ImGui::PushTextWrapPos(0);
+          ui::caption("No preview: %s", pv.error.c_str());
+          ImGui::PopTextWrapPos();
+        } else {
+          ui::caption("%s", "Drawing what it would see…");
+        }
+      }
       std::string at_eye;
       for (int e = 0; e < oi::kEyeCount; ++e) {
         const bool both = c.sees == "both eyes";
         if (!both && c.sees != (e == 0 ? "left eye" : "right eye")) continue;
-        const oi::EyeView v = oi::eye_view(c.rig, e, both, eye_distance);
+        const oi::EyeView v = oi::eye_view(c.rig, e, both, shared.eye_distance);
         char buf[160];
         std::snprintf(buf, sizeof buf, "%s%s eye: %.0f mm away, a pixel is %.4f mm", at_eye.empty() ? "" : "; ",
                       e == 0 ? "left" : "right", v.distance, v.mm_per_px);
@@ -1878,7 +2021,7 @@ class App {
       const std::string p = oi::camera_rig_prefix(c.n);
       const size_t cut = p.size();
       rows("##place", {p + "fixed_to", p + "mirror", p + "distance", p + "azimuth", p + "elevation", p + "roll"}, cut);
-      rows("##lens", {p + "focal_length", p + "pixel_size", p + "lights"}, cut);
+      rows("##lens", {p + "focal_length", p + "pixel_size"}, cut);
       if (ImGui::TreeNode("Lens center and distortion")) {
         rows("##distortion", {p + "principal_x", p + "principal_y", p + "k1", p + "k2", p + "k3", p + "p1", p + "p2"}, cut);
         ImGui::TreePop();
@@ -1894,11 +2037,21 @@ class App {
       ImGui::Spacing();
     }
     if (cams.empty()) ui::caption("%s", "No camera.");
-    ui::begin_card("rigeyes");
+    ui::begin_card("rigshared");
     ImGui::PushFont(ui::fonts().title);
-    ImGui::TextUnformatted("Eyes and screen");
+    ImGui::TextUnformatted("Eyes and lights");
     ImGui::PopFont();
-    rows("##eyes", {oi::kRigEyeDistance}, 4);
+    rows("##shared", {oi::kRigEyeDistance, oi::kRigLights, oi::kRigLightsFixedTo}, 4);
+    if (ui::icon_button("rigsharedreset", Icon::None, "Back to the source's", Tone::Ghost, can_change && !busy_)) {
+      if (run("rig.reset")) notify("The rig's lights and eyes: the source's again");
+    }
+    ui::end_card();
+    ImGui::Spacing();
+    ui::begin_card("rigscreen");
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::TextUnformatted("Screen");
+    ImGui::PopFont();
+    ui::caption("%s", "Where the targets are shown, as in Calibrate: straight ahead, at this distance.");
     std::vector<std::string> display;
     for (const auto& d : descs) {
       if (d.path.rfind("calibration.display.", 0) == 0) display.push_back(d.path);
@@ -7435,6 +7588,12 @@ class App {
   std::vector<PluginSource> plugin_sources_;  // from engine.describe: the sources of the plugins that are on
   View view_ = View::Eyes;
   float rig_yaw_ = 35.0f, rig_pitch_ = 20.0f;  // Settings, Rig: how the drawing is turned
+  float rig_zoom_ = 1.0f;
+  ImVec2 rig_pan_{0, 0};
+  std::mutex rig_preview_mutex_;
+  std::map<int, RigPreview> rig_previews_;  // by camera
+  std::atomic<bool> rig_preview_busy_{false};
+  std::thread rig_preview_thread_;
   View last_adjust_view_ = View::Eyes;
   int view_request_ = -1;
   int forced_view_ = -1;

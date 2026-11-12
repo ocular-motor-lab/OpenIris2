@@ -86,6 +86,12 @@ class FrameSource {
   /// follows its settings says which ("rendered/goggles/one per eye/0"). Empty: not kept (a
   /// recording playing gives its own rig).
   [[nodiscard]] virtual std::string camera_key(int camera) const { return name() + "/" + std::to_string(camera); }
+  /// What the source knows of what its cameras share: the lights, where the eyes are. None: the
+  /// defaults (no lights, 63 mm between the eyes).
+  [[nodiscard]] virtual std::optional<RigShared> rig_shared() const { return std::nullopt; }
+  /// What names the rig on this computer, to keep what its cameras share ("spinnaker",
+  /// "rendered/goggles/one per eye"). Empty: not kept (a recording playing).
+  [[nodiscard]] virtual std::string rig_key() const { return name(); }
 
   /// Optional (PLUGINS-SPEC 9.1): the outputs the source gives besides its images, declared as a
   /// frame-set step declares them (provide<T>(), describe()). Called whenever the pipeline is built
@@ -135,6 +141,20 @@ class FrameSource {
 
 using FrameSourcePtr = std::unique_ptr<FrameSource>;
 
+/// What a camera of the rig would see of a typical subject's eyes, both looking at the display's
+/// center (PLUGINS-SPEC 8.9): the previews of Settings, Rig, drawn by a source that simulates eyes.
+struct RigPreviewRequest {
+  CameraRig camera;  ///< Its lens, mirror and place (pixel_size: an image pixel's, once scaled).
+  RigShared shared;  ///< The lights, where the eyes are.
+  bool left = false, right = false;  ///< The eyes it sees.
+  double display_distance = 600.0;   ///< mm: where the eyes look, straight ahead.
+  int width = 320, height = 240;     ///< The image: the camera's sensor, scaled.
+};
+struct RigPreviewImage {
+  int width = 0, height = 0;
+  std::vector<std::uint8_t> pixels;  ///< 8-bit gray, rows packed.
+};
+
 /// A kind of source added by a plugin (PLUGINS-SPEC 17): a profile's source type, and the command
 /// source.<name> that chooses it. The core's own (synthetic, samples, video, recording, webcam)
 /// are built into the engine.
@@ -150,6 +170,8 @@ struct SourceInfo {
   std::function<nlohmann::json()> list;
   std::string title;    ///< For people, in the source list: "Rendered eyes". Empty: the name.
   std::string summary;  ///< One line under the title: what it is. Empty: none.
+  /// Optional, for a source that simulates eyes: draws what a camera of a rig would see (rig.preview).
+  std::function<RigPreviewImage(const RigPreviewRequest&)> preview;
 };
 
 /// The sources of the plugins that are on (registry.hpp).

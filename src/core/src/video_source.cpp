@@ -84,6 +84,7 @@ class VideoSource : public FrameSource {
   [[nodiscard]] std::string camera_key(int camera) const override {
     return stands_in_ ? std::string() : FrameSource::camera_key(camera);
   }
+  [[nodiscard]] std::string rig_key() const override { return stands_in_ ? std::string() : FrameSource::rig_key(); }
 
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::vector<CameraInfo> out;

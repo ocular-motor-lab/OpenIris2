@@ -1382,11 +1382,98 @@ std::optional<CameraRig> RenderedEyeSource::camera_rig(int camera) const {
   r.roll = g.roll;
   r.focal_length = g.focal_length;
   r.pixel_size = g.pixel_size;
-  for (int k = 0; k < g.leds; ++k) {
-    const auto& l = g.led[static_cast<std::size_t>(k)];
-    r.lights.push_back({l.azimuth, l.elevation, l.distance});
-  }
   return r;
+}
+
+RigPreviewImage rendered_rig_preview(const RigPreviewRequest& q) {
+  RigPreviewImage out;
+  if (!q.left && !q.right) return out;
+  RenderedEyeParams p;
+  p.width = std::clamp(q.width, 16, 2048);
+  p.height = std::clamp(q.height, 16, 2048);
+  p.setup = RenderedSetup::Custom;
+  p.lights = RenderedLights::Custom;
+  p.noise = 0;
+  p.motion = 0;
+  p.blinks = 0;
+  p.samples = 2;
+  p.ipd = q.shared.eye_distance;
+  const bool both = q.left && q.right;
+  if (both) {
+    p.rig = RenderedCameraRig::BothEyes;
+  } else {
+    p.rig = RenderedCameraRig::OneEye;
+    p.rig_eye = q.left ? Eye::Left : Eye::Right;
+  }
+  auto& cam = p.cameras[0];
+  cam.mirror = q.camera.mirror;
+  cam.distance = q.camera.distance;
+  cam.azimuth = q.camera.azimuth;
+  cam.elevation = q.camera.elevation;
+  cam.roll = q.camera.roll;
+  cam.focal_length = q.camera.focal_length;
+  cam.pixel_size = q.camera.pixel_size;
+  cam.roi = {};
+  // The rig's lights, seen from the eye this camera sees (or the point between the eyes), at most 4.
+  constexpr double kDeg = 180.0 / 3.14159265358979323846;
+  const double side = both ? 0.0 : (q.left ? 0.5 : -0.5) * p.ipd;
+  cam.leds = 0;
+  for (const auto& l : q.shared.lights) {
+    if (cam.leds >= 4) break;
+    const double x = l.x, y = l.y - side, z = l.z;
+    const double d = std::sqrt(x * x + y * y + z * z);
+    if (!(d > 1)) continue;
+    cam.led[static_cast<std::size_t>(cam.leds++)] = {std::atan2(-y, x) * kDeg, std::asin(std::clamp(z / d, -1.0, 1.0)) * kDeg, d};
+  }
+  // Each eye looks at the display's center, straight ahead from the point between the eyes.
+  std::array<RenderedEyeState, kEyeCount> states{};
+  for (Eye e : kEyes) {
+    const double y = (e == Eye::Left ? 0.5 : -0.5) * p.ipd;
+    const double h = std::atan2(y, std::max(1.0, q.display_distance)) * kDeg;  // to the subject's right: toward the middle for the left eye
+    states[static_cast<std::size_t>(index(e))] = rendered_eye_looking(e, 0.0, h, 0.0, p);
+  }
+  FramePool pool(1, p.width, p.height);
+  FrameRef ref = pool.acquire();
+  if (!ref) return out;
+  Frame& frame = *ref.writable();
+  frame.resize(p.width, p.height);
+  render_rendered_camera(frame, p, 0, states, Rect{0, 0, p.width, p.height}, 1);
+  out.width = frame.width();
+  out.height = frame.height();
+  out.pixels.resize(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height));
+  for (int r = 0; r < out.height; ++r) {
+    std::copy_n(frame.row(r), out.width, out.pixels.data() + static_cast<std::size_t>(r) * static_cast<std::size_t>(out.width));
+  }
+  return out;
+}
+
+std::optional<RigShared> RenderedEyeSource::rig_shared() const {
+  const RenderedEyeParams p = params();
+  RigShared shared;
+  shared.eye_distance = p.ipd;
+  shared.lights_head_fixed = !(p.setup == RenderedSetup::Desk || p.setup == RenderedSetup::Dpi);
+  constexpr double kRad = 3.14159265358979323846 / 180.0;
+  for (int c = 0; c < rendered_camera_count(p); ++c) {
+    const RenderedRig g = rendered_rig(p, c);
+    const auto eyes = rendered_eyes_of(p, c);
+    // Each LED is placed from the eye its camera sees, or from the point between the eyes.
+    const double side = eyes.size() == 1 ? (eyes[0].eye == Eye::Left ? 0.5 : -0.5) * p.ipd : 0.0;
+    for (int k = 0; k < g.leds; ++k) {
+      const auto& l = g.led[static_cast<std::size_t>(k)];
+      const double ch = std::cos(l.azimuth * kRad), sh = std::sin(l.azimuth * kRad);
+      const double cv = std::cos(l.elevation * kRad), sv = std::sin(l.elevation * kRad);
+      // Rounded to a tenth of a mm: the same LED seen by two cameras is one light.
+      auto r1 = [](double v) { return std::round(v * 10.0) / 10.0; };
+      const RigLight light{r1(l.distance * cv * ch), r1(side - l.distance * cv * sh), r1(l.distance * sv)};
+      if (std::find(shared.lights.begin(), shared.lights.end(), light) == shared.lights.end()) shared.lights.push_back(light);
+    }
+  }
+  return shared;
+}
+
+std::string RenderedEyeSource::rig_key() const {
+  const RenderedEyeParams p = params();
+  return std::string("rendered/") + to_string(p.setup) + "/" + to_string(p.rig);
 }
 
 std::string RenderedEyeSource::camera_key(int camera) const {

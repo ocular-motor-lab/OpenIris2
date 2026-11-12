@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -17,6 +18,7 @@
 #include "openiris/eye_model.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/sample_codec.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
@@ -56,12 +58,12 @@ TEST_CASE("rig: the pixel size at the eye comes from the lens, the pixel and the
   CameraRig s;
   s.focal_length = s.focal_length_for(0.0693);
   CHECK_THAT(s.mm_per_px(), WithinAbs(0.0693, 1e-12));
-  // The lights read back as written.
+  // The rig's lights read back as written: mm from the point between the eyes.
   std::vector<RigLight> lights;
-  REQUIRE(parse_lights("-14 -24 40; 14 -24 40", lights));
+  REQUIRE(parse_lights("40 -14 -24; 40 46 -24", lights));
   REQUIRE(lights.size() == 2);
-  CHECK(lights[1].azimuth == 14);
-  CHECK(lights_text(lights) == "-14 -24 40; 14 -24 40");
+  CHECK(lights[1].y == 46);
+  CHECK(lights_text(lights) == "40 -14 -24; 40 46 -24");
   CHECK_FALSE(parse_lights("1 2", lights));
 }
 
@@ -101,13 +103,49 @@ TEST_CASE("rig: sources that know their geometry give it") {
   CHECK(goggles.head_fixed);
   CHECK(goggles.elevation == -10);
   CHECK_THAT(goggles.mm_per_px(), WithinAbs(0.0447, 0.0005));
-  CHECK_FALSE(goggles.lights.empty());
+  // Its lights are the rig's: one LED by each eye's camera, head-fixed, in front of the eyes.
+  const RigShared lights = rig_shared(*t.settings().snapshot());
+  REQUIRE(lights.lights.size() == 2);
+  CHECK(lights.lights_head_fixed);
+  for (const auto& l : lights.lights) CHECK(l.x > 20);
+  CHECK(lights.lights[0].y * lights.lights[1].y < 0);  // one by each eye
   // DPI's bench: facing the eye, on the world.
   t.load_profile("Rendered eyes, DPI");
   const CameraRig dpi = camera_rig(*t.settings().snapshot(), 0);
   CHECK_FALSE(dpi.mirror);
   CHECK_FALSE(dpi.head_fixed);
   CHECK_THAT(dpi.mm_per_px(), WithinAbs(0.0255, 0.0005));
+  CHECK_FALSE(rig_shared(*t.settings().snapshot()).lights_head_fixed);
+}
+
+TEST_CASE("rig: what the cameras share is kept for the rig, and a preview shows what a camera would see") {
+  {
+    Tracker t;
+    t.commands().invoke("settings.set", {{"path", kRigLights}, {"value", "45 30 -20; 45 -30 -20"}});
+    std::ifstream in(rigs_file());
+    CHECK(Json::parse(in)["rigs"]["synthetic"]["lights"].size() == 2);
+  }
+  Tracker t;
+  CHECK(rig_shared(*t.settings().snapshot()).lights.size() == 2);
+  t.commands().invoke("rig.reset");
+  CHECK(rig_shared(*t.settings().snapshot()).lights.empty());
+
+  // The rendered goggles' camera on the left eye, drawn with the rig as it is: Le Grand's eye, its
+  // dark pupil, the sclera bright.
+  t.load_profile("Rendered eyes, one camera per eye");
+  const Json preview = t.commands().invoke("rig.preview", {{"camera", 0}, {"width", 160}});
+  const int w = preview["width"].get<int>(), h = preview["height"].get<int>();
+  CHECK(w == 160);
+  CHECK(h == 120);  // the sensor's 4:3
+  const auto pixels = base64_decode(preview["pixels"].get<std::string>());
+  REQUIRE(pixels.size() == static_cast<std::size_t>(w * h));
+  const auto [lo, hi] = std::minmax_element(pixels.begin(), pixels.end());
+  CHECK(*lo < 50);   // the pupil
+  CHECK(*hi > 150);  // the sclera, a glint
+  CHECK(preview["by"] == "Rendered eyes");
+  // A camera that sees no eye has nothing to draw.
+  t.settings().set("cameras.0.sees", "scene");
+  CHECK_THROWS_AS(t.commands().invoke("rig.preview", {{"camera", 0}}), CommandError);
 }
 
 TEST_CASE("rig: kept for each camera on this computer; profiles neither save nor reset it") {

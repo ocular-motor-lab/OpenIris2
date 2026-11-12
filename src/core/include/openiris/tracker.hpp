@@ -377,10 +377,13 @@ class Tracker {
   /// source knows, else the defaults. `reset`: every camera (a source chosen, a profile loaded);
   /// else only those named differently now (a serial found, another rendered setup).
   void sync_rig(const FrameSource& source, bool reset);
-  /// Forgets what's kept for a camera's rig: the source's again, or the defaults (rig.reset).
+  /// rig.preview: what camera `camera` would see with the rig as it is (a source that simulates eyes draws it).
+  [[nodiscard]] Json rig_preview(int camera, int width) const;
+  /// Forgets what's kept for a camera's rig, or for what the cameras share (`camera` -1): the
+  /// source's again, or the defaults (rig.reset).
   void reset_rig(int camera);
-  /// Keeps the rig of these cameras (by their source's names), edited by a person.
-  void save_rig_edits(const std::vector<int>& cameras, bool eye_distance);
+  /// Keeps the rig of these cameras (by their source's names), and what they share, edited by a person.
+  void save_rig_edits(const std::vector<int>& cameras, bool shared);
   /// Ends the playback (lifecycle held, idle): the profile's models and eye regions come back, and
   /// its camera views too with `views` (the source installed is the profile's cameras).
   void restore_aside(const PlaybackState& pb, bool views);
@@ -506,6 +509,7 @@ class Tracker {
   std::vector<EyeRegion> run_views_;                  // the views: fixed while tracking, set by make_pipelines
   std::atomic<int> views_given_{0};                   // the frame-set steps' views on a face camera: 1 each eye, 2 both eyes
   std::vector<std::string> rig_keys_;     // each camera's name when its rig was last set (camera_key)
+  std::string rig_shared_key_;            // the rig's name when what its cameras share was last set
   std::vector<bool> rig_from_source_;     // each camera's rig is the source's or the defaults, not kept
   std::vector<std::string> camera_view_defaults_;     // what the source said each camera sees, when last set from it
   std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes

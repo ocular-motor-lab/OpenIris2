@@ -86,13 +86,38 @@ void declare_camera_rig(Settings& s, int camera) {
   for (const char* k : {"p1", "p2"}) {
     s.declare_double(p + k, 0.0, -10, 10, "", "Tangential distortion, as OpenCV's (0: none).", false);
   }
-  s.declare_text(p + "lights", "",
-                 "Its lights (the LEDs whose reflections are the glints), each as azimuth, elevation (deg) and "
-                 "distance (mm) seen from the eye, as the camera's place: \"-14 -24 40; 14 -24 40\".",
-                 false);
+  declare_rig_shared(s);
+}
+
+void declare_rig_shared(Settings& s) {
   s.declare_double(kRigEyeDistance, 63.0, 40, 80, "mm",
                    "Between the eyes' centers of rotation: where the eyes usually are, for a camera that sees both.",
                    false);
+  s.declare_text(kRigLights, "",
+                 "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes, "
+                 "forward, to the subject's left and up: \"40 -14 -24; 40 46 -24\".",
+                 false);
+  s.declare_choice(kRigLightsFixedTo, "head", {"head", "world"},
+                   "What the lights are fixed to: the head (goggles, a headset) or the world (a desk).", false);
+}
+
+void set_rig_shared(Settings& s, const RigShared& shared, ChangeOrigin origin) {
+  (void)s.load_json(Json{{kRigEyeDistance, shared.eye_distance},
+                         {kRigLights, lights_text(shared.lights)},
+                         {kRigLightsFixedTo, shared.lights_head_fixed ? "head" : "world"}},
+                    origin);
+}
+
+RigShared rig_shared(const SettingsSnapshot& s) {
+  RigShared r;
+  r.eye_distance = number(s, kRigEyeDistance, r.eye_distance);
+  if (const int i = s.index_of(kRigLights); i >= 0) {
+    if (const auto* t = std::get_if<std::string>(&s.value(i))) (void)parse_lights(*t, r.lights);
+  }
+  if (const int i = s.index_of(kRigLightsFixedTo); i >= 0) {
+    if (const auto* t = std::get_if<std::string>(&s.value(i))) r.lights_head_fixed = *t != "world";
+  }
+  return r;
 }
 
 void set_camera_rig(Settings& s, int camera, const CameraRig& rig, ChangeOrigin origin) {
@@ -111,8 +136,7 @@ void set_camera_rig(Settings& s, int camera, const CameraRig& rig, ChangeOrigin 
             {p + "k2", rig.k2},
             {p + "p1", rig.p1},
             {p + "p2", rig.p2},
-            {p + "k3", rig.k3},
-            {p + "lights", lights_text(rig.lights)}};
+            {p + "k3", rig.k3}};
   (void)s.load_json(v, origin);  // one change for all of them
 }
 
@@ -139,9 +163,6 @@ CameraRig camera_rig(const SettingsSnapshot& s, int camera) {
   r.p1 = number(s, p + "p1", 0.0);
   r.p2 = number(s, p + "p2", 0.0);
   r.k3 = number(s, p + "k3", 0.0);
-  if (const int i = s.index_of(p + "lights"); i >= 0) {
-    if (const auto* t = std::get_if<std::string>(&s.value(i))) (void)parse_lights(*t, r.lights);
-  }
   return r;
 }
 
@@ -150,7 +171,7 @@ double rig_eye_distance(const SettingsSnapshot& s) { return number(s, kRigEyeDis
 std::string lights_text(const std::vector<RigLight>& lights) {
   std::ostringstream out;
   for (std::size_t i = 0; i < lights.size(); ++i) {
-    out << (i ? "; " : "") << lights[i].azimuth << " " << lights[i].elevation << " " << lights[i].distance;
+    out << (i ? "; " : "") << lights[i].x << " " << lights[i].y << " " << lights[i].z;
   }
   return out.str();
 }
@@ -161,11 +182,11 @@ bool parse_lights(const std::string& text, std::vector<RigLight>& lights) {
   for (std::string one; std::getline(all, one, ';');) {
     std::stringstream in(one);
     RigLight l;
-    if (!(in >> l.azimuth)) {
+    if (!(in >> l.x)) {
       if (one.find_first_not_of(" \t") == std::string::npos) continue;  // an empty entry
       return false;
     }
-    if (!(in >> l.elevation >> l.distance)) return false;
+    if (!(in >> l.y >> l.z)) return false;
     out.push_back(l);
   }
   lights = std::move(out);
@@ -173,8 +194,6 @@ bool parse_lights(const std::string& text, std::vector<RigLight>& lights) {
 }
 
 Json to_json(const CameraRig& r) {
-  Json lights = Json::array();
-  for (const auto& l : r.lights) lights.push_back({{"azimuth", l.azimuth}, {"elevation", l.elevation}, {"distance", l.distance}});
   return {{"fixed_to", r.head_fixed ? "head" : "world"},
           {"mirror", r.mirror},
           {"distance", r.distance},
@@ -185,7 +204,6 @@ Json to_json(const CameraRig& r) {
           {"pixel_size", r.pixel_size},
           {"principal_point", {r.principal_x, r.principal_y}},
           {"distortion", {r.k1, r.k2, r.p1, r.p2, r.k3}},
-          {"lights", lights},
           {"mm_per_px", r.mm_per_px()}};
 }
 
@@ -211,9 +229,26 @@ bool from_json(const Json& j, CameraRig& r) {
     out.p2 = (*it)[3].get<double>();
     out.k3 = (*it)[4].get<double>();
   }
+  r = std::move(out);
+  return true;
+}
+
+Json to_json(const RigShared& r) {
+  Json lights = Json::array();
+  for (const auto& l : r.lights) lights.push_back({l.x, l.y, l.z});
+  return {{"eye_distance", r.eye_distance}, {"lights", lights}, {"lights_fixed_to", r.lights_head_fixed ? "head" : "world"}};
+}
+
+bool from_json(const Json& j, RigShared& r) {
+  if (!j.is_object()) return false;
+  RigShared out = r;
+  out.eye_distance = j.value("eye_distance", out.eye_distance);
+  if (j.contains("lights_fixed_to")) out.lights_head_fixed = j.value("lights_fixed_to", "head") != "world";
   if (const auto it = j.find("lights"); it != j.end() && it->is_array()) {
     out.lights.clear();
-    for (const auto& l : *it) out.lights.push_back({l.value("azimuth", 0.0), l.value("elevation", 0.0), l.value("distance", 40.0)});
+    for (const auto& l : *it) {
+      if (l.is_array() && l.size() == 3) out.lights.push_back({l[0].get<double>(), l[1].get<double>(), l[2].get<double>()});
+    }
   }
   r = std::move(out);
   return true;
@@ -287,25 +322,37 @@ void save_camera_rig(const std::string& key, const CameraRig* rig) {
   write_rigs_locked(j);
 }
 
-bool saved_eye_distance(double& mm) {
+bool saved_rig_shared(const std::string& key, RigShared& shared) {
+  if (key.empty()) return false;
   std::lock_guard lock(rigs_mutex());
   const Json j = read_rigs_locked();
-  if (!j.contains("eye_distance") || !j["eye_distance"].is_number()) return false;
-  mm = j["eye_distance"].get<double>();
+  const auto rigs = j.find("rigs");
+  if (rigs == j.end() || !rigs->is_object() || !rigs->contains(key)) return false;
+  RigShared r;
+  if (!from_json((*rigs)[key], r)) return false;
+  shared = r;
   return true;
 }
 
-void save_eye_distance(double mm) {
+void save_rig_shared(const std::string& key, const RigShared* shared) {
+  if (key.empty()) return;
   std::lock_guard lock(rigs_mutex());
   Json j = read_rigs_locked();
-  j["eye_distance"] = mm;
+  if (!j.contains("rigs") || !j["rigs"].is_object()) j["rigs"] = Json::object();
+  if (shared != nullptr) {
+    j["rigs"][key] = to_json(*shared);
+  } else {
+    j["rigs"].erase(key);
+  }
   write_rigs_locked(j);
 }
 
 Json rig_json(const SettingsSnapshot& s) {
   Json cameras = Json::array();
   for (int c = 0; s.index_of(camera_rig_prefix(c) + "distance") >= 0; ++c) cameras.push_back(to_json(camera_rig(s, c)));
-  return {{"eye_distance", rig_eye_distance(s)}, {"cameras", cameras}};
+  Json out = to_json(rig_shared(s));
+  out["cameras"] = cameras;
+  return out;
 }
 
 }  // namespace oi

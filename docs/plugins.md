@@ -439,12 +439,14 @@ copy. Per camera, `rig.camera<N>.`:
 | `pixel_size` | 3.45 µm | 0.5–50 | The sensor's pixel pitch (with binning, the binned pixel's). |
 | `principal_x`, `principal_y` | 0 px |  | Where the lens's axis meets the sensor, from its center. |
 | `k1`, `k2`, `k3`, `p1`, `p2` | 0 |  | The lens's distortion, as OpenCV's (room for it: nothing reads it yet). |
-| `lights` | none |  | Its LEDs, each as azimuth, elevation (deg) and distance (mm) seen from the eye: "-14 -24 40; 14 -24 40". |
 
-And `rig.eye_distance` (63 mm): between the eyes' centers, for a camera that sees both. The size
+And what the cameras share: `rig.eye_distance` (63 mm), between the eyes' centers, for a camera
+that sees both; `rig.lights`, the LEDs, each in mm from the point between the eyes, forward, to the
+subject's left and up ("40 -14 -24; 40 46 -24"); `rig.lights_fixed_to` (head or world). The size
 of a pixel at the eye is `pixel_size × (distance − 10.4 mm) / focal_length`: a pinhole's, at the
 pupil, 10.4 mm in front of the eye's center. `rig.reset {"camera": N}` forgets what's kept for a
-camera.
+camera, `rig.reset {}` for what they share; `rig.preview {"camera": N}` draws what a camera would
+see, when a plugin that simulates eyes is on (the rendered eyes).
 
 The subject's own: `view.iris_mm` (11.7 mm, per eye), the iris's true width, for the pixel size at
 the eye when a step measures the iris (Iris size) instead of the rig's.

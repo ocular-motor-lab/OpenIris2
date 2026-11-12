@@ -14,5 +14,6 @@ OI_PLUGIN(rendered, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
        [](const nlohmann::json&) { return std::make_unique<oi::RenderedEyeSource>(); },
        {},
        "Rendered eyes",
-       "A ray-traced eye: refraction, Purkinje images, iris, lids; exact ground truth"});
+       "A ray-traced eye: refraction, Purkinje images, iris, lids; exact ground truth",
+       &oi::rendered_rig_preview});
 }

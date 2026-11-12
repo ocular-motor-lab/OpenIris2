@@ -129,12 +129,17 @@ plugin that's off) keeps its values but isn't shown.
     not in Tools: it measures what this tab shows.
 - **Rig** ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration), built 2026-11-11):
   the rig drawn in 3D on the left (the head and the eyes; each camera with its line to the eye it
-  sees, dashed through a mirror, where its image in the mirror is; its lights; head-fixed parts in
-  the accent color, world-fixed in amber), turned by dragging; on the right a card per camera: the
-  distance and the size of a pixel at each eye it sees, then its settings (what it's fixed to, the
-  mirror, its place, the lens, the lights; the lens's center and distortion folded), and *Back to
-  the source's*; then the distance between the eyes and the screen (the same numbers as Calibrate's
-  *Targets are shown on*). What's typed here is kept for that camera on this computer.
+  sees, dashed through a mirror, where its image in the mirror is; the lights; the screen straight
+  ahead with each eye's line of sight to its center; head-fixed parts in the accent color,
+  world-fixed in amber), turned by dragging, zoomed by scrolling, moved by right-dragging,
+  double-click to see it all; on the right a card per camera: **what it would see** (a typical
+  subject's eyes looking at the screen's center, drawn with the rig as it is by a plugin that
+  simulates eyes, again whenever the rig changes), the distance and the size of a pixel at each eye
+  it sees, then its settings (what it's fixed to, the mirror, its place, the lens; the lens's
+  center and distortion folded), and *Back to the source's*; then the eyes and the lights (the
+  distance between the eyes, the lights and what they're fixed to: the rig's, not a camera's); then
+  the screen (the same numbers as Calibrate's *Targets are shown on*). What's typed here is kept on
+  this computer, for those cameras.
 - **Data pipeline:** everything from the sources to calibrated data and events, as one **data flow
   diagram** on the left and, at the side, the card of the box selected. Clicking a box selects it
   (outlined in the accent color) and shows its card in the side column; the diagram never moves.

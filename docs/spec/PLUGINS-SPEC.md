@@ -1242,19 +1242,20 @@ with dashed model lines to the steps that read it; clicking it opens the tab.
 
 - **The rig is settings,** `rig.camera<N>.*` for each of the source's cameras (`fixed_to`, `mirror`,
   `distance`, `azimuth`, `elevation`, `roll`, `focal_length`, `pixel_size`, `principal_x`,
-  `principal_y`, `k1`, `k2`, `k3`, `p1`, `p2`, `lights`) and `rig.eye_distance` (63 mm), declared
-  with the source (`rig.hpp`). `oi/model/camera` is their name in the diagram and the output
+  `principal_y`, `k1`, `k2`, `k3`, `p1`, `p2`), and what the cameras share: `rig.eye_distance`
+  (63 mm), `rig.lights` and `rig.lights_fixed_to`, declared with the source (`rig.hpp`). `oi/model/camera` is their name in the diagram and the output
   library; it isn't a model in the model store, so a calibration file loaded never replaces the
   rig. The calibrations read them as they read settings, off the live path.
 - **The pixel size at the eye** is a pinhole's at the pupil: `pixel_size × (distance − 10.4 mm) /
   focal_length`, the distance to the eye's center. It reproduces the rendered eyes exactly (0.0447
   mm at 70 mm with an 8 mm lens on 6 µm pixels; 0.0255 for DPI's bench). A camera that sees both
   eyes is placed from the point between them; each eye sees it from its own side and distance.
-- **The lights** are given as the camera's place is, seen from the eye (azimuth, elevation,
-  distance), not relative to the camera as 8.9 first said: what goggles' LEDs around the lens are
-  measured as. Nothing reads them yet (decision 6).
-- **Kept with the cameras:** `rigs.json` in the preferences folder, by each source's
-  `camera_key()`: Teledyne cameras by serial (the rig typed in before the serial is known follows
+- **The lights are the rig's** (the PI, the same day: not each camera's), each in mm from the point
+  between the eyes in the head's frame (x forward, y left, z up), head-fixed or world-fixed
+  together. Nothing reads them yet but the previews (decision 6).
+- **Kept with the cameras:** `rigs.json` in the preferences folder: each camera by its source's
+  `camera_key()`, what they share by its `rig_key()` (`FrameSource::rig_shared()` gives the
+  source's): Teledyne cameras by serial (the rig typed in before the serial is known follows
   it when it's found), webcams by index, the rendered eyes by setup and rig, the synthetic eyes by
   camera; a person's edits (from an interface or a remote) are kept at once. A camera with nothing
   kept gets its source's geometry (`FrameSource::camera_rig()`: the synthetic eyes, the sample
@@ -1270,13 +1271,17 @@ with dashed model lines to the steps that read it; clicking it opens the tab.
   `view.camera_azimuth`, `view.camera_elevation` and `view.direct_view` are gone; `view.iris_mm`
   stays, the subject's. The built-in profiles name none of them: their sources give the rig.
 - **Settings · Rig:** the rig drawn in 3D (the head, the eyes, each camera with its line to the eye,
-  dashed through a mirror, its lights, head-fixed and world-fixed by color), turned by dragging; a
-  card per camera with the pixel size and distance at each eye it sees and its settings, *Back to
-  the source's*; the eye distance and the screen. The Data pipeline has a *Rig* box at the start of
+  dashed through a mirror, the lights, the screen with each eye's line of sight to its center,
+  head-fixed and world-fixed by color), turned by dragging, zoomed and moved; a card per camera
+  with **what it would see**, its pixel size and distance at each eye it sees, and its settings,
+  *Back to the source's*; the eyes and the lights; the screen. The previews come from
+  `rig.preview`, drawn by a source that simulates eyes (`SourceInfo::preview`: the rendered eyes,
+  Le Grand's eyes looking at the screen's center with the rig's camera and lights); none on, no
+  preview. The Data pipeline has a *Rig* box at the start of
   the calibration band, with lines to what reads it; clicking it opens the tab.
 - **Not built:** the camera calibration tool (decision 2), the device's own calibration, the
-  mirror checked by a grid; the screen drawn in the 3D view; the lens's distortion and principal
-  point are kept but nothing uses them yet (decision 11).
+  mirror checked by a grid; the lens's distortion and principal point are kept but nothing uses
+  them yet, the previews included (decision 11).
 
 ### 8.10 What a calibration reads (draft)
 

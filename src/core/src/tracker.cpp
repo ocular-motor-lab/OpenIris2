@@ -158,15 +158,15 @@ Tracker::Tracker() {
     // The rig a person edited is kept for those cameras on this computer (PLUGINS-SPEC 8.9).
     if (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote) {
       std::vector<int> cameras;
-      bool eye_distance = false;
+      bool shared = false;
       for (const auto& [path, value] : c.values) {
         constexpr std::string_view kCam = "rig.camera";
-        if (path == kRigEyeDistance) eye_distance = true;
+        if (path == kRigEyeDistance || path == kRigLights || path == kRigLightsFixedTo) shared = true;
         if (path.rfind(kCam, 0) != 0) continue;
         const int cam = std::atoi(path.c_str() + kCam.size());
         if (std::find(cameras.begin(), cameras.end(), cam) == cameras.end()) cameras.push_back(cam);
       }
-      if (!cameras.empty() || eye_distance) save_rig_edits(cameras, eye_distance);
+      if (!cameras.empty() || shared) save_rig_edits(cameras, shared);
     }
     for (const auto& [path, value] : c.values) {
       if (path == "recording.folder" && std::holds_alternative<std::string>(value)) warn_if_synced(std::get<std::string>(value));
@@ -1600,8 +1600,13 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
     rig_keys_.resize(static_cast<std::size_t>(n));
     rig_from_source_.resize(static_cast<std::size_t>(n), true);
   }
-  if (reset) {
-    if (double mm = 0; saved_eye_distance(mm)) (void)settings_.set(kRigEyeDistance, mm, ChangeOrigin::Code);
+  // What the cameras share: the lights, where the eyes are.
+  declare_rig_shared(settings_);
+  if (const std::string key = source.rig_key(); !key.empty() && (reset || key != rig_shared_key_)) {
+    RigShared shared;
+    if (!saved_rig_shared(key, shared)) shared = source.rig_shared().value_or(RigShared{});
+    set_rig_shared(settings_, shared, ChangeOrigin::Code);
+    rig_shared_key_ = key;
   }
   for (int c = 0; c < n; ++c) {
     declare_camera_rig(settings_, c);
@@ -1627,11 +1632,14 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
   }
 }
 
-void Tracker::save_rig_edits(const std::vector<int>& cameras, bool eye_distance) {
+void Tracker::save_rig_edits(const std::vector<int>& cameras, bool shared) {
   const auto snap = settings_.snapshot();
-  if (eye_distance) save_eye_distance(rig_eye_distance(*snap));
   std::shared_lock lock(source_mutex_);
   if (!source_) return;
+  if (shared) {
+    const RigShared values = rig_shared(*snap);
+    save_rig_shared(source_->rig_key(), &values);
+  }
   const int n = static_cast<int>(source_->cameras().size());
   for (int c : cameras) {
     if (c < 0 || c >= n) continue;
@@ -1643,11 +1651,60 @@ void Tracker::save_rig_edits(const std::vector<int>& cameras, bool eye_distance)
   }
 }
 
+Json Tracker::rig_preview(int camera, int width) const {
+  const auto snap = settings_.snapshot();
+  RigPreviewRequest q;
+  int sensor_w = 640, sensor_h = 480;
+  {
+    std::shared_lock lock(source_mutex_);
+    if (!source_) throw CommandError("no source");
+    const auto cams = source_->cameras();
+    if (camera < 0 || camera >= static_cast<int>(cams.size())) throw CommandError("no camera " + std::to_string(camera));
+    if (cams[static_cast<std::size_t>(camera)].width > 0) sensor_w = cams[static_cast<std::size_t>(camera)].width;
+    if (cams[static_cast<std::size_t>(camera)].height > 0) sensor_h = cams[static_cast<std::size_t>(camera)].height;
+  }
+  std::string sees;
+  if (const int i = snap->index_of("cameras." + std::to_string(camera) + ".sees"); i >= 0) {
+    if (const auto* t = std::get_if<std::string>(&snap->value(i))) sees = *t;
+  }
+  q.left = sees == "left eye" || sees == "both eyes";
+  q.right = sees == "right eye" || sees == "both eyes";
+  if (!q.left && !q.right) throw CommandError("camera " + std::to_string(camera) + " sees " + (sees.empty() ? "nothing" : sees) + ": no eye to draw");
+  q.camera = camera_rig(*snap, camera);
+  q.shared = rig_shared(*snap);
+  if (const int i = snap->index_of("calibration.display.distance"); i >= 0) {
+    if (const auto* d = std::get_if<double>(&snap->value(i))) q.display_distance = *d;
+  }
+  // The sensor, scaled to the width asked for: each image pixel is that many sensor pixels.
+  const double scale = std::clamp(width, 32, 1024) / static_cast<double>(sensor_w);
+  q.width = std::max(16, static_cast<int>(std::lround(sensor_w * scale)));
+  q.height = std::max(16, static_cast<int>(std::lround(sensor_h * scale)));
+  q.camera.pixel_size /= scale;
+  for (const auto& info : SourceRegistry::instance().all()) {
+    if (!info.preview) continue;
+    const RigPreviewImage image = info.preview(q);
+    if (image.width <= 0 || image.pixels.empty()) continue;
+    std::string pixels;
+    append_base64(pixels, image.pixels.data(), image.pixels.size());
+    return {{"width", image.width}, {"height", image.height}, {"pixels", std::move(pixels)},
+            {"by", info.title.empty() ? info.name : info.title}};
+  }
+  throw CommandError("nothing draws previews: turn on a plugin that simulates eyes (Settings, Plugins)");
+}
+
 void Tracker::reset_rig(int camera) {
   std::shared_lock lock(source_mutex_);
-  if (!source_ || camera < 0 || camera >= static_cast<int>(source_->cameras().size())) {
-    throw CommandError("no camera " + std::to_string(camera));
+  if (!source_) throw CommandError("no source");
+  if (camera < 0) {
+    // What the cameras share.
+    const std::string key = source_->rig_key();
+    if (key.empty()) throw CommandError("a file is playing: its rig is its own");
+    save_rig_shared(key, nullptr);
+    rig_shared_key_.clear();
+    sync_rig(*source_, false);
+    return;
   }
+  if (camera >= static_cast<int>(source_->cameras().size())) throw CommandError("no camera " + std::to_string(camera));
   const std::string key = source_->camera_key(camera);
   if (key.empty()) throw CommandError("a file is playing: its rig is its own");
   save_camera_rig(key, nullptr);
@@ -3965,11 +4022,19 @@ void Tracker::register_commands() {
                                {"modules", std::move(modules)}};
                  }});
   commands_.add({"rig.reset",
-                 "Forget what's kept on this computer for a camera's rig (PLUGINS-SPEC 8.9): {\"camera\": N}. It's the "
-                 "source's again (the rendered eyes', the synthetic eyes'), or the defaults.",
+                 "Forget what's kept on this computer for the rig (PLUGINS-SPEC 8.9): {\"camera\": N} for a camera's, "
+                 "{} for what the cameras share (the lights, the eyes' distance). It's the source's again (the "
+                 "rendered eyes', the synthetic eyes'), or the defaults.",
                  idle, [this](const Json& p) {
-                   reset_rig(p.at("camera").get<int>());
+                   reset_rig(p.contains("camera") ? p["camera"].get<int>() : -1);
                    return Json::object();
+                 }});
+  commands_.add({"rig.preview",
+                 "What a camera would see with the rig as it is, of a typical subject's eyes looking at the display's "
+                 "center: {\"camera\": N, \"width\": px (320)} → {\"width\", \"height\", \"pixels\" (base64, 8-bit "
+                 "gray), \"by\"}. Drawn by a source that simulates eyes; none on: an error.",
+                 StateSet::all(), [this](const Json& p) {
+                   return rig_preview(p.at("camera").get<int>(), p.value("width", 320));
                  }});
   commands_.add({"plugins.list",
                  "The plugins found, on or off (plugins.describe's modules, without the plugins' declarations): "

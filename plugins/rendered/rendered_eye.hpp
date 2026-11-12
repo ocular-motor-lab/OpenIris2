@@ -196,6 +196,11 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
 void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, const RenderedEyeState& s, const Rect& roi,
                          std::uint64_t noise_seed);
 
+/// What a camera of any rig would see of Le Grand's eyes looking at the display's center (Settings,
+/// Rig's previews, PLUGINS-SPEC 8.9): the rig's camera, lights and eyes as a custom setup, no
+/// noise, no movement.
+RigPreviewImage rendered_rig_preview(const RigPreviewRequest& request);
+
 /// The camera's region of interest, clipped to the sensor (at least 16 × 16).
 Rect rendered_roi(const RenderedEyeParams& p, int camera);
 /// The frame period: 1 / frame_rate, never shorter than the longest exposure.
@@ -211,6 +216,9 @@ class RenderedEyeSource : public FrameSource {
   [[nodiscard]] std::optional<CameraRig> camera_rig(int camera) const override;
   /// The setup and the rig name the geometry: "rendered/goggles/one per eye/0".
   [[nodiscard]] std::string camera_key(int camera) const override;
+  /// Every camera's LEDs, where they are in the head, and the eyes' distance.
+  [[nodiscard]] std::optional<RigShared> rig_shared() const override;
+  [[nodiscard]] std::string rig_key() const override;
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;
