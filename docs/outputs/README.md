@@ -70,6 +70,17 @@ live with the `dpi` plugin, in `plugins/dpi/outputs/`, generated with it into `o
 | [`dpi/p4`](../../plugins/dpi/outputs/dpi/p4.json) | P4 (lens back reflection) | p4 (point), size *(draft)* |
 | [`dpi/p4_p1`](../../plugins/dpi/outputs/dpi/p4_p1.json) | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
 
+## Iris in videos (`sam/`)
+
+Not core: the `sam` plugin's own ([plugins/sam](../../plugins/sam/README.md)), in
+`plugins/sam/outputs/`, generated with it into `oi::out::sam` (`sam/outputs.hpp`) and registered
+when its module loads.
+
+| ID | Name | Fields |
+|---|---|---|
+| [`sam/skin`](../../plugins/sam/outputs/sam/skin.json) | Skin around the eye | center (point, px), roll (deg), scale: how the skin around the eye moved since the first frame, per view; quality = how alike it is once aligned *(draft)* |
+| [`sam/model/gaze_iris`](../../plugins/sam/outputs/sam/model/gaze_iris.json) | Eye angles from the iris (model) | gaze.iris's straight ahead, scale and the head's place at the reference, per eye *(draft)* |
+
 ## What sources and the core hand on
 
 Not measures: the images and timing every plugin works from. A source produces them according

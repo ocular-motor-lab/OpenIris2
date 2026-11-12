@@ -22,7 +22,8 @@ The order a frame goes through:
 source ─► frame-set stages ─► eye stages, per eye, in run order ──► analysis (both eyes)
           face.mediapipe      pupil.centroid.approx → glints.blob    saccades.velocity
           → eyes.mediapipe    → pupil.centroid                       blinks.status
-          (or eyes.saccadejs) (webcam: iris.mediapipe; videos: iris.sam)
+          (or eyes.saccadejs) (webcam: iris.mediapipe; videos: iris.sam,
+                               close-ups also head.skin)
                               (DPI: pupil.centroid.approx → glints.p1
                                → pupil.hull → dpi.p4)
 ```
@@ -51,6 +52,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | pupil center, size, ellipse | dpi |
 | [`iris.mediapipe`](#irismediapipe) | eye stage | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | mediapipe |
 | [`iris.sam`](#irissam) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) | sam |
+| [`head.skin`](#headskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/skin`) | sam |
 | [`iris.manual`](#irismanual) | eye stage | settings (per eye) | iris size, typed in | core |
 | [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion | core |
 | [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
@@ -322,6 +324,46 @@ stage says so (failed) rather than measure.
 | `pipeline.iris.sam.max_rms` | 0.05 radii | 0.005–0.2 | How far the iris's edge may stray from its circle for the circle to count. |
 | `pipeline.iris.sam.iris_as_pupil` | on | | Use the iris center and size as the pupil's. Can't change while tracking. |
 | `pipeline.iris.sam.encoder_file`, `decoder_file` | (models/sam2) | | Other files for the two networks. |
+
+### head.skin
+
+**For users:** how the head moved in the image (or the camera), from the skin around each eye: for
+close-ups of the eyes, where there's no face to say where the head is. Each eye's region, without
+its middle where the eye's opening is, is followed from the first frame on: the lids, the brow and
+the cheek move with the head, the eye inside them on its own. `gaze.iris` then takes the head's
+movement out of the iris's, so a head that drifts or a phone held by hand doesn't move the angles.
+Set each eye's region around the eye, the eye in its middle, with some skin around it. On a
+clinical close-up (NOVEL's acquired pendular nystagmus, 5.9 s), the 22–41 px drift both eyes
+shared came down to 2–6 px, the nystagmus left in.
+
+**For developers:** per view, the reference is the first frame after tracking starts or a seek:
+the view's region (a rectangle set for the camera, or a face stage's corners' bounding box)
+without the ellipse centered in it, `opening_width` of its width across and `opening_height` of
+its height. Each frame, the similarity (shift, roll, scale about the region's center) carrying
+that skin onto the frame: Lucas-Kanade alignment, inverse compositional (Baker and Matthews 2004),
+at four scales (OpenCV's `pyrDown`, each smoothed by a Gaussian of one pixel for its gradients),
+the image's gain and offset fitted at each Gauss-Newton step and Tukey's weights at 4.685 robust
+standard deviations (a lid or a lash that changed counts little). It starts from the last frame
+where the skin was found; when that fails or matches below 0.8 (a jerk of the camera, the skin lost
+for a while), also from the best of the shifts by up to 64 pixels at the coarsest scale, the better
+match winning. Looking around at every frame would jump elsewhere whenever the lids change the
+skin's look (looking down, a blink). The quality is the correlation of the aligned pixels with
+the reference's; below `min_match`, or out of the image, the status is failed. A rectangle set for
+the camera that changes takes a new reference. Its numbers are relative to the reference frame:
+for a file, its first frame when processed from the start, as both passes of `openiris2-process
+--reference` are; a calibration's straight ahead taken after a seek holds until the next one.
+
+| | |
+|---|---|
+| **From** | the [sam](../plugins/sam/README.md) plugin |
+| **Reads** | the eye's image: its region (or the four corners a face stage gives) and the frame around it |
+| **Produces** | `sam/skin` per view: where the region's center went (point), the roll (deg, clockwise as shown) and the scale since the reference frame; quality = how alike the aligned skin is |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.head.skin.opening_width` | 0.8 | 0–1 | How wide the eye's opening is, left out: a fraction of the region's width. |
+| `pipeline.head.skin.opening_height` | 0.56 | 0–1 | How tall it is: a fraction of the region's height. |
+| `pipeline.head.skin.min_match` | 0.5 | 0–1 | How alike the skin must be to the first frame's, once aligned, to count as found. |
 
 ### iris.manual
 
@@ -645,23 +687,26 @@ clinical videos). The iris's width in the image gives the scale (the subject's i
 `view.iris_mm`, 11.7 mm unless set), and a reference gives straight ahead: a moment of looking at
 the center (**Straight ahead, now**: on a video, the next frame), or the middle of where the eye
 was over the whole file (**Straight ahead, the middle of the file**; `openiris2-process
---reference`). **The eye in the head** when a face stage finds the face: the eye's corners on it
-are the head's place, so the head turning, tilting or coming closer doesn't move the angles. With
-no face (a close-up of the eyes) they're relative to the camera: a head or a phone that moves moves
-them too. Set the rig for the camera that filmed: a phone sees the eyes directly
+--reference`). **The eye in the head** when a step says where the head is: the skin around the eye
+(`head.skin`, for close-ups of the eyes) or the eye's corners on the face (a face stage), so the
+head shifting, tilting or coming closer doesn't move the angles. With neither, they're relative to
+the camera: a head or a phone that moves moves them too. Set the rig for the camera that filmed: a phone sees the eyes directly
 (`rig.camera0.mirror` off) from about 30–40 cm (`rig.camera0.distance`); otherwise the horizontal
 angle has the wrong sign or each eye a wrong direction.
 
 **For developers:** per eye, mm per pixel = `view.iris_mm` over the median iris diameter of the
 samples (`oi/iris/size`, else `oi/iris/ellipse`'s major axis); straight ahead = their median iris
-center. With `head` = eye corners and the face mesh (`oi/face/landmarks`: the left eye's 362 and
-263, the right eye's 33 and 133, MediaPipe's numbering, as `eyes.mediapipe` cuts the eyes) in at
-least half the samples, each iris position (and diameter) is first carried into the corners'
-median midpoint, angle and spacing: the head's shift, roll and distance taken out (not its yaw or
-pitch, which move the iris and the corners differently). Frame by frame the corners are smoothed
-first (an exponential average, a quarter new each frame, restarted after a gap or a jump): the face
-mesh's points jitter by a few pixels, about a degree each at a phone's distance, and the head moves
-slowly next to the eyes. Then the core's eye model (PLUGINS-SPEC
+center. With `head` = head, the head's place in the image: the skin around the eye (`sam/skin`:
+where it moved, its roll and scale) if at least half the samples with the iris have it, else the
+eye's corners on the face mesh (`oi/face/landmarks`: the left eye's 362 and 263, the right eye's 33
+and 133, MediaPipe's numbering, as `eyes.mediapipe` cuts the eyes, their midpoint, angle and
+spacing) if as many do. Each iris position (and diameter) is first carried into the head's median
+place, roll and size over the samples: the head's shift, roll and distance taken out (not its yaw
+or pitch, which move the iris and the head's place differently). Frame by frame the corners are
+smoothed first (an exponential average, a quarter new each frame, restarted after a gap or a jump):
+the face mesh's points jitter by a few pixels, about a degree each at a phone's distance. The skin
+isn't: it's found to a fraction of a pixel, and a hand-held camera shakes faster than the
+smoothing would follow. Then the core's eye model (PLUGINS-SPEC
 8.5): the center turns on a sphere of 10.4 mm (the entrance pupil's distance from the center of
 rotation; the iris plane is about as far), seen orthographically from the rig's camera direction,
 kappa zero, placed so that the reference is (0, 0). Gaze basis `average`. The whole-file procedure
@@ -671,10 +716,10 @@ reference tracker), on `oi/iris/center`.
 | | |
 |---|---|
 | **From** | the [sam](../plugins/sam/README.md) plugin |
-| **Reads** | `oi/iris/center` · `oi/iris/size` or `oi/iris/ellipse` · `oi/face/landmarks` (if there) · the rig (`oi/model/camera`) · `sam/model/gaze_iris` |
+| **Reads** | `oi/iris/center` · `oi/iris/size` or `oi/iris/ellipse` · `sam/skin` or `oi/face/landmarks` (if there) · the rig (`oi/model/camera`) · `sam/model/gaze_iris` |
 | **Produces** | `oi/gaze/angles` per eye · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` |
 | **Procedures** | Straight ahead, now (`straight_ahead`): one target at the center · Straight ahead, the middle of the file (`whole_file`): every frame of a file, as fast as possible, nothing recorded |
-| **Settings** | `calibration.gaze.iris.head`: eye corners (default: the eye in the head when a face stage finds the corners) or camera |
+| **Settings** | `calibration.gaze.iris.head`: head (default: the eye in the head when a step gives the skin or the eye's corners) or camera |
 
 ### head.reference
 

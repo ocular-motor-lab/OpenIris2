@@ -234,11 +234,13 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"name", "Video close-up (SAM)"},
           {"description",
            "A video of the eyes close up, in visible light (a phone, a clinical video), with no whole face: the iris "
-           "in each eye's region with SAM 2.1, and rough angles from the iris. Set each eye's region, and the rig "
-           "(no mirror, the camera's distance). Slow: for processing files."},
+           "in each eye's region with SAM 2.1, the head's movement from the skin around each eye, and rough angles "
+           "from the iris in the head. Set each eye's region around the eye, and the rig (no mirror, the camera's "
+           "distance). Slow: for processing files."},
           {"source", {{"type", "webcam"}}},
-          // One camera, both eyes, a region each (eyes.left.*, eyes.right.*): no face to find them.
-          {"pipeline", {{"eye", {"iris.sam"}}}},
+          // One camera, both eyes, a region each (eyes.left.*, eyes.right.*): no face to find them, so
+          // the skin around each eye says where the head is.
+          {"pipeline", {{"eye", {"iris.sam", "head.skin"}}}},
           {"calibration", {"gaze.iris"}},
           {"analysis", {"saccades.velocity", "blinks.status"}},
           {"settings", {{"cameras.0.sees", "both eyes"}}},
