@@ -4,7 +4,8 @@
 only: no headset, and no Windows computer, were at hand. Section 8 lists what that leaves
 untested; section 9 the open questions. **Section 10 (2026-11-11, built):** the head's pose and
 Varjo's gaze given by the source itself, instead of by two steps; sections 3, 4, 6 and 8 describe
-it as built.
+it as built. **Section 11 (2026-11-11, decided, not built):** calibration targets drawn by the VR
+application.
 
 **Where it comes from.** The lab's plugin for the old OpenIris, `ocular-motor-lab/VarjoOpenIris`
 on GitHub (commit `abef3e2`, August 2025). It's a re-implementation in OpenIris 2's style, from a
@@ -196,10 +197,9 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
    gravity's up.
 10. *Answered (2026-11-11, PLUGINS-SPEC 8.11, decision 3):* gaze in the world is a core output,
     per eye and both together, whenever the head's pose is known. Not built.
-11. **Targets in the headset.** OpenIris doesn't draw into the headset. A calibration's targets have
-    to be shown by the VR application, following OpenIris's procedure over the remote API, or leading
-    it ([ENGINE-SPEC 13, question 3](ENGINE-SPEC.md#13-open-questions); the roadmap's
-    *Presenters*). Until then, calibration in the headset needs that application.
+11. *Answered (2026-11-11, section 11):* the VR application draws them, as a presenter over the
+    remote API; one distance; one eye at a time offered. Waits for the presenters' messages
+    ([ENGINE-SPEC 13, question 3](ENGINE-SPEC.md#13-open-questions)).
 12. **Reprocessing a recording.** The head's pose and Varjo's gaze aren't in the frames: a recording
     keeps them in its samples, but reprocessing it gives *not measured* until the recording source
     gives recorded measures back (SPEC 22.1). Section 10 proposes how (10.3).
@@ -340,7 +340,8 @@ says it needs the head's orientation, instead of quietly giving *not measured*.
 
 ## 11. Targets in the headset (draft)
 
-**Status:** draft for review, 2026-11-11, from the PI (question 11 of section 9). Not built.
+**Status:** reviewed 2026-11-11, from the PI (question 11 of section 9); decisions at the end. Not
+built.
 
 **What's there now.** A procedure is led by the engine: it picks the targets (angles from straight
 ahead), shows each for a settling time and then collects for a while, and at each target emits an
@@ -382,8 +383,22 @@ messages aren't (ENGINE-SPEC 13, question 3).
 
 **Open questions**
 
-1. **Who draws:** (a), (b), (c), or which first?
-2. **Depth:** every target at one distance (a setting, say 1 m), or targets at two or more
-   distances, which shows the fit where each eye is (from how the directions change with depth)
-   and calibrates vergence?
-3. **One eye at a time** in a headset (20.4): offered in its procedures from the start?
+1. *Answered (decision 1, below):* the VR application.
+2. *Answered (decision 2, below):* one distance.
+3. *Answered (decision 3, below):* from the start.
+
+**Decisions (2026-11-11)**
+
+1. **The VR application draws the targets,** over the remote API, as a presenter (option (a)):
+   it registers with its display (head-fixed, each eye's field of view), draws each target OpenIris
+   asks for and says when it appeared in the engine's time, or leads with its own targets ("target
+   at … now"), as presenters do (PLUGINS-SPEC 8.3). OpenIris doesn't draw into the headset itself,
+   and ships no Unity package for now. So the presenters' messages (ENGINE-SPEC 13, question 3)
+   are what a headset's calibration waits for.
+2. **One distance for every target:** a setting, 1 m by default, the headset's counterpart of a
+   screen's viewing distance, sent with each target; each eye's direction to it follows from the
+   eyes' separation (the IPD Varjo reports). Targets at several depths aren't offered.
+3. **One eye at a time, from the start:** a headset's procedures offer both eyes (the default), left
+   eye only, or right eye only; the application is told which eye sees each target and draws it for
+   that eye alone; each eye's fit uses only the targets it saw, and the covered eye is still
+   recorded (PLUGINS-SPEC 20.4).
