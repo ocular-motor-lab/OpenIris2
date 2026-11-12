@@ -1288,13 +1288,8 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
 11. *Answered (decision 10, below):* keep the shifted copies.
 12. *Taken up in 8.11:* coordinate frames and references, now that each camera is fixed to the
     world or to the head.
-13. **DPI's inputs:** P1 and P4 as two points (the PI's example), rather than P4 − P1 as one?
-14. **The shifted copies, done differently?** They state an assumption (a common shift of an eye
-    image's points isn't gaze) by adding made-up frames. Two other ways to tell the fit the same
-    thing: as a rule in the fit itself (a penalty on how much gaze changes when all the points move
-    together, the same math without the made-up frames), or with real frames where the eye moved in
-    the image while gaze was known (the fixate-and-move block of 8.6: look at a target while turning
-    the head or nudging the goggles), which also tests the assumption.
+13. *Answered (decision 13, below):* P1 and P4 as two points.
+14. *Answered (decision 12, below):* as a rule in the fit.
 
 **Decisions (2026-11-11)**
 
@@ -1343,14 +1338,24 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
     never shows the eye moving across the image, so any mix of P1 and P4 (or of the pupil and a
     glint) fits the targets equally well; the copies, shifted by up to a few mm (set per rig) with
     the same target, are what teach the fit that the two go near 1 and −1, while still letting them
-    differ a little. Kept for now; the PI, on hearing how it works: "quite a hack. Not sure
-    completely how I feel about that" (question 14).
+    differ a little. The PI, on hearing how it works: "quite a hack. Not sure completely how I feel
+    about that"; replaced by decision 12, the same thing as a rule in the fit.
 11. **The lens: room for the full model, with defaults** (the PI). The camera model has the full
     lens, as OpenCV describes it: focal length, principal point, and distortion (k1, k2, p1, p2,
     k3); some may stay at their defaults (distortion 0, the principal point at the sensor's center,
     square pixels; the focal length from the pixel size at the eye and the distance) until the tool
     or the device measures them. What uses them can start simpler (the eye model is orthographic
     today) and take more of the lens as headsets need it, without the model changing.
+12. **The shifted copies become a rule in the fit** (the PI, on question 14). What they say, "a
+    common shift of an eye image's points isn't gaze", is written as a penalty on how much the
+    fitted gaze changes when all of an eye image's points move together, over the same range (a few
+    mm, per rig). The same math as the copies (the change is a quadratic form in the coefficients,
+    so the made-up rows fold into one penalty matrix), with no made-up frames, and stated plainly in
+    the model and the calibration file. It replaces decision 10's copies; not built.
+13. **DPI's calibration reads P1 and P4 as two points** (the PI), not P4 − P1 as one signal: the fit
+    finds their weights, near +1 and −1, and may weigh them a little differently where the system is
+    slightly nonlinear; the rule of decision 12 is what keeps a common shift from being gaze. The
+    one-target default still starts from an average eye's P4 − P1 gain (8.8). Not built.
 
 ### 8.11 Frames and references
 
