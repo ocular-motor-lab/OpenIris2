@@ -36,13 +36,7 @@ void to_gray(const cv::Mat& image, cv::Mat& gray) {
     return;
   }
   gray.create(image.rows, image.cols, CV_8U);
-  for (int y = 0; y < image.rows; ++y) {
-    const std::uint8_t* p = image.ptr<std::uint8_t>(y);
-    std::uint8_t* q = gray.ptr<std::uint8_t>(y);
-    for (int x = 0; x < image.cols; ++x, p += ch) {
-      q[x] = static_cast<std::uint8_t>((p[2] * 9798 + p[1] * 19235 + p[0] * 3735 + 16384) >> 15);  // B, G, R
-    }
-  }
+  bgr_to_gray(image.ptr<std::uint8_t>(0), image.cols, image.rows, image.step, ch, gray.ptr<std::uint8_t>(0), gray.step);
 }
 
 class VideoSource : public FrameSource {
@@ -584,6 +578,21 @@ FrameSourcePtr make_webcam_source(int, int, int, double) {
 #endif
 
 namespace oi {
+
+void bgr_to_gray(const std::uint8_t* src, int width, int height, std::size_t src_stride, int channels, std::uint8_t* dst,
+                 std::size_t dst_stride) {
+  for (int y = 0; y < height; ++y) {
+    const std::uint8_t* p = src + static_cast<std::size_t>(y) * src_stride;
+    std::uint8_t* q = dst + static_cast<std::size_t>(y) * dst_stride;
+    if (channels == 1) {
+      for (int x = 0; x < width; ++x) q[x] = p[x];
+      continue;
+    }
+    for (int x = 0; x < width; ++x, p += channels) {
+      q[x] = static_cast<std::uint8_t>((p[2] * 9798 + p[1] * 19235 + p[0] * 3735 + 16384) >> 15);  // B, G, R
+    }
+  }
+}
 
 std::vector<std::string> find_sample_videos() {
   namespace fs = std::filesystem;

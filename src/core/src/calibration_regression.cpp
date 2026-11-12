@@ -78,6 +78,19 @@ void GazeRegression::declare(Declarations& d) {
   if (setup_.average_radius_mm > 0) {
     iris_ = d.can_use<out::IrisSize>("The iris's width in the image: the pixel size at the eye, for an average eye's map.");
   }
+  if (setup_.teachable) {
+    reference_ = d.can_use<out::GazeReference>(
+        "Calibrate on the reference tracker: another tracker's gaze with each frame is the target (OMLAB-SPEC 5.1).");
+    head_ = d.can_use<out::HeadOrientation>("Calibrate on the reference tracker: frames with the head turned away are left out.");
+    teach_head_ = Param<double>{s.declare_double(
+        p + "reference_head", 20, 0, 90, "deg",
+        "Calibrate on the reference tracker: frames with the head turned more than this from facing the camera are "
+        "left out (the subject looking away from the screen). 0: every frame.")};
+    teach_speed_ = Param<double>{s.declare_double(
+        p + "reference_speed", 30, 0, 1000, "deg/s",
+        "Calibrate on the reference tracker: frames where its gaze moves faster than this are left out (saccades, where "
+        "another tracker may lag or smooth). 0: every frame.")};
+  }
   weighting_ = Param<std::string>{s.declare_choice(p + "weighting", "quality", {"quality", "uniform"},
                                                    "Weight each frame by its inputs' quality, or count every frame the same.")};
   distance_ = Param<double>{s.declare_double("calibration.display.distance", 600, 100, 5000, "mm",
@@ -108,6 +121,16 @@ void GazeRegression::declare(Declarations& d) {
                one, {{setup_.model_id, "The map placed, or re-zeroed with the drift."}}});
   d.procedure({"grid", "Calibrate, a grid of targets", "Targets on a grid; the subject looks at each until it moves.", reads,
                {{setup_.model_id, "The maps, and their errors on left-out targets."}}});
+  if (setup_.teachable) {
+    std::vector<DeclaredItem> taught;
+    for (const auto& in : setup_.inputs) taught.push_back({in.def->id, "Every frame.", !in.optional});
+    taught.push_back({"oi/gaze/reference", "Another tracker's gaze: each frame's target."});
+    taught.push_back({"oi/head/orientation", "Frames with the head turned away left out.", false});
+    d.procedure({"reference", "Calibrate on the reference tracker",
+                 "On a recording that gives another tracker's gaze with each frame (OMLab Mobile's: ARKit's): the whole "
+                 "file, as fast as possible; every frame's target is that gaze. As right as that tracker on average.",
+                 taught, {{setup_.model_id, "The map, taught; its agreement with the reference on left-out stretches."}}});
+  }
 }
 
 std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s) const {
@@ -138,7 +161,16 @@ std::vector<ProcedureInfo> GazeRegression::procedures(const SettingsSnapshot& s)
     one.needs_model = setup_.model_id;
     one.needs = "Calibrate with " + std::to_string(grid.targets.size()) + " targets first: there's no average map to start from.";
   }
-  return {one, grid};
+  if (!setup_.teachable) return {one, grid};
+  ProcedureInfo taught;
+  taught.id = "reference";
+  taught.name = "Calibrate on the reference tracker";
+  taught.description = "No targets: the whole file plays once, as fast as possible, and each frame's target is the "
+                       "reference tracker's gaze (an OMLab Mobile recording's ARKit). As right as that tracker on average.";
+  taught.reference = out::GazeReference::kId;
+  taught.settle_seconds = 0;
+  taught.collect_seconds = 0;
+  return {one, grid, taught};
 }
 
 std::vector<int> GazeRegression::groups() const {
@@ -281,6 +313,7 @@ RegressionFit fit_from_json(const Json& j) {
 FitResult GazeRegression::fit(const std::string& procedure, const std::vector<TaggedSample>& samples,
                               const ModelStore& models, const SettingsSnapshot& s) {
   if (procedure == "one_point") return one_target(samples, models, s);
+  if (procedure == "reference") return teach(samples, s);
   FitResult result;
   if (samples.empty()) {
     result.message = "nothing collected";
@@ -408,10 +441,12 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
   valid_ = false;
   for (auto& g : decoded_groups_) g = {};
   average_ = false;
+  taught_ = false;
   range_h_ = range_v_ = kNaN;
   if (!model) return;
   const Json& v = model->values;
   average_ = v.value("default", false);
+  taught_ = v.contains("taught");
   if (v.contains("range_deg")) {
     range_h_ = v["range_deg"].value("h", kNaN);
     range_v_ = v["range_deg"].value("v", kNaN);
@@ -512,7 +547,7 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
       q = std::isnan(full) || std::isnan(mine) || mine <= 0 ? 0.5 : std::min(kFallbackBest, full / mine);
     }
     write(s, g, Status::Good, h, v, q, distance,
-          gaze_basis::of(average_, use != &dg.variants.front(), h, v, range_h_, range_v_));
+          gaze_basis::of(average_, use != &dg.variants.front(), h, v, range_h_, range_v_, taught_));
   }
   if (!setup_.binocular) both_eyes_.write(s, eyes_now_);
 }
@@ -711,6 +746,146 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
                   from_iris ? " (from the iris)" : "");
     note(buf2);
   }
+  result.ok = any;
+  result.message = summary;
+  if (any) result.models.push_back(std::move(m));
+  return result;
+}
+
+/// Taught by another tracker (OMLAB-SPEC 5.1): no targets; each frame's target is the reference
+/// tracker's gaze in it. Frames are left out where the reference has none, where the head is turned
+/// away from the camera (the subject not looking at the screen), and where the reference's gaze
+/// moves fast (another tracker may lag or smooth a saccade). The left-out error is frame by frame,
+/// each fifth of the file left out in turn: how well the map agrees with the reference, not how
+/// accurate either is.
+FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s) {
+  FitResult result;
+  if (samples.empty()) {
+    result.message = "nothing collected";
+    return result;
+  }
+  const SampleLayout& layout = samples.front().sample->layout();
+  if (!provided(layout, &out::GazeReference::def())) {
+    result.message = "nothing gives a reference tracker's gaze (oi/gaze/reference)";
+    return result;
+  }
+  std::vector<int> all;
+  for (int k = 0; k < static_cast<int>(setup_.inputs.size()); ++k) {
+    const auto& in = setup_.inputs[static_cast<std::size_t>(k)];
+    if (in.optional && !provided(layout, in.def)) continue;
+    all.push_back(k);
+  }
+  const double head_max = s.get(teach_head_), speed_max = s.get(teach_speed_);
+  const bool by_quality = s.get(weighting_) == "quality";
+  RegressionOptions opts = options(s);
+  opts.loo_by_row = true;
+  opts.invariant_shifts.clear();
+  constexpr int kStretches = 5;
+  const std::size_t n = samples.size();
+
+  Model m;
+  m.id = setup_.model_id;
+  m.source = "fitted";
+  m.by = name();
+  m.values = {{"inputs", inputs_json(layout, all)}, {"groups", Json::object()}, {"drift", Json::array()}};
+  m.quality = Json::object();
+  double range_h = 0, range_v = 0;
+  std::string summary;
+  bool any = false;
+  Json counts = Json::object();
+  for (const int g : groups()) {
+    // The reference's gaze at each frame, for this eye or both.
+    std::vector<double> th(n, kNaN), tv(n, kNaN), t(n, kNaN);
+    for (std::size_t i = 0; i < n; ++i) {
+      const SampleBlock& b = *samples[i].sample;
+      t[i] = b.info.hw_timestamp;
+      const auto r = b.get(reference_);
+      if (!r.good()) continue;
+      th[i] = g == 0 ? r->left_h : g == 1 ? r->right_h : r->h;
+      tv[i] = g == 0 ? r->left_v : g == 1 ? r->right_v : r->v;
+    }
+    int no_reference = 0, turned = 0, moving = 0, no_input = 0;
+    std::vector<RegressionRow> rows;
+    std::vector<int> sizes(all.size(), -1);
+    std::vector<double> buf;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (!std::isfinite(th[i]) || !std::isfinite(tv[i])) {
+        ++no_reference;
+        continue;
+      }
+      const SampleBlock& b = *samples[i].sample;
+      if (head_max > 0) {
+        // How far the head is turned from facing the camera: the angle its forward axis is turned.
+        const auto hd = b.get(head_);
+        if (hd.good()) {
+          const Quaternion& q = hd->quaternion;
+          const double r00 = 1 - 2 * (q.y * q.y + q.z * q.z);
+          if (std::acos(std::clamp(r00, -1.0, 1.0)) / kDeg > head_max) {
+            ++turned;
+            continue;
+          }
+        }
+      }
+      if (speed_max > 0) {
+        bool fast = false;
+        for (const std::size_t j : {i - 1, i + 1}) {
+          if (j >= n || !std::isfinite(th[j]) || !std::isfinite(tv[j])) continue;
+          const double dt = std::abs(t[j] - t[i]);
+          if (dt > 0 && std::hypot(th[j] - th[i], tv[j] - tv[i]) / dt > speed_max) fast = true;
+        }
+        if (fast) {
+          ++moving;
+          continue;
+        }
+      }
+      RegressionRow row;
+      double q = 1;
+      bool ok = true;
+      for (std::size_t j = 0; j < all.size() && ok; ++j) {
+        buf.clear();
+        ok = read(b, g, all[j], buf, q);
+        if (!ok) break;
+        if (sizes[j] < 0) sizes[j] = static_cast<int>(buf.size());
+        ok = static_cast<int>(buf.size()) == sizes[j];
+        row.x.insert(row.x.end(), buf.begin(), buf.end());
+      }
+      if (!ok) {
+        ++no_input;
+        continue;
+      }
+      row.w = by_quality ? q : 1.0;
+      row.h = th[i];
+      row.v = tv[i];
+      row.group = static_cast<int>(i * kStretches / n);  // the stretch of the file it's in
+      range_h = std::max(range_h, std::abs(row.h));
+      range_v = std::max(range_v, std::abs(row.v));
+      rows.push_back(std::move(row));
+    }
+    counts[group_key(g)] = {{"frames", rows.size()},           {"of", n},           {"no_reference", no_reference},
+                            {"head_turned", turned},            {"moving", moving}, {"no_input", no_input}};
+    const RegressionFit f = rows.size() >= 2 ? fit_regression(rows, opts) : RegressionFit{};
+    if (!f.ok) {
+      summary += std::string(summary.empty() ? "" : "; ") + group_key(g) + ": " +
+                 (rows.size() < 2 ? "too few frames to fit (" + std::to_string(rows.size()) + ")" : f.why);
+      continue;
+    }
+    any = true;
+    m.values["groups"][group_key(g)] = {{"variants", Json::array({fit_to_json(all, sizes, f)})},
+                                        {"offset", {0.0, 0.0}},
+                                        {"invariance_px", 0.0}};
+    m.quality[std::string(group_key(g)) + "_left_out_deg"] = std::isnan(f.loo_error) ? Json() : Json(f.loo_error);
+    char line[200];
+    std::snprintf(line, sizeof line, "%s %.2f° from the reference on left-out stretches (%zu of %zu frames)", group_key(g),
+                  f.loo_error, rows.size(), n);
+    summary += std::string(summary.empty() ? "" : "; ") + line;
+  }
+  m.values["range_deg"] = {{"h", range_h}, {"v", range_v}};
+  m.values["taught"] = {{"by", out::GazeReference::kId},
+                        {"left_out", "each fifth of the file in turn, frame by frame"},
+                        {"head_deg", head_max},
+                        {"speed_deg_s", speed_max},
+                        {"frames", counts},
+                        {"note", "agreement with the reference tracker, not accuracy: as right as that tracker on average"}};
   result.ok = any;
   result.message = summary;
   if (any) result.models.push_back(std::move(m));

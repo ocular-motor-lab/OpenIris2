@@ -481,8 +481,29 @@ class App {
     // A non-looping run (offline processing) ended: stop, which closes its session.
     if (stats_.finished && running()) {
       const std::string folder = stats_.recording_folder;
+      const bool taught = stats_.teaching;
       run("tracking.stop");
-      notify(folder.empty() ? "Finished: every frame processed." : "Reprocessed. The new session is in " + folder);
+      if (taught) {
+        // Calibrated on the reference tracker (OMLAB-SPEC 5.1): what it found.
+        const auto st = client_->query("calibration.status");
+        const oi::Json result = st && st->contains("result") ? (*st)["result"] : oi::Json();
+        const bool ok = result.is_object() && result.value("ok", false);
+        notify(std::string(ok ? "Calibrated on the reference tracker: " : "Not calibrated: ") +
+                   (result.is_object() ? result.value("message", std::string()) : std::string()) +
+                   (ok ? ". Reprocess to apply it to every frame." : ""),
+               !ok);
+      } else {
+        notify(folder.empty() ? "Finished: every frame processed." : "Reprocessed. The new session is in " + folder);
+        if (resume_at_ >= 0) {
+          // Reprocessed from the playback bar (SPEC 16.9): the file again, paused where it was.
+          const std::int64_t at = resume_at_;
+          resume_at_ = -1;
+          if (run("tracking.start")) {
+            run("playback.pause");
+            run("playback.seek", {{"position", at}});
+          }
+        }
+      }
       if (!folder.empty()) std::snprintf(recording_folder_, sizeof recording_folder_, "%s", folder.c_str());
     }
     // Recording timer and the folder to play back afterwards.
@@ -500,7 +521,7 @@ class App {
     // A recording opened (here, by a drop, or a script): its folder in the source's card.
     if (stats_.playback_name != last_playback_) {
       last_playback_ = stats_.playback_name;
-      if (stats_.playback == "recording") {
+      if (!stats_.playback.empty() && stats_.playback != "videos") {
         const auto source = client_->query("source.describe");
         if (source->contains("playback") && (*source)["playback"].is_object()) {
           const std::string folder = (*source)["playback"].value("folder", std::string());
@@ -522,6 +543,7 @@ class App {
     }
     handle_shortcuts();
     draw_quit_dialog();
+    draw_reprocess_dialog();
 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const ImVec2 origin = vp->WorkPos;
@@ -576,7 +598,7 @@ class App {
     if (show_latency_) draw_latency_window();
     poll_log();
     if (show_log_) draw_log_window();
-    if (running() && target_window_) draw_target_window();
+    if (running() && target_window_ && stats_.playback.empty()) draw_target_window();  // no subject to show a file
     if (running() && gaze_overlay_) draw_gaze_overlay();
     draw_toasts(ImVec2(origin.x + size.x, origin.y + size.y - status_h));
   }
@@ -645,6 +667,7 @@ class App {
   [[nodiscard]] std::string source_line() const {
     if (stats_.playback == "recording") return "recording " + stats_.playback_name;
     if (stats_.playback == "videos") return "videos " + stats_.playback_name;
+    if (!stats_.playback.empty()) return stats_.playback_title + " " + stats_.playback_name;  // a file a plugin reads
     return source_title(stats_.source);
   }
 
@@ -653,10 +676,18 @@ class App {
   void draw_playback_status() {
     if (stats_.playback.empty()) return;
     const bool recording = stats_.playback == "recording";
+    const bool videos = stats_.playback == "videos";
     ImGui::PushTextWrapPos(0);
-    ui::dot_text(col::kAccent, "%s in place of the cameras", (recording ? "The recording " + stats_.playback_name
-                                                                          : "Videos: " + stats_.playback_name).c_str());
-    if (recording) {
+    ui::dot_text(col::kAccent, "%s in place of the cameras",
+                 (recording ? "The recording " + stats_.playback_name
+                  : videos  ? "Videos: " + stats_.playback_name
+                            : "The " + stats_.playback_title + " " + stats_.playback_name)
+                     .c_str());
+    if (!recording && !videos) {
+      // A file a plugin reads (SPEC 16.8).
+      ui::caption("Its frames, with what the program that made it measured; processed by this profile's steps, with "
+                  "this profile's calibration.");
+    } else if (recording) {
       const bool own = current_profile() == "As recorded";
       ui::caption("Its frames, eye regions, events and calibration; %s", own ? "processed with its own steps and settings."
                                                                             : "processed by this profile's steps.");
@@ -667,7 +698,7 @@ class App {
     if (!local()) return;  // local only (SPEC 16.6)
     const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
     if (ui::icon_button("reproc", Icon::StepForward, "Reprocess", Tone::Neutral, idle() && !busy_, 0, w)) {
-      if (run("processing.run", {{"name", "reprocessed"}})) notify("Reprocessing every frame into a new session…");
+      ask_reprocess({{"name", "reprocessed"}}, {}, false);  // what's open
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip("Track every frame once, from start to end, as fast as possible, into a new session. The original "
@@ -728,6 +759,8 @@ class App {
   /// The user chose in the dialog to quit.
   [[nodiscard]] bool quit_now() const { return quit_confirmed_; }
   void show_quit_dialog() { quit_dialog_ = true; }
+  /// For screenshots: the playback bar's Reprocess, asked.
+  void show_reprocess_dialog() { ask_reprocess({{"name", "reprocessed"}}, {}, true); }
   /// Selects a box in the Data pipeline (--step, for screenshots).
   void select_step(const std::string& id) { selected_step_ = id; }
   void open_step_help() { open_step_help_ = true; }
@@ -1076,8 +1109,8 @@ class App {
     }
     write_preferences(prefs);
   }
-  /// The recordings folder is synced by a cloud service (engine.describe, SPEC 19.1): say so, and
-  /// offer the recommended folder. New recordings go there; nothing already recorded moves.
+  /// The recordings folder is synced by a cloud service (engine.describe, SPEC 19.1): say so. A
+  /// warning only: the folder is the person's to choose (recording.folder).
   void draw_synced_folder_warning() {
     const auto engine = client_->query("engine.describe");
     if (!engine || !engine->contains("folders")) return;
@@ -1091,15 +1124,6 @@ class App {
                  "computer until they're opened again. Record into a folder it doesn't sync.",
                  service.c_str());
     ImGui::PopTextWrapPos();
-    const std::string recommended = f.value("recommended", "");
-    if (!recommended.empty() && recommended != f.value("recordings", "")) {
-      const std::string label = "Record in " + recommended;
-      if (ui::icon_button("unsynced", Icon::None, label.c_str(), Tone::Primary)) set_setting("recording.folder", recommended);
-      if (ImGui::IsItemHovered()) {
-        ui::tooltip("New recordings go there. The ones already recorded stay where they are; move them in Finder if you "
-                    "want them together.");
-      }
-    }
   }
   /// Back to the profile's value, or the default (settings.reset).
   void reset_setting(const std::string& path) {
@@ -1210,6 +1234,7 @@ class App {
   void handle_shortcuts() {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || ImGui::IsAnyItemActive()) return;
+    if (reprocess_dialog_open_) return;  // Enter or Space would act behind the dialog
     // During a calibration the subject may be at the keyboard: only Esc (stop) does anything.
     if (calibration_status().value("active", false)) return;
     // Playback is local only, and reprocessing doesn't scroll (SPEC 16.5, 16.6).
@@ -1282,11 +1307,11 @@ class App {
                         Tone::Primary, ready, 0, 120)) {
       const std::string folder(recording_folder_);
       if (play_process_) {
-        const oi::Json p = play_videos_ == 0 ? oi::Json{{"folder", folder}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}}
+        const oi::Json p = play_videos_ == 0 ? oi::Json{{"path", folder}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}}
                                              : oi::Json{{"files", files}, {"name", "reprocessed"}};
-        if (run("processing.run", p)) notify("Processing every frame into a new session…");
+        ask_reprocess(p, play_videos_ == 0 ? "the recording in " + fs::path(folder).filename().string() : "the videos", false);
       } else {
-        const bool opened = play_videos_ == 0 ? run("playback.recording", {{"folder", folder}, {"as_recorded", as_recorded_}})
+        const bool opened = play_videos_ == 0 ? run("playback.open", {{"path", folder}, {"as_recorded", as_recorded_}})
                                               : run("playback.videos", {{"files", files}});
         if (opened) start_tracking();
       }
@@ -2497,7 +2522,7 @@ class App {
         }
         ImGui::SameLine();
         if (ui::icon_button("procvid", Icon::StepForward, "Reprocess", Tone::Neutral, complete, 0, w)) {
-          if (run("processing.run", {{"files", files}, {"name", "reprocessed"}})) notify("Reprocessing every frame into a new session…");
+          ask_reprocess({{"files", files}, {"name", "reprocessed"}}, "the videos", false);
         }
         if (ImGui::IsItemHovered()) ui::tooltip("Track every frame once, from start to end, as fast as possible, into a new session.");
         break;
@@ -2507,7 +2532,8 @@ class App {
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - browse_width());
         ImGui::InputTextWithHint("##folder", "path to a recording folder", recording_folder_, sizeof recording_folder_);
         browse_into("browse", true, recording_folder_, sizeof recording_folder_);
-        ui::caption("The last recording is filled in for you.");
+        ui::caption("The last recording is filled in for you. Another program's recording a plugin reads (OMLab Mobile's "
+                    "folder) opens here too.");
         ImGui::Checkbox("With its own steps and settings", &as_recorded_);
         if (ImGui::IsItemHovered()) {
           ui::tooltip("Process it as it was recorded (the profile \"As recorded\"). Off: with this profile's steps and "
@@ -2516,7 +2542,7 @@ class App {
         const bool have = recording_folder_[0] != 0;
         const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
         if (ui::icon_button("userec", Icon::Play, "Open", Tone::Primary, have, 0, w)) {
-          if (run("playback.recording", {{"folder", std::string(recording_folder_)}, {"as_recorded", as_recorded_}})) {
+          if (run("playback.open", {{"path", std::string(recording_folder_)}, {"as_recorded", as_recorded_}})) {
             notify("Recording open in place of the cameras. Press Start.");
           }
         }
@@ -2526,9 +2552,8 @@ class App {
         }
         ImGui::SameLine();
         if (ui::icon_button("procrec", Icon::StepForward, "Reprocess", Tone::Neutral, have, 0, w)) {
-          if (run("processing.run", {{"folder", std::string(recording_folder_)}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}})) {
-            notify("Reprocessing every frame into a new session…");
-          }
+          ask_reprocess({{"path", std::string(recording_folder_)}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}},
+                        "the recording in " + fs::path(recording_folder_).filename().string(), false);
         }
         if (ImGui::IsItemHovered()) {
           ui::tooltip("Track every frame once, from start to end, into a new session next to the others. The original "
@@ -2654,6 +2679,103 @@ class App {
     const Section sec = section_of(what);
     const std::string& prefix = sec.prefix;
     return sec.title + " · " + humanize(what.rfind(prefix, 0) == 0 ? what.substr(prefix.size()) : what);
+  }
+
+  /// Reprocess asks first (the PI, 2026-11-11): what it will do, then Reprocess or Cancel. `what`:
+  /// the file, for people (empty: what's open). `from_bar`: the playback bar's, which comes back to
+  /// the frame it was on.
+  void ask_reprocess(oi::Json params, std::string what, bool from_bar) {
+    reprocess_params_ = std::move(params);
+    reprocess_what_ = std::move(what);
+    reprocess_from_bar_ = from_bar;
+    reprocess_at_ = stats_.position;
+    reprocess_models_.clear();
+    if (const auto list = client_->query("calibration.list"); list && list->contains("models")) {
+      for (const auto& m : (*list)["models"]) reprocess_models_.push_back(output_name(m.value("id", "")));
+    }
+    reprocess_folder_.clear();
+    if (const auto engine = client_->query("engine.describe"); engine && engine->contains("folders")) {
+      reprocess_folder_ = engine->at("folders").value("recordings", std::string());
+    }
+    reprocess_ask_ = true;
+  }
+
+  void draw_reprocess_dialog() {
+    if (reprocess_ask_) {
+      reprocess_ask_ = false;
+      ImGui::OpenPopup("Reprocess?");
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.4f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(560, 0));
+    reprocess_dialog_open_ = ImGui::BeginPopupModal("Reprocess?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+    if (!reprocess_dialog_open_) return;
+    std::string what = reprocess_what_;
+    if (what.empty()) {
+      what = stats_.playback == "recording" ? "the recording " + stats_.playback_name
+             : stats_.playback == "videos"  ? "the videos " + stats_.playback_name
+                                            : "the " + stats_.playback_title + " " + stats_.playback_name;
+    }
+    ImGui::PushFont(ui::fonts().title);
+    ImGui::PushTextWrapPos(0);
+    ImGui::Text("Reprocess %s?", what.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopFont();
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    const bool as_recorded = reprocess_params_.value("as_recorded", false);
+    const bool open_file = !reprocess_params_.contains("path") && !reprocess_params_.contains("files");
+    const bool recording = open_file ? stats_.playback == "recording" : reprocess_params_.contains("path");
+    ImGui::Bullet();
+    if (open_file && stats_.frame_count > 0) {
+      ImGui::Text("Every frame (%lld) tracked again, from the first to the last, as fast as this computer allows.",
+                  static_cast<long long>(stats_.frame_count));
+    } else {
+      ImGui::TextUnformatted("Every frame tracked again, from the first to the last, as fast as this computer allows.");
+    }
+    ImGui::Bullet();
+    if (as_recorded) {
+      ImGui::TextUnformatted("With its own steps and settings, as recorded.");
+    } else {
+      ImGui::Text("With the steps of the profile \"%s\", and the settings as they are now.", current_profile().c_str());
+    }
+    ImGui::Bullet();
+    std::string models;
+    for (const auto& m : reprocess_models_) models += (models.empty() ? "" : ", ") + m;
+    if (recording && !(open_file && stats_.playback_calibrated)) {
+      ImGui::TextUnformatted(open_file ? "With the recording's own calibration, as it was recorded."
+                                       : "An OpenIris recording: with its own calibration, as it was recorded; another "
+                                         "program's (OMLab Mobile): with the calibration in effect now.");
+    } else if (models.empty()) {
+      ImGui::TextUnformatted("No calibration in effect: no calibrated gaze.");
+    } else {
+      ImGui::Text("With the calibration in effect now, for every frame: %s.", models.c_str());
+    }
+    ImGui::Bullet();
+    ImGui::Text("Into a new session%s%s; the original isn't changed.", reprocess_folder_.empty() ? "" : " in ",
+                reprocess_folder_.c_str());
+    if (reprocess_from_bar_ || running()) {
+      ImGui::Bullet();
+      ImGui::TextUnformatted(reprocess_from_bar_ ? "Playback stops while it runs; then the file opens here again, paused where it is now."
+                                                 : "Tracking stops while it runs.");
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    if (ui::icon_button("reproc-go", Icon::StepForward, "Reprocess", Tone::Primary)) {
+      if (run("processing.run", reprocess_params_)) {
+        if (reprocess_from_bar_) resume_at_ = reprocess_at_;
+        notify("Reprocessing every frame into a new session…");
+      }
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("reproc-cancel", Icon::None, "Cancel", Tone::Ghost) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
   }
 
   void draw_quit_dialog() {
@@ -3374,7 +3496,17 @@ class App {
     const bool on_file = !stats_.playback.empty();
     if (on_file) {
       ImGui::PushTextWrapPos(0);
-      ImGui::TextColored(col::vec(col::kWarn), "Procedures don't run on videos or recordings: a recorded subject can't look at targets.");
+      ImGui::TextColored(col::vec(col::kWarn), "On a video or recording, one target takes the next frame as the subject "
+                                               "looking at the center (no target is shown); procedures with more targets don't "
+                                               "run (a recorded subject can't look at them).");
+      bool taught = false;
+      for (const auto& p : list["plugins"]) {
+        for (const auto& proc : p["procedures"]) taught = taught || proc.contains("reference");
+      }
+      if (taught) {
+        ui::caption("Calibrate on the reference tracker runs on it: the whole file once, as fast as possible, the "
+                    "reference tracker's gaze (an OMLab Mobile recording's ARKit) as every frame's target.");
+      }
       if (stats_.playback == "recording") ui::caption("The recording's calibration is in effect, as it was recorded.");
       ImGui::PopTextWrapPos();
       ImGui::Spacing();
@@ -3442,10 +3574,15 @@ class App {
         }
         ImGui::PopTextWrapPos();
         const bool mine = active && status.value("plugin", "") == pname && status.value("procedure", "") == pid;
+        const bool taught = proc.contains("reference");  // no targets: the file, start to end (OMLAB-SPEC 5.1)
         if (mine) {
           char label[96];
-          std::snprintf(label, sizeof label, "Target %d of %d · %s", status.value("target", 0) + 1, status.value("targets", 0),
-                        status.value("phase", "").c_str());
+          if (taught) {
+            std::snprintf(label, sizeof label, "Through the file · %s", status.value("phase", "").c_str());
+          } else {
+            std::snprintf(label, sizeof label, "Target %d of %d · %s", status.value("target", 0) + 1,
+                          status.value("targets", 0), status.value("phase", "").c_str());
+          }
           ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
           ImGui::ProgressBar(status.value("progress", 0.0f), ImVec2(-90, ImGui::GetFrameHeight()), label);
           ImGui::PopStyleColor();
@@ -3453,15 +3590,22 @@ class App {
           if (ui::icon_button("stop", Icon::Stop, "Stop", Tone::Danger, true, 0, 82)) run("calibration.stop");
         } else {
           const bool ready = proc.value("ready", true);
-          const bool can = !active && missing.empty() && !on_file && ready;
+          // On a file: the reference tracker, or one target, taking the next frame (SPEC 16.9).
+          const bool one = proc["targets"].size() == 1;
+          const bool can = !active && missing.empty() && (taught || !on_file || one) && ready;
           if (ui::icon_button("run", Icon::Play, "Run", can ? Tone::Primary : Tone::Neutral, can, 0, 90)) {
             run("calibration.start", {{"plugin", pname}, {"procedure", pid}});
           }
           if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ui::tooltip("%s", on_file          ? "Not on a video or recording."
+            ui::tooltip("%s", on_file && !taught && !one ? "Not on a video or recording: a recorded subject can't look at targets."
                               : active         ? "Another procedure is running."
                               : !missing.empty() ? "Something it needs isn't tracked."
                               : !ready         ? proc.value("needs", std::string("Needs another procedure first.")).c_str()
+                              : taught         ? "Plays the whole file once, as fast as possible, and fits to the reference "
+                                                 "tracker's gaze. Then Reprocess uses it."
+                              : on_file        ? "Takes the next frame as the subject looking at the center (pause on it, "
+                                                 "or run it at that moment). Then Reprocess on the playback bar uses it for "
+                                                 "every frame."
                                                  : "Shows the targets and fits when done. Esc stops.");
           }
         }
@@ -7236,7 +7380,10 @@ class App {
       // Reprocessing runs from start to end, and a remote window doesn't control playback
       // (SPEC 16.5, 16.6): how far it is, no controls.
       char label[128];
-      std::snprintf(label, sizeof label, "%s %lld of %lld frames", stats_.reprocessing ? "Reprocessing:" : "Playing on the engine's computer:",
+      std::snprintf(label, sizeof label, "%s %lld of %lld frames",
+                    stats_.teaching       ? "Calibrating on the reference tracker:"
+                    : stats_.reprocessing ? "Reprocessing:"
+                                          : "Playing on the engine's computer:",
                     static_cast<long long>(stats_.position + 1), static_cast<long long>(last + 1));
       const float progress = last > 0 ? static_cast<float>(stats_.position) / static_cast<float>(last) : 0.0f;
       ImGui::PushStyleColor(ImGuiCol_PlotHistogram, col::vec(col::kAccent));
@@ -7264,7 +7411,8 @@ class App {
     ImGui::PushFont(ui::fonts().mono);
     const float cw = ImGui::CalcTextSize("000000 / 000000").x;
     ImGui::PopFont();
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - cw - 12);
+    const float rw = ImGui::CalcTextSize("Reprocess").x + fh + 24;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - cw - 12 - rw - 12);
     int pos = static_cast<int>(stats_.position);
     const int max_pos = static_cast<int>(std::max<std::int64_t>(0, stats_.frame_count - 1));
     ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 14);
@@ -7275,6 +7423,16 @@ class App {
     ImGui::PushFont(ui::fonts().mono);
     ImGui::TextColored(col::vec(col::kTextDim), "%s", counter);
     ImGui::PopFont();
+    // The whole file again, with the settings and calibration in effect now (SPEC 16.9).
+    ImGui::SameLine(0, 12);
+    if (ui::icon_button("reproc-bar", Icon::StepForward, "Reprocess", Tone::Neutral, !stats_.recording, fh, rw)) {
+      ask_reprocess({{"name", "reprocessed"}}, {}, true);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", stats_.recording ? "Stop recording first."
+                                         : "Track every frame once, from start to end, as fast as possible, into a new "
+                                           "session, with the settings and calibration in effect now. Then back here, paused.");
+    }
   }
 
   // ---- Status bar and details ----
@@ -7655,6 +7813,15 @@ class App {
   std::string busy_text_;
   std::string last_source_;
   std::string last_playback_;  // what played in place of the cameras when last drawn
+  std::int64_t resume_at_ = -1;  // reprocessing from the playback bar: where to pause when it's done
+  // Reprocess, asked first (draw_reprocess_dialog).
+  bool reprocess_ask_ = false;
+  bool reprocess_dialog_open_ = false;
+  bool reprocess_from_bar_ = false;
+  oi::Json reprocess_params_ = oi::Json::object();
+  std::string reprocess_what_, reprocess_folder_;
+  std::vector<std::string> reprocess_models_;
+  std::int64_t reprocess_at_ = -1;
   std::string last_recording_;
   bool was_recording_ = false;
   bool was_tracking_ = false;
@@ -7815,6 +7982,7 @@ int main(int argc, char** argv) {
   std::vector<std::string> sets;  // --set PATH=VALUE
   std::vector<std::pair<std::string, std::string>> runs;  // --run COMMAND JSON
   bool quit_dialog = false;
+  bool reprocess_dialog = false;
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
   bool gaze_overlay = false;
@@ -7843,6 +8011,7 @@ int main(int argc, char** argv) {
       i += 2;
     }
     else if (a == "--quit-dialog") quit_dialog = true;
+    else if (a == "--reprocess-dialog") reprocess_dialog = true;
     else if (a == "--help-window") help_window = true;
     else if (a == "--step-help") step_help = true;
     else if (a == "--help-page" && i + 1 < argc) {
@@ -7980,6 +8149,7 @@ int main(int argc, char** argv) {
             app.command("settings.set", {{"path", kv.substr(0, eq)}, {"value", value}});
           }
           if (quit_dialog) app.show_quit_dialog();
+          if (reprocess_dialog) app.show_reprocess_dialog();
           if (!app.last_error().empty()) {
             std::fprintf(stderr, "smoke: %s\n", app.last_error().c_str());
             exit_code = 1;

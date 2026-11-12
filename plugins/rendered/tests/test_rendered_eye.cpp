@@ -693,7 +693,7 @@ TEST_CASE("rendered eyes: six cameras recorded, then reprocessed with their six 
   // Replayed as recorded: the six videos stand in for the cameras, with the same six views.
   Tracker t;
   t.settings().set("recording.folder", data.string());
-  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("playback.open", {{"path", folder}});
   REQUIRE(t.load_profile(kAsRecordedProfile).empty());
   const std::string out = t.reprocess({{"name", "again"}});
   REQUIRE(t.wait_until_finished(60.0));

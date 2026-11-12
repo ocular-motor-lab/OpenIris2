@@ -205,7 +205,7 @@ TEST_CASE("rig: a recording plays with the rig it was recorded with, and the cam
   }
   Tracker t;
   CHECK(number(t, "rig.camera0.distance") == 50.0);
-  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("playback.open", {{"path", folder}});
   CHECK(number(t, "rig.camera0.distance") == 58.0);
   t.close_playback();
   CHECK(number(t, "rig.camera0.distance") == 50.0);

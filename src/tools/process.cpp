@@ -1,10 +1,14 @@
 // openiris2-process: reprocesses a recording, or videos replacing the cameras, from start to end, as
 // fast as possible, every frame once, into a new session (samples, events, shapes; no raw video).
-// SPEC 16.5. A recording keeps its frame numbers, times, events and calibration models.
+// SPEC 16.5. A recording keeps its frame numbers, times, events and calibration models; another
+// program's recording that a plugin reads (an OMLab Mobile folder, SPEC 16.8) keeps its own.
 //
 //   openiris2-process RECORDING_FOLDER [--profile NAME | --as-recorded] [--output FOLDER] [--name NAME]
 //                                      [--settings FILE.json]
+//                                      (an OpenIris session, or another program's a plugin reads)
 //   openiris2-process VIDEO...         [--profile NAME] [--output FOLDER] [--name NAME] [--settings FILE.json]
+//   --reference: first calibrate on the reference tracker the recording gives (an OMLab Mobile
+//   recording's ARKit gaze, OMLAB-SPEC 5.1), then reprocess with that calibration.
 //                                      (one video per camera of the profile's source, in camera order)
 #include <cstdio>
 #include <filesystem>
@@ -27,6 +31,7 @@ int main(int argc, char** argv) {
   std::string settings_file;
   std::string profile;
   bool as_recorded = false;
+  bool reference = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--output" && i + 1 < argc) output = argv[++i];
@@ -34,6 +39,7 @@ int main(int argc, char** argv) {
     else if (a == "--settings" && i + 1 < argc) settings_file = argv[++i];
     else if (a == "--profile" && i + 1 < argc) profile = argv[++i];
     else if (a == "--as-recorded") as_recorded = true;
+    else if (a == "--reference") reference = true;
     else if (!a.empty() && a[0] == '-') {
       std::fprintf(stderr, "unknown option %s\n", a.c_str());
       return 2;
@@ -41,8 +47,8 @@ int main(int argc, char** argv) {
   }
   if (inputs.empty()) {
     std::fprintf(stderr,
-                 "usage: %s RECORDING_FOLDER | VIDEO... [--profile NAME | --as-recorded] [--output FOLDER] [--name NAME] "
-                 "[--settings FILE]\n",
+                 "usage: %s RECORDING_FOLDER | VIDEO... [--profile NAME | --as-recorded] [--reference] [--output FOLDER] "
+                 "[--name NAME] [--settings FILE]\n",
                  argv[0]);
     return 2;
   }
@@ -52,7 +58,7 @@ int main(int argc, char** argv) {
     // own stages and settings: As recorded), then the settings file on top.
     if (!profile.empty()) tracker.commands().invoke("profile.load", {{"name", profile}});
     if (inputs.size() == 1 && fs::is_directory(inputs[0])) {
-      tracker.commands().invoke("playback.recording", {{"folder", inputs[0]}, {"as_recorded", as_recorded}});
+      tracker.commands().invoke("playback.open", {{"path", inputs[0]}, {"as_recorded", as_recorded}});
     } else {
       if (as_recorded) throw std::runtime_error("--as-recorded is for a recording's folder, not videos");
       tracker.commands().invoke("playback.videos", {{"files", inputs}});
@@ -62,6 +68,29 @@ int main(int argc, char** argv) {
     fs::path input = fs::path(inputs[0]);
     if (!input.has_filename()) input = input.parent_path();  // "session/" names the session, not a file in it
     tracker.settings().set("recording.folder", output.empty() ? input.parent_path().string() : output);
+    if (reference) {
+      // The profile's calibration taught by the reference tracker, over the whole file first.
+      std::string plugin, procedure;
+      const auto listed = tracker.commands().invoke("calibration.list");
+      for (const auto& c : listed.at("plugins")) {
+        for (const auto& p : c.at("procedures")) {
+          if (p.contains("reference") && plugin.empty()) {
+            plugin = c.at("name").get<std::string>();
+            procedure = p.at("id").get<std::string>();
+          }
+        }
+      }
+      if (plugin.empty()) throw std::runtime_error("--reference: no calibration in this profile can be taught by a reference tracker");
+      std::printf("calibrating %s on the reference tracker\n", plugin.c_str());
+      tracker.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
+      while (!tracker.wait_until_finished(1.0)) {
+        if (tracker.stats().state == oi::State::Error) throw std::runtime_error(tracker.stats().error);
+      }
+      tracker.commands().invoke("tracking.stop");
+      const auto result = tracker.commands().invoke("calibration.status").at("result");
+      std::printf("  %s\n", result.value("message", std::string("no result")).c_str());
+      if (!result.value("ok", false)) throw std::runtime_error("--reference: the calibration wasn't fitted");
+    }
     const double t0 = oi::now();
     const auto result = tracker.commands().invoke("processing.run", {{"name", name}});
     std::printf("processing into %s\n", result.at("folder").get<std::string>().c_str());

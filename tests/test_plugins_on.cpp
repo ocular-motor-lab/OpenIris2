@@ -301,7 +301,7 @@ TEST_CASE("plugins: a recording made with a plugin that's now off still plays ba
   set_plugin_on("dpi", false);
   {
     Tracker t;
-    t.commands().invoke("playback.recording", {{"folder", folder}});
+    t.commands().invoke("playback.open", {{"path", folder}});
     REQUIRE(t.playback()["kind"] == "recording");
     // Its own steps need DPI: listed, marked, and loading them says what to turn on.
     const auto list = t.profiles();

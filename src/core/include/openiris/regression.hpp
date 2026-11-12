@@ -43,6 +43,11 @@ struct RegressionOptions {
   /// inputs' own units: for every row and every shift, the row's weight times the squared change of
   /// the fitted gaze is added to the fit as a penalty. Empty: no such rule.
   std::vector<std::vector<double>> invariant_shifts;
+  /// The left-out error frame by frame: the RMS, over every left-out row, of |prediction - its own
+  /// target| (weighted). For targets that change within a group: another tracker's gaze teaching
+  /// the fit, the groups stretches of a recording (OMLAB-SPEC 5.1). Otherwise each group's mean
+  /// prediction against its target.
+  bool loo_by_row = false;
 };
 
 /// A fitted map. predict() allocates nothing once `work` has the size of features().

@@ -53,6 +53,8 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | gaze.pupil's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
 | [`oi/model/gaze_dpi`](oi/model/gaze_dpi.json) | Gaze from P4 − P1 (model) | gaze.dpi's fits per eye, the drift one target found *(draft)* |
 | [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | gaze.embedding's fit for both eyes, the network it belongs to, drift checks *(draft)* |
+| [`oi/gaze/reference`](oi/gaze/reference.json) | Reference gaze | left h, v; right h, v; both h, v (deg, eye in head): another eye tracker's gaze given with each frame (OMLab Mobile: ARKit's), to compare and to teach a calibration *(draft)* |
+| [`oi/target`](oi/target.json) | Target | h, v (deg from the screen's center): the target the subject is asked to look at, from a stimulus that recorded it *(draft)* |
 | [`oi/gaze/conjugate_screen_point`](oi/gaze/conjugate_screen_point.json) | Gaze on the screen (both eyes) | point (mm from the screen's center), from a map with no eye model *(draft)* |
 
 ## Dual Purkinje imaging (`dpi/`)

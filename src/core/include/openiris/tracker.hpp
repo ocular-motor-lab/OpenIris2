@@ -87,7 +87,10 @@ struct TrackerStats {
   /// What plays in place of the cameras (SPEC 16): "videos" or "recording"; empty for the cameras.
   std::string playback;
   std::string playback_name;  ///< The recording's session, or the videos' file names.
+  std::string playback_title;  ///< What kind of recording plays, for people ("OMLab Mobile recording").
   bool reprocessing = false;  ///< From start to end into a new session: no scrolling.
+  bool teaching = false;      ///< From start to end for a calibration taught by the reference (OMLAB-SPEC 5.1).
+  bool playback_calibrated = false;  ///< A model was fitted on the file playing: it holds for every frame (SPEC 16.9).
   std::string error;
 };
 
@@ -139,7 +142,7 @@ class Tracker {
   [[nodiscard]] State state() const { return states_.state(); }
 
   /// Replaces the frame source (only while idle). Declares its settings. A file playing in place of
-  /// the cameras (open_videos, open_recording) closes: this chooses the profile's cameras.
+  /// the cameras (open_videos, open_file) closes: this chooses the profile's cameras.
   void use_source(FrameSourcePtr source);
   [[nodiscard]] FrameSource* source() { return source_.get(); }
 
@@ -147,16 +150,19 @@ class Tracker {
   /// Videos replace the cameras of the profile's source, one per camera, in camera order (SPEC
   /// 16.1). The profile isn't changed: its camera views, eye regions and models stay.
   void open_videos(const std::vector<std::string>& files, bool loop = true);
-  /// A recording becomes the source (SPEC 16.2): its frames, what each camera saw, its eye regions,
-  /// its events and its calibration models; the profile's are set aside until close_playback().
-  /// With `as_recorded`, also loads the profile "As recorded" (its stages, plugins and settings).
-  void open_recording(const std::string& folder, bool as_recorded = false, bool loop = true);
+  /// A recording becomes the source: an OpenIris recording's folder (SPEC 16.2: its frames, what
+  /// each camera saw, its eye regions, its events and its calibration models; the profile's are
+  /// set aside until close_playback()), or a file a plugin reads (SPEC 16.8: its frames, what its
+  /// cameras saw, its own outputs and messages; the profile's models stay). With `as_recorded`
+  /// (OpenIris recordings only), also loads the profile "As recorded" (its stages, plugins and
+  /// settings).
+  void open_file(const std::string& path, bool as_recorded = false, bool loop = true);
   /// Back to the profile's cameras, with its camera views, eye regions and models.
   void close_playback();
-  /// What plays in place of the cameras: null, or {"kind": "videos" or "recording", "files" or
-  /// "folder" and "session", "reprocessing"}.
+  /// What plays in place of the cameras: null, or {"kind": "videos", "recording" or a file reader's
+  /// name ("omlab"), "files" or "folder", "session" and "title", "reprocessing"}.
   [[nodiscard]] Json playback() const;
-  /// Reprocesses from start to end into a new session (SPEC 16.5): {"folder"} or {"files"} (or
+  /// Reprocesses from start to end into a new session (SPEC 16.5): {"path"} or {"files"} (or
   /// what's open), "name" (default "reprocessed"), "as_recorded", "profile" (loaded first).
   /// Returns the session's folder at once; stats().finished says when it's done.
   std::string reprocess(const Json& params);
@@ -357,15 +363,20 @@ class Tracker {
   void add_source_commands();
   // Playback (SPEC 16): what replaces the cameras, and what it set aside of the profile.
   struct PlaybackState {
-    std::string kind;  // "videos" or "recording"
+    std::string kind;  // "videos", "recording", or a file reader's name (SPEC 16.8)
+    std::string title;  // for people: "OpenIris recording", "OMLab Mobile recording"
     std::vector<std::string> files;
     std::string folder;
     bool loop = true;
     std::vector<CameraInfo> cameras;  // videos: the cameras they replace
-    std::shared_ptr<const RecordedSession> session;  // recording
+    std::shared_ptr<const RecordedSession> session;  // a recording, or a file a reader read
     Json aside = Json::object();      // the profile's camera views and eye regions (describes_source)
     std::vector<Model> aside_models;  // recording: the profile's models
   };
+  /// An OpenIris recording in place of the cameras (SPEC 16.2), its models replacing the profile's.
+  void open_recording(const std::string& folder, bool as_recorded, bool loop);
+  /// A file a plugin reads (SPEC 16.8): as a recording, but the profile's models stay.
+  void open_read_file(const FileReaderInfo& reader, const std::string& path, bool loop);
   /// Installs a source (lifecycle held, idle). With `keep_camera_views`, what each camera sees
   /// stays as set (videos standing in for the cameras); otherwise it starts as the source says.
   void install_source(FrameSourcePtr source, bool keep_camera_views);
@@ -418,6 +429,22 @@ class Tracker {
   /// On the analysis thread, for each sample while a procedure runs: moves through its targets
   /// and collects; at the end, fits.
   void advance_procedure(const SampleBlock& s);
+  /// What a procedure collected, taken for its fit (procedure_mutex_ held): the run stays active,
+  /// fitting, until the result is stored.
+  struct CollectedRun {
+    CalibrationPlugin* plugin = nullptr;
+    std::string procedure, name;
+    std::vector<TaggedSample> samples;
+    CalibrationRunInfo info;
+  };
+  CollectedRun take_collected_locked();
+  /// Fits what was collected, keeps the models and the result, saves its file (analysis thread).
+  void fit_collected(CollectedRun c, std::uint64_t frame_number);
+  /// Calibrating on the reference tracker (OMLAB-SPEC 5.1): the file open, from its first frame to
+  /// its last, as fast as possible, nothing recorded; the procedure collects every frame.
+  void teach(const std::string& plugin, const ProcedureInfo& info);
+  /// The file ended before its last frame reached the procedure: fit what was collected.
+  void finish_teaching(std::uint64_t frame_number);
   /// Writes a procedure run's file (and its copy in the session folder); its path, or "" (logged).
   std::string save_calibration_run(CalibrationRunInfo info, const FitResult& result,
                                    const std::vector<TaggedSample>& samples);
@@ -484,6 +511,12 @@ class Tracker {
     bool collecting = false;
     bool fitting = false;  // collected: the plugin is fitting; still active until the result is stored
     double phase_start = kNaN;  // host time the current phase began (NaN: not begun)
+    // Taught by the reference (OMLAB-SPEC 5.1): no targets, the file's frames from first to last.
+    bool teaching = false;
+    std::int64_t total = 0, stride = 1, position = -1;
+    // One target on a file (SPEC 16.9): no target shown; the next frame is the one where the
+    // subject looks at the center.
+    bool next_frame = false;
     std::vector<TaggedSample> samples;
     std::vector<Model> models_before;  // in effect when it started: the file records them
   };
@@ -499,6 +532,11 @@ class Tracker {
   mutable std::mutex profile_mutex_;
   std::optional<PlaybackState> playback_;  // guarded by profile_mutex_; changed only while idle
   std::atomic<bool> reprocessing_{false};     // processing.run: from start to end, no scrolling
+  std::atomic<bool> teaching_{false};         // ... for a calibration taught by the reference: nothing recorded
+  // A model was fitted on the file while it played (one target on a paused frame, the reference
+  // tracker): the models in effect hold for every frame, and a recording's own stop being replayed
+  // (SPEC 16.9). Cleared when another file opens or it closes.
+  std::atomic<bool> calibrated_on_file_{false};
   std::atomic<bool> recorded_timing_{false};  // frames carry the recorded times: no latency
   // Replay (live thread; set by start() before the threads run).
   std::shared_ptr<const RecordedSession> replay_;

@@ -1140,6 +1140,9 @@ has the word in its column.
     (horizontally or vertically): the model is extrapolating.
   - `fallback`: a grid's reduced model this frame, an optional input missing (a lost glint).
   - `fallback, outside`.
+  - `taught`, `taught, outside` (added 2026-11-11, [OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)):
+    fitted to another tracker's gaze rather than to targets; outside, beyond the range that gaze
+    covered.
   - `average`: an average eye placed by one target, no grid yet (it has no range).
 - **Both eyes together** take the worse of the eyes they're made from; a calibration on a picture
   of both eyes (the webcam network) labels its own.

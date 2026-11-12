@@ -851,7 +851,9 @@ computer ([16.6](#166-local-only)).
   no calibrated data.
 - No calibration procedures while a file plays: a recorded subject can't look at targets.
   **[open]** Fitting again from a recorded procedure, where the recording holds its targets and
-  timing.
+  timing. **Built ([16.9](#169-reprocessing-what-plays-from-the-playback-bar-draft)):** one target
+  any time, on the next frame; the reference tracker over the whole file. **Draft:** N targets on a
+  file that gives its targets.
 
 **Outputs.** The new session has the columns of what the processing profile makes and records,
 nothing else. Outputs the recording had that the new stages don't make aren't copied (they're
@@ -930,19 +932,127 @@ runs its own engine, so it isn't remote.
 | Command | Does | Allowed |
 |---|---|---|
 | `playback.videos {files}` | Videos replace the cameras, one per camera ([16.1](#161-videos-replace-cameras)). | Idle |
-| `playback.recording {folder, as_recorded}` | Opens a recording as the source ([16.2](#162-replaying-a-recording)); with `as_recorded`, also loads the profile *As recorded*. | Idle |
+| `playback.open {path, as_recorded}` | Opens a recording as the source: an OpenIris session's folder ([16.2](#162-replaying-a-recording)), or another program's a plugin reads ([16.8](#168-files-a-plugin-reads-draft)); with `as_recorded` (OpenIris recordings), also loads the profile *As recorded*. | Idle |
 | `playback.close` | Back to the profile's cameras: its camera views, eye regions and models | Idle |
 | `playback.play`, `.pause`, `.seek {position}`, `.step {frames}` | Playback controls ([16.4](#164-playback)) | Tracking, Recording; not while reprocessing |
-| `processing.run {folder} or {files}, name, as_recorded` | Reprocesses into a new session ([16.5](#165-reprocessing)); returns its folder at once, `finished` in the status says when it's done | Idle |
+| `processing.run {path} or {files}, name, as_recorded` | Reprocesses into a new session ([16.5](#165-reprocessing)); returns its folder at once, `finished` in the status says when it's done. While a file plays, stops it and reprocesses it with what's in effect ([16.9](#169-reprocessing-what-plays-from-the-playback-bar-draft)) | Idle, Tracking a file |
 | `profile.load {"name": "As recorded"}` | The recording's own stages, plugins and settings | Idle, a recording open |
 
-All are local only. The status says what is open: `playback` (`kind` videos or recording, the
-files or folder, the session, `reprocessing`), with `seekable`, `paused`, `position` and
+All are local only. The status says what is open: `playback` (`kind` videos, recording or a file
+reader's name such as `omlab`, the files or folder, the session, its `title`, `reprocessing`), with `seekable`, `paused`, `position` and
 `frame_count` for the playback bar.
 
 - In milestone 1, **sample videos played in a loop** serve as a stand-in for live cameras. They're
   a source of their own (not seekable, frames numbered like a camera's), chosen and recorded like
   cameras, not playback.
+
+### 16.8 Files a plugin reads (draft)
+
+**Status:** draft, 2026-11-11, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)); the PI
+agreed to it the same day. **Built the same day**, with the `omlab` plugin; "As built" below.
+
+- **A plugin may add a kind of file that plays in place of the cameras,** as videos and recordings
+  do: a recording another program made. It registers a reader: a name (`omlab`), a title ("OMLab
+  Mobile recording"), whether a folder or file is one of its own, and a seekable source made from
+  it: its frames and their times, what each camera saw, its own outputs
+  ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)) and its messages, replayed as
+  events at their frames.
+- **Like a recording, it describes the source,** and a profile the processing (16.2). It has no
+  calibration models of its own: those in effect are the profile's, as with videos.
+- **One command opens any file but videos:** `playback.open {path, as_recorded}`. The engine asks
+  each reader, its own recordings' first; a path none knows is refused, naming the kinds it knows.
+  It replaces `playback.recording` (no second name kept). Videos stay `playback.videos`: one per
+  camera.
+- **The rest is as for any file:** playback, reprocessing into a new session with the file's own
+  timing, local only. The status's `playback.kind` is the reader's name; the sidecar's
+  `derived_from` names it and the path.
+
+**As built:** `FileReaderRegistry` (playback.hpp): a plugin registers a `FileReaderInfo` (name,
+title, `recognizes`, `read` giving a `RecordedSession` with `replays_models` false, `open` giving the
+seekable source); it's taken out with its plugin (PLUGINS-SPEC 21). `Tracker::open_file` opens an
+OpenIris session (`is_recorded_session`: a `<name>_samples.json`) as before, else the first reader
+that recognizes the path; what its cameras see is the source's, the profile's eye regions are set
+aside, its models stay. `processing.run {path}` reprocesses with the file's own frame numbers and
+times (`recorded_timing`); *As recorded* is offered only for OpenIris recordings, and
+`playback.open` with `as_recorded` on another file is refused. The status and `playback` carry the
+reader's `title`; the app names the file by it ("The OMLab Mobile recording … in place of the
+cameras"). `bgr_to_gray` (video_source.hpp) gives plugins the core's gray conversion.
+
+### 16.9 Reprocessing what plays, from the playback bar (draft)
+
+**Status:** draft, 2026-11-11; the PI agreed to it the same day. **Built the same night,** one target
+as the PI then asked ("do the single target any time and not show the target when video is playing,
+instead just capture the next sample"): "As built" at the end.
+
+**The workflow (the PI):** play a file to adjust the settings; while it's paused, perhaps
+calibrate on one target; then reprocess the whole file with those settings and that calibration,
+from one button, there.
+
+- **Reprocess on the playback bar,** at its right end, while the file plays or is paused (not while
+  recording: stop recording first). One click: tracking stops, and the whole file is reprocessed
+  from its first frame into a new session (16.5), with the settings in effect and the calibration
+  in effect now. The bar becomes the progress bar. When it's done, the file is open again, paused
+  where it was (question 3).
+- **The calibration in effect now, for the whole file** (question 1). Models fitted or shifted
+  while the file played apply from the first frame.
+  - Videos and files a plugin reads: nothing new, their models are the ones in effect.
+  - A recording: as recorded (16.2), unless a model was fitted or shifted on it during this
+    playback; then the models in effect now apply to every frame, the recording's own changes
+    aren't applied, and the new session's sidecar says so.
+- **Procedures on a file** (this replaces 16.2's "no calibration procedures while a file plays";
+  as built, one target runs any time, below):
+  - *Calibrate, 1 target* runs **on a paused frame**: "in this frame the subject looks at the
+    target". The target is the center, or where the file says its target is (`oi/target`,
+    [OMLAB-SPEC 4](OMLAB-SPEC.md#4-the-apps-data-with-each-frame)) (question 2). The paused frame
+    is processed again and again, so the procedure collects as it does live. While the file plays
+    it's refused: the subject isn't holding still on the target.
+  - *Calibrate, N targets* runs only on a file that gives its targets (`oi/target`: OMLab Mobile's
+    demos): no target is shown; it collects while the file plays, at each target the file had,
+    from when it appeared plus the settle time, and fits when the targets end or it's stopped.
+    Elsewhere it's greyed: "This file has no targets: pause on a frame where the subject looks at
+    the center, and calibrate on one target."
+  - A calibration taught by another tracker (`oi/gaze/reference`: ARKit's gaze in OMLab Mobile's
+    recordings) runs through the whole file, as fast as possible, writing nothing
+    ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)).
+- **The command:** `processing.run` is also allowed while a file plays (it stops tracking first;
+  refused while recording), with `"calibration": "now"` (the models in effect, for every frame) or
+  `"as recorded"` (16.2). The playback bar sends `"now"`.
+
+**Questions**
+
+1. **The calibration for the whole file:** the one in effect now, from the first frame (draft), and
+   for a recording only when it was calibrated on during this playback, its own changes then left
+   out?
+2. **One target on a paused frame:** the center only; the center or the file's target (draft); or a
+   position typed in?
+3. **When it's done:** the file open again, paused where it was (draft), or the new session opened
+   to look at?
+4. **One click (draft), or a small box first** with the new session's name?
+
+**As built (2026-11-11)**
+
+- **One target on a file runs any time, playing or paused; no target is shown;** the next frame
+  processed is the subject looking at the center (the PI). The fits take at least three frames
+  against noise live: the one chosen counts three times, so the fit is that frame's; the result
+  says one frame. Procedures with more targets are refused on a file. The app never opens the
+  target window over a file, and Calibrate says so in amber.
+- **The calibration for the whole file** (question 1, the draft's answer): once a model is fitted on
+  the file (one target, or the reference tracker, [OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)),
+  a recording's own models stop being replayed, at jumps and when reprocessing, until another file
+  opens or it closes (`calibrated_on_file_`); an event says so; the new session's `derived_from`
+  has `calibration` ("fitted on this file while it played"). Videos and files a plugin reads have
+  no models of their own: nothing changes for them.
+- **Reprocess on the playback bar,** at its right end, greyed while recording. `processing.run` is
+  allowed while a file plays (not recording): it stops tracking and reprocesses the file from its
+  first frame with the settings and models in effect. When it's done, the app opens the file again,
+  paused where it was (question 3, the draft's answer).
+- **Every Reprocess asks first** (question 4, answered by the PI: "there should be a dialog warning
+  and asking if you want to continue"): a dialog says what will happen (every frame, how many; the
+  profile's steps and the settings as they are; which calibration: the recording's own, the one in
+  effect now and its models, or none; the folder of the new session, the original unchanged; and,
+  from the playback bar, that playback stops and comes back paused where it is), with **Reprocess**
+  and **Cancel** (Esc). The keyboard's shortcuts do nothing while it's open.
+- **Not built:** the file's own target for one target (question 2: the center only, for now).
 
 ## 17. Timing and latency
 
@@ -1025,8 +1135,8 @@ when set, instead (the tests set it to a temporary folder). Recordings are large
 them and may remove them from the disk until opened (iCloud Drive syncs `~/Documents` on many Macs,
 OneDrive on many PCs). A computer whose `~/Documents/OpenIris2` (the default before 2026-11-10)
 already holds sessions or profiles keeps using it: nothing is moved. When the recordings folder is
-synced, the log says so once and Settings · Recording says so, with a button to record in
-`~/OpenIris2` instead (new recordings only). The app remembers the folders chosen on its computer. It's separate from
+synced, the log says so once and Settings · Recording says so: a warning only, the folder is the
+person's to choose (the PI, 2026-11-11: "warning is enough"). The app remembers the folders chosen on its computer. It's separate from
 recordings and written whether or not anything is recorded, so what went wrong can be read
 afterwards.
 

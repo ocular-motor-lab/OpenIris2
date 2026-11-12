@@ -1,0 +1,13 @@
+{
+  "id": "oi/target",
+  "name": "Target",
+  "kind": "measure",
+  "scope": "frame",
+  "status": "draft",
+  "user": "Where the target the subject is asked to look at is, in degrees from the center of the screen it's on: horizontal (right positive) and vertical (up positive). Not measured when no target is shown.",
+  "developer": "OMLAB-SPEC 4. Written by whatever knows the stimulus: a source replaying a recording that holds its targets (the omlab plugin, from OMLab Mobile's demo messages), later the core's own procedures and the presenters. In degrees as the stimulus program placed them (OMLab Mobile: tan-based, each axis on its own, from the screen's center at the measured viewing distance).",
+  "fields": [
+    {"id": "h", "name": "Target horizontal", "type": "number", "units": "deg"},
+    {"id": "v", "name": "Target vertical", "type": "number", "units": "deg"}
+  ]
+}

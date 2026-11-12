@@ -264,7 +264,7 @@ TEST_CASE("processing a fixed recording gives the same samples and events as bef
     // The synthetic eyes' smooth movement reaches about 70°/s: above the default (30°/s), below
     // their saccades.
     t.settings().set("analysis.saccades.velocity.threshold", 100.0);
-    out = t.commands().invoke("processing.run", {{"folder", session.string()}, {"name", "proc"}}).at("folder").get<std::string>();
+    out = t.commands().invoke("processing.run", {{"path", session.string()}, {"name", "proc"}}).at("folder").get<std::string>();
     REQUIRE(t.wait_until_finished(60.0 * time_scale()));
     t.commands().invoke("tracking.stop");
   }
@@ -327,7 +327,7 @@ TEST_CASE("a seek is a jump in the samples: the sample says so, and plugins star
     t.set_analysis(Json::array({"test.count_resets"}));
     std::atomic<std::int64_t> position{-1};
     t.on_sample([&](const SampleRef& s) { position = s->info.source_position; });
-    t.commands().invoke("playback.recording", {{"folder", session.string()}, {"loop", false}});
+    t.commands().invoke("playback.open", {{"path", session.string()}, {"loop", false}});
     resets = 0;
     jumps_seen = 0;
     t.commands().invoke("tracking.start");

@@ -418,6 +418,8 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
   CHECK(of(false, true, 0, 0, 10, 10) == kFallback);
   CHECK(of(false, true, 0, 20, 10, 10) == kFallbackOutside);
   CHECK(of(false, false, 40, 40, kNaN, kNaN) == kFitted);  // no range recorded: never outside
+  CHECK(of(false, false, 5, 5, 10, 10, true) == kTaught);  // fitted to another tracker's gaze
+  CHECK(of(false, false, 12, 0, 10, 10, true) == kTaughtOutside);
   // The constants are the definitions' values, in order, for each eye and both together.
   for (const OutputDef* def : {&out::GazeAngles::def(), &out::GazeConjugateAngles::def()}) {
     INFO(def->id);
@@ -426,11 +428,13 @@ TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the de
       if (f.id == "basis") basis = &f;
     }
     REQUIRE(basis);
-    REQUIRE(basis->values.size() == 5);
+    REQUIRE(basis->values.size() == 7);
     CHECK(basis->values[kFitted] == "fitted");
     CHECK(basis->values[kFittedOutside] == "fitted, outside");
     CHECK(basis->values[kFallback] == "fallback");
     CHECK(basis->values[kFallbackOutside] == "fallback, outside");
+    CHECK(basis->values[kTaught] == "taught");
+    CHECK(basis->values[kTaughtOutside] == "taught, outside");
     CHECK(basis->values[kAverage] == "average");
   }
 }

@@ -12,10 +12,11 @@
 
 namespace oi {
 
-Label gaze_basis::of(bool average, bool fallback, double h, double v, double range_h, double range_v) {
+Label gaze_basis::of(bool average, bool fallback, double h, double v, double range_h, double range_v, bool taught) {
   if (average) return kAverage;
   const bool outside = (std::isfinite(range_h) && std::abs(h) > range_h + kOutsideDeg) ||
                        (std::isfinite(range_v) && std::abs(v) > range_v + kOutsideDeg);
+  if (taught) return outside ? kTaughtOutside : kTaught;
   if (fallback) return outside ? kFallbackOutside : kFallback;
   return outside ? kFittedOutside : kFitted;
 }

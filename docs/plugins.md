@@ -552,7 +552,10 @@ P4 − P1, as Ryan's, when the weights cancel.
 eyes ([`eyes.saccadejs`](#eyessaccadejs)), after they look at targets: SaccadeJS's method. No model
 of the eye: valid for the screen and the head position of the calibration. The same procedures and
 settings as [`gaze.pupil`](#gazepupil) (`calibration.gaze.embedding.*`), without the extra terms
-(always linear) and the shift rule (its numbers aren't points in an image).
+(always linear) and the shift rule (its numbers aren't points in an image). On a recording that
+gives another tracker's gaze with each frame (an OMLab Mobile recording: ARKit's), **Calibrate on
+the reference tracker** fits it with no targets: that gaze is every frame's target. Its gaze is then
+as right as that tracker on average, labelled `taught` ([OMLAB-SPEC 5.1](spec/OMLAB-SPEC.md#51-arkit-as-the-teacher)).
 
 **For developers:** PLUGINS-SPEC 8.6, 16.4. SaccadeJS's ridge regression: no intercept, the
 network's raw numbers, every frame weighted by the network's rating (+ 10⁻⁷), λ 3. Fitted in
@@ -562,9 +565,10 @@ network's model file changed.
 | | |
 |---|---|
 | **From** | the [saccadejs](../plugins/saccadejs/README.md) plugin |
-| **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` |
+| **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` · for the reference tracker: `oi/gaze/reference`, `oi/head/orientation` (optional) |
 | **Produces** | `oi/gaze/conjugate_angles` · `oi/gaze/conjugate_screen_point` |
-| **Procedures** | Calibrate, 1 target (`one_point`): after a grid only (no average eye for a network's numbers), re-zeroes it and records the drift · Calibrate (`grid`): 13 targets by default |
+| **Procedures** | Calibrate, 1 target (`one_point`): after a grid only (no average eye for a network's numbers), re-zeroes it and records the drift · Calibrate (`grid`): 13 targets by default · Calibrate on the reference tracker (`reference`): on a file that gives `oi/gaze/reference`, the whole file once as fast as possible, nothing recorded, then Reprocess uses it; tracking or not; the left-out error is each fifth of the file in turn, frame by frame (agreement with the reference, not accuracy); up to 12,000 frames, every n-th of a longer file |
+| **Settings, for the reference tracker** | `calibration.gaze.embedding.reference_head`: frames with the head turned more than this from facing the camera are left out (20°; 0: none) · `calibration.gaze.embedding.reference_speed`: frames where the reference's gaze moves faster than this are left out (30°/s; 0: none) |
 
 ### torsion.reference
 
@@ -610,7 +614,8 @@ what its source gave, from its samples file.
 | Rendered eyes, from the [rendered](../plugins/rendered/README.md) plugin | `source.rendered` | two cameras by default (`source.rendered.rig`: one per eye, one eye, one camera for both eyes, three per eye): a physical eye model ray traced, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Sample videos | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
-| Recorded session | `playback.recording` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable |
+| Recorded session | `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable |
+| OMLab Mobile recording, from the [omlab](../plugins/omlab/README.md) plugin | `playback.open` (local only) with the recording's folder | the phone's front camera, upright, each frame on ARKit's clock and numbered by its data row; as its own outputs, what the app measured with that frame: ARKit's gaze for each eye and both (`oi/gaze/reference`), the target its demos showed (`oi/target`), ARKit's eye blend shapes (`omlab/blend_shapes`) and look-at point (`omlab/look_at`); its messages as events ([OMLAB-SPEC](spec/OMLAB-SPEC.md)) | seekable |
 | Webcam | `source.webcam` | one camera (both eyes, or a face with `face.mediapipe`) | — |
 | Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `source.spinnaker` (`spinnaker.list` lists them) | one camera, or two triggered together; settings `source.spinnaker.*` | movable ROI, exposure control, hardware timestamps |
 | Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `source.varjo` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the head's pose with each frame (`oi/head/orientation`, `oi/head/position`) and Varjo's own gaze and pupil per eye (`varjo/gaze`, `varjo/pupil`; off with `source.varjo.gaze`); or a simulated headset anywhere (`source.varjo.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.*` | hardware timestamps |
