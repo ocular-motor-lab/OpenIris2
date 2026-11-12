@@ -126,7 +126,11 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           // The calibration reads each eye's first camera, the goggles' (combining the views is to come).
           {"calibration", {"gaze.eye_model"}},
           {"settings",
-           {{"source.rendered.rig", "three per eye"}, {"source.rendered.frame_rate", 30.0},
+           // The pupil's threshold below the iris on the side away from the light: seen 20° from the
+           // side, that half of the iris is as dark as the default threshold (60; the pupil is 25, that
+           // iris 59), and the pupil merged with it, 48 px off, in frames where the eye looks that way.
+           {{"pipeline.pupil.threshold", 40.0},
+            {"source.rendered.rig", "three per eye"}, {"source.rendered.frame_rate", 30.0},
             {"source.rendered.camera0.roi.x", 140}, {"source.rendered.camera0.roi.y", 150},
             {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
             {"source.rendered.camera1.roi.x", 140}, {"source.rendered.camera1.roi.y", 150},
