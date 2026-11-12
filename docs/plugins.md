@@ -283,7 +283,8 @@ eye and frame with CoreML on an M2 Pro, about 1 s on the CPU; for processing fil
 **For developers:** SAM 2.1 small, image encoder and prompt-and-mask decoder exported to ONNX
 (`plugins/sam/export_onnx.py`; the files aren't in the repository, [models/sam2](../models/sam2/README.md)),
 run by ONNX Runtime. The view is resampled to 1024 × 1024 at one scale (a rectangle grows to a
-square around its center), gray as three channels. Two masks a frame, prompted from the last frame
+square around its center), in color when the camera gives it (SPEC 8.1), otherwise gray in three
+channels. Two masks a frame, prompted from the last frame
 where the iris was found: the iris (a box 1.1 radii around its circle, negative clicks 1.3 radii
 above and below it on the lids, and that frame's mask) and the sclera (clicks 1.45 radii either
 side, negative ones on the iris and the lids, and its mask). The clicks on the lids matter on gray frames:

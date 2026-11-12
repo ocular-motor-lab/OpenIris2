@@ -1989,12 +1989,13 @@ general segmentation network, Meta's SAM 2.1, needs neither training nor a face:
   beyond, so the circle is fitted to the mask's edge where a second mask, the sclera, lies just
   outside. A circle on image edges alone (rays from a first guess) agreed with it to 0.3–0.4 px
   horizontally, and found the iris on fewer frames (47–84%).
-- **Gray needs the lids pointed out.** Frames are gray (SPEC 8.1's color frames aren't built). On
-  one eye of that clip (a dark iris, heavy lids, eyeshadow) the iris mask bleeds into the lash line
-  without color: image mode found it on 8% of frames in gray, against 100% in color (SAM 2's video
-  mode: 84% in gray). Negative clicks on the lids, above and below the iris, in both prompts bring
-  gray to 100%, within 0.75 px of color's video mode. Color frames for stages that ask for them
-  would still help. [open]
+- **Gray needs the lids pointed out.** The plugin was first built on gray frames. On one eye of
+  that clip (a dark iris, heavy lids, eyeshadow) the iris mask bleeds into the lash line without
+  color: image mode found it on 8% of frames in gray, against 100% in color (SAM 2's video mode:
+  84% in gray). Negative clicks on the lids, above and below the iris, in both prompts bring gray
+  to 100%, within 0.75 px of color's video mode. Since SPEC 8.1's color frames, `iris.sam` asks for
+  color and gives SAM the eye's colors when the camera has them; whether the clicks are still
+  needed in color is untried. [open]
 - **The iris doesn't change size.** Its usual radius (the median of recent good frames) sizes the
   prompts and refuses circles more than 15% off it; when a frame's circle fails, the center alone
   is fitted at that radius. Without this, one bad fit made the next prompt bigger, its masks worse,
