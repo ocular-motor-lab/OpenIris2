@@ -194,6 +194,13 @@ TEST_CASE("plugins: a module's profiles are listed with the built-in ones, and l
   REQUIRE((good.status == "loaded" || good.reason.find("already loaded") != std::string::npos));
   const std::string mine = "Test module's profile";
   REQUIRE(ProfileRegistry::instance().plugin_of(mine) == "test_good");
+  // Its source is the module's own, a type the core doesn't name (PLUGINS-SPEC 22.12): the profile
+  // is valid, and the plugin it uses is the module.
+  const auto all = ProfileRegistry::instance().all();
+  const auto it_mine = std::find_if(all.begin(), all.end(), [&](const PluginProfile& p) { return p.name == mine; });
+  REQUIRE(it_mine != all.end());
+  REQUIRE(it_mine->profile["source"]["type"] == "test_source");
+  REQUIRE(plugins_used(it_mine->profile) == std::vector<std::string>{"test_good"});
   // Its profile named like one of the core's is left out: the core's stays.
   REQUIRE(ProfileRegistry::instance().plugin_of("Synthetic eyes, 1000 Hz").empty());
   auto count = [](const std::vector<ProfileInfo>& list, const std::string& name) {

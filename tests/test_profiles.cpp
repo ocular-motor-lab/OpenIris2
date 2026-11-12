@@ -182,6 +182,53 @@ TEST_CASE("a profile with a malformed adjust or monitor section is refused") {
   REQUIRE_FALSE(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":1,"name":"x","monitor":{"panels":[1]}})")).empty());
 }
 
+TEST_CASE("a profile's source is checked for its shape, not its name (PLUGINS-SPEC 22.12)") {
+  auto check = [](const char* source) {
+    return validate_profile(nlohmann::json::parse(std::string(R"({"openiris2_profile":1,"name":"x","source":)") + source + "}"));
+  };
+  // A type the core doesn't know: a plugin's, perhaps one built outside OpenIris 2.
+  REQUIRE(check(R"({"type":"lab_camera"})").empty());
+  REQUIRE(check(R"({"type":"lab_camera","anything":[1,2]})").empty());
+  // Not an object with a type.
+  for (const char* bad : {R"("lab_camera")", R"({})", R"({"type":""})", R"({"type":3})", R"([{"type":"synthetic"}])"}) {
+    INFO(bad);
+    REQUIRE(check(bad) == std::vector<std::string>{"\"source\" must be an object with a \"type\""});
+  }
+  // The core's own sources' fields.
+  REQUIRE(check(R"({"type":"video"})") == std::vector<std::string>{"video source needs \"files\""});
+  REQUIRE(check(R"({"type":"recording"})") == std::vector<std::string>{"recording source needs \"folder\""});
+  REQUIRE(check(R"({"type":"video","files":["a.avi"]})").empty());
+}
+
+TEST_CASE("a user's profile whose source no plugin gives is listed, and loading it says what's missing") {
+  const fs::path folder = temp_folder("unknown-source");
+  {
+    std::ofstream out(folder / "Lab camera.json");
+    out << R"({"openiris2_profile":1,"name":"Lab camera","source":{"type":"lab_camera"}})";
+  }
+  {
+    Tracker t;
+    t.settings().set("profiles.folder", folder.string());
+    const auto list = t.profiles();
+    const auto mine = std::find_if(list.begin(), list.end(), [](const auto& p) { return p.name == "Lab camera"; });
+    // Listed, not left out quietly (PLUGINS-SPEC 17.7); no plugin here is known to give it, so
+    // none is named as needed.
+    REQUIRE(mine != list.end());
+    REQUIRE_FALSE(mine->built_in);
+    REQUIRE(mine->needs.empty());
+    try {
+      t.load_profile("Lab camera");
+      FAIL("loaded a profile whose source no plugin gives");
+    } catch (const CommandError& e) {
+      INFO(e.what());
+      REQUIRE(std::string(e.what()).rfind("unknown source type \"lab_camera\"", 0) == 0);
+    }
+    // Nothing changed: the profile in use is still the one before.
+    REQUIRE(t.current_profile() != "Lab camera");
+  }
+  remove_folder(folder);
+}
+
 TEST_CASE("user profiles can be renamed and deleted; built-in ones can't") {
   const fs::path folder = temp_folder("manage");
   Tracker t;

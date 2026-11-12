@@ -342,15 +342,16 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
     problems.emplace_back("missing \"name\"");
   }
   if (p.contains("source")) {
+    // Its shape only (PLUGINS-SPEC 22.12): whether the type exists is said when the profile is
+    // listed (a plugin that's off) and when it loads (no plugin gives it), as for steps.
     const auto& s = p["source"];
-    const std::string type = s.value("type", "");
-    if (type == "video") {
+    if (!s.is_object() || !s.contains("type") || !s["type"].is_string() || s["type"].get<std::string>().empty()) {
+      problems.emplace_back("\"source\" must be an object with a \"type\"");
+    } else if (const std::string type = s["type"]; type == "video") {
+      // The core's own sources' fields.
       if (!s.contains("files") || !s["files"].is_array() || s["files"].empty()) problems.emplace_back("video source needs \"files\"");
     } else if (type == "recording") {
       if (!s.contains("folder") || !s["folder"].is_string()) problems.emplace_back("recording source needs \"folder\"");
-    } else if (type != "synthetic" && type != "rendered" && type != "webcam" && type != "samples" && type != "spinnaker" &&
-               type != "varjo") {
-      problems.push_back("unknown source type \"" + type + "\"");
     }
   }
   if (p.contains("pipeline")) {

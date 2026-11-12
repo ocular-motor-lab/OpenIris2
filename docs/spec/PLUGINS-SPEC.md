@@ -3249,6 +3249,37 @@ writes; the fork builds only its own plugin and tests, in seconds.
   module. 20 tests pass on macOS, those on rendered eyes included; `openiris2-serve`, given the
   installed module in a user's plugins folder, loads it and its "Synthetic eyes, DPI".
 - **Not done:** Windows (the kit's import library and the fork's preset are written, not run).
-  `validate_profile()` still lists the source types it knows by name (`rendered`, `spinnaker`,
-  `varjo`…), so a profile whose source comes from a plugin built outside OpenIris 2 would be
-  refused; DPI's sources are the core's and the shipped plugins', so it isn't affected.
+  `validate_profile()` listed the source types it knew by name, so a profile whose source comes
+  from a plugin built outside OpenIris 2 was refused: changed in 22.12.
+
+### 22.12 A profile's check names no source (draft)
+
+**Status:** 2026-11-12, drafted to close the last item of 22.11's *Not done*.
+
+**Why.** `validate_profile()` accepts a profile only if its source is one of a list it knows by
+name: the core's (`synthetic`, `samples`, `webcam`, `video`, `recording`) and three plugins'
+(`rendered`, `spinnaker`, `varjo`). So the core names plugins, which it mustn't
+([21.2](#212-what-stays-in-the-core)), and a profile whose source comes from any other plugin is
+refused: a plugin built outside OpenIris 2 can't bring one (its module fails to load, 22.4), and a
+user's profile saved with that plugin's source is left out of the list without a word, which
+[17.7](#177-when-a-plugin-is-missing) forbids.
+
+**The rule.** Checking a profile checks its shape, not what's on this computer:
+
+- **`source`** is an object with a `type` that is a word (a non-empty string). Which types exist
+  isn't checked there.
+- **The core's own sources' fields** are still checked, since the core knows them: `video` needs
+  `files`, `recording` needs `folder`. A plugin's source checks its own fields when it's made, and
+  a profile that gets them wrong fails to load with the source's message.
+- **Whether the source exists** is said where it already is, as for steps:
+  - a source from a plugin that's off: the user's profile is listed and marked "Needs …"; a
+    built-in or a plugin's profile isn't listed ([21.4](#214-where-an-off-plugin-goes));
+  - a source no plugin here gives: the profile is listed, and choosing it fails naming the type and
+    the plugins that didn't load ([17.7](#177-when-a-plugin-is-missing)), e.g. *unknown source type
+    "lab_camera" (plugins that didn't load: …)*.
+
+**Open question for the PI.** A user's profile whose source or steps come from a plugin that isn't
+on this computer at all, or from an added plugin that's off (the core doesn't open it, so it can't
+know what it gives, [21.11](#2111-as-built)), is listed *unmarked*; only choosing it says what's
+missing. Should the list mark it as well, for example *"Needs lab_camera, which no plugin here
+gives"*? Not part of this change.
