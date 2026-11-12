@@ -110,7 +110,7 @@ plugin that's off) keeps its values but isn't shown.
   off*, in amber), and loading it asks to turn that on first
   ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)).
 - **Rig** (draft 2026-11-11, the PI; not built), before Data pipeline: the hardware's geometry,
-  drawn in 3D with its measurements, and edited there ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration-draft)).
+  drawn in 3D with its measurements, and edited there ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)).
   - **The drawing:** the head with its two eyes, each camera (with the cone of what it sees, to its
     eye or the face), its lights, the screen (or a headset's displays), a scene camera; a chin rest,
     bite bar or headset outline. Each camera and display is **fixed to the world or to the head**

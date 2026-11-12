@@ -404,8 +404,8 @@ model of the eye; it works on any measure, and the app names it after its input:
 
 - *Calibrate, 1 target*: one look at the center target. **Before a grid** it places an average
   eye: the 3D eye model's typical values, or a regression's linear map with an average eye's gain
-  (the pupil: 10.4 mm from the eye's center; P4 − P1: 6.5 mm, Le Grand's eye), at the view's pixel
-  size and from its camera's place ([*Cameras at the eye*](#cameras-at-the-eye), below). **After a
+  (the pupil: 10.4 mm from the eye's center; P4 − P1: 6.5 mm, Le Grand's eye), at the pixel size
+  and from the place the rig gives its camera ([*The rig*](#the-rig), below). **After a
   grid** it moves the fitted model so that look is straight ahead and records how far off it was:
   the **drift**, which *Models in effect* shows. The webcam network has no average eye: its one
   target waits for a grid (the button says so).
@@ -471,7 +471,7 @@ eyes (`gaze.embedding`) gives both together directly, and no vergence.
 | **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) |
 | **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target; after a grid, it records the drift · Calibrate (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
 
-Its camera and pixel size are the view's ([*Cameras at the eye*](#cameras-at-the-eye)).
+Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)).
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
