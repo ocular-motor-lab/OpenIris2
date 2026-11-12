@@ -713,9 +713,9 @@ TEST_CASE("rendered eyes: each camera on an eye has its own subject settings", "
     REQUIRE(i >= 0);
     return std::get<double>(set.snapshot()->value(i));
   };
-  // Each eye's other cameras have their own, starting as its first camera's.
+  // Each eye's other cameras have their own, starting as its first camera's (the profile's 40).
   for (const char* view : {".left", ".left_2", ".left_3", ".right", ".right_2", ".right_3"}) {
-    REQUIRE(value(std::string("pipeline.pupil.threshold") + view) == 60.0);
+    REQUIRE(value(std::string("pipeline.pupil.threshold") + view) == 40.0);
   }
   REQUIRE(set.index_of("pipeline.pupil.threshold.left_4") < 0);
   // The setting itself sets every eye and camera.
