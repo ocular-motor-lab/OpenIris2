@@ -997,6 +997,9 @@ from one button, there.
     from when it appeared plus the settle time, and fits when the targets end or it's stopped.
     Elsewhere it's greyed: "This file has no targets: pause on a frame where the subject looks at
     the center, and calibrate on one target."
+  - A calibration taught by another tracker (`oi/gaze/reference`: ARKit's gaze in OMLab Mobile's
+    recordings) runs through the whole file, as fast as possible, writing nothing
+    ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)).
 - **The command:** `processing.run` is also allowed while a file plays (it stops tracking first;
   refused while recording), with `"calibration": "now"` (the models in effect, for every frame) or
   `"as recorded"` (16.2). The playback bar sends `"now"`.

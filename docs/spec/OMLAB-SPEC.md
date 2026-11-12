@@ -1,6 +1,7 @@
 # OpenIris 2: OMLab Mobile recordings
 
-**Status:** draft, 2026-11-11; the PI agreed to the design the same day ("The rest is good").
+**Status:** draft, 2026-11-11; the PI agreed to the design the same day ("The rest is good"), and
+to calibrating with ARKit as the teacher ([5.1](#51-arkit-as-the-teacher)).
 Nothing built. The questions left are in [section 6](#6-questions), to be asked one at a time.
 
 **What for (the PI, 2026-11-11):** "import omlabmobile videos and data for postprocessing with
@@ -95,7 +96,7 @@ from the frame's row, so they're in the reprocessed session's samples next to Op
 
 | Output | Fields | From |
 |---|---|---|
-| `omlab/eyes` | left h, v; right h, v (degrees, eye in head; h right, v up) | `LeftEyeX/Y`, `RightEyeX/Y` |
+| `oi/gaze/reference` (new, the core's) | ARKit's gaze: left h, v; right h, v; both together h, v (their mean) (degrees, eye in head; h right, v up) | `LeftEyeX/Y`, `RightEyeX/Y` |
 | `oi/head/orientation`, `oi/head/position` | the head's pose | `Head00…33` (ARKit's gravity-aligned world) |
 | `omlab/blend_shapes` | the 14 eye blend shapes (0 to 1) | `eyeBlinkLeft`… |
 | `omlab/look_at` | ARKit's look-at point (meters, face frame) | `lookAtPoint0/1/2` |
@@ -106,30 +107,89 @@ from the frame's row, so they're in the reprocessed session's samples next to Op
   OpenIris can't read targets out of them (question 5).
 - **The screen:** the demos' `screen` message gives the viewing distance; it's this file's, for the
   calibration's targets in degrees.
-- `oi/target` is new and the core's, since a calibration reads it (section 5) and plugin libraries
-  can't define `oi/` outputs: the target a subject is asked to look at, written by whatever knows
-  it (this source; later the core's own procedures and the presenters).
+- `oi/target` and `oi/gaze/reference` are new and the core's, since a calibration reads them
+  (section 5) and plugin libraries can't define `oi/` outputs. `oi/target`: the target a subject is
+  asked to look at, written by whatever knows it (this source; later the core's own procedures and
+  the presenters). `oi/gaze/reference`: another tracker's gaze, for comparison and to teach a
+  calibration (5.1).
 
-## 5. Calibrating on the recording's targets
+## 5. Calibrating
 
-- **SaccadeJS needs a grid:** its regression has no default, so *Calibrate, 1 target* is greyed for
-  it ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start), decision 3), and
-  OMLab Mobile has no calibration. But the **Saccades demo is one**: both eyes on a cross of known
-  targets, 3 s each, each one twice.
-- **Draft:** on a file that gives `oi/target`, *Calibrate, N targets* runs while the file plays
+SaccadeJS's numbers become gaze only once they're fitted for each person, and OMLab Mobile records
+no calibration: its regression has no default, so *Calibrate, 1 target* is greyed for it
+([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start), decision 3). The PI
+wants it for recordings without one, so ARKit teaches it (5.1); the demo's targets serve where there
+are some (5.2).
+
+### 5.1 ARKit as the teacher
+
+**Agreed with the PI, 2026-11-11** ("now you are talking!!!", "I think that should work").
+
+- **SaccadeJS's numbers are fitted to ARKit's own eye angles,** frame by frame, over the recording:
+  no targets. The same ridge regression as `gaze.embedding`'s (SaccadeJS's), with ARKit's angles of
+  both eyes together (the mean of the two eyes, eye in head) in place of the targets' positions:
+  every frame one example, weighted by the network's rating.
+- **What it gives:** gaze in degrees, eye in head
+  ([PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references)).
+  - **The scale comes from ARKit:** it's as right as ARKit is on average. ARKit's gain errors carry
+    over; one target on a paused frame fixes the offset
+    ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)), not the gain.
+  - **The timing comes from SaccadeJS:** it reads each frame on its own, where ARKit seems to smooth
+    its eye angles. So its saccades may be sharper than ARKit's (onsets, peak speeds), on ARKit's
+    scale. To be checked (5.3).
+- **Frames left out of the fit:** ARKit not tracking (its angles missing), blinks (ARKit's
+  `eyeBlink` values, or the network's low rating), and, in the draft, the eyes moving: only frames
+  where ARKit's angles are still (fixations), so ARKit's smoothing during saccades doesn't blur the
+  fit (question 6).
+- **The teacher is an output:** `oi/gaze/reference` (new, the core's), another tracker's gaze given
+  with the frames: here ARKit's, from the OMLab source (section 4). Later, Varjo's own gaze or a
+  reference tracker could teach the same way.
+- **The procedure:** *Calibrate on the reference tracker*, a third procedure of `gaze.embedding`,
+  offered when something gives `oi/gaze/reference`. It runs through the whole file (question 7)
+  from start to end as fast as possible, writing nothing, fits, and leaves the file where it was,
+  with the model in effect. Then **Reprocess** (SPEC 16.9).
+- **Its check:** how well it agrees with ARKit on stretches it wasn't fitted on (each fifth of the
+  recording left out in turn). An agreement, not an accuracy: the model and the Calibrate tab say
+  so.
+- **The label:** the gaze's `basis` ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start))
+  says `taught` (fitted to another tracker, not to targets), and `taught, outside` beyond the range
+  ARKit's angles covered (question 8).
+
+### 5.2 The demo's targets, where there are some
+
+- The **Saccades demo is a grid** in all but name: both eyes on a cross of known targets, 3 s each,
+  each one twice.
+- On a file that gives `oi/target`, *Calibrate, N targets* runs while the file plays
   ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)): no target is shown;
   it collects at each target the file had, from when it appeared plus the settle time, and fits when
   the targets end (or when stopped). The error on left-out targets as now.
 - Then **Reprocess** with that calibration, from the playback bar (SPEC 16.9).
 
+### 5.3 Checking the teacher
+
+On a recording with the Saccades demo, three gazes against the demo's targets:
+
+1. ARKit's own angles;
+2. SaccadeJS fitted on the targets (5.2);
+3. SaccadeJS taught by ARKit (5.1).
+
+Measured: the error at the targets (offset and gain), horizontal and vertical apart; and the
+saccades: their onsets after the target moves, and their peak speeds against their amplitudes. It
+tells how much the teacher loses against real targets, whether its saccades are sharper than
+ARKit's, and how accurate ARKit is on a phone.
+
 ## 6. Questions
 
-1. **The recordings to work with:** on-device Saccades demo, with camera video (build 1.1 or later)?
-   Where are some? Nothing can be tested without one, and SaccadeJS's calibration needs the demo's
-   targets (section 5).
+1. **The recordings to work with:** some with camera video (build 1.1 or later) to process, and
+   one with the Saccades demo to check the teacher (5.3). Where are they? Nothing can be tested
+   without one.
 2. **Folder, or the app's export zip too** (opened without unpacking it first)?
-3. **The app's data with each frame:** all of section 4, or only the eye angles and the target?
+3. **The app's data with each frame:** all of section 4, or only ARKit's gaze and the target?
 4. **Rows whose picture the phone dropped:** no sample in OpenIris (draft: the app's file keeps
    them), or a sample with the app's data and no picture?
 5. **Targets from a computer's messages** (the lab's MATLAB `IPAD` experiments): read their format
    too, now or later? Which program writes them?
+6. **The teacher's frames:** only those where ARKit's angles are still (fixations, draft), or every
+   frame ARKit tracks?
+7. **The teacher's stretch:** the whole file (draft), or a stretch chosen on the playback bar?
+8. **The label:** `taught` for gaze fitted to another tracker (draft), or another word?
