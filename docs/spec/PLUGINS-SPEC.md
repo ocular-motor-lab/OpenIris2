@@ -630,12 +630,13 @@ core stays simple.
 - `reset()` as for stages; re-runnable offline on any recording with different settings.
 
 **Saccades read gaze** (decided 2026-11-11, the PI; not built): `saccades.velocity` (the `events`
-plugin) requires each
-eye's gaze angles (`oi/gaze/angles`), not the pupil's center in pixels, so its threshold is in deg/s
-and its amplitudes and peak speeds in degrees. Every gaze calibration gives those angles (the 3D eye
-model and every regression), from one target on ([8.8](#88-one-target-and-a-model-from-the-start));
-until then there are no saccades. **[open]** With the webcam network, which gives gaze only for both
-eyes together, whether it reads those.
+plugin) requires **the gaze of both eyes together** (`oi/gaze/conjugate_angles`, [20](#20-gaze-each-eye-both-together-and-vergence-draft)),
+always, not the pupil's center in pixels nor each eye's gaze (the PI: "saccades should always use
+the binocular gaze"). Its threshold is in deg/s and its amplitudes and peak speeds in degrees, and
+its events are for both eyes, not per eye. Every gaze calibration gives that gaze (the 3D eye model
+and the per-eye regressions from their two eyes, or the one measured; the webcam network directly),
+from one target on ([8.8](#88-one-target-and-a-model-from-the-start)); until then there are no
+saccades. So the SaccadeJS profile gets saccades too.
 
 ## 8. Calibration (draft)
 
