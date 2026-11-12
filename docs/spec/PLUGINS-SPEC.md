@@ -1351,7 +1351,12 @@ calibration goes ([21.9](#219-open-questions), question 8) and with the rig's fr
     fitted gaze changes when all of an eye image's points move together, over the same range (a few
     mm, per rig). The same math as the copies (the change is a quadratic form in the coefficients,
     so the made-up rows fold into one penalty matrix), with no made-up frames, and stated plainly in
-    the model and the calibration file. It replaces decision 10's copies; not built.
+    the model and the calibration file. It replaces decision 10's copies; not built. **An option of
+    each regression that reads points in an eye image** (the PI: "the embedding does not need to
+    follow that rule"): `gaze.pupil` with a glint and `gaze.dpi`, on by default, its range in mm
+    (0 turns it off, as `gaze.pupil`'s `invariance` setting does today). `gaze.embedding` doesn't
+    have it: its numbers aren't points in an image, and its network sees the eyes already cut out
+    along the face. With one point (the pupil alone) it has nothing to act on.
 13. **DPI's calibration reads P1 and P4 as two points** (the PI), not P4 − P1 as one signal: the fit
     finds their weights, near +1 and −1, and may weigh them a little differently where the system is
     slightly nonlinear; the rule of decision 12 is what keeps a common shift from being gaze. The
