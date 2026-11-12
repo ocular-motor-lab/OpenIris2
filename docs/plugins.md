@@ -652,7 +652,10 @@ center. With `head` = eye corners and the face mesh (`oi/face/landmarks`: the le
 263, the right eye's 33 and 133, MediaPipe's numbering, as `eyes.mediapipe` cuts the eyes) in at
 least half the samples, each iris position (and diameter) is first carried into the corners'
 median midpoint, angle and spacing: the head's shift, roll and distance taken out (not its yaw or
-pitch, which move the iris and the corners differently). Then the core's eye model (PLUGINS-SPEC
+pitch, which move the iris and the corners differently). Frame by frame the corners are smoothed
+first (an exponential average, a quarter new each frame, restarted after a gap or a jump): the face
+mesh's points jitter by a few pixels, about a degree each at a phone's distance, and the head moves
+slowly next to the eyes. Then the core's eye model (PLUGINS-SPEC
 8.5): the center turns on a sphere of 10.4 mm (the entrance pupil's distance from the center of
 rotation; the iris plane is about as far), seen orthographically from the rig's camera direction,
 kappa zero, placed so that the reference is (0, 0). Gaze basis `average`. The whole-file procedure

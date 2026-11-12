@@ -44,6 +44,16 @@ bool robust_circle(const std::vector<Pt>& points, Circle& out);
 /// fall away. False if fewer than 12 points stay.
 bool robust_center(const std::vector<Pt>& points, double radius, Pt start, Circle& out);
 
+/// Where an eye's corners are: their midpoint, the angle of the line through them (radians), and
+/// how far apart they are.
+struct EyeCorners {
+  double x = 0.0, y = 0.0, angle = 0.0, length = 0.0;
+};
+
+/// A point seen with the corners at `now`, where it would be with them at `ref`: the head's
+/// movement in the image (shift, roll, distance) taken out.
+void to_reference(const EyeCorners& now, const EyeCorners& ref, double& x, double& y);
+
 /// The darkest disc ringed by brighter pixels in a gray image (w x h, `stride` bytes per row): the
 /// highest mean of a ring (1.15 to 1.6 radii) minus the mean of a disc (0 to 0.75 radii), over the
 /// radii given, on a quarter-size image. For a first look at where the iris is.

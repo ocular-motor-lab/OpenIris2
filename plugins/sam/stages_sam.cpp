@@ -286,8 +286,11 @@ class IrisSamStage : public Stage {
     const bool size_ok = fresh || usual <= 0 ||
                          (radii_.size() >= 5 ? std::abs(fit.circle.r - usual) <= 0.15 * usual
                                              : fit.circle.r > 0.6 * usual && fit.circle.r < 1.6 * usual);
-    bool plausible =
-        fit.ok && fit.circle.r > 1.5 && fit.circle.rms <= std::max(0.3, max_rms) && fit.circle.arc >= 40 && size_ok;
+    // An iris fills a fair part of an eye's region, never all of it nor a speck: between 1.5% and 20%
+    // of the input's width (a face stage's region, 2.3 eye widths, has it at about 9%).
+    const double fit_r_in = fit.ok ? fit.circle.r / map.scale_at(map.input({fit.circle.cx, fit.circle.cy})) : 0.0;
+    const bool in_region = fit_r_in >= 0.015 * kInput && fit_r_in <= 0.2 * kInput;
+    bool plausible = fit.ok && in_region && fit.circle.rms <= std::max(0.3, max_rms) && fit.circle.arc >= 40 && size_ok;
     sam::Circle circle = fit.circle;
     bool measured_size = plausible;
     if (!plausible && !fresh && radii_.size() >= 5) {

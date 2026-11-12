@@ -15,10 +15,14 @@
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/outputs.hpp"
+#include "sam.hpp"
 #include "sam/outputs.hpp"
 #include "sam_plugin.hpp"
 
 namespace oi {
+
+using sam::EyeCorners;
+using sam::to_reference;
 
 namespace {
 
@@ -28,12 +32,6 @@ constexpr const char* kModel = "sam/model/gaze_iris";
 // image's left first: the left eye's inner (362) and outer (263), the right eye's outer (33) and
 // inner (133), as eyes.mediapipe cuts the eyes' regions.
 constexpr int kCorners[kEyeCount][2] = {{362, 263}, {33, 133}};
-
-/// Where an eye's corners are: their midpoint, the angle of the line through them, and how far
-/// apart they are.
-struct EyeCorners {
-  double x = 0.0, y = 0.0, angle = 0.0, length = 0.0;
-};
 
 bool corners_of(const Output<out::FaceLandmarks>& lm, int eye, EyeCorners& c) {
   if (!lm.good()) return false;
@@ -45,15 +43,6 @@ bool corners_of(const Output<out::FaceLandmarks>& lm, int eye, EyeCorners& c) {
   c = {(pa.x + pb.x) / 2, (pa.y + pb.y) / 2, std::atan2(pb.y - pa.y, pb.x - pa.x),
        std::hypot(pb.x - pa.x, pb.y - pa.y)};
   return c.length > 1.0;
-}
-
-/// A point seen with the corners at `now`, where it would be with them at `ref`: the head's
-/// movement in the image (shift, roll, distance) taken out.
-void to_reference(const EyeCorners& now, const EyeCorners& ref, double& x, double& y) {
-  const double dx = x - now.x, dy = y - now.y;
-  const double turn = ref.angle - now.angle, scale = ref.length / now.length;
-  x = ref.x + scale * (std::cos(turn) * dx - std::sin(turn) * dy);
-  y = ref.y + scale * (std::sin(turn) * dx + std::cos(turn) * dy);
 }
 
 double median(std::vector<double> v) {
@@ -242,11 +231,12 @@ class IrisCalibration : public CalibrationPlugin {
         // The head's movement out: where the iris would be with the corners where they were.
         EyeCorners k;
         if (!corners_of(s.get(landmarks_), e, k)) {
+          smooth_[static_cast<std::size_t>(e)].valid = false;
           b.status = Status::NotMeasured;
           s.write(angles_, e, b.status);
           continue;
         }
-        to_reference(k, g.corners, x, y);
+        to_reference(smoothed(e, k), g.corners, x, y);
       }
       double h = 0, v = 0;
       if (!eye_unproject(g.geometry, x, y, h, v)) {
@@ -267,6 +257,29 @@ class IrisCalibration : public CalibrationPlugin {
     bool head = false;  ///< Relative to the eye's corners, where they were at the reference.
     EyeCorners corners;
   };
+
+  /// The corners smoothed over the last frames: the face mesh's points jitter by a few pixels
+  /// (about a degree each at a phone's distance), and the head moves slowly next to the eyes. An
+  /// exponential average (a quarter new each frame: about 4 frames' time constant), started again
+  /// after a frame without them or a jump of a fifth of their spacing (a cut).
+  struct Smoothed {
+    bool valid = false;
+    EyeCorners k;
+  };
+  EyeCorners smoothed(int e, const EyeCorners& now) {
+    Smoothed& sm = smooth_[static_cast<std::size_t>(e)];
+    if (!sm.valid || std::hypot(now.x - sm.k.x, now.y - sm.k.y) > 0.2 * sm.k.length ||
+        std::abs(now.length - sm.k.length) > 0.2 * sm.k.length) {
+      sm = {true, now};
+      return now;
+    }
+    constexpr double a = 0.25;
+    sm.k.x += a * (now.x - sm.k.x);
+    sm.k.y += a * (now.y - sm.k.y);
+    sm.k.angle += a * (now.angle - sm.k.angle);
+    sm.k.length += a * (now.length - sm.k.length);
+    return sm.k;
+  }
 
   void decode(const std::shared_ptr<const Model>& model) {
     decoded_ = model;
@@ -314,6 +327,7 @@ class IrisCalibration : public CalibrationPlugin {
   BothEyesGaze both_;
   std::shared_ptr<const Model> decoded_;
   std::array<EyeFit, kEyeCount> eyes_{};
+  std::array<Smoothed, kEyeCount> smooth_{};
 };
 
 void register_iris_calibration() {

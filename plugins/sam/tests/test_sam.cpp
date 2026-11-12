@@ -141,3 +141,18 @@ TEST_CASE("sam: the first look finds a dark disc ringed by brighter pixels", "[s
   CHECK(c.y == Approx(170).margin(6));
   CHECK(r == 45);
 }
+
+TEST_CASE("sam: the head's movement comes out with the eye's corners", "[sam]") {
+  // At the reference: corners 60 px apart, level, their midpoint at (300, 200); the iris 8 px to
+  // the right of it and 3 px up. Then the head shifts, rolls 10° and comes closer (1.25 times
+  // bigger) with the eye still: the iris moves with the corners, and comes back to the same place.
+  const oi::sam::EyeCorners ref{300.0, 200.0, 0.0, 60.0};
+  const double roll = 10.0 * 3.14159265358979323846 / 180.0, grow = 1.25;
+  const oi::sam::EyeCorners now{340.0, 180.0, roll, 60.0 * grow};
+  const double ix = 8.0, iy = -3.0;  // in the reference's frame
+  double x = now.x + grow * (std::cos(roll) * ix - std::sin(roll) * iy);
+  double y = now.y + grow * (std::sin(roll) * ix + std::cos(roll) * iy);
+  oi::sam::to_reference(now, ref, x, y);
+  CHECK(x == Approx(308.0).margin(1e-9));
+  CHECK(y == Approx(197.0).margin(1e-9));
+}
