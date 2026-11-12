@@ -3,6 +3,7 @@
 // make_video_source() throws.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -13,6 +14,12 @@ namespace oi {
 
 /// True if this build can read video files.
 bool video_files_supported();
+
+/// Color to luminance (SPEC 8.1) in OpenCV's x86 fixed-point BT.601 arithmetic, the same on every
+/// platform, as every source that reads color video converts it (PLUGINS-SPEC 16.5): `channels`
+/// 3 (BGR) or 4 (BGRA), or 1 (copied).
+void bgr_to_gray(const std::uint8_t* src, int width, int height, std::size_t src_stride, int channels, std::uint8_t* dst,
+                 std::size_t dst_stride);
 
 /// One camera per file. With one file, it shows the left eye; with two, left then right.
 /// `stand_in_for` (videos replacing a setup's cameras, SPEC 16.1): the cameras they replace, one

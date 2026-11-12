@@ -1,0 +1,277 @@
+// The omlab plugin (OMLAB-SPEC): an OMLab Mobile recording read and played in place of the cameras.
+// The data folder holds a recording made for the test in the app's format (tests/data/README.md):
+// ARKit's frames k = 0 to 12 at 60 Hz but the ninth (k = 8, no row and no picture), so 12 data rows;
+// 11 pictures (the phone dropped k = 5's), stored turned as a phone held upright stores them, each
+// a different gray with a white corner; and a demo's two targets.
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <random>
+#include <sstream>
+#include <thread>
+
+#include "omlab.hpp"
+#include "openiris/clock.hpp"
+#include "openiris/frame.hpp"
+#include "openiris/playback.hpp"
+#include "openiris/tracker.hpp"
+
+using namespace oi;
+namespace fs = std::filesystem;
+using Catch::Matchers::WithinAbs;
+
+namespace {
+
+const fs::path kFolder = fs::path(OPENIRIS_SOURCE_DIR) / "plugins" / "omlab" / "tests" / "data" / "omlab_demo_2026-11-11_120000";
+// Each frame's ARKit frame (k) and data row: no picture for k = 5 (row 5), no row for k = 8.
+const std::vector<int> kFrames = {0, 1, 2, 3, 4, 6, 7, 9, 10, 11, 12};
+const std::vector<int> kRows = {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11};
+
+// A frame from the source, through a pool as the engine does it.
+struct Grabbed {
+  FrameInfo info;
+  int width = 0, height = 0;
+  std::vector<std::uint8_t> pixels;
+  [[nodiscard]] int at(int x, int y) const { return pixels[static_cast<std::size_t>(y * width + x)]; }
+};
+
+Grabbed grab(FrameSource& s) {
+  FramePool pool(1, 64, 96);
+  FrameRef f = pool.acquire();
+  REQUIRE(f);
+  REQUIRE(s.grab(0, *f.writable()));
+  Grabbed g;
+  g.info = f->info();
+  g.width = f->width();
+  g.height = f->height();
+  for (int y = 0; y < f->height(); ++y) g.pixels.insert(g.pixels.end(), f->row(y), f->row(y) + f->width());
+  return g;
+}
+
+// The gray each frame was made with: 20 + 16 k, in video's range (16 to 235), stretched to 0 to 255
+// when it's read.
+int gray_of(int k) { return static_cast<int>(std::lround((20 + 16 * k - 16) * 255.0 / 219.0)); }
+
+fs::path temp_folder(const std::string& name) {
+  static std::mt19937_64 rng(std::random_device{}());
+  fs::path p = fs::temp_directory_path() / ("openiris2-test-" + name + "-" + std::to_string(rng()));
+  fs::create_directories(p);
+  return p;
+}
+
+std::vector<std::string> split_tabs(const std::string& line) {
+  std::vector<std::string> out;
+  std::stringstream ss(line);
+  std::string cell;
+  while (std::getline(ss, cell, '\t')) out.push_back(cell);
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("omlab: reads the app's folder: rows, messages, targets") {
+  REQUIRE(omlab::is_recording(kFolder));
+  CHECK_FALSE(omlab::is_recording(kFolder.parent_path()));
+  const omlab::Recording r = omlab::read_recording(kFolder);
+  CHECK(r.columns.size() == 91);
+  CHECK(r.times.size() == 12);  // the row cut short is left out
+  CHECK(r.messages.size() == 7);
+  CHECK(r.distance_cm == 40.0);
+  CHECK(r.video_file.filename() == "camera_TEST.mp4");
+  CHECK(r.value(3, r.column("LeftEyeX")) == -3.0);
+  REQUIRE(r.trials.size() == 2);
+  CHECK_FALSE(r.trials[0].pursuit);
+  CHECK(r.trials[1].pursuit);
+  // Saccades: a still target, y down in the app, up here.
+  double h = 0, v = 0;
+  CHECK_FALSE(omlab::target_at(r.trials, 1000.04, h, v));
+  REQUIRE(omlab::target_at(r.trials, 1000.06, h, v));
+  CHECK(h == 5.0);
+  CHECK(v == 3.0);
+  // Pursuit: 10° at 1 Hz, from its peak (phase 90°), to the right; the experiment's end ends it.
+  REQUIRE(omlab::target_at(r.trials, 1000.099 + 0.25, h, v) == false);
+  REQUIRE(omlab::target_at(r.trials, 1000.099 + 0.05, h, v));
+  CHECK_THAT(h, WithinAbs(10.0 * std::cos(2 * 3.141592653589793 * 0.05), 1e-9));
+  CHECK_THAT(v, WithinAbs(0.0, 1e-12));
+  CHECK_FALSE(omlab::target_at(r.trials, 1000.175, h, v));
+}
+
+TEST_CASE("omlab: the video's frame times and rotation from its own tables") {
+  const omlab::VideoTrack v = omlab::read_video_track(kFolder / "camera_TEST.mp4");
+  CHECK(v.width == 96);
+  CHECK(v.height == 64);
+  CHECK(v.rotation == 90);  // as an iPhone held upright stores it
+  REQUIRE(v.times.size() == 11);
+  CHECK(v.times[0] == 0.0);
+  CHECK_THAT(v.times[4], WithinAbs(4 / 60.0, 1e-9));
+  CHECK_THAT(v.times[5], WithinAbs(6 / 60.0, 1e-9));  // after the dropped picture
+}
+
+TEST_CASE("omlab: frames find their rows by time, even without the first picture") {
+  const omlab::Recording r = omlab::read_recording(kFolder);
+  const omlab::VideoTrack v = omlab::read_video_track(kFolder / "camera_TEST.mp4");
+  double offset = 0;
+  CHECK(omlab::match_rows(v.times, r.times, 1000.0, 0.002, offset) == kRows);
+  CHECK(offset == 1000.0);
+  // No metadata: the first row.
+  CHECK(omlab::match_rows(v.times, r.times, 0.0, 0.002, offset) == kRows);
+  // The phone dropped the first picture: the video's times start at what was the second frame, and
+  // the metadata's first time is a frame early: ARKit's gap at k = 8 shows it.
+  std::vector<double> later(v.times.begin() + 1, v.times.end());
+  for (double& t : later) t -= v.times[1];
+  const auto rows = omlab::match_rows(later, r.times, 1000.0, 0.002, offset);
+  CHECK(rows == std::vector<int>(kRows.begin() + 1, kRows.end()));
+  CHECK_THAT(offset, WithinAbs(1000.0 + 1 / 60.0, 1e-9));
+}
+
+TEST_CASE("omlab: ARKit's eye angles as OpenIris's: right and up positive") {
+  // ARKit's face x points to the subject's left: an eye turned to the subject's right has x < 0.
+  double h = 0, v = 0;
+  omlab::arkit_eye_angles(-7.0, 2.0, h, v);
+  CHECK(h == 7.0);
+  CHECK(v == 2.0);
+}
+
+TEST_CASE("omlab: what the engine replays: frames and the app's messages at their frames") {
+  const RecordedSession s = omlab::read_session(kFolder);
+  CHECK(s.name == "omlab_demo_2026-11-11_120000");
+  CHECK(s.frame_count == 11);
+  CHECK_FALSE(s.replays_models);
+  REQUIRE(s.events.size() == 7);
+  std::vector<std::int64_t> positions;
+  for (const auto& e : s.events) positions.push_back(e.position);
+  CHECK(positions == std::vector<std::int64_t>{0, 0, 0, 3, 5, 5, 9});
+  CHECK(s.events[3].event.message.rfind("trial,1,", 0) == 0);
+  CHECK(s.events[3].event.source == "OMLab Mobile");
+  CHECK(s.events[3].event.time == 1000.049);
+  CHECK(s.events[4].event.frame_number == 6);  // the data row of the frame it's at
+}
+
+TEST_CASE("omlab: the source: upright frames on ARKit's clock, numbered by their rows, seekable") {
+  FrameSourcePtr s = omlab::make_source(kFolder, false, true);
+  const auto cams = s->cameras();
+  REQUIRE(cams.size() == 1);
+  CHECK(cams[0].role == FrameRole::Face);
+  CHECK(cams[0].width == 64);  // upright: the stored 96 x 64 turned a quarter
+  CHECK(cams[0].height == 96);
+  CHECK_THAT(cams[0].frame_rate, WithinAbs(10 / 0.2, 1e-6));
+  CHECK(s->capabilities().seekable);
+  CHECK(s->frame_count() == 11);
+  s->start(Pacing::AsFastAsPossible);
+  for (int pos = 0; pos < 11; ++pos) {
+    const Grabbed g = grab(*s);
+    INFO("position " << pos);
+    CHECK(g.width == 64);
+    CHECK(g.height == 96);
+    CHECK(g.info.source_position == pos);
+    CHECK(g.info.frame_number == static_cast<std::uint64_t>(kRows[static_cast<std::size_t>(pos)]));
+    CHECK_THAT(g.info.hw_timestamp, WithinAbs(1000.0 + kFrames[static_cast<std::size_t>(pos)] / 60.0, 1e-9));
+    CHECK(g.info.host_timestamp == g.info.hw_timestamp);
+    // Its own gray in the middle, the white corner turned to the top right (a quarter clockwise).
+    CHECK(std::abs(g.at(32, 60) - gray_of(kFrames[static_cast<std::size_t>(pos)])) <= 4);
+    CHECK(g.at(60, 3) > 235);
+    CHECK(g.at(3, 3) < 235);
+    CHECK(g.at(3, 92) < 235);
+  }
+  s->stop();
+  s->start(Pacing::AsFastAsPossible);
+  // Seeking lands on the frame asked for (by time: by number would land off in a variable rate).
+  for (const std::int64_t pos : {7, 2, 9, 0, 5}) {
+    s->seek(pos);
+    const Grabbed g = grab(*s);
+    INFO("seek " << pos);
+    CHECK(g.info.source_position == pos);
+    CHECK(std::abs(g.at(32, 60) - gray_of(kFrames[static_cast<std::size_t>(pos)])) <= 4);
+  }
+  // Paused: the same frame again and again.
+  s->seek(4);
+  s->set_paused(true);
+  const Grabbed a = grab(*s);
+  const Grabbed b = grab(*s);
+  CHECK(a.info.source_position == 4);
+  CHECK(b.info.source_position == 4);
+  CHECK(a.pixels == b.pixels);
+  s->stop();
+}
+
+TEST_CASE("omlab: opened in place of the cameras and reprocessed, with the app's data in the samples", "[realtime]") {
+  const fs::path data = temp_folder("omlab");
+  Tracker t;
+  REQUIRE(t.settings().set("recording.folder", data.string()).empty());
+  t.set_steps({{"frameset", Json::array()}, {"eye", Json::array()}, {"calibration", Json::array()}, {"analysis", Json::array()}});
+  t.commands().invoke("playback.open", {{"path", kFolder.string()}});
+  const Json pb = t.playback();
+  CHECK(pb["kind"] == "omlab");
+  CHECK(pb["title"] == "OMLab Mobile recording");
+  CHECK(pb["session"] == "omlab_demo_2026-11-11_120000");
+  CHECK(t.stats().playback_title == "OMLab Mobile recording");
+  // Its own steps and settings: an OpenIris recording's only.
+  CHECK_THROWS_AS(t.commands().invoke("playback.open", {{"path", kFolder.string()}, {"as_recorded", true}}), CommandError);
+  {
+    INFO(Json(t.plugin_problems()).dump());
+    REQUIRE(t.plugin_problems().empty());
+    const Json listing = t.commands().invoke("pipeline.list");
+    REQUIRE(listing["order"][0] == "source");
+    CHECK(listing["steps"]["source"]["plugin"] == "omlab");
+  }
+  const std::string out = t.commands().invoke("processing.run", {{"name", "omlab"}}).at("folder").get<std::string>();
+  REQUIRE(t.wait_until_finished(30.0));
+  t.commands().invoke("tracking.stop");
+
+  // One sample per frame, numbered by its data row, on ARKit's clock, with the app's data.
+  std::ifstream in(fs::path(out) / "omlab_samples.tsv");
+  std::string line;
+  REQUIRE(std::getline(in, line));
+  const auto header = split_tabs(line);
+  auto column = [&](const std::string& name) {
+    for (std::size_t i = 0; i < header.size(); ++i) {
+      if (header[i] == name) return static_cast<int>(i);
+    }
+    return -1;
+  };
+  INFO(line);
+  const int fn = column("frame_number"), lh = column("gaze_reference_left_h"), h = column("gaze_reference_h"),
+            th = column("target_h"), tv = column("target_v"), blink = column("omlab_blend_shapes_left_blink");
+  REQUIRE(fn >= 0);
+  REQUIRE(lh >= 0);
+  REQUIRE(h >= 0);
+  REQUIRE(th >= 0);
+  REQUIRE(tv >= 0);
+  REQUIRE(blink >= 0);
+  std::vector<std::vector<std::string>> rows;
+  while (std::getline(in, line)) rows.push_back(split_tabs(line));
+  REQUIRE(rows.size() == 11);
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    const int row = kRows[i];
+    INFO("sample " << i << ", row " << row);
+    CHECK(rows[i][static_cast<std::size_t>(fn)] == std::to_string(row));
+    if (row < 11) {
+      CHECK(std::stod(rows[i][static_cast<std::size_t>(lh)]) == row);           // h = -LeftEyeX
+      CHECK(std::stod(rows[i][static_cast<std::size_t>(h)]) == row + 0.5);      // the mean of both eyes
+      CHECK_THAT(std::stod(rows[i][static_cast<std::size_t>(blink)]), WithinAbs(0.01 * row, 1e-6));
+    } else {
+      CHECK(rows[i][static_cast<std::size_t>(lh)] == "NaN");  // ARKit lost the eyes: not measured
+    }
+  }
+  CHECK(std::stod(rows[3][static_cast<std::size_t>(th)]) == 5.0);
+  CHECK(std::stod(rows[3][static_cast<std::size_t>(tv)]) == 3.0);
+  CHECK(rows[0][static_cast<std::size_t>(th)] == "NaN");  // no target yet
+  // The sidecar says where it came from.
+  std::ifstream side_in(fs::path(out) / "omlab_samples.json");
+  const Json side = Json::parse(side_in);
+  CHECK(side["derived_from"]["kind"] == "omlab");
+  CHECK(side["derived_from"]["title"] == "OMLab Mobile recording");
+  // The app's messages, with their times.
+  std::ifstream events(fs::path(out) / "omlab_events.tsv");
+  std::string all((std::istreambuf_iterator<char>(events)), std::istreambuf_iterator<char>());
+  CHECK(all.find("trial,1,duration,0.05,xdeg,5") != std::string::npos);
+  CHECK(all.find("OMLab Mobile") != std::string::npos);
+  t.commands().invoke("playback.close");
+  std::error_code ec;
+  fs::remove_all(data, ec);
+}

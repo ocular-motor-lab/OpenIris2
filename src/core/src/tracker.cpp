@@ -1760,7 +1760,10 @@ void Tracker::restore_aside(const PlaybackState& pb, bool views) {
 FrameSourcePtr Tracker::playback_source(const PlaybackState& pb, bool reprocess) const {
   const bool loop = reprocess ? false : pb.loop;
   if (pb.kind == "videos") return make_video_source(pb.files, loop, pb.cameras);
-  return make_recording_source(pb.folder, loop, reprocess);
+  if (pb.kind == "recording") return make_recording_source(pb.folder, loop, reprocess);
+  const auto reader = FileReaderRegistry::instance().find(pb.kind);
+  if (!reader) throw CommandError("the plugin that reads " + pb.title + "s is off: turn it on in Settings, Plugins");
+  return reader->open(pb.folder, loop, reprocess);
 }
 
 void Tracker::open_videos(const std::vector<std::string>& files, bool loop) {
@@ -1808,6 +1811,7 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
   auto session = std::make_shared<const RecordedSession>(read_recorded_session(folder));
   PlaybackState pb;
   pb.kind = "recording";
+  pb.title = "OpenIris recording";
   pb.folder = folder;
   pb.loop = loop;
   pb.session = session;
@@ -1844,6 +1848,68 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
   if (as_recorded) load_profile(kAsRecordedProfile);
 }
 
+void Tracker::open_file(const std::string& path, bool as_recorded, bool loop) {
+  if (is_recorded_session(path)) {
+    open_recording(path, as_recorded, loop);
+    return;
+  }
+  std::error_code ec;
+  if (!fs::exists(path, ec)) throw CommandError("no file or folder " + path);
+  const auto reader = FileReaderRegistry::instance().reader_for(path);
+  if (!reader) {
+    std::string kinds = "OpenIris recordings";
+    for (const auto& r : FileReaderRegistry::instance().all()) kinds += ", " + r.title + "s";
+    throw CommandError(path + " isn't a recording OpenIris can play (it plays " + kinds + "; videos open one per camera)");
+  }
+  if (as_recorded) {
+    throw CommandError("an " + reader->title + " has no steps and settings of its own: open it with this profile's steps");
+  }
+  open_read_file(*reader, path, loop);
+}
+
+void Tracker::open_read_file(const FileReaderInfo& reader, const std::string& path, bool loop) {
+  std::lock_guard lifecycle(lifecycle_mutex_);
+  const State st = states_.state();
+  if (st != State::Idle && st != State::Error) throw CommandError("stop tracking before opening a recording");
+  // Read what can fail first: a bad file leaves everything as it was.
+  RecordedSession read;
+  try {
+    read = reader.read(path);
+  } catch (const std::exception& e) {
+    throw CommandError(e.what());
+  }
+  read.replays_models = false;  // the profile's models stay in effect (SPEC 16.8)
+  PlaybackState pb;
+  pb.kind = reader.name;
+  pb.title = reader.title;
+  pb.folder = path;
+  pb.loop = loop;
+  pb.session = std::make_shared<const RecordedSession>(std::move(read));
+  FrameSourcePtr source;
+  try {
+    source = reader.open(path, loop, false);
+  } catch (const std::exception& e) {
+    throw CommandError(e.what());
+  }
+  close_playback();
+  pb.aside = describes_source_values();
+  {
+    std::lock_guard lock(profile_mutex_);
+    playback_ = pb;
+  }
+  install_source(std::move(source), false);
+  // What its cameras saw is the file's (install_source); the profile's eye regions are set aside.
+  {
+    const auto snap = settings_.snapshot();
+    for (int i = 0; i < snap->size(); ++i) {
+      const ParamDesc& d = snap->desc(i);
+      if (d.path.rfind("eyes.", 0) == 0) (void)settings_.set_json(d.path, Settings::value_to_json(d.default_value), ChangeOrigin::Code);
+    }
+  }
+  add_event("core", reader.title + " opened: " + path);
+  changed({"source", "calibration", "profile"});
+}
+
 void Tracker::close_playback() {
   std::lock_guard lifecycle(lifecycle_mutex_);
   {
@@ -1877,6 +1943,7 @@ Json Tracker::playback() const {
   } else {
     j["folder"] = playback_->folder;
     j["session"] = playback_->session ? playback_->session->name : std::string();
+    j["title"] = playback_->title;
   }
   return j;
 }
@@ -1891,12 +1958,12 @@ std::string Tracker::reprocess(const Json& p) {
     std::lock_guard lock(profile_mutex_);
     open = playback_;
   }
-  if (p.contains("folder") && !(open && open->kind == "recording" && fs::path(open->folder) == fs::path(p["folder"].get<std::string>()))) {
-    open_recording(p["folder"].get<std::string>(), false);
+  if (p.contains("path") && !(open && open->kind != "videos" && fs::path(open->folder) == fs::path(p["path"].get<std::string>()))) {
+    open_file(p["path"].get<std::string>(), false);
   } else if (p.contains("files") && !(open && open->kind == "videos" && open->files == p["files"].get<std::vector<std::string>>())) {
     open_videos(p["files"].get<std::vector<std::string>>());
-  } else if (!open && !p.contains("folder") && !p.contains("files")) {
-    throw CommandError("nothing to reprocess: give a recording's folder or videos");
+  } else if (!open && !p.contains("path") && !p.contains("files")) {
+    throw CommandError("nothing to reprocess: give a recording (its path) or videos");
   }
   if (p.value("as_recorded", false)) load_profile(kAsRecordedProfile);
   PlaybackState pb;
@@ -1909,7 +1976,7 @@ std::string Tracker::reprocess(const Json& p) {
   // No raw video (the recorder leaves it out while reprocessing), and no setting changes for it:
   // the samples carry the settings' version from before the first frame.
   reprocessing_ = true;
-  recorded_timing_ = pb.kind == "recording";
+  recorded_timing_ = pb.kind != "videos";  // a recording's, or a file's own frame numbers and times
   try {
     start(Pacing::AsFastAsPossible, p.value("name", std::string("reprocessed")));
   } catch (...) {
@@ -1983,6 +2050,13 @@ Json Tracker::derived_from() const {
     j["files"] = pb->files;
     return j;
   }
+  if (pb->kind != "recording") {
+    // A file a plugin reads (SPEC 16.8): what it was, and where.
+    j["path"] = pb->folder;
+    j["session"] = pb->session->name;
+    j["title"] = pb->title;
+    return j;
+  }
   const Json& side = pb->session->sidecar;
   j["folder"] = pb->folder;
   j["session"] = pb->session->name;
@@ -2024,14 +2098,15 @@ void Tracker::replay_to(std::int64_t position, bool jumped) {
     else if (c.id.empty()) models_.clear_all();
     else models_.clear(c.id);
   };
-  // Models: each change applies from the frame after the one it was fitted on.
-  if (jumped) {
+  // Models: each change applies from the frame after the one it was fitted on. A file a plugin
+  // reads has none: the profile's stay (SPEC 16.8).
+  if (s.replays_models && jumped) {
     models_.clear_all();
     for (const auto& m : s.initial_models) models_.set(m);
     std::size_t k = 0;
     for (; k < s.model_changes.size() && s.model_changes[k].position < position; ++k) apply(s.model_changes[k]);
     replay_models_applied_ = k;
-  } else {
+  } else if (s.replays_models) {
     while (replay_models_applied_ < s.model_changes.size() && s.model_changes[replay_models_applied_].position < position) {
       const auto& c = s.model_changes[replay_models_applied_++];
       apply(c);
@@ -2092,7 +2167,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     replay_next_event_ = 0;
     replay_models_applied_ = 0;
     replay_started_ = false;
-    if (replay_) {
+    if (replay_ && replay_->replays_models) {
       models_.clear_all();
       for (const auto& m : replay_->initial_models) models_.set(m);
     }
@@ -3081,11 +3156,12 @@ void Tracker::changed(const std::vector<std::string>& topics) {
 
 TrackerStats Tracker::stats() const {
   // What plays in place of the cameras (before the source's lock: never both at once).
-  std::string playback_kind, playback_name;
+  std::string playback_kind, playback_name, playback_title;
   {
     std::lock_guard lock(profile_mutex_);
     if (playback_) {
       playback_kind = playback_->kind;
+      playback_title = playback_->title;
       if (playback_->session) {
         playback_name = playback_->session->name;
       } else {
@@ -3100,6 +3176,7 @@ TrackerStats Tracker::stats() const {
   st.source = source_ ? source_->name() : "";
   st.playback = std::move(playback_kind);
   st.playback_name = std::move(playback_name);
+  st.playback_title = std::move(playback_title);
   st.reprocessing = reprocessing_.load();
   const int n = source_ ? static_cast<int>(source_->cameras().size()) : 0;
   for (int c = 0; c < n; ++c) {
@@ -3227,6 +3304,7 @@ TrackerStats stats_from_json(const Json& j) {
   s.frame_count = j.value("frame_count", std::int64_t{0});
   if (const auto pb = j.find("playback"); pb != j.end() && pb->is_object()) {
     s.playback = pb->value("kind", std::string());
+    s.playback_title = pb->value("title", std::string());
     s.reprocessing = pb->value("reprocessing", false);
     if (pb->contains("session")) {
       s.playback_name = pb->value("session", std::string());
@@ -3432,7 +3510,7 @@ std::vector<ProfileInfo> Tracker::profiles() const {
   {
     // While a recording is open, its own stages and settings are a profile too (SPEC 16.2).
     std::lock_guard lock(profile_mutex_);
-    if (playback_ && playback_->session) {
+    if (playback_ && playback_->kind == "recording" && playback_->session) {
       // Listed even when it needs a plugin that's off: reprocessing as recorded says which.
       out.push_back({kAsRecordedProfile, "The steps and settings \"" + playback_->session->name + "\" was recorded with.",
                      true, {}, plugins_off_for(as_recorded_profile(*playback_->session, source_spec_))});
@@ -3470,7 +3548,9 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   {
     std::lock_guard lock(profile_mutex_);
     playing = playback_;
-    if (name == kAsRecordedProfile && playing && playing->session) profile = as_recorded_profile(*playing->session, source_spec_);
+    if (name == kAsRecordedProfile && playing && playing->kind == "recording" && playing->session) {
+      profile = as_recorded_profile(*playing->session, source_spec_);
+    }
   }
   for (const auto& p : built_in_profiles()) {
     if (p["name"] == name) profile = p;
@@ -3882,15 +3962,17 @@ void Tracker::register_commands() {
                  "Videos replace the cameras, one per camera, in camera order: {\"files\": [...]}, \"loop\" (default "
                  "true). The profile's camera views, eye regions and models stay; playback.close brings the cameras back.",
                  idle, open_videos_command});
-  auto open_recording_command = [this](const Json& p) {
-    open_recording(p.at("folder").get<std::string>(), p.value("as_recorded", false), p.value("loop", true));
+  auto open_file_command = [this](const Json& p) {
+    open_file(p.at("path").get<std::string>(), p.value("as_recorded", false), p.value("loop", true));
     return Json{{"source", "recording"}, {"playback", playback()}};
   };
-  commands_.add({"playback.recording",
-                 "A recording replaces the cameras: {\"folder\": session}, \"as_recorded\" (also load its own stages "
-                 "and settings, the profile \"As recorded\"), \"loop\" (default true). Its camera views, eye regions, "
-                 "events and models are used; playback.close brings the profile's back.",
-                 idle, open_recording_command});
+  commands_.add({"playback.open",
+                 "A recording replaces the cameras: {\"path\": an OpenIris session's folder, or a file a plugin reads "
+                 "(an OMLab Mobile recording's folder)}, \"as_recorded\" (OpenIris recordings: also load their own "
+                 "stages and settings, the profile \"As recorded\"), \"loop\" (default true). Its camera views, eye "
+                 "regions, events, its source's outputs and (OpenIris recordings) its models are used; playback.close "
+                 "brings the profile's back.",
+                 idle, open_file_command});
   commands_.add({"playback.close", "Back to the profile's cameras, camera views, eye regions and models.", idle,
                  [this](const Json&) {
                    close_playback();
@@ -4283,9 +4365,10 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"processing.run",
                  "Reprocess from start to end, as fast as possible, every frame once, into a new session without raw "
-                 "video (SPEC 16.5): {\"folder\": recording} or {\"files\": [one video per camera]}, or what's open; "
+                 "video (SPEC 16.5): {\"path\": a recording, as playback.open takes it} or {\"files\": [one video per camera]}, "
+                 "or what's open; "
                  "optional \"name\" (default \"reprocessed\"), \"profile\" (loaded first), \"as_recorded\". A "
-                 "recording keeps its frame numbers and times. Long: returns the folder when started; \"finished\" in "
+                 "recording keeps its frame numbers and times (a file a plugin reads, its own). Long: returns the folder when started; \"finished\" in "
                  "status says when it's done.",
                  idle, [this](const Json& p) { return Json{{"folder", reprocess(p)}}; }});
   commands_.add({"status", "Engine statistics.", StateSet::all(), [this](const Json&) { return stats_json(); }, true});
@@ -4387,7 +4470,7 @@ void Tracker::register_commands() {
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
                          "outputs.produced", "recording.columns", "samples.layout"});
   // Playback and reprocessing run only on the engine's computer (SPEC 16.6, ENGINE-SPEC 7.3).
-  commands_.set_local_only({"playback.videos", "playback.recording", "playback.close", "playback.pause",
+  commands_.set_local_only({"playback.videos", "playback.open", "playback.close", "playback.pause",
                             "playback.play", "playback.seek", "playback.step", "processing.run"});
 }
 

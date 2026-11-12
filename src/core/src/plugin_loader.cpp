@@ -24,6 +24,7 @@
 #include "openiris/app_folders.hpp"
 #include "openiris/calibration.hpp"
 #include "openiris/log.hpp"
+#include "openiris/playback.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin.hpp"
 #include "openiris/source.hpp"
@@ -147,6 +148,7 @@ struct Parked {
   std::vector<StageInfo> eye_stages;
   std::vector<CalibrationInfo> calibrations;
   std::vector<AnalysisInfo> analysis;
+  std::vector<FileReaderInfo> file_readers;
 };
 std::map<std::string, Parked>& parked() {
   static std::map<std::string, Parked> map;
@@ -157,7 +159,7 @@ void park(const std::string& name) {
   if (parked().count(name) != 0) return;
   parked()[name] = Parked{SourceRegistry::instance().take_out(name), FrameSetStageRegistry::instance().take_out(name),
                           StageRegistry::instance().take_out(name), CalibrationRegistry::instance().take_out(name),
-                          AnalysisRegistry::instance().take_out(name)};
+                          AnalysisRegistry::instance().take_out(name), FileReaderRegistry::instance().take_out(name)};
 }
 
 void unpark(const std::string& name) {
@@ -169,6 +171,7 @@ void unpark(const std::string& name) {
   StageRegistry::instance().put_back(std::move(p.eye_stages), name);
   CalibrationRegistry::instance().put_back(std::move(p.calibrations), name);
   AnalysisRegistry::instance().put_back(std::move(p.analysis), name);
+  FileReaderRegistry::instance().put_back(std::move(p.file_readers), name);
   parked().erase(it);
 }
 
@@ -250,6 +253,7 @@ std::vector<std::string> provided_by(const std::string& plugin) {
     names(it->second.eye_stages);
     names(it->second.calibrations);
     names(it->second.analysis);
+    names(it->second.file_readers);
     return out;
   }
   auto add = [&](const auto& registry, const auto& list) {
@@ -262,6 +266,7 @@ std::vector<std::string> provided_by(const std::string& plugin) {
   add(StageRegistry::instance(), StageRegistry::instance().all());
   add(CalibrationRegistry::instance(), CalibrationRegistry::instance().all());
   add(AnalysisRegistry::instance(), AnalysisRegistry::instance().all());
+  add(FileReaderRegistry::instance(), FileReaderRegistry::instance().all());
   return out;
 }
 
@@ -516,7 +521,7 @@ bool plugin_on(const std::string& name) {
 std::string plugin_giving(const std::string& id) {
   for (const std::string& p : {SourceRegistry::instance().plugin_of(id), FrameSetStageRegistry::instance().plugin_of(id),
                                StageRegistry::instance().plugin_of(id), CalibrationRegistry::instance().plugin_of(id),
-                               AnalysisRegistry::instance().plugin_of(id)}) {
+                               AnalysisRegistry::instance().plugin_of(id), FileReaderRegistry::instance().plugin_of(id)}) {
     if (!p.empty()) return p;
   }
   int count = 0;

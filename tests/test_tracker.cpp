@@ -229,7 +229,7 @@ TEST_CASE("a recording keeps every frame set and plays back as a seekable source
   Tracker t;
   Watchdog dog(t, 60);
   step("playback: opening the recording");
-  t.commands().invoke("playback.recording", {{"folder", folder}, {"loop", false}});
+  t.commands().invoke("playback.open", {{"path", folder}, {"loop", false}});
   REQUIRE(t.source()->capabilities().seekable);
   REQUIRE(t.source()->frame_count() == static_cast<std::int64_t>(written));
   std::atomic<std::uint64_t> good{0};
@@ -260,7 +260,7 @@ TEST_CASE("pausing a recording keeps re-processing the same frame") {
   }
   Tracker t;
   Watchdog dog(t, 60);
-  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("playback.open", {{"path", folder}});
   t.commands().invoke("tracking.start");
   t.commands().invoke("playback.pause");
   t.commands().invoke("playback.seek", {{"position", 50}});
@@ -324,7 +324,7 @@ TEST_CASE("processing a recording tracks every frame set into a new session and 
   Tracker t;
   t.settings().set("recording.folder", data.string());
   const std::uint64_t version = t.settings().snapshot()->version();
-  const std::string out = t.commands().invoke("processing.run", {{"folder", folder}, {"name", "proc"}}).at("folder").get<std::string>();
+  const std::string out = t.commands().invoke("processing.run", {{"path", folder}, {"name", "proc"}}).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(30.0 * time_scale()));
   REQUIRE(t.stats().finished);
   t.commands().invoke("tracking.stop");
@@ -361,7 +361,7 @@ TEST_CASE("a non-looping source in real time also finishes") {
     t.commands().invoke("tracking.stop");
   }
   Tracker t;
-  t.commands().invoke("playback.recording", {{"folder", folder}, {"loop", false}});
+  t.commands().invoke("playback.open", {{"path", folder}, {"loop", false}});
   t.commands().invoke("tracking.start");
   REQUIRE(t.wait_until_finished(10.0 * time_scale()));
   t.commands().invoke("tracking.stop");
@@ -556,7 +556,7 @@ TEST_CASE("one camera seeing both eyes: halves by default, regions when set, kep
   }
   // The recording keeps the mapping it was made with, and plays back with it.
   Tracker t;
-  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("playback.open", {{"path", folder}});
   const auto m = t.source()->eye_mapping();
   REQUIRE(m[0].region.x == 0);
   REQUIRE(m[1].region.width == 160);
@@ -1111,7 +1111,7 @@ TEST_CASE("status says the playback position, the recording's start and the engi
   // Played back, the recording is seekable: the playback bar's position, pause and length.
   Tracker t;
   Watchdog dog(t, 60);
-  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("playback.open", {{"path", folder}});
   t.commands().invoke("tracking.start");
   t.commands().invoke("playback.pause");
   t.commands().invoke("playback.seek", {{"position", 20}});

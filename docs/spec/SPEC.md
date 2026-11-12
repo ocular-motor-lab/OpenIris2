@@ -931,14 +931,14 @@ runs its own engine, so it isn't remote.
 | Command | Does | Allowed |
 |---|---|---|
 | `playback.videos {files}` | Videos replace the cameras, one per camera ([16.1](#161-videos-replace-cameras)). | Idle |
-| `playback.recording {folder, as_recorded}` | Opens a recording as the source ([16.2](#162-replaying-a-recording)); with `as_recorded`, also loads the profile *As recorded*. | Idle |
+| `playback.open {path, as_recorded}` | Opens a recording as the source: an OpenIris session's folder ([16.2](#162-replaying-a-recording)), or another program's a plugin reads ([16.8](#168-files-a-plugin-reads-draft)); with `as_recorded` (OpenIris recordings), also loads the profile *As recorded*. | Idle |
 | `playback.close` | Back to the profile's cameras: its camera views, eye regions and models | Idle |
 | `playback.play`, `.pause`, `.seek {position}`, `.step {frames}` | Playback controls ([16.4](#164-playback)) | Tracking, Recording; not while reprocessing |
-| `processing.run {folder} or {files}, name, as_recorded` | Reprocesses into a new session ([16.5](#165-reprocessing)); returns its folder at once, `finished` in the status says when it's done | Idle |
+| `processing.run {path} or {files}, name, as_recorded` | Reprocesses into a new session ([16.5](#165-reprocessing)); returns its folder at once, `finished` in the status says when it's done | Idle |
 | `profile.load {"name": "As recorded"}` | The recording's own stages, plugins and settings | Idle, a recording open |
 
-All are local only. The status says what is open: `playback` (`kind` videos or recording, the
-files or folder, the session, `reprocessing`), with `seekable`, `paused`, `position` and
+All are local only. The status says what is open: `playback` (`kind` videos, recording or a file
+reader's name such as `omlab`, the files or folder, the session, its `title`, `reprocessing`), with `seekable`, `paused`, `position` and
 `frame_count` for the playback bar.
 
 - In milestone 1, **sample videos played in a loop** serve as a stand-in for live cameras. They're
@@ -948,7 +948,7 @@ files or folder, the session, `reprocessing`), with `seekable`, `paused`, `posit
 ### 16.8 Files a plugin reads (draft)
 
 **Status:** draft, 2026-11-11, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)); the PI
-agreed to it the same day. Not built.
+agreed to it the same day. **Built the same day**, with the `omlab` plugin; "As built" below.
 
 - **A plugin may add a kind of file that plays in place of the cameras,** as videos and recordings
   do: a recording another program made. It registers a reader: a name (`omlab`), a title ("OMLab
@@ -965,6 +965,17 @@ agreed to it the same day. Not built.
 - **The rest is as for any file:** playback, reprocessing into a new session with the file's own
   timing, local only. The status's `playback.kind` is the reader's name; the sidecar's
   `derived_from` names it and the path.
+
+**As built:** `FileReaderRegistry` (playback.hpp): a plugin registers a `FileReaderInfo` (name,
+title, `recognizes`, `read` giving a `RecordedSession` with `replays_models` false, `open` giving the
+seekable source); it's taken out with its plugin (PLUGINS-SPEC 21). `Tracker::open_file` opens an
+OpenIris session (`is_recorded_session`: a `<name>_samples.json`) as before, else the first reader
+that recognizes the path; what its cameras see is the source's, the profile's eye regions are set
+aside, its models stay. `processing.run {path}` reprocesses with the file's own frame numbers and
+times (`recorded_timing`); *As recorded* is offered only for OpenIris recordings, and
+`playback.open` with `as_recorded` on another file is refused. The status and `playback` carry the
+reader's `title`; the app names the file by it ("The OMLab Mobile recording … in place of the
+cameras"). `bgr_to_gray` (video_source.hpp) gives plugins the core's gray conversion.
 
 ### 16.9 Reprocessing what plays, from the playback bar (draft)
 

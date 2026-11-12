@@ -1,0 +1,8 @@
+Time, Message
+1000.0, Experiment start,Saccades.csv,sessionname,omlab_demo
+1000.0, experiment,task,Saccades,trials,2,shuffle,0
+1000.0, screen,widthpx,1290,heightpx,2796,ppi,460,ppisource,model,distancecm,40,distancesource,measured,pxperdeg,126.9
+1000.049, trial,1,duration,0.05,xdeg,5,ydeg,-3,imagefile,,sizexdeg,0.3,sizeydeg,0.3
+1000.099, trial end,1,duration,0.05
+1000.099, trial,2,duration,0.1,pursuitDirection,0,amplitudeDeg,10,peakVel,62.83185307179586,phase,90,xDeg,0,yDeg,0,initDuration,0,imagefile,,sizexdeg,0.3,sizeydeg,0.3
+1000.17, Experiment end

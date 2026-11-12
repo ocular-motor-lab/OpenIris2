@@ -6,7 +6,7 @@ tests and a README. Each is built as a module (`openiris-<name>.dylib`, `.dll` o
 stays small and a missing dependency (a camera's SDK, ONNX Runtime) leaves out only the plugin that
 needs it. Which are on is chosen per computer, in Settings, Plugins
 ([PLUGINS-SPEC 21](../docs/spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)); at first only
-`mediapipe` and `spinnaker` are. The
+`mediapipe`, `omlab` and `spinnaker` are. The
 design is in [PLUGINS-SPEC 17](../docs/spec/PLUGINS-SPEC.md#17-loading-plugins); what each plugin
 reads, produces and lets you set is in [docs/plugins.md](../docs/plugins.md), or from the program
 itself: `openiris2 --describe`.
@@ -16,6 +16,7 @@ itself: `openiris2 --describe`.
 | [`dpi`](dpi/README.md) | `glints.p1`, `pupil.hull` and `dpi.p4` (eye stages), `gaze.dpi` (calibration): dual Purkinje imaging, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`) | nothing beyond the core |
 | [`events`](events/README.md) | `saccades.velocity` and `blinks.status` (analysis): saccades and blinks, live, as events; the default analysis | nothing beyond the core |
 | [`mediapipe`](mediapipe/README.md) | `face.mediapipe` and `eyes.mediapipe` (frame-set stages), `iris.mediapipe` (eye stage): webcams | OpenCV's `dnn` and `calib3d` modules |
+| [`omlab`](omlab/README.md) | the `omlab` file reader: OMLab Mobile's recordings played in place of the cameras and reprocessed, with ARKit's gaze (`oi/gaze/reference`), the demos' targets (`oi/target`) and the plugin's own outputs (`omlab/blend_shapes`, `omlab/look_at`) given with each frame | OpenCV's `videoio` module |
 | [`rendered`](rendered/README.md) | the `rendered` source (eyes ray traced from a physical eye model, with exact ground truth), `openiris2-render` | — |
 | [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage) and `gaze.embedding` (calibration): webcam gaze on the screen | ONNX Runtime, the `mediapipe` plugin |
 | [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |

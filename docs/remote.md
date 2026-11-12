@@ -74,7 +74,7 @@ main ones:
 `seekable`, `paused`, `position`, `frame_count`), the programs connected (`clients`) and the
 engine's clock (`now`, seconds): every time in samples, events and the status is on that clock.
 
-**Playback and reprocessing are local only** (SPEC 16.6): `playback.videos`, `playback.recording`,
+**Playback and reprocessing are local only** (SPEC 16.6): `playback.videos`, `playback.open`,
 `playback.close`, `playback.play`, `.pause`, `.seek`, `.step` and `processing.run` aren't listed
 by `remote.commands`, and a connection that sends one gets an error saying it runs only on the
 engine's computer. Reprocess sessions there, in

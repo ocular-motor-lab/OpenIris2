@@ -535,7 +535,7 @@ TEST_CASE("varjo: a recording gives the head and Varjo's gaze back, frame by fra
   Tracker t;
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
   REQUIRE(t.settings().set("recording.folder", data.string()).empty());
-  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("playback.open", {{"path", folder}});
   {
     INFO(Json(t.plugin_problems()).dump());
     REQUIRE(t.plugin_problems().empty());

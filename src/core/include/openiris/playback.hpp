@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -16,7 +17,9 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/calibration.hpp"
+#include "openiris/registry.hpp"
 #include "openiris/sample.hpp"
+#include "openiris/source.hpp"
 
 namespace oi {
 
@@ -45,6 +48,9 @@ struct ReplayedEvent {
 struct RecordedSession {
   std::filesystem::path folder;
   std::string name;               ///< The files' prefix.
+  /// Its calibration models are replayed (an OpenIris recording). A file a plugin reads has none:
+  /// the profile's models stay in effect, as with videos (SPEC 16.8).
+  bool replays_models = true;
   nlohmann::json sidecar;         ///< <name>_samples.json
   std::int64_t frame_count = 0;   ///< Camera 0's frames.
   std::vector<Model> initial_models;     ///< In effect when recording started.
@@ -69,5 +75,33 @@ nlohmann::json as_recorded_profile(const RecordedSession& session, const nlohman
 /// Parses one line of an events file (host_time, happened_time, frame_number, source, type,
 /// message, data). False if it isn't one.
 bool parse_event_line(const std::string& line, Event& e);
+
+/// True for a folder holding an OpenIris 2 session (its `<name>_samples.json`).
+[[nodiscard]] bool is_recorded_session(const std::filesystem::path& folder);
+
+/// A kind of file a plugin reads in place of the cameras (SPEC 16.8): another program's recording,
+/// played, scrolled and reprocessed as an OpenIris recording is. It describes the source (its
+/// cameras, what each saw, its own outputs and messages); the profile in use processes it, with
+/// the profile's calibration models.
+struct FileReaderInfo {
+  std::string name;   ///< "omlab": the playback's kind, in the status.
+  std::string title;  ///< "OMLab Mobile recording", for people.
+  /// True if the folder or file is one of its own. Cheap: looks at names and at most a header.
+  std::function<bool(const std::filesystem::path&)> recognizes;
+  /// What to replay: its name (`name`), frame count and messages (`events`, at their positions in
+  /// the file), with `replays_models` false. Throws std::runtime_error with a message for people.
+  std::function<RecordedSession(const std::filesystem::path&)> read;
+  /// The seekable source. With `recorded_timing` (reprocessing, SPEC 16.5): from start to end once,
+  /// each frame with the file's own frame number and times; otherwise numbered as delivered.
+  std::function<FrameSourcePtr(const std::filesystem::path&, bool loop, bool recorded_timing)> open;
+};
+
+/// The file readers of the plugins that are on (registry.hpp).
+class FileReaderRegistry : public Registry<FileReaderInfo> {
+ public:
+  static FileReaderRegistry& instance();
+  /// The first reader that recognizes the path, if any.
+  [[nodiscard]] std::optional<FileReaderInfo> reader_for(const std::filesystem::path& path) const;
+};
 
 }  // namespace oi

@@ -14,6 +14,29 @@ namespace oi {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
+bool is_recorded_session(const fs::path& folder) {
+  std::error_code ec;
+  if (!fs::is_directory(folder, ec)) return false;
+  for (const auto& entry : fs::directory_iterator(folder, ec)) {
+    const std::string f = entry.path().filename().string();
+    const std::string suffix = "_samples.json";
+    if (f.size() > suffix.size() && f.compare(f.size() - suffix.size(), suffix.size(), suffix) == 0) return true;
+  }
+  return false;
+}
+
+FileReaderRegistry& FileReaderRegistry::instance() {
+  static FileReaderRegistry registry;
+  return registry;
+}
+
+std::optional<FileReaderInfo> FileReaderRegistry::reader_for(const fs::path& path) const {
+  for (const auto& r : all()) {
+    if (r.recognizes && r.recognizes(path)) return r;
+  }
+  return std::nullopt;
+}
+
 bool describes_source(const std::string& path) {
   return path.rfind("cameras.", 0) == 0 || path.rfind("eyes.", 0) == 0 || path.rfind("rig.", 0) == 0;
 }

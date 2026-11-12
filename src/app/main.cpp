@@ -436,7 +436,7 @@ class App {
     // A recording opened (here, by a drop, or a script): its folder in the source's card.
     if (stats_.playback_name != last_playback_) {
       last_playback_ = stats_.playback_name;
-      if (stats_.playback == "recording") {
+      if (!stats_.playback.empty() && stats_.playback != "videos") {
         const auto source = client_->query("source.describe");
         if (source->contains("playback") && (*source)["playback"].is_object()) {
           const std::string folder = (*source)["playback"].value("folder", std::string());
@@ -581,6 +581,7 @@ class App {
   [[nodiscard]] std::string source_line() const {
     if (stats_.playback == "recording") return "recording " + stats_.playback_name;
     if (stats_.playback == "videos") return "videos " + stats_.playback_name;
+    if (!stats_.playback.empty()) return stats_.playback_title + " " + stats_.playback_name;  // a file a plugin reads
     return source_title(stats_.source);
   }
 
@@ -589,10 +590,18 @@ class App {
   void draw_playback_status() {
     if (stats_.playback.empty()) return;
     const bool recording = stats_.playback == "recording";
+    const bool videos = stats_.playback == "videos";
     ImGui::PushTextWrapPos(0);
-    ui::dot_text(col::kAccent, "%s in place of the cameras", (recording ? "The recording " + stats_.playback_name
-                                                                          : "Videos: " + stats_.playback_name).c_str());
-    if (recording) {
+    ui::dot_text(col::kAccent, "%s in place of the cameras",
+                 (recording ? "The recording " + stats_.playback_name
+                  : videos  ? "Videos: " + stats_.playback_name
+                            : "The " + stats_.playback_title + " " + stats_.playback_name)
+                     .c_str());
+    if (!recording && !videos) {
+      // A file a plugin reads (SPEC 16.8).
+      ui::caption("Its frames, with what the program that made it measured; processed by this profile's steps, with "
+                  "this profile's calibration.");
+    } else if (recording) {
       const bool own = current_profile() == "As recorded";
       ui::caption("Its frames, eye regions, events and calibration; %s", own ? "processed with its own steps and settings."
                                                                             : "processed by this profile's steps.");
@@ -1214,11 +1223,11 @@ class App {
                         Tone::Primary, ready, 0, 120)) {
       const std::string folder(recording_folder_);
       if (play_process_) {
-        const oi::Json p = play_videos_ == 0 ? oi::Json{{"folder", folder}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}}
+        const oi::Json p = play_videos_ == 0 ? oi::Json{{"path", folder}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}}
                                              : oi::Json{{"files", files}, {"name", "reprocessed"}};
         if (run("processing.run", p)) notify("Processing every frame into a new session…");
       } else {
-        const bool opened = play_videos_ == 0 ? run("playback.recording", {{"folder", folder}, {"as_recorded", as_recorded_}})
+        const bool opened = play_videos_ == 0 ? run("playback.open", {{"path", folder}, {"as_recorded", as_recorded_}})
                                               : run("playback.videos", {{"files", files}});
         if (opened) start_tracking();
       }
@@ -2287,7 +2296,8 @@ class App {
         ImGui::TextUnformatted("Session folder");
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##folder", "path to a recording folder", recording_folder_, sizeof recording_folder_);
-        ui::caption("The last recording is filled in for you.");
+        ui::caption("The last recording is filled in for you. Another program's recording a plugin reads (OMLab Mobile's "
+                    "folder) opens here too.");
         ImGui::Checkbox("With its own steps and settings", &as_recorded_);
         if (ImGui::IsItemHovered()) {
           ui::tooltip("Process it as it was recorded (the profile \"As recorded\"). Off: with this profile's steps and "
@@ -2296,7 +2306,7 @@ class App {
         const bool have = recording_folder_[0] != 0;
         const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
         if (ui::icon_button("userec", Icon::Play, "Open", Tone::Primary, have, 0, w)) {
-          if (run("playback.recording", {{"folder", std::string(recording_folder_)}, {"as_recorded", as_recorded_}})) {
+          if (run("playback.open", {{"path", std::string(recording_folder_)}, {"as_recorded", as_recorded_}})) {
             notify("Recording open in place of the cameras. Press Start.");
           }
         }
@@ -2306,7 +2316,7 @@ class App {
         }
         ImGui::SameLine();
         if (ui::icon_button("procrec", Icon::StepForward, "Reprocess", Tone::Neutral, have, 0, w)) {
-          if (run("processing.run", {{"folder", std::string(recording_folder_)}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}})) {
+          if (run("processing.run", {{"path", std::string(recording_folder_)}, {"as_recorded", as_recorded_}, {"name", "reprocessed"}})) {
             notify("Reprocessing every frame into a new session…");
           }
         }

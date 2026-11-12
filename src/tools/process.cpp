@@ -1,9 +1,11 @@
 // openiris2-process: reprocesses a recording, or videos replacing the cameras, from start to end, as
 // fast as possible, every frame once, into a new session (samples, events, shapes; no raw video).
-// SPEC 16.5. A recording keeps its frame numbers, times, events and calibration models.
+// SPEC 16.5. A recording keeps its frame numbers, times, events and calibration models; another
+// program's recording that a plugin reads (an OMLab Mobile folder, SPEC 16.8) keeps its own.
 //
 //   openiris2-process RECORDING_FOLDER [--profile NAME | --as-recorded] [--output FOLDER] [--name NAME]
 //                                      [--settings FILE.json]
+//                                      (an OpenIris session, or another program's a plugin reads)
 //   openiris2-process VIDEO...         [--profile NAME] [--output FOLDER] [--name NAME] [--settings FILE.json]
 //                                      (one video per camera of the profile's source, in camera order)
 #include <cstdio>
@@ -52,7 +54,7 @@ int main(int argc, char** argv) {
     // own stages and settings: As recorded), then the settings file on top.
     if (!profile.empty()) tracker.commands().invoke("profile.load", {{"name", profile}});
     if (inputs.size() == 1 && fs::is_directory(inputs[0])) {
-      tracker.commands().invoke("playback.recording", {{"folder", inputs[0]}, {"as_recorded", as_recorded}});
+      tracker.commands().invoke("playback.open", {{"path", inputs[0]}, {"as_recorded", as_recorded}});
     } else {
       if (as_recorded) throw std::runtime_error("--as-recorded is for a recording's folder, not videos");
       tracker.commands().invoke("playback.videos", {{"files", inputs}});

@@ -2,7 +2,10 @@
 
 **Status:** draft, 2026-11-11; the PI agreed to the design the same day ("The rest is good"), and
 to calibrating with ARKit as the teacher ([5.1](#51-arkit-as-the-teacher)).
-Nothing built. The questions left are in [section 6](#6-questions), to be asked one at a time.
+**The import (sections 2 to 4) built the same day,** with the drafts' answers to questions 2 to 4
+for now (the PI: "Use the more recent one", taken as the go-ahead): "As built" at the end of section
+5. Not built: the calibrations of section 5. The questions left are in [section 6](#6-questions), to
+be asked one at a time.
 
 **What for (the PI, 2026-11-11):** "import omlabmobile videos and data for postprocessing with
 webcam saccadejs".
@@ -103,7 +106,7 @@ from the frame's row, so they're in the reprocessed session's samples next to Op
 | Output | Fields | From |
 |---|---|---|
 | `oi/gaze/reference` (new, the core's) | ARKit's gaze: left h, v; right h, v; both together h, v (their mean) (degrees, eye in head; h right, v up) | `LeftEyeX/Y`, `RightEyeX/Y` |
-| `oi/head/orientation`, `oi/head/position` | the head's pose | `Head00…33` (ARKit's gravity-aligned world) |
+| `oi/head/orientation`, `oi/head/position` | the head's pose | `Head00…33` (ARKit's gravity-aligned world); **not built yet** (as built, below) |
 | `omlab/blend_shapes` | the 14 eye blend shapes (0 to 1) | `eyeBlinkLeft`… |
 | `omlab/look_at` | ARKit's look-at point (meters, face frame) | `lookAtPoint0/1/2` |
 | `oi/target` (new, the core's) | where the target the subject should look at is: h, v (degrees from straight ahead, h right, v up), or none | the demos' `trial` messages (the position, or Pursuit's formula at that time); none between trials |
@@ -191,11 +194,34 @@ sides are off the screen (the second recording above: ARKit's eyes didn't move f
 check needs targets the subject can see: the phone on a stand, the targets within the screen (or an
 iPad).
 
+### As built (2026-11-11): the import
+
+- **The `omlab` plugin** (`plugins/omlab`, on at first, needs OpenCV's videoio): the file reader
+  `omlab` ([SPEC 16.8](SPEC.md#168-files-a-plugin-reads-draft)). It recognizes a folder by its data
+  file's header (`Time, RightEyeX…`); `playback.open {path}` and `processing.run {path}` open it;
+  the app's *A recording* field and a dropped folder take it.
+- **Frames:** OpenCV reads the video; the frame times and the rotation come from the MP4's own
+  boxes (stts, ctts, tkhd), each frame's row by time within 2 ms, the first frame's ARKit time from
+  `firstFrameTimestamp` unless another early row fits the frames better (the phone dropped the
+  first picture: ARKit's own gaps tell). OpenCV on macOS turns the frames upright itself and is
+  left to; a reader that doesn't is turned by the plugin. Seeking is by the frame's time, just past
+  it (OpenCV on macOS takes whole milliseconds, rounded down); reading on checks each frame's time.
+- **Outputs:** `oi/gaze/reference` (ARKit's gaze; checked on a real recording: ARKit's left-eye
+  angle follows its look-out minus look-in blend shapes with r = -1.00, and up minus down with
+  r = +1.00, so the signs are right, and ARKit's angles are computed from its blend shapes),
+  `oi/target`, `omlab/blend_shapes`, `omlab/look_at`. **Not the head's pose yet:** ARKit's camera
+  frame turns with the phone's orientation, which the recording doesn't say (the video's rotation
+  does); to come.
+- **Checked** on the PI's recording `file_2026-11-11_192709` (10 s, iPhone 14 Pro Max) with *Webcam
+  (SaccadeJS)*: all 613 frames reprocessed in 17 s, the face mesh and SaccadeJS's numbers good on
+  every frame, ARKit's gaze on every frame (−25° to +29° across, −13° to +14° up and down), gaze
+  not measured (no calibration yet, as expected); and in the app, played in place of the cameras.
+
 ## 6. Questions
 
-1. **The recordings to work with:** some with camera video (build 1.1 or later) to process, and
-   one with the Saccades demo to check the teacher (5.3). Where are they? Nothing can be tested
-   without one.
+1. *Answered (2026-11-11):* the PI's recording `file_2026-11-11_192709` (10 s, no targets), fetched
+   from the phone over its own HTTP server into `~/Downloads/OMLabMobile` (not in the repository).
+   The Saccades recording made with it isn't to be used ("don't use that one").
 2. **Folder, or the app's export zip too** (opened without unpacking it first)?
 3. **The app's data with each frame:** all of section 4, or only ARKit's gaze and the target?
 4. **Rows whose picture the phone dropped:** no sample in OpenIris (draft: the app's file keeps

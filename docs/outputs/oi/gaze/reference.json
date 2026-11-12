@@ -1,0 +1,17 @@
+{
+  "id": "oi/gaze/reference",
+  "name": "Reference gaze",
+  "kind": "measure",
+  "scope": "frame",
+  "status": "draft",
+  "user": "Where another eye tracker says the eyes look, given with each frame, in degrees with the eye in the head: horizontal (right positive) and vertical (up positive), each eye and both together. To compare with OpenIris's gaze, and to teach a calibration that has no targets. In an OMLab Mobile recording, ARKit's.",
+  "developer": "OMLAB-SPEC 4 and 5.1. Each eye's line of sight in the head frame (SPEC 9.2) as the other tracker gives it, as horizontal and vertical angles (Fick); h and v are the mean of the eyes it measured. A source's own output (PLUGINS-SPEC 9.1): the omlab plugin's, from ARKit's eye transforms relative to the face (h = -LeftEyeX, v = LeftEyeY, ARKit's face x pointing to the subject's left). Its accuracy is the other tracker's; not measured when it has none.",
+  "fields": [
+    {"id": "left_h", "name": "Reference left horizontal", "type": "number", "units": "deg"},
+    {"id": "left_v", "name": "Reference left vertical", "type": "number", "units": "deg"},
+    {"id": "right_h", "name": "Reference right horizontal", "type": "number", "units": "deg"},
+    {"id": "right_v", "name": "Reference right vertical", "type": "number", "units": "deg"},
+    {"id": "h", "name": "Reference horizontal", "type": "number", "units": "deg"},
+    {"id": "v", "name": "Reference vertical", "type": "number", "units": "deg"}
+  ]
+}

@@ -198,7 +198,7 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   Tracker t;
   t.settings().set("recording.folder", data.string());
   // Open it: the recording describes the source; the current profile (default) processes it.
-  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("playback.open", {{"path", folder}});
   REQUIRE(t.playback()["kind"] == "recording");
   REQUIRE(t.source()->capabilities().seekable);
   // Its model is the recording's: none yet at the start.
@@ -315,7 +315,7 @@ TEST_CASE("replaying a recording as recorded gives its own stages and settings b
   t.settings().set("recording.folder", data.string());
   t.settings().set("eyes.left.x", std::int64_t{10});  // the profile's own eye region
   const auto unsaved_before = t.unsaved_changes();
-  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("playback.open", {{"path", folder}});
   // Offered as a profile while the recording is open.
   bool offered = false;
   for (const auto& p : t.profiles()) offered = offered || p.name == kAsRecordedProfile;
@@ -351,7 +351,7 @@ TEST_CASE("a calibration plugin that can't use the recording's calibration doesn
   const fs::path data = temp_folder("pb-compat");
   const std::string folder = record_session(data);  // calibrated with gaze.eye_model
   Tracker t;
-  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("playback.open", {{"path", folder}});
   REQUIRE(t.plugin_problems().empty());
   // gaze.pupil makes the gaze angles too, but can't use the recording's eye model.
   t.set_calibration(Json::array({"gaze.pupil"}));
@@ -393,7 +393,7 @@ TEST_CASE("playback replays the recording's events and models at their frames, a
   t.on_event([&](const Event& e) {
     if (e.message == "stimulus on") seen.fetch_add(1);
   });
-  t.commands().invoke("playback.recording", {{"folder", folder}, {"loop", false}});
+  t.commands().invoke("playback.open", {{"path", folder}, {"loop", false}});
   t.start(Pacing::AsFastAsPossible);
   REQUIRE(t.wait_until_finished(30.0 * time_scale()));
   t.stop();
@@ -449,10 +449,10 @@ TEST_CASE("videos replace the cameras: one per camera, and the profile stays") {
 TEST_CASE("playback and reprocessing are local only") {
   Tracker t;
   const Caller remote{ChangeOrigin::Remote, 3};
-  for (const char* name : {"playback.videos", "playback.recording", "playback.close", "playback.seek", "processing.run"}) {
+  for (const char* name : {"playback.videos", "playback.open", "playback.close", "playback.seek", "processing.run"}) {
     INFO(name);
     try {
-      t.commands().invoke(name, {{"folder", "/nowhere"}, {"files", Json::array({"a.avi"})}}, remote);
+      t.commands().invoke(name, {{"path", "/nowhere"}, {"files", Json::array({"a.avi"})}}, remote);
       FAIL("a remote caller ran it");
     } catch (const CommandError& e) {
       CHECK(std::string(e.what()).find("runs only on the engine's computer") != std::string::npos);
@@ -560,7 +560,7 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
   // Reprocessed: the recording gives the head back under the same step, frame by frame.
   Tracker t;
   t.settings().set("recording.folder", data.string());
-  t.commands().invoke("playback.recording", {{"folder", folder}});
+  t.commands().invoke("playback.open", {{"path", folder}});
   t.commands().invoke("calibration.set", {{"plugins", {"head.reference"}}});
   t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
   INFO(Json(t.plugin_problems()).dump());

@@ -87,6 +87,7 @@ struct TrackerStats {
   /// What plays in place of the cameras (SPEC 16): "videos" or "recording"; empty for the cameras.
   std::string playback;
   std::string playback_name;  ///< The recording's session, or the videos' file names.
+  std::string playback_title;  ///< What kind of recording plays, for people ("OMLab Mobile recording").
   bool reprocessing = false;  ///< From start to end into a new session: no scrolling.
   std::string error;
 };
@@ -139,7 +140,7 @@ class Tracker {
   [[nodiscard]] State state() const { return states_.state(); }
 
   /// Replaces the frame source (only while idle). Declares its settings. A file playing in place of
-  /// the cameras (open_videos, open_recording) closes: this chooses the profile's cameras.
+  /// the cameras (open_videos, open_file) closes: this chooses the profile's cameras.
   void use_source(FrameSourcePtr source);
   [[nodiscard]] FrameSource* source() { return source_.get(); }
 
@@ -147,16 +148,19 @@ class Tracker {
   /// Videos replace the cameras of the profile's source, one per camera, in camera order (SPEC
   /// 16.1). The profile isn't changed: its camera views, eye regions and models stay.
   void open_videos(const std::vector<std::string>& files, bool loop = true);
-  /// A recording becomes the source (SPEC 16.2): its frames, what each camera saw, its eye regions,
-  /// its events and its calibration models; the profile's are set aside until close_playback().
-  /// With `as_recorded`, also loads the profile "As recorded" (its stages, plugins and settings).
-  void open_recording(const std::string& folder, bool as_recorded = false, bool loop = true);
+  /// A recording becomes the source: an OpenIris recording's folder (SPEC 16.2: its frames, what
+  /// each camera saw, its eye regions, its events and its calibration models; the profile's are
+  /// set aside until close_playback()), or a file a plugin reads (SPEC 16.8: its frames, what its
+  /// cameras saw, its own outputs and messages; the profile's models stay). With `as_recorded`
+  /// (OpenIris recordings only), also loads the profile "As recorded" (its stages, plugins and
+  /// settings).
+  void open_file(const std::string& path, bool as_recorded = false, bool loop = true);
   /// Back to the profile's cameras, with its camera views, eye regions and models.
   void close_playback();
-  /// What plays in place of the cameras: null, or {"kind": "videos" or "recording", "files" or
-  /// "folder" and "session", "reprocessing"}.
+  /// What plays in place of the cameras: null, or {"kind": "videos", "recording" or a file reader's
+  /// name ("omlab"), "files" or "folder", "session" and "title", "reprocessing"}.
   [[nodiscard]] Json playback() const;
-  /// Reprocesses from start to end into a new session (SPEC 16.5): {"folder"} or {"files"} (or
+  /// Reprocesses from start to end into a new session (SPEC 16.5): {"path"} or {"files"} (or
   /// what's open), "name" (default "reprocessed"), "as_recorded", "profile" (loaded first).
   /// Returns the session's folder at once; stats().finished says when it's done.
   std::string reprocess(const Json& params);
@@ -357,15 +361,20 @@ class Tracker {
   void add_source_commands();
   // Playback (SPEC 16): what replaces the cameras, and what it set aside of the profile.
   struct PlaybackState {
-    std::string kind;  // "videos" or "recording"
+    std::string kind;  // "videos", "recording", or a file reader's name (SPEC 16.8)
+    std::string title;  // for people: "OpenIris recording", "OMLab Mobile recording"
     std::vector<std::string> files;
     std::string folder;
     bool loop = true;
     std::vector<CameraInfo> cameras;  // videos: the cameras they replace
-    std::shared_ptr<const RecordedSession> session;  // recording
+    std::shared_ptr<const RecordedSession> session;  // a recording, or a file a reader read
     Json aside = Json::object();      // the profile's camera views and eye regions (describes_source)
     std::vector<Model> aside_models;  // recording: the profile's models
   };
+  /// An OpenIris recording in place of the cameras (SPEC 16.2), its models replacing the profile's.
+  void open_recording(const std::string& folder, bool as_recorded, bool loop);
+  /// A file a plugin reads (SPEC 16.8): as a recording, but the profile's models stay.
+  void open_read_file(const FileReaderInfo& reader, const std::string& path, bool loop);
   /// Installs a source (lifecycle held, idle). With `keep_camera_views`, what each camera sees
   /// stays as set (videos standing in for the cameras); otherwise it starts as the source says.
   void install_source(FrameSourcePtr source, bool keep_camera_views);
