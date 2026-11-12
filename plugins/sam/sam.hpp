@@ -57,8 +57,13 @@ void to_reference(const EyeCorners& now, const EyeCorners& ref, double& x, doubl
 /// The darkest disc ringed by brighter pixels in a gray image (w x h, `stride` bytes per row): the
 /// highest mean of a ring (1.15 to 1.6 radii) minus the mean of a disc (0 to 0.75 radii), over the
 /// radii given, on a quarter-size image. For a first look at where the iris is.
+/// The disc's center is looked for within `within` (x0, y0, x1, y1 in the image's pixels; empty:
+/// anywhere): a region grown to a square has pixels around it that aren't the eye's.
+struct Box {
+  double x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0;
+};
 bool find_dark_disc(const std::uint8_t* gray, int w, int h, int stride, const std::vector<double>& radii, Pt& center,
-                    double& radius);
+                    double& radius, Box within = {});
 
 /// The iris from SAM's two masks (logits in the same w x h image): the iris mask's edge where the
 /// sclera mask lies outside it, `near` and `far` pixels out from the iris's centroid. Points are

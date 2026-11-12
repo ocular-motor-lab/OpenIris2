@@ -355,7 +355,9 @@ void to_reference(const EyeCorners& now, const EyeCorners& ref, double& x, doubl
 }
 
 bool find_dark_disc(const std::uint8_t* gray, int w, int h, int stride, const std::vector<double>& radii, Pt& center,
-                    double& radius) {
+                    double& radius, Box within) {
+  if (within.x1 <= within.x0 || within.y1 <= within.y0)
+    within = {0.0, 0.0, static_cast<double>(w), static_cast<double>(h)};
   // A quarter-size copy (4 x 4 means), then an integral image for disc and ring means by sampling.
   const int sw = w / 4, sh = h / 4;
   if (sw < 8 || sh < 8) return false;
@@ -390,8 +392,12 @@ bool find_dark_disc(const std::uint8_t* gray, int w, int h, int stride, const st
     }
     if (disc.empty() || ring.empty()) continue;
     const int step = std::max(1, static_cast<int>(rs / 6.0));
-    for (int y = reach; y < sh - reach; y += step) {
-      for (int x = reach; x < sw - reach; x += step) {
+    const int ylo = std::max(reach, static_cast<int>(within.y0 / 4)),
+              yhi = std::min(sh - reach, static_cast<int>(within.y1 / 4));
+    const int xlo = std::max(reach, static_cast<int>(within.x0 / 4)),
+              xhi = std::min(sw - reach, static_cast<int>(within.x1 / 4));
+    for (int y = ylo; y < yhi; y += step) {
+      for (int x = xlo; x < xhi; x += step) {
         double sd = 0, sr = 0;
         for (const auto& o : disc)
           sd += small[static_cast<std::size_t>(y + o[1]) * static_cast<std::size_t>(sw) +

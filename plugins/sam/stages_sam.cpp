@@ -219,6 +219,14 @@ class IrisSamStage : public Stage {
     // when the face comes closer or the eye turns into a corner.
     const double usual_in = radii_.size() >= 5 ? median_radius() : (have_ ? last_r_in_ : 0.0);
     bool feed_masks = has_masks_;
+    // Where to look for it from scratch: the region set for the eye, not what grew it to a square
+    // (a clip's black band and captions are dark discs ringed by bright letters).
+    sam::Box within;
+    if (!image.corners.set && image.region.width > 0 && image.region.height > 0) {
+      const Rect& g = image.region;
+      const sam::Pt a = map.input({g.x - 0.5, g.y - 0.5}), b = map.input({g.x + g.width - 0.5, g.y + g.height - 0.5});
+      within = {std::min(a.x, b.x), std::min(a.y, b.y), std::max(a.x, b.x), std::max(a.y, b.y)};
+    }
     if (!fresh && lost_ > 0 && radii_.size() >= 5) {
       // Lost since the last frame (a fast movement can take the iris out of the last box): look for
       // it again, the darkest disc of its usual size; the last masks only if it's still there.
@@ -227,7 +235,7 @@ class IrisSamStage : public Stage {
       sam::Pt c;
       double r = 0;
       if (sam::find_dark_disc(input_gray_.ptr<std::uint8_t>(), kInput, kInput, static_cast<int>(input_gray_.step),
-                              {0.85 * r_in, r_in, 1.2 * r_in}, c, r)) {
+                              {0.85 * r_in, r_in, 1.2 * r_in}, c, r, within)) {
         prompt_c_ = c;
         prompt_r_ = r_in;
         feed_masks = std::hypot(c.x - last.x, c.y - last.y) < 0.5 * r_in;
@@ -240,7 +248,7 @@ class IrisSamStage : public Stage {
       double r = 0;
       const std::vector<double> radii = {0.04 * kInput, 0.06 * kInput, 0.085 * kInput, 0.12 * kInput, 0.16 * kInput};
       if (!sam::find_dark_disc(input_gray_.ptr<std::uint8_t>(), kInput, kInput, static_cast<int>(input_gray_.step),
-                               radii, c, r)) {
+                               radii, c, r, within)) {
         write_status(v, Status::Failed);
         return;
       }

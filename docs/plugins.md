@@ -299,7 +299,8 @@ horizontal) by 12 gray levels: masks that slid onto the white of the eye after a
 don't count. After a frame without the iris, the next one looks for it again (the darkest disc of
 its usual size), with the last masks only if it's still there. The first frame, or 15 frames after
 the iris was lost (a cut, a long blink), starts afresh from the darkest disc ringed by brighter
-pixels. Too little iris: blink. **Not yet reliable** in strong side gaze with a light iris: when
+pixels, looked for within the region set for the eye only (not the pixels that grew it to a
+square: a clip's black band with white captions is such a disc). Too little iris: blink. **Not yet reliable** in strong side gaze with a light iris: when
 most of the iris hides in the eye's corner, its masks catch the pupil or part of the iris, and the
 stage says so (failed) rather than measure.
 
