@@ -1,7 +1,7 @@
 // The gaze calibrations by regression (PLUGINS-SPEC 8.6): gaze.pupil on synthetic eyes in the
-// tracker, with a drift check; gaze.dpi on the DPI synthetic eyes; and gaze.pupil with stand-in
-// producers: a camera slip isn't gaze (the declared invariance), a lost glint uses the fit without
-// it, and a profile without glints fits the pupil alone.
+// tracker, with a drift check; and gaze.pupil with stand-in producers: a camera slip isn't gaze (the
+// declared invariance), a lost glint uses the fit without it, and a profile without glints fits the
+// pupil alone. (gaze.dpi's test is with the DPI plugin, in ocular-motor-lab/OpenIrisDPI.)
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -88,35 +88,6 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
   REQUIRE(after);
   REQUIRE(after->values["drift"].size() == 2);  // one per eye
   CHECK(after->values["drift"][0]["error_deg"].get<double>() < 0.5);
-  t.commands().invoke("tracking.stop");
-}
-
-TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes") {
-  Tracker t;
-  REQUIRE(t.load_profile("Synthetic eyes, DPI").empty());  // calibrated by gaze.dpi
-  REQUIRE(t.plugin_problems().empty());
-  set(t, "calibration.gaze.dpi.settle", 0.3);
-  set(t, "calibration.gaze.dpi.collect", 0.3);
-  t.commands().invoke("tracking.start");
-  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  const Json result = run_procedure(t, "gaze.dpi", "grid");
-  INFO(result.dump());
-  REQUIRE(result["ok"] == true);
-  WARN("gaze.dpi: " << result["message"].get<std::string>());
-  const auto model = t.models().get("oi/model/gaze_dpi");
-  REQUIRE(model);
-  // P1 and P4 as two points (PLUGINS-SPEC 8.10, decision 13), with the shift rule.
-  CHECK(model->values["inputs"][0]["output"] == "dpi/p1");
-  CHECK(model->values["inputs"][1]["output"] == "dpi/p4");
-  CHECK(model->values["invariance"]["applied"] == true);
-  t.source()->show_target(true, 4.0, -3.0);
-  std::this_thread::sleep_for(std::chrono::milliseconds(400));
-  const auto s = t.latest_sample();
-  REQUIRE(s);
-  const auto gaze = s->read<out::GazeAngles>(Eye::Left);
-  REQUIRE(gaze.good());
-  CHECK_THAT(gaze->h, WithinAbs(4.0, 0.5));
-  CHECK_THAT(gaze->v, WithinAbs(-3.0, 0.5));
   t.commands().invoke("tracking.stop");
 }
 

@@ -31,7 +31,9 @@ namespace oi {
 ///   2. with the program: plugins next to it (the build's bin/plugins); on macOS, inside the app
 ///      (OpenIris2.app/Contents/PlugIns) and plugins next to OpenIris2.app; on Linux, installed,
 ///      ../lib/openiris2/plugins;
-///   3. the user's plugins folder (user_plugin_folder()).
+///   3. the user's plugins folder (user_plugin_folder()), unless $OPENIRIS_NO_USER_PLUGINS is set:
+///      the tests set it, so what a computer has installed never changes their results
+///      (PLUGINS-SPEC 22.3).
 /// Folders that don't exist are listed too: the log says where plugins were looked for.
 [[nodiscard]] std::vector<std::filesystem::path> plugin_folders();
 

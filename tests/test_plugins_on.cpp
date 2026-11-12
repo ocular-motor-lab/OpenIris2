@@ -132,67 +132,74 @@ TEST_CASE("plugins: every shipped plugin gives what it says it gives") {
 TEST_CASE("plugins: turned off, a plugin's pieces leave every list at once; turned on, they're back") {
   load_plugins();
   REQUIRE(plugins_all_on());  // the tests never read this computer's choices
-  // DPI: eye stages and a calibration, nothing else needs it here.
-  REQUIRE(StageRegistry::instance().find("glints.p1").has_value());
-  REQUIRE(described("glints.p1"));
+  // Saccades and blinks (events): two analysis plugins, which no profile names (they're the
+  // default analysis), and Varjo headsets: a source. Nothing else needs either here.
+  REQUIRE(AnalysisRegistry::instance().find("saccades.velocity").has_value());
+  REQUIRE(described("saccades.velocity"));
+  REQUIRE(SourceRegistry::instance().find("varjo").has_value());
 
-  const PluginModule off = set_plugin_on("dpi", false);
+  const PluginModule off = set_plugin_on("events", false);
+  set_plugin_on("varjo", false);
   REQUIRE_FALSE(off.on);
-  REQUIRE_FALSE(StageRegistry::instance().find("glints.p1").has_value());
-  REQUIRE_FALSE(StageRegistry::instance().find("dpi.p4").has_value());
-  REQUIRE_FALSE(CalibrationRegistry::instance().find("gaze.dpi").has_value());
-  REQUIRE_FALSE(described("glints.p1"));
-  REQUIRE_FALSE(described("gaze.dpi"));
-  REQUIRE_FALSE(plugin_on("dpi"));
+  REQUIRE_FALSE(AnalysisRegistry::instance().find("saccades.velocity").has_value());
+  REQUIRE_FALSE(AnalysisRegistry::instance().find("blinks.status").has_value());
+  REQUIRE_FALSE(SourceRegistry::instance().find("varjo").has_value());
+  REQUIRE_FALSE(described("saccades.velocity"));
+  REQUIRE(default_analysis().empty());
+  REQUIRE_FALSE(plugin_on("events"));
+  REQUIRE_FALSE(plugin_on("varjo"));
   // Still known: which plugin gives them, and what it gives, for the Plugins tab and messages.
-  REQUIRE(plugin_giving("glints.p1") == "dpi");
-  REQUIRE(plugins_not_loaded_note("glints.p1").find("DPI, which is off") != std::string::npos);
+  REQUIRE(plugin_giving("saccades.velocity") == "events");
+  REQUIRE(plugin_giving("varjo") == "varjo");
+  REQUIRE(plugins_not_loaded_note("varjo").find("Varjo headsets, which is off") != std::string::npos);
   const Json modules = plugin_modules_json();
-  const auto m = std::find_if(modules.begin(), modules.end(), [](const Json& j) { return j["name"] == "dpi"; });
+  const auto m = std::find_if(modules.begin(), modules.end(), [](const Json& j) { return j["name"] == "events"; });
   REQUIRE(m != modules.end());
   REQUIRE_FALSE((*m)["on"].get<bool>());
-  REQUIRE((*m)["provides"].size() == 4);
+  REQUIRE((*m)["provides"].size() == 2);
 
-  set_plugin_on("dpi", true);
-  REQUIRE(StageRegistry::instance().find("glints.p1").has_value());
-  REQUIRE(CalibrationRegistry::instance().find("gaze.dpi").has_value());
-  REQUIRE(described("gaze.dpi"));
-  REQUIRE(plugin_on("dpi"));
+  set_plugin_on("events", true);
+  set_plugin_on("varjo", true);
+  REQUIRE(AnalysisRegistry::instance().find("saccades.velocity").has_value());
+  REQUIRE(SourceRegistry::instance().find("varjo").has_value());
+  REQUIRE(described("saccades.velocity"));
+  REQUIRE(plugin_on("events"));
 
   REQUIRE_THROWS_AS(set_plugin_on("core", false), std::invalid_argument);
   REQUIRE_THROWS_AS(set_plugin_on("no_such_plugin", true), std::invalid_argument);
 }
 
-TEST_CASE("plugins: the profile's plugins can't be turned off; an off plugin's step can't be added") {
+TEST_CASE("plugins: the profile's plugins can't be turned off; an off plugin's source can't be chosen") {
   Tracker t;
-  const std::string step = t.add_step("glints.p1");
+  REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
   try {
-    t.commands().invoke("plugins.set", {{"name", "dpi"}, {"on", false}});
+    t.commands().invoke("plugins.set", {{"name", "varjo"}, {"on", false}});
     FAIL("turned off a plugin the profile uses");
   } catch (const CommandError& e) {
-    REQUIRE(std::string(e.what()).find("the profile uses it (" + step + ")") != std::string::npos);
+    REQUIRE(std::string(e.what()).find("the profile uses it (the source (varjo))") != std::string::npos);
   }
-  REQUIRE(plugin_on("dpi"));
+  REQUIRE(plugin_on("varjo"));
   const Json modules = t.commands().invoke("plugins.describe")["modules"];
   for (const auto& m : modules) {
-    if (m["name"] == "dpi") REQUIRE(m["in_use"] == Json::array({step}));
+    if (m["name"] == "varjo") REQUIRE(m["in_use"] == Json::array({"the source (varjo)"}));
   }
 
-  t.remove_step(step);
-  const Json off = t.commands().invoke("plugins.set", {{"name", "dpi"}, {"on", false}});
+  REQUIRE(t.load_profile("Synthetic eyes, 1000 Hz").empty());
+  const Json off = t.commands().invoke("plugins.set", {{"name", "varjo"}, {"on", false}});
   REQUIRE_FALSE(off["on"].get<bool>());
   try {
-    t.add_step("glints.p1");
-    FAIL("added a step of a plugin that's off");
+    t.commands().invoke("source.varjo");
+    FAIL("chose the source of a plugin that's off");
   } catch (const CommandError& e) {
-    REQUIRE(std::string(e.what()).find("DPI, which is off") != std::string::npos);
+    INFO(e.what());
+    REQUIRE(std::string(e.what()).find("Varjo headsets") != std::string::npos);
   }
   // Not while tracking.
   t.start();
-  REQUIRE_THROWS_AS(t.commands().invoke("plugins.set", {{"name", "dpi"}, {"on", true}}), CommandError);
+  REQUIRE_THROWS_AS(t.commands().invoke("plugins.set", {{"name", "varjo"}, {"on", true}}), CommandError);
   t.stop();
-  t.commands().invoke("plugins.set", {{"name", "dpi"}, {"on", true}});
-  REQUIRE_FALSE(t.add_step("glints.p1").empty());
+  t.commands().invoke("plugins.set", {{"name", "varjo"}, {"on", true}});
+  REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
 }
 
 TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the user's are marked") {
@@ -200,38 +207,40 @@ TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the
   {
     Tracker t;
     t.settings().set("profiles.folder", dir.string());
-    REQUIRE(listed(t.profiles(), "Rendered eyes, DPI"));
-    // A user's profile that uses DPI.
-    t.add_step("glints.p1");
-    t.save_profile("My DPI rig", "");
+    REQUIRE(listed(t.profiles(), "Varjo headset (simulated)"));
+    REQUIRE(listed(t.profiles(), "Rendered eyes, one camera per eye"));
+    // A user's profile that uses a Varjo headset.
+    REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
+    t.save_profile("My Varjo rig", "");
     t.load_profile("Synthetic eyes, 1000 Hz");
 
     set_plugin_on("rendered", false);
-    set_plugin_on("dpi", false);
+    set_plugin_on("varjo", false);
     const auto list = t.profiles();
     for (const auto& p : list) {
       INFO(p.name);
       if (p.built_in) REQUIRE(p.needs.empty());
       REQUIRE(p.name.rfind("Rendered eyes", 0) != 0);
+      REQUIRE(p.name.rfind("Varjo headset", 0) != 0);
     }
-    const auto mine = std::find_if(list.begin(), list.end(), [](const auto& p) { return p.name == "My DPI rig"; });
+    const auto mine = std::find_if(list.begin(), list.end(), [](const auto& p) { return p.name == "My Varjo rig"; });
     REQUIRE(mine != list.end());
-    REQUIRE(mine->needs == std::vector<std::string>{"dpi"});
+    REQUIRE(mine->needs == std::vector<std::string>{"varjo"});
     const Json listed_json = t.commands().invoke("profile.list");
     for (const auto& p : listed_json) {
-      if (p["name"] == "My DPI rig") REQUIRE(p["needs"] == Json::array({{{"name", "dpi"}, {"title", "DPI"}}}));
+      if (p["name"] == "My Varjo rig") REQUIRE(p["needs"] == Json::array({{{"name", "varjo"}, {"title", "Varjo headsets"}}}));
     }
     // Loading it says what to turn on.
     try {
-      t.load_profile("My DPI rig");
+      t.load_profile("My Varjo rig");
       FAIL("loaded a profile whose plugin is off");
     } catch (const CommandError& e) {
-      REQUIRE(std::string(e.what()).find("DPI, which is off") != std::string::npos);
+      REQUIRE(std::string(e.what()).find("Varjo headsets, which is off") != std::string::npos);
     }
-    set_plugin_on("dpi", true);
-    t.load_profile("My DPI rig");
+    set_plugin_on("varjo", true);
+    t.load_profile("My Varjo rig");
     set_plugin_on("rendered", true);
-    REQUIRE(listed(t.profiles(), "Rendered eyes, DPI"));
+    REQUIRE(listed(t.profiles(), "Rendered eyes, one camera per eye"));
   }
   std::error_code ec;
   fs::remove_all(dir, ec);
@@ -292,23 +301,24 @@ TEST_CASE("plugins: a recording made with a plugin that's now off still plays ba
     Tracker t;
     t.settings().set("source.synthetic.frame_rate", 250.0);
     t.settings().set("recording.folder", data.string());
-    t.add_step("glints.p1");  // DPI's
+    // Saccades and blinks, the default analysis: the events plugin's.
+    REQUIRE(t.analysis_config().dump().find("saccades.velocity") != std::string::npos);
     t.commands().invoke("tracking.start");
-    folder = t.commands().invoke("recording.start", {{"name", "dpi"}}).at("folder").get<std::string>();
+    folder = t.commands().invoke("recording.start", {{"name", "events"}}).at("folder").get<std::string>();
     REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 60; }, 5.0));
     t.commands().invoke("tracking.stop");
   }
-  set_plugin_on("dpi", false);
+  set_plugin_on("events", false);
   {
     Tracker t;
     t.commands().invoke("playback.open", {{"path", folder}});
     REQUIRE(t.playback()["kind"] == "recording");
-    // Its own steps need DPI: listed, marked, and loading them says what to turn on.
+    // Its own analysis needs the events plugin: listed, marked, and loading it says what to turn on.
     const auto list = t.profiles();
     const auto as_recorded =
         std::find_if(list.begin(), list.end(), [](const auto& p) { return p.name == kAsRecordedProfile; });
     REQUIRE(as_recorded != list.end());
-    REQUIRE(as_recorded->needs == std::vector<std::string>{"dpi"});
+    REQUIRE(as_recorded->needs == std::vector<std::string>{"events"});
     REQUIRE_THROWS_AS(t.load_profile(kAsRecordedProfile), CommandError);
     // Played with the profile's steps, it plays.
     t.commands().invoke("tracking.start");
@@ -316,25 +326,24 @@ TEST_CASE("plugins: a recording made with a plugin that's now off still plays ba
     t.commands().invoke("tracking.stop");
     t.close_playback();
   }
-  set_plugin_on("dpi", true);
+  set_plugin_on("events", true);
   std::error_code ec;
   fs::remove_all(data, ec);
 }
 
 // Run by the next test in a program of its own, started with a plugins.json: rendered on (it's off
-// at first), and nothing said of DPI (off at first).
+// at first), and nothing said of Varjo headsets (off at first).
 TEST_CASE("plugins: started with a plugins file", "[.started_with_plugins_file]") {
   if (plugins_all_on()) SKIP("run by the next test, in a program of its own");
   load_plugins();
   const auto modules = plugin_modules();
-  const PluginModule* dpi = module_named(modules, "dpi");
-  REQUIRE(dpi != nullptr);
-  REQUIRE_FALSE(dpi->on);
+  const PluginModule* varjo = module_named(modules, "varjo");
+  REQUIRE(varjo != nullptr);
+  REQUIRE_FALSE(varjo->on);
   // Off: its module wasn't opened, so it registered nothing (built in, it's registered but taken out).
-  REQUIRE(dpi->status == (plugins_built_in() ? "built in" : "not loaded"));
-  REQUIRE_FALSE(StageRegistry::instance().find("glints.p1").has_value());
-  REQUIRE_FALSE(described("gaze.dpi"));
-  REQUIRE(plugin_giving("glints.p1") == "dpi");  // what it says it gives
+  REQUIRE(varjo->status == (plugins_built_in() ? "built in" : "not loaded"));
+  REQUIRE_FALSE(SourceRegistry::instance().find("varjo").has_value());
+  REQUIRE(plugin_giving("varjo") == "varjo");  // what it says it gives
   const PluginModule* rendered = module_named(modules, "rendered");
   REQUIRE(rendered != nullptr);
   REQUIRE(rendered->on);
@@ -343,11 +352,10 @@ TEST_CASE("plugins: started with a plugins file", "[.started_with_plugins_file]"
   REQUIRE(StageRegistry::instance().find("pupil.centroid").has_value());
 
   // Turned on now: loaded at once, and the choice saved.
-  const PluginModule on = set_plugin_on("dpi", true);
+  const PluginModule on = set_plugin_on("varjo", true);
   REQUIRE(on.on);
   REQUIRE((on.status == "loaded" || on.status == "built in"));
-  REQUIRE(StageRegistry::instance().find("glints.p1").has_value());
-  REQUIRE(described("gaze.dpi"));
+  REQUIRE(SourceRegistry::instance().find("varjo").has_value());
   // Rendered back to as it is at first (off): its choice leaves the file.
   set_plugin_on("rendered", false);
   REQUIRE_FALSE(SourceRegistry::instance().find("rendered").has_value());
@@ -376,9 +384,10 @@ TEST_CASE("plugins: an off plugin isn't loaded when the program starts, and choi
   set_env("OPENIRIS_PREFERENCES", old_prefs);
   REQUIRE(rc == 0);
 
-  // What it chose: DPI on (off at first); rendered back to off, as at first, so not in the file.
+  // What it chose: Varjo headsets on (off at first); rendered back to off, as at first, so not in
+  // the file.
   std::ifstream in(file);
-  REQUIRE(Json::parse(in) == Json{{"dpi", true}});
+  REQUIRE(Json::parse(in) == Json{{"varjo", true}});
   std::error_code ec;
   fs::remove_all(prefs, ec);
 }

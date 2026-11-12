@@ -110,8 +110,10 @@ TEST_CASE("rig: sources that know their geometry give it") {
   CHECK(lights.lights_head_fixed);
   for (const auto& l : lights.lights) CHECK(l.x > 20);
   CHECK(lights.lights[0].y * lights.lights[1].y < 0);  // one by each eye
-  // DPI's bench: facing the eye, on the world.
-  t.load_profile("Rendered eyes, DPI");
+  // The DPI camera's bench (the rendered source's DPI setup): facing the eye, on the world.
+  t.commands().invoke("settings.set", {{"path", "source.rendered.setup"}, {"value", "dpi"}});
+  t.commands().invoke("settings.set", {{"path", "source.rendered.lights"}, {"value", "one"}});
+  t.commands().invoke("source.rendered");  // the source again, with that setup's rig
   const CameraRig dpi = camera_rig(*t.settings().snapshot(), 0);
   CHECK_FALSE(dpi.mirror);
   CHECK_FALSE(dpi.head_fixed);

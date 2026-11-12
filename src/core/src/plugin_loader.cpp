@@ -27,6 +27,7 @@
 #include "openiris/playback.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin.hpp"
+#include "openiris/profiles.hpp"
 #include "openiris/source.hpp"
 
 namespace oi {
@@ -149,6 +150,7 @@ struct Parked {
   std::vector<CalibrationInfo> calibrations;
   std::vector<AnalysisInfo> analysis;
   std::vector<FileReaderInfo> file_readers;
+  std::vector<PluginProfile> profiles;
 };
 std::map<std::string, Parked>& parked() {
   static std::map<std::string, Parked> map;
@@ -159,7 +161,8 @@ void park(const std::string& name) {
   if (parked().count(name) != 0) return;
   parked()[name] = Parked{SourceRegistry::instance().take_out(name), FrameSetStageRegistry::instance().take_out(name),
                           StageRegistry::instance().take_out(name), CalibrationRegistry::instance().take_out(name),
-                          AnalysisRegistry::instance().take_out(name), FileReaderRegistry::instance().take_out(name)};
+                          AnalysisRegistry::instance().take_out(name), FileReaderRegistry::instance().take_out(name),
+                          ProfileRegistry::instance().take_out(name)};
 }
 
 void unpark(const std::string& name) {
@@ -172,6 +175,7 @@ void unpark(const std::string& name) {
   CalibrationRegistry::instance().put_back(std::move(p.calibrations), name);
   AnalysisRegistry::instance().put_back(std::move(p.analysis), name);
   FileReaderRegistry::instance().put_back(std::move(p.file_readers), name);
+  ProfileRegistry::instance().put_back(std::move(p.profiles), name);
   parked().erase(it);
 }
 

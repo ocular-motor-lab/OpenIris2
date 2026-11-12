@@ -64,11 +64,21 @@ if(TARGET openiris_test_plugins)
     set(_test_modules "${OI_TEST_PLUGINS_DIR}")
   endif()
   target_compile_definitions(openiris_tests PRIVATE OPENIRIS_TEST_PLUGINS_DIR="${_test_modules}"
-    OPENIRIS_MODULE_SUFFIX="${OI_MODULE_SUFFIX}")
+    OPENIRIS_MODULE_SUFFIX="${OPENIRIS2_MODULE_SUFFIX}")
 endif()
 
 target_compile_definitions(openiris_tests PRIVATE OPENIRIS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
   OPENIRIS_TESTS_EXE="$<TARGET_FILE:openiris_tests>")  # a test starts it again (test_plugins_on.cpp)
+
+# The plugin kit (PLUGINS-SPEC 22.2): a plugin outside this build (tests/kit), built with the kit
+# and loaded. Not when the plugins are built in: there's no kit then.
+if(NOT OPENIRIS_BUILTIN_PLUGINS)
+  add_test(NAME "plugin kit: a plugin built outside OpenIris 2 loads, with its output and profile"
+           COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/kit -DBUILD=${CMAKE_CURRENT_BINARY_DIR}/kit
+                   -DKIT=${CMAKE_BINARY_DIR} "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+                   "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" -DCXX=${CMAKE_CXX_COMPILER} -DCONFIG=$<CONFIG>
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/kit/run.cmake)
+endif()
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)

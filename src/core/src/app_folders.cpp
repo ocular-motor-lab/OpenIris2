@@ -156,7 +156,9 @@ std::vector<fs::path> plugin_folders() {
     add_unique(out, dir.parent_path() / "lib" / "openiris2" / "plugins");  // bin -> lib/openiris2
 #endif
   }
-  add_unique(out, user_plugin_folder());
+  if (const char* none = std::getenv("OPENIRIS_NO_USER_PLUGINS"); none == nullptr || *none == '\0') {
+    add_unique(out, user_plugin_folder());
+  }
   return out;
 }
 
