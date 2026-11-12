@@ -66,6 +66,9 @@ struct Preview {
   Test test = Test::Below;  ///< Tint.
   std::string level;        ///< Tint: the gray level's setting (empty: this one).
   std::string width;        ///< Tint, Band: the half-width's setting (empty: this one).
+  /// Tint: the setting of a smoothing radius (a binomial kernel, smoothing.hpp) the gray levels go
+  /// through first, as the step that reads them does; empty: none.
+  std::string blur;
   Circle circle;            ///< Circle.
   Circle min, max;          ///< Range.
   std::string center;       ///< Circle, Range: a point output's ID ("oi/pupil/center"); empty: the image's center.
@@ -86,6 +89,12 @@ struct Preview {
   static Preview tint_band(std::string around, std::string width = {}) {
     return tint(Test::Band, std::move(around), std::move(width), with_alpha(kCyan, 150));
   }
+  /// The same tint, on the image smoothed by the radius `setting` gives.
+  [[nodiscard]] Preview smoothed_by(std::string setting) const {
+    Preview p = *this;
+    p.blur = std::move(setting);
+    return p;
+  }
   static Preview circle_of(Size size, std::string center = {}, std::uint32_t color = kCyan, std::string setting = {});
   static Preview range(Circle min, Circle max, std::string center = {}, std::uint32_t color = kBlue);
 
@@ -98,7 +107,7 @@ struct Preview {
 const char* to_string(Preview::Test test);
 const char* to_string(Preview::Size size);
 /// As JSON for the plugin catalog, settings named by path, this setting's omitted: {"tint":
-/// "below"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
+/// "below", "blur": "pipeline.pupil.blur"}, {"tint": "band", "level": "pipeline.pupil.threshold"}, {"circle": {"size":
 /// "diameter"}, "center": "oi/pupil/center"}, {"range": {"min": {…}, "max": {…}}}; "color" as
 /// "#RRGGBBAA". Null when empty.
 nlohmann::json to_json(const Preview& p);

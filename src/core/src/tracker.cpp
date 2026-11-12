@@ -4406,6 +4406,7 @@ Json Tracker::center_roi(int camera) {
       pp.softness = num("pipeline.pupil.softness" + suffix);
       pp.min_area = num("pipeline.pupil.min_area" + suffix);
       pp.max_radius = num("pipeline.pupil.max_radius" + suffix);
+      pp.blur = static_cast<int>(num("pipeline.pupil.blur"));
       if (pp.max_radius <= 0) pp = PupilParams{};
       const EyeImage image{f.get(), eye, f->info().roi, {}};
       const PupilMeasure m = approximate_pupil(image, pp);

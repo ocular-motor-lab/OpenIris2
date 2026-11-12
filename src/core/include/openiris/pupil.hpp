@@ -14,6 +14,9 @@ struct PupilParams {
   int angles = 32;        ///< Radial shape angles.
   double glint_level = 230;
   int coarse_step = 4;    ///< Grid step of the approximate search.
+  /// Smoothing before the threshold: a binomial kernel's radius, px (smoothing.hpp); 0: none. The
+  /// threshold reads the smoothed image, glints are found on the image as it is.
+  int blur = 0;
 };
 
 struct PupilHandles {
@@ -24,6 +27,7 @@ struct PupilHandles {
   EyeParam<double> max_radius;
   Param<int> angles;
   Param<double> glint_level;
+  Param<int> blur;
   [[nodiscard]] PupilParams read(const SettingsSnapshot& s, Eye eye) const;
 };
 
@@ -32,6 +36,8 @@ struct PupilHandles {
 /// per eye.
 EyeParam<double> declare_pupil_threshold(Settings& s);
 EyeParam<double> declare_glint_threshold(Settings& s);
+/// The smoothing before the pupil threshold (pipeline.pupil.blur), for every step that reads it.
+Param<int> declare_pupil_blur(Settings& s);
 
 /// The region of a frame an eye image covers (its region clipped to the frame's ROI).
 Rect eye_region(const EyeImage& image);

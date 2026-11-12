@@ -273,8 +273,9 @@ with OpenIris() as oi, oi.images(rate=5, eyes=["right"]) as stream:
 ```
 
 `Previews.shape` follows the app's rules: a value with no setting is the setting itself; a per-eye
-setting is read for the image's eye (`pipeline.pupil.threshold.right`); a range's end that is the
-setting itself is bold; circles are centered on the point output the preview names (its columns
+setting is read for the image's eye (`pipeline.pupil.threshold.right`); a tint that names a
+smoothing (`blur`) is drawn on the image smoothed by that radius, as the step smooths it; a range's
+end that is the setting itself is bold; circles are centered on the point output the preview names (its columns
 in the sample, `right_pupil_center_x`), else on the image's center.
 [show_preview.py](../clients/python/show_preview.py) draws them:
 

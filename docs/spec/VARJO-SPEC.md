@@ -120,9 +120,13 @@ reference". It's the core's `head.reference` calibration, in both Varjo profiles
 - **Varjo headset:** the source `varjo` (headset), which gives the head and Varjo's gaze; no
   whole-frame steps; eye steps `pupil.centroid.approx`, `glints.blob`, `pupil.centroid`; calibration
   `gaze.eye_model` and `head.reference` (reading the head from the source). Monitor: horizontal,
-  vertical, the head.
-- **Varjo headset (simulated):** the same, with `source.varjo.input` set to simulated: try the
-  whole thing on any computer, calibrate, set the head reference.
+  vertical, the head. The pupil's threshold reads the image smoothed (`pipeline.pupil.blur` 4):
+  recordings of the lab's headset (2026-11-09, 640 × 480 at 100 Hz) use only every 4th gray level
+  (6-bit data, levels 4k + 2), with shot noise of about 0.42 √level gray levels, while the pupil is
+  only 12–16 levels darker than the iris beside it; with an extra lens between the headset and the
+  eyes, 12–20 levels, and the lens's reflections can lie over the pupil.
+- **Varjo headset (simulated):** the same (the smoothing too), with `source.varjo.input` set to
+  simulated: try the whole thing on any computer, calibrate, set the head reference.
 
 The eye model starts from its own defaults; the headset's camera geometry (where the cameras sit
 relative to the eyes, which sets the 1-point calibration's starting point) isn't known yet

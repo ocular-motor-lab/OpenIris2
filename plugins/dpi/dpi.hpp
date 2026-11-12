@@ -11,6 +11,7 @@
 
 #include "openiris/output_types.hpp"
 #include "openiris/pipeline.hpp"
+#include "openiris/smoothing.hpp"
 
 namespace oi {
 /// Registers the three DPI stages (plugin.cpp, once, when the plugin loads).
@@ -21,34 +22,9 @@ void register_dpi_calibration();
 
 namespace oi::dpi {
 
-/// Largest smoothing radius (pipeline.dpi.blur).
-inline constexpr int kMaxBlur = 10;
-
 /// The sphere P4 − P1 turns on in an average eye (Le Grand's), mm: gaze.dpi's map before a grid
 /// (PLUGINS-SPEC 8.8).
 inline constexpr double kP4P1AverageRadiusMm = 6.5;
-
-/// Part of an eye image smoothed with a binomial kernel of radius r (2r + 1 taps: [1 2 1]/4 for
-/// r = 1, [1 4 6 4 1]/16 for r = 2), close to a Gaussian of σ = √(r / 2). Pixels beyond the eye's
-/// region repeat its edge. Keeps its memory between frames.
-class Smoothed {
- public:
-  /// Smooths `area` (full-sensor coordinates), clipped to the eye's region.
-  void compute(const EyeImage& image, const Rect& area, int radius);
-  /// What was smoothed (empty if the area was outside the region).
-  [[nodiscard]] const Rect& area() const { return area_; }
-  /// Full-sensor coordinates, inside area().
-  [[nodiscard]] float at(int x, int y) const {
-    return values_[static_cast<std::size_t>(y - area_.y) * static_cast<std::size_t>(area_.width) +
-                   static_cast<std::size_t>(x - area_.x)];
-  }
-
- private:
-  Rect area_;
-  std::vector<float> values_;
-  std::vector<float> rows_;  // after the horizontal pass
-  std::vector<float> line_;  // one source row, padded
-};
 
 /// A reflection measured by its brightness above a background level (DPI-SPEC 4).
 struct Spot {

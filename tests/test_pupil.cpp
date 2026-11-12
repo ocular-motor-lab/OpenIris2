@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <random>
+#include <vector>
 
 #include "openiris/pupil.hpp"
 #include "openiris/synthetic.hpp"
@@ -348,4 +350,124 @@ TEST_CASE("no glint, no glints; and max_count 0 keeps none") {
   p.glint = true;
   render(r, p, 1.0);
   REQUIRE(measure_glints(r, 0).count == 0);
+}
+
+namespace {
+
+// A grainy eye of few gray levels, like a headset's eye camera (6-bit, shot noise): a pupil of
+// radius 30 at a sub-pixel position, 3–4 steps darker than the iris around it, its edge pixels
+// partly pupil; noise of about 0.42 √level gray levels; every level a multiple of 4, plus 2.
+// Returns the pupil's true center.
+Point grainy_eye(Frame& f, unsigned seed) {
+  constexpr int kW = 320, kH = 240;
+  constexpr double kCx = 160.37, kCy = 118.71, kR = 30.0, kPupil = 22.0, kIris = 36.0;
+  f.resize(kW, kH);
+  f.mutable_info().roi = Rect{0, 0, kW, kH};
+  std::mt19937 rng(seed);
+  std::normal_distribution<double> unit(0.0, 1.0);
+  for (int y = 0; y < kH; ++y) {
+    for (int x = 0; x < kW; ++x) {
+      int in = 0;  // of 4 × 4 subpixels
+      for (int sy = 0; sy < 4; ++sy) {
+        for (int sx = 0; sx < 4; ++sx) {
+          in += std::hypot(x + (sx + 0.5) / 4 - 0.5 - kCx, y + (sy + 0.5) / 4 - 0.5 - kCy) < kR;
+        }
+      }
+      const double level = kIris + (kPupil - kIris) * in / 16.0;
+      const double v = level + 0.42 * std::sqrt(level) * unit(rng);
+      f.mutable_row(y)[x] = static_cast<std::uint8_t>(std::clamp(4 * static_cast<int>(std::floor(v / 4)) + 2, 2, 254));
+    }
+  }
+  return {kCx, kCy};
+}
+
+struct Spread {
+  double jitter = 0;   // rms distance of the centers from their mean, px
+  double error = 0;    // distance of their mean from the truth, px
+  double quality = 0;  // mean
+};
+
+Spread grainy_spread(int blur, double threshold) {
+  FramePool pool(1, 320, 240);
+  PupilParams pp;
+  pp.threshold = threshold;
+  pp.max_radius = 45;
+  pp.blur = blur;
+  constexpr int kFrames = 40;
+  std::vector<Point> c;
+  Point truth;
+  Spread s;
+  for (int i = 0; i < kFrames; ++i) {
+    FrameRef ref = pool.acquire();
+    truth = grainy_eye(*ref.writable(), 100 + static_cast<unsigned>(i));
+    const EyeImage img{ref.get(), Eye::Left, {}, {}};
+    const PupilMeasure m = refine_pupil(img, approximate_pupil(img, pp), pp);
+    REQUIRE(m.good());
+    c.push_back({m.cx, m.cy});
+    s.quality += m.quality / kFrames;
+  }
+  Point mean{0, 0};
+  for (const Point& p : c) mean.x += p.x / kFrames, mean.y += p.y / kFrames;
+  for (const Point& p : c) s.jitter += (std::pow(p.x - mean.x, 2) + std::pow(p.y - mean.y, 2)) / kFrames;
+  s.jitter = std::sqrt(s.jitter);
+  s.error = std::hypot(mean.x - truth.x, mean.y - truth.y);
+  return s;
+}
+
+}  // namespace
+
+TEST_CASE("smoothing lets a threshold near a grainy pupil's level find its whole edge") {
+  // The pupil is at 22, the iris at 36. Just above the pupil's level, noise lifts pupil pixels
+  // over the threshold and the rays stop inside the pupil; smoothed, they reach the edge.
+  const Spread raw = grainy_spread(0, 24);
+  const Spread smooth = grainy_spread(4, 24);
+  INFO("raw: jitter " << raw.jitter << " px, error " << raw.error << " px, quality " << raw.quality);
+  INFO("blur 4: jitter " << smooth.jitter << " px, error " << smooth.error << " px, quality " << smooth.quality);
+  CHECK(raw.quality < 0.6);
+  CHECK(smooth.quality > 0.95);
+  CHECK(smooth.jitter < 0.6 * raw.jitter);
+  CHECK(smooth.error < 0.05);
+}
+
+TEST_CASE("smoothing costs nothing with the threshold midway between a grainy pupil and its iris") {
+  // Midway, the plain threshold already works: the centroid averages the noise away. Smoothed, it
+  // stays as steady and as accurate, because the second pass reads the image as it is.
+  const Spread raw = grainy_spread(0, 29);
+  const Spread smooth = grainy_spread(4, 29);
+  INFO("raw: jitter " << raw.jitter << " px, error " << raw.error << " px, quality " << raw.quality);
+  INFO("blur 4: jitter " << smooth.jitter << " px, error " << smooth.error << " px, quality " << smooth.quality);
+  CHECK(smooth.jitter < 1.2 * raw.jitter);
+  CHECK(smooth.error < 0.05);
+  CHECK(smooth.quality >= raw.quality);
+}
+
+TEST_CASE("smoothing leaves glints to the image as it is") {
+  // As "radii hidden by a glint are NaN": smoothing dims the glint below the glint level, yet the
+  // edge it covers stays unseen; and a glint at the pupil's center still doesn't stop the rays.
+  SyntheticParams p;
+  p.noise = 0;
+  p.glint = true;
+  p.pupil_radius = 28;
+  Rendered r;
+  render(r, p, 0.0);
+  SyntheticTruth t = r.truth;
+  const double edge = t.radius_at(std::atan2(1.0, 1.0));
+  t.glint_x = t.cx + edge * std::cos(std::numbers::pi / 4);
+  t.glint_y = t.cy + edge * std::sin(std::numbers::pi / 4);
+  render_synthetic_eye(*r.frame.writable(), t, 0, 1);
+  PupilParams pp;
+  pp.angles = 32;
+  pp.blur = 4;
+  const auto m = measure(r, pp);
+  REQUIRE(m.good());
+  REQUIRE(std::isnan(m.radii[4]));  // 45° = 4 of 32
+  REQUIRE(m.quality < 1.0);
+
+  t.glint_x = t.centroid_x;
+  t.glint_y = t.centroid_y;
+  render_synthetic_eye(*r.frame.writable(), t, 0, 1);
+  const auto c = measure(r, pp);
+  REQUIRE(c.good());
+  REQUIRE(c.quality == 1.0);
+  REQUIRE(std::hypot(c.cx - t.centroid_x, c.cy - t.centroid_y) < 0.1);
 }

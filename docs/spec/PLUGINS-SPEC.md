@@ -2352,7 +2352,7 @@ traces can't choose one yet (18.3).
 
 **As implemented:** calibration and analysis steps' settings are `calibration.<step ID>.` and
 `analysis.<step ID>.`. Shared, names kept: `pipeline.pupil.*` (threshold, softness, min_area,
-max_radius, angles, glint_level), `pipeline.glints.threshold`, `pipeline.dpi.blur` and
+max_radius, angles, glint_level, blur), `pipeline.glints.threshold`, `pipeline.dpi.blur` and
 `pipeline.dpi.search_radius`. Renamed to their step, with no old names kept:
 
 | Was | Now |

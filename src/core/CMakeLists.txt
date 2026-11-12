@@ -60,6 +60,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/rig.cpp
   src/recording.cpp
   src/settings.cpp
+  src/smoothing.cpp
   src/stages_fixed.cpp
   src/stages_glints.cpp
   src/stages_pupil.cpp

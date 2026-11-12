@@ -512,7 +512,10 @@ without knowing the stage:
 
 - **Tint** the pixels a gray level selects: *below* it, *above* it (at least as bright), or in a
   *band* of some half-width around it. The level and the width are each this setting or another
-  one: the pupil's softness tints the band of its width around `pipeline.pupil.threshold`.
+  one: the pupil's softness tints the band of its width around `pipeline.pupil.threshold`. A
+  tint can also name a smoothing setting (a binomial kernel's radius) when its step smooths the
+  image before the threshold: the interface smooths the image the same way first, so the tint
+  shows what the step sees (the pupil's threshold and softness: `pipeline.pupil.blur`).
 - **Circle:** the setting as a circle's radius, diameter or area.
 - **Range:** the smallest and largest circles of a range set by two settings, each a radius,
   diameter or area (the pupil's `min_area` and `max_radius`). The end being changed is bold, the

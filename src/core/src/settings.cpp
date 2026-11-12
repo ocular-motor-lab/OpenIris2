@@ -185,6 +185,7 @@ Preview Preview::resolved(const std::string& path) const {
   Preview p = *this;
   p.level = sibling(p.level, path);
   p.width = sibling(p.width, path);
+  p.blur = sibling(p.blur, path);
   p.circle.setting = sibling(p.circle.setting, path);
   p.min.setting = sibling(p.min.setting, path);
   p.max.setting = sibling(p.max.setting, path);
@@ -223,6 +224,7 @@ nlohmann::json to_json(const Preview& p) {
       j["tint"] = to_string(p.test);
       if (!p.level.empty()) j["level"] = p.level;
       if (p.test == Preview::Test::Band && !p.width.empty()) j["width"] = p.width;
+      if (!p.blur.empty()) j["blur"] = p.blur;
       break;
     case Preview::Kind::Circle: j["circle"] = circle(p.circle); break;
     case Preview::Kind::Range: j["range"] = {{"min", circle(p.min)}, {"max", circle(p.max)}}; break;
@@ -254,6 +256,7 @@ Preview preview_from_json(const nlohmann::json& j) {
     p.test = t == "above" ? Preview::Test::Above : t == "band" ? Preview::Test::Band : Preview::Test::Below;
     p.level = j.value("level", std::string());
     p.width = j.value("width", std::string());
+    p.blur = j.value("blur", std::string());
   } else if (j.contains("circle")) {
     p.kind = Preview::Kind::Circle;
     p.circle = circle(j["circle"]);

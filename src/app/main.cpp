@@ -61,6 +61,7 @@
 #include "openiris/plugin_loader.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/sample_codec.hpp"
+#include "openiris/smoothing.hpp"
 #include "openiris/tracker.hpp"
 #include "openiris/version.hpp"
 #include "openiris/video_source.hpp"
@@ -6671,9 +6672,12 @@ class App {
     };
     const ImU32 color = IM_COL32((pv.color >> 24) & 0xFF, (pv.color >> 16) & 0xFF, (pv.color >> 8) & 0xFF, pv.color & 0xFF);
     if (pv.kind == Kind::Tint) {
-      // Tint the pixels the gray level selects.
+      // Tint the pixels the gray level selects, on the image smoothed as the step smooths it.
       const double level = value(pv.level);
       const double width = pv.test == Test::Band ? value(pv.width) : 0;
+      const double blur = pv.blur.empty() ? 0 : value(pv.blur);
+      const bool smooth = blur >= 1;
+      if (smooth) tint_smoothed_.compute(oi::EyeImage{&f, eye, r, {}}, r, static_cast<int>(blur));
       Texture& t = tints_[static_cast<std::size_t>(std::clamp(view, 0, oi::kMaxViews - 1))];
       t.rgba.assign(static_cast<std::size_t>(r.width) * static_cast<std::size_t>(r.height) * 4, 0);
       const oi::Rect& roi = f.info().roi;
@@ -6682,7 +6686,7 @@ class App {
         const std::uint8_t* src = f.row(r.y - roi.y + y) + (r.x - roi.x);
         std::uint8_t* dst = t.rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(r.width) * 4;
         for (int x = 0; x < r.width; ++x) {
-          const double v = src[x];
+          const double v = smooth ? tint_smoothed_.at(r.x + x, r.y + y) : src[x];
           const bool on = pv.test == Test::Below ? v < level : pv.test == Test::Above ? v >= level : std::abs(v - level) <= width;
           if (!on) continue;
           dst[4 * x] = static_cast<std::uint8_t>(c.x * 255);
@@ -7944,6 +7948,7 @@ class App {
   double lost_rising_until_ = 0;
   std::vector<CameraTexture> textures_;
   std::array<Texture, oi::kMaxViews> tints_;  // one per view
+  oi::Smoothed tint_smoothed_;                // the image a tint reads, when its preview smooths it
   std::vector<Toast> toasts_;
   std::mutex toast_mutex_;
   std::string error_;

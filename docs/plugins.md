@@ -190,7 +190,8 @@ pupil) still wins: set the eye's region or the threshold to leave it out.
 |---|---|---|---|
 | `pipeline.pupil.centroid.approx.step` | 4 px | 1–16 | Grid step of the quick first search. |
 
-It also uses the pupil threshold (`pipeline.pupil.threshold`, below).
+It also uses the pupil threshold and its smoothing (`pipeline.pupil.threshold`,
+`pipeline.pupil.blur`, below): with smoothing, each cell reads the smoothed image at its point.
 
 ### glints.blob
 
@@ -222,6 +223,20 @@ a reflection hides it.
 edge at N angles; an edge-weighted second pass. Pixels brighter than `glint_level` are treated as
 glints and their part of the edge as unseen.
 
+**Grainy images** (`pipeline.pupil.blur`): the threshold can read the image smoothed by a binomial
+kernel, the one `pipeline.dpi.blur` uses. Smoothing steadies the threshold's decisions: which
+cells of the first pass are dark, where each ray crosses the edge, so that noise no longer stops
+rays inside the pupil or speckles the iris. The second pass, a weighted sum of pixels that
+averages the noise by itself, reads the image as it is, whose edge stays sharp inside its band;
+glints are also found on the image as it is (smoothing dims them below `glint_level`). It widens
+the thresholds that work: on synthetic eyes of 6-bit levels with a pupil 14 levels darker than
+the iris, a threshold 2 levels above the pupil sees a third of the edge plain and all of it with a
+radius of 4, and midway the centroid is as steady either way. On recordings from a Varjo headset
+(640 × 480, 100 Hz, every 4th gray level), a radius of 4 cut the pupil center's frame-to-frame
+noise by 20–55 %, and the frames where it jumps over 3 px from 1–4 % to at most 1 % (2.4 % for an
+eye whose pupil an extra lens's reflection covers). It costs
+about 0.05 ms in the first pass and 0.1 ms in the refined pupil for a 400 × 310 region (M2 Pro).
+
 | | |
 |---|---|
 | **From** | the core |
@@ -236,6 +251,7 @@ glints and their part of the edge as unseen.
 | `pipeline.pupil.max_radius` (**per eye**) | 80 px | 5–400 | Largest pupil radius searched. |
 | `pipeline.pupil.angles` | 32 | 4–max | Number of angles of the radial shape. |
 | `pipeline.pupil.glint_level` | 230 gray level | 0–256 | Pixels this bright are glints: the pupil edge behind them is unseen. |
+| `pipeline.pupil.blur` | 0 px (profile *Varjo headset*: 4) | 0–10 | Smoothing before the threshold, for grainy images: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is. |
 
 > **Could use the glints:** it runs after `glints.blob` but finds glint pixels with its own
 > brightness level instead of reading `oi/glints`.

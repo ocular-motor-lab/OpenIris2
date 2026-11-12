@@ -316,7 +316,9 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           // The head and Varjo's gaze come from the source itself (VARJO-SPEC 10): no whole-frame steps.
           {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model", "head.reference"}},
-          {"settings", {{"source.varjo.input", "headset"}}},
+          // The eye cameras give every 4th gray level, grainy (VARJO-SPEC 6): the pupil's threshold
+          // reads the image smoothed.
+          {"settings", {{"source.varjo.input", "headset"}, {"pipeline.pupil.blur", 4}}},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
       },
       {
@@ -330,7 +332,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           // The head and Varjo's gaze come from the source itself (VARJO-SPEC 10): no whole-frame steps.
           {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model", "head.reference"}},
-          {"settings", {{"source.varjo.input", "simulated"}}},
+          {"settings", {{"source.varjo.input", "simulated"}, {"pipeline.pupil.blur", 4}}},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
       },
       {

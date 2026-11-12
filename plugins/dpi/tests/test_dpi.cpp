@@ -169,7 +169,7 @@ TEST_CASE("DPI smoothing keeps flat areas flat and spots where they are") {
   s.p4 = false;
   Rendered r;
   r.render(s);
-  dpi::Smoothed sm;
+  Smoothed sm;
   // Radius 0 copies the pixels.
   sm.compute(r.image(), Rect{10, 10, 20, 20}, 0);
   REQUIRE(sm.area() == Rect{10, 10, 20, 20});

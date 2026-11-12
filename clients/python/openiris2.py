@@ -404,7 +404,7 @@ class Previews:
 
     def shape(self, path, image, sample=None):
         """What `path`'s preview draws on `image` (an EyeImage), with numbers, for draw_preview:
-        {"tint": "below" | "above" | "band", "level", "width", "color"} or
+        {"tint": "below" | "above" | "band", "level", "width", "blur", "color"} or
         {"circles": [(radius, bold), …], "center": (x, y), "color"}; None without a preview.
         `sample`: the sample of the image's frame, for the center (Images.sample)."""
         base = self._base(path)
@@ -420,7 +420,8 @@ class Previews:
         if "tint" in preview:
             band = preview["tint"] == "band"
             return {"tint": preview["tint"], "level": value(preview.get("level")),
-                    "width": value(preview.get("width")) if band else 0.0, "color": color}
+                    "width": value(preview.get("width")) if band else 0.0,
+                    "blur": value(preview["blur"]) if preview.get("blur") else 0.0, "color": color}
         ends = [preview["circle"]] if "circle" in preview else [preview["range"]["min"], preview["range"]["max"]]
         circles = []
         for end in ends:
@@ -430,6 +431,23 @@ class Previews:
             circles.append((radius, "setting" not in end or "circle" in preview))
         center = point_of(sample or {}, preview["center"], eye) if preview.get("center") else None
         return {"circles": circles, "center": center or image.center(), "color": color}
+
+
+def smoothed(gray, radius):
+    """`gray` smoothed as the steps smooth it before a threshold: a binomial kernel of `radius`
+    (2 radius + 1 taps, about a Gaussian of σ = √(radius / 2)), its edge repeated beyond it."""
+    import numpy
+    radius = max(0, min(int(radius), 10))
+    if radius == 0:
+        return gray
+    kernel = numpy.array([math.comb(2 * radius, i) for i in range(2 * radius + 1)], float) / 4.0 ** radius
+    for axis in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[axis] = (radius, radius)
+        padded = numpy.pad(gray, pad, mode="edge")
+        n = gray.shape[axis]
+        gray = sum(k * numpy.take(padded, range(i, i + n), axis=axis) for i, k in enumerate(kernel))
+    return gray
 
 
 def draw_preview(ax, image, shape):
@@ -442,7 +460,7 @@ def draw_preview(ax, image, shape):
     rgba = matplotlib.colors.to_rgba(shape["color"])
     if "tint" in shape:
         import numpy
-        gray = image.array().astype(float)
+        gray = smoothed(image.array().astype(float), int(shape.get("blur", 0)))
         if shape["tint"] == "below":
             on = gray < shape["level"]
         elif shape["tint"] == "above":
