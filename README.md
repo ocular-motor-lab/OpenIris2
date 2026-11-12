@@ -10,29 +10,23 @@ targets Windows, Linux and macOS.
 
 ## Goals and design principles
 
-Five ideas settle most design questions ([SPEC 2](docs/spec/SPEC.md#2-principles)):
-
-1. **Never lose a frame.** The recording comes first: every frame the cameras deliver is recorded,
-   with a timestamp from the camera's own clock, whatever happens to tracking. A frame that can't
-   be tracked live can always be tracked again offline.
-2. **Fast enough for gaze-contingent experiments, and measured.** The live path processes the
-   newest frame and sends each sample out at once, and nothing is added to it per frame without a
-   reason. Latency isn't assumed: it's measured, with the closed-loop method of Anderson, Cooper &
-   Otero-Millan (2026), *Behavior Research Methods* 58, 16
-   ([doi](https://doi.org/10.3758/s13428-025-02864-3)).
-3. **Reproducible.** A recording keeps the raw video, every setting, every calibration model in
-   effect and the exact build that made it, so reprocessing it gives the same numbers. Live and
-   offline are the same code: a recording is tracked the way it was tracked live.
-4. **Everything is a plugin that says what it reads and what it makes.** Cameras, tracking steps,
-   calibrations and analyses each declare their inputs and outputs, so they can be stacked (DPI and
-   torsion together), swapped (a network instead of a pupil threshold), and checked: a step that's
-   missing an input says so when the profile loads, never in the middle of a recording. The simple
-   case (one camera per eye, a pupil) stays simple; more complex setups add pieces.
-5. **Physical units, and every convention written down.** Settings are in mm and degrees, not
-   pixels; gaze is in degrees from straight ahead, relative to the head; axes, signs and frames
-   follow the field's conventions (Fick angles, the head frame of 3D oculomotor research) and are
-   stated in the docs and in every recording. Files are standard formats wherever possible, and
-   each gaze sample says how it was made (a fitted model, or an average eye from one target).
+1. **Multiplatform.** The same program on Windows, Linux and macOS, written in C++ with
+   cross-platform libraries.
+2. **Extendable.** Cameras, tracking steps, calibrations and analyses are plugins. Each says what it
+   reads and what it makes, so a new one fits in without changing the rest, plugins can be stacked
+   (DPI and torsion together) or swapped, and a missing input shows when a profile loads, never in
+   the middle of a recording.
+3. **Fast enough for gaze-contingent experiments, and never losing a frame.** The live path
+   processes the newest frame and sends each sample out at once, and its latency is measured, with
+   the closed-loop method of Anderson, Cooper & Otero-Millan (2026), *Behavior Research Methods*
+   58, 16 ([doi](https://doi.org/10.3758/s13428-025-02864-3)). At the same time every frame the
+   cameras deliver is recorded, with its camera's timestamp, so whatever couldn't be tracked live
+   can be tracked again offline.
+4. **Standard terms and data formats.** Measures, angles, axes and signs follow the field's
+   conventions (gaze in degrees from straight ahead, Fick angles, the head frame of 3D oculomotor
+   research), settings are in physical units, and every convention is written down, in the docs
+   and in each recording. Recordings use standard formats (tab-separated text, JSON, standard
+   video codecs), so other programs can read them.
 
 ## Status
 
