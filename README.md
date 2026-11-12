@@ -25,13 +25,8 @@ targets Windows, Linux and macOS.
    58, 16 ([doi](https://doi.org/10.3758/s13428-025-02864-3)). At the same time every frame the
    cameras deliver is recorded, with its camera's timestamp, so whatever couldn't be tracked live
    can be tracked again offline.
-4. **Standardization.** A goal of its own, and a hard one: the same terms, units and data formats
-   for eye-tracking data whatever the setup, so recordings from a webcam, a headset and a lab rig
-   can be compared and shared. How to get there is still open. Meanwhile, OpenIris 2 uses existing
-   standards wherever there are some: the field's conventions for angles, axes and signs (Fick
-   angles, the head frame of 3D oculomotor research), physical units, and common file formats
-   (tab-separated text, JSON, standard video codecs). Every convention it picks is written down, in
-   the docs and in each recording.
+4. **Standardization.** Common terms and data formats across setups: a hard goal, still open.
+   Meanwhile, existing standards are used wherever there are some.
 
 ## Status
 
