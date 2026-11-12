@@ -12,10 +12,13 @@ targets Windows, Linux and macOS.
 
 1. **Multiplatform.** The same program on Windows, Linux and macOS, written in C++ with
    cross-platform libraries.
-2. **Extendable.** Cameras, tracking steps, calibrations and analyses are plugins. Each says what it
-   reads and what it makes, so a new one fits in without changing the rest, plugins can be stacked
-   (DPI and torsion together) or swapped, and a missing input shows when a profile loads, never in
-   the middle of a recording.
+2. **Extendable and flexible, from webcams to headsets to high-speed infrared cameras.** One
+   framework for very different setups: a laptop's webcam finding the face, a VR headset's eye
+   cameras and head pose, or infrared cameras at hundreds of frames per second in a lab rig.
+   Cameras, tracking steps, calibrations and analyses are plugins. Each says what it reads and what
+   it makes, so a new one fits in without changing the rest, plugins can be stacked (DPI and
+   torsion together) or swapped, and a missing input shows when a profile loads, never in the
+   middle of a recording.
 3. **Fast enough for gaze-contingent experiments, and never losing a frame.** The live path
    processes the newest frame and sends each sample out at once, and its latency is measured, with
    the closed-loop method of Anderson, Cooper & Otero-Millan (2026), *Behavior Research Methods*
