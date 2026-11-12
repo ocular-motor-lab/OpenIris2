@@ -219,12 +219,13 @@ plugin that's off) keeps its values but isn't shown.
     per eye", "× 1 image, right eye only"); a calibration, which eyes it works for ("each eye",
     "right eye", "both eyes together", "…, from its first image" when an eye has several). A
     frame-set step runs once per frame and says nothing.
-  - **Target display** is a box at the start of the *calibration* band, feeding the
-    procedures' target positions: which screen shows the targets, its size and its distance
-    (`calibration.display.*`), also in the Calibrate tab. It belongs to calibration, not to the
-    source: it's what the subject looks at (PLUGINS-SPEC 8.5), not something that makes frames
-    (2026-11-09). Above it, **Rig** (2026-11-11): each camera's place and lens, with a line to
-    each calibration that reads it (`oi/model/camera`); clicking it opens Settings · Rig.
+  - **Rig** is a box at the start of the *calibration* band (2026-11-11): the cameras' places and
+    lenses, the lights, and the screen, with a line to each calibration that reads it
+    (`oi/model/camera`) and to each box that fits a model with targets: the targets are the
+    procedure's own, placed on the rig's screen (the PI: "the target positions are internal to the
+    calibration but they need the rig dimensions"). Clicking it opens Settings · Rig, where the
+    screen's settings are (`calibration.display.*`, also in Calibrate). It replaces the *Target
+    display* box (2026-11-09).
   - **Calibration and analysis plugins are steps like any other**: they get cards and are added
     with Add a step.
   - **Add a step** (in the side column): *Sources* (the source in use, changed from its box;
@@ -605,6 +606,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | The first Settings tab is **Profiles** (was Main). The ☰ menu has one **Settings…** entry; no separate Profiles… (it opened the same window). |
 | 2026-11-08 | Settings tabs: **Main · Data pipeline · System** (Recording merged into System). Camera videos are a sink of their own, consuming the frames. Group headers in lists have one style (UI-SPEC 9): indented, dim headers read like items. |
 | 2026-11-08 | Sinks (recording, Monitor, remote clients) are boxes at the end of the pipeline, color coded, without lines: each output carries a dot per sink that takes it. The pupil contour counts as recorded when shapes are recorded. |
+| 2026-11-11 | The samples file's dot is only on what's a column in every sample (the PI: "is not obvious what is recorded every sample and what is fixed output"). Models and the rig have none: a recording keeps a model when it's fitted (in the session's file, as an event), and the rig with its settings; hovering one says so. The *Target display* box folds into *Rig*. |
 | 2026-11-08 | Settings tabs: **Main · Data pipeline · Recording · System**. Sources and processing are one **Data pipeline** tab: the diagram on the left, the selected box's card at the side (clicking used to scroll to the card, which was disorienting). Sources are boxes too; Add a step lists them (several sources, such as a head sensor, later). The Settings window opens larger (up to 1320 points wide). |
 | 2026-11-08 | The source is **one dropdown** (each source with a line saying what it is, unavailable ones greyed with why), then the chosen source's own settings: the webcam's camera, width, height and frame rate are settings (`source.webcam.*`), read when Start opens it. A long list of sources stays one line. |
 | 2026-11-08 | Calibration targets must fit the target screen: the Calibrate tab shows its reach in degrees, warns and offers to fit the targets; during a procedure only Esc works. (A user's 9-point run on a laptop went off the top of the screen, and Space stopped tracking.) |

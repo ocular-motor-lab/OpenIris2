@@ -4350,7 +4350,8 @@ class App {
   /// Whether a sink takes an output. `from_source`: the source's output (camera videos record the
   /// cameras' frames, not eye images a step cuts out of them).
   bool sink_takes(const std::string& sink, const std::string& id, bool from_source = false) {
-    if (sink == "recording") return recorded(id) && id.rfind("event/", 0) != 0;
+    // A column in every sample: measures. Models (and the rig) are kept once, in the session's file.
+    if (sink == "recording") return recorded(id) && id.rfind("event/", 0) != 0 && !is_model(id);
     if (sink == "events") return id.rfind("event/", 0) == 0;
     if (sink == "video") {
       const oi::Value v = value_of("recording.raw_video");
@@ -4495,7 +4496,12 @@ class App {
         names += (names.empty() ? "" : " · ") + name;
         for (const auto& i : pc["inputs"]) {
           const std::string id = i.value("id", "");
-          targets = targets || id == "targets";
+          if (id == "targets") {
+            // The targets are the procedure's own; where they are on the screen comes from the rig.
+            targets = true;
+            if (!has(fit.inputs, kRig)) fit.inputs.push_back({kRig, true});
+            continue;
+          }
           if (!has(fit.inputs, id)) fit.inputs.push_back({id, i.value("required", true)});
         }
         for (const auto& o : pc["outputs"]) {
@@ -4513,28 +4519,17 @@ class App {
       nodes.push_back(std::move(top));
       nodes.push_back(std::move(fit));
     }
-    // The rig, at the start of the band: what the calibrations that read it start from. Clicking it
-    // opens Settings, Rig.
-    if (rig) {
+    // The rig, at the start of the band: what the calibrations start from, and the screen their
+    // targets are placed on. Clicking it opens Settings, Rig.
+    if (rig || targets) {
       FlowNode r;
       r.id = "rig";
       r.name = "Rig";
       r.kind = FlowKind::Calibrated;
       r.lane = 1;
       r.outputs.push_back({kRig, true});
-      r.note = "each camera's place and lens";
+      r.note = "the cameras, the lights, the screen";
       nodes.push_back(std::move(r));
-    }
-    // Where the targets are shown: the procedures' targets come from it. Part of calibration, not
-    // of the source (PLUGINS-SPEC 8.5: what the subject looks at); used only while calibrating.
-    if (targets) {
-      FlowNode d;
-      d.id = "display";
-      d.name = "Target display";
-      d.kind = FlowKind::Calibrated;
-      d.lane = 1;
-      d.outputs.push_back({"targets", true});
-      nodes.push_back(std::move(d));
     }
   }
 
@@ -4905,13 +4900,10 @@ class App {
       if (ImGui::IsItemHovered()) {
         hovered = static_cast<int>(k);
         const FlowNode& n = nodes[k];
-        if (n.id == "display") {
+        if (n.id == "rig") {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-          ui::tooltip("Where calibration targets are shown, and the screen's size and distance.\nClick: its settings, at the side.");
-        } else if (n.id == "rig") {
-          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-          ui::tooltip("%s", "The rig: each camera's place, lens, mirror and lights, the same for every subject.\nClick: "
-                            "Settings, Rig.");
+          ui::tooltip("%s", "The rig: each camera's place, lens and mirror, the lights, and the screen the targets are "
+                            "placed on; the same for every subject.\nClick: Settings, Rig.");
         } else if (n.lane == 3) {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
           ui::tooltip("%s\nRuns every frame, after the eyes: the measures to calibrated data, with the model in "
@@ -5043,6 +5035,17 @@ class App {
           dx -= 8;
         }
         dl->AddText(small, small_px, ImVec2(at.x - 9 - w, at.y - small_px * 0.5f), label_col, label.c_str());
+        if (is_model(id) && ImGui::IsWindowHovered()) {
+          // Not in every sample: say how a recording keeps it.
+          const ImVec2 m = ImGui::GetMousePos();
+          if (m.x >= at.x - 9 - w && m.x <= at.x && std::abs(m.y - at.y) < small_px * 0.6f) {
+            ui::tooltip("%s", id == "oi/model/camera"
+                                  ? "The rig: settings, the same for the whole recording, kept with its settings. Not in "
+                                    "the samples."
+                                  : "A model: fixed until it's fitted again. A recording keeps each one when it's fitted "
+                                    "(in the session's file and as an event), not in every sample.");
+          }
+        }
       }
       dl->PopClipRect();
       // Ports on the edges.
@@ -5198,33 +5201,6 @@ class App {
     for (const auto& st : steps) {
       if (st.list == "frameset" || st.list == "eye") card(st);
     }
-    // Where calibration targets are shown: the screen, its size and distance (not the source's).
-    if (want("display")) {
-      ui::begin_card("step");
-      ImGui::PushFont(ui::fonts().title);
-      ImGui::Text("Target display");
-      ImGui::PopFont();
-      ImGui::PushTextWrapPos(0);
-      ui::caption("Where the calibration targets are shown, and how big and far the screen is, so targets can be "
-                  "placed in degrees. A stimulus program can show the targets itself: they're in calibration.status "
-                  "and the events. Also in the Calibrate tab.");
-      ImGui::PopTextWrapPos();
-      const auto descs = client_->settings()->descriptors();
-      const auto snap = client_->settings()->snapshot();
-      if (ImGui::BeginTable("##display", 2, ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.42f);
-        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.58f);
-        for (int i = 0; i < static_cast<int>(descs.size()) && i < snap->size(); ++i) {
-          const auto& d = descs[static_cast<std::size_t>(i)];
-          if (d.path.rfind("calibration.display.", 0) != 0) continue;
-          draw_setting_row(d, snap->value(i), humanize(d.path.substr(20)));
-        }
-        ImGui::EndTable();
-      }
-      ui::end_card();
-      ImGui::Spacing();
-    }
-
     // Calibrations (their every-frame part gives calibrated data; their procedures run in the
     // Calibrate tab), then the steps on the samples (analysis plugins).
     for (const auto& st : steps) {
