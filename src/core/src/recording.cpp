@@ -1061,6 +1061,8 @@ class RecordingSource : public FrameSource {
   }
 
   [[nodiscard]] std::string name() const override { return "recording"; }
+  /// A recording's rig is its own, from its settings (describes_source): nothing kept for it here.
+  [[nodiscard]] std::string camera_key(int) const override { return {}; }
 
   // What the recorded source gave besides its images (PLUGINS-SPEC 9.1), given back: the same
   // outputs, read from the samples file, frame by frame.

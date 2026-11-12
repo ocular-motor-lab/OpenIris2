@@ -355,21 +355,13 @@ TEST_CASE("plugins: started with a plugins file", "[.started_with_plugins_file]"
 
 #if defined(OPENIRIS_TESTS_EXE)
 TEST_CASE("plugins: an off plugin isn't loaded when the program starts, and choices are saved") {
-  // A program of its own, whose per-user folder is a temporary one holding plugins.json.
-  const fs::path home = temp_folder("plugins-home");
-#if defined(_WIN32)
-  const char* home_var = "APPDATA";
-#elif defined(__APPLE__)
-  const char* home_var = "HOME";
-#else
-  const char* home_var = "XDG_CONFIG_HOME";
-#endif
-  const std::string old_home = env(home_var);
+  // A program of its own, whose preferences folder is a temporary one holding plugins.json.
+  const fs::path prefs = temp_folder("plugins-preferences");
+  const std::string old_prefs = env("OPENIRIS_PREFERENCES");
   const std::string old_all_on = env("OPENIRIS_PLUGINS_ALL_ON");
-  set_env(home_var, home.string());
+  set_env("OPENIRIS_PREFERENCES", prefs.string());
   const fs::path file = plugins_file();
-  REQUIRE(file.string().rfind(home.string(), 0) == 0);
-  fs::create_directories(file.parent_path());
+  REQUIRE(file == prefs / "plugins.json");
   std::ofstream(file) << R"({"rendered": true})";
 
   set_env("OPENIRIS_PLUGINS_ALL_ON", "");
@@ -381,13 +373,13 @@ TEST_CASE("plugins: an off plugin isn't loaded when the program starts, and choi
   const int rc = std::system(cmd.c_str());
   set_env("OPENIRIS_TEST_PLUGINS_FROM_FILE", "");
   set_env("OPENIRIS_PLUGINS_ALL_ON", old_all_on);
-  set_env(home_var, old_home);
+  set_env("OPENIRIS_PREFERENCES", old_prefs);
   REQUIRE(rc == 0);
 
   // What it chose: DPI on (off at first); rendered back to off, as at first, so not in the file.
-  std::ifstream in(home / fs::relative(file, home));
+  std::ifstream in(file);
   REQUIRE(Json::parse(in) == Json{{"dpi", true}});
   std::error_code ec;
-  fs::remove_all(home, ec);
+  fs::remove_all(prefs, ec);
 }
 #endif

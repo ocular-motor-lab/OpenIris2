@@ -6,6 +6,7 @@
 #include "openiris/log.hpp"
 #include "openiris/app_folders.hpp"
 #include "openiris/plugin_loader.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/version.hpp"
 #include "openiris/steps.hpp"
 
@@ -154,10 +155,26 @@ Tracker::Tracker() {
       if (std::find(topics.begin(), topics.end(), t) == topics.end()) topics.emplace_back(t);
     };
     if (c.schema) add("settings.schema");
+    // The rig a person edited is kept for those cameras on this computer (PLUGINS-SPEC 8.9).
+    if (c.origin == ChangeOrigin::Ui || c.origin == ChangeOrigin::Remote) {
+      std::vector<int> cameras;
+      bool eye_distance = false;
+      for (const auto& [path, value] : c.values) {
+        constexpr std::string_view kCam = "rig.camera";
+        if (path == kRigEyeDistance) eye_distance = true;
+        if (path.rfind(kCam, 0) != 0) continue;
+        const int cam = std::atoi(path.c_str() + kCam.size());
+        if (std::find(cameras.begin(), cameras.end(), cam) == cameras.end()) cameras.push_back(cam);
+      }
+      if (!cameras.empty() || eye_distance) save_rig_edits(cameras, eye_distance);
+    }
     for (const auto& [path, value] : c.values) {
       if (path == "recording.folder" && std::holds_alternative<std::string>(value)) warn_if_synced(std::get<std::string>(value));
       add("profile");
-      if (path.rfind("cameras.", 0) == 0 || path.rfind("eyes.", 0) == 0 || path.rfind("source.", 0) == 0) add("source");
+      if (path.rfind("cameras.", 0) == 0 || path.rfind("eyes.", 0) == 0 || path.rfind("source.", 0) == 0 ||
+          path.rfind("rig.", 0) == 0) {
+        add("source");
+      }
       if (path.rfind("recording.", 0) == 0) add("recording");
       if (path == "recording.folder" || path == "profiles.folder") add("engine");
       if (path.rfind("calibration.", 0) == 0) add("calibration");  // procedures' targets
@@ -1424,7 +1441,10 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
     const std::string prefix = "calibration." + info.plugin + ".";
     const Json all = settings_.to_json();  // kept: items() refers to it
     for (const auto& [path, value] : all.items()) {
-      if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0) info.settings[path] = value;
+      // Its own, the display's, and the rig it used (PLUGINS-SPEC 8.9).
+      if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0 || path.rfind("rig.", 0) == 0) {
+        info.settings[path] = value;
+      }
     }
     const auto snap = settings_.snapshot();
     auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
@@ -1574,9 +1594,74 @@ void Tracker::use_source(FrameSourcePtr source) {
   if (pb) restore_aside(*pb, false);
 }
 
+void Tracker::sync_rig(const FrameSource& source, bool reset) {
+  const int n = static_cast<int>(source.cameras().size());
+  if (rig_keys_.size() < static_cast<std::size_t>(n)) {
+    rig_keys_.resize(static_cast<std::size_t>(n));
+    rig_from_source_.resize(static_cast<std::size_t>(n), true);
+  }
+  if (reset) {
+    if (double mm = 0; saved_eye_distance(mm)) (void)settings_.set(kRigEyeDistance, mm, ChangeOrigin::Code);
+  }
+  for (int c = 0; c < n; ++c) {
+    declare_camera_rig(settings_, c);
+    const std::string key = source.camera_key(c);
+    if (key.empty()) continue;  // a file in place of the cameras: their rig, or its own (a recording)
+    auto& was = rig_keys_[static_cast<std::size_t>(c)];
+    if (!reset && was == key) continue;
+    CameraRig rig;
+    bool from_source = false;
+    if (saved_camera_rig(key, rig)) {
+      set_camera_rig(settings_, c, rig, ChangeOrigin::Code);
+    } else if (!reset && !was.empty() && !rig_from_source_[static_cast<std::size_t>(c)]) {
+      // What a person set, under the camera's old name (its serial just found): kept under the new.
+      rig = camera_rig(*settings_.snapshot(), c);
+      save_camera_rig(key, &rig);
+    } else {
+      rig = source.camera_rig(c).value_or(CameraRig{});
+      set_camera_rig(settings_, c, rig, ChangeOrigin::Code);
+      from_source = true;
+    }
+    was = key;
+    rig_from_source_[static_cast<std::size_t>(c)] = from_source;
+  }
+}
+
+void Tracker::save_rig_edits(const std::vector<int>& cameras, bool eye_distance) {
+  const auto snap = settings_.snapshot();
+  if (eye_distance) save_eye_distance(rig_eye_distance(*snap));
+  std::shared_lock lock(source_mutex_);
+  if (!source_) return;
+  const int n = static_cast<int>(source_->cameras().size());
+  for (int c : cameras) {
+    if (c < 0 || c >= n) continue;
+    const std::string key = source_->camera_key(c);
+    if (key.empty()) continue;  // a file playing: its rig isn't this computer's
+    const CameraRig rig = camera_rig(*snap, c);
+    save_camera_rig(key, &rig);
+    if (static_cast<std::size_t>(c) < rig_from_source_.size()) rig_from_source_[static_cast<std::size_t>(c)] = false;
+  }
+}
+
+void Tracker::reset_rig(int camera) {
+  std::shared_lock lock(source_mutex_);
+  if (!source_ || camera < 0 || camera >= static_cast<int>(source_->cameras().size())) {
+    throw CommandError("no camera " + std::to_string(camera));
+  }
+  const std::string key = source_->camera_key(camera);
+  if (key.empty()) throw CommandError("a file is playing: its rig is its own");
+  save_camera_rig(key, nullptr);
+  if (static_cast<std::size_t>(camera) < rig_keys_.size()) {
+    rig_keys_[static_cast<std::size_t>(camera)].clear();
+    rig_from_source_[static_cast<std::size_t>(camera)] = true;
+  }
+  sync_rig(*source_, false);
+}
+
 void Tracker::sync_camera_views(bool reset) {
   std::shared_lock lock(source_mutex_);
   if (!source_) return;
+  sync_rig(*source_, reset);
   const auto snap = settings_.snapshot();
   const int n = static_cast<int>(source_->cameras().size());
   camera_view_defaults_.resize(std::max<std::size_t>(camera_view_defaults_.size(), static_cast<std::size_t>(n)));
@@ -1616,6 +1701,7 @@ void Tracker::install_source(FrameSourcePtr source, bool keep_camera_views) {
       camera_view_defaults_[static_cast<std::size_t>(c)] = def;
     }
   }
+  sync_rig(*source, true);
   {
     std::lock_guard lock(data_mutex_);
     latest_frames_.clear();
@@ -3336,7 +3422,10 @@ void Tracker::set_source_spec(Json spec) {
 
 namespace {
 // Machine settings: where things are on this computer. Profiles neither set nor reset them.
-bool is_machine_setting(const std::string& path) { return path == "recording.folder" || path == "profiles.folder"; }
+// The rig belongs to the cameras, kept for each on this computer (PLUGINS-SPEC 8.9).
+bool is_machine_setting(const std::string& path) {
+  return path == "recording.folder" || path == "profiles.folder" || path.rfind("rig.", 0) == 0;
+}
 }  // namespace
 
 std::vector<ProfileInfo> Tracker::profiles() const {
@@ -3602,7 +3691,9 @@ Json Tracker::profile_content() const {
       if (describes_source(it.key()) && !playback_->aside.contains(it.key())) it = values.erase(it);
       else ++it;
     }
-    for (const auto& [path, value] : playback_->aside.items()) values[path] = value;
+    for (const auto& [path, value] : playback_->aside.items()) {
+      if (!is_machine_setting(path)) values[path] = value;  // the rig is the cameras', not the profile's
+    }
   }
   return {{"source", source_spec_},
           {"pipeline", pipeline_config_},
@@ -3873,6 +3964,13 @@ void Tracker::register_commands() {
                    return Json{{"plugins", describe_plugins(p.value("id", ""))},
                                {"kinds", plugin_kinds()},
                                {"modules", std::move(modules)}};
+                 }});
+  commands_.add({"rig.reset",
+                 "Forget what's kept on this computer for a camera's rig (PLUGINS-SPEC 8.9): {\"camera\": N}. It's the "
+                 "source's again (the rendered eyes', the synthetic eyes'), or the defaults.",
+                 idle, [this](const Json& p) {
+                   reset_rig(p.at("camera").get<int>());
+                   return Json::object();
                  }});
   commands_.add({"plugins.list",
                  "The plugins found, on or off (plugins.describe's modules, without the plugins' declarations): "

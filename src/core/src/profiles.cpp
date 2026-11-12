@@ -49,9 +49,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"source", {{"type", "synthetic"}}},
           {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model"}},
-          // Synthetic eyes turn the pupil 150 px per unit sine: a typical eye (10.4 mm) at this pixel size.
-          {"settings",
-           {{"source.synthetic.frame_rate", 1000.0}, {"source.synthetic.noise", 2.0}, {"view.mm_per_px", 0.0693}}},
+          // The rig is the synthetic eyes' own (PLUGINS-SPEC 8.9).
+          {"settings", {{"source.synthetic.frame_rate", 1000.0}, {"source.synthetic.noise", 2.0}}},
       },
       {
           {"openiris2_profile", 1},
@@ -61,8 +60,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model"}},
           {"settings",
-           {{"source.synthetic.frame_rate", 250.0}, {"source.synthetic.noise", 8.0}, {"source.synthetic.motion", 2.0},
-            {"view.mm_per_px", 0.0693}}},
+           {{"source.synthetic.frame_rate", 250.0}, {"source.synthetic.noise", 8.0}, {"source.synthetic.motion", 2.0}}},
       },
       {
           {"openiris2_profile", 1},
@@ -74,15 +72,14 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"source", {{"type", "rendered"}}},
           {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}}},
           {"calibration", {"gaze.eye_model", "torsion.reference"}},
-          // A 320 x 240 region on each eye: 4 times faster to render. The calibration starts from
-          // the goggles' geometry.
+          // A 320 x 240 region on each eye: 4 times faster to render. The rig, and so where the
+          // calibration starts, is the goggles' geometry, from the source (PLUGINS-SPEC 8.9).
           {"settings",
            {{"source.rendered.rig", "one per eye"}, {"source.rendered.frame_rate", 60.0},
             {"source.rendered.camera0.roi.x", 140}, {"source.rendered.camera0.roi.y", 150},
             {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
             {"source.rendered.camera1.roi.x", 180}, {"source.rendered.camera1.roi.y", 150},
-            {"source.rendered.camera1.roi.width", 320}, {"source.rendered.camera1.roi.height", 240},
-            {"view.mm_per_px", 0.045}, {"view.camera_elevation", -10.0}}},
+            {"source.rendered.camera1.roi.width", 320}, {"source.rendered.camera1.roi.height", 240}}},
       },
       {
           {"openiris2_profile", 1},
@@ -96,8 +93,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           {"settings",
            {{"source.rendered.rig", "one eye"}, {"source.rendered.eye", "right"}, {"source.rendered.frame_rate", 60.0},
             {"source.rendered.camera0.roi.x", 180}, {"source.rendered.camera0.roi.y", 150},
-            {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240},
-            {"view.mm_per_px", 0.045}, {"view.camera_elevation", -10.0}}},
+            {"source.rendered.camera0.roi.width", 320}, {"source.rendered.camera0.roi.height", 240}}},
       },
       {
           {"openiris2_profile", 1},
@@ -117,8 +113,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
             {"source.rendered.camera0.roi.width", 1280}, {"source.rendered.camera0.roi.height", 240},
             // At 0.1 mm per pixel the lashes are thick and dark (40 to 55 gray levels): below the
             // default threshold. The pupil is about 20.
-            {"pipeline.pupil.threshold", 32.0},
-            {"view.mm_per_px", 0.099}, {"view.camera_elevation", -15.0}}},
+            {"pipeline.pupil.threshold", 32.0}}},
       },
       {
           {"openiris2_profile", 1},
@@ -143,8 +138,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
             {"source.rendered.camera4.roi.x", 180}, {"source.rendered.camera4.roi.y", 150},
             {"source.rendered.camera4.roi.width", 320}, {"source.rendered.camera4.roi.height", 240},
             {"source.rendered.camera5.roi.x", 180}, {"source.rendered.camera5.roi.y", 150},
-            {"source.rendered.camera5.roi.width", 320}, {"source.rendered.camera5.roi.height", 240},
-            {"view.mm_per_px", 0.045}, {"view.camera_elevation", -10.0}}},
+            {"source.rendered.camera5.roi.width", 320}, {"source.rendered.camera5.roi.height", 240}}},
       },
       {
           {"openiris2_profile", 1},
@@ -169,9 +163,8 @@ const std::vector<nlohmann::json>& built_in_profiles() {
             // gray levels (below the P1 threshold), the iris is about 55 and the pupil about 10.
             {"source.rendered.camera0.exposure", 0.4}, {"source.rendered.camera1.exposure", 0.4},
             {"pipeline.pupil.threshold", 30.0},
-            // The DPI camera faces the eye, at 0.0255 mm per pixel at the pupil: one target places an
-            // average eye's map before a grid (PLUGINS-SPEC 8.8).
-            {"view.mm_per_px", 0.0255}, {"view.direct_view", true},
+            // The DPI camera faces the eye at 0.0255 mm per pixel at the pupil (the source's rig): one
+            // target places an average eye's map before a grid (PLUGINS-SPEC 8.8, 8.9).
             // P1 is about 8 px across and P4 about 5: less smoothing and smaller windows than Ryan's
             // defaults for a real rig. The search radius is just above the largest pupil (97 px), so the
             // lashes stay out of it. P3 is as bright as P4 here but wider (about 10 px): P4's maximum
@@ -298,8 +291,7 @@ const std::vector<nlohmann::json>& built_in_profiles() {
           // The head and Varjo's gaze come from the source itself (VARJO-SPEC 10): no whole-frame steps.
           {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid"}}}},
           {"calibration", {"gaze.eye_model", "head.reference"}},
-          // The synthetic eyes turn the pupil 150 px per unit sine: a typical eye at this pixel size.
-          {"settings", {{"source.varjo.input", "simulated"}, {"view.mm_per_px", 0.0693}}},
+          {"settings", {{"source.varjo.input", "simulated"}}},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
       },
       {

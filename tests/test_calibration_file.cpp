@@ -107,6 +107,11 @@ TEST_CASE("calibration files: written by every run, loaded, fitted again, and up
   CHECK(saved["targets"].size() == 9);
   CHECK(saved["settings"]["calibration.gaze.pupil.collect"] == 0.25);
   CHECK(saved["settings"].contains("calibration.display.distance"));
+  // The rig it used, and which camera each view is (PLUGINS-SPEC 8.9).
+  CHECK(saved["settings"].contains("rig.camera0.distance"));
+  CHECK(saved["settings"].contains("rig.camera1.focal_length"));
+  CHECK(saved["settings"].contains("rig.eye_distance"));
+  CHECK(saved["frames"]["cameras"] == Json::array({0, 1}));
   CHECK_FALSE(saved["build"].get<std::string>().empty());
   REQUIRE(saved["models"].size() == 1);
   CHECK(saved["models"][0]["id"] == "oi/model/gaze_pupil");

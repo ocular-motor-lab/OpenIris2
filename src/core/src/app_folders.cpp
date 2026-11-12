@@ -99,6 +99,8 @@ fs::path user_plugin_folder() {
 }
 
 fs::path preferences_folder() {
+  // Tests keep their own (and so never touch this computer's choices).
+  if (const char* own = std::getenv("OPENIRIS_PREFERENCES"); own && *own) return fs::path(own);
 #if defined(_WIN32)
   if (const char* appdata = std::getenv("APPDATA"); appdata && *appdata) return fs::path(appdata) / "OpenIris2";
   return {};

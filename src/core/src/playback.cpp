@@ -14,7 +14,9 @@ namespace oi {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 
-bool describes_source(const std::string& path) { return path.rfind("cameras.", 0) == 0 || path.rfind("eyes.", 0) == 0; }
+bool describes_source(const std::string& path) {
+  return path.rfind("cameras.", 0) == 0 || path.rfind("eyes.", 0) == 0 || path.rfind("rig.", 0) == 0;
+}
 
 namespace {
 

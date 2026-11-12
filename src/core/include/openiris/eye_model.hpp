@@ -13,10 +13,16 @@
 
 #include <nlohmann/json.hpp>
 
+#include <vector>
+
 #include "openiris/output_types.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/settings.hpp"
 
 namespace oi {
+
+class SampleBlock;
+struct TaggedSample;
 
 /// Typical adult values (Le Grand's schematic eye): the starting point until a calibration fits
 /// them.
@@ -67,16 +73,31 @@ struct EyeCameraAxes {
 };
 [[nodiscard]] EyeCameraAxes eye_camera_axes(const EyeCamera& c);
 
-/// Where each eye's camera is, seen from the eye, and the size of a pixel at the eye (PLUGINS-SPEC
-/// 8.8): settings of the view, per eye (`view.mm_per_px.left`…; the base path sets both), shared
-/// by every calibration that starts from an average eye. Declaring them again returns the same.
-struct ViewGeometry {
-  EyeParam<double> mm_per_px, iris_mm, azimuth, elevation;
-  EyeParam<bool> direct;
-  static ViewGeometry declare(Settings& s);
-  /// The camera of an eye (0 left, 1 right), its image not rolled.
-  [[nodiscard]] EyeCamera camera(const SettingsSnapshot& s, int eye) const;
+/// The iris's true width, the subject's (PLUGINS-SPEC 8.9): `view.iris_mm`, per eye (the base path
+/// sets both), for the pixel size at the eye when a step gives the iris's width in the image.
+/// Declaring it again returns the same.
+struct IrisWidth {
+  EyeParam<double> mm;
+  static IrisWidth declare(Settings& s);
 };
+
+/// What an eye's camera gives the calibrations (PLUGINS-SPEC 8.9): the camera seen from that eye,
+/// the size of a pixel at the eye (at the pupil), and how far the camera is.
+struct EyeView {
+  int camera = -1;
+  EyeCamera camera_place;
+  double mm_per_px = 0.0;
+  double distance = 0.0;  ///< mm, from the eye's center of rotation.
+};
+/// Eye `eye` (0 left, 1 right) seen by a camera of the rig. A camera that sees both eyes is placed
+/// from the point between them: each eye, half of `eye_distance_mm` to its side, sees it from its
+/// own direction and distance.
+[[nodiscard]] EyeView eye_view(const CameraRig& rig, int eye, bool sees_both, double eye_distance_mm);
+/// Eye `eye` as this sample's views show it: the camera of its first view, with its rig from the
+/// settings (a camera that also shows the other eye sees both). False if the eye has no view.
+bool eye_view_of(const SampleBlock& sample, const SettingsSnapshot& settings, int eye, EyeView& out);
+/// The same from the first of `samples` that shows the eye; false if none does.
+bool eye_view_of(const std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, int eye, EyeView& out);
 
 /// An average eye's linear map at straight ahead: degrees per pixel (row-major: h from x and y,
 /// then v), for a point that turns on a sphere of `radius_mm` around the eye's center (the

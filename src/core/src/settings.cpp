@@ -290,6 +290,13 @@ const Value& SettingsSnapshot::value(int index) const {
 
 const ParamDesc& SettingsSnapshot::desc(int index) const { return descs_->at(static_cast<std::size_t>(index)); }
 
+int SettingsSnapshot::index_of(const std::string& path) const {
+  for (std::size_t i = 0; i < descs_->size() && i < values_.size(); ++i) {
+    if ((*descs_)[i].path == path) return static_cast<int>(i);
+  }
+  return -1;
+}
+
 Settings::Settings() : descs_(std::make_shared<std::vector<ParamDesc>>()) { publish_locked(); }
 Settings::~Settings() = default;
 

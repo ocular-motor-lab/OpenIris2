@@ -107,6 +107,9 @@ class SyntheticEyeSource : public FrameSource {
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;
 
   void declare_settings(Settings& settings) override;
+  /// Drawn as an eye seen through a mirror, straight ahead, at 150 px per unit sine of a 10.4 mm
+  /// pupil sphere: 0.0693 mm per pixel at the pupil (PLUGINS-SPEC 8.9).
+  [[nodiscard]] std::optional<CameraRig> camera_rig(int camera) const override;
   void start(Pacing pacing) override;
   void stop() override { stopping_ = true; }
   bool grab(int camera, Frame& frame) override;

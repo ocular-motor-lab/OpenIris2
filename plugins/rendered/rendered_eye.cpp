@@ -1368,6 +1368,32 @@ RenderedEyeParams::RenderedEyeParams() {
   }
 }
 
+std::optional<CameraRig> RenderedEyeSource::camera_rig(int camera) const {
+  const RenderedEyeParams p = params();
+  if (camera < 0 || camera >= rendered_camera_count(p)) return std::nullopt;
+  const RenderedRig g = rendered_rig(p, camera);
+  CameraRig r;
+  // A desk, DPI's bench, one camera for both eyes: on the world; goggles and a headset: the head.
+  r.head_fixed = !(p.setup == RenderedSetup::Desk || p.setup == RenderedSetup::Dpi || rendered_eyes_of(p, camera).size() > 1);
+  r.mirror = g.mirror;
+  r.distance = g.distance;
+  r.azimuth = g.azimuth;
+  r.elevation = g.elevation;
+  r.roll = g.roll;
+  r.focal_length = g.focal_length;
+  r.pixel_size = g.pixel_size;
+  for (int k = 0; k < g.leds; ++k) {
+    const auto& l = g.led[static_cast<std::size_t>(k)];
+    r.lights.push_back({l.azimuth, l.elevation, l.distance});
+  }
+  return r;
+}
+
+std::string RenderedEyeSource::camera_key(int camera) const {
+  const RenderedEyeParams p = params();
+  return std::string("rendered/") + to_string(p.setup) + "/" + to_string(p.rig) + "/" + std::to_string(camera);
+}
+
 RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
   RenderedRig r;
   const auto eyes = rendered_eyes_of(p, camera);

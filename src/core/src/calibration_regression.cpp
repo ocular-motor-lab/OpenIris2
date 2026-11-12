@@ -74,7 +74,7 @@ void GazeRegression::declare(Declarations& d) {
                                                  "to this much isn't gaze (camera or goggle slip, a head drifting in a "
                                                  "chin rest). 0: off. Needs two points or more.")};
   }
-  if (setup_.invariance_mm > 0 || setup_.average_radius_mm > 0) geo_ = ViewGeometry::declare(s);
+  if (setup_.average_radius_mm > 0) iris_mm_ = IrisWidth::declare(s);
   if (setup_.average_radius_mm > 0) {
     iris_ = d.can_use<out::IrisSize>("The iris's width in the image: the pixel size at the eye, for an average eye's map.");
   }
@@ -83,6 +83,10 @@ void GazeRegression::declare(Declarations& d) {
   distance_ = Param<double>{s.declare_double("calibration.display.distance", 600, 100, 5000, "mm",
                                              "From the subject's eyes to the screen.")};
   d.reads_model(setup_.model_id, "The maps, their inputs, and the drift found by one target.");
+  // The rig gives an average eye's map before a grid, and the shift rule's range in pixels.
+  if (setup_.average_radius_mm > 0 || setup_.invariance_mm > 0) {
+    d.reads_model("oi/model/camera", "The rig: the pixel size at the eye and where the camera is (PLUGINS-SPEC 8.9).");
+  }
   if (setup_.binocular) {
     both_angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together, deg.");
     both_screen_ = d.provide<out::GazeConjugateScreenPoint>("On the screen, mm from its center.");
@@ -292,8 +296,12 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
     if (!in.optional) required.push_back(k);
   }
   const double invariance_mm = setup_.invariance_mm > 0 ? s.get(invariance_) : 0.0;
-  // The invariance's range in the eye's image, at its view's pixel size.
-  auto r_px_of = [&](int g) { return invariance_mm > 0 && g < kEyeCount ? invariance_mm / s.get(geo_.mm_per_px[g]) : 0.0; };
+  // The invariance's range in the eye's image, at the pixel size the rig gives its camera.
+  auto r_px_of = [&](int g) {
+    EyeView view;
+    if (!(invariance_mm > 0) || g >= kEyeCount || !eye_view_of(samples, s, g, view) || !(view.mm_per_px > 0)) return 0.0;
+    return invariance_mm / view.mm_per_px;
+  };
   int positions = 0;
   for (int k : all) positions += setup_.inputs[static_cast<std::size_t>(k)].position ? 1 : 0;
   const bool by_quality = s.get(weighting_) == "quality";
@@ -671,10 +679,12 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
       continue;
     }
     const bool from_iris = !iris.empty();
-    const double mm_per_px = from_iris ? s.get(geo_.iris_mm[g]) / median_of(iris) : s.get(geo_.mm_per_px[g]);
+    EyeView view;
+    (void)eye_view_of(samples, s, g, view);  // the rig's defaults if the eye has no view
+    const double mm_per_px = from_iris ? s.get(iris_mm_.mm[g]) / median_of(iris) : view.mm_per_px;
     std::array<double, 4> a{};
-    if (!average_eye_map(geo_.camera(s, g), setup_.average_radius_mm, mm_per_px, a)) {
-      note(std::string(group_key(g)) + ": the camera can't see the eye (check the view's camera settings)");
+    if (!average_eye_map(view.camera_place, setup_.average_radius_mm, mm_per_px, a)) {
+      note(std::string(group_key(g)) + ": the camera can't see the eye (check the rig's camera in Settings, Rig)");
       continue;
     }
     RegressionFit f;

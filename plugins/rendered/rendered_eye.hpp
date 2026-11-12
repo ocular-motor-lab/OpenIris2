@@ -207,6 +207,10 @@ class RenderedEyeSource : public FrameSource {
   explicit RenderedEyeSource(RenderedEyeParams params = {});
 
   [[nodiscard]] std::string name() const override { return "rendered"; }
+  /// Exactly where each camera and light is, and its lens (PLUGINS-SPEC 8.9): as rendered.
+  [[nodiscard]] std::optional<CameraRig> camera_rig(int camera) const override;
+  /// The setup and the rig name the geometry: "rendered/goggles/one per eye/0".
+  [[nodiscard]] std::string camera_key(int camera) const override;
   [[nodiscard]] std::vector<CameraInfo> cameras() const override;
   [[nodiscard]] Capabilities capabilities() const override;
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override;

@@ -155,6 +155,9 @@ class SettingsSnapshot {
   /// Every declared setting, in the order of the values (shared between snapshots of one schema).
   [[nodiscard]] const std::vector<ParamDesc>& descriptors() const { return *descs_; }
   [[nodiscard]] const std::shared_ptr<const std::vector<ParamDesc>>& descriptors_ptr() const { return descs_; }
+  /// The index of a setting by its path, -1 if not declared: a search, for code off the live path
+  /// that reads settings it didn't declare (a calibration reading the rig).
+  [[nodiscard]] int index_of(const std::string& path) const;
 
   [[nodiscard]] bool get(Param<bool> p) const { return std::get<bool>(value(p.index)); }
   [[nodiscard]] std::int64_t get(Param<std::int64_t> p) const { return std::get<std::int64_t>(value(p.index)); }
