@@ -1,6 +1,7 @@
-# Fonts: Roboto and Cousine ship with Dear ImGui (misc/fonts, Apache 2.0). They're compiled into
-# the app as byte arrays, so it has no files to find at run time. (The output definitions come from
-# the engine: outputs.describe.)
+# Fonts: Roboto (Apache 2.0) and Cousine (SIL Open Font License 1.1) ship with Dear ImGui
+# (misc/fonts). They're compiled into the app as byte arrays, so it has no files to find at run
+# time; their licenses are in licenses/ and go with packages (cmake/Package.cmake). (The output
+# definitions come from the engine: outputs.describe.)
 set(OI_FONT_DIR ${CMAKE_CURRENT_BINARY_DIR}/fonts)
 oi_embed_file(${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf ${OI_FONT_DIR}/roboto_medium.h roboto_medium_ttf)
 oi_embed_file(${imgui_SOURCE_DIR}/misc/fonts/Cousine-Regular.ttf ${OI_FONT_DIR}/cousine_regular.h cousine_regular_ttf)

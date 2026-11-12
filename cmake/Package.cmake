@@ -166,6 +166,9 @@ oi_install_license(asio ${asio_SOURCE_DIR}/asio/LICENSE_1_0.txt)
 oi_install_license(glfw ${glfw_SOURCE_DIR}/LICENSE.md)
 oi_install_license(imgui ${imgui_SOURCE_DIR}/LICENSE.txt)
 oi_install_license(implot ${implot_SOURCE_DIR}/LICENSE)
+# The fonts compiled into the app (Dear ImGui ships them without their licenses).
+oi_install_license(fonts ${PROJECT_SOURCE_DIR}/src/app/licenses/Roboto-LICENSE.txt
+  ${PROJECT_SOURCE_DIR}/src/app/licenses/Cousine-OFL.txt)
 if(TARGET nfd)
   oi_install_license(nativefiledialog-extended ${nfd_SOURCE_DIR}/LICENSE)
 endif()
