@@ -89,9 +89,11 @@ struct ProcedureInfo {
   /// The setting that is its targets' amplitude, in degrees from the center, if one is: what an
   /// interface changes to fit the targets on the screen. Empty: none.
   std::string amplitude_setting;
-  /// Taught by another tracker's gaze given with the frames (this output, "oi/gaze/reference"),
-  /// not by targets (OMLAB-SPEC 5.1): no targets; on a file, every frame of it from start to end, as
-  /// fast as possible, nothing recorded. Empty: a procedure with targets.
+  /// Learned from every frame of a file, not from targets: the output it learns from, which the
+  /// file or the profile's steps must give (another tracker's gaze, "oi/gaze/reference", OMLAB-SPEC
+  /// 5.1; or a measure, as gaze.iris's straight ahead, the median "oi/iris/center"). No targets; on
+  /// a file, every frame of it from start to end, as fast as possible, nothing recorded. Empty: a
+  /// procedure with targets.
   std::string reference;
 };
 

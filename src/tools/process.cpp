@@ -7,8 +7,9 @@
 //                                      [--settings FILE.json]
 //                                      (an OpenIris session, or another program's a plugin reads)
 //   openiris2-process VIDEO...         [--profile NAME] [--output FOLDER] [--name NAME] [--settings FILE.json]
-//   --reference: first calibrate on the reference tracker the recording gives (an OMLab Mobile
-//   recording's ARKit gaze, OMLAB-SPEC 5.1), then reprocess with that calibration.
+//   --reference: first fit the profile's calibration that learns from every frame of the file (on the
+//   reference tracker an OMLab Mobile recording gives, its ARKit gaze, OMLAB-SPEC 5.1; or on the
+//   measures themselves, as gaze.iris's straight ahead), then reprocess with that calibration.
 //                                      (one video per camera of the profile's source, in camera order)
 #include <cstdio>
 #include <filesystem>
@@ -69,7 +70,7 @@ int main(int argc, char** argv) {
     if (!input.has_filename()) input = input.parent_path();  // "session/" names the session, not a file in it
     tracker.settings().set("recording.folder", output.empty() ? input.parent_path().string() : output);
     if (reference) {
-      // The profile's calibration taught by the reference tracker, over the whole file first.
+      // The profile's calibration that learns from the whole file, over the whole file first.
       std::string plugin, procedure;
       const auto listed = tracker.commands().invoke("calibration.list");
       for (const auto& c : listed.at("plugins")) {
@@ -80,8 +81,8 @@ int main(int argc, char** argv) {
           }
         }
       }
-      if (plugin.empty()) throw std::runtime_error("--reference: no calibration in this profile can be taught by a reference tracker");
-      std::printf("calibrating %s on the reference tracker\n", plugin.c_str());
+      if (plugin.empty()) throw std::runtime_error("--reference: no calibration in this profile learns from a whole file");
+      std::printf("calibrating %s on the whole file\n", plugin.c_str());
       tracker.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
       while (!tracker.wait_until_finished(1.0)) {
         if (tracker.stats().state == oi::State::Error) throw std::runtime_error(tracker.stats().error);

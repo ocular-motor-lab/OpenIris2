@@ -1967,6 +1967,62 @@ byte for byte against the authors' reference images (`plugins/saccadejs/tests/da
 finds the eyes is a port too; the crop it gives can differ slightly from SaccadeJS's in a browser,
 which only a comparison on the same video can measure.
 
+### 16.6 A segmentation network for videos (draft)
+
+**Status:** 2026-11-12, the `sam` plugin (`iris.sam`, `gaze.iris`), first version, not merged.
+
+Videos of eyes in visible light (phones, clinical videos such as NOVEL's) have far more detail than
+MediaPipe's iris network uses: it sees each eye at 64 × 64, an iris about 10 px across where the
+video has 100 or more; and a close-up of the eyes has no whole face for its face detector. A
+general segmentation network, Meta's SAM 2.1, needs neither training nor a face:
+
+- **What runs.** SAM 2.1 small's image path, exported to ONNX (encoder 138 MB, decoder 17 MB),
+  at its 1024 × 1024 input. **Image mode**, frame by frame, prompted from the last frame where the
+  iris was found (a box around its circle, that frame's mask): about 8 times faster than SAM 2's
+  video mode, which keeps a memory of earlier frames (1.5 s a frame for two objects on an M2 Pro's
+  GPU), and as good on color frames of a NOVEL clip (both eyes on every frame, within 0.7 px of
+  video mode).
+- **The iris is a circle on its edge next to the sclera.** The iris mask's center is not the
+  iris's: lids cut it (8–13 px off on that clip). Lids and lashes cut the iris with no sclera
+  beyond, so the circle is fitted to the mask's edge where a second mask, the sclera, lies just
+  outside. A circle on image edges alone (rays from a first guess) agreed with it to 0.3–0.4 px
+  horizontally, and found the iris on fewer frames (47–84%).
+- **Gray needs the lids pointed out.** Frames are gray (SPEC 8.1's color frames aren't built). On
+  one eye of that clip (a dark iris, heavy lids, eyeshadow) the iris mask bleeds into the lash line
+  without color: image mode found it on 8% of frames in gray, against 100% in color (SAM 2's video
+  mode: 84% in gray). Negative clicks on the lids, above and below the iris, in both prompts bring
+  gray to 100%, within 0.75 px of color's video mode. Color frames for stages that ask for them
+  would still help. [open]
+- **The iris doesn't change size.** Its usual radius (the median of recent good frames) sizes the
+  prompts and refuses circles more than 15% off it; when a frame's circle fails, the center alone
+  is fitted at that radius. Without this, one bad fit made the next prompt bigger, its masks worse,
+  and the next fits worse: the plugin found that eye on 62% of frames; with it, 98%.
+- **Fast movements and corners.** A saccade can take the iris out of the last frame's box; SAM then
+  segments what's in it (the white of the eye) and the circle lands there. So a circle must be
+  darker inside than beside it, and a frame after a loss looks for the iris again (the darkest
+  disc of its usual size). Strong side gaze with a light iris is still the weak case: with most of
+  the iris in the eye's corner, the masks catch the pupil or a sliver, and the stage reports
+  failed. On a NOVEL clip of a girl with blue eyes looking hard to each side, about half the
+  frames of that stretch. [open]
+- **Slow, and that's fine for files.** About 1 s per eye and frame on the CPU and 0.2 s with
+  CoreML on an M2 Pro: offline (SPEC 16.5 processes every frame), not live. CoreML took only 600 of
+  the encoder's 678 operations, in 27 pieces, until the export rewrote its windowing (Hiera's
+  6-dimensional reshapes, which CoreML lacks) with 4 dimensions, the same numbers: then all of
+  them, twice as fast. The networks load once per program (CoreML compiles the encoder for about
+  a minute): a file's whole-file calibration and its processing share them.
+- **One CoreML process at a time.** Running processes stopped silently, with no crash report, when
+  another process compiled a CoreML model on the same computer. [open: reproduce and report]
+- **Model files aren't in the repository.** 155 MB: made with `plugins/sam/export_onnx.py` from
+  Meta's checkpoint (Apache 2.0). How they ship (a release asset, a download on first use) is
+  [open].
+- **Rough angles without targets** (`gaze.iris`): the iris's width (11.7 mm) gives the scale and a
+  reference gives straight ahead (one target, or the median over the whole file, a procedure that
+  learns from every frame as the reference tracker's does), on the core's eye model with kappa
+  zero. With a face stage, each iris position is first carried into where the eye's corners were
+  (midpoint, angle, spacing): the eye in the head, the head's shift, roll and distance out. A
+  close-up has no face: its angles are in the camera's frame, and a moving head or phone moves
+  them; the skin around the eyes as the head's reference there is [open].
+
 
 ## 17. Loading plugins
 

@@ -9,3 +9,5 @@ compile_commands.json
 .deps-cache/
 __pycache__/
 *.pyc
+# SAM 2.1 exported for the sam plugin: about 155 MB, made with plugins/sam/export_onnx.py
+models/sam2/*.onnx

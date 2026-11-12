@@ -19,6 +19,7 @@ itself: `openiris2 --describe`.
 | [`omlab`](omlab/README.md) | the `omlab` file reader: OMLab Mobile's recordings played in place of the cameras and reprocessed, with ARKit's gaze (`oi/gaze/reference`), the demos' targets (`oi/target`) and the plugin's own outputs (`omlab/blend_shapes`, `omlab/look_at`) given with each frame | OpenCV's `videoio` module |
 | [`rendered`](rendered/README.md) | the `rendered` source (eyes ray traced from a physical eye model, with exact ground truth), `openiris2-render` | — |
 | [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage) and `gaze.embedding` (calibration): webcam gaze on the screen | ONNX Runtime, the `mediapipe` plugin |
+| [`sam`](sam/README.md) | `iris.sam` (eye stage) and `gaze.iris` (calibration): the iris in videos of eyes in visible light with SAM 2.1, and rough angles from it; slow, for files | ONNX Runtime, OpenCV, SAM 2.1's model files (made with `export_onnx.py`, not in the repository) |
 | [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
 | [`varjo`](varjo/README.md) | the `varjo` source (a Varjo headset's eye cameras, or a simulated headset), which also gives the head's pose with each frame and Varjo's own gaze, with the plugin's own outputs (`varjo/gaze`, `varjo/pupil`) | Varjo's Native SDK for a real headset (Windows); nothing for the simulated one |
 

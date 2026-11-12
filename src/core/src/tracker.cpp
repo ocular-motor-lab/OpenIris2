@@ -85,6 +85,15 @@ double percentile(std::vector<double>& v, double p) {
   return v[k];
 }
 
+/// What a procedure that learns from every frame of a file needs, for people: a file playing whose
+/// frames, or the profile's steps, give that output (named as its definition names it).
+std::string learns_from_needs(const std::string& output) {
+  const OutputDef* def = OutputCatalog::instance().find(output);
+  const std::string what = def ? def->name + " (" + output + ")" : output;
+  return "Needs a video or recording playing in place of the cameras, whose frames or this profile's steps give " + what +
+         " with each frame.";
+}
+
 }  // namespace
 
 const char* Tracker::phase_name(Phase p) {
@@ -1227,14 +1236,12 @@ Json Tracker::calibration_list() const {
         proc["needs"] = p.needs;
       }
       if (!p.reference.empty()) {
-        // Taught by another tracker (OMLAB-SPEC 5.1): on a file that gives its gaze.
+        // Learned from every frame of a file (another tracker's gaze, OMLAB-SPEC 5.1, or a measure):
+        // on a file whose frames, or the profile's steps, give that output.
         proc["reference"] = p.reference;
         const bool given = std::find(produced.begin(), produced.end(), p.reference) != produced.end();
         proc["ready"] = on_file && given;
-        if (!on_file || !given) {
-          proc["needs"] = "Needs a recording that gives another tracker's gaze with each frame (an OMLab Mobile "
-                          "recording: ARKit's), playing in place of the cameras.";
-        }
+        if (!on_file || !given) proc["needs"] = learns_from_needs(p.reference);
       }
       if (!p.amplitude_setting.empty()) proc["amplitude_setting"] = p.amplitude_setting;
       procs.push_back(std::move(proc));
@@ -1312,13 +1319,10 @@ void Tracker::teach(const std::string& plugin, const ProcedureInfo& info) {
     std::lock_guard lock(profile_mutex_);
     pb = playback_;
   }
-  if (!pb) {
-    throw CommandError("\"" + info.name + "\" runs on a recording that gives another tracker's gaze with each frame, playing "
-                       "in place of the cameras (an OMLab Mobile recording)");
-  }
+  if (!pb) throw CommandError("\"" + info.name + "\": " + learns_from_needs(info.reference));
   const auto produced = produced_outputs();
   if (std::find(produced.begin(), produced.end(), info.reference) == produced.end()) {
-    throw CommandError("this recording gives no reference tracker's gaze (" + info.reference + ")");
+    throw CommandError("\"" + info.name + "\": " + learns_from_needs(info.reference));
   }
   if (states_.state() == State::Recording) throw CommandError("stop recording first: this runs through the whole file");
   if (reprocessing_) throw CommandError("the file is being processed from start to end already");

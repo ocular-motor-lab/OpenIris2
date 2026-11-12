@@ -231,6 +231,43 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
+          {"name", "Video close-up (SAM)"},
+          {"description",
+           "A video of the eyes close up, in visible light (a phone, a clinical video), with no whole face: the iris "
+           "in each eye's region with SAM 2.1, and rough angles from the iris. Set each eye's region, and the rig "
+           "(no mirror, the camera's distance). Slow: for processing files."},
+          {"source", {{"type", "webcam"}}},
+          // One camera, both eyes, a region each (eyes.left.*, eyes.right.*): no face to find them.
+          {"pipeline", {{"eye", {"iris.sam"}}}},
+          {"calibration", {"gaze.iris"}},
+          {"analysis", {"saccades.velocity", "blinks.status"}},
+          {"settings", {{"cameras.0.sees", "both eyes"}}},
+          {"monitor", {{"panels", {"horizontal", "vertical"}}}},
+          {"adjust",
+           {{"add", {"pipeline.iris.sam.runtime"}},
+            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
+                      "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
+      },
+      {
+          {"openiris2_profile", 1},
+          {"name", "Video of the face (SAM)"},
+          {"description",
+           "A video of the whole face in visible light (a phone, a clinical video): the eyes found on the face "
+           "(MediaPipe), the iris in each with SAM 2.1, and rough angles from the iris. Set the rig (no mirror, the "
+           "camera's distance). Slow: for processing files."},
+          {"source", {{"type", "webcam"}}},
+          {"pipeline", {{"frameset", {"face.mediapipe", "eyes.mediapipe"}}, {"eye", {"iris.sam"}}}},
+          {"calibration", {"gaze.iris", "head.reference"}},
+          {"analysis", {"saccades.velocity", "blinks.status"}},
+          {"settings", nlohmann::json::object()},
+          {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
+          {"adjust",
+           {{"add", {"pipeline.iris.sam.runtime", "pipeline.face.mediapipe.min_score"}},
+            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
+                      "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
+      },
+      {
+          {"openiris2_profile", 1},
           {"name", "DPI rig"},
           {"description",
            "Dual Purkinje imaging, Ryan Ressmeyer's method (OpenIrisDPI): two Teledyne cameras at 500 Hz, one per eye. "
