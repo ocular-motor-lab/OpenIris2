@@ -1267,7 +1267,12 @@ with dashed model lines to the steps that read it; clicking it opens the tab.
   cameras' comes back when it closes. A calibration file has the `rig.*` settings and which camera
   each view is (`frames.cameras`); a refit uses both.
 - **Who reads it:** the 3D eye model (where the camera is and the pixel size, to start from; the
-  roll too, now) and the regressions' average eye and shift rule. `view.mm_per_px`,
+  roll too, now) and the regressions' average eye and shift rule; and every procedure that shows
+  targets, which declares it (`oi/model/camera`, in place of a `targets` input): its targets are
+  placed on the rig's screen. `calibration.list` lists the rig under `given` (what the core gives
+  that calibrations read like models, apart from the models in the store), with where it comes
+  from (`source`: "typed in", "the source's", "defaults") and the settings that hold it
+  (`settings`: "rig."). `view.mm_per_px`,
   `view.camera_azimuth`, `view.camera_elevation` and `view.direct_view` are gone; `view.iris_mm`
   stays, the subject's. The built-in profiles name none of them: their sources give the rig.
 - **Settings · Rig:** the rig drawn in 3D (the head, the eyes, each camera with its line to the eye,

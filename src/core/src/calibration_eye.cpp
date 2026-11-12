@@ -188,7 +188,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                  {{"oi/pupil/center", "At the target."},
                   {"oi/glints", "With use_glints.", false},
                   {"oi/iris/size", "The eye's size in the image, from the iris; or the pixel size set.", false},
-                  {"targets", "Where the target was."}},
+                  {"oi/model/camera", "The rig: the screen the target is placed on."}},
                  {{"oi/model/eye", "Where each eye is in the image; the rest kept, or typical values."}}});
     d.procedure({"grid",
                  "Calibrate, a grid of targets",
@@ -196,7 +196,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                  {{"oi/pupil/center", "At each target."},
                   {"oi/glints", "With use_glints.", false},
                   {"oi/iris/size", "The pixel size to start from.", false},
-                  {"targets", "Where each target was."}},
+                  {"oi/model/camera", "The rig: the screen the targets are placed on."}},
                  {{"oi/model/eye", "The eye's geometry, fitted."},
                   {"oi/model/gaze_correction", "A polynomial on what the model leaves, and the error at the targets."}}});
   }

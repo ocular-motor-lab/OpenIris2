@@ -223,9 +223,12 @@ plugin that's off) keeps its values but isn't shown.
     lenses, the lights, and the screen, with a line to each calibration that reads it
     (`oi/model/camera`) and to each box that fits a model with targets: the targets are the
     procedure's own, placed on the rig's screen (the PI: "the target positions are internal to the
-    calibration but they need the rig dimensions"). Clicking it opens Settings · Rig, where the
-    screen's settings are (`calibration.display.*`, also in Calibrate). It replaces the *Target
-    display* box (2026-11-09).
+    calibration but they need the rig dimensions"), and the procedures declare that they read the
+    rig. Nothing in the app names it: a model the band reads that none of its boxes makes, and
+    that the core lists (`calibration.list`'s `given`, with its state and the settings that hold
+    it), gets a box, titled by its definition; clicking it opens those settings' tab (Settings ·
+    Rig, where the screen's settings are too, `calibration.display.*`, also in Calibrate). It
+    replaces the *Target display* box (2026-11-09).
   - **Calibration and analysis plugins are steps like any other**: they get cards and are added
     with Add a step.
   - **Add a step** (in the side column): *Sources* (the source in use, changed from its box;

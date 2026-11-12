@@ -4288,11 +4288,6 @@ class App {
   // Plugins declare what they read and produce by ID (PLUGINS-SPEC 2), so the connections follow
   // from which plugins are in use: nobody draws them by hand.
 
-  /// What the core hands to plugins itself: no plugin has to produce it.
-  /// What the core itself produces, outside any box: the targets it shows while a calibration
-  /// procedure runs (Calibrate tab). Everything else comes from the source's or a plugin's contract.
-  static bool core_produced(const std::string& id) { return id == "targets"; }
-
   /// The outputs a recording can keep or leave out (PLUGINS-SPEC 3.8): every measure (columns, and
   /// geometry in the shapes file), and the views' corners. Events and models are always kept.
   bool recordable(const std::string& id) {
@@ -4372,7 +4367,12 @@ class App {
   }
 
   /// A model (PLUGINS-SPEC 8.2): slow, fitted now and then, read as last fitted.
-  static bool is_model(const std::string& id) { return id.rfind("oi/model/", 0) == 0; }
+  /// A model (PLUGINS-SPEC 8.2), as its definition's kind says: fixed until it's fitted again, not in
+  /// every sample.
+  bool is_model(const std::string& id) {
+    const oi::Json* d = output_definition(id);
+    return d != nullptr && d->value("kind", "") == "model";
+  }
 
   /// A name people read for an output ID.
   std::string output_name(const std::string& id) {
@@ -4404,6 +4404,7 @@ class App {
     int lane = 0;
     std::string note;  // under the title: what it runs on ("× 6 images, 3 per eye")
     std::string procedures;  // a fit box's procedures, under its title ("1 target · a grid of targets")
+    std::string settings;    // a model the core gives: the settings that hold it ("rig."), opened by a click
     std::vector<FlowPort> inputs, outputs;
     std::map<std::string, std::string> model_state;  // model input or output → "fitted 10:42", "default", "none yet"
     int column = 0;
@@ -4452,29 +4453,32 @@ class App {
 
   /// The calibration plugins in use, two boxes each (UI-SPEC 4): on top, its every-frame part, the
   /// measures to calibrated data with the model in effect; under it, dashed, what fits that model,
-  /// its procedures together in one box (1 target, a grid of targets), run from the Calibrate tab.
-  /// The models the procedures make are the fit box's outputs, with their state from the model
-  /// store, and go up to the step that reads them.
+  /// its procedures together in one box (1 target, a grid of targets), run from the Calibrate tab,
+  /// reading what they declare. The models the procedures make are the fit box's outputs. A model
+  /// they read that no box makes, and that the core lists (the rig: typed in, or the source's), is
+  /// a box of its own at the start of the band. Every model's state is as the core lists it.
   void add_calibration_nodes(std::vector<FlowNode>& nodes) {
-    bool targets = false;
-    std::map<std::string, std::string> state;
-    for (const auto& m : calibration_list()["models"]) {
-      const std::string src = m.value("source", "");
-      state[m.value("id", "")] = src == "fitted" ? "fitted " + m.value("time", "") : src;
+    std::map<std::string, std::string> state;        // model → "fitted 10:42", "typed in"…
+    std::map<std::string, std::string> settings_of;  // a model held in settings → their prefix
+    const oi::Json listed = calibration_list();
+    for (const char* list : {"models", "given"}) {
+      for (const auto& m : listed.value(list, oi::Json::array())) {
+        const std::string id = m.value("id", ""), src = m.value("source", "");
+        state[id] = src == "fitted" ? "fitted " + m.value("time", "") : src;
+        if (m.contains("settings")) settings_of[id] = m.value("settings", "");
+      }
     }
-    // The rig: typed in, or the source's (PLUGINS-SPEC 8.9): never "none yet", so no state.
-    constexpr const char* kRig = "oi/model/camera";
-    bool rig = false;
+    auto state_of = [&](const std::string& id) { return state.count(id) ? state[id] : std::string("none yet"); };
     auto has = [](const std::vector<FlowPort>& ports, const std::string& id) {
       return std::any_of(ports.begin(), ports.end(), [&](const FlowPort& p) { return p.id == id; });
     };
+    const std::size_t first = nodes.size();
     int position = 0;
     for (const auto& c : steps_in("calibration")) {
       FlowNode top = step_node(c, position++);
       top.lane = 3;  // its own band: every frame, after the eyes
       for (const auto& in : top.inputs) {
-        if (is_model(in.id) && in.id != kRig) top.model_state[in.id] = state.count(in.id) ? state[in.id] : "none yet";
-        rig = rig || in.id == kRig;
+        if (is_model(in.id)) top.model_state[in.id] = state_of(in.id);
       }
       const oi::Json* e = catalog_entry(c.plugin);
       const oi::Json procs = e != nullptr ? e->value("procedures", oi::Json::array()) : oi::Json::array();
@@ -4496,12 +4500,6 @@ class App {
         names += (names.empty() ? "" : " · ") + name;
         for (const auto& i : pc["inputs"]) {
           const std::string id = i.value("id", "");
-          if (id == "targets") {
-            // The targets are the procedure's own; where they are on the screen comes from the rig.
-            targets = true;
-            if (!has(fit.inputs, kRig)) fit.inputs.push_back({kRig, true});
-            continue;
-          }
           if (!has(fit.inputs, id)) fit.inputs.push_back({id, i.value("required", true)});
         }
         for (const auto& o : pc["outputs"]) {
@@ -4512,30 +4510,40 @@ class App {
       // One procedure: its own name ("Set head reference"); several: what they fit, each named.
       fit.name = procs.size() == 1 ? procs[0].value("name", fit.id) : "Calibrate: " + top.name;
       fit.procedures = procs.size() == 1 ? std::string() : names;
-      for (const auto& o : fit.outputs) fit.model_state[o.id] = state.count(o.id) ? state[o.id] : "none yet";
+      for (const auto& o : fit.outputs) fit.model_state[o.id] = state_of(o.id);
       for (const auto& in : fit.inputs) {
-        if (is_model(in.id) && in.id != kRig) fit.model_state[in.id] = state.count(in.id) ? state[in.id] : "none yet";
+        if (is_model(in.id)) fit.model_state[in.id] = state_of(in.id);
       }
       nodes.push_back(std::move(top));
       nodes.push_back(std::move(fit));
     }
-    // The rig, at the start of the band: what the calibrations start from, and the screen their
-    // targets are placed on. Clicking it opens Settings, Rig.
-    if (rig || targets) {
-      FlowNode r;
-      r.id = "rig";
-      r.name = "Rig";
-      r.kind = FlowKind::Calibrated;
-      r.lane = 1;
-      r.outputs.push_back({kRig, true});
-      r.note = "the cameras, the lights, the screen";
-      nodes.push_back(std::move(r));
+    // The models the band reads that none of its boxes makes, which the core gives (listed with a
+    // state): a box each, named by its definition; it opens the settings that hold it, if any.
+    std::set<std::string> made, given;
+    for (std::size_t k = first; k < nodes.size(); ++k) {
+      for (const auto& o : nodes[k].outputs) made.insert(o.id);
+    }
+    for (std::size_t k = first; k < nodes.size(); ++k) {
+      for (const auto& in : nodes[k].inputs) {
+        if (is_model(in.id) && !made.count(in.id) && state.count(in.id)) given.insert(in.id);
+      }
+    }
+    for (const auto& id : given) {
+      FlowNode g;
+      g.id = "model:" + id;
+      g.name = output_name(id);
+      g.kind = FlowKind::Calibrated;
+      g.lane = 1;
+      g.outputs.push_back({id, true});
+      g.model_state[id] = state[id];
+      if (settings_of.count(id)) g.settings = settings_of[id];
+      nodes.push_back(std::move(g));
     }
   }
 
   /// Whether `from` feeds `to` through `id`. Backward lines (a model, or anything from a step that
   /// runs later, such as an analysis prediction) carry the last value.
-  static bool feeds(const FlowNode& from, const FlowNode& to, const std::string& id) {
+  bool feeds(const FlowNode& from, const FlowNode& to, const std::string& id) {
     if (&from == &to) return false;
     bool out = false, in = false;
     for (const auto& o : from.outputs) out = out || o.id == id;
@@ -4551,7 +4559,7 @@ class App {
   }
   /// A line that carries the last value rather than this frame's: models, and outputs of steps
   /// that run after the one reading them.
-  static bool backward(const FlowNode& from, const FlowNode& to, const std::string& id) {
+  bool backward(const FlowNode& from, const FlowNode& to, const std::string& id) {
     if (is_model(id)) return true;
     return every_frame(from) && every_frame(to) && from.order >= to.order && from.kind != FlowKind::Camera;
   }
@@ -4695,8 +4703,7 @@ class App {
 
   /// Whether something produces `id` for a box that runs at `order` in `lane`: a step before it,
   /// any step for a procedure (it collects what's tracked), any plugin for a model.
-  static bool produced_before(const std::vector<FlowNode>& nodes, const std::string& id, int order, int lane = 0) {
-    if (core_produced(id)) return true;
+  bool produced_before(const std::vector<FlowNode>& nodes, const std::string& id, int order, int lane = 0) {
     for (const auto& n : nodes) {
       if (!(n.kind == FlowKind::Camera || n.order < order || lane == 1 || is_model(id))) continue;
       for (const auto& o : n.outputs) {
@@ -4707,7 +4714,7 @@ class App {
   }
 
   /// The required inputs nothing before it produces.
-  static std::vector<std::string> missing_inputs(const std::vector<FlowNode>& nodes, const std::vector<FlowPort>& inputs,
+  std::vector<std::string> missing_inputs(const std::vector<FlowNode>& nodes, const std::vector<FlowPort>& inputs,
                                                  int order, int lane = 0) {
     std::vector<std::string> missing;
     for (const auto& i : inputs) {
@@ -4718,7 +4725,7 @@ class App {
 
   /// A box's required inputs that nothing feeds: for a step, those not connected (PLUGINS-SPEC
   /// 18.3); what the core or the source hands on, and the others' inputs, by what runs before.
-  static std::vector<std::string> missing_for(const std::vector<FlowNode>& nodes, const FlowNode& n) {
+  std::vector<std::string> missing_for(const std::vector<FlowNode>& nodes, const FlowNode& n) {
     std::vector<std::string> missing;
     for (const auto& i : n.inputs) {
       if (!i.required) continue;
@@ -4891,8 +4898,9 @@ class App {
       if (ImGui::InvisibleButton("##node", nodes[k].size)) {
         // Select it: its card shows in the column at the side (a procedure: its plugin's card).
         const std::string id = nodes[k].id.substr(0, nodes[k].id.find('#'));
-        if (id == "rig") {
-          settings_tab_request_ = static_cast<int>(Tab::Rig);  // the rig has its own tab
+        if (!nodes[k].settings.empty()) {
+          // A model the core gives from settings: where they're edited.
+          settings_tab_request_ = static_cast<int>(section_of(nodes[k].settings).tab);
         } else {
           selected_step_ = selected_step_ == id ? std::string() : id;
         }
@@ -4900,10 +4908,10 @@ class App {
       if (ImGui::IsItemHovered()) {
         hovered = static_cast<int>(k);
         const FlowNode& n = nodes[k];
-        if (n.id == "rig") {
+        if (!n.settings.empty()) {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-          ui::tooltip("%s", "The rig: each camera's place, lens and mirror, the lights, and the screen the targets are "
-                            "placed on; the same for every subject.\nClick: Settings, Rig.");
+          const oi::Json* d = n.outputs.empty() ? nullptr : output_definition(n.outputs[0].id);
+          ui::tooltip("%s\nClick: its settings.", d != nullptr ? d->value("user", "").c_str() : n.name.c_str());
         } else if (n.lane == 3) {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
           ui::tooltip("%s\nRuns every frame, after the eyes: the measures to calibrated data, with the model in "
@@ -4985,7 +4993,7 @@ class App {
       for (std::size_t i = 0; i < n.inputs.size(); ++i) {
         const ImVec2 at = input_at(n, i);
         const std::string& id = n.inputs[i].id;
-        const bool lacking = !produced_before(nodes, id, n.order, n.lane) && id != "targets";
+        const bool lacking = !produced_before(nodes, id, n.order, n.lane);
         std::string label = output_name(id);
         ImU32 c = lacking && n.inputs[i].required ? col::kWarn : lacking ? col::kTextFaint : col::kTextDim;
         if (lacking) {
@@ -5036,21 +5044,19 @@ class App {
         }
         dl->AddText(small, small_px, ImVec2(at.x - 9 - w, at.y - small_px * 0.5f), label_col, label.c_str());
         if (is_model(id) && ImGui::IsWindowHovered()) {
-          // Not in every sample: say how a recording keeps it.
+          // Not in every sample: what it is, as its definition says, and how a recording keeps it.
           const ImVec2 m = ImGui::GetMousePos();
           if (m.x >= at.x - 9 - w && m.x <= at.x && std::abs(m.y - at.y) < small_px * 0.6f) {
-            ui::tooltip("%s", id == "oi/model/camera"
-                                  ? "The rig: settings, the same for the whole recording, kept with its settings. Not in "
-                                    "the samples."
-                                  : "A model: fixed until it's fitted again. A recording keeps each one when it's fitted "
-                                    "(in the session's file and as an event), not in every sample.");
+            const oi::Json* d = output_definition(id);
+            ui::tooltip("%s\n\nNot in every sample: a recording keeps it when it changes.",
+                        d != nullptr ? d->value("user", "").c_str() : output_name(id).c_str());
           }
         }
       }
       dl->PopClipRect();
       // Ports on the edges.
       for (std::size_t i = 0; i < n.inputs.size(); ++i) {
-        const bool lacking = n.inputs[i].required && n.inputs[i].id != "targets" &&
+        const bool lacking = n.inputs[i].required &&
                              !produced_before(nodes, n.inputs[i].id, n.order, n.lane);
         dl->AddCircleFilled(input_at(n, i), 3.5f, lacking ? col::kWarn : col::kTextDim);
       }

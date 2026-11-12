@@ -38,10 +38,10 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`eyes.mediapipe`](#eyesmediapipe) | frame-set stage | face landmarks | each eye's image (its region as four corners) | mediapipe |
 | [`eyes.saccadejs`](#eyessaccadejs) | frame-set stage | the whole frame, face landmarks | one image of both eyes (the strip), eye embedding (128 numbers), frame usability | saccadejs |
 | [`head.fixed`](#headfixed) | frame-set stage | settings | head pose of a head that doesn't move | core |
-| [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), targets | gaze angles, direction, eye orientation | core |
-| [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), targets | gaze angles, screen point | core |
-| [`gaze.dpi`](#gazedpi) | calibration | P1 and P4, targets | gaze angles, screen point | dpi |
-| [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, targets | gaze on the screen, both eyes (angles and mm) | saccadejs |
+| [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), the rig (and its screen for the targets) | gaze angles, direction, eye orientation | core |
+| [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), the rig (and its screen for the targets) | gaze angles, screen point | core |
+| [`gaze.dpi`](#gazedpi) | calibration | P1 and P4, the rig (and its screen for the targets) | gaze angles, screen point | dpi |
+| [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, the rig (and its screen for the targets) | gaze on the screen, both eyes (angles and mm) | saccadejs |
 | [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center | core |
 | [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints | core |

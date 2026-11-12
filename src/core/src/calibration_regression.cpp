@@ -97,7 +97,7 @@ void GazeRegression::declare(Declarations& d) {
   }
   std::vector<DeclaredItem> reads;
   for (const auto& in : setup_.inputs) reads.push_back({in.def->id, "At each target.", !in.optional});
-  reads.push_back({"targets", "Where each target was."});
+  reads.push_back({"oi/model/camera", "The rig: the screen the targets are placed on."});
   std::vector<DeclaredItem> one = reads;
   if (setup_.average_radius_mm > 0) one.push_back({"oi/iris/size", "The pixel size at the eye, for an average eye's map.", false});
   d.procedure({"one_point", "Calibrate, 1 target",

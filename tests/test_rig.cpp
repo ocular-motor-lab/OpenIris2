@@ -17,6 +17,7 @@
 
 #include "openiris/eye_model.hpp"
 #include "openiris/playback.hpp"
+#include "openiris/plugin_catalog.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/sample_codec.hpp"
 #include "openiris/tracker.hpp"
@@ -168,12 +169,20 @@ TEST_CASE("rig: kept for each camera on this computer; profiles neither save nor
   {
     Tracker t;  // another program, the same computer
     CHECK(number(t, "rig.camera0.distance") == 62.0);
+    // Listed for the interfaces apart from the models in the store: typed in, here.
+    const Json listed = t.calibration_list();
+    REQUIRE(listed["given"].size() == 1);
+    CHECK(listed["given"][0]["id"] == "oi/model/camera");
+    CHECK(listed["given"][0]["source"] == "typed in");
+    CHECK(listed["given"][0]["settings"] == "rig.");
+    for (const auto& m : listed["models"]) CHECK(m["id"] != "oi/model/camera");
     CHECK(number(t, "rig.camera1.distance") == 50.0);  // the synthetic eyes' own
     t.load_profile("Synthetic eyes, 250 Hz, noisy");
     CHECK(number(t, "rig.camera0.distance") == 62.0);
     // Forgotten: the source's again.
     t.commands().invoke("rig.reset", {{"camera", 0}});
     CHECK(number(t, "rig.camera0.distance") == 50.0);
+    CHECK(t.calibration_list()["given"][0]["source"] == "the source's");
     std::ifstream in(rigs_file());
     CHECK_FALSE(Json::parse(in)["cameras"].contains("synthetic/0"));
   }
@@ -202,4 +211,21 @@ TEST_CASE("rig: a recording plays with the rig it was recorded with, and the cam
   CHECK(number(t, "rig.camera0.distance") == 50.0);
   std::error_code ec;
   fs::remove_all(data, ec);
+}
+
+TEST_CASE("rig: the procedures that show targets declare that they read it, for its screen") {
+  Tracker t;
+  for (const char* id : {"gaze.eye_model", "gaze.pupil"}) {
+    const Json p = describe_plugins(id);
+    REQUIRE(p.size() == 1);
+    for (const auto& proc : p[0]["procedures"]) {
+      INFO(id << " " << proc["id"]);
+      bool rig = false;
+      for (const auto& in : proc["inputs"]) {
+        CHECK(in["id"] != "targets");  // the targets are the procedure's own
+        rig = rig || in["id"] == "oi/model/camera";
+      }
+      CHECK(rig);
+    }
+  }
 }

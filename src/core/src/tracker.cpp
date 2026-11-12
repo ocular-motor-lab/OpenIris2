@@ -1218,7 +1218,10 @@ Json Tracker::calibration_list() const {
   }
   Json models = Json::array();
   for (const auto& m : models_.all()) models.push_back(m->to_json());
-  return {{"plugins", plugins}, {"models", models}};
+  // What the core gives that calibrations read like models, not fitted and not in the store: the
+  // rig (PLUGINS-SPEC 8.9), with where it comes from and the settings that hold it.
+  const Json given = Json::array({{{"id", "oi/model/camera"}, {"source", rig_origin()}, {"settings", "rig."}}});
+  return {{"plugins", plugins}, {"models", models}, {"given", given}};
 }
 
 void Tracker::start_procedure(const std::string& plugin, const std::string& procedure) {
@@ -1600,13 +1603,20 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
     rig_keys_.resize(static_cast<std::size_t>(n));
     rig_from_source_.resize(static_cast<std::size_t>(n), true);
   }
+  {
+    std::lock_guard lock(rig_mutex_);
+    rig_origins_.resize(static_cast<std::size_t>(n), RigOrigin::Defaults);
+  }
   // What the cameras share: the lights, where the eyes are.
   declare_rig_shared(settings_);
   if (const std::string key = source.rig_key(); !key.empty() && (reset || key != rig_shared_key_)) {
     RigShared shared;
-    if (!saved_rig_shared(key, shared)) shared = source.rig_shared().value_or(RigShared{});
+    const bool kept = saved_rig_shared(key, shared);
+    if (!kept) shared = source.rig_shared().value_or(RigShared{});
     set_rig_shared(settings_, shared, ChangeOrigin::Code);
     rig_shared_key_ = key;
+    std::lock_guard lock(rig_mutex_);
+    rig_shared_kept_ = kept;
   }
   for (int c = 0; c < n; ++c) {
     declare_camera_rig(settings_, c);
@@ -1616,6 +1626,7 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
     if (!reset && was == key) continue;
     CameraRig rig;
     bool from_source = false;
+    RigOrigin origin = RigOrigin::Kept;
     if (saved_camera_rig(key, rig)) {
       set_camera_rig(settings_, c, rig, ChangeOrigin::Code);
     } else if (!reset && !was.empty() && !rig_from_source_[static_cast<std::size_t>(c)]) {
@@ -1623,12 +1634,16 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
       rig = camera_rig(*settings_.snapshot(), c);
       save_camera_rig(key, &rig);
     } else {
-      rig = source.camera_rig(c).value_or(CameraRig{});
+      const auto given = source.camera_rig(c);
+      rig = given.value_or(CameraRig{});
       set_camera_rig(settings_, c, rig, ChangeOrigin::Code);
       from_source = true;
+      origin = given ? RigOrigin::Source : RigOrigin::Defaults;
     }
     was = key;
     rig_from_source_[static_cast<std::size_t>(c)] = from_source;
+    std::lock_guard lock(rig_mutex_);
+    rig_origins_[static_cast<std::size_t>(c)] = origin;
   }
 }
 
@@ -1639,6 +1654,8 @@ void Tracker::save_rig_edits(const std::vector<int>& cameras, bool shared) {
   if (shared) {
     const RigShared values = rig_shared(*snap);
     save_rig_shared(source_->rig_key(), &values);
+    std::lock_guard lock(rig_mutex_);
+    rig_shared_kept_ = true;
   }
   const int n = static_cast<int>(source_->cameras().size());
   for (int c : cameras) {
@@ -1648,7 +1665,19 @@ void Tracker::save_rig_edits(const std::vector<int>& cameras, bool shared) {
     const CameraRig rig = camera_rig(*snap, c);
     save_camera_rig(key, &rig);
     if (static_cast<std::size_t>(c) < rig_from_source_.size()) rig_from_source_[static_cast<std::size_t>(c)] = false;
+    std::lock_guard rl(rig_mutex_);
+    if (static_cast<std::size_t>(c) < rig_origins_.size()) rig_origins_[static_cast<std::size_t>(c)] = RigOrigin::Kept;
   }
+}
+
+std::string Tracker::rig_origin() const {
+  std::lock_guard lock(rig_mutex_);
+  bool kept = rig_shared_kept_, source = false;
+  for (const auto o : rig_origins_) {
+    kept = kept || o == RigOrigin::Kept;
+    source = source || o == RigOrigin::Source;
+  }
+  return kept ? "typed in" : source ? "the source's" : "defaults";
 }
 
 Json Tracker::rig_preview(int camera, int width) const {

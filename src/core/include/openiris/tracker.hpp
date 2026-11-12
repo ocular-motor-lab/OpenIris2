@@ -377,6 +377,9 @@ class Tracker {
   /// source knows, else the defaults. `reset`: every camera (a source chosen, a profile loaded);
   /// else only those named differently now (a serial found, another rendered setup).
   void sync_rig(const FrameSource& source, bool reset);
+  /// Where the rig comes from: "typed in" (any of it kept on this computer), "the source's", or
+  /// "defaults".
+  [[nodiscard]] std::string rig_origin() const;
   /// rig.preview: what camera `camera` would see with the rig as it is (a source that simulates eyes draws it).
   [[nodiscard]] Json rig_preview(int camera, int width) const;
   /// Forgets what's kept for a camera's rig, or for what the cameras share (`camera` -1): the
@@ -510,6 +513,11 @@ class Tracker {
   std::atomic<int> views_given_{0};                   // the frame-set steps' views on a face camera: 1 each eye, 2 both eyes
   std::vector<std::string> rig_keys_;     // each camera's name when its rig was last set (camera_key)
   std::string rig_shared_key_;            // the rig's name when what its cameras share was last set
+  // Where each camera's rig came from, for calibration.list (rig_origin()); read from any thread.
+  enum class RigOrigin : std::uint8_t { Defaults, Source, Kept };
+  mutable std::mutex rig_mutex_;
+  std::vector<RigOrigin> rig_origins_;
+  bool rig_shared_kept_ = false;
   std::vector<bool> rig_from_source_;     // each camera's rig is the source's or the defaults, not kept
   std::vector<std::string> camera_view_defaults_;     // what the source said each camera sees, when last set from it
   std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
