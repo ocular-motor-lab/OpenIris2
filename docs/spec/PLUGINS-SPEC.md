@@ -1150,10 +1150,12 @@ has the word in its column.
   targets, h and v) and kept when one target moves it.
 - **Nothing per frame worth measuring:** a small number per eye, written with the gaze.
 
-### 8.9 The camera calibration (draft)
+### 8.9 The camera calibration
 
-**Status:** draft for review, 2026-11-11, from the PI: "Add a camera calibration, a lot of the
-settings should move from eye model to there." Not built. Questions at the end of 8.10.
+**Status:** from the PI, 2026-11-11: "Add a camera calibration, a lot of the settings should move
+from eye model to there." Decided the same day (8.10's questions 1 to 4 and 11, decisions 1 to 4,
+9 and 11). **Built** 2026-11-11, but the calibration tool, the device's own calibration and the
+mirror check by a grid ([8.9.1](#891-as-built)).
 
 **What's there now.** What the calibrations know about the camera is five settings of the view,
 per eye ([8.8](#88-one-target-and-a-model-from-the-start)): the pixel size at the eye
@@ -1233,6 +1235,48 @@ tab before Data pipeline that draws the rig in 3D (the head and eyes, the camera
 screen) with its measurements, and edits them. The camera settings leave the eye model's card for
 it. In the data flow, a *Rig* box at the start of the calibration band, next to *Target display*,
 with dashed model lines to the steps that read it; clicking it opens the tab.
+
+#### 8.9.1 As built
+
+2026-11-11:
+
+- **The rig is settings,** `rig.camera<N>.*` for each of the source's cameras (`fixed_to`, `mirror`,
+  `distance`, `azimuth`, `elevation`, `roll`, `focal_length`, `pixel_size`, `principal_x`,
+  `principal_y`, `k1`, `k2`, `k3`, `p1`, `p2`, `lights`) and `rig.eye_distance` (63 mm), declared
+  with the source (`rig.hpp`). `oi/model/camera` is their name in the diagram and the output
+  library; it isn't a model in the model store, so a calibration file loaded never replaces the
+  rig. The calibrations read them as they read settings, off the live path.
+- **The pixel size at the eye** is a pinhole's at the pupil: `pixel_size × (distance − 10.4 mm) /
+  focal_length`, the distance to the eye's center. It reproduces the rendered eyes exactly (0.0447
+  mm at 70 mm with an 8 mm lens on 6 µm pixels; 0.0255 for DPI's bench). A camera that sees both
+  eyes is placed from the point between them; each eye sees it from its own side and distance.
+- **The lights** are given as the camera's place is, seen from the eye (azimuth, elevation,
+  distance), not relative to the camera as 8.9 first said: what goggles' LEDs around the lens are
+  measured as. Nothing reads them yet (decision 6).
+- **Kept with the cameras:** `rigs.json` in the preferences folder, by each source's
+  `camera_key()`: Teledyne cameras by serial (the rig typed in before the serial is known follows
+  it when it's found), webcams by index, the rendered eyes by setup and rig, the synthetic eyes by
+  camera; a person's edits (from an interface or a remote) are kept at once. A camera with nothing
+  kept gets its source's geometry (`FrameSource::camera_rig()`: the synthetic eyes, the sample
+  videos, webcams, the rendered eyes, a simulated Varjo headset), else the defaults (a camera facing
+  the eye at 50 mm through a mirror, 8 mm on 3.45 µm). Machine settings: a profile neither saves
+  nor resets them, and they're no unsaved change. `rig.reset {"camera": N}` forgets what's kept.
+- **Recordings and calibration files keep a copy:** recordings as every setting; playing one, its
+  rig is the cameras' while it plays (it describes the source, as the camera views do), and the
+  cameras' comes back when it closes. A calibration file has the `rig.*` settings and which camera
+  each view is (`frames.cameras`); a refit uses both.
+- **Who reads it:** the 3D eye model (where the camera is and the pixel size, to start from; the
+  roll too, now) and the regressions' average eye and shift rule. `view.mm_per_px`,
+  `view.camera_azimuth`, `view.camera_elevation` and `view.direct_view` are gone; `view.iris_mm`
+  stays, the subject's. The built-in profiles name none of them: their sources give the rig.
+- **Settings · Rig:** the rig drawn in 3D (the head, the eyes, each camera with its line to the eye,
+  dashed through a mirror, its lights, head-fixed and world-fixed by color), turned by dragging; a
+  card per camera with the pixel size and distance at each eye it sees and its settings, *Back to
+  the source's*; the eye distance and the screen. The Data pipeline has a *Rig* box at the start of
+  the calibration band, with lines to what reads it; clicking it opens the tab.
+- **Not built:** the camera calibration tool (decision 2), the device's own calibration, the
+  mirror checked by a grid; the screen drawn in the 3D view; the lens's distortion and principal
+  point are kept but nothing uses them yet (decision 11).
 
 ### 8.10 What a calibration reads (draft)
 

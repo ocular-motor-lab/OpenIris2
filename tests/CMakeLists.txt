@@ -1,5 +1,5 @@
 add_executable(openiris_tests
-  test_all_plugins_on.cpp
+  test_environment.cpp
   test_analysis.cpp
   test_calibration.cpp
   test_camera_video.cpp
@@ -28,6 +28,7 @@ add_executable(openiris_tests
   test_profiles.cpp
   test_recording.cpp
   test_regression.cpp
+  test_rig.cpp
   test_remote.cpp
   test_remote_client.cpp
   test_tracker.cpp

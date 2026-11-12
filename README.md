@@ -18,39 +18,47 @@ targets Windows, Linux and macOS.
    and every frame is recorded.
 4. **Standardization:** common terms and data formats across setups, a hard goal still open;
    meanwhile, existing standards wherever there are some.
+5. **Remote control:** everything the interface does is a command another program can send
+   (JSON-RPC over the network), and the samples stream out as they're made, to MATLAB, Python, C,
+   LSL or a stimulus program.
+6. **Embeddable:** the engine runs without the interface: inside another program, as a headless
+   server, or on a small computer by the setup, controlled from the app on another one.
 
 ## Status
 
-**Version 0.1.0**, before a first release ([version numbers](docs/spec/SPEC.md#51-version-numbers)), in development on `main`: milestone 1 in progress, with parts of milestones 2 and 3. What's next: the [roadmap](docs/roadmap.md). See the [specification](docs/spec/SPEC.md), the [user interface specification](docs/spec/UI-SPEC.md), the [plugin contracts](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
-
-Milestone 1 runs without camera hardware: synthetic eyes with exact ground truth, the OpenIris sample videos
-looping like live cameras, video files, and its own recordings. It has the engine, a pupil pipeline, recordings, profiles, offline processing and the
-user interface. From milestone 2, already started: the remote API (JSON-RPC over TCP, samples over UDP, a
-Python client), the latency test, validated on a simulated loop, and webcams: face, eyes, irises
-and head pose with MediaPipe's networks (the "Webcam (MediaPipe)" profile), and Teledyne cameras through the Spinnaker SDK, one or two triggered together ([docs/hardware.md](docs/hardware.md)).
+**Version 0.1.0**, before a first release ([version numbers](docs/spec/SPEC.md#51-version-numbers)),
+in development on `main`. What's next: the [roadmap](docs/roadmap.md). The design: the
+[specification](docs/spec/SPEC.md), the [user interface](docs/spec/UI-SPEC.md), the
+[plugins](docs/spec/PLUGINS-SPEC.md) and [the engine and its interfaces](docs/spec/ENGINE-SPEC.md).
+Most of it has been tested on simulated and ray-traced eyes with exact ground truth; real eyes and
+real setups are next.
 
 ![Adjust · Eyes: each eye with its own subject parameters](docs/images/ui-adjust-eyes.png)
 
 ![Monitor: horizontal and vertical traces with detected saccades](docs/images/ui-monitor.png)
 
-| | Implemented | Not yet |
+| | What it does | Not yet |
 |---|---|---|
-| **Milestone 1** | Engine (frame pool, live and recording paths, state machine), synthetic eyes with ground truth, ray-traced eyes with exact ground truth (four camera rigs: one per eye, one eye, one for both, three per eye), sample videos looping as live cameras, video files, recordings and playback (pause, seek, re-process), offline processing, conversion to and from standard videos (FFV1/MKV, MP4), pupil pipeline (centroid, radial shape), steps and connections, any number of cameras per eye, declared settings, profiles, command registry, user interface, benchmark | — |
-| **Milestone 2** | Remote API (JSON-RPC over TCP, UDP push, shared memory), OpenIris text protocol, Python, MATLAB and C clients, LSL bridge, headless server, Teledyne cameras through Spinnaker (one, or two triggered together: tested at 500 Hz), latency test analyses (validated on a simulated loop), webcams with face tracking (face, eye regions, irises, eyelids, head pose) and SaccadeJS gaze on the screen | The latency test on a real camera |
-| **Milestone 3** | Glint detection, analysis plugins (saccades from calibrated gaze and blinks, live and offline, the `events` plugin), calibration (3D eye model, pupil and pupil–glint regression) giving each eye's gaze, both eyes together and vergence, torsion from the iris (within 0.2° on ray-traced eyes), DPI (P1, P4 and a calibration from both, tried on ray-traced eyes) | Torsion on real eyes, DPI on real images, calibrating one eye at a time, validation |
+| **Cameras and sources** | Teledyne cameras through Spinnaker (one, or two triggered together: run at 500 Hz), webcams, Varjo headsets (the source gives the head's pose and Varjo's own gaze with each frame), synthetic eyes and ray-traced eyes with exact ground truth (goggles, a headset, a desk, a remote camera for both eyes, DPI, up to three cameras per eye), video files, the OpenIris sample videos, and recordings played back (pause, seek, reprocess). Any number of cameras per eye | A Varjo headset on the headset |
+| **Tracking** | The pupil (centroid, radial shape), glints, the iris, torsion from the iris pattern (within 0.2° on ray-traced eyes), dual Purkinje imaging (P1 and P4), and for webcams the face, eye regions, irises, eyelids and head pose (MediaPipe) and gaze on the screen (SaccadeJS). Steps connected by what they read and produce, shown as a data flow diagram | Torsion on real eyes, DPI on real images |
+| **Calibration** | A 3D eye model, regressions (on the pupil and a glint, on P1 and P4, on a webcam network's numbers), each with one target from an average eye or a grid of targets; each eye's gaze, both eyes together and vergence; how each sample's gaze was made, in the data; the rig (each camera's lens, mirror and place, kept per camera); head and torsion references; calibration files, refitted later | Validation on fresh targets, targets shown by another program and to one eye at a time, the camera calibration tool |
+| **Analysis** | Saccades from calibrated gaze, and blinks, live (on their own thread, never delaying tracking) and offline | |
+| **Recording and offline** | Every frame recorded: samples, events, the cameras' videos (lossless, converted to and from FFV1/MKV and MP4); reprocessing a recording with other steps or settings, as fast as the computer allows; the closed-loop latency test (validated on a simulated loop) | The latency test on a real camera |
+| **Remote control** | JSON-RPC over TCP, samples over UDP and shared memory, the old OpenIris's text protocol, Python, MATLAB and C clients, an LSL bridge; the app controls an engine on another computer as well as its own | |
+| **Embedding** | The engine as a library, and `openiris2-serve` without a window | A small board by the setup (Raspberry Pi 5, NVIDIA Jetson) |
+| **Plugins** | Seven shipped (DPI, saccades and blinks, MediaPipe, ray-traced eyes, SaccadeJS, Teledyne cameras, Varjo headsets), each a module loaded at start; turned on and off for each computer in Settings · Plugins; a lab's own added the same way | |
+| **Platforms** | macOS (Apple Silicon); Windows builds and runs (Teledyne cameras, webcams, MediaPipe) | Linux, not built yet |
 
-What's next: the [roadmap](docs/roadmap.md).
-
-Reliability: about 290 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan. The workflow
-that runs them on Windows, Linux and macOS (`.github/workflows`) is switched off for now: run
-`ctest` before committing.
+Reliability: about 295 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan. The
+workflow that runs them on Windows, Linux and macOS (`.github/workflows`) is switched off for now:
+run `ctest` before committing.
 
 ## Project layout
 
 | Folder | What's in it |
 |---|---|
-| `src/core/` | the core: the engine (cameras, tracking, recording, settings, profiles), the basic sources (synthetic eyes, video files, webcams, recordings), the infrared pupil and glint stages, the basic calibrations and analysis, and the plugin loader |
-| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `dpi` (dual Purkinje imaging), `mediapipe` (webcam face tracking), `saccadejs` (webcam gaze), `spinnaker` (Teledyne cameras), `varjo` (Varjo headsets: eye cameras and head pose). Each is a module the programs load when they start ([plugins/README.md](plugins/README.md)) |
+| `src/core/` | the core: the engine (cameras, tracking, recording, settings, profiles, the rig), the sources that play files and test (synthetic eyes, video files, recordings) and webcams, one infrared path (the pupil, glints, the iris, torsion, the 3D eye model, the regression on the pupil, the head and torsion references), and the plugin loader |
+| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `dpi` (dual Purkinje imaging), `events` (saccades and blinks), `mediapipe` (webcam face tracking), `rendered` (ray-traced eyes), `saccadejs` (webcam gaze), `spinnaker` (Teledyne cameras), `varjo` (Varjo headsets). Each is a module the programs load when they start, if it's on ([plugins/README.md](plugins/README.md)) |
 | `src/remote/` | remote control and streaming to other programs |
 | `src/client/` | what the interface talks to: the engine in the same program, or one on another computer |
 | `src/app/` | the program with the user interface |
@@ -91,7 +99,7 @@ targets and the eyes. Enter starts and stops, R records. **Process** tracks a vi
 [Building](docs/building.md) for each platform, and [File formats](docs/file-formats.md) for what
 a recording contains.
 
-Measured on the milestone 1 reference machine (MacBook Pro, M2 Pro), two synthetic cameras at 1000 Hz:
+Measured on the reference machine (MacBook Pro, M2 Pro), two synthetic cameras at 1000 Hz:
 
 | | |
 |---|---|
@@ -128,6 +136,6 @@ The commands are the same as in the user interface (`oi.commands()` lists them).
 ## Latency test
 
 `build/bin/openiris2-latency` runs the closed-loop latency test of Anderson, Cooper &
-Otero-Millan (2026), *Behavior Research Methods* 58, 16. In milestone 1 it runs on a simulated loop whose
-true latency is known: the analyses recover it within 0.1 ms, and added delays show up as in the
+Otero-Millan (2026), *Behavior Research Methods* 58, 16. It has run on a simulated loop whose true
+latency is known: the analyses recover it within 0.1 ms, and added delays show up as in the
 paper's validation. With a real camera, the same analyses measure a real setup.

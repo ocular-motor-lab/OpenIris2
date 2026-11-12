@@ -110,7 +110,7 @@ plugin that's off) keeps its values but isn't shown.
   off*, in amber), and loading it asks to turn that on first
   ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)).
 - **Rig** (draft 2026-11-11, the PI; not built), before Data pipeline: the hardware's geometry,
-  drawn in 3D with its measurements, and edited there ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration-draft)).
+  drawn in 3D with its measurements, and edited there ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)).
   - **The drawing:** the head with its two eyes, each camera (with the cone of what it sees, to its
     eye or the face), its lights, the screen (or a headset's displays), a scene camera; a chin rest,
     bite bar or headset outline. Each camera and display is **fixed to the world or to the head**
@@ -127,6 +127,14 @@ plugin that's off) keeps its values but isn't shown.
     knows its cameras), or the camera calibration tool, with its date.
   - **Calibrate the cameras…** opens the camera calibration tool (PLUGINS-SPEC 8.9; later), here,
     not in Tools: it measures what this tab shows.
+- **Rig** ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration), built 2026-11-11):
+  the rig drawn in 3D on the left (the head and the eyes; each camera with its line to the eye it
+  sees, dashed through a mirror, where its image in the mirror is; its lights; head-fixed parts in
+  the accent color, world-fixed in amber), turned by dragging; on the right a card per camera: the
+  distance and the size of a pixel at each eye it sees, then its settings (what it's fixed to, the
+  mirror, its place, the lens, the lights; the lens's center and distortion folded), and *Back to
+  the source's*; then the distance between the eyes and the screen (the same numbers as Calibrate's
+  *Targets are shown on*). What's typed here is kept for that camera on this computer.
 - **Data pipeline:** everything from the sources to calibrated data and events, as one **data flow
   diagram** on the left and, at the side, the card of the box selected. Clicking a box selects it
   (outlined in the accent color) and shows its card in the side column; the diagram never moves.
@@ -210,7 +218,8 @@ plugin that's off) keeps its values but isn't shown.
     procedures' target positions: which screen shows the targets, its size and its distance
     (`calibration.display.*`), also in the Calibrate tab. It belongs to calibration, not to the
     source: it's what the subject looks at (PLUGINS-SPEC 8.5), not something that makes frames
-    (2026-11-09).
+    (2026-11-09). Above it, **Rig** (2026-11-11): each camera's place and lens, with a line to
+    each calibration that reads it (`oi/model/camera`); clicking it opens Settings · Rig.
   - **Calibration and analysis plugins are steps like any other**: they get cards and are added
     with Add a step.
   - **Add a step** (in the side column): *Sources* (the source in use, changed from its box;

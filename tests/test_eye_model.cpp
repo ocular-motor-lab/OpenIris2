@@ -13,6 +13,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 
@@ -61,6 +62,13 @@ struct Bench {
     Declarations eye(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
     plugin->declare(eye);
     layout = SampleLayout::build({stage.take(), eye.take()}, {Eye::Left, Eye::Right});
+    // A camera on each eye (0 left, 1 right): the rig's defaults, at 0.07 mm per pixel.
+    for (int c = 0; c < kEyeCount; ++c) {
+      declare_camera_rig(settings, c);
+      CameraRig rig;
+      rig.focal_length = rig.focal_length_for(0.07);
+      set_camera_rig(settings, c, rig, ChangeOrigin::Code);
+    }
   }
 
   /// A sample with each eye's pupil at (x, y), and a glint at (gx, gy).
@@ -70,6 +78,7 @@ struct Bench {
     for (int e = 0; e < kEyeCount; ++e) {
       const int view = layout->view_of(static_cast<Eye>(e));
       b->info.views[static_cast<std::size_t>(view)].tracked = true;
+      b->info.views[static_cast<std::size_t>(view)].camera = e;
       b->write(center, view, Status::Good).center = {pupil[static_cast<std::size_t>(e)][0],
                                                      pupil[static_cast<std::size_t>(e)][1]};
       auto& g = b->write(glints, view, Status::Good);
@@ -243,7 +252,7 @@ TEST_CASE("a grid fits the eye and the camera, corrects what's left, and one tar
     INFO((glints ? "pupil-to-glint vector" : "pupil"));
     Bench bench;
     bench.settings.set("calibration.gaze.eye_model.use_glints", glints);
-    bench.settings.set("view.camera_elevation", -15.0);  // roughly where it is
+    for (const char* path : {"rig.camera0.elevation", "rig.camera1.elevation"}) bench.settings.set(path, -15.0);  // roughly where it is
     // Not a typical eye, a camera below and to the side, and a pixel size the settings don't know.
     Subject subject;
     subject.glints = glints;
@@ -303,8 +312,8 @@ TEST_CASE("a grid fits the eye and the camera, corrects what's left, and one tar
 TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   Tracker t;
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
-  // Synthetic eyes turn the pupil 150 px per unit sine: a typical eye at this pixel size.
-  t.commands().invoke("settings.set", {{"path", "view.mm_per_px"}, {"value", 10.4 / 150}});
+  // The synthetic eyes' rig gives the pixel size: 150 px per unit sine of a typical eye.
+  CHECK_THAT(camera_rig(*t.settings().snapshot(), 0).mm_per_px(), WithinAbs(10.4 / 150, 1e-9));
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.collect"}, {"value", 0.25}});
   t.commands().invoke("tracking.start");
@@ -375,7 +384,10 @@ TEST_CASE("the iris's width typed in: the eye model gets the pixel size from it,
   REQUIRE(t.plugin_problems().empty());
   // A wrong pixel size; synthetic eyes turn the pupil 150 px per unit sine, a typical eye (10.4 mm)
   // at 0.0693 mm/px, where a typical iris (11.7 mm) is 168.8 px wide.
-  t.commands().invoke("settings.set", {{"path", "view.mm_per_px"}, {"value", 0.1}});
+  const CameraRig rig = camera_rig(*t.settings().snapshot(), 0);
+  for (const char* path : {"rig.camera0.focal_length", "rig.camera1.focal_length"}) {
+    t.commands().invoke("settings.set", {{"path", path}, {"value", rig.focal_length_for(0.1)}});
+  }
   t.commands().invoke("settings.set", {{"path", "pipeline.iris.manual.diameter.left"}, {"value", 11.7 / (10.4 / 150)}});
   t.commands().invoke("settings.set", {{"path", "pipeline.iris.manual.diameter.right"}, {"value", 11.7 / (10.4 / 150)}});
   t.commands().invoke("settings.set", {{"path", "calibration.gaze.eye_model.settle"}, {"value", 0.3}});
@@ -417,8 +429,8 @@ TEST_CASE("the eye model lists its settings, so the interface shows them") {
   REQUIRE(plugin.size() == 1);
   std::set<std::string> paths;
   for (const auto& st : plugin[0]["settings"]) paths.insert(st.value("path", ""));
-  CHECK(paths.count("view.mm_per_px"));
-  CHECK(paths.count("view.iris_mm"));
+  CHECK(paths.count("view.iris_mm"));  // the subject's; the camera's place and lens are the rig's
+  CHECK_FALSE(paths.count("view.mm_per_px"));
   const auto iris = describe_plugins("iris.manual");
   REQUIRE(iris.size() == 1);
   // It works on any view: it doesn't need a step that finds the eye regions (a face stage's views).

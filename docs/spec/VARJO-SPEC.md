@@ -184,7 +184,7 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
    relative to the eyes (from below, at what angle)? This sets the eye model's camera direction
    in the profile, and the 1-point calibration's starting point. Where it goes is decided: the
    headset's rig, given by the source, its cameras fixed to the head
-   ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration-draft), 8.10 decisions 1, 4 and 9);
+   ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration), 8.10 decisions 1, 4 and 9);
    the numbers are still to measure.
 7. **Glint LEDs:** each frame says which LEDs were on. Do they change from frame to frame? If so,
    the glints stage needs it, and it should be recorded.

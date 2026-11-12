@@ -589,16 +589,24 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
   CHECK(compared > 50);
 
   // Played (not reprocessed), paused and moved: each position gives that frame's head, found by
-  // the recorded frame number (in playback the frames are numbered afresh).
+  // the recorded frame number (in playback the frames are numbered afresh). Positions whose frame
+  // has a row: one the live path skipped while recording has none, and gives not measured (SPEC 16.2).
   const Table frames = read_tsv(fs::path(folder) / (name + "_frames.tsv"));
-  std::vector<double> numbers;  // camera 0's recorded frame numbers: the positions
+  std::vector<std::string> numbers;  // camera 0's recorded frame numbers: the positions
   for (const auto& r : frames.rows) {
-    if (r[0] == "0") numbers.push_back(std::stod(r[static_cast<std::size_t>(frames.column("frame_number"))]));
+    if (r[0] == "0") numbers.push_back(r[static_cast<std::size_t>(frames.column("frame_number"))]);
   }
   REQUIRE(numbers.size() > 60);
+  std::set<std::string> with_row;
+  for (const auto& row : orig.rows) with_row.insert(row[static_cast<std::size_t>(fn)]);
+  auto with_a_row = [&](std::int64_t p) {  // this position or the next one whose frame has a row
+    while (static_cast<std::size_t>(p) < numbers.size() && !with_row.count(numbers[static_cast<std::size_t>(p)])) ++p;
+    REQUIRE(static_cast<std::size_t>(p) < numbers.size());
+    return p;
+  };
   t.commands().invoke("tracking.start");
   t.commands().invoke("playback.pause");
-  for (const std::int64_t position : {std::int64_t{57}, std::int64_t{12}, std::int64_t{40}}) {
+  for (const std::int64_t position : {with_a_row(57), with_a_row(12), with_a_row(40)}) {
     t.commands().invoke("playback.seek", {{"position", position}});
     REQUIRE(wait_for([&] {
       const auto s = t.latest_sample();
@@ -608,8 +616,64 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
     const auto head = s->read<out::HeadOrientation>();
     INFO("position " << position);
     REQUIRE(head.good());
-    CHECK(std::abs(head->euler.z - 0.01 * numbers[static_cast<std::size_t>(position)]) < 1e-4);  // 4 decimals in the file
+    CHECK(std::abs(head->euler.z - 0.01 * std::stod(numbers[static_cast<std::size_t>(position)])) < 1e-4);  // 4 decimals in the file
   }
   t.commands().invoke("tracking.stop");
+  remove_folder(data);
+}
+
+namespace {
+// The source above, with the live path held on one frame set on request: as a live path slowed
+// by a busy computer is still on a frame set when recording starts.
+class HoldingSource : public HeadGivingSource {
+ public:
+  void write(const FrameSet& set, SampleBlock& sample) override {
+    if (hold_.load()) {
+      held_frame_.store(set.frames[0] ? set.frames[0]->info().frame_number : 0);
+      holding_.store(true);
+      const double give_up = now() + 10.0;  // never hangs the test
+      while (hold_.load() && now() < give_up) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    HeadGivingSource::write(set, sample);
+  }
+  std::atomic<bool> hold_{false};
+  std::atomic<bool> holding_{false};
+  std::atomic<std::uint64_t> held_frame_{0};
+};
+}  // namespace
+
+TEST_CASE("a recording's rows are its own frame sets: one still being processed when recording starts isn't in it", "[realtime]") {
+  const fs::path data = temp_folder("pb-in-flight");
+  Tracker t;
+  t.settings().set("recording.folder", data.string());
+  auto owned = std::make_unique<HoldingSource>();
+  HoldingSource& source = *owned;
+  t.use_source(std::move(owned));
+  REQUIRE(t.plugin_problems().empty());
+  t.commands().invoke("tracking.start");
+  // The live path takes a frame set (not recorded: no recording yet) and is held on it.
+  source.hold_ = true;
+  REQUIRE(wait_for([&] { return source.holding_.load(); }, 5.0));
+  const std::string folder = t.commands().invoke("recording.start", {{"name", "in_flight"}}).at("folder").get<std::string>();
+  REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 5; }, 5.0));
+  source.hold_ = false;  // its sample comes now, after the recording started
+  REQUIRE(wait_for([&] { return t.stats().recorder.samples_written > 50; }, 10.0));
+  t.commands().invoke("tracking.stop");
+
+  // Every row is a frame the recording has, so reprocessing makes it again (SPEC 16.5).
+  const Table samples = read_tsv(fs::path(folder) / "in_flight_samples.tsv");
+  const Table frames = read_tsv(fs::path(folder) / "in_flight_frames.tsv");
+  std::set<std::string> recorded;
+  for (const auto& r : frames.rows) {
+    if (r[0] == "0") recorded.insert(r[static_cast<std::size_t>(frames.column("frame_number"))]);
+  }
+  REQUIRE_FALSE(recorded.count(std::to_string(source.held_frame_.load())));  // its images aren't in it
+  const int fn = samples.column("frame_number");
+  REQUIRE(fn >= 0);
+  REQUIRE(samples.rows.size() > 50);
+  for (const auto& r : samples.rows) {
+    INFO("the row of frame " << r[static_cast<std::size_t>(fn)]);
+    REQUIRE(recorded.count(r[static_cast<std::size_t>(fn)]));
+  }
   remove_folder(data);
 }

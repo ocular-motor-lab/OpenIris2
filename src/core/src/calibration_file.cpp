@@ -1,3 +1,4 @@
+#include "openiris/rig.hpp"
 #include "openiris/calibration_file.hpp"
 
 #include <algorithm>
@@ -61,9 +62,14 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
   Json columns = {"frame", "time", "target", "h", "v", "tracked"};
   Json rows = Json::array();
   Json views = Json::array();
-  if (samples.empty()) return {{"views", views}, {"columns", columns}, {"rows", rows}};
+  Json cameras = Json::array();
+  if (samples.empty()) return {{"views", views}, {"cameras", cameras}, {"columns", columns}, {"rows", rows}};
   const SampleLayout& layout = samples.front().sample->layout();
-  for (int v = 0; v < layout.view_count(); ++v) views.push_back(to_string(layout.view_eye(v)));
+  for (int v = 0; v < layout.view_count(); ++v) {
+    views.push_back(to_string(layout.view_eye(v)));
+    // Which camera each view is: the rig the file keeps is the cameras' (PLUGINS-SPEC 8.9).
+    cameras.push_back(samples.front().sample->info.views[static_cast<std::size_t>(v)].camera);
+  }
   std::vector<const FieldColumn*> cols;
   for (const FieldColumn& c : layout.field_table()) {
     if (c.analysis || std::find(inputs.begin(), inputs.end(), c.output) == inputs.end()) continue;
@@ -93,7 +99,7 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
     }
     rows.push_back(std::move(row));
   }
-  return {{"views", views}, {"columns", columns}, {"rows", rows}};
+  return {{"views", views}, {"cameras", cameras}, {"columns", columns}, {"rows", rows}};
 }
 
 /// The file as text: a key per line, and the frames table a row per line (readable, and a diff of
@@ -121,7 +127,8 @@ std::string file_text(const Json& j) {
     std::string rows = "[";
     for (std::size_t i = 0; i < f["rows"].size(); ++i) rows += std::string(i ? ",\n    " : "\n    ") + f["rows"][i].dump();
     rows += f["rows"].empty() ? "]" : "\n  ]";
-    key("frames", "{\"views\": " + f["views"].dump() + ", \"columns\": " + f["columns"].dump() + ",\n  \"rows\": " + rows + "}");
+    key("frames", "{\"views\": " + f["views"].dump() + ", \"cameras\": " + f.value("cameras", Json::array()).dump() +
+                      ", \"columns\": " + f["columns"].dump() + ",\n  \"rows\": " + rows + "}");
   }
   return out + "\n}\n";
 }
@@ -223,7 +230,13 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   Declarations d(settings, prefix, name, 1);
   plugin->declare(d);
   PluginDeclaration declared = d.take();
-  settings.load_json(file.value("settings", Json::object()), ChangeOrigin::Code);
+  // The rig it used, for the cameras the file names (PLUGINS-SPEC 8.9).
+  const Json file_settings = file.value("settings", Json::object());
+  for (const auto& [path, value] : file_settings.items()) {
+    constexpr std::string_view kCam = "rig.camera";
+    if (path.rfind(kCam, 0) == 0) declare_camera_rig(settings, std::atoi(path.c_str() + kCam.size()));
+  }
+  settings.load_json(file_settings, ChangeOrigin::Code);
   if (overrides.is_object()) {
     for (const auto& [path, value] : overrides.items()) {
       const std::string err = settings.set_json(path, value, ChangeOrigin::Code);
@@ -274,6 +287,10 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
     block->info.frame_number = row[0].get<std::uint64_t>();
     block->info.times.arrival = as_number(row[1]);
     for (std::size_t v = 0; v < row[5].size() && v < static_cast<std::size_t>(kMaxViews); ++v) block->info.views[v].tracked = row[5][v].get<bool>();
+    const Json view_cameras = frames.value("cameras", Json::array());
+    for (std::size_t v = 0; v < view_cameras.size() && v < static_cast<std::size_t>(kMaxViews); ++v) {
+      block->info.views[v].camera = view_cameras[v].get<int>();
+    }
     // Counts first: an array's or a list's values beyond its count aren't written.
     for (int pass = 0; pass < 2; ++pass) {
       for (std::size_t k = 6; k < cols.size() && k < row.size(); ++k) {
@@ -303,7 +320,9 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   run.collect_seconds = file.value("collect", 0.0);
   const Json used = settings.to_json();  // kept: items() refers to it
   for (const auto& [path, value] : used.items()) {
-    if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0) run.settings[path] = value;
+    if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0 || path.rfind("rig.", 0) == 0) {
+      run.settings[path] = value;
+    }
   }
   for (const auto& m : file.value("models_before", Json::array())) run.models_before.push_back(Model::from_json(m));
   run.participant = file.value("participant", "");

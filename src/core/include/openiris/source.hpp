@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,7 @@
 #include "openiris/frame.hpp"
 #include "openiris/frameset.hpp"
 #include "openiris/registry.hpp"
+#include "openiris/rig.hpp"
 
 namespace oi {
 
@@ -74,6 +76,16 @@ class FrameSource {
 
   /// Declares the source's own settings (under "source.<name>.").
   virtual void declare_settings(Settings& settings) {}
+
+  /// What the source knows of camera `camera`'s place and lens (PLUGINS-SPEC 8.9): the rendered
+  /// eyes and the synthetic eyes know theirs exactly, a headset may. The rig starts from it for a
+  /// camera this computer hasn't kept one for; none: the rig's defaults.
+  [[nodiscard]] virtual std::optional<CameraRig> camera_rig(int camera) const { return std::nullopt; }
+  /// What names camera `camera` on this computer, to keep its rig (rigs.json): the source and the
+  /// camera ("spinnaker/12345678" by serial, "synthetic/0" by its place); a source whose geometry
+  /// follows its settings says which ("rendered/goggles/one per eye/0"). Empty: not kept (a
+  /// recording playing gives its own rig).
+  [[nodiscard]] virtual std::string camera_key(int camera) const { return name() + "/" + std::to_string(camera); }
 
   /// Optional (PLUGINS-SPEC 9.1): the outputs the source gives besides its images, declared as a
   /// frame-set step declares them (provide<T>(), describe()). Called whenever the pipeline is built

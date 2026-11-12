@@ -1,0 +1,22 @@
+{
+  "id": "oi/model/camera",
+  "name": "Rig",
+  "kind": "model",
+  "status": "draft",
+  "user": "Each camera of the rig: its lens, whether it sees the eye through a mirror, where it is relative to where an eye usually is, its lights, and whether it's fixed to the head or the world. Typed in (Settings, Rig) or given by the source; the same for every subject.",
+  "developer": "PLUGINS-SPEC 8.9. The settings rig.camera<N>.* and rig.eye_distance, kept per camera on the computer (rigs.json, by the source's camera_key()), and copied into every recording and calibration file (as settings; rig_json() gives them as {eye_distance, cameras: [...]}). The pixel size at the eye is the pixel size times the distance to the pupil (10.4 mm in front of the eye's center) over the focal length.",
+  "fields": [
+    {
+      "id": "distance",
+      "name": "Distance to the eye",
+      "type": "number",
+      "units": "mm"
+    },
+    {
+      "id": "focal_length",
+      "name": "Focal length",
+      "type": "number",
+      "units": "mm"
+    }
+  ]
+}

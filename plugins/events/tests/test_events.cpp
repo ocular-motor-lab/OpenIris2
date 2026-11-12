@@ -265,8 +265,7 @@ TEST_CASE("live analysis: the tracker reports saccades as events while tracking,
   Tracker t;
   REQUIRE(t.analysis_config().size() == 2);
   t.settings().set("source.synthetic.frame_rate", 500.0);
-  // The synthetic eyes turn the pupil 150 px per unit sine: an average eye (10.4 mm) at this pixel size.
-  t.settings().set("view.mm_per_px", 10.4 / 150.0);
+  // The synthetic eyes' rig: 150 px per unit sine of an average eye (10.4 mm): 0.0693 mm per pixel.
   t.settings().set(kThreshold, kSyntheticThreshold);
   t.start();
   auto saccades = [&] {

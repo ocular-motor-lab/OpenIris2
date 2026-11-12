@@ -404,8 +404,8 @@ model of the eye; it works on any measure, and the app names it after its input:
 
 - *Calibrate, 1 target*: one look at the center target. **Before a grid** it places an average
   eye: the 3D eye model's typical values, or a regression's linear map with an average eye's gain
-  (the pupil: 10.4 mm from the eye's center; P4 − P1: 6.5 mm, Le Grand's eye), at the view's pixel
-  size and from its camera's place ([*Cameras at the eye*](#cameras-at-the-eye), below). **After a
+  (the pupil: 10.4 mm from the eye's center; P4 − P1: 6.5 mm, Le Grand's eye), at the pixel size
+  and from the place the rig gives its camera ([*The rig*](#the-rig), below). **After a
   grid** it moves the fitted model so that look is straight ahead and records how far off it was:
   the **drift**, which *Models in effect* shows. The webcam network has no average eye: its one
   target waits for a grid (the button says so).
@@ -418,19 +418,36 @@ the grid's targets: the model extrapolates), `fallback` (a reduced model this fr
 
 *Set head reference* and *Set torsion reference* set the references.
 
-### Cameras at the eye
+### The rig
 
-Where each eye's camera is and the size of a pixel at the eye: what the calibrations start from
-before a grid fits them, shared by all of them. Per eye (`view.mm_per_px.left`, `.right`); the
-path without the eye sets both. Under *Cameras at the eye* in Settings · Data pipeline.
+What the calibrations know about each camera, apart from the subject ([PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)):
+its lens, whether it sees the eye through a mirror, where it is relative to where an eye usually
+is, its lights, and what it's fixed to. In **Settings · Rig**, drawn in 3D. Kept for each camera on
+this computer (`rigs.json` in the preferences folder: Teledyne cameras by serial number), so every
+profile that uses the camera gets it; a source that knows its geometry (the rendered and synthetic
+eyes, a simulated Varjo headset) gives it to start with. Recordings and calibration files keep a
+copy. Per camera, `rig.camera<N>.`:
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `view.mm_per_px` | 0.07 mm/px | 0.001–2 | Size of a pixel at the eye, to start from, when no step gives the iris's size: the iris's width (about 11.7 mm) divided by its width in pixels. A grid calibration corrects it. |
-| `view.iris_mm` | 11.7 mm | 8–16 | The iris's true width, for the pixel size at the eye when a step gives its width in the image (Iris size): about 11.7 mm in adults. |
-| `view.direct_view` | off |  | The camera sees the eye directly, not through a mirror: the pupil moves left in the image when the eye turns to the subject's right. |
-| `view.camera_azimuth` | 0 deg | -60–60 | Where the camera is, seen from the eye: positive to the subject's right. |
-| `view.camera_elevation` | 0 deg | -60–60 | Where the camera is, seen from the eye: positive above (a camera below the eye, looking up, is negative). |
+| `fixed_to` | head | head, world | What the camera is fixed to: the head (goggles, a headset) or the world (a desk tracker, a webcam). |
+| `mirror` | on |  | It sees the eye through a mirror (a hot mirror): the image is mirrored. |
+| `distance` | 50 mm | 5–3000 | From the eye's center of rotation to the camera, along the light's path (through a mirror, to the camera's image in it); for a camera that sees both eyes, from the point between them. |
+| `azimuth`, `elevation` | 0 deg | -90–90 | Where the camera is, seen from the eye: positive to the subject's right, and above. |
+| `roll` | 0 deg | -180–180 | The image turned clockwise, as displayed. |
+| `focal_length` | 8 mm | 0.5–500 | The lens's focal length. |
+| `pixel_size` | 3.45 µm | 0.5–50 | The sensor's pixel pitch (with binning, the binned pixel's). |
+| `principal_x`, `principal_y` | 0 px |  | Where the lens's axis meets the sensor, from its center. |
+| `k1`, `k2`, `k3`, `p1`, `p2` | 0 |  | The lens's distortion, as OpenCV's (room for it: nothing reads it yet). |
+| `lights` | none |  | Its LEDs, each as azimuth, elevation (deg) and distance (mm) seen from the eye: "-14 -24 40; 14 -24 40". |
+
+And `rig.eye_distance` (63 mm): between the eyes' centers, for a camera that sees both. The size
+of a pixel at the eye is `pixel_size × (distance − 10.4 mm) / focal_length`: a pinhole's, at the
+pupil, 10.4 mm in front of the eye's center. `rig.reset {"camera": N}` forgets what's kept for a
+camera.
+
+The subject's own: `view.iris_mm` (11.7 mm, per eye), the iris's true width, for the pixel size at
+the eye when a step measures the iris (Iris size) instead of the rig's.
 
 **Each eye, both together, and vergence** ([PLUGINS-SPEC 20](spec/PLUGINS-SPEC.md#20-gaze-each-eye-both-together-and-vergence-draft)):
 a calibration that gives each eye's gaze also gives **both eyes together**
@@ -454,7 +471,7 @@ eyes (`gaze.embedding`) gives both together directly, and no vergence.
 | **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) |
 | **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target; after a grid, it records the drift · Calibrate (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
 
-Its camera and pixel size are the view's ([*Cameras at the eye*](#cameras-at-the-eye)).
+Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)).
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|

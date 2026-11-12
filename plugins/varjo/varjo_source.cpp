@@ -38,6 +38,20 @@ class VarjoSource : public FrameSource {
 
   [[nodiscard]] std::string name() const override { return "varjo"; }
 
+  /// The simulated headset draws the synthetic eyes (0.0693 mm per pixel, through a mirror); a real
+  /// headset's cameras aren't known yet (VARJO-SPEC question 6): the rig's defaults.
+  [[nodiscard]] std::optional<CameraRig> camera_rig(int) const override {
+    if (!simulated()) return std::nullopt;
+    CameraRig r;
+    r.distance = 50.0;
+    r.focal_length = r.focal_length_for(EyePopulation::pupil_distance_mm / 150.0);
+    return r;
+  }
+  /// The simulated headset and a real one each have their own rig.
+  [[nodiscard]] std::string camera_key(int camera) const override {
+    return std::string("varjo/") + (simulated() ? "simulated/" : "headset/") + std::to_string(camera);
+  }
+
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     const bool sim = simulated();
     StreamInfo s{kWidth, kHeight, kRate};

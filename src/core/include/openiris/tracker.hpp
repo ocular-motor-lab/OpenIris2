@@ -373,6 +373,14 @@ class Tracker {
   /// has now (a rig may add cameras), and following what the source says unless someone chose
   /// otherwise. `reset`: everything as the source says.
   void sync_camera_views(bool reset);
+  /// Each camera's rig (PLUGINS-SPEC 8.9): what's kept for it on this computer, else what the
+  /// source knows, else the defaults. `reset`: every camera (a source chosen, a profile loaded);
+  /// else only those named differently now (a serial found, another rendered setup).
+  void sync_rig(const FrameSource& source, bool reset);
+  /// Forgets what's kept for a camera's rig: the source's again, or the defaults (rig.reset).
+  void reset_rig(int camera);
+  /// Keeps the rig of these cameras (by their source's names), edited by a person.
+  void save_rig_edits(const std::vector<int>& cameras, bool eye_distance);
   /// Ends the playback (lifecycle held, idle): the profile's models and eye regions come back, and
   /// its camera views too with `views` (the source installed is the profile's cameras).
   void restore_aside(const PlaybackState& pb, bool views);
@@ -497,6 +505,8 @@ class Tracker {
   std::vector<std::unique_ptr<Pipeline>> pipelines_;  // one per view (PLUGINS-SPEC 19.5); at least one, to declare
   std::vector<EyeRegion> run_views_;                  // the views: fixed while tracking, set by make_pipelines
   std::atomic<int> views_given_{0};                   // the frame-set steps' views on a face camera: 1 each eye, 2 both eyes
+  std::vector<std::string> rig_keys_;     // each camera's name when its rig was last set (camera_key)
+  std::vector<bool> rig_from_source_;     // each camera's rig is the source's or the defaults, not kept
   std::vector<std::string> camera_view_defaults_;     // what the source said each camera sees, when last set from it
   std::vector<FrameSetStagePtr> frameset_stages_;  // run on the live thread, before the eyes
   // The plugins' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by

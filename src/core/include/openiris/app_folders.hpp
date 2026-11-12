@@ -41,7 +41,8 @@ namespace oi {
 [[nodiscard]] std::filesystem::path user_plugin_folder();
 
 /// The per-user folder for what's chosen on this computer, not in any profile: the app's
-/// preferences, which plugins are on (plugins_file(), plugin_loader.hpp).
+/// preferences, which plugins are on (plugins_file(), plugin_loader.hpp), the cameras' rigs
+/// (rigs_file(), rig.hpp). $OPENIRIS_PREFERENCES, when set, comes first (the tests use their own).
 /// ~/Library/Application Support/OpenIris2 on macOS, %APPDATA%\\OpenIris2 on Windows,
 /// $XDG_CONFIG_HOME/OpenIris2 (or ~/.config/OpenIris2) on Linux. Empty if the system gives no home
 /// folder.

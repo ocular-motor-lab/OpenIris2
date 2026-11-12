@@ -300,8 +300,7 @@ TEST_CASE("head fixed: the pose set, every frame, so the head reference works wi
 TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)") {
   Tracker t;
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
-  // Synthetic eyes turn the pupil 150 px per unit sine: an average eye (10.4 mm) at this pixel size.
-  t.commands().invoke("settings.set", {{"path", "view.mm_per_px"}, {"value", 10.4 / 150.0}});
+  // The synthetic eyes' rig: 150 px per unit sine of an average eye (10.4 mm): 0.0693 mm per pixel.
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
   // No grid yet: one target is enough.

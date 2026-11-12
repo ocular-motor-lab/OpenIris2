@@ -120,7 +120,7 @@ class GazeRegression : public CalibrationPlugin {
   Param<std::string> targets_, weighting_;
   Param<double> lambda_, amplitude_, settle_, collect_, invariance_, distance_;
   std::string amplitude_path_;
-  ViewGeometry geo_;  // the pixel size at the eye and the camera's place: the view's
+  IrisWidth iris_mm_;  // the subject's iris, for the pixel size; the camera's place and lens are the rig's
   In<out::IrisSize> iris_;
   Out<out::GazeAngles> angles_;
   Out<out::GazeScreenPoint> screen_;

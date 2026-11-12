@@ -44,6 +44,11 @@ their names, units and descriptions are listed in the sidecar (`columns`, each w
 record list (`record.outputs`, also in the sidecar) can leave outputs out, and then their columns
 are absent; outputs no plugin produces have no columns. Read columns by name, never by position.
 
+Each row is a frame set the recording has: its frames are in `_frames.tsv` and the videos, so
+reprocessing makes the row again. A frame set the live path skipped while recording (in real
+time, the computer busy) has no row; one it was still processing when recording started isn't
+the recording's, and has none either.
+
 **Names come from the output's ID** (decided 2026-11-09): the eye (`left_`, `right_`) for per-view
 and per-eye outputs, the ID without `oi/`, then the field and its part; a field named like its
 facet or family is left out, and list items are numbered from 1.
@@ -295,13 +300,13 @@ It's one JSON object, a key per line, the frames a row per line:
 | `from` | the file it came from: a refit, or one target on a loaded calibration (`null` otherwise) |
 | `recording` | the session folder it ran in (`null`: not recording) |
 | `targets`, `settle`, `collect` | `[[h, v], …]` in degrees, and the seconds per target |
-| `settings` | `{path: value}`: the plugin's settings (`calibration.<plugin>.*`) and the display's |
+| `settings` | `{path: value}`: the plugin's settings (`calibration.<plugin>.*`), the display's, and the rig it used (`rig.*`: each camera's lens and place, [PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)) |
 | `models` | the models fitted, as the sidecar writes models: `id`, `source`, `by`, `time`, `values`, `quality` |
 | `models_before` | the models in effect when it started (one target's base) |
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `plugin`, `name`, `version`, `sha256` |
 | `inputs` | the outputs the frames hold: `id`, `hash` (its definition's; a refit refuses a changed one) and `definition` (the whole definition, so a refit works without the module that made it) |
 | `statuses` | the status codes' names: `{"0": "not_measured", "1": "good", …}` |
-| `frames` | `views` (each view's eye), `columns`, and `rows`: one per collected frame |
+| `frames` | `views` (each view's eye), `cameras` (each view's camera), `columns`, and `rows`: one per collected frame |
 
 The frames' columns: `frame` (the frame number), `time` (when it arrived, host seconds), `target`
 (its index in `targets`), `h` and `v` (where it was), `tracked` (per view, whether it was filmed this

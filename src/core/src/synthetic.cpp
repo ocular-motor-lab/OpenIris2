@@ -7,6 +7,7 @@
 #include <random>
 
 #include "openiris/clock.hpp"
+#include "openiris/eye_model.hpp"
 #include "openiris/settings.hpp"
 
 namespace oi {
@@ -317,6 +318,14 @@ Capabilities SyntheticEyeSource::capabilities() const {
 
 std::array<EyeRegion, kEyeCount> SyntheticEyeSource::eye_mapping() const {
   return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
+}
+
+std::optional<CameraRig> SyntheticEyeSource::camera_rig(int) const {
+  CameraRig r;
+  r.mirror = true;  // the pupil moves right in the image when the eye turns to the subject's right
+  r.distance = 50.0;
+  r.focal_length = r.focal_length_for(EyePopulation::pupil_distance_mm / 150.0);
+  return r;
 }
 
 void SyntheticEyeSource::declare_settings(Settings& settings) {

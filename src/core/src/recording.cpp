@@ -841,6 +841,11 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
 Recorder::~Recorder() { close(); }
 
 void Recorder::push(const FrameSet& set) {
+  // Only the sync thread gives frame sets. It gives one before handing it to the live path, so
+  // the live path sees this before it gives that set's sample.
+  if (first_sequence_.load(std::memory_order_relaxed) == ~std::uint64_t{0}) {
+    first_sequence_.store(set.sequence, std::memory_order_release);
+  }
   if (writers_.empty()) return;
   if (frames_.try_push(set)) {
     queued_.fetch_add(1, std::memory_order_relaxed);
@@ -850,6 +855,9 @@ void Recorder::push(const FrameSet& set) {
 }
 
 void Recorder::push(SampleRef sample) {
+  // A frame set the live path took before recording started: its frames aren't in the recording,
+  // so its row would be one that reprocessing can't make again.
+  if (!sample || sample->info.sequence < first_sequence_.load(std::memory_order_acquire)) return;
   DataItem item;
   item.sample = std::move(sample);
   push_item(std::move(item));
@@ -1061,6 +1069,8 @@ class RecordingSource : public FrameSource {
   }
 
   [[nodiscard]] std::string name() const override { return "recording"; }
+  /// A recording's rig is its own, from its settings (describes_source): nothing kept for it here.
+  [[nodiscard]] std::string camera_key(int) const override { return {}; }
 
   // What the recorded source gave besides its images (PLUGINS-SPEC 9.1), given back: the same
   // outputs, read from the samples file, frame by frame.
