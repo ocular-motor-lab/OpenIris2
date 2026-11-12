@@ -1,0 +1,8 @@
+{
+  "openiris2_profile": 1,
+  "name": "Test module's profile",
+  "description": "A profile the test_good module brings (PLUGINS-SPEC 22.4): synthetic eyes and the module's stage.",
+  "source": {"type": "synthetic"},
+  "pipeline": {"eye": ["pupil.centroid.approx", "glints.blob", "pupil.centroid", "test.module_stage"]},
+  "settings": {"source.synthetic.frame_rate": 250.0}
+}

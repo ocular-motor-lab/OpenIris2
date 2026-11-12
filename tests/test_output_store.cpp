@@ -114,9 +114,9 @@ TEST_CASE("the catalog has the core's measures first, then the plugins' when the
     if (i < core.size()) REQUIRE(OutputCatalog::instance().source_of(*all[i]) == "core");
   }
   for (const auto& id : core) REQUIRE(registered.count(id) == 1);
-  // A plugin's own outputs are there once its code is: the dpi plugin's, linked into the tests.
-  if (fs::is_directory(fs::path(OPENIRIS_SOURCE_DIR) / "plugins" / "dpi" / "outputs") && registered.count("dpi/p1") == 1) {
-    REQUIRE(OutputCatalog::instance().source_of(*OutputCatalog::instance().find("dpi/p1")) != "core");
+  // A plugin's own outputs are there once its code is: the varjo plugin's, linked into the tests.
+  if (fs::is_directory(fs::path(OPENIRIS_SOURCE_DIR) / "plugins" / "varjo" / "outputs") && registered.count("varjo/gaze") == 1) {
+    REQUIRE(OutputCatalog::instance().source_of(*OutputCatalog::instance().find("varjo/gaze")) != "core");
   }
   REQUIRE(OutputCatalog::instance().find("oi/pupil/center") == &out::PupilCenter::def());
   REQUIRE(OutputCatalog::instance().find("oi/nothing") == nullptr);

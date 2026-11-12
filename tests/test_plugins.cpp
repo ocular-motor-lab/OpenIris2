@@ -3,6 +3,8 @@
 // module registers works like the core's own: a stage in a pipeline, a source with its commands.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
@@ -10,6 +12,7 @@
 #include "openiris/app_folders.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/plugin_loader.hpp"
+#include "openiris/profiles.hpp"
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
 
@@ -51,7 +54,20 @@ TEST_CASE("plugins: plugins are looked for next to the program, then in the user
   REQUIRE_FALSE(folders.empty());
   const fs::path here = program_folder() / "plugins";
   REQUIRE(std::find(folders.begin(), folders.end(), here.lexically_normal()) != folders.end());
-  REQUIRE(folders.back() == user_plugin_folder().lexically_normal());
+  // The tests leave out the user's folder (PLUGINS-SPEC 22.3); the programs look there last.
+  REQUIRE(std::find(folders.begin(), folders.end(), user_plugin_folder().lexically_normal()) == folders.end());
+#if defined(_WIN32)
+  _putenv_s("OPENIRIS_NO_USER_PLUGINS", "");
+#else
+  unsetenv("OPENIRIS_NO_USER_PLUGINS");
+#endif
+  const auto programs = plugin_folders();
+#if defined(_WIN32)
+  _putenv_s("OPENIRIS_NO_USER_PLUGINS", "1");
+#else
+  setenv("OPENIRIS_NO_USER_PLUGINS", "1", 1);
+#endif
+  REQUIRE(programs.back() == user_plugin_folder().lexically_normal());
   // Models next to each plugins folder are found too (PLUGINS-SPEC 17.6).
   const auto models = model_folders();
   REQUIRE(std::find(models.begin(), models.end(), here.lexically_normal() / "models") != models.end());
@@ -169,5 +185,51 @@ TEST_CASE("plugins: a module built for this core loads; one built for another co
     REQUIRE(what.find("iris.nowhere") != std::string::npos);
     REQUIRE(what.find("didn't load") != std::string::npos);
   }
+}
+TEST_CASE("plugins: a module's profiles are listed with the built-in ones, and leave with its steps while it's off") {
+  const fs::path dir = OPENIRIS_TEST_PLUGINS_DIR;
+  const PluginModule good = load_plugin_module(dir / (std::string("openiris-test_good") + OPENIRIS_MODULE_SUFFIX));
+  INFO(good.reason);
+  // Loaded now, or by another test in this program.
+  REQUIRE((good.status == "loaded" || good.reason.find("already loaded") != std::string::npos));
+  const std::string mine = "Test module's profile";
+  REQUIRE(ProfileRegistry::instance().plugin_of(mine) == "test_good");
+  // Its profile named like one of the core's is left out: the core's stays.
+  REQUIRE(ProfileRegistry::instance().plugin_of("Synthetic eyes, 1000 Hz").empty());
+  auto count = [](const std::vector<ProfileInfo>& list, const std::string& name) {
+    return std::count_if(list.begin(), list.end(), [&](const ProfileInfo& p) { return p.name == name; });
+  };
+  const fs::path folder = fs::temp_directory_path() / ("openiris2-test-module-profiles-" + std::to_string(std::rand()));
+  {
+    Tracker t;
+    t.settings().set("profiles.folder", folder.string());
+    auto list = t.profiles();
+    REQUIRE(count(list, mine) == 1);
+    REQUIRE(count(list, "Synthetic eyes, 1000 Hz") == 1);
+    const auto it = std::find_if(list.begin(), list.end(), [&](const ProfileInfo& p) { return p.name == mine; });
+    REQUIRE(it->built_in);  // read-only, as the core's
+    REQUIRE_THROWS_AS(t.save_profile(mine, ""), CommandError);
+    REQUIRE(t.load_profile(mine).empty());
+    REQUIRE(t.pipeline_config().dump().find("test.module_stage") != std::string::npos);
+    t.commands().invoke("tracking.start");
+    t.commands().invoke("tracking.stop");
+
+    // Off: its profile leaves with its stage, at once; on: back.
+    t.load_profile("Synthetic eyes, 1000 Hz");
+    set_plugin_on("test_good", false);
+    REQUIRE(count(t.profiles(), mine) == 0);
+    REQUIRE_THROWS_AS(t.load_profile(mine), CommandError);
+    // Nor can its step be added (PLUGINS-SPEC 21.4).
+    try {
+      (void)t.add_step("test.module_stage");
+      FAIL("added a step of a plugin that's off");
+    } catch (const CommandError& e) {
+      REQUIRE(std::string(e.what()).find("test_good, which is off") != std::string::npos);
+    }
+    set_plugin_on("test_good", true);
+    REQUIRE(count(t.profiles(), mine) == 1);
+  }
+  std::error_code ec;
+  fs::remove_all(folder, ec);
 }
 #endif

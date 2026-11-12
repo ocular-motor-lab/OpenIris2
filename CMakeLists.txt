@@ -34,27 +34,31 @@ option(OPENIRIS_BUILTIN_PLUGINS "Build the plugins into the core instead of as m
 include(cmake/Dependencies.cmake)
 include(cmake/Embed.cmake)
 
-# Warnings, for our own targets only.
-add_library(openiris_warnings INTERFACE)
-if(MSVC)
-  target_compile_options(openiris_warnings INTERFACE /W4 /permissive- /utf-8)
-else()
-  target_compile_options(openiris_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wno-unused-parameter)
-endif()
-
 # Every program (the app, the tools, the tests) goes in build/bin, not in a copy of the source tree.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Every plugin module; the programs depend on it, so building one builds the modules it loads.
 add_custom_target(openiris_plugins)
+# How a plugin is built, here and outside OpenIris 2 with the plugin kit (PLUGINS-SPEC 22.2), with
+# what it builds against here; and the warnings for our own targets.
 if(APPLE)
-  set(OI_MODULE_SUFFIX .dylib)  # what the loader looks for (plugin_loader.cpp)
+  set(OPENIRIS2_MODULE_SUFFIX .dylib)  # what the loader looks for (plugin_loader.cpp)
 elseif(WIN32)
-  set(OI_MODULE_SUFFIX .dll)
+  set(OPENIRIS2_MODULE_SUFFIX .dll)
 else()
-  set(OI_MODULE_SUFFIX .so)
+  set(OPENIRIS2_MODULE_SUFFIX .so)
 endif()
-
+# Where the modules go: next to the programs (bin/<config>/plugins with Visual Studio).
+get_property(_oi_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(_oi_multi_config)
+  set(OPENIRIS2_PLUGIN_OUTPUT_DIR ${CMAKE_BINARY_DIR}/bin/$<CONFIG>/plugins)
+else()
+  set(OPENIRIS2_PLUGIN_OUTPUT_DIR ${CMAKE_BINARY_DIR}/bin/plugins)
+endif()
+set(OPENIRIS2_CORE openiris_core)
+set(OPENIRIS2_CORE_API openiris_core_api)
+set(OPENIRIS2_OUTPUTS_GEN openiris_outputs_gen)
+include(cmake/OpenIris2Plugin.cmake)
 add_subdirectory(src/core)
 add_subdirectory(plugins)
 add_subdirectory(src/remote)
@@ -67,6 +71,8 @@ endif()
 
 # `cmake --install` and `package`: a copy that runs on another computer (docs/building.md).
 include(cmake/Package.cmake)
+# The plugin kit, for plugins built outside OpenIris 2 (PLUGINS-SPEC 22.2).
+include(cmake/PluginKit.cmake)
 
 if(OPENIRIS_BUILD_TESTS)
   enable_testing()

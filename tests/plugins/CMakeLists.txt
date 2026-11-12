@@ -10,27 +10,19 @@ foreach(_variant good wrongcore wrongapi clash)
   target_link_libraries(openiris-test_${_variant} PRIVATE openiris_core openiris_warnings)
   target_compile_definitions(openiris-test_${_variant} PRIVATE TEST_PLUGIN_NAME=test_${_variant})
   set_target_properties(openiris-test_${_variant} PROPERTIES
-    PREFIX "" SUFFIX ${OI_MODULE_SUFFIX}
+    PREFIX "" SUFFIX ${OPENIRIS2_MODULE_SUFFIX}
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules)
 endforeach()
 # Two with outputs of their own (PLUGINS-SPEC 18.10): test_good defines test/score, test_clash the
-# same ID with another field, so it must be refused.
+# same ID with another field, so it must be refused. test_good brings a profile too (PLUGINS-SPEC
+# 22.4). Made as a plugin's are (cmake/OpenIris2Plugin.cmake).
 foreach(_variant good clash)
-  set(_gen ${CMAKE_CURRENT_BINARY_DIR}/generated_${_variant})
-  file(GLOB_RECURSE _defs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/outputs_${_variant}/*.json)
-  add_custom_command(
-    OUTPUT ${_gen}/test_${_variant}/outputs.hpp ${_gen}/test_${_variant}_outputs.cpp
-    COMMAND openiris_outputs_gen ${_gen}/test_${_variant}/outputs.hpp ${_gen}/test_${_variant}_outputs.cpp
-            test_${_variant}/outputs.hpp oi_plugin_outputs_test_${_variant} --plugin
-            ${CMAKE_CURRENT_SOURCE_DIR}/outputs_${_variant}
-    DEPENDS openiris_outputs_gen ${_defs}
-    VERBATIM)
-  target_sources(openiris-test_${_variant} PRIVATE ${_gen}/test_${_variant}_outputs.cpp)
-  target_include_directories(openiris-test_${_variant} PRIVATE ${_gen})
-  target_compile_definitions(openiris-test_${_variant} PRIVATE OI_PLUGIN_OUTPUTS_FN=oi_plugin_outputs_test_${_variant}
-    TEST_PLUGIN_OUTPUTS="test_${_variant}/outputs.hpp")
+  openiris2_plugin_outputs(openiris-test_${_variant} test_${_variant} ${CMAKE_CURRENT_SOURCE_DIR}/outputs_${_variant} _defs)
+  target_compile_definitions(openiris-test_${_variant} PRIVATE ${_defs} TEST_PLUGIN_OUTPUTS="test_${_variant}/outputs.hpp")
 endforeach()
+openiris2_plugin_profiles(openiris-test_good test_good ${CMAKE_CURRENT_SOURCE_DIR}/profiles_good _defs)
+target_compile_definitions(openiris-test_good PRIVATE ${_defs})
 target_compile_definitions(openiris-test_wrongcore PRIVATE OI_PLUGIN_CORE_ABI="0000000000000000")
 target_compile_definitions(openiris-test_wrongapi PRIVATE OI_PLUGIN_BUILT_FOR_API=999)
 add_custom_target(openiris_test_plugins DEPENDS openiris-test_good openiris-test_wrongcore openiris-test_wrongapi

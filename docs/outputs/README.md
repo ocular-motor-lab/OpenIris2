@@ -51,7 +51,6 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/gaze/conjugate_angles`](oi/gaze/conjugate_angles.json) | Gaze (both eyes) | h, v (deg), from gaze.embedding *(draft)* |
 | [`oi/model/camera`](oi/model/camera.json) | Rig | each camera's lens, mirror, place relative to where an eye usually is, lights, and what it's fixed to: the settings `rig.*`, kept per camera on the computer *(draft)* |
 | [`oi/model/gaze_pupil`](oi/model/gaze_pupil.json) | Gaze from the pupil (model) | gaze.pupil's inputs, fits per eye (with the glint and without), drift checks *(draft)* |
-| [`oi/model/gaze_dpi`](oi/model/gaze_dpi.json) | Gaze from P4 − P1 (model) | gaze.dpi's fits per eye, the drift one target found *(draft)* |
 | [`oi/model/gaze_embedding`](oi/model/gaze_embedding.json) | Gaze from the eye embedding (model) | gaze.embedding's fit for both eyes, the network it belongs to, drift checks *(draft)* |
 | [`oi/gaze/reference`](oi/gaze/reference.json) | Reference gaze | left h, v; right h, v; both h, v (deg, eye in head): another eye tracker's gaze given with each frame (OMLab Mobile: ARKit's), to compare and to teach a calibration *(draft)* |
 | [`oi/target`](oi/target.json) | Target | h, v (deg from the screen's center): the target the subject is asked to look at, from a stimulus that recorded it *(draft)* |
@@ -60,15 +59,18 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 ## Dual Purkinje imaging (`dpi/`)
 
 Not core: a library of its own ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs)), for
-DPI trackers ([DPI-SPEC](../spec/DPI-SPEC.md), after Ryan Ressmeyer's OpenIrisDPI). The definitions
-live with the `dpi` plugin, in `plugins/dpi/outputs/`, generated with it into `oi::out::dpi`
-(`dpi/outputs.hpp`) and registered when its module loads.
+DPI trackers, after Ryan Ressmeyer's OpenIrisDPI. The definitions live with the `dpi` plugin, which
+is built outside OpenIris 2 ([PLUGINS-SPEC 22](../spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)):
+in [ocular-motor-lab/OpenIrisDPI](https://github.com/ocular-motor-lab/OpenIrisDPI), folder
+`openiris2/outputs/`. They're generated with it into `oi::out::dpi` (`dpi/outputs.hpp`) and
+registered when its module loads; a recording carries them, so it reads without the plugin.
 
 | ID | Name | Fields |
 |---|---|---|
-| [`dpi/p1`](../../plugins/dpi/outputs/dpi/p1.json) | P1 (corneal reflection) | p1 (point), size *(draft)* |
-| [`dpi/p4`](../../plugins/dpi/outputs/dpi/p4.json) | P4 (lens back reflection) | p4 (point), size *(draft)* |
-| [`dpi/p4_p1`](../../plugins/dpi/outputs/dpi/p4_p1.json) | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
+| `dpi/p1` | P1 (corneal reflection) | p1 (point), size *(draft)* |
+| `dpi/p4` | P4 (lens back reflection) | p4 (point), size *(draft)* |
+| `dpi/p4_p1` | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
+| `dpi/model/gaze` | Gaze from P4 − P1 (model) | gaze.dpi's fits per eye, the drift one target found *(draft)* |
 
 ## Iris in videos (`sam/`)
 

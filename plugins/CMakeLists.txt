@@ -7,22 +7,13 @@
 #                 ENTRY <file with OI_PLUGIN> SOURCES <files…>
 #                 [LIBRARIES <targets…>] [INCLUDE_DIRECTORIES <dirs…>] [TESTS <test files…>])
 #
-# <name> is the plugin's name, as in OI_PLUGIN. TITLE, DESCRIPTION and GIVES (the IDs of what it
-# registers: sources, stages, calibrations, analysis) are what the core knows of it without opening
-# its module, so it can list one that's off (PLUGINS-SPEC 21); OI_PLUGIN_DESCRIPTION is the same
-# line, for OI_PLUGIN. ON_AT_FIRST: on until someone turns it off; otherwise off until someone turns
-# it on. SOURCES are its code, which its TESTS (compiled into openiris_tests) can use directly;
-# ENTRY is the file with OI_PLUGIN. A folder `outputs` next
-# to its CMakeLists.txt holds its own output definitions (PLUGINS-SPEC 18.10): they become C++
-# types in <name>/outputs.hpp, and the module registers them when it loads.
-
-# Where the modules go: next to the programs (bin/<config>/plugins with Visual Studio).
-get_property(_oi_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-if(_oi_multi_config)
-  set(OI_PLUGIN_OUTPUT_DIR ${CMAKE_BINARY_DIR}/bin/$<CONFIG>/plugins)
-else()
-  set(OI_PLUGIN_OUTPUT_DIR ${CMAKE_BINARY_DIR}/bin/plugins)
-endif()
+# A shipped plugin is built as one outside OpenIris 2 is (openiris2_add_plugin,
+# cmake/OpenIris2Plugin.cmake: its code, its module, its outputs/ and profiles/ folders), plus what
+# only a shipped plugin has. TITLE, DESCRIPTION and GIVES (the IDs of what it registers: sources,
+# stages, calibrations, analysis) are what the core knows of it without opening its module, so it
+# can list one that's off (PLUGINS-SPEC 21); OI_PLUGIN_DESCRIPTION is the same line, for OI_PLUGIN.
+# ON_AT_FIRST: on until someone turns it off; otherwise off until someone turns it on. Its TESTS
+# are compiled into openiris_tests, which links its code (oi_plugin_<name>) to test it directly.
 
 function(oi_add_plugin name)
   cmake_parse_arguments(P "ON_AT_FIRST" "ENTRY;TITLE;DESCRIPTION" "SOURCES;LIBRARIES;INCLUDE_DIRECTORIES;TESTS;GIVES"
@@ -34,7 +25,6 @@ function(oi_add_plugin name)
     # A semicolon in a quoted TITLE or DESCRIPTION splits it (CMake's lists): the rest lands here.
     message(FATAL_ERROR "oi_add_plugin(${name}): unexpected ${P_UNPARSED_ARGUMENTS} (no semicolons in TITLE or DESCRIPTION)")
   endif()
-  set(lib oi_plugin_${name})
   # As C++ text: quotes and backslashes escaped.
   string(REPLACE "\\" "\\\\" _title "${P_TITLE}")
   string(REPLACE "\"" "\\\"" _title "${_title}")
@@ -50,43 +40,16 @@ function(oi_add_plugin name)
                "      {\"${name}\", \"${_title}\", \"${_description}\", ${_on}, \"${_gives}\"},\n")
   if(OPENIRIS_BUILTIN_PLUGINS)
     # Into the core, with its entry point named after it (oi_plugin_register_<name>).
-    add_library(${lib} OBJECT ${P_SOURCES} ${P_ENTRY})
-    target_compile_definitions(${lib} PRIVATE OI_PLUGIN_BUILTIN "OI_PLUGIN_DESCRIPTION=\"${_description}\"")
-    target_link_libraries(openiris_core PUBLIC ${lib})
+    openiris2_plugin_code(${name} BUILTIN ENTRY ${P_ENTRY} DESCRIPTION "${P_DESCRIPTION}" VERSION ${PROJECT_VERSION}
+                          FOLDER ${CMAKE_CURRENT_SOURCE_DIR} SOURCES ${P_SOURCES} LIBRARIES ${P_LIBRARIES}
+                          INCLUDE_DIRECTORIES ${P_INCLUDE_DIRECTORIES})
+    target_link_libraries(openiris_core PUBLIC oi_plugin_${name})
     set_property(GLOBAL APPEND PROPERTY OI_BUILTIN_PLUGIN_NAMES ${name})
   else()
-    add_library(${lib} OBJECT ${P_SOURCES})
-    add_library(openiris-${name} MODULE ${P_ENTRY})
-    target_compile_definitions(openiris-${name} PRIVATE "OI_PLUGIN_DESCRIPTION=\"${_description}\"")
-    target_link_libraries(openiris-${name} PRIVATE ${lib} openiris_core openiris_warnings)
-    set_target_properties(openiris-${name} PROPERTIES
-      PREFIX "" SUFFIX ${OI_MODULE_SUFFIX}
-      LIBRARY_OUTPUT_DIRECTORY ${OI_PLUGIN_OUTPUT_DIR}
-      RUNTIME_OUTPUT_DIRECTORY ${OI_PLUGIN_OUTPUT_DIR})
+    openiris2_add_plugin(${name} ENTRY ${P_ENTRY} DESCRIPTION "${P_DESCRIPTION}" VERSION ${PROJECT_VERSION}
+                         SOURCES ${P_SOURCES} LIBRARIES ${P_LIBRARIES} INCLUDE_DIRECTORIES ${P_INCLUDE_DIRECTORIES})
     add_dependencies(openiris_plugins openiris-${name})
-    set_property(GLOBAL APPEND PROPERTY OI_PLUGIN_OBJECT_LIBRARIES ${lib})
-  endif()
-  target_link_libraries(${lib} PUBLIC openiris_core_api ${P_LIBRARIES} PRIVATE openiris_warnings)
-  target_include_directories(${lib} PUBLIC ${P_INCLUDE_DIRECTORIES})
-  add_dependencies(${lib} openiris_generated)
-  # Its own outputs: generated with it, registered when it loads (PLUGINS-SPEC 18.10).
-  if(IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/outputs)
-    set(_gen ${CMAKE_CURRENT_BINARY_DIR}/generated)
-    file(GLOB_RECURSE _defs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/outputs/*.json)
-    add_custom_command(
-      OUTPUT ${_gen}/${name}/outputs.hpp ${_gen}/${name}_outputs.cpp
-      COMMAND openiris_outputs_gen ${_gen}/${name}/outputs.hpp ${_gen}/${name}_outputs.cpp
-              ${name}/outputs.hpp oi_plugin_outputs_${name} --plugin ${CMAKE_CURRENT_SOURCE_DIR}/outputs
-      DEPENDS openiris_outputs_gen ${_defs}
-      COMMENT "Generating the ${name} plugin's output types"
-      VERBATIM)
-    target_sources(${lib} PRIVATE ${_gen}/${name}_outputs.cpp)
-    target_include_directories(${lib} PUBLIC ${_gen})
-    if(OPENIRIS_BUILTIN_PLUGINS)
-      target_compile_definitions(${lib} PRIVATE OI_PLUGIN_OUTPUTS_FN=oi_plugin_outputs_${name})
-    else()
-      target_compile_definitions(openiris-${name} PRIVATE OI_PLUGIN_OUTPUTS_FN=oi_plugin_outputs_${name})
-    endif()
+    set_property(GLOBAL APPEND PROPERTY OI_PLUGIN_OBJECT_LIBRARIES oi_plugin_${name})
   endif()
   foreach(t IN LISTS P_TESTS)
     set_property(GLOBAL APPEND PROPERTY OI_PLUGIN_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/${t})
@@ -95,11 +58,25 @@ function(oi_add_plugin name)
 endfunction()
 
 # Each plugin, unless switched off.
-foreach(_plugin dpi events mediapipe omlab rendered saccadejs sam spinnaker varjo)
+foreach(_plugin events mediapipe omlab rendered saccadejs sam spinnaker varjo)
   string(TOUPPER ${_plugin} _upper)
   option(OPENIRIS_PLUGIN_${_upper} "Build the ${_plugin} plugin (plugins/${_plugin})" ON)
   if(OPENIRIS_PLUGIN_${_upper})
     add_subdirectory(${_plugin})
+  endif()
+endforeach()
+
+# The build's plugins folder holds only the modules it builds now: a plugin left out, or no longer
+# here, would otherwise still load from it, before a copy added on this computer (PLUGINS-SPEC 17.5).
+get_property(_built GLOBAL PROPERTY OI_PLUGIN_NAMES)
+string(REPLACE "$<CONFIG>" "*" _plugin_dirs "${OPENIRIS2_PLUGIN_OUTPUT_DIR}")
+file(GLOB _modules "${_plugin_dirs}/openiris-*${OPENIRIS2_MODULE_SUFFIX}")
+foreach(_module IN LISTS _modules)
+  get_filename_component(_name ${_module} NAME_WE)
+  string(REGEX REPLACE "^openiris-" "" _name ${_name})
+  if(OPENIRIS_BUILTIN_PLUGINS OR NOT _name IN_LIST _built)
+    message(STATUS "OpenIris 2: removing ${_module}, a module this build doesn't make")
+    file(REMOVE ${_module})
   endif()
 endforeach()
 

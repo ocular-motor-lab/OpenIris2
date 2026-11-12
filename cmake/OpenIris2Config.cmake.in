@@ -1,0 +1,69 @@
+# OpenIris 2's plugin kit (PLUGINS-SPEC 22.2), written by its build in @CMAKE_BINARY_DIR@ from
+# cmake/OpenIris2Config.cmake.in: what a project outside OpenIris 2 needs to build a plugin for this
+# build of it.
+#
+#   find_package(OpenIris2 REQUIRED)        # with -DOpenIris2_DIR=@CMAKE_BINARY_DIR@
+#   openiris2_add_plugin(<name> ENTRY plugin.cpp SOURCES …)   # cmake/OpenIris2Plugin.cmake
+#
+# It gives:
+#   OpenIris2::core          the core library, with its headers (and the JSON library's) and C++20
+#   OpenIris2::outputs_gen   the output generator, for a plugin's outputs/ folder
+#   OpenIris2::rendered      the rendered eyes' code, for tests (if this build has them)
+#   openiris2_add_plugin()   the module openiris-<name>, as a shipped plugin is built; `cmake
+#                            --install` puts it in OPENIRIS2_INSTALL_PLUGINS_DIR
+#   OpenIris2_SOURCE_DIR, OpenIris2_BUILD_DIR, OpenIris2_PLUGINS_DIR (this build's modules, for an
+#   outside plugin's tests to load), OpenIris2_BIN_DIR (its programs)
+#
+# A module built with it loads into this build of OpenIris 2, or any copy with the same core
+# fingerprint and compiler (PLUGINS-SPEC 17.4): rebuild it when OpenIris 2's headers change.
+
+# The compiler must be the core's (PLUGINS-SPEC 17.4): C++ has no binary interface between
+# compilers. Said now, rather than by the loader refusing the module later.
+if(NOT CMAKE_CXX_COMPILER_ID)
+  set(OpenIris2_FOUND FALSE)
+  set(OpenIris2_NOT_FOUND_MESSAGE "a plugin for OpenIris 2 is C++: enable CXX in project() before find_package(OpenIris2)")
+  return()
+endif()
+string(REGEX MATCH "^[0-9]+" _oi_kit_major "${CMAKE_CXX_COMPILER_VERSION}")
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "@CMAKE_CXX_COMPILER_ID@" OR NOT _oi_kit_major STREQUAL "@_oi_kit_compiler_major@")
+  set(OpenIris2_FOUND FALSE)
+  set(OpenIris2_NOT_FOUND_MESSAGE
+      "OpenIris 2 in @CMAKE_BINARY_DIR@ was built with @CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@; this project uses ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}. Build the plugin with the same compiler (CMAKE_CXX_COMPILER=@CMAKE_CXX_COMPILER@), or its module won't load (PLUGINS-SPEC 17.4)")
+  return()
+endif()
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+
+set(OpenIris2_SOURCE_DIR "@PROJECT_SOURCE_DIR@")
+set(OpenIris2_BUILD_DIR "@CMAKE_BINARY_DIR@")
+set(OpenIris2_PLUGINS_DIR "@OPENIRIS2_PLUGIN_OUTPUT_DIR@")
+set(OpenIris2_BIN_DIR "@_oi_kit_bin_dir@")
+
+if(NOT TARGET OpenIris2::core)
+  include("${CMAKE_CURRENT_LIST_DIR}/OpenIris2Targets.cmake")
+endif()
+
+# What the recipe builds against, and where it puts and installs the modules.
+set(OPENIRIS2_CORE OpenIris2::core)
+set(OPENIRIS2_CORE_API OpenIris2::core)
+set(OPENIRIS2_OUTPUTS_GEN OpenIris2::outputs_gen)
+set(OPENIRIS2_MODULE_SUFFIX "@OPENIRIS2_MODULE_SUFFIX@")
+if(NOT DEFINED OPENIRIS2_PLUGIN_OUTPUT_DIR)
+  set(OPENIRIS2_PLUGIN_OUTPUT_DIR "${CMAKE_BINARY_DIR}/plugins")
+endif()
+# The user's plugins folder (PLUGINS-SPEC 17.5, 22.3), where an added plugin goes.
+if(APPLE)
+  set(_oi_kit_user_plugins "$ENV{HOME}/Library/Application Support/OpenIris2/plugins")
+elseif(WIN32)
+  file(TO_CMAKE_PATH "$ENV{LOCALAPPDATA}/OpenIris2/plugins" _oi_kit_user_plugins)
+elseif(DEFINED ENV{XDG_DATA_HOME} AND NOT "$ENV{XDG_DATA_HOME}" STREQUAL "")
+  set(_oi_kit_user_plugins "$ENV{XDG_DATA_HOME}/openiris2/plugins")
+else()
+  set(_oi_kit_user_plugins "$ENV{HOME}/.local/share/openiris2/plugins")
+endif()
+set(OPENIRIS2_INSTALL_PLUGINS_DIR "${_oi_kit_user_plugins}" CACHE PATH
+    "Where cmake --install puts the plugin's module: the user's plugins folder (PLUGINS-SPEC 22.3)")
+
+include("${OpenIris2_SOURCE_DIR}/cmake/OpenIris2Plugin.cmake")
+set(OpenIris2_FOUND TRUE)

@@ -1,7 +1,10 @@
 #include "openiris/profiles.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 
+#include "openiris/log.hpp"
+#include "openiris/plugin.hpp"
 #include "openiris/plugin_loader.hpp"
 #include "openiris/steps.hpp"
 
@@ -40,7 +43,10 @@ std::vector<std::string> plugins_off_for(const nlohmann::json& profile) {
   return out;
 }
 
-const std::vector<nlohmann::json>& built_in_profiles() {
+namespace {
+
+/// The core's own profiles.
+const std::vector<nlohmann::json>& core_profiles() {
   static const std::vector<nlohmann::json> profiles = {
       {
           {"openiris2_profile", 1},
@@ -142,42 +148,6 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
-          {"name", "Rendered eyes, DPI"},
-          {"description",
-           "The DPI pipeline on ray-traced eyes: the DPI camera's geometry (straight ahead, high magnification, one "
-           "infrared LED), so P1 and P4 come from the cornea and the back of the lens as in a real eye, with exact "
-           "ground truth. Try dual Purkinje tracking with no DPI rig. 100 Hz on a 432 x 336 region per eye."},
-          {"source", {{"type", "rendered"}}},
-          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.p1", "pupil.hull", "dpi.p4"}}}},
-          // P4 − P1 to degrees, like the other DPI profiles.
-          {"calibration", {"gaze.dpi"}},
-          {"settings",
-           {{"source.rendered.setup", "dpi"}, {"source.rendered.lights", "one"}, {"source.rendered.frame_rate", 100.0},
-            // The pupil (about 190 px across at 39 px/mm) fits in this region wherever it moves, at ±8° too
-            // (for a calibration's targets).
-            {"source.rendered.camera0.roi.x", 116}, {"source.rendered.camera0.roi.y", 64},
-            {"source.rendered.camera0.roi.width", 432}, {"source.rendered.camera0.roi.height", 336},
-            {"source.rendered.camera1.roi.x", 116}, {"source.rendered.camera1.roi.y", 64},
-            {"source.rendered.camera1.roi.width", 432}, {"source.rendered.camera1.roi.height", 336},
-            // Half the default exposure, as a DPI rig has it: only P1 saturates. P4 peaks at about 150
-            // gray levels (below the P1 threshold), the iris is about 55 and the pupil about 10.
-            {"source.rendered.camera0.exposure", 0.4}, {"source.rendered.camera1.exposure", 0.4},
-            {"pipeline.pupil.threshold", 30.0},
-            // The DPI camera faces the eye at 0.0255 mm per pixel at the pupil (the source's rig): one
-            // target places an average eye's map before a grid (PLUGINS-SPEC 8.8, 8.9).
-            // P1 is about 8 px across and P4 about 5: less smoothing and smaller windows than Ryan's
-            // defaults for a real rig. The search radius is just above the largest pupil (97 px), so the
-            // lashes stay out of it. P3 is as bright as P4 here but wider (about 10 px): P4's maximum
-            // width sets it aside. The P1 exclusion covers P1 and P2 (8 px from it).
-            {"pipeline.dpi.blur", 1}, {"pipeline.glints.threshold", 240.0}, {"pipeline.dpi.search_radius", 110.0},
-            {"pipeline.glints.p1.roi_radius", 15.0}, {"pipeline.glints.p1.min_diameter", 2.0},
-            {"pipeline.dpi.p4.roi_radius", 10.0}, {"pipeline.dpi.p4.p1_exclusion", 20.0},
-            {"pipeline.dpi.p4.max_diameter", 7.0}}},
-          {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
-          {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
-      },
-      {
-          {"openiris2_profile", 1},
           {"name", "Sample eye videos"},
           {"description",
            "Real eyes: the sample videos from the OpenIris repository, looping like live cameras (100 Hz)."},
@@ -270,43 +240,6 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
       {
           {"openiris2_profile", 1},
-          {"name", "DPI rig"},
-          {"description",
-           "Dual Purkinje imaging, Ryan Ressmeyer's method (OpenIrisDPI): two Teledyne cameras at 500 Hz, one per eye. "
-           "Pupil, P1, P4 and the DPI signal P4 − P1. Not yet checked on real DPI images."},
-          {"source", {{"type", "spinnaker"}}},
-          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.p1", "pupil.hull", "dpi.p4"}}}},
-          // P4 − P1 to degrees (PLUGINS-SPEC 8.6), 9 targets at ±8°.
-          {"calibration", {"gaze.dpi"}},
-          // Ryan's defaults (DPI-SPEC 5); the rest are the stages' own.
-          {"settings",
-           {{"source.spinnaker.frame_rate", 500.0}, {"pipeline.pupil.threshold", 30.0},
-            {"pipeline.glints.threshold", 245.0}}},
-          {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
-          // The first pupil pass declares these, but no DPI stage uses them.
-          {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
-      },
-      {
-          {"openiris2_profile", 1},
-          {"name", "Synthetic eyes, DPI"},
-          {"description",
-           "The DPI pipeline on synthetic eyes that also show P4, at 500 Hz: try dual Purkinje tracking with no "
-           "DPI camera. The eyes are small, so the settings are smaller than a real rig's."},
-          {"source", {{"type", "synthetic"}}},
-          {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.p1", "pupil.hull", "dpi.p4"}}}},
-          {"calibration", {"gaze.dpi"}},
-          // The synthetic glint (P1) is about 3 px across and P4 about 3 px, 25 px apart: smaller
-          // windows, less smoothing and a lower P1 threshold than Ryan's defaults for a real rig.
-          {"settings",
-           {{"source.synthetic.frame_rate", 500.0}, {"source.synthetic.p4", true},
-            {"pipeline.dpi.search_radius", 80.0}, {"pipeline.dpi.blur", 1}, {"pipeline.glints.threshold", 200.0},
-            {"pipeline.glints.p1.roi_radius", 8.0}, {"pipeline.glints.p1.min_diameter", 1.0},
-            {"pipeline.dpi.p4.roi_radius", 6.0}, {"pipeline.dpi.p4.p1_exclusion", 8.0}}},
-          {"monitor", {{"panels", {"dpi/p4_p1", "size"}}}},
-          {"adjust", {{"hide", {"pipeline.pupil.softness", "pipeline.pupil.max_radius"}}}},
-      },
-      {
-          {"openiris2_profile", 1},
           {"name", "Varjo headset"},
           {"description",
            "A Varjo headset's eye cameras (Windows, Varjo Base running), with the head's pose from the headset's own "
@@ -349,6 +282,47 @@ const std::vector<nlohmann::json>& built_in_profiles() {
       },
   };
   return profiles;
+}
+
+}  // namespace
+
+ProfileRegistry& ProfileRegistry::instance() {
+  static ProfileRegistry r;
+  return r;
+}
+
+void register_plugin_profiles(const char* json, PluginContext& plugin) {
+  const nlohmann::json list = nlohmann::json::parse(json, nullptr, false);
+  if (!list.is_array()) throw std::runtime_error("its profiles aren't a list of profiles");
+  // All or none: a bad one is a mistake in the plugin, said when it loads.
+  for (const auto& p : list) {
+    if (const auto problems = validate_profile(p); !problems.empty()) {
+      const std::string name = p.is_object() && p.contains("name") && p["name"].is_string() ? p["name"].get<std::string>() : "";
+      throw std::runtime_error("its profile \"" + name + "\" isn't valid: " + problems.front());
+    }
+  }
+  auto& registry = ProfileRegistry::instance();
+  for (const auto& p : list) {
+    const std::string name = p["name"];
+    std::string taken;
+    for (const auto& c : core_profiles()) {
+      if (c["name"] == name) taken = "the core";
+    }
+    if (const std::string other = registry.plugin_of(name); taken.empty() && !other.empty() && other != plugin.name) {
+      taken = other;
+    }
+    if (!taken.empty()) {
+      log_warning("plugins", plugin.name + "'s profile \"" + name + "\" is left out: " + taken + " has one of that name");
+      continue;
+    }
+    registry.add({name, p});
+  }
+}
+
+std::vector<nlohmann::json> built_in_profiles() {
+  std::vector<nlohmann::json> out = core_profiles();
+  for (const auto& p : ProfileRegistry::instance().all()) out.push_back(p.profile);
+  return out;
 }
 
 std::string profile_file_name(const std::string& name) {

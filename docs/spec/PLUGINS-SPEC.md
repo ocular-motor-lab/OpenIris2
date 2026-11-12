@@ -935,7 +935,7 @@ run time and read through the layout's field table, a syntax for the list, prese
 plugins in all but name, and a tracker that declared the plugins again whenever a setting changed
 what one reads. Thin plugins keep every input visible and typed in `declare()`, as in every other
 plugin, and all the hard parts stay shared. A new combination of inputs is a new thin plugin: a
-few dozen lines (`plugins/dpi/calibration_dpi.cpp`).
+few dozen lines (the DPI plugin's `calibration_dpi.cpp`, 22.5).
 
 **Inputs.** Each plugin's are fixed: **required** (`require<…>()`: no gaze without it) or
 **optional** (`can_use<…>()`, [5](#5-requirements-and-checks)). They're given raw: with the pupil
@@ -998,8 +998,8 @@ of the fit: one model, at full quality.
 and the viewing distance (`oi/gaze/screen_point`, or `oi/gaze/conjugate_screen_point` for both
 eyes).
 
-**The model** is each plugin's own (`oi/model/gaze_pupil`, `oi/model/gaze_dpi`,
-`oi/model/gaze_embedding`). It records each input by name and output ID, with that output
+**The model** is each plugin's own (`oi/model/gaze_pupil`, `oi/model/gaze_embedding`, the DPI
+plugin's `dpi/model/gaze`). It records each input by name and output ID, with that output
 definition's hash (and a network's SHA-256 for learned features); the order and λ chosen, the
 errors, the invariance and its range, the fallback models, and the drift each one target found
 after the fit (time, offset, error). A model whose inputs' definitions or network changed isn't applied.
@@ -2227,7 +2227,7 @@ slots doesn't load (*"there are no slots"*).
 | **Kind** | What a plugin works on: a **source** (makes frames), a **stage** (every frame: one view, all views of an eye, or the whole frame set, [4.2](#42-scopes)), a **calibration** (fits models), an **analysis** (works on samples), a **consumer** (records or sends data) | `glints.p1` is a stage |
 | **Step** | A plugin in use in a profile: one block in the Data pipeline, with its own ID in the profile | `glints.p1`; a second copy of it would be `glints.p1-2` |
 | **Connection** | Which step feeds one input: always an output with the input's own ID | P4's "P1" input ← `glints.p1` |
-| **Module** | A file that brings one or more plugins ([17](#17-loading-plugins)); people rarely need the word | `plugins/dpi`: P1, pupil hull, P4, `gaze.dpi` |
+| **Module** | A file that brings one or more plugins ([17](#17-loading-plugins)); people rarely need the word | `openiris-dpi`: P1, pupil hull, P4, `gaze.dpi` |
 
 **There are no slots**, no limit on the number of steps, and no limit on how many steps produce
 the same output.
@@ -3038,9 +3038,9 @@ Steps 2 and 3, 2026-11-11:
 
 ## 22. Plugins built outside OpenIris 2 (draft)
 
-**Status:** draft, 2026-11-12, asked by the PI: the DPI plugin leaves OpenIris 2 for a fork of
-Ryan Ressmeyer's repository, which builds it for OpenIris 2. Three decisions made (22.9); the rest
-waits for the PI's approval. Not built.
+**Status:** 2026-11-12, asked by the PI: the DPI plugin leaves OpenIris 2 for a fork of Ryan
+Ressmeyer's repository, which builds it for OpenIris 2. Decided (22.9) and approved by the PI;
+built on macOS ([22.11](#2211-as-built)), not yet on Windows. Questions 22.8 remain.
 
 **Why.** [21.1](#211-what-changes) has *added* plugins, a lab's own, in the user's plugins folder.
 Nothing outside this repository can build one yet: a plugin compiles against the core's headers
@@ -3211,3 +3211,44 @@ writes; the fork builds only its own plugin and tests, in seconds.
    docs.
 5. All of OpenIris 2's tests and the fork's; the DPI profiles from the fork's installed module, in
    the app.
+
+### 22.11 As built
+
+2026-11-12, all five steps of 22.10:
+
+- **The recipe** is `cmake/OpenIris2Plugin.cmake`: `openiris2_add_plugin`, and its parts
+  `openiris2_plugin_code`, `openiris2_plugin_outputs`, `openiris2_plugin_profiles`, which the
+  tests' own modules use too. `oi_add_plugin` (`plugins/CMakeLists.txt`) is it plus the shipped
+  list, built-in mode and tests. In the ENTRY file, `OI_PLUGIN_VERSION` is the plugin's version
+  (its project's, for one built outside).
+- **The kit** is written by `cmake/PluginKit.cmake`: `OpenIris2Config.cmake` (from
+  `cmake/OpenIris2Config.cmake.in`), `OpenIris2ConfigVersion.cmake` and `OpenIris2Targets*.cmake`,
+  with `OpenIris2::core`, `OpenIris2::outputs_gen` and `OpenIris2::rendered` (the rendered eyes'
+  compiled code). It checks the compiler (its name and major version, as the loader does) and sets
+  `OPENIRIS2_INSTALL_PLUGINS_DIR` to the user's plugins folder.
+- **Installed as built:** a module built with the kit has its search path set when it's built
+  (`@loader_path`, `$ORIGIN`), so `cmake --install` copies it as it is. On a Mac whose first
+  `install_name_tool` isn't Apple's (Anaconda's), rewriting it at install broke its signature, and
+  the system wouldn't load it.
+- **Profiles from plugins:** `ProfileRegistry` (`profiles.hpp`), turned off and on with the plugin
+  by the loader; `built_in_profiles()` is the core's, then the plugins'. A plugin's profile that
+  isn't valid fails the plugin; one named like the core's or an earlier plugin's is left out, with
+  a warning naming both.
+- **The tests** set `OPENIRIS_NO_USER_PLUGINS`, which keeps the user's plugins folder out of
+  `plugin_folders()`. The kit's test is a CTest of its own ("plugin kit: …", `tests/kit/run.cmake`):
+  it configures and builds `tests/kit` against the build and runs its check, a few seconds.
+- **The build's plugins folder** is cleared, when CMake runs, of any `openiris-*` module this build
+  doesn't make: the old `openiris-dpi` stayed there and loaded before the fork's.
+- **Tests moved:** turning plugins on and off uses `events` (analysis), `varjo` (a source, off at
+  first) and the tests' `test_good` (a step, and its profiles: `tests/plugins/profiles_good`); the
+  recording that plays without its plugin was made with `events`' analysis. The rig's DPI camera
+  is the rendered source with `setup` = `dpi`, opened again.
+- **The fork** ([ocular-motor-lab/OpenIrisDPI](https://github.com/ocular-motor-lab/OpenIrisDPI),
+  created 2026-11-12): `openiris2/` as in 22.5. Its tests take Catch2 from OpenIris 2's build when
+  it has it, and two of them now load the plugins before reading the profiles, which come with the
+  module. 20 tests pass on macOS, those on rendered eyes included; `openiris2-serve`, given the
+  installed module in a user's plugins folder, loads it and its "Synthetic eyes, DPI".
+- **Not done:** Windows (the kit's import library and the fork's preset are written, not run).
+  `validate_profile()` still lists the source types it knows by name (`rendered`, `spinnaker`,
+  `varjo`…), so a profile whose source comes from a plugin built outside OpenIris 2 would be
+  refused; DPI's sources are the core's and the shipped plugins', so it isn't affected.

@@ -90,6 +90,29 @@ user's plugins folder (`~/Library/Application Support/OpenIris2/plugins` on macO
 On Windows (not built yet), the modules go to `build\bin\Release\plugins`, next to the programs
 and `openiris_core.dll`; a module's own folder is searched for the libraries it needs.
 
+Configuring removes from the build's plugins folder any module this build doesn't make (a plugin
+left out, or one that left this repository), so it can't load in place of the one you mean.
+
+### A plugin built outside OpenIris 2
+
+Every build writes a **plugin kit** in its folder (`build/OpenIris2Config.cmake`,
+[PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)): a project in
+another repository builds a plugin for that build with
+
+```cmake
+find_package(OpenIris2 REQUIRED)    # -DOpenIris2_DIR=~/Developer/OpenIris2/build
+openiris2_add_plugin(myplugin ENTRY plugin.cpp SOURCES stages.cpp DESCRIPTION "One line")
+```
+
+the same recipe as the plugins here ([cmake/OpenIris2Plugin.cmake](../cmake/OpenIris2Plugin.cmake)):
+its `outputs/` and `profiles/` folders, if it has them, go in its module. It must use the same
+compiler as the build (CMake stops otherwise). `cmake --install` puts the module in the user's
+plugins folder, where the app finds it, under *Added on this computer* in Settings · Plugins.
+Rebuild it whenever OpenIris 2's headers change: until then it's refused, and the log says why.
+[tests/kit](../tests/kit/CMakeLists.txt) is a small example, built and loaded by a test; the DPI
+plugin ([ocular-motor-lab/OpenIrisDPI](https://github.com/ocular-motor-lab/OpenIrisDPI), folder
+`openiris2/`) is a real one.
+
 ## Running
 
 ```bash

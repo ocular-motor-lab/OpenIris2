@@ -1,0 +1,31 @@
+# The plugin kit's test (PLUGINS-SPEC 22.2), run by CTest: configures and builds tests/kit, a
+# plugin outside OpenIris 2's build, with the kit of the build being tested, and runs its check,
+# which loads the module and tracks with it.
+# -D: SOURCE (tests/kit), BUILD (its build folder), KIT (OpenIris 2's build folder), GENERATOR,
+#     PLATFORM, MAKE_PROGRAM, CXX (the compiler: the core's), CONFIG.
+set(_args -S ${SOURCE} -B ${BUILD} -G ${GENERATOR} -DOpenIris2_DIR=${KIT} -DCMAKE_CXX_COMPILER=${CXX})
+if(PLATFORM)
+  list(APPEND _args -A ${PLATFORM})
+endif()
+if(MAKE_PROGRAM)
+  list(APPEND _args -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM})
+endif()
+if(CONFIG)
+  list(APPEND _args -DCMAKE_BUILD_TYPE=${CONFIG})
+endif()
+execute_process(COMMAND ${CMAKE_COMMAND} ${_args} RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "the kit's example plugin didn't configure with the kit in ${KIT}")
+endif()
+execute_process(COMMAND ${CMAKE_COMMAND} --build ${BUILD} --config ${CONFIG} RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "the kit's example plugin didn't build")
+endif()
+set(_check ${BUILD}/bin/kit_check)
+if(CMAKE_HOST_WIN32)
+  string(APPEND _check .exe)
+endif()
+execute_process(COMMAND ${_check} RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "the kit's example plugin built, but its check failed")
+endif()

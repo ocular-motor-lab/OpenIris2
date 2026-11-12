@@ -22,8 +22,8 @@ if(WIN32 AND OPENIRIS_ONNXRUNTIME_DLL)
   get_filename_component(_ort_lib ${OPENIRIS_ONNXRUNTIME_DLL} DIRECTORY)
   file(GLOB _ort_dlls ${_ort_lib}/*.dll)
   add_custom_target(oi_onnxruntime_dlls
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${OI_PLUGIN_OUTPUT_DIR}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ort_dlls} ${OI_PLUGIN_OUTPUT_DIR}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${OPENIRIS2_PLUGIN_OUTPUT_DIR}
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ort_dlls} ${OPENIRIS2_PLUGIN_OUTPUT_DIR}
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ort_dlls} $<TARGET_FILE_DIR:openiris_core>
     COMMENT "ONNX Runtime's DLLs next to the plugins and the programs")
   add_dependencies(oi_plugin_saccadejs oi_onnxruntime_dlls)

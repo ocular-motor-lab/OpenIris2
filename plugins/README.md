@@ -13,7 +13,6 @@ itself: `openiris2 --describe`.
 
 | Plugin | Gives | Needs |
 |---|---|---|
-| [`dpi`](dpi/README.md) | `glints.p1`, `pupil.hull` and `dpi.p4` (eye stages), `gaze.dpi` (calibration): dual Purkinje imaging, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`) | nothing beyond the core |
 | [`events`](events/README.md) | `saccades.velocity` and `blinks.status` (analysis): saccades and blinks, live, as events; the default analysis | nothing beyond the core |
 | [`mediapipe`](mediapipe/README.md) | `face.mediapipe` and `eyes.mediapipe` (frame-set stages), `iris.mediapipe` (eye stage): webcams | OpenCV's `dnn` and `calib3d` modules |
 | [`omlab`](omlab/README.md) | the `omlab` file reader: OMLab Mobile's recordings played in place of the cameras and reprocessed, with ARKit's gaze (`oi/gaze/reference`), the demos' targets (`oi/target`) and the plugin's own outputs (`omlab/blend_shapes`, `omlab/look_at`) given with each frame | OpenCV's `videoio` module |
@@ -27,6 +26,14 @@ The core keeps the engine, the sources that play files and test (synthetic eyes,
 recordings) and webcams, and one infrared path that tracks, calibrates and measures torsion: the
 pupil and glint stages, `iris.manual`, the 3D eye model, the regression on the pupil, the head
 and torsion references ([PLUGINS-SPEC 21.2](../docs/spec/PLUGINS-SPEC.md#212-what-stays-in-the-core)).
+
+A plugin can also live in a repository of its own, built against a build of OpenIris 2 with its
+plugin kit and installed in the user's plugins folder
+([PLUGINS-SPEC 22](../docs/spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)): the
+same recipe as the plugins here (`openiris2_add_plugin`, [cmake/OpenIris2Plugin.cmake](../cmake/OpenIris2Plugin.cmake)),
+with its `outputs/` and `profiles/` folders. Dual Purkinje imaging (`dpi`) is one, next to Ryan
+Ressmeyer's plugin for OpenIris in [ocular-motor-lab/OpenIrisDPI](https://github.com/ocular-motor-lab/OpenIrisDPI)
+(folder `openiris2/`); [tests/kit](../tests/kit/CMakeLists.txt) is a small example.
 
 ## Writing a plugin
 

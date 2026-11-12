@@ -1,0 +1,12 @@
+{
+  "id": "kit_example/value",
+  "name": "Kit example's value",
+  "kind": "measure",
+  "scope": "view",
+  "status": "proposed",
+  "user": "A number the plugin kit's example writes: always 42.",
+  "developer": "Defined by the kit_example plugin (tests/kit), built outside OpenIris 2 with its plugin kit (PLUGINS-SPEC 22.2).",
+  "fields": [
+    {"id": "value", "name": "Value", "type": "number", "units": ""}
+  ]
+}

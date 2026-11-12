@@ -1,6 +1,6 @@
 // Profiles (spec 13.1): what users choose. A profile names the frame source, its steps
-// (PLUGINS-SPEC 18) and settings. Built-in profiles ship with OpenIris 2 and are read-only; users
-// save their own copies, stored as JSON files:
+// (PLUGINS-SPEC 18) and settings. Built-in profiles are read-only: the core's own, and those the
+// plugins bring (PLUGINS-SPEC 22.4); users save their own copies, stored as JSON files:
 //
 //   {
 //     "openiris2_profile": 1,
@@ -22,6 +22,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/registry.hpp"
+
 namespace oi {
 
 struct ProfileInfo {
@@ -34,8 +36,23 @@ struct ProfileInfo {
   std::vector<std::string> needs = {};
 };
 
-/// The profiles that ship with OpenIris 2.
-const std::vector<nlohmann::json>& built_in_profiles();
+/// A profile a plugin brings (PLUGINS-SPEC 22.4): a file of its `profiles/` folder, which its build
+/// put in its module.
+struct PluginProfile {
+  std::string name;
+  nlohmann::json profile;
+};
+
+/// The plugins' profiles, each stamped with its plugin, and taken out while it's off (PLUGINS-SPEC
+/// 21.3).
+class ProfileRegistry : public Registry<PluginProfile> {
+ public:
+  static ProfileRegistry& instance();
+};
+
+/// The read-only profiles: the core's own, then those of the plugins that are on (PLUGINS-SPEC
+/// 22.4), in the order they loaded.
+std::vector<nlohmann::json> built_in_profiles();
 
 /// A file name for a profile name ("My rig" → "My rig.json"), refusing path separators.
 std::string profile_file_name(const std::string& name);

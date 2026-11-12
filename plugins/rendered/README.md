@@ -9,7 +9,9 @@ for the camera (`source.rendered.setup`: goggles, headset, desk, dpi, custom) an
 (`source.rendered.lights`: one, two, ring, coaxial, custom). The design and what the tests
 measured: [RENDERED-EYE-SPEC](../../docs/spec/RENDERED-EYE-SPEC.md). Built-in profiles use it, one
 per rig ("Rendered eyes, one camera per eye", "… one camera on one eye", "… one camera for both
-eyes", "… three cameras per eye"), and "Rendered eyes, DPI".
+eyes", "… three cameras per eye"); the DPI plugin, built outside OpenIris 2
+([ocular-motor-lab/OpenIrisDPI](https://github.com/ocular-motor-lab/OpenIrisDPI)), brings "Rendered
+eyes, DPI", on its `dpi` setup.
 
 For tests and validation; it needs nothing beyond the core. Without the plugin, a profile that
 names the source `rendered` still reads as a valid profile, and loading it says the source type is
