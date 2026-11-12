@@ -851,7 +851,8 @@ computer ([16.6](#166-local-only)).
   no calibrated data.
 - No calibration procedures while a file plays: a recorded subject can't look at targets.
   **[open]** Fitting again from a recorded procedure, where the recording holds its targets and
-  timing.
+  timing. **Draft ([16.9](#169-reprocessing-what-plays-from-the-playback-bar-draft)):** one target
+  on a paused frame, and N targets on a file that gives its targets.
 
 **Outputs.** The new session has the columns of what the processing profile makes and records,
 nothing else. Outputs the recording had that the new stages don't make aren't copied (they're
@@ -943,6 +944,72 @@ files or folder, the session, `reprocessing`), with `seekable`, `paused`, `posit
 - In milestone 1, **sample videos played in a loop** serve as a stand-in for live cameras. They're
   a source of their own (not seekable, frames numbered like a camera's), chosen and recorded like
   cameras, not playback.
+
+### 16.8 Files a plugin reads (draft)
+
+**Status:** draft, 2026-11-11, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)). Not
+built.
+
+- **A plugin may add a kind of file that plays in place of the cameras,** as videos and recordings
+  do: a recording another program made. It registers a reader: a name (`omlab`), a title ("OMLab
+  Mobile recording"), whether a folder or file is one of its own, and a seekable source made from
+  it: its frames and their times, what each camera saw, its own outputs
+  ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)) and its messages, replayed as
+  events at their frames.
+- **Like a recording, it describes the source,** and a profile the processing (16.2). It has no
+  calibration models of its own: those in effect are the profile's, as with videos.
+- **One command opens any file but videos:** `playback.open {path, as_recorded}`. The engine asks
+  each reader, its own recordings' first; a path none knows is refused, naming the kinds it knows.
+  It replaces `playback.recording` (no second name kept). Videos stay `playback.videos`: one per
+  camera.
+- **The rest is as for any file:** playback, reprocessing into a new session with the file's own
+  timing, local only. The status's `playback.kind` is the reader's name; the sidecar's
+  `derived_from` names it and the path.
+
+### 16.9 Reprocessing what plays, from the playback bar (draft)
+
+**Status:** draft, 2026-11-11. Not built. Questions at the end.
+
+**The workflow (the PI):** play a file to adjust the settings; while it's paused, perhaps
+calibrate on one target; then reprocess the whole file with those settings and that calibration,
+from one button, there.
+
+- **Reprocess on the playback bar,** at its right end, while the file plays or is paused (not while
+  recording: stop recording first). One click: tracking stops, and the whole file is reprocessed
+  from its first frame into a new session (16.5), with the settings in effect and the calibration
+  in effect now. The bar becomes the progress bar. When it's done, the file is open again, paused
+  where it was (question 3).
+- **The calibration in effect now, for the whole file** (question 1). Models fitted or shifted
+  while the file played apply from the first frame.
+  - Videos and files a plugin reads: nothing new, their models are the ones in effect.
+  - A recording: as recorded (16.2), unless a model was fitted or shifted on it during this
+    playback; then the models in effect now apply to every frame, the recording's own changes
+    aren't applied, and the new session's sidecar says so.
+- **Procedures on a file** (this replaces 16.2's "no calibration procedures while a file plays"):
+  - *Calibrate, 1 target* runs **on a paused frame**: "in this frame the subject looks at the
+    target". The target is the center, or where the file says its target is (`oi/target`,
+    [OMLAB-SPEC 4](OMLAB-SPEC.md#4-the-apps-data-with-each-frame)) (question 2). The paused frame
+    is processed again and again, so the procedure collects as it does live. While the file plays
+    it's refused: the subject isn't holding still on the target.
+  - *Calibrate, N targets* runs only on a file that gives its targets (`oi/target`: OMLab Mobile's
+    demos): no target is shown; it collects while the file plays, at each target the file had,
+    from when it appeared plus the settle time, and fits when the targets end or it's stopped.
+    Elsewhere it's greyed: "This file has no targets: pause on a frame where the subject looks at
+    the center, and calibrate on one target."
+- **The command:** `processing.run` is also allowed while a file plays (it stops tracking first;
+  refused while recording), with `"calibration": "now"` (the models in effect, for every frame) or
+  `"as recorded"` (16.2). The playback bar sends `"now"`.
+
+**Questions**
+
+1. **The calibration for the whole file:** the one in effect now, from the first frame (draft), and
+   for a recording only when it was calibrated on during this playback, its own changes then left
+   out?
+2. **One target on a paused frame:** the center only; the center or the file's target (draft); or a
+   position typed in?
+3. **When it's done:** the file open again, paused where it was (draft), or the new session opened
+   to look at?
+4. **One click (draft), or a small box first** with the new session's name?
 
 ## 17. Timing and latency
 

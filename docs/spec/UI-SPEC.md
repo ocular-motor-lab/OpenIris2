@@ -545,7 +545,9 @@ What the current interface already does, kept as rules:
 - **The playback bar** (under the tabs while a file plays): back, play or pause, forward, the
   position slider and the frame counter. While reprocessing it is a progress bar ("Reprocessing:
   1234 of 5000 frames"), without controls; a remote window shows the same bar, "Playing on the
-  engine's computer" (SPEC 16.5, 16.6).
+  engine's computer" (SPEC 16.5, 16.6). **Draft:** **Reprocess** at its right end: the whole file
+  again, with the settings and the calibration in effect now
+  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)).
 - Videos and recording folders can be dropped on the window.
 - Slow work (loading videos) runs in the background, with a message; the window never freezes.
 - Every control has a tooltip: what it does, its units, its default, and its setting path.
@@ -663,7 +665,9 @@ other step; this tab runs them.
   and says why.
 - **On a file** (videos or a recording in place of the cameras): procedures don't run (a recorded
   subject can't look at targets); the tab says so in amber and greys **Run**. A recording's models
-  are in effect as recorded, changing at the frames they changed (SPEC 16.2).
+  are in effect as recorded, changing at the frames they changed (SPEC 16.2). **Draft
+  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)):** *Calibrate, 1
+  target* runs on a paused frame; *N targets* on a file that gives its targets, while it plays.
 - **Targets that don't fit:** the tab says how far the target screen reaches at the viewing
   distance (a laptop at 60 cm: about ±14° × ±9°). A procedure whose targets go beyond it says so,
   and the gaze grid offers **Fit to the screen**; the gaze field outlines the screen. A target
