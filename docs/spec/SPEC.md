@@ -1135,8 +1135,8 @@ when set, instead (the tests set it to a temporary folder). Recordings are large
 them and may remove them from the disk until opened (iCloud Drive syncs `~/Documents` on many Macs,
 OneDrive on many PCs). A computer whose `~/Documents/OpenIris2` (the default before 2026-11-10)
 already holds sessions or profiles keeps using it: nothing is moved. When the recordings folder is
-synced, the log says so once and Settings · Recording says so, with a button to record in
-`~/OpenIris2` instead (new recordings only). The app remembers the folders chosen on its computer. It's separate from
+synced, the log says so once and Settings · Recording says so: a warning only, the folder is the
+person's to choose (the PI, 2026-11-11: "warning is enough"). The app remembers the folders chosen on its computer. It's separate from
 recordings and written whether or not anything is recorded, so what went wrong can be read
 afterwards.
 

@@ -73,9 +73,8 @@ Engine::Engine() {
                                            {"profiles", text("profiles.folder")},
                                            {"log", log_path().parent_path().string()},
                                            // A cloud service syncing the recordings (iCloud Drive…),
-                                           // and the folder recommended instead (SPEC 19.1).
-                                           {"recordings_synced_by", cloud_sync_of(text("recording.folder"))},
-                                           {"recommended", recommended_data_folder().string()}}},
+                                           // SPEC 19.1.
+                                           {"recordings_synced_by", cloud_sync_of(text("recording.folder"))}}},
                                          {"endpoints", channels}};
                            },
                            true});

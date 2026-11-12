@@ -1043,8 +1043,8 @@ class App {
     }
     write_preferences(prefs);
   }
-  /// The recordings folder is synced by a cloud service (engine.describe, SPEC 19.1): say so, and
-  /// offer the recommended folder. New recordings go there; nothing already recorded moves.
+  /// The recordings folder is synced by a cloud service (engine.describe, SPEC 19.1): say so. A
+  /// warning only: the folder is the person's to choose (recording.folder).
   void draw_synced_folder_warning() {
     const auto engine = client_->query("engine.describe");
     if (!engine || !engine->contains("folders")) return;
@@ -1058,15 +1058,6 @@ class App {
                  "computer until they're opened again. Record into a folder it doesn't sync.",
                  service.c_str());
     ImGui::PopTextWrapPos();
-    const std::string recommended = f.value("recommended", "");
-    if (!recommended.empty() && recommended != f.value("recordings", "")) {
-      const std::string label = "Record in " + recommended;
-      if (ui::icon_button("unsynced", Icon::None, label.c_str(), Tone::Primary)) set_setting("recording.folder", recommended);
-      if (ImGui::IsItemHovered()) {
-        ui::tooltip("New recordings go there. The ones already recorded stay where they are; move them in Finder if you "
-                    "want them together.");
-      }
-    }
   }
   /// Back to the profile's value, or the default (settings.reset).
   void reset_setting(const std::string& path) {
