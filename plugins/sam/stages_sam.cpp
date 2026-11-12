@@ -202,6 +202,12 @@ class IrisSamStage : public Stage {
       write_status(v, face && face.status() == Status::NoFace ? Status::NoFace : Status::NotMeasured);
       return;
     }
+    // A face stage that looked and found no face gives no eye region: the view is then the whole
+    // frame, where the darkest disc may be anything (an occluder held over the face).
+    if (const auto face = v.sample.get(face_, 0); face && face.status() == Status::NoFace) {
+      write_status(v, Status::NoFace);
+      return;
+    }
     if (!engine_) load(v.settings);
     const Frame& f = *image.frame;
     const ViewMap map = view_map(image);
