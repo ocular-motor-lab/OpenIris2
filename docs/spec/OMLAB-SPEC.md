@@ -22,7 +22,9 @@ SaccadeJS: [the plugin](../../plugins/saccadejs/README.md), [PLUGINS-SPEC 16](PL
 ## 1. What OMLab Mobile records
 
 Read from the app's code (`~/Developer/OcularMotorLabMobile`, commit `3feef53`, version 1.1
-build 4) and its `docs/DATA_FORMAT.md`. No recording was at hand to check against.
+build 4) and its `docs/DATA_FORMAT.md`; checked on one recording of 2026-11-11 (iPhone 14 Pro Max,
+`iPhone15,3`, iOS 27.0.1, app 1.1 build 3, 10 s): 1440 × 1080 turned 90° by its track, 613 frames
+for 613 rows, frames 16.7 ms apart (18.3 at most).
 
 - **The app:** ARKit face tracking on an iPhone's or iPad's front (TrueDepth) camera, about 60 Hz.
   Usually a computer drives it over UDP (start, stop, free-text messages) and shows the stimuli
@@ -41,7 +43,7 @@ build 4) and its `docs/DATA_FORMAT.md`. No recording was at hand to check agains
   1440 × 1080). The pixels stay in the sensor's landscape orientation; the track carries a
   rotation (portrait: 90°), which OpenCV ignores. Not mirrored (only the phone's preview is). No
   depth. **Variable frame rate:** each frame's presentation time is its ARKit time minus the first
-  frame's, in nanoseconds; the phone drops a video frame when the encoder falls behind but still
+  frame's (the app gives nanoseconds; the file keeps 1/600 s, its time scale); the phone drops a video frame when the encoder falls behind but still
   writes its data row, so there are as many frames as rows or fewer. Screen mode (a screen recording
   with overlays, not on the data's clock) and builds before 1.1 have no usable camera video.
 - **Each data row** (one ARKit frame, `Time` in seconds of ARKit's clock, the phone's uptime):
@@ -80,8 +82,9 @@ build 4) and its `docs/DATA_FORMAT.md`. No recording was at hand to check agains
 - **The frames:** the video's, turned upright as its track says (OpenCV ignores the rotation), in
   gray as every other video (OpenCV's x86 BT.601 arithmetic, [PLUGINS-SPEC 16.5](PLUGINS-SPEC.md#165-preparing-the-input-exactly)).
 - **Times on ARKit's clock:** each frame's time is its presentation time plus the first frame's
-  ARKit time, read exactly from the file's own table of frame times (nanoseconds), not from
-  OpenCV's estimate. The camera timestamp of each sample is that time, so OpenIris's samples line up
+  ARKit time, read from the file's own table of frame times (to 1/600 s: enough to find each
+  frame's row, the rows being 16.7 ms apart), not from OpenCV's estimate. The frames are stored
+  out of order (B-frames): the times are sorted, as the decoder delivers them. The camera timestamp of each sample is that time, so OpenIris's samples line up
   with the app's rows and messages.
 - **Frame numbers are the data file's rows:** each frame takes the number of the row with its time.
   A row whose picture the phone dropped has no frame, so no sample in OpenIris (question 4); the
