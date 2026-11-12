@@ -191,12 +191,14 @@ plugin that's off) keeps its values but isn't shown.
     its page in Plugins help), what it reads and produces (an output opens its definition) and how
     it works (2026-11-09).
   - **Three bands, in the order they run** (2026-11-10). *Every frame* on top: the source and the
-    steps on the images. *Calibration* under it, in calibration's color (yellow-green): **one box
-    per calibration** (2026-11-11): its every-frame step (the measures to gaze with its model,
-    after the eyes; a colored edge), with the procedures it offers named inside it (*1 target ·
-    grid*, *reset head reference*), started and stopped in the Calibrate tab, and its model's state
-    ("fitted 10:42", amber "none yet"). *After each sample* at the bottom: analysis, on its own
-    thread. Lines that carry the last value (models) are dashed: from a calibration to another step
+    steps on the images. *Calibration* under it, in calibration's color (yellow-green): **two
+    boxes per calibration** (the PI, 2026-11-11): its every-frame step on top (the measures to
+    calibrated data with the model in effect, after the eyes; a colored edge), and under it,
+    dashed, what fits that model: **its procedures together in one box** (*Calibrate: 3D eye
+    model*, "1 target · a grid of targets" under the title; one procedure: its own name, *Set head
+    reference*), started and stopped in the Calibrate tab, with the models it makes among its
+    outputs and their state ("fitted 10:42", amber "none yet"). *After each sample* at the bottom:
+    analysis, on its own thread. Lines that carry the last value (models) are dashed: from a calibration to another step
     that reads its model (the eye model to torsion).
   - **What each box runs on**, under its title (2026-11-10, PLUGINS-SPEC 19.4): the source, its
     cameras and what they see ("6 cameras, 3 per eye", "1 camera: right eye", "1 camera: face");
@@ -614,7 +616,7 @@ What the current interface already does, kept as rules:
 | 2026-11-10 | The Data pipeline shows **steps and connections** ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)): boxes are steps, in the order they run, and lines are the connections. A step's card has its **Plugin** (another of the same kind that produces some of the same outputs can take its place), its **Inputs** with the step each comes from (a menu when several could, *None* for an optional one), **Read by** and **Remove this step**. **Add a step** lists every plugin not in use: P1 couldn't be added while the blob finder held the glints slot. Slots and their titles are gone. |
 | 2026-11-10 | **Calibration gets a band of its own** in the Data pipeline, between *every frame* and *after each sample*, in its own color: its every-frame step and its procedures together. **Boxes say what they run on**: the source its cameras, an eye step how many images, a calibration which eyes. |
 | 2026-11-11 | **A Rig tab in Settings, before Data pipeline** (the PI): the rig drawn in 3D (cameras, eyes, head, lights, screen) with its measurements, a card to edit each part's numbers, and *Calibrate the cameras…*, where the camera calibration tool opens (not Tools). Not built. |
-| 2026-11-11 | **One box per calibration in the Data pipeline** (the PI): its procedures (*1 target*, *grid*) are named inside it, not boxes of their own; they read the same signals and write the same model, so separate boxes only drew the same lines twice. Calibrate keeps a Run for each. Built the same day: the box says "Calibrate: 1 target · a grid of targets" under what it runs on, lists the models its procedures make among its outputs with their state, and takes the targets from *Target display*. |
+| 2026-11-11 | **One box per calibration in the Data pipeline** (the PI): its procedures (*1 target*, *grid*) are named inside it, not boxes of their own; they read the same signals and write the same model, so separate boxes only drew the same lines twice. Calibrate keeps a Run for each. Revised the same day (the PI): the procedures together, but apart from what gives calibrated data, which runs every frame: **two boxes per calibration**, the every-frame step and, dashed under it, one box that fits its model (its procedures named in it, the models it makes among its outputs with their state, the targets from *Target display*). |
 | 2026-11-11 | **Calibrate shows the eyes,** small, as Monitor's camera thumbnails, to see the pupil is found while the subject looks at the targets (the PI). Both lay them out in two or three columns when one doesn't fit. |
 
 ## 11. Open questions
