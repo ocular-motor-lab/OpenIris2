@@ -3,6 +3,7 @@
 // so the tests run it without the model files.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -44,24 +45,72 @@ bool robust_circle(const std::vector<Pt>& points, Circle& out);
 /// fall away. False if fewer than 12 points stay.
 bool robust_center(const std::vector<Pt>& points, double radius, Pt start, Circle& out);
 
-/// Where an eye's corners are: their midpoint, the angle of the line through them (radians), and
-/// how far apart they are.
-struct EyeCorners {
-  double x = 0.0, y = 0.0, angle = 0.0, length = 0.0;
+/// A rectangle: x0, y0, x1, y1.
+struct Box {
+  double x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0;
 };
 
-/// A point seen with the corners at `now`, where it would be with them at `ref`: the head's
+/// Where the head is next to an eye, in the image: a point that moves with it, its roll (radians,
+/// clockwise as the image is shown) and its size (any unit: only ratios count). From the eye's
+/// corners on a face mesh (their midpoint, the angle of the line through them, how far apart they
+/// are), or from the skin around the eye (where it moved since a reference frame).
+struct HeadPlace {
+  double x = 0.0, y = 0.0, angle = 0.0, size = 0.0;
+};
+
+/// A point seen with the head at `now`, where it would be with the head at `ref`: the head's
 /// movement in the image (shift, roll, distance) taken out.
-void to_reference(const EyeCorners& now, const EyeCorners& ref, double& x, double& y);
+void to_reference(const HeadPlace& now, const HeadPlace& ref, double& x, double& y);
+
+/// A similarity in the image about a point c (shift, roll, scale): c + (u, v) goes to
+/// c + (tx, ty) + ((1 + a) u - b v, b u + (1 + a) v).
+struct Similarity {
+  double a = 0.0, b = 0.0, tx = 0.0, ty = 0.0;
+  [[nodiscard]] double roll() const;   ///< Radians, clockwise as the image is shown (y down).
+  [[nodiscard]] double scale() const;  ///< 1: the same size.
+};
+
+/// The skin around an eye in a reference frame, to find again in later frames: the pixels of a
+/// rectangle without the ellipse in its middle (the eye's opening: the eye moves in it, the skin
+/// around it with the head), at four scales (each half the last). Found again by Lucas-Kanade
+/// alignment of a similarity, inverse compositional (Baker and Matthews 2004), coarse to fine: at
+/// each scale, Gauss-Newton steps with the image's gain and offset fitted at each step, and
+/// Tukey's weights (4.685 robust standard deviations), so a lid or a reflection that changed
+/// counts little.
+class SkinPatch {
+ public:
+  /// The reference: the pixels of `patch` (image pixels, pixel centers at integers) in a gray
+  /// image (w x h, `stride` bytes per row), without the ellipse centered in it `hole_w` of its
+  /// width across and `hole_h` of its height. False if it has too few pixels or too little texture
+  /// to find again.
+  bool set(const std::uint8_t* gray, int w, int h, int stride, Box patch, double hole_w, double hole_h);
+  [[nodiscard]] bool ready() const { return !levels_.empty(); }
+  /// The patch's center: the point c the similarity is about.
+  [[nodiscard]] Pt center() const { return center_; }
+  /// Where the patch is in another image: the similarity that carries it there, starting from `s`
+  /// (the last frame's); when that fails or matches below 0.8, also from the best of the shifts by
+  /// up to 64 pixels around it at the coarsest scale, the better match winning. `match`: the
+  /// correlation of the patch's pixels with the image's there, once aligned (1: the same). False if
+  /// it went away: out of the image, a turn or a change of size past what a head does (an eighth of
+  /// a turn, half or twice the size), or no solution.
+  bool find(const std::uint8_t* gray, int w, int h, int stride, Similarity& s, double& match) const;
+
+ private:
+  struct Level {
+    int step = 1;                          ///< Image pixels per pixel at this scale.
+    std::vector<float> u, v, t;            ///< Each pixel's place relative to the center, and its value.
+    std::vector<std::array<float, 4>> sd;  ///< Its row of the steepest-descent images.
+  };
+  std::vector<Level> levels_;
+  Pt center_;
+  Box box_;
+};
 
 /// The darkest disc ringed by brighter pixels in a gray image (w x h, `stride` bytes per row): the
 /// highest mean of a ring (1.15 to 1.6 radii) minus the mean of a disc (0 to 0.75 radii), over the
 /// radii given, on a quarter-size image. For a first look at where the iris is.
 /// The disc's center is looked for within `within` (x0, y0, x1, y1 in the image's pixels; empty:
 /// anywhere): a region grown to a square has pixels around it that aren't the eye's.
-struct Box {
-  double x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0;
-};
 bool find_dark_disc(const std::uint8_t* gray, int w, int h, int stride, const std::vector<double>& radii, Pt& center,
                     double& radius, Box within = {});
 

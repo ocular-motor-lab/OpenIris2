@@ -4,7 +4,7 @@
   "kind": "model",
   "status": "draft",
   "user": "What gaze.iris found: where each eye's iris is when looking straight ahead, and how big a pixel is at the eye (from the iris's width).",
-  "developer": "From gaze.iris (plugins/sam). Values per eye (left, right): x and y, the reference iris center (px); mm_per_px (the iris width setting over the median iris diameter); iris_px, that median; radius_mm, the sphere the iris turns on (10.4); camera, the rig's direction and whether it sees the eye directly; corners, when the angles are the eye's in the head, where the eye's corners were (midpoint x and y, angle in radians, length in px). Quality per eye: frames used and the median distance of the iris from the reference (spread_px).",
+  "developer": "From gaze.iris (plugins/sam). Values per eye (left, right): x and y, the reference iris center (px); mm_per_px (the iris width setting over the median iris diameter); iris_px, that median; radius_mm, the sphere the iris turns on (10.4); camera, the rig's direction and whether it sees the eye directly; head, when the angles are the eye's in the head, where the head was at the reference: from (skin, head.skin's sam/skin; or eye corners, the face mesh's), x and y (the skin's place, or the corners' midpoint, px), angle (its roll, or the corners' line, radians) and size (the skin's scale, or the corners' spacing in px). Quality per eye: frames used and the median distance of the iris from the reference (spread_px).",
   "fields": [
     {
       "id": "left",

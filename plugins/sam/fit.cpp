@@ -347,9 +347,9 @@ bool robust_center(const std::vector<Pt>& p, double R, Pt start, Circle& out) {
   return std::isfinite(cx) && std::isfinite(cy);
 }
 
-void to_reference(const EyeCorners& now, const EyeCorners& ref, double& x, double& y) {
+void to_reference(const HeadPlace& now, const HeadPlace& ref, double& x, double& y) {
   const double dx = x - now.x, dy = y - now.y;
-  const double turn = ref.angle - now.angle, scale = ref.length / now.length;
+  const double turn = ref.angle - now.angle, scale = ref.size / now.size;
   x = ref.x + scale * (std::cos(turn) * dx - std::sin(turn) * dy);
   y = ref.y + scale * (std::sin(turn) * dx + std::cos(turn) * dy);
 }
