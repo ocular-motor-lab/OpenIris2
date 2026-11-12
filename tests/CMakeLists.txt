@@ -4,6 +4,7 @@ add_executable(openiris_tests
   test_calibration.cpp
   test_camera_video.cpp
   test_client.cpp
+  test_color.cpp
   test_engine.cpp
   test_eye_model.cpp
   test_frame.cpp
@@ -35,6 +36,12 @@ add_executable(openiris_tests
   test_video.cpp)
 target_link_libraries(openiris_tests PRIVATE openiris::core openiris::remote openiris::client openiris_asio openiris_zstd openiris_warnings
   Catch2::Catch2WithMain)
+# OpenCV writes the color video test_color.cpp plays.
+if(OPENIRIS_WITH_OPENCV AND OpenCV_FOUND)
+  target_compile_definitions(openiris_tests PRIVATE OPENIRIS_TEST_HAVE_OPENCV)
+  target_include_directories(openiris_tests PRIVATE ${OpenCV_INCLUDE_DIRS})
+  target_link_libraries(openiris_tests PRIVATE ${OpenCV_LIBS})
+endif()
 
 # The plugins' own tests (plugins/<name>/tests), with the plugins' code linked in so they can test
 # its pieces; the plugins themselves are loaded as modules, as in the programs (PLUGINS-SPEC 17).

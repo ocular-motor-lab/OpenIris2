@@ -3,6 +3,10 @@
 // All frame memory is allocated once, when the pool is created. A frame is filled by its source,
 // then becomes read-only and is shared by reference: FrameRef counts its users and returns the
 // frame to the pool when the last one lets go. Passing frames around never allocates.
+//
+// Every frame has a full-resolution 8-bit luminance plane: what data(), row() and at() give, in
+// any pixel format (SPEC 8.1). A color frame (yuv420) also has two color planes, which a step that
+// uses color reads, converting only the region it needs (rgb()).
 #pragma once
 
 #include <atomic>
@@ -20,6 +24,18 @@ namespace oi {
 enum class FrameRole : std::uint8_t { Eye, Scene, Retina, Other, Face };
 
 const char* to_string(FrameRole role);
+
+/// How a frame's pixels are stored (SPEC 8.1).
+enum class PixelFormat : std::uint8_t {
+  Gray8,   ///< 8-bit luminance only.
+  Yuv420,  ///< The luminance, then a U and a V plane at half the width and height (rounded up),
+           ///< one value per 2 x 2 block of pixels: I420, full-range BT.601, the luminance
+           ///< exactly as bgr_to_gray() gives it (video_source.hpp).
+};
+
+const char* to_string(PixelFormat format);  ///< "gray8", "yuv420"
+/// Bytes a frame of that size and format takes.
+std::size_t frame_bytes(int width, int height, PixelFormat format);
 
 /// A rectangle in full-sensor pixel coordinates (spec 9.1).
 struct Rect {
@@ -51,29 +67,56 @@ struct FrameInfo {
 
 class FramePool;
 
-/// An 8-bit grayscale image with its info. Owned by a FramePool.
+/// An image with its info: 8-bit luminance, and color planes in a color format. Owned by a
+/// FramePool.
 class Frame {
  public:
   [[nodiscard]] const FrameInfo& info() const { return info_; }
+  [[nodiscard]] PixelFormat format() const { return format_; }
+  [[nodiscard]] bool color() const { return format_ == PixelFormat::Yuv420; }
   [[nodiscard]] int width() const { return width_; }
   [[nodiscard]] int height() const { return height_; }
+  // The luminance, in every format.
   [[nodiscard]] int stride() const { return stride_; }  ///< Bytes between rows.
   [[nodiscard]] const std::uint8_t* data() const { return data_; }
   [[nodiscard]] const std::uint8_t* row(int y) const { return data_ + static_cast<std::ptrdiff_t>(y) * stride_; }
   [[nodiscard]] std::uint8_t at(int x, int y) const { return row(y)[x]; }
 
+  // The color planes (yuv420 only): (width + 1) / 2 x (height + 1) / 2, the value of pixels
+  // (2 cx, 2 cy) to (2 cx + 1, 2 cy + 1).
+  [[nodiscard]] int chroma_width() const { return (width_ + 1) / 2; }
+  [[nodiscard]] int chroma_height() const { return (height_ + 1) / 2; }
+  [[nodiscard]] int chroma_stride() const { return chroma_width(); }
+  [[nodiscard]] const std::uint8_t* u_row(int cy) const { return u_plane() + static_cast<std::ptrdiff_t>(cy) * chroma_stride(); }
+  [[nodiscard]] const std::uint8_t* v_row(int cy) const { return v_plane() + static_cast<std::ptrdiff_t>(cy) * chroma_stride(); }
+
+  /// A region (frame pixels, within the frame) as packed RGB, 3 bytes a pixel, rows `out_stride`
+  /// bytes apart: full-range BT.601, each pixel's luminance with its 2 x 2 block's color. A gray
+  /// frame gives R = G = B = luminance, so a step that can use color reads any frame the same way.
+  /// Throws std::invalid_argument if the region isn't within the frame.
+  void rgb(Rect region, std::uint8_t* out, std::size_t out_stride) const;
+
   // Only the source filling a frame (holding the only reference) may use these.
   FrameInfo& mutable_info() { return info_; }
   std::uint8_t* mutable_data() { return data_; }
   std::uint8_t* mutable_row(int y) { return data_ + static_cast<std::ptrdiff_t>(y) * stride_; }
-  /// Sets the image size, up to the pool's capacity. Rows stay tightly packed (stride = width).
-  void resize(int width, int height);
+  std::uint8_t* mutable_u_row(int cy) { return const_cast<std::uint8_t*>(u_row(cy)); }
+  std::uint8_t* mutable_v_row(int cy) { return const_cast<std::uint8_t*>(v_row(cy)); }
+  /// Sets the image size and format, up to the pool's capacity (frame_bytes()). Rows stay tightly
+  /// packed (stride = width), the color planes after the luminance.
+  void resize(int width, int height, PixelFormat format = PixelFormat::Gray8);
 
  private:
   friend class FramePool;
   friend class FrameRef;
 
+  [[nodiscard]] const std::uint8_t* u_plane() const { return data_ + static_cast<std::ptrdiff_t>(stride_) * height_; }
+  [[nodiscard]] const std::uint8_t* v_plane() const {
+    return u_plane() + static_cast<std::ptrdiff_t>(chroma_stride()) * chroma_height();
+  }
+
   FrameInfo info_;
+  PixelFormat format_ = PixelFormat::Gray8;
   int width_ = 0;
   int height_ = 0;
   int stride_ = 0;
@@ -118,10 +161,11 @@ class FrameRef {
   Frame* frame_ = nullptr;
 };
 
-/// Preallocated frames of up to a maximum size.
+/// Preallocated frames of up to a maximum size, in a format: a yuv420 pool's frames can hold
+/// color (1.5 bytes a pixel), a gray8 pool's only luminance.
 class FramePool {
  public:
-  FramePool(std::size_t count, int max_width, int max_height);
+  FramePool(std::size_t count, int max_width, int max_height, PixelFormat format = PixelFormat::Gray8);
   ~FramePool();
   FramePool(const FramePool&) = delete;
   FramePool& operator=(const FramePool&) = delete;
@@ -134,6 +178,7 @@ class FramePool {
   [[nodiscard]] std::size_t in_use() const { return capacity() - available(); }
   [[nodiscard]] int max_width() const { return max_width_; }
   [[nodiscard]] int max_height() const { return max_height_; }
+  [[nodiscard]] PixelFormat format() const { return format_; }
 
  private:
   friend class FrameRef;
@@ -141,6 +186,7 @@ class FramePool {
 
   int max_width_;
   int max_height_;
+  PixelFormat format_;
   std::unique_ptr<std::uint8_t[]> memory_;
   std::vector<std::unique_ptr<Frame>> frames_;
   mutable std::mutex mutex_;

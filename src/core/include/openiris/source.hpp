@@ -44,6 +44,9 @@ struct CameraInfo {
   int width = 0;
   int height = 0;
   double frame_rate = 0.0;
+  /// The camera can give color (yuv420 frames, SPEC 8.1), which it does when a step uses color
+  /// (FrameSource::set_color()). False: luminance only (gray8), as infrared cameras give.
+  bool color = false;
 };
 
 /// The fixed list of capabilities (spec 12.2).
@@ -103,6 +106,12 @@ class FrameSource {
   /// it declared some. Must not block, nor allocate after a run's first frame (a recording maps its
   /// columns then): what came with each frame is the source's to keep until then.
   virtual void write(const FrameSet& set, SampleBlock& sample) {}
+
+  /// Whether to keep color (SPEC 8.1): called by the engine when tracking starts, before open(),
+  /// with true when a step of the profile uses color. Cameras that give color (CameraInfo::color)
+  /// then fill yuv420 frames; otherwise every frame is gray8, and nothing is spent on color.
+  /// Default: ignored (cameras that give only luminance).
+  virtual void set_color(bool color) {}
 
   /// Takes the hardware (opens the camera). Called by the engine when tracking starts, before it
   /// asks for the frame sizes, and never before: choosing a source (a profile, the source list)

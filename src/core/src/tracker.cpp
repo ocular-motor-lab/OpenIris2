@@ -766,6 +766,23 @@ void Tracker::declare_plugins() {
 
   SampleLayoutPtr layout;
   std::vector<std::string> problems = plan.problems;
+  // Color (SPEC 8.1): the source keeps it only when a step uses it. A step that needs it can't run
+  // on cameras that give only luminance.
+  bool color = false;
+  {
+    bool cameras_give_color = false;
+    if (source_) {
+      for (const auto& c : source_->cameras()) cameras_give_color = cameras_give_color || c.color;
+    }
+    for (const auto& d : decls) {
+      for (const auto& u : d.uses) {
+        if (u.id != "color") continue;
+        color = true;
+        if (u.required && !cameras_give_color) problems.push_back(d.plugin + " needs color, and the source's cameras give only gray");
+      }
+    }
+  }
+  color_wanted_.store(color, std::memory_order_relaxed);
   try {
     std::vector<Eye> view_eyes;
     for (const auto& v : run_views_) {
@@ -1052,10 +1069,12 @@ Json Tracker::source_contract() const {
                               {"role", to_string(cam.role)},
                               {"width", cam.width},
                               {"height", cam.height},
-                              {"frame_rate", cam.frame_rate}});
+                              {"frame_rate", cam.frame_rate},
+                              {"color", cam.color}});
     if (view == "nothing") continue;
     if (view.find("eye") != std::string::npos) add("image", name + ": " + view);
     else add("frame/" + view, name);
+    if (cam.color) add("color", name);
   }
   if (!cams.empty()) add("samples", "Each frame's time stamp and number");
   for (const auto& [id, note] : own) add(id, note);
@@ -2459,6 +2478,9 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       models_.clear_all();
       for (const auto& m : replay_->initial_models) models_.set(m);
     }
+    // Color only when a step uses it (SPEC 8.1): said before the camera opens.
+    const bool color = color_wanted_.load(std::memory_order_relaxed);
+    source_->set_color(color);
     // Take the hardware now, not when the source was chosen (a webcam opens here).
     source_->open();
     const auto cams = source_->cameras();
@@ -2479,20 +2501,24 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       }
     }
 
-    // Pool: enough frames for engine.pool_seconds of all cameras, within 1 GB.
+    // Pool: enough frames for engine.pool_seconds of all cameras, within 1 GB; frames with room
+    // for color only when a step uses it and a camera gives it.
     int max_w = 1;
     int max_h = 1;
     double rate = 0;
+    bool cameras_give_color = false;
     for (const auto& c : cams) {
       max_w = std::max(max_w, c.width);
       max_h = std::max(max_h, c.height);
       rate += c.frame_rate;
+      cameras_give_color = cameras_give_color || c.color;
     }
+    const PixelFormat format = color && cameras_give_color ? PixelFormat::Yuv420 : PixelFormat::Gray8;
     const auto snap = settings_.snapshot();
     const double seconds = std::get<double>(snap->value(settings_.index_of("engine.pool_seconds")));
-    const std::size_t frame_bytes = static_cast<std::size_t>(max_w) * static_cast<std::size_t>(max_h);
+    const std::size_t bytes = frame_bytes(max_w, max_h, format);
     std::size_t count = std::max<std::size_t>(64, static_cast<std::size_t>(rate * seconds));
-    count = std::min<std::size_t>(count, std::max<std::size_t>(64, (std::size_t{1} << 30) / frame_bytes));
+    count = std::min<std::size_t>(count, std::max<std::size_t>(64, (std::size_t{1} << 30) / bytes));
     {
       std::lock_guard lock(data_mutex_);
       latest_frames_.clear();
@@ -2509,7 +2535,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       // retire it until they're all back instead of freeing their memory under them.
       std::erase_if(retired_pools_, [](const auto& p) { return p->in_use() == 0; });
       if (pool_ && pool_->in_use() > 0) retired_pools_.push_back(std::move(pool_));
-      pool_ = std::make_unique<FramePool>(count, max_w, max_h);
+      pool_ = std::make_unique<FramePool>(count, max_w, max_h, format);
     }
 
     for (auto& a : analysis_) a->reset();
@@ -3704,6 +3730,7 @@ TrackerStats Tracker::stats() const {
     if (pool_) {
       st.pool_in_use = pool_->in_use();
       st.pool_capacity = pool_->capacity();
+      st.pool_format = pool_->format();
     }
   }
   if (source_ && source_->capabilities().seekable) {
@@ -3798,6 +3825,7 @@ TrackerStats stats_from_json(const Json& j) {
   if (const auto p = j.find("pool"); p != j.end() && p->is_object()) {
     s.pool_in_use = p->value("in_use", std::size_t{0});
     s.pool_capacity = p->value("capacity", std::size_t{0});
+    s.pool_format = p->value("format", std::string()) == to_string(PixelFormat::Yuv420) ? PixelFormat::Yuv420 : PixelFormat::Gray8;
   }
   s.recording = j.value("recording", false);
   s.recording_folder = j.value("recording_folder", std::string());
@@ -3882,7 +3910,7 @@ Json Tracker::stats_json() const {
         {"max", s.latency.max * 1000},
         {"count", s.latency.count}}},
       {"process_ms_median", s.process_time_median * 1000},
-      {"pool", {{"in_use", s.pool_in_use}, {"capacity", s.pool_capacity}}},
+      {"pool", {{"in_use", s.pool_in_use}, {"capacity", s.pool_capacity}, {"format", to_string(s.pool_format)}}},
       {"recording", s.recording},
       {"recording_folder", s.recording_folder},
       // When the recording started, on the engine's clock (`now`): an interface that connects

@@ -103,8 +103,14 @@ saccades section the left eye's was found on all but one frame, the right eye's 
 the lid covers the skin above the eye and the cheek below it goes behind the clip's caption band.
 A rectangle with more skin that stays in the picture (the brow) would keep it.
 
-The frames are gray (OpenIris 2's frames carry no color yet): with color, SAM separated the iris
-from the lash line on its own; in gray it needs the clicks on the lids.
+Those trials had gray frames. The stage now uses color when the camera gives it (video files,
+webcams: SPEC 8.1), and the network sees the eye's colors; the gray still finds the first disc.
+In gray, SAM needs the clicks on the lids to keep a dark iris apart from the lash line (one eye of
+the pendular clip: 8% of frames without them, 98% with them); in color it separates them on its
+own. With the clicks still on, color found the iris on a few more frames of the pendular clip
+(2026-11-12, the same build, gray frames against color, no `--reference`): blinks 85% / 83% to
+85% / 85%, saccades 58% / 52% to 62% / 58%; where both found it, the centers were 1–2 px apart
+(median). Whether the clicks are still worth having in color is untried.
 
 ## Tests
 

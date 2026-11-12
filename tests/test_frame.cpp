@@ -1,7 +1,15 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 #include "openiris/frame.hpp"
 #include "openiris/queue.hpp"
+#include "openiris/video_source.hpp"  // bgr_to_gray(), bgr_to_yuv420()
 
 using namespace oi;
 
@@ -84,4 +92,85 @@ TEST_CASE("queues and rings give frames back when items leave, and keep a fixed 
   REQUIRE(r.front() == 7);
   REQUIRE(r[1] == 8);
   REQUIRE(r.back() == 9);
+}
+
+TEST_CASE("a pool's format sets what its frames hold: color takes 1.5 bytes a pixel") {
+  REQUIRE(frame_bytes(5, 3, PixelFormat::Gray8) == 15);
+  REQUIRE(frame_bytes(5, 3, PixelFormat::Yuv420) == 15 + 2 * (3 * 2));  // color planes 3 x 2
+  REQUIRE(std::string(to_string(PixelFormat::Yuv420)) == "yuv420");
+
+  FramePool gray(1, 6, 4);
+  REQUIRE(gray.format() == PixelFormat::Gray8);
+  FrameRef g = gray.acquire();
+  REQUIRE_THROWS_AS(g.writable()->resize(6, 4, PixelFormat::Yuv420), std::invalid_argument);
+  REQUIRE_FALSE(g->color());
+
+  FramePool color(1, 6, 4, PixelFormat::Yuv420);
+  FrameRef c = color.acquire();
+  c.writable()->resize(5, 3, PixelFormat::Yuv420);
+  REQUIRE(c->color());
+  REQUIRE(c->chroma_width() == 3);
+  REQUIRE(c->chroma_height() == 2);
+  // Back in the pool and out again, a frame is gray until its source fills it in color.
+  c.reset();
+  c = color.acquire();
+  REQUIRE_FALSE(c->color());
+}
+
+TEST_CASE("a color frame's luminance is the gray conversion's, and rgb() gives back its colors") {
+  // 5 x 3, odd both ways: the last column and row of color blocks are partial. One color (BGR) per
+  // 2 x 2 block.
+  const std::array<std::array<int, 3>, 6> colors{{{0, 0, 255}, {0, 255, 0}, {255, 0, 0},  // red, green, blue
+                                                   {0, 255, 255}, {255, 255, 255}, {60, 110, 190}}};
+  auto color_at = [&](int x, int y) { return colors[static_cast<std::size_t>((y / 2) * 3 + x / 2)]; };
+  std::vector<std::uint8_t> bgr(5 * 3 * 3);
+  for (int y = 0; y < 3; ++y) {
+    for (int x = 0; x < 5; ++x) {
+      for (int k = 0; k < 3; ++k) bgr[static_cast<std::size_t>((y * 5 + x) * 3 + k)] = static_cast<std::uint8_t>(color_at(x, y)[static_cast<std::size_t>(k)]);
+    }
+  }
+  FramePool pool(1, 5, 3, PixelFormat::Yuv420);
+  FrameRef f = pool.acquire();
+  bgr_to_yuv420(bgr.data(), 5, 3, 15, 3, *f.writable());
+  REQUIRE(f->format() == PixelFormat::Yuv420);
+  REQUIRE(f->width() == 5);
+
+  std::vector<std::uint8_t> gray(15);
+  bgr_to_gray(bgr.data(), 5, 3, 15, 3, gray.data(), 5);
+  for (int y = 0; y < 3; ++y) {
+    for (int x = 0; x < 5; ++x) REQUIRE(f->at(x, y) == gray[static_cast<std::size_t>(y * 5 + x)]);
+  }
+  // Pure red: U 85, V 255 (full-range BT.601).
+  REQUIRE(f->u_row(0)[0] == 85);
+  REQUIRE(f->v_row(0)[0] == 255);
+
+  std::array<std::uint8_t, 15 * 3> rgb{};
+  f->rgb(Rect{0, 0, 5, 3}, rgb.data(), 15);
+  for (int y = 0; y < 3; ++y) {
+    for (int x = 0; x < 5; ++x) {
+      for (int k = 0; k < 3; ++k) {
+        const int got = rgb[static_cast<std::size_t>((y * 5 + x) * 3 + k)];
+        REQUIRE(std::abs(got - color_at(x, y)[static_cast<std::size_t>(2 - k)]) <= 2);  // RGB from BGR
+      }
+    }
+  }
+  // A region starts at its own top-left.
+  std::array<std::uint8_t, 2 * 2 * 3> part{};
+  f->rgb(Rect{3, 1, 2, 2}, part.data(), 6);
+  for (int k = 0; k < 3; ++k) REQUIRE(part[static_cast<std::size_t>(k)] == rgb[static_cast<std::size_t>((1 * 5 + 3) * 3 + k)]);
+  REQUIRE_THROWS_AS(f->rgb(Rect{4, 0, 2, 1}, part.data(), 6), std::invalid_argument);
+
+  // A gray frame gives its luminance in all three.
+  FrameRef g = pool.acquire();
+  REQUIRE_FALSE(g);  // the pool's only frame is in use
+  f.reset();
+  g = pool.acquire();
+  g.writable()->resize(5, 3);
+  for (int y = 0; y < 3; ++y) std::memcpy(g.writable()->mutable_row(y), gray.data() + y * 5, 5);
+  g->rgb(Rect{0, 0, 5, 3}, rgb.data(), 15);
+  for (std::size_t i = 0; i < 15; ++i) {
+    REQUIRE(rgb[3 * i] == gray[i]);
+    REQUIRE(rgb[3 * i + 1] == gray[i]);
+    REQUIRE(rgb[3 * i + 2] == gray[i]);
+  }
 }

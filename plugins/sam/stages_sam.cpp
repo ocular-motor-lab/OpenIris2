@@ -2,8 +2,9 @@
 // ONNX Runtime, for videos: slow (about 0.2 s per eye and frame with CoreML, 1 s on the CPU), offline.
 //
 // Per frame and eye: the eye's region (a rectangle, or a face stage's four corners) resampled to
-// the network's 1024 x 1024 input at one scale (a rectangle grows to a square around its center);
-// the image encoder; then the decoder twice, prompted from the last frame where the iris was found:
+// the network's 1024 x 1024 input at one scale (a rectangle grows to a square around its center),
+// in color when the camera gives it (SPEC 8.1); the image encoder; then the decoder twice,
+// prompted from the last frame where the iris was found:
 // the iris (a box around its circle, clicks on the lids above and below it that aren't it, and that
 // frame's mask) and the sclera (clicks on the white either side of it, and one on the iris that
 // isn't). The clicks on the lids matter on gray frames: without color, a dark iris's mask bleeds into
@@ -147,7 +148,8 @@ class IrisSamStage : public Stage {
                "set for the camera, or on those a face stage finds.",
                "SAM 2.1 small (Hiera-S), image encoder and prompt-and-mask decoder exported to ONNX "
                "(plugins/sam/export_onnx.py), run by ONNX Runtime. The view resampled to 1024 x 1024 at one scale (a "
-               "rectangle grows to a square around its center), gray as three equal channels. Two masks a frame, "
+               "rectangle grows to a square around its center), in color when the frames have it (SPEC 8.1), otherwise gray "
+               "as three equal channels. Two masks a frame, "
                "prompted from the last frame where the iris was found: the iris (a box 1.1 radii around its "
                "circle, clicks 1.3 radii above and below it that aren't it, on the lids, and that frame's mask) and "
                "the sclera (clicks 1.45 radii either side, ones on the iris and the lids that aren't, and its "
@@ -177,6 +179,10 @@ class IrisSamStage : public Stage {
                                         "rarely shows, and calibrations read the pupil.",
                                         false)};
     d.uses("image", "The eye's image: its region, or the four corners a face stage gives.");
+    d.uses("color",
+           "The eye's colors, when the camera gives them (video files, webcams): SAM tells a dark iris from the "
+           "lashes far better in color.",
+           false);
     face_ = d.can_use<out::FaceDetection>("Whether a face was found: without one, this stage's outputs say so.");
     center_ = d.provide<out::IrisCenter>("The center of the circle through the iris's edge.");
     ellipse_ = d.provide<out::IrisEllipse>("That circle (major = minor = its diameter).");
@@ -211,7 +217,7 @@ class IrisSamStage : public Stage {
     if (!engine_) load(v.settings);
     const Frame& f = *image.frame;
     const ViewMap map = view_map(image);
-    // The network's input: the view at one scale, gray in three channels.
+    // The network's input: the view at one scale, in color or gray in three channels.
     resample(f, image, map);
     run_encoder();
 
@@ -463,13 +469,60 @@ class IrisSamStage : public Stage {
     return m;
   }
 
-  /// The view resampled into input_gray_ (1024 x 1024) and input_ (3 x 1024 x 1024 floats, 0-255).
+  /// The view resampled into input_gray_ (1024 x 1024) and input_ (3 x 1024 x 1024 floats, 0-255,
+  /// RGB): in color when the frame has it, otherwise the gray in all three.
   void resample(const Frame& f, const EyeImage& image, const ViewMap& map) {
     const cv::Mat frame(f.height(), f.width(), CV_8U, const_cast<std::uint8_t*>(f.data()),
                         static_cast<std::size_t>(f.stride()));
     const Rect& roi = f.info().roi;
     // The frame's pixels start at its ROI.
-    const cv::Matx33d shift(1, 0, -static_cast<double>(roi.x), 0, 1, -static_cast<double>(roi.y), 0, 0, 1);
+    resample(frame, roi.x, roi.y, image, map, input_gray_);
+    const std::size_t plane = static_cast<std::size_t>(kInput) * kInput;
+    if (!f.color()) {
+      for (int y = 0; y < kInput; ++y) {
+        const std::uint8_t* row = input_gray_.ptr<std::uint8_t>(y);
+        float* out = input_.data() + static_cast<std::size_t>(y) * kInput;
+        for (int x = 0; x < kInput; ++x) out[x] = row[x];
+      }
+      std::copy_n(input_.data(), plane, input_.data() + plane);
+      std::copy_n(input_.data(), plane, input_.data() + 2 * plane);
+      return;
+    }
+    // In color (SPEC 8.1): only the part of the frame the view covers (with a pixel or two for the
+    // interpolation), as RGB, resampled the same way.
+    double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const sam::Pt corner : {sam::Pt{-0.5, -0.5}, sam::Pt{kInput - 0.5, -0.5}, sam::Pt{kInput - 0.5, kInput - 0.5},
+                                 sam::Pt{-0.5, kInput - 0.5}}) {
+      const sam::Pt c = map.camera(corner);
+      x0 = std::min(x0, c.x);
+      y0 = std::min(y0, c.y);
+      x1 = std::max(x1, c.x);
+      y1 = std::max(y1, c.y);
+    }
+    const cv::Rect around = cv::Rect(static_cast<int>(std::floor(x0)) - 2 - roi.x, static_cast<int>(std::floor(y0)) - 2 - roi.y,
+                                     static_cast<int>(std::ceil(x1 - x0)) + 5, static_cast<int>(std::ceil(y1 - y0)) + 5) &
+                            cv::Rect(0, 0, f.width(), f.height());
+    const cv::Rect box = around.empty() ? cv::Rect(0, 0, f.width(), f.height()) : around;
+    crop_rgb_.create(box.height, box.width, CV_8UC3);
+    f.rgb(Rect{box.x, box.y, box.width, box.height}, crop_rgb_.ptr<std::uint8_t>(), crop_rgb_.step);
+    resample(crop_rgb_, roi.x + box.x, roi.y + box.y, image, map, input_rgb_);
+    for (int y = 0; y < kInput; ++y) {
+      const std::uint8_t* row = input_rgb_.ptr<std::uint8_t>(y);
+      float* r = input_.data() + static_cast<std::size_t>(y) * kInput;
+      float* g = r + plane;
+      float* b = g + plane;
+      for (int x = 0; x < kInput; ++x, row += 3) {
+        r[x] = row[0];
+        g[x] = row[1];
+        b[x] = row[2];
+      }
+    }
+  }
+
+  /// An image (gray or RGB) whose pixel (0, 0) is the camera's (x0, y0), resampled into `out`
+  /// (1024 x 1024) along the view.
+  static void resample(const cv::Mat& src, int x0, int y0, const EyeImage& image, const ViewMap& map, cv::Mat& out) {
+    const cv::Matx33d shift(1, 0, -static_cast<double>(x0), 0, 1, -static_cast<double>(y0), 0, 0, 1);
     const cv::Matx33d h = shift * map.to_camera;
     const double scale = map.scale_at({kInput / 2.0, kInput / 2.0});
     if (!image.corners.set && scale > 1.0) {
@@ -477,25 +530,16 @@ class IrisSamStage : public Stage {
       const sam::Pt a = map.camera({-0.5, -0.5});
       const double side = scale * kInput;
       cv::Mat crop;
-      const cv::Rect want(static_cast<int>(std::lround(a.x + 0.5 - roi.x)),
-                          static_cast<int>(std::lround(a.y + 0.5 - roi.y)), static_cast<int>(std::lround(side)),
-                          static_cast<int>(std::lround(side)));
-      cv::copyMakeBorder(frame(want & cv::Rect(0, 0, frame.cols, frame.rows)), crop, std::max(0, -want.y),
-                         std::max(0, want.y + want.height - frame.rows), std::max(0, -want.x),
-                         std::max(0, want.x + want.width - frame.cols), cv::BORDER_REPLICATE);
-      cv::resize(crop, input_gray_, cv::Size(kInput, kInput), 0, 0, cv::INTER_AREA);
+      const cv::Rect want(static_cast<int>(std::lround(a.x + 0.5 - x0)), static_cast<int>(std::lround(a.y + 0.5 - y0)),
+                          static_cast<int>(std::lround(side)), static_cast<int>(std::lround(side)));
+      cv::copyMakeBorder(src(want & cv::Rect(0, 0, src.cols, src.rows)), crop, std::max(0, -want.y),
+                         std::max(0, want.y + want.height - src.rows), std::max(0, -want.x),
+                         std::max(0, want.x + want.width - src.cols), cv::BORDER_REPLICATE);
+      cv::resize(crop, out, cv::Size(kInput, kInput), 0, 0, cv::INTER_AREA);
     } else {
-      cv::warpPerspective(frame, input_gray_, h, cv::Size(kInput, kInput), cv::INTER_LINEAR | cv::WARP_INVERSE_MAP,
+      cv::warpPerspective(src, out, h, cv::Size(kInput, kInput), cv::INTER_LINEAR | cv::WARP_INVERSE_MAP,
                           cv::BORDER_REPLICATE);
     }
-    const std::size_t plane = static_cast<std::size_t>(kInput) * kInput;
-    for (int y = 0; y < kInput; ++y) {
-      const std::uint8_t* row = input_gray_.ptr<std::uint8_t>(y);
-      float* out = input_.data() + static_cast<std::size_t>(y) * kInput;
-      for (int x = 0; x < kInput; ++x) out[x] = row[x];
-    }
-    std::copy_n(input_.data(), plane, input_.data() + plane);
-    std::copy_n(input_.data(), plane, input_.data() + 2 * plane);
   }
 
   void run_encoder() {
@@ -559,6 +603,7 @@ class IrisSamStage : public Stage {
   std::vector<std::string> encoder_out_names_;
   std::vector<float> input_;
   cv::Mat input_gray_, iris_full_, sclera_full_;
+  cv::Mat crop_rgb_, input_rgb_;  // color frames: the view's part of the frame, and resampled
   std::vector<Ort::Value> features_;
   std::vector<float> iris_low_, sclera_low_, iris_next_, sclera_next_;
   bool have_ = false, has_masks_ = false;

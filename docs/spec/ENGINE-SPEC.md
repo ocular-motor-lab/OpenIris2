@@ -291,7 +291,8 @@ The interface lists what the **engine's** build has, never its own:
   `outputs.produced` the outputs the plugins in use produce; `recording.columns` the columns the
   next recording's samples file will have.
 - **Source and cameras:** `source.describe` grows to what the Cameras view needs. Each camera:
-  name, role, sensor width and height, frame rate, what it sees, its hardware ROI; the source's
+  name, role, sensor width and height, frame rate, whether it gives color, what it sees, its
+  hardware ROI; the source's
   capabilities (`seekable`, `movable_roi`, `exposure_control`, `hardware_timestamps`); and where each
   eye is (`eyes`: camera, region, corners). It replaces `source()->cameras()` and `eye_mapping()`.
 

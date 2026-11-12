@@ -62,7 +62,9 @@ the types below differ only in what they typically take and give.
 
 **As implemented:** a source's outputs follow from its cameras and what each sees
 (`cameras.N.sees`): an eye camera gives `image`, a face camera `frame/face` (likewise
-`frame/scene`, `frame/retina`), every camera `samples`; the command `source.describe` returns them.
+`frame/scene`, `frame/retina`), every camera `samples`, and a camera that gives color `color`,
+kept only when a step uses it ([SPEC 8.1](SPEC.md#81-pixels-and-color)); the command
+`source.describe` returns them.
 A face stage gives `views` and, through the core, each eye's `image`. Their definitions are in
 [docs/outputs/](../outputs/README.md).
 
@@ -596,7 +598,7 @@ Within each list a step runs after the steps it reads, otherwise in the profile'
 | Item | Example: pupil stage | Example: webcam face stage |
 |---|---|---|
 | Name, scope | `pupil.centroid`, one view | `face.mediapipe`, frame set |
-| Pixels | luminance (any camera) | color, or luminance on a monochrome camera ([SPEC 8.1](SPEC.md#81-pixels-and-color)) |
+| Pixels | luminance (any camera) | color, or luminance on a monochrome camera ([SPEC 8.1](SPEC.md#81-pixels-and-color)): `uses("color", …, false)`; `true` when it can't work without |
 | Requires / can use | requires `oi/pupil_approx/center`; can use `oi/glints`, `mask` | requires a frame with role `eye` or `face` |
 | Outputs | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/contour` (32 angles); debug image `pupil.threshold` | `oi/face/landmarks`, `oi/head/orientation`; the two **views** (each eye's region as four corners, [4.1](#41-views)) |
 | Settings | threshold, softness, min area, max radius (subject, per eye) | detection confidence, eye image size |

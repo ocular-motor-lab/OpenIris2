@@ -1,0 +1,9 @@
+{
+  "id": "color",
+  "name": "Color",
+  "kind": "image",
+  "status": "proposed",
+  "user": "The colors of a camera's frames, for a step that works better in color (a network trained on color images). Kept only while such a step is in the profile.",
+  "developer": "The frame's two color planes (yuv420: U and V at half the width and height, full-range BT.601, SPEC 8.1) beside its luminance, which every frame has. A step that uses color reads a region as RGB (Frame::rgb(), EyeImage::rgb()); one that needs it refuses cameras that give only luminance. Produced by cameras that give color (video files, webcams) when a step uses it.",
+  "fields": []
+}

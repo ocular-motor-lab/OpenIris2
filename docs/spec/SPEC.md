@@ -340,6 +340,22 @@ the common case, stay monochrome and pay nothing for this.
   color camera in gray to save space.
 - **The interface** shows color frames in color.
 
+**As built (2026-11-12):** frames are `gray8` or `yuv420` (`Frame::format()`), and `data()`,
+`row()` and `at()` give the luminance in either. A step says it uses color with
+`d.uses("color", note, required)`: [`color`](../outputs/color.json) is one of the things sources
+hand on, like `image`. When a step of the profile uses it, the engine tells the source at Start
+(`FrameSource::set_color`), and the cameras that give color (`CameraInfo::color`: video files and
+webcams so far) fill yuv420 frames, converted once from what OpenCV decodes, with U and V from
+each 2 × 2 block's mean color (full-range BT.601) and the luminance exactly the gray conversion's;
+the pool's frames then hold 1.5 bytes a pixel (`pool.format` in the stats). Without such a step
+nothing changes: gray frames, a gray pool, no conversion. A step reads a region as RGB
+(`Frame::rgb()`, `EyeImage::rgb()`: each pixel's luminance with its block's color); on a gray
+frame it gets the luminance in all three, so a step that can use color reads any camera the same
+way. A step that needs color (`required`) refuses, when the profile loads, a source whose cameras
+give only luminance. `iris.sam` is the first to use it. Not yet: recording color (recordings keep
+the luminance), showing it in the interface, color from cameras added by plugins, from recordings
+or from the sample videos.
+
 ## 9. Coordinate conventions
 
 There's no universal standard for coordinate systems: software disagrees on handedness, on which
