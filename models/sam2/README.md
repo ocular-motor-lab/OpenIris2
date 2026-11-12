@@ -22,7 +22,7 @@ sam2 1.x (GitHub, November 2026) and opset 17:
 
 | File | SHA-256 |
 | --- | --- |
-| `sam2.1_hiera_small.encoder.onnx` | `bf46dfdce0309d0544c23796a8c1936b12e9d72b980953c9674062fc589c6b46` |
+| `sam2.1_hiera_small.encoder.onnx` | `e02ea3e96a2de0450b1e1890fb404d039285a5a1663b173f2b749d9f37834680` |
 | `sam2.1_hiera_small.decoder.onnx` | `07f6fa2733456afec2e544e23d5017bddea86ba25aafefbd720a36356b92764b` |
 
 Another export may give other bytes (and SHA-256s) with the same numbers; every recording notes the

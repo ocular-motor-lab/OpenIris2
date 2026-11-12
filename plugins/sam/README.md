@@ -15,7 +15,7 @@ face for it to find. Two pieces:
   gives straight ahead: a moment of looking at the center, or the median over a whole file. Angles
   are relative to the camera: a moving head moves them too.
 
-**Slow.** About 0.4 s per eye and frame with CoreML on an M2 Pro, about 1 s on the CPU: for
+**Slow.** About 0.2 s per eye and frame with CoreML on an M2 Pro, about 1 s on the CPU: for
 processing files (`openiris2-process`, or a file played in the app), not live tracking.
 
 ## Model files

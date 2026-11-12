@@ -4,7 +4,9 @@
       image (1 x 3 x 1024 x 1024 float, RGB 0-255, already resized) -> image_embed (1 x 256 x 64 x 64),
       high_res_feats_0 (1 x 32 x 256 x 256), high_res_feats_1 (1 x 64 x 128 x 128). SAM 2.1's
       normalization (ImageNet mean and standard deviation) is in the graph, and the "no memory"
-      embedding it adds to a still image.
+      embedding it adds to a still image. Its windowing is rewritten with 4-dimensional tensors (the
+      same numbers, checked): CoreML has no 6-dimensional reshape, and ONNX Runtime otherwise ran
+      each window step on the CPU, the encoder in 27 pieces at half the speed.
   models/sam2/sam2.1_hiera_small.decoder.onnx  (about 17 MB)
       the encoder's three outputs; point_coords (1 x N x 2, the 1024 x 1024 input's pixels), point_labels
       (1 x N: 1 on the object, 0 not, 2 and 3 a box's corners, -1 padding: the caller adds the padding
@@ -26,6 +28,33 @@ import sys
 
 import torch
 from torch import nn
+
+
+def window_partition_4d(x, window_size):
+    """SAM 2's window_partition with tensors of at most 4 dimensions (the same numbers): CoreML takes
+    no 6-dimensional reshape, and ONNX Runtime ran each of the encoder's windowings on the CPU."""
+    B, H, W, C = x.shape
+    pad_h = (window_size - H % window_size) % window_size
+    pad_w = (window_size - W % window_size) % window_size
+    if pad_h > 0 or pad_w > 0:
+        x = torch.nn.functional.pad(x, (0, 0, 0, pad_w, 0, pad_h))
+    Hp, Wp = H + pad_h, W + pad_w
+    x = x.reshape(B * (Hp // window_size), window_size, Wp // window_size, window_size * C)
+    x = x.permute(0, 2, 1, 3).reshape(-1, window_size, window_size, C)
+    return x, (Hp, Wp)
+
+
+def window_unpartition_4d(windows, window_size, pad_hw, hw):
+    """SAM 2's window_unpartition with tensors of at most 4 dimensions."""
+    Hp, Wp = pad_hw
+    H, W = hw
+    C = windows.shape[-1]
+    B = windows.shape[0] // (Hp * Wp // window_size // window_size)
+    x = windows.reshape(B * (Hp // window_size), Wp // window_size, window_size, window_size * C)
+    x = x.permute(0, 2, 1, 3).reshape(B, Hp, Wp, C)
+    if Hp > H or Wp > W:
+        x = x[:, :H, :W, :]
+    return x
 
 
 class Encoder(nn.Module):
@@ -68,12 +97,19 @@ def main():
         sys.exit("usage: export_onnx.py CHECKPOINT OUT_DIR")
     ckpt, out_dir = sys.argv[1:3]
     from sam2.build_sam import build_sam2
+    from sam2.modeling.backbones import hieradet
     model = build_sam2("configs/sam2.1/sam2.1_hiera_s.yaml", ckpt, device="cpu").eval()
     os.makedirs(out_dir, exist_ok=True)
     enc, dec = Encoder(model).eval(), Decoder(model).eval()
     img = torch.rand(1, 3, 1024, 1024) * 255
     with torch.no_grad():
+        before = enc(img)
+        # The encoder's windowing in 4 dimensions (CoreML), checked to give the same numbers.
+        hieradet.window_partition, hieradet.window_unpartition = window_partition_4d, window_unpartition_4d
         feats = enc(img)
+        diff = max(float((a - b).abs().max()) for a, b in zip(before, feats))
+        if diff > 1e-4:
+            sys.exit(f"the 4-dimensional windowing changed the encoder's output (by {diff})")
         torch.onnx.export(enc, (img,), os.path.join(out_dir, "sam2.1_hiera_small.encoder.onnx"), input_names=["image"],
                           output_names=["image_embed", "high_res_feats_0", "high_res_feats_1"], opset_version=17,
                           dynamo=False)

@@ -275,7 +275,7 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 Segment Anything 2.1), for videos of eyes in visible light: phones, clinical videos. It works at
 the network's full 1024 × 1024 input, so a close-up of the eyes keeps its detail (MediaPipe's iris
 network sees 64 × 64), and it needs no face: it works on the eye regions set for the camera
-(`eyes.left.*`, `eyes.right.*`) or on those a face stage finds. **Slow**: about 0.4 s per
+(`eyes.left.*`, `eyes.right.*`) or on those a face stage finds. **Slow**: about 0.2 s per
 eye and frame with CoreML on an M2 Pro, about 1 s on the CPU; for processing files, not live.
 
 **For developers:** SAM 2.1 small, image encoder and prompt-and-mask decoder exported to ONNX
@@ -304,7 +304,7 @@ afresh from the darkest disc ringed by brighter pixels. Too little iris: blink.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.iris.sam.runtime` | CPU | CPU, CoreML | What runs the image encoder: the CPU gives the same numbers everywhere (about 1 s per eye and frame); CoreML (macOS) about 2.5 times faster (on 600 of the encoder's 678 operations), in lower precision. |
+| `pipeline.iris.sam.runtime` | CPU | CPU, CoreML | What runs the image encoder: the CPU gives the same numbers everywhere (about 1 s per eye and frame); CoreML (macOS) about 5 times faster, in lower precision. |
 | `pipeline.iris.sam.threads` | 4 | 1–16 | Processor cores the networks may use. |
 | `pipeline.iris.sam.max_rms` | 0.05 radii | 0.005–0.2 | How far the iris's edge may stray from its circle for the circle to count. |
 | `pipeline.iris.sam.iris_as_pupil` | on | | Use the iris center and size as the pupil's. Can't change while tracking. |

@@ -1997,9 +1997,14 @@ general segmentation network, Meta's SAM 2.1, needs neither training nor a face:
   prompts and refuses circles more than 15% off it; when a frame's circle fails, the center alone
   is fitted at that radius. Without this, one bad fit made the next prompt bigger, its masks worse,
   and the next fits worse: the plugin found that eye on 62% of frames; with it, 98%.
-- **Slow, and that's fine for files.** About 1 s per eye and frame on the CPU and 0.4 s with
-  CoreML (on 600 of the encoder's 678 operations; PyTorch on the same GPU takes 0.2 s): offline
-  (SPEC 16.5 processes every frame), not live.
+- **Slow, and that's fine for files.** About 1 s per eye and frame on the CPU and 0.2 s with
+  CoreML on an M2 Pro: offline (SPEC 16.5 processes every frame), not live. CoreML took only 600 of
+  the encoder's 678 operations, in 27 pieces, until the export rewrote its windowing (Hiera's
+  6-dimensional reshapes, which CoreML lacks) with 4 dimensions, the same numbers: then all of
+  them, twice as fast. The networks load once per program (CoreML compiles the encoder for about
+  a minute): a file's whole-file calibration and its processing share them.
+- **One CoreML process at a time.** Running processes stopped silently, with no crash report, when
+  another process compiled a CoreML model on the same computer. [open: reproduce and report]
 - **Model files aren't in the repository.** 155 MB: made with `plugins/sam/export_onnx.py` from
   Meta's checkpoint (Apache 2.0). How they ship (a release asset, a download on first use) is
   [open].

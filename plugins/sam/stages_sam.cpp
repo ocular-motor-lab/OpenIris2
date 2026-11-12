@@ -1,5 +1,5 @@
 // iris.sam: the iris in each eye's image with SAM 2.1 (Meta's Segment Anything 2.1, small), run by
-// ONNX Runtime, for videos: slow (about 0.4 s per eye and frame with CoreML, 1 s on the CPU), offline.
+// ONNX Runtime, for videos: slow (about 0.2 s per eye and frame with CoreML, 1 s on the CPU), offline.
 //
 // Per frame and eye: the eye's region (a rectangle, or a face stage's four corners) resampled to
 // the network's 1024 x 1024 input at one scale (a rectangle grows to a square around its center);
@@ -63,15 +63,19 @@ std::string find_model(const char* name) {
 struct Engine {
   std::unique_ptr<Ort::Session> encoder, decoder;
   std::string runtime;
+  std::vector<ModelFileInfo> files;  ///< Noted again by every stage that uses it.
 };
 
+/// Kept for the program's life: a file's whole-file calibration and its processing run the stages
+/// twice, and CoreML compiles the encoder for about a minute each time it's loaded.
 std::shared_ptr<Engine> engine_for(const std::string& encoder_file, const std::string& decoder_file,
                                    const std::string& runtime, int threads) {
+  Ort::Env& env = ort_env();  // made before the cache, so it outlives the sessions at exit
   static std::mutex mutex;
-  static std::map<std::string, std::weak_ptr<Engine>> cache;
+  static std::map<std::string, std::shared_ptr<Engine>> cache;
   const std::string key = encoder_file + "|" + decoder_file + "|" + runtime + "|" + std::to_string(threads);
   std::lock_guard lock(mutex);
-  if (auto e = cache[key].lock()) return e;
+  if (auto& e = cache[key]) return e;
   auto e = std::make_shared<Engine>();
   auto options = [&](bool accelerate, std::string& used) {
     Ort::SessionOptions opt;
@@ -97,15 +101,15 @@ std::shared_ptr<Engine> engine_for(const std::string& encoder_file, const std::s
   // The encoder is nearly all the work; the decoder, small and with a variable number of points,
   // stays on the CPU.
   e->encoder =
-      std::make_unique<Ort::Session>(ort_env(), fs::path(encoder_file).native().c_str(), options(true, used_encoder));
+      std::make_unique<Ort::Session>(env, fs::path(encoder_file).native().c_str(), options(true, used_encoder));
   e->decoder =
-      std::make_unique<Ort::Session>(ort_env(), fs::path(decoder_file).native().c_str(), options(false, used_decoder));
+      std::make_unique<Ort::Session>(env, fs::path(decoder_file).native().c_str(), options(false, used_decoder));
   e->runtime = used_encoder;
   const std::string version = OrtGetApiBase()->GetVersionString();
   for (const auto& [file, name, used] : {std::tuple{encoder_file, "image encoder", used_encoder},
                                          std::tuple{decoder_file, "prompt and mask decoder", used_decoder}}) {
-    note_model_file({"iris.sam", std::string("SAM 2.1 small, ") + name, "", sha256_file(file), file,
-                     "ONNX Runtime " + version + ", " + used + ", " + std::to_string(threads) + " threads"});
+    e->files.push_back({"iris.sam", std::string("SAM 2.1 small, ") + name, "", sha256_file(file), file,
+                        "ONNX Runtime " + version + ", " + used + ", " + std::to_string(threads) + " threads"});
   }
   cache[key] = e;
   return e;
@@ -156,7 +160,7 @@ class IrisSamStage : public Stage {
     runtime_ = Param<std::string>{s.declare_choice(
         p + "runtime", "CPU", {"CPU", "CoreML"},
         "What runs the image encoder. CPU gives the same numbers everywhere and takes about a second a frame per "
-        "eye; CoreML (macOS) uses the GPU and Neural Engine, about 2.5 times faster, in lower precision.",
+        "eye; CoreML (macOS) uses the GPU and Neural Engine, about 5 times faster, in lower precision.",
         false)};
     encoder_file_ = Param<std::string>{
         s.declare_file(p + "encoder_file", "", {"onnx"},
@@ -344,6 +348,7 @@ class IrisSamStage : public Stage {
                                "set the stage's encoder_file and decoder_file");
     }
     engine_ = engine_for(enc, dec, settings.get(runtime_), settings.get(threads_));
+    for (const auto& f : engine_->files) note_model_file(f);  // recorded with every session (PLUGINS-SPEC 16.2)
     Ort::AllocatorWithDefaultOptions alloc;
     for (std::size_t i = 0; i < engine_->encoder->GetOutputCount(); ++i) {
       encoder_out_names_.push_back(engine_->encoder->GetOutputNameAllocated(i, alloc).get());
