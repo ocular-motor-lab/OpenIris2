@@ -38,3 +38,8 @@ else()
 endif()
 target_include_directories(openiris2 PRIVATE ${OI_FONT_DIR})
 target_link_libraries(openiris2 PRIVATE openiris::core openiris::remote openiris::client openiris_imgui)
+if(TARGET nfd)
+  # The system's dialogs to choose a file or a folder: Browse buttons by every path.
+  target_link_libraries(openiris2 PRIVATE nfd)
+  target_compile_definitions(openiris2 PRIVATE OPENIRIS_HAVE_FILE_DIALOG)
+endif()

@@ -9,6 +9,7 @@ liblsl|https://github.com/sccn/liblsl/archive/refs/tags/v1.16.2.tar.gz|923aa4c81
 glfw|https://github.com/glfw/glfw/archive/refs/tags/3.4.tar.gz|c038d34200234d071fae9345bc455e4a8f2f544ab60150765d7704e08f3dac01
 imgui|https://github.com/ocornut/imgui/archive/refs/tags/v1.91.5-docking.tar.gz|f66c5d1b28fed044bd8dffa3882b4d1b29b2dbd1167fabe3d9d2219081e81cd8
 implot|https://github.com/epezent/implot/archive/refs/tags/v0.16.tar.gz|961df327d8a756304d1b0a67316eebdb1111d13d559f0d3415114ec0eb30abd1
+nfd|https://github.com/btzy/nativefiledialog-extended/archive/refs/tags/v1.2.1.tar.gz|443697a857c4efacbe08cdaf5182724fa9d9b9a79b8feff2a1601bde1df46b07
 Catch2|https://github.com/catchorg/Catch2/archive/refs/tags/v3.7.1.tar.gz|c991b247a1a0d7bb9c39aa35faf0fe9e19764213f28ffba3109388e62ee0269c
 # ONNX Runtime (runs learned models, PLUGINS-SPEC 16): Microsoft's prebuilt library, one archive per
 # platform; only the one for this computer is downloaded.

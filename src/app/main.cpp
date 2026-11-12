@@ -38,6 +38,9 @@
 #include <imgui_impl_opengl3.h>
 #include <implot.h>
 #include <nlohmann/json.hpp>
+#if defined(OPENIRIS_HAVE_FILE_DIALOG)
+#include <nfd.h>
+#endif
 
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F  // OpenGL 1.2; missing from Windows' gl.h
@@ -251,10 +254,70 @@ void write_preferences(const oi::Json& j) {
   if (out) out << j.dump(2) << '\n';
 }
 
+/// The extensions of the videos the app opens (without the dot).
+const std::vector<std::string> kVideoTypes{"mp4", "avi", "mov", "mkv", "m4v"};
+
 bool is_video_file(const fs::path& p) {
   std::string ext = p.extension().string();
   for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return ext == ".mp4" || ext == ".avi" || ext == ".mov" || ext == ".mkv" || ext == ".m4v";
+  return !ext.empty() && std::find(kVideoTypes.begin(), kVideoTypes.end(), ext.substr(1)) != kVideoTypes.end();
+}
+
+/// Whether this build has the system's dialogs to choose a folder or a file (UI-SPEC 9).
+#if defined(OPENIRIS_HAVE_FILE_DIALOG)
+constexpr bool kHaveFileDialog = true;
+#else
+constexpr bool kHaveFileDialog = false;
+#endif
+
+/// Where a dialog to choose `current` opens: that folder (or the file's folder), or the nearest
+/// folder above it that is there; empty: the system's choice.
+std::string dialog_start(const std::string& current, bool folder) {
+  if (current.empty()) return {};
+  std::error_code ec;
+  fs::path p(current);
+  if (!folder || !fs::is_directory(p, ec)) p = p.parent_path();
+  while (!p.empty() && !fs::is_directory(p, ec)) {
+    const fs::path up = p.parent_path();
+    if (up == p) break;
+    p = up;
+  }
+  return fs::is_directory(p, ec) ? p.string() : std::string();
+}
+
+/// Opens the system's dialog to choose a folder, or a file with one of `types` (extensions without
+/// the dot; empty: any file), starting near `current`. Waits for the person: empty when they cancel,
+/// or on a build without the dialog.
+std::string choose_path(bool folder, const std::string& current, const std::vector<std::string>& types = {}) {
+#if defined(OPENIRIS_HAVE_FILE_DIALOG)
+  static const bool ready = NFD_Init() == NFD_OKAY;  // once, on the interface's thread
+  if (!ready) return {};
+  const std::string start = dialog_start(current, folder);
+  const nfdu8char_t* at = start.empty() ? nullptr : start.c_str();
+  nfdu8char_t* out = nullptr;
+  nfdresult_t result = NFD_CANCEL;
+  if (folder) {
+    result = NFD_PickFolderU8(&out, at);
+  } else {
+    std::string spec;
+    for (const auto& t : types) spec += (spec.empty() ? "" : ",") + t;
+    const nfdu8filteritem_t filter{"Files", spec.c_str()};
+    result = NFD_OpenDialogU8(&out, types.empty() ? nullptr : &filter, types.empty() ? 0 : 1, at);
+  }
+  std::string chosen;
+  if (result == NFD_OKAY && out != nullptr) {
+    chosen = out;
+    NFD_FreePathU8(out);
+  } else if (result == NFD_ERROR) {
+    oi::log_warning("app", std::string("the dialog to choose a ") + (folder ? "folder" : "file") + " failed: " + NFD_GetError());
+  }
+  return chosen;
+#else
+  (void)folder;
+  (void)current;
+  (void)types;
+  return {};
+#endif
 }
 
 const char* eye_name(oi::Eye e) { return e == oi::Eye::Left ? "Left eye" : "Right eye"; }
@@ -1188,6 +1251,7 @@ class App {
     if (play_videos_ == 0) {
       ImGui::SetNextItemWidth(ImGui::GetFontSize() * 30);
       ImGui::InputTextWithHint("##folder", "path to a recording folder", recording_folder_, sizeof recording_folder_);
+      browse_into("browse", true, recording_folder_, sizeof recording_folder_);
       ui::caption("The last recording is filled in for you.");
       ImGui::Checkbox("With its own steps and settings", &as_recorded_);
       if (ImGui::IsItemHovered()) {
@@ -1206,6 +1270,7 @@ class App {
         ui::caption("%s", sees.empty() || sees == "nothing" ? "sees nothing" : ("sees the " + sees).c_str());
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 30);
         ImGui::InputTextWithHint("##path", "path to its video", video_paths_[c].data(), video_paths_[c].size());
+        browse_into("browse", false, video_paths_[c].data(), video_paths_[c].size(), kVideoTypes);
         if (video_paths_[c][0]) files.emplace_back(video_paths_[c].data());
         ImGui::PopID();
       }
@@ -2414,8 +2479,9 @@ class App {
           ImGui::Text("Camera %d", static_cast<int>(c));
           ImGui::SameLine(0, 8);
           ui::caption("%s", sees.empty() || sees == "nothing" ? "sees nothing" : ("sees the " + sees).c_str());
-          ImGui::SetNextItemWidth(-FLT_MIN);
+          ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - browse_width());
           ImGui::InputTextWithHint("##path", "path to its video", video_paths_[c].data(), video_paths_[c].size());
+          browse_into("browse", false, video_paths_[c].data(), video_paths_[c].size(), kVideoTypes);
           if (video_paths_[c][0]) files.emplace_back(video_paths_[c].data());
           ImGui::PopID();
         }
@@ -2438,8 +2504,9 @@ class App {
       }
       case SourceKind::Recording: {
         ImGui::TextUnformatted("Session folder");
-        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - browse_width());
         ImGui::InputTextWithHint("##folder", "path to a recording folder", recording_folder_, sizeof recording_folder_);
+        browse_into("browse", true, recording_folder_, sizeof recording_folder_);
         ui::caption("The last recording is filled in for you.");
         ImGui::Checkbox("With its own steps and settings", &as_recorded_);
         if (ImGui::IsItemHovered()) {
@@ -2699,6 +2766,30 @@ class App {
   }
 
   [[nodiscard]] bool log_has_new_error() const { return !log_newest_error_.empty() && log_newest_error_ != log_seen_error_; }
+
+  /// Whether a path in a field is one on this computer: the engine runs in this app. A dialog to
+  /// choose one is offered only then (an engine elsewhere opens paths on its own computer).
+  [[nodiscard]] bool paths_here() const { return kHaveFileDialog && local(); }
+
+  /// The width a browse button takes beside a field, with its gap (0 when there is none).
+  [[nodiscard]] float browse_width() const { return paths_here() ? ImGui::GetFrameHeight() + 4.0f : 0.0f; }
+
+  /// A folder button after the last item, on its line, that opens the system's dialog to choose a
+  /// folder or a file (UI-SPEC 9). Returns the chosen path; empty if cancelled or not offered.
+  std::string browse_button(const char* id, bool folder, const std::string& current,
+                            const std::vector<std::string>& types = {}, bool enabled = true) {
+    if (!paths_here()) return {};
+    ImGui::SameLine(0, 4);
+    const bool pressed = ui::icon_button(id, Icon::Folder, nullptr, Tone::Neutral, enabled);
+    if (ImGui::IsItemHovered()) ui::tooltip(folder ? "Choose a folder." : "Choose a file.");
+    return pressed ? choose_path(folder, current, types) : std::string();
+  }
+
+  /// The same, for a field kept in a character buffer: the chosen path goes into it.
+  void browse_into(const char* id, bool folder, char* buf, std::size_t size, const std::vector<std::string>& types = {}) {
+    const std::string chosen = browse_button(id, folder, buf, types);
+    if (!chosen.empty()) std::snprintf(buf, size, "%s", chosen.c_str());
+  }
 
   /// Shows a file in Finder or Explorer (or opens its folder on Linux), without waiting.
   static void reveal_in_file_manager(const fs::path& file) {
@@ -3071,7 +3162,9 @@ class App {
 
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
     ImGui::PushID(d.path.c_str());
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width());
+    // A path (a declared folder or file): a browse button between the field and the reset.
+    const bool path = d.type == oi::ParamType::Text && !d.path_kind.empty();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width() - (path ? browse_width() : 0.0f));
     ImGui::BeginDisabled(locked);
     bool changed = false;
     oi::Value nv = v;
@@ -3176,6 +3269,11 @@ class App {
       if (ImGui::MenuItem(item.c_str())) reset_setting(d.path);
       ImGui::EndDisabled();
       ImGui::EndPopup();
+    }
+    if (path) {
+      const std::string chosen =
+          browse_button("browse", d.path_kind == "folder", std::get<std::string>(v), d.file_types, !locked);
+      if (!chosen.empty()) set_setting(d.path, oi::Value(chosen));
     }
     // A small reset button at the end of the row, when the value differs.
     const std::string help = "Reset to " + value_text(reset) + (d.units.empty() ? "" : " " + d.units);

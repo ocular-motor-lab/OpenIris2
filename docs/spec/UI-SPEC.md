@@ -565,6 +565,11 @@ What the current interface already does, kept as rules:
   1234 of 5000 frames"), without controls; a remote window shows the same bar, "Playing on the
   engine's computer" (SPEC 16.5, 16.6).
 - Videos and recording folders can be dropped on the window.
+- **Every path field has a folder button** after it that opens the system's dialog to choose a
+  folder or a file: the recording and video fields of Play and Process, and any setting declared as
+  a folder or a file (`path_kind`, ENGINE-SPEC 5.5), whose dialog shows only the file types it
+  declares. Only when the engine runs in this app: an engine elsewhere opens paths on its own
+  computer. A Linux build without GTK 3 has no dialog, and no buttons.
 - Slow work (loading videos) runs in the background, with a message; the window never freezes.
 - Every control has a tooltip: what it does, its units, its default, and its setting path.
 
@@ -637,6 +642,7 @@ What the current interface already does, kept as rules:
 | 2026-11-11 | **A Rig tab in Settings, before Data pipeline** (the PI): the rig drawn in 3D (cameras, eyes, head, lights, screen) with its measurements, a card to edit each part's numbers, and *Calibrate the cameras…*, where the camera calibration tool opens (not Tools). Not built. |
 | 2026-11-11 | **One box per calibration in the Data pipeline** (the PI): its procedures (*1 target*, *grid*) are named inside it, not boxes of their own; they read the same signals and write the same model, so separate boxes only drew the same lines twice. Calibrate keeps a Run for each. Revised the same day (the PI): the procedures together, but apart from what gives calibrated data, which runs every frame: **two boxes per calibration**, the every-frame step and, dashed under it, one box that fits its model (its procedures named in it, the models it makes among its outputs with their state, the targets from *Target display*). |
 | 2026-11-11 | **Calibrate shows the eyes,** small, as Monitor's camera thumbnails, to see the pupil is found while the subject looks at the targets (the PI). Both lay them out in two or three columns when one doesn't fit. |
+| 2026-11-11 | **Path fields get a folder button** (the PI) that opens the system's dialog (nativefiledialog-extended: macOS, Windows, Linux with GTK 3). A setting says it is a path by its declaration (`declare_folder`, `declare_file` with its file types), not by its name. |
 
 ## 11. Open questions
 

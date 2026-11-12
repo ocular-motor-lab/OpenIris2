@@ -121,9 +121,9 @@ Tracker::Tracker() {
     settings_.declare_int(p + "width", 0, 0, 100000, "px", "Region width (0: the whole frame).");
     settings_.declare_int(p + "height", 0, 0, 100000, "px", "Region height (0: the whole frame).");
   }
-  settings_.declare_text("recording.folder", default_data_folder().string(), "Where sessions are saved.");
-  settings_.declare_text("profiles.folder", (default_data_folder() / "profiles").string(),
-                         "Where user profiles are saved.");
+  settings_.declare_folder("recording.folder", default_data_folder().string(), "Where sessions are saved.");
+  settings_.declare_folder("profiles.folder", (default_data_folder() / "profiles").string(),
+                           "Where user profiles are saved.");
   settings_.declare_text("recording.session_name", "", "Name of the next session (a date and time is added); empty: \"session\".");
   settings_.declare_text("recording.participant", "",
                          "Who is recorded (an ID such as P012). Starts the recording's folder name, and is saved with it.");

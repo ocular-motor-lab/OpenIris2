@@ -106,6 +106,29 @@ if(OPENIRIS_BUILD_APP)
 
   find_package(OpenGL REQUIRED)
 
+  # The system's own dialogs to choose a file or a folder (nativefiledialog-extended): AppKit on
+  # macOS, the shell on Windows, GTK 3 on Linux, without which there are no Browse buttons.
+  set(OPENIRIS_HAVE_FILE_DIALOG ON)
+  if(UNIX AND NOT APPLE)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(OI_GTK3 QUIET gtk+-3.0)
+    endif()
+    if(NOT OI_GTK3_FOUND)
+      set(OPENIRIS_HAVE_FILE_DIALOG OFF)
+      message(STATUS "OpenIris 2: no GTK 3, no file dialogs (paths are typed or dropped on the window)")
+    endif()
+  endif()
+  if(OPENIRIS_HAVE_FILE_DIALOG)
+    FetchContent_Declare(nfd
+      URL ${OI_URL_nfd}
+      URL_HASH ${OI_HASH_nfd}
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    set(NFD_BUILD_TESTS OFF CACHE INTERNAL "")
+    set(NFD_INSTALL OFF CACHE INTERNAL "")
+    FetchContent_MakeAvailable(nfd)
+  endif()
+
   add_library(openiris_imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_draw.cpp

@@ -303,7 +303,7 @@ class SaccadeJsStage : public FrameSetStage {
         "What runs the network. CPU gives the same numbers everywhere; CoreML (macOS) may use the GPU, in lower "
         "precision.",
         false)};
-    model_file_ = Param<std::string>{s.declare_text(p + "model_file", "",
+    model_file_ = Param<std::string>{s.declare_file(p + "model_file", "", {"onnx"},
                                                     "The network's file (empty: the SaccadeJS 1.0.0 file shipped with "
                                                     "OpenIris 2). Another file must take the same input.",
                                                     false)};

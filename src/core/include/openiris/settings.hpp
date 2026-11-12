@@ -129,6 +129,12 @@ struct ParamDesc {
   /// Which of the eye's views (PLUGINS-SPEC 19.4): 0 its first (base + ".left"), r an other one,
   /// its own setting base + ".left_" + (r + 1), for an eye seen by several cameras.
   int view = 0;
+  /// A text that is a path on the engine's computer: "folder" or "file", so an interface can offer
+  /// its dialog to choose one. Empty: not a path.
+  std::string path_kind;
+  /// For a file: the extensions it may have, without the dot ("onnx"), for that dialog's filter.
+  /// Empty: any file.
+  std::vector<std::string> file_types;
 };
 
 /// A typed handle to a declared setting, resolved once; reading through it is an index lookup.
@@ -240,6 +246,11 @@ class Settings {
   int declare_choice(std::string path, std::string def, std::vector<std::string> choices,
                      std::string help, bool dynamic = true);
   int declare_text(std::string path, std::string def, std::string help, bool dynamic = true);
+  /// A text that is a folder, or a file, on the engine's computer (ParamDesc::path_kind); a file
+  /// with the extensions it may have (ParamDesc::file_types).
+  int declare_folder(std::string path, std::string def, std::string help, bool dynamic = true);
+  int declare_file(std::string path, std::string def, std::vector<std::string> file_types, std::string help,
+                   bool dynamic = true);
 
   template <class T>
   [[nodiscard]] Param<T> param(const std::string& path) const {

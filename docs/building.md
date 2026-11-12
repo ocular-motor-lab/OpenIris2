@@ -1,9 +1,9 @@
 # Building OpenIris 2
 
 You need a C++20 compiler (Visual Studio 2022, Clang 15+, GCC 12+) and CMake 3.24 or later. The
-small dependencies (Dear ImGui, ImPlot, GLFW, zstd, nlohmann/json, Asio, Catch2, liblsl) are
-downloaded by CMake the first time you configure; they're listed with their hashes in
-`cmake/deps.txt`.
+small dependencies (Dear ImGui, ImPlot, GLFW, nativefiledialog-extended, zstd, nlohmann/json, Asio,
+Catch2, liblsl) are downloaded by CMake the first time you configure; they're listed with their
+hashes in `cmake/deps.txt`.
 
 To build without internet (or when GitHub's downloads are failing), fetch the archives once with
 `scripts/fetch-deps.sh`: it saves them to `.deps-cache`, which CMake then uses.
@@ -47,10 +47,12 @@ cmake --build build
 
 ```bash
 sudo apt install cmake ninja-build libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev \
-  libxcursor-dev libxi-dev libopencv-dev   # libopencv-dev optional
+  libxcursor-dev libxi-dev libopencv-dev libgtk-3-dev   # libopencv-dev and libgtk-3-dev optional
 cmake -S . -B build -G Ninja
 cmake --build build
 ```
+
+Without GTK 3 the app has no dialogs to choose a folder or a file: paths are typed or dropped.
 
 ## Windows
 

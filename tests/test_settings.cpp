@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <stdexcept>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -209,6 +210,31 @@ TEST_CASE("settings: listeners hear each change, declarations and resets, and ca
   CHECK(heard.size() == 4);
 }
 
+TEST_CASE("settings: a folder or a file says so, so an interface can offer its dialog") {
+  Settings s;
+  s.declare_folder("recording.folder", "/data", "Where.");
+  s.declare_file("x.model_file", "", {"onnx"}, "Which network.");
+  s.declare_text("recording.participant", "", "Who.");
+  const auto descs = s.descriptors();
+  auto desc = [&](const std::string& path) {
+    for (const auto& d : descs) {
+      if (d.path == path) return d;
+    }
+    FAIL("not declared: " << path);
+    return ParamDesc{};
+  };
+  const auto folder = param_from_json(describe(desc("recording.folder")));
+  CHECK(folder.type == ParamType::Text);
+  CHECK(folder.path_kind == "folder");
+  CHECK(folder.file_types.empty());
+  const auto file = param_from_json(describe(desc("x.model_file")));
+  CHECK(file.path_kind == "file");
+  CHECK(file.file_types == std::vector<std::string>{"onnx"});
+  const nlohmann::json text = describe(desc("recording.participant"));
+  CHECK_FALSE(text.contains("path_kind"));
+  CHECK_FALSE(text.contains("file_types"));
+}
+
 TEST_CASE("settings: a declaration goes to JSON and back") {
   ParamDesc d;
   d.path = "ui.zoom";
@@ -244,6 +270,8 @@ TEST_CASE("settings: a declaration goes to JSON and back") {
   const ParamDesc cb = param_from_json(describe(c));
   CHECK(cb.choices == c.choices);
   CHECK(cb.default_value == c.default_value);
+
+  CHECK(cb.path_kind.empty());
 
   CHECK_THROWS_AS(param_from_json(nlohmann::json{{"path", "x"}}), std::invalid_argument);
   CHECK_THROWS_AS(param_from_json(nlohmann::json{{"path", "x"}, {"type", "colour"}}), std::invalid_argument);

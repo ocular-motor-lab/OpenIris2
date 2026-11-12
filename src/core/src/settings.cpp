@@ -60,6 +60,8 @@ nlohmann::json describe(const ParamDesc& d) {
   if (d.min < d.max) j["range"] = {d.min, d.max};
   if (!d.choices.empty()) j["choices"] = d.choices;
   if (!d.preview.empty()) j["preview"] = to_json(d.preview);
+  if (!d.path_kind.empty()) j["path_kind"] = d.path_kind;
+  if (!d.file_types.empty()) j["file_types"] = d.file_types;
   if (!d.base.empty()) {
     j["base"] = d.base;
     j["eye"] = d.eye == 0 ? "left" : "right";
@@ -108,6 +110,8 @@ ParamDesc param_from_json(const nlohmann::json& j) {
       break;
   }
   if (j.contains("preview")) d.preview = preview_from_json(j["preview"]);
+  d.path_kind = j.value("path_kind", std::string());
+  if (j.contains("file_types") && j["file_types"].is_array()) d.file_types = j["file_types"].get<std::vector<std::string>>();
   if (j.contains("base") && j["base"].is_string()) {
     d.base = j["base"].get<std::string>();
     d.eye = j.value("eye", std::string("left")) == "right" ? 1 : 0;
@@ -438,6 +442,30 @@ int Settings::declare_text(std::string path, std::string def, std::string help, 
   d.default_value = std::move(def);
   d.help = std::move(help);
   d.dynamic = dynamic;
+  return declare(std::move(d));
+}
+
+int Settings::declare_folder(std::string path, std::string def, std::string help, bool dynamic) {
+  ParamDesc d;
+  d.path = std::move(path);
+  d.type = ParamType::Text;
+  d.default_value = std::move(def);
+  d.help = std::move(help);
+  d.dynamic = dynamic;
+  d.path_kind = "folder";
+  return declare(std::move(d));
+}
+
+int Settings::declare_file(std::string path, std::string def, std::vector<std::string> file_types, std::string help,
+                           bool dynamic) {
+  ParamDesc d;
+  d.path = std::move(path);
+  d.type = ParamType::Text;
+  d.default_value = std::move(def);
+  d.help = std::move(help);
+  d.dynamic = dynamic;
+  d.path_kind = "file";
+  d.file_types = std::move(file_types);
   return declare(std::move(d));
 }
 

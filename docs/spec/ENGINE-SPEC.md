@@ -229,7 +229,10 @@ them from `descriptors()`:
 ```
 
 `value` is the current value, `profile` the profile's value (null when the profile doesn't set it:
-reset then goes to `default`). `schema` changes when settings are declared; `version` is the
+reset then goes to `default`). A text that is a path on the engine's computer says so:
+`"path_kind": "folder"` or `"file"`, and for a file `"file_types": ["onnx"]` (its extensions), so an
+interface on that computer can offer its dialog to choose one (`Settings::declare_folder`,
+`declare_file`). `schema` changes when settings are declared; `version` is the
 settings version every sample carries ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)).
 
 **Values as they change.** `remote.subscribe {"settings": true}` sends a `settings` notification
