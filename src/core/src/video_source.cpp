@@ -1,13 +1,13 @@
 #include "openiris/video_source.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <chrono>
 #include <stdexcept>
 
 #ifdef OPENIRIS_HAVE_OPENCV
 
-#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <memory>
@@ -82,9 +82,11 @@ class VideoSource : public FrameSource {
 
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
     std::vector<CameraInfo> out;
-    for (const auto& c : cams_) out.push_back({c->name, c->role, c->width, c->height, c->rate});
+    for (const auto& c : cams_) out.push_back({c->name, c->role, c->width, c->height, c->rate, true});
     return out;
   }
+
+  void set_color(bool color) override { color_.store(color); }
 
   [[nodiscard]] Capabilities capabilities() const override {
     Capabilities caps;
@@ -137,15 +139,20 @@ class VideoSource : public FrameSource {
         c.position = 0;
         if (!c.capture.read(c.bgr)) return false;
       }
-      to_gray(c.bgr, c.gray);
+      if (!color_.load()) to_gray(c.bgr, c.gray);
       c.current_position = c.position++;
       c.have_current = true;
       if (camera == 0) position_.store(c.current_position);
     }
 
-    frame.resize(c.gray.cols, c.gray.rows);
-    for (int y = 0; y < c.gray.rows; ++y) {
-      std::memcpy(frame.mutable_row(y), c.gray.ptr(y), static_cast<std::size_t>(c.gray.cols));
+    // Color only when a step uses it (SPEC 8.1); held frames are converted again from the decoded one.
+    if (color_.load()) {
+      bgr_to_yuv420(c.bgr.ptr<std::uint8_t>(0), c.bgr.cols, c.bgr.rows, c.bgr.step, c.bgr.channels(), frame);
+    } else {
+      frame.resize(c.gray.cols, c.gray.rows);
+      for (int y = 0; y < c.gray.rows; ++y) {
+        std::memcpy(frame.mutable_row(y), c.gray.ptr(y), static_cast<std::size_t>(c.gray.cols));
+      }
     }
     auto& info = frame.mutable_info();
     info.camera = camera;
@@ -153,7 +160,7 @@ class VideoSource : public FrameSource {
     info.frame_number = c.emitted++;
     info.hw_timestamp = static_cast<double>(c.current_position) / rate_;
     info.host_timestamp = now();
-    info.roi = Rect{0, 0, c.gray.cols, c.gray.rows};
+    info.roi = Rect{0, 0, frame.width(), frame.height()};
     info.source_position = c.current_position;
     return true;
   }
@@ -195,6 +202,7 @@ class VideoSource : public FrameSource {
   double t0_ = 0.0;
   bool loop_ = true;
   bool stands_in_ = false;  // in place of the profile's cameras (SPEC 16.1)
+  std::atomic<bool> color_{false};  // yuv420 frames: a step uses color
   std::atomic<bool> stopping_{false};
   std::atomic<bool> paused_{false};
   std::atomic<std::int64_t> position_{0};
@@ -469,8 +477,9 @@ class WebcamSource : public FrameSource {
     return "webcam/" + std::to_string(index);
   }
   [[nodiscard]] std::vector<CameraInfo> cameras() const override {
-    return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_}};
+    return {{"webcam " + std::to_string(index_), FrameRole::Face, width_, height_, rate_, true}};
   }
+  void set_color(bool color) override { color_ = color; }
   // A webcam films the face: both eyes, found in every frame by a face stage (face.mediapipe).
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}, {}}, EyeRegion{0, {}, {}}}; }
   void start(Pacing pacing) override {
@@ -493,16 +502,20 @@ class WebcamSource : public FrameSource {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     const double arrival = now();
-    to_gray(bgr_, gray_);
-    frame.resize(gray_.cols, gray_.rows);
-    for (int y = 0; y < gray_.rows; ++y) std::memcpy(frame.mutable_row(y), gray_.ptr(y), static_cast<std::size_t>(gray_.cols));
+    if (color_) {
+      bgr_to_yuv420(bgr_.ptr<std::uint8_t>(0), bgr_.cols, bgr_.rows, bgr_.step, bgr_.channels(), frame);
+    } else {
+      to_gray(bgr_, gray_);
+      frame.resize(gray_.cols, gray_.rows);
+      for (int y = 0; y < gray_.rows; ++y) std::memcpy(frame.mutable_row(y), gray_.ptr(y), static_cast<std::size_t>(gray_.cols));
+    }
     auto& info = frame.mutable_info();
     info.camera = 0;
     info.role = FrameRole::Face;
     info.frame_number = n_++;
     info.hw_timestamp = arrival;  // no hardware clock: the arrival time stands in
     info.host_timestamp = arrival;
-    info.roi = Rect{0, 0, gray_.cols, gray_.rows};
+    info.roi = Rect{0, 0, frame.width(), frame.height()};
     info.source_position = -1;
     return true;
   }
@@ -515,6 +528,7 @@ class WebcamSource : public FrameSource {
   Settings* settings_ = nullptr;
   cv::VideoCapture capture_;
   cv::Mat bgr_, gray_;
+  bool color_ = false;  // yuv420 frames: a step uses color (set before the camera thread starts)
   int width_ = 0, height_ = 0;
   double rate_ = 30;
   std::uint64_t n_ = 0;
@@ -590,6 +604,41 @@ void bgr_to_gray(const std::uint8_t* src, int width, int height, std::size_t src
     }
     for (int x = 0; x < width; ++x, p += channels) {
       q[x] = static_cast<std::uint8_t>((p[2] * 9798 + p[1] * 19235 + p[0] * 3735 + 16384) >> 15);  // B, G, R
+    }
+  }
+}
+
+void bgr_to_yuv420(const std::uint8_t* src, int width, int height, std::size_t src_stride, int channels, Frame& frame) {
+  frame.resize(width, height, PixelFormat::Yuv420);
+  bgr_to_gray(src, width, height, src_stride, channels, frame.mutable_data(), static_cast<std::size_t>(frame.stride()));
+  const int cw = frame.chroma_width();
+  for (int cy = 0; cy < frame.chroma_height(); ++cy) {
+    std::uint8_t* u = frame.mutable_u_row(cy);
+    std::uint8_t* v = frame.mutable_v_row(cy);
+    if (channels == 1) {
+      std::fill_n(u, cw, std::uint8_t{128});
+      std::fill_n(v, cw, std::uint8_t{128});
+      continue;
+    }
+    const int rows = std::min(2, height - 2 * cy);
+    for (int cx = 0; cx < cw; ++cx) {
+      const int cols = std::min(2, width - 2 * cx);
+      int b = 0, g = 0, r = 0;
+      for (int dy = 0; dy < rows; ++dy) {
+        const std::uint8_t* p = src + static_cast<std::size_t>(2 * cy + dy) * src_stride + static_cast<std::size_t>(2 * cx * channels);
+        for (int dx = 0; dx < cols; ++dx, p += channels) {
+          b += p[0];
+          g += p[1];
+          r += p[2];
+        }
+      }
+      // Full-range BT.601 in 15-bit fixed point, from the block's mean, rounded:
+      // U = 128 - 0.168736 R - 0.331264 G + 0.5 B, V = 128 + 0.5 R - 0.418688 G - 0.081312 B.
+      const int scale = rows * cols * 32768;
+      const int du = -5529 * r - 10855 * g + 16384 * b;
+      const int dv = 16384 * r - 13720 * g - 2664 * b;
+      u[cx] = static_cast<std::uint8_t>(std::min(255, (du + 128 * scale + scale / 2) / scale));
+      v[cx] = static_cast<std::uint8_t>(std::min(255, (dv + 128 * scale + scale / 2) / scale));
     }
   }
 }

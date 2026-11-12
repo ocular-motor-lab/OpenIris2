@@ -10,7 +10,7 @@ recordings take their column descriptions from them. The outputs marked `draft` 
 with the calibration design.
 
 **Where they are:** the core's library (`oi/`) and what the core and the sources hand on (`frame/`,
-`image`, `samples`, `targets`, `views`) are here, compiled into the core. A plugin's own outputs,
+`image`, `color`, `samples`, `targets`, `views`) are here, compiled into the core. A plugin's own outputs,
 in a library of its own that no other plugin shares, go in its folder,
 `plugins/<name>/outputs/<library>/…`: the build generates their C++ types with the plugin
 (`<name>/outputs.hpp`), and the module registers them when it loads. A module whose definition
@@ -81,6 +81,7 @@ shows calibration targets. The diagram in Settings · Data pipeline draws them l
 | [`image`](image.json) | Eye image | a camera that sees an eye; or the core, from eye regions |
 | [`frame/face`](frame/face.json) | Whole frame (face) | a camera that sees the face |
 | [`frame/scene`](frame/scene.json), [`frame/retina`](frame/retina.json) | Whole frame | a camera that sees the scene, the retina |
+| [`color`](color.json) | Color | a camera that gives color (video files, webcams), when a step uses it |
 | [`samples`](samples.json) | Timestamps | every camera |
 | [`views`](views.json) | Eye regions | a face stage |
 | [`targets`](targets.json) | Target positions | the core, during a calibration procedure |

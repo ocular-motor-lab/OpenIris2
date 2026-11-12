@@ -20,8 +20,15 @@ bool video_files_supported();
 /// 3 (BGR) or 4 (BGRA), or 1 (copied).
 void bgr_to_gray(const std::uint8_t* src, int width, int height, std::size_t src_stride, int channels, std::uint8_t* dst,
                  std::size_t dst_stride);
+/// Color to yuv420 (SPEC 8.1), for a source keeping color: fills `frame`, resized to width x
+/// height in yuv420, with the luminance exactly as bgr_to_gray() gives it, and U and V (full-range
+/// BT.601, JPEG's) from each 2 x 2 block's mean color. `channels` 3 (BGR), 4 (BGRA), or 1 (no
+/// color: U = V = 128).
+void bgr_to_yuv420(const std::uint8_t* src, int width, int height, std::size_t src_stride, int channels, Frame& frame);
 
-/// One camera per file. With one file, it shows the left eye; with two, left then right.
+/// One camera per file. With one file, it shows the left eye; with two, left then right. Its
+/// cameras give color (CameraInfo::color): a video's frames decode in color, even when what they
+/// show is gray.
 /// `stand_in_for` (videos replacing a setup's cameras, SPEC 16.1): the cameras they replace, one
 /// per file; each video takes its camera's role and name ("camera 0: file.avi").
 FrameSourcePtr make_video_source(const std::vector<std::string>& files, bool loop = true,

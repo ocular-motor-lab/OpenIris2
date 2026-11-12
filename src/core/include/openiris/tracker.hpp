@@ -76,6 +76,8 @@ struct TrackerStats {
   double process_time_median = kNaN;       ///< Pipeline time per FrameSet, seconds.
   std::size_t pool_in_use = 0;
   std::size_t pool_capacity = 0;
+  /// The pool's frames: yuv420 (room for color) only when a step uses color and a camera gives it.
+  PixelFormat pool_format = PixelFormat::Gray8;
   bool recording = false;
   std::string recording_folder;
   double recording_started = kNaN;         ///< now() when the recording started; NaN when not recording.
@@ -565,6 +567,7 @@ class Tracker {
   std::vector<PluginDeclaration> declarations_;
   SampleLayoutPtr layout_;
   std::vector<std::string> plugin_problems_;
+  std::atomic<bool> color_wanted_{false};  // a step of the profile uses color (SPEC 8.1)
 
   // Threads and queues.
   std::vector<std::thread> camera_threads_;

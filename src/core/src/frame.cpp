@@ -1,5 +1,6 @@
 #include "openiris/frame.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <stdexcept>
 
@@ -16,14 +17,57 @@ const char* to_string(FrameRole role) {
   return "other";
 }
 
-void Frame::resize(int width, int height) {
-  if (width <= 0 || height <= 0 ||
-      static_cast<std::size_t>(width) * static_cast<std::size_t>(height) > capacity_) {
+const char* to_string(PixelFormat format) {
+  switch (format) {
+    case PixelFormat::Gray8: return "gray8";
+    case PixelFormat::Yuv420: return "yuv420";
+  }
+  return "gray8";
+}
+
+std::size_t frame_bytes(int width, int height, PixelFormat format) {
+  const auto w = static_cast<std::size_t>(std::max(width, 0));
+  const auto h = static_cast<std::size_t>(std::max(height, 0));
+  if (format == PixelFormat::Gray8) return w * h;
+  return w * h + 2 * ((w + 1) / 2) * ((h + 1) / 2);
+}
+
+void Frame::resize(int width, int height, PixelFormat format) {
+  if (width <= 0 || height <= 0 || frame_bytes(width, height, format) > capacity_) {
     throw std::invalid_argument("Frame::resize: size exceeds the pool's frame capacity");
   }
+  format_ = format;
   width_ = width;
   height_ = height;
   stride_ = width;
+}
+
+void Frame::rgb(Rect region, std::uint8_t* out, std::size_t out_stride) const {
+  if (region.empty() || region.x < 0 || region.y < 0 || region.x + region.width > width_ ||
+      region.y + region.height > height_) {
+    throw std::invalid_argument("Frame::rgb: the region isn't within the frame");
+  }
+  for (int y = region.y; y < region.y + region.height; ++y) {
+    const std::uint8_t* lum = row(y);
+    std::uint8_t* q = out + static_cast<std::size_t>(y - region.y) * out_stride;
+    if (!color()) {
+      for (int x = region.x; x < region.x + region.width; ++x, q += 3) q[0] = q[1] = q[2] = lum[x];
+      continue;
+    }
+    const std::uint8_t* u = u_row(y / 2);
+    const std::uint8_t* v = v_row(y / 2);
+    // Full-range BT.601 in 16-bit fixed point: R = Y + 1.402 V', G = Y - 0.344136 U' - 0.714136 V',
+    // B = Y + 1.772 U' (U' = U - 128, V' = V - 128), rounded.
+    auto clamp = [](int c) { return static_cast<std::uint8_t>(c < 0 ? 0 : c > 255 ? 255 : c); };
+    for (int x = region.x; x < region.x + region.width; ++x, q += 3) {
+      const int du = u[x / 2] - 128;
+      const int dv = v[x / 2] - 128;
+      const int l = lum[x];
+      q[0] = clamp(l + ((91881 * dv + 32768) >> 16));
+      q[1] = clamp(l - ((22554 * du + 46802 * dv + 32768) >> 16));
+      q[2] = clamp(l + ((116130 * du + 32768) >> 16));
+    }
+  }
 }
 
 FrameRef& FrameRef::operator=(const FrameRef& other) {
@@ -50,19 +94,19 @@ void FrameRef::release() {
   }
 }
 
-FramePool::FramePool(std::size_t count, int max_width, int max_height)
-    : max_width_(max_width), max_height_(max_height) {
+FramePool::FramePool(std::size_t count, int max_width, int max_height, PixelFormat format)
+    : max_width_(max_width), max_height_(max_height), format_(format) {
   if (count == 0 || max_width <= 0 || max_height <= 0) {
     throw std::invalid_argument("FramePool: count and sizes must be positive");
   }
-  const std::size_t frame_bytes = static_cast<std::size_t>(max_width) * static_cast<std::size_t>(max_height);
-  memory_ = std::make_unique<std::uint8_t[]>(frame_bytes * count);
+  const std::size_t bytes = frame_bytes(max_width, max_height, format);
+  memory_ = std::make_unique<std::uint8_t[]>(bytes * count);
   frames_.reserve(count);
   free_.reserve(count);
   for (std::size_t i = 0; i < count; ++i) {
     auto frame = std::make_unique<Frame>();
-    frame->data_ = memory_.get() + i * frame_bytes;
-    frame->capacity_ = frame_bytes;
+    frame->data_ = memory_.get() + i * bytes;
+    frame->capacity_ = bytes;
     frame->width_ = max_width;
     frame->height_ = max_height;
     frame->stride_ = max_width;
@@ -86,6 +130,7 @@ FrameRef FramePool::acquire() {
     free_.pop_back();
   }
   frame->info_ = {};
+  frame->format_ = PixelFormat::Gray8;
   return FrameRef(frame);
 }
 

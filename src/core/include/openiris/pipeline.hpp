@@ -31,10 +31,20 @@ struct EyeImage {
   /// stage that needs the eye image resamples it, at its own resolution.
   Corners corners;
 
-  /// Pixel at full-sensor coordinates (must be inside the frame's ROI).
+  /// Pixel at full-sensor coordinates (must be inside the frame's ROI): its luminance.
   [[nodiscard]] std::uint8_t at(int x, int y) const {
     const Rect& roi = frame->info().roi;
     return frame->at(x - roi.x, y - roi.y);
+  }
+  /// The frame has color: only for a step that declared it uses `color` (SPEC 8.1), on a camera
+  /// that gives it.
+  [[nodiscard]] bool color() const { return frame->color(); }
+  /// A region in full-sensor coordinates (within the frame's ROI) as packed RGB (Frame::rgb()).
+  void rgb(Rect area, std::uint8_t* out, std::size_t out_stride) const {
+    const Rect& roi = frame->info().roi;
+    area.x -= roi.x;
+    area.y -= roi.y;
+    frame->rgb(area, out, out_stride);
   }
 };
 

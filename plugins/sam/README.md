@@ -80,8 +80,14 @@ vertically) of SAM's video mode on color frames, in the steady section. It doesn
 - in videos too small for it: at 480 × 272 an iris is about 20 px across, under heavy lids;
 - with no face found (with a face stage), or an occluder over the eye.
 
-The frames are gray (OpenIris 2's frames carry no color yet): with color, SAM separated the iris
-from the lash line on its own; in gray it needs the clicks on the lids.
+Those trials had gray frames. The stage now uses color when the camera gives it (video files,
+webcams: SPEC 8.1), and the network sees the eye's colors; the gray still finds the first disc.
+In gray, SAM needs the clicks on the lids to keep a dark iris apart from the lash line (one eye of
+the pendular clip: 8% of frames without them, 98% with them); in color it separates them on its
+own. With the clicks still on, color found the iris on a few more frames of the pendular clip
+(2026-11-12, the same build, gray frames against color, no `--reference`): blinks 85% / 83% to
+85% / 85%, saccades 58% / 52% to 62% / 58%; where both found it, the centers were 1–2 px apart
+(median). Whether the clicks are still worth having in color is untried.
 
 ## Tests
 
