@@ -122,41 +122,6 @@ float sample_bilinear(const float* img, int w, int h, double x, double y) {
 
 namespace {
 
-/// Weighted least squares for a circle: Kasa's algebraic fit (x² + y² = 2ax + 2by + c).
-bool kasa(const std::vector<Pt>& p, const std::vector<double>& wts, double& cx, double& cy, double& r) {
-  // Normal equations of [2x 2y 1][a b c]' = x² + y².
-  std::array<double, 9> A{};
-  std::array<double, 3> b{};
-  for (std::size_t i = 0; i < p.size(); ++i) {
-    const double w = wts[i];
-    if (w <= 0) continue;
-    const double row[3] = {2 * p[i].x, 2 * p[i].y, 1.0};
-    const double rhs = p[i].x * p[i].x + p[i].y * p[i].y;
-    for (int j = 0; j < 3; ++j) {
-      for (int k = 0; k < 3; ++k) A[static_cast<std::size_t>(3 * j + k)] += w * row[j] * row[k];
-      b[static_cast<std::size_t>(j)] += w * row[j] * rhs;
-    }
-  }
-  // Solve 3 x 3 by Cramer's rule.
-  auto det3 = [](const std::array<double, 9>& m) {
-    return m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
-  };
-  const double d = det3(A);
-  if (std::abs(d) < 1e-12) return false;
-  std::array<double, 3> s{};
-  for (int c = 0; c < 3; ++c) {
-    auto m = A;
-    for (int j = 0; j < 3; ++j) m[static_cast<std::size_t>(3 * j + c)] = b[static_cast<std::size_t>(j)];
-    s[static_cast<std::size_t>(c)] = det3(m) / d;
-  }
-  cx = s[0];
-  cy = s[1];
-  const double rr = s[2] + cx * cx + cy * cy;
-  if (rr <= 0) return false;
-  r = std::sqrt(rr);
-  return true;
-}
-
 /// Gauss-Newton on the distances, weighted.
 void geometric(const std::vector<Pt>& p, const std::vector<double>& wts, double& cx, double& cy, double& r) {
   for (int it = 0; it < 8; ++it) {
