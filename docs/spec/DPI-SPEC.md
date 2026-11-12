@@ -1,6 +1,6 @@
 # OpenIris 2: dual Purkinje imaging (DPI)
 
-**Status:** draft, 2026-11-09. Not yet checked on real DPI images (none are available yet).
+**Status:** draft, 2026-11-09. Not yet checked on real DPI images (none are available yet). **Moving out of OpenIris 2,** with the plugin, to a fork of Ryan's repository ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft), draft).
 
 **Credit.** The method is **Ryan Ressmeyer's**: the OpenIrisDPI plugin for OpenIris
 (`ryan-ressmeyer/OpenIrisDPI` on GitHub, branch `master`, commit `71785d4`; Horwitz lab, University

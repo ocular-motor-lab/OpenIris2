@@ -31,6 +31,7 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 19. [Eyes, views and where steps run (draft)](#19-eyes-views-and-where-steps-run-draft)
 20. [Gaze: each eye, both together, and vergence (draft)](#20-gaze-each-eye-both-together-and-vergence-draft)
 21. [Turning plugins on and off](#21-turning-plugins-on-and-off)
+22. [Plugins built outside OpenIris 2 (draft)](#22-plugins-built-outside-openiris-2-draft)
 
 ---
 
@@ -3034,3 +3035,179 @@ Steps 2 and 3, 2026-11-11:
   definitions stay in the core's library (`oi/eyes/embedding`, `oi/model/gaze_embedding`).
 - **Still to do:** the head (question 8); the labels of the core path's settings in Adjust
   (*Pupil threshold*, *Glint threshold*) are made by the app from their paths.
+
+## 22. Plugins built outside OpenIris 2 (draft)
+
+**Status:** draft, 2026-11-12, asked by the PI: the DPI plugin leaves OpenIris 2 for a fork of
+Ryan Ressmeyer's repository, which builds it for OpenIris 2. Three decisions made (22.9); the rest
+waits for the PI's approval. Not built.
+
+**Why.** [21.1](#211-what-changes) has *added* plugins, a lab's own, in the user's plugins folder.
+Nothing outside this repository can build one yet: a plugin compiles against the core's headers
+and links the core, and only this repository's build has them. DPI is the first such plugin. The
+method is Ryan's, his repository is GPL-3.0, and the plugin belongs next to his code: a fork of his
+repository keeps his license and credit, and holds the OpenIris 2 plugin in a folder of its own.
+
+### 22.1 What changes
+
+- **OpenIris 2's build makes a plugin kit:** what another project needs to build a plugin for that
+  build of OpenIris 2 (22.2).
+- **A plugin can bring its own profiles,** as it brings its output definitions
+  ([18.10](#1810-output-definitions-load-with-their-module)) (22.4).
+- **DPI moves to the fork** `ocular-motor-lab/OpenIrisDPI`, in a folder `openiris2/`: the plugin,
+  its three profiles, its tests and DPI-SPEC leave this repository (22.5).
+
+### 22.2 The plugin kit
+
+- **Every build of OpenIris 2 writes `OpenIris2Config.cmake`** in its build folder: CMake's way of
+  describing a package. An outside project finds it with `find_package(OpenIris2)`, given that
+  folder (`-DOpenIris2_DIR=~/Developer/OpenIris2/build`).
+- **It gives:**
+  - the core library and its headers, with the generated ones (the `oi/` output types, the
+    fingerprint, the build's version) and the headers of the JSON library the core is written
+    with (the same copy, since the core's classes use it);
+  - the output generator, for the plugin's own `outputs/` folder;
+  - `openiris2_add_plugin(<name> ENTRY <file> SOURCES <files…> [LIBRARIES …]
+    [INCLUDE_DIRECTORIES …])`: the module `openiris-<name>`, with its `outputs/` and `profiles/`
+    folders as a shipped plugin has them, and its code as a library of its own, for its tests
+    (as `plugins/` does: the tests link the code and load the module);
+  - where that build's modules and programs are (`OpenIris2_PLUGINS_DIR`, `OpenIris2_BIN_DIR`), so
+    an outside plugin's tests can load the shipped plugins it works with;
+  - the rendered eyes' code (`OpenIris2::rendered`), for tests only: they're how a plugin is
+    tested against exact truth ([RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md)), and a test reads that
+    truth from their code;
+  - the compiler the core was built with: configuring with another stops with a message, rather
+    than building a module that [17.4](#174-built-for-this-core-or-refused) would refuse.
+- **One recipe for every plugin.** `oi_add_plugin` in `plugins/` becomes `openiris2_add_plugin`
+  plus what only a shipped plugin has: its TITLE, DESCRIPTION, GIVES and ON_AT_FIRST
+  ([21.11](#2111-as-built)), being built into the core (`OPENIRIS_BUILTIN_PLUGINS`), and its tests
+  in `openiris_tests`. An added plugin is built as a shipped one is.
+- **Against a build folder, for now.** A module built with the kit loads into the OpenIris 2 built
+  in that folder, or any copy with the same fingerprint and compiler (17.4). An installed copy that
+  carries the kit, for a lab without OpenIris 2's source, comes later (question 2).
+- **Windows:** the same, with Visual Studio's compiler (and the core's import library,
+  `openiris_core.lib`). Neither OpenIris 2 nor the kit has been built on Windows yet
+  ([17.9](#179-untested)).
+- **Tested here:** a small example plugin outside the main build (`tests/kit/`) is configured and
+  built with the kit by a test, and its module loaded and run. So the kit can't break without
+  OpenIris 2's own tests saying so, whether or not the fork is around.
+
+### 22.3 Where the module goes
+
+- **Installed:** `cmake --install` of the outside project copies its module (and its model files,
+  if any, [17.6](#176-models-next-to-the-program-or-the-plugin)) into the user's plugins folder
+  ([17.5](#175-where-plugins-are-looked-for)): `~/Library/Application Support/OpenIris2/plugins` on
+  macOS, `%LOCALAPPDATA%\OpenIris2\plugins` on Windows. There it's an added plugin: on at first,
+  under *Added on this computer* in the Plugins tab ([21.5](#215-the-plugins-tab)).
+- **While developing it:** `OPENIRIS_PLUGINS` pointing at the outside project's build folder.
+- **When OpenIris 2's headers change,** the installed module is refused with *"rebuild it"*
+  (17.4) until the outside project is rebuilt against the new build. The Plugins tab says so.
+- **OpenIris 2's own tests don't look in the user's plugins folder,** as they don't read the
+  computer's `plugins.json` (21.8): what a computer has installed never changes a test's result.
+  The programs, the tools included, do look there.
+
+### 22.4 Profiles from plugins
+
+- **A plugin's `profiles/` folder** holds profile files, in the format of a profile a user saves
+  (`openiris2_profile`, [SPEC 13.1](SPEC.md#131-profiles)). Its build puts them in the module,
+  which registers them when it loads, with its other pieces.
+- **They're listed with the core's built-in profiles,** read-only like them, and with what they
+  need like them ([21.4](#214-where-an-off-plugin-goes)): one that needs a plugin that's off isn't
+  listed. "Rendered eyes, DPI" needs `rendered` as well as `dpi`.
+- **Turning the plugin off takes its profiles out at once,** with its other pieces
+  ([21.11](#2111-as-built)); turning it on puts them back. A profile a user saved from one is the
+  user's, in their folder, and is marked when it needs the plugin (21.4).
+- **Two profiles with the same name:** the core's come first, then the plugins' in the order they
+  load; a later one is left out, with a line in the log naming both.
+- **The core's own profiles stay in `profiles.cpp`.** The shipped plugins' profiles (the rendered
+  eyes, Varjo, the webcams, SAM) could move into their plugins the same way; not part of this
+  change (question 1).
+
+### 22.5 DPI moves to the fork
+
+**The fork:** `ocular-motor-lab/OpenIrisDPI`, a GitHub fork of `ryan-ressmeyer/OpenIrisDPI`
+(public and GPL-3.0, as his is). His C# plugin for OpenIris stays as it is, on his branch
+`master`; the folder `openiris2/` is added:
+
+| In `openiris2/` | From |
+|---|---|
+| `CMakeLists.txt` | new: finds OpenIris 2's kit and builds `openiris-dpi` and its tests |
+| `plugin.cpp`, `dpi.hpp`, `stages_dpi.cpp`, `calibration_dpi.cpp` | `plugins/dpi`, unchanged but for the model's ID |
+| `outputs/dpi/` | `plugins/dpi/outputs`, plus the calibration's model, now `dpi/model/gaze` (the core's `oi/model/gaze_dpi`: a module can't define an ID in `oi/`, 18.10) |
+| `profiles/` | "DPI rig", "Synthetic eyes, DPI" and "Rendered eyes, DPI", from `profiles.cpp` |
+| `tests/` | `plugins/dpi/tests`, and gaze.dpi's test from `tests/test_gaze_regression.cpp` |
+| `README.md` | what it is, how to build it on macOS and on Windows, how it differs from the C# plugin |
+| `DPI-SPEC.md` | `docs/spec/DPI-SPEC.md` |
+| `CMakePresets.json` | the usual ways to configure it: macOS with Ninja, Windows with Visual Studio |
+
+- **Credit:** the fork itself shows the work is Ryan's; the README and DPI-SPEC keep his paper and
+  the commit read (`71785d4`). The OpenIris 2 code is the lab's, written from a reading of his,
+  and is GPL-3.0 with the rest of the fork, which settles DPI-SPEC's open licence question.
+- **OpenIris 2 keeps** the general pieces DPI uses, which other plugins can use too: the
+  regression gaze.dpi is built on ([8.6](#86-one-regression-for-gaze)), the pupil and glint
+  thresholds it shares (`declare_pupil_threshold()`, `declare_glint_threshold()`), smoothing,
+  synthetic eyes' P4 (`source.synthetic.p4`) and the rendered eyes' DPI camera
+  (`source.rendered.setup` = `dpi`).
+- **OpenIris 2 loses** `plugins/dpi`, the three profiles, `oi/model/gaze_dpi` and DPI-SPEC;
+  [docs/plugins.md](../plugins.md) points to the fork. Nothing is kept under an old name.
+- **Tests that used DPI as the example of a plugin** take others:
+  - turning plugins on and off (`test_plugins_on.cpp`): `varjo` where a shipped plugin that's off
+    at first is needed (its simulated headset needs no SDK), and the tests' own module
+    `test_good`, which gives a step, where a step is needed;
+  - a plugin's own outputs (`test_output_store.cpp`): varjo's (`varjo/gaze`);
+  - the DPI camera's rig (`test_rig.cpp`): the rendered source with `setup` = `dpi`, without the
+    profile;
+  - gaze.dpi on synthetic eyes (`test_gaze_regression.cpp`): moves to the fork.
+
+### 22.6 Building the fork
+
+On macOS, once OpenIris 2 is built in `~/Developer/OpenIris2/build`:
+
+```
+git clone https://github.com/ocular-motor-lab/OpenIrisDPI ~/Developer/OpenIrisDPI
+cmake --preset macos -S ~/Developer/OpenIrisDPI/openiris2 -DOpenIris2_DIR=~/Developer/OpenIris2/build
+cmake --build ~/Developer/OpenIrisDPI/openiris2/build
+ctest --test-dir ~/Developer/OpenIrisDPI/openiris2/build
+cmake --install ~/Developer/OpenIrisDPI/openiris2/build    # into the user's plugins folder
+```
+
+On Windows the same, with the `windows` preset (Visual Studio 2022, x64), against OpenIris 2 built
+on Windows with the same Visual Studio. Written, not yet run: there is no Windows build of
+OpenIris 2 yet.
+
+### 22.7 What it costs
+
+Nothing per frame: a module is a module. Building: the kit is a few files OpenIris 2's build
+writes; the fork builds only its own plugin and tests, in seconds.
+
+### 22.8 Open questions
+
+1. **The shipped plugins' profiles:** move them into their plugins the same way (22.4), so the
+   core keeps only the profiles that use only the core?
+2. **An installed OpenIris 2 carrying the kit,** so a lab can build a plugin without OpenIris 2's
+   source: with the packages, when OpenIris 2 is published.
+3. **Licences:** the fork is GPL-3.0 and its module links OpenIris 2's core, which has no licence
+   yet. To give them out together, OpenIris 2's licence must be compatible with the GPL (the old
+   OpenIris's AGPL-3.0 is).
+4. **Who can build the fork:** it's public, but while OpenIris 2's repository is private only
+   people who can get OpenIris 2 can build its `openiris2/` folder.
+
+### 22.9 Decisions (2026-11-12, the PI)
+
+1. **A new GitHub fork of Ryan's repository, in ocular-motor-lab** (public, as a GitHub fork of a
+   public repository must be). The lab's earlier private copy, `ocular-motor-lab/OpenIrisPDPI`
+   (the pupil, P1 and P4 fusion work on the old OpenIris), is separate and stays as it is.
+2. **The fork's `openiris2/` gets the current plugin as it is,** not a fresh port of the C#.
+3. **OpenIris 2 drops `plugins/dpi` entirely:** its code, profiles, tests and DPI-SPEC.
+
+### 22.10 Built in this order
+
+1. The kit, with `oi_add_plugin` built on it, and the test that builds an example plugin with it.
+2. Profiles from plugins, with their tests; OpenIris 2's tests stop looking in the user's plugins
+   folder.
+3. The fork: created on GitHub (asking first), `openiris2/` built and tested on macOS against this
+   build, its Windows files written.
+4. OpenIris 2 without DPI: `plugins/dpi`, the profiles, `oi/model/gaze_dpi`, the tests (22.5), the
+   docs.
+5. All of OpenIris 2's tests and the fork's; the DPI profiles from the fork's installed module, in
+   the app.
