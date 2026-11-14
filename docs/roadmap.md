@@ -65,6 +65,10 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **Auxiliary sensors:** an IMU, a DAQ, triggers, at their own rates
   ([PLUGINS-SPEC 15, question 4](spec/PLUGINS-SPEC.md#15-open-questions)).
 - **More pixel formats** (16-bit, Bayer) ([SPEC 8.1](spec/SPEC.md#81-pixels-and-color)).
+- **The ROI following the eye:** a small ROI for high frame rates while the head moves a little;
+  the ROI follows a slow average of the pupil and pauses when the eye is lost (the PI, 2026-11-14;
+  draft with questions in [UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)).
+  About **M** once decided, plus a test on the FLIR cameras.
 
 ### Webcams
 

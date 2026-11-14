@@ -314,7 +314,7 @@ Used for:
   eye's first view's: an eye's other cameras are outlined in its color, the whole image they send.
 - **The hardware ROI and the eye regions are different things,** the same with one camera per eye
   or one for both. The ROI is the camera's: what the sensor sends, set once for consistent videos
-  and frame rate. An eye region is where the eye steps look within it: to separate the eyes in a
+  and frame rate (or following the eye, [5.6](#56-the-roi-following-the-eye-draft)). An eye region is where the eye steps look within it: to separate the eyes in a
   shared camera, or to leave out a shadow or an eyelash. Regions are drawn on the sensor, so they
   stay where they were drawn when the ROI moves; the core cuts them to what the camera sends, and
   ignores one wholly outside it (the automatic region is used instead).
@@ -376,6 +376,111 @@ the Adjust tab shows a red **Recording** banner as a reminder.
 any screen or tab, in a window of its own that can be moved and resized, also out of the main window,
 so the eyes stay in view. Settings that can change only while idle appear disabled, with the
 reason.
+
+### 5.6 The ROI following the eye (draft)
+
+**Status:** draft, 2026-11-14, with questions for the PI at the end. Nothing built.
+
+**Why (the PI):** for high frame rates the ROI is cropped tight around the eye, but the head can
+still move a little (a chin rest, a long session). Today the ROI stays where it was set
+([5.2](#52-cameras-view)), and an eye that drifts out of it is lost. Following moves the ROI with
+the eye, slowly, so the eye stays in the picture. It must be robust: once the eye is lost, nothing
+says which way to move.
+
+**Already there:**
+
+- **Every frame says where it was on the sensor** (`FrameInfo::roi`), and recordings keep it with
+  every frame: raw recordings in each frame's header, videos in `_frames.tsv` (`roi_x`, `roi_y`,
+  [file formats](../file-formats.md)). Measures are always in full-sensor coordinates
+  ([SPEC 9.1](SPEC.md#91-image-coordinates-raw-data)), so a moving ROI leaves no jump in the
+  traces, live or when a recording is processed again.
+- **The Spinnaker source moves the ROI while streaming,** between frames, and reads each frame's
+  position from what the camera sends with the frame (chunk data): frames taken during a move are
+  labeled with where they really were, not with where the ROI was asked to go.
+- **Center eye** moves it once (5.2).
+
+**Following:**
+
+- **A Follow eye switch under each camera,** beside Center eye (setting `cameras.<N>.follow`, off
+  by default). Offered when the camera's source can move the ROI while streaming and reports each
+  frame's position (below); greyed otherwise, with the reason. Only on a camera that sees one eye.
+  It works while recording: that's when it matters.
+- **It follows the head, not the gaze.** The pupil moves with every eye movement, and the ROI must
+  not chase saccades. So following watches a slow average of where the pupil is on the sensor: the
+  median of its good samples over the last 2 s (question 1).
+- **It keeps the eye away from the edges; it doesn't keep it centered.** The ROI moves only when
+  that average comes nearer an edge than a margin, by default a quarter of the ROI's width or
+  height (question 2). Then it steps toward the eye, 8 px at a time (rounded to the camera's own
+  step), at most every 200 ms (question 3), until the average is back inside the margin. A long look
+  to one side stays within the margin; a slow drift of the head becomes a few small steps.
+- **It never moves without the eye.** It moves only while a good pupil was found in at least 80% of
+  the last 2 s. A blink, a squint or a lost pupil holds it still.
+- **Losing the eye:** after 1 s without a good pupil (question 4), following pauses. The ROI stays
+  where it is, the camera's tile and the status bar ([7](#7-always-visible)) say *Following paused:
+  eye lost*, and an event goes in the recording. It resumes by itself when the pupil is found again
+  in that ROI (the head usually comes back), or after Center eye. It doesn't search: with a small
+  ROI nothing says which way the eye went (question 6).
+- **A limit on how far it wanders:** if following has moved the ROI more than its own width or
+  height from where it started (switched on, or the last Center eye), it pauses and says so: a
+  guard against following something that isn't the pupil (question 7).
+- **How it moves:** through the same settings as the arrows and Center eye
+  (`source.<name>.camera<N>.roi.x|y`), so every move is logged in the recording like any change
+  ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)), besides each frame's own position. Only
+  the position moves, never the size: the frame rate and the video's size stay the same.
+- **No cost per frame worth measuring:** one number into a buffer per sample, a median a few times a
+  second.
+
+**What a source must do:** move the ROI while streaming (`movable_roi`, as today) and report where
+each frame really was (a new capability, `roi_per_frame`). The synthetic and rendered sources do:
+they draw each frame with the ROI they report. The Spinnaker source does when the camera sends its
+position with each frame, and says so when it opens. A source that only knows where it asked the
+ROI to go could label the frames already on their way during a move with the new position, a few
+pixels off: following is refused on it.
+
+**Eye regions while following:** 5.2 keeps a drawn region where it was drawn on the sensor when the
+ROI moves. While following, that would leave the region behind as the eye moves. So while
+following, a drawn region is ignored and the whole ROI is the eye's (question 5): with an ROI
+cropped around one eye, a region is rarely needed.
+
+**Testing:**
+
+- **Before hardware:** the synthetic and rendered sources get a slow head drift (the eyes move on
+  the sensor, a few px/s), checked against their ground truth:
+  - the pupil stays inside the margin;
+  - each frame's recorded ROI is the one it was drawn with;
+  - the pupil trace in sensor coordinates has no jump at a move;
+  - a blink doesn't move the ROI;
+  - a drift faster than following pauses it, and it resumes when the eye comes back;
+  - a recording made while following, processed again, gives the same pupil.
+- **On the FLIR cameras:** whether a move drops a frame, and how many frames pass before the new
+  position shows in the frames.
+
+**Not in this draft:**
+
+- **Following another signal:** the glints (they move with the head, and less than the pupil with
+  the gaze), or the head from another camera or a head tracker. The pupil is in every setup and
+  needs no geometry.
+- **Correcting gaze for the head moving:** following keeps the eye in the picture; gaze still needs
+  the glints (pupil minus corneal reflection) or a head signal.
+- **Cameras that see both eyes.**
+
+**Questions**
+
+1. **The slow average:** the median of the pupil's good samples over the last 2 s (draft)? Longer is
+   steadier through long looks to one side; shorter follows a head that moves faster.
+2. **The margin:** a quarter of the ROI's width and height (draft), or a number of pixels you set?
+   The ROI must still be big enough for the eye's whole range of movement plus the margin.
+3. **The pace:** 8 px at most every 200 ms, up to 40 px/s (draft)? Faster follows a head that moves
+   more, but moves the ROI more often during eye movements.
+4. **Eye lost:** pause after 1 s without a good pupil and resume by itself when the eye is back in
+   the same ROI (draft), or switch following off until it's switched on again?
+5. **Drawn eye regions while following:** ignored, the whole ROI is the eye's (draft), or moving
+   with the ROI?
+6. **Searching for a lost eye:** none (draft), or later one of: stepping the ROI around where the
+   eye was lost (no gap in the stream, but frames without the eye); or one full-sensor frame (on the
+   FLIR cameras a short gap in the stream, since the ROI's size can't change while streaming)?
+7. **The limit on how far it wanders:** pause after moving the ROI its own size from where it
+   started (draft), or no limit?
 
 ## 6. Monitor
 
