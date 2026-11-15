@@ -172,7 +172,7 @@ Three ways to run:
 | Topic | Changes when | The client fetches again |
 |---|---|---|
 | `settings.schema` | Settings are declared (a plugin or the source changes, an interface declares one) | `settings.describe` |
-| `profile` | A profile is loaded, saved, renamed or deleted; the plugins in use, the Adjust list or the Monitor panels change; any setting changes (the unsaved changes may have) | `profile.status`, `profile.list`, `monitor.panels` |
+| `profile` | A profile is loaded, saved, renamed or deleted; the plugins in use, the subject parameters or the Monitor panels change; any setting changes (the unsaved changes may have) | `profile.status`, `profile.list`, `monitor.panels` |
 | `plugins` | The source, the pipeline, the analysis or calibration plugins in use change | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `monitor.panels`, `samples.layout`, `plugins.list` |
 | `plugins.on` | A plugin is turned on or off ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)) | `plugins.list`, `plugins.describe`, `profile.list`, `engine.describe`, `pipeline.list`, `analysis.list`, `calibration.list` |
 | `source` | The source changes, or a setting under `source.`, `cameras.`, `eyes.` or `rig.` | `source.describe`, `recording.columns`, `profile.status` |
@@ -210,7 +210,7 @@ needs to draw from `samples.layout`'s definitions, [5.9](#59-overlays-samples-in
                     "plugin_source_info": [{"name": "spinnaker", "title": "Teledyne cameras", "summary": "…",
                                             "description": "…", "lists": true}],
                     "sample_videos": ["…/left.mp4", "…/right.mp4"]},
-   "plugins": [{"name": "mediapipe", "title": "Webcams (MediaPipe)", "version": "0.1.0", "status": "loaded",
+   "plugins": [{"name": "webcam", "title": "Webcam", "version": "0.1.0", "status": "loaded",
                 "on": true, "shipped": true, "provides": ["face.mediapipe", "eyes.mediapipe", "iris.mediapipe"], …}],
    "camera_views": ["left eye", "right eye", "both eyes", "face", "scene", "retina", "nothing"],
    "endpoints": [{"name": "JSON-RPC (TCP)", "address": "127.0.0.1:9010", "ok": true}, …],

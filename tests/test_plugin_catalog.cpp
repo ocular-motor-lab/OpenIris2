@@ -140,7 +140,7 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
       if (mark == "spot" || mark == "cross" || mark == "square") CHECK(f->type == FieldType::Point);
       if (mark == "contour") CHECK(f->type == FieldType::Radial);
       if (mark == "ellipse") CHECK(f->type == FieldType::Ellipse);
-      if (mark == "outline") CHECK(f->type == FieldType::Polygon);
+      if (mark == "outline" || mark == "line") CHECK(f->type == FieldType::Polygon);
       if (mark == "square") CHECK(m.contains("size"));  // its side
       if (m.contains("size")) {
         const FieldDef* size_list = nullptr;

@@ -21,7 +21,7 @@ frame ([section 4](#4-the-apps-data-with-each-frame)).
 files a plugin reads and reprocessing from the playback bar are drafted there in
 [16.8](SPEC.md#168-files-a-plugin-reads) and [16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar).
 A source's own outputs: [PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs).
-SaccadeJS: [the plugin](../../plugins/saccadejs/README.md), [PLUGINS-SPEC 16](PLUGINS-SPEC.md#16-learned-models).
+SaccadeJS: [the webcam plugin](../../plugins/webcam/README.md), [PLUGINS-SPEC 16](PLUGINS-SPEC.md#16-learned-models).
 
 ## 1. What OMLab Mobile records
 

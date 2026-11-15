@@ -1,0 +1,27 @@
+{
+  "openiris2_profile": 1,
+  "name": "Realistic synthetic eyes, one camera on one eye",
+  "description": "The rendered eyes with a single camera, on the right eye: a monocular tracker. The left eye isn't tracked. 60 Hz.",
+  "source": {
+    "type": "rendered"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model"
+  ],
+  "settings": {
+    "source.rendered.camera0.roi.height": 240,
+    "source.rendered.camera0.roi.width": 320,
+    "source.rendered.camera0.roi.x": 180,
+    "source.rendered.camera0.roi.y": 150,
+    "source.rendered.eye": "right",
+    "source.rendered.frame_rate": 60.0,
+    "source.rendered.rig": "one eye"
+  }
+}

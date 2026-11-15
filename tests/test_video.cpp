@@ -185,6 +185,6 @@ TEST_CASE("sample videos: tracked live in real time, past the end of the loop", 
 TEST_CASE("sample videos: a built-in profile uses them") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   Tracker t;
-  REQUIRE(t.load_profile("Sample eye videos").empty());
+  REQUIRE(t.load_profile("Demo video").empty());
   REQUIRE(t.source()->name() == "samples");
 }

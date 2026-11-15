@@ -98,7 +98,7 @@ TEST_CASE("rig: sources that know their geometry give it") {
   CHECK(synthetic.head_fixed);
   CHECK_THAT(synthetic.mm_per_px(), WithinAbs(10.4 / 150, 1e-9));
   // The rendered goggles: through a hot mirror, 70 mm, 10° below, an 8 mm lens on 6 µm pixels.
-  t.load_profile("Rendered eyes, one camera per eye");
+  t.load_profile("Realistic synthetic eyes, one camera per eye");
   const CameraRig goggles = camera_rig(*t.settings().snapshot(), 0);
   CHECK(goggles.mirror);
   CHECK(goggles.head_fixed);
@@ -135,7 +135,7 @@ TEST_CASE("rig: what the cameras share is kept for the rig, and a preview shows 
 
   // The rendered goggles' camera on the left eye, drawn with the rig as it is: Le Grand's eye, its
   // dark pupil, the sclera bright.
-  t.load_profile("Rendered eyes, one camera per eye");
+  t.load_profile("Realistic synthetic eyes, one camera per eye");
   const Json preview = t.commands().invoke("rig.preview", {{"camera", 0}, {"width", 160}});
   const int w = preview["width"].get<int>(), h = preview["height"].get<int>();
   CHECK(w == 160);
@@ -145,7 +145,7 @@ TEST_CASE("rig: what the cameras share is kept for the rig, and a preview shows 
   const auto [lo, hi] = std::minmax_element(pixels.begin(), pixels.end());
   CHECK(*lo < 50);   // the pupil
   CHECK(*hi > 150);  // the sclera, a glint
-  CHECK(preview["by"] == "Rendered eyes");
+  CHECK(preview["by"] == "Realistic synthetic eyes");
   // A camera that sees no eye has nothing to draw.
   t.settings().set("cameras.0.sees", "scene");
   CHECK_THROWS_AS(t.commands().invoke("rig.preview", {{"camera", 0}}), CommandError);
@@ -179,7 +179,7 @@ TEST_CASE("rig: kept for each camera on this computer; profiles neither save nor
     CHECK(listed["given"][0]["settings"] == "rig.");
     for (const auto& m : listed["models"]) CHECK(m["id"] != "oi/model/camera");
     CHECK(number(t, "rig.camera1.distance") == 50.0);  // the synthetic eyes' own
-    t.load_profile("Synthetic eyes, 250 Hz, noisy");
+    t.load_profile("Basic synthetic eyes, 250 Hz, noisy");
     CHECK(number(t, "rig.camera0.distance") == 62.0);
     // A rig number resets to the source's, not the built-in default (UI-SPEC 4, Rig): it's what
     // settings.describe and profile.status give as what reset goes back to.

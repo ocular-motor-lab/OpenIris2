@@ -5,7 +5,7 @@
 // is (the output's quality). The numbers mean nothing by themselves: gaze.embedding, fitted on
 // this subject, maps them to the screen (PLUGINS-SPEC 16).
 //
-// Part of the saccadejs plugin (plugins/saccadejs), built only with ONNX Runtime.
+// Part of the webcam plugin (plugins/webcam), built only with ONNX Runtime.
 #include "saccadejs.hpp"
 
 #include <algorithm>

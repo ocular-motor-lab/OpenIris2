@@ -24,7 +24,7 @@ using namespace oi;
 
 namespace {
 
-/// The rendered DPI setup, as the profile "Rendered eyes, DPI" has it (the region and the exposure
+/// The rendered DPI setup, as the profile "Synthetic DPI rig (realistic)" has it (the region and the exposure
 /// don't change the truth).
 RenderedEyeParams dpi_setup() {
   RenderedEyeParams p;
@@ -58,7 +58,7 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 
 TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4", "[rendered]") {
   Tracker t;
-  REQUIRE(t.load_profile("Rendered eyes, DPI").empty());
+  REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
   const double start = now();
@@ -113,7 +113,7 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the pro
   // fit's error on left-out targets and the gaze on a new target say how well P1 and P4 follow the
   // eye's rotation through the profile's stages.
   Tracker t;
-  REQUIRE(t.load_profile("Rendered eyes, DPI").empty());  // calibrated by gaze.dpi
+  REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());  // calibrated by gaze.dpi
   REQUIRE(t.plugin_problems().empty());
   set(t, "calibration.gaze.dpi.settle", 0.3);
   set(t, "calibration.gaze.dpi.collect", 0.3);
@@ -176,7 +176,7 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   // The profile has the camera's place and pixel size: one target, no grid, gives gaze from Le
   // Grand's eye's P4 - P1, checked against where the rendered eyes look.
   Tracker t;
-  REQUIRE(t.load_profile("Rendered eyes, DPI").empty());
+  REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
   set(t, "calibration.gaze.dpi.settle", 0.3);
   set(t, "calibration.gaze.dpi.collect", 0.3);
   t.commands().invoke("tracking.start");

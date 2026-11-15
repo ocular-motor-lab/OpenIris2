@@ -3,11 +3,11 @@
 //
 // The interface follows the session (UI-SPEC 3):
 //   - Setup, only while idle: profile, source, all settings, the latency test.
-//   - While tracking, three tabs:
-//       Adjust, with two views: Eyes (one panel per eye with its subject parameters) and Cameras
-//       (whole frames: which camera shows each eye, and its region, dragged on the image);
-//       Monitor: trace panels chosen by the profile, detected events, camera thumbnails;
-//       Calibrate: the procedures, the models in effect, the gaze over the targets, camera thumbnails.
+//   - While tracking, four tabs, in the order a session goes:
+//       Cameras: whole frames: which camera shows each eye, and its region, dragged on the image;
+//       Eyes: one panel per eye with its subject parameters;
+//       Calibrate: the procedures, the models in effect, the gaze over the targets, camera thumbnails;
+//       Monitor: trace panels chosen by the profile, detected events, camera thumbnails.
 // A top bar (start, record) and a status bar are always there.
 //
 // Every action goes through the command registry or the settings, so everything done here can be
@@ -207,11 +207,11 @@ const std::vector<Section>& core_sections() {
       {"view.", "The eyes", "The subject's iris, for the pixel size at the eye when a step measures it. Where the cameras are is the rig's (Settings, Rig).", false, Tab::Processing},
       {"rig.", "Rig", "Each camera's lens, mirror and place, and the lights (Settings, Rig).", false, Tab::Rig},
       {"calibration.", "Calibration", "", true, Tab::Processing},
-      {"cameras.", "Cameras", "What each camera sees. Easiest in Adjust · Cameras.", false, Tab::Acquiring},
-      {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in Adjust · Cameras. "
+      {"cameras.", "Cameras", "What each camera sees. Easiest in the Cameras tab.", false, Tab::Acquiring},
+      {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in the Cameras tab. "
                 "Hidden when a step finds the eyes every frame (a webcam's face step).", false, Tab::Acquiring},
-      {"source.synthetic.", "Synthetic eyes (simple)", "The drawn eyes: fast, for speed tests.", true, Tab::Acquiring},
-      {"source.samples.", "Sample videos", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
+      {"source.synthetic.", "Basic synthetic eyes", "The drawn eyes: fast, for speed tests.", true, Tab::Acquiring},
+      {"source.samples.", "Demo video", "Recorded eyes played as live cameras.", true, Tab::Acquiring},
       {"source.webcam.", "Webcam", "Which camera, and what to ask it for. Read when the camera opens (Start).", true, Tab::Acquiring},
       {"source.", "Source", "", true, Tab::Acquiring},
       {"recording.", "Recording", "What a recording saves, and where.", false, Tab::Recording},
@@ -451,6 +451,7 @@ class App {
     const std::string name = prefs.value("last_profile", std::string());
     remembered_profile_ = name;
     if (name.empty()) return;
+    loading_profile_ = name;
     in_background("Loading " + name + "…", [this, name] {
       try {
         const auto problems = load_profile_command(name);
@@ -483,6 +484,7 @@ class App {
         }
       }
     }
+    if (!busy_) loading_profile_.clear();
     if (remember_profile_ && !busy_) {
       const std::string current = current_profile();
       if (!current.empty() && current != remembered_profile_) {
@@ -492,6 +494,20 @@ class App {
         write_preferences(prefs);
       }
     }
+    // Each start counts for the profile it started with: the start screen offers the ones used
+    // most (UI-SPEC 4). Loading one to look at it doesn't count.
+    const bool now_running = running();
+    if (now_running && !was_running_ && remember_profile_) {
+      const std::string current = current_profile();
+      if (!current.empty() && current != "As recorded") {
+        oi::Json prefs = read_preferences();
+        if (!prefs.contains("profile_starts") || !prefs["profile_starts"].is_object()) prefs["profile_starts"] = oi::Json::object();
+        prefs["profile_starts"][current] = prefs["profile_starts"].value(current, 0) + 1;
+        write_preferences(prefs);
+        profile_starts_ = prefs["profile_starts"];
+      }
+    }
+    was_running_ = now_running;
     // A non-looping run (offline processing) ended: stop, which closes its session.
     if (stats_.finished && running()) {
       const std::string folder = stats_.recording_folder;
@@ -543,9 +559,9 @@ class App {
         }
       }
     }
-    // Starting tracking opens Adjust · Eyes (UI-SPEC 3).
+    // Starting tracking opens the first tab, Cameras (UI-SPEC 3).
     const bool tracking_now = !idle();
-    if (tracking_now && !was_tracking_ && view_request_ < 0) view_ = View::Eyes;
+    if (tracking_now && !was_tracking_ && view_request_ < 0) view_ = forced_view_ >= 0 ? static_cast<View>(forced_view_) : View::Cameras;
     if (view_request_ >= 0) {
       view_ = static_cast<View>(view_request_);
       view_request_ = -1;
@@ -758,7 +774,7 @@ class App {
   /// setting's (base) path, or a preview shorthand ("edge-band"): the first subject setting in use
   /// that declares it.
   void force_preview(const std::string& which) { forced_preview_ = which; }
-  /// Adjust · Eyes with Show all settings on (--adjust-all, for screenshots).
+  /// The Eyes tab with Show all settings on (--adjust-all, for screenshots).
   void show_adjust_all() { adjust_all_ = true; }
   void target_window(bool on) { target_window_ = on; }
   void gaze_overlay(bool on) { gaze_overlay_ = on; }
@@ -777,6 +793,8 @@ class App {
   [[nodiscard]] bool quit_now() const { return quit_confirmed_; }
   [[nodiscard]] bool recording() const { return stats_.recording; }
   void show_quit_dialog() { quit_dialog_ = true; }
+  void show_profile_list() { open_profile_list_ = true; }
+  void show_play_popup() { open_play_popup_ = true; }
   /// For screenshots: the playback bar's Reprocess, asked.
   void show_reprocess_dialog() { ask_reprocess({{"name", "reprocessed"}}, {}, true); }
   /// Selects a box in the Data pipeline (--step, for screenshots).
@@ -871,6 +889,7 @@ class App {
     for (const auto& p : *list) {
       oi::ProfileInfo info{p.value("name", std::string()), p.value("description", std::string()), p.value("built_in", false), {}};
       for (const auto& n : p.value("needs", oi::Json::array())) info.needs.push_back(n.value("name", ""));
+      info.plugin = p.value("plugin", std::string());
       out.push_back(std::move(info));
     }
     return out;
@@ -1220,8 +1239,8 @@ class App {
   }
 
   [[nodiscard]] std::string source_title(const std::string& name) const {
-    if (name == "synthetic") return "synthetic eyes (simple)";
-    if (name == "samples") return "sample videos (looping)";
+    if (name == "synthetic") return "basic synthetic eyes";
+    if (name == "samples") return "demo video (looping)";
     if (name == "video") return "video files";
     if (name == "recording") return "recorded session";
     if (name == "webcam") return "webcam";
@@ -1390,9 +1409,30 @@ class App {
   // ---- Top bar (UI-SPEC 7) ----
 
   /// Play or Process (the top bar): a recording, or one video per camera, in place of the cameras.
-  void draw_play_files_popup() {
+  /// Play or Process: a recording or videos. It opens under the row of buttons that open it (above,
+  /// when there's no room below), as wide as the row, so it doesn't jump or change width when the
+  /// choice changes what it holds.
+  void draw_play_files_popup(ImVec2 row_min, ImVec2 row_max) {
+    if (ImGui::IsPopupOpen("##play_files")) {
+      if (!play_popup_placed_) {
+        // Below the row when its tallest form fits there (a video per camera), else above.
+        const float line = ImGui::GetFrameHeightWithSpacing();
+        const float tallest = line * (6.0f + 2.0f * static_cast<float>(std::max<std::size_t>(1, camera_views_now().size())));
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        const float below = vp->WorkPos.y + vp->WorkSize.y - row_max.y;
+        const float above = row_min.y - vp->WorkPos.y;
+        play_popup_above_ = below < tallest && above > below;
+        play_popup_placed_ = true;
+      }
+      // Pinned to the row every frame: it grows away from the buttons as what it holds changes.
+      ImGui::SetNextWindowPos(play_popup_above_ ? ImVec2(row_min.x, row_min.y - 6) : ImVec2(row_min.x, row_max.y + 6),
+                              ImGuiCond_Always, play_popup_above_ ? ImVec2(0, 1) : ImVec2(0, 0));
+      ImGui::SetNextWindowSize(ImVec2(row_max.x - row_min.x, 0));
+    } else {
+      play_popup_placed_ = false;
+    }
     if (!ImGui::BeginPopup("##play_files")) return;
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+    ImGui::PushTextWrapPos(0);
     ui::caption("%s", play_process_ ? "Track every frame once, as fast as possible, into a new session."
                                     : "In place of the cameras: pause, scroll, and change settings on the frame shown.");
     ImGui::PopTextWrapPos();
@@ -1404,7 +1444,7 @@ class App {
     bool ready = false;
     std::vector<std::string> files;
     if (play_videos_ == 0) {
-      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 30);
+      ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - 12);
       ImGui::InputTextWithHint("##folder", "path to a recording folder", recording_folder_, sizeof recording_folder_);
       browse_into("browse", true, recording_folder_, sizeof recording_folder_);
       ui::caption("The last recording is filled in for you.");
@@ -1423,7 +1463,7 @@ class App {
         ImGui::Text("Camera %d", static_cast<int>(c));
         ImGui::SameLine(0, 8);
         ui::caption("%s", sees.empty() || sees == "nothing" ? "sees nothing" : ("sees the " + sees).c_str());
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 30);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - 12);
         ImGui::InputTextWithHint("##path", "path to its video", video_paths_[c].data(), video_paths_[c].size());
         browse_into("browse", false, video_paths_[c].data(), video_paths_[c].size(), kVideoTypes);
         if (video_paths_[c][0]) files.emplace_back(video_paths_[c].data());
@@ -1651,6 +1691,116 @@ class App {
 
   // ---- Setup (UI-SPEC 4) ----
 
+  /// Profiles by who brings them (UI-SPEC 4): this recording's, yours, the core's, then each
+  /// plugin's under its title, in that order.
+  struct ProfileGroup {
+    std::string title;
+    std::vector<const oi::ProfileInfo*> items;
+  };
+  std::vector<ProfileGroup> profile_groups(const std::vector<oi::ProfileInfo>& list) {
+    std::vector<ProfileGroup> groups = {{"This recording", {}}, {"Yours", {}}, {"OpenIris 2", {}}};
+    std::map<std::string, ProfileGroup> by_plugin;  // by title: the order shown
+    for (const auto& p : list) {
+      if (&p == &list.front() && p.name == "As recorded") groups[0].items.push_back(&p);
+      else if (!p.built_in) groups[1].items.push_back(&p);
+      else if (p.plugin.empty()) groups[2].items.push_back(&p);
+      else {
+        const std::string title = plugin_title(p.plugin);
+        by_plugin[title].title = title;
+        by_plugin[title].items.push_back(&p);
+      }
+    }
+    for (auto& [title, g] : by_plugin) groups.push_back(std::move(g));
+    return groups;
+  }
+
+  /// The profiles the start screen offers first (UI-SPEC 4): this recording's, the one loaded, then
+  /// the most started on this computer (preferences), four at most; each with a note.
+  std::vector<std::pair<const oi::ProfileInfo*, std::string>> frequent_profiles(const std::vector<oi::ProfileInfo>& list,
+                                                                                const std::string& selected) {
+    if (profile_starts_.is_null()) {
+      profile_starts_ = read_preferences().value("profile_starts", oi::Json::object());
+      if (!profile_starts_.is_object()) profile_starts_ = oi::Json::object();
+    }
+    std::vector<std::pair<const oi::ProfileInfo*, std::string>> out;
+    auto shown = [&](const std::string& name) {
+      for (const auto& [p, note] : out) {
+        if (p->name == name) return true;
+      }
+      return false;
+    };
+    auto starts_of = [&](const std::string& name) { return profile_starts_.value(name, 0); };
+    auto starts_note = [&](const std::string& name) {
+      const int n = starts_of(name);
+      return n == 0 ? std::string() : n == 1 ? std::string("1 start") : std::to_string(n) + " starts";
+    };
+    if (!list.empty() && list.front().name == "As recorded") out.emplace_back(&list.front(), "this recording");
+    for (const auto& p : list) {
+      if (p.name == selected && !shown(p.name)) out.emplace_back(&p, busy_ ? "loading…" : "loaded");
+    }
+    std::vector<const oi::ProfileInfo*> used;
+    for (const auto& p : list) {
+      if (starts_of(p.name) > 0 && !shown(p.name)) used.push_back(&p);
+    }
+    std::stable_sort(used.begin(), used.end(), [&](const auto* a, const auto* b) { return starts_of(a->name) > starts_of(b->name); });
+    for (const auto* p : used) {
+      if (out.size() >= 4) break;
+      out.emplace_back(p, starts_note(p->name));
+    }
+    return out;
+  }
+
+  /// One profile on the start screen: a row with a mark when it's the one loaded, its name, a note
+  /// on the right ("12 starts"), its description on hover. Returns whether it was clicked.
+  bool draw_profile_choice(const std::string& name, const std::string& description, bool chosen, const std::string& note) {
+    ImGui::PushID(name.c_str());
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x;
+    const float h = ImGui::GetFrameHeight() + 4;
+    const bool clicked = ImGui::Selectable("##choice", chosen, 0, ImVec2(w, h));
+    if (ImGui::IsItemHovered() && !description.empty()) ui::tooltip("%s", description.c_str());
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float cy = p0.y + h * 0.5f;
+    const ImVec2 dot(p0.x + 14, cy);
+    dl->AddCircle(dot, 6.5f, chosen ? col::kAccent : col::kTextFaint, 0, 1.5f);
+    if (chosen) dl->AddCircleFilled(dot, 3.5f, col::kAccent);
+    ImFont* small = ui::fonts().small;
+    const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
+    const float note_w = note.empty() ? 0 : small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x;
+    const std::string shown = fit_text(ImGui::GetFont(), ImGui::GetFontSize(), name, w - 34 - note_w - 20);
+    dl->AddText(ImVec2(p0.x + 30, cy - ImGui::GetTextLineHeight() * 0.5f), chosen ? col::kText : col::kTextDim, shown.c_str());
+    if (!note.empty()) dl->AddText(small, small_px, ImVec2(p0.x + w - note_w - 10, cy - small_px * 0.5f), col::kTextFaint, note.c_str());
+    ImGui::PopID();
+    return clicked;
+  }
+
+  /// New profile (UI-SPEC 4): a copy of the one selected under a new name, made a profile of yours,
+  /// then Settings on its Data pipeline, to change its source and steps.
+  void draw_new_profile_popup(const std::vector<oi::ProfileInfo>& list, const std::string& from) {
+    if (!ImGui::BeginPopup("New profile")) return;
+    ImGui::TextUnformatted("New profile");
+    ui::caption("A copy of %s, to change in Settings.", from.c_str());
+    ImGui::SetNextItemWidth(320);
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
+    bool taken = false;
+    for (const auto& p : list) taken = taken || p.name == profile_name_;
+    if (taken) ui::caption("A profile has that name.");
+    const bool ok = profile_name_[0] != 0 && !taken;
+    if (ui::icon_button("create", Icon::None, "Create", Tone::Primary, ok) || (enter && ok)) {
+      const std::string name = profile_name_;
+      if (run("profile.save", {{"name", name}})) {
+        notify("Profile created: " + name);
+        selected_profile_ = name;
+        open_settings(static_cast<int>(Tab::Processing));
+      }
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
+
   /// The start screen (UI-SPEC 4): only the profile, then Start. Everything else (source, all
   /// settings) is in the Advanced window; profiles are managed in their own window.
   void draw_setup() {
@@ -1666,10 +1816,42 @@ class App {
     ImGui::Spacing();
     const auto list = profiles();
     const std::string current = current_profile();
-    ImGui::SetNextItemWidth(-FLT_MIN);
+    const std::string selected = !loading_profile_.empty() ? loading_profile_ : current;
+    auto load = [&](const oi::ProfileInfo& p) {
+      if (p.needs.empty()) {
+        loading_profile_ = p.name;
+        in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
+      } else {
+        // The question to turn its plugins on is asked in Settings, Profiles.
+        selected_profile_ = p.name;
+        choose_profile(p);
+        open_settings(static_cast<int>(Tab::Main));
+      }
+    };
     ImGui::BeginDisabled(busy_);
-    if (ImGui::BeginCombo("##profiles", current.empty() ? "Default setup (synthetic eyes)" : current.c_str(),
-                          ImGuiComboFlags_HeightLarge)) {
+    // The ones used most, one click each; the rest under All profiles, by the plugin that brings
+    // them (UI-SPEC 4).
+    const auto top = frequent_profiles(list, selected);
+    if (top.empty()) {
+      draw_profile_choice("Default setup (synthetic eyes)", "", true, "loaded");
+    }
+    for (const auto& [p, note] : top) {
+      if (draw_profile_choice(p->name, p->description, p->name == selected, note) && p->name != selected) load(*p);
+    }
+    ImGui::Spacing();
+    char all_label[64];
+    std::snprintf(all_label, sizeof all_label, "All profiles (%d)", static_cast<int>(list.size()));
+    const float new_w = ImGui::CalcTextSize("New profile…").x + ImGui::GetFrameHeight() + 28;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - new_w - ImGui::GetStyle().ItemSpacing.x);
+    if (open_profile_list_) {
+      // Opened from the command line (smoke runs): the combo's own popup.
+      ImGui::PushID("##profiles");
+      const ImGuiID popup = ImGui::GetID("##ComboPopup");
+      ImGui::PopID();
+      ImGui::OpenPopup(popup);
+      open_profile_list_ = false;
+    }
+    if (ImGui::BeginCombo("##profiles", all_label, ImGuiComboFlags_HeightLargest)) {
       // Search: by name or description, as you type (the field has the keys when the list opens).
       if (ImGui::IsWindowAppearing()) {
         profile_search_[0] = 0;
@@ -1677,42 +1859,39 @@ class App {
       }
       ImGui::SetNextItemWidth(-FLT_MIN);
       ImGui::InputTextWithHint("##search", "Search profiles", profile_search_, sizeof profile_search_);
-      auto matches = [&](const auto& p) { return profile_matches(p, profile_search_); };
       int shown = 0;
-      bool any_user = false;
-      // While a recording is open, its own steps and settings come first (SPEC 16.2).
-      const bool recording_profile = !list.empty() && list.front().name == "As recorded";
-      if (recording_profile) ui::group_header("This recording", true);
-      for (int pass = 0; pass < 2; ++pass) {
-        for (const auto& p : list) {
-          if (p.built_in != (pass == 0)) continue;
-          if (!matches(p)) continue;
+      bool first = true;
+      for (const auto& g : profile_groups(list)) {
+        bool header = false;
+        for (const oi::ProfileInfo* p : g.items) {
+          if (!profile_matches(*p, profile_search_)) continue;
+          if (!header) {
+            ui::group_header(g.title.c_str(), first);
+            header = true;
+            first = false;
+          }
           ++shown;
-          if (recording_profile && pass == 0 && &p == &list[1] && profile_search_[0] == 0) ui::group_header("Built in");
-          if (pass == 1 && !any_user) {
-            ui::group_header("Yours");
-            any_user = true;
-          }
-          const std::string label = p.needs.empty() ? p.name : p.name + "  (needs " + needs_text(p.needs) + ")";
-          if (ImGui::Selectable(label.c_str(), p.name == current)) {
-            if (p.needs.empty()) {
-              in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
-            } else {
-              // The question to turn its plugins on is asked in Settings, Profiles.
-              selected_profile_ = p.name;
-              choose_profile(p);
-              open_settings(static_cast<int>(Tab::Main));
-            }
-          }
-          if (ImGui::IsItemHovered() && !p.description.empty()) ui::tooltip("%s", p.description.c_str());
+          const std::string label = p->needs.empty() ? p->name : p->name + "  (needs " + needs_text(p->needs) + ")";
+          if (ImGui::Selectable(label.c_str(), p->name == selected) && p->name != selected) load(*p);
+          if (ImGui::IsItemHovered() && !p->description.empty()) ui::tooltip("%s", p->description.c_str());
         }
       }
       if (shown == 0) ui::caption("No profile matches \"%s\".", profile_search_);
       ImGui::EndCombo();
     }
+    ImGui::SameLine();
+    if (ui::icon_button("newprofile", Icon::Plus, "New profile…", Tone::Neutral, true, 0, new_w)) {
+      std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
+      ImGui::OpenPopup("New profile");
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("A copy of this profile under a new name, to change in Settings");
+    draw_new_profile_popup(list, selected.empty() ? std::string("the default setup") : selected);
     ImGui::EndDisabled();
     for (const auto& p : list) {
-      if (p.name == current && !p.description.empty()) ui::caption("%s", p.description.c_str());
+      if (p.name == selected && !p.description.empty()) {
+        ImGui::Spacing();
+        ui::caption("%s", p.description.c_str());
+      }
     }
     ImGui::Spacing();
     if (busy_ || stats_.playback.empty()) {
@@ -1729,10 +1908,12 @@ class App {
     // or process one into a new session. Local only.
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
     const bool files_ok = local() && stats_.state == oi::State::Idle && !busy_;
-    if (ui::icon_button("playfiles", Icon::Folder, "Play", Tone::Neutral, files_ok, 34, half)) {
+    if (ui::icon_button("playfiles", Icon::Folder, "Play", Tone::Neutral, files_ok, 34, half) || open_play_popup_) {
       play_process_ = false;
+      open_play_popup_ = false;
       ImGui::OpenPopup("##play_files");
     }
+    const ImVec2 row_min = ImGui::GetItemRectMin();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip(local() ? "Play a recording, or videos in place of the cameras: pause, scroll, change settings"
                           : "Playback is only on the engine's computer");
@@ -1746,7 +1927,7 @@ class App {
       ui::tooltip(local() ? "Track every frame of a recording or videos once, as fast as possible, into a new session"
                           : "Processing is only on the engine's computer");
     }
-    draw_play_files_popup();
+    draw_play_files_popup(row_min, ImGui::GetItemRectMax());
     ImGui::Spacing();
     if (ui::icon_button("settings_idle", Icon::None, "Settings…", Tone::Neutral, true, 0, ImGui::GetContentRegionAvail().x)) {
       open_settings(static_cast<int>(Tab::Acquiring));
@@ -2432,10 +2613,11 @@ class App {
       ask_profile_needs_ = true;  // the question opens in the tab's scope (draw_profile_tab)
       return;
     }
+    loading_profile_ = p.name;
     in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
   }
 
-  /// What a profile needs that's off: "DPI and Rendered eyes".
+  /// What a profile needs that's off: "DPI and Realistic synthetic eyes".
   std::string needs_text(const std::vector<std::string>& needs) {
     std::string out;
     for (std::size_t i = 0; i < needs.size(); ++i) {
@@ -2475,14 +2657,19 @@ class App {
       const float buttons_h = ImGui::GetFrameHeightWithSpacing() * 2 + 12;
       ImGui::BeginChild("##list", ImVec2(0, ImGui::GetContentRegionAvail().y - buttons_h - details_h), ImGuiChildFlags_FrameStyle);
       name_w = std::min(name_w + tag_w + 24, ImGui::GetContentRegionAvail().x * 0.45f);
-      for (int pass = 0; pass < 2; ++pass) {
-        ui::group_header(pass == 0 ? "Built in" : "Yours", pass == 0);
-        bool any = false, any_at_all = false;
-        for (const auto& p : list) {
-          if (p.built_in != (pass == 0)) continue;
-          any_at_all = true;
+      // By who brings them, as on the start screen (UI-SPEC 4); yours always, to say how to make one.
+      bool first_group = true;
+      for (const auto& g : profile_groups(list)) {
+        const bool yours = g.title == "Yours";
+        if (g.items.empty() && !yours) continue;
+        bool any = false;
+        for (const oi::ProfileInfo* item : g.items) any = any || profile_matches(*item, query);
+        if (!any && !query.empty() && !yours) continue;
+        ui::group_header(g.title.c_str(), first_group);
+        first_group = false;
+        for (const oi::ProfileInfo* item : g.items) {
+          const oi::ProfileInfo& p = *item;
           if (!profile_matches(p, query)) continue;
-          any = true;
           ImGui::PushID(p.name.c_str());
           const ImVec2 p0 = ImGui::GetCursorScreenPos();
           const float row_w = ImGui::GetContentRegionAvail().x;
@@ -2518,10 +2705,7 @@ class App {
           }
           ImGui::PopID();
         }
-        if (!any) {
-          ui::caption("%s", !any_at_all ? (pass == 0 ? "None." : "None yet: save the current setup to make one.")
-                                        : "None matches.");
-        }
+        if (!any) ui::caption("%s", g.items.empty() ? "None yet: New profile on the start screen, or Save as below." : "None matches.");
       }
       ImGui::EndChild();
       if (details_h > 0) {
@@ -2658,8 +2842,8 @@ class App {
     };
     const bool videos = video_files_;
     std::vector<Option> options = {
-        {SourceKind::Synthetic, "Synthetic eyes (simple)", "Drawn eyes with exact ground truth: fast, for speed tests", true},
-        {SourceKind::Samples, "Sample videos", have_samples_ ? "Real eyes, looping like live cameras" : "Not found on this computer", have_samples_},
+        {SourceKind::Synthetic, "Basic synthetic eyes", "Drawn eyes with exact ground truth: fast, for speed tests", true},
+        {SourceKind::Samples, "Demo video", have_samples_ ? "Real eyes, looping like live cameras" : "Not found on this computer", have_samples_},
         // Files in place of the cameras (SPEC 16): local only.
         {SourceKind::Video, "Videos instead of the cameras",
          !local() ? "Only on the engine's computer" : videos ? "One video per camera; pause and scroll, or reprocess" : "Needs a build with OpenCV",
@@ -2694,7 +2878,7 @@ class App {
       if (o.kind == SourceKind::Synthetic) run("source.synthetic");
       if (o.kind == SourceKind::Webcam && run("source.webcam")) notify("Webcam chosen: it opens when you press Start.");
       if (o.kind == SourceKind::Samples && run("source.samples")) {
-        notify("Sample videos chosen: they load when you press Start, then loop until you stop.");
+        notify("Demo video chosen: it loads when you press Start, then loops until you stop.");
       }
     };
     ImGui::SetNextItemWidth(-FLT_MIN);
@@ -2938,8 +3122,7 @@ class App {
   std::string change_label(const std::string& what) {
     static const std::pair<const char*, const char*> kParts[] = {
         {"pipeline", "Data pipeline steps"}, {"source", "The source"},      {"analysis", "Steps on the samples"},
-        {"calibration", "Calibrations"},      {"record", "What recordings keep"}, {"monitor", "Monitor panels"},
-        {"adjust", "Adjust parameters"}};
+        {"calibration", "Calibrations"},      {"record", "What recordings keep"}, {"monitor", "Monitor panels"}};
     for (const auto& [key, label] : kParts) {
       if (what == key) return label;
     }
@@ -3367,7 +3550,7 @@ class App {
     });
   }
 
-  // ---- The full settings list (Setup, and Advanced in Adjust) ----
+  // ---- The full settings list (Setup, and Show all settings in Eyes) ----
 
   /// Whether a setting belongs to something in use. Settings stay declared after their source or
   /// stage is replaced (they keep their values), but the interface shows only those in use: the
@@ -4879,39 +5062,23 @@ class App {
     ImGui::PopStyleVar(3);
   }
 
-  // ---- Tracking: Adjust and Monitor (UI-SPEC 3) ----
+  // ---- Tracking: Cameras, Eyes, Calibrate, Monitor (UI-SPEC 3) ----
 
   void draw_tracking() {
-    const char* tabs[] = {"Adjust", "Monitor", "Calibrate"};
-    int tab = view_ == View::Monitor ? 1 : view_ == View::Calibrate ? 2 : 0;
-    ImGui::PushFont(ui::fonts().body);
-    if (ui::segmented("tabs", tabs, 3, &tab, 34)) {
-      view_ = tab == 1 ? View::Monitor : tab == 2 ? View::Calibrate : last_adjust_view_;
+    // In the order a session goes (the PI, 2026-11-15): the cameras, the tracking on each eye, the
+    // calibration, then watching.
+    const char* tabs[] = {"Cameras", "Eyes", "Calibrate", "Monitor"};
+    static constexpr View kTabViews[] = {View::Cameras, View::Eyes, View::Calibrate, View::Monitor};
+    int tab = 0;
+    for (int i = 0; i < 4; ++i) {
+      if (kTabViews[i] == view_) tab = i;
     }
+    ImGui::PushFont(ui::fonts().body);
+    if (ui::segmented("tabs", tabs, 4, &tab, 34)) view_ = kTabViews[tab];
     ImGui::PopFont();
     if (view_ == View::Calibrate) {
       draw_calibrate_header();
     } else if (view_ != View::Monitor) {
-      ImGui::SameLine(0, 24);
-      const char* views[] = {"Eyes", "Cameras"};
-      int v = view_ == View::Cameras ? 1 : 0;
-      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (34 - ImGui::GetFrameHeight()) * 0.5f);
-      if (ui::segmented("views", views, 2, &v)) view_ = v == 1 ? View::Cameras : View::Eyes;
-      last_adjust_view_ = view_;
-      if (view_ == View::Eyes) {
-        // The subject parameters, or every setting of the tracking steps (the PI, 2026-11-14).
-        ImGui::SameLine(0, 24);
-        const float y = ImGui::GetCursorPosY() + (34 - ImGui::GetTextLineHeight()) * 0.5f;  // the toggle and its words, centered
-        ImGui::SetCursorPosY(y);
-        if (ui::toggle("showall", adjust_all_)) adjust_all_ = !adjust_all_;
-        ImGui::SameLine(0, 6);
-        ImGui::SetCursorPosY(y);
-        ImGui::TextUnformatted("Show all settings");
-        if (ImGui::IsItemHovered()) {
-          ui::tooltip("Under the eyes, every setting of the tracking steps, not just the subject parameters each step "
-                      "declares.");
-        }
-      }
       if (stats_.recording) {
         ImGui::SameLine(0, 24);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3);
@@ -4965,7 +5132,7 @@ class App {
     ImGui::PopFont();
   }
 
-  // ---- Adjust · Eyes (UI-SPEC 5.1) ----
+  // ---- The Eyes tab (UI-SPEC 5.1) ----
 
   /// One view's image in the Eyes view: its region of the camera image, what was measured on it, and
   /// the preview of the setting in use.
@@ -5242,6 +5409,20 @@ class App {
         ImGui::EndChild();
       }
     }
+    // Every setting of the tracking steps, not just the subject parameters (the PI, 2026-11-14): a
+    // small switch at the bottom, not in the header (2026-11-15).
+    ImGui::Spacing();
+    const float switch_y = ImGui::GetCursorPosY();
+    if (ui::toggle("showall", adjust_all_)) adjust_all_ = !adjust_all_;
+    const float switch_h = ImGui::GetItemRectSize().y;
+    ImGui::SameLine(0, 6);
+    ImGui::SetCursorPosY(switch_y + (switch_h - ImGui::GetTextLineHeight()) * 0.5f);  // the words beside its middle
+    ImGui::PushStyleColor(ImGuiCol_Text, col::kTextDim);
+    ImGui::TextUnformatted("Show all settings");
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) {
+      ui::tooltip("Every setting of the tracking steps, below, not just the subject parameters each step declares.");
+    }
     if (adjust_all_) draw_adjust_all();
     preview_ = next_preview;
     if (!forced_preview_.empty() && preview_.eye < 0) preview_ = forced_preview(oi::Eye::Right);
@@ -5274,7 +5455,7 @@ class App {
   };
 
   /// The tab's groups and blocks, each setting in one place; from what the engine says (the
-  /// Adjust set, the source's cameras, the steps in use, the sections), never by plugin.
+  /// subject parameters, the source's cameras, the steps in use, the sections), never by plugin.
   std::vector<AllBlock> all_settings_blocks() {
     std::vector<AllBlock> out;
     const auto view = client_->settings();
@@ -5305,7 +5486,7 @@ class App {
     };
     auto starts = [](const std::string& s, const std::string& p) { return s.rfind(p, 0) == 0; };
 
-    // This subject: the profile's Adjust set, the eyes side by side as Adjust · Eyes shows them.
+    // This subject: the subject parameters, the eyes side by side as the Eyes tab shows them.
     const oi::Value order = value_of("ui.eye_order");
     const bool facing = !std::holds_alternative<std::string>(order) || std::get<std::string>(order) != "by name";
     const oi::Eye shown[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
@@ -5670,7 +5851,7 @@ class App {
     ImGui::EndChild();
   }
 
-  /// Adjust · Eyes with Show all settings (the PI, 2026-11-14): under the eyes, every setting of the
+  /// The Eyes tab with Show all settings (the PI, 2026-11-14): under the eyes, every setting of the
   /// tracking steps in use (the whole frame's and the eyes'), step by step as the Tracking tab has them,
   /// without the subject parameters already under each eye. Two columns when wide enough.
   void draw_adjust_all() {
@@ -7233,7 +7414,7 @@ class App {
     ImGui::EndChild();
   }
 
-  /// A step's settings, inside its card. Per-eye subject parameters are set in Adjust, so they're
+  /// A step's settings, inside its card. Per-eye subject parameters are set in Eyes, so they're
   /// only named here.
   void draw_step_settings(const oi::Json* entry, const StepView& step, const std::map<std::string, std::string>& owners) {
     if (!entry || !entry->contains("settings")) return;
@@ -7249,7 +7430,7 @@ class App {
         if (it != owners.end() && it->second != step.id) continue;
       }
       if (st.value("per_eye", false)) {
-        // A subject parameter (it declares a preview): set in Adjust, only named here.
+        // A subject parameter (it declares a preview): set in Eyes, only named here.
         if (st.contains("preview") && !st["preview"].is_null()) {
           per_eye.push_back(humanize(path.substr(path.rfind('.') + 1)));
           continue;
@@ -7286,7 +7467,7 @@ class App {
     if (!per_eye.empty()) {
       std::string list;
       for (const auto& n : per_eye) list += (list.empty() ? "" : ", ") + n;
-      ui::caption("Per eye, in Adjust · Eyes: %s.", list.c_str());
+      ui::caption("Per eye, in the Eyes tab: %s.", list.c_str());
     }
   }
 
@@ -7319,7 +7500,7 @@ class App {
     }
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ui::caption("Easiest in Adjust · Cameras: drag the eye regions, move the ROI with its arrows. The cameras' places and "
+    ui::caption("Easiest in the Cameras tab: drag the eye regions, move the ROI with its arrows. The cameras' places and "
                 "lenses: Settings, Rig.");
     ImGui::PopTextWrapPos();
   }
@@ -7807,7 +7988,7 @@ class App {
         if (st.value("per_eye", false)) tags += "per eye";
         if (!st.value("live", true)) tags += std::string(tags.empty() ? "" : " · ") + "while idle";
         const std::string preview = st.contains("preview") ? preview_words(st["preview"], output_definitions()) : std::string();
-        if (!preview.empty()) tags += std::string(tags.empty() ? "" : " · ") + "in Adjust";
+        if (!preview.empty()) tags += std::string(tags.empty() ? "" : " · ") + "in Eyes";
         if (!tags.empty()) ui::caption("%s", tags.c_str());
         if (ImGui::IsItemHovered()) ui::tooltip("%s%s%s", path.c_str(), preview.empty() ? "" : "\n", preview.c_str());
         ImGui::TableNextColumn();
@@ -8067,7 +8248,7 @@ class App {
     }
   }
 
-  // ---- Adjust · Cameras (UI-SPEC 5.2) ----
+  // ---- The Cameras tab (UI-SPEC 5.2) ----
 
   /// Where a camera's controls live, if the source has them (UI-SPEC 5.2):
   /// source.<name>.camera<N>.roi.x|y|width|height, .exposure, .gain.
@@ -8685,7 +8866,7 @@ class App {
 
   /// Each camera's image, small, with what was found on it: a column filling the rest of the row,
   /// in two or three columns when one doesn't fit its height (three cameras per eye). Click one to
-  /// open Adjust.
+  /// open Eyes.
   void draw_camera_thumbs(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
     ImGui::BeginChild("##thumbs", ImVec2(0, 0));
     if (textures_.size() < frames.size()) textures_.resize(frames.size());
@@ -8731,7 +8912,7 @@ class App {
       const ImVec2 p0(origin.x + static_cast<float>(col_i) * (w + gap), row_y);
       ImGui::SetCursorScreenPos(p0);
       ImGui::PushID(static_cast<int>(c));
-      if (ImGui::InvisibleButton("##thumb", sz)) view_ = last_adjust_view_;
+      if (ImGui::InvisibleButton("##thumb", sz)) view_ = View::Eyes;
       const bool hovered = ImGui::IsItemHovered();
       ImGui::PopID();
       dl->AddImageRounded(textures_[c].im(), p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 6);
@@ -8749,7 +8930,7 @@ class App {
       }
       if (hovered) {
         dl->AddRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), col::kAccent, 6, 0, 2);
-        ui::tooltip("Open Adjust");
+        ui::tooltip("Open Eyes");
       }
     }
     // The content's extent, for scrolling when even three columns don't fit.
@@ -8866,8 +9047,10 @@ class App {
     std::string label = m.value("label", "");
     if (m.contains("value")) {
       const double v = number_of(m.value("value", ""));
+      const oi::FieldDef* vf = oi::find_field(*def, m.value("value", ""));
+      const bool degrees = vf && vf->units == "deg";
       char b[32];
-      std::snprintf(b, sizeof b, " %.2f", v);
+      std::snprintf(b, sizeof b, degrees ? "%s%.1f°" : "%s%.2f", label.empty() ? "" : " ", v);
       if (!std::isnan(v)) label += b;
     }
     ImU32 color = IM_COL32_WHITE;
@@ -8984,6 +9167,21 @@ class App {
         if (!std::isnan(q.x) && !std::isnan(q.y)) pts.push_back(map.to_screen(q.x, q.y));
       }
       closed(pts);
+    } else if (kind == "line" && f->type == oi::FieldType::Polygon) {
+      // Open, its label at its last point (a torsion spoke and its angle).
+      std::int32_t n = 0;
+      std::memcpy(&n, value->data + f->offset + f->count_offset, sizeof n);
+      n = std::clamp<std::int32_t>(n, 0, f->capacity);
+      std::vector<oi::Point> points(static_cast<std::size_t>(n));
+      std::memcpy(points.data(), value->data + f->offset + f->data_offset, sizeof(oi::Point) * points.size());
+      std::vector<ImVec2> pts;
+      for (const auto& q : points) {
+        if (!std::isnan(q.x) && !std::isnan(q.y)) pts.push_back(map.to_screen(q.x, q.y));
+      }
+      if (pts.size() < 2) return;
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), shadow, 0, 3.5f);
+      dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, 0, 2.0f);
+      text_beside(ImVec2(pts.back().x + 6, pts.back().y));
     } else if (kind == "square" && f->type == oi::FieldType::Point) {
       const oi::Point c = point_at(value->data, *f);
       const double side = number_of(m.value("size", ""));
@@ -9498,7 +9696,6 @@ class App {
   std::map<int, RigPreview> rig_previews_;  // by camera
   std::atomic<bool> rig_preview_busy_{false};
   std::thread rig_preview_thread_;
-  View last_adjust_view_ = View::Eyes;
   int view_request_ = -1;
   int forced_view_ = -1;
   bool forced_applied_ = false;
@@ -9524,6 +9721,13 @@ class App {
   std::string help_output_;      // the output whose definition is shown
   bool remember_profile_ = false;  // off in smoke and screenshot runs
   std::string remembered_profile_;
+  std::string loading_profile_;     // being loaded in the background: the start screen marks it
+  oi::Json profile_starts_;         // starts per profile (preferences), read once
+  bool was_running_ = false;        // to count a start once
+  bool open_profile_list_ = false;  // the start screen's All profiles, opened (smoke runs)
+  bool open_play_popup_ = false;    // the start screen's Play, opened (smoke runs)
+  bool play_popup_placed_ = false;  // Play/Process: where it opens, decided when it opens
+  bool play_popup_above_ = false;
   int settings_tab_request_ = -1;
   std::mutex devices_mutex_;
   std::string devices_source_;  // the source whose devices were looked for
@@ -9585,7 +9789,7 @@ class App {
   char add_filter_[128] = {};  // its search
   bool all_focus_ = false;     // the Tracking tab just opened: its search takes the keys
   bool all_changed_only_ = false;
-  bool adjust_all_ = false;  // Adjust · Eyes: every setting of the tracking steps, not just the subject's
+  bool adjust_all_ = false;  // the Eyes tab: every setting of the tracking steps, not just the subject's
 };
 
 App* g_app = nullptr;
@@ -9614,10 +9818,10 @@ void save_screenshot(const std::string& path, int w, int h) {
 
 // Usage: openiris2 [--smoke SECONDS] [--videos | --profile NAME] [--idle] [--view N] [--screenshot FILE.ppm]
 //   --smoke       start tracking automatically, quit after SECONDS, print the status (for tests)
-//   --videos      with --smoke: use the sample videos (looping) instead of synthetic eyes
+//   --videos      with --smoke: use the demo video (looping) instead of synthetic eyes
 //   --profile     load this profile first
 //   --idle        with --smoke: don't start tracking (to see Setup)
-//   --view N      while tracking: 0 Adjust · Eyes, 1 Adjust · Cameras, 2 Monitor
+//   --view N      while tracking: 0 Eyes, 1 Cameras, 2 Monitor, 3 Calibrate
 //   --adjust-all  in Eyes, Show all settings on
 //   --preview K   in Eyes, show a parameter's preview on the right eye: a setting's path, or a preview
 //                 shorthand (threshold-below…) for the first subject setting that declares it
@@ -9633,8 +9837,11 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --step-help   with --step: open its "About this step"
 //   --search T    with --settings: fill the search boxes (System, Tracking, Add)
 //   --run C J     with --smoke: run command C with JSON parameters J, before starting
+//   --then C J    with --smoke: the same, once tracking has started (a calibration procedure)
 //   --set P=V     with --smoke: change a setting once started (V as JSON, else text)
 //   --quit-dialog with --smoke: show the "Save changes?" dialog once started
+//   --profile-list with --smoke --idle: open the start screen's All profiles
+//   --play-popup  with --smoke --idle: open the start screen's Play
 //   --screenshot  with --smoke: save the last frame drawn
 //   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
 int main(int argc, char** argv) {
@@ -9654,7 +9861,10 @@ int main(int argc, char** argv) {
   std::string search;
   std::vector<std::string> sets;  // --set PATH=VALUE
   std::vector<std::pair<std::string, std::string>> runs;  // --run COMMAND JSON
+  std::vector<std::pair<std::string, std::string>> thens;  // --then COMMAND JSON
   bool quit_dialog = false;
+  bool profile_list = false;
+  bool play_popup = false;
   bool reprocess_dialog = false;
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
@@ -9683,8 +9893,13 @@ int main(int argc, char** argv) {
     else if (a == "--run" && i + 2 < argc) {
       runs.emplace_back(argv[i + 1], argv[i + 2]);
       i += 2;
+    } else if (a == "--then" && i + 2 < argc) {
+      thens.emplace_back(argv[i + 1], argv[i + 2]);
+      i += 2;
     }
     else if (a == "--quit-dialog") quit_dialog = true;
+    else if (a == "--profile-list") profile_list = true;
+    else if (a == "--play-popup") play_popup = true;
     else if (a == "--reprocess-dialog") reprocess_dialog = true;
     else if (a == "--help-window") help_window = true;
     else if (a == "--step-help") step_help = true;
@@ -9822,6 +10037,10 @@ int main(int argc, char** argv) {
             app.command(name, p.is_object() ? p : oi::Json::object());
           }
           if (!stay_idle) app.command("tracking.start");
+          for (const auto& [name, params] : thens) {
+            const oi::Json p = oi::Json::parse(params, nullptr, false);
+            app.command(name, p.is_object() ? p : oi::Json::object());
+          }
           if (calibrate) app.start_grid();
           if (view >= 0) app.select_view(view);
           for (const auto& kv : sets) {
@@ -9832,6 +10051,8 @@ int main(int argc, char** argv) {
             app.command("settings.set", {{"path", kv.substr(0, eq)}, {"value", value}});
           }
           if (quit_dialog) app.show_quit_dialog();
+          if (profile_list) app.show_profile_list();
+          if (play_popup) app.show_play_popup();
           if (reprocess_dialog) app.show_reprocess_dialog();
           if (!app.last_error().empty()) {
             std::fprintf(stderr, "smoke: %s\n", app.last_error().c_str());

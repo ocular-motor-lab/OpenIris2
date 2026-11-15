@@ -29,7 +29,7 @@
 
 namespace oi {
 
-/// Registers face.mediapipe and iris.mediapipe (the mediapipe plugin).
+/// Registers face.mediapipe and iris.mediapipe (the webcam plugin).
 void register_face_stages();
 
 /// The One Euro filter (Casiez, Roussel and Vogel, CHI 2012): smooths a noisy signal strongly when

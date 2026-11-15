@@ -1,6 +1,6 @@
-// The mediapipe plugin (webcams): the One Euro filter, the head pose, and the MediaPipe networks on
-// a real face when one is available. The stages come from the loaded module, as in the programs;
-// the plugin's pieces (FaceFinder, head_pose) are linked into the tests.
+// The webcam plugin's MediaPipe part: the One Euro filter, the head pose, and the MediaPipe
+// networks on a real face when one is available. The stages come from the loaded module, as in the
+// programs; the plugin's pieces (FaceFinder, head_pose) are linked into the tests.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 

@@ -15,9 +15,10 @@ And the calibration **`gaze.dpi`**: P1 and P4 to gaze angles, a regression fitte
 plugin over the core's `GazeRegression`, [PLUGINS-SPEC 8.6](../../docs/spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)).
 
 It needs nothing beyond the core. It brings three profiles of its own (`profiles/`, listed with the
-built-in ones while it's on, PLUGINS-SPEC 22.4): "DPI rig" (Teledyne cameras, through the
-[spinnaker](../spinnaker/README.md) plugin), "Synthetic eyes, DPI" and "Rendered eyes, DPI" (no camera
-needed; the last with the [rendered](../rendered/README.md) plugin's ray-traced eyes).
+built-in ones while it's on, PLUGINS-SPEC 22.4): "DPI binocular rig" (Teledyne cameras, through
+the [spinnaker](../spinnaker/README.md) plugin), "Synthetic DPI rig (basic)" and "Synthetic DPI rig
+(realistic)" (no camera needed; the last with the [rendered](../rendered/README.md) plugin's
+ray-traced eyes).
 The method, its settings and what differs from Ryan's plugin are in
 [DPI-SPEC](../../docs/spec/DPI-SPEC.md). Not yet checked on real DPI images.
 

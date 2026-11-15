@@ -550,12 +550,12 @@ TEST_CASE("the DPI stages are in plugins.describe, with their outputs and settin
 TEST_CASE("the DPI rig profile's stages fit together, with Ryan's settings") {
   load_plugins();  // the profiles come with the dpi plugin's module
   const auto& profiles = built_in_profiles();
-  const auto it = std::find_if(profiles.begin(), profiles.end(), [](const Json& p) { return p["name"] == "DPI rig"; });
+  const auto it = std::find_if(profiles.begin(), profiles.end(), [](const Json& p) { return p["name"] == "DPI binocular rig"; });
   REQUIRE(it != profiles.end());
   REQUIRE(validate_profile(*it).empty());
   Tracker t;
   if (SourceRegistry::instance().find("spinnaker").has_value()) {
-    REQUIRE(t.load_profile("DPI rig").empty());
+    REQUIRE(t.load_profile("DPI binocular rig").empty());
     CHECK(t.settings().to_json().at("pipeline.pupil.threshold.left") == 30.0);
     CHECK(t.settings().to_json().at("pipeline.glints.threshold.right") == 245.0);
   } else {
@@ -580,7 +580,7 @@ TEST_CASE("synthetic eyes with P4: the DPI profile's stages follow the truth as 
   load_plugins();  // the profiles come with the dpi plugin's module
   const auto& profiles = built_in_profiles();
   const auto it =
-      std::find_if(profiles.begin(), profiles.end(), [](const Json& p) { return p["name"] == "Synthetic eyes, DPI"; });
+      std::find_if(profiles.begin(), profiles.end(), [](const Json& p) { return p["name"] == "Synthetic DPI rig (basic)"; });
   REQUIRE(it != profiles.end());
   Pipeline1 pl(kDpiStages);
   SyntheticParams sp;

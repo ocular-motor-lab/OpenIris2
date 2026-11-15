@@ -33,7 +33,7 @@ in development on `main`. What's next: the [roadmap](docs/roadmap.md). The desig
 Most of it has been tested on simulated and ray-traced eyes with exact ground truth; real eyes and
 real setups are next.
 
-![Adjust · Eyes: each eye with its own subject parameters](docs/images/ui-adjust-eyes.png)
+![The Eyes tab: each eye with its own subject parameters](docs/images/ui-adjust-eyes.png)
 
 ![Monitor: horizontal and vertical traces with detected saccades](docs/images/ui-monitor.png)
 
@@ -46,7 +46,7 @@ real setups are next.
 | **Recording and offline** | Every frame recorded: samples, events, the cameras' videos (lossless, converted to and from FFV1/MKV and MP4); reprocessing a recording with other steps or settings, as fast as the computer allows; the closed-loop latency test (validated on a simulated loop) | The latency test on a real camera |
 | **Remote control** | JSON-RPC over TCP, samples over UDP and shared memory, the old OpenIris's text protocol, Python, MATLAB and C clients, an LSL bridge; the app controls an engine on another computer as well as its own | |
 | **Embedding** | The engine as a library, and `openiris2-serve` without a window | A small board by the setup (Raspberry Pi 5, NVIDIA Jetson) |
-| **Plugins** | Nine shipped (DPI, saccades and blinks, MediaPipe, OMLab Mobile recordings, ray-traced eyes, SaccadeJS, SAM 2.1, Teledyne cameras, Varjo headsets), each a module loaded at start; turned on and off for each computer in Settings · Plugins; a lab's own built outside OpenIris 2 with its plugin kit and added the same way | |
+| **Plugins** | Eight shipped (DPI, saccades and blinks, OMLab Mobile recordings, realistic synthetic eyes (ray traced), SAM 2.1, Teledyne cameras, Varjo headsets, webcams: MediaPipe and SaccadeJS), each a module loaded at start; turned on and off for each computer in Settings · Plugins; a lab's own built outside OpenIris 2 with its plugin kit and added the same way | |
 | **Platforms** | macOS (Apple Silicon); Windows builds and runs (Teledyne cameras, webcams, MediaPipe) | Linux, not built yet |
 
 Reliability: about 295 tests, also run under ThreadSanitizer and AddressSanitizer + UBSan. The
@@ -58,14 +58,14 @@ run `ctest` before committing.
 | Folder | What's in it |
 |---|---|
 | `src/core/` | the core: the engine (cameras, tracking, recording, settings, profiles, the rig), the sources that play files and test (synthetic eyes, video files, recordings) and webcams, one infrared path (the pupil, glints, the iris, torsion, the 3D eye model, the regression on the pupil, the head and torsion references), and the plugin loader |
-| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `dpi` (dual Purkinje imaging), `events` (saccades and blinks), `mediapipe` (webcam face tracking), `omlab` (OMLab Mobile's recordings), `rendered` (ray-traced eyes), `saccadejs` (webcam gaze), `sam` (the iris in videos), `spinnaker` (Teledyne cameras), `varjo` (Varjo headsets). Each is a module the programs load when they start, if it's on ([plugins/README.md](plugins/README.md)) |
+| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `dpi` (dual Purkinje imaging), `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `rendered` (the realistic synthetic eyes, ray traced), `sam` (the iris in videos), `spinnaker` (Teledyne cameras), `varjo` (Varjo headsets), `webcam` (MediaPipe's face tracking and SaccadeJS's gaze). Each is a module the programs load when they start, if it's on ([plugins/README.md](plugins/README.md)) |
 | `src/remote/` | remote control and streaming to other programs |
 | `src/client/` | what the interface talks to: the engine in the same program, or one on another computer |
 | `src/app/` | the program with the user interface |
 | `src/tools/` | command-line programs (benchmark, batch processing, conversion, latency test, webcam check…) |
 | `tests/` | the core's tests; a plugin's tests are in its folder |
 | `clients/` | code for other programs to talk to OpenIris (MATLAB, Python, C) |
-| `models/` | learned models, one folder per plugin that uses them (`mediapipe`, `saccadejs`), each with its license |
+| `models/` | learned models, one folder per model family (`mediapipe` and `saccadejs` for the `webcam` plugin, `sam2` for `sam`), each with its license |
 | `docs/` | user documentation; `docs/spec/` the specifications; `docs/outputs/` the definitions of outputs (`oi/`, the core library) |
 | `cmake/`, `scripts/`, `.github/` | building, checks (`scripts/check-links.py`), and the CI workflow (switched off) |
 
@@ -90,11 +90,11 @@ for real eyes, video files or a recording; you can also drop them on the window)
 **Start**. The sample videos come from the [OpenIris](https://github.com/ocular-motor-lab/OpenIris)
 repository, found next to this one or through `OPENIRIS_SAMPLE_VIDEOS`.
 
-While tracking there are three tabs ([UI-SPEC](docs/spec/UI-SPEC.md)): **Adjust**, where each eye has its own
-subject parameters next to its image (and **Cameras** shows the whole frames, where you drag each
-eye's region); **Monitor**, with trace panels you choose, detected saccades and blinks, and
-camera thumbnails; and **Calibrate**, with the procedures, the models in effect, the gaze over the
-targets and the eyes. Enter starts and stops, R records. **Process** tracks a video or recording from start to end as fast as possible
+While tracking there are four tabs, in the order a session goes ([UI-SPEC](docs/spec/UI-SPEC.md)):
+**Cameras** shows the whole frames, where you drag each eye's region; **Eyes**, where each eye has
+its own subject parameters next to its image; **Calibrate**, with the procedures, the models in
+effect, the gaze over the targets and the eyes; and **Monitor**, with trace panels you choose,
+detected saccades and blinks, and camera thumbnails. Enter starts and stops, R records. **Process** tracks a video or recording from start to end as fast as possible
 (about 26× real time for the sample videos). See
 [Building](docs/building.md) for each platform, and [File formats](docs/file-formats.md) for what
 a recording contains.

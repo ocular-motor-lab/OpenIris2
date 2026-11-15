@@ -1,0 +1,47 @@
+{
+  "openiris2_profile": 1,
+  "name": "Realistic synthetic eyes, three cameras per eye",
+  "description": "The rendered eyes, each seen by three cameras through the goggles' mirror: the goggles' camera, one 20° temporal and one 20° nasal of it. Six cameras; each image is tracked on its own. 30 Hz.",
+  "source": {
+    "type": "rendered"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model"
+  ],
+  "settings": {
+    "pipeline.pupil.threshold": 40.0,
+    "source.rendered.camera0.roi.height": 240,
+    "source.rendered.camera0.roi.width": 320,
+    "source.rendered.camera0.roi.x": 140,
+    "source.rendered.camera0.roi.y": 150,
+    "source.rendered.camera1.roi.height": 240,
+    "source.rendered.camera1.roi.width": 320,
+    "source.rendered.camera1.roi.x": 140,
+    "source.rendered.camera1.roi.y": 150,
+    "source.rendered.camera2.roi.height": 240,
+    "source.rendered.camera2.roi.width": 320,
+    "source.rendered.camera2.roi.x": 140,
+    "source.rendered.camera2.roi.y": 150,
+    "source.rendered.camera3.roi.height": 240,
+    "source.rendered.camera3.roi.width": 320,
+    "source.rendered.camera3.roi.x": 180,
+    "source.rendered.camera3.roi.y": 150,
+    "source.rendered.camera4.roi.height": 240,
+    "source.rendered.camera4.roi.width": 320,
+    "source.rendered.camera4.roi.x": 180,
+    "source.rendered.camera4.roi.y": 150,
+    "source.rendered.camera5.roi.height": 240,
+    "source.rendered.camera5.roi.width": 320,
+    "source.rendered.camera5.roi.x": 180,
+    "source.rendered.camera5.roi.y": 150,
+    "source.rendered.frame_rate": 30.0,
+    "source.rendered.rig": "three per eye"
+  }
+}

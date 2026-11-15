@@ -1,6 +1,6 @@
 # SaccadeJS eye network
 
-Webcam gaze in the `eyes.saccadejs` stage (the [saccadejs plugin](../../plugins/saccadejs/README.md)) uses the eye network
+Webcam gaze in the `eyes.saccadejs` stage (the [webcam plugin](../../plugins/webcam/README.md)) uses the eye network
 of [SaccadeJS](https://saccade.jspsych.org) by Josh de Leeuw and contributors, licensed under the MIT
 License (copy in `LICENSE-MIT.txt`). It runs with ONNX Runtime (it needs an operation OpenCV's DNN
 module doesn't have). The file is unchanged: its SHA-256 identifies it, and recordings name it.

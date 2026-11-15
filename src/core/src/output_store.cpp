@@ -871,6 +871,7 @@ const char* to_string(OverlayMark::Kind kind) {
     case OverlayMark::Kind::Contour: return "contour";
     case OverlayMark::Kind::Ellipse: return "ellipse";
     case OverlayMark::Kind::Outline: return "outline";
+    case OverlayMark::Kind::Line: return "line";
     case OverlayMark::Kind::Square: return "square";
   }
   return "spot";

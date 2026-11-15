@@ -9,11 +9,11 @@
 OI_PLUGIN(rendered, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
   oi::SourceRegistry::instance().add(
       {"rendered",
-       "Use rendered eyes: a physical eye model (Le Grand's eye, iris, lids, lashes), ray traced, with exact ground "
-       "truth (RENDERED-EYE-SPEC). Their settings are source.rendered.*.",
+       "Use realistic synthetic eyes: a physical eye model (Le Grand's eye, iris, lids, lashes), ray traced, with "
+       "exact ground truth (RENDERED-EYE-SPEC). Their settings are source.rendered.*.",
        [](const nlohmann::json&) { return std::make_unique<oi::RenderedEyeSource>(); },
        {},
-       "Rendered eyes",
+       "Realistic synthetic eyes",
        "A ray-traced eye: refraction, Purkinje images, iris, lids; exact ground truth",
        &oi::rendered_rig_preview});
 }

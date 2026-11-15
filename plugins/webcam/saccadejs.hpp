@@ -1,5 +1,5 @@
-// The saccadejs plugin (PLUGINS-SPEC 16, 17): SaccadeJS's eye network as the frame-set stage
-// "eyes.saccadejs" (stages_saccadejs.cpp), and its pieces, exposed for tests. The core's
+// SaccadeJS's part of the webcam plugin (PLUGINS-SPEC 16, 17): its eye network as the frame-set
+// stage "eyes.saccadejs" (stages_saccadejs.cpp), and its pieces, exposed for tests. The core's
 // gaze.embedding maps its numbers to the screen. Built only with ONNX Runtime.
 #pragma once
 
@@ -11,6 +11,9 @@
 
 namespace oi {
 
+/// Registers SaccadeJS's stage and calibration when this build has ONNX Runtime and the one found
+/// gives its API (register_saccadejs.cpp); nothing otherwise.
+void register_saccadejs();
 /// Registers "eyes.saccadejs".
 void register_saccadejs_stage();
 /// "gaze.embedding": gaze on the screen from the network's numbers, by regression (SaccadeJS's).

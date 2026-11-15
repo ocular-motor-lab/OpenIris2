@@ -152,7 +152,7 @@ TEST_CASE("client: asking a query doesn't log it; changing something does") {
 TEST_CASE("settings commands: describe, edits, reset to the profile's value, and the interface's own") {
   Engine e;
   Tracker& t = e.tracker();
-  t.load_profile("Synthetic eyes, 1000 Hz");  // sets source.synthetic.frame_rate to 1000
+  t.load_profile("Basic synthetic eyes, 1000 Hz");  // sets source.synthetic.frame_rate to 1000
 
   const Json d = t.commands().invoke("settings.describe");
   CHECK(d.at("version").get<std::uint64_t>() == t.settings().snapshot()->version());
@@ -275,7 +275,7 @@ TEST_CASE("client: settings, as the interface changes and sees them") {
 TEST_CASE("client: the profile's values are what reset goes back to") {
   Engine e;
   LocalClient c(e);
-  c.call("profile.load", {{"name", "Synthetic eyes, 1000 Hz"}});
+  c.call("profile.load", {{"name", "Basic synthetic eyes, 1000 Hz"}});
   const auto v = c.settings();
   CHECK(v->profile_value("source.synthetic.frame_rate") == 1000.0);
   CHECK(v->profile_value("pipeline.pupil.threshold.left").is_null());
@@ -308,7 +308,7 @@ TEST_CASE("change notices: each change names what it changed") {
   CHECK(heard_only({"calibration"}));
   t.commands().invoke("settings.declare", {{"path", "ui.x"}, {"type", "bool"}});
   CHECK(heard_only({"settings.schema"}));
-  t.commands().invoke("profile.load", {{"name", "Synthetic eyes, 1000 Hz"}});
+  t.commands().invoke("profile.load", {{"name", "Basic synthetic eyes, 1000 Hz"}});
   CHECK(heard_only({"profile", "plugins", "source", "recording", "calibration"}));
   t.remove_change_listener(id);
   t.commands().invoke("pipeline.remove", {{"step", "glints.blob"}});
@@ -325,9 +325,9 @@ TEST_CASE("state commands: the profile, the panels, the outputs, the columns, th
     return o;
   }());
   LocalClient c(e);
-  c.call("profile.load", {{"name", "Synthetic eyes, 1000 Hz"}});
+  c.call("profile.load", {{"name", "Basic synthetic eyes, 1000 Hz"}});
   Json ps = *c.query("profile.status");
-  CHECK(ps["current"] == "Synthetic eyes, 1000 Hz");
+  CHECK(ps["current"] == "Basic synthetic eyes, 1000 Hz");
   CHECK(ps["built_in"] == true);
   CHECK(ps["unsaved"].empty());
   CHECK(ps["adjust"] == Json(e.tracker().adjust_parameters()));

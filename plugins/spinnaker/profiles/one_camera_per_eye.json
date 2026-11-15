@@ -1,0 +1,35 @@
+{
+  "openiris2_profile": 1,
+  "name": "FLIR cameras, one per eye",
+  "description": "Two Teledyne (FLIR) cameras at 500 Hz, one per eye, wired so camera 0 triggers camera 1: infrared pupil and glints, gaze from the eye model, saccades and blinks. Set each camera's serial (Settings, Rig) so its rig follows it, and its ROI in the Cameras tab.",
+  "source": {
+    "type": "spinnaker"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model"
+  ],
+  "analysis": [
+    "saccades.velocity",
+    "blinks.status"
+  ],
+  "settings": {
+    "cameras.0.sees": "left eye",
+    "cameras.1.sees": "right eye",
+    "source.spinnaker.cameras": 2,
+    "source.spinnaker.frame_rate": 500.0,
+    "source.spinnaker.leader": "camera 0"
+  },
+  "monitor": {
+    "panels": [
+      "horizontal",
+      "vertical"
+    ]
+  }
+}

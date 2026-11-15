@@ -1,0 +1,33 @@
+{
+  "openiris2_profile": 1,
+  "name": "FLIR camera, one eye",
+  "description": "One Teledyne (FLIR) camera at 500 Hz on the right eye: a monocular tracker (choose the other eye under Sees in the Cameras tab). Infrared pupil and glints, gaze from the eye model, saccades and blinks.",
+  "source": {
+    "type": "spinnaker"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model"
+  ],
+  "analysis": [
+    "saccades.velocity",
+    "blinks.status"
+  ],
+  "settings": {
+    "cameras.0.sees": "right eye",
+    "source.spinnaker.cameras": 1,
+    "source.spinnaker.frame_rate": 500.0
+  },
+  "monitor": {
+    "panels": [
+      "horizontal",
+      "vertical"
+    ]
+  }
+}
