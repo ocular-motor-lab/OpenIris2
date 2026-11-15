@@ -59,18 +59,16 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 ## Dual Purkinje imaging (`dpi/`)
 
 Not core: a library of its own ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-outputs)), for
-DPI trackers, after Ryan Ressmeyer's OpenIrisDPI. The definitions live with the `dpi` plugin, which
-is built outside OpenIris 2 ([PLUGINS-SPEC 22](../spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)):
-in [ocular-motor-lab/OpenIrisDPI](https://github.com/ocular-motor-lab/OpenIrisDPI), folder
-`openiris2/outputs/`. They're generated with it into `oi::out::dpi` (`dpi/outputs.hpp`) and
-registered when its module loads; a recording carries them, so it reads without the plugin.
+DPI trackers ([DPI-SPEC](../spec/DPI-SPEC.md), after Ryan Ressmeyer's OpenIrisDPI). The definitions
+live with the `dpi` plugin, in `plugins/dpi/outputs/`, generated with it into `oi::out::dpi`
+(`dpi/outputs.hpp`) and registered when its module loads.
 
 | ID | Name | Fields |
 |---|---|---|
-| `dpi/p1` | P1 (corneal reflection) | p1 (point), size *(draft)* |
-| `dpi/p4` | P4 (lens back reflection) | p4 (point), size *(draft)* |
-| `dpi/p4_p1` | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
-| `dpi/model/gaze` | Gaze from P4 − P1 (model) | gaze.dpi's fits per eye, the drift one target found *(draft)* |
+| [`dpi/p1`](../../plugins/dpi/outputs/dpi/p1.json) | P1 (corneal reflection) | p1 (point), size *(draft)* |
+| [`dpi/p4`](../../plugins/dpi/outputs/dpi/p4.json) | P4 (lens back reflection) | p4 (point), size *(draft)* |
+| [`dpi/p4_p1`](../../plugins/dpi/outputs/dpi/p4_p1.json) | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
+| [`dpi/model/gaze`](../../plugins/dpi/outputs/dpi/model/gaze.json) | Gaze from P4 − P1 (model) | gaze.dpi's fits per eye, the drift one target found *(draft)* |
 
 ## Iris in videos (`sam/`)
 

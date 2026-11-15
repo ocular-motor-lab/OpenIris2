@@ -321,8 +321,9 @@ class Settings {
 
   /// Declares a group over settings already declared (UI-SPEC 13.3): each part's ParamDesc then
   /// names it. Parts that are per-eye settings (their base paths) make one group per eye and view,
-  /// at base + suffix ("pipeline.pupil.size.left"); declaring it again covers views declared since.
-  /// Throws std::invalid_argument when a part isn't declared.
+  /// at base + suffix ("pipeline.pupil.size.left"), for each view whose parts are all declared;
+  /// declaring it again covers views declared since. Throws std::invalid_argument when a part isn't
+  /// declared (for per-eye parts: in any view).
   void declare_group(GroupDesc group);
 
   /// Changes a setting. Returns an empty string on success, or why the value was rejected. The

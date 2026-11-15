@@ -585,6 +585,7 @@ void Settings::declare_group(GroupDesc group) {
              a.camera == b.camera && a.eye_camera == b.eye_camera && a.named == b.named;
     };
     bool changed = false;
+    int complete = 0;
     for (const auto& suffix : suffixes) {
       auto g = std::make_shared<GroupDesc>(group);
       g->path = group.path + suffix;
@@ -592,10 +593,15 @@ void Settings::declare_group(GroupDesc group) {
       std::vector<int> index;
       for (auto& [part, path] : g->parts) {
         path += suffix;
-        const int i = find(*descs, path);
-        if (i < 0) throw std::invalid_argument("Settings: group " + g->path + ": no setting " + path);
-        index.push_back(i);
+        index.push_back(find(*descs, path));
       }
+      if (std::find(index.begin(), index.end(), -1) != index.end()) {
+        // A view whose parts aren't all declared yet (another step declares the rest): covered
+        // when the group is declared again. Not a per-eye group: a mistake.
+        if (!per_eye) throw std::invalid_argument("Settings: group " + g->path + ": a part isn't declared");
+        continue;
+      }
+      ++complete;
       bool known = true;
       for (int i : index) {
         const auto& had = (*descs)[static_cast<std::size_t>(i)].group;
@@ -610,6 +616,7 @@ void Settings::declare_group(GroupDesc group) {
         d.part = g->parts[k].first;
       }
     }
+    if (complete == 0) throw std::invalid_argument("Settings: group " + group.path + ": its parts aren't declared");
     if (!changed) return;
     descs_ = std::move(descs);
     ++schema_;

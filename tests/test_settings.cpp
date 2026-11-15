@@ -381,6 +381,25 @@ TEST_CASE("groups: a range keeps its smallest at most its largest; per-eye parts
   CHECK(s.editing().size() == 4);
   s.end_edit("p.size");
   CHECK(s.editing().empty());
+
+  // An eye's other view, its smallest declared by one step before another declares its largest:
+  // that view's group waits until it's declared again.
+  auto desc = [&](const std::string& path) -> const ParamDesc& {
+    return s.descriptors()[static_cast<std::size_t>(s.index_of(path))];
+  };
+  {
+    Settings::ViewScope scope(0, 1);
+    s.declare_per_eye(lo);  // p.min_radius.left_2
+  }
+  s.declare_group(g);
+  CHECK_FALSE(desc("p.min_radius.left_2").group);
+  {
+    Settings::ViewScope scope(0, 1);
+    s.declare_per_eye(hi);  // p.max_radius.left_2
+  }
+  s.declare_group(g);
+  REQUIRE(desc("p.min_radius.left_2").group);
+  CHECK(desc("p.min_radius.left_2").group->path == "p.size.left_2");
 }
 
 TEST_CASE("settings: typed numbers, named values and groups go to JSON and back") {

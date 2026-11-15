@@ -1,7 +1,7 @@
 // The gaze calibrations by regression (PLUGINS-SPEC 8.6): the shared base (gaze_regression.hpp),
 // and the core's thin plugin gaze.pupil (the pupil center; a glint when there is one). The others
-// are their plugins': gaze.embedding (a webcam network's numbers) in plugins/saccadejs, and gaze.dpi
-// in the DPI plugin, built outside OpenIris 2 (ocular-motor-lab/OpenIrisDPI).
+// are their plugins': gaze.dpi in plugins/dpi, gaze.embedding (a webcam network's numbers) in
+// plugins/saccadejs.
 #include "openiris/gaze_regression.hpp"
 
 #include <algorithm>

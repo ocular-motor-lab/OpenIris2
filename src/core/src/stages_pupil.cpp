@@ -678,9 +678,35 @@ Param<int> declare_pupil_blur(Settings& s) {
 
 namespace {
 
+/// A per-eye subject parameter of the pupil steps (UI-SPEC 5.3): it has a preview.
+EyeParam<double> declare_pupil_subject(Settings& s, const char* path, const char* label, double def, double min, double max,
+                                       const char* units, const char* help, Preview preview) {
+  ParamDesc d;
+  d.path = path;
+  d.label = label;
+  d.type = ParamType::Double;
+  d.default_value = def;
+  d.min = min;
+  d.max = max;
+  d.units = units;
+  d.help = help;
+  d.preview = std::move(preview);
+  return s.declare_per_eye_param<double>(std::move(d));
+}
+
+/// The smallest pupil accepted: both pupil steps read it. Its preview draws the range with the
+/// largest, when a step declares that too.
+EyeParam<double> declare_pupil_min_radius(Settings& s) {
+  return declare_pupil_subject(s, "pipeline.pupil.min_radius", "Smallest pupil radius", 4, 1, 400, "px",
+                               "Smallest pupil radius accepted.",
+                               Preview::range({{}, Preview::Size::Radius}, {"max_radius", Preview::Size::Radius},
+                                              "oi/pupil/center"));
+}
+
+/// Every setting of the pupil (centroid) step. The first pass declares only those it reads (the
+/// threshold, the smallest radius, the smoothing), so a pipeline without this step doesn't show
+/// the others.
 void declare_pupil_settings(Settings& s, PupilHandles& h) {
-  // Both pupil stages share these: one threshold for the user to tune.
-  // The subject parameters are per eye (UI-SPEC 5.3).
   auto subject = [&](const char* path, const char* label, double def, double min, double max, const char* units,
                      const char* help, Preview preview) {
     ParamDesc d;
@@ -702,8 +728,7 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
   h.softness = subject("pipeline.pupil.softness", "Pupil softness", 8, 0, 50, "gray levels",
                        "Width of the soft edge around the threshold, for sub-pixel accuracy.",
                        Preview::tint_band("threshold").smoothed_by("pipeline.pupil.blur"));
-  h.min_radius = subject("pipeline.pupil.min_radius", "Smallest pupil radius", 4, 1, 400, "px", "Smallest pupil radius accepted.",
-                         Preview::range({{}, Size::Radius}, {"max_radius", Size::Radius}, "oi/pupil/center"));
+  h.min_radius = declare_pupil_min_radius(s);
   h.max_radius = subject("pipeline.pupil.max_radius", "Largest pupil radius", 80, 1, 400, "px", "Largest pupil radius searched.",
                          Preview::range({"min_radius", Size::Radius}, {{}, Size::Radius}, "oi/pupil/center"));
   // The two are one range, drawn as one slider with two handles (UI-SPEC 13.3).
@@ -731,7 +756,10 @@ class PupilApproxStage : public Stage {
                "threshold, its reflections counted as dark: the blob that holds the widest dark disc, after one "
                "erosion that cuts off what's thin (eyelashes, the lid's crease), grown back. Its centroid and area. "
                "With pipeline.pupil.blur, the threshold reads the image smoothed.");
-    declare_pupil_settings(d.settings(), h_);
+    // Only what it reads (UI-SPEC 5.3): the threshold, the smallest pupil, the smoothing.
+    threshold_ = declare_pupil_threshold(d.settings());
+    min_radius_ = declare_pupil_min_radius(d.settings());
+    blur_ = declare_pupil_blur(d.settings());
     step_ = Param<int>{d.settings().declare_int(d.prefix() + "step", 4, 1, 16, "px",
                                                 "Grid step of the quick first search.")};
     d.uses("image", "The eye's image.");
@@ -739,7 +767,11 @@ class PupilApproxStage : public Stage {
     size_ = d.provide<out::PupilApproxSize>("Rough size, for the glints' search radius.");
   }
   void process(ViewContext& v) override {
-    PupilParams p = h_.read(v.settings, v.eye());
+    PupilParams p;
+    const int e = index(v.eye());
+    p.threshold = v.settings.get(threshold_[e]);
+    p.min_radius = v.settings.get(min_radius_[e]);
+    p.blur = v.settings.get(blur_);
     p.coarse_step = v.settings.get(step_);
     const PupilMeasure m = approximate_pupil(v.image, p);
     v.set(center_, {.center = {m.cx, m.cy}}, m.status, m.quality);
@@ -747,8 +779,8 @@ class PupilApproxStage : public Stage {
   }
 
  private:
-  PupilHandles h_;
-  Param<int> step_;
+  EyeParam<double> threshold_, min_radius_;
+  Param<int> blur_, step_;
   Out<out::PupilApproxCenter> center_;
   Out<out::PupilApproxSize> size_;
 };
