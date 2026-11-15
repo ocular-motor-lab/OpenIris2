@@ -65,7 +65,7 @@ struct ViewContext {
   ModelStore* models = nullptr;
   /// The samples before this one, back as far as the step declared (Declarations::reads_past,
   /// PLUGINS-SPEC 23.3): set by the pipeline before each step runs. Empty for a step of one frame.
-  Past past;
+  Past past{};
   /// Where the pipeline finds the past for each step: the core's samples, this sample's time
   /// (sample_time), and the nominal frame period for samples without times. Null: no past (tests).
   const PastSamples* past_samples = nullptr;
@@ -119,6 +119,8 @@ void register_builtin_stages();
 void register_glint_stages();
 /// The torsion stages: "torsion.iris", a wrapper that measures nothing yet (PLUGINS-SPEC 8.5).
 void register_torsion_stages();
+/// The eyelids for infrared cameras: "eyelids.edges" (PLUGINS-SPEC 24).
+void register_eyelid_stages();
 
 /// One eye's steps, in the order they run.
 class Pipeline {

@@ -7,6 +7,7 @@ add_executable(openiris_tests
   test_color.cpp
   test_engine.cpp
   test_eye_model.cpp
+  test_eyelids.cpp
   test_frame.cpp
   test_frameset_stages.cpp
   test_gaze_regression.cpp
