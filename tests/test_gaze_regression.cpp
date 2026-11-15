@@ -1,7 +1,7 @@
 // The gaze calibrations by regression (PLUGINS-SPEC 8.6): gaze.pupil on synthetic eyes in the
 // tracker, with a drift check; and gaze.pupil with stand-in producers: a camera slip isn't gaze (the
 // declared invariance), a lost glint uses the fit without it, and a profile without glints fits the
-// pupil alone. (gaze.dpi's test is with the DPI plugin, in ocular-motor-lab/OpenIrisDPI.)
+// pupil alone. (gaze.dpi's test is with the dpi plugin, plugins/dpi/tests/test_dpi_gaze.cpp.)
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 

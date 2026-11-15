@@ -109,9 +109,7 @@ its `outputs/` and `profiles/` folders, if it has them, go in its module. It mus
 compiler as the build (CMake stops otherwise). `cmake --install` puts the module in the user's
 plugins folder, where the app finds it, under *Added on this computer* in Settings · Plugins.
 Rebuild it whenever OpenIris 2's headers change: until then it's refused, and the log says why.
-[tests/kit](../tests/kit/CMakeLists.txt) is a small example, built and loaded by a test; the DPI
-plugin ([ocular-motor-lab/OpenIrisDPI](https://github.com/ocular-motor-lab/OpenIrisDPI), folder
-`openiris2/`) is a real one.
+[tests/kit](../tests/kit/CMakeLists.txt) is a small example, built and loaded by a test.
 
 ## Running
 

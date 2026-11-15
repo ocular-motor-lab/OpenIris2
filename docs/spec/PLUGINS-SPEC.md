@@ -935,7 +935,7 @@ run time and read through the layout's field table, a syntax for the list, prese
 plugins in all but name, and a tracker that declared the plugins again whenever a setting changed
 what one reads. Thin plugins keep every input visible and typed in `declare()`, as in every other
 plugin, and all the hard parts stay shared. A new combination of inputs is a new thin plugin: a
-few dozen lines (the DPI plugin's `calibration_dpi.cpp`, 22.5).
+few dozen lines (`plugins/dpi/calibration_dpi.cpp`).
 
 **Inputs.** Each plugin's are fixed: **required** (`require<…>()`: no gaze without it) or
 **optional** (`can_use<…>()`, [5](#5-requirements-and-checks)). They're given raw: with the pupil
@@ -3041,6 +3041,9 @@ Steps 2 and 3, 2026-11-11:
 **Status:** 2026-11-12, asked by the PI: the DPI plugin leaves OpenIris 2 for a fork of Ryan
 Ressmeyer's repository, which builds it for OpenIris 2. Decided (22.9) and approved by the PI;
 built on macOS ([22.11](#2211-as-built)), not yet on Windows. Questions 22.8 remain.
+**2026-11-14: the move is reversed** (22.9, decisions 4 to 7): Ryan wants DPI distributed with
+OpenIris 2, so it's a shipped plugin in `plugins/dpi` again, and the fork is deleted. The plugin
+kit (22.2, 22.3) and profiles from plugins (22.4) stay; 22.5 and 22.6 are history.
 
 **Why.** [21.1](#211-what-changes) has *added* plugins, a lab's own, in the user's plugins folder.
 Nothing outside this repository can build one yet: a plugin compiles against the core's headers
@@ -3125,6 +3128,8 @@ repository keeps his license and credit, and holds the OpenIris 2 plugin in a fo
 
 ### 22.5 DPI moves to the fork
 
+*Reversed on 2026-11-14 (22.9, decision 4): kept as the record of what was done.*
+
 **The fork:** `ocular-motor-lab/OpenIrisDPI`, a GitHub fork of `ryan-ressmeyer/OpenIrisDPI`
 (public and GPL-3.0, as his is). His C# plugin for OpenIris stays as it is, on his branch
 `master`; the folder `openiris2/` is added:
@@ -3160,6 +3165,8 @@ repository keeps his license and credit, and holds the OpenIris 2 plugin in a fo
   - gaze.dpi on synthetic eyes (`test_gaze_regression.cpp`): moves to the fork.
 
 ### 22.6 Building the fork
+
+*The fork was deleted on 2026-11-14 (22.9, decision 5).*
 
 On macOS, once OpenIris 2 is built in `~/Developer/OpenIris2/build`:
 
@@ -3199,6 +3206,21 @@ writes; the fork builds only its own plugin and tests, in seconds.
    (the pupil, P1 and P4 fusion work on the old OpenIris), is separate and stays as it is.
 2. **The fork's `openiris2/` gets the current plugin as it is,** not a fresh port of the C#.
 3. **OpenIris 2 drops `plugins/dpi` entirely:** its code, profiles, tests and DPI-SPEC.
+
+2026-11-14, the PI, after talking with Ryan:
+
+4. **DPI ships with OpenIris 2 again,** as Ryan would like: `plugins/dpi`, a shipped plugin, off
+   at first (21.10, decision 6). It keeps what the move gave it: its three profiles are files in
+   its own `profiles/` folder (22.4), not the core's, and its calibration's model is its own
+   output, `dpi/model/gaze`. DPI-SPEC is back in `docs/spec`, its tests in `plugins/dpi/tests`.
+5. **The fork `ocular-motor-lab/OpenIrisDPI` is deleted** once the plugin is back in OpenIris 2:
+   one copy of the code.
+6. **Credit only:** the README and DPI-SPEC credit Ryan, his paper and his repository, as before;
+   the sentence saying his agreement was still to be confirmed goes.
+7. **The plugin interface favors performance** (still being thought about): a plugin uses the
+   core's C++ classes directly and is rebuilt for each version of OpenIris 2's headers (17.4),
+   rather than going through a stable binary interface that would cost on every call. With AI,
+   updating a plugin to a new version of OpenIris 2 is a small job.
 
 ### 22.10 Built in this order
 
@@ -3251,6 +3273,11 @@ writes; the fork builds only its own plugin and tests, in seconds.
 - **Not done:** Windows (the kit's import library and the fork's preset are written, not run).
   `validate_profile()` listed the source types it knew by name, so a profile whose source comes
   from a plugin built outside OpenIris 2 was refused: changed in 22.12.
+
+2026-11-14, decisions 4 to 7 of 22.9: `plugins/dpi` is back, from the fork's `openiris2/` as it
+was there (its profiles in `profiles/`, its model `dpi/model/gaze`, `OI_PLUGIN_VERSION`), with
+gaze.dpi's test as `plugins/dpi/tests/test_dpi_gaze.cpp`; DPI-SPEC is back in `docs/spec`. The
+tests that took other plugins as their example while DPI was away keep them.
 
 ### 22.12 A profile's check names no source (draft)
 

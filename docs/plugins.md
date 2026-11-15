@@ -24,6 +24,8 @@ source ─► frame-set stages ─► eye stages, per eye, in run order ──�
           → eyes.mediapipe    → pupil.centroid                       blinks.status
           (or eyes.saccadejs) (webcam: iris.mediapipe; videos: iris.sam,
                                close-ups also head.skin)
+                              (DPI: pupil.centroid.approx → glints.p1
+                               → pupil.hull → dpi.p4)
 ```
 
 A profile lists its plugins as **steps**; each input is connected to a step that produces it, and
@@ -39,17 +41,21 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`head.fixed`](#headfixed) | frame-set stage | settings | head pose of a head that doesn't move | core |
 | [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), the rig (and its screen for the targets) | gaze angles, direction, eye orientation | core |
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), the rig (and its screen for the targets) | gaze angles, screen point | core |
+| [`gaze.dpi`](#gazedpi) | calibration | P1 and P4, the rig (and its screen for the targets) | gaze angles, screen point | dpi |
 | [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, the rig (and its screen for the targets) | gaze on the screen, both eyes (angles and mm) | saccadejs |
 | [`gaze.iris`](#gazeiris) | calibration | iris center and size, the rig | rough gaze angles relative to straight ahead | sam |
 | [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center | core |
 | [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints | core |
+| [`glints.p1`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | P1 (`dpi/p1`), and P1 as the glint | dpi |
 | [`pupil.centroid`](#pupilcentroid) | eye stage | eye image, approximate pupil | pupil center, size, contour | core |
+| [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | pupil center, size, ellipse | dpi |
 | [`iris.mediapipe`](#irismediapipe) | eye stage | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | mediapipe |
 | [`iris.sam`](#irissam) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) | sam |
 | [`head.skin`](#headskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/skin`) | sam |
 | [`iris.manual`](#irismanual) | eye stage | settings (per eye) | iris size, typed in | core |
 | [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion | core |
+| [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
 | [`saccades.velocity`](#saccadesvelocity) | analysis | both eyes' gaze, timestamps | saccade events | events |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | events |
 | [Sources](#sources) | frame sources | cameras, files | frames, eye regions | core, rendered, spinnaker, varjo |
@@ -218,18 +224,18 @@ edge at N angles; an edge-weighted second pass. Pixels brighter than `glint_leve
 glints and their part of the edge as unseen.
 
 **Grainy images** (`pipeline.pupil.blur`): the threshold can read the image smoothed by a binomial
-kernel, as the DPI plugin's stages do (`pipeline.dpi.blur`). Smoothing steadies the threshold's
-decisions: which cells of the first pass are dark, where each ray crosses the edge, so that noise no
-longer stops rays inside the pupil or speckles the iris. The second pass, a weighted sum of pixels
-that averages the noise by itself, reads the image as it is, whose edge stays sharp inside its band;
-glints are also found on the image as it is (smoothing dims them below `glint_level`). It widens the
-thresholds that work: on synthetic eyes of 6-bit levels with a pupil 14 levels darker than the iris,
-a threshold 2 levels above the pupil sees a third of the edge plain and all of it with a radius of
-4, and midway the centroid is as steady either way. On recordings from a Varjo headset (640 × 480,
-100 Hz, every 4th gray level), a radius of 4 cut the pupil center's frame-to-frame noise by 20–55 %,
-and the frames where it jumps over 3 px from 1–4 % to at most 1 % (2.4 % for an eye whose pupil an
-extra lens's reflection covers). It costs about 0.05 ms in the first pass and 0.1 ms in the refined
-pupil for a 400 × 310 region (M2 Pro).
+kernel, the one `pipeline.dpi.blur` uses. Smoothing steadies the threshold's decisions: which
+cells of the first pass are dark, where each ray crosses the edge, so that noise no longer stops
+rays inside the pupil or speckles the iris. The second pass, a weighted sum of pixels that
+averages the noise by itself, reads the image as it is, whose edge stays sharp inside its band;
+glints are also found on the image as it is (smoothing dims them below `glint_level`). It widens
+the thresholds that work: on synthetic eyes of 6-bit levels with a pupil 14 levels darker than
+the iris, a threshold 2 levels above the pupil sees a third of the edge plain and all of it with a
+radius of 4, and midway the centroid is as steady either way. On recordings from a Varjo headset
+(640 × 480, 100 Hz, every 4th gray level), a radius of 4 cut the pupil center's frame-to-frame
+noise by 20–55 %, and the frames where it jumps over 3 px from 1–4 % to at most 1 % (2.4 % for an
+eye whose pupil an extra lens's reflection covers). It costs
+about 0.05 ms in the first pass and 0.1 ms in the refined pupil for a 400 × 310 region (M2 Pro).
 
 | | |
 |---|---|
@@ -413,6 +419,43 @@ for a file, its first frame when processed from the start, as both passes of `op
 | `pipeline.torsion.iris.iris_radius_px` | 0 px | 0–1000 | The iris's radius without the eye model or an iris step (0: 2.4 pupil radii) |
 | `pipeline.torsion.iris.min_quality` | 0.3 | 0–1 | The least correlation that counts as measured |
 
+---
+
+### Dual Purkinje imaging (DPI)
+
+**For users:** three stages for a DPI tracker, used by the plugin's own profiles *DPI rig*,
+*Synthetic eyes, DPI* and *Rendered eyes, DPI* (the last two need no DPI camera):
+`glints.p1` finds P1 (the corneal reflection), `pupil.hull` the pupil, and `dpi.p4` finds P4 (the
+dim reflection from the back of the lens, seen through the pupil) and the DPI signal P4 − P1, which
+follows the eye's rotation and ignores small shifts. The method is **Ryan Ressmeyer's**
+(OpenIrisDPI), re-implemented. Not yet checked on real DPI images.
+
+**For developers:** see [DPI-SPEC](spec/DPI-SPEC.md): the method, how it becomes three steps, the
+`dpi/` outputs, and what differs from Ryan's plugin.
+
+**From:** the `dpi` plugin ([plugins/dpi](../plugins/dpi/README.md)).
+
+| Stage | Reads | Produces |
+|---|---|---|
+| `glints.p1` | eye image · approximate pupil center (can use) | `dpi/p1` · `oi/glints` (one glint, labeled P1) |
+| `pupil.hull` | eye image · approximate pupil center (can use) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
+| `dpi.p4` | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) | `dpi/p4`, `dpi/p4_p1` |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.pupil.threshold` (**per eye**) | 60 (profile: 30) | 0–255 | The pupil's threshold, and P4's background: brightness above it counts. |
+| `pipeline.glints.threshold` (**per eye**) | 230 (profile: 245) | 1–255 | P1's threshold. |
+| `pipeline.dpi.search_radius` (**per eye**) | 200 px | 5–1000 | The pupil and P1 are searched this close to the approximate pupil. |
+| `pipeline.dpi.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
+| `pipeline.glints.p1.roi_radius` (**per eye**) | 40 px | 1–200 | Half-width of the square where P1 is measured. |
+| `pipeline.glints.p1.min_diameter` | 5 px | 0–100 | Narrower spots aren't P1. |
+| `pipeline.glints.p1.rough` | largest | largest, all | Where P1's rough position is: in the largest bright region, or the centroid of all of them (Ryan's rule; another bright reflection pulls it away). |
+| `pipeline.dpi.p4.roi_radius` (**per eye**) | 15 px | 1–200 | Half-width of the square where P4 is measured. |
+| `pipeline.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
+| `pipeline.dpi.p4.max_diameter` | 0 px (none) | 0–100 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
+| `pipeline.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. |
+| `pipeline.dpi.p4.p1_exclusion` | 40 px | 0–200 | Pixels this close to P1 are left out of P4's search. |
+
 ## Analysis
 
 Run on samples (both eyes), live or offline, in the order the profile lists them. A profile that
@@ -469,8 +512,8 @@ eye's shape: one look at a target already gives roughly right gaze, a grid of ta
 the subject, it gives the eye's 3D orientation (which torsion needs), and it holds beyond the
 targets. A **regression** learns a map from a measure to gaze from a grid of targets, with no
 model of the eye; it works on any measure, and the app names it after its input: *Regression
-(pupil)* (`gaze.pupil`), *Regression (webcam network)* (`gaze.embedding`), and a plugin's own, such
-as *Regression (DPI)* (`gaze.dpi`, from the [DPI plugin](#plugins-built-outside-openiris-2)).
+(pupil)* (`gaze.pupil`), *Regression (DPI)* (`gaze.dpi`), *Regression (webcam network)*
+(`gaze.embedding`).
 
 **Two buttons, the same in every gaze calibration** ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
 
@@ -565,15 +608,15 @@ cubic, interactions); it reports its error on **targets left out of the fit**, t
 an average eye's map; after one, it re-zeroes the map and records how far off it was (the drift),
 between blocks for example.
 
-**For developers:** PLUGINS-SPEC 8.6. One of the thin plugins (with
-[`gaze.embedding`](#gazeembedding), and the DPI plugin's `gaze.dpi`) over a shared base,
-`GazeRegression` (`gaze_regression.hpp`): each declares fixed, typed inputs and reads them; the base
-fits a ridge regression per eye (unpenalized intercept, standardized inputs), linear by default with
-quadratic, cubic and interaction terms as options (PLUGINS-SPEC 8.10), and keeps the λ that best
-predicts left-out targets. With a glint, a rule in the fit: the pupil and the glint moving together
-(±`invariance` mm) isn't gaze, a penalty on how much the fitted gaze changes under such shifts (no
-made-up frames). The model (`oi/model/gaze_pupil`) records its inputs' definition hashes and isn't
-applied when they change.
+**For developers:** PLUGINS-SPEC 8.6. One of three thin plugins (with [`gaze.dpi`](#gazedpi) and
+[`gaze.embedding`](#gazeembedding)) over a shared base, `GazeRegression` (`gaze_regression.hpp`):
+each declares fixed, typed inputs and reads them; the base fits a ridge regression per eye
+(unpenalized intercept, standardized inputs), linear by default with quadratic, cubic and
+interaction terms as options (PLUGINS-SPEC 8.10), and keeps the λ that best predicts left-out
+targets. With a glint, a rule in the fit: the pupil and the glint moving together (±`invariance`
+mm) isn't gaze, a penalty on how much the fitted gaze changes under such shifts (no made-up
+frames). The model (`oi/model/gaze_pupil`) records its inputs' definition hashes and isn't applied
+when they change.
 
 | | |
 |---|---|
@@ -582,8 +625,8 @@ applied when they change.
 | **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` (mm, at `calibration.display.distance`) · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
 | **Procedures** | Calibrate, 1 target (`one_point`): an average eye's map before a grid, the drift after one · Calibrate (`grid`): 9, 13 or 25 targets |
 
-The settings of each, under its own name (`calibration.gaze.embedding.*`; the DPI plugin's
-`calibration.gaze.dpi.*`), with the defaults of each:
+The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
+`calibration.gaze.embedding.*`), with the defaults of each:
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -592,11 +635,31 @@ The settings of each, under its own name (`calibration.gaze.embedding.*`; the DP
 | `calibration.gaze.pupil.interactions` | off | on, off | Also each pair of inputs multiplied. Not in `gaze.embedding`. |
 | `calibration.gaze.pupil.lambda` | 0 (embedding: 3) | 0–10⁶ | Ridge penalty (0: chosen by left-out targets). |
 | `calibration.gaze.pupil.targets` | 9 (embedding: 13) | 9, 13, 25 | 3 × 3, 3 × 3 and 4 between (SaccadeJS), or 5 × 5. |
-| `calibration.gaze.pupil.amplitude` | 10 deg | 1–40 | How far the outer targets are from the center. |
+| `calibration.gaze.pupil.amplitude` | 10 deg (dpi: 8) | 1–40 | How far the outer targets are from the center. |
 | `calibration.gaze.pupil.settle` | 0.6 s (embedding: 1.0) | 0.05–5 | After a target appears, before collecting. |
 | `calibration.gaze.pupil.collect` | 0.8 s (embedding: 0.5) | 0.05–10 | Collected per target. |
 | `calibration.gaze.pupil.invariance` | 3 mm | 0–20 | A rule in the fit: all the eye image's points moving together by up to this isn't gaze (0: off). Needs two points: the pupil with a glint, or P1 and P4; at the view's pixel size (`view.mm_per_px`). Not in `gaze.embedding`. |
 | `calibration.gaze.pupil.weighting` | quality | quality, uniform | Weight frames by their inputs' quality, or equally. |
+
+### gaze.dpi
+
+**For users:** Where the subject looks, from P1 and P4 ([DPI](#dual-purkinje-imaging-dpi)), after
+they look at targets: the calibration of the DPI plugin's profiles. The same procedures and settings
+as [`gaze.pupil`](#gazepupil) (`calibration.gaze.dpi.*`), with targets at ±8° (P4 hides behind the
+iris beyond about ±10°). P1 and P4 are two points: the fit finds their weights, near +1 and −1, and
+can weigh them a little differently where the system is slightly nonlinear; the rule in the fit
+(`invariance`, 3 mm) keeps both moving together from being gaze.
+
+**For developers:** PLUGINS-SPEC 8.6, 8.10 (decisions 12, 13), DPI-SPEC 8. A thin plugin over the
+core's `GazeRegression` (`plugins/dpi/calibration_dpi.cpp`); linear is gain, offset and rotation of
+P4 − P1, as Ryan's, when the weights cancel.
+
+| | |
+|---|---|
+| **From** | the `dpi` plugin |
+| **Reads** | `dpi/p1`, `dpi/p4` (per eye) · `dpi/model/gaze` |
+| **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
+| **Procedures** | Calibrate, 1 target (`one_point`): an average eye's map before a grid (P4 − P1 on a 6.5 mm sphere, Le Grand's eye), the drift after one · Calibrate (`grid`) |
 
 ### gaze.embedding
 
@@ -703,7 +766,7 @@ what its source gave, from its samples file.
 
 | Source | Command | Produces | Capabilities |
 |---|---|---|---|
-| Synthetic eyes | `source.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.synthetic.p4`, for the DPI plugin) | — |
+| Synthetic eyes | `source.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.synthetic.p4`, for DPI) | — |
 | Rendered eyes, from the [rendered](../plugins/rendered/README.md) plugin | `source.rendered` | two cameras by default (`source.rendered.rig`: one per eye, one eye, one camera for both eyes, three per eye): a physical eye model ray traced, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Sample videos | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
@@ -715,13 +778,8 @@ what its source gave, from its samples file.
 
 ## Plugins built outside OpenIris 2
 
-A plugin can live in a repository of its own and be built against a build of OpenIris 2 with its
-**plugin kit** (`find_package(OpenIris2)`, [PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)).
+A plugin can also live in a repository of its own and be built against a build of OpenIris 2 with
+its **plugin kit** (`find_package(OpenIris2)`, [PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)).
 `cmake --install` puts its module in the user's plugins folder, where every program finds it; the
-Plugins tab lists it under *Added on this computer*, and it brings its own outputs and profiles.
-
-| Plugin | Gives | Where |
-|---|---|---|
-| `dpi` | `glints.p1`, `pupil.hull` and `dpi.p4` (eye stages: P1, the pupil as a convex hull, P4 and the DPI signal P4 − P1), `gaze.dpi` (calibration); outputs `dpi/p1`, `dpi/p4`, `dpi/p4_p1`, `dpi/model/gaze`; profiles *DPI rig*, *Synthetic eyes, DPI*, *Rendered eyes, DPI* | [ocular-motor-lab/OpenIrisDPI](https://github.com/ocular-motor-lab/OpenIrisDPI), folder `openiris2/`: dual Purkinje imaging, Ryan Ressmeyer's method, next to his plugin for OpenIris; its README and DPI-SPEC |
-
-A small example, built and loaded by OpenIris 2's own tests: [`tests/kit`](../tests/kit/CMakeLists.txt).
+Plugins tab lists it under *Added on this computer*, and it brings its own outputs and profiles. A
+small example, built and loaded by OpenIris 2's own tests: [`tests/kit`](../tests/kit/CMakeLists.txt).
