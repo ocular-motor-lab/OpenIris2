@@ -4054,7 +4054,9 @@ Examples:
 1. Streams from sensor sources (9.2): their buffers, the recording, replay, and the read at the
    frame set's time (newest before), with the Varjo headset's head and gaze (9.2, decision 3).
 2. Windows of the past handed over by the core; torsion's patterns moved there; the infrared
-   eyelids, the first step written on them (24.8, question 4).
+   eyelids, the first step written on them, waiting for it (24.8, decision 4: "Memory first").
+   It needs no streams, so it can come before step 1; of 23.7 it needs only question 4 (who sets a
+   window).
 3. Lookaheads: the sample ready in stages, the delay along connections, the delay shown;
    interpolating sensors in place of the newest value before; a smoothing filter as the first
    step that reads ahead.
@@ -4063,12 +4065,12 @@ Examples:
 
 ## 24. Infrared eyelids: the first step that reads over time (draft)
 
-**Status:** draft 2026-11-15. Tried the same day on the sample videos with a prototype (24.6),
+**Status:** decided 2026-11-15. Tried the same day on the sample videos with a prototype (24.6),
 which changed the method: the lid is found in every frame by what most columns agree on, not
-tracked by matching. The PI answered questions 1, 5 and 6, and the test answered 2 and 3 (24.8);
-question 4 is open. Nothing built in the engine. The PI: "any way to do eyelids tracking in sub-ms
-timing?"; "but eyelashes complicate that a lot"; "it is also a test of the [steps] that use a
-window of time. Something we haven't done yet."
+tracked by matching. The PI answered questions 1, 4, 5 and 6, and the test answered 2 and 3
+(24.8). Nothing built in the engine: it waits for the core's window of the past (decision 4). The
+PI: "any way to do eyelids tracking in sub-ms timing?"; "but eyelashes complicate that a lot"; "it
+is also a test of the [steps] that use a window of time. Something we haven't done yet."
 
 ### 24.1 Why
 
@@ -4224,12 +4226,7 @@ of 24.3 (steps 1 to 4; step 5 tried separately):
 2. **What tracking matches** and 3. **how often it anchors again:** the PI wasn't sure; the test
    answered both: nothing is matched between frames, the lid is found in every frame (24.3).
 5. **A lookahead when reprocessing:** not yet.
+4. **The order:** the core's window of the past first (23.8, step 2: the core keeps the last
+   seconds of a step's numbers for any step that asks), then this step written on it, its first
+   test (the PI: "Memory first").
 6. **Mascara:** thick, dark lashes as an option of the rendered eyes.
-
-**Open**
-
-4. **The order.** The core would keep the last seconds of a step's numbers for any step that asks
-   (23.3's window of the past), instead of each step keeping its own. Either build that service
-   first and write this step on it, so the eyelids are its first test (draft: the PI wants them to
-   test it, and this step's needs are small, 24.4); or write this step now with its own short
-   memory, and move it onto the service once the service exists.

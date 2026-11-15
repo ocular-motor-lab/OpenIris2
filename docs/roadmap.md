@@ -88,9 +88,9 @@ Not ordered within a group. When one moves to Next it gets a row above.
   line or the rise to skin), the innermost; each lid given by the eye's corners and its highest or
   lowest point. Tried on the sample videos with a prototype: upper lid found in 99 to 100 % of
   frames, lower in 96 %, about 9 in 10 on the margin by eye. Also the first step to read its past
-  through the core's window, the test *Steps over time* needs (the PI, 2026-11-15; draft in
-  [PLUGINS-SPEC 24](spec/PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft),
-  one question open). About **M**, after the core's windows of the past if question 4 says so.
+  through the core's window, the test *Steps over time* needs (the PI, 2026-11-15; decided in
+  [PLUGINS-SPEC 24](spec/PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)).
+  About **M**, after the core's window of the past, which the PI chose to build first.
 
 ### Webcams
 
@@ -165,7 +165,8 @@ Not code: answers that unblock code.
 - **Streams at their own rates, and steps over time**
   ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft), draft
   2026-11-15): analysis plugins as steps with windows, lookaheads live, a window that depends on
-  the circumstances, who sets it, the samples file, streams for remote clients (23.7).
+  the circumstances, who sets it, the samples file, streams for remote clients (23.7). The window
+  of the past, which the infrared eyelids wait for, needs only *who sets it* (question 4).
 
 ## Done
 
