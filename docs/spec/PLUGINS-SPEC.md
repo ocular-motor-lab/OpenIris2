@@ -939,17 +939,21 @@ procedure looking straight ahead), and provides `oi/torsion/angle`. The two mode
 
 #### 8.5.1 Torsion from the iris pattern
 
-**Status:** design 2026-11-10, at the PI's request built the same night: on the ray-traced eyes,
-within 0.2° of the exact torsion (eyes moving ±15° with the eye model; straight ahead without it);
-open questions below. The
-method is the one OpenIris used (Otero-Millan et al., 2015: the iris unwrapped around the pupil,
-corrected with the eye model, cross-correlated with a reference), written fresh from this
-description rather than ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's, and
-OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-code)).
+**Status:** design 2026-11-10, at the PI's request built the same night; reworked 2026-11-15 after
+its first run on real irises (below). On the ray-traced eyes, against their exact torsion: a
+median error of 0.02° (95 % within 0.04°) with the eyes moving ±15° and the eye model; 0.05°
+(0.21°) with the eyes up to 30° off the camera's axis; 0.07° (0.22°) with the lids over the iris's
+top and bottom. On the OpenIris demo videos (a head roll in front of cameras that stay still), the
+two eyes agree within 0.7° (robust SD), and both are measured in 84 % of the frames. Open questions
+below. The method grew from the one OpenIris used (Otero-Millan et al., 2015: the iris unwrapped
+around the pupil, corrected with the eye model, cross-correlated with a reference), written fresh
+from this description rather than ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's,
+and OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-code)).
 
 - **The pattern, every frame** (`torsion.iris`, per view): the iris sampled on rings around the
   pupil (8 by default) at every degree of angle (360 samples a ring), from just outside the pupil
-  (1.25 times its radius) to inside the limbus (85 % of the iris's radius).
+  (1.25 times its radius) to inside the limbus (85 % of the iris's radius). Each ring is the mean
+  of circles across its band, about one a pixel apart (up to 8), so every pixel of the iris counts.
   - **With the eye model** (`oi/model/eye`, fitted on the pupil): the samples lie on the iris
     plane in the eye's own frame, turned by where the pupil's axis points (its Fick angles,
     without torsion) and projected through the model, so the eye's rotation and the camera's
@@ -961,29 +965,62 @@ OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-code)
     pupil's): circles around the pupil in the image, the iris's radius from `oi/iris/ellipse`, a
     setting, or 2.4 pupil radii. Good near the camera's axis; the pattern's distortion grows with
     the eye's rotation.
-  - **Masked:** samples outside the image, glints (bright), lashes (dark), and each ring's
-    outliers (the lids: beyond 3.5 robust deviations of the ring's median).
+  - **Masked:** samples outside the image, glints (bright, and within each `oi/glints` reflection's
+    radius plus 2 px of halo), lashes (dark), and each ring's outliers (the lids: beyond 3.5
+    robust deviations of the ring's median).
   - **Filtered:** each ring minus its moving average over 30°, so slow changes of light and
-    shadow around the iris don't count, only its fine structure.
-- **Torsion:** the shift, within ±15° (a setting), that best matches the reference by normalized
-  cross-correlation over the samples valid in both, refined between samples (a parabola through
-  the peak). Quality: the peak's correlation (0 to 1). Status `failed` below a minimum
-  correlation (0.3) or with fewer than 30 % of the samples valid; `not_measured` without a
-  reference.
+    shadow around the iris don't count, only its fine structure; then divided by its own spread
+    (its median absolute value) and clipped at 1.5. The correlation weighs each sample by its
+    contrast squared: without the clip a few strong edges (a lid's margin, a lash, a reflection)
+    outvote the faint texture of the whole iris. On the demo videos the clip took the frames
+    failed from 44 % to 12 % (the left eye) and the two eyes' disagreement from 1.4° to 0.7°.
+- **Torsion,** in two steps:
+  - **The whole iris:** the shift, within ±15° (a setting), that best matches the reference by
+    normalized cross-correlation over the samples valid in both. Quality: this peak's correlation
+    (0 to 1). Status `failed` below a minimum correlation (0.3), with fewer than 30 % of the
+    samples valid, or with the peak at either end of the range (the torsion beyond it, or no
+    match); `not_measured` without a reference.
+  - **In wedges:** the iris in 12 wedges of 30°, all rings in each; each wedge's own peak near
+    the whole iris's (within 6°, refined by a parabola). A wedge's shift is the torsion plus a
+    distortion that varies smoothly around the iris — once around where the pupil isn't at the
+    iris's center (its decentration, the cornea's refraction), twice around from the oblique view
+    and the cornea, which the eye model undoes only in part and the image's circles not at all —
+    plus, for some wedges, an error of their own (a lid, lashes, a reflection). A robust fit over
+    the wedges of s(θ) = τ + a₁ cos θ + b₁ sin θ + a₂ cos 2θ + b₂ sin 2θ gives the torsion τ: each
+    wedge weighed by its peak's height times its sharpness; the harmonics held near zero (a ridge,
+    0.1 of the wedges' weight) where the wedges can't tell them from τ, as when the lids hide the
+    top and bottom; wedges far off the fit (beyond 1.5°) weighed down (Huber: the robust form of
+    a lasso on each wedge's own error). The fit is repeated once with each wedge's peak sought
+    near what the first fit says for it. Too few wedges with a peak of their own: the whole iris's
+    shift, refined by a parabola. Distortions symmetric about the gaze direction cancel in the
+    whole iris's match only when every wedge counts equally; the fit doesn't need that.
 - **The reference** (`oi/model/torsion_reference`): the pattern looking straight ahead, per eye.
   The procedure *Set torsion reference* (calibration plugin `torsion.reference`, one target at the
   center, 1 s collected) records which frames each eye was collected over; the torsion step,
   which keeps its last 3 seconds of patterns (sampled at most every 20 ms), averages those frames'
   patterns into the reference and completes the model with it. A model holding a pattern (a
   recording's, *As recorded*) is used as it is.
-- **Cost:** about 3,000 samples and 31 shifts a frame and view: a fraction of a millisecond. Only
-  when the step is in the profile.
+- **Cost:** up to 8 × 360 × 8 samples and 31 shifts a frame and view; on the demo videos
+  (320 × 240, 3 circles a ring) about 0.15 ms a frame and view on the development Mac. Only when the step is
+  in the profile.
+
+**Tried and left out (2026-11-15):** dropping the wedges that disagree with the majority (a
+consensus, then the agreeing wedges pooled): more frames measured, but less accurately, since off
+the camera's axis opposite wedges disagree by the distortion, not by error, and dropping one side
+leaves the other's distortion in; the fit above keeps them all. Rings on an ellipse shaped as the
+pupil (of the same area), to undo the oblique view in the image: slightly better on the ray-traced
+eyes, worse on the demo videos (the pupil's shape is noisy, and the cornea refracts the iris
+differently from the pupil). Each ring's sign alone (a clip near zero): noisier than the clip at 1.5.
 
 **Open questions [open]:** whether the reference pattern should also be written to the calibration
 file (today the file holds the request, so loading it means setting the reference again);
-the old method's Sobel-and-clip filter versus the moving-average one here (measure on real iris
-images); subject parameters per eye (the rings' range) when real eyes need them; torsion from a
-model fitted on the pupil–glint vector.
+the wedges add jitter on a soft, low-resolution iris (0.05° to 0.08° frame to frame while fixating
+on the demo videos), which a filter over time on the distortion (it changes with the eye's
+position, slowly) would remove; a few borderline matches (correlation just above 0.3) far up are
+off by 3° on the ray-traced eyes; the old method's angular gradient clipped to its positive half, not tried against the clip
+here; subject parameters per eye (the rings' range) when real eyes need them; torsion from a model fitted on the pupil–glint vector; the lids from the eyelids step
+([24](#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)) when it's built, instead of
+each ring's outliers.
 
 **Head-mounted and VR** uses the infrared set's eye stages, so it's a set of its own only because
 of what surrounds them:
@@ -2565,6 +2602,7 @@ in parentheses (2026-11-15).
 | 2026-11-10 | **Steps and connections, no slots** ([18](#18-steps-and-connections-not-slots)): a profile's pipeline is lists of steps (frame set, eye, calibration, analysis), any number, a frame-set or eye plugin usable twice (`glints.blob-2`). Several steps may produce the same output. Each input is connected to a step that produces an output with its ID (by default the first in the profile), saved in the profile; the order follows from the connections, loops refused. A step's own settings are named after it (`pipeline.<step>.`), shared ones (the pupil and glint thresholds) keep theirs; this replaces the slot-named settings above. |
 | 2026-11-10 | **Output definitions load with their module** ([18.10](#1810-output-definitions-load-with-their-module)): a plugin's own outputs are generated with it and registered when it loads; an ID defined differently refuses the module; recordings, calibration files and remote clients carry the definitions they use. |
 | 2026-11-10 | **No backward compatibility** for this change (OpenIris 2 is still being built): a profile with slots doesn't load, and the renamed pipeline settings have no old names. |
+| 2026-11-15 | **Torsion reworked after its first run on real irises** ([8.5.1](#851-torsion-from-the-iris-pattern)): each ring the mean of circles across its band; each ring's pattern in units of its spread, clipped; the torsion from 12 wedges' own shifts, fitted robustly with a distortion once and twice around the iris (the PI's idea: wedges, and something like a lasso to drop those that disagree; dropping them outright was tried and was worse off the camera's axis); a peak at the end of the range searched is `failed`; glints masked with their halos from `oi/glints`. The demo videos' left–right agreement and the ray-traced eyes with the lids over the iris are tests. |
 
 ## 15. Open questions
 

@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -736,15 +737,27 @@ TEST_CASE("rendered eyes: each camera on an eye has its own subject settings", "
 }
 
 namespace {
+/// The lids' margins (deg, RenderedEyeParams), and how far each frame's torsion may be from the
+/// truth (deg); per_frame_limit NaN: checked by the caller on the errors returned.
+struct TorsionCase {
+  bool eye_model = true;
+  double motion = 1.0, amplitude = 3.0;
+  double upper_lid = RenderedEyeParams{}.upper_lid, lower_lid = RenderedEyeParams{}.lower_lid;
+  double per_frame_limit = 0.5;
+};
+
 /// Rendered eyes tracked with torsion.iris after Set torsion reference, then the eyes moving: each
 /// frame's raw torsion against the truth (the goggles see through a mirror: as displayed is as the
-/// subject sees it). Returns the worst error over the frames compared.
-double torsion_against_truth(bool eye_model, double motion, double amplitude, int& compared) {
+/// subject sees it). Returns the errors of the frames compared, the pupil's edge all in view.
+std::vector<double> torsion_against_truth(const TorsionCase& c) {
+  const bool eye_model = c.eye_model;
   Tracker t;
   REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
   REQUIRE(set.set("source.rendered.motion", 0.0).empty());   // still, looking straight ahead
   REQUIRE(set.set("source.rendered.torsion", 0.0).empty());  // and no torsion, for the reference
+  REQUIRE(set.set("source.rendered.upper_lid", c.upper_lid).empty());
+  REQUIRE(set.set("source.rendered.lower_lid", c.lower_lid).empty());
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}});
   t.commands().invoke("calibration.set",
                       {{"plugins", eye_model ? Json::array({"gaze.eye_model", "torsion.reference"}) : Json::array({"torsion.reference"})}});
@@ -768,8 +781,8 @@ double torsion_against_truth(bool eye_model, double motion, double amplitude, in
            m->values["right"].contains("pattern");
   }, 10.0));
   REQUIRE(t.models().get("oi/model/torsion_reference")->values["left"]["frame"] == (eye_model ? "eye" : "image"));
-  REQUIRE(set.set("source.rendered.motion", motion).empty());
-  REQUIRE(set.set("source.rendered.torsion", amplitude).empty());
+  REQUIRE(set.set("source.rendered.motion", c.motion).empty());
+  REQUIRE(set.set("source.rendered.torsion", c.amplitude).empty());
   // Frames already rendered (or rendering) have the old eye: only the ones after these count, with
   // a margin for the frames in flight.
   std::array<std::uint64_t, kEyeCount> from{};
@@ -780,13 +793,14 @@ double torsion_against_truth(bool eye_model, double motion, double amplitude, in
     }
   }
   RenderedEyeParams p;
-  p.motion = motion;
-  p.torsion = amplitude;
-  double worst = 0;
-  compared = 0;
+  p.motion = c.motion;
+  p.torsion = c.amplitude;
+  p.upper_lid = c.upper_lid;
+  p.lower_lid = c.lower_lid;
+  std::vector<double> errors;
   int vergence_seen = 0;
-  const double end = now() + 6.0;
-  while (now() < end && compared < 60) {
+  const double end = now() + 8.0;
+  while (now() < end && errors.size() < 80) {
     sleep_until(now() + 0.05);
     const auto s = t.latest_sample();
     if (!s) continue;
@@ -800,9 +814,8 @@ double torsion_against_truth(bool eye_model, double motion, double amplitude, in
       const double err = std::abs(m->angle - truth.torsion);
       INFO(to_string(eye) << " eye at (" << truth.h << ", " << truth.v << "): " << m->angle << " measured, " << truth.torsion
                           << " true, quality " << m.header->quality);
-      CHECK(err < 0.5);
-      worst = std::max(worst, err);
-      ++compared;
+      if (std::isfinite(c.per_frame_limit)) CHECK(err < c.per_frame_limit);
+      errors.push_back(err);
     }
     // With the eye model, torsion is the third angle of each eye's orientation, and the two eyes'
     // (turning together here) give a torsional vergence near zero.
@@ -810,27 +823,48 @@ double torsion_against_truth(bool eye_model, double motion, double amplitude, in
       const auto o = s->read<out::GazeEyeOrientation>(Eye::Left);
       const auto v = s->read<out::GazeVergence>();
       if (o.good() && v.good() && std::isfinite(v->t)) {
-        CHECK(std::abs(v->t) < 0.5);
+        if (std::isfinite(c.per_frame_limit)) CHECK(std::abs(v->t) < c.per_frame_limit);
         ++vergence_seen;
       }
     }
   }
   t.commands().invoke("tracking.stop");
   if (eye_model) CHECK(vergence_seen > 10);
-  return worst;
+  return errors;
+}
+
+/// The median and the 95th percentile of some errors, and the worst.
+std::array<double, 3> error_summary(std::vector<double> e) {
+  if (e.empty()) return {kNaN, kNaN, kNaN};
+  std::sort(e.begin(), e.end());
+  return {e[e.size() / 2], e[std::min(e.size() - 1, e.size() * 95 / 100)], e.back()};
 }
 }  // namespace
 
 TEST_CASE("rendered eyes: torsion from the iris, against the truth", "[rendered]") {
-  int compared = 0;
   // Looking straight ahead: the iris's rotation in the image is the torsion.
-  const double still = torsion_against_truth(false, 0.0, 4.0, compared);
-  REQUIRE(compared >= 30);
-  WARN("torsion, eyes straight ahead, no eye model: within " << still << " deg of the truth");
+  const auto still = error_summary(torsion_against_truth({.eye_model = false, .motion = 0.0, .amplitude = 4.0}));
+  REQUIRE(std::isfinite(still[2]));
+  WARN("torsion, eyes straight ahead, no eye model: within " << still[2] << " deg of the truth");
   // Moving, with the eye model undoing the iris's distortion: the Fick torsion (with Listing's law's).
-  const double moving = torsion_against_truth(true, 1.0, 3.0, compared);
-  REQUIRE(compared >= 30);
-  WARN("torsion, eyes moving, with the eye model: within " << moving << " deg of the truth");
+  const auto moving = error_summary(torsion_against_truth({.eye_model = true, .motion = 1.0, .amplitude = 3.0}));
+  REQUIRE(std::isfinite(moving[2]));
+  WARN("torsion, eyes moving, with the eye model: within " << moving[2] << " deg of the truth");
+}
+
+TEST_CASE("rendered eyes: torsion with the lids over the iris, the eyes far from the camera's axis", "[rendered]") {
+  // The lids, still in the head, cover the iris's top and bottom (lashes over it) while the iris
+  // turns; the eyes up to about 25 deg away, where the cornea bends the iris's image most. Today:
+  // a median of 0.07 deg and a 95th percentile of 0.22 (before the wedges and the clip, 0.13 and
+  // 0.32).
+  const auto e = torsion_against_truth(
+      {.eye_model = true, .motion = 2.0, .amplitude = 8.0, .upper_lid = 9, .lower_lid = -15, .per_frame_limit = kNaN});
+  REQUIRE(e.size() >= 40);
+  const auto s = error_summary(e);
+  CHECK(s[0] < 0.12);
+  CHECK(s[1] < 0.35);
+  WARN("torsion, lids over the iris, eyes far off axis: median " << s[0] << ", 95th percentile " << s[1] << ", worst "
+                                                                 << s[2] << " deg from the truth (" << e.size() << " frames)");
 }
 
 TEST_CASE("rendered eyes: camera.center_roi finds the eye on the whole sensor, past the lashes", "[rendered]") {
