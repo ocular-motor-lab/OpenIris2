@@ -1635,6 +1635,9 @@ Each list is the source; this is an index, as of 2026-11-15.
     binocular gaze on the screen; an eye model backtracked from a regression's fit.
   - [8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern): the torsion reference in
     calibration files, the iris filter on real eyes, torsion's subject parameters per eye.
+  - [8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft), questions 1 to 8: the eye
+    model placed by hand (what's placed, one frame or several, glints, kappa, targets afterwards,
+    where it lives, the frame's image).
   - [8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5: the head's
     roll and the head's frame.
   - [9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3: devices and sources (a

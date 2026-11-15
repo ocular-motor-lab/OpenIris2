@@ -62,6 +62,14 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **A warning when the eye has moved in the camera since calibration** (head slip), from the eye's
   center on the sensor ([UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)): gaze
   accuracy drops when it does, with or without the ROI following.
+- **The eye model placed by hand,** with no target (the PI, 2026-11-15: "a calibration step that is
+  manual and allows to position the globe and the cornea and maybe kappa"): the eye model drawn on
+  a frame of each eye, the globe's center and size and the cornea dragged into place, kappa typed
+  in; the same `oi/model/eye`, saved as a calibration. For videos with no calibration, eyes that
+  can't look at targets, and seeing a grid's model on the eye; the ROI following and the infrared
+  eyelids want the globe's center too. Draft with questions in
+  [PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft). About **M**,
+  most of it the placement view.
 
 ### Cameras and views
 
@@ -158,6 +166,9 @@ Not code: answers that unblock code.
 - **The Windows and Linux reference machine.**
 - **The head's roll and the head's frame:** whether gaze relative to the head takes out a roll
   found from the eyes' places ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5).
+- **The eye model placed by hand:** what's placed, on one frame or several, and what a target
+  afterwards does with it ([PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft),
+  questions 1 to 8).
 - **Sensors as sources:** devices and sources as proposed, and the samples file
   ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3).
 - **Streams at their own rates, and steps over time**

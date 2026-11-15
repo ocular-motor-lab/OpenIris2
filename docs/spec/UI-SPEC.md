@@ -485,7 +485,8 @@ like any measure, whether following is on or not.
   of the center of rotation and the pupil 10.4 mm, so the center is the glints plus 1.2 times the
   vector from the pupil to the glints: `center = glints + k × (glints − pupil)`, with
   `k = 5.7 / (10.4 − 5.7) ≈ 1.2`. A calibration that produces an eye model fits k for the subject
-  (the value that keeps the center still across its targets) and keeps it with the calibration;
+  (the value that keeps the center still across its targets; with no target, a placement by hand,
+  [PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft)) and keeps it with the calibration;
   until one has run, and with other calibrations, k is the typical 1.2 (decision 8). The glints are their mean, when all the eye's usual
   glints are found (as many as its lights); a sample with one missing has no center, since the mean
   would jump. A small step after the pupil and glint steps, nearly free.
@@ -980,6 +981,11 @@ in Tracking.)
   targets* ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)). A
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
   and says why.
+- **By hand** (draft, [PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft)):
+  the 3D eye model's third procedure, *Calibrate by hand*, has no target. Its *Run* takes a frame
+  and shows each eye's image large in place of the gaze field, with the eye model drawn on it to
+  drag into place (the globe's center and size, the cornea along its axis) and kappa typed in;
+  *Apply* makes the model, *Cancel* nothing. Live and on a file alike; no target window opens.
 - **On a file** (videos or a recording in place of the cameras): procedures with more than one
   target don't run (a recorded subject can't look at targets); the tab says so in amber and greys
   their **Run**. A recording's models

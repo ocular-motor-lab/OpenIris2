@@ -883,7 +883,8 @@ the pupil center (infrared; or the iris center and the eye corners, webcam) in m
 view's scale ([4.1](#41-views)), and glints when there are some, with the lights' geometry, it
 gives the eye's orientation in the head frame every frame: `oi/gaze/eye_orientation`,
 `oi/gaze/direction`, `oi/gaze/angles`; torsion, when a torsion stage measures it, is the third
-angle of the orientation. Two procedures:
+angle of the orientation. Two procedures (a third, placing the model by hand with no target, is
+drafted in [8.8.1](#881-the-eye-model-placed-by-hand-draft)):
 
 - **One point (the default):** population values for the spheres and kappa, plus the camera's
   geometry, give roughly right gaze from the start; one look at a known target sets each eye's
@@ -1279,6 +1280,172 @@ has the word in its column.
 - **The range** is recorded with the model when a grid is fitted (`range_deg`: the outermost
   targets, h and v) and kept when one target moves it.
 - **Nothing per frame worth measuring:** a small number per eye, written with the gaze.
+
+#### 8.8.1 The eye model placed by hand (draft)
+
+**Status:** draft 2026-11-15, with questions for the PI at the end. Nothing built. The PI: "we could
+create a calibration by hand, which I think is something we should create. A calibration step that
+is manual and allows to position the globe and the cornea and maybe kappa".
+
+**Why.** Every eye model so far is placed by the subject looking at a target (one target, a grid).
+Some eyes can't, and some videos never had one:
+
+- **Videos and recordings with no calibration:** a clinic's video, a recording whose calibration
+  failed. Gaze in degrees from the image alone, and torsion with the eye model's correction of the
+  iris's distortion ([8.5.1](#851-torsion-from-the-iris-pattern)) in place of circles around the
+  pupil.
+- **Eyes that can't look at targets:** infants, low vision, nystagmus, an eye that deviates (each
+  eye is placed on its own, so the deviating eye needs no fixation), animals.
+- **Seeing a fitted model on the eye:** a grid's globe drawn on the image says at a glance whether
+  it's plausible, and a scale that's plainly wrong (a rig's distance typed wrong) can be corrected.
+
+**What it can give.** The globe's size sets the gain (degrees per pixel) about as well as the
+iris's width does today (`iris.manual`). The zero is only as good as the globe's center, which is
+inside the eye and never seen: 1 px of center is about 0.25° at 0.045 mm per pixel (the rendered
+eyes' camera at 70 mm), 0.14° at DPI's 0.0255. So by hand alone suits amplitudes, velocities and
+torsion; where the eye points needs one target afterwards (below). How well a person places the
+center is measured on the rendered eyes before it's promised (*Tested*, below).
+
+**What's placed, and how.** The procedure takes one frame and draws the eye model on each eye's
+image, a wire model of the eye laid over it. The person moves it until it matches:
+
+- **The globe:** a circle (12.3 mm, the rendered eyes' sclera) with a cross at its center.
+  Dragging the cross moves the globe's center (`center_px`: where the pupil is when its axis points
+  at the camera, which is where the center of rotation is in the image); dragging its edge sizes it,
+  which sets the pixel size at the eye (`mm_per_px`).
+- **Drawn from the globe and the frame's pupil:** the pupil's axis, from the globe's center through
+  the pupil (its length says how far the eye is turned from the camera); the **iris** (the limbus,
+  `view.iris_mm`, 11.7 mm) as the ellipse that eye would show; and the **cornea**, its center 5.7
+  mm along the axis, its outline 7.8 mm, dashed. The iris's edge is the sharpest thing to match:
+  its size gives the scale, its roundness and tilt the globe's center. But an eye turned 30° from
+  the camera shows its iris 35 px narrower than wide (at 0.045 mm per pixel), one turned 10° only
+  4 px: a frame with the eye turned places the center far better (question 2).
+- **The cornea:** follows the globe, on the axis. Dragging it along the axis changes how far the
+  pupil is from the globe's center (`pupil_distance_mm`, 10.4 mm), and so the gain; with glints,
+  it can sit where they say (questions 1 and 3).
+- **Kappa:** typed in, per eye (5° nasal by default). Nothing on an image shows it, unless the
+  subject looks into the camera (question 4).
+- **The camera's direction** (azimuth, elevation, roll, mirror): the rig's
+  ([8.9](#89-the-camera-calibration)), not placed. The globe's center says where the eye is in the
+  image, not where the camera is seen from the eye.
+- **Typed in too:** under each image, the center (x, y px), the globe's diameter (px) with the pixel
+  size it gives, the pupil's distance and kappa, each with − and + ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls));
+  the arrow keys nudge the globe a pixel. The image zooms.
+- **It starts from** the model in effect, drawn as it is; with none, typical values placed as if the
+  subject looked straight ahead on that frame (what one target does), so the globe starts near the
+  eye.
+
+**Which frame, which eye, which camera.** One frame set: live, the one at *Run* (the subject opens
+the eyes wide, so the iris's edge shows; the person can take another); on a file, the frame shown,
+paused or playing, as one target takes it ([UI-SPEC 12](UI-SPEC.md#12-calibrate)). Each eye is
+placed on its own image, from the camera the eye model reads (the eye's first view, as
+`eye_view_of`); a camera that sees both eyes shows one image with both eyes placed on it. A second
+camera on the same eye isn't placed: the eye model has one geometry per eye. While placing,
+*Follow the video* draws the same model on the live or playing frames, each frame's pupil turning
+it: a placement that's right fits every frame, not only the one it was made on.
+
+**How it becomes a model**
+
+- **The grid's model, the same fields:** `oi/model/eye`, so whatever reads it works as it is:
+  `gaze.eye_model` applies it every frame, torsion undoes the iris's distortion with it (8.5.1),
+  and both eyes' gaze and the vergence follow ([20](#20-gaze-each-eye-both-together-and-vergence-draft)).
+  With `use_glints`, the pupil-to-glint vector's center follows from the same placement and the
+  frame's glint.
+- **Marked as placed by hand:** `source` `by hand` (8.2's *typed in*, which nothing has used), `by`
+  `gaze.eye_model: Calibrate by hand`, and what the hand set (`placed`: `center`, `scale`,
+  `pupil_distance`, `kappa`) beside what targets fitted (`fitted`: nothing yet). A grid's
+  correction (`oi/model/gaze_correction`) goes, fitted on another model, as when one target starts
+  from typical values.
+- **Its gaze's label is `by hand`** (the `basis` of 8.8), after `average`: no target has checked it.
+  Both eyes together take the worse, as now.
+- **Saved and recorded as every calibration** ([8.7](#87-calibration-files)): a file per run, with
+  the frame (its number and time; each eye's pupil, glints and iris), the placements in pixels on
+  that frame, and the settings; the frame's image per eye beside it (question 8). In a recording,
+  the "model fitted" event at that frame. *Load a calibration…* puts it back; fitting again rebuilds
+  the model from the placements, with the settings changed (the iris's width, kappa).
+- **Through commands,** as every procedure ([8.4](#84-plugin-roles)): the procedure keeps the frame
+  and gives its images to whoever places (the app, an app connected from elsewhere, a script); the
+  placements come back as the procedure's tags ([8.1](#81-collect-fit-apply): what is known about
+  the frame is where the eye is, in place of a target). The commands are named when built.
+- **No cost per frame:** the procedure makes a model, as the others do; the drawing is the
+  interface's, while placing. Like one target's, a placed globe stays where it was put: the head
+  moving in the camera moves gaze, unless the model reads the pupil-to-glint vector.
+
+**With targets afterwards, and before**
+
+- **One target after it** moves the globe to where the target says, keeping its size and the rest,
+  as after a grid; the shift and how far the placed model was off go in the drift list (8.8), which
+  says how good the placement was (question 5).
+- **A grid after it** starts from the placement in place of typical values: its size as the grid's
+  pixel size, and its center as a prior a few pixels wide, where the grid leaves the center free
+  today; what the grid fits replaces what the hand set (question 6).
+- **By hand after a grid:** the view opens on the grid's model drawn on the frame, a look at it.
+  *Cancel* keeps it; a change makes a model by hand, and the correction goes.
+- **It doesn't move the eyes' places** ([8.12](#812-the-eyes-places-parallax-and-the-head-draft),
+  decision 8: only the grid, at first).
+
+**Who else wants the globe's center** (not designed here):
+
+- **The ROI following the eye** ([UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)):
+  `oi/eye/center`, the eye's center on the sensor. With glints, the calibrations that make an eye
+  model fit its ratio k (decision 8 there), and a placement by hand gives one when the globe is moved
+  off the typical ratio. With the pupil alone, a placed center is where the eye was on that frame,
+  not a measure on every frame.
+- **The infrared eyelids** ([24](#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)):
+  the PI noted the lids could use the globe's center when there's an eye model; the lids ride on
+  the globe.
+
+**Tested against the truth** (rendered eyes, synthetic eyes):
+
+- **The truth gains the globe:** where the center of rotation and the cornea's center are in each
+  image (the rendered camera knows), added to [RENDERED-EYE-SPEC 9](RENDERED-EYE-SPEC.md#9-ground-truth).
+- **Placed from the truth:** the globe at the true center, its size from the true pixel size: gaze
+  over ±20° against the truth (what the model gets wrong when nothing is placed wrong: an
+  orthographic model of a pinhole camera), and the drawn iris against the rendered limbus
+  (`iris_x`, `iris_y`, `iris_width`). On the synthetic eyes, drawn from the model's own geometry,
+  exact.
+- **What a careless hand costs:** the center 5 px off, the size 10 % off: the gaze error that
+  follows, stated in the procedure's help.
+- **A person's placement:** someone in the lab places the globe on rendered frames at several gaze
+  positions without seeing the truth: how far off, in pixels and degrees, from one frame and from
+  several; then on real eyes, against a grid's model.
+- **With glints:** the globe's center from the glints and the pupil (question 3) against the truth.
+- **Afterwards:** one target after a placement records its error at the target; a grid after a
+  placement ends where a grid alone does; torsion with a placed model is within what it is with a
+  grid's.
+
+**Not in this draft:** the globe's center found by the computer from the iris's or the pupil's
+ellipses over many frames (8.10's roles, decision 6), which this could become; the model drawn on
+the Eyes tab's images all the time (it would come with `oi/eye/center`); a second camera on the
+same eye; `gaze.iris`'s average eye ([16.6](#166-a-segmentation-network-for-videos-draft)) reading
+a placement, the same need on phone clips.
+
+**Questions**
+
+1. **What's placed:** the globe's center and size, the cornea moved only along the pupil's axis (the
+   pupil's distance), kappa typed in, the camera's direction the rig's (draft)? Or the globe alone,
+   the cornea always at its typical place?
+2. **One frame or several:** one frame per eye, the others only to look (*Follow the video*)
+   (draft); or several frames placed together, the center fitted to all of them, since a frame with
+   the eye turned 30° places it far better than one looking near the camera?
+3. **With glints:** the cornea's center where the glints say (with the rig's lights), and the
+   globe's center from it and the pupil at the typical ratio, as the start the person checks
+   (draft); or by hand only, the glints shown?
+4. **Kappa:** typed in, 5° nasal by default (draft); or also measured on a frame where the subject
+   looks into the camera, where a light at the camera reflects against the pupil's center (the
+   clinic's angle kappa: about 9 px for 5° at 0.045 mm per pixel)?
+5. **One target afterwards:** moves the globe and keeps its size, recording how far off the
+   placement was (draft); or keeps the globe where the hand put it and turns the camera's direction
+   instead? In a rig whose camera is well known the target places the center better than a hand;
+   in a phone clip, perhaps not.
+6. **A grid afterwards:** starts from the placement, its center a prior a few pixels wide (draft);
+   only starts from it, the priors as now; or ignores it?
+7. **Where:** a third procedure of the 3D eye model, *Calibrate by hand*, in Calibrate (draft); a
+   plugin of its own that makes `oi/model/eye`; or in the Eyes tab beside the iris's size, as
+   `iris.manual` (settings drawn on the eye), which isn't a calibration and isn't saved as one?
+8. **The frame's image with the calibration file:** a picture per eye beside it, so the placement
+   can be looked at and changed later without the video (draft)? Calibration files hold numbers
+   only today.
 
 ### 8.9 The camera calibration
 
