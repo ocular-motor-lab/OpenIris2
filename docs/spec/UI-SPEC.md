@@ -262,7 +262,8 @@ thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
     its short line, **Add**; what can't be added yet says what it needs first, and opened, which
     step to add. Adding puts the step where what it reads places it (`pipeline.add`) and never
     replaces one: P1 can be added next to the blob finder. Another plugin in a step's place is
-    chosen in its "Plugin".
+    chosen in its "Plugin". (*Sources* and *Sinks* list no plugins yet: a second source and other
+    sinks come later, 13.4.)
 - **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): every plugin found, under
   *Shipped with OpenIris 2* and *Added on this computer*, one line each: a switch, its title and
   its line (or, in amber, why it can't load), with a **search** above and how many are on. A row
