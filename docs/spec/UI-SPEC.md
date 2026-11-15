@@ -379,10 +379,10 @@ reason.
 
 ### 5.6 The ROI following the eye (draft)
 
-**Status:** draft, 2026-11-14, with questions for the PI at the end. Nothing built. Updated the
-same day: following uses a head estimate, the eye's center on the sensor, recorded in every sample
-(the PI: "it should move with the head"; "on a basic pupil tracker that's hard, but in pupil–CR or
-DPI it's easy").
+**Status:** decided, 2026-11-14. Drafted; then following changed to a head estimate, the eye's
+center on the sensor, recorded in every sample (the PI: "it should move with the head"; "on a basic
+pupil tracker that's hard, but in pupil–CR or DPI it's easy"); then the PI answered the eight
+questions (Decisions, at the end). Nothing built.
 
 **Why (the PI):** for high frame rates the ROI is cropped tight around the eye, but the head can
 still move a little (a chin rest, a long session). Today the ROI stays where it was set
@@ -412,7 +412,9 @@ like any measure, whether following is on or not.
   eye ([PLUGINS-SPEC 8.5](PLUGINS-SPEC.md#85-the-basic-sets)) the cornea's center is 5.7 mm in front
   of the center of rotation and the pupil 10.4 mm, so the center is the glints plus 1.2 times the
   vector from the pupil to the glints: `center = glints + k × (glints − pupil)`, with
-  `k = 5.7 / (10.4 − 5.7) ≈ 1.2` (question 8). The glints are their mean, when all the eye's usual
+  `k = 5.7 / (10.4 − 5.7) ≈ 1.2`. A calibration that produces an eye model fits k for the subject
+  (the value that keeps the center still across its targets) and keeps it with the calibration;
+  until one has run, and with other calibrations, k is the typical 1.2 (decision 8). The glints are their mean, when all the eye's usual
   glints are found (as many as its lights); a sample with one missing has no center, since the mean
   would jump. A small step after the pupil and glint steps, nearly free.
 - **From DPI's Purkinje images:** the same idea with P1 and P4, which move together with the head
@@ -429,26 +431,31 @@ like any measure, whether following is on or not.
   frame's position (below); greyed otherwise, with the reason. Only on a camera that sees one eye.
   It works while recording: that's when it matters.
 - **It follows the head, not the gaze.** The ROI must not chase saccades. So it follows the eye's
-  center (above): the median of its last 1 s, against the noise the glints add (question 1). Without
-  a center (a pupil-only tracker), it follows the median of the pupil's good samples over the last
-  2 s, which a long look to one side also moves, so it gets a wider dead zone (below).
-- **It keeps the eye where it was in the ROI.** When following starts (switched on, or after Center
-  eye or the arrows move the ROI), it notes where its estimate is in the ROI: its home. The ROI
-  moves only when the estimate drifts from home by more than a dead zone: an eighth of the ROI's
-  width or height with the eye's center, a quarter with the pupil's average (question 2). Then it
-  steps toward the eye, 8 px at a time (rounded to the camera's own step), at most every 200 ms
-  (question 3), until the estimate is back within half the dead zone. A slow drift of the head
-  becomes a few small steps.
+  center (above): the median of its last 2 s. Without a center (a pupil-only tracker), it follows
+  the median of the pupil's good samples over the last 5 s, which a long look to one side also
+  moves (decision 1).
+- **It keeps the eye where it was framed.** When following starts (switched on, or after Center eye
+  or the arrows move the ROI), it notes, over its averaging time, where its estimate is in the ROI
+  (its home) and the room left on each side between what matters in the image and the ROI's edges.
+  What matters is the pupil's outline and its glints (for DPI, P1 and P4). The main case is a camera
+  zoomed in so far that the pupil barely fits (the PI), so the dead zone comes from that room, not
+  from a number: the ROI moves once the estimate has drifted from home by half the room on that
+  side (decision 2). A tight framing moves after a few pixels, a loose one rarely. With no room
+  (the pupil already touching an edge), following doesn't start, and says why: make the ROI bigger,
+  or Center eye.
+- **One move, back home:** then the ROI moves once, so that the estimate is back at its home
+  (rounded to the camera's own step), and waits at least 1 s before another (decision 3). Fewest
+  moves, and no overshoot.
 - **It never moves without the eye.** It moves only while its estimate was there for at least 80% of
   its averaging time. A blink, a squint, or a lost pupil or glint holds it still.
-- **Losing the eye:** after 1 s without its estimate (question 4), following pauses. The ROI stays
-  where it is, the camera's tile and the status bar ([7](#7-always-visible)) say *Following paused:
-  eye lost*, and an event goes in the recording. It resumes by itself when the estimate is back in
-  that ROI (the head usually comes back), or after Center eye. It doesn't search: with a small ROI
-  nothing says which way the eye went (question 6).
+- **Losing the eye:** after 1 s without its estimate, following pauses. The ROI stays where it is,
+  the camera's tile and the status bar ([7](#7-always-visible)) say *Following paused: eye lost*, and
+  an event goes in the recording. It resumes by itself when the estimate is back in that ROI (the
+  head usually comes back), or after Center eye. It doesn't search: with a small ROI nothing says
+  which way the eye went (decisions 4 and 6).
 - **A limit on how far it wanders:** if following has moved the ROI more than its own width or
   height from where it started (switched on, or the last Center eye), it pauses and says so: a
-  guard against following something that isn't the pupil (question 7).
+  guard against following something that isn't the pupil (decision 7).
 - **How it moves:** through the same settings as the arrows and Center eye
   (`source.<name>.camera<N>.roi.x|y`), so every move is logged in the recording like any change
   ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)), besides each frame's own position. Only
@@ -464,9 +471,11 @@ ROI to go could label the frames already on their way during a move with the new
 pixels off: following is refused on it.
 
 **Eye regions while following:** 5.2 keeps a drawn region where it was drawn on the sensor when the
-ROI moves. While following, that would leave the region behind as the eye moves. So while
-following, a drawn region is ignored and the whole ROI is the eye's (question 5): with an ROI
-cropped around one eye, a region is rarely needed.
+ROI moves. While following, that would leave the region behind as the eye moves, so a drawn region
+moves with the ROI instead: each frame's region is the drawn one shifted by how far that frame's ROI
+has moved since the region was drawn (decision 5). A shadow or an eyelash moves with the head too.
+Since each frame carries its ROI, processing the recording again shifts the region the same way.
+When following is switched off, the region stays where it last was.
 
 **Testing:**
 
@@ -475,8 +484,11 @@ cropped around one eye, a region is rarely needed.
   sensor, a few px/s), checked against their ground truth:
   - the eye's center stays nearly still across gazes of ±20° (how near: measured on the rendered
     eyes, and stated), and moves one to one with the head;
-  - the estimate stays within the dead zone of its home;
+  - with a pupil that barely fits, a slow drift moves the ROI before the pupil reaches its edge;
+  - with no room around the pupil, following doesn't start;
   - each frame's recorded ROI is the one it was drawn with;
+  - a drawn eye region moves with the ROI, and the same when the recording is processed again;
+  - a calibration that produces an eye model fits k close to the rendered eye's own geometry;
   - the pupil trace in sensor coordinates has no jump at a move;
   - a blink doesn't move the ROI;
   - a drift faster than following pauses it, and it resumes when the eye comes back;
@@ -484,7 +496,7 @@ cropped around one eye, a region is rarely needed.
 - **On the FLIR cameras:** whether a move drops a frame, and how many frames pass before the new
   position shows in the frames.
 
-**Not in this draft:**
+**Not included:**
 
 - **The head from another camera or a head tracker,** which would need the cameras' geometry.
 - **Correcting gaze for the head moving:** following keeps the eye in the picture; gaze still needs
@@ -495,28 +507,22 @@ cropped around one eye, a region is rarely needed.
   needs only the image.
 - **Cameras that see both eyes.**
 
-**Questions**
+**Decisions (the PI, 2026-11-14)**
 
-1. **The averaging:** the median of the eye's center over the last 1 s, or of the pupil over 2 s
-   without glints (draft)? Longer is steadier; shorter follows a head that moves faster.
-2. **The dead zone:** an eighth of the ROI with the eye's center, a quarter with the pupil's average
-   (draft), or a number of pixels you set? The ROI must still hold the eye's whole range of movement
-   around its home.
-3. **The pace:** 8 px at most every 200 ms, up to 40 px/s (draft)? Faster follows a head that moves
-   more, but moves the ROI more often during eye movements.
-4. **Eye lost:** pause after 1 s without the estimate and resume by itself when it's back in the
-   same ROI (draft), or switch following off until it's switched on again?
-5. **Drawn eye regions while following:** ignored, the whole ROI is the eye's (draft), or moving
-   with the ROI?
-6. **Searching for a lost eye:** none (draft), or later one of: stepping the ROI around where the
-   eye was lost (no gap in the stream, but frames without the eye); or one full-sensor frame (on the
-   FLIR cameras a short gap in the stream, since the ROI's size can't change while streaming)?
-7. **The limit on how far it wanders:** pause after moving the ROI its own size from where it
-   started (draft), or no limit?
-8. **The 1.2:** the typical eye's value for everyone (draft), or fitted at each calibration that
-   uses glints (the value that keeps the center still across the targets) and kept with the
-   calibration? Following doesn't need it exact; the measure, as a record of head slip, would be
-   better fitted.
+1. **The averaging:** longer than drafted (1 s, and 2 s without glints): the median of the eye's
+   center over the last 2 s; without glints, of the pupil over 5 s.
+2. **The dead zone:** from the framing, not a fraction of the ROI or a number of pixels. The PI: "It
+   depends how tightly framed the important elements are … The most useful case is for very zoomed
+   in cameras where the pupil barely fits." So: half the room left around the pupil and its glints
+   when following starts.
+3. **The pace:** one move back home, then at least 1 s before another (not 8 px steps, which could
+   be bigger than the room).
+4. **Eye lost:** pause after 1 s, and resume by itself when the eye is back in the same ROI.
+5. **Drawn eye regions while following:** they move with the ROI (not ignored, as drafted).
+6. **Searching for a lost eye:** none.
+7. **The limit on how far it wanders:** pause past the ROI's own size from where following started.
+8. **The 1.2:** fitted during calibration (the PI), for now only by the calibrations that produce an
+   eye model; the typical value until one has run, and with other calibrations.
 
 ## 6. Monitor
 

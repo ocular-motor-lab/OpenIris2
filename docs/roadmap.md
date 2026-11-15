@@ -70,9 +70,10 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **More pixel formats** (16-bit, Bayer) ([SPEC 8.1](spec/SPEC.md#81-pixels-and-color)).
 - **The ROI following the eye:** a small ROI for high frame rates while the head moves a little;
   the ROI follows the eye's center on the sensor (a new measure, from the pupil and glints, or DPI's
-  P1 and P4), or the pupil's slow average without glints, and pauses when the eye is lost (the PI,
-  2026-11-14; draft with questions in [UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)).
-  About **M** once decided, plus a test on the FLIR cameras.
+  P1 and P4), or the pupil's slow average without glints, with a dead zone from how tightly the
+  pupil is framed, and pauses when the eye is lost (the PI, 2026-11-14; decided, in
+  [UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)). About **M**, plus a test on
+  the FLIR cameras.
 
 ### Webcams
 
