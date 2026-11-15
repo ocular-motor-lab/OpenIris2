@@ -802,6 +802,10 @@ class PupilCentroidStage : public Stage {
     center_ = d.provide<out::PupilCenter>("Area centroid.");
     size_ = d.provide<out::PupilSize>("Area and equivalent diameter.");
     contour_ = d.provide<out::PupilContour>("Radial shape, NaN where unseen.");
+    // On the eye all the time (UI-SPEC 8.2): the outline, dots where unseen, and the center.
+    d.overlay({.kind = OverlayMark::Kind::Contour, .output = "oi/pupil/contour", .field = "contour", .color = 0x34D399FFu});
+    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/pupil/center", .field = "center", .color = 0x34D399FFu,
+               .missing = "Pupil not found"});
   }
   void process(ViewContext& v) override {
     const PupilParams p = h_.read(v.settings, v.eye());

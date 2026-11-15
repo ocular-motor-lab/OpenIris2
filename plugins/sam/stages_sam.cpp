@@ -187,6 +187,9 @@ class IrisSamStage : public Stage {
     center_ = d.provide<out::IrisCenter>("The center of the circle through the iris's edge.");
     ellipse_ = d.provide<out::IrisEllipse>("That circle (major = minor = its diameter).");
     size_ = d.provide<out::IrisSize>("The circle's diameter: the pixel size at the eye, for calibrations.");
+    d.overlay({.kind = OverlayMark::Kind::Ellipse, .output = "oi/iris/ellipse", .field = "ellipse", .color = 0x34D399FFu});
+    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/iris/center", .field = "center", .color = 0x34D399FFu,
+               .missing = "Iris not found"});
     as_pupil_ = d.settings().snapshot()->get(pupil_);
     if (as_pupil_) {
       pupil_center_ = d.provide<out::PupilCenter>("The iris center (iris_as_pupil).");

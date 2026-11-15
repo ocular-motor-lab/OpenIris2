@@ -77,6 +77,11 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
             {"inputs", in},
             {"outputs", out},
             {"settings", settings_json(settings)}};
+  if (!d.overlay.empty()) {
+    Json marks = Json::array();
+    for (const auto& m : d.overlay) marks.push_back(to_json(m));
+    j["overlay"] = marks;
+  }
   if (!d.procedures.empty()) {
     Json procs = Json::array();
     for (const auto& p : d.procedures) {

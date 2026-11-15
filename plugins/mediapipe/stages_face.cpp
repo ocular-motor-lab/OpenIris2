@@ -562,6 +562,12 @@ class FaceMediaPipeStage : public FrameSetStage {
     orientation_ = d.provide<out::HeadOrientation>("Yaw, pitch, roll, and the same as a quaternion.");
     position_ = d.provide<out::HeadPosition>("From the face's size and the field of view.");
     face_ = d.provide<out::FaceDetection>("Detection score, outline, and where the face was searched.");
+    // On the camera that sees it (its "camera" field): its outline with the score, and the square
+    // the mesh searched in.
+    d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/face/detection", .field = "outline", .color = 0x34D399DCu,
+               .label = "Face", .value = "score", .camera = "camera", .missing = "No face"});
+    d.overlay({.kind = OverlayMark::Kind::Square, .output = "oi/face/detection", .field = "search_center",
+               .size = "search_size", .color = 0xFFFFFF46u, .angle = "search_angle", .camera = "camera"});
     landmarks_ = d.provide<out::FaceLandmarks>("The face mesh's 468 points, full-sensor pixels.");
   }
 
@@ -734,6 +740,10 @@ class IrisMediaPipeStage : public Stage {
     center_ = d.provide<out::IrisCenter>("Iris center.");
     ellipse_ = d.provide<out::IrisEllipse>("A circle: the iris radius from its four edge points.");
     outline_ = d.provide<out::EyelidsOutline>("The eye opening's outline, width and height.");
+    d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/eyelids/outline", .field = "outline", .color = 0xFFFFFFAAu});
+    d.overlay({.kind = OverlayMark::Kind::Ellipse, .output = "oi/iris/ellipse", .field = "ellipse", .color = 0x34D399FFu});
+    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/iris/center", .field = "center", .color = 0x34D399FFu,
+               .missing = "Iris not found"});
     opening_ = d.provide<out::EyelidsOpening>("The lids at the iris center's column.");
     as_pupil_ = d.settings().snapshot()->get(pupil_);
     if (as_pupil_) {

@@ -70,6 +70,8 @@ class GlintBlobStage : public Stage {
     approx_ = d.can_use<out::PupilApproxCenter>("Limits the search to around the pupil; the whole image otherwise.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far around the pupil to search.");
     glints_ = d.provide<out::Glints>("Position and size of each glint.");
+    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "oi/glints", .field = "glints.position", .size = "glints.size",
+               .color = 0xFFD60AE6u});
   }
 
   void process(ViewContext& v) override {

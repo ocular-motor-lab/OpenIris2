@@ -292,11 +292,12 @@ For fitting the subject and checking the rig. Two views:
 ```
 
 - **A webcam** (a camera that sees the face): each eye's panel shows the level, fixed-scale eye
-  image the face stage resampled (it follows the head), with the iris circle and the eyelid
-  outline. The face stage's subject settings (blink ratio, minimum score, field of view) are not
-  per eye: they're shown once, below both eyes. In the Cameras view a face camera shows the face
-  outline, the square it was searched in, each eye's square and the face score; its eyes are found
-  on every frame, so it has no eye regions to drag.
+  image the face stage resampled (it follows the head), with the iris and the eyelid outline its
+  steps declare ([8.2](#82-subject-parameters)). The face stage's subject settings (blink ratio,
+  minimum score, field of view) are not per eye: they're shown once, below both eyes. In the
+  Cameras view a face camera shows the face step's marks (the face's outline with its score, the
+  square it was searched in) and each eye's square; its eyes are found on every frame, so it has
+  no eye regions to drag.
 - **One panel per eye some camera sees, as if looking at the subject:** the right eye on the left
   of the screen, the left eye on the right. This is the default; a setting can swap it. A camera
   on one eye only: one panel, the width of the window. No camera on either eye: both panels, each
@@ -350,6 +351,11 @@ Used for:
   than the longest exposure), so this works before real cameras exist. Every camera source names
   these settings the same way: `source.<name>.camera<N>.roi.x|y|width|height`, `.exposure` (ms),
   `.gain` (dB).
+- **What the steps found, on each camera:** the marks the steps declare
+  ([8.2](#82-subject-parameters)), drawn on the whole sensor: the frame's (a face, on the camera
+  it names), and each view's on its camera (the pupil, the glints, the iris), with the square a
+  step cut a view from (a webcam's eyes) in the eye's color. What isn't found ("No face") is said
+  in the camera's corner; an eye's ("Pupil not found") only on its own image in the Eyes view.
 - **Cameras that don't show an eye:** scene cameras, retina cameras, face cameras
   ([SPEC 22](SPEC.md#22-doors-kept-open)), shown with their own overlays, if any.
 - **Checking the rig:** illumination, head position, framing, all at once.
@@ -685,11 +691,15 @@ separate *role*, subject or advanced, which could disagree with the preview; it'
 brings its own subject parameters, and their previews, without any change to the interface.
 
 **Only while adjusting** (the PI, 2026-11-14): a preview is drawn only while its setting is in use.
-What's drawn all the time is the tracking itself, not a setting: what the steps found (the pupil's
-outline and center, the glints, the iris, the eyelids). For now the interface draws those core
-outputs itself; each step declaring its own overlay, drawn in the order the steps run, one over the
-other (a step may have none), is next ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)):
-DPI's P1 and P4 need it.
+What's drawn all the time is the tracking itself, not a setting: what the steps found. Each step
+declares its own **overlay**, marks made from its outputs (a spot, a cross, a contour, an ellipse,
+an outline, a square), drawn in the order the steps run, one over the other; a step may have none
+([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare), built 2026-11-14): the pupil's
+outline and center, the glints, DPI's P1 and P4, labelled; a webcam's iris and eyelids, and its
+face. The marks go wherever the image is drawn: an eye's crop, a Monitor thumbnail, the eye image a
+step resampled from a tilted square (the marks follow the square), the whole sensor in the Cameras
+view. What a step didn't find is said by its marks too ("Pupil not found", "Iris not found", "No
+face"), not by the interface.
 
 A preview is one of a few
 primitives with parameters, so a stage describes its own preview and the interface draws it
@@ -840,6 +850,8 @@ What the current interface already does, kept as rules:
 | 2026-11-11 | **Calibrate shows the eyes,** small, as Monitor's camera thumbnails, to see the pupil is found while the subject looks at the targets (the PI). Both lay them out in two or three columns when one doesn't fit. |
 | 2026-11-11 | **Path fields get a folder button** (the PI) that opens the system's dialog (nativefiledialog-extended: macOS, Windows, Linux with GTK 3). A setting says it is a path by its declaration (`declare_folder`, `declare_file` with its file types), not by its name. |
 | 2026-11-14 | **Rig: every camera's view together** under the drawing, as if facing the subject, a row per eye when they don't fit in one; clicking one shows its card (the PI: they were one per card). A rig number's reset goes back to the source's number; the buttons that reset a whole camera (*Back to the source's*) are gone. In the Data pipeline, the source's card has open rows (no sections, no search of its own), and **Remove this step** is a button at the card's end. System's groups are always open. Every setting row has its reset at its end (the PI). All settings and System in two columns when the window is wide enough (the PI). |
+| 2026-11-14 | **Each step declares its overlay** (the PI): marks from its outputs (spot, cross, contour, ellipse), drawn in the order the steps run, one over the other; the interface no longer knows which outputs to draw. DPI's P1 and P4 show, labelled. A setting's preview is drawn only while it's adjusted. |
+| 2026-11-14 | **A webcam's iris, eyelids and face are declared marks too** (the PI: "Yes, do it"): marks follow a resampled view's tilted square; two new kinds, an outline and a square; a mark can name the camera its frame output is on, a number written after its label (the face's score) and the words when it's not found. The interface's own drawing of them, and of "not found", is gone. The Cameras view draws every step's marks on the whole sensor. |
 | 2026-11-14 | The tab first called *All settings* is **Tracking** (the PI): Profiles · Plugins · System · Tracking · Rig · Data pipeline. |
 | 2026-11-14 | **Profiles no longer choose the Adjust set** (the PI): the subject parameters are the settings that declare a **preview** (something to draw on the eye while they change; the role is gone), drawn only while adjusted; a webcam's face score and blink ratio have none, so they aren't in Adjust; the steps declare the labels. **Show all settings** in Adjust · Eyes shows every setting of the tracking steps under the eyes. All settings: **Rig** is one group (the source, the cameras, the eyes and lights, the screen), the tracking and analysis steps apart, System not there; the lights are a list of points. |
 | 2026-11-14 | **Settings for anyone** (the PI; built, [13](#13-settings-for-anyone)): the tabs become **Profiles · Plugins · System · All settings · Rig · Data pipeline**, the graphical tools last, mostly for experts; *All settings* is for anyone, with a search, and a camera's rig numbers are in its block there. Settings opens at Profiles (was: the tab last used). The Add card has Sources and Sinks now. Sliders stay the default for numbers, with − and + for fine control; numbers that are names (a port, a camera's index) are typed. All settings starts with every group open, for now. The pupil's size range is two radii (`min_radius`, `max_radius`; was a minimum area and a maximum radius). |

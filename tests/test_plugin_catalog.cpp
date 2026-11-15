@@ -118,6 +118,76 @@ TEST_CASE("settings that are one thing are declared as groups; numbers that name
   }
 }
 
+TEST_CASE("overlays: each mark draws a field of an output its step gives, of a type it can draw") {
+  Tracker t;
+  int marks = 0;
+  std::set<std::string> kinds;
+  for (const auto& p : describe_plugins()) {
+    if (!p.contains("overlay")) continue;
+    std::set<std::string> gives;
+    for (const auto& o : p["outputs"]) gives.insert(o.value("id", ""));
+    for (const auto& m : p["overlay"]) {
+      ++marks;
+      INFO(p["id"] << " " << m.dump());
+      CHECK(gives.count(m.value("output", "")) == 1);
+      const OutputDef* def = OutputCatalog::instance().find(m.value("output", ""));
+      REQUIRE(def);
+      const FieldDef* list = nullptr;
+      const FieldDef* f = find_field(*def, m.value("field", ""), &list);
+      REQUIRE(f);
+      const std::string mark = m.value("mark", "");
+      kinds.insert(mark);
+      if (mark == "spot" || mark == "cross" || mark == "square") CHECK(f->type == FieldType::Point);
+      if (mark == "contour") CHECK(f->type == FieldType::Radial);
+      if (mark == "ellipse") CHECK(f->type == FieldType::Ellipse);
+      if (mark == "outline") CHECK(f->type == FieldType::Polygon);
+      if (mark == "square") CHECK(m.contains("size"));  // its side
+      if (m.contains("size")) {
+        const FieldDef* size_list = nullptr;
+        const FieldDef* size = find_field(*def, m.value("size", ""), &size_list);
+        REQUIRE(size);
+        CHECK(size->type == FieldType::Number);
+        CHECK(size_list == list);  // a list item's size is the same item's
+      }
+      // Numbers of the output itself, not of a list's items: a square's turn, a number written
+      // after the label, and the camera a frame's output is on (a view's is its view's camera).
+      for (const char* key : {"angle", "value", "camera"}) {
+        if (!m.contains(key)) continue;
+        INFO(key);
+        const FieldDef* in_list = nullptr;
+        const FieldDef* n = find_field(*def, m.value(key, ""), &in_list);
+        REQUIRE(n);
+        CHECK(n->type == FieldType::Number);
+        CHECK(in_list == nullptr);
+      }
+      if (m.contains("camera")) CHECK(def->scope == Scope::Frame);
+    }
+  }
+  CHECK(marks >= 3);  // the pupil's outline and center, the glints
+  CHECK(kinds.count("contour") == 1);
+  // Fields by name, in a list too.
+  const OutputDef* glints = OutputCatalog::instance().find("oi/glints");
+  REQUIRE(glints);
+  const FieldDef* list = nullptr;
+  REQUIRE(find_field(*glints, "glints.position", &list));
+  CHECK(list != nullptr);
+  CHECK(find_field(*glints, "glints.nothing") == nullptr);
+  CHECK(find_field(*glints, "nothing") == nullptr);
+  CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Spot, .output = "dpi/p4", .field = "p4", .size = "size",
+                            .color = 0xFF5FD7FFu, .label = "P4"}) ==
+        Json{{"mark", "spot"}, {"output", "dpi/p4"}, {"field", "p4"}, {"size", "size"}, {"color", "#FF5FD7FF"}, {"label", "P4"}});
+  CHECK(to_json(OverlayMark{.kind = OverlayMark::Kind::Outline, .output = "oi/face/detection", .field = "outline",
+                            .color = 0x34D399DCu, .label = "Face", .value = "score", .camera = "camera",
+                            .missing = "No face"}) == Json{{"mark", "outline"},
+                                                           {"output", "oi/face/detection"},
+                                                           {"field", "outline"},
+                                                           {"color", "#34D399DC"},
+                                                           {"label", "Face"},
+                                                           {"value", "score"},
+                                                           {"camera", "camera"},
+                                                           {"missing", "No face"}});
+}
+
 TEST_CASE("every plugin has a short line, for lists (UI-SPEC 13.4)") {
   Tracker t;
   for (const auto& p : describe_plugins()) {

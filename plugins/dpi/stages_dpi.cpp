@@ -477,9 +477,12 @@ Param<int> declare_blur(Settings& s) {
                                   "of σ = √(radius / 2) px). 0: none.")};
 }
 
-EyeParam<double> declare_roi_radius(Settings& s, const std::string& path, double def, const char* help, const char* center) {
+// P1's and P4's steps each have one: their labels say which ("P1 window radius").
+EyeParam<double> declare_roi_radius(Settings& s, const std::string& path, const char* label, double def, const char* help,
+                                    const char* center) {
   ParamDesc d;
   d.path = path;
+  d.label = label;
   d.type = ParamType::Double;
   d.default_value = def;
   d.min = 1;
@@ -488,6 +491,20 @@ EyeParam<double> declare_roi_radius(Settings& s, const std::string& path, double
   d.help = help;
   d.preview = Preview::circle_of(Preview::Size::Radius, center);
   return s.declare_per_eye_param<double>(std::move(d));
+}
+
+Param<double> declare_diameter(Settings& s, const std::string& path, const char* label, double def, double max,
+                              const char* help) {
+  ParamDesc d;
+  d.path = path;
+  d.label = label;
+  d.type = ParamType::Double;
+  d.default_value = def;
+  d.min = 0;
+  d.max = max;
+  d.units = "px";
+  d.help = help;
+  return Param<double>{s.declare(std::move(d))};
 }
 
 constexpr const char* kCredit = "After Ryan Ressmeyer's OpenIrisDPI (DPI-SPEC).";
@@ -518,6 +535,9 @@ class PupilHullStage : public Stage {
     center_ = d.provide<out::PupilCenter>("Centroid of the hull.");
     size_ = d.provide<out::PupilSize>("Area of the hull, and the diameter of a circle as large.");
     ellipse_ = d.provide<out::PupilEllipse>("The ellipse with the hull's first and second moments.");
+    d.overlay({.kind = OverlayMark::Kind::Ellipse, .output = "oi/pupil/ellipse", .field = "ellipse", .color = 0x34D399FFu});
+    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/pupil/center", .field = "center", .color = 0x34D399FFu,
+               .missing = "Pupil not found"});
   }
 
   void process(ViewContext& v) override {
@@ -591,12 +611,12 @@ class GlintP1Stage : public Stage {
     threshold_ = declare_glint_threshold(s);
     search_ = declare_search_radius(s);
     blur_ = declare_blur(s);
-    roi_ = declare_roi_radius(s, d.prefix() + "roi_radius", 40,
+    roi_ = declare_roi_radius(s, d.prefix() + "roi_radius", "P1 window radius", 40,
                               "P1 is measured in a square of this half-width around its rough position: larger than "
                               "P1 and its halo.",
                               "dpi/p1");
-    min_diameter_ = Param<double>{s.declare_double(d.prefix() + "min_diameter", 5, 0, 100, "px",
-                                                   "A bright spot narrower than this isn't P1 (0: any).")};
+    min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P1", 5, 100,
+                                     "A bright spot narrower than this isn't P1 (0: any).");
     rough_ = Param<std::string>{s.declare_choice(
         d.prefix() + "rough", "largest", {"largest", "all"},
         "Where P1's rough position is among the bright pixels near the pupil. largest: in the largest bright "
@@ -606,6 +626,8 @@ class GlintP1Stage : public Stage {
     approx_ = d.can_use<out::PupilApproxCenter>("Where to search; without it, anywhere in the eye's region.");
     p1_ = d.provide<out::dpi::P1>("Position and size of P1.");
     glints_ = d.provide<out::Glints>("P1 as the eye's one glint, labeled P1.");
+    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p1", .field = "p1", .size = "size", .color = 0xFFD60AE6u,
+               .label = "P1"});
   }
 
   void process(ViewContext& v) override {
@@ -669,16 +691,16 @@ class DpiP4Stage : public Stage {
     Settings& s = d.settings();
     background_ = declare_pupil_threshold(s);
     blur_ = declare_blur(s);
-    roi_ = declare_roi_radius(s, d.prefix() + "roi_radius", 15,
+    roi_ = declare_roi_radius(s, d.prefix() + "roi_radius", "P4 window radius", 15,
                               "P4 is measured in a square of this half-width around its brightest pixel: larger than "
                               "P4.",
                               "dpi/p4");
-    min_diameter_ = Param<double>{s.declare_double(d.prefix() + "min_diameter", 0.5, 0, 50, "px",
-                                                   "A spot narrower than this isn't P4 (0: any).")};
-    max_diameter_ = Param<double>{s.declare_double(
-        d.prefix() + "max_diameter", 0, 0, 100, "px",
+    min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P4", 0.5, 50,
+                                     "A spot narrower than this isn't P4 (0: any).");
+    max_diameter_ = declare_diameter(
+        s, d.prefix() + "max_diameter", "Largest P4", 0, 100,
         "A brighter spot wider than this isn't P4 (P3, the reflection from the front of the lens, is larger): it's "
-        "set aside and the next brightest tried. 0: no limit, the brightest is P4 (Ryan's rule).")};
+        "set aside and the next brightest tried. 0: no limit, the brightest is P4 (Ryan's rule).");
     edge_margin_ = Param<double>{
         s.declare_double(d.prefix() + "edge_margin", 3, 0, 50, "px",
                          "P4 is searched this far inside the pupil's edge, so bright iris pixels there don't count.")};
@@ -692,6 +714,8 @@ class DpiP4Stage : public Stage {
     ellipse_ = d.can_use<out::PupilEllipse>("The pupil's shape, when a pupil stage gives one.");
     p4_ = d.provide<out::dpi::P4>("Position and size of P4.");
     signal_ = d.provide<out::dpi::P4P1>("P4 minus P1.");
+    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p4", .field = "p4", .size = "size", .color = 0xFF5FD7FFu,
+               .label = "P4"});
   }
 
   void process(ViewContext& v) override {

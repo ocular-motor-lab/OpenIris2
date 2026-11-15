@@ -1648,13 +1648,36 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
   Measures stay in image coordinates (px) as recorded; calibration turns them into degrees.
   **[open]** how a stage that keeps state across frames (a search window, a filter in pixels)
   handles a scale that changes.
-- **An overlay:** a function that turns the plugin's latest outputs into **drawing commands** in
-  image coordinates: lines, circles, polygons, points, text, and a tinted pixel mask. The interface
-  calls it **only when it draws** (about 60 times a second, from the latest results), never per
-  frame, so tracking never pays for it. The same commands draw the Eyes view, the Cameras view and
-  the thumbnails, sharp at any size. A setting's preview is the same kind of drawing, made from
-  settings instead of outputs and shown only while the setting changes; overlays and previews
-  should share their primitives (a circle centered on an output, a tinted pixel mask).
+- **An overlay** (built 2026-11-14, the PI: "we need a way to declare overlays about the tracking
+  itself"; DPI's P1 and P4 were drawn nowhere): what a step draws on the eye's image **all the
+  time**, as a list of **marks** made from its outputs' fields (`d.overlay(OverlayMark)`), data, not
+  code, so any interface draws them from the sample, a remote one too. Each step's marks are drawn
+  in the order the steps run, one over the other; a step may have none. Marks are in image
+  coordinates, so they go wherever the image is drawn: an eye's crop, the whole sensor, or the eye
+  image a step resampled from a tilted square (the interface maps them through the square). A
+  mark:
+  - **spot:** a point and, optionally, a number field with its diameter: a ring that size (at
+    least a few px), and a label beside it ("P4"); in a list, each item ("glints.position",
+    "glints.size");
+  - **cross:** a point (a center);
+  - **contour:** a radial field's outline, with gaps where unseen, and dots on the unseen angles;
+  - **ellipse:** an ellipse field (full axes, angle in degrees);
+  - **outline:** a polygon field, closed (the eyelids, the face);
+  - **square:** a point field, its center, with a number field for its side (`size`) and,
+    optionally, one for its turn in radians (`angle`): where a step searched.
+
+  With an output, a field by name and a color (`#RRGGBBAA`); optionally a **label** and a number
+  field written after it (`value`: "Face 0.93"), the words said when the output isn't measured
+  (`missing`: "Pupil not found", said on the eye's image, not drawn), and, for a frame's output,
+  the number field naming the camera it's on (`camera`; without it, the first). `plugins.describe`
+  gives each plugin's `overlay`; the interface reads the fields by name (`read_output_of_view`,
+  `find_field`), so it names no output and draws nothing of its own about what was found. Declared
+  now: the pupil (centroid) step its outline and center, the blob finder its glints, DPI's convex
+  hull its ellipse and center, its P1 and P4 steps their spots, labelled; MediaPipe's face its
+  outline with the score and its search square, its iris step the eyelid outline, the iris ellipse
+  and center; SAM's iris its ellipse and center. A setting's **preview** is the other kind of
+  drawing: made from settings, shown only while the setting changes
+  ([UI-SPEC 8.2](UI-SPEC.md#82-subject-parameters)).
 - **Traces:** which of its measures can be shown as Monitor panels, with units and a suggested
   scale ([UI-SPEC 6.1](UI-SPEC.md#61-trace-panels)).
 - **Commands** for the remote API ([SPEC 14](SPEC.md#14-commands-and-remote-control)).

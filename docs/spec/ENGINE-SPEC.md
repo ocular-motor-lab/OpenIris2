@@ -292,7 +292,9 @@ The interface lists what the **engine's** build has, never its own:
 - **Plugins:** `plugins.describe` (exists) replaces `describe_plugins`, `plugin_kinds` and the four
   registries; `pipeline.list` (exists) gives every stage with its scope, and the steps in use
   with their connections ([PLUGINS-SPEC 18.8](PLUGINS-SPEC.md#188-files-names-and-commands)).
-  Each plugin says which module registered it (`plugin`: `core` or a module's name), and `modules`
+  Each plugin says which module registered it (`plugin`: `core` or a module's name), its short
+  line (`summary`) and, when it draws on the eye, its `overlay` (marks from its outputs,
+  [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)), and `modules`
   lists the plugin modules found, loaded or not and why
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)).
 - **Outputs:** `outputs.describe {ids}` returns the output definitions the engine has (the

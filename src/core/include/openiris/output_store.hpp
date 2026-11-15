@@ -163,6 +163,39 @@ struct DeclaredItem {
   bool required = true;  ///< For what's read: false when used only if there.
 };
 
+/// One mark of a step's overlay (UI-SPEC 8.2, PLUGINS-SPEC 10): what it draws on the eye's image all
+/// the time, made from one of its outputs' fields, so any interface draws it from the sample. A step's
+/// marks are drawn in the order the steps run, one over the other.
+struct OverlayMark {
+  /// spot: a point with its size (a reflection); cross: a point (a center); contour: a radial
+  /// field's outline, with dots where it's unseen; ellipse: an ellipse field; outline: a polygon
+  /// field, closed (eyelids, a face); square: a rotated square, its center a point field, its side
+  /// and angle number fields (where a face was searched).
+  enum class Kind : std::uint8_t { Spot, Cross, Contour, Ellipse, Outline, Square };
+  Kind kind = Kind::Spot;
+  std::string output;  ///< "dpi/p4"
+  /// The field drawn, by name: "p4"; in a list, "glints.position" (each item).
+  std::string field;
+  /// Spot: a number field with its diameter, in px ("size", "glints.size"); empty: a fixed spot.
+  /// Square: its side.
+  std::string size;
+  std::uint32_t color = 0xFFFFFFFFu;  ///< 0xRRGGBBAA.
+  std::string label;  ///< Written beside it ("P4"); empty: none.
+  /// Square: a number field with its angle, in radians; empty: not turned.
+  std::string angle;
+  /// A number field written after the label ("Face 0.87"); empty: none.
+  std::string value;
+  /// An output of the whole frame (a face): the number field that says on which camera's image it
+  /// is ("camera"); empty: the first camera's. An eye's output is on its view's image.
+  std::string camera;
+  /// Words shown on the image when the output isn't measured on a frame ("No face"); empty: none.
+  std::string missing;
+};
+/// "spot", "cross", "contour", "ellipse".
+const char* to_string(OverlayMark::Kind kind);
+/// {"mark": "spot", "output": "dpi/p4", "field": "p4", "size": "size", "color": "#RRGGBBAA", "label": "P4"}.
+nlohmann::json to_json(const OverlayMark& mark);
+
 /// A procedure a plugin offers (PLUGINS-SPEC 8), for the help: what it reads while it runs and the
 /// models it fits.
 struct DeclaredProcedure {
@@ -191,6 +224,8 @@ struct PluginDeclaration {
   std::vector<DeclaredItem> models_read;
   std::vector<DeclaredItem> events;
   std::vector<DeclaredProcedure> procedures;
+  /// What it draws on the eye's image all the time (OverlayMark); empty: nothing.
+  std::vector<OverlayMark> overlay;
 };
 
 /// What a plugin's declare() is given: settings, as before, and the outputs it provides and reads.
@@ -231,6 +266,8 @@ class Declarations {
     declaration_.user = std::move(user);
     declaration_.developer = std::move(developer);
   }
+  /// A mark of its overlay: what it draws on the eye all the time, from one of its outputs.
+  void overlay(OverlayMark mark) { declaration_.overlay.push_back(std::move(mark)); }
   void uses(std::string id, std::string note = {}, bool required = true) {
     declaration_.uses.push_back({std::move(id), std::move(note), required});
   }
@@ -595,5 +632,20 @@ void write_number(SampleBlock& block, const FieldColumn& column, int i, double v
 std::optional<Point> read_point(const SampleBlock& block, std::string_view id, Eye eye);
 /// The same for one view (an eye's output for the view's eye).
 std::optional<Point> read_point_of_view(const SampleBlock& block, std::string_view id, int view);
+
+/// An output measured for a view (status good): its definition and its value's bytes, read by its
+/// fields' offsets. Empty when no step gives it, or it isn't measured. For readers that know only
+/// names, such as an overlay (OverlayMark).
+struct OutputValue {
+  const OutputDef* def = nullptr;
+  const std::byte* data = nullptr;
+  Status status = Status::NotMeasured;
+};
+/// `measured_only` false: also when its status isn't good (its fields may say why, or where).
+std::optional<OutputValue> read_output_of_view(const SampleBlock& block, std::string_view id, int view,
+                                               bool measured_only = true);
+/// A field of an output by name ("center"; in a list, "glints.position"): the field, and the list
+/// it's an item of (or nullptr). nullptr when the output has no such field.
+const FieldDef* find_field(const OutputDef& def, std::string_view path, const FieldDef** list = nullptr);
 
 }  // namespace oi

@@ -827,4 +827,66 @@ std::optional<Point> read_point_of_view(const SampleBlock& block, std::string_vi
   return read_point_at(block, id, layout.view_eye(view), view);
 }
 
+std::optional<OutputValue> read_output_of_view(const SampleBlock& block, std::string_view id, int view, bool measured_only) {
+  const SampleLayout& layout = block.layout();
+  const OutputDef* def = OutputCatalog::instance().find(id);
+  if (!def) return std::nullopt;
+  // A frame's output has one instance; a view's or an eye's needs the view.
+  if (def->scope != Scope::Frame && (view < 0 || view >= layout.view_count())) return std::nullopt;
+  const SampleLayout::Entry* e = layout.entry(def->index);
+  if (!e) return std::nullopt;
+  const int instance = def->scope == Scope::View ? view : def->scope == Scope::Eye ? index(layout.view_eye(view)) : 0;
+  if (instance < 0 || instance >= e->count) return std::nullopt;
+  const std::byte* p = block.data() + e->offset + static_cast<std::size_t>(instance) * e->stride;
+  SlotHeader h;
+  std::memcpy(&h, p, sizeof h);
+  if (measured_only && h.status != Status::Good) return std::nullopt;
+  return OutputValue{def, p + sizeof(SlotHeader), h.status};
+}
+
+const FieldDef* find_field(const OutputDef& def, std::string_view path, const FieldDef** list) {
+  if (list) *list = nullptr;
+  const auto dot = path.find('.');
+  const std::string_view head = path.substr(0, dot);
+  for (const FieldDef& f : def.fields) {
+    if (f.id != head) continue;
+    if (dot == std::string_view::npos) return &f;
+    if (f.type != FieldType::List) return nullptr;
+    const std::string_view rest = path.substr(dot + 1);
+    for (const FieldDef& item : f.items) {
+      if (item.id == rest) {
+        if (list) *list = &f;
+        return &item;
+      }
+    }
+    return nullptr;
+  }
+  return nullptr;
+}
+
+const char* to_string(OverlayMark::Kind kind) {
+  switch (kind) {
+    case OverlayMark::Kind::Spot: return "spot";
+    case OverlayMark::Kind::Cross: return "cross";
+    case OverlayMark::Kind::Contour: return "contour";
+    case OverlayMark::Kind::Ellipse: return "ellipse";
+    case OverlayMark::Kind::Outline: return "outline";
+    case OverlayMark::Kind::Square: return "square";
+  }
+  return "spot";
+}
+
+nlohmann::json to_json(const OverlayMark& m) {
+  char color[16];
+  std::snprintf(color, sizeof color, "#%08X", static_cast<unsigned>(m.color));
+  nlohmann::json j = {{"mark", to_string(m.kind)}, {"output", m.output}, {"field", m.field}, {"color", color}};
+  if (!m.size.empty()) j["size"] = m.size;
+  if (!m.label.empty()) j["label"] = m.label;
+  if (!m.angle.empty()) j["angle"] = m.angle;
+  if (!m.value.empty()) j["value"] = m.value;
+  if (!m.camera.empty()) j["camera"] = m.camera;
+  if (!m.missing.empty()) j["missing"] = m.missing;
+  return j;
+}
+
 }  // namespace oi
