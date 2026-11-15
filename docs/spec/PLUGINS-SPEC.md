@@ -1531,13 +1531,172 @@ and roll.
    and `oi/head/relative` (decided 2026-11-09), they go; the zero is applied by quaternions
    (rest⁻¹ × now), exact for a pitched or rolled rest. Which output holds the device's own pose and
    which the zeroed one, with the source giving the head (VARJO-SPEC 10), is settled when built.
+
+### 8.12 The eyes' places, parallax and the head (draft)
+
+**Status:** draft 2026-11-14, from a review of the head and calibration with the PI, keeping three
+kinds of setup in mind: VR headsets, head-mounted trackers (goggles), and, mostly, head-fixed
+trackers (a chin rest or a bite bar). The PI's answers so far are under Decisions; the rest is
+open. Not built. It builds on [8.11](#811-frames-and-references), whose decisions stand; the
+sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
+
+**What's there**
+
+- The head's pose comes from `head.fixed` (typed in; no built-in profile uses it), a webcam's face
+  (`face.mediapipe`), the Varjo source (simulated only so far), or, in close-ups, how the skin
+  around each eye moves in the image (`head.skin`, the `sam` plugin). `head.reference` takes the
+  median yaw, pitch and roll at rest and subtracts them.
+- No gaze calibration reads the head's pose. The rig's `fixed_to` ([8.9](#89-the-camera-calibration))
+  is read only by the Rig tab's drawing.
+- **Targets have no parallax.** A target is one direction from straight ahead, and both eyes are
+  fitted to it (`show_target(h, v)`). On a screen at 60 cm each eye turns about 3° inward to look
+  at the screen's center (atan(31.5 / 600)), so each eye's zero is "looking at the screen's
+  center", not straight ahead, and vergence reads about 0° where it is about 6° (3.6° at a
+  headset's 1 m). The synthetic and rendered eyes look parallel at a target, so no test sees it.
+- **The rig's eyes are taken as exact.** The rig says where an eye usually is, and its help says
+  *usually*, but the drawing shows each eye as a point, nothing keeps where this subject's eyes
+  were, and the targets use neither. The PI: "the rig should indicate that the position of the eyes
+  is approximately, eyes will never sit exactly there and exact position needs to be calibrated."
+- **Nothing simulated moves the head** in front of world-fixed cameras, or slips a headset, so
+  nothing about the head's movement can be tested against the truth.
+
+**What each setup needs**
+
+| | Head fixed (chin rest, bite bar) | Head-mounted (goggles) | VR headset |
+|---|---|---|---|
+| Cameras, displays | fixed to the world | cameras fixed to the head; a screen or a laser grid in the world | fixed to the head |
+| The head's pose | the rig's: where the chin rest puts the head, facing the screen | from a sensor (an IMU), when there is one | from the headset |
+| What moves | where each subject's eyes sit (a few mm to a cm in a chin rest), a slow drift through a session, small turns of the head | the goggles, slipping | the headset, slipping |
+| Each eye's direction to a target | from the target's place on the screen and the eye's place | as on a desk, the head facing the screen while calibrating; or through the sensor's pose | from the display, the target's distance and the eye's place; no head pose |
+| The eye moving in the camera (`oi/eye/center`, [UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)) | the head moving in the world | slip | slip |
+| Waits for | nothing | sensors as sources (9.2) | the presenters' messages (roadmap, Next 1), the headset (Next 6) |
+
+**The design**
+
+1. **Each eye's place: the rig's, approximately, then calibrated** (decisions 3 and 5).
+   - The rig keeps where an eye usually is (each camera's place from its eye, `rig.eye_distance`),
+     and says so: the Rig tab draws each eye as a region around where it usually is, not a point,
+     and its captions and the settings' help say *usually*.
+   - Where this subject's eyes are is the subject's, as the eye model is (8.10, decision 1): a
+     model, `oi/model/eye_place`, per eye, the center of rotation's offset in mm from where the rig
+     says it usually is, in the head's axes (x forward, y left, z up). It starts at zero: the rig
+     is a strong default. A calibration that measures the place may change it: the 3D eye model's
+     grid, sideways and up and down from where it places the eye in the image (through the
+     camera's place and pixel size), and in depth when it fits the eye's scale. The regressions
+     read it and don't change it.
+   - A source that measures the eyes gives their places as the default: a headset's IPD (Varjo
+     reports the one it's set to).
+   - Once fitted, the Rig tab draws this subject's eyes over the regions, with the distance between
+     them.
+   - Kept as every model is: in the calibration's file and the recording (8.7). Loading a profile
+     starts from the rig again.
+
+2. **Targets from the point between the eyes; each eye fitted on its own direction** (decision 1).
+   - A procedure's targets stay angles from the point between the eyes (h, v), as Calibrate and the
+     presenters think of them.
+   - Each target becomes a point: on a screen, where that direction meets it (the screen is the
+     rig's, 8.10 decision 4; with a measured head, through the head's pose); in a headset, at the
+     targets' distance along it (1 m, [VARJO-SPEC 11](VARJO-SPEC.md#11-targets-in-the-headset-draft),
+     decision 2).
+   - **Each eye's fit uses its own direction to that point,** from its place (1). A joint fit (the
+     webcam network's embedding) uses the direction from the point between the eyes.
+   - The tagged samples and the calibration file keep both: the target as shown, and each eye's
+     direction to it.
+   - One target at the screen's center places each eye at its true direction to it (about 3°
+     inward at 60 cm), not at zero.
+   - **The presenters' messages carry points** (a place on a screen, or a direction and a distance
+     in a headset), not only angles, so a program that leads with its own targets gives each eye's
+     direction too. Part of Next 1's design.
+   - **Simulated eyes converge:** `show_target` gives the point, and the synthetic eyes, the
+     rendered eyes and the simulated headset turn each eye to it from its own place, so the tests
+     see the parallax.
+
+3. **Two conventions** (decision 2):
+   - **Gaze relative to the head** (`oi/gaze/angles`, `direction`, `eye_orientation`, the conjugate
+     angles, vergence): zero is looking parallel, straight ahead along the head's x axis, in every
+     rig (8.11, decision 1). Vergence is then the true one: about 6° at a screen at 60 cm.
+   - **Gaze on the screen** (`oi/gaze/screen_point`, `conjugate_screen_point`): where the line of
+     sight meets the screen, from each eye's place and direction (and the head's pose, when it's
+     measured), in place of the angles taken at the viewing distance. Its units: question 1.
+
+4. **The head:**
+   - **`head.fixed` goes** (decision 4). With no step giving the head's pose, the head is the
+     rig's: where the chin rest or bite bar puts it, facing the screen squarely, so the world's
+     frame is the screen's (8.11). Where this subject's head really is shows in the eyes' places
+     (1).
+   - **Measured, the head pose box,** as decided in 8.11: the pose from a source (a headset, a
+     sensor, 9.2) or a step (a webcam's face); its zero taken by the one target (a headset's
+     heading, gravity's up kept) and applied by quaternions; `head.reference` and
+     `oi/head/relative` go; gaze in the world whenever the pose is measured.
+   - **A world-fixed camera with a measured head** (a webcam): the eye in the head is the head's
+     pose undone from the eye in the world (8.11). Comes with the head pose box.
+
+5. **Movement through a session: `oi/eye/center`** (UI-SPEC 5.6, decided): where the eye's center
+   of rotation is on the sensor. The camera's `fixed_to` says what it means: with a world-fixed
+   camera, the head moving in the world; with a head-fixed one, slip. Its first use after the ROI
+   following is the warning when the eye has moved in the camera since calibration (the roadmap's
+   backlog), beyond a range (question 2).
+
+6. **Later, not in this draft:** the eyes' places followed through a session from
+   `oi/eye/center`, not only set by a calibration; with world-fixed cameras on both eyes, the two
+   eyes' centers as a head estimate for a chin rest (how far the head moved, and its roll from the
+   line between the eyes); the fixate-and-move block ([8.6](#86-one-regression-for-gaze)), for
+   goggles with a sensor and a free head.
+
+**Tested against the truth** (rendered eyes, synthetic eyes, the simulated headset):
+
+- each eye's gaze and the vergence on a screen at 40 to 60 cm, where today's fit is off by the
+  parallax;
+- a subject whose eyes sit 10 mm off the rig's place: gaze with the place from the rig alone, and
+  with the eye model's grid fitting it;
+- in a headset, targets at 1 m, each eye fitted on its own direction;
+- the simulated sources themselves: the head moving in front of a desk rig, with the truth of
+  where it is, and a headset slipping;
+- a chin rest's profile without `head.fixed` gives what it gave with it at zero.
+
+**Built in this order:** the simulated eyes converging and the head moving (they test the rest);
+the eyes' places and the parallax, the screen point from geometry, `head.fixed` gone (the largest
+gain, for head-fixed rigs); `oi/eye/center` and the warning; the head pose box (8.11); a headset's
+targets with the presenters (Next 1).
+
+**Open questions**
+
+1. **Gaze on the screen, in what units.** Proposed: the screen's own, mm from its center (x right,
+   y up) and pixels (from the top-left), as now, and no degrees. Degrees on a screen need a
+   "seen from where" (each eye, the point between them, the rig's usual place) and a formula (an
+   arc tangent per axis, or a stimulus program's own: PsychoPy's `deg` is linear in pixels, its
+   `degFlat` isn't), while the head's angles already are the degrees: with the head where the rig
+   puts it, the conjugate angles are zero at the screen's center. The converters
+   ([SPEC 9.4](SPEC.md#94-converters)) give a program's degrees from mm. SPEC 9.2's screen frame
+   ("mm and degrees of visual angle") would then say mm and pixels.
+2. **One tolerance per rig,** how far an eye may sit from its usual place, for the drawing's
+   regions, a regression's invariance range and the warning; or separate numbers. The PI: not
+   known yet, not having tried them. Separate until then, as today.
+3. **Which calibrations may move the eyes' places.** Proposed: the 3D eye model's grid only, at
+   first. With a world-fixed camera, a one target could too, from `oi/eye/center`.
+4. **The eyes' places in a headset:** whether the IPD alone is enough, or the eyes also sit higher,
+   lower, nearer or farther (the eye relief) than the headset's eye boxes.
+
+**Decisions (2026-11-14, the PI)**
+
+1. **Parallax is taken into account:** targets are defined from the point between the eyes, and
+   each eye is calibrated on its exact angles.
+2. **Gaze relative to the head: zero is looking parallel,** straight ahead, in every rig; gaze on
+   the screen is a convention of its own (question 1). A zero at the screen's center was weighed
+   and set aside for one convention for the head's gaze.
+3. **The eyes' places: a strong default from the rig;** some calibration models may change them.
+4. **`head.fixed` goes.**
+5. **The rig's eyes are approximate:** the rig shows where eyes usually are; their exact place is
+   calibrated.
+
 ## 9. Frame sources
 
 Unchanged from [SPEC 12](SPEC.md#12-plugins) and the current code, described as outputs: frames,
 the **views** (which camera and region shows each eye, see [4.1](#41-views)), capabilities, and
 for seekable sources pause, seek and step. A source may also **output measures directly** (a
 smart camera, an FPGA, a headset's head pose, see [SPEC 22.1](SPEC.md#221-fpgas-and-smart-cameras)):
-it declares them like a stage, and steps read them from the step `source` (9.1).
+it declares them like a stage, and steps read them from the step `source` (9.1). A sensor at a
+rate of its own (an IMU, a head tracker) is a source of its own (9.2, draft).
 
 ### 9.1 A source's own outputs
 
@@ -1597,6 +1756,90 @@ own memory.
   the run's layout, matched by column name (`SampleTable::write`, the opposite of `numbers()`),
   made on the run's first frame. `Declarations::provide(const OutputDef&)` declares an output
   known only at run time.
+
+### 9.2 Sensors are sources (draft)
+
+**Status:** draft 2026-11-14, from the PI: "sensors are sources. And the varjo plugin is a good
+example of that. I think right now those may come with the frame but maybe we should put them as a
+separate source." Not built. It takes the place of the auxiliary sensors of
+[SPEC 12.1](SPEC.md#121-types) (a plugin type of their own, streams at their own rates, files of
+their own), none of which is built, and of [15](#15-open-questions)'s question 4. Head-mounted
+trackers need it for the head ([8.12](#812-the-eyes-places-parallax-and-the-head-draft)).
+
+**What's there.** A profile has one source: the cameras tracked together
+([SPEC 7.3](SPEC.md#73-paths-and-threads)), one frame set per sample. A source may give outputs
+with each frame set (9.1): the Varjo headset gives the head's pose that came with each eye-camera
+frame, matched by frame number, and Varjo's gaze nearest each frame, one per frame
+([VARJO-SPEC 10.8](VARJO-SPEC.md#108-decisions-2026-11-11), decision 3). Nothing reads a sensor at
+its own rate.
+
+**A profile has sources, one or more:**
+
+- **The cameras' source paces the samples,** as now: one frame set, one sample. It stays `source`
+  in the step plan.
+- **Any other source gives outputs at its own rate,** with or without images: an IMU, a head
+  tracker, a headset's pose, a headset's own gaze, a DAQ's channels, triggers; later a scene camera
+  (SPEC 7.3's free cameras, [SPEC 22.3](SPEC.md#223-head-mounted-and-scene-cameras)). It's a source
+  plugin like any other (`SourceInfo`), declares its outputs as in 9.1, and is named in the step
+  plan `source.<name>` (`source.imu`); inputs connect to it as to any step
+  ([18.3](#183-connections)).
+- **The auxiliary sensor stops being a plugin type** (SPEC 12.1; SPEC 8's *aux sample*): a sensor
+  is a source.
+- **Time:** each value comes with its time on the engine's clock, the offset and drift fitted as
+  for cameras (SPEC 7.3, [SPEC 17.1](SPEC.md#171-timestamps)). A source says its rate.
+
+**Read at the frame set's time.** A step reading a sensor's output gets its value at the frame
+set's time (the exposure's):
+
+- live, the newest value at or before it, never waiting; a value an earlier frame set already had
+  is *held* (a sensor slower than the cameras); none within two of the sensor's periods, *not
+  measured*;
+- when reprocessing: question 2;
+- a step that needs a sensor's whole stream at its rate (a VOR gain from a 1 kHz gyroscope) is an
+  analysis plugin; how it reads a stream is question 5.
+
+**Recorded at its own rate:** a file per sensor in the session folder (`<session>_<source>.tsv`,
+as [SPEC 15.1](SPEC.md#151-session-folder) sketches with `session01_imu.tsv`): its time, then its
+outputs' columns, named as the samples file's; the sidecar lists it, with its outputs' definitions.
+The value each frame set read is in the samples file too, as any input's (question 3). Playing a
+recording, each sensor's file is replayed as that source, by its times.
+
+**Varjo:** two ways to give the head's pose.
+
+- **With each eye-camera frame** (9.1, today): exact, matched by frame number, if the SDK's pose
+  is that frame's ([VARJO-SPEC 9](VARJO-SPEC.md#9-open-questions), question 2); only at the
+  cameras' rate, and lost with a frame the live path skipped.
+- **A source of its own** (*Varjo head*): the headset's pose at its own rate, matched by time and
+  recorded whole; only as exact as the two clocks agree.
+
+Proposed: 9.1 stays for what truly comes stamped with a frame (a smart camera's measures, a pose
+the hardware gives with the frame); anything with a rate of its own is a source of its own.
+Varjo's gaze, which has its own rate, becomes one, in place of one value per frame (VARJO-SPEC
+10.8, decision 3). The head's pose is decided on the headset (question 4).
+
+**In the app:** the Data pipeline starts with a box per source; *Add* offers sources as a kind
+([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)); a sensor's outputs are Monitor panels
+like any output's, plotted at the samples' rate (at the sensor's own: later).
+
+**What it costs:** per frame set, one lookup per sensor something reads; per sensor, its thread or
+callback filling a buffer, and its file while recording.
+
+**Built in this order:** several sources in a profile, a sensor's buffer and the read at the frame
+set's time; recording and replay; a simulated IMU on the rendered goggles' head, moving, with its
+truth; the head pose box reading it (8.12); Varjo's gaze as a source of its own; a real sensor.
+
+**Open questions**
+
+1. **The profile:** `source` becomes a list (`sources`, the cameras first), or `source` stays and
+   a list `sensors` joins it (no backward compatibility either way). And whether a profile may have
+   no cameras at all, a sensor only.
+2. **Reprocessing:** the same rule as live (the newest value before: the same numbers as live), or
+   interpolated between the values on either side (closer to the truth, but not what ran live).
+3. **The samples file:** also each frame set's value (as the Varjo head's columns today: next to
+   gaze, easy to analyze), or only the sensor's own file.
+4. **Varjo's head pose:** with each frame, or a source of its own; checked on the headset.
+5. **Streams at a sensor's own rate** for analysis plugins and remote clients.
+6. **The first real sensor:** which IMU, on which goggles.
 
 ## 10. What every plugin can declare
 
@@ -1924,7 +2167,8 @@ measured here.
 3. **Column names with several views per eye.** For now a second view of an eye is numbered
    (`left_2_pupil_center_x`); naming it by camera (`left_cam1_…`) is the alternative.
 4. **Auxiliary sensor contract** (IMU, DAQ): streams at their own rates, and how stages or
-   analysis plugins can use them.
+   analysis plugins can use them. *Taken up in [9.2](#92-sensors-are-sources-draft) (draft):*
+   sensors are sources.
 5. **Review the proposed core facets** in [docs/outputs/oi/](../outputs/README.md); whether face box and
    landmarks become core.
 6. **Variable counts:** glints are a variable number of items per frame, recorded as numbered
@@ -2972,10 +3216,10 @@ and uses less memory.
 6. *Answered (21.10, 7):* at once.
 7. *Answered (21.10, 8 to 10):* torsion in the core; saccades and blinks an analysis plugin;
    `spinnaker` on at first, `rendered` and `saccadejs` off.
-8. **The head:** how head movements are calibrated, before deciding where `head.fixed` and
-   `head.reference` go; perhaps as part of the default calibration. A decision of 2026-11-09
-   ([14](#14-decisions)) has a *head pose box*, with an optional zero, replace `head.reference`;
-   not built.
+8. *Answered ([8.11](#811-frames-and-references), decision 4, and
+   [8.12](#812-the-eyes-places-parallax-and-the-head-draft), decision 4):* the eye's one target
+   also takes the head's zero; `head.fixed` goes (with no head step, the head is the rig's), and
+   the head pose box replaces `head.reference`. Not built.
 9. *Answered (21.10, 11):* per path: the 3D eye model for infrared cameras, the regression for
    webcams.
 

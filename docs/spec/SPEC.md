@@ -563,7 +563,7 @@ changes sections 10 to 12.
 | **Frame source** | Cameras, the eye mapping, **capabilities**, and outputs of its own its hardware measures with each frame ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)) | — |
 | **Pipeline stage** | Measures, as a step of the pipeline | Measures from the steps its inputs are connected to, sometimes capabilities |
 | **Calibration** | Eye model, gaze mapping | Measures, sometimes capabilities |
-| **Auxiliary sensor** | Timestamped streams (head orientation, triggers…) | — |
+| **Auxiliary sensor** | Timestamped streams (head orientation, triggers…). Draft: a source of its own ([PLUGINS-SPEC 9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft)) | — |
 | **Analysis** | Events and derived signals ([12.5](#125-analysis-plugins)) | Samples |
 
 ### 12.2 Capabilities

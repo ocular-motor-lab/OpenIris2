@@ -29,7 +29,7 @@ In order. Each says why now, what done looks like, and what it needs.
 
 | # | Feature | Why now | Done when | Size |
 |---|---|---|---|---|
-| 1 | **Targets from another program, and for one eye** ([ENGINE-SPEC 5.11](spec/ENGINE-SPEC.md#511-calibration-targets-three-places), [PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)) | Targets can be shown in three places: the tracking computer's screen, a remote app's, or a separate program over the API. Only the separate program (PsychoPy, Psychtoolbox, a VR application) can show a target to one eye: an occluder, a headset, a haploscope. Eye misalignment needs each eye fitted only on the targets it saw. Today the API can start a calibration and follow it, but a program can't show its own targets, say when each appeared, or say which eyes see it. | First a design (the presenter messages, ENGINE-SPEC 13 question 3), reviewed. Then: a program registers as a presenter, shows OpenIris's targets or leads with its own, says when each appeared (engine time) and which eyes see it; each eye's fit uses only its targets; the covered eye is recorded; a Python example leads a 9-point calibration; tested on rendered eyes with one eye turned. | L |
+| 1 | **Targets from another program, and for one eye** ([ENGINE-SPEC 5.11](spec/ENGINE-SPEC.md#511-calibration-targets-three-places), [PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)) | Targets can be shown in three places: the tracking computer's screen, a remote app's, or a separate program over the API. Only the separate program (PsychoPy, Psychtoolbox, a VR application) can show a target to one eye: an occluder, a headset, a haploscope. Eye misalignment needs each eye fitted only on the targets it saw. Today the API can start a calibration and follow it, but a program can't show its own targets, say when each appeared, or say which eyes see it. | First a design (the presenter messages, ENGINE-SPEC 13 question 3), reviewed. Then: a program registers as a presenter, shows OpenIris's targets or leads with its own, says when each appeared (engine time) and which eyes see it, the targets as points (a place on the screen, or a direction and a distance) so each eye is fitted on its own direction ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft)); each eye's fit uses only its targets; the covered eye is recorded; a Python example leads a 9-point calibration; tested on rendered eyes with one eye turned. | L |
 | 2 | **Validation** ([UI-SPEC 11, question 2](spec/UI-SPEC.md#11-open-questions)) | Experiments need the error on fresh targets, without changing the fit, and to accept a fit after seeing it. | A *Validate* procedure for every gaze calibration: error per target and overall, per eye and both; the Calibrate tab shows it; accept or redo. | M |
 | 3 | **Real cameras, end to end** | 1.0 is "when the lab runs real experiments" ([SPEC 5.1](spec/SPEC.md#51-version-numbers)). Two Teledyne cameras have run at 500 Hz, but no real session yet: calibration, recording and analysis on real eyes; the latency test and DPI have only run on simulated eyes. | A session on real eyes with two Teledyne cameras: calibrated, recorded, analyzed; the latency test on a real camera; DPI on real images (needs images). | M, needs the hardware |
 | 4 | **Steps, the rest of PLUGINS-SPEC 19** ([19.6](spec/PLUGINS-SPEC.md#196-what-changes)) | The profile still has separate lists (frame set, eye, calibration, analysis) where a step's plugin should say what it runs on; the Data pipeline should show rows for the whole frame, each eye and both eyes. | One list of steps; plugins declare what they're about; the Data pipeline in rows by kind, with the counts it shows today. | L |
@@ -42,6 +42,12 @@ Not ordered within a group. When one moves to Next it gets a row above.
 
 ### Calibration and gaze
 
+- **The eyes' places, parallax and the head** ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft),
+  draft 2026-11-14): each eye fitted on its own direction to a target (today both eyes get one
+  direction: about 3° off each at 60 cm, and vergence reads 0° for 6°); where this subject's eyes
+  are, the rig's place as a strong default that the eye model's grid may refine; `head.fixed` gone;
+  simulated eyes that converge, a head that moves in front of a desk rig, a headset that slips.
+  The largest gain for head-fixed rigs. Then the head pose box ([8.11](spec/PLUGINS-SPEC.md#811-frames-and-references)).
 - **The eye model's own both-eyes gaze,** from where the two lines of sight cross, instead of the
   mean ([PLUGINS-SPEC 20.6](spec/PLUGINS-SPEC.md#206-decisions-2026-11-10), question 3: which is
   the better default for near targets).
@@ -65,8 +71,10 @@ Not ordered within a group. When one moves to Next it gets a row above.
   over all views at once (19.7, items 2 and 6).
 - **The eye regions step's settings:** the size around the eye and the image size (19.7, item 5).
 - **A scene camera:** where the subject looks in the scene (markers).
-- **Auxiliary sensors:** an IMU, a DAQ, triggers, at their own rates
-  ([PLUGINS-SPEC 15, question 4](spec/PLUGINS-SPEC.md#15-open-questions)).
+- **Sensors are sources** ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft),
+  draft 2026-11-14): an IMU, a head tracker, a headset's pose and gaze, a DAQ, triggers, each a
+  source of the profile at its own rate, read by steps at each frame set's time and recorded whole.
+  What goggles need for the head (VOR, head impulses). **L**.
 - **More pixel formats** (16-bit, Bayer) ([SPEC 8.1](spec/SPEC.md#81-pixels-and-color)).
 - **The ROI following the eye:** a small ROI for high frame rates while the head moves a little;
   the ROI follows the eye's center on the sensor (a new measure, from the pupil and glints, or DPI's
@@ -132,9 +140,11 @@ Not code: answers that unblock code.
 - **Lists in samples:** whether numbered columns up to a maximum are enough for every list (an ML
   detector's blobs) ([PLUGINS-SPEC 15, question 6](spec/PLUGINS-SPEC.md#15-open-questions)).
 - **The Windows and Linux reference machine.**
-- **The head:** how head movements are calibrated, perhaps as part of the default calibration;
-  `head.fixed` and `head.reference` stay in the core until then
-  ([PLUGINS-SPEC 21.9, question 8](spec/PLUGINS-SPEC.md#219-open-questions)).
+- **Gaze on the screen, in what units:** mm and pixels only, or degrees too
+  ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 1);
+  and 8.12's questions 2 to 4.
+- **Sensors as sources:** the profile's form, reprocessing's rule, the samples file, Varjo's head
+  pose, the first sensor ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft)).
 
 ## Done
 
