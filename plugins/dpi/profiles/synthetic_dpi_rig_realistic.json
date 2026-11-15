@@ -1,6 +1,6 @@
 {
   "openiris2_profile": 1,
-  "name": "Rendered eyes, DPI",
+  "name": "Synthetic DPI rig (realistic)",
   "description": "The DPI pipeline on ray-traced eyes: the DPI camera's geometry (straight ahead, high magnification, one infrared LED), so P1 and P4 come from the cornea and the back of the lens as in a real eye, with exact ground truth. Try dual Purkinje tracking with no DPI rig. 100 Hz on a 432 x 336 region per eye.",
   "source": {
     "type": "rendered"

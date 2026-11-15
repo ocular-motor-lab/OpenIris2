@@ -1,9 +1,8 @@
-// The saccadejs plugin: SaccadeJS's eye network, and gaze.embedding on its numbers (PLUGINS-SPEC
-// 16), checked
-// against SaccadeJS's own reference data (data/: from jspsych/saccadejs, MIT; made with OpenCV in
-// Python, the training pipeline's preprocessing), and end to end on a face photo and synthetic
-// embeddings. The plugin's pieces are linked into the tests; the stage and the calibration come
-// from the loaded module, as in the programs.
+// The webcam plugin's SaccadeJS part: SaccadeJS's eye network, and gaze.embedding on its numbers
+// (PLUGINS-SPEC 16), checked against SaccadeJS's own reference data (data/: from jspsych/saccadejs,
+// MIT; made with OpenCV in Python, the training pipeline's preprocessing), and end to end on a face
+// photo and synthetic embeddings. The plugin's pieces are linked into the tests; the stage and the
+// calibration come from the loaded module, as in the programs.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -34,9 +33,9 @@ using Json = nlohmann::json;
 
 namespace {
 
-const fs::path kData = fs::path(OPENIRIS_SOURCE_DIR) / "plugins" / "saccadejs" / "tests" / "data";
+const fs::path kData = fs::path(OPENIRIS_SOURCE_DIR) / "plugins" / "webcam" / "tests" / "data";
 
-// The face stage (the mediapipe plugin) finds the landmarks the strip is cut from.
+// The face stage (the webcam plugin's MediaPipe part) finds the landmarks the strip is cut from.
 bool face_stage_ready() {
   load_plugins();
   if (!FrameSetStageRegistry::instance().create("face.mediapipe")) return false;
@@ -128,7 +127,7 @@ TEST_CASE("the strip is prepared exactly as SaccadeJS's training pipeline (its r
 }
 
 TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability rating") {
-  if (!face_stage_ready()) SKIP("no face stage: the mediapipe plugin or its models are missing");
+  if (!face_stage_ready()) SKIP("no face stage: the webcam plugin or MediaPipe's models are missing");
   const fs::path shot = fs::path(OPENIRIS_SOURCE_DIR).parent_path() / "OpenIris/docs/images/user-manual/webcam-tracking.jpg";
   GrayImage full = read_gray_image(std::getenv("OPENIRIS_FACE_IMAGE") ? std::getenv("OPENIRIS_FACE_IMAGE") : shot.string());
   if (full.empty()) SKIP("no face photo (set OPENIRIS_FACE_IMAGE)");

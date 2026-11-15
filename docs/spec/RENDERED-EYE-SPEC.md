@@ -376,10 +376,10 @@ Changing the setup or the lights is a choice among presets; their geometry is in
 
 | Profile | Rig | Rate | Hardware ROI | Calibration starts at |
 |---|---|---|---|---|
-| "Rendered eyes, one camera per eye" | `one per eye` | 60 Hz | 320 × 240 on each eye (x 140 and 180, y 150): a quarter of the pixels to render | 0.045 mm/px, camera 10° below |
-| "Rendered eyes, one camera on one eye" | `one eye`, the right | 60 Hz | 320 × 240 (x 180, y 150) | the same |
-| "Rendered eyes, one camera for both eyes" | `both eyes`, 1280 × 480 sensor | 60 Hz | 1280 × 240 (y 120) | 0.099 mm/px, camera 15° below |
-| "Rendered eyes, three cameras per eye" | `three per eye` | 30 Hz (six images to render) | 320 × 240 on each | each eye's first camera, the goggles': 0.045 mm/px, 10° below |
+| "Realistic synthetic eyes, one camera per eye" | `one per eye` | 60 Hz | 320 × 240 on each eye (x 140 and 180, y 150): a quarter of the pixels to render | 0.045 mm/px, camera 10° below |
+| "Realistic synthetic eyes, one camera on one eye" | `one eye`, the right | 60 Hz | 320 × 240 (x 180, y 150) | the same |
+| "Realistic synthetic eyes, one camera for both eyes" | `both eyes`, 1280 × 480 sensor | 60 Hz | 1280 × 240 (y 120) | 0.099 mm/px, camera 15° below |
+| "Realistic synthetic eyes, three cameras per eye" | `three per eye` | 30 Hz (six images to render) | 320 × 240 on each | each eye's first camera, the goggles': 0.045 mm/px, 10° below |
 
 **Tool:** `openiris2-render --out DIR [--setup …] [--lights …] [--rig …] [--camera N] [--times 0,0.5] [--gaze h,v]
 [--overlay] [--bench N]` writes frames as PGM (PPM with the truth drawn on them), prints their

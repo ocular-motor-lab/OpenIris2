@@ -184,7 +184,7 @@ TEST_CASE("plugins: the profile's plugins can't be turned off; an off plugin's s
     if (m["name"] == "varjo") REQUIRE(m["in_use"] == Json::array({"the source (varjo)"}));
   }
 
-  REQUIRE(t.load_profile("Synthetic eyes, 1000 Hz").empty());
+  REQUIRE(t.load_profile("Basic synthetic eyes, 1000 Hz").empty());
   const Json off = t.commands().invoke("plugins.set", {{"name", "varjo"}, {"on", false}});
   REQUIRE_FALSE(off["on"].get<bool>());
   try {
@@ -208,11 +208,11 @@ TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the
     Tracker t;
     t.settings().set("profiles.folder", dir.string());
     REQUIRE(listed(t.profiles(), "Varjo headset (simulated)"));
-    REQUIRE(listed(t.profiles(), "Rendered eyes, one camera per eye"));
+    REQUIRE(listed(t.profiles(), "Realistic synthetic eyes, one camera per eye"));
     // A user's profile that uses a Varjo headset.
     REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
     t.save_profile("My Varjo rig", "");
-    t.load_profile("Synthetic eyes, 1000 Hz");
+    t.load_profile("Basic synthetic eyes, 1000 Hz");
 
     set_plugin_on("rendered", false);
     set_plugin_on("varjo", false);
@@ -220,7 +220,7 @@ TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the
     for (const auto& p : list) {
       INFO(p.name);
       if (p.built_in) REQUIRE(p.needs.empty());
-      REQUIRE(p.name.rfind("Rendered eyes", 0) != 0);
+      REQUIRE(p.name.rfind("Realistic synthetic eyes", 0) != 0);
       REQUIRE(p.name.rfind("Varjo headset", 0) != 0);
     }
     const auto mine = std::find_if(list.begin(), list.end(), [](const auto& p) { return p.name == "My Varjo rig"; });
@@ -240,7 +240,7 @@ TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the
     set_plugin_on("varjo", true);
     t.load_profile("My Varjo rig");
     set_plugin_on("rendered", true);
-    REQUIRE(listed(t.profiles(), "Rendered eyes, one camera per eye"));
+    REQUIRE(listed(t.profiles(), "Realistic synthetic eyes, one camera per eye"));
   }
   std::error_code ec;
   fs::remove_all(dir, ec);
@@ -271,11 +271,11 @@ TEST_CASE("plugins: with every shipped plugin off, the core alone tracks and cal
   std::vector<std::string> names;
   for (const auto& p : t.profiles()) names.push_back(p.name);
   INFO(Json(names).dump());
-  REQUIRE(std::find(names.begin(), names.end(), "Synthetic eyes, 1000 Hz") != names.end());
+  REQUIRE(std::find(names.begin(), names.end(), "Basic synthetic eyes, 1000 Hz") != names.end());
   REQUIRE(std::find(names.begin(), names.end(), "Webcam (MediaPipe)") == names.end());
-  for (const auto& n : names) REQUIRE(n.rfind("Rendered eyes", 0) != 0);
+  for (const auto& n : names) REQUIRE(n.rfind("Realistic synthetic eyes", 0) != 0);
 
-  t.load_profile("Synthetic eyes, 1000 Hz");
+  t.load_profile("Basic synthetic eyes, 1000 Hz");
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));

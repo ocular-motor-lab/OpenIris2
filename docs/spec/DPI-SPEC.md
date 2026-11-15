@@ -116,7 +116,7 @@ view, in image pixels. The same folder defines `gaze.dpi`'s model, `dpi/model/ga
 ## 5. Settings
 
 In pixels, like the other built-in stages for now (PLUGINS-SPEC 10 asks for mm; that waits for
-every view's scale). **Subject** settings are per eye and shown in Adjust; the rest are advanced.
+every view's scale). **Subject** settings are per eye and shown in the Eyes tab; the rest are advanced.
 
 | Setting | Ryan's | Default | Role | Used by |
 |---|---|---|---|---|
@@ -143,7 +143,7 @@ In [plugins/dpi/profiles/](../../plugins/dpi/profiles/), one file each: they go 
 module and are listed with the built-in profiles while it's on
 ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)).
 
-**"DPI rig"**, for a real rig:
+**"DPI binocular rig"**, for a real rig:
 
 - **Source:** Teledyne cameras (Spinnaker), 500 Hz, one camera per eye (Ryan's "Spinnaker Dual
   Camera"). Which camera is which eye: `source.spinnaker.camera0.serial` and `camera1.serial`
@@ -152,18 +152,18 @@ module and are listed with the built-in profiles while it's on
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
 - **Calibration:** `gaze.dpi`: P1 and P4 to degrees, 9 targets at ±8° (see 8).
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
-- **Adjust** hides the pupil stage's softness and maximum radius, which no DPI stage uses.
+- **Eyes** hides the pupil stage's softness and maximum radius, which no DPI stage uses.
 
-**"Synthetic eyes, DPI"**, to try the pipeline without a rig: the synthetic eyes with P4 turned on
+**"Synthetic DPI rig (basic)"**, to try the pipeline without a rig: the synthetic eyes with P4 turned on
 (`source.synthetic.p4`), at 500 Hz. The synthetic eye's glint is P1; P4 is a dim spot near the
 pupil's center that moves almost as much as the pupil, while P1 moves half as much, so P4 − P1
 follows the eye's rotation (the synthetic eyes don't shift). The eyes are small (pupil radius 28 px, spots
 about 3 px across, 25 px apart), so the profile sets smaller values than Ryan's: search radius
 80 px, smoothing 1 px, P1 threshold 200 and minimum 1 px, P1 square 8 px, P4 square 6 px, P1
-exclusion 8 px. Same pipeline, calibration, Monitor and Adjust as the rig's. P4 is off in the other synthetic
+exclusion 8 px. Same pipeline, calibration, Monitor and Eyes tab as the rig's. P4 is off in the other synthetic
 profiles (ordinary infrared trackers rarely see it), so their results don't change.
 
-**"Rendered eyes, DPI"**, with exact ground truth: the rendered-eye plugin's DPI setup (ray-traced
+**"Synthetic DPI rig (realistic)"**, with exact ground truth: the rendered-eye plugin's DPI setup (ray-traced
 eyes, a camera straight ahead at about 39 px/mm, one LED), so P1 to P4 come from the cornea and the
 lens as in a real eye, and the eyes look at calibration targets. 100 Hz on a 432 × 336 region
 per eye, which holds the pupil (about 190 px across) wherever it moves, at ±8° too.
@@ -237,14 +237,14 @@ sub-pixel positions, with and without noise. Worst errors without noise: pupil c
 P1 0.03 px, P4 0.06 px (the usual sub-pixel bias of a thresholded centroid on a spot a few pixels
 wide); with noise of 3 gray levels, mean errors under 0.05 px.
 
-On the synthetic eyes with P4 (profile "Synthetic eyes, DPI"), over 4 s of eye movements with
+On the synthetic eyes with P4 (profile "Synthetic DPI rig (basic)"), over 4 s of eye movements with
 noise: pupil within 0.06 px of the true area centroid, P1 within 0.3 px (mean 0.06 px), P4 within
 0.2 px (mean 0.09 px); P4 − P1 spans 24 px horizontally. P1 is worst when it sits on the pupil's
 edge, half on the brighter iris, which pulls its centroid. Ryan's defaults wouldn't work on these
 small eyes (a P1 under 3 px across, smoothed below a 245 threshold); they assume a P1 well over
 5 px across.
 
-On the rendered eyes (profile "Rendered eyes, DPI", `plugins/dpi/tests/test_dpi_rendered.cpp`),
+On the rendered eyes (profile "Synthetic DPI rig (realistic)", `plugins/dpi/tests/test_dpi_rendered.cpp`),
 the stages alone on 240 images (1.2 s of movements, both eyes): pupil within 0.45 px of the true
 centroid seen through the cornea, P1 within 0.16 px, P4 within 0.06 px, none missed; at the 18
 target positions of a ±8° and a ±5° grid, P4 within 0.05 px. Through the tracker with the profile,

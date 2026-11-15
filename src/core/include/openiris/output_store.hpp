@@ -169,9 +169,10 @@ struct DeclaredItem {
 struct OverlayMark {
   /// spot: a point with its size (a reflection); cross: a point (a center); contour: a radial
   /// field's outline, with dots where it's unseen; ellipse: an ellipse field; outline: a polygon
-  /// field, closed (eyelids, a face); square: a rotated square, its center a point field, its side
-  /// and angle number fields (where a face was searched).
-  enum class Kind : std::uint8_t { Spot, Cross, Contour, Ellipse, Outline, Square };
+  /// field, closed (eyelids, a face); line: a polygon field, open, its label at its last point (a
+  /// torsion spoke); square: a rotated square, its center a point field, its side and angle number
+  /// fields (where a face was searched).
+  enum class Kind : std::uint8_t { Spot, Cross, Contour, Ellipse, Outline, Line, Square };
   Kind kind = Kind::Spot;
   std::string output;  ///< "dpi/p4"
   /// The field drawn, by name: "p4"; in a list, "glints.position" (each item).
@@ -183,7 +184,8 @@ struct OverlayMark {
   std::string label;  ///< Written beside it ("P4"); empty: none.
   /// Square: a number field with its angle, in radians; empty: not turned.
   std::string angle;
-  /// A number field written after the label ("Face 0.87"); empty: none.
+  /// A number field written after the label ("Face 0.87"), with its units when they're degrees
+  /// ("2.3°"); empty: none.
   std::string value;
   /// An output of the whole frame (a face): the number field that says on which camera's image it
   /// is ("camera"); empty: the first camera's. An eye's output is on its view's image.
@@ -191,7 +193,7 @@ struct OverlayMark {
   /// Words shown on the image when the output isn't measured on a frame ("No face"); empty: none.
   std::string missing;
 };
-/// "spot", "cross", "contour", "ellipse".
+/// "spot", "cross", "contour", "ellipse", "outline", "line", "square".
 const char* to_string(OverlayMark::Kind kind);
 /// {"mark": "spot", "output": "dpi/p4", "field": "p4", "size": "size", "color": "#RRGGBBAA", "label": "P4"}.
 nlohmann::json to_json(const OverlayMark& mark);

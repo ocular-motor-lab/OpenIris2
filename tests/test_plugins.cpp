@@ -202,7 +202,7 @@ TEST_CASE("plugins: a module's profiles are listed with the built-in ones, and l
   REQUIRE(it_mine->profile["source"]["type"] == "test_source");
   REQUIRE(plugins_used(it_mine->profile) == std::vector<std::string>{"test_good"});
   // Its profile named like one of the core's is left out: the core's stays.
-  REQUIRE(ProfileRegistry::instance().plugin_of("Synthetic eyes, 1000 Hz").empty());
+  REQUIRE(ProfileRegistry::instance().plugin_of("Basic synthetic eyes, 1000 Hz").empty());
   auto count = [](const std::vector<ProfileInfo>& list, const std::string& name) {
     return std::count_if(list.begin(), list.end(), [&](const ProfileInfo& p) { return p.name == name; });
   };
@@ -212,7 +212,7 @@ TEST_CASE("plugins: a module's profiles are listed with the built-in ones, and l
     t.settings().set("profiles.folder", folder.string());
     auto list = t.profiles();
     REQUIRE(count(list, mine) == 1);
-    REQUIRE(count(list, "Synthetic eyes, 1000 Hz") == 1);
+    REQUIRE(count(list, "Basic synthetic eyes, 1000 Hz") == 1);
     const auto it = std::find_if(list.begin(), list.end(), [&](const ProfileInfo& p) { return p.name == mine; });
     REQUIRE(it->built_in);  // read-only, as the core's
     REQUIRE_THROWS_AS(t.save_profile(mine, ""), CommandError);
@@ -222,7 +222,7 @@ TEST_CASE("plugins: a module's profiles are listed with the built-in ones, and l
     t.commands().invoke("tracking.stop");
 
     // Off: its profile leaves with its stage, at once; on: back.
-    t.load_profile("Synthetic eyes, 1000 Hz");
+    t.load_profile("Basic synthetic eyes, 1000 Hz");
     set_plugin_on("test_good", false);
     REQUIRE(count(t.profiles(), mine) == 0);
     REQUIRE_THROWS_AS(t.load_profile(mine), CommandError);

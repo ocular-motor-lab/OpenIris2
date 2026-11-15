@@ -150,7 +150,7 @@ const BuiltinPlugin* builtin_plugins(int& count);
 /// off is still listed, with what it gives.
 struct ShippedPlugin {
   const char* name;
-  const char* title;        ///< For people: "Rendered eyes".
+  const char* title;        ///< For people: "Realistic synthetic eyes".
   const char* description;  ///< One line.
   bool on_at_first;         ///< On until someone turns it off (PLUGINS-SPEC 21.3).
   const char* gives;        ///< What it registers, separated by spaces: "face.mediapipe eyes.mediapipe iris.mediapipe".

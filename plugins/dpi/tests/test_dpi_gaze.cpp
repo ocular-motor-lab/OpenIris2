@@ -1,5 +1,5 @@
 // gaze.dpi on the synthetic eyes that show P4 (DPI-SPEC 8, PLUGINS-SPEC 8.6): calibrated in the
-// tracker with the plugin's profile "Synthetic eyes, DPI". The other regression calibrations' tests
+// tracker with the plugin's profile "Synthetic DPI rig (basic)". The other regression calibrations' tests
 // are in tests/test_gaze_regression.cpp.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -43,7 +43,7 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 
 TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes") {
   Tracker t;
-  REQUIRE(t.load_profile("Synthetic eyes, DPI").empty());  // calibrated by gaze.dpi
+  REQUIRE(t.load_profile("Synthetic DPI rig (basic)").empty());  // calibrated by gaze.dpi
   REQUIRE(t.plugin_problems().empty());
   set(t, "calibration.gaze.dpi.settle", 0.3);
   set(t, "calibration.gaze.dpi.collect", 0.3);

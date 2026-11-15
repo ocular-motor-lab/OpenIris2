@@ -1,6 +1,6 @@
 {
   "openiris2_profile": 1,
-  "name": "Synthetic eyes, DPI",
+  "name": "Synthetic DPI rig (basic)",
   "description": "The DPI pipeline on synthetic eyes that also show P4, at 500 Hz: try dual Purkinje tracking with no DPI camera. The eyes are small, so the settings are smaller than a real rig's.",
   "source": {
     "type": "synthetic"

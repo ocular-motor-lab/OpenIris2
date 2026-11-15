@@ -1,6 +1,6 @@
-// The webcam stages (face.hpp), the mediapipe plugin: face.mediapipe (frame set: face, landmarks,
-// head pose), eyes.mediapipe (frame set: each eye's region as four corners, from the landmarks) and
-// iris.mediapipe (per eye: iris and eyelids in that region).
+// The webcam stages (face.hpp), MediaPipe's part of the webcam plugin: face.mediapipe (frame set:
+// face, landmarks, head pose), eyes.mediapipe (frame set: each eye's region as four corners, from
+// the landmarks) and iris.mediapipe (per eye: iris and eyelids in that region).
 // Built only with OpenCV's dnn and calib3d modules.
 #include "face.hpp"
 

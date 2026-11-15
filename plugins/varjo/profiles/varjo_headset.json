@@ -1,0 +1,30 @@
+{
+  "openiris2_profile": 1,
+  "name": "Varjo headset",
+  "description": "A Varjo headset's eye cameras (Windows, Varjo Base running), with the head's pose from the headset's own tracking for every frame, and Varjo's own gaze beside OpenIris's to compare (VARJO-SPEC). Set the head reference to read the head's angles from a rest posture. Not yet checked on a headset.",
+  "source": {
+    "type": "varjo"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model",
+    "head.reference"
+  ],
+  "settings": {
+    "pipeline.pupil.blur": 4,
+    "source.varjo.input": "headset"
+  },
+  "monitor": {
+    "panels": [
+      "horizontal",
+      "vertical",
+      "head"
+    ]
+  }
+}

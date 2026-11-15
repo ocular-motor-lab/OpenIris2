@@ -34,6 +34,9 @@ struct ProfileInfo {
   /// The plugins it uses that are off on this computer (PLUGINS-SPEC 21.4): loading it fails
   /// until they're turned on.
   std::vector<std::string> needs = {};
+  /// The plugin that brings it (PLUGINS-SPEC 22.4), its group on the start screen (UI-SPEC 4).
+  /// Empty: the core's own, or the user's.
+  std::string plugin = {};
 };
 
 /// A profile a plugin brings (PLUGINS-SPEC 22.4): a file of its `profiles/` folder, which its build

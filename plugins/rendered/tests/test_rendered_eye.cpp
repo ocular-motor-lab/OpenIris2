@@ -522,7 +522,7 @@ TEST_CASE("rendered eyes: the source gives frames, their truth, and its settings
 
 TEST_CASE("rendered eyes: the tracker tracks them with their profile, against the truth", "[rendered]") {
   Tracker t;
-  REQUIRE(t.load_profile("Rendered eyes, one camera per eye").empty());
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   t.commands().invoke("tracking.start");
   const double start = now();
   while (t.stats().live_processed < 30 && now() - start < 30) sleep_until(now() + 0.05);
@@ -564,10 +564,10 @@ TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth
     std::vector<std::pair<int, Eye>> views;  // camera and eye, in the tracker's order
   };
   const std::vector<Case> cases = {
-      {"Rendered eyes, one camera per eye", RenderedCameraRig::OnePerEye, {{0, Eye::Left}, {1, Eye::Right}}},
-      {"Rendered eyes, one camera on one eye", RenderedCameraRig::OneEye, {{0, Eye::Right}}},
-      {"Rendered eyes, one camera for both eyes", RenderedCameraRig::BothEyes, {{0, Eye::Left}, {0, Eye::Right}}},
-      {"Rendered eyes, three cameras per eye", RenderedCameraRig::ThreePerEye,
+      {"Realistic synthetic eyes, one camera per eye", RenderedCameraRig::OnePerEye, {{0, Eye::Left}, {1, Eye::Right}}},
+      {"Realistic synthetic eyes, one camera on one eye", RenderedCameraRig::OneEye, {{0, Eye::Right}}},
+      {"Realistic synthetic eyes, one camera for both eyes", RenderedCameraRig::BothEyes, {{0, Eye::Left}, {0, Eye::Right}}},
+      {"Realistic synthetic eyes, three cameras per eye", RenderedCameraRig::ThreePerEye,
        {{0, Eye::Left}, {1, Eye::Left}, {2, Eye::Left}, {3, Eye::Right}, {4, Eye::Right}, {5, Eye::Right}}},
   };
   for (const Case& k : cases) {
@@ -621,7 +621,7 @@ TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth
 
 TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what each sees", "[rendered]") {
   Tracker t;
-  REQUIRE(t.load_profile("Rendered eyes, one camera per eye").empty());
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto sees = [&](int c) {
     const int i = t.settings().index_of("cameras." + std::to_string(c) + ".sees");
     REQUIRE(i >= 0);
@@ -673,7 +673,7 @@ TEST_CASE("rendered eyes: six cameras recorded, then reprocessed with their six 
   std::string folder;
   {
     Tracker t;
-    REQUIRE(t.load_profile("Rendered eyes, three cameras per eye").empty());
+    REQUIRE(t.load_profile("Realistic synthetic eyes, three cameras per eye").empty());
     t.settings().set("recording.folder", data.string());
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "six"}}).at("folder").get<std::string>();
@@ -706,7 +706,7 @@ TEST_CASE("rendered eyes: six cameras recorded, then reprocessed with their six 
 
 TEST_CASE("rendered eyes: each camera on an eye has its own subject settings", "[rendered]") {
   Tracker t;
-  REQUIRE(t.load_profile("Rendered eyes, three cameras per eye").empty());
+  REQUIRE(t.load_profile("Realistic synthetic eyes, three cameras per eye").empty());
   auto& set = t.settings();
   auto value = [&](const std::string& path) {
     const int i = set.index_of(path);
@@ -741,7 +741,7 @@ namespace {
 /// subject sees it). Returns the worst error over the frames compared.
 double torsion_against_truth(bool eye_model, double motion, double amplitude, int& compared) {
   Tracker t;
-  REQUIRE(t.load_profile("Rendered eyes, one camera per eye").empty());
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
   REQUIRE(set.set("source.rendered.motion", 0.0).empty());   // still, looking straight ahead
   REQUIRE(set.set("source.rendered.torsion", 0.0).empty());  // and no torsion, for the reference
@@ -835,7 +835,7 @@ TEST_CASE("rendered eyes: torsion from the iris, against the truth", "[rendered]
 
 TEST_CASE("rendered eyes: camera.center_roi finds the eye on the whole sensor, past the lashes", "[rendered]") {
   Tracker t;
-  REQUIRE(t.load_profile("Rendered eyes, one camera per eye").empty());
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
   auto& set = t.settings();
   set.set("source.rendered.motion", 0.0);  // a still eye
   // A small ROI in the top left corner, on the lashes: the pupil is outside it.

@@ -2,7 +2,7 @@
 # iris, lids and lashes, P1 to P4), with exact ground truth, for tests and validation
 # (docs/spec/RENDERED-EYE-SPEC.md). No dependencies.
 oi_add_plugin(rendered
-  TITLE "Rendered eyes"
+  TITLE "Realistic synthetic eyes"
   DESCRIPTION "Le Grand's eye ray traced, with exact ground truth: to test tracking without a rig"
   GIVES rendered
   ENTRY plugin.cpp

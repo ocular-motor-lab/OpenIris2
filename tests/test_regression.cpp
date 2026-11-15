@@ -99,7 +99,7 @@ TEST_CASE("regression: a curved map needs quadratic and interaction terms, which
 }
 
 TEST_CASE("regression: with SaccadeJS's options it gives SaccadeJS's published kernel") {
-  std::ifstream in(std::filesystem::path(OPENIRIS_SOURCE_DIR) / "plugins/saccadejs/tests/data/ridge_case.json");
+  std::ifstream in(std::filesystem::path(OPENIRIS_SOURCE_DIR) / "plugins/webcam/tests/data/ridge_case.json");
   const auto c = nlohmann::json::parse(in);
   std::vector<RegressionRow> rows;
   for (std::size_t i = 0; i < c["embeddings"].size(); ++i) {

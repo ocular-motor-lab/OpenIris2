@@ -16,7 +16,7 @@ OpenIris 2 keeps those ideas and changes how they're built.
 | | |
 |---|---|
 | [PLUGINS-SPEC](PLUGINS-SPEC.md) | What a plugin declares and can count on: outputs, steps and their connections, sources, calibration, learned models, loading plugins and turning them on and off. Replaces sections 10 to 12 where they differ |
-| [UI-SPEC](UI-SPEC.md) | The app: Setup, Adjust, Monitor, Calibrate and Settings |
+| [UI-SPEC](UI-SPEC.md) | The app: Setup, Cameras, Eyes, Calibrate, Monitor and Settings |
 | [ENGINE-SPEC](ENGINE-SPEC.md) | The engine without an interface, and the app as its client, in the same program or on another computer |
 | [DPI-SPEC](DPI-SPEC.md), [VARJO-SPEC](VARJO-SPEC.md), [OMLAB-SPEC](OMLAB-SPEC.md), [RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md) | Single plugins: dual Purkinje imaging, Varjo headsets, OMLab Mobile's recordings, ray-traced eyes |
 
@@ -777,10 +777,11 @@ targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-tar
   and calibrations (`gaze.eye_model`, `gaze.pupil`, `head.reference`, `torsion.reference`), so the
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
   built as a module that every program loads when it starts
-  ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Nine ship with OpenIris 2: `dpi`,
-  `events` (saccades and blinks), `mediapipe` (webcam face, eyes and irises), `omlab` (OMLab
-  Mobile's recordings), `rendered` (ray-traced eyes), `saccadejs` (webcam gaze), `sam` (the iris
-  in videos), `spinnaker` (Teledyne cameras) and `varjo` (Varjo headsets).
+  ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Eight ship with OpenIris 2: `dpi`,
+  `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `rendered` (the realistic
+  synthetic eyes, ray traced), `sam` (the iris in videos), `spinnaker` (Teledyne cameras), `varjo`
+  (Varjo headsets) and `webcam` (MediaPipe's face, eyes and irises, and SaccadeJS's gaze; one
+  plugin since 2026-11-15).
 - **Turned on and off for each computer** (Settings · Plugins, `plugins.set`): an off plugin isn't
   loaded, and the profiles that need it are hidden
   ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
@@ -840,10 +841,12 @@ Profiles are the unit users choose: the frame source, the pipeline's steps, the 
 analysis plugins and all their settings.
 
 - **Built-in profiles** ship with OpenIris 2, are read-only, and are tested (every one loads, in
-  the tests). The core's own use the core alone: synthetic eyes, the sample videos, the latency
-  test. The others come with the plugin they're for, in its `profiles/` folder, and are listed
-  only when it's on: the rendered eyes' rigs, DPI, Varjo headsets, webcams (MediaPipe, SaccadeJS),
-  videos with SAM ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)).
+  the tests). The core's own use the core alone: the basic synthetic eyes, the demo video, the
+  latency test. The others come with the plugin they're for, in its `profiles/` folder, and are
+  listed only when it's on: the realistic synthetic eyes' rigs, DPI's rigs, Teledyne (FLIR)
+  cameras, Varjo headsets, webcams (MediaPipe, SaccadeJS), videos with SAM
+  ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). The start screen groups them
+  by plugin ([UI-SPEC 4](UI-SPEC.md#4-setup)).
 - **User profiles** start as a copy of another profile, saved whole under a new name. Updates
   improve the built-in profiles without changing anyone's copy.
 - A frame source can name its default profile. *Not built.*
@@ -876,7 +879,7 @@ Each setting is declared once, with:
 - **static** (needs a restart of tracking) or **dynamic** (applies live);
 - an optional check that can reject a value with a message;
 - optionally, a **preview** drawn on the eye's image while it changes (a tint, a circle, a range),
-  which makes it a subject parameter shown in Adjust; and **groups** of settings that are one
+  which makes it a subject parameter shown in the Eyes tab; and **groups** of settings that are one
   thing (a rectangle, a size, a point, a place, angles, a range), shown as one row and changed as
   one change ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)).
 
@@ -1383,10 +1386,10 @@ only).
 ## 18. User interface
 
 The interface is detailed in its own document, [UI-SPEC.md](UI-SPEC.md): **Setup** while idle
-(a profile, a source, Start, Play or Process); while tracking, **Adjust** (each eye with its own
-subject parameters, and Cameras with the whole frames), **Monitor** (trace panels the profile
-chooses, saccades and blinks, camera thumbnails) and **Calibrate** (the procedures, the models in
-effect, the gaze over the targets); and the **Settings** window (Profiles, Plugins, System,
+(a profile, a source, Start, Play or Process); while tracking, four tabs in the order a session
+goes: **Cameras** (the whole frames), **Eyes** (each eye with its own subject parameters),
+**Calibrate** (the procedures, the models in effect, the gaze over the targets) and **Monitor**
+(trace panels the profile chooses, saccades and blinks, camera thumbnails); and the **Settings** window (Profiles, Plugins, System,
 Tracking, Rig, Data pipeline).
 
 - **Dear ImGui + ImPlot**, a client of the engine: in the same process (the default), or connected

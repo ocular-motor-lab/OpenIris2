@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "How much the eye has rotated around its line of sight.",
-  "developer": "Rotation of the iris pattern relative to the reference image (a model, PLUGINS-SPEC 3.3), in image coordinates: positive = clockwise as displayed. The camera may be mirrored, so raw values follow the image; the calibrated sign is in oi/gaze/eye_orientation (SPEC 10.6).",
+  "developer": "Rotation of the iris pattern relative to the reference image (a model, PLUGINS-SPEC 3.3), in image coordinates: positive = clockwise as displayed. The camera may be mirrored, so raw values follow the image; the calibrated sign is in oi/gaze/eye_orientation (SPEC 10.6). With it, for the overlay (PLUGINS-SPEC 10): the ring of iris read, its inner and outer edges every 10° in the image, and a spoke across it turned by the torsion found (in the shapes file, not the samples file).",
   "fields": [
     {
       "id": "angle",
@@ -13,6 +13,30 @@
       "type": "number",
       "units": "deg",
       "help": "Positive = clockwise as displayed."
+    },
+    {
+      "id": "inner",
+      "name": "Iris ring, inner edge",
+      "type": "polygon",
+      "units": "px",
+      "max": 36,
+      "help": "Where the iris read starts, every 10° around the center."
+    },
+    {
+      "id": "outer",
+      "name": "Iris ring, outer edge",
+      "type": "polygon",
+      "units": "px",
+      "max": 36,
+      "help": "Where it ends."
+    },
+    {
+      "id": "spoke",
+      "name": "Torsion spoke",
+      "type": "polygon",
+      "units": "px",
+      "max": 2,
+      "help": "A line across the ring, turned by the torsion found: its two ends."
     }
   ]
 }

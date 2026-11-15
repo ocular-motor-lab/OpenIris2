@@ -5,7 +5,7 @@
 This document details what a plugin promises and what it can count on. It extends sections
 [10 to 12 of the main specification](SPEC.md#10-measures) (measures, pipelines, plugins) and
 replaces them where they differ; the differences are listed in [13](#13-changes-to-the-main-specification).
-The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect to the
+The interface parts (settings in the Eyes tab, Monitor panels, the Debug tab) connect to the
 [user interface specification](UI-SPEC.md).
 
 ## Contents
@@ -191,7 +191,7 @@ with stronger promises than other published outputs.
 |---|---|---|
 | Defined by | OpenIris 2; changed only with a new version and a migration | their library's authors |
 | Recording | standard columns, always present (NaN when not measured), the same in every session | extension columns, present when produced |
-| Interface | built in: overlays, Adjust, Monitor panels | from the plugin's declarations |
+| Interface | built in: overlays, the Eyes tab, Monitor panels | from the plugin's declarations |
 | Calibration and analysis | can rely on them | only plugins that require them |
 | Old OpenIris data | converters map to them | — |
 
@@ -791,7 +791,7 @@ vector, turns on a sphere around the center of rotation (10.4 mm, the entrance p
 cornea's 5.7 mm offset for the vector), seen orthographically from the camera's direction
 (azimuth, elevation, image roll, through a mirror or not); kappa is an offset of the Fick angles
 (5° nasal). The pixel size at the eye comes from the iris's width in the image when a step gives
-it (`oi/iris/size`: `iris.manual`, typed in below each eye in Adjust, with a circle to match; the
+it (`oi/iris/size`: `iris.manual`, typed in below each eye in the Eyes tab, with a circle to match; the
 iris's true width, `view.iris_mm`, is 11.7 mm), else from a setting (`view.mm_per_px`); the
 camera's direction is a setting too (`view.camera_azimuth`, `.camera_elevation`, `.direct_view`):
 the view's, per eye, shared with the regressions ([8.8](#88-one-target-and-a-model-from-the-start)). One target places the eye
@@ -1907,7 +1907,7 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
   plus:
   - **per eye** or one value ([UI-SPEC 8.1](UI-SPEC.md#81-per-eye-settings));
   - a **preview** the interface draws on the eye's image while the setting is hovered or changed;
-    a setting with one is a subject parameter, shown in Adjust
+    a setting with one is a subject parameter, shown in the Eyes tab
     ([UI-SPEC 8.2](UI-SPEC.md#82-subject-parameters)): a **tint** of the pixels a gray level
     selects (below it, above it, or a band around it), a **circle** (the setting as its radius,
     diameter or area), or the two circles of a **range** (a min and a max setting). Its values come
@@ -1963,6 +1963,7 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
   - **contour:** a radial field's outline, with gaps where unseen, and dots on the unseen angles;
   - **ellipse:** an ellipse field (full axes, angle in degrees);
   - **outline:** a polygon field, closed (the eyelids, the face);
+  - **line:** a polygon field, open, its label at its last point (the torsion spoke);
   - **square:** a point field, its center, with a number field for its side (`size`) and,
     optionally, one for its turn in radians (`angle`): where a step searched.
 
@@ -1975,7 +1976,11 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
   now: the pupil (centroid) step its outline and center, the blob finder its glints, DPI's convex
   hull its ellipse and center, its P1 and P4 steps their spots, labelled; MediaPipe's face its
   outline with the score and its search square, its iris step the eyelid outline, the iris ellipse
-  and center; SAM's iris its ellipse and center. A setting's **preview** is the other kind of
+  and center; SAM's iris its ellipse and center; torsion (`torsion.iris`, the PI 2026-11-15:
+  "torsion needs an overlay") the ring of iris it reads, its inner and outer edges, and a spoke
+  across it turned by the torsion found, the angle at its end ("−6.6°"; a number field in degrees is
+  written with °). Its output carries that geometry as polygons, in the shapes file, so the samples
+  file and its Monitor panel keep only the angle. A setting's **preview** is the other kind of
   drawing: made from settings, shown only while the setting changes
   ([UI-SPEC 8.2](UI-SPEC.md#82-subject-parameters)).
 - **Traces:** which of its measures can be shown as Monitor panels, with units and a suggested
@@ -2309,7 +2314,7 @@ in training. So a learned stage reproduces its authors' preprocessing **in their
 rounding than the x86 OpenCV SaccadeJS trained with (up to tens of gray levels apart after CLAHE),
 so `eyes.saccadejs` writes the x86 arithmetic out (ported from SaccadeJS's `crop.ts`), and the
 sources convert color to gray in OpenCV's x86 BT.601 arithmetic on every platform. Tests check it
-byte for byte against the authors' reference images (`plugins/saccadejs/tests/data`). The face mesh that
+byte for byte against the authors' reference images (`plugins/webcam/tests/data`). The face mesh that
 finds the eyes is a port too; the crop it gives can differ slightly from SaccadeJS's in a browser,
 which only a comparison on the same video can measure.
 
@@ -2691,7 +2696,7 @@ traces can't choose one yet (18.3).
 - **Shared settings keep the name of what they describe:** the pupil threshold
   (`pipeline.pupil.threshold`, read by `pupil.centroid`, `pupil.hull` and `dpi.p4`) and the glint
   threshold (`pipeline.glints.threshold`). They are the subject's parameters, per eye, set once in
-  Adjust; changing the pupil plugin keeps them. A plugin uses one through a shared declaration,
+  the Eyes tab; changing the pupil plugin keeps them. A plugin uses one through a shared declaration,
   as now (`declare_pupil_threshold`). Which of today's seat-named settings are shared and which
   belong to one plugin is settled plugin by plugin when this is built.
 
@@ -2873,7 +2878,7 @@ and a refit registers one this build lacks. A remote client gets them in `sample
 ## 19. Eyes, views and where steps run (draft)
 
 **Status:** draft for review, 2026-11-10. Built so far: any number of views (19.4, and 19.6's
-first item and Adjust · Eyes), tried on the rendered eyes' four rigs (one camera per eye, one
+first item and the Eyes tab), tried on the rendered eyes' four rigs (one camera per eye, one
 eye, one camera for both, three per eye; RENDERED-EYE-SPEC 6.1); each view's eye steps run on
 its eye's thread, and calibrations read each eye's first view; steps that give views on a face
 camera, each eye's or one of both eyes (the two webcam profiles). Not built: cameras as a scope,
@@ -3001,7 +3006,7 @@ both-eyes gaze from those.
 - **The Data pipeline:** a row per kind of thing (frame set, each camera, each eye, each view),
   boxes left to right in the order they run, so a step before the eyes and one after them sit in
   the same row on either side. A box says how many times it runs when not once ("× 4 views").
-- **Adjust · Eyes:** a panel per eye some view sees, its views side by side. No eyes: the cameras.
+- **The Eyes tab:** a panel per eye some view sees, its views side by side. No eyes: the cameras.
 - **Monitor, Calibrate, the gaze overlay:** each eye that has the output, in its color, and "both"
   only where a both-eyes output exists.
 
@@ -3137,8 +3142,8 @@ lab may want its own), and the webcam network's calibration, which only SaccadeJ
 - **Each can be turned on and off on a computer.** An off plugin isn't loaded, so nothing of it
   is offered anywhere (21.4). Only a few shipped plugins are on at first; the rest wait to be
   turned on (21.3).
-- **A plugin is turned on and off as a whole.** One plugin can give several pieces (`mediapipe`:
-  the face, the eye regions, the iris); they go together.
+- **A plugin is turned on and off as a whole.** One plugin can give several pieces (`webcam`:
+  the face, the eye regions, the iris, and SaccadeJS's network and calibration); they go together.
 
 ### 21.2 What stays in the core
 
@@ -3159,7 +3164,8 @@ Moving out, with their tests:
 | `saccadejs` (already a plugin) | gains `gaze.embedding`, which only SaccadeJS's numbers use | Webcam (SaccadeJS) |
 
 The plugins already out of the core stay as they are: `mediapipe`, `saccadejs`, `dpi`, `rendered`,
-`varjo`, `spinnaker`.
+`varjo`, `spinnaker`. (2026-11-15: `mediapipe` and `saccadejs` became one plugin, `webcam`, the PI:
+"saccade js and mediapipe should all be under openiris webcam plugin"; 22.4.)
 
 Two things that depend on these today change with them:
 
@@ -3377,7 +3383,7 @@ Steps 2 and 3, 2026-11-11:
   (`plugins/events`, on at first); `gaze.embedding` into `saccadejs`, registered with
   `eyes.saccadejs`, still on the core's regression (`gaze_regression.hpp`). Their output
   definitions stay in the core's library (`oi/eyes/embedding`, `oi/model/gaze_embedding`).
-- **Still to do:** the head (question 8); the labels of the core path's settings in Adjust
+- **Still to do:** the head (question 8); the labels of the core path's settings in the Eyes tab
   (*Pupil threshold*, *Glint threshold*) are made by the app from their paths.
 
 ## 22. Plugins built outside OpenIris 2 (draft)
@@ -3460,15 +3466,27 @@ repository keeps his license and credit, and holds the OpenIris 2 plugin in a fo
   which registers them when it loads, with its other pieces.
 - **They're listed with the core's built-in profiles,** read-only like them, and with what they
   need like them ([21.4](#214-where-an-off-plugin-goes)): one that needs a plugin that's off isn't
-  listed. "Rendered eyes, DPI" needs `rendered` as well as `dpi`.
+  listed. "Synthetic DPI rig (realistic)" needs `rendered` as well as `dpi`.
 - **Turning the plugin off takes its profiles out at once,** with its other pieces
   ([21.11](#2111-as-built)); turning it on puts them back. A profile a user saved from one is the
   user's, in their folder, and is marked when it needs the plugin (21.4).
 - **Two profiles with the same name:** the core's come first, then the plugins' in the order they
   load; a later one is left out, with a line in the log naming both.
-- **The core's own profiles stay in `profiles.cpp`.** The shipped plugins' profiles (the rendered
-  eyes, Varjo, the webcams, SAM) could move into their plugins the same way; not part of this
-  change (question 1).
+- **The core keeps only the profiles that use only the core** (`profiles.cpp`: the basic
+  synthetic eyes, the demo video, the latency test). A profile that uses a plugin comes with it, in
+  its `profiles/` folder (the PI, 2026-11-15, question 1): the realistic synthetic eyes' four
+  (`rendered`), the webcam plugin's two, SAM's two, Varjo's two, DPI's three (*DPI binocular rig*,
+  *Synthetic DPI rig (basic)* and *(realistic)*), and the Teledyne cameras' three (`spinnaker`: one
+  per eye, one eye, both eyes; the PI: "we are missing a bunch of profiles for IR cameras"). One
+  that uses two plugins comes with the one it's for (SAM's video of the face uses the webcam
+  plugin's face too). A test checks it: the core's use no plugin, a plugin's uses that plugin. Why
+  their settings are what they are is in each folder's README.
+- **Names say what they are** (the PI, 2026-11-15): the core's synthetic eyes are the *basic* ones
+  and the `rendered` plugin's the *realistic* ones (its title, *Realistic synthetic eyes*); the
+  sample videos' profile is *Demo video*, with torsion on.
+- **`profile.list` names the plugin that brings each** (`plugin`, absent for the core's and the
+  user's), and the start screen and the Profiles tab group them by it, under the plugin's title
+  ([UI-SPEC 4](UI-SPEC.md#4-setup)).
 
 ### 22.5 DPI moves to the fork
 
@@ -3483,7 +3501,7 @@ repository keeps his license and credit, and holds the OpenIris 2 plugin in a fo
 | `CMakeLists.txt` | new: finds OpenIris 2's kit and builds `openiris-dpi` and its tests |
 | `plugin.cpp`, `dpi.hpp`, `stages_dpi.cpp`, `calibration_dpi.cpp` | `plugins/dpi`, unchanged but for the model's ID |
 | `outputs/dpi/` | `plugins/dpi/outputs`, plus the calibration's model, now `dpi/model/gaze` (the core's `oi/model/gaze_dpi`: a module can't define an ID in `oi/`, 18.10) |
-| `profiles/` | "DPI rig", "Synthetic eyes, DPI" and "Rendered eyes, DPI", from `profiles.cpp` |
+| `profiles/` | "DPI binocular rig", "Synthetic DPI rig (basic)" and "Synthetic DPI rig (realistic)", from `profiles.cpp` |
 | `tests/` | `plugins/dpi/tests`, and gaze.dpi's test from `tests/test_gaze_regression.cpp` |
 | `README.md` | what it is, how to build it on macOS and on Windows, how it differs from the C# plugin |
 | `DPI-SPEC.md` | `docs/spec/DPI-SPEC.md` |
@@ -3533,8 +3551,9 @@ writes; the fork builds only its own plugin and tests, in seconds.
 
 ### 22.8 Open questions
 
-1. **The shipped plugins' profiles:** move them into their plugins the same way (22.4), so the
-   core keeps only the profiles that use only the core?
+1. ~~**The shipped plugins' profiles:** move them into their plugins the same way (22.4), so the
+   core keeps only the profiles that use only the core?~~ Yes (the PI, 2026-11-15): moved, and
+   grouped by plugin on the start screen.
 2. **An installed OpenIris 2 carrying the kit,** so a lab can build a plugin without OpenIris 2's
    source: with the packages, when OpenIris 2 is published.
 3. **Licences:** the fork is GPL-3.0 and its module links OpenIris 2's core, which has no licence
@@ -3542,6 +3561,15 @@ writes; the fork builds only its own plugin and tests, in seconds.
    OpenIris's AGPL-3.0 is).
 4. **Who can build the fork:** it's public, but while OpenIris 2's repository is private only
    people who can get OpenIris 2 can build its `openiris2/` folder.
+5. **The latency test, and tools as plugins** (the PI, 2026-11-15: "latency test should move to a
+   plugin that is disabled by default"; then "I don't think we need both, maybe tools are types of
+   plugins too. not sure"). Today there are two: the *Latency test* profile (the core's: synthetic
+   eyes, the pupil only, no analysis, for the live path's latency) and the *Latency test* window
+   (Tools: a simulated loop with known delays, in the core, `latency.cpp`, and
+   `openiris2-latency`). Open: whether one of them goes; whether a plugin can be a **tool** (a
+   window or a command of its own, off at first) and the latency test the first one, which would
+   take its code out of the core and let the app show the Tools item only while it's on. Until
+   then both stay as they are.
 
 ### 22.9 Decisions (2026-11-12, the PI)
 
@@ -3613,7 +3641,7 @@ writes; the fork builds only its own plugin and tests, in seconds.
   created 2026-11-12): `openiris2/` as in 22.5. Its tests take Catch2 from OpenIris 2's build when
   it has it, and two of them now load the plugins before reading the profiles, which come with the
   module. 20 tests pass on macOS, those on rendered eyes included; `openiris2-serve`, given the
-  installed module in a user's plugins folder, loads it and its "Synthetic eyes, DPI".
+  installed module in a user's plugins folder, loads it and its "Synthetic DPI rig (basic)".
 - **Not done:** Windows (the kit's import library and the fork's preset are written, not run).
   `validate_profile()` listed the source types it knew by name, so a profile whose source comes
   from a plugin built outside OpenIris 2 was refused: changed in 22.12.

@@ -177,7 +177,7 @@ struct SourceInfo {
   /// "Blackfly S BFS-U3-16S2M", "detail": "serial 12345", …}]}, each with its own fields too; an
   /// interface shows the title and the detail.
   std::function<nlohmann::json()> list;
-  std::string title;    ///< For people, in the source list: "Rendered eyes". Empty: the name.
+  std::string title;    ///< For people, in the source list: "Realistic synthetic eyes". Empty: the name.
   std::string summary;  ///< One line under the title: what it is. Empty: none.
   /// Optional, for a source that simulates eyes: draws what a camera of a rig would see (rig.preview).
   std::function<RigPreviewImage(const RigPreviewRequest&)> preview;

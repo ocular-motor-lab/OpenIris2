@@ -6,7 +6,7 @@ tests and a README. Each is built as a module (`openiris-<name>.dylib`, `.dll` o
 stays small and a missing dependency (a camera's SDK, ONNX Runtime) leaves out only the plugin that
 needs it. Which are on is chosen per computer, in Settings, Plugins
 ([PLUGINS-SPEC 21](../docs/spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)); at first only
-`mediapipe`, `omlab` and `spinnaker` are. The
+`omlab`, `spinnaker` and `webcam` are. The
 design is in [PLUGINS-SPEC 17](../docs/spec/PLUGINS-SPEC.md#17-loading-plugins); what each plugin
 reads, produces and lets you set is in [docs/plugins.md](../docs/plugins.md), or from the program
 itself: `openiris2 --describe`.
@@ -15,13 +15,12 @@ itself: `openiris2 --describe`.
 |---|---|---|
 | [`dpi`](dpi/README.md) | `glints.p1`, `pupil.hull` and `dpi.p4` (eye stages), `gaze.dpi` (calibration): dual Purkinje imaging, Ryan Ressmeyer's method, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`, `dpi/model/gaze`) and profiles | nothing beyond the core |
 | [`events`](events/README.md) | `saccades.velocity` and `blinks.status` (analysis): saccades and blinks, live, as events; the default analysis | nothing beyond the core |
-| [`mediapipe`](mediapipe/README.md) | `face.mediapipe` and `eyes.mediapipe` (frame-set stages), `iris.mediapipe` (eye stage): webcams | OpenCV's `dnn` and `calib3d` modules |
 | [`omlab`](omlab/README.md) | the `omlab` file reader: OMLab Mobile's recordings played in place of the cameras and reprocessed, with ARKit's gaze (`oi/gaze/reference`), the demos' targets (`oi/target`) and the plugin's own outputs (`omlab/blend_shapes`, `omlab/look_at`) given with each frame | OpenCV's `videoio` module |
-| [`rendered`](rendered/README.md) | the `rendered` source (eyes ray traced from a physical eye model, with exact ground truth), `openiris2-render` | — |
-| [`saccadejs`](saccadejs/README.md) | `eyes.saccadejs` (frame-set stage) and `gaze.embedding` (calibration): webcam gaze on the screen | ONNX Runtime, the `mediapipe` plugin |
+| [`rendered`](rendered/README.md) | the `rendered` source, the *realistic synthetic eyes* (ray traced from a physical eye model, with exact ground truth), `openiris2-render` | — |
 | [`sam`](sam/README.md) | `iris.sam` (eye stage) and `gaze.iris` (calibration): the iris in videos of eyes in visible light with SAM 2.1, and rough angles from it; slow, for files | ONNX Runtime, OpenCV, SAM 2.1's model files (made with `export_onnx.py`, not in the repository) |
 | [`spinnaker`](spinnaker/README.md) | the `spinnaker` source (Teledyne cameras), `openiris2-spinnaker` | Teledyne's Spinnaker SDK |
 | [`varjo`](varjo/README.md) | the `varjo` source (a Varjo headset's eye cameras, or a simulated headset), which also gives the head's pose with each frame and Varjo's own gaze, with the plugin's own outputs (`varjo/gaze`, `varjo/pupil`) | Varjo's Native SDK for a real headset (Windows); nothing for the simulated one |
+| [`webcam`](webcam/README.md) | everything for a camera that sees the face: MediaPipe's `face.mediapipe` and `eyes.mediapipe` (frame-set stages) and `iris.mediapipe` (eye stage); SaccadeJS's `eyes.saccadejs` (frame-set stage) and `gaze.embedding` (calibration), webcam gaze on the screen | OpenCV's `dnn` and `calib3d` modules; ONNX Runtime for SaccadeJS's part |
 
 The core keeps the engine, the sources that play files and test (synthetic eyes, video files,
 recordings) and webcams, and one infrared path that tracks, calibrates and measures torsion: the

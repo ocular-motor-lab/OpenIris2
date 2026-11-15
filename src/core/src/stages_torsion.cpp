@@ -106,6 +106,12 @@ class TorsionIrisStage : public Stage {
     d.reads_model("oi/model/eye", "To undo the iris image's distortion by the eye's rotation and the camera.");
     d.reads_model(kReferenceId, "The iris pattern at zero torsion (completed here from the frames its procedure collected).");
     torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");
+    // What it draws on the eye all the time (PLUGINS-SPEC 10): the ring of iris it reads, and a
+    // spoke across it turned by the torsion, with the angle at its end.
+    d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/torsion/angle", .field = "inner", .color = 0xC084FC80u});
+    d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/torsion/angle", .field = "outer", .color = 0xC084FC80u});
+    d.overlay({.kind = OverlayMark::Kind::Line, .output = "oi/torsion/angle", .field = "spoke", .color = 0xC084FCFFu,
+               .value = "angle", .missing = "Torsion not measured"});
   }
 
   void reset() override {
@@ -164,7 +170,22 @@ class TorsionIrisStage : public Stage {
     // clockwise as displayed in the image's. The output is in the image's sense (SPEC 10.6).
     double angle = shift * (360.0 / angles_n_);
     if (want == Sampling::EyeModel && geometry_.camera.direct_view) angle = -angle;
-    v.set(torsion_, {.angle = angle}, Status::Good, std::clamp(peak, 0.0, 1.0));
+    out::TorsionAngle t{.angle = angle};
+    // The ring read, and the spoke turned by the shift in the frame it was read in, so it turns with
+    // the iris on the screen whatever the frame's sense.
+    auto edge = [&](auto& polygon, double rho) {
+      polygon.count = static_cast<std::int32_t>(polygon.points.size());
+      for (std::size_t i = 0; i < polygon.points.size(); ++i) {
+        polygon.points[i] = ring_point(rho, 2 * kPi * static_cast<double>(i) / static_cast<double>(polygon.points.size()));
+      }
+    };
+    edge(t.inner, ring_inner_);
+    edge(t.outer, ring_outer_);
+    const double turn = shift * 2 * kPi / angles_n_;
+    t.spoke.count = 2;
+    t.spoke.points[0] = ring_point(ring_outer_, turn + kPi);
+    t.spoke.points[1] = ring_point(ring_outer_, turn);
+    v.set(torsion_, t, Status::Good, std::clamp(peak, 0.0, 1.0));
   }
 
  private:
@@ -260,28 +281,36 @@ class TorsionIrisStage : public Stage {
       inner = std::isfinite(pupil_r) ? kInner * pupil_r : 0.35 * outer;
     }
     if (!(outer > inner)) return false;
+    ring_ = {frame, px, py, d, u, w};
+    ring_inner_ = inner;
+    ring_outer_ = outer;
     const double da = 2 * kPi / angles_n_;
     for (int r = 0; r < rings_n_; ++r) {
       const double rho = inner + (outer - inner) * (r + 0.5) / rings_n_;
       for (int i = 0; i < angles_n_; ++i) {
-        const double cp = std::cos(i * da), sp = std::sin(i * da);
-        double x = 0, y = 0;
-        if (frame == Sampling::EyeModel) {
-          // On the iris plane, one sphere unit in front of the center, in the eye's frame: the angle
-          // from its left toward its up, which a torsion clockwise for the subject increases.
-          const Vec3 p{d.x + rho * (cp * u.x + sp * w.x), d.y + rho * (cp * u.y + sp * w.y), d.z + rho * (cp * u.z + sp * w.z)};
-          x = geometry_.center_x + geometry_.gain * (p.x * axes_.right.x + p.y * axes_.right.y + p.z * axes_.right.z);
-          y = geometry_.center_y + geometry_.gain * (p.x * axes_.down.x + p.y * axes_.down.y + p.z * axes_.down.z);
-        } else {
-          // In the image: from the right toward down, clockwise as displayed.
-          x = px + rho * cp;
-          y = py + rho * sp;
-        }
-        raw_[static_cast<std::size_t>(i)] = sample_at(v.image, x, y);
+        const Point q = ring_point(rho, i * da);
+        raw_[static_cast<std::size_t>(i)] = sample_at(v.image, q.x, q.y);
       }
       filter_ring(&pattern_[static_cast<std::size_t>(r) * static_cast<std::size_t>(angles_n_)]);
     }
     return true;
+  }
+
+  /// Where the ring of radius rho meets the angle a, in the image, in the frame last sampled.
+  [[nodiscard]] Point ring_point(double rho, double a) const {
+    const double cp = std::cos(a), sp = std::sin(a);
+    if (ring_.frame == Sampling::EyeModel) {
+      // On the iris plane, one sphere unit in front of the center, in the eye's frame: the angle
+      // from its left toward its up, which a torsion clockwise for the subject increases.
+      const Vec3& d = ring_.d;
+      const Vec3& u = ring_.u;
+      const Vec3& w = ring_.w;
+      const Vec3 p{d.x + rho * (cp * u.x + sp * w.x), d.y + rho * (cp * u.y + sp * w.y), d.z + rho * (cp * u.z + sp * w.z)};
+      return {geometry_.center_x + geometry_.gain * (p.x * axes_.right.x + p.y * axes_.right.y + p.z * axes_.right.z),
+              geometry_.center_y + geometry_.gain * (p.x * axes_.down.x + p.y * axes_.down.y + p.z * axes_.down.z)};
+    }
+    // In the image: from the right toward down, clockwise as displayed.
+    return {ring_.px + rho * cp, ring_.py + rho * sp};
   }
 
   /// One ring: glints, lashes and outliers masked; minus its moving average around the ring.
@@ -433,6 +462,14 @@ class TorsionIrisStage : public Stage {
   In<out::PupilSize> size_;
   In<out::IrisEllipse> iris_;
   Out<out::TorsionAngle> torsion_;
+  /// The frame last sampled in (sample_pattern), for ring_point: the ring and the spoke drawn.
+  struct Ring {
+    Sampling frame = Sampling::Image;
+    double px = 0, py = 0;
+    Vec3 d{}, u{}, w{};
+  };
+  Ring ring_;
+  double ring_inner_ = 0, ring_outer_ = 0;
 
   int rings_n_ = 0, angles_n_ = 0;
   std::vector<float> pattern_, reference_, raw_, scratch_;

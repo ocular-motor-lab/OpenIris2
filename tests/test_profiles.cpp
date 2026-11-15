@@ -51,10 +51,40 @@ TEST_CASE("every built-in profile is valid and loads") {
   }
 }
 
+TEST_CASE("a profile that uses a plugin comes with it; the list says which (UI-SPEC 4)") {
+  Tracker t;
+  for (const auto& p : built_in_profiles()) {
+    const std::string name = p["name"];
+    const std::string brings = ProfileRegistry::instance().plugin_of(name);
+    INFO(name << " from " << (brings.empty() ? std::string("the core") : brings));
+    const auto used = plugins_used(p);
+    if (brings.empty()) {
+      CHECK(used.empty());  // the core's own use none
+    } else {
+      // A plugin's own use it (and maybe others: SaccadeJS's uses MediaPipe's face).
+      CHECK(std::find(used.begin(), used.end(), brings) != used.end());
+    }
+  }
+  // profile.list names the plugin, so the start screen can group by it; not for the core's.
+  bool core = false, plugin = false;
+  for (const auto& p : t.commands().invoke("profile.list")) {
+    if (p["name"] == "Basic synthetic eyes, 1000 Hz") {
+      core = true;
+      CHECK_FALSE(p.contains("plugin"));
+    }
+    if (p["name"] == "Synthetic DPI rig (basic)") {
+      plugin = true;
+      CHECK(p.value("plugin", "") == "dpi");
+    }
+  }
+  CHECK(core);
+  CHECK(plugin);
+}
+
 TEST_CASE("loading a profile applies its settings over the defaults") {
   Tracker t;
   t.settings().set("pipeline.pupil.threshold", 77.0);  // not in the profile: back to the default
-  t.load_profile("Synthetic eyes, 250 Hz, noisy");
+  t.load_profile("Basic synthetic eyes, 250 Hz, noisy");
   REQUIRE(setting(t, "source.synthetic.frame_rate") == 250.0);
   REQUIRE(setting(t, "source.synthetic.noise") == 8.0);
   REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 60.0);
@@ -82,7 +112,7 @@ TEST_CASE("a saved profile loads back the same setup, and machine settings stay 
     REQUIRE(pupil);
     REQUIRE(j["calibration"][0]["inputs"]["oi/pupil/center"] == "pupil.centroid");
 
-    t.load_profile("Synthetic eyes, 1000 Hz");
+    t.load_profile("Basic synthetic eyes, 1000 Hz");
     REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 60.0);
     const auto list = t.profiles();
     REQUIRE(std::any_of(list.begin(), list.end(), [](const auto& p) { return p.name == "My rig" && !p.built_in; }));
@@ -99,7 +129,7 @@ TEST_CASE("bad names and bad profiles are refused, leaving the setup unchanged")
   {
     Tracker t;
     t.settings().set("profiles.folder", dir.string());
-    REQUIRE_THROWS_AS(t.save_profile("Synthetic eyes, 1000 Hz"), CommandError);  // built-in name
+    REQUIRE_THROWS_AS(t.save_profile("Basic synthetic eyes, 1000 Hz"), CommandError);  // built-in name
     REQUIRE_THROWS_AS(t.save_profile("../escape"), CommandError);
     REQUIRE_THROWS_AS(t.save_profile(""), CommandError);
     REQUIRE_THROWS_AS(t.load_profile("does not exist"), CommandError);
@@ -134,7 +164,7 @@ TEST_CASE("bad names and bad profiles are refused, leaving the setup unchanged")
 TEST_CASE("profiles can't be loaded while tracking") {
   Tracker t;
   t.start();
-  REQUIRE_THROWS_AS(t.load_profile("Synthetic eyes, 1000 Hz"), CommandError);
+  REQUIRE_THROWS_AS(t.load_profile("Basic synthetic eyes, 1000 Hz"), CommandError);
   t.stop();
 }
 
@@ -277,7 +307,7 @@ TEST_CASE("a profile keeps the FLIR cameras: listed, and loaded back with their 
     const auto list = t.profiles();
     REQUIRE(std::any_of(list.begin(), list.end(), [](const auto& p) { return p.name == "FLIR rig"; }));
 
-    t.load_profile("Synthetic eyes, 1000 Hz");
+    t.load_profile("Basic synthetic eyes, 1000 Hz");
     CHECK(t.stats().source == "synthetic");
     t.load_profile("FLIR rig");
     CHECK(t.source_contract().at("id") == "spinnaker");

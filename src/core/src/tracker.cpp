@@ -4098,7 +4098,9 @@ std::vector<ProfileInfo> Tracker::profiles() const {
   }
   // A built-in profile that needs a plugin that's off isn't listed (PLUGINS-SPEC 21.4).
   for (const auto& p : built_in_profiles()) {
-    if (plugins_off_for(p).empty()) out.push_back({p["name"], p.value("description", ""), true, {}});
+    if (!plugins_off_for(p).empty()) continue;
+    const std::string name = p["name"];
+    out.push_back({name, p.value("description", ""), true, {}, {}, ProfileRegistry::instance().plugin_of(name)});
   }
   const auto snap = settings_.snapshot();
   const fs::path folder = std::get<std::string>(snap->value(settings_.index_of("profiles.folder")));
@@ -4774,14 +4776,18 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"profile.list",
                  "Built-in and user profiles: {name, description, built_in, needs: the plugins it uses that are "
-                 "off, [{name, title}]}. A built-in profile that needs one isn't listed.", StateSet::all(), [this](const Json&) {
+                 "off, [{name, title}], plugin: the one that brings it, absent for the core's and the user's}. A "
+                 "built-in profile that needs one isn't listed.",
+                 StateSet::all(), [this](const Json&) {
                    Json out = Json::array();
                    for (const auto& p : profiles()) {
                      // What it needs that's off, by name and title (PLUGINS-SPEC 21.4).
                      Json needs = Json::array();
                      for (const auto& n : p.needs) needs.push_back({{"name", n}, {"title", plugin_title(n)}});
-                     out.push_back({{"name", p.name}, {"description", p.description}, {"built_in", p.built_in},
-                                    {"needs", std::move(needs)}});
+                     Json entry = {{"name", p.name}, {"description", p.description}, {"built_in", p.built_in},
+                                   {"needs", std::move(needs)}};
+                     if (!p.plugin.empty()) entry["plugin"] = p.plugin;
+                     out.push_back(std::move(entry));
                    }
                    return out;
                  }});

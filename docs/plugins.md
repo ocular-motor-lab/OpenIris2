@@ -11,7 +11,7 @@ Every plugin in this build of OpenIris 2: what it does, what it reads (inputs), 
 > ([plugins/README.md](../plugins/README.md)).
 
 Output IDs (`oi/pupil/center`…) refer to the [output definitions](outputs/README.md). Settings
-marked **per eye** have a value for each eye and appear in Adjust; the others are under Advanced
+marked **per eye** have a value for each eye and appear in the Eyes tab; the others are under Advanced
 settings.
 
 ## Overview
@@ -80,7 +80,7 @@ camera that sees the face.
 
 | | |
 |---|---|
-| **From** | the [mediapipe](../plugins/mediapipe/README.md) plugin |
+| **From** | the [webcam](../plugins/webcam/README.md) plugin |
 | **Reads** | the whole frame of the camera that sees the face |
 | **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`oi/face/landmarks`) · head: yaw, pitch, roll, position (`oi/head/orientation`, `oi/head/position`) |
 | **Settings** | see below |
@@ -114,7 +114,7 @@ and the eye steps say so.
 al.): a picture of both eyes becomes 128 numbers that describe how they look, and a calibration on
 targets ([`gaze.embedding`](#gazeembedding)) turns them into where the subject looks on the screen. Comes
 after [`face.mediapipe`](#facemediapipe), whose landmarks say where to cut. The eyes aren't split:
-it gives **one image of both eyes** (the strip it cuts, shown in Adjust · Eyes as *Both eyes*), no
+it gives **one image of both eyes** (the strip it cuts, shown in the Eyes tab as *Both eyes*), no
 eye steps run on it, and its gaze is both eyes together. The profile **Webcam (SaccadeJS)** has
 both steps and no eye steps. Needs a build with ONNX Runtime (the default) and OpenCV.
 
@@ -127,7 +127,7 @@ threads on an M2 Pro (PLUGINS-SPEC 16).
 
 | | |
 |---|---|
-| **From** | the [saccadejs](../plugins/saccadejs/README.md) plugin |
+| **From** | the [webcam](../plugins/webcam/README.md) plugin |
 | **Reads** | the whole frame of the face camera, `oi/face/landmarks` |
 | **Produces** | `oi/eyes/embedding`: 128 numbers per frame (both eyes together), with the network's rating of the frame (0 to 1, low in a blink) as its quality |
 
@@ -270,7 +270,7 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 
 | | |
 |---|---|
-| **From** | the [mediapipe](../plugins/mediapipe/README.md) plugin |
+| **From** | the [webcam](../plugins/webcam/README.md) plugin |
 | **Reads** | the eye's region as four corners (from a face stage) |
 | **Produces** | iris center and radius (`oi/iris/center`, `oi/iris/ellipse`), eyelid outline and the lids at the iris's column (`oi/eyelids/outline`, `oi/eyelids/opening`); the iris's status says blink · **pupil center and size, the iris's** (`oi/pupil/center`, `oi/pupil/size`, with `iris_as_pupil`) |
 
@@ -423,8 +423,8 @@ for a file, its first frame when processed from the start, as both passes of `op
 
 ### Dual Purkinje imaging (DPI)
 
-**For users:** three stages for a DPI tracker, used by the plugin's own profiles *DPI rig*,
-*Synthetic eyes, DPI* and *Rendered eyes, DPI* (the last two need no DPI camera):
+**For users:** three stages for a DPI tracker, used by the plugin's own profiles *DPI binocular rig*,
+*Synthetic DPI rig (basic)* and *Synthetic DPI rig (realistic)* (the last two need no DPI camera):
 `glints.p1` finds P1 (the corneal reflection), `pupil.hull` the pupil, and `dpi.p4` finds P4 (the
 dim reflection from the back of the lens, seen through the pupil) and the DPI signal P4 − P1, which
 follows the eye's rotation and ignores small shifts. The method is **Ryan Ressmeyer's**
@@ -679,7 +679,7 @@ network's model file changed.
 
 | | |
 |---|---|
-| **From** | the [saccadejs](../plugins/saccadejs/README.md) plugin |
+| **From** | the [webcam](../plugins/webcam/README.md) plugin |
 | **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` · for the reference tracker: `oi/gaze/reference`, `oi/head/orientation` (optional) |
 | **Produces** | `oi/gaze/conjugate_angles` · `oi/gaze/conjugate_screen_point` |
 | **Procedures** | Calibrate, 1 target (`one_point`): after a grid only (no average eye for a network's numbers), re-zeroes it and records the drift · Calibrate (`grid`): 13 targets by default · Calibrate on the reference tracker (`reference`): on a file that gives `oi/gaze/reference`, the whole file once as fast as possible, nothing recorded, then Reprocess uses it; tracking or not; the left-out error is each fifth of the file in turn, frame by frame (agreement with the reference, not accuracy); up to 12,000 frames, every n-th of a longer file |
