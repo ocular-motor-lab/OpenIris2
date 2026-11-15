@@ -32,7 +32,6 @@ Json settings_json(const Settings& s) {
               {"units", d.units},
               {"help", d.help},
               {"per_eye", !d.base.empty()},
-              {"role", d.role == ParamRole::Subject ? "subject" : "advanced"},
               {"live", d.dynamic}};
     if (d.min < d.max) j["range"] = {d.min, d.max};
     if (!d.choices.empty()) j["choices"] = d.choices;

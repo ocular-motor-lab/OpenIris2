@@ -20,13 +20,13 @@ namespace oi {
 EyeParam<double> declare_glint_threshold(Settings& s) {
   ParamDesc t;
   t.path = "pipeline.glints.threshold";
+  t.label = "Glint threshold";
   t.type = ParamType::Double;
   t.default_value = 230.0;
   t.min = 1;
   t.max = 255;
   t.units = "gray level";
   t.help = "Pixels at least this bright can be glints.";
-  t.role = ParamRole::Subject;  // per eye (UI-SPEC 5.3)
   t.preview = Preview::tint_above();  // the pixels it selects
   return s.declare_per_eye_param<double>(std::move(t));
 }

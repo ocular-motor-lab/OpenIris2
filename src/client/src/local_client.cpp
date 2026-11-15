@@ -179,7 +179,8 @@ void LocalClient::poll() {
       it = stale ? queries_.erase(it) : std::next(it);
     }
     settings_.reset();  // the edits under way may have changed
-    if (dirty.count("profile") != 0) profile_values_.reset();
+    // What reset goes back to: the profile's values and the source's rig numbers.
+    if (dirty.count("profile") != 0 || dirty.count("source") != 0 || dirty.count("plugins") != 0) profile_values_.reset();
   }
   std::deque<std::pair<Done, Reply>> ready;
   {

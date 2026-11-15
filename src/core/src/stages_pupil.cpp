@@ -658,13 +658,13 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
 EyeParam<double> declare_pupil_threshold(Settings& s) {
   ParamDesc d;
   d.path = "pipeline.pupil.threshold";
+  d.label = "Pupil threshold";
   d.type = ParamType::Double;
   d.default_value = 60.0;
   d.min = 0;
   d.max = 255;
   d.units = "gray level";
   d.help = "Pixels darker than this are pupil.";
-  d.role = ParamRole::Subject;                                       // per eye (UI-SPEC 5.3)
   d.preview = Preview::tint_below().smoothed_by("pipeline.pupil.blur");  // the pixels it selects
   return s.declare_per_eye_param<double>(std::move(d));
 }
@@ -681,17 +681,17 @@ namespace {
 void declare_pupil_settings(Settings& s, PupilHandles& h) {
   // Both pupil stages share these: one threshold for the user to tune.
   // The subject parameters are per eye (UI-SPEC 5.3).
-  auto subject = [&](const char* path, double def, double min, double max, const char* units, const char* help,
-                     Preview preview) {
+  auto subject = [&](const char* path, const char* label, double def, double min, double max, const char* units,
+                     const char* help, Preview preview) {
     ParamDesc d;
     d.path = path;
+    d.label = label;
     d.type = ParamType::Double;
     d.default_value = def;
     d.min = min;
     d.max = max;
     d.units = units;
     d.help = help;
-    d.role = ParamRole::Subject;
     d.preview = std::move(preview);
     return s.declare_per_eye_param<double>(std::move(d));
   };
@@ -699,12 +699,12 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
   // and the smallest and largest pupil accepted, around the pupil.
   using Size = Preview::Size;
   h.threshold = declare_pupil_threshold(s);
-  h.softness = subject("pipeline.pupil.softness", 8, 0, 50, "gray levels",
+  h.softness = subject("pipeline.pupil.softness", "Pupil softness", 8, 0, 50, "gray levels",
                        "Width of the soft edge around the threshold, for sub-pixel accuracy.",
                        Preview::tint_band("threshold").smoothed_by("pipeline.pupil.blur"));
-  h.min_radius = subject("pipeline.pupil.min_radius", 4, 1, 400, "px", "Smallest pupil radius accepted.",
+  h.min_radius = subject("pipeline.pupil.min_radius", "Smallest pupil radius", 4, 1, 400, "px", "Smallest pupil radius accepted.",
                          Preview::range({{}, Size::Radius}, {"max_radius", Size::Radius}, "oi/pupil/center"));
-  h.max_radius = subject("pipeline.pupil.max_radius", 80, 1, 400, "px", "Largest pupil radius searched.",
+  h.max_radius = subject("pipeline.pupil.max_radius", "Largest pupil radius", 80, 1, 400, "px", "Largest pupil radius searched.",
                          Preview::range({"min_radius", Size::Radius}, {{}, Size::Radius}, "oi/pupil/center"));
   // The two are one range, drawn as one slider with two handles (UI-SPEC 13.3).
   GroupDesc size;

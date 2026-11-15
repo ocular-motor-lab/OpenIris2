@@ -145,7 +145,6 @@ TEST_CASE("per-eye settings: two values, the base path sets both") {
   d.default_value = 60.0;
   d.min = 0;
   d.max = 255;
-  d.role = ParamRole::Subject;
   d.preview = "threshold-below";
   const auto h = s.declare_per_eye_param<double>(d);
   REQUIRE(s.index_of("p.threshold") == -1);
@@ -154,7 +153,7 @@ TEST_CASE("per-eye settings: two values, the base path sets both") {
   const auto descs = s.descriptors();
   REQUIRE(descs[static_cast<std::size_t>(h.index[1])].base == "p.threshold");
   REQUIRE(descs[static_cast<std::size_t>(h.index[1])].eye == 1);
-  REQUIRE(descs[static_cast<std::size_t>(h.index[1])].role == ParamRole::Subject);
+  REQUIRE_FALSE(descs[static_cast<std::size_t>(h.index[1])].preview.empty());
 
   REQUIRE(s.set("p.threshold.right", 70.0).empty());
   REQUIRE(s.snapshot()->get(h[0]) == 60.0);
@@ -247,7 +246,7 @@ TEST_CASE("settings: a declaration goes to JSON and back") {
   d.units = "x";
   d.help = "How much";
   d.dynamic = false;
-  d.role = ParamRole::Subject;
+  d.preview = "threshold-below";
   const nlohmann::json j = describe(d);
   CHECK(j["type"] == "int");
   CHECK(j["range"] == nlohmann::json::array({1.0, 8.0}));
@@ -261,7 +260,7 @@ TEST_CASE("settings: a declaration goes to JSON and back") {
   CHECK(back.units == d.units);
   CHECK(back.help == d.help);
   CHECK(back.dynamic == d.dynamic);
-  CHECK(back.role == d.role);
+  CHECK(back.preview == d.preview);
 
   ParamDesc c;
   c.path = "ui.order";
@@ -400,6 +399,16 @@ TEST_CASE("settings: typed numbers, named values and groups go to JSON and back"
   CHECK(back.typed);
   CHECK(back.named == port.named);
   CHECK_FALSE(describe(ParamDesc{}).contains("typed"));
+  // A text that's a list of points says its fields.
+  ParamDesc lights;
+  lights.path = "rig.lights";
+  lights.type = ParamType::Text;
+  lights.default_value = std::string();
+  lights.units = "mm";
+  lights.points = {"forward", "left", "up"};
+  CHECK(describe(lights)["points"] == nlohmann::json::array({"forward", "left", "up"}));
+  CHECK(param_from_json(describe(lights)).points == lights.points);
+  CHECK_FALSE(describe(ParamDesc{}).contains("points"));
 
   Settings s;
   for (const char* part : {"x", "y", "width", "height"}) s.declare_int(std::string("eyes.left.") + part, 0, 0, 1000, "px", "");

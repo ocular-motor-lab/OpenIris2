@@ -1283,9 +1283,10 @@ with dashed model lines to the steps that read it; clicking it opens the tab.
   stays, the subject's. The built-in profiles name none of them: their sources give the rig.
 - **Settings · Rig:** the rig drawn in 3D (the head, the eyes, each camera with its line to the eye,
   dashed through a mirror, the lights, the screen with each eye's line of sight to its center,
-  head-fixed and world-fixed by color), turned by dragging, zoomed and moved; a card per camera
-  with **what it would see**, its pixel size and distance at each eye it sees, and its settings,
-  *Back to the source's*; the eyes and the lights; the screen. The previews come from
+  head-fixed and world-fixed by color), turned by dragging, zoomed and moved; under it **what every
+  camera would see**, together (UI-SPEC 4); a card per camera with its pixel size and distance at
+  each eye it sees, and its settings, each resetting to the source's number; the eyes and the
+  lights; the screen. The previews come from
   `rig.preview`, drawn by a source that simulates eyes (`SourceInfo::preview`: the rendered eyes,
   Le Grand's eyes looking at the screen's center with the rig's camera and lights); none on, no
   preview. The Data pipeline has a *Rig* box at the start of
@@ -1605,8 +1606,8 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
 - **Settings,** each with type, default, range, units and help ([SPEC 13.3](SPEC.md#133-declared-settings)),
   plus:
   - **per eye** or one value ([UI-SPEC 8.1](UI-SPEC.md#81-per-eye-settings));
-  - a **role**: *subject* (shown per eye in Adjust) or *advanced*;
-  - a **preview** the interface draws on the eye's image while the setting is hovered or changed
+  - a **preview** the interface draws on the eye's image while the setting is hovered or changed;
+    a setting with one is a subject parameter, shown in Adjust
     ([UI-SPEC 8.2](UI-SPEC.md#82-subject-parameters)): a **tint** of the pixels a gray level
     selects (below it, above it, or a band around it), a **circle** (the setting as its radius,
     diameter or area), or the two circles of a **range** (a min and a max setting). Its values come
@@ -1622,7 +1623,10 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
     smallest and largest; a place's azimuth, elevation and distance), declared as a group of a kind
     (`Settings::declare_group`) after its parts. The parts stay settings of their own, with their
     paths; the interface draws the group as one row and changes it as one change, checked as a
-    whole ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls)). Per-eye parts make a group per eye.
+    whole ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls)). Per-eye parts make a group per eye;
+  - a **list of points:** a text that holds points ("40 -14 -24; 40 46 -24") names their fields
+    (`ParamDesc::points`), and the interface shows a row of number boxes per point, with Add and
+    Remove ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls)).
 - **Settings are in physical units, never pixels.** Sizes in mm (a pupil's minimum and maximum
   diameter, a glint's size), areas in mm², speeds in deg/s or mm/s. A pixel count depends on the
   camera, the lens, the distance and the resampling of a view, so a setting in pixels breaks
@@ -1701,7 +1705,7 @@ Every plugin, output, setting and model has two descriptions:
 A plugin also has a **short line** (2026-11-14): what it gives, in at most 60 characters, for lists
 where a whole description is too long ("Head pose typed in, for a chin rest or bite bar"). It is
 declared with the others, `describe(name, summary, user, developer)`, and `plugins.describe` gives
-it as `summary`; the Add card and All settings show it ([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)).
+it as `summary`; the Add card and the Tracking tab show it ([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)).
 A test checks every plugin has one.
 
 ### 11.3 Where the documentation appears

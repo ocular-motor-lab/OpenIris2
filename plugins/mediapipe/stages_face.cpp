@@ -544,8 +544,17 @@ class FaceMediaPipeStage : public FrameSetStage {
                "landmarks and the camera's field of view. Runs on the first camera that sees the face.");
     Settings& s = d.settings();
     const std::string& prefix = d.prefix();
-    min_score_ = Param<double>{s.declare_double(prefix + "min_score", 0.5, 0.05, 0.99, "",
-                                                "How sure the networks must be that they see a face.")};
+    {
+      ParamDesc score;
+      score.path = prefix + "min_score";
+      score.label = "Face score";
+      score.type = ParamType::Double;
+      score.default_value = 0.5;
+      score.min = 0.05;
+      score.max = 0.99;
+      score.help = "How sure the networks must be that they see a face.";
+      min_score_ = Param<double>{s.declare(std::move(score))};
+    }
     fov_ = Param<double>{s.declare_double(prefix + "field_of_view", 65, 10, 170, "deg",
                                           "The camera's horizontal field of view, for the head position. From the "
                                           "camera's specifications; it changes the distances, little else.")};
@@ -701,9 +710,17 @@ class IrisMediaPipeStage : public Stage {
                "the outline. With iris_as_pupil, also provides the pupil's center and size: the iris's.");
     Settings& s = d.settings();
     const std::string& prefix = d.prefix();
-    blink_ = Param<double>{s.declare_double(prefix + "blink_ratio", 0.15, 0, 1, "",
-                                            "Below this eye opening (as a fraction of the eye's width), the eye is "
-                                            "taken as closed: a blink.")};
+    {
+      ParamDesc blink;
+      blink.path = prefix + "blink_ratio";
+      blink.label = "Blink ratio";
+      blink.type = ParamType::Double;
+      blink.default_value = 0.15;
+      blink.min = 0;
+      blink.max = 1;
+      blink.help = "Below this eye opening (as a fraction of the eye's width), the eye is taken as closed: a blink.";
+      blink_ = Param<double>{s.declare(std::move(blink))};
+    }
     eye_pixels_ = Param<int>{s.declare_int(prefix + "eye_image_size", 128, 32, 512, "px",
                                            "Size of the eye images shown. Only for display: the iris network always "
                                            "works on 64 x 64.")};

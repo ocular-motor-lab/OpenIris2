@@ -27,10 +27,6 @@ enum class ParamType : std::uint8_t { Bool, Int, Double, Choice, Text };
 
 using Value = std::variant<bool, std::int64_t, double, std::string>;
 
-/// Where the UI shows a setting (UI-SPEC 8.2): subject parameters are the few that change from
-/// subject to subject, shown per eye in the Adjust tab; everything else is advanced.
-enum class ParamRole : std::uint8_t { Advanced, Subject };
-
 /// What the interface draws on an eye's image while a setting is hovered or changed (UI-SPEC 8.2,
 /// PLUGINS-SPEC 10): one of a few primitives with parameters, so a plugin describes its own
 /// preview and any interface (the app, a remote client, the help) draws or shows it the same way.
@@ -171,9 +167,9 @@ struct ParamDesc {
   std::vector<std::string> choices;  ///< For Choice: the allowed values (stored as Text).
   /// Optional extra check: returns an error message, or empty if the value is fine.
   std::function<std::string(const Value&)> check;
-  ParamRole role = ParamRole::Advanced;
   /// What the UI draws on the eye image while the value changes (UI-SPEC 8.2): a Preview, or one
-  /// of its shorthands ("threshold-below"…).
+  /// of its shorthands ("threshold-below"…). A setting with one is a subject parameter: it's
+  /// adjusted watching the eye, in the Adjust tab (UI-SPEC 5.3).
   Preview preview;
   /// Per-eye settings (UI-SPEC 8.1): declared once as `base`, stored as base + ".left" and
   /// base + ".right". `eye` is 0 (left) or 1 (right); -1 for ordinary settings.
@@ -193,6 +189,10 @@ struct ParamDesc {
   bool typed = false;
   /// Values that mean something special, shown as words (UI-SPEC 13.3).
   std::vector<NamedValue> named;
+  /// A text that is a list of points, "x y z; x y z", each with these fields (in `units`): an
+  /// interface shows a row of number boxes per point, with Add and Remove (UI-SPEC 13.3). Empty:
+  /// not a list.
+  std::vector<std::string> points;
   /// The group it's a part of (Settings::declare_group), and which part; null if none.
   std::shared_ptr<const GroupDesc> group;
   std::string part;

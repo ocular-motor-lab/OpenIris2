@@ -174,12 +174,6 @@ const std::vector<nlohmann::json>& core_profiles() {
           {"calibration", {"head.reference", "gaze.pupil"}},
           {"settings", nlohmann::json::object()},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
-          // Adjust shows the face and iris stages' settings, not the infrared pupil and glint thresholds.
-          {"adjust",
-           {{"add", {"pipeline.iris.mediapipe.blink_ratio", "pipeline.face.mediapipe.min_score",
-                     "pipeline.face.mediapipe.field_of_view"}},
-            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_radius",
-                      "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
       },
       {
           {"openiris2_profile", 1},
@@ -198,10 +192,6 @@ const std::vector<nlohmann::json>& core_profiles() {
           {"settings", nlohmann::json::object()},
           // Gaze on the screen first: what this profile is for, once calibrated (both eyes, mm).
           {"monitor", {{"panels", {"oi/gaze/conjugate_screen_point", "horizontal", "vertical", "head"}}}},
-          {"adjust",
-           {{"add", {"pipeline.face.mediapipe.min_score", "pipeline.face.mediapipe.field_of_view"}},
-            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_radius",
-                      "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
       },
       {
           {"openiris2_profile", 1},
@@ -219,10 +209,6 @@ const std::vector<nlohmann::json>& core_profiles() {
           {"analysis", {"saccades.velocity", "blinks.status"}},
           {"settings", {{"cameras.0.sees", "both eyes"}}},
           {"monitor", {{"panels", {"horizontal", "vertical"}}}},
-          {"adjust",
-           {{"add", {"pipeline.iris.sam.runtime"}},
-            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_radius",
-                      "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
       },
       {
           {"openiris2_profile", 1},
@@ -237,10 +223,6 @@ const std::vector<nlohmann::json>& core_profiles() {
           {"analysis", {"saccades.velocity", "blinks.status"}},
           {"settings", nlohmann::json::object()},
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
-          {"adjust",
-           {{"add", {"pipeline.iris.sam.runtime", "pipeline.face.mediapipe.min_score"}},
-            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_radius",
-                      "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
       },
       {
           {"openiris2_profile", 1},
@@ -381,11 +363,10 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
   auto string_list = [](const nlohmann::json& j) {
     return j.is_array() && std::all_of(j.begin(), j.end(), [](const auto& x) { return x.is_string(); });
   };
+  // The Adjust tab shows what the steps declare as subject parameters (UI-SPEC 8.3); profiles don't
+  // choose (2026-11-14).
   if (p.contains("adjust")) {
-    const auto& a = p["adjust"];
-    if (!a.is_object() || (a.contains("add") && !string_list(a["add"])) || (a.contains("hide") && !string_list(a["hide"]))) {
-      problems.emplace_back("\"adjust\" must be {\"add\": [paths], \"hide\": [paths]}");
-    }
+    problems.emplace_back("\"adjust\" is gone: the Adjust tab shows what the steps declare as subject parameters");
   }
   if (p.contains("monitor")) {
     const auto& m = p["monitor"];

@@ -138,11 +138,11 @@ TEST_CASE("profiles can't be loaded while tracking") {
   t.stop();
 }
 
-TEST_CASE("profiles choose the Adjust parameters and the Monitor panels, and save them") {
+TEST_CASE("the Adjust parameters are what the steps declare; profiles choose the Monitor panels, and save them") {
   const fs::path folder = temp_folder("adjust");
   Tracker t;
   t.settings().set("profiles.folder", folder.string());
-  // By default: the subject parameters the stages declare.
+  // The subject parameters the steps declare (UI-SPEC 8.3); profiles don't choose them.
   auto adjust = t.adjust_parameters();
   REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.pupil.threshold") != adjust.end());
   REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.glints.threshold") != adjust.end());
@@ -150,16 +150,13 @@ TEST_CASE("profiles choose the Adjust parameters and the Monitor panels, and sav
   REQUIRE(t.monitor_panels() == std::vector<std::string>{"horizontal", "vertical"});
 
   {
-    std::ofstream out(folder / "No glints.json");
-    out << R"({"openiris2_profile": 1, "name": "No glints",
-      "adjust": {"add": ["pipeline.pupil.angles"], "hide": ["pipeline.glints.threshold"]},
+    std::ofstream out(folder / "Bigger.json");
+    out << R"({"openiris2_profile": 1, "name": "Bigger",
       "monitor": {"panels": ["horizontal", "vertical", "size"]},
       "settings": {"pipeline.pupil.threshold": 50, "pipeline.pupil.softness.right": 12}})";
   }
-  REQUIRE(t.load_profile("No glints").empty());
-  adjust = t.adjust_parameters();
-  REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.pupil.angles") != adjust.end());
-  REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.glints.threshold") == adjust.end());
+  REQUIRE(t.load_profile("Bigger").empty());
+  REQUIRE(t.adjust_parameters() == adjust);
   REQUIRE(t.monitor_panels() == std::vector<std::string>{"horizontal", "vertical", "size"});
   // The profile's value for a per-eye setting, set through its base path or per eye.
   REQUIRE(t.profile_value("pipeline.pupil.threshold.left") == 50);
@@ -167,18 +164,22 @@ TEST_CASE("profiles choose the Adjust parameters and the Monitor panels, and sav
   REQUIRE(t.profile_value("pipeline.pupil.softness.left").is_null());
   REQUIRE(setting(t, "pipeline.pupil.threshold.right") == 50.0);
 
-  // Panels changed in the session are saved with the profile.
+  // Panels changed in the session are saved with the profile; a saved profile has no "adjust".
   t.set_monitor_panels({"vertical"});
   t.save_profile("Mine", "");
+  {
+    std::ifstream in(folder / "Mine.json");
+    REQUIRE_FALSE(nlohmann::json::parse(in).contains("adjust"));
+  }
   REQUIRE(t.load_profile("Mine").empty());
   REQUIRE(t.monitor_panels() == std::vector<std::string>{"vertical"});
-  adjust = t.adjust_parameters();
-  REQUIRE(std::find(adjust.begin(), adjust.end(), "pipeline.glints.threshold") == adjust.end());
   remove_folder(folder);
 }
 
-TEST_CASE("a profile with a malformed adjust or monitor section is refused") {
-  REQUIRE_FALSE(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":1,"name":"x","adjust":{"add":3}})")).empty());
+TEST_CASE("a profile with an adjust list, or a malformed monitor section, is refused") {
+  const auto problems = validate_profile(nlohmann::json::parse(R"({"openiris2_profile":1,"name":"x","adjust":{"add":["a"]}})"));
+  REQUIRE(problems.size() == 1);
+  REQUIRE(problems[0].find("\"adjust\" is gone") != std::string::npos);
   REQUIRE_FALSE(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":1,"name":"x","monitor":{"panels":[1]}})")).empty());
 }
 

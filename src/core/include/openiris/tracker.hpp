@@ -219,20 +219,24 @@ class Tracker {
 
  public:
 
-  // What the UI shows (UI-SPEC 8.3), from the current profile.
+  // What the UI shows (UI-SPEC 8.3).
   /// The subject parameters for the Adjust tab: base paths of per-eye settings (or plain paths),
-  /// in declaration order: those the stages mark as subject parameters, plus the profile's
-  /// "adjust.add", minus its "adjust.hide".
+  /// in declaration order: the settings that declare a preview (UI-SPEC 5.3).
   [[nodiscard]] std::vector<std::string> adjust_parameters() const;
   /// The Monitor panels, in order ("monitor.panels"; default: horizontal and vertical).
   [[nodiscard]] std::vector<std::string> monitor_panels() const;
   /// Changes the panels for this session; saved with the profile.
   void set_monitor_panels(std::vector<std::string> panels);
-  /// The value the profile gives a setting (a per-eye path also matches the profile's base
-  /// path), or null if the profile doesn't set it: what "reset" goes back to.
+  /// What "reset" goes back to, when it isn't the default: the value the profile gives a setting
+  /// (a per-eye path also matches the profile's base path); for the rig's numbers, which profiles
+  /// don't keep, the source's (UI-SPEC 4, Rig). Null: the default.
   [[nodiscard]] Json profile_value(const std::string& path) const;
-  /// The settings the profile sets, {path: value} (a per-eye setting may be set by its base path).
+  /// Those values, {path: value}: the settings the profile sets (a per-eye setting may be set by its
+  /// base path), and the source's rig numbers.
   [[nodiscard]] Json profile_values() const;
+  /// The source's rig numbers, {path: value}: its cameras' and what they share, or the defaults
+  /// where it says nothing.
+  [[nodiscard]] Json source_rig_values() const;
 
   /// Moves a camera's hardware ROI so the eye is in its middle (command camera.center_roi).
   Json center_roi(int camera);
@@ -540,7 +544,6 @@ class Tracker {
   Json last_result_;  // the last procedure's outcome
   std::atomic<bool> procedure_active_{false};
   std::string current_profile_;
-  Json profile_adjust_ = Json::object();   // {"add": [...], "hide": [...]}
   std::vector<std::string> monitor_panels_{"horizontal", "vertical"};
   Json profile_settings_ = Json::object();
   Json profile_baseline_;  // profile_content() when the profile was loaded or saved

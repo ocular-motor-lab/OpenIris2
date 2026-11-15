@@ -167,7 +167,7 @@ TEST_CASE("settings commands: describe, edits, reset to the profile's value, and
   CHECK((*left)["base"] == "pipeline.pupil.threshold");
   CHECK((*left)["eye"] == "left");
   CHECK((*left)["type"] == "double");
-  CHECK((*left)["role"] == "subject");
+  CHECK((*left).contains("preview"));  // a subject parameter: it draws on the eye
   CHECK((*left)["profile"].is_null());  // the profile doesn't set it
   REQUIRE(rate);
   CHECK((*rate)["profile"] == 1000.0);

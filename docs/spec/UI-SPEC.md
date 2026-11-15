@@ -99,9 +99,9 @@ plugin and its settings: its own, named after the step, and a shared one (the pu
 the card of the last step that uses it. Steps change only while idle. Only the settings of what's
 in use appear: a plugin that no step uses (another source, a pupil finder not chosen, an analysis
 plugin that's off) keeps its values but isn't shown. The tabs (2026-11-14,
-[13](#13-settings-for-anyone)): **Profiles · Plugins · System · All settings · Rig · Data
-pipeline**, the graphical tools last; Settings opens at Profiles. *All settings* has every setting
-of what's in use, for anyone, with a search ([13.2](#132-all-settings)); settings that are one
+[13](#13-settings-for-anyone)): **Profiles · Plugins · System · Tracking · Rig · Data
+pipeline**, the graphical tools last; Settings opens at Profiles. *Tracking* has every setting
+of what's in use, for anyone, with a search ([13.2](#132-the-tracking-tab)); settings that are one
 thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
 
 - **Profiles:** the built-in and user profiles, one line each: the name (*LOADED* by the one in
@@ -137,14 +137,23 @@ thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
   sees, dashed through a mirror, where its image in the mirror is; the lights; the screen straight
   ahead with each eye's line of sight to its center; head-fixed parts in the accent color,
   world-fixed in amber), turned by dragging, zoomed by scrolling, moved by right-dragging,
-  double-click to see it all; on the right a card per camera: **what it would see** (a typical
-  subject's eyes looking at the screen's center, drawn with the rig as it is by a plugin that
-  simulates eyes, again whenever the rig changes), the distance and the size of a pixel at each eye
-  it sees, then its settings (what it's fixed to, the mirror, its place, the lens; the lens's
-  center and distortion folded), and *Back to the source's*; then the eyes and the lights (the
+  double-click to see it all. Under it, **what every camera would see**, all together (the PI,
+  2026-11-14; it was in each camera's card): a typical subject's eyes looking at the screen's center,
+  drawn with the rig as it is by a plugin that simulates eyes, again whenever the rig changes; as if
+  facing the subject, the right eye's cameras on the left, each framed in its eye's color and
+  labelled ("Camera 3 · right eye"); in one row when they fit, else a row per eye. Clicking one
+  scrolls to its camera's card and marks it. On the right a card per camera: the distance and the
+  size of a pixel at each eye it sees, then its settings (what it's fixed to, the mirror, its place,
+  the lens; the lens's center and distortion folded); then the eyes and the lights (the
   distance between the eyes, the lights and what they're fixed to: the rig's, not a camera's); then
   the screen (the same numbers as Calibrate's *Targets are shown on*). What's typed here is kept on
-  this computer, for those cameras.
+  this computer, for those cameras. **Each number's reset arrow goes back to the source's number**
+  (2026-11-14): the rendered and synthetic eyes know where their cameras and lights are; a webcam or
+  a FLIR camera says nothing, so the defaults. The engine gives it as what reset goes back to
+  (`settings.describe`'s `profile`, `profile.status`'s `values`), as for a profile's values. The
+  buttons that forgot a whole camera's numbers, or the eyes' and lights', at once (*Back to the
+  source's*, then *Use the source's numbers*) are gone: the PI didn't see their point, and on a
+  source without lights one emptied them. `rig.reset` stays a command.
 - **Data pipeline:** everything from the sources to calibrated data and events, as one **data flow
   diagram** on the left and, at the side, the card of the box selected. Clicking a box selects it
   (outlined in the accent color) and shows its card in the side column; the diagram never moves.
@@ -183,8 +192,9 @@ thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
   - **The source's card:** which source, in one dropdown (synthetic eyes, sample videos, a camera;
     and files in place of the cameras: *Videos instead of the cameras*, *A recording*; each with a
     line saying what it is, unavailable ones greyed with why); then its own settings (the webcam's
-    camera, size and frame rate), what each camera sees, the eye regions and the camera controls
-    (easiest in Adjust · Cameras). Files ([SPEC 16](SPEC.md#16-offline-processing), 2026-11-09):
+    camera, size and frame rate), and each camera's: what it sees, the eye regions and the camera
+    controls (easiest in Adjust · Cameras). Open rows, as the Tracking tab's Rig group has them: no
+    sections to open, and no search of their own (the PI, 2026-11-14; the Tracking tab has the search). Files ([SPEC 16](SPEC.md#16-offline-processing), 2026-11-09):
     - *Videos instead of the cameras:* one path per camera of the profile's source, in camera
       order, each labelled with what its camera sees ("Camera 0 · sees the left eye"); **Open**
       plays them in place of the cameras, **Reprocess** runs them from start to end into a new
@@ -201,13 +211,14 @@ thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
     kind produces some of the same outputs: choosing one puts it in the step's place, and what read
     those outputs keeps reading them (`pipeline.replace`; plugin IDs only on hover); **Inputs**,
     each with the step it comes from, a menu when more than one step could feed it, and *None* for
-    an optional one (`pipeline.connect`); **Read by**, the steps that read its outputs; **Remove
-    this step** (`pipeline.remove`: what it fed connects to another step that produces it, if
-    any); then its settings. Per-eye subject parameters are only named there ("Per eye, in
-    Adjust · Eyes"). A step whose input is missing says so. Below, **About this step**, collapsed
-    at first: open, a box that scrolls past a height, with the plugin's kind (and *What's this?*,
-    its page in Plugins help), what it reads and produces (an output opens its definition) and how
-    it works (2026-11-09).
+    an optional one (`pipeline.connect`); **Read by**, the steps that read its outputs; then its
+    settings. Per-eye subject parameters are only named there ("Per eye, in Adjust · Eyes"). A step
+    whose input is missing says so. Below, **About this step**, collapsed at first: open, a box that
+    scrolls past a height, with the plugin's kind (and *What's this?*, its page in Plugins help),
+    what it reads and produces (an output opens its definition) and how it works (2026-11-09). Last,
+    under a rule, **Remove this step**, a button that looks like one (`pipeline.remove`: what it fed
+    connects to another step that produces it, if any). It used to sit between the inputs and the
+    settings as plain text, where the PI missed it (2026-11-14).
   - **Three bands, in the order they run** (2026-11-10). *Every frame* on top: the source and the
     steps on the images. *Calibration* under it, in calibration's color (yellow-green): **two
     boxes per calibration** (the PI, 2026-11-11): its every-frame step on top (the measures to
@@ -250,7 +261,10 @@ thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
   where it came from. A change takes effect at once (`plugins.set`) and is kept for this computer.
   The switches grey while tracking, and for a plugin the profile uses (hover names its steps).
 - **System:** what a recording saves and where (also reachable from the Recording and Camera videos
-  boxes in the pipeline), then the engine, profiles folder, remote control and interface.
+  boxes in the pipeline), then the engine, profiles folder, remote control and interface: each
+  group always open, under a group header, not a section to open (the PI, 2026-11-14), with a
+  search above; in two columns when the window is wide enough, as the Tracking tab
+  ([13.2](#132-the-tracking-tab)).
 
 ## 5. Adjust
 
@@ -343,8 +357,10 @@ Used for:
 ### 5.3 Subject parameters
 
 Only the parameters that change from subject to subject. Which ones they are is declared by the
-pipeline stages ([8.2](#82-subject-parameters)), and a profile can add or hide some
-([8.3](#83-profiles-choose-the-adjust-set-and-the-panels)). For the current pupil and glint stages:
+steps ([8.2](#82-subject-parameters)): the settings of the steps in use that declare a preview,
+something to draw on the eye while they change; nothing else.
+Profiles don't choose them (2026-11-14, [8.3](#83-profiles-choose-the-monitor-panels)). For the
+current pupil and glint stages:
 
 | Parameter | Setting | Why it changes per subject |
 |---|---|---|
@@ -353,6 +369,15 @@ pipeline stages ([8.2](#82-subject-parameters)), and a profile can add or hide s
 | Pupil size range | `pipeline.pupil.min_radius`, `pipeline.pupil.max_radius` (one range, *Pupil size*) | Pupil size and camera distance |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
 | Iris diameter | `pipeline.iris.manual.diameter` (with Iris size, typed in) | Camera distance: it gives the pixel size at the eye |
+
+Each step declares its labels too ("Pupil threshold"); the interface doesn't make them from the
+paths.
+
+**Show all settings** (a switch next to Eyes and Cameras, 2026-11-14, the PI): under the eyes,
+every other setting of the tracking steps in use (the whole frame's and the eyes'), step by step as
+the Tracking tab has them ([13.2](#132-the-tracking-tab)), in two columns when the window is wide enough.
+Which settings change from subject to subject isn't always known in advance: this way any of them
+can be tried while watching the eyes. Off when the app starts.
 
 The eye region is set in the Cameras view. Future stages bring their own subject parameters: iris
 radius and torsion reference for torsion, Purkinje image thresholds for DPI, reference frame and
@@ -652,12 +677,21 @@ need one value per eye.
 
 ### 8.2 Subject parameters
 
-Each declared setting gets a **role**: *subject* (shown in Adjust) or *advanced* (only in the full
-list). Pipeline stages and sources set it when they declare their settings, so a new stage brings
-its own subject parameters without any change to the interface.
+A setting is a subject parameter when it declares a **preview**: what the interface draws on the
+eye's image while the setting is hovered or changed ([5.3](#53-subject-parameters)). That's all it
+takes (the PI, 2026-11-14): Adjust is for tuning while watching the eye, so a setting with
+something to show there is one, and a setting with nothing to show isn't. (There used to be a
+separate *role*, subject or advanced, which could disagree with the preview; it's gone.) A new step
+brings its own subject parameters, and their previews, without any change to the interface.
 
-A subject parameter can also declare a **preview**: what the interface draws on the eye's image
-while the setting is hovered or changed ([5.3](#53-subject-parameters)). It is one of a few
+**Only while adjusting** (the PI, 2026-11-14): a preview is drawn only while its setting is in use.
+What's drawn all the time is the tracking itself, not a setting: what the steps found (the pupil's
+outline and center, the glints, the iris, the eyelids). For now the interface draws those core
+outputs itself; each step declaring its own overlay, drawn in the order the steps run, one over the
+other (a step may have none), is next ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)):
+DPI's P1 and P4 need it.
+
+A preview is one of a few
 primitives with parameters, so a stage describes its own preview and the interface draws it
 without knowing the stage:
 
@@ -688,17 +722,20 @@ Previews are drawn from settings, and only while one is in use; overlays are dra
 the time ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)). They are the same
 kind of drawing, and should share their primitives.
 
-### 8.3 Profiles choose the Adjust set and the panels
+### 8.3 Profiles choose the Monitor panels
 
-A profile can change the declared set of subject parameters, and lists its Monitor panels:
+A profile lists its Monitor panels:
 
 ```json
-"adjust": { "add": ["pipeline.pupil.centroid.approx.step"], "hide": ["pipeline.glints.threshold"] },
 "monitor": { "panels": ["horizontal", "vertical", "torsion"] }
 ```
 
-For example, a profile without glints hides the glint threshold, and a retinal profile shows its
-registration parameters instead of the pupil ones.
+The Adjust tab's subject parameters are the steps': a profile used to add or hide some
+(`"adjust": {"add": […], "hide": […]}`). That's gone (the PI, 2026-11-14): the built-in profiles only
+hid settings of steps they don't have, which never show anyway, and added a webcam's face score,
+blink ratio and field of view, and SAM's runtime, which have nothing to show on the eye while they
+change, so they aren't subject parameters (the PI): they're in the Tracking tab, and under the eyes
+with *Show all settings*. A profile with `"adjust"` is refused, with the reason. A retinal profile's steps bring their own registration parameters.
 
 ## 9. Look and interaction
 
@@ -741,7 +778,7 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Adjust has two views: **Eyes** (default; one panel per eye, its region only, no zoom) and **Cameras** (whole frames: eye assignment and regions, camera settings, non-eye cameras, rig check). |
 | 2026-11-08 | In Eyes, the eyes are shown as if looking at the subject: right eye on the left of the screen. |
 | 2026-11-08 | Subject parameters are **independent per eye**, with a *copy to the other eye* button. For the current stages: pupil threshold, pupil softness, pupil size range, glint threshold. |
-| 2026-11-08 | Pipeline stages declare which parameters are subject parameters; profiles can add or hide some. |
+| 2026-11-08 | Pipeline stages declare which parameters are subject parameters; profiles can add or hide some. (Profiles no longer can: 2026-11-14.) |
 | 2026-11-08 | Subject parameters can be changed while recording; changes are logged; a banner reminds you that you're recording. |
 | 2026-11-08 | The full settings list opens in a separate, movable *Advanced settings* window from Adjust (and is in Setup), not a drawer: the eyes must stay visible. |
 | 2026-11-08 | Monitor shows trace panels, events on them, and camera thumbnails. |
@@ -802,6 +839,9 @@ What the current interface already does, kept as rules:
 | 2026-11-11 | **One box per calibration in the Data pipeline** (the PI): its procedures (*1 target*, *grid*) are named inside it, not boxes of their own; they read the same signals and write the same model, so separate boxes only drew the same lines twice. Calibrate keeps a Run for each. Revised the same day (the PI): the procedures together, but apart from what gives calibrated data, which runs every frame: **two boxes per calibration**, the every-frame step and, dashed under it, one box that fits its model (its procedures named in it, the models it makes among its outputs with their state, the targets from *Target display*). |
 | 2026-11-11 | **Calibrate shows the eyes,** small, as Monitor's camera thumbnails, to see the pupil is found while the subject looks at the targets (the PI). Both lay them out in two or three columns when one doesn't fit. |
 | 2026-11-11 | **Path fields get a folder button** (the PI) that opens the system's dialog (nativefiledialog-extended: macOS, Windows, Linux with GTK 3). A setting says it is a path by its declaration (`declare_folder`, `declare_file` with its file types), not by its name. |
+| 2026-11-14 | **Rig: every camera's view together** under the drawing, as if facing the subject, a row per eye when they don't fit in one; clicking one shows its card (the PI: they were one per card). A rig number's reset goes back to the source's number; the buttons that reset a whole camera (*Back to the source's*) are gone. In the Data pipeline, the source's card has open rows (no sections, no search of its own), and **Remove this step** is a button at the card's end. System's groups are always open. Every setting row has its reset at its end (the PI). All settings and System in two columns when the window is wide enough (the PI). |
+| 2026-11-14 | The tab first called *All settings* is **Tracking** (the PI): Profiles · Plugins · System · Tracking · Rig · Data pipeline. |
+| 2026-11-14 | **Profiles no longer choose the Adjust set** (the PI): the subject parameters are the settings that declare a **preview** (something to draw on the eye while they change; the role is gone), drawn only while adjusted; a webcam's face score and blink ratio have none, so they aren't in Adjust; the steps declare the labels. **Show all settings** in Adjust · Eyes shows every setting of the tracking steps under the eyes. All settings: **Rig** is one group (the source, the cameras, the eyes and lights, the screen), the tracking and analysis steps apart, System not there; the lights are a list of points. |
 | 2026-11-14 | **Settings for anyone** (the PI; built, [13](#13-settings-for-anyone)): the tabs become **Profiles · Plugins · System · All settings · Rig · Data pipeline**, the graphical tools last, mostly for experts; *All settings* is for anyone, with a search, and a camera's rig numbers are in its block there. Settings opens at Profiles (was: the tab last used). The Add card has Sources and Sinks now. Sliders stay the default for numbers, with − and + for fine control; numbers that are names (a port, a camera's index) are typed. All settings starts with every group open, for now. The pupil's size range is two radii (`min_radius`, `max_radius`; was a minimum area and a maximum radius). |
 
 ## 11. Open questions
@@ -891,8 +931,9 @@ other step; this tab runs them.
 **Status:** built 2026-11-14, from the PI's review of the Settings window, with the PI's answers of
 the same day ([13.7](#137-answers)): sliders stay the default for numbers, with − and +; numbers
 that are names are typed; the pupil's size range is two radii; the tabs are Profiles · Plugins ·
-System · All settings · Rig · Data pipeline, and Settings opens at Profiles; a camera's rig
-numbers are in its block; All settings starts with everything open, for now; the Add card has
+System · Tracking · Rig · Data pipeline, and Settings opens at Profiles (the tab first called All
+settings is *Tracking*); a camera's rig numbers are in its block; the Tracking tab starts with
+everything open, for now; the Add card has
 Sources and Sinks now. Settled as written unless the PI says otherwise: the webcam's size. Where
 the build differs from the draft, the text says so (*as built*).
 
@@ -904,9 +945,9 @@ and overwhelming to some users: the window needs a tab that anyone can use.
 
 ### 13.1 The tabs
 
-**Profiles · Plugins · System · All settings · Rig · Data pipeline** (the PI). The first four
+**Profiles · Plugins · System · Tracking · Rig · Data pipeline** (the PI). The first four
 are for anyone; Rig and Data pipeline, last, are the graphical tools, mostly for experts (*as
-built:* no wider gap before Rig: Dear ImGui's tab bar has no gap between tabs). Every setting is in All settings, so nobody needs the graphical
+built:* no wider gap before Rig: Dear ImGui's tab bar has no gap between tabs). Every setting is in the Tracking tab, so nobody needs the graphical
 tabs to change a value: they show how things fit together, and are where steps are added and
 removed and the rig is drawn.
 
@@ -914,7 +955,10 @@ removed and the rig is drawn.
 tab last used ([7](#7-always-visible), decision of 2026-11-08). What opens Settings for a reason
 still opens its tab: *Show in Data pipeline*, the Rig box, the Recording box.
 
-### 13.2 All settings
+### 13.2 The Tracking tab
+
+Called *All settings* while it was built, then *Tracking* (the PI, 2026-11-14): next to Profiles,
+Plugins and System, how the eyes are tracked.
 
 Every setting of what's in use (the rule of [4](#4-setup): the source in use, its cameras, the
 steps in use), one row each, organized by what a person wants to change rather than by how the
@@ -930,7 +974,7 @@ THIS SUBJECT                  Right eye                  Left eye
   Glint threshold             − ━━━━●━━━ +               − ━━━━●━━━ +
   [Copy right to left]
 
-CAMERAS
+RIG
   Synthetic eyes (simple)           frame rate, noise, pupil…
   Camera 0 · sees the right eye · sensor 640 × 480
     Sees           [ Right eye ▾ ]
@@ -943,47 +987,55 @@ CAMERAS
       Place        azimuth 20°   elevation −10°   60 mm   roll 0°
       …
   Camera 1 · sees the left eye · sensor 640 × 480  …
+  Eyes and lights
+    Lights         forward  left    up
+                1  40 mm    14 mm   -24 mm   ×
+                [+ Add]
+  Screen  …
 
 CALIBRATION
-  Targets are shown on    …
   ▾ 3D eye model          ‹its short line›
       …
 
-STEPS
+TRACKING STEPS
   ▾ Pupil (centroid)      ‹its short line›                   Show in Data pipeline
       Blur          − ━●━━━━━━ +  0 px
       …
   ▾ Glints (bright spots) ‹its short line›
       …
 
-RIG   …
-SYSTEM   …
+ANALYSIS STEPS
+  ▾ Saccades (velocity)   ‹its short line›
+      …
 ```
 
 **The groups,** each from what the engine already knows (the app names no plugin):
 
-- **This subject:** the profile's Adjust set (`profile.status` `adjust`,
-  [8.3](#83-profiles-choose-the-adjust-set-and-the-panels)), as Adjust · Eyes shows it: the eyes
+- **This subject:** the subject parameters the steps in use declare (`profile.status` `adjust`,
+  [5.3](#53-subject-parameters)), as Adjust · Eyes shows them: the eyes
   side by side as if looking at the subject (the right eye on the left, [5.1](#51-eyes-view)), each
   in its color, with *Copy to the other eye*. A face step's settings, which aren't per eye, span
   both, as in 5.1.
-- **Cameras:** the source's own settings first, under its name; then a block per camera, titled
+- **Rig** (2026-11-14, the PI: one group called Rig, as Settings, Rig has it): the source's own
+  settings first, under its name; then a block per camera, titled
   with what it sees and its sensor: what it sees (`cameras.<N>.sees`), the region of each eye it
   sees (`eyes.<eye>.*`), and the source's settings for that camera (`source.<name>.camera<N>.*`,
   the naming every camera source uses, [5.2](#52-cameras-view)). Last in the block, **Place and
   lens:** the camera's rig numbers (`rig.camera<N>.*`: what it's fixed to, the mirror, its place,
-  the lens), as in its card in Rig (the PI).
-- **Calibration:** the screen the targets are shown on (`calibration.display.*`), then each
-  calibration step in use, with its short line ([13.4](#134-adding-to-the-data-pipeline)).
-- **Steps:** every other step in use, in the order they run (every frame, then after each sample):
-  its name as in its box, its short line, and **Show in Data pipeline** (that tab, with the box
-  selected); then its settings, the same rows as in its card, without those in This subject.
-- **Rig** and **System,** at the end: the rig's numbers that aren't a camera's (the
-  distance between the eyes, `rig.eye_distance`; the lights and what they're fixed to,
-  `rig.lights`, `rig.lights_fixed_to`), and the System tab's groups (recording, engine, profiles
-  folder, remote control, interface). The same rows as in their tabs, so a search finds them too.
+  the lens), as in its card in Rig (the PI). Then **Eyes and lights** (the distance between the
+  eyes, `rig.eye_distance`; the lights and what they're fixed to, `rig.lights`,
+  `rig.lights_fixed_to`) and the **Screen** the calibration targets are shown on
+  (`calibration.display.*`).
+- **Calibration:** each calibration step in use, with its short line
+  ([13.4](#134-adding-to-the-data-pipeline)).
+- **Tracking steps** and **Analysis steps,** apart (the PI): the steps on the whole frame and on the
+  eyes, then those after each sample, each in the order they run: its name as in its box, its short
+  line, and **Show in Data pipeline** (that tab, with the box selected); then its settings, the same
+  rows as in its card, without those in This subject.
 - **Other** (*as built*), at the very end, only when there is something: any setting of what's in
-  use that none of the groups above holds, by its section, so a search always finds every setting.
+  use that none of the groups above holds, by its section, so a search always finds it.
+- **Not the System tab's** (recording, engine, profiles folder, remote control, interface): it has
+  its own tab (the PI, 2026-11-14).
 
 This subject shows each eye's first camera; an eye seen by several cameras has its others' values
 in Adjust · Eyes, under each image ([5.1](#51-eyes-view)).
@@ -1001,6 +1053,10 @@ settings of what's in use are listed. Clearing the search shows the groups as th
 **Changed only:** only the rows with the dot (a value that differs from what reset goes back to:
 the profile's, or the default), with their groups. To see what was changed for this subject, or
 before saving the profile.
+
+**Two columns** when the window is wide enough (1000 points or more; the PI, 2026-11-14): whole
+groups in each, split so the columns are as even as they can be; narrower, one column. A block's
+rows start where its title's text starts, after the arrow, so they read as its own.
 
 **The rows** are the ones used everywhere ([13.3](#133-setting-controls)). Settings read when
 tracking starts are greyed while tracking, with the reason, as in the cards
@@ -1020,13 +1076,19 @@ settings follows.
 - **Typed numbers:** some numbers aren't amounts but names: the network port (9010), which
   webcam (0, 1, 2), which monitor, a random seed. Nobody drags a slider to find port 9010, and the
   number next to one isn't "a bit more" of it. These are declared as typed (`ParamDesc::typed`) and
-  shown as a box to type in, with − and + (the PI). Found: `remote.port` (today a slider from 1 to 65,535),
+  shown as a box to type in, with − and + at its ends as a slider has them (the PI). Found: `remote.port` (today a slider from 1 to 65,535),
   `source.webcam.camera`, `calibration.display.monitor`, the rendered eyes' `iris_seed`; a
   plugin's own are declared the same way as they come. A number without a range is a box
   already.
 - **Named values:** a setting can name a value that means something special, shown as words in
   place of the number (`ParamDesc::named`): the rendered eyes' `threads` 0 is *All cores*. Today
   the help says it, and the row shows 0.
+- **Lists of points** (2026-11-14, the PI: the lights were one line of numbers to type): a text
+  that holds points, "40 -14 -24; 40 46 -24", declares its fields (`ParamDesc::points`: forward,
+  left, up) and its units; the row shows the fields' names, a row of number boxes per point, each
+  with a button that removes it, and **Add** (a copy of the last, to change: lights come in
+  pairs). It's still stored as that text: profiles, scripts and the remote API are unchanged.
+  The rig's lights are the one so far.
 - **Labels** are the declared labels, in words. Under a camera's block, a camera's settings are
   labelled without the camera: *ROI*, not *Camera0 roi x*.
 
@@ -1041,8 +1103,12 @@ settings follows.
 | Angles | yaw, pitch, roll | `yaw 0°   pitch 0°   roll 0°` |
 | Range | min, max | a slider with two handles, `4–80 px` |
 
+- **Every row's reset at its end** (2026-11-14, the PI: the arrows seemed to be only on sliders):
+  a checkbox, a menu, a typed number or a group has its reset where a slider has it, at the row's
+  right end, shown when the value differs.
 - **One row:** one label, one tooltip (the group's help, then each part's), one dot, and one reset
-  for all its parts. Each part is a number box, dragged sideways or typed; right-click on a part
+  for all its parts. Where a row is too narrow for the part names (a card at the side), the boxes
+  stand alone, each with its units, and the tooltip names them. Each part is a number box, dragged sideways or typed; right-click on a part
   resets that part only. A range is a slider with two handles, sliders being the default.
 - **Set together:** a change to a group is one change: one settings version, one line in the log,
   checked as a whole before any part applies ([13.5](#135-what-the-core-needs)): a range's min at
@@ -1063,7 +1129,7 @@ settings follows.
 - **A group's preview** (*as built*): each part keeps its own (the pupil's two radii each draw
   both circles, their own end bold), and the range shows the one of the handle in use: both
   circles, the end being dragged bold ([8.2](#82-subject-parameters)).
-- **Everywhere settings are drawn:** All settings, the cards, System, Rig and Adjust. In the
+- **Everywhere settings are drawn:** the Tracking tab, the cards, System, Rig and Adjust. In the
   Cameras view, the ROI and the eye region become the rectangle row, found by their group (today
   the view finds the ROI by its settings' names, `roi.x`…); its arrows, step, Center eye and Full
   sensor stay next to it (commands, not settings).
@@ -1147,7 +1213,7 @@ Iris size (typed in)    Pixel size from the iris's width         [+ Add]
 most 60 characters ("Head pose typed in, for a chin rest"), declared with the others
 (`describe(name, summary, user, developer)`) and in `plugins.describe` as `summary`. Not the first
 sentence of the user description, cut: those run long (Head fixed's is about 40 words). Used here
-and in All settings' step rows; a line that doesn't fit its row ends in "…". Every plugin has one.
+and in the Tracking tab's step rows; a line that doesn't fit its row ends in "…". Every plugin has one.
 
 ### 13.5 What the core needs
 
@@ -1178,7 +1244,7 @@ ENGINE-SPEC 5.5, PLUGINS-SPEC 10 and 11.2 and [remote.md](../remote.md) describe
 - **The declarations** (`test_plugin_catalog`): the eye regions, the pupil's size, the synthetic
   cameras' ROIs and the target screen's typed number are declared as 13.3 says, and every plugin
   has a short line of at most 60 characters.
-- **In the app,** with screenshots (`--settings`, `--search`): All settings on synthetic eyes,
+- **In the app,** with screenshots (`--settings`, `--search`): the Tracking tab on synthetic eyes,
   rendered eyes and a webcam profile; a search that finds a setting in a step closed by hand, and one in
   System; Changed only; the Add card at each kind, and with a search; the Cameras view's ROI row;
   the pupil's size range in Adjust · Eyes, with its preview.
@@ -1187,14 +1253,15 @@ ENGINE-SPEC 5.5, PLUGINS-SPEC 10 and 11.2 and [remote.md](../remote.md) describe
 
 The PI, 2026-11-14:
 
-1. **The Plugins tab** goes second: Profiles · Plugins · System · All settings · Rig · Data
+1. **The Plugins tab** goes second: Profiles · Plugins · System · Tracking · Rig · Data
    pipeline.
 2. **Settings opens at Profiles.**
 3. **Typed numbers:** yes. And sliders get − and + too, for fine control: dragging is sometimes
    too rough ([13.3](#133-setting-controls)).
-4. **A camera's rig numbers** are in its block in All settings (*Place and lens*).
-5. **All open at first,** for now: "we'll see how it looks" ([13.2](#132-all-settings)).
+4. **A camera's rig numbers** are in its block in the Tracking tab (*Place and lens*).
+5. **All open at first,** for now: "we'll see how it looks" ([13.2](#132-the-tracking-tab)).
 6. **Sources and Sinks** are segments of the Add card now.
 7. **The webcam's size:** the PI asked whether 1280 × 720 is one webcam's. It's the common HD size
    nearly every webcam offers, and only what's asked for: the camera gives its nearest (13.3). The
    default becomes 1280 × 720 and 0 goes, unless the PI says otherwise.
+8. **The tab's name:** *Tracking* (it was *All settings*).

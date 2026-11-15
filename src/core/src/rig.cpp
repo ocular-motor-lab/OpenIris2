@@ -110,19 +110,31 @@ void declare_rig_shared(Settings& s) {
   s.declare_double(kRigEyeDistance, 63.0, 40, 80, "mm",
                    "Between the eyes' centers of rotation: where the eyes usually are, for a camera that sees both.",
                    false);
-  s.declare_text(kRigLights, "",
-                 "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes, "
-                 "forward, to the subject's left and up: \"40 -14 -24; 40 46 -24\".",
-                 false);
+  {
+    // A list of points: a row of boxes per light in an interface (UI-SPEC 13.3).
+    ParamDesc lights;
+    lights.path = kRigLights;
+    lights.type = ParamType::Text;
+    lights.default_value = std::string();
+    lights.units = "mm";
+    lights.help = "The lights (the LEDs whose reflections are the glints): each in mm from the point between the eyes, "
+                  "forward, to the subject's left and up: \"40 -14 -24; 40 46 -24\".";
+    lights.dynamic = false;
+    lights.points = {"forward", "left", "up"};
+    s.declare(std::move(lights));
+  }
   s.declare_choice(kRigLightsFixedTo, "head", {"head", "world"},
                    "What the lights are fixed to: the head (goggles, a headset) or the world (a desk).", false);
 }
 
+Json rig_shared_values(const RigShared& shared) {
+  return Json{{kRigEyeDistance, shared.eye_distance},
+              {kRigLights, lights_text(shared.lights)},
+              {kRigLightsFixedTo, shared.lights_head_fixed ? "head" : "world"}};
+}
+
 void set_rig_shared(Settings& s, const RigShared& shared, ChangeOrigin origin) {
-  (void)s.load_json(Json{{kRigEyeDistance, shared.eye_distance},
-                         {kRigLights, lights_text(shared.lights)},
-                         {kRigLightsFixedTo, shared.lights_head_fixed ? "head" : "world"}},
-                    origin);
+  (void)s.load_json(rig_shared_values(shared), origin);
 }
 
 RigShared rig_shared(const SettingsSnapshot& s) {
@@ -138,8 +150,12 @@ RigShared rig_shared(const SettingsSnapshot& s) {
 }
 
 void set_camera_rig(Settings& s, int camera, const CameraRig& rig, ChangeOrigin origin) {
+  (void)s.load_json(camera_rig_values(camera, rig), origin);  // one change for all of them
+}
+
+Json camera_rig_values(int camera, const CameraRig& rig) {
   const std::string p = camera_rig_prefix(camera);
-  Json v = {{p + "fixed_to", rig.head_fixed ? "head" : "world"},
+  return {{p + "fixed_to", rig.head_fixed ? "head" : "world"},
             {p + "mirror", rig.mirror},
             {p + "distance", rig.distance},
             {p + "azimuth", rig.azimuth},
@@ -154,7 +170,6 @@ void set_camera_rig(Settings& s, int camera, const CameraRig& rig, ChangeOrigin 
             {p + "p1", rig.p1},
             {p + "p2", rig.p2},
             {p + "k3", rig.k3}};
-  (void)s.load_json(v, origin);  // one change for all of them
 }
 
 CameraRig camera_rig(const SettingsSnapshot& s, int camera) {

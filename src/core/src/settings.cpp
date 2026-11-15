@@ -107,8 +107,7 @@ nlohmann::json describe(const ParamDesc& d) {
                       {"default", Settings::value_to_json(d.default_value)},
                       {"units", d.units},
                       {"help", d.help},
-                      {"live", d.dynamic},
-                      {"role", d.role == ParamRole::Subject ? "subject" : "advanced"}};
+                      {"live", d.dynamic}};
   if (d.min < d.max) j["range"] = {d.min, d.max};
   if (!d.choices.empty()) j["choices"] = d.choices;
   if (!d.preview.empty()) j["preview"] = to_json(d.preview);
@@ -119,6 +118,7 @@ nlohmann::json describe(const ParamDesc& d) {
     j["eye"] = d.eye == 0 ? "left" : "right";
   }
   if (d.typed) j["typed"] = true;
+  if (!d.points.empty()) j["points"] = d.points;
   if (!d.named.empty()) j["named"] = named_to_json(d.named);
   if (d.group) {
     const GroupDesc& g = *d.group;
@@ -153,7 +153,6 @@ ParamDesc param_from_json(const nlohmann::json& j) {
   d.units = j.value("units", std::string());
   d.help = j.value("help", std::string());
   d.dynamic = j.value("live", true);
-  d.role = j.value("role", std::string("advanced")) == "subject" ? ParamRole::Subject : ParamRole::Advanced;
   if (j.contains("range") && j["range"].is_array() && j["range"].size() == 2) {
     d.min = j["range"][0].get<double>();
     d.max = j["range"][1].get<double>();
@@ -184,6 +183,7 @@ ParamDesc param_from_json(const nlohmann::json& j) {
     d.eye = j.value("eye", std::string("left")) == "right" ? 1 : 0;
   }
   d.typed = j.value("typed", false);
+  if (j.contains("points") && j["points"].is_array()) d.points = j["points"].get<std::vector<std::string>>();
   if (j.contains("named")) d.named = named_from_json(j["named"], d.type);
   if (j.contains("group") && j["group"].is_object()) {
     const auto& gj = j["group"];

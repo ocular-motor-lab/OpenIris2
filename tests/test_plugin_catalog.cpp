@@ -141,7 +141,7 @@ TEST_CASE("plugins list their settings, per-eye ones once") {
     if (s["path"] == "pipeline.pupil.threshold") {
       ++thresholds;
       REQUIRE(s["per_eye"] == true);
-      REQUIRE(s["role"] == "subject");
+      REQUIRE(s.contains("preview"));  // a subject parameter
       REQUIRE(s["units"] == "gray level");
       // The pixels it selects, on the image smoothed as the steps smooth it.
       REQUIRE(s["preview"] ==

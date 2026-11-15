@@ -4227,7 +4227,6 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
-    profile_adjust_ = profile.value("adjust", Json::object());
     profile_settings_ = values;
     monitor_panels_ = {"horizontal", "vertical"};
     if (profile.contains("monitor") && profile["monitor"].contains("panels")) {
@@ -4257,10 +4256,7 @@ std::string Tracker::save_profile(const std::string& name, const std::string& de
   fs::create_directories(folder);
   const Json content = profile_content();
   Json profile = {{"openiris2_profile", 1}, {"name", name}, {"description", description}};
-  for (const auto& [key, value] : content.items()) {
-    if (key == "adjust" && value.empty()) continue;
-    profile[key] = value;
-  }
+  for (const auto& [key, value] : content.items()) profile[key] = value;
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
@@ -4360,8 +4356,7 @@ Json Tracker::profile_content() const {
           {"calibration", calibration_config_},
           {"record", {{"outputs", record_outputs_}}},
           {"settings", values},
-          {"monitor", {{"panels", monitor_panels_}}},
-          {"adjust", profile_adjust_}};
+          {"monitor", {{"panels", monitor_panels_}}}};
 }
 
 std::vector<std::string> Tracker::unsaved_changes() const {
@@ -4463,25 +4458,14 @@ Json Tracker::center_roi(int camera) {
   return Json{{"x", x}, {"y", y}, {"width", w}, {"height", h}, {"from", how}};
 }
 
+// The subject parameters (UI-SPEC 5.3, 8.2): the settings that declare a preview, something to
+// draw on the eye while they change. Profiles don't choose them.
 std::vector<std::string> Tracker::adjust_parameters() const {
-  Json adjust;
-  {
-    std::lock_guard lock(profile_mutex_);
-    adjust = profile_adjust_;
-  }
-  auto listed = [&](const char* key, const std::string& path) {
-    if (!adjust.contains(key) || !adjust[key].is_array()) return false;
-    for (const auto& p : adjust[key]) {
-      if (p.is_string() && p.get<std::string>() == path) return true;
-    }
-    return false;
-  };
   std::vector<std::string> out;
   for (const auto& d : settings_.descriptors()) {
     const std::string path = d.base.empty() ? d.path : d.base;
-    if (std::find(out.begin(), out.end(), path) != out.end()) continue;
-    const bool wanted = (d.role == ParamRole::Subject || listed("add", path)) && !listed("hide", path);
-    if (wanted) out.push_back(path);
+    if (d.preview.empty() || std::find(out.begin(), out.end(), path) != out.end()) continue;
+    out.push_back(path);
   }
   return out;
 }
@@ -4500,7 +4484,23 @@ void Tracker::set_monitor_panels(std::vector<std::string> panels) {
   changed({"profile"});
 }
 
+Json Tracker::source_rig_values() const {
+  std::shared_lock lock(source_mutex_);
+  Json out = Json::object();
+  if (!source_) return out;
+  out.update(rig_shared_values(source_->rig_shared().value_or(RigShared{})));
+  const int n = static_cast<int>(source_->cameras().size());
+  for (int c = 0; c < n; ++c) out.update(camera_rig_values(c, source_->camera_rig(c).value_or(CameraRig{})));
+  return out;
+}
+
 Json Tracker::profile_value(const std::string& path) const {
+  if (path.rfind("rig.", 0) == 0) {
+    // The rig's numbers are this computer's, not the profile's: they go back to the source's.
+    const Json rig = source_rig_values();
+    const auto it = rig.find(path);
+    return it == rig.end() ? Json() : *it;
+  }
   std::lock_guard lock(profile_mutex_);
   if (profile_settings_.contains(path)) return profile_settings_[path];
   for (const char* suffix : {".left", ".right"}) {
@@ -4514,8 +4514,10 @@ Json Tracker::profile_value(const std::string& path) const {
 }
 
 Json Tracker::profile_values() const {
+  Json out = source_rig_values();
   std::lock_guard lock(profile_mutex_);
-  return profile_settings_;
+  out.update(profile_settings_);
+  return out;
 }
 
 Json Tracker::pipeline_config() const {
@@ -4887,7 +4889,7 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"settings.describe",
                  "Every setting as the interface shows it: path, label, type, default, range, units, help, live, "
-                 "role, preview, per-eye base and eye, its value and the profile's (null: not set by the profile).",
+                 "preview, per-eye base and eye, its value and what reset goes back to (profile; null: the default).",
                  StateSet::all(), [this](const Json&) {
                    const auto snap = settings_.snapshot();
                    Json list = Json::array();

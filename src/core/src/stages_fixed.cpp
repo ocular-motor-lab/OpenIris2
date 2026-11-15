@@ -69,13 +69,13 @@ class IrisManualStage : public Stage {
                "is what gives the pixel size (PLUGINS-SPEC 8.5).");
     ParamDesc p;
     p.path = d.prefix() + "diameter";
+    p.label = "Iris diameter";
     p.type = ParamType::Double;
     p.default_value = 0.0;
     p.min = 0;
     p.max = 2000;
     p.units = "px";
     p.help = "How wide the iris looks in this eye's image, edge to edge. 0: not set.";
-    p.role = ParamRole::Subject;
     p.preview = Preview::circle_of(Preview::Size::Diameter, "oi/pupil/center");  // to match to the iris's edge
     diameter_ = d.settings().declare_per_eye_param<double>(std::move(p));
     // Any view will do: one camera per eye or one for both, regions set or found. It only needs to

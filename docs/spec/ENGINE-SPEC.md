@@ -224,13 +224,15 @@ them from `descriptors()`:
 {"version": 71, "schema": 12, "editing": [],
  "settings": [{"path": "pipeline.pupil.threshold.left", "base": "pipeline.pupil.threshold", "eye": "left",
                "label": "threshold", "type": "double", "default": 60, "range": [0, 255], "units": "",
-               "help": "…", "live": true, "role": "subject", "preview": {"tint": "below"},
+               "help": "…", "live": true, "preview": {"tint": "below"},
                "value": 58, "profile": 60}, …]}
 ```
 
-`value` is the current value, `profile` the profile's value (null when the profile doesn't set it:
-reset then goes to `default`). A typed number says `"typed": true`; values that mean something
-special, `"named": [{"value": 0, "words": "All cores"}]`; a part of a group, its `part` and its
+`value` is the current value, `profile` what reset goes back to: the profile's value, or for the
+rig's numbers (which profiles don't keep) the source's; null when neither gives one: reset then
+goes to `default`. A typed number says `"typed": true`; values that mean something
+special, `"named": [{"value": 0, "words": "All cores"}]`; a text that is a list of points, its
+fields, `"points": ["forward", "left", "up"]`; a part of a group, its `part` and its
 `group` ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls)): `{"path": "eyes.left", "kind":
 "rectangle", "label": "Left eye region", "parts": [{"part": "x", "path": "eyes.left.x"}, …],
 "eye_camera": "left", "named": [{"value": 0, "words": "Automatic"}]}` (a rectangle or a size on a
@@ -275,8 +277,10 @@ again. A rejected value is an error reply, shown as a notice, as now.
 
 - **`profile.status`:** `{"current": "…", "built_in": false, "unsaved": ["pipeline",
   "pipeline.pupil.threshold.left"], "adjust": [paths], "monitor_panels": ["horizontal",
-  "vertical"]}`. It replaces `current_profile`, `unsaved_changes`, `adjust_parameters` and
-  `monitor_panels`.
+  "vertical"], "values": {…}}`. It replaces `current_profile`, `unsaved_changes`, `adjust_parameters` and
+  `monitor_panels`. `adjust` lists the subject parameters the steps declare (profiles no longer add
+  or hide any, UI-SPEC 8.3); `values` is what reset goes back to: the profile's values, and the
+  source's rig numbers.
 - **`monitor.panels {panels}`** sets the panels for the session (saved with the profile), as
   `set_monitor_panels`; without `panels` it returns them.
 - `profile.list`, `profile.load`, `profile.save`, `profile.rename`, `profile.delete` exist.

@@ -81,10 +81,14 @@ void declare_camera_rig(Settings& settings, int camera);
 /// Declares the shared settings: rig.eye_distance, rig.lights, rig.lights_fixed_to.
 void declare_rig_shared(Settings& settings);
 void set_rig_shared(Settings& settings, const RigShared& shared, ChangeOrigin origin);
+/// Those settings' values for `shared`, {path: value}.
+[[nodiscard]] nlohmann::json rig_shared_values(const RigShared& shared);
 /// As the settings say; the defaults where they aren't declared.
 [[nodiscard]] RigShared rig_shared(const SettingsSnapshot& settings);
 /// Sets them all.
 void set_camera_rig(Settings& settings, int camera, const CameraRig& rig, ChangeOrigin origin);
+/// Camera `camera`'s rig settings' values for `rig`, {path: value}.
+[[nodiscard]] nlohmann::json camera_rig_values(int camera, const CameraRig& rig);
 /// Camera `camera`'s rig as the settings say; the defaults where they aren't declared.
 [[nodiscard]] CameraRig camera_rig(const SettingsSnapshot& settings, int camera);
 /// rig.eye_distance, or 63 mm.

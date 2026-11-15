@@ -150,8 +150,10 @@ void apply_theme(float scale) {
 
 float reset_button_width() { return ImGui::GetFrameHeight() + 4.0f; }
 
-bool reset_button(const char* id, bool show, const char* help) {
-  ImGui::SameLine(0, 4);
+float reset_spacing(float right) { return std::max(4.0f, right - ImGui::GetFrameHeight() - ImGui::GetItemRectMax().x); }
+
+bool reset_button(const char* id, bool show, const char* help, float spacing) {
+  ImGui::SameLine(0, spacing);
   const float s = ImGui::GetFrameHeight();
   if (!show) {
     ImGui::Dummy(ImVec2(s, s));

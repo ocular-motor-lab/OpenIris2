@@ -101,7 +101,6 @@ TEST_CASE("remote client: connects, and has the state a local client has") {
     CHECK(*rv->value(d.path) == *lv->value(d.path));
   }
   const auto& threshold = rv->descriptors()[static_cast<std::size_t>(rv->index_of("pipeline.pupil.threshold.left"))];
-  CHECK(threshold.role == ParamRole::Subject);
   CHECK_FALSE(threshold.preview.empty());  // previews come too: a remote interface draws them
 }
 

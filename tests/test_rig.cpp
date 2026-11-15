@@ -181,6 +181,13 @@ TEST_CASE("rig: kept for each camera on this computer; profiles neither save nor
     CHECK(number(t, "rig.camera1.distance") == 50.0);  // the synthetic eyes' own
     t.load_profile("Synthetic eyes, 250 Hz, noisy");
     CHECK(number(t, "rig.camera0.distance") == 62.0);
+    // A rig number resets to the source's, not the built-in default (UI-SPEC 4, Rig): it's what
+    // settings.describe and profile.status give as what reset goes back to.
+    CHECK(t.profile_value("rig.camera0.distance") == 50.0);
+    CHECK(t.profile_values()["rig.camera0.distance"] == 50.0);
+    t.commands().invoke("settings.reset", {{"path", "rig.camera0.distance"}});
+    CHECK(number(t, "rig.camera0.distance") == 50.0);
+    t.commands().invoke("settings.set", {{"path", "rig.camera0.distance"}, {"value", 62.0}});
     // Forgotten: the source's again.
     t.commands().invoke("rig.reset", {{"camera", 0}});
     CHECK(number(t, "rig.camera0.distance") == 50.0);

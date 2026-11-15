@@ -98,9 +98,11 @@ bool option_row(const char* id, const char* title, const char* description, bool
 /// An on/off switch (a pill with a knob), as tall as a line of text. Returns true when clicked: the
 /// caller turns it.
 bool toggle(const char* id, bool on, bool enabled = true);
-/// A small "reset" button (a circular arrow) at the end of a row; when `show` is false it only
-/// keeps the space, so controls stay aligned. Returns true when clicked.
-bool reset_button(const char* id, bool show, const char* help);
+/// A small "reset" button (a circular arrow) at the end of a row, `spacing` after the last item;
+/// when `show` is false it only keeps the space, so controls stay aligned. Returns true when clicked.
+bool reset_button(const char* id, bool show, const char* help, float spacing = 4.0f);
+/// The spacing that puts reset_button() at the right end of a row ending at `right` (screen x).
+float reset_spacing(float right);
 /// The width reset_button() takes, including its gap.
 float reset_button_width();
 /// A slider with two handles, for a range (UI-SPEC 13.3): `lo` and `hi` between `min` and `max`,
