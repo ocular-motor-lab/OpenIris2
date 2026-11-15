@@ -35,6 +35,7 @@ The interface parts (settings in the Eyes tab, Monitor panels, the Debug tab) co
 21. [Turning plugins on and off](#21-turning-plugins-on-and-off)
 22. [Plugins built outside OpenIris 2 (draft)](#22-plugins-built-outside-openiris-2-draft)
 23. [Time: streams, and steps that read over time (draft)](#23-time-streams-and-steps-that-read-over-time-draft)
+24. [Infrared eyelids: the first step that reads over time (draft)](#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)
 
 ---
 
@@ -3998,6 +3999,7 @@ Examples:
 | A sensor at the frame set's time, newest value before (9.2 now) | one sensor period | 0 |
 | The same, interpolated | one sensor period | one sensor period |
 | Torsion's reference, the ROI following | 2 to 3 s | 0 |
+| The infrared eyelids ([24](#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)) | 20 ms, and the last frame's lid profiles | 0 (24.7, question 5) |
 | Smoothing gaze, zero phase, over 20 ms | 20 ms | 20 ms |
 | Saccades | its window | its decision delay (the longest it waits before deciding) |
 | Filling a blink's gap | its window | the longest blink |
@@ -4051,9 +4053,130 @@ Examples:
 
 1. Streams from sensor sources (9.2): their buffers, the recording, replay, and the read at the
    frame set's time (newest before), with the Varjo headset's head and gaze (9.2, decision 3).
-2. Windows of the past handed over by the core; torsion's patterns moved there.
+2. Windows of the past handed over by the core; torsion's patterns moved there; the infrared
+   eyelids, the first step written on them (24, question 4).
 3. Lookaheads: the sample ready in stages, the delay along connections, the delay shown;
    interpolating sensors in place of the newest value before; a smoothing filter as the first
    step that reads ahead.
 4. Analysis plugins as steps with windows, if question 1 says so.
 5. Steps that write streams (several values per frame set), with the first retinal step.
+
+## 24. Infrared eyelids: the first step that reads over time (draft)
+
+**Status:** draft 2026-11-15, with questions for the PI in 24.7. Nothing built. The PI: "any way to
+do eyelids tracking in sub-ms timing?"; "but eyelashes complicate that a lot"; "it is also a test
+of the [steps] that use a window of time. Something we haven't done yet."
+
+### 24.1 Why
+
+- **Infrared cameras have no eyelid step** ([SPEC 10.5](SPEC.md#105-eyelids)). The webcam's
+  (`iris.mediapipe`) takes milliseconds on color faces; SAM (`iris.sam`) about 0.2 s a frame,
+  offline. Blink kinematics and the eye's opening at 500 to 1000 Hz need a step well under 1 ms a
+  frame and view, which stays on the lid through lashes and mascara.
+- **It's the first step to read its past through the core's window** (23.3), instead of keeping it
+  inside itself: the test that 23.8's second step needs, on a step that depends on time by nature.
+
+### 24.2 What it gives
+
+The core eyelid measure ([SPEC 10.5](SPEC.md#105-eyelids)), per view, step `eyelids.edges`:
+
+- `oi/eyelids/opening`: the upper and lower lid's y at the pupil's column, and the opening (px; mm
+  when calibrated). Closed, the opening is 0.
+- `oi/eyelids/profile`: each lid's y at 16 columns across the iris (a setting), relative to the
+  pupil's center, NaN where it wasn't found (question 1).
+- A status and a quality for each lid: the lower lid has less contrast and is often in shadow, so
+  it may fail where the upper lid doesn't.
+
+It needs the pupil (`oi/pupil/center` and its size) on the same view, and uses the iris's size when
+a step gives it (`oi/iris/ellipse`), else 2.4 pupil radii, as torsion does (8.5.1).
+
+### 24.3 How, per frame and view
+
+For each lid, a **band**: columns across the iris, centered on the pupil's column, from the pupil's
+edge outward (up for the upper lid, down for the lower) to a limit (a setting, in iris radii). Each
+column is a few pixels wide, averaged.
+
+1. **Lashes out first.** Lashes run roughly up and down and the lid's margin side to side, so the
+   band is smoothed sideways, then thin dark strands are removed with a closing along each row
+   (a maximum, then a minimum, wider than a lash; question 6), as the pupil step's erosion removes
+   them from the pupil. A glint in the band is masked, as torsion masks it.
+2. **Anchoring (careful).** In each column, the margin is where the eye's surface ends and the lid's
+   skin begins: under infrared, the strongest dark-to-bright edge past the iris's edge (lashes and
+   iris darker, skin brighter). One candidate per column; a parabola through them, fitted robustly,
+   so lashes or glints that got through are outliers (beyond 3.5 robust deviations, as torsion's
+   rings). The anchor is that curve, and the band's profiles at that moment.
+3. **Tracking (every frame, fast).** Lashes move with the lid, so instead of finding the edge again,
+   each column's profile is matched against a reference by normalized cross-correlation, within a
+   few pixels' shift, refined between pixels (a parabola through the peak): torsion's matching
+   (8.5.1), on columns instead of rings. The lashes are then texture that sharpens the match. The
+   reference is the anchor's profiles while they still match well, else the last frame's, which
+   follows the lid through a blink's fast part (question 2). The lid's position is the anchor's
+   plus the shift; the profile is each column's.
+4. **Continuity.** Both searches look only where the lid can be, from its last positions and speed
+   (24.4): at 1000 Hz the lid moves a few pixels a frame even in a blink, so a lash can't make it
+   jump.
+5. **Anchoring again** after every blink and at least every 0.5 s while the eye is open and steady
+   (question 3), which keeps tracking from drifting.
+
+**Cost:** about a thousand pixels to filter and a few thousand multiply-adds a frame and view: tens
+of microseconds (measured and stated when built). Only when the step is in the profile.
+
+**The lids must be in the picture.** A window cropped tight around the pupil for speed leaves them
+out, and a taller one reads more rows, which is what limits most cameras' frame rate. A camera
+turned 90° puts the lids along the rows, which cost little. When the ROI follows the eye
+([UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)), the bands move with it, since
+they're placed from the pupil.
+
+### 24.4 What it reads over time
+
+Its window (23.3):
+
+- **Past: 20 ms of its own outputs**, the lids' positions for their speed and where to search, and
+  **the last frame's lid profiles** for the match. The profiles are kept in the core's window but not
+  recorded: about a thousand numbers a frame and eye, which reprocessing rebuilds from the frames.
+  Torsion's patterns are the same kind (23.8, step 2): data a step reads back, which isn't a measure.
+- **The anchor isn't a window:** a reference taken at one moment, kept in the step as
+  [SPEC 11.3](SPEC.md#113-rates-and-state) allows. A seek empties the window and drops the anchor;
+  the next frame anchors again.
+- **Lookahead: none live.** When reprocessing, a lookahead could correct each blink with the anchor
+  taken after it, spreading back the drift tracking gathered during it: a window that depends on
+  the circumstances (23.7, question 3). Question 5.
+
+What it tests in 23: the core's rings of the past, sized at Start; a step reading its own last
+outputs; data kept for the window and not recorded; a seek refilling the window; the same numbers
+live and reprocessed.
+
+### 24.5 Testing
+
+- **Rendered eyes:** lids with lashes, blinks, the upper lid following the eye's vertical movements,
+  and the lids' true margins ([RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md)). At 1000 Hz, fixating,
+  in pursuit and saccades, and through blinks, with lashes off and on: each lid's error at the
+  pupil's column and across the profile, the opening, and the lid's speed through a blink against
+  the truth. The time it takes, measured.
+- **Real recordings** from the lab's infrared cameras, with blinks: against a few hundred frames
+  marked by hand.
+- **Live and reprocessed** give the same numbers; after a seek it anchors again and agrees.
+
+### 24.6 Not in this draft
+
+- **A small neural network for anchoring**, trained on infrared eyes (the rendered eyes can make the
+  training images, with the lids' truth): later, if edges and tracking aren't enough. It would
+  anchor every few frames, with the fast tracking between.
+- **The lids' whole outline, the eye's corners** (SPEC 10.5's landmarks).
+- **Filling the pupil's gap during a blink**, a step with a lookahead of its own (23.3's examples).
+
+### 24.7 Questions
+
+1. **The profile:** each lid's y at 16 columns as a standard output of this step (draft), which
+   answers SPEC 10.5's open question for it; or only the opening at the pupil's column?
+2. **What tracking matches:** the anchor's profiles while they match well, else the last frame's
+   (draft); or always the last frame's, with anchoring again to stop the drift?
+3. **Anchoring again:** after every blink and at least every 0.5 s while open and steady (draft)?
+4. **The order:** the core's windows of the past first (23.8, step 2), with torsion's patterns moved
+   there, then this step built on them (draft); or this step first, with its own state, moved to the
+   window later?
+5. **A lookahead when reprocessing:** past only, live and reprocessed alike, for now (draft); or
+   also correcting each blink with the anchor after it when reprocessing, as the first lookahead
+   (different from live, said in the sidecar)?
+6. **Mascara:** add thicker, darker lashes to the rendered eyes to test it (draft), or wait for real
+   recordings?

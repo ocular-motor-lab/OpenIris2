@@ -633,7 +633,9 @@ Ellipse axes are **full lengths**, not half-axes, stated explicitly since librar
     the lids.
 
 **As built:** only the webcam's iris step (`iris.mediapipe`) gives the eyelids, the opening and
-the outline; there's no eyelid step for infrared cameras yet.
+the outline; there's no eyelid step for infrared cameras yet. **Draft:** one well under 1 ms a frame,
+which tracks the lids through lashes and is the first step to read its past through the core's
+window ([PLUGINS-SPEC 24](PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)).
 
 **[open]** Which optional eyelid representation, if any, becomes standard.
 
