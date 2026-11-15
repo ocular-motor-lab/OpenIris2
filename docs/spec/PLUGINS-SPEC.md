@@ -1703,7 +1703,7 @@ sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
 | What moves | where each subject's eyes sit (a few mm to a cm in a chin rest), a slow drift through a session, small turns of the head | the goggles, slipping | the headset, slipping |
 | Each eye's direction to a target | from the target's place on the screen and the eye's place | as on a desk, the head facing the screen while calibrating; or through the sensor's pose | from the display, the target's distance and the eye's place; no head pose |
 | The eye moving in the camera (`oi/eye/center`, [UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)) | the head moving in the world | slip | slip |
-| Waits for | nothing | sensors as sources (9.2) | the presenters' messages (roadmap, Next 1), the headset (Next 6) |
+| Waits for | nothing | sensors as sources (9.2) | the presenters' messages (roadmap, Next 3), the headset (Next 8) |
 
 **The design**
 
@@ -1752,7 +1752,7 @@ sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
      inward at 60 cm), not at zero.
    - **The presenters' messages carry points** (a place on a screen, or a direction and a distance
      in a headset), not only angles, so a program that leads with its own targets gives each eye's
-     direction too. Part of Next 1's design.
+     direction too. Part of Next 3's design.
    - **Simulated eyes converge:** `show_target` gives the point, and the synthetic eyes, the
      rendered eyes and the simulated headset turn each eye to it from its own place, so the tests
      see the parallax.
@@ -1808,7 +1808,7 @@ sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
 **Built in this order:** the simulated eyes converging and the head moving (they test the rest);
 the eyes' places and the parallax, the screen point from geometry, `head.fixed` gone (the largest
 gain, for head-fixed rigs); `oi/eye/center` and the warning; the head pose box (8.11); a headset's
-targets with the presenters (Next 1).
+targets with the presenters (Next 3).
 
 **Open questions**
 
