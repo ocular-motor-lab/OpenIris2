@@ -3921,7 +3921,8 @@ called "a big decision I have been postponing", tied to others; and the PI's not
 decision 1: "Right now most is thought of as a per frame independent calculation but there is value
 in implementing things that depend over time. then they may depend on past and future depending on
 the circumstances. Interpolating sensors with different rates is a mini version of that." Not
-built; the questions are in 23.7.
+built; the questions are in 23.7. Question 4 decided 2026-11-15, which is all the window of the
+past (23.8, step 2) needed.
 
 ### 23.1 What's there
 
@@ -3975,7 +3976,9 @@ say how much time they read.**
      shared memory (a block per stream), the Monitor (plotted at the stream's own rate).
 3. **Steps declare a window:** how far back they read (the past) and how far ahead (a lookahead),
    in ms, of the samples and of any stream they're connected to. A step of one frame has both at
-   zero, as today.
+   zero, as today. The step's declaration sets it, not a setting of the window's own; a step may
+   take the length from one of its own settings, read at Start (a filter's length) (23.7,
+   decision 4).
    - **The past is handed over:** the core keeps the history a window asks for, in rings sized at
      Start (no allocation while running, SPEC 7.3), and gives it to the step, which no longer keeps
      its own copy (torsion's patterns, the ROI following's median). State that isn't a window (a
@@ -4043,7 +4046,8 @@ Examples:
 3. **A window that depends on the circumstances** (the PI: "past and future depending on the
    circumstances"): a step causal live and with a lookahead when reprocessing (better numbers
    offline, different from live, said in the sidecar), or one window always.
-4. **Who sets a window:** the step's declaration, or a setting (a filter's length) fixed at Start.
+4. **Who sets a window:** decided (the PI, 2026-11-15: "The step declares it"): the step's
+   declaration, which may take the length from one of the step's own settings, read at Start.
 5. **The samples file and streams:** whether a stream the pipeline reads also has its frame-time
    values in the samples (9.2, question 3).
 6. **Streams for remote clients:** subscribed by name, each at its own rate; the protocol's

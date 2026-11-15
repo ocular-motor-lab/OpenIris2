@@ -165,8 +165,9 @@ Not code: answers that unblock code.
 - **Streams at their own rates, and steps over time**
   ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft), draft
   2026-11-15): analysis plugins as steps with windows, lookaheads live, a window that depends on
-  the circumstances, who sets it, the samples file, streams for remote clients (23.7). The window
-  of the past, which the infrared eyelids wait for, needs only *who sets it* (question 4).
+  the circumstances, the samples file, streams for remote clients (23.7). *Who sets a window* is
+  decided (the step declares it), which is all the window of the past, and so the infrared
+  eyelids, needed.
 
 ## Done
 
