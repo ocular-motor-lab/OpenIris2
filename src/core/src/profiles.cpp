@@ -178,7 +178,7 @@ const std::vector<nlohmann::json>& core_profiles() {
           {"adjust",
            {{"add", {"pipeline.iris.mediapipe.blink_ratio", "pipeline.face.mediapipe.min_score",
                      "pipeline.face.mediapipe.field_of_view"}},
-            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
+            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_radius",
                       "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
       },
       {
@@ -200,7 +200,7 @@ const std::vector<nlohmann::json>& core_profiles() {
           {"monitor", {{"panels", {"oi/gaze/conjugate_screen_point", "horizontal", "vertical", "head"}}}},
           {"adjust",
            {{"add", {"pipeline.face.mediapipe.min_score", "pipeline.face.mediapipe.field_of_view"}},
-            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
+            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_radius",
                       "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
       },
       {
@@ -221,7 +221,7 @@ const std::vector<nlohmann::json>& core_profiles() {
           {"monitor", {{"panels", {"horizontal", "vertical"}}}},
           {"adjust",
            {{"add", {"pipeline.iris.sam.runtime"}},
-            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
+            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_radius",
                       "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
       },
       {
@@ -239,7 +239,7 @@ const std::vector<nlohmann::json>& core_profiles() {
           {"monitor", {{"panels", {"horizontal", "vertical", "head"}}}},
           {"adjust",
            {{"add", {"pipeline.iris.sam.runtime", "pipeline.face.mediapipe.min_score"}},
-            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_area",
+            {"hide", {"pipeline.pupil.threshold", "pipeline.pupil.softness", "pipeline.pupil.min_radius",
                       "pipeline.pupil.max_radius", "pipeline.glints.threshold"}}}},
       },
       {

@@ -355,6 +355,15 @@ void SyntheticEyeSource::declare_settings(Settings& settings) {
                          "Hardware region of interest: width (0: the whole sensor). Smaller frames are faster.");
     settings.declare_int(p + "roi.height", cam.roi.height, 0, 100000, "px",
                          "Hardware region of interest: height (0: the whole sensor).");
+    GroupDesc roi;
+    roi.path = p + "roi";
+    roi.kind = GroupKind::Rectangle;
+    roi.label = "ROI";
+    roi.help = "Hardware region of interest: what the sensor sends. Smaller frames are faster.";
+    roi.parts = {{"x", p + "roi.x"}, {"y", p + "roi.y"}, {"width", p + "roi.width"}, {"height", p + "roi.height"}};
+    roi.camera = c;
+    roi.named = {{std::int64_t{0}, "Whole sensor"}};
+    settings.declare_group(std::move(roi));
     settings.declare_double(p + "exposure", cam.exposure_ms, 0.02, 20, "ms",
                             "Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure.");
     settings.declare_double(p + "gain", cam.gain_db, 0, 24, "dB", "Gain: brighter, but the noise grows with it.");

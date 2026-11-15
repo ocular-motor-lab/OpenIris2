@@ -56,7 +56,7 @@ class ColorProbe : public Stage {
     return needs_ ? "test.color_needed" : color_ ? "test.color_probe" : "test.gray_probe";
   }
   void declare(Declarations& d) override {
-    d.describe("Color probe (tests)", "Reads the colors of four regions.", "For tests.");
+    d.describe("Color probe (tests)", "For tests", "Reads the colors of four regions.", "For tests.");
     d.uses("image", "The eye's image.");
     if (color_) d.uses("color", "The colors of four regions.", needs_);
   }

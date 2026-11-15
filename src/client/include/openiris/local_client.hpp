@@ -31,6 +31,7 @@ class LocalClient final : public Client {
   [[nodiscard]] TrackerStats status() override;
   [[nodiscard]] std::shared_ptr<const SettingsView> settings() override;
   void set(const std::string& path, const Value& value, Done done = {}) override;
+  void set_together(const std::vector<std::pair<std::string, Value>>& values, Done done = {}) override;
   void begin_edit(const std::string& path) override;
   void end_edit(const std::string& path) override;
   void reset(const std::string& path, Done done = {}) override;

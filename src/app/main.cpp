@@ -23,6 +23,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <set>
 #include <mutex>
@@ -183,9 +184,11 @@ std::string preview_words(const nlohmann::json& p, const nlohmann::json& definit
 // (sources and every step: tracking, calibration, analysis) · Plugins (which are on, PLUGINS-SPEC
 // 21.5) · System (recording too). Acquiring is the sources' group of settings,
 // shown in the pipeline when the source box is selected. Calibrations run in the Calibrate tab.
-enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System, Rig };
-constexpr Tab kShownTabs[] = {Tab::Main, Tab::Rig, Tab::Processing, Tab::Plugins, Tab::System};
-constexpr const char* kShownTabNames[] = {"Profiles", "Rig", "Data pipeline", "Plugins", "System"};
+// The order (UI-SPEC 13.1): what anyone uses first (Profiles, Plugins, System, All settings), then
+// the graphical tools, mostly for experts (Rig, Data pipeline).
+enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System, Rig, All };
+constexpr Tab kShownTabs[] = {Tab::Main, Tab::Plugins, Tab::System, Tab::All, Tab::Rig, Tab::Processing};
+constexpr const char* kShownTabNames[] = {"Profiles", "Plugins", "System", "All settings", "Rig", "Data pipeline"};
 
 struct Section {
   std::string prefix;
@@ -778,7 +781,11 @@ class App {
   void select_step(const std::string& id) { selected_step_ = id; }
   void open_step_help() { open_step_help_ = true; }
   /// Fills the settings search box (--search, for screenshots).
-  void search_settings(const std::string& text) { std::snprintf(settings_filter_, sizeof settings_filter_, "%s", text.c_str()); }
+  void search_settings(const std::string& text) {
+    std::snprintf(settings_filter_, sizeof settings_filter_, "%s", text.c_str());
+    std::snprintf(all_filter_, sizeof all_filter_, "%s", text.c_str());
+    std::snprintf(add_filter_, sizeof add_filter_, "%s", text.c_str());
+  }
   void show_help(const std::string& page = {}) {
     show_help_ = true;
     if (!page.empty()) help_selected_ = page;
@@ -2751,7 +2758,7 @@ class App {
         if (show_settings_) {
           show_settings_ = false;
         } else {
-          open_settings(settings_last_tab_ >= 0 ? settings_last_tab_ : static_cast<int>(idle() ? Tab::Acquiring : Tab::Processing));
+          open_settings(static_cast<int>(Tab::Main));  // Settings opens at Profiles (UI-SPEC 13.1)
         }
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Profiles, the data pipeline, recording and system settings.");
@@ -3252,6 +3259,7 @@ class App {
       return std::stoi(rest.substr(i, j - i)) < n_cameras;
     };
     if (starts("cameras.")) return camera_ok(path.substr(8));
+    if (starts("rig.camera")) return camera_ok(path.substr(4));  // only the source's cameras' rig numbers
     if (starts("eyes.")) {
       // Each eye's region, set by hand: only when no step in use finds the regions every frame
       // (a face stage's "views" replace them).
@@ -3358,6 +3366,8 @@ class App {
   /// One setting as a table row: label, control. Returns true while the control is hovered or in
   /// use (for the Eyes view's preview).
   bool draw_setting_row(const oi::ParamDesc& d, const oi::Value& v, const std::string& label) {
+    // A group's parts are one row (UI-SPEC 13.3), drawn where its first part is met.
+    if (d.group) return first_meeting(*d.group) && draw_group_row(*d.group);
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     const bool locked = !d.dynamic && !idle();
@@ -3387,6 +3397,334 @@ class App {
   }
 
   [[nodiscard]] oi::Value reset_value(const oi::ParamDesc& d) const { return client_->settings()->reset_value(d.path); }
+
+  // ---- Groups (UI-SPEC 13.3): settings that are one thing, one row ----
+
+  /// The first time this frame, in this place, that a group is met: its other parts draw nothing.
+  bool first_meeting(const oi::GroupDesc& g) {
+    if (groups_frame_ != ImGui::GetFrameCount()) {
+      groups_frame_ = ImGui::GetFrameCount();
+      groups_drawn_.clear();
+    }
+    return groups_drawn_.insert(ImGui::GetID(g.path.c_str())).second;
+  }
+  /// A part of a group other than its first: its row is the group's, drawn with the first.
+  static bool later_part(const oi::ParamDesc& d) { return d.group && d.group->parts.front().second != d.path; }
+  /// The label a setting's row has: its group's, or its own.
+  static std::string row_label(const oi::ParamDesc& d, const std::string& own) {
+    return d.group && !d.group->label.empty() ? d.group->label : own;
+  }
+  /// The parts' places in the settings; empty if one isn't declared.
+  std::vector<int> group_parts(const oi::GroupDesc& g) {
+    std::vector<int> out;
+    const auto view = client_->settings();
+    for (const auto& [part, path] : g.parts) {
+      const int i = view->index_of(path);
+      if (i < 0 || i >= view->snapshot()->size()) return {};
+      out.push_back(i);
+    }
+    return out;
+  }
+  /// The sensor a rectangle or size lies on: its camera's, or the camera that sees its eye.
+  oi::Rect group_sensor(const oi::GroupDesc& g) {
+    int camera = g.camera;
+    if (g.eye_camera >= 0) camera = eye_mapping()[static_cast<std::size_t>(g.eye_camera)].camera;
+    const auto cams = cameras();
+    if (camera < 0 || camera >= static_cast<int>(cams.size())) return {};
+    return {0, 0, cams[static_cast<std::size_t>(camera)].width, cams[static_cast<std::size_t>(camera)].height};
+  }
+  /// What Set gives a group showing its named value ("Automatic"): the region in use, to change.
+  std::optional<std::vector<oi::Value>> group_start(const oi::GroupDesc& g) {
+    if (g.kind != oi::GroupKind::Rectangle) return std::nullopt;
+    oi::Rect r;
+    if (g.eye_camera >= 0) {
+      const oi::EyeRegion m = eye_mapping()[static_cast<std::size_t>(g.eye_camera)];
+      if (m.camera < 0) return std::nullopt;
+      r = m.region;
+      if (r.width <= 0 || r.height <= 0) r = group_sensor(g);  // all of the camera's image
+      if (r.width <= 0) return std::nullopt;
+    } else {
+      r = group_sensor(g);
+      if (r.width <= 0) return std::nullopt;
+    }
+    return std::vector<oi::Value>{std::int64_t{r.x}, std::int64_t{r.y}, std::int64_t{r.width}, std::int64_t{r.height}};
+  }
+  /// Changes a group's parts as one change.
+  void set_group(const oi::GroupDesc& g, const std::vector<oi::Value>& values) {
+    std::vector<std::pair<std::string, oi::Value>> list;
+    for (std::size_t k = 0; k < g.parts.size() && k < values.size(); ++k) list.emplace_back(g.parts[k].second, values[k]);
+    client_->set_together(list, [this](const oi::Client::Reply& r) {
+      if (!r.ok) notify(r.error, true);
+    });
+  }
+  static std::string units_shown(const std::string& units) { return units == "deg" ? "\xC2\xB0" : units; }
+
+  void group_tooltip(const oi::GroupDesc& g, bool locked) {
+    std::string text = g.help.empty() ? g.label : g.help;
+    text += "\nDrag a number sideways, or double-click it to type. Right-click a number to reset only it.";
+    if (g.kind == oi::GroupKind::Range) text = (g.help.empty() ? g.label : g.help) + "\nDrag a handle; \xE2\x88\x92 and + move the one last used (Shift: ten steps).";
+    if (locked) text += "\nRead when tracking starts: stop tracking to change it.";
+    for (const auto& [part, path] : g.parts) text += "\n" + path;
+    ui::tooltip("%s", text.c_str());
+  }
+
+  bool draw_group_row(const oi::GroupDesc& g) {
+    const std::vector<int> idx = group_parts(g);
+    if (idx.empty()) return false;
+    const auto view = client_->settings();
+    const auto& descs = view->descriptors();
+    bool locked = false, modified = false;
+    for (int i : idx) {
+      const auto& d = descs[static_cast<std::size_t>(i)];
+      locked = locked || (!d.dynamic && !idle());
+      modified = modified || !(view->snapshot()->value(i) == reset_value(d));
+    }
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    if (modified) {
+      const ImVec2 p = ImGui::GetCursorScreenPos();
+      ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x - 7, p.y + ImGui::GetFrameHeight() * 0.5f), 2.5f, col::kAccent);
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, locked ? col::kTextFaint : col::kTextDim);
+    ImGui::TextUnformatted((g.label.empty() ? humanize(g.path.substr(g.path.rfind('.') + 1)) : g.label).c_str());
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) group_tooltip(g, locked);
+    ImGui::TableNextColumn();
+    return draw_group_control(g);
+  }
+
+  /// A group's control (UI-SPEC 13.3): a range is a slider with two handles and − and +; the other
+  /// kinds a number box per part, in a line ("x 120  y 80   400 × 300 px"); a named value of the
+  /// whole is words, with Set. Then one reset for all its parts.
+  bool draw_group_control(const oi::GroupDesc& g) {
+    const std::vector<int> idx = group_parts(g);
+    if (idx.empty()) return false;
+    const auto view = client_->settings();
+    const auto& descs = view->descriptors();
+    const auto snap = view->snapshot();
+    std::vector<oi::Value> vals;
+    bool locked = false, modified = false;
+    for (int i : idx) {
+      const auto& d = descs[static_cast<std::size_t>(i)];
+      vals.push_back(snap->value(i));
+      locked = locked || (!d.dynamic && !idle());
+      modified = modified || !(snap->value(i) == reset_value(d));
+    }
+    ImGui::PushID(g.path.c_str());
+    const float x0 = ImGui::GetCursorPosX();
+    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width();
+    std::vector<oi::Value> next = vals;
+    bool changed = false;
+    bool engaged = false;
+    ImGui::BeginDisabled(locked);
+    const std::string* whole = nullptr;
+    for (const auto& n : g.named) {
+      bool all = true;
+      for (const auto& v : vals) all = all && same_number(v, n.value);
+      if (all) whole = &n.words;
+    }
+    if (whole) {
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(whole->c_str());
+      engaged = ImGui::IsItemHovered();
+      if (ImGui::IsItemHovered()) group_tooltip(g, locked);
+      if (const auto start = group_start(g)) {
+        ImGui::SameLine(0, 10);
+        if (ui::icon_button("set", Icon::None, "Set", Tone::Ghost)) {
+          next = *start;
+          changed = true;
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("Start from what's in use now, to change it.");
+      }
+    } else if (g.kind == oi::GroupKind::Range && idx.size() == 2) {
+      engaged = draw_range_control(g, idx, next, changed, avail);
+    } else {
+      engaged = draw_number_fields(g, idx, next, changed, avail);
+    }
+    ImGui::EndDisabled();
+    if (changed) set_group(g, next);
+    // A size asked of a camera that gave another: say so.
+    if (g.kind == oi::GroupKind::Size && g.camera >= 0 && !idle()) {
+      const oi::Rect got = group_sensor(g);
+      if (got.width > 0 && (got.width != static_cast<int>(as_number(vals[0])) || got.height != static_cast<int>(as_number(vals[1])))) {
+        ImGui::SameLine(0, 8);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(col::vec(col::kTextDim), "got %d \xC3\x97 %d", got.width, got.height);
+        if (ImGui::IsItemHovered()) ui::tooltip("The camera gave the size it has nearest to the one asked for.");
+      }
+    }
+    // The reset, at the end of the row.
+    ImGui::SameLine(0, 0);
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), x0 + avail));
+    std::string help = "Reset to";
+    for (std::size_t k = 0; k < idx.size(); ++k) help += (k ? ", " : " ") + value_text(reset_value(descs[static_cast<std::size_t>(idx[k])]));
+    if (ui::reset_button("##reset", modified && !locked, help.c_str())) reset_setting(g.path);
+    ImGui::PopID();
+    return engaged;
+  }
+
+  /// A group's parts as number boxes in a line: dragged sideways, double-clicked to type.
+  bool draw_number_fields(const oi::GroupDesc& g, const std::vector<int>& idx, std::vector<oi::Value>& next, bool& changed,
+                          float avail) {
+    const auto view = client_->settings();
+    const auto& descs = view->descriptors();
+    const auto kind = g.kind;
+    const bool flat = kind == oi::GroupKind::Rectangle || kind == oi::GroupKind::Size || kind == oi::GroupKind::Point;
+    // What goes before each box, and after the last.
+    std::vector<std::string> before(idx.size());
+    for (std::size_t k = 0; k < idx.size(); ++k) {
+      const std::string& part = g.parts[k].first;
+      if (kind == oi::GroupKind::Rectangle) before[k] = k == 0 ? "x" : k == 1 ? "y" : k == 3 ? "\xC3\x97" : "";
+      else if (kind == oi::GroupKind::Size) before[k] = k == 1 ? "\xC3\x97" : "";
+      else if (kind == oi::GroupKind::Point) before[k] = part;
+      else before[k] = part == "distance" ? "" : part;
+    }
+    const std::string after = flat ? units_shown(descs[static_cast<std::size_t>(idx[0])].units) : std::string();
+    float texts = 0;
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+    for (std::size_t k = 0; k < idx.size(); ++k) {
+      if (!before[k].empty()) texts += ImGui::CalcTextSize(before[k].c_str()).x + gap;
+      texts += k == 2 && kind == oi::GroupKind::Rectangle ? 10 : gap;
+    }
+    if (!after.empty()) texts += ImGui::CalcTextSize(after.c_str()).x + gap;
+    const float box = std::max(44.0f, (avail - texts) / static_cast<float>(idx.size()));
+    const oi::Rect sensor = kind == oi::GroupKind::Rectangle ? group_sensor(g) : oi::Rect{};
+    bool engaged = false;
+    for (std::size_t k = 0; k < idx.size(); ++k) {
+      const auto& d = descs[static_cast<std::size_t>(idx[k])];
+      if (k > 0) ImGui::SameLine(0, k == 2 && kind == oi::GroupKind::Rectangle ? 10 : gap);
+      if (!before[k].empty()) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", before[k].c_str());
+        ImGui::SameLine(0, gap);
+      }
+      ImGui::PushID(static_cast<int>(k));
+      ImGui::SetNextItemWidth(box);
+      const std::string* words = named_words(d.named, next[k]);
+      std::string fmt;
+      if (words) fmt = literal(*words);
+      else if (d.type == oi::ParamType::Int) fmt = "%d";
+      else fmt = "%.6g";
+      if (!flat && !words && !d.units.empty()) fmt += (d.units == "deg" ? "" : " ") + literal(units_shown(d.units));
+      bool edited = false;
+      if (d.type == oi::ParamType::Int) {
+        std::int64_t x = std::get<std::int64_t>(next[k]);
+        std::int64_t lo = d.min < d.max ? static_cast<std::int64_t>(d.min) : std::numeric_limits<std::int64_t>::min() / 2;
+        std::int64_t hi = d.min < d.max ? static_cast<std::int64_t>(d.max) : std::numeric_limits<std::int64_t>::max() / 2;
+        // A rectangle stays on its sensor.
+        if (sensor.width > 0 && !words) {
+          const bool horizontal = g.parts[k].first == "x" || g.parts[k].first == "width";
+          hi = std::min<std::int64_t>(hi, horizontal ? sensor.width : sensor.height);
+        }
+        if (fmt == "%d") fmt = "%lld";
+        const std::int64_t before_x = std::get<std::int64_t>(next[k]);
+        edited = ImGui::DragScalar("##n", ImGuiDataType_S64, &x, 1.0f, &lo, &hi, fmt.c_str(), ImGuiSliderFlags_AlwaysClamp);
+        if (edited) {
+          next[k] = x;
+          // A rectangle resized keeps its center (its edge moves by half the change).
+          if (kind == oi::GroupKind::Rectangle && (k == 2 || k == 3) && std::holds_alternative<std::int64_t>(next[k - 2]) &&
+              std::get<std::int64_t>(next[k - 2]) >= 0 && before_x > 0) {
+            next[k - 2] = std::max<std::int64_t>(0, std::get<std::int64_t>(next[k - 2]) - (x - before_x) / 2);
+          }
+        }
+      } else {
+        double x = std::get<double>(next[k]);
+        const double lo = d.min < d.max ? d.min : -1e12, hi = d.min < d.max ? d.max : 1e12;
+        const float speed = d.min < d.max ? static_cast<float>((d.max - d.min) / 1000.0) : 0.1f;
+        edited = ImGui::DragScalar("##n", ImGuiDataType_Double, &x, speed, &lo, &hi, fmt.c_str(), ImGuiSliderFlags_AlwaysClamp);
+        if (edited) next[k] = x;
+      }
+      changed = changed || edited;
+      if (ImGui::IsItemActivated()) client_->begin_edit(g.path);
+      if (ImGui::IsItemDeactivated()) client_->end_edit(g.path);
+      if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
+        engaged = true;
+        engaged_path_ = g.parts[k].second;
+      }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) group_tooltip(g, !d.dynamic && !idle());
+      if (ImGui::BeginPopupContextItem("reset")) {
+        const oi::Value r = reset_value(d);
+        if (ImGui::MenuItem(("Reset " + g.parts[k].first + " to " + value_text(r)).c_str())) reset_setting(d.path);
+        ImGui::EndPopup();
+      }
+      ImGui::PopID();
+    }
+    // A rectangle keeps on its sensor as a whole (its edge plus its size).
+    if (changed && sensor.width > 0 && kind == oi::GroupKind::Rectangle && idx.size() == 4) {
+      auto clamp_edge = [&](int edge, int size, int limit) {
+        if (!std::holds_alternative<std::int64_t>(next[edge]) || std::get<std::int64_t>(next[edge]) < 0) return;
+        const std::int64_t s = std::get<std::int64_t>(next[size]);
+        next[edge] = std::clamp<std::int64_t>(std::get<std::int64_t>(next[edge]), 0, std::max<std::int64_t>(0, limit - s));
+      };
+      clamp_edge(0, 2, sensor.width);
+      clamp_edge(1, 3, sensor.height);
+    }
+    if (!after.empty()) {
+      ImGui::SameLine(0, gap);
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", after.c_str());
+    }
+    return engaged;
+  }
+
+  /// A range (UI-SPEC 13.3): − , a slider with two handles, +; − and + move the handle last used.
+  bool draw_range_control(const oi::GroupDesc& g, const std::vector<int>& idx, std::vector<oi::Value>& next, bool& changed,
+                          float avail) {
+    const auto view = client_->settings();
+    const auto& lo_d = view->descriptors()[static_cast<std::size_t>(idx[0])];
+    const auto& hi_d = view->descriptors()[static_cast<std::size_t>(idx[1])];
+    // One track for both: from the smallest's lowest to the largest's highest.
+    const double vmin = std::min(lo_d.min, hi_d.min), vmax = std::max(lo_d.max, hi_d.max);
+    const bool ints = lo_d.type == oi::ParamType::Int;
+    const double span = vmax - vmin;
+    const int decimals = ints ? 0 : span >= 100 ? 0 : span >= 10 ? 1 : 2;
+    const double step = std::pow(10.0, -decimals);
+    int& last = range_last_[g.path];
+    if (last != 0 && last != 1) last = 1;
+    double lo = as_number(next[0]), hi = as_number(next[1]);
+    const float bw = ImGui::GetFrameHeight();
+    int steps = stepper("\xE2\x88\x92", -1, g.path);
+    bool engaged = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    ImGui::SameLine(0, 2);
+    ImGui::SetNextItemWidth(std::max(60.0f, avail - 2 * (bw + 2)));
+    char text[96];
+    const std::string units = units_shown(lo_d.units);
+    std::snprintf(text, sizeof text, "%.*f\xE2\x80\x93%.*f%s%s", decimals, lo, decimals, hi, units.empty() ? "" : " ", units.c_str());
+    bool moved = ui::range_slider("##range", &lo, &hi, vmin, vmax, text, &last);
+    if (ImGui::IsItemActivated()) client_->begin_edit(g.path);
+    if (ImGui::IsItemDeactivated()) client_->end_edit(g.path);
+    engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) group_tooltip(g, false);
+    if (ImGui::BeginPopupContextItem("reset")) {
+      for (int k = 0; k < 2; ++k) {
+        const auto& d = k == 0 ? lo_d : hi_d;
+        const std::string item = std::string("Reset the ") + (k == 0 ? "smallest" : "largest") + " to " + value_text(reset_value(d));
+        if (ImGui::MenuItem(item.c_str())) reset_setting(d.path);
+      }
+      ImGui::EndPopup();
+    }
+    ImGui::SameLine(0, 2);
+    steps += stepper("+", 1, g.path);
+    engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+    if (steps != 0) {
+      double& v = last == 0 ? lo : hi;
+      v = std::round(v / step + steps) * step;
+      moved = true;
+    }
+    if (moved) {
+      // Each end within its own range, and never past the other.
+      lo = std::clamp(std::round(lo / step) * step, lo_d.min, lo_d.max);
+      hi = std::clamp(std::round(hi / step) * step, hi_d.min, hi_d.max);
+      if (last == 0) lo = std::min(lo, hi);
+      else hi = std::max(hi, lo);
+      next[0] = ints ? oi::Value{static_cast<std::int64_t>(std::lround(lo))} : oi::Value{lo};
+      next[1] = ints ? oi::Value{static_cast<std::int64_t>(std::lround(hi))} : oi::Value{hi};
+      changed = !same_number(next[0], view->snapshot()->value(idx[0])) || !same_number(next[1], view->snapshot()->value(idx[1]));
+    }
+    if (engaged) engaged_path_ = g.parts[static_cast<std::size_t>(last)].second;
+    return engaged;
+  }
 
   /// For the selected slider: how many steps the arrow keys pressed this frame move it (Shift: ten
   /// per press; held keys repeat). Starts an interactive edit on the first press and ends it when
@@ -3423,56 +3761,120 @@ class App {
     nudge_path_ = path;
   }
 
+  /// The words a value has, if it's one a setting names ("All cores" for 0 threads, UI-SPEC 13.3).
+  static const std::string* named_words(const std::vector<oi::NamedValue>& named, const oi::Value& v) {
+    for (const auto& n : named) {
+      if (same_number(n.value, v)) return &n.words;
+    }
+    return nullptr;
+  }
+  static double as_number(const oi::Value& v) {
+    if (const auto* d = std::get_if<double>(&v)) return *d;
+    if (const auto* i = std::get_if<std::int64_t>(&v)) return static_cast<double>(*i);
+    return 0;
+  }
+  static bool same_number(const oi::Value& a, const oi::Value& b) {
+    const bool na = std::holds_alternative<double>(a) || std::holds_alternative<std::int64_t>(a);
+    const bool nb = std::holds_alternative<double>(b) || std::holds_alternative<std::int64_t>(b);
+    return na && nb ? as_number(a) == as_number(b) : a == b;
+  }
+  /// A printf format that prints words as they are (no conversions).
+  static std::string literal(const std::string& words) {
+    std::string out;
+    for (char c : words) {
+      out += c;
+      if (c == '%') out += '%';
+    }
+    return out;
+  }
+  /// The decimals a number in this range shows, as sliders show it: one step is the last digit.
+  static int decimals_for(const oi::ParamDesc& d) {
+    const double span = d.max - d.min;
+    return d.type == oi::ParamType::Int ? 0 : span >= 100 ? 0 : span >= 10 ? 1 : 2;
+  }
+
+  /// − or + beside a slider (UI-SPEC 13.3): a press is one step, held it repeats, Shift ten. A run
+  /// of presses is one edit of `path`. Returns the steps to take (0: none).
+  int stepper(const char* id, int dir, const std::string& path) {
+    const float bw = ImGui::GetFrameHeight();
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    const bool pressed = ImGui::Button(id, ImVec2(bw, 0));
+    ImGui::PopItemFlag();
+    if (ImGui::IsItemActivated()) client_->begin_edit(path);
+    if (ImGui::IsItemDeactivated()) client_->end_edit(path);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+      ui::tooltip(dir < 0 ? "One step less (Shift: ten). Hold to repeat." : "One step more (Shift: ten). Hold to repeat.");
+    }
+    return pressed ? dir * (ImGui::GetIO().KeyShift ? 10 : 1) : 0;
+  }
+
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
+    if (d.group) return draw_group_control(*d.group);
     ImGui::PushID(d.path.c_str());
     // A path (a declared folder or file): a browse button between the field and the reset.
     const bool path = d.type == oi::ParamType::Text && !d.path_kind.empty();
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width() - (path ? browse_width() : 0.0f));
+    const bool number = d.type == oi::ParamType::Double || d.type == oi::ParamType::Int;
+    // Sliders (UI-SPEC 8.1, 13.3): the default for a number with a range, with − and + at its ends.
+    // A typed number (a port, a camera's index) is a box to type in instead.
+    const bool slider = number && !d.typed && d.min < d.max && (d.type == oi::ParamType::Double || d.max - d.min <= 100000);
+    const bool typed = number && !slider;
+    const float avail = ImGui::GetContentRegionAvail().x - ui::reset_button_width() - (path ? browse_width() : 0.0f);
+    const float bw = ImGui::GetFrameHeight();
+    const std::string* words = named_words(d.named, v);
     ImGui::BeginDisabled(locked);
+    int steps = 0;
+    if (slider) {
+      steps += stepper("\xE2\x88\x92", -1, d.path);  // −
+      ImGui::SameLine(0, 2);
+      ImGui::SetNextItemWidth(std::max(40.0f, avail - 2 * (bw + 2)));
+    } else if (typed) {
+      ImGui::SetNextItemWidth(std::min(avail, 170.0f));
+    } else {
+      ImGui::SetNextItemWidth(avail);
+    }
     bool changed = false;
     oi::Value nv = v;
-    char fmt[64];
-    // Sliders (UI-SPEC 8.1): a double-click types a value (as Ctrl/Cmd-click does); a click selects
-    // the slider, and then the arrows nudge it by one step (Shift: ten), until Esc or a click
-    // elsewhere.
-    const bool slider = (d.type == oi::ParamType::Double && d.min < d.max) ||
-                        (d.type == oi::ParamType::Int && d.min < d.max && d.max - d.min <= 100000);
+    char fmt[96];
+    // Sliders: a double-click types a value (as Ctrl/Cmd-click does); a click selects the slider,
+    // and then the arrows nudge it by one step (Shift: ten), until Esc or a click elsewhere.
     if (slider && type_path_ == d.path) {
       ImGui::SetKeyboardFocusHere();  // turns the slider into a text field
       type_path_.clear();
     }
+    const int decimals = decimals_for(d);
     switch (d.type) {
       case oi::ParamType::Double: {
         double x = std::get<double>(v);
-        const double span = d.max - d.min;
-        const int decimals = span >= 100 ? 0 : span >= 10 ? 1 : 2;
         const char* digits = decimals == 0 ? "%.0f" : decimals == 1 ? "%.1f" : "%.2f";
-        std::snprintf(fmt, sizeof fmt, "%s%s%s", digits, d.units.empty() ? "" : " ", d.units.c_str());
-        if (d.min < d.max) {
-          changed = ImGui::SliderScalar("##v", ImGuiDataType_Double, &x, &d.min, &d.max, fmt);
-          // One step is the last digit shown.
-          if (const int n = nudge_steps(d, locked); n != 0) {
-            const double step = std::pow(10.0, -decimals);
-            x = std::clamp(std::round(x / step + n) * step, d.min, d.max);
-            changed = true;
-          }
+        if (words) {
+          std::snprintf(fmt, sizeof fmt, "%s", literal(*words).c_str());
         } else {
-          changed = ImGui::InputDouble("##v", &x, 0, 0, fmt);
+          std::snprintf(fmt, sizeof fmt, "%s%s%s", slider ? digits : "%g", d.units.empty() ? "" : " ", literal(d.units).c_str());
+        }
+        if (slider) {
+          changed = ImGui::SliderScalar("##v", ImGuiDataType_Double, &x, &d.min, &d.max, fmt);
+          steps += nudge_steps(d, locked);
+        } else {
+          const double step = std::pow(10.0, -decimals);
+          changed = ImGui::InputDouble("##v", &x, step, step * 10, fmt);
+          if (changed && d.min < d.max && (x < d.min || x > d.max)) changed = false;  // not until it's in range
         }
         nv = x;
         break;
       }
       case oi::ParamType::Int: {
         int x = static_cast<int>(std::get<std::int64_t>(v));
-        std::snprintf(fmt, sizeof fmt, "%%d%s%s", d.units.empty() ? "" : " ", d.units.c_str());
-        if (d.min < d.max && d.max - d.min <= 100000) {
-          changed = ImGui::SliderInt("##v", &x, static_cast<int>(d.min), static_cast<int>(d.max), fmt);
-          if (const int n = nudge_steps(d, locked); n != 0) {
-            x = std::clamp(x + n, static_cast<int>(d.min), static_cast<int>(d.max));
-            changed = true;
-          }
+        if (words) {
+          std::snprintf(fmt, sizeof fmt, "%s", literal(*words).c_str());
         } else {
-          changed = ImGui::InputInt("##v", &x);
+          std::snprintf(fmt, sizeof fmt, "%%d%s%s", d.units.empty() ? "" : " ", literal(d.units).c_str());
+        }
+        if (slider) {
+          changed = ImGui::SliderInt("##v", &x, static_cast<int>(d.min), static_cast<int>(d.max), fmt);
+          steps += nudge_steps(d, locked);
+        } else {
+          changed = ImGui::InputInt("##v", &x, 1, 10);
+          if (changed && d.min < d.max && (x < d.min || x > d.max)) changed = false;  // not until it's in range
         }
         nv = static_cast<std::int64_t>(x);
         break;
@@ -3519,10 +3921,8 @@ class App {
     // Interactive edits (spec 13.4): values apply live, only start and end are logged. A run of
     // arrow presses is one edit too.
     if (ImGui::IsItemActivated()) client_->begin_edit(d.path);
-    if (changed) set_setting(d.path, nv);
     if (ImGui::IsItemDeactivated()) client_->end_edit(d.path);
-    const bool engaged = ImGui::IsItemHovered() || ImGui::IsItemActive();
-    ImGui::EndDisabled();
+    bool engaged = ImGui::IsItemHovered() || ImGui::IsItemActive();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
       setting_tooltip(d, locked, modified, reset);
     }
@@ -3533,6 +3933,30 @@ class App {
       ImGui::EndDisabled();
       ImGui::EndPopup();
     }
+    if (slider) {
+      ImGui::SameLine(0, 2);
+      steps += stepper("+", 1, d.path);
+      engaged = engaged || ImGui::IsItemHovered() || ImGui::IsItemActive();
+      if (steps != 0) {
+        // One step is the last digit shown.
+        if (d.type == oi::ParamType::Double) {
+          const double step = std::pow(10.0, -decimals);
+          nv = std::clamp(std::round(std::get<double>(nv) / step + steps) * step, d.min, d.max);
+        } else {
+          nv = std::clamp<std::int64_t>(std::get<std::int64_t>(nv) + steps, static_cast<std::int64_t>(d.min),
+                                        static_cast<std::int64_t>(d.max));
+        }
+        changed = true;
+      }
+    }
+    if (changed) set_setting(d.path, nv);
+    ImGui::EndDisabled();
+    // A typed number that names something: its words beside the box.
+    if (typed && words) {
+      ImGui::SameLine(0, 8);
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "%s", words->c_str());
+    }
     if (path) {
       const std::string chosen =
           browse_button("browse", d.path_kind == "folder", std::get<std::string>(v), d.file_types, !locked);
@@ -3542,6 +3966,7 @@ class App {
     const std::string help = "Reset to " + value_text(reset) + (d.units.empty() ? "" : " " + d.units);
     if (ui::reset_button("##reset", modified && !locked, help.c_str())) reset_setting(d.path);
     ImGui::PopID();
+    if (engaged) engaged_path_ = d.path;
     return engaged;
   }
 
@@ -4435,23 +4860,20 @@ class App {
       // Subject parameters for this eye (UI-SPEC 5.3).
       const auto descs = client_->settings()->descriptors();
       const auto snap = client_->settings()->snapshot();
-      auto label_of = [&](const std::string& path) {
-        std::string label = path.substr(path.rfind('.') + 1);
-        if (path.rfind("pipeline.glints.", 0) == 0) label = "glint " + label;
-        if (path.rfind("pipeline.pupil.", 0) == 0) label = "pupil " + label;
-        if (path.rfind("pipeline.iris.", 0) == 0 && label == "diameter") label = "iris " + label;
-        return humanize(label);
-      };
+      auto label_of = [](const std::string& path) { return subject_label(path); };
       if (mine.size() > 1) {
         // Several cameras on the eye: each its own settings, under its image (PLUGINS-SPEC 19.4).
         ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(vgap * 0.5f, 2));
         if (ImGui::BeginTable("##views", static_cast<int>(mine.size()), ImGuiTableFlags_SizingStretchSame)) {
           for (const auto& path : adjust_parameters()) {
-            if (!in_use(path) || client_->settings()->index_of(path + eye_suffix(eye)) < 0) continue;  // shared: below
+            const int first = client_->settings()->index_of(path + eye_suffix(eye));
+            if (!in_use(path) || first < 0) continue;  // shared: below
+            const auto& first_d = descs[static_cast<std::size_t>(first)];
+            if (later_part(first_d)) continue;  // drawn with its group's first part
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(col::vec(col::kTextDim), "%s", label_of(path).c_str());
+            ImGui::TextColored(col::vec(col::kTextDim), "%s", row_label(first_d, label_of(path)).c_str());
             ImGui::TableNextRow();
             for (std::size_t i = 0; i < mine.size(); ++i) {
               ImGui::TableSetColumnIndex(static_cast<int>(i));
@@ -4461,8 +4883,9 @@ class App {
               ImGui::PushID(idx);
               const bool locked = !d.dynamic && !idle();
               const oi::Value reset = reset_value(d);
-              if (draw_setting_control(d, snap->value(idx), locked, !(snap->value(idx) == reset), reset) && !d.preview.empty()) {
-                next_preview = {e, d.path, mine[i]};
+              if (draw_setting_control(d, snap->value(idx), locked, !(snap->value(idx) == reset), reset)) {
+                const int pi = client_->settings()->index_of(engaged_path_);
+                if (pi >= 0 && !descs[static_cast<std::size_t>(pi)].preview.empty()) next_preview = {e, engaged_path_, mine[i]};
               }
               ImGui::PopID();
             }
@@ -4481,8 +4904,12 @@ class App {
           if (shared) continue;  // shown once, below both eyes
           if (idx < 0 || idx >= snap->size()) continue;
           const auto& d = descs[static_cast<std::size_t>(idx)];
-          if (draw_setting_row(d, snap->value(idx), label_of(path)) && !d.preview.empty()) {
-            next_preview = {e, d.path, mine.empty() ? -1 : mine[0]};
+          if (draw_setting_row(d, snap->value(idx), label_of(path))) {
+            // A group's preview is its part in use (the handle last moved).
+            const int pi = client_->settings()->index_of(engaged_path_);
+            if (pi >= 0 && !descs[static_cast<std::size_t>(pi)].preview.empty()) {
+              next_preview = {e, engaged_path_, mine.empty() ? -1 : mine[0]};
+            }
           }
         }
         ImGui::EndTable();
@@ -4537,6 +4964,439 @@ class App {
 
   }
 
+
+  /// A subject parameter's label, by the step it belongs to: "Pupil threshold", "Glint threshold".
+  static std::string subject_label(const std::string& path) {
+    std::string label = path.substr(path.rfind('.') + 1);
+    if (path.rfind("pipeline.glints.", 0) == 0) label = "glint " + label;
+    if (path.rfind("pipeline.pupil.", 0) == 0) label = "pupil " + label;
+    if (path.rfind("pipeline.iris.", 0) == 0 && label == "diameter") label = "iris " + label;
+    return humanize(label);
+  }
+
+  // ---- All settings (UI-SPEC 13.2): every setting of what's in use, by what people change ----
+
+  struct AllRow {
+    std::string label;
+    std::vector<int> idx;  // one setting; in This subject, one per eye as shown
+  };
+  struct AllBlock {
+    std::string title, subtitle;
+    int level = 0;     // 0 a group (This subject…), 1 a block in it (a camera, a step), 2 inside that
+    std::string step;  // a step's ID: Show in Data pipeline
+    bool eyes = false;
+    std::vector<AllRow> rows;
+  };
+
+  /// The tab's groups and blocks, each setting in one place; from what the engine says (the
+  /// Adjust set, the source's cameras, the steps in use, the sections), never by plugin.
+  std::vector<AllBlock> all_settings_blocks() {
+    std::vector<AllBlock> out;
+    const auto view = client_->settings();
+    const auto& descs = view->descriptors();
+    const int n = std::min<int>(static_cast<int>(descs.size()), view->snapshot()->size());
+    std::vector<char> placed(static_cast<std::size_t>(std::max(n, 0)), 0);
+    auto at = [&](int i) -> const oi::ParamDesc& { return descs[static_cast<std::size_t>(i)]; };
+    auto mark = [&](int i) {
+      placed[static_cast<std::size_t>(i)] = 1;
+      if (const auto& g = at(i).group) {
+        for (const auto& part : g->parts) {
+          const int j = view->index_of(part.second);
+          if (j >= 0 && j < n) placed[static_cast<std::size_t>(j)] = 1;
+        }
+      }
+    };
+    auto own_label = [&](int i) {
+      const auto& d = at(i);
+      return humanize(d.label.empty() ? d.path.substr(d.path.rfind('.') + 1) : d.label);
+    };
+    // A setting into a block, once; a group by its first part.
+    auto take = [&](AllBlock& b, int i, const std::string& label) {
+      if (i < 0 || i >= n || placed[static_cast<std::size_t>(i)] || !in_use(at(i).path)) return;
+      mark(i);
+      int row = i;
+      if (later_part(at(i))) row = view->index_of(at(i).group->parts.front().second);
+      if (row >= 0 && row < n) b.rows.push_back({row_label(at(row), label), {row}});
+    };
+    auto starts = [](const std::string& s, const std::string& p) { return s.rfind(p, 0) == 0; };
+
+    // This subject: the profile's Adjust set, the eyes side by side as Adjust · Eyes shows them.
+    const oi::Value order = value_of("ui.eye_order");
+    const bool facing = !std::holds_alternative<std::string>(order) || std::get<std::string>(order) != "by name";
+    const oi::Eye shown[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
+    AllBlock subject{"This subject", "", 0, "", true, {}};
+    for (const auto& path : adjust_parameters()) {
+      if (!in_use(path)) continue;
+      const int a = view->index_of(path + eye_suffix(shown[0]));
+      const int b = view->index_of(path + eye_suffix(shown[1]));
+      if (a >= 0 && b >= 0 && a < n && b < n) {
+        if (placed[static_cast<std::size_t>(a)]) continue;  // a group's later part, with its first
+        for (int i = 0; i < n; ++i) {
+          if (at(i).base == path) mark(i);  // every eye and view of it
+        }
+        if (later_part(at(a))) continue;
+        subject.rows.push_back({row_label(at(a), subject_label(path)), {a, b}});
+      } else {
+        const int i = view->index_of(path);
+        take(subject, i, i >= 0 ? subject_label(path) : std::string());
+      }
+    }
+    out.push_back(std::move(subject));
+
+    // Cameras: the source's own settings, then a block per camera.
+    out.push_back({"Cameras", "", 0, "", false, {}});
+    const std::string src = "source." + stats_.source + ".";
+    auto camera_of = [&](const std::string& path) -> int {  // source.<name>.camera<N>.…: N
+      if (!starts(path, src + "camera")) return -1;
+      std::size_t k = src.size() + 6, e = k;
+      while (e < path.size() && std::isdigit(static_cast<unsigned char>(path[e]))) ++e;
+      return e > k && e < path.size() && path[e] == '.' ? std::stoi(path.substr(k, e - k)) : -1;
+    };
+    {
+      std::string title = source_title(stats_.source);
+      if (!title.empty()) title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
+      AllBlock source{title, "the source", 1, "", false, {}};
+      for (int i = 0; i < n; ++i) {
+        if (starts(at(i).path, src) && camera_of(at(i).path) < 0) take(source, i, own_label(i));
+      }
+      if (!source.rows.empty()) out.push_back(std::move(source));
+    }
+    const auto cams = cameras();
+    const auto mapping = eye_mapping();
+    for (std::size_t c = 0; c < cams.size(); ++c) {
+      const std::string sees_path = "cameras." + std::to_string(c) + ".sees";
+      const oi::Value sees = value_of(sees_path);
+      std::string subtitle = std::holds_alternative<std::string>(sees) ? "sees " + std::get<std::string>(sees) : std::string();
+      if (cams[c].width > 0) {
+        subtitle += (subtitle.empty() ? "" : " \xC2\xB7 ") + std::string("sensor ") + std::to_string(cams[c].width) + " \xC3\x97 " +
+                    std::to_string(cams[c].height);
+      }
+      AllBlock cam{"Camera " + std::to_string(c), subtitle, 1, "", false, {}};
+      for (int i = 0; i < n; ++i) {
+        if (starts(at(i).path, "cameras." + std::to_string(c) + ".")) take(cam, i, own_label(i));
+      }
+      for (oi::Eye eye : oi::kEyes) {
+        if (mapping[static_cast<std::size_t>(oi::index(eye))].camera == static_cast<int>(c)) {
+          take(cam, view->index_of(std::string("eyes.") + oi::to_string(eye) + ".x"), "Eye region");
+        }
+      }
+      for (int i = 0; i < n; ++i) {
+        if (camera_of(at(i).path) == static_cast<int>(c)) take(cam, i, own_label(i));
+      }
+      out.push_back(std::move(cam));
+      AllBlock rig{"Place and lens", "the rig's numbers for this camera", 2, "", false, {}};
+      for (int i = 0; i < n; ++i) {
+        if (starts(at(i).path, "rig.camera" + std::to_string(c) + ".")) take(rig, i, own_label(i));
+      }
+      if (!rig.rows.empty()) out.push_back(std::move(rig));
+    }
+
+    // The steps: calibration's, then the others, in the order they run.
+    const std::vector<StepView> steps = steps_in_use();
+    std::map<std::string, std::string> owners;  // a shared setting: the last step that has it
+    for (const auto& st : steps) {
+      const oi::Json* e = catalog_entry(st.plugin);
+      if (!e || !e->contains("settings")) continue;
+      for (const auto& set : (*e)["settings"]) {
+        const std::string path = step_path(st, set.value("path", ""));
+        if (path.rfind(step_prefix(st), 0) != 0) owners[path] = st.id;
+      }
+    }
+    auto step_block = [&](const StepView& st) {
+      const oi::Json* e = catalog_entry(st.plugin);
+      std::string name = e ? e->value("name", st.plugin) : st.plugin;
+      if (st.id != st.plugin) name += " (" + st.id + ")";
+      AllBlock b{name, e ? e->value("summary", std::string()) : std::string(), 1, st.id, false, {}};
+      if (!e || !e->contains("settings")) return b;
+      for (const auto& set : (*e)["settings"]) {
+        const std::string path = step_path(st, set.value("path", ""));
+        if (path.rfind(step_prefix(st), 0) != 0) {
+          const auto it = owners.find(path);
+          if (it != owners.end() && it->second != st.id) continue;
+        }
+        if (set.value("per_eye", false)) {
+          for (const char* eye : {"left", "right"}) {
+            const int i = view->index_of(path + "." + eye);
+            if (i >= 0) take(b, i, own_label(i) + ", " + eye);
+          }
+          continue;
+        }
+        const int i = view->index_of(path);
+        if (i >= 0) take(b, i, own_label(i));
+      }
+      return b;
+    };
+    out.push_back({"Calibration", "", 0, "", false, {}});
+    {
+      AllBlock screen{"Targets are shown on", "the screen", 1, "", false, {}};
+      for (int i = 0; i < n; ++i) {
+        if (starts(at(i).path, "calibration.display.")) take(screen, i, own_label(i));
+      }
+      if (!screen.rows.empty()) out.push_back(std::move(screen));
+    }
+    for (const auto& st : steps) {
+      if (st.list == "calibration") out.push_back(step_block(st));
+    }
+    out.push_back({"Steps", "", 0, "", false, {}});
+    for (const auto& st : steps) {
+      if (st.list != "calibration") out.push_back(step_block(st));
+    }
+
+    // The rig's numbers that aren't a camera's.
+    {
+      AllBlock rig{"Rig", "", 0, "", false, {}};
+      for (int i = 0; i < n; ++i) {
+        if (starts(at(i).path, "rig.") && !starts(at(i).path, "rig.camera")) take(rig, i, own_label(i));
+      }
+      if (!rig.rows.empty()) out.push_back(std::move(rig));
+    }
+
+    // System's sections, then anything not placed yet, by section: a search always finds it.
+    auto by_section = [&](const char* title, auto&& wanted) {
+      std::map<std::pair<int, std::string>, AllBlock> blocks;
+      for (int i = 0; i < n; ++i) {
+        if (placed[static_cast<std::size_t>(i)] || !in_use(at(i).path) || !wanted(i)) continue;
+        const Section sec = section_of(at(i).path);
+        auto& b = blocks[{section_order(sec), sec.prefix}];
+        b.title = sec.title;
+        b.level = 1;
+        std::string label = at(i).path.substr(std::min(sec.prefix.size(), at(i).path.size()));
+        take(b, i, humanize(label.empty() ? at(i).path : label));
+      }
+      bool any = false;
+      for (auto& [key, b] : blocks) any = any || !b.rows.empty();
+      if (!any) return;
+      out.push_back({title, "", 0, "", false, {}});
+      for (auto& [key, b] : blocks) {
+        if (!b.rows.empty()) out.push_back(std::move(b));
+      }
+    };
+    by_section("System", [&](int i) {
+      const Tab t = section_of(at(i).path).tab;
+      return t == Tab::System || t == Tab::Recording;
+    });
+    by_section("Other", [](int) { return true; });
+    return out;
+  }
+
+  /// Whether a row's value differs from what reset goes back to (any part of a group).
+  bool all_row_changed(const AllRow& r) {
+    const auto view = client_->settings();
+    for (int i : r.idx) {
+      const auto& d = view->descriptors()[static_cast<std::size_t>(i)];
+      std::vector<int> parts{i};
+      if (d.group) parts = group_parts(*d.group);
+      for (int j : parts) {
+        const auto& p = view->descriptors()[static_cast<std::size_t>(j)];
+        if (!(view->snapshot()->value(j) == reset_value(p))) return true;
+      }
+    }
+    return false;
+  }
+
+  /// Settings, All settings (UI-SPEC 13.2): a search, Changed only, and every setting of what's in
+  /// use, grouped by what people change: this subject, the cameras, calibration, the steps, the rig
+  /// and the system. Every group open at first; a search shows only the matching rows.
+  void draw_all_settings() {
+    const auto view = client_->settings();
+    const auto& descs = view->descriptors();
+    if (all_focus_) {
+      if (all_filter_[0] == 0) ImGui::SetKeyboardFocusHere();  // ready to type (not over a search given)
+      all_focus_ = false;
+    }
+    ImGui::SetNextItemWidth(std::min(460.0f, ImGui::GetContentRegionAvail().x));
+    ImGui::InputTextWithHint("##allsearch", "Search settings\xE2\x80\xA6", all_filter_, sizeof all_filter_);
+    if (ImGui::IsItemHovered()) ui::tooltip("Every word must appear in a setting's name, its help, its path, or its group's or step's name.");
+    std::vector<std::string> words;
+    {
+      std::istringstream in(all_filter_);
+      for (std::string w; in >> w;) {
+        for (char& c : w) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        words.push_back(w);
+      }
+    }
+    const bool searching = !words.empty();
+    const bool filtering = searching || all_changed_only_;
+    std::vector<AllBlock> blocks = all_settings_blocks();
+    // Which rows show.
+    auto lower = [](std::string s) {
+      for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      return s;
+    };
+    std::vector<std::vector<char>> shows(blocks.size());
+    std::string group_title;
+    int matches = 0;
+    for (std::size_t b = 0; b < blocks.size(); ++b) {
+      if (blocks[b].level == 0) group_title = blocks[b].title;
+      for (const auto& r : blocks[b].rows) {
+        bool show = !all_changed_only_ || all_row_changed(r);
+        if (show && searching) {
+          std::string hay = r.label + " " + blocks[b].title + " " + blocks[b].subtitle + " " + group_title;
+          for (int i : r.idx) {
+            const auto& d = descs[static_cast<std::size_t>(i)];
+            hay += " " + d.path + " " + d.label + " " + d.help;
+            if (d.group) {
+              hay += " " + d.group->label + " " + d.group->help;
+              for (const auto& [part, path] : d.group->parts) {
+                const int j = view->index_of(path);
+                hay += " " + path + (j >= 0 ? " " + descs[static_cast<std::size_t>(j)].help : std::string());
+              }
+            }
+          }
+          hay = lower(hay);
+          for (const auto& w : words) show = show && hay.find(w) != std::string::npos;
+        }
+        shows[b].push_back(show ? 1 : 0);
+        if (show) ++matches;
+      }
+    }
+    // A block shows when a row of its, or of a block inside it, shows.
+    std::vector<char> visible(blocks.size(), 0);
+    for (std::size_t b = blocks.size(); b-- > 0;) {
+      bool any = !filtering && (blocks[b].level == 0 || !blocks[b].rows.empty());
+      for (char c : shows[b]) any = any || c;
+      for (std::size_t k = b + 1; k < blocks.size() && blocks[k].level > blocks[b].level; ++k) any = any || visible[k];
+      visible[b] = any ? 1 : 0;
+    }
+    ImGui::SameLine(0, 16);
+    ImGui::AlignTextToFramePadding();
+    if (filtering) {
+      ImGui::TextColored(col::vec(col::kTextDim), "%d %s", matches, matches == 1 ? "setting" : "settings");
+      ImGui::SameLine(0, 16);
+    }
+    if (ui::toggle("changed", all_changed_only_)) all_changed_only_ = !all_changed_only_;
+    ImGui::SameLine(0, 6);
+    ImGui::TextUnformatted("Changed only");
+    if (ImGui::IsItemHovered()) ui::tooltip("Only the settings that differ from the profile's values (or the defaults): what was changed.");
+    ImGui::Spacing();
+    if (filtering && matches == 0) {
+      ui::caption(searching ? "No setting matches \"%s\". Only the settings of what's in use are listed." : "%s",
+                  searching ? all_filter_ : "Nothing differs from the profile.");
+    }
+    ImGui::BeginChild("##all");
+    bool open0 = true, open1 = true;  // the group, and the block, the next rows are in
+    for (std::size_t b = 0; b < blocks.size(); ++b) {
+      const AllBlock& blk = blocks[b];
+      if (blk.level == 0) {
+        open0 = visible[b] != 0;
+        open1 = true;
+        if (!open0) continue;
+        if (filtering) {
+          // While searching, plain headers: what was opened or closed by hand stays as it was.
+          ui::group_header(blk.title.c_str(), b == 0);
+        } else {
+          if (b > 0) ImGui::Spacing();
+          ImGui::PushStyleColor(ImGuiCol_Header, col::kField);
+          ImGui::PushStyleColor(ImGuiCol_HeaderHovered, col::kFieldHover);
+          ImGui::PushStyleColor(ImGuiCol_HeaderActive, col::kFieldActive);
+          open0 = ImGui::CollapsingHeader((blk.title + "###all" + blk.title).c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+          ImGui::PopStyleColor(3);
+        }
+        ImGui::PushID(static_cast<int>(b));
+        if (open0) draw_all_rows(blk, shows[b]);
+        ImGui::PopID();
+        continue;
+      }
+      if (!open0 || !visible[b] || (blk.level == 2 && !open1)) continue;
+      ImGui::PushID(static_cast<int>(b));
+      const float indent = blk.level == 2 ? 16.0f : 0.0f;
+      if (indent > 0) ImGui::Indent(indent);
+      ImGui::Spacing();
+      bool open = true;
+      if (filtering) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(blk.title.c_str());
+      } else {
+        open = ImGui::TreeNodeEx((blk.title + "###block").c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_NoTreePushOnOpen);
+      }
+      if (!blk.subtitle.empty()) {
+        ImGui::SameLine(0, 10);
+        ui::caption("%s", blk.subtitle.c_str());
+      }
+      if (!blk.step.empty()) {
+        ImGui::SameLine(0, 14);
+        ImGui::PushStyleColor(ImGuiCol_Text, col::kAccent);
+        const char* show = "Show in Data pipeline";
+        if (ImGui::Selectable(show, false, 0, ImVec2(ImGui::CalcTextSize(show).x, 0))) {
+          selected_step_ = blk.step;
+          settings_tab_request_ = static_cast<int>(Tab::Processing);
+        }
+        ImGui::PopStyleColor();
+      }
+      if (blk.level == 1) open1 = open;
+      if (open) draw_all_rows(blk, shows[b]);
+      if (indent > 0) ImGui::Unindent(indent);
+      ImGui::PopID();
+    }
+    ImGui::EndChild();
+  }
+
+  /// A block's rows: a setting's (or a group's) row, or in This subject one control per eye.
+  void draw_all_rows(const AllBlock& blk, const std::vector<char>& show) {
+    bool any = false;
+    for (char c : show) any = any || c;
+    if (!any) return;
+    const auto view = client_->settings();
+    const auto& descs = view->descriptors();
+    const auto snap = view->snapshot();
+    if (blk.eyes) {
+      const oi::Value order = value_of("ui.eye_order");
+      const bool facing = !std::holds_alternative<std::string>(order) || std::get<std::string>(order) != "by name";
+      const oi::Eye shown[2] = {facing ? oi::Eye::Right : oi::Eye::Left, facing ? oi::Eye::Left : oi::Eye::Right};
+      if (ImGui::BeginTable("##eyes", 3, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.26f);
+        ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthStretch, 0.37f);
+        ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthStretch, 0.37f);
+        ImGui::TableNextRow();
+        for (int k = 0; k < 2; ++k) {
+          ImGui::TableSetColumnIndex(1 + k);
+          ImGui::TextColored(col::vec(eye_color(shown[k])), "%s", eye_name(shown[k]));
+        }
+        for (std::size_t r = 0; r < blk.rows.size(); ++r) {
+          if (!show[r]) continue;
+          const AllRow& row = blk.rows[r];
+          ImGui::PushID(static_cast<int>(r));
+          ImGui::TableNextRow();
+          ImGui::TableSetColumnIndex(0);
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextColored(col::vec(col::kTextDim), "%s", row.label.c_str());
+          for (std::size_t k = 0; k < row.idx.size() && k < 2; ++k) {
+            ImGui::TableSetColumnIndex(1 + static_cast<int>(k));
+            ImGui::PushID(static_cast<int>(k));
+            const auto& d = descs[static_cast<std::size_t>(row.idx[k])];
+            const bool locked = !d.dynamic && !idle();
+            const oi::Value reset = reset_value(d);
+            draw_setting_control(d, snap->value(row.idx[k]), locked, !(snap->value(row.idx[k]) == reset), reset);
+            ImGui::PopID();
+          }
+          ImGui::PopID();
+        }
+        ImGui::EndTable();
+      }
+      if (!all_changed_only_ && all_filter_[0] == 0) {
+        for (int k = 0; k < 2; ++k) {
+          const oi::Eye from = shown[k], to = shown[1 - k];
+          const std::string label = std::string("Copy ") + (from == oi::Eye::Left ? "left" : "right") + " eye to " +
+                                    (to == oi::Eye::Left ? "left" : "right");
+          if (k > 0) ImGui::SameLine();
+          ImGui::PushID(k);
+          if (ui::icon_button("copy", Icon::None, label.c_str(), Tone::Ghost)) copy_subject_parameters(from, to);
+          ImGui::PopID();
+        }
+      }
+      return;
+    }
+    if (!ImGui::BeginTable("##rows", 2, ImGuiTableFlags_SizingStretchProp)) return;
+    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.32f);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.68f);
+    for (std::size_t r = 0; r < blk.rows.size(); ++r) {
+      if (!show[r] || blk.rows[r].idx.empty()) continue;
+      const int i = blk.rows[r].idx[0];
+      draw_setting_row(descs[static_cast<std::size_t>(i)], snap->value(i), blk.rows[r].label);
+    }
+    ImGui::EndTable();
+  }
+
   /// Advanced settings (UI-SPEC 5.5): a window of its own, so the eyes stay in view.
   /// Settings (UI-SPEC 4, 5.5): one window, three tabs. Profile: load, save, rename, delete.
   /// OpenIris: which plugins are in use (source, pipeline, analysis) and OpenIris's own settings.
@@ -4560,6 +5420,7 @@ class App {
                                                                                        : settings_tab_request_;
           const ImGuiTabItemFlags f = asked == i ? ImGuiTabItemFlags_SetSelected : 0;
           if (!ImGui::BeginTabItem(kShownTabNames[k], nullptr, f)) continue;
+          if (kShownTabs[k] == Tab::All && settings_last_tab_ != i) all_focus_ = true;  // ready to type
           settings_last_tab_ = i;
           ImGui::BeginChild("##tab");
           draw_settings_tab(kShownTabs[k]);
@@ -4596,6 +5457,9 @@ class App {
         return;
       case Tab::Rig:
         draw_rig_tab(can_change);
+        return;
+      case Tab::All:
+        draw_all_settings();
         return;
       case Tab::Recording:
       case Tab::System:
@@ -5536,13 +6400,25 @@ class App {
     }
     draw_flow_diagram(nodes);
     ImGui::Spacing();
-    ImGui::BeginDisabled(!can_change);
-    if (ui::icon_button("addstep", Icon::Plus, "Add a step", selected_step_ == "#add" ? Tone::Primary : Tone::Neutral)) {
-      selected_step_ = selected_step_ == "#add" ? std::string() : "#add";
+    // One add button per kind, in the order the data goes (the PI, UI-SPEC 13.4): each opens Add at
+    // its kind.
+    if (selected_step_.rfind("#add:", 0) == 0) {  // --step #add:<kind>, for screenshots
+      const std::string k = selected_step_.substr(5);
+      add_kind_ = k == "source" ? 0 : k == "calibration" ? 2 : k == "analysis" ? 3 : k == "sink" ? 4 : 1;
+      selected_step_ = "#add";
     }
-    ImGui::EndDisabled();
-    ImGui::SameLine(0, 12);
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4);
+    static const char* const kAdd[] = {"Source", "Tracking step", "Calibration", "Analysis step", "Sink"};
+    for (int k = 0; k < 5; ++k) {
+      if (k > 0) ImGui::SameLine(0, 6);
+      ImGui::PushID(k);
+      const bool on = selected_step_ == "#add" && add_kind_ == k;
+      if (ui::icon_button("add", Icon::Plus, kAdd[k], on ? Tone::Primary : Tone::Neutral)) {
+        selected_step_ = on ? std::string() : "#add";
+        add_kind_ = k;
+        add_open_.clear();
+      }
+      ImGui::PopID();
+    }
     ui::caption("Click a box for its settings.");
     ImGui::EndChild();
     ImGui::SameLine(0, 14);
@@ -5680,10 +6556,14 @@ class App {
       ui::card_title(number == 0 ? "No steps yet" : "Each box is a step");
       ui::caption("%s", number == 0 ? "The pipeline is empty: add a step." :
                   "Click one to see what it does, choose the plugin doing it, and change its settings here. "
-                  "Add a step lists what can be added, and what each needs first.");
+                  "The buttons under the diagram add a source, a step, a calibration…: what can be added, and what each "
+                  "needs first.");
       ImGui::PopTextWrapPos();
       ImGui::BeginDisabled(!can_change);
-      if (ui::icon_button("addstep2", Icon::Plus, "Add a step", Tone::Neutral)) selected_step_ = "#add";
+      if (ui::icon_button("addstep2", Icon::Plus, "Add a tracking step", Tone::Neutral)) {
+        selected_step_ = "#add";
+        add_kind_ = 1;
+      }
       ImGui::EndDisabled();
       ui::end_card();
     }
@@ -5742,46 +6622,75 @@ class App {
     return out;
   }
 
-  /// Adding a step, apart from the steps in use: what can be added now, and what can't yet and why.
+  /// Adding to the pipeline (UI-SPEC 13.4): one kind at a time (sources, tracking steps,
+  /// calibrations, analysis steps, sinks), a search across them, and one line per plugin: its name,
+  /// its short line, Add. A row opens to its whole description; what can't be added yet says what it
+  /// needs; plugins in use are folded at the end of their kind.
   void draw_add_step(const std::vector<FlowNode>& nodes, bool can_change) {
-    // Every plugin: those not in use, by whether they can be added now; then those in use (a stage
-    // can be added again, a second copy with its own settings; a calibration or analysis plugin
-    // runs once).
     const std::vector<FlowNode> all = add_candidates(true);
     std::set<std::string> used;
     for (const auto& s : steps_in_use()) used.insert(s.plugin);
-    std::vector<FlowNode> candidates, in_use;
-    for (const auto& c : all) (used.count(c.plugin) ? in_use : candidates).push_back(c);
     ui::begin_card("addstep");
-    ui::card_title("Add a step");
-    if (candidates.empty()) ui::caption("Every plugin this build has is in use: a stage can be added again, below.");
-    // Sources: there's one now, changed from its box; another alongside it (a head sensor next to
-    // the eye cameras) needs the core to keep sources in step.
-    ui::group_header("Sources", true);
-    ImGui::PushTextWrapPos(0);
-    ui::caption("The source now: %s. To use another, click its box.", source_title(stats_.source).c_str());
-    ImGui::PopTextWrapPos();
-    if (ui::icon_button("srcsel", Icon::None, "Change the source", Tone::Neutral)) selected_step_ = "camera";
-    ImGui::SameLine(0, 8);
-    ImGui::BeginDisabled();
-    ui::icon_button("addsource", Icon::Plus, "Add a source", Tone::Ghost);
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("Later: another source alongside this one, such as a head sensor (IMU) next to the eye cameras. "
-                  "It needs the core to keep the sources in step.");
+    ui::card_title("Add");
+    static const char* const kKinds[] = {"Sources", "Tracking", "Calibration", "Analysis", "Sinks"};
+    int kind = add_kind_;
+    if (ui::segmented("##addkind", kKinds, 5, &kind)) {
+      add_kind_ = kind;
+      add_open_.clear();
     }
     ImGui::Spacing();
-    ui::group_header("Sinks");
-    ImGui::PushTextWrapPos(0);
-    ui::caption("Recording, Monitor and Remote clients are always there. Adding others (a Lab Streaming Layer outlet "
-                "in the app), removing them, and choosing what each takes come later.");
-    ImGui::PopTextWrapPos();
-    ImGui::BeginDisabled();
-    ui::icon_button("addsink", Icon::Plus, "Add a sink", Tone::Ghost);
-    ImGui::EndDisabled();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputTextWithHint("##addsearch", "Search: a name, what it does, what it gives\xE2\x80\xA6", add_filter_,
+                             sizeof add_filter_);
+    std::vector<std::string> words;
+    {
+      std::istringstream in(add_filter_);
+      for (std::string w; in >> w;) {
+        for (char& c : w) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        words.push_back(w);
+      }
+    }
+    const bool searching = !words.empty();
     ImGui::Spacing();
-    // Added to the list of its kind, its inputs connected to the steps that produce them, and
-    // run after them (PLUGINS-SPEC 18.5).
+    if (!searching && add_kind_ == 0) {
+      // Sources: the one in use, changed from its box; another beside it comes later.
+      ImGui::PushTextWrapPos(0);
+      ui::caption("The source now: %s.", source_title(stats_.source).c_str());
+      ImGui::PopTextWrapPos();
+      if (ui::icon_button("srcsel", Icon::None, "Change the source", Tone::Neutral)) selected_step_ = "camera";
+      ImGui::Spacing();
+      ImGui::PushTextWrapPos(0);
+      ui::caption("Adding another source beside it (a head sensor next to the eye cameras) comes later: the core has "
+                  "to keep the sources in step.");
+      ImGui::PopTextWrapPos();
+      ui::end_card();
+      return;
+    }
+    if (!searching && add_kind_ == 4) {
+      ImGui::PushTextWrapPos(0);
+      ui::caption("Always there: Samples file, Events file, Camera videos, Monitor and Remote clients. Click one in the "
+                  "diagram for what it takes.");
+      ui::caption("Adding others (a Lab Streaming Layer outlet in the app) comes later.");
+      ImGui::PopTextWrapPos();
+      ui::end_card();
+      return;
+    }
+    auto kind_of = [](const FlowNode& c) {
+      return c.kind == FlowKind::Calibrated ? 2 : c.kind == FlowKind::Analysis ? 3 : 1;
+    };
+    auto matches = [&](const FlowNode& c) {
+      if (!searching) return kind_of(c) == add_kind_;
+      const oi::Json* e = catalog_entry(c.id);
+      std::string hay = c.name + " " + c.id + " " + kKinds[kind_of(c)];
+      if (e) hay += " " + e->value("summary", std::string()) + " " + e->value("user", std::string());
+      for (const auto& port : c.inputs) hay += " " + output_name(port.id);
+      for (const auto& port : c.outputs) hay += " " + output_name(port.id);
+      for (char& ch : hay) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      for (const auto& w : words) {
+        if (hay.find(w) == std::string::npos) return false;
+      }
+      return true;
+    };
     auto add = [&](const FlowNode& c) {
       try {
         const oi::Json r = client_->call("pipeline.add", {{"plugin", c.plugin}});
@@ -5790,72 +6699,101 @@ class App {
         notify(e.what(), true);
       }
     };
-    auto what_for = [&](const FlowNode& c) -> std::string {
-      if (c.kind == FlowKind::FrameSet) return "Whole frame";
-      if (c.kind == FlowKind::Analysis) return "On the samples";
-      if (c.kind == FlowKind::Calibrated) return "Calibration";
-      return "Eye image";
-    };
-    // Each row: what it is and why it can't be added yet, then its Add button.
-    auto row = [&](const FlowNode& c, const std::vector<std::string>& missing, bool again = false) {
+    // One line: its name and short line (or what it needs), and Add. Open: the whole description.
+    auto row = [&](const FlowNode& c, const std::vector<std::string>& missing, bool again) {
       ImGui::PushID(c.id.c_str());
       const oi::Json* e = catalog_entry(c.id);
-      if (ImGui::BeginTable("##row", 2, ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("add", ImGuiTableColumnFlags_WidthFixed, 90);
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::Text("%s", c.name.c_str());
-        ImGui::SameLine(0, 8);
-        ui::caption("%s", what_for(c).c_str());
+      const std::string summary = e ? e->value("summary", std::string()) : std::string();
+      const std::string user = e ? e->value("user", std::string()) : std::string();
+      const bool open = add_open_ == c.id;
+      const float add_w = 96;
+      const float x0 = ImGui::GetCursorPosX();
+      const float w = std::max(80.0f, ImGui::GetContentRegionAvail().x - add_w - 8);
+      if (ImGui::Selectable("##row", open, ImGuiSelectableFlags_AllowOverlap, ImVec2(w, ImGui::GetFrameHeight()))) {
+        add_open_ = open ? std::string() : c.id;
+      }
+      if (ImGui::IsItemHovered() && !open && !user.empty()) ui::tooltip("%s", user.c_str());
+      ImGui::SameLine(x0 + 6);
+      ImGui::AlignTextToFramePadding();
+      const ImU32 name_col = missing.empty() ? col::kText : col::kTextDim;
+      ImGui::TextColored(col::vec(name_col), "%s", c.name.c_str());
+      ImGui::SameLine(0, 10);
+      const float room = x0 + w - ImGui::GetCursorPosX() - 6;
+      ImGui::PushFont(ui::fonts().small);
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) * 0.5f - 1);
+      if (missing.empty()) {
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", fit_text(summary, room).c_str());
+      } else {
+        ImGui::TextColored(col::vec(col::kWarn), "%s", fit_text("Needs " + output_name(missing.front()) + " first", room).c_str());
+      }
+      ImGui::PopFont();
+      ImGui::SameLine(x0 + w + 8);
+      const bool once = c.kind == FlowKind::Calibrated || c.kind == FlowKind::Analysis;
+      if (again && once) {
+        ImGui::AlignTextToFramePadding();
+        ui::caption("In use");
+      } else {
+        ImGui::BeginDisabled(!can_change || !missing.empty());
+        if (ui::icon_button("add", Icon::Plus, again ? "Another" : "Add", missing.empty() && !again ? Tone::Primary : Tone::Neutral,
+                            true, 0, add_w - 8)) {
+          add(c);
+        }
+        ImGui::EndDisabled();
+        if (again && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+          ui::tooltip("A second step of this plugin, with its own settings (for example to compare two settings).");
+        }
+      }
+      if (open) {
+        ImGui::Indent(12);
         ImGui::PushTextWrapPos(0);
-        if (e) ui::caption("%s", e->value("user", "").c_str());
+        if (searching) ui::caption("%s", kKinds[kind_of(c)]);
+        ImGui::TextColored(col::vec(col::kTextDim), "%s", user.c_str());
         ImGui::PopTextWrapPos();
         for (const auto& m : missing) draw_missing_input(m, c.order, can_change);
-        ImGui::TableNextColumn();
-        const bool once = c.kind == FlowKind::Calibrated || c.kind == FlowKind::Analysis;
-        if (again && once) {
-          ui::caption("In use");
-        } else {
-          ImGui::BeginDisabled(!can_change || !missing.empty());
-          if (ui::icon_button("add", Icon::Plus, again ? "Another" : "Add", missing.empty() && !again ? Tone::Primary : Tone::Neutral,
-                              true, 0, 84)) {
-            add(c);
-          }
-          ImGui::EndDisabled();
-          if (again && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ui::tooltip("A second step of this plugin, with its own settings (for example to compare two settings).");
-          }
-        }
-        ImGui::EndTable();
+        ImGui::Unindent(12);
+        ImGui::Spacing();
       }
       ImGui::PopID();
-      ImGui::Spacing();
     };
-    bool any_ready = false, any_blocked = false;
-    for (const auto& c : candidates) {
-      if (missing_inputs(nodes, c.inputs, c.order).empty()) any_ready = true;
-      else any_blocked = true;
-    }
-    if (any_ready) {
-      ui::group_header("Can be added");
-      for (const auto& c : candidates) {
-        const auto m = missing_inputs(nodes, c.inputs, c.order);
-        if (m.empty()) row(c, m);
+    // Groups as the diagram's bands: the whole frame and the eye image (tracking), calibration,
+    // after each sample (analysis).
+    struct Group {
+      const char* title;
+      std::function<bool(const FlowNode&)> in;
+    };
+    const Group groups[] = {{"Whole frame", [](const FlowNode& c) { return c.kind == FlowKind::FrameSet; }},
+                            {"Eye image", [](const FlowNode& c) { return c.kind == FlowKind::Eye; }},
+                            {"Calibration", [](const FlowNode& c) { return c.kind == FlowKind::Calibrated; }},
+                            {"After each sample", [](const FlowNode& c) { return c.kind == FlowKind::Analysis; }}};
+    int shown = 0;
+    bool first = true;
+    for (const auto& g : groups) {
+      std::vector<const FlowNode*> ready, blocked, in_use;
+      for (const auto& c : all) {
+        if (!g.in(c) || !matches(c)) continue;
+        if (used.count(c.plugin)) in_use.push_back(&c);
+        else if (missing_inputs(nodes, c.inputs, c.order).empty()) ready.push_back(&c);
+        else blocked.push_back(&c);
+      }
+      if (ready.empty() && blocked.empty() && in_use.empty()) continue;
+      ui::group_header(g.title, first);
+      first = false;
+      for (const FlowNode* c : ready) row(*c, {}, false);
+      for (const FlowNode* c : blocked) row(*c, missing_inputs(nodes, c->inputs, c->order), false);
+      shown += static_cast<int>(ready.size() + blocked.size());
+      if (!in_use.empty()) {
+        ImGui::PushID(g.title);
+        const bool open = searching || ImGui::TreeNodeEx("In use: add another", ImGuiTreeNodeFlags_NoTreePushOnOpen);
+        if (open) {
+          for (const FlowNode* c : in_use) row(*c, {}, true);
+        }
+        ImGui::PopID();
+        shown += static_cast<int>(in_use.size());
       }
     }
-    if (any_blocked) {
-      ui::group_header("Needs something first");
-      for (const auto& c : candidates) {
-        const auto m = missing_inputs(nodes, c.inputs, c.order);
-        if (!m.empty()) row(c, m);
-      }
-    }
-    if (!in_use.empty()) {
-      ui::group_header("In use");
-      for (const auto& c : in_use) row(c, {}, true);
-    }
-    ui::caption("To swap a step for another plugin that produces the same, use the step's \"Plugin\".");
+    if (shown == 0) ui::caption(searching ? "Nothing matches \"%s\"." : "Nothing of this kind in this build.%s", searching ? add_filter_ : "");
+    ImGui::Spacing();
+    ui::caption("To swap a step's plugin for another that produces the same: its card's \"Plugin\".");
     ui::end_card();
   }
 
@@ -6624,6 +7562,7 @@ class App {
 
   void copy_subject_parameters(oi::Eye from, oi::Eye to) {
     int n = 0;
+    std::vector<std::pair<std::string, oi::Value>> values;  // one change: a range's ends together
     for (const auto& path : adjust_parameters()) {
       // Camera by camera: each of the eye's views to the other eye's view of the same rank.
       for (int rank = 0; rank < oi::kMaxViews; ++rank) {
@@ -6633,10 +7572,13 @@ class App {
           if (rank == 0) continue;
           break;
         }
-        set_setting(dst, value_of(src));
+        values.emplace_back(dst, value_of(src));
         ++n;
       }
     }
+    client_->set_together(values, [this](const oi::Client::Reply& r) {
+      if (!r.ok) notify(r.error, true);
+    });
     notify(std::to_string(n) + " parameters copied to the " + (to == oi::Eye::Left ? "left eye." : "right eye."));
   }
   /// An eye's first camera's subject parameters to its other cameras.
@@ -6786,7 +7728,8 @@ class App {
       const int sensor_h = c < cams.size() && cams[c].height > 0 ? cams[c].height : roi.y + roi.height;
       const oi::Rect sensor{0, 0, sensor_w, sensor_h};
       const std::string prefix = camera_prefix(static_cast<int>(c));
-      const bool has_roi = !prefix.empty() && client_->settings()->index_of(prefix + "roi.x") >= 0;
+      const auto roi_g = roi_group(static_cast<int>(c));  // the source's rectangle on this camera
+      const bool has_roi = roi_g != nullptr;
       if (c % per_row != 0) ImGui::SameLine(0, gap);
       else if (c > 0) ImGui::Dummy(ImVec2(0, 8));
       ImGui::BeginGroup();
@@ -6923,7 +7866,7 @@ class App {
                       "stimulus computer. Recorded in the frames file (lines column). Wiring: docs/hardware.md.");
         }
       }
-      if (has_roi) draw_roi_controls(static_cast<int>(c), prefix + "roi.", roi, sensor, cell_w);
+      if (has_roi) draw_roi_controls(static_cast<int>(c), *roi_g, roi, sensor, cell_w);
       if (!prefix.empty()) {
         const auto descs = client_->settings()->descriptors();
         const auto snap = client_->settings()->snapshot();
@@ -6943,7 +7886,7 @@ class App {
       ImGui::EndGroup();
     }
     if (drag_.eye >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-      for (const char* part : {"x", "y", "width", "height"}) client_->end_edit(drag_.prefix + part);
+      client_->end_edit(drag_.prefix.substr(0, drag_.prefix.size() - 1));  // the region's group: all four
       drag_ = {};
     }
     ImGui::Spacing();
@@ -6958,19 +7901,29 @@ class App {
     }
   }
 
-  /// A camera's hardware ROI (UI-SPEC 5.2): arrows to move it, Center eye, Full sensor, and its size.
-  void draw_roi_controls(int camera, const std::string& p, const oi::Rect& roi, const oi::Rect& sensor, float width) {
+  /// The current source's hardware ROI on a camera: the rectangle group it declares on it.
+  std::shared_ptr<const oi::GroupDesc> roi_group(int camera) {
+    const std::string own = "source." + stats_.source + ".";
+    for (const auto& d : client_->settings()->descriptors()) {
+      if (d.group && d.group->kind == oi::GroupKind::Rectangle && d.group->camera == camera && d.group->path.rfind(own, 0) == 0) {
+        return d.group;
+      }
+    }
+    return nullptr;
+  }
+
+  /// A camera's hardware ROI (UI-SPEC 5.2, 13.3): arrows to move it, Center eye, Full sensor, and
+  /// its rectangle's row.
+  void draw_roi_controls(int camera, const oi::GroupDesc& g, const oi::Rect& roi, const oi::Rect& sensor, float width) {
     auto set_roi = [&](int x, int y, int w, int h) {
       w = std::clamp(w, 16, sensor.width);
       h = std::clamp(h, 16, sensor.height);
-      set_setting(p + "x", static_cast<std::int64_t>(std::clamp(x, 0, sensor.width - w)));
-      set_setting(p + "y", static_cast<std::int64_t>(std::clamp(y, 0, sensor.height - h)));
-      set_setting(p + "width", static_cast<std::int64_t>(w));
-      set_setting(p + "height", static_cast<std::int64_t>(h));
+      set_group(g, {std::int64_t{std::clamp(x, 0, sensor.width - w)}, std::int64_t{std::clamp(y, 0, sensor.height - h)},
+                    std::int64_t{w}, std::int64_t{h}});
     };
     const float bs = ImGui::GetFrameHeight();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(col::vec(col::kTextDim), "ROI");
+    ImGui::TextColored(col::vec(col::kTextDim), "Move");
     ImGui::SameLine(0, 12);
     // Arrows: the image follows live, so you see where the ROI goes.
     const int step = roi_step_;
@@ -7012,44 +7965,16 @@ class App {
     const bool full = roi.width == sensor.width && roi.height == sensor.height;
     ImGui::SameLine(0, 8);
     if (ui::icon_button("full", Icon::None, "Full sensor", Tone::Ghost, !full)) set_roi(0, 0, sensor.width, sensor.height);
-    // Size.
-    if (ImGui::BeginTable("##roisize", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(width, 0))) {
-      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.3f);
-      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.7f);
-      for (int k = 0; k < 2; ++k) {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(col::vec(col::kTextDim), k == 0 ? "ROI width" : "ROI height");
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ui::reset_button_width());
-        int v = k == 0 ? roi.width : roi.height;
-        ImGui::PushID(k);
-        // Resizing keeps the ROI's center where it is.
-        if (ImGui::SliderInt("##size", &v, 16, k == 0 ? sensor.width : sensor.height, "%d px")) {
-          if (k == 0) {
-            set_roi(roi.x + (roi.width - v) / 2, roi.y, v, roi.height);
-          } else {
-            set_roi(roi.x, roi.y + (roi.height - v) / 2, roi.width, v);
-          }
-        }
-        const int full = k == 0 ? sensor.width : sensor.height;
-        if (ui::reset_button("##reset", v != full, k == 0 ? "Reset to the sensor's full width" : "Reset to the sensor's full height")) {
-          if (k == 0) {
-            set_roi(0, roi.y, full, roi.height);
-          } else {
-            set_roi(roi.x, 0, roi.width, full);
-          }
-        }
-        ImGui::PopID();
-      }
+    // The rectangle: its numbers, typed or dragged.
+    if (ImGui::BeginTable("##roirect", 2, ImGuiTableFlags_SizingStretchProp, ImVec2(width, 0))) {
+      ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthStretch, 0.2f);
+      ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+      draw_group_row(g);
       ImGui::EndTable();
     }
   }
 
-  void begin_drag_edit() {
-    for (const char* part : {"x", "y", "width", "height"}) client_->begin_edit(drag_.prefix + part);
-  }
+  void begin_drag_edit() { client_->begin_edit(drag_.prefix.substr(0, drag_.prefix.size() - 1)); }
 
   /// Writes each eye's current region into its settings, so dragging starts from what's shown
   /// (a region of all zeros means "as the source says" or "half the image").
@@ -7060,10 +7985,8 @@ class App {
       const std::string p = std::string("eyes.") + oi::to_string(eye) + ".";
       if (number(p + "width") > 0 && number(p + "height") > 0) continue;
       const oi::Rect r = visible_region(*frames[static_cast<std::size_t>(m.camera)], m.region);
-      set_setting(p + "x", static_cast<std::int64_t>(r.x));
-      set_setting(p + "y", static_cast<std::int64_t>(r.y));
-      set_setting(p + "width", static_cast<std::int64_t>(r.width));
-      set_setting(p + "height", static_cast<std::int64_t>(r.height));
+      client_->set_together({{p + "x", std::int64_t{r.x}}, {p + "y", std::int64_t{r.y}}, {p + "width", std::int64_t{r.width}},
+                             {p + "height", std::int64_t{r.height}}});
     }
   }
 
@@ -7090,10 +8013,14 @@ class App {
       if (drag_.mode == 1 || drag_.mode == 2) y0 = std::clamp(y0 + dy, bounds.y, y1 - min_size);
       if (drag_.mode == 3 || drag_.mode == 4) y1 = std::clamp(y1 + dy, y0 + min_size, bounds.y + bounds.height);
     }
-    set_setting(drag_.prefix + "x", static_cast<std::int64_t>(x0));
-    set_setting(drag_.prefix + "y", static_cast<std::int64_t>(y0));
-    set_setting(drag_.prefix + "width", static_cast<std::int64_t>(x1 - x0));
-    set_setting(drag_.prefix + "height", static_cast<std::int64_t>(y1 - y0));
+    // The region's four numbers as one change (UI-SPEC 13.3): a frame never sees half a move.
+    client_->set_together({{drag_.prefix + "x", std::int64_t{x0}},
+                           {drag_.prefix + "y", std::int64_t{y0}},
+                           {drag_.prefix + "width", std::int64_t{x1 - x0}},
+                           {drag_.prefix + "height", std::int64_t{y1 - y0}}},
+                          [this](const oi::Client::Reply& r) {
+                            if (!r.ok) notify(r.error, true);
+                          });
   }
 
   // ---- Monitor (UI-SPEC 6) ----
@@ -8057,10 +8984,14 @@ class App {
   bool play_process_ = false;  // the main screen's files popup: Process (true) or Play
   int play_videos_ = 0;        // in it: 0 a recording, 1 videos
   std::string type_path_;    // a slider double-clicked: typed into on the next frame
+  std::string engaged_path_;  // the setting last hovered or in use in a row (a group's: the part), for previews
+  std::set<ImGuiID> groups_drawn_;  // groups drawn this frame, by place (UI-SPEC 13.3)
+  int groups_frame_ = -1;
+  std::map<std::string, int> range_last_;  // each range's handle last used: 0 the smallest, 1 the largest
   std::string nudge_path_;   // the slider the arrow keys move ("" for none)
   bool nudging_ = false;     // an arrow-key edit is in progress (logged as one)
   int nudge_frame_ = 0;      // the last frame the selected slider was drawn
-  std::string selected_step_;  // Tracking: the box whose card shows at the side ("#add": Add a step)
+  std::string selected_step_;  // Tracking: the box whose card shows at the side ("#add": the Add card)
   std::map<std::string, std::string> step_help_output_;  // per step: the output whose definition is open
   bool open_step_help_ = false;  // --step-help: "About this step" open at first
   bool target_window_ = true;  // smoke runs: off unless --target-window (it covers a screen)
@@ -8090,6 +9021,12 @@ class App {
   char session_[128] = {};
   char profile_name_[128] = "My profile";
   char settings_filter_[128] = {};
+  char all_filter_[128] = {};  // All settings' search
+  int add_kind_ = 1;           // the Add card's kind: 0 sources, 1 tracking, 2 calibration, 3 analysis, 4 sinks
+  std::string add_open_;       // the plugin whose whole description is open in it
+  char add_filter_[128] = {};  // its search
+  bool all_focus_ = false;     // All settings just opened: its search takes the keys
+  bool all_changed_only_ = false;
 };
 
 App* g_app = nullptr;
@@ -8130,10 +9067,11 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --about       open About OpenIris 2 (the version and build)
 //   --help-page P open it at a page: a plugin ID, "kind:eye_stage"…, or "about"
 //   --settings N  open Settings at tab N (0 Profiles, 1 the source in Data pipeline, 2 Data pipeline,
-//                 3 and 4 System)
-//   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add")
+//                 3 Plugins, 4 and 5 System, 6 Rig, 7 All settings)
+//   --step ID     with --settings: select that box in the Data pipeline (a stage ID, or "#add", or
+//                 "#add:<kind>": source, tracking, calibration, analysis, sink)
 //   --step-help   with --step: open its "About this step"
-//   --search T    with --settings: fill the settings search box
+//   --search T    with --settings: fill the search boxes (System, All settings, Add)
 //   --run C J     with --smoke: run command C with JSON parameters J, before starting
 //   --set P=V     with --smoke: change a setting once started (V as JSON, else text)
 //   --quit-dialog with --smoke: show the "Save changes?" dialog once started
@@ -8225,6 +9163,12 @@ int main(int argc, char** argv) {
 #endif
   // The title says which build is running (SPEC 5.1): "OpenIris 2 0.1.0+b427aaf".
   const std::string title = "OpenIris 2  " + oi::build_id();
+  if (smoke > 0) {
+    // A smoke run (tests, screenshots) never takes the keyboard: keys typed in another app must not
+    // reach it (R would start a recording).
+    glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+    glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+  }
   GLFWwindow* window = glfwCreateWindow(1440, 900, title.c_str(), nullptr, nullptr);
   if (!window) return 1;
   glfwSetWindowSizeLimits(window, 1000, 640, GLFW_DONT_CARE, GLFW_DONT_CARE);
@@ -8239,6 +9183,7 @@ int main(int argc, char** argv) {
   // Floating windows (Advanced settings, Profiles, Details, Tools) can be moved out of the main
   // window, onto another screen (UI-SPEC 9).
   io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+  if (smoke > 0) io.ConfigFlags |= ImGuiConfigFlags_NoKeyboard;  // and ignores keys if it gets them anyway
 
   // Sharp text on every screen. macOS: windows are in points and the framebuffer in pixels, so
   // glyphs are rendered at the pixel ratio and shown at 1/ratio. Windows and Linux: the window is

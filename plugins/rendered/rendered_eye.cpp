@@ -2025,6 +2025,13 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           false);
   settings.declare_int(p + "width", d.width, 64, 2048, "px", "Sensor width.", false);
   settings.declare_int(p + "height", d.height, 64, 2048, "px", "Sensor height.", false);
+  GroupDesc sensor;
+  sensor.path = p + "sensor";
+  sensor.kind = GroupKind::Size;
+  sensor.label = "Sensor";
+  sensor.help = "Each camera's sensor, in pixels.";
+  sensor.parts = {{"width", p + "width"}, {"height", p + "height"}};
+  settings.declare_group(std::move(sensor));
   settings.declare_choice(p + "rig", to_string(d.rig), {"one per eye", "one eye", "both eyes", "three per eye"},
                           "The cameras. one per eye: two cameras (camera0 the left eye, camera1 the right). one eye: one "
                           "camera, on the eye chosen below. both eyes: one camera on the midline, 55 cm away, that sees "
@@ -2048,7 +2055,17 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings.declare_double(p + "blur", d.blur, 0, 5, "px", "Blur of the camera's optics (Gaussian σ).");
   settings.declare_int(p + "samples", d.samples, 1, 8, "",
                        "Rays per side of a pixel at edges (the pupil's, the lids', the reflections'): 4 gives 16.");
-  settings.declare_int(p + "threads", d.threads, 0, 256, "", "Threads that render (0: all cores).");
+  {
+    ParamDesc threads;
+    threads.path = p + "threads";
+    threads.type = ParamType::Int;
+    threads.default_value = std::int64_t{d.threads};
+    threads.min = 0;
+    threads.max = 256;
+    threads.help = "Threads that render (0: all cores).";
+    threads.named = {{std::int64_t{0}, "All cores"}};
+    settings.declare(std::move(threads));
+  }
   settings.declare_double(p + "motion", d.motion, 0, 3, "", "Scale of the eye movements (0 = still).");
   settings.declare_double(p + "torsion", d.torsion, 0, 20, "deg", "Amplitude of torsion about the line of sight.");
   settings.declare_bool(p + "listing", d.listing, "The eye follows Listing's law (torsion at oblique positions).");
@@ -2064,7 +2081,17 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "How much the upper lid follows the eye up and down (the lower lid follows 0.3 times as much).");
   settings.declare_double(p + "blinks", d.blinks, 0, 60, "per minute", "Blinks.");
   settings.declare_bool(p + "lashes", d.lashes, "Draw eyelashes.");
-  settings.declare_int(p + "iris_seed", d.iris_seed, 0, 1000000, "", "Which iris pattern (each number is another iris).");
+  {
+    ParamDesc seed;  // a number that names an iris: typed (UI-SPEC 13.3)
+    seed.path = p + "iris_seed";
+    seed.type = ParamType::Int;
+    seed.default_value = std::int64_t{d.iris_seed};
+    seed.min = 0;
+    seed.max = 1000000;
+    seed.help = "Which iris pattern (each number is another iris).";
+    seed.typed = true;
+    settings.declare(std::move(seed));
+  }
   settings.declare_double(p + "led_power", d.led_power, 0, 20, "",
                           "Brightness of the LEDs (1: the sclera at about 190 gray levels at 0.8 ms).");
   settings.declare_double(p + "led_radius", d.led_radius, 0.1, 20, "mm",
@@ -2082,6 +2109,14 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
     settings.declare_double(cp + "focal_length", cam.focal_length, 0.5, 500, "mm", "Custom setup: the lens's focal length.");
     settings.declare_double(cp + "pixel_size", cam.pixel_size, 0.5, 30, "µm", "Custom setup: the sensor's pixel size.");
     settings.declare_int(cp + "leds", cam.leds, 0, 4, "", "Custom lights: how many LEDs.");
+    GroupDesc place;  // one place, as the rig's (UI-SPEC 13.3)
+    place.path = cp + "place";
+    place.kind = GroupKind::Place;
+    place.label = "Place";
+    place.help = "Custom setup: where the camera is, seen from the eye's center of rotation, and its image's turn.";
+    place.parts = {{"azimuth", cp + "azimuth"}, {"elevation", cp + "elevation"}, {"distance", cp + "distance"},
+                   {"roll", cp + "roll"}};
+    settings.declare_group(std::move(place));
     for (int k = 0; k < 4; ++k) {
       const std::string lp = cp + "led" + std::to_string(k + 1) + ".";
       const auto& led = cam.led[static_cast<std::size_t>(k)];
@@ -2089,6 +2124,13 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                               "Custom lights: where the LED is, seen from the eye: + to the subject's right.");
       settings.declare_double(lp + "elevation", led.elevation, -90, 90, "deg", "Custom lights: + above the eye.");
       settings.declare_double(lp + "distance", led.distance, 15, 2000, "mm", "Custom lights: from the eye's center of rotation.");
+      GroupDesc light;
+      light.path = lp + "place";
+      light.kind = GroupKind::Place;
+      light.label = "LED " + std::to_string(k + 1);
+      light.help = "Custom lights: where the LED is, seen from the eye's center of rotation.";
+      light.parts = {{"azimuth", lp + "azimuth"}, {"elevation", lp + "elevation"}, {"distance", lp + "distance"}};
+      settings.declare_group(std::move(light));
     }
     // Camera controls, named as every camera source names them (UI-SPEC 5.2).
     settings.declare_int(cp + "roi.x", cam.roi.x, 0, 100000, "px", "Hardware region of interest: left edge on the sensor.");
@@ -2097,6 +2139,15 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                          "Hardware region of interest: width (0: the whole sensor). Smaller frames are faster.");
     settings.declare_int(cp + "roi.height", cam.roi.height, 0, 100000, "px",
                          "Hardware region of interest: height (0: the whole sensor).");
+    GroupDesc roi;
+    roi.path = cp + "roi";
+    roi.kind = GroupKind::Rectangle;
+    roi.label = "ROI";
+    roi.help = "Hardware region of interest: what the sensor sends. Smaller frames are faster.";
+    roi.parts = {{"x", cp + "roi.x"}, {"y", cp + "roi.y"}, {"width", cp + "roi.width"}, {"height", cp + "roi.height"}};
+    roi.camera = c;
+    roi.named = {{std::int64_t{0}, "Whole sensor"}};
+    settings.declare_group(std::move(roi));
     settings.declare_double(cp + "exposure", cam.exposure_ms, 0.02, 20, "ms",
                             "Exposure time: longer is brighter, and the frame rate can't exceed 1 / exposure.");
     settings.declare_double(cp + "gain", cam.gain_db, 0, 24, "dB", "Gain: brighter, but the noise grows with it.");

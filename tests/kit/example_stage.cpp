@@ -14,7 +14,7 @@ class ExampleStage : public oi::Stage {
  public:
   [[nodiscard]] std::string name() const override { return "kit.example"; }
   void declare(oi::Declarations& d) override {
-    d.describe("Kit example", "Writes 42: the plugin kit's example.", "Writes kit_example/value.");
+    d.describe("Kit example", "Writes 42: an example", "Writes 42: the plugin kit's example.", "Writes kit_example/value.");
     value_ = d.provide<oi::out::kit_example::Value>("Always 42.");
   }
   void process(oi::ViewContext& v) override { v.write(value_, oi::Status::Good).value = 42; }

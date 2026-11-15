@@ -65,7 +65,8 @@ class EmbeddingFromReference : public FrameSetStage {
  public:
   [[nodiscard]] std::string name() const override { return "test.embedding_from_reference"; }
   void declare(Declarations& d) override {
-    d.describe("Embedding from the reference (tests)", "The reference tracker's gaze as a network's numbers.", "For tests.");
+    d.describe("Embedding from the reference (tests)", "For tests",
+               "The reference tracker's gaze as a network's numbers.", "For tests.");
     reference_ = d.require<out::GazeReference>();
     embedding_ = d.provide<out::EyesEmbedding>();
   }

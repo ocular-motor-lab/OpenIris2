@@ -184,6 +184,17 @@ TEST_CASE("settings commands: describe, edits, reset to the profile's value, and
   CHECK(values["pipeline.pupil.threshold.right"] == def);
   CHECK_THROWS_AS(t.commands().invoke("settings.reset", {{"path", "no.such.setting"}}), CommandError);
 
+  // Several values as one change (a group's parts, UI-SPEC 13.3), and a group's reset: one version each.
+  const auto before = t.settings().snapshot()->version();
+  t.commands().invoke("settings.set", {{"values", {{"pipeline.pupil.min_radius.left", 10.0}, {"pipeline.pupil.max_radius.left", 60.0}}}});
+  CHECK(t.settings().snapshot()->version() == before + 1);
+  CHECK(t.settings().to_json()["pipeline.pupil.max_radius.left"] == 60.0);
+  CHECK_THROWS_AS(t.commands().invoke("settings.set", {{"values", {{"pipeline.pupil.min_radius.left", 90.0}}}}), CommandError);
+  const Json reset = t.commands().invoke("settings.reset", {{"path", "pipeline.pupil.size.left"}})["values"];
+  CHECK(reset.size() == 2);
+  CHECK(t.settings().snapshot()->version() == before + 2);
+  CHECK(t.settings().to_json()["pipeline.pupil.min_radius.left"] == 4.0);
+
   // Interactive edits.
   t.commands().invoke("settings.begin_edit", {{"path", "pipeline.pupil.threshold.left"}});
   CHECK(t.settings().editing() == std::vector<std::string>{"pipeline.pupil.threshold.left"});

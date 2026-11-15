@@ -305,7 +305,7 @@ std::atomic<int> jumps_seen{0};
 class CountResets : public AnalysisPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "test.count_resets"; }
-  void declare(Declarations& d) override { d.describe("Count resets (tests)", "Counts.", "Counts resets and jumps."); }
+  void declare(Declarations& d) override { d.describe("Count resets (tests)", "For tests", "Counts.", "Counts resets and jumps."); }
   void reset() override { ++resets; }
   void process(const SampleBlock& s, const SettingsSnapshot&, std::vector<AnalysisEvent>&) override {
     if (s.info.discontinuity) ++jumps_seen;

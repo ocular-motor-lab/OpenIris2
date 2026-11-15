@@ -36,7 +36,7 @@ class GazeEmbedding : public GazeRegression {
 
  protected:
   void declare_inputs(Declarations& d) override {
-    d.describe("Regression (webcam network)",
+    d.describe("Regression (webcam network)", "Gaze on the screen from the webcam network's numbers",
                "Where the subject looks on the screen, from a webcam network's numbers for both eyes (SaccadeJS), "
                "after they look at targets. No model of the eye: valid for this screen and head position.",
                "PLUGINS-SPEC 8.6, 16.4. SaccadeJS's ridge regression from oi/eyes/embedding: linear, lambda 3, no "

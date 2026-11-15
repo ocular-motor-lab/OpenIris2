@@ -74,7 +74,7 @@ class IrisCalibration : public CalibrationPlugin {
   [[nodiscard]] std::string name() const override { return "gaze.iris"; }
 
   void declare(Declarations& d) override {
-    d.describe("Eye angles from the iris (rough)",
+    d.describe("Eye angles from the iris (rough)", "Rough eye angles from where the iris is",
                "Where each eye points, roughly, from where its iris is: the iris's width in the image gives the "
                "scale (the subject's iris width, 11.7 mm unless set), and a reference gives straight ahead: a moment "
                "of looking at the center, or the middle of where the eye was over a whole video. For videos with no "

@@ -284,7 +284,7 @@ class SaccadeJsStage : public FrameSetStage {
   [[nodiscard]] ViewsGiven views_given() const override { return ViewsGiven::BothEyes; }
 
   void declare(Declarations& d) override {
-    d.describe("Eye embedding (SaccadeJS)",
+    d.describe("Eye embedding (SaccadeJS)", "A network's numbers for both eyes, for webcam gaze",
                "A trained network (SaccadeJS) that turns one picture of both eyes into numbers describing how they "
                "look, for webcam gaze. Needs Face (MediaPipe) before it, and a gaze calibration (Regression, "
                "webcam network) to turn the numbers into where the subject looks. The eyes aren't split: it gives one image, "

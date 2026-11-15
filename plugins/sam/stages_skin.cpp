@@ -22,7 +22,7 @@ class HeadSkinStage : public Stage {
   [[nodiscard]] std::string name() const override { return "head.skin"; }
 
   void declare(Declarations& d) override {
-    d.describe("Head, from the skin around the eye",
+    d.describe("Head, from the skin around the eye", "Head movement from the skin around each eye (close-ups)",
                "How the head moved in the image (or the camera), from the skin around each eye: for close-ups of the "
                "eyes, where there's no face to say where the head is. The eye's region without its middle, where the "
                "eye's opening is, is followed from the first frame on; gaze from the iris (gaze.iris) then takes the "
@@ -46,6 +46,13 @@ class HeadSkinStage : public Stage {
     opening_h_ = Param<double>{s.declare_double(p + "opening_height", 0.56, 0.0, 1.0, "of the region",
                                                 "How tall the eye's opening is, left out of the skin followed: a "
                                                 "fraction of the region's height.")};
+    GroupDesc opening;  // one size (UI-SPEC 13.3)
+    opening.path = p + "opening";
+    opening.kind = GroupKind::Size;
+    opening.label = "Eye opening";
+    opening.help = "How big the eye's opening is, left out of the skin followed: fractions of the region's width and height.";
+    opening.parts = {{"width", p + "opening_width"}, {"height", p + "opening_height"}};
+    s.declare_group(std::move(opening));
     min_match_ = Param<double>{s.declare_double(p + "min_match", 0.5, 0.0, 1.0, "",
                                                 "How alike the skin must be to the first frame's, once aligned (the "
                                                 "correlation of their pixels), to count as found.")};

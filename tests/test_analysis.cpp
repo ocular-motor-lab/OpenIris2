@@ -19,7 +19,7 @@ std::atomic<int> slow_plugin_calls{0};
 class SlowPlugin : public AnalysisPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "test.slow"; }
-  void declare(Declarations& d) override { d.describe("Slow (tests)", "Sleeps.", "Sleeps 20 ms per sample."); }
+  void declare(Declarations& d) override { d.describe("Slow (tests)", "For tests", "Sleeps.", "Sleeps 20 ms per sample."); }
   void process(const SampleBlock&, const SettingsSnapshot&, std::vector<AnalysisEvent>&) override {
     ++slow_plugin_calls;
     if (slow_plugin_on) std::this_thread::sleep_for(std::chrono::milliseconds(20));

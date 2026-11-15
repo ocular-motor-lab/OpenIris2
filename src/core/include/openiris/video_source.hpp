@@ -50,7 +50,9 @@ FrameSourcePtr make_sample_loop_source(const std::vector<std::string>& files, do
 /// Returns the left and right files, or nothing if they aren't found.
 std::vector<std::string> find_sample_videos();
 
-FrameSourcePtr make_webcam_source(int index, int width = 0, int height = 0, double fps = 0);
+/// A webcam, asked for this size and rate (it gives the nearest it has): 1280 × 720, the common HD
+/// size, at 30 Hz unless said otherwise.
+FrameSourcePtr make_webcam_source(int index, int width = 1280, int height = 720, double fps = 30);
 
 struct GrayImage {
   int width = 0;

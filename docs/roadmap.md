@@ -89,9 +89,10 @@ Not ordered within a group. When one moves to Next it gets a row above.
 
 ### App
 
-- **One add button per kind in the Data pipeline** (the PI, 2026-11-11): *Add source*, *Add
-  tracking step*, *Add calibration*, *Add analysis step*, instead of one *Add a step* listing
-  everything; with the plugin manager (built), each lists only what's on.
+- **A menu of the webcam's own sizes and rates,** listed on demand (*Look for sizes*), in place of
+  typing a size to ask for ([UI-SPEC 13.3](spec/UI-SPEC.md#133-setting-controls)).
+- **A sensor check for camera ROIs** declared by each source (`GroupDesc::check`), so a script's
+  ROI off the sensor is refused rather than cut ([UI-SPEC 13.3](spec/UI-SPEC.md#133-setting-controls)).
 - **Adding and removing sinks** in the Data pipeline ([UI-SPEC 4](spec/UI-SPEC.md)).
 - **Camera calibration** (lens and intrinsics) as a tool.
 - **A lighter app for remote use only** ([ENGINE-SPEC 13, question 2](spec/ENGINE-SPEC.md#13-open-questions)).
@@ -141,6 +142,7 @@ Recent, newest first (the specs have the details).
 
 | Date | Feature |
 |---|---|
+| 2026-11-14 | Settings for anyone (UI-SPEC 13): tabs Profiles · Plugins · System · All settings · Rig · Data pipeline, opening at Profiles; *All settings*, every setting of what's in use by what people change, with a search and Changed only; settings that are one thing declared as groups (rectangles, sizes, points, places, angles, ranges), one row and one change (`settings.set {values}`); sliders with − and +; typed numbers and named values; the pupil's size as two radii; the webcam asks for 1280 × 720 at 30 Hz (no 0); the Add card one kind at a time, with a search and a short line per plugin. Takes in *one add button per kind* (2026-11-11) |
 | 2026-11-11 | The camera calibration, as typed in (PLUGINS-SPEC 8.9): the rig, each camera's lens, mirror, place relative to where an eye usually is, lights and what it's fixed to, in a Settings · Rig tab drawn in 3D; kept for each camera on this computer (Teledyne cameras by serial), given by sources that know their geometry, copied into recordings and calibration files; the eye model and regressions start from it; the per-eye camera settings gone. Open: the calibration tool, the device's calibration, the mirror check |
 | 2026-11-11 | Data pipeline: two boxes per calibration, what gives calibrated data and, dashed, what fits its model (1 target and a grid together) |
 | 2026-11-11 | A plugin manager (PLUGINS-SPEC 21): plugins turned on and off per computer, in Settings, Plugins and by command (`plugins.set`, `plugins.list`); an off plugin isn't loaded; at first only the core, MediaPipe, Teledyne cameras and Saccades and blinks are on; built-in profiles needing an off plugin are hidden, yours marked and offered to turn it on; the app names no plugin (Teledyne cameras listed like any plugin source, *Fit to the screen* from the procedure); saccades and blinks moved into the `events` plugin, the webcam network's calibration into `saccadejs`; the core alone tracks and calibrates. Open: the head (question 8) |

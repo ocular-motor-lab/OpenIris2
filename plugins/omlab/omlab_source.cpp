@@ -88,7 +88,7 @@ class OmlabSource : public FrameSource {
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override { return {EyeRegion{0, {}, {}}, EyeRegion{0, {}, {}}}; }
 
   void declare(Declarations& d) override {
-    d.describe("OMLab Mobile",
+    d.describe("OMLab Mobile", "What the OMLab app measured with each frame (ARKit)",
                "What the app measured with each frame, from its data file: ARKit's own gaze for each eye (the reference "
                "gaze, to compare with OpenIris's and to teach a calibration), the target its demos showed, ARKit's "
                "blink and look values and its look-at point.",

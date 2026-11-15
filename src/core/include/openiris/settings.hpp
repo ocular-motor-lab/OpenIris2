@@ -76,8 +76,8 @@ struct Preview {
 
   Preview() = default;
   /// A shorthand (UI-SPEC 8.2): "threshold-below", "threshold-above", "edge-band" (around the
-  /// sibling `threshold`), "size-area" and "size-radius" (the range of the siblings `min_area`
-  /// and `max_radius`, around the pupil), "iris-diameter" (a circle that wide around the pupil);
+  /// sibling `threshold`), "size-min" and "size-max" (the range of the sibling radii `min_radius`
+  /// and `max_radius`, around the pupil, this one bold), "iris-diameter" (a circle that wide around the pupil);
   /// empty: none. Throws std::invalid_argument for any other name.
   Preview(const char* shorthand);         // NOLINT(google-explicit-constructor): d.preview = "edge-band"
   Preview(const std::string& shorthand);  // NOLINT(google-explicit-constructor)
@@ -114,6 +114,50 @@ nlohmann::json to_json(const Preview& p);
 /// The opposite, for a remote interface: a preview from that JSON (empty for null).
 Preview preview_from_json(const nlohmann::json& j);
 
+/// A value that means something special, shown as words in place of the number (UI-SPEC 13.3):
+/// 0 threads is "All cores".
+struct NamedValue {
+  Value value;
+  std::string words;
+  bool operator==(const NamedValue&) const = default;
+};
+
+/// What several settings that are one thing are (UI-SPEC 13.3), and so how they're drawn.
+enum class GroupKind : std::uint8_t { Rectangle, Size, Point, Place, Angles, Range };
+/// "rectangle", "size", "point", "place", "angles", "range".
+const char* to_string(GroupKind kind);
+/// The opposite; throws std::invalid_argument for any other name.
+GroupKind group_kind_from_string(const std::string& name);
+
+/// Settings that are one thing, drawn as one row and changed as one (UI-SPEC 13.3): an eye's region
+/// is a rectangle of four settings. The parts stay settings of their own (profiles, scripts and logs
+/// name them as before); a group is a declaration over them (Settings::declare_group).
+struct GroupDesc {
+  /// The group's own path ("eyes.left", "source.synthetic.camera0.roi"); for a group of per-eye
+  /// settings, its base path with the eye's suffix ("pipeline.pupil.size.left").
+  std::string path;
+  /// For a group of per-eye settings: the path without the eye ("pipeline.pupil.size"). Empty
+  /// otherwise.
+  std::string base;
+  GroupKind kind = GroupKind::Rectangle;
+  std::string label;
+  std::string help;
+  /// The parts, in the order they're drawn: (its part, the setting's path). Parts by kind:
+  /// rectangle x, y, width, height; size width, height; point x, y; place azimuth, elevation,
+  /// distance (and roll); angles yaw, pitch, roll; range min, max.
+  std::vector<std::pair<std::string, std::string>> parts;
+  /// A rectangle or size on a camera's image: that camera (its sensor bounds a rectangle; a size
+  /// is what's asked of it). -1: none.
+  int camera = -1;
+  /// A rectangle on the camera that sees this eye (0 left, 1 right), whichever it is. -1: none.
+  int eye_camera = -1;
+  /// Words for when every part has the value ("Automatic" when all are 0).
+  std::vector<NamedValue> named;
+  /// Optional check of the whole, given the parts' values in order: an error, or empty. A range's
+  /// min at most its max is always checked.
+  std::function<std::string(const std::vector<Value>&)> check;
+};
+
 struct ParamDesc {
   std::string path;   ///< e.g. "pipeline.pupil.threshold"
   std::string label;  ///< Short name for the UI. Defaults to the last part of the path.
@@ -144,6 +188,14 @@ struct ParamDesc {
   /// For a file: the extensions it may have, without the dot ("onnx"), for that dialog's filter.
   /// Empty: any file.
   std::vector<std::string> file_types;
+  /// A number that names something rather than measuring an amount (a port, a camera's index): a
+  /// box to type in, never a slider (UI-SPEC 13.3).
+  bool typed = false;
+  /// Values that mean something special, shown as words (UI-SPEC 13.3).
+  std::vector<NamedValue> named;
+  /// The group it's a part of (Settings::declare_group), and which part; null if none.
+  std::shared_ptr<const GroupDesc> group;
+  std::string part;
 };
 
 /// A typed handle to a declared setting, resolved once; reading through it is an index lookup.
@@ -267,14 +319,25 @@ class Settings {
   }
   [[nodiscard]] int index_of(const std::string& path) const;  ///< -1 if not declared.
 
+  /// Declares a group over settings already declared (UI-SPEC 13.3): each part's ParamDesc then
+  /// names it. Parts that are per-eye settings (their base paths) make one group per eye and view,
+  /// at base + suffix ("pipeline.pupil.size.left"); declaring it again covers views declared since.
+  /// Throws std::invalid_argument when a part isn't declared.
+  void declare_group(GroupDesc group);
+
   /// Changes a setting. Returns an empty string on success, or why the value was rejected. The
   /// path of a per-eye setting without ".left" or ".right" changes both eyes.
   std::string set(const std::string& path, const Value& value, ChangeOrigin origin = ChangeOrigin::Code);
+  /// Changes several settings as one change (a group's parts): one version, one line in the log.
+  /// Every value is checked first, then each group touched as a whole; all apply or none, and the
+  /// error says why. Base paths of per-eye settings change both eyes.
+  std::string set(const std::vector<std::pair<std::string, Value>>& values, ChangeOrigin origin = ChangeOrigin::Code);
   /// Same, converting from JSON (numbers, booleans, strings).
   std::string set_json(const std::string& path, const nlohmann::json& value, ChangeOrigin origin);
 
   /// Marks the start and end of an interactive edit (a dragged slider). Values set in between
-  /// apply live, but only the start and the final value are logged (spec 13.4).
+  /// apply live, but only the start and the final value are logged (spec 13.4). A group's path
+  /// edits all its parts.
   void begin_edit(const std::string& path);
   void end_edit(const std::string& path);
 
@@ -307,6 +370,8 @@ class Settings {
 
  private:
   std::string validate(const ParamDesc& d, Value& v) const;
+  /// The paths a path stands for: itself, a per-eye base's eyes, or a group's parts.
+  std::vector<std::string> expand_locked(const std::string& path) const;
   void publish_locked();
   void log(const std::string& message);
   void notify(const SettingsChange& change);

@@ -157,6 +157,22 @@ class RemoteClient::Impl {
     });
   }
 
+  void set_together(const std::vector<std::pair<std::string, Value>>& values, Done done) {
+    Json list = Json::object();
+    {
+      std::lock_guard lock(m_);
+      (void)mirror_->set(values, ChangeOrigin::Code);
+      view_.reset();
+    }
+    for (const auto& [path, value] : values) list[path] = Settings::value_to_json(value);
+    asio::post(io_, [this, list = std::move(list), done = std::move(done)] {
+      send("settings.set", {{"values", list}}, [this, done](const Reply& r) {
+        if (!r.ok) fetch("settings.describe");
+        reply_later(done, r);
+      });
+    });
+  }
+
   void edit(const std::string& path, bool begin) {
     {
       std::lock_guard lock(m_);
@@ -788,6 +804,9 @@ std::shared_ptr<const Json> RemoteClient::query(const std::string& command) { re
 TrackerStats RemoteClient::status() { return impl_->status(); }
 std::shared_ptr<const SettingsView> RemoteClient::settings() { return impl_->settings(); }
 void RemoteClient::set(const std::string& path, const Value& value, Done done) { impl_->set(path, value, std::move(done)); }
+void RemoteClient::set_together(const std::vector<std::pair<std::string, Value>>& values, Done done) {
+  impl_->set_together(values, std::move(done));
+}
 void RemoteClient::begin_edit(const std::string& path) { impl_->edit(path, true); }
 void RemoteClient::end_edit(const std::string& path) { impl_->edit(path, false); }
 void RemoteClient::reset(const std::string& path, Done done) { impl_->reset(path, std::move(done)); }

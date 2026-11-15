@@ -142,7 +142,7 @@ class EyeModelCalibration : public CalibrationPlugin {
   [[nodiscard]] std::string name() const override { return "gaze.eye_model"; }
 
   void declare(Declarations& d) override {
-    d.describe("3D eye model",
+    d.describe("3D eye model", "Gaze from a model of each eye: one target, or a grid",
                "Where each eye looks, from a model of the eye: the pupil turning on a sphere around the eye's center, "
                "seen by the camera, and the angle between the pupil's axis and the line of sight. Starts from typical "
                "values: one look at a target is enough for roughly right gaze, and a grid of targets fits the model "

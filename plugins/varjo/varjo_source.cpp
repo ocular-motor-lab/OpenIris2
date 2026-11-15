@@ -107,12 +107,20 @@ class VarjoSource : public FrameSource {
                                        "Simulated headset: the head's rest posture, pitch (+ chin up).");
     rest_[2] = settings.declare_double("source.varjo.simulated.rest_roll", 0, -60, 60, "deg",
                                        "Simulated headset: the head's rest posture, roll (+ right ear down).");
+    GroupDesc rest;
+    rest.path = "source.varjo.simulated.rest";
+    rest.kind = GroupKind::Angles;
+    rest.label = "Head at rest";
+    rest.help = "Simulated headset: the head's rest posture in Varjo's tracking space: what the head reference should find.";
+    rest.parts = {{"yaw", "source.varjo.simulated.rest_yaw"}, {"pitch", "source.varjo.simulated.rest_pitch"},
+                  {"roll", "source.varjo.simulated.rest_roll"}};
+    settings.declare_group(std::move(rest));
   }
 
   // What the source gives besides its images (VARJO-SPEC 10): the head's pose with each frame,
   // and Varjo's gaze and pupil unless source.varjo.gaze is off.
   void declare(Declarations& d) override {
-    d.describe("Varjo headset",
+    d.describe("Varjo headset", "The headset's head pose and its own gaze, with each frame",
                "The headset's own tracking, with every frame of its eye cameras: the head's orientation and position "
                "at the moment each frame was taken, and Varjo's own gaze and pupil size for each eye, beside "
                "OpenIris's (source.varjo.gaze). The head's angles are in the headset's tracking space, where straight "

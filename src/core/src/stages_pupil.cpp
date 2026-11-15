@@ -294,7 +294,7 @@ bool edge_weighted_centroid(const Levels& g, const PupilMeasure& m, const PupilP
       sw += w;
     }
   }
-  if (sw < p.min_area) return false;
+  if (sw < p.min_area()) return false;
   out_cx = sx / sw;
   out_cy = sy / sw;
   out_area = sw;
@@ -545,7 +545,7 @@ PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p) {
     }
   }
   const double area = n * step * step;
-  if (area < p.min_area) {
+  if (area < p.min_area()) {
     m.status = Status::NoPupil;
     return m;
   }
@@ -613,7 +613,7 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
       }
     }
   }
-  if (sw < p.min_area) {
+  if (sw < p.min_area()) {
     m.status = Status::NoPupil;
     return m;
   }
@@ -702,10 +702,18 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
   h.softness = subject("pipeline.pupil.softness", 8, 0, 50, "gray levels",
                        "Width of the soft edge around the threshold, for sub-pixel accuracy.",
                        Preview::tint_band("threshold").smoothed_by("pipeline.pupil.blur"));
-  h.min_area = subject("pipeline.pupil.min_area", 50, 1, 100000, "px²", "Smallest area accepted as a pupil.",
-                       Preview::range({{}, Size::Area}, {"max_radius", Size::Radius}, "oi/pupil/center"));
-  h.max_radius = subject("pipeline.pupil.max_radius", 80, 5, 400, "px", "Largest pupil radius searched.",
-                         Preview::range({"min_area", Size::Area}, {{}, Size::Radius}, "oi/pupil/center"));
+  h.min_radius = subject("pipeline.pupil.min_radius", 4, 1, 400, "px", "Smallest pupil radius accepted.",
+                         Preview::range({{}, Size::Radius}, {"max_radius", Size::Radius}, "oi/pupil/center"));
+  h.max_radius = subject("pipeline.pupil.max_radius", 80, 1, 400, "px", "Largest pupil radius searched.",
+                         Preview::range({"min_radius", Size::Radius}, {{}, Size::Radius}, "oi/pupil/center"));
+  // The two are one range, drawn as one slider with two handles (UI-SPEC 13.3).
+  GroupDesc size;
+  size.path = "pipeline.pupil.size";
+  size.kind = GroupKind::Range;
+  size.label = "Pupil size";
+  size.help = "The smallest and largest pupil radius accepted.";
+  size.parts = {{"min", "pipeline.pupil.min_radius"}, {"max", "pipeline.pupil.max_radius"}};
+  s.declare_group(std::move(size));
   h.angles = Param<int>{s.declare_int("pipeline.pupil.angles", 32, 4, kMaxRadialAngles, "",
                                       "Number of angles of the radial shape.")};
   h.glint_level = Param<double>{s.declare_double("pipeline.pupil.glint_level", 230, 0, 256, "gray level",
@@ -717,7 +725,8 @@ class PupilApproxStage : public Stage {
  public:
   [[nodiscard]] std::string name() const override { return "pupil.centroid.approx"; }
   void declare(Declarations& d) override {
-    d.describe("Pupil, first pass", "A quick first look for the pupil, so the later steps know where to search.",
+    d.describe("Pupil, first pass", "A quick first look, so later steps know where to search",
+               "A quick first look for the pupil, so the later steps know where to search.",
                "A blob detector on a coarse grid (its step setting) of the pixels darker than the pupil "
                "threshold, its reflections counted as dark: the blob that holds the widest dark disc, after one "
                "erosion that cuts off what's thin (eyelashes, the lid's crease), grown back. Its centroid and area. "
@@ -748,7 +757,7 @@ class PupilCentroidStage : public Stage {
  public:
   [[nodiscard]] std::string name() const override { return "pupil.centroid"; }
   void declare(Declarations& d) override {
-    d.describe("Pupil (centroid)",
+    d.describe("Pupil (centroid)", "The pupil's center, size and outline: the usual choice",
                "Finds the pupil: its center, its size and its outline, with gaps where an eyelid or a reflection "
                "hides it. The standard choice for infrared eye trackers.",
                "Soft-threshold area centroid (sub-pixel), then rays from the center find the edge at N angles; an "
@@ -797,7 +806,7 @@ PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye) const {
   PupilParams p;
   p.threshold = s.get(threshold[e]);
   p.softness = s.get(softness[e]);
-  p.min_area = s.get(min_area[e]);
+  p.min_radius = s.get(min_radius[e]);
   p.max_radius = s.get(max_radius[e]);
   p.angles = s.get(angles);
   p.glint_level = s.get(glint_level);

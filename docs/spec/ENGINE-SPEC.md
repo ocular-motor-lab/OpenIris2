@@ -229,7 +229,12 @@ them from `descriptors()`:
 ```
 
 `value` is the current value, `profile` the profile's value (null when the profile doesn't set it:
-reset then goes to `default`). A text that is a path on the engine's computer says so:
+reset then goes to `default`). A typed number says `"typed": true`; values that mean something
+special, `"named": [{"value": 0, "words": "All cores"}]`; a part of a group, its `part` and its
+`group` ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls)): `{"path": "eyes.left", "kind":
+"rectangle", "label": "Left eye region", "parts": [{"part": "x", "path": "eyes.left.x"}, …],
+"eye_camera": "left", "named": [{"value": 0, "words": "Automatic"}]}` (a rectangle or a size on a
+camera says `camera`; on the camera that sees an eye, `eye_camera`; a per-eye group, its `base`). A text that is a path on the engine's computer says so:
 `"path_kind": "folder"` or `"file"`, and for a file `"file_types": ["onnx"]` (its extensions), so an
 interface on that computer can offer its dialog to choose one (`Settings::declare_folder`,
 `declare_file`). `schema` changes when settings are declared; `version` is the
@@ -256,8 +261,9 @@ change.
 | Command | Does |
 |---|---|
 | `settings.set {path, value}` | As now; the change's origin is the connection's role ([5.3](#53-hello-and-what-the-engine-is)) |
-| `settings.begin_edit {path}`, `settings.end_edit {path}` | An interactive edit (a dragged slider): values apply live, only the start and the final value are logged |
-| `settings.reset {path}` | Back to the profile's value, or the default if the profile doesn't set it. The engine decides, so every interface resets the same way; the app's `reset_value` goes |
+| `settings.set {values: {path: value, …}}` | Several as one change (a group's parts): one version, one line in the log; each value checked, then each group touched as a whole (a range's smallest at most its largest, and the group's own check); all applied or none. Built 2026-11-14 |
+| `settings.begin_edit {path}`, `settings.end_edit {path}` | An interactive edit (a dragged slider): values apply live, only the start and the final value are logged. A group's path edits all its parts |
+| `settings.reset {path}` | Back to the profile's value, or the default if the profile doesn't set it. The engine decides, so every interface resets the same way; the app's `reset_value` goes. A group's path resets its parts as one change |
 | `settings.declare {setting}` | Declares a setting under `ui.` only, described as in `settings.describe`. For the interface's own choices, which profiles keep for now (`ui.eye_order`; [13](#13-open-questions)) |
 
 An edit that a client started and didn't end is ended by the engine when that client

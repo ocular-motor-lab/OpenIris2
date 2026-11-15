@@ -241,8 +241,8 @@ pupil for a 400 × 310 region (M2 Pro).
 |---|---|---|---|
 | `pipeline.pupil.threshold` (**per eye**) | 60 gray level | 0–255 | Pixels darker than this are pupil. |
 | `pipeline.pupil.softness` (**per eye**) | 8 gray levels | 0–50 | Width of the soft edge around the threshold, for sub-pixel accuracy. |
-| `pipeline.pupil.min_area` (**per eye**) | 50 px² | 1–100 000 | Smallest area accepted as a pupil. |
-| `pipeline.pupil.max_radius` (**per eye**) | 80 px | 5–400 | Largest pupil radius searched. |
+| `pipeline.pupil.min_radius` (**per eye**) | 4 px | 1–400 | Smallest pupil radius accepted. With `max_radius`, one range: *Pupil size* (`pipeline.pupil.size`). |
+| `pipeline.pupil.max_radius` (**per eye**) | 80 px | 1–400 | Largest pupil radius searched. |
 | `pipeline.pupil.angles` | 32 | 4–max | Number of angles of the radial shape. |
 | `pipeline.pupil.glint_level` | 230 gray level | 0–256 | Pixels this bright are glints: the pupil edge behind them is unseen. |
 | `pipeline.pupil.blur` | 0 px (profile *Varjo headset*: 4) | 0–10 | Smoothing before the threshold, for grainy images: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is. |

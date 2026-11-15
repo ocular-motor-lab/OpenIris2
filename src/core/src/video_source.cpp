@@ -392,20 +392,40 @@ class WebcamSource : public FrameSource {
   // Only remembers what to ask for: the camera is opened when tracking starts (open()).
   WebcamSource(int index, int width, int height, double fps)
       : want_width_(width), want_height_(height), want_fps_(fps), index_(index) {
-    width_ = width > 0 ? width : 1280;
-    height_ = height > 0 ? height : 720;
-    rate_ = fps > 0 ? fps : 30.0;
+    width_ = width;
+    height_ = height;
+    rate_ = fps;
   }
 
   // Which camera and what to ask it for are settings (UI-SPEC 4: a source's own settings), read
   // when the camera is opened. The constructor's values are the defaults.
   void declare_settings(Settings& settings) override {
     settings_ = &settings;
-    settings.declare_int("source.webcam.camera", index_, 0, 99, "",
-                         "Which camera: 0 is the first the system lists (usually the built-in one).", false);
-    settings.declare_int("source.webcam.width", want_width_, 0, 7680, "px", "Image width to ask for (0: 1280).", false);
-    settings.declare_int("source.webcam.height", want_height_, 0, 4320, "px", "Image height to ask for (0: 720).", false);
-    settings.declare_double("source.webcam.fps", want_fps_, 0, 1000, "Hz", "Frame rate to ask for (0: 30).", false);
+    ParamDesc camera;  // a camera's number names it: typed, not a slider (UI-SPEC 13.3)
+    camera.path = "source.webcam.camera";
+    camera.type = ParamType::Int;
+    camera.default_value = std::int64_t{index_};
+    camera.min = 0;
+    camera.max = 99;
+    camera.help = "Which camera: 0 is the first the system lists (usually the built-in one).";
+    camera.dynamic = false;
+    camera.typed = true;
+    settings.declare(std::move(camera));
+    // What to ask for: the camera gives the size and rate it has nearest (UI-SPEC 13.3).
+    settings.declare_int("source.webcam.width", want_width_, 16, 7680, "px",
+                         "Image width to ask the camera for: it gives the nearest it has.", false);
+    settings.declare_int("source.webcam.height", want_height_, 16, 4320, "px",
+                         "Image height to ask the camera for: it gives the nearest it has.", false);
+    settings.declare_double("source.webcam.fps", want_fps_, 1, 1000, "Hz",
+                            "Frame rate to ask the camera for: it gives the nearest it has.", false);
+    GroupDesc size;
+    size.path = "source.webcam.size";
+    size.kind = GroupKind::Size;
+    size.label = "Size";
+    size.help = "The image size to ask the camera for: it gives the nearest it has. 1280 × 720 is the common HD size.";
+    size.parts = {{"width", "source.webcam.width"}, {"height", "source.webcam.height"}};
+    size.camera = 0;
+    settings.declare_group(std::move(size));
   }
 
   void open() override {
@@ -443,9 +463,9 @@ class WebcamSource : public FrameSource {
     // Many webcams give their larger sizes at full rate only compressed (MJPG): ask for it. Those
     // that can't ignore it.
     capture_.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
-    capture_.set(cv::CAP_PROP_FRAME_WIDTH, width > 0 ? width : 1280);
-    capture_.set(cv::CAP_PROP_FRAME_HEIGHT, height > 0 ? height : 720);
-    capture_.set(cv::CAP_PROP_FPS, fps > 0 ? fps : 30);
+    capture_.set(cv::CAP_PROP_FRAME_WIDTH, width);
+    capture_.set(cv::CAP_PROP_FRAME_HEIGHT, height);
+    capture_.set(cv::CAP_PROP_FPS, fps);
     width_ = static_cast<int>(capture_.get(cv::CAP_PROP_FRAME_WIDTH));
     height_ = static_cast<int>(capture_.get(cv::CAP_PROP_FRAME_HEIGHT));
     rate_ = capture_.get(cv::CAP_PROP_FPS);
@@ -521,9 +541,9 @@ class WebcamSource : public FrameSource {
   }
 
  private:
-  int want_width_ = 0;
-  int want_height_ = 0;
-  double want_fps_ = 0;
+  int want_width_ = 1280;
+  int want_height_ = 720;
+  double want_fps_ = 30;
   int index_;
   Settings* settings_ = nullptr;
   cv::VideoCapture capture_;

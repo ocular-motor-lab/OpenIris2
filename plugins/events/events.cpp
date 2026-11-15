@@ -31,7 +31,7 @@ class SaccadeDetector : public AnalysisPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "saccades.velocity"; }
   void declare(Declarations& d) override {
-    d.describe("Saccades (velocity)",
+    d.describe("Saccades (velocity)", "Saccades from how fast the eyes move, live",
                "Detects saccades from how fast the eyes move, live, so a stimulus program can react to them. Reads "
                "the gaze of both eyes together, in degrees, so it finds saccades once a calibration gives gaze "
                "(one target is enough).",
@@ -176,7 +176,8 @@ class BlinkDetector : public AnalysisPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "blinks.status"; }
   void declare(Declarations& d) override {
-    d.describe("Blinks (pupil lost)", "Detects blinks from the pupil disappearing for a short while.",
+    d.describe("Blinks (pupil lost)", "Blinks from the pupil disappearing for a moment",
+               "Detects blinks from the pupil disappearing for a short while.",
                "Causal: a blink is a run of samples whose pupil status isn't good, between a minimum and a maximum "
                "duration.");
     Settings& s = d.settings();
@@ -184,6 +185,13 @@ class BlinkDetector : public AnalysisPlugin {
                                                    "The pupil must be lost this long to count as a blink.")};
     max_duration_ = Param<double>{s.declare_double(d.prefix() + "max_duration", 1.0, 0.05, 10, "s",
                                                    "Longer losses aren't reported as blinks.")};
+    GroupDesc duration;  // one range (UI-SPEC 13.3)
+    duration.path = d.prefix() + "duration";
+    duration.kind = GroupKind::Range;
+    duration.label = "Blink duration";
+    duration.help = "How long the pupil must be lost to count as a blink, and the longest that still does.";
+    duration.parts = {{"min", d.prefix() + "min_duration"}, {"max", d.prefix() + "max_duration"}};
+    s.declare_group(std::move(duration));
     center_ = d.require<out::PupilCenter>("Its status, per eye.");
     d.emits("event/blink_start");
     d.emits("event/blink_end");

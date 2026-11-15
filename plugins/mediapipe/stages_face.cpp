@@ -535,7 +535,7 @@ class FaceMediaPipeStage : public FrameSetStage {
   [[nodiscard]] std::string name() const override { return "face.mediapipe"; }
 
   void declare(Declarations& d) override {
-    d.describe("Face (MediaPipe)",
+    d.describe("Face (MediaPipe)", "The face, its landmarks and the head's turn, in a webcam",
                "Finds the face in a camera that sees it, such as a webcam: its outline, its mesh of landmarks, and how "
                "the head is turned. Steps after it use the landmarks: Eye regions (MediaPipe) gives each eye its "
                "image; Eye embedding (SaccadeJS) cuts one image of both eyes.",
@@ -628,7 +628,7 @@ class EyeRegionsMediaPipeStage : public FrameSetStage {
   [[nodiscard]] ViewsGiven views_given() const override { return ViewsGiven::EachEye; }
 
   void declare(Declarations& d) override {
-    d.describe("Eye regions (MediaPipe)",
+    d.describe("Eye regions (MediaPipe)", "Each eye's image, cut where the face mesh puts it",
                "Gives each eye its image, cut from the camera that sees the face where the face mesh puts the eye. "
                "Use it after Face (MediaPipe), and before eye steps such as Iris and eyelids (MediaPipe), which "
                "measure in each eye's image.",
@@ -691,7 +691,7 @@ class IrisMediaPipeStage : public Stage {
   [[nodiscard]] std::string name() const override { return "iris.mediapipe"; }
 
   void declare(Declarations& d) override {
-    d.describe("Iris and eyelids (MediaPipe)",
+    d.describe("Iris and eyelids (MediaPipe)", "The iris, the eyelids and blinks, in each eye's image",
                "Finds the iris and the eyelids in each eye's region, and whether the eye is closed (a blink). In "
                "visible light the pupil is rarely visible, so the iris can stand in for it. Needs eye regions from a "
                "face stage.",

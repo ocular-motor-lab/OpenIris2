@@ -108,6 +108,8 @@ class Client {
   /// Changes a setting (a per-eye base path changes both eyes). `done` gets the reply from poll():
   /// an error says why the value was refused.
   virtual void set(const std::string& path, const Value& value, Done done = {}) = 0;
+  /// Changes several settings as one change (a group's parts, UI-SPEC 13.3): all applied or none.
+  virtual void set_together(const std::vector<std::pair<std::string, Value>>& values, Done done = {}) = 0;
   /// An interactive edit (a dragged slider): values set in between apply live, and only the start
   /// and the final value are logged.
   virtual void begin_edit(const std::string& path) = 0;

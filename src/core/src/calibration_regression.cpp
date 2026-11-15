@@ -912,7 +912,7 @@ class GazePupil : public GazeRegression {
 
  protected:
   void declare_inputs(Declarations& d) override {
-    d.describe("Regression (pupil)",
+    d.describe("Regression (pupil)", "Gaze from the pupil (and a glint), fitted on targets",
                "Where the subject looks, from the pupil (and a glint, when the profile finds glints: then a slip of "
                "the camera isn't taken for gaze), after they look at targets. Linear unless you ask for more terms; "
                "it reports its error on targets left out of the fit. Before a grid, one target gives an average "

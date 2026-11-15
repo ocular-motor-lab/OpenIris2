@@ -130,6 +130,11 @@ void LocalClient::set(const std::string& path, const Value& value, Done done) {
   reply_later(std::move(done), Reply{err.empty(), Json::object(), err});
 }
 
+void LocalClient::set_together(const std::vector<std::pair<std::string, Value>>& values, Done done) {
+  const std::string err = engine_.tracker().settings().set(values, ChangeOrigin::Ui);
+  reply_later(std::move(done), Reply{err.empty(), Json::object(), err});
+}
+
 void LocalClient::begin_edit(const std::string& path) {
   engine_.tracker().settings().begin_edit(path);
   std::lock_guard lock(queries_mutex_);

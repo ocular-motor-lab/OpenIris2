@@ -373,7 +373,7 @@ class JointGazeForTest : public CalibrationPlugin {
  public:
   [[nodiscard]] std::string name() const override { return "test.both_eyes"; }
   void declare(Declarations& d) override {
-    d.describe("Both eyes (test)", "One gaze for both eyes (tests).", "Writes 3°, -2°.");
+    d.describe("Both eyes (test)", "For tests", "One gaze for both eyes (tests).", "Writes 3°, -2°.");
     out_ = d.provide<out::GazeConjugateAngles>();
   }
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot&) const override { return {}; }

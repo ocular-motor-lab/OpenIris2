@@ -1142,7 +1142,18 @@ void declare_remote_settings(Settings& settings) {
                         "Address to listen on. 127.0.0.1: this computer only. 0.0.0.0: every network interface "
                         "(anyone who can connect controls the tracker).",
                         false);
-  settings.declare_int("remote.port", 9010, 1, 65535, "", "TCP port for remote control.", false);
+  {
+    ParamDesc port;  // a port's number names it: typed (UI-SPEC 13.3)
+    port.path = "remote.port";
+    port.type = ParamType::Int;
+    port.default_value = std::int64_t{9010};
+    port.min = 1;
+    port.max = 65535;
+    port.help = "TCP port for remote control.";
+    port.dynamic = false;
+    port.typed = true;
+    settings.declare(std::move(port));
+  }
 }
 
 RemoteConfig remote_config(const Settings& settings, bool* enabled) {

@@ -180,7 +180,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
   [[nodiscard]] std::string name() const override { return "head.reference"; }
 
   void declare(Declarations& d) override {
-    d.describe("Head reference",
+    d.describe("Head reference", "Head angles from zero, looking straight ahead",
                "The head's pose relative to a moment looking straight ahead, so head angles start at zero. Needs a "
                "camera that sees the face, a headset that tracks the head (Varjo), or Head fixed.",
                "The median head yaw, pitch and roll over the collection period is the reference; applied by "

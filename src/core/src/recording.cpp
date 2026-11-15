@@ -1374,7 +1374,7 @@ class RecordingSource : public FrameSource {
   // outputs, read from the samples file, frame by frame.
   void declare(Declarations& d) override {
     if (given_.outputs.empty()) return;
-    d.describe("As recorded",
+    d.describe("As recorded", "What the recording's source gave besides its images",
                "What the recording's source gave besides its images (a headset's head pose), as its samples file has it.",
                "The columns the samples file has from the step \"source\", given back by frame number. A frame the "
                "live path skipped while recording has no row: not measured (PLUGINS-SPEC 9.1).");

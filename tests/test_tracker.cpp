@@ -313,7 +313,7 @@ namespace {
 class ThrowsOnLeftStage : public Stage {
  public:
   [[nodiscard]] std::string name() const override { return "test.throws_on_left"; }
-  void declare(Declarations& d) override { d.describe("Throws on the left eye", "For a test.", "Writes nothing."); }
+  void declare(Declarations& d) override { d.describe("Throws on the left eye", "For tests", "For a test.", "Writes nothing."); }
   void process(ViewContext& v) override {
     if (v.eye() == Eye::Left) throw std::runtime_error("the left eye's step failed");
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

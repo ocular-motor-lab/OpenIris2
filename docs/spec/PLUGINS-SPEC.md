@@ -1613,7 +1613,16 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
     from the setting itself or from other settings by path, and its circles are centered on a
     point output (`oi/pupil/center`) or the image's center. It is data, not code: the plugin
     catalog carries it, so the Help and remote clients see it, and a new stage brings its previews
-    with no change to the interface.
+    with no change to the interface;
+  - a **typed** number, one that names something rather than measuring an amount (a port, a
+    camera's index): a box to type in, never a slider; and **named values**, values that mean
+    something special, shown as words ("All cores" for 0 threads)
+    ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls));
+  - **groups:** settings that are one thing (a rectangle's x, y, width and height; a range's
+    smallest and largest; a place's azimuth, elevation and distance), declared as a group of a kind
+    (`Settings::declare_group`) after its parts. The parts stay settings of their own, with their
+    paths; the interface draws the group as one row and changes it as one change, checked as a
+    whole ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls)). Per-eye parts make a group per eye.
 - **Settings are in physical units, never pixels.** Sizes in mm (a pupil's minimum and maximum
   diameter, a glint's size), areas in mm², speeds in deg/s or mm/s. A pixel count depends on the
   camera, the lens, the distance and the resampling of a view, so a setting in pixels breaks
@@ -1688,6 +1697,12 @@ Every plugin, output, setting and model has two descriptions:
   most desktop eye trackers with infrared light.").
 - **For developers:** the contract and how it works: inputs, outputs, models, the algorithm,
   assumptions, references.
+
+A plugin also has a **short line** (2026-11-14): what it gives, in at most 60 characters, for lists
+where a whole description is too long ("Head pose typed in, for a chin rest or bite bar"). It is
+declared with the others, `describe(name, summary, user, developer)`, and `plugins.describe` gives
+it as `summary`; the Add card and All settings show it ([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)).
+A test checks every plugin has one.
 
 ### 11.3 Where the documentation appears
 
@@ -2312,9 +2327,10 @@ Clicking a block opens its panel on the right, as now. It shows:
 - **Outputs:** each output, with the steps and consumers that read it.
 - **Plugin**, settings and **Remove this step**, as now.
 
-The diagram's lines are the connections. **Add a step** lists every plugin not in use, in two
-groups: *Can be added* (each required input has something to connect to) and *Needs something
-first* (what's missing, and which plugins produce it). Adding never replaces anything; replacing
+The diagram's lines are the connections. The **Add** card lists every plugin not in use, by kind
+([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)): those that can be added (each
+required input has something to connect to), then those that need something first (what's
+missing, and which plugins produce it). Adding never replaces anything; replacing
 a step is its Plugin menu.
 
 **As implemented:** the outputs are one line, *Read by*, naming the steps that read them (the
@@ -2352,7 +2368,7 @@ traces can't choose one yet (18.3).
   belong to one plugin is settled plugin by plugin when this is built.
 
 **As implemented:** calibration and analysis steps' settings are `calibration.<step ID>.` and
-`analysis.<step ID>.`. Shared, names kept: `pipeline.pupil.*` (threshold, softness, min_area,
+`analysis.<step ID>.`. Shared, names kept: `pipeline.pupil.*` (threshold, softness, min_radius,
 max_radius, angles, glint_level, blur), `pipeline.glints.threshold`, `pipeline.dpi.blur` and
 `pipeline.dpi.search_radius`. Renamed to their step, with no old names kept:
 
@@ -2856,7 +2872,7 @@ Two things that depend on these today change with them:
 
 ### 21.4 Where an off plugin goes
 
-- **Lists:** none of its steps, calibrations, analysis or sources are offered: *Add a step*, a
+- **Lists:** none of its steps, calibrations, analysis or sources are offered: the *Add* card, a
   step's choice of plugin, the source menu. The Plugins help window lists it under *Off*.
 - **Profiles:** a built-in profile that needs an off plugin isn't listed, so turning off
   `rendered` removes the five rendered profiles. The user's own profiles stay listed, marked with

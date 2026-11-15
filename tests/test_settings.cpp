@@ -114,14 +114,14 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
   r.path = "p.max_radius";
   r.type = ParamType::Double;
   r.default_value = 80.0;
-  r.preview = Preview::range({"min_area", Size::Area}, {{}, Size::Radius}, "oi/pupil/center");
+  r.preview = Preview::range({"min_radius", Size::Radius}, {{}, Size::Radius}, "oi/pupil/center");
   const int max_radius = s.declare(r);
   const Preview range = s.descriptors()[static_cast<std::size_t>(max_radius)].preview;
   REQUIRE(range.kind == Preview::Kind::Range);
-  REQUIRE(range.min == Preview::Circle{"p.min_area", Size::Area});
+  REQUIRE(range.min == Preview::Circle{"p.min_radius", Size::Radius});
   REQUIRE(range.max == Preview::Circle{"", Size::Radius});
-  REQUIRE(range == Preview("size-radius").resolved("p.max_radius"));
-  REQUIRE(to_json(range) == nlohmann::json{{"range", {{"min", {{"setting", "p.min_area"}, {"size", "area"}}}, {"max", {{"size", "radius"}}}}},
+  REQUIRE(range == Preview("size-max").resolved("p.max_radius"));
+  REQUIRE(to_json(range) == nlohmann::json{{"range", {{"min", {{"setting", "p.min_radius"}, {"size", "radius"}}}, {"max", {{"size", "radius"}}}}},
                                            {"center", "oi/pupil/center"},
                                            {"color", "#4C8DFFFF"}});
 
@@ -129,7 +129,8 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
   REQUIRE(Preview::tint_below("a.b").resolved("p.x").level == "a.b");
   REQUIRE(Preview("threshold-below") == Preview::tint_below());
   REQUIRE(Preview("threshold-above") == Preview::tint_above());
-  REQUIRE(Preview("size-area") == Preview::range({{}, Size::Area}, {"max_radius", Size::Radius}, "oi/pupil/center"));
+  REQUIRE(Preview("size-min") == Preview::range({{}, Size::Radius}, {"max_radius", Size::Radius}, "oi/pupil/center"));
+  REQUIRE(Preview::range({{}, Size::Area}, {"max_radius", Size::Radius}).min.size == Size::Area);  // areas still draw
   REQUIRE(Preview("iris-diameter") == Preview::circle_of(Size::Diameter, "oi/pupil/center"));
   REQUIRE(Preview("").empty());
   REQUIRE(to_json(Preview()).is_null());
@@ -275,4 +276,149 @@ TEST_CASE("settings: a declaration goes to JSON and back") {
 
   CHECK_THROWS_AS(param_from_json(nlohmann::json{{"path", "x"}}), std::invalid_argument);
   CHECK_THROWS_AS(param_from_json(nlohmann::json{{"path", "x"}, {"type", "colour"}}), std::invalid_argument);
+}
+
+namespace {
+std::int64_t int_of(const Settings& s, const std::string& path) { return std::get<std::int64_t>(s.snapshot()->value(s.index_of(path))); }
+double double_of(const Settings& s, const std::string& path) { return std::get<double>(s.snapshot()->value(s.index_of(path))); }
+GroupDesc rectangle(const std::string& path) {
+  GroupDesc g;
+  g.path = path;
+  g.kind = GroupKind::Rectangle;
+  g.label = "Region";
+  g.parts = {{"x", path + ".x"}, {"y", path + ".y"}, {"width", path + ".width"}, {"height", path + ".height"}};
+  g.named = {{std::int64_t{0}, "Automatic"}};
+  return g;
+}
+}  // namespace
+
+TEST_CASE("groups: settings that are one thing, changed as one (UI-SPEC 13.3)") {
+  Settings s;
+  for (const char* part : {"x", "y", "width", "height"}) s.declare_int(std::string("r.") + part, 0, 0, 1000, "px", "");
+  s.declare_group(rectangle("r"));
+  for (const auto& d : s.descriptors()) {
+    REQUIRE(d.group);
+    CHECK(d.group->path == "r");
+    CHECK(d.group->kind == GroupKind::Rectangle);
+  }
+  CHECK(s.descriptors()[2].part == "width");
+  // Declared again (each step that shares settings declares their groups): nothing new.
+  const auto schema = s.snapshot()->schema();
+  s.declare_group(rectangle("r"));
+  CHECK(s.snapshot()->schema() == schema);
+  GroupDesc bad = rectangle("r");
+  bad.parts.emplace_back("z", "r.z");
+  CHECK_THROWS_AS(s.declare_group(bad), std::invalid_argument);
+
+  // One change: one version, one notice with every value.
+  std::vector<SettingsChange> changes;
+  s.on_change([&](const SettingsChange& c) { changes.push_back(c); });
+  const auto version = s.snapshot()->version();
+  REQUIRE(s.set({{"r.x", std::int64_t{10}}, {"r.y", std::int64_t{20}}, {"r.width", std::int64_t{300}}, {"r.height", std::int64_t{200}}})
+              .empty());
+  CHECK(s.snapshot()->version() == version + 1);
+  REQUIRE(changes.size() == 1);
+  CHECK(changes[0].values.size() == 4);
+  // All or none: a bad value changes nothing, and says which.
+  const std::string err = s.set({{"r.x", std::int64_t{11}}, {"r.width", std::int64_t{5000}}});
+  CHECK(err.find("r.width") != std::string::npos);
+  CHECK(int_of(s, "r.x") == 10);
+  CHECK(s.set({{"no.such", std::int64_t{1}}}) == "unknown setting no.such");
+  // Nothing different: no change.
+  REQUIRE(s.set({{"r.x", std::int64_t{10}}}).empty());
+  CHECK(changes.size() == 1);
+
+  // An edit of the group's path is an edit of each part (a dragged rectangle).
+  s.begin_edit("r");
+  CHECK(s.editing().size() == 4);
+  s.end_edit("r");
+  CHECK(s.editing().empty());
+
+  // A group's own check, given the parts' values in order.
+  for (const char* part : {"x", "y", "width", "height"}) s.declare_int(std::string("q.") + part, 0, 0, 1000, "px", "");
+  GroupDesc q = rectangle("q");
+  q.check = [](const std::vector<Value>& v) {
+    return std::get<std::int64_t>(v[0]) + std::get<std::int64_t>(v[2]) > 640 ? std::string("is off the sensor") : std::string();
+  };
+  s.declare_group(q);
+  CHECK(s.set({{"q.x", std::int64_t{600}}, {"q.width", std::int64_t{100}}}) == "q is off the sensor");
+  CHECK(s.set({{"q.x", std::int64_t{500}}, {"q.width", std::int64_t{100}}}).empty());
+}
+
+TEST_CASE("groups: a range keeps its smallest at most its largest; per-eye parts make a group per eye") {
+  Settings s;
+  ParamDesc lo;
+  lo.path = "p.min_radius";
+  lo.type = ParamType::Double;
+  lo.default_value = 4.0;
+  lo.min = 1;
+  lo.max = 400;
+  ParamDesc hi = lo;
+  hi.path = "p.max_radius";
+  hi.default_value = 80.0;
+  s.declare_per_eye(lo);
+  s.declare_per_eye(hi);
+  GroupDesc g;
+  g.path = "p.size";
+  g.kind = GroupKind::Range;
+  g.parts = {{"min", "p.min_radius"}, {"max", "p.max_radius"}};
+  s.declare_group(g);
+  const auto& right = s.descriptors()[static_cast<std::size_t>(s.index_of("p.max_radius.right"))];
+  REQUIRE(right.group);
+  CHECK(right.group->path == "p.size.right");
+  CHECK(right.group->base == "p.size");
+  CHECK(right.group->parts[1].second == "p.max_radius.right");
+  CHECK(right.part == "max");
+  // Together, the range is checked; one at a time (a profile loading), each end only by its own range.
+  CHECK(s.set({{"p.min_radius.left", 90.0}}) == "p.size.left: the smallest must not be above the largest");
+  CHECK(s.set({{"p.min_radius.left", 90.0}, {"p.max_radius.left", 120.0}}).empty());
+  CHECK(double_of(s, "p.max_radius.left") == 120.0);
+  CHECK(s.set("p.min_radius.right", 100.0).empty());
+  // A base path in a change sets both eyes.
+  CHECK(s.set({{"p.max_radius", 200.0}}).empty());
+  CHECK(double_of(s, "p.max_radius.right") == 200.0);
+  // Its edit and a reset by the base path cover both eyes' parts.
+  s.begin_edit("p.size");
+  CHECK(s.editing().size() == 4);
+  s.end_edit("p.size");
+  CHECK(s.editing().empty());
+}
+
+TEST_CASE("settings: typed numbers, named values and groups go to JSON and back") {
+  ParamDesc port;
+  port.path = "remote.port";
+  port.type = ParamType::Int;
+  port.default_value = std::int64_t{9010};
+  port.min = 1;
+  port.max = 65535;
+  port.typed = true;
+  port.named = {{std::int64_t{0}, "Any"}};
+  const nlohmann::json j = describe(port);
+  CHECK(j["typed"] == true);
+  CHECK(j["named"] == nlohmann::json::array({{{"value", 0}, {"words", "Any"}}}));
+  const ParamDesc back = param_from_json(j);
+  CHECK(back.typed);
+  CHECK(back.named == port.named);
+  CHECK_FALSE(describe(ParamDesc{}).contains("typed"));
+
+  Settings s;
+  for (const char* part : {"x", "y", "width", "height"}) s.declare_int(std::string("eyes.left.") + part, 0, 0, 1000, "px", "");
+  GroupDesc g = rectangle("eyes.left");
+  g.eye_camera = 0;
+  s.declare_group(g);
+  const nlohmann::json w = describe(s.descriptors()[2]);
+  CHECK(w["part"] == "width");
+  CHECK(w["group"]["path"] == "eyes.left");
+  CHECK(w["group"]["kind"] == "rectangle");
+  CHECK(w["group"]["eye_camera"] == "left");
+  CHECK(w["group"]["parts"][3] == nlohmann::json{{"part", "height"}, {"path", "eyes.left.height"}});
+  CHECK(w["group"]["named"][0]["words"] == "Automatic");
+  const ParamDesc d = param_from_json(w);
+  REQUIRE(d.group);
+  CHECK(d.part == "width");
+  CHECK(d.group->kind == GroupKind::Rectangle);
+  CHECK(d.group->eye_camera == 0);
+  CHECK(d.group->parts == g.parts);
+  CHECK(d.group->named == g.named);
+  CHECK_THROWS_AS(group_kind_from_string("circle"), std::invalid_argument);
 }

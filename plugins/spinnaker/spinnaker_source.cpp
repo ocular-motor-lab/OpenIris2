@@ -140,14 +140,31 @@ class SpinnakerSource : public FrameSource {
       const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
       settings.declare_text(p + "serial", "",
                             "Serial number of this camera (empty: the order Spinnaker lists them; filled in when it opens).");
-      settings.declare_int(p + "roi.x", -1, -1, 10000, "px",
-                           "Hardware region of interest: left edge on the sensor (-1: centered). Moves while tracking.");
-      settings.declare_int(p + "roi.y", -1, -1, 10000, "px",
-                           "Hardware region of interest: top edge on the sensor (-1: centered). Moves while tracking.");
+      for (const char* edge : {"x", "y"}) {
+        ParamDesc e;
+        e.path = p + "roi." + edge;
+        e.type = ParamType::Int;
+        e.default_value = std::int64_t{-1};
+        e.min = -1;
+        e.max = 10000;
+        e.units = "px";
+        e.help = std::string("Hardware region of interest: ") + (edge[0] == 'x' ? "left" : "top") +
+                 " edge on the sensor (-1: centered). Moves while tracking.";
+        e.named = {{std::int64_t{-1}, "centered"}};
+        settings.declare(std::move(e));
+      }
       settings.declare_int(p + "roi.width", 720, 8, 10000, "px",
                            "Image width read from the sensor (the camera sets the step, e.g. 4). Applies at Start.");
       settings.declare_int(p + "roi.height", 450, 8, 10000, "px",
                            "Image height read from the sensor: shorter images allow higher frame rates. Applies at Start.");
+      GroupDesc roi;  // one rectangle (UI-SPEC 13.3)
+      roi.path = p + "roi";
+      roi.kind = GroupKind::Rectangle;
+      roi.label = "ROI";
+      roi.help = "Hardware region of interest: what the sensor sends. Smaller images allow higher frame rates.";
+      roi.parts = {{"x", p + "roi.x"}, {"y", p + "roi.y"}, {"width", p + "roi.width"}, {"height", p + "roi.height"}};
+      roi.camera = c;
+      settings.declare_group(std::move(roi));
       settings.declare_double(p + "exposure", 0, 0, 1000, "ms",
                               "Exposure time (0: as long as the frame rate allows, minus 0.5 ms).");
       settings.declare_double(p + "gain", 9, 0, 48, "dB", "Gain: brighter, but noisier.");

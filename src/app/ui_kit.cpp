@@ -1,5 +1,6 @@
 #include "ui_kit.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <string>
 
@@ -159,6 +160,57 @@ bool reset_button(const char* id, bool show, const char* help) {
   const bool pressed = icon_button(id, Icon::Reset, nullptr, Tone::Ghost, true, s);
   if (ImGui::IsItemHovered()) tooltip("%s", help);
   return pressed;
+}
+
+bool range_slider(const char* id, double* lo, double* hi, double min, double max, const char* text, int* last) {
+  using namespace color;
+  const ImGuiStyle& style = ImGui::GetStyle();
+  const float w = ImGui::CalcItemWidth();
+  const float h = ImGui::GetFrameHeight();
+  const ImVec2 a = ImGui::GetCursorScreenPos();
+  ImGui::InvisibleButton(id, ImVec2(w, h));
+  const bool hovered = ImGui::IsItemHovered();
+  const bool active = ImGui::IsItemActive();
+  const float grab = style.GrabMinSize;
+  const float pad = 2.0f;
+  const float usable = std::max(1.0f, w - 2 * pad - grab);
+  const double span = max > min ? max - min : 1.0;
+  auto x_of = [&](double v) { return a.x + pad + grab * 0.5f + static_cast<float>((v - min) / span) * usable; };
+  const float mx = ImGui::GetIO().MousePos.x;
+  if (ImGui::IsItemActivated()) {
+    // The nearer handle; on a tie, the one the mouse is past.
+    const float dl = std::fabs(mx - x_of(*lo));
+    const float dh = std::fabs(mx - x_of(*hi));
+    *last = dl < dh ? 0 : dh < dl ? 1 : (mx > x_of(*hi) ? 1 : 0);
+  }
+  bool changed = false;
+  if (active) {
+    double v = min + static_cast<double>((mx - a.x - pad - grab * 0.5f) / usable) * span;
+    v = std::clamp(v, min, max);
+    if (*last == 0) {
+      v = std::min(v, *hi);
+      changed = v != *lo;
+      *lo = v;
+    } else {
+      v = std::max(v, *lo);
+      changed = v != *hi;
+      *hi = v;
+    }
+  }
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), active ? kFieldActive : hovered ? kFieldHover : kField, style.FrameRounding);
+  // The range between the handles, then the handles: the one last used bold.
+  const float xl = x_of(*lo), xh = x_of(*hi);
+  dl->AddRectFilled(ImVec2(xl, a.y + pad + 2), ImVec2(xh, a.y + h - pad - 2), alpha(kAccent, 60), style.GrabRounding);
+  for (int k = 0; k < 2; ++k) {
+    const float x = k == 0 ? xl : xh;
+    const bool bold = *last == k;
+    dl->AddRectFilled(ImVec2(x - grab * 0.5f, a.y + pad), ImVec2(x + grab * 0.5f, a.y + h - pad),
+                      bold ? (active ? kAccentActive : kAccent) : alpha(kAccent, 140), style.GrabRounding);
+  }
+  const ImVec2 ts = ImGui::CalcTextSize(text);
+  dl->AddText(ImVec2(a.x + (w - ts.x) * 0.5f, a.y + (h - ts.y) * 0.5f), kText, text);
+  return changed;
 }
 
 bool segmented(const char* id, const char* const* labels, int count, int* current, float height) {

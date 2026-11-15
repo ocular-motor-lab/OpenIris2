@@ -141,7 +141,7 @@ class IrisSamStage : public Stage {
   [[nodiscard]] std::string name() const override { return "iris.sam"; }
 
   void declare(Declarations& d) override {
-    d.describe("Iris (SAM 2.1)",
+    d.describe("Iris (SAM 2.1)", "The iris, by a large network: visible light, files only",
                "Finds the iris in each eye's image with a large segmentation network (Meta's Segment Anything 2.1): "
                "for videos of eyes in visible light (phones, clinical videos), where the iris's edge against the "
                "white of the eye is what shows. Slow: for processing files, not live. Works on the eye regions "

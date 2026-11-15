@@ -48,6 +48,58 @@ const char* to_string(ParamType type) {
   return "text";
 }
 
+const char* to_string(GroupKind kind) {
+  switch (kind) {
+    case GroupKind::Rectangle: return "rectangle";
+    case GroupKind::Size: return "size";
+    case GroupKind::Point: return "point";
+    case GroupKind::Place: return "place";
+    case GroupKind::Angles: return "angles";
+    case GroupKind::Range: return "range";
+  }
+  return "rectangle";
+}
+
+GroupKind group_kind_from_string(const std::string& name) {
+  for (GroupKind k : {GroupKind::Rectangle, GroupKind::Size, GroupKind::Point, GroupKind::Place, GroupKind::Angles,
+                      GroupKind::Range}) {
+    if (name == to_string(k)) return k;
+  }
+  throw std::invalid_argument("unknown group kind " + name);
+}
+
+namespace {
+
+nlohmann::json named_to_json(const std::vector<NamedValue>& named) {
+  nlohmann::json list = nlohmann::json::array();
+  for (const auto& n : named) list.push_back({{"value", Settings::value_to_json(n.value)}, {"words", n.words}});
+  return list;
+}
+
+/// A value from JSON, in a setting's type (JSON numbers don't say int or double).
+Value value_in_type(const nlohmann::json& j, ParamType type) {
+  switch (type) {
+    case ParamType::Bool: return j.is_boolean() ? j.get<bool>() : false;
+    case ParamType::Int: return j.is_number() ? static_cast<std::int64_t>(j.get<double>()) : std::int64_t{0};
+    case ParamType::Double: return j.is_number() ? j.get<double>() : 0.0;
+    case ParamType::Choice:
+    case ParamType::Text: return j.is_string() ? j.get<std::string>() : std::string();
+  }
+  return 0.0;
+}
+
+std::vector<NamedValue> named_from_json(const nlohmann::json& j, ParamType type) {
+  std::vector<NamedValue> out;
+  if (!j.is_array()) return out;
+  for (const auto& n : j) {
+    if (!n.is_object() || !n.contains("value")) continue;
+    out.push_back({value_in_type(n["value"], type), n.value("words", std::string())});
+  }
+  return out;
+}
+
+}  // namespace
+
 nlohmann::json describe(const ParamDesc& d) {
   nlohmann::json j = {{"path", d.path},
                       {"label", d.label},
@@ -65,6 +117,21 @@ nlohmann::json describe(const ParamDesc& d) {
   if (!d.base.empty()) {
     j["base"] = d.base;
     j["eye"] = d.eye == 0 ? "left" : "right";
+  }
+  if (d.typed) j["typed"] = true;
+  if (!d.named.empty()) j["named"] = named_to_json(d.named);
+  if (d.group) {
+    const GroupDesc& g = *d.group;
+    nlohmann::json parts = nlohmann::json::array();
+    for (const auto& [part, path] : g.parts) parts.push_back({{"part", part}, {"path", path}});
+    nlohmann::json gj = {{"path", g.path}, {"kind", to_string(g.kind)}, {"label", g.label}, {"help", g.help},
+                         {"parts", std::move(parts)}};
+    if (!g.base.empty()) gj["base"] = g.base;
+    if (g.camera >= 0) gj["camera"] = g.camera;
+    if (g.eye_camera >= 0) gj["eye_camera"] = g.eye_camera == 0 ? "left" : "right";
+    if (!g.named.empty()) gj["named"] = named_to_json(g.named);
+    j["group"] = std::move(gj);
+    j["part"] = d.part;
   }
   return j;
 }
@@ -116,6 +183,26 @@ ParamDesc param_from_json(const nlohmann::json& j) {
     d.base = j["base"].get<std::string>();
     d.eye = j.value("eye", std::string("left")) == "right" ? 1 : 0;
   }
+  d.typed = j.value("typed", false);
+  if (j.contains("named")) d.named = named_from_json(j["named"], d.type);
+  if (j.contains("group") && j["group"].is_object()) {
+    const auto& gj = j["group"];
+    auto g = std::make_shared<GroupDesc>();
+    g->path = gj.value("path", std::string());
+    g->base = gj.value("base", std::string());
+    g->kind = group_kind_from_string(gj.value("kind", std::string("rectangle")));
+    g->label = gj.value("label", std::string());
+    g->help = gj.value("help", std::string());
+    if (gj.contains("parts") && gj["parts"].is_array()) {
+      for (const auto& p : gj["parts"]) g->parts.emplace_back(p.value("part", std::string()), p.value("path", std::string()));
+    }
+    g->camera = gj.value("camera", -1);
+    if (gj.contains("eye_camera")) g->eye_camera = gj["eye_camera"] == "right" ? 1 : 0;
+    // A group's named values are in its parts' type (they're all numbers of one type).
+    if (gj.contains("named")) g->named = named_from_json(gj["named"], d.type);
+    d.group = std::move(g);
+    d.part = j.value("part", std::string());
+  }
   return d;
 }
 
@@ -141,10 +228,10 @@ Preview::Preview(const std::string& shorthand) {
     *this = tint_above();
   } else if (s == "edge-band") {
     *this = tint_band("threshold");
-  } else if (s == "size-area") {
-    *this = range({{}, Size::Area}, {"max_radius", Size::Radius}, "oi/pupil/center");
-  } else if (s == "size-radius") {
-    *this = range({"min_area", Size::Area}, {{}, Size::Radius}, "oi/pupil/center");
+  } else if (s == "size-min") {
+    *this = range({{}, Size::Radius}, {"max_radius", Size::Radius}, "oi/pupil/center");
+  } else if (s == "size-max") {
+    *this = range({"min_radius", Size::Radius}, {{}, Size::Radius}, "oi/pupil/center");
   } else if (s == "iris-diameter") {
     *this = circle_of(Size::Diameter, "oi/pupil/center");
   } else {
@@ -472,6 +559,161 @@ int Settings::declare_file(std::string path, std::string def, std::vector<std::s
   return declare(std::move(d));
 }
 
+void Settings::declare_group(GroupDesc group) {
+  if (group.parts.empty()) throw std::invalid_argument("Settings: group " + group.path + " has no parts");
+  SettingsChange change;
+  {
+    std::unique_lock lock(mutex_);
+    auto find = [&](const std::vector<ParamDesc>& descs, const std::string& path) -> int {
+      for (std::size_t i = 0; i < descs.size(); ++i) {
+        if (descs[i].path == path) return static_cast<int>(i);
+      }
+      return -1;
+    };
+    // Per-eye parts: one group per suffix the first part has (".left", ".right", ".left_2"…).
+    std::vector<std::string> suffixes;
+    const std::string& first = group.parts.front().second;
+    for (const auto& d : *descs_) {
+      if (d.base == first) suffixes.push_back(d.path.substr(first.size()));
+    }
+    const bool per_eye = !suffixes.empty();
+    if (!per_eye) suffixes.emplace_back();
+    auto descs = std::make_shared<std::vector<ParamDesc>>(*descs_);
+    // The same group declared again (each step that shares the settings declares it): nothing new.
+    auto same = [](const GroupDesc& a, const GroupDesc& b) {
+      return a.path == b.path && a.kind == b.kind && a.label == b.label && a.help == b.help && a.parts == b.parts &&
+             a.camera == b.camera && a.eye_camera == b.eye_camera && a.named == b.named;
+    };
+    bool changed = false;
+    for (const auto& suffix : suffixes) {
+      auto g = std::make_shared<GroupDesc>(group);
+      g->path = group.path + suffix;
+      g->base = per_eye ? group.path : std::string();
+      std::vector<int> index;
+      for (auto& [part, path] : g->parts) {
+        path += suffix;
+        const int i = find(*descs, path);
+        if (i < 0) throw std::invalid_argument("Settings: group " + g->path + ": no setting " + path);
+        index.push_back(i);
+      }
+      bool known = true;
+      for (int i : index) {
+        const auto& had = (*descs)[static_cast<std::size_t>(i)].group;
+        if (!had || !same(*had, *g)) known = false;
+      }
+      if (known) continue;
+      changed = true;
+      const std::shared_ptr<const GroupDesc> shared = g;
+      for (std::size_t k = 0; k < index.size(); ++k) {
+        ParamDesc& d = (*descs)[static_cast<std::size_t>(index[k])];
+        d.group = shared;
+        d.part = g->parts[k].first;
+      }
+    }
+    if (!changed) return;
+    descs_ = std::move(descs);
+    ++schema_;
+    publish_locked();
+    change.version = version_;
+    change.schema = true;
+  }
+  notify(change);
+}
+
+std::vector<std::string> Settings::expand_locked(const std::string& path) const {
+  std::vector<std::string> out;
+  for (const auto& d : *descs_) {
+    if (d.path == path) return {path};
+    if (d.base == path) out.push_back(d.path);
+    else if (d.group && (d.group->path == path || d.group->base == path)) out.push_back(d.path);
+  }
+  return out;
+}
+
+std::string Settings::set(const std::vector<std::pair<std::string, Value>>& values, ChangeOrigin origin) {
+  std::string message;
+  SettingsChange change;
+  {
+    std::lock_guard lock(mutex_);
+    auto find = [&](const std::string& path) -> int {
+      for (std::size_t i = 0; i < descs_->size(); ++i) {
+        if ((*descs_)[i].path == path) return static_cast<int>(i);
+      }
+      return -1;
+    };
+    // Every value first: known, valid, allowed now.
+    std::vector<Value> next = values_;
+    std::vector<int> touched;
+    for (const auto& [path, value] : values) {
+      std::vector<std::string> paths;
+      if (find(path) >= 0) {
+        paths.push_back(path);
+      } else {
+        for (const auto& d : *descs_) {
+          if (d.base == path) paths.push_back(d.path);
+        }
+      }
+      if (paths.empty()) return "unknown setting " + path;
+      for (const auto& p : paths) {
+        const int i = find(p);
+        const ParamDesc& d = (*descs_)[static_cast<std::size_t>(i)];
+        Value v = value;
+        if (std::string err = validate(d, v); !err.empty()) return p + " " + err;
+        if (!d.dynamic && static_gate_ && !static_gate_()) return p + " can only change while not tracking";
+        next[static_cast<std::size_t>(i)] = std::move(v);
+        if (std::find(touched.begin(), touched.end(), i) == touched.end()) touched.push_back(i);
+      }
+    }
+    // Then each group touched, as a whole.
+    std::vector<const GroupDesc*> groups;
+    for (int i : touched) {
+      const auto& g = (*descs_)[static_cast<std::size_t>(i)].group;
+      if (g && std::find(groups.begin(), groups.end(), g.get()) == groups.end()) groups.push_back(g.get());
+    }
+    for (const GroupDesc* g : groups) {
+      std::vector<Value> parts;
+      for (const auto& [part, path] : g->parts) {
+        const int i = find(path);
+        if (i >= 0) parts.push_back(next[static_cast<std::size_t>(i)]);
+      }
+      if (parts.size() != g->parts.size()) continue;
+      if (g->kind == GroupKind::Range && parts.size() == 2) {
+        auto num = [](const Value& v) {
+          if (const auto* d = std::get_if<double>(&v)) return *d;
+          if (const auto* n = std::get_if<std::int64_t>(&v)) return static_cast<double>(*n);
+          return 0.0;
+        };
+        if (num(parts[0]) > num(parts[1])) return g->path + ": the smallest must not be above the largest";
+      }
+      if (g->check) {
+        if (std::string err = g->check(parts); !err.empty()) return g->path + " " + err;
+      }
+    }
+    // Then all of them, as one change.
+    bool interactive = false;
+    std::string listed;
+    for (int i : touched) {
+      const auto k = static_cast<std::size_t>(i);
+      if (values_[k] == next[k]) continue;
+      values_[k] = next[k];
+      const std::string& path = (*descs_)[k].path;
+      change.values.emplace_back(path, values_[k]);
+      if (std::find(editing_.begin(), editing_.end(), path) != editing_.end()) interactive = true;
+      listed += (listed.empty() ? "" : ", ") + path + " = " + to_display_string(values_[k]);
+    }
+    if (change.values.empty()) return {};
+    publish_locked();
+    change.version = version_;
+    change.origin = origin;
+    if (origin == ChangeOrigin::Remote || (logging_ && !interactive)) {
+      message = (change.values.size() == 1 ? "setting " : "settings ") + listed + " (" + origin_name(origin) + ")";
+    }
+  }
+  if (!message.empty()) log(message);
+  notify(change);
+  return {};
+}
+
 int Settings::index_of(const std::string& path) const {
   std::lock_guard lock(mutex_);
   for (std::size_t i = 0; i < descs_->size(); ++i) {
@@ -573,7 +815,12 @@ void Settings::begin_edit(const std::string& path) {
   bool log_it = false;
   {
     std::lock_guard lock(mutex_);
-    if (std::find(editing_.begin(), editing_.end(), path) == editing_.end()) editing_.push_back(path);
+    // A group's path: all its parts (a dragged rectangle moves them together).
+    std::vector<std::string> paths = expand_locked(path);
+    if (paths.empty()) paths.push_back(path);
+    for (const auto& p : paths) {
+      if (std::find(editing_.begin(), editing_.end(), p) == editing_.end()) editing_.push_back(p);
+    }
     log_it = logging_;
   }
   if (log_it) log("edit started " + path);
@@ -583,11 +830,17 @@ void Settings::end_edit(const std::string& path) {
   std::string message;
   {
     std::lock_guard lock(mutex_);
-    editing_.erase(std::remove(editing_.begin(), editing_.end(), path), editing_.end());
+    std::vector<std::string> paths = expand_locked(path);
+    if (paths.empty()) paths.push_back(path);
+    for (const auto& p : paths) editing_.erase(std::remove(editing_.begin(), editing_.end(), p), editing_.end());
     if (logging_) {
+      std::string listed;
       for (std::size_t i = 0; i < descs_->size(); ++i) {
-        if ((*descs_)[i].path == path) message = "edit finished " + path + " = " + to_display_string(values_[i]);
+        if (std::find(paths.begin(), paths.end(), (*descs_)[i].path) != paths.end()) {
+          listed += (listed.empty() ? "" : ", ") + (*descs_)[i].path + " = " + to_display_string(values_[i]);
+        }
       }
+      if (!listed.empty()) message = "edit finished " + listed;
     }
   }
   if (!message.empty()) log(message);

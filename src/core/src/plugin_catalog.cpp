@@ -72,6 +72,7 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
             {"kind", kind},
             {"description", description},
             {"name", d.name.empty() ? id : d.name},
+            {"summary", d.summary},
             {"user", d.user.empty() ? description : d.user},
             {"developer", d.developer},
             {"inputs", in},

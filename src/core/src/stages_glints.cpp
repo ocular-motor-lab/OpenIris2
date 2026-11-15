@@ -45,7 +45,8 @@ class GlintBlobStage : public Stage {
   [[nodiscard]] std::string name() const override { return "glints.blob"; }
 
   void declare(Declarations& d) override {
-    d.describe("Glints (bright spots)", "Finds the bright reflections of the lights on the eye, near the pupil.",
+    d.describe("Glints (bright spots)", "The reflections of the lights on the eye",
+               "Finds the bright reflections of the lights on the eye, near the pupil.",
                "Bright connected regions within a search radius of the approximate pupil, filtered by area, with "
                "sub-pixel centers; keeps the ones closest to the pupil.");
     Settings& s = d.settings();
@@ -54,6 +55,13 @@ class GlintBlobStage : public Stage {
                                                "Smallest bright region accepted as a glint.")};
     max_area_ = Param<double>{s.declare_double(d.prefix() + "max_area", 300, 1, 10000, "px²",
                                                "Largest bright region accepted as a glint.")};
+    GroupDesc size;  // one range (UI-SPEC 13.3)
+    size.path = d.prefix() + "area";
+    size.kind = GroupKind::Range;
+    size.label = "Glint size";
+    size.help = "The smallest and largest bright regions accepted as glints.";
+    size.parts = {{"min", d.prefix() + "min_area"}, {"max", d.prefix() + "max_area"}};
+    s.declare_group(std::move(size));
     max_count_ = Param<int>{s.declare_int(d.prefix() + "max_count", 2, 0, kMaxGlints, "",
                                           "How many glints to keep (the closest to the pupil).")};
     search_ = Param<double>{s.declare_double(d.prefix() + "search_radius", 1.5, 0.5, 10, "pupil radii",

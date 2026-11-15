@@ -144,6 +144,17 @@ Tracker::Tracker() {
     settings_.declare_int(p + "y", 0, 0, 100000, "px", "Region of the eye: top edge.");
     settings_.declare_int(p + "width", 0, 0, 100000, "px", "Region width (0: the whole frame).");
     settings_.declare_int(p + "height", 0, 0, 100000, "px", "Region height (0: the whole frame).");
+    // One rectangle on the camera that sees this eye (UI-SPEC 13.3).
+    GroupDesc region;
+    region.path = std::string("eyes.") + eye;
+    region.kind = GroupKind::Rectangle;
+    region.label = std::string(eye == std::string("left") ? "Left" : "Right") + " eye region";
+    region.help = "Where the eye is in its camera's image, in full-sensor coordinates. All 0: as the source says, or "
+                  "half the image when one camera sees both eyes.";
+    region.parts = {{"x", p + "x"}, {"y", p + "y"}, {"width", p + "width"}, {"height", p + "height"}};
+    region.eye_camera = eye == std::string("left") ? 0 : 1;
+    region.named = {{std::int64_t{0}, "Automatic"}};
+    settings_.declare_group(std::move(region));
   }
   settings_.declare_folder("recording.folder", default_data_folder().string(), "Where sessions are saved.");
   settings_.declare_folder("profiles.folder", (default_data_folder() / "profiles").string(),
@@ -153,8 +164,18 @@ Tracker::Tracker() {
                          "Who is recorded (an ID such as P012). Starts the recording's folder name, and is saved with it.");
   // Where calibration targets are shown (the display model, PLUGINS-SPEC 8.2): the interface's
   // target window, or a remote client that shows them itself.
-  settings_.declare_int("calibration.display.monitor", 0, 0, 16, "",
-                        "Screen for the targets: 0 picks a second screen if there is one; 1, 2… a given screen.");
+  {
+    ParamDesc monitor;  // a screen's number names it: typed (UI-SPEC 13.3)
+    monitor.path = "calibration.display.monitor";
+    monitor.type = ParamType::Int;
+    monitor.default_value = std::int64_t{0};
+    monitor.min = 0;
+    monitor.max = 16;
+    monitor.help = "Screen for the targets: 0 picks a second screen if there is one; 1, 2… a given screen.";
+    monitor.typed = true;
+    monitor.named = {{std::int64_t{0}, "A second screen if there is one"}};
+    settings_.declare(std::move(monitor));
+  }
   settings_.declare_double("calibration.display.distance", 600, 100, 5000, "mm", "From the subject's eyes to the screen.");
   settings_.declare_double("calibration.display.width", 0, 0, 5000, "mm",
                            "The screen's visible width (0: as the screen reports it).");
@@ -3961,7 +3982,7 @@ FrameSourcePtr Tracker::make_source(const Json& spec) const {
   }
   if (type == "recording") return make_recording_source(spec.at("folder").get<std::string>(), spec.value("loop", true));
   if (type == "webcam") {
-    return make_webcam_source(0, 0, 0, 0.0);  // which camera, and its size: the source's settings
+    return make_webcam_source(0);  // which camera, and its size: the source's settings
   }
   // A plugin's (PLUGINS-SPEC 17): Spinnaker cameras, for example.
   if (const auto plugin = SourceRegistry::instance().find(type)) return plugin->create(spec);
@@ -4404,7 +4425,7 @@ Json Tracker::center_roi(int camera) {
       PupilParams pp;
       pp.threshold = num("pipeline.pupil.threshold" + suffix);
       pp.softness = num("pipeline.pupil.softness" + suffix);
-      pp.min_area = num("pipeline.pupil.min_area" + suffix);
+      pp.min_radius = num("pipeline.pupil.min_radius" + suffix);
       pp.max_radius = num("pipeline.pupil.max_radius" + suffix);
       pp.blur = static_cast<int>(num("pipeline.pupil.blur"));
       if (pp.max_radius <= 0) pp = PupilParams{};
@@ -4841,10 +4862,26 @@ void Tracker::register_commands() {
                  }});
   // Settings changed by a command count as the caller's: an interface's (remote.hello) or a
   // script's (ENGINE-SPEC 5.3, 5.5).
-  commands_.add({"settings.set", "Change a setting: {\"path\": ..., \"value\": ...}.", StateSet::all(),
-                 [this](const Json& p) {
-                   const std::string err = settings_.set_json(p.at("path").get<std::string>(), p.at("value"),
-                                                              CommandRegistry::caller().origin);
+  commands_.add({"settings.set",
+                 "Change a setting: {\"path\": ..., \"value\": ...}; or several as one change (a group's parts): "
+                 "{\"values\": {path: value, ...}}, all applied or none.",
+                 StateSet::all(), [this](const Json& p) {
+                   std::string err;
+                   if (p.contains("values")) {
+                     const Json& values = p.at("values");
+                     if (!values.is_object()) throw CommandError("values must be an object of paths and values");
+                     std::vector<std::pair<std::string, Value>> list;
+                     for (const auto& [path, v] : values.items()) {
+                       if (v.is_boolean()) list.emplace_back(path, v.get<bool>());
+                       else if (v.is_number_integer()) list.emplace_back(path, v.get<std::int64_t>());
+                       else if (v.is_number()) list.emplace_back(path, v.get<double>());
+                       else if (v.is_string()) list.emplace_back(path, v.get<std::string>());
+                       else throw CommandError(path + ": unsupported value");
+                     }
+                     err = settings_.set(list, CommandRegistry::caller().origin);
+                   } else {
+                     err = settings_.set_json(p.at("path").get<std::string>(), p.at("value"), CommandRegistry::caller().origin);
+                   }
                    if (!err.empty()) throw CommandError(err);
                    return Json::object();
                  }});
@@ -4880,21 +4917,30 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"settings.reset",
                  "A setting back to the profile's value, or its default if the profile doesn't set it: "
-                 "{\"path\": ...}; a per-eye setting's base path resets both eyes. Returns the values set.",
+                 "{\"path\": ...}; a per-eye setting's base path resets both eyes, a group's path all its parts, "
+                 "as one change. Returns the values set.",
                  StateSet::all(), [this](const Json& p) {
                    const std::string path = p.at("path").get<std::string>();
                    const auto snap = settings_.snapshot();
                    Json values = Json::object();
+                   std::vector<std::pair<std::string, Value>> list;
                    for (int i = 0; i < snap->size(); ++i) {
                      const ParamDesc& d = snap->desc(i);
-                     if (d.path != path && d.base != path) continue;
-                     Json target = profile_value(d.path);
-                     if (target.is_null()) target = Settings::value_to_json(d.default_value);
-                     const std::string err = settings_.set_json(d.path, target, CommandRegistry::caller().origin);
-                     if (!err.empty()) throw CommandError(err);
-                     values[d.path] = target;
+                     const bool in_group = d.group && (d.group->path == path || d.group->base == path);
+                     if (d.path != path && d.base != path && !in_group) continue;
+                     const Json target = profile_value(d.path);
+                     Value v = d.default_value;
+                     if (target.is_boolean()) v = target.get<bool>();
+                     else if (target.is_number_integer() && d.type == ParamType::Int) v = target.get<std::int64_t>();
+                     else if (target.is_number()) v = target.get<double>();
+                     else if (target.is_string()) v = target.get<std::string>();
+                     list.emplace_back(d.path, v);
+                     values[d.path] = Settings::value_to_json(v);
                    }
                    if (values.empty()) throw CommandError("unknown setting " + path);
+                   if (const std::string err = settings_.set(list, CommandRegistry::caller().origin); !err.empty()) {
+                     throw CommandError(err);
+                   }
                    return Json{{"values", values}};
                  }});
   commands_.add({"settings.declare",

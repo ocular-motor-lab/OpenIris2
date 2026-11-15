@@ -88,6 +88,49 @@ TEST_CASE("a source describes what it produces, from what each camera sees") {
   CHECK(ids == std::vector<std::string>{"frame/face", "samples"});
 }
 
+TEST_CASE("settings that are one thing are declared as groups; numbers that name something are typed (UI-SPEC 13.3)") {
+  Tracker t;  // synthetic eyes, the pupil and glint steps
+  const auto descs = t.settings().descriptors();
+  auto group_of = [&](const std::string& path) -> const GroupDesc* {
+    for (const auto& d : descs) {
+      if (d.path == path) return d.group.get();
+    }
+    return nullptr;
+  };
+  const GroupDesc* region = group_of("eyes.left.height");
+  REQUIRE(region);
+  CHECK(region->path == "eyes.left");
+  CHECK(region->kind == GroupKind::Rectangle);
+  CHECK(region->eye_camera == 0);
+  CHECK(region->named.at(0).words == "Automatic");
+  const GroupDesc* size = group_of("pipeline.pupil.max_radius.right");
+  REQUIRE(size);
+  CHECK(size->path == "pipeline.pupil.size.right");
+  CHECK(size->kind == GroupKind::Range);
+  CHECK(size->parts.front().second == "pipeline.pupil.min_radius.right");
+  const GroupDesc* roi = group_of("source.synthetic.camera1.roi.x");
+  REQUIRE(roi);
+  CHECK(roi->camera == 1);
+  CHECK(roi->kind == GroupKind::Rectangle);
+  for (const auto& d : descs) {
+    if (d.path == "calibration.display.monitor") CHECK(d.typed);
+    if (d.path == "pipeline.pupil.threshold.left") CHECK_FALSE(d.group);
+  }
+}
+
+TEST_CASE("every plugin has a short line, for lists (UI-SPEC 13.4)") {
+  Tracker t;
+  for (const auto& p : describe_plugins()) {
+    const std::string summary = p.value("summary", "");
+    INFO(p["id"]);
+    CHECK_FALSE(summary.empty());
+    // At most 60 characters (UTF-8: count the characters, not the bytes).
+    std::size_t chars = 0;
+    for (unsigned char c : summary) chars += (c & 0xC0) != 0x80;
+    CHECK(chars <= 60);
+  }
+}
+
 TEST_CASE("plugins list their settings, per-eye ones once") {
   Tracker t;
   const auto pupil = describe_plugins("pupil.centroid");
@@ -109,7 +152,8 @@ TEST_CASE("plugins list their settings, per-eye ones once") {
       REQUIRE(s["preview"]["level"] == "pipeline.pupil.threshold");
       REQUIRE(s["preview"]["blur"] == "pipeline.pupil.blur");
     }
-    if (s["path"] == "pipeline.pupil.min_area") {
+    if (s["path"] == "pipeline.pupil.min_radius") {
+      REQUIRE(s["preview"]["range"]["min"]["size"] == "radius");
       REQUIRE(s["preview"]["range"]["max"]["setting"] == "pipeline.pupil.max_radius");
       REQUIRE(s["preview"]["center"] == "oi/pupil/center");
     }

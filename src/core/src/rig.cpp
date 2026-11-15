@@ -80,6 +80,23 @@ void declare_camera_rig(Settings& s, int camera) {
   s.declare_double(p + "principal_x", d.principal_x, -5000, 5000, "px",
                    "Where the lens's axis meets the sensor, from its center (0: the center).", false);
   s.declare_double(p + "principal_y", d.principal_y, -5000, 5000, "px", "As principal_x, down.", false);
+  // Groups (UI-SPEC 13.3): where the camera is, and the lens's center.
+  GroupDesc place;
+  place.path = p + "place";
+  place.kind = GroupKind::Place;
+  place.label = "Place";
+  place.help = "Where the camera is, seen from the eye (through a mirror, its image), and its image's turn.";
+  place.parts = {{"azimuth", p + "azimuth"}, {"elevation", p + "elevation"}, {"distance", p + "distance"}, {"roll", p + "roll"}};
+  place.camera = camera;
+  s.declare_group(std::move(place));
+  GroupDesc center;
+  center.path = p + "principal";
+  center.kind = GroupKind::Point;
+  center.label = "Lens center";
+  center.help = "Where the lens's axis meets the sensor, from its center (0, 0: the center).";
+  center.parts = {{"x", p + "principal_x"}, {"y", p + "principal_y"}};
+  center.camera = camera;
+  s.declare_group(std::move(center));
   for (const char* k : {"k1", "k2", "k3"}) {
     s.declare_double(p + k, 0.0, -10, 10, "", "Radial distortion, as OpenCV's (0: none).", false);
   }

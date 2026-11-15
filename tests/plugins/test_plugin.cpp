@@ -20,7 +20,7 @@ class ExtraStage : public oi::Stage {
  public:
   [[nodiscard]] std::string name() const override { return "test.module_stage"; }
   void declare(oi::Declarations& d) override {
-    d.describe("Module stage", "A stage from a module (tests).", "Writes nothing.");
+    d.describe("Module stage", "For tests", "A stage from a module (tests).", "Writes nothing.");
     calls_ = oi::Param<int>{d.settings().declare_int(d.prefix() + "calls", 0, 0, 1000000, "", "Nothing (tests).")};
 #if defined(TEST_PLUGIN_OUTPUTS)
     score_ = d.provide<oi::out::test::Score>("A number (tests).");

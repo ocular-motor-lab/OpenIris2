@@ -103,6 +103,11 @@ bool toggle(const char* id, bool on, bool enabled = true);
 bool reset_button(const char* id, bool show, const char* help);
 /// The width reset_button() takes, including its gap.
 float reset_button_width();
+/// A slider with two handles, for a range (UI-SPEC 13.3): `lo` and `hi` between `min` and `max`,
+/// with `text` written across it, as wide as the next item width. A press takes the nearer handle;
+/// `*last` is the handle last used (0 the smallest, 1 the largest), drawn bold. The handles never
+/// cross. Returns true when a value changed.
+bool range_slider(const char* id, double* lo, double* hi, double min, double max, const char* text, int* last);
 /// A row of joined buttons, one selected (tabs, views). Returns true when the choice changed.
 bool segmented(const char* id, const char* const* labels, int count, int* current, float height = 0);
 /// A spinning arc: something is starting or loading.

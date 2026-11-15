@@ -179,6 +179,9 @@ struct PluginDeclaration {
   std::string prefix;     ///< Where its settings are: "pipeline.pupil."
   bool analysis = false;  ///< Runs after the sample is published; its outputs complete it.
   std::string name;       ///< Display name: "Pupil (centroid)"
+  /// What it gives, in at most 60 characters, for lists (UI-SPEC 13.4): "Head pose typed in, for a
+  /// chin rest or bite bar".
+  std::string summary;
   std::string user;       ///< For users: what it does and when to use it (PLUGINS-SPEC 11.2).
   std::string developer;  ///< For developers: how it works, assumptions.
   std::vector<DeclaredOutput> provides;
@@ -220,9 +223,11 @@ class Declarations {
     declaration_.inputs.push_back({&T::def(), false, std::move(note)});
     return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, false);
   }
-  /// Display name and the two descriptions (PLUGINS-SPEC 11.2).
-  void describe(std::string name, std::string user, std::string developer) {
+  /// Display name, its short line (at most 60 characters, for lists) and the two descriptions
+  /// (PLUGINS-SPEC 11.2).
+  void describe(std::string name, std::string summary, std::string user, std::string developer) {
     declaration_.name = std::move(name);
+    declaration_.summary = std::move(summary);
     declaration_.user = std::move(user);
     declaration_.developer = std::move(developer);
   }

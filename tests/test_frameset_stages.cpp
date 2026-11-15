@@ -47,7 +47,7 @@ class MoveEyesStage : public FrameSetStage {
  public:
   [[nodiscard]] std::string name() const override { return "test.move_eyes"; }
   void declare(Declarations& d) override {
-    d.describe("Move eyes (tests)", "Moves the left eye's region; measures a head and each eye's iris.", "For tests.");
+    d.describe("Move eyes (tests)", "For tests", "Moves the left eye's region; measures a head and each eye's iris.", "For tests.");
     head_ = d.provide<out::HeadOrientation>();
     iris_ = d.provide<out::IrisCenter>();
   }
@@ -131,7 +131,7 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
     explicit Gives(ViewsGiven g) : given(g) {}
     [[nodiscard]] std::string name() const override { return given == ViewsGiven::EachEye ? "test.each_eye" : "test.both_eyes"; }
     [[nodiscard]] ViewsGiven views_given() const override { return given; }
-    void declare(Declarations& d) override { d.describe("Gives views", "For a test.", ""); }
+    void declare(Declarations& d) override { d.describe("Gives views", "For tests", "For a test.", ""); }
     void process(FrameSet&, const SettingsSnapshot&, SampleBlock&) override {}
   };
   static const bool registered = [] {

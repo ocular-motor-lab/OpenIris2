@@ -70,7 +70,7 @@ class TorsionIrisStage : public Stage {
   [[nodiscard]] std::string name() const override { return "torsion.iris"; }
 
   void declare(Declarations& d) override {
-    d.describe("Torsion (iris pattern)",
+    d.describe("Torsion (iris pattern)", "Eye rotation about the line of sight, from the iris",
                "How much each eye rotates about its line of sight, from the pattern of the iris. Needs a reference: "
                "the procedure Set torsion reference (Calibrate tab), looking at the center target. With the eye "
                "model, it's the torsion of the eye's orientation (Fick); without it, the rotation of the iris in the "
@@ -460,7 +460,7 @@ class TorsionReference : public CalibrationPlugin {
   [[nodiscard]] std::string name() const override { return "torsion.reference"; }
 
   void declare(Declarations& d) override {
-    d.describe("Torsion reference",
+    d.describe("Torsion reference", "Sets zero torsion, from one look at the center",
                "Sets what zero torsion is: the subject looks at the center target, and the torsion step keeps the "
                "iris pattern it sees then as the reference. Use it with Torsion (iris pattern).",
                "PLUGINS-SPEC 8.5.1. One target at the center; the model oi/model/torsion_reference first holds the "

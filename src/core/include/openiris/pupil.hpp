@@ -9,7 +9,7 @@ namespace oi {
 struct PupilParams {
   double threshold = 60;  ///< Gray level; darker is pupil.
   double softness = 8;    ///< Half-width of the soft threshold.
-  double min_area = 50;   ///< px²
+  double min_radius = 4;  ///< px: the smallest pupil accepted
   double max_radius = 80; ///< px
   int angles = 32;        ///< Radial shape angles.
   double glint_level = 230;
@@ -17,13 +17,15 @@ struct PupilParams {
   /// Smoothing before the threshold: a binomial kernel's radius, px (smoothing.hpp); 0: none. The
   /// threshold reads the smoothed image, glints are found on the image as it is.
   int blur = 0;
+  /// The smallest area accepted, px²: a circle of min_radius.
+  [[nodiscard]] double min_area() const { return 3.14159265358979323846 * min_radius * min_radius; }
 };
 
 struct PupilHandles {
   // Subject parameters, one value per eye (UI-SPEC 5.3).
   EyeParam<double> threshold;
   EyeParam<double> softness;
-  EyeParam<double> min_area;
+  EyeParam<double> min_radius;
   EyeParam<double> max_radius;
   Param<int> angles;
   Param<double> glint_level;

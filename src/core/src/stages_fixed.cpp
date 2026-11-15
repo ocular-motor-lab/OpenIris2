@@ -15,7 +15,7 @@ class HeadFixedStage : public FrameSetStage {
   [[nodiscard]] std::string name() const override { return "head.fixed"; }
 
   void declare(Declarations& d) override {
-    d.describe("Head fixed",
+    d.describe("Head fixed", "Head pose typed in, for a chin rest or bite bar",
                "For a head that doesn't move (a chin rest, a bite bar): gives the head's pose and distance from its "
                "settings every frame, so what needs the head (head reference, head-relative data) works without a "
                "camera that sees the face.",
@@ -29,6 +29,13 @@ class HeadFixedStage : public FrameSetStage {
     roll_ = Param<double>{s.declare_double(prefix + "roll", 0, -90, 90, "deg", "Head roll (+ right ear down).")};
     distance_ = Param<double>{s.declare_double(prefix + "distance", 600, 50, 5000, "mm",
                                                "From the eyes to the screen, straight ahead.")};
+    GroupDesc pose;  // one row (UI-SPEC 13.3)
+    pose.path = prefix + "pose";
+    pose.kind = GroupKind::Angles;
+    pose.label = "Head pose";
+    pose.help = "The head's yaw, pitch and roll. 0, 0, 0: facing the screen.";
+    pose.parts = {{"yaw", prefix + "yaw"}, {"pitch", prefix + "pitch"}, {"roll", prefix + "roll"}};
+    s.declare_group(std::move(pose));
     d.uses("samples", "Every frame: the pose is written for each.");
     orientation_ = d.provide<out::HeadOrientation>("The yaw, pitch and roll set.");
     position_ = d.provide<out::HeadPosition>("The distance set, straight ahead of the screen.");
@@ -52,7 +59,7 @@ class IrisManualStage : public Stage {
   [[nodiscard]] std::string name() const override { return "iris.manual"; }
 
   void declare(Declarations& d) override {
-    d.describe("Iris size (typed in)",
+    d.describe("Iris size (typed in)", "The iris's width, typed in: the pixel size at the eye",
                "How wide the iris looks in each eye's image, typed in below the eye: a circle on the eye shows the "
                "size while you change it, to match the iris's edge. The iris is about 11.7 mm across in every "
                "adult, so this tells the eye model how big a pixel is at the eye; a one-target calibration then "
