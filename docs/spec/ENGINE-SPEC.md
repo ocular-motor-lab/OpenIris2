@@ -2,8 +2,10 @@
 
 **Status:** 2026-11-09. The design is decided ([12](#12-decisions)): the first decision, the
 answers to the first open questions, and the proposals of the first draft, confirmed. Items marked
-**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 8 of [9](#9-steps) (the latency test's command left for later), which
-gives the order.
+**[open]** still need a decision ([13](#13-open-questions)). Built: steps 1 to 8 of [9](#9-steps),
+which gives the order (the latency test's command left for later); steps 9 to 11 (downloads,
+presenters, WebSocket) aren't. Reviewed against the code on 2026-11-15: where the code differs, the
+section says so (*as built*, *not built*).
 
 This document says how the tracker runs as a library, independent of any user interface, and how
 the interface controls it: in the same process (local) or over the remote API (remote), through one
@@ -64,7 +66,16 @@ The remote API as built is in [docs/remote.md](../remote.md).
 
 ## 3. Where things stand
 
-Checked against the code at commit 2691177 (the eye-image feed).
+Checked against the code at commit 2691177 (the eye-image feed), before step 3: the starting point
+the steps of [9](#9-steps) set out from, kept as it was.
+
+**Since step 8 (as built, 2026-11-15)** the app reads the tracker only for the simulated latency
+test (`run_latency_simulation`, left for later, [5.10](#510-history-and-the-rest)); everything
+else goes through its client. It still calls the core without the tracker in four places: to draw
+the steps' marks (`OutputCatalog`, `read_point_of_view`, `read_output_of_view`, on the sample the
+client gives), `record_list_has`, and `describe_plugins` and `plugin_kinds` for `--describe`, which
+runs without an engine. The engine object, not the app, creates the channels and declares the
+remote settings, for the app and `openiris2-serve` alike ([7.1](#71-the-engine-object)).
 
 **Already true.** `openiris::core` is a static library with no interface dependencies (OpenCV and
 FFmpeg are private to it), and `-DOPENIRIS_BUILD_APP=OFF` builds without the app.
@@ -161,20 +172,24 @@ Three ways to run:
 | Topic | Changes when | The client fetches again |
 |---|---|---|
 | `settings.schema` | Settings are declared (a plugin or the source changes, an interface declares one) | `settings.describe` |
-| `profile` | A profile is loaded, saved, renamed or deleted; the plugins in use, the Adjust list or the Monitor panels change; any setting changes (the unsaved changes may have) | `profile.status`, `profile.list`, `settings.describe` |
-| `plugins` | The source, the pipeline, the analysis or calibration plugins in use change | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `samples.layout` (step 7), `plugins.list` |
+| `profile` | A profile is loaded, saved, renamed or deleted; the plugins in use, the Adjust list or the Monitor panels change; any setting changes (the unsaved changes may have) | `profile.status`, `profile.list`, `monitor.panels` |
+| `plugins` | The source, the pipeline, the analysis or calibration plugins in use change | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `monitor.panels`, `samples.layout`, `plugins.list` |
 | `plugins.on` | A plugin is turned on or off ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)) | `plugins.list`, `plugins.describe`, `profile.list`, `engine.describe`, `pipeline.list`, `analysis.list`, `calibration.list` |
-| `source` | The source changes, or a setting under `source.`, `cameras.` or `eyes.` | `source.describe`, `recording.columns` |
+| `source` | The source changes, or a setting under `source.`, `cameras.`, `eyes.` or `rig.` | `source.describe`, `recording.columns`, `profile.status` |
 | `recording` | What recordings keep changes, or a setting under `recording.` | `recording.outputs`, `recording.columns` |
 | `calibration` | A procedure starts, starts collecting, moves to the next target, ends; a model is fitted or reset; the plugins in use change; a setting under `calibration.` (the targets) | `calibration.status`, `calibration.list`, `models.list` |
 | `engine` | The engine's channels open or close; `recording.folder` or `profiles.folder` changes | `engine.describe` |
-| `latency` | The latency test starts or ends (step 6) | `latency.status` |
+| `latency` | The latency test starts or ends. *Not built:* comes with `latency.simulate` ([5.10](#510-history-and-the-rest)) | `latency.status` |
 
 Notices are merged: a server sends one `changed` for what changed within 20 ms, naming each topic
 once. `status` and `calibration.status` change all the time (rates, a procedure's progress): a
-client fetches them again whenever it shows them; `outputs.describe` never changes while an engine
-runs, and `plugins.describe` only when a plugin is turned on or off (`plugins.on`). **Built** (step 5): `Tracker::on_change` is what clients and the
+client fetches them again whenever it shows them; `plugins.describe` changes only when a plugin is
+turned on or off (`plugins.on`). **Built** (step 5): `Tracker::on_change` is what clients and the
 server listen to; the map from topics to queries is `queries_for_topic` in the client library.
+**As built,** `outputs.describe` isn't constant, as this section first said: a plugin turned on
+loads its module and its definitions, and a recording or calibration file brings the definitions
+it carries. The client doesn't fetch it again on `plugins.on` (a remote interface gets what it
+needs to draw from `samples.layout`'s definitions, [5.9](#59-overlays-samples-in-full)).
 
 ### 5.3 Hello and what the engine is
 
@@ -184,6 +199,10 @@ server listen to; the map from topics to queries is `queries_for_topic` in the c
   output definitions, the computer's name and system, and the engine's clock (`now`). A connection
   whose role is `interface` makes its setting changes count as changes from the interface
   (`ChangeOrigin::Ui`), as the app's are today; other connections' stay remote changes.
+  **As built:** the reply has `protocol`, `openiris` (the build), `host`, `system`, `now`, the
+  connection's `client` number and its `role`; not the hash of the output definitions (each
+  output's hash comes in `samples.layout`), and the app sends no `version` and doesn't check the
+  protocol's ([8](#8-versions-and-compatibility)).
 - **`engine.describe`:** what this engine can do, for the interface to offer only that:
 
   ```json
@@ -251,8 +270,8 @@ after each change:
 ```
 
 Changes by the same origin within 5 ms of each other go out as one notification, so a profile
-loading sends one or a few. `schema` says when settings were declared, until the `changed` notice
-of step 5 says it too. Starting or ending an edit alone sends nothing: the list comes with the next
+loading sends one or a few. `schema` says when settings were declared, as the `changed` notice
+`settings.schema` does. Starting or ending an edit alone sends nothing: the list comes with the next
 value. The SPEC already promises settings-change notifications ([14.2](SPEC.md#142-protocols));
 this is their form. **Built** (step 4), with the commands below; `Settings::on_change` is what
 the server listens to, and the caller of a command (`CommandRegistry::caller()`) is who made a
@@ -299,7 +318,7 @@ The interface lists what the **engine's** build has, never its own:
   ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)).
 - **Outputs:** `outputs.describe {ids}` returns the output definitions the engine has (the
   definition files, with their hashes, and each one's `source`: the core or a module), in place of
-  the copy compiled into the app;
+  the copy compiled into the app (*as built,* it takes no `ids` and returns them all);
   `outputs.produced` the outputs the plugins in use produce; `recording.columns` the columns the
   next recording's samples file will have.
 - **Source and cameras:** `source.describe` grows to what the Cameras view needs. Each camera:
@@ -307,6 +326,9 @@ The interface lists what the **engine's** build has, never its own:
   hardware ROI; the source's
   capabilities (`seekable`, `movable_roi`, `exposure_control`, `hardware_timestamps`); and where each
   eye is (`eyes`: camera, region, corners). It replaces `source()->cameras()` and `eye_mapping()`.
+  *As built,* a camera's hardware ROI isn't in it: each camera has its name, what it sees, its
+  role, sensor size, frame rate and whether it gives color; the views have each eye's region and
+  corners.
 
 ### 5.8 Images and samples for display
 
@@ -337,7 +359,9 @@ does. Before, at 1000 Hz, about a third of the app's reads drew a sample over th
 The interface draws overlays itself, from the geometry in the sample: pupil contour, glints, iris
 ellipse, eyelid outline, face outline and squares, the views' corners
 ([PLUGINS-SPEC 14](PLUGINS-SPEC.md#14-decisions): each geometry type has a built-in drawing). The
-app reads them with `SampleBlock::read<…>()`. For that code to work unchanged on a remote sample,
+app reads them with `SampleBlock::read<…>()`. Since 2026-11-14 which outputs to draw, and how, is
+what each step declares (its overlay, [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare),
+in `plugins.describe`), not a list the app keeps. For that code to work unchanged on a remote sample,
 the remote client rebuilds the same sample:
 
 - **`samples.layout`** returns how samples are laid out: the outputs in the order the layout holds
@@ -351,6 +375,8 @@ the remote client rebuilds the same sample:
   client writes the numbers back into a block of its own.
 - An output whose definition the interface's build doesn't have, or has with another hash, is left
   out of the client's layout: not drawn, and named in the Help as unknown to this interface.
+  *As built,* one the interface's build doesn't have is registered from `samples.layout`'s
+  `definitions` and drawn; only an ID this build defines with another hash is left out.
 - A sample block is about 2 kB; a full sample at 15 Hz is a few tens of kB/s.
 - **Built** (step 7): `sample_codec.hpp` in the core (`describe_layout`, `layout_from_description`,
   `full_sample_json`, `sample_from_json`); a full sample also says its layout's generation
@@ -408,29 +434,34 @@ Targets need a screen the subject faces. They go through a **presenter**
   network) is small next to the settling time (hundreds of milliseconds).
 - The exact messages are still open in
   [PLUGINS-SPEC 15](PLUGINS-SPEC.md#15-open-questions) (question 1).
+- **As built (2026-11-15):** none of the three is a presenter yet (step 10). The app shows the
+  targets full screen in its own window, on the screen `calibration.display.monitor` names, with
+  its own engine or connected to one elsewhere; the engine times each target itself, and nothing
+  comes back from the window. A stimulus program can follow `calibration.status` and the events
+  ("calibration target k at (h, v) deg"), but can't lead or report when a target appeared.
 - The latency test's own window (milestone 2) is the same kind of thing: a screen the camera faces.
 
 ### 5.12 The protocol at a glance
 
 | Need | Command or notification | |
 |---|---|---|
-| Who's there | `remote.hello`, `engine.describe` | new |
-| Changes | `changed` (topics) | new |
-| Status | `status`, `status` notification | grows, new |
-| Settings | `settings.describe`, `settings` notification, `settings.begin_edit`, `settings.end_edit`, `settings.reset`, `settings.declare` | new |
+| Who's there | `remote.hello`, `engine.describe` | built |
+| Changes | `changed` (topics) | built |
+| Status | `status`, `status` notification | built |
+| Settings | `settings.describe`, `settings` notification, `settings.begin_edit`, `settings.end_edit`, `settings.reset`, `settings.declare` | built |
 | | `settings.set`, `settings.get` | exist (origin from the connection) |
-| Profile | `profile.status`, `monitor.panels` | new |
+| Profile | `profile.status`, `monitor.panels` | built |
 | | `profile.list`, `.load`, `.save`, `.rename`, `.delete` | exist |
 | Plugins | `plugins.describe`, `pipeline.list`, `analysis.list`, `calibration.list` | exist |
 | | `plugins.list`, `plugins.set` ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)) | built |
 | Rig | `rig.reset`, `rig.preview` ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)); the rig itself is settings (`rig.*`) | built |
 | Outputs | `outputs.describe`, `outputs.produced`, `recording.columns`, `samples.layout` | built |
-| Source | `source.describe` | grows |
+| Source | `source.describe` | built |
 | Images | `remote.subscribe` `images` with `cameras` and `sample: "full"` | built |
 | History | `traces.recent` (the panels' columns), `events.recent` | built |
 | Latency test | `latency.simulate`, `latency.status` | later |
-| Calibration targets | presenters registering, target shown (messages open in PLUGINS-SPEC) | new |
-| Downloads | `recording.list`, `recording.files`, `files.read` ([7.4](#74-downloading-recordings)) | new |
+| Calibration targets | presenters registering, target shown (messages open in PLUGINS-SPEC) | step 10, not built |
+| Downloads | `recording.list`, `recording.files`, `files.read` ([7.4](#74-downloading-recordings)) | step 9, not built |
 | Playback, reprocessing | `playback.*`, `processing.run` ([SPEC 16](SPEC.md#16-offline-processing)) | local only: not listed, refused remotely |
 | Everything else | the commands of [remote.md](../remote.md) | exist |
 
@@ -439,8 +470,9 @@ Targets need a screen the subject faces. They go through a **presenter**
 ### 6.1 What the app sees
 
 One C++ interface, two implementations. The commands, queries and status are built
-(`src/client/include/openiris/client.hpp`, steps 3 to 8, the connection included); the engine's
-description is the `engine.describe` query, and `want()` is still a sketch:
+(`src/client/include/openiris/client.hpp`, steps 3 to 8, the connection included). *As built,*
+`Client` has no `engine()` (the engine's description is the `engine.describe` query) and no
+`want()` (still a sketch, [6.3](#63-remote-json-rpc)):
 
 ```cpp
 class Client {
@@ -558,7 +590,8 @@ The local client holds the engine and reads the tracker directly underneath:
 
 ### 6.4 Where the code lives
 
-- **`openiris::client`** (`src/client`): `Client`, `LocalClient` (built), `RemoteClient` (step 8).
+- **`openiris::client`** (`src/client`): `Client`, `LocalClient` and `RemoteClient` (step 8), all
+  built.
   It links the core (for its types) and the engine's library (`openiris::remote`); asio comes with
   the remote client. Once the app no longer includes `tracker.hpp`, a build check can hold that
   line.
@@ -598,8 +631,8 @@ however many engines it runs.
 - Locally `client.now()` is `oi::now()`: one process, one clock.
 - Remotely the client estimates the offset from round trips: a reply that carries the engine's
   `now`, sent at local time *t0* and received at *t1*, gives offset = `now` − (*t0* + *t1*) / 2. The
-  client keeps the estimate from the fastest of the last few round trips (its error is at most half
-  that round trip: well under a millisecond on a local network) and refreshes it every 5 s, which
+  client keeps the estimate from the fastest of the last 8 round trips (its error is at most half
+  that round trip: well under a millisecond on a local network) and refreshes it every 2 s, which
   keeps clock drift (tens of ppm) negligible. The offset is for display only; data keep the engine's
   times.
 - **The recording timer** counts from the engine's `recording_started`, not from when the interface
@@ -628,7 +661,8 @@ however many engines it runs.
 ### 7.4 Downloading recordings
 
 A typical remote use is a program that runs the experiment, controls the tracking, and **fetches
-the data at the end**. The remote API lets it download a session's files:
+the data at the end**. The remote API lets it download a session's files (*not built:* step 9 of
+[9](#9-steps); none of these commands exists yet, nor `download()` in the clients):
 
 | Command | Returns |
 |---|---|
@@ -675,10 +709,11 @@ the data at the end**. The remote API lets it download a session's files:
 
 - `remote.hello` replies with the **protocol version**, an integer that goes up when a change would
   break existing clients (adding commands or fields doesn't). The app refuses another version with a
-  message naming both.
+  message naming both. *Not built:* the reply says `protocol` (1); the app doesn't check it yet.
 - The **output definitions hash** tells the client which outputs it can rebuild
   ([5.9](#59-overlays-samples-in-full)). Plugins the interface's build doesn't have are still
-  listed and described: their descriptions come from the engine.
+  listed and described: their descriptions come from the engine. *As built,* there's no such hash:
+  each output's own hash comes in `samples.layout` (5.3).
 - The interface protocol is part of the remote API and documented in [remote.md](../remote.md)
   as each command is built.
 
@@ -697,9 +732,9 @@ until step 8), and is checked with `ctest` and before/after screenshots.
 | 6 | **History by output and long tasks.** The engine's trace history keeps the panels' columns, in place of `TracePoint`; `traces.recent`, `events.recent`, `latency.simulate`. **Built**, without `latency.simulate` (left for later); the client gives the frames, traces, events and the engine's clock. | Any output can have a Monitor panel; only the latency test reaches into the tracker |
 | 7 | **Samples in full and whole frames remotely.** `samples.layout`, full samples, `cameras` in the image subscription. **Built.** | Same |
 | 8 | **The remote client.** `RemoteClient`, `openiris2 --connect host:port`, the connection shown, local-only conveniences hidden. **Built** (see [6.3](#63-remote-json-rpc)): dropped files are refused with a notice, the Log window shows the engine's log (`log.recent`) without *Open log folder*, the last profile isn't loaded into an engine connected to. | Runs locally or remotely |
-| 9 | **Downloads.** `recording.list`, `recording.files`, `files.read`; `download()` in the Python and MATLAB clients. | Remote recordings listed |
-| 10 | **Presenters.** Calibration targets on the tracking computer, a remote interface or a separate program, with the calibration's remote messages. | Targets on a remote interface's screen |
-| 11 | **Later:** WebSocket ([SPEC 14.2](SPEC.md#142-protocols)). | |
+| 9 | **Downloads.** `recording.list`, `recording.files`, `files.read`; `download()` in the Python and MATLAB clients. *Not built.* | Remote recordings listed |
+| 10 | **Presenters.** Calibration targets on the tracking computer, a remote interface or a separate program, with the calibration's remote messages. *Not built:* the app shows targets in its own window, also when it's connected to an engine elsewhere, and a stimulus program can follow `calibration.status` and the target events. | Targets on a remote interface's screen |
+| 11 | **Later:** WebSocket ([SPEC 14.2](SPEC.md#142-protocols)). *Not built.* | |
 
 Steps 1, 2 and 9 don't depend on the rest; 9 helps experiment scripts at once. After step 5
 every remote command the app needs exists, and scripts can use them before the remote client

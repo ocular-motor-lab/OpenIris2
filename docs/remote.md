@@ -55,15 +55,28 @@ main ones:
 | `pipeline.connect` | `step`, `input` (an output ID), `from` (the step it comes from, or null for none) |
 | `pipeline.replace` | `step`, `plugin`: another plugin of the same kind in the step's place; what read outputs the new plugin also produces keeps reading them. Returns its `step` ID |
 | `calibration.set`, `analysis.set` | `plugins`: that list's steps, as `pipeline.set` takes them; each calibration or analysis plugin once at most |
+| `analysis.list`, `calibration.list` | the analysis plugins available and running; the calibration plugins in use, their procedures (with their targets) and the models |
+| `calibration.start` | `plugin`, `procedure` (`{"plugin": "gaze.eye_model", "procedure": "grid"}`): its targets are shown one after another, then the plugin fits its models |
+| `calibration.stop`, `calibration.status` | stop the procedure running without fitting; the procedure running (target, phase, progress) and the last result |
+| `calibration.files`, `calibration.load`, `calibration.refit` | `limit` (20): the newest calibration files; `file`: put a file's models back in effect; `file`, `settings` (`{path: value}`): fit a file's frames again with settings changed, into a new file |
+| `models.list`, `models.reset` | the models in effect; `id`: forget one, or all without it |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
+| `profile.rename`, `profile.delete` | `name`, `new_name`; `name` (your profiles only) |
+| `settings.save`, `settings.load` | `file`: every setting to or from a JSON file (a path on the engine's computer) |
+| `recording.outputs` | `outputs` (IDs, or prefixes ending in `*`): what recordings keep, from the next one; without it, returns it |
+| `recording.check` | whether the next recording fits and keeps up: free space as minutes of recording, how fast the drive writes, a USB or synced drive; `ok`, `warn` or `bad` |
+| `camera.center_roi` | `camera`: moves that camera's hardware ROI so the eye is in its middle |
+| `log.recent` | `lines` (200): where the log is written, and its last lines |
 | `profile.status` | the profile in use: `current`, `built_in`, `unsaved` (what changed since it was loaded or saved), `adjust` (the Adjust tab's subject parameters), `monitor_panels`, `values` (the settings it sets: what reset goes back to) |
 | `monitor.panels` | `panels` (names, or any output's ID) sets the Monitor panels for the session; without it, returns them, with the `kinds` of panels and the trace `columns` each one plots |
 | `source.describe` | the source: its `outputs` (its images, and any outputs of its own: a headset's head pose); each camera's `name`, `sees`, `role`, sensor `width` and `height`, `frame_rate`, `color` (it gives color when a step uses it); its `capabilities` (`seekable`…); every view (`views`: `eye`, `camera`, `region`, `corners`; the left eye's first, each eye's in camera order, as samples have them); each eye's first view (`eyes`, `camera` -1 when no camera sees it) |
 | `outputs.describe`, `outputs.produced` | the output definitions the engine has, each with its `source` (`core`, or the plugin module that brought it); the outputs the plugins in use produce |
 | `recording.columns` | the columns the next recording's samples file will have |
-| `samples.layout` | how samples are laid out, to read full samples (below): `views`, `producers`, `entries` (each output's `id`, definition `hash`, `instances`, `numbers`), `definitions` (each output's definition: a client without the module that made one registers it from there), `generation` |
+| `samples.layout` | how samples are laid out, to read full samples (below): `layout`, null while the plugins in use don't fit together, with `views`, `producers`, `entries` (each output's `id`, definition `hash`, `instances`, `numbers`, `producer`), `definitions` (each output's definition: a client without the module that made one registers it from there), `generation` |
 | `engine.describe` | what this engine can do: `capabilities` (`video_files`, `plugin_sources` and `plugin_source_info`: the sources of the plugins that are on, which of them list their devices; `sample_videos`), `plugins` (as `plugins.list`), `camera_views`, `folders`, `endpoints` |
 | `plugins.list` | the plugins found, on or off: `name`, `title`, `description`, `status`, `on`, `shipped`, `provides`, `in_use` |
+| `plugins.describe` | every plugin that's on: what it reads and produces, its descriptions, settings and overlay, and the module that registered it; `id` for one. `modules`: the plugins found, loaded or not and why |
+| `source.<name>`, `<name>.list` | a plugin's source (`source.spinnaker`, `source.varjo`, `source.rendered`…), and the devices of one that lists them (`{"devices": [{"title", "detail", …}]}`) |
 | `plugins.set` | `name`, `on`: turn a plugin on or off on the engine's computer, while idle (not one the profile uses) |
 | `rig.reset` | `camera`: forget what's kept on the engine's computer for a camera's rig (its lens and place, the settings `rig.camera<N>.*`); without it, for what the cameras share (`rig.eye_distance`, `rig.lights`, `rig.lights_fixed_to`): the source's again, or the defaults |
 | `rig.preview` | `camera`, `width` (320): what that camera would see of a typical subject's eyes with the rig as it is: `width`, `height`, `pixels` (base64, 8-bit gray), `by`; drawn by a plugin that simulates eyes |
@@ -85,7 +98,7 @@ Remote-only methods:
 
 | Method | Parameters | Effect |
 |---|---|---|
-| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's (logged only while recording, like the app's), other programs' as remote changes (always logged). Replies with `protocol` (1), `openiris` (the build: version and commit, as the `version` command gives them), `host`, `system`, `now` (the engine's clock) and `client` (this connection's number, as notifications name it) |
+| `remote.hello` | `client` (a name), `role` (`"interface"` for a user interface) | Says who connects. An interface's setting changes count as the interface's (logged only while recording, like the app's), other programs' as remote changes (always logged). Replies with `protocol` (1), `openiris` (the build: version and commit, as the `version` command gives them), `host`, `system`, `now` (the engine's clock), `client` (this connection's number, as notifications name it) and `role` (`interface` or `program`) |
 | `remote.subscribe` | `events`, `samples`, `settings`, `changes` (booleans), `status` (per second, 0 to 30), `decimate`, `outputs` (output IDs), `images` (see [Eye images](#eye-images)) | Notifications on this connection |
 | `remote.udp` | `host`, `port`, `outputs` (output IDs), or `enabled: false` | UDP sample push |
 | `remote.commands` | | The command list |
@@ -141,9 +154,10 @@ only what it shows of it (within 20 ms, one notice):
 | Topic | Fetch again |
 |---|---|
 | `settings.schema` | `settings.describe` |
-| `profile` | `profile.status`, `profile.list` |
-| `plugins` | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe` |
-| `source` | `source.describe` |
+| `profile` | `profile.status`, `profile.list`, `monitor.panels` |
+| `plugins` | `pipeline.list`, `analysis.list`, `calibration.list`, `outputs.produced`, `recording.columns`, `source.describe`, `profile.status`, `monitor.panels`, `samples.layout`, `plugins.list` |
+| `plugins.on` | a plugin was turned on or off: `plugins.list`, `plugins.describe`, `outputs.describe`, `profile.list`, `engine.describe`, `pipeline.list`, `analysis.list`, `calibration.list` |
+| `source` | `source.describe`, `recording.columns`, `profile.status` |
 | `recording` | `recording.outputs`, `recording.columns` |
 | `calibration` | `calibration.status`, `calibration.list`, `models.list` |
 | `engine` | `engine.describe` |
@@ -176,9 +190,6 @@ full-sensor pixels (y down); head angles are right-hand Euler angles about the a
 (`head_orientation_euler_z` is yaw, positive to the subject's **left**). UDP datagrams are sent
 straight from the live thread, one per sample.
 
-Before 2026-11-09 a sample was `{"frame", "t", "host_t", "latency_ms", "pos", "left": {"status",
-"x", "y", "d", "q"}, "right": …, "head": …}`.
-
 ## Eye images
 
 A client can see what the tracker sees: each eye's image, a few times a second, with the sample of
@@ -201,7 +212,7 @@ the user interface does. Images are for looking at, not for measuring: at most 1
 | Option | Values | Default |
 |---|---|---|
 | `rate` | images per second, more than 0, at most 15 | 5 |
-| `eyes` | `["left", "right"]`, or one | both |
+| `eyes` | `["left", "right"]`, one, or `[]` for whole frames only | both |
 | `step` | every step-th pixel in x and y, 1 to 16: 2 sends a quarter of the pixels | 1 |
 | `format` | `"delta-zstd"` or `"raw"` | `"delta-zstd"` |
 | `cameras` | whole frames too: `[0, 1]`, or `[{"camera": 0, "step": 4}]` for a smaller one | none |
@@ -319,7 +330,7 @@ command per line (TCP) or per datagram (UDP), as `COMMAND` or `COMMAND|data`, an
 | `RECORDEVENT|message` | the current frame number |
 | `GETDATA` | the latest data, in OpenIris's JSON layout (`Left.Pupil.Center.X`…) |
 | `WAITFORDATA` | the same, for the next new sample |
-| `CALIBRATION|message` | `ack` (calibration comes in milestone 3) |
+| `CALIBRATION|message` | `ack`, and nothing else: calibrate with `calibration.start` over JSON-RPC |
 | `TESEMPTY` | `D` |
 
 Unknown commands are ignored, as in OpenIris.
