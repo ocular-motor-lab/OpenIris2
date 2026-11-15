@@ -32,6 +32,7 @@ The interface parts (settings in Adjust, Monitor panels, the Debug tab) connect 
 20. [Gaze: each eye, both together, and vergence (draft)](#20-gaze-each-eye-both-together-and-vergence-draft)
 21. [Turning plugins on and off](#21-turning-plugins-on-and-off)
 22. [Plugins built outside OpenIris 2 (draft)](#22-plugins-built-outside-openiris-2-draft)
+23. [Time: streams, and steps that read over time (draft)](#23-time-streams-and-steps-that-read-over-time-draft)
 
 ---
 
@@ -1579,13 +1580,25 @@ sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
      and its captions and the settings' help say *usually*.
    - Where this subject's eyes are is the subject's, as the eye model is (8.10, decision 1): a
      model, `oi/model/eye_place`, per eye, the center of rotation's offset in mm from where the rig
-     says it usually is, in the head's axes (x forward, y left, z up). It starts at zero: the rig
-     is a strong default. A calibration that measures the place may change it: the 3D eye model's
-     grid, sideways and up and down from where it places the eye in the image (through the
+     says it usually is, in the head's axes (x forward, y left, z up): three numbers per eye, in
+     every rig, a headset's too (decision 9). It starts at zero: the rig is a strong default. A
+     calibration that measures the place may change it; at first only the 3D eye model's grid
+     (decision 8), sideways and up and down from where it places the eye in the image (through the
      camera's place and pixel size), and in depth when it fits the eye's scale. The regressions
      read it and don't change it.
-   - A source that measures the eyes gives their places as the default: a headset's IPD (Varjo
-     reports the one it's set to).
+   - A source that measures the eyes gives what it knows as the default: a headset's IPD (Varjo
+     reports the one it's set to) gives the sideways places, not the height or the depth.
+   - **What matters most** (decision 9: all of it, some more than the rest):
+     - *Sideways:* each eye's horizontal direction to a target (3 mm at 60 cm: 0.3°).
+     - *Up and down, one eye against the other:* **the head's roll** (the PI: "that moves one eye
+       up and the other down"), a head tilted in a chin rest or a headset tilted on the face. 5°
+       of roll puts one eye 2.7 mm up and the other 2.7 mm down: each eye's vertical direction to a
+       target is 0.26° off at 60 cm, in opposite directions, an apparent vertical vergence of about
+       0.5° if it's left out, as large as the deviations some studies measure. The roll also turns
+       the head's frame against the rig's (question 5).
+     - *Depth:* for the targets, little (10 mm at 60 cm changes the angles about 2 %); for the
+       cameras, the most: the eye's distance sets the pixel size at the eye, and so a one target's
+       gain (10 mm nearer a camera at 50 mm is 20 %).
    - Once fitted, the Rig tab draws this subject's eyes over the regions, with the distance between
      them.
    - Kept as every model is: in the calibration's file and the recording (8.7). Loading a profile
@@ -1617,7 +1630,10 @@ sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
      rig (8.11, decision 1). Vergence is then the true one: about 6° at a screen at 60 cm.
    - **Gaze on the screen** (`oi/gaze/screen_point`, `conjugate_screen_point`): where the line of
      sight meets the screen, from each eye's place and direction (and the head's pose, when it's
-     measured), in place of the angles taken at the viewing distance. Its units: question 1.
+     measured), in place of the angles taken at the viewing distance. In the screen's units, mm
+     from its center (x right, y up) and pixels from its top-left, with no degrees (decision 6):
+     the head's angles are the degrees, and the converters
+     ([SPEC 9.4](SPEC.md#94-converters)) give a stimulus program's own from mm.
 
 4. **The head:**
    - **`head.fixed` goes** (decision 4). With no step giving the head's pose, the head is the
@@ -1649,6 +1665,8 @@ sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
   parallax;
 - a subject whose eyes sit 10 mm off the rig's place: gaze with the place from the rig alone, and
   with the eye model's grid fitting it;
+- a head rolled 5° in a chin rest, and a headset tilted on the face: the vertical vergence stays at
+  its truth;
 - in a headset, targets at 1 m, each eye fitted on its own direction;
 - the simulated sources themselves: the head moving in front of a desk rig, with the truth of
   where it is, and a headset slipping;
@@ -1661,21 +1679,16 @@ targets with the presenters (Next 1).
 
 **Open questions**
 
-1. **Gaze on the screen, in what units.** Proposed: the screen's own, mm from its center (x right,
-   y up) and pixels (from the top-left), as now, and no degrees. Degrees on a screen need a
-   "seen from where" (each eye, the point between them, the rig's usual place) and a formula (an
-   arc tangent per axis, or a stimulus program's own: PsychoPy's `deg` is linear in pixels, its
-   `degFlat` isn't), while the head's angles already are the degrees: with the head where the rig
-   puts it, the conjugate angles are zero at the screen's center. The converters
-   ([SPEC 9.4](SPEC.md#94-converters)) give a program's degrees from mm. SPEC 9.2's screen frame
-   ("mm and degrees of visual angle") would then say mm and pixels.
-2. **One tolerance per rig,** how far an eye may sit from its usual place, for the drawing's
-   regions, a regression's invariance range and the warning; or separate numbers. The PI: not
-   known yet, not having tried them. Separate until then, as today.
-3. **Which calibrations may move the eyes' places.** Proposed: the 3D eye model's grid only, at
-   first. With a world-fixed camera, a one target could too, from `oi/eye/center`.
-4. **The eyes' places in a headset:** whether the IPD alone is enough, or the eyes also sit higher,
-   lower, nearer or farther (the eye relief) than the headset's eye boxes.
+1. *Answered (decision 6, below):* mm and pixels.
+2. *Answered (decision 7, below):* separate numbers, for now.
+3. *Answered (decision 8, below):* the 3D eye model's grid, at first.
+4. *Answered (decision 9, below):* all of it, and the head's roll.
+5. **The head's roll and the head's frame.** With the eyes' places fitted, the line between them
+   gives the head's roll against the rig (and its yaw, from a difference in depth). Whether the
+   angles relative to the head then take it out (the eye in the head = the roll undone from the eye
+   in the rig: the horizontal and vertical angles unmixed, torsion still relative to its own
+   reference), or stay in the rig's upright frame until a head pose is measured. Taking it out is
+   truer, but a place fitted to within 1 mm gives the roll only to within about 1°.
 
 **Decisions (2026-11-14, the PI)**
 
@@ -1688,6 +1701,17 @@ targets with the presenters (Next 1).
 4. **`head.fixed` goes.**
 5. **The rig's eyes are approximate:** the rig shows where eyes usually are; their exact place is
    calibrated.
+
+**Decisions (2026-11-15, the PI)**
+
+6. **Gaze on the screen is in the screen's units:** mm from its center and pixels, no degrees.
+   SPEC 9.2's screen frame says so.
+7. **One tolerance per rig or separate numbers: separate, for now** (the regression's invariance
+   range and the warning's own), until they've been tried.
+8. **Only the 3D eye model's grid moves the eyes' places,** at first.
+9. **Every eye's place is three numbers, in every rig:** sideways, up and down, and depth all
+   matter, some more than others (design, 1), and the head's roll, which moves one eye up and the
+   other down, is not forgotten.
 
 ## 9. Frame sources
 
@@ -1761,7 +1785,8 @@ own memory.
 
 **Status:** draft 2026-11-14, from the PI: "sensors are sources. And the varjo plugin is a good
 example of that. I think right now those may come with the frame but maybe we should put them as a
-separate source." Not built. It takes the place of the auxiliary sensors of
+separate source." The PI's answers of 2026-11-15 are under Decisions; a form for devices and
+sources is proposed (question 1). Not built. It takes the place of the auxiliary sensors of
 [SPEC 12.1](SPEC.md#121-types) (a plugin type of their own, streams at their own rates, files of
 their own), none of which is built, and of [15](#15-open-questions)'s question 4. Head-mounted
 trackers need it for the head ([8.12](#812-the-eyes-places-parallax-and-the-head-draft)).
@@ -1773,16 +1798,32 @@ frame, matched by frame number, and Varjo's gaze nearest each frame, one per fra
 ([VARJO-SPEC 10.8](VARJO-SPEC.md#108-decisions-2026-11-11), decision 3). Nothing reads a sensor at
 its own rate.
 
-**A profile has sources, one or more:**
+**Devices and sources** (proposed, question 1; the PI: "it could be that the rig or rig controller
+or something is running and splits the data into frames for the camera source and sensor stuff"):
 
-- **The cameras' source paces the samples,** as now: one frame set, one sample. It stays `source`
-  in the step plan.
-- **Any other source gives outputs at its own rate,** with or without images: an IMU, a head
-  tracker, a headset's pose, a headset's own gaze, a DAQ's channels, triggers; later a scene camera
-  (SPEC 7.3's free cameras, [SPEC 22.3](SPEC.md#223-head-mounted-and-scene-cameras)). It's a source
-  plugin like any other (`SourceInfo`), declares its outputs as in 9.1, and is named in the step
-  plan `source.<name>` (`source.imu`); inputs connect to it as to any step
-  ([18.3](#183-connections)).
+- **A device** is what a plugin opens once and runs: a headset, the cameras on one bus, an IMU, a
+  DAQ, a recording being played. It owns the connection and splits what comes in into sources.
+  The rig ([8.9](#89-the-camera-calibration)) stays what it is, a description of the geometry with
+  no code of its own; the device is what runs.
+- **A source is one stream a device gives,** of one of two kinds: **cameras** (frames, their
+  views, and their own outputs with each frame, 9.1: `FrameSource` today) or **a sensor**
+  (outputs at its own rate, each value with its time). A Varjo headset is one device with three
+  sources: its eye cameras, its head's pose, its gaze. A webcam, or a set of Teledyne cameras, is
+  one device with one camera source; an IMU, one sensor source; later a scene camera, a camera
+  source that runs free (SPEC 7.3, [SPEC 22.3](SPEC.md#223-head-mounted-and-scene-cameras)).
+- **The profile lists sources:** `"sources": [{"type": "varjo.cameras"}, {"type": "varjo.head"},
+  {"type": "varjo.gaze"}]`, in place of `source` (no backward compatibility). Sources of one device
+  share it, opened once. Leaving a source out is how a profile does without it
+  (`source.varjo.gaze` goes).
+- **Cameras get a role, not a kind of their own:** the profile's camera source makes the frame
+  sets, which pace the samples, one sample per frame set as now (one camera source tracked per
+  profile, for now). Every other source is read at the frame set's time (below).
+- **In the step plan,** each source is a producer under its name in the profile (its type; a
+  second of a type numbered, as steps are), and inputs connect to it as to any step
+  ([18.3](#183-connections)). A recording gives each source back under the same name, so the
+  connections hold: it's a device whose sources are the recorded ones (cameras from the videos,
+  sensors from their files). Videos in place of cameras
+  ([SPEC 16.1](SPEC.md#161-videos-replace-cameras)) replace only the camera source.
 - **The auxiliary sensor stops being a plugin type** (SPEC 12.1; SPEC 8's *aux sample*): a sensor
   is a source.
 - **Time:** each value comes with its time on the engine's clock, the offset and drift fitted as
@@ -1794,7 +1835,9 @@ set's time (the exposure's):
 - live, the newest value at or before it, never waiting; a value an earlier frame set already had
   is *held* (a sensor slower than the cameras); none within two of the sensor's periods, *not
   measured*;
-- when reprocessing: question 2;
+- when reprocessing, the same rule (decision 1), so the numbers are the ones that ran live;
+  interpolating between the values on either side waits for steps that read over time
+  ([23](#23-time-streams-and-steps-that-read-over-time-draft));
 - a step that needs a sensor's whole stream at its rate (a VOR gain from a 1 kHz gyroscope) is an
   analysis plugin; how it reads a stream is question 5.
 
@@ -1812,10 +1855,12 @@ recording, each sensor's file is replayed as that source, by its times.
 - **A source of its own** (*Varjo head*): the headset's pose at its own rate, matched by time and
   recorded whole; only as exact as the two clocks agree.
 
-Proposed: 9.1 stays for what truly comes stamped with a frame (a smart camera's measures, a pose
-the hardware gives with the frame); anything with a rate of its own is a source of its own.
-Varjo's gaze, which has its own rate, becomes one, in place of one value per frame (VARJO-SPEC
-10.8, decision 3). The head's pose is decided on the headset (question 4).
+Decided (decision 2): **a source of its own,** *Varjo head*, even if somewhat artificially. The
+device takes the pose that came with each eye-camera frame and gives it as the head source's
+value at that frame's time, so the frame set's read finds exactly it; if the SDK gives the pose at
+a rate of its own, the same source gives that instead. Varjo's gaze likewise (*Varjo gaze*), at
+its own rate, in place of one value per frame (VARJO-SPEC 10.8, decision 3). 9.1 stays for what
+truly comes with a frame and has no rate of its own (a smart camera's measures).
 
 **In the app:** the Data pipeline starts with a box per source; *Add* offers sources as a kind
 ([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)); a sensor's outputs are Monitor panels
@@ -1824,22 +1869,34 @@ like any output's, plotted at the samples' rate (at the sensor's own: later).
 **What it costs:** per frame set, one lookup per sensor something reads; per sensor, its thread or
 callback filling a buffer, and its file while recording.
 
-**Built in this order:** several sources in a profile, a sensor's buffer and the read at the frame
-set's time; recording and replay; a simulated IMU on the rendered goggles' head, moving, with its
-truth; the head pose box reading it (8.12); Varjo's gaze as a source of its own; a real sensor.
+**Built in this order:** devices, and several sources in a profile; a sensor's buffer and the read
+at the frame set's time; recording and replay; the Varjo device's three sources, first on the
+simulated headset (its truth tests the rest), then on the headset, the first real sensor
+(decision 3); the head pose box reading the head (8.12); an IMU for goggles, later.
 
 **Open questions**
 
-1. **The profile:** `source` becomes a list (`sources`, the cameras first), or `source` stays and
-   a list `sensors` joins it (no backward compatibility either way). And whether a profile may have
-   no cameras at all, a sensor only.
-2. **Reprocessing:** the same rule as live (the newest value before: the same numbers as live), or
-   interpolated between the values on either side (closer to the truth, but not what ran live).
+1. **Devices and sources** (proposed above, the PI having asked for a suggestion: everything a
+   source, cameras and sensors as kinds, or cameras treated apart): whether that's the form. And
+   whether a profile may have no cameras at all, a sensor only.
+2. *Answered (decision 1, below):* the same rule as live, for now.
 3. **The samples file:** also each frame set's value (as the Varjo head's columns today: next to
    gaze, easy to analyze), or only the sensor's own file.
-4. **Varjo's head pose:** with each frame, or a source of its own; checked on the headset.
-5. **Streams at a sensor's own rate** for analysis plugins and remote clients.
-6. **The first real sensor:** which IMU, on which goggles.
+4. *Answered (decision 2, below):* a source of its own.
+5. **Streams at a sensor's own rate** for analysis plugins and remote clients. The PI: a big
+   decision, put off so far, and tied to others. *Taken up in
+   [23](#23-time-streams-and-steps-that-read-over-time-draft) (draft),* with how steps depend on time.
+6. *Answered (decision 3, below):* the Varjo headset.
+
+**Decisions (2026-11-15, the PI)**
+
+1. **Reprocessing reads a sensor as live does,** for now: the newest value at or before the frame
+   set's time. The PI: most of the pipeline is thought of as a calculation per frame, on its own,
+   but there's value in steps that depend on time, on the past and, depending on the
+   circumstances, on the future (non-causal filtering); interpolating sensors at different rates is
+   a small version of that. Drafted in [23](#23-time-streams-and-steps-that-read-over-time-draft).
+2. **Varjo's head pose is a source of its own,** even if rather artificially.
+3. **The first real sensor is the Varjo headset.**
 
 ## 10. What every plugin can declare
 
@@ -3597,3 +3654,148 @@ on this computer at all, or from an added plugin that's off (the core doesn't op
 know what it gives, [21.11](#2111-as-built)), is listed *unmarked*; only choosing it says what's
 missing. Should the list mark it as well, for example *"Needs lab_camera, which no plugin here
 gives"*? Not part of this change.
+
+## 23. Time: streams, and steps that read over time (draft)
+
+**Status:** draft 2026-11-15, asked by the PI after the direction in 23.3. It takes up
+[9.2](#92-sensors-are-sources-draft)'s question 5, streams at a sensor's own rate, which the PI
+called "a big decision I have been postponing", tied to others; and the PI's note with 9.2's
+decision 1: "Right now most is thought of as a per frame independent calculation but there is value
+in implementing things that depend over time. then they may depend on past and future depending on
+the circumstances. Interpolating sensors with different rates is a mini version of that." Not
+built; the questions are in 23.7.
+
+### 23.1 What's there
+
+- **One timeline: the frame sets.** One sample per frame set ([3.10](#310-at-run-time-the-sample)),
+  and each step computes from that frame set's images and the outputs before it.
+- **The past lives inside steps,** unseen: on the live path a step may keep state across frames
+  ([SPEC 11.3](SPEC.md#113-rates-and-state)). Torsion keeps its last 3 s of patterns for the
+  reference (8.5.1); `head.skin` its last frame; the ROI following, when built, the median of the
+  last 2 s ([UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)); the eye model following
+  a headset's slip would refit from the last seconds (8.5). Calibrations feed back through models
+  fitted up to the previous frame ([8](#8-calibration-draft)).
+- **Analysis plugins** ([7](#7-analysis-plugins)) see every sample in order on their own thread and
+  keep their own state. A causal one runs live; one that needs future samples (`causal()` false)
+  only offline, refused live. Their measures join the sample later (published, then complete:
+  3.10). Events already have two times, when it happened and when it was decided
+  ([3.9](#39-events)): a saccade's onset is dated back from the sample that decided it.
+- **Data at other rates has no place:** sensors (9.2), Varjo's gaze (cut to one value per frame,
+  [VARJO-SPEC 10.8](VARJO-SPEC.md#108-decisions-2026-11-11), decision 3), cameras that run free
+  ([SPEC 7.3](SPEC.md#73-paths-and-threads)), a retinal tracker's strips, several samples per frame
+  set ([SPEC 22.4](SPEC.md#224-retinal-images)), which the sample can't hold.
+- **Reprocessing** runs the same steps on the recorded frames, causally, as live.
+
+### 23.2 What's wanted
+
+- Sensors at their own rate, read by steps at a frame set's time, and interpolated there (for now
+  the newest value before: 9.2, decision 1).
+- Filters and smoothing, including non-causal ones (zero phase); filling a blink's gap.
+- Detection over a window: saccades, blinks, fixations (the analysis plugins' work today).
+- Several values per frame set (retinal strips).
+- The same numbers live and reprocessed wherever possible (the PI's reason for 9.2's decision 1).
+- The live path's latency unchanged for everything that doesn't read time.
+
+### 23.3 The direction
+
+Agreed with the PI to draft (2026-11-15): **one pipeline clock, streams beside it, and steps that
+say how much time they read.**
+
+1. **The frame sets stay the pipeline's clock.** One sample per frame set, the steps of one frame as
+   now, with the latency they have now.
+2. **Streams.** A stream is a timeline of its own: values, each with its time on the engine's clock.
+   - **What gives one:** a sensor source (9.2); later a camera that runs free (its measures); a step
+     that gives several values per frame set (retinal strips) writes to a stream, not to the
+     sample. Events are already one, sparse. The samples are the stream the frame sets pace.
+   - **Laid out as the sample is:** a stream's outputs are declared and defined as any outputs
+     (3.4, 11.1), with their scope (a headset's gaze is per eye), and its values are small records
+     of them, laid out at Start.
+   - **Recorded** in a file of its own (`<session>_<stream>.tsv`: its time, then its outputs'
+     columns, named as the samples file's); the samples file is the samples' stream.
+   - **Consumers subscribe by name:** the recording, remote clients, LSL (an outlet per stream),
+     shared memory (a block per stream), the Monitor (plotted at the stream's own rate).
+3. **Steps declare a window:** how far back they read (the past) and how far ahead (a lookahead),
+   in ms, of the samples and of any stream they're connected to. A step of one frame has both at
+   zero, as today.
+   - **The past is handed over:** the core keeps the history a window asks for, in rings sized at
+     Start (no allocation while running, SPEC 7.3), and gives it to the step, which no longer keeps
+     its own copy (torsion's patterns, the ROI following's median). State that isn't a window (a
+     recursive filter's) stays in the step, as SPEC 11.3 allows.
+   - **A lookahead is a delay:** a step with one runs that far behind the newest frame set. Its
+     outputs join the sample that much later; what doesn't read them isn't delayed. The sample is
+     ready in stages, published (the steps of one frame), then each lookahead's outputs, then
+     complete: 3.10's two moments, more of them. A consumer gets the sample when what it chose is
+     there, as now.
+   - **The same live and reprocessed:** a lookahead is a delay, not a mode. Live, the step waits
+     for its lookahead; reprocessing, it reads the same window. So the numbers are the same, which
+     keeps the reason for 9.2's decision 1, and steps can still read the future.
+   - **Steps that read a whole recording** (a two-pass filter, a refit over the session): only
+     when reprocessing, refused live, as `causal()` false is today.
+
+Examples:
+
+| Step | Past | Lookahead |
+|---|---|---|
+| The pupil, glints, gaze: one frame | 0 | 0 |
+| A sensor at the frame set's time, newest value before (9.2 now) | one sensor period | 0 |
+| The same, interpolated | one sensor period | one sensor period |
+| Torsion's reference, the ROI following | 2 to 3 s | 0 |
+| Smoothing gaze, zero phase, over 20 ms | 20 ms | 20 ms |
+| Saccades | its window | its decision delay (the longest it waits before deciding) |
+| Filling a blink's gap | its window | the longest blink |
+
+### 23.4 What follows
+
+- **A delay goes along connections.** A step reading an output with a lookahead is behind by that
+  much too (its own lookahead added). A step of the live path (the steps of one frame, a
+  calibration's `apply()`) can't read a delayed output: the load check refuses the connection,
+  rather than delaying the live path quietly.
+- **Each output's delay is known** from the windows: shown in the Data pipeline, written in the
+  sidecar, and what the latency test measures.
+- **Late outputs keep their times:** the Monitor and remote clients get them later, stamped with
+  the sample's time, not with when they arrived.
+- **At a recording's end** the last lookahead has no future: the window is cut short, and the
+  outputs there say so in their status. **Across a seek** a window refills, as `reset()` does now.
+- **Analysis plugins could become steps with windows:** one kind instead of two, "causal or needs
+  the future" becoming the window. Question 1.
+
+### 23.5 What it costs
+
+- **Memory:** each window's history, sized at Start (a 1 kHz sensor over 1 s: a thousand values).
+- **Time:** nothing for the steps of one frame; a lookahead step runs off the live path (on the
+  analysis thread, or one of its own), and its outputs are as late as its lookahead.
+- **Files:** one per stream; the samples file's rows are written once complete, as now.
+
+### 23.6 Other ways considered
+
+- **Everything brought to the frame sets:** sensors read at frame times and nothing else kept.
+  Simplest, but rates are lost (a 1 kHz gyroscope with 250 Hz cameras, Varjo's gaze), and retinal
+  strips can't be held.
+- **Every stream equal, with no clock that paces** (as LSL or ROS: nodes on streams): general, but
+  the frame sets' latency and the sample's one row per frame set would go, for much more machinery.
+- **The future only when reprocessing:** simpler (nothing late live), but live and reprocessed
+  would differ, and live gets no smoothing or interpolation at all.
+
+### 23.7 Open questions
+
+1. **Analysis plugins as steps with windows** (one kind), or kept as a kind of their own.
+2. **Lookaheads live:** allowed, as a declared delay (proposed), or only when reprocessing.
+3. **A window that depends on the circumstances** (the PI: "past and future depending on the
+   circumstances"): a step causal live and with a lookahead when reprocessing (better numbers
+   offline, different from live, said in the sidecar), or one window always.
+4. **Who sets a window:** the step's declaration, or a setting (a filter's length) fixed at Start.
+5. **The samples file and streams:** whether a stream the pipeline reads also has its frame-time
+   values in the samples (9.2, question 3).
+6. **Streams for remote clients:** subscribed by name, each at its own rate; the protocol's
+   messages ([ENGINE-SPEC 5](ENGINE-SPEC.md#5-the-interface-protocol)).
+
+### 23.8 Built in this order
+
+1. Streams from sensor sources (9.2): their buffers, the recording, replay, and the read at the
+   frame set's time (newest before), with the Varjo headset's head and gaze (9.2, decision 3).
+2. Windows of the past handed over by the core; torsion's patterns moved there.
+3. Lookaheads: the sample ready in stages, the delay along connections, the delay shown;
+   interpolating sensors in place of the newest value before; a smoothing filter as the first
+   step that reads ahead.
+4. Analysis plugins as steps with windows, if question 1 says so.
+5. Steps that write streams (several values per frame set), with the first retinal step.

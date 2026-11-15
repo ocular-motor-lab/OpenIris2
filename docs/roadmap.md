@@ -74,7 +74,8 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **Sensors are sources** ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft),
   draft 2026-11-14): an IMU, a head tracker, a headset's pose and gaze, a DAQ, triggers, each a
   source of the profile at its own rate, read by steps at each frame set's time and recorded whole.
-  What goggles need for the head (VOR, head impulses). **L**.
+  The Varjo headset first (its head and gaze as sources), an IMU for goggles' head (VOR, head
+  impulses) later. **L**.
 - **More pixel formats** (16-bit, Bayer) ([SPEC 8.1](spec/SPEC.md#81-pixels-and-color)).
 - **The ROI following the eye:** a small ROI for high frame rates while the head moves a little;
   the ROI follows the eye's center on the sensor (a new measure, from the pupil and glints, or DPI's
@@ -91,6 +92,12 @@ Not ordered within a group. When one moves to Next it gets a row above.
 
 ### Files and offline
 
+- **Steps over time, past and future** (the PI, 2026-11-15): most of the pipeline computes each frame
+  on its own, but filters, smoothing, fitting over a window and interpolating sensors at other
+  rates depend on the past and, depending on the circumstances, the future (non-causal). How a
+  step says so, live and when reprocessing; with streams at their own rates. Drafted in
+  [PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft):
+  one pipeline clock, streams beside it, steps that declare a window of past and lookahead.
 - **Analysis again on recorded samples,** without tracking again ([SPEC 16](spec/SPEC.md#16-offline-processing)).
 - **Settings edits applied when replaying *As recorded*** (SPEC 23, question 6).
 - **The shapes file's format** ([SPEC 23, question 3](spec/SPEC.md#23-open-questions)).
@@ -140,11 +147,14 @@ Not code: answers that unblock code.
 - **Lists in samples:** whether numbered columns up to a maximum are enough for every list (an ML
   detector's blobs) ([PLUGINS-SPEC 15, question 6](spec/PLUGINS-SPEC.md#15-open-questions)).
 - **The Windows and Linux reference machine.**
-- **Gaze on the screen, in what units:** mm and pixels only, or degrees too
-  ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 1);
-  and 8.12's questions 2 to 4.
-- **Sensors as sources:** the profile's form, reprocessing's rule, the samples file, Varjo's head
-  pose, the first sensor ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft)).
+- **The head's roll and the head's frame:** whether gaze relative to the head takes out a roll
+  found from the eyes' places ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5).
+- **Sensors as sources:** devices and sources as proposed, and the samples file
+  ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3).
+- **Streams at their own rates, and steps over time**
+  ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft), draft
+  2026-11-15): analysis plugins as steps with windows, lookaheads live, a window that depends on
+  the circumstances, who sets it, the samples file, streams for remote clients (23.7).
 
 ## Done
 

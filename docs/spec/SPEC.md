@@ -385,7 +385,7 @@ research (Haslwanter 1995), shared with robotics (ROS).
 | **Camera** | OpenCV: x right, y down, z forward (out of the lens) | mm | Only in calibration files (intrinsics, extrinsics) |
 | **Head** | x forward, y left, z up. Origin between the eyes. | mm | All calibrated eye data, **including gaze vectors** |
 | **World/rig** | Same axes as the head at its reference position | mm | Head position and orientation |
-| **Screen** | Origin at screen center, x right, y up | mm and degrees of visual angle | Gaze on the screen. Pixels optional (origin top-left), for stimulus programs. |
+| **Screen** | Origin at screen center, x right, y up | mm, and pixels (origin top-left) | Gaze on the screen. No degrees: the head frame's angles are the degrees ([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft)). |
 
 ### 9.3 Rotations
 
@@ -544,6 +544,8 @@ frame-set steps → eye steps, for each eye → calibrations → analysis
   offline.
 - On the live path, each eye's frames go through in order, so a step can keep state across frames
   (for example eyelid filtering).
+- **Draft:** steps that declare how much past and future they read, and streams at their own
+  rates beside the samples ([PLUGINS-SPEC 23](PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft)).
 
 ### 11.4 Overlays and timing
 
