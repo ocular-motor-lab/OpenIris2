@@ -53,6 +53,9 @@ Not ordered within a group. When one moves to Next it gets a row above.
   ([PLUGINS-SPEC 8.6](spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)).
 - **Fitting again from a recording** of a calibration ([SPEC 23, question 6](spec/SPEC.md#23-open-questions)).
 - **An eye model backtracked from a regression's fit** ([PLUGINS-SPEC 15, question 9](spec/PLUGINS-SPEC.md#15-open-questions)).
+- **A warning when the eye has moved in the camera since calibration** (head slip), from the eye's
+  center on the sensor ([UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)): gaze
+  accuracy drops when it does, with or without the ROI following.
 
 ### Cameras and views
 
@@ -66,8 +69,9 @@ Not ordered within a group. When one moves to Next it gets a row above.
   ([PLUGINS-SPEC 15, question 4](spec/PLUGINS-SPEC.md#15-open-questions)).
 - **More pixel formats** (16-bit, Bayer) ([SPEC 8.1](spec/SPEC.md#81-pixels-and-color)).
 - **The ROI following the eye:** a small ROI for high frame rates while the head moves a little;
-  the ROI follows a slow average of the pupil and pauses when the eye is lost (the PI, 2026-11-14;
-  draft with questions in [UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)).
+  the ROI follows the eye's center on the sensor (a new measure, from the pupil and glints, or DPI's
+  P1 and P4), or the pupil's slow average without glints, and pauses when the eye is lost (the PI,
+  2026-11-14; draft with questions in [UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)).
   About **M** once decided, plus a test on the FLIR cameras.
 
 ### Webcams
