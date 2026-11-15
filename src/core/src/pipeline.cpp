@@ -64,7 +64,12 @@ void Pipeline::reset() {
 }
 
 void Pipeline::process(ViewContext& v) {
-  for (auto& s : stages_) s->process(v);
+  for (std::size_t i = 0; i < stages_.size(); ++i) {
+    // Each step sees the past only as far back as it declared.
+    const double window = i < windows_.size() ? windows_[i] : 0.0;
+    v.past = window > 0 && v.past_samples ? Past(v.past_samples, window, v.now, v.period) : Past{};
+    stages_[i]->process(v);
+  }
 }
 
 }  // namespace oi

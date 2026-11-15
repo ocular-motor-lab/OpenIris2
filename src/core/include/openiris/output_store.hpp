@@ -228,6 +228,12 @@ struct PluginDeclaration {
   std::vector<DeclaredProcedure> procedures;
   /// What it draws on the eye's image all the time (OverlayMark); empty: nothing.
   std::vector<OverlayMark> overlay;
+  /// How far back it reads the samples (PLUGINS-SPEC 23.3), in ms: the core keeps that much of the
+  /// past for it (past.hpp). 0: none, a step of one frame. Or, when `past_setting` is set, the value
+  /// of that setting of its own (ms), read when tracking starts.
+  double past_ms = 0.0;
+  std::string past_setting;
+  std::string past_note;  ///< What it reads the past for, for the help.
 };
 
 /// What a plugin's declare() is given: settings, as before, and the outputs it provides and reads.
@@ -279,6 +285,20 @@ class Declarations {
   }
   void emits(std::string id, std::string note = {}) { declaration_.events.push_back({std::move(id), std::move(note)}); }
   void procedure(DeclaredProcedure p) { declaration_.procedures.push_back(std::move(p)); }
+  /// Reads the samples of the last `ms` milliseconds (PLUGINS-SPEC 23.3): the core keeps them and
+  /// hands them over while it processes a frame (ViewContext::past). For eye steps.
+  void reads_past(double ms, std::string note = {}) {
+    declaration_.past_ms = ms;
+    declaration_.past_setting.clear();
+    declaration_.past_note = std::move(note);
+  }
+  /// The same, as long as one of its own settings says (a number, in ms; its full path), read when
+  /// tracking starts (23.7, decision 4: the step declares it).
+  void reads_past_setting(std::string path, std::string note = {}) {
+    declaration_.past_ms = 0.0;
+    declaration_.past_setting = std::move(path);
+    declaration_.past_note = std::move(note);
+  }
 
   [[nodiscard]] const PluginDeclaration& declaration() const { return declaration_; }
   [[nodiscard]] PluginDeclaration take() { return std::move(declaration_); }
@@ -485,6 +505,12 @@ class SampleBlock {
   template <OutputType T>
   [[nodiscard]] Output<T> get(In<T> in, int instance = 0) const {
     return at<T>(layout_->input_entry(in.producer(), in.input()), instance);
+  }
+  /// Reads what a plugin wrote through its own handle: on an earlier sample, its own past
+  /// (PLUGINS-SPEC 23.3). Empty when the handle isn't this layout's.
+  template <OutputType T>
+  [[nodiscard]] Output<T> get(Out<T> out, int instance = 0) const {
+    return at<T>(layout_->output_entry(out.producer(), out.output()), instance);
   }
   /// Reads any output (consumers: the interface, the recorder).
   template <OutputType T>

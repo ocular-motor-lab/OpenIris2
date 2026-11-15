@@ -16,6 +16,7 @@
 
 #include "openiris/measures.hpp"
 #include "openiris/output_store.hpp"
+#include "openiris/past.hpp"
 #include "openiris/registry.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
@@ -62,6 +63,14 @@ struct ViewContext {
   /// get() only copies a pointer. A stage that completes a model it reads (torsion's reference)
   /// changes its part with update(), rarely, never every frame. Null where there are none (tests).
   ModelStore* models = nullptr;
+  /// The samples before this one, back as far as the step declared (Declarations::reads_past,
+  /// PLUGINS-SPEC 23.3): set by the pipeline before each step runs. Empty for a step of one frame.
+  Past past;
+  /// Where the pipeline finds the past for each step: the core's samples, this sample's time
+  /// (sample_time), and the nominal frame period for samples without times. Null: no past (tests).
+  const PastSamples* past_samples = nullptr;
+  double now = kNaN;
+  double period = 0.0;
 
   [[nodiscard]] Eye eye() const { return image.eye; }
   template <OutputType T>
@@ -123,12 +132,16 @@ class Pipeline {
   [[nodiscard]] std::vector<Stage*> stages() const;
   /// Puts the stages in another order: order[i] is the stage now at that place.
   void reorder(const std::vector<int>& order);
+  /// How far back each stage reads (s), in the order they run (PLUGINS-SPEC 23.3): set when
+  /// tracking starts. Missing ones read none.
+  void set_windows(std::vector<double> seconds) { windows_ = std::move(seconds); }
   void reset();
   void process(ViewContext& v);
 
  private:
   Eye eye_;
   std::vector<StagePtr> stages_;
+  std::vector<double> windows_;
 };
 
 /// A stage that sees the whole frame set, once per set, before the eye pipelines (PLUGINS-SPEC

@@ -16,6 +16,7 @@ add_executable(openiris_tests
   test_model_files.cpp
   test_latency.cpp
   test_output_store.cpp
+  test_past.cpp
   test_playback.cpp
   test_sample_codec.cpp
   test_settings.cpp

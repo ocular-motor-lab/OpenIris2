@@ -51,6 +51,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/latency.cpp
   src/log.cpp
   src/model_files.cpp
+  src/past.cpp
   src/pipeline.cpp
   src/playback.cpp
   src/plugin_catalog.cpp
