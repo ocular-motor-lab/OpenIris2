@@ -3,7 +3,7 @@
 Plays a recording made by [OMLab Mobile](https://github.com/ocular-motor-lab/OcularMotorLabMobile)
 (the lab's iPhone and iPad app: ARKit face tracking at 60 Hz) in place of the cameras, to process
 it again with any profile with one camera, such as *Webcam (SaccadeJS)*
-([OMLAB-SPEC](../../docs/spec/OMLAB-SPEC.md), [SPEC 16.8](../../docs/spec/SPEC.md#168-files-a-plugin-reads-draft)).
+([OMLAB-SPEC](../../docs/spec/OMLAB-SPEC.md), [SPEC 16.8](../../docs/spec/SPEC.md#168-files-a-plugin-reads)).
 
 Open the recording's folder (as the app makes it, or unzipped from its export) in the source's
 card, *A recording*, or drop it on the window; play, pause and scroll it, or **Reprocess** it into

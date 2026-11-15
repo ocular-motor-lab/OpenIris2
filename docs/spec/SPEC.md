@@ -1,16 +1,31 @@
 # OpenIris 2: specification
 
-**Status:** draft, in discussion. Items marked **[open]** still need a decision.
+**Status:** draft. Reviewed against the code on 2026-11-15 (commit `f1cb375`): where the code
+differs from the design, the section says so (*as built*, *not built*). Items marked **[open]**
+still need a decision; [23](#23-open-questions) gathers them, with the other specifications'
+open questions.
 
-This document says what OpenIris 2 is and the main design decisions behind it. It describes
+This document says what OpenIris 2 is for and the main design decisions behind it. It describes
 requirements and architecture, not code. It builds on the experience of
 [OpenIris](https://github.com/ocular-motor-lab/OpenIris): its overall design was right (grab →
 process → record, real-time vs. offline, plugins, a library separate from the user interface), so
 OpenIris 2 keeps those ideas and changes how they're built.
 
+**The other specifications** detail parts of it, and replace it where they differ:
+
+| | |
+|---|---|
+| [PLUGINS-SPEC](PLUGINS-SPEC.md) | What a plugin declares and can count on: outputs, steps and their connections, sources, calibration, learned models, loading plugins and turning them on and off. Replaces sections 10 to 12 where they differ |
+| [UI-SPEC](UI-SPEC.md) | The app: Setup, Adjust, Monitor, Calibrate and Settings |
+| [ENGINE-SPEC](ENGINE-SPEC.md) | The engine without an interface, and the app as its client, in the same program or on another computer |
+| [DPI-SPEC](DPI-SPEC.md), [VARJO-SPEC](VARJO-SPEC.md), [OMLAB-SPEC](OMLAB-SPEC.md), [RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md) | Single plugins: dual Purkinje imaging, Varjo headsets, OMLab Mobile's recordings, ray-traced eyes |
+
+What's built is summed up in the [README](../../README.md#status); what's next is in the
+[roadmap](../roadmap.md).
+
 ## Contents
 
-1. [Mission](#1-mission)
+1. [Mission and goals](#1-mission-and-goals)
 2. [Principles](#2-principles)
 3. [Users](#3-users)
 4. [Scope](#4-scope)
@@ -36,12 +51,52 @@ OpenIris 2 keeps those ideas and changes how they're built.
 
 ---
 
-## 1. Mission
+## 1. Mission and goals
 
-An open framework for video-based eye tracking research that makes it easy to:
+A cross-platform framework for video-based eye tracking research, by the
+[Ocular-Motor Lab @ UC Berkeley](https://omlab.berkeley.edu/), that makes it easier both to:
 
 - **track eyes** with existing hardware, reliably and with precise timing;
 - **extend it** with new cameras, tracking methods, calibrations, sensors and analyses.
+
+**The goals** are the README's ([Goals and design principles](../../README.md#goals-and-design-principles)),
+in the same order. Under each: what it asks of the design, and where this specification answers
+it.
+
+1. **Multiplatform:** Windows, Linux and macOS.
+   One code base and one build for all three ([19](#19-technology)), nothing x86-only
+   ([22.2](#222-embedded-linux-boards)), and the performance targets measured on each
+   ([6](#6-performance-targets)).
+2. **Extendable and flexible:** from webcams to headsets to high-speed infrared cameras. Cameras,
+   tracking steps, calibrations and analyses are plugins.
+   Every plugin declares what it reads and what it makes, and a profile connects them
+   ([11](#11-pipelines), [12](#12-plugins), [PLUGINS-SPEC](PLUGINS-SPEC.md)); a lab's own plugin
+   is built outside OpenIris 2 and added the same way.
+3. **Fast enough for gaze-contingent experiments, and never losing a frame:** live samples go out
+   at once, with measured latency
+   ([Anderson, Cooper & Otero-Millan, 2026](https://doi.org/10.3758/s13428-025-02864-3)), and
+   every frame is recorded.
+   A live path and a recording path fed by one frame pool ([7](#7-architecture)), targets that are
+   measured ([6](#6-performance-targets)), every frame accounted for ([15.2](#152-frame-accounting)),
+   and the closed-loop latency test built in ([17.2](#172-built-in-latency-test)).
+4. **Standardization:** common terms and data formats across setups, a hard goal still open;
+   meanwhile, existing standards wherever there are some.
+   Outputs defined once, with IDs, fields and units, apart from the plugins that make them
+   ([10](#10-measures), [PLUGINS-SPEC 3](PLUGINS-SPEC.md#3-outputs-measures-images-models-events));
+   conventions stated in every recording ([9](#9-coordinate-conventions)); data as text tables with
+   a JSON sidecar after BIDS, and videos in standard codecs ([15](#15-recordings)). **[open]**
+   Which outputs become the common terms, and the BIDS check ([23](#23-open-questions)).
+5. **Remote control:** everything the interface does is a command another program can send
+   (JSON-RPC over the network), and the samples stream out as they're made, to MATLAB, Python, C,
+   LSL or a stimulus program.
+   One command registry for the app, scripts and other programs ([14](#14-commands-and-remote-control));
+   the app is itself a client of the engine and sees nothing a script couldn't
+   ([18](#18-user-interface), [ENGINE-SPEC](ENGINE-SPEC.md)).
+6. **Embeddable:** the engine runs without the interface: inside another program, as a headless
+   server, or on a small computer by the setup, controlled from the app on another one.
+   The core is a library with no global state ([7.5](#75-no-global-state)) and no desktop
+   dependency; `openiris2-serve` runs it alone; small boards are in
+   [22.2](#222-embedded-linux-boards).
 
 ## 2. Principles
 
@@ -52,16 +107,33 @@ These settle most design arguments.
 2. **Every frame is recorded, live tracking is as fresh as possible, and both are measured.**
 3. **Timing is an output, not a detail.** Every sample has a timestamp traceable to the camera's
    hardware clock.
-4. **Reproducible.** A recording holds the raw video, the full settings and the software version.
-   Reprocessing it gives the same results.
-5. **Live and offline are the same path.** Offline adds seek, pause, and re-processing the paused
-   frame while tuning.
-6. **Easy to extend.** A new camera is one class of a few hundred lines. A new pipeline stage is one
-   class plus its settings.
-7. **Simple over general.** Choose fixed structures (a fixed list of measures, lists of steps run
-   in a fixed order) over general ones. Generalize only when a real case needs it.
-8. **Standard and explicit.** Use standard formats and conventions wherever possible, and state
-   every convention (units, axes, signs) explicitly, in the docs and in every recording.
+4. **Reproducible.** A recording holds the raw video, the full settings, the plugins and model
+   files that ran, and the exact build that made it ([5.1](#51-version-numbers)). Reprocessing it
+   with that build gives the same results.
+5. **Live and offline are the same path.** Offline adds seek, pause, re-processing the paused
+   frame while tuning, and running a whole file as fast as the machine allows
+   ([16](#16-offline-processing)).
+6. **Plugins depend on what, not on who.** Every plugin declares the outputs it reads and makes, by
+   ID: torsion needs an iris, not a particular iris step. Extending OpenIris 2 never means editing
+   the core ([12](#12-plugins)).
+7. **The interface follows the declarations.** Settings forms, overlays, the data pipeline and the
+   calibration procedures come from what the core and the plugins declare, through general rules.
+   The app names no plugin ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
+8. **Mistakes show up when a profile loads,** with a message that says what would work, never in
+   the middle of a recording ([12.3](#123-rules)).
+9. **Simple over general.** Choose fixed structures (outputs with fixed fields, a sample laid out
+   once when the profile loads, steps in an order fixed when tracking starts) over general ones.
+   Generalize only when a real case needs it.
+10. **Standard and explicit.** Use standard formats and conventions wherever possible, and state
+    every convention (units, axes, signs) explicitly, in the docs and in every recording.
+11. **Speed before binary stability.** Plugins use the core's C++ classes directly and are rebuilt
+    for each version of the core; a module built for another core is refused, never adapted
+    ([12.4](#124-building-and-loading)).
+12. **No backward compatibility until OpenIris 2 is in use.** While it's being built, a renamed
+    setting, command or output keeps no old name, and older profiles and recordings aren't
+    converted; a change that breaks them says so. Compatibility with the old OpenIris (its text
+    protocol, and a converter for its data files) is another matter, and stays
+    ([21](#21-compatibility-and-code)).
 
 ## 3. Users
 
@@ -72,51 +144,65 @@ These settle most design arguments.
 | **Pipeline developer** | Write a tracking stage, tune it on videos, compare against ground truth |
 | **Analysis developer** | Write event detection or derived signals that run live or offline |
 | **Hardware integrator** | Add a camera, illuminator, head sensor or trigger I/O |
+| **Video analyst** | Track eyes in videos made elsewhere (a phone, OMLab Mobile, clinical clips), offline, and calibrate them as well as the video allows |
+| **Another lab's developer** | Build a plugin in its own repository, with the plugin kit, and add it to a copy of OpenIris 2 without rebuilding that ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)) |
 
 ## 4. Scope
 
 ### In scope
 
-- **Acquisition:** 1 to N cameras. Each frame has a hardware timestamp and frame number. Dropped
-  frames are detected. Hardware sync and triggers.
-- **Tracking:** pupil, glints, eyelids, iris and torsion. Plugins add more (for example DPI).
-- **Calibration:** camera intrinsics and extrinsics, the eye model, gaze calibration (auto, manual,
-  remote-driven), with quality and accuracy reports.
+- **Acquisition:** 1 to N cameras, any number of them on each eye. Each frame has a frame number
+  and a timestamp, from the camera's clock when it has one. Dropped frames are detected. Hardware
+  sync and triggers. Sensors at their own rates (a headset's head pose, an IMU): drafted in
+  [PLUGINS-SPEC 9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft).
+- **Tracking:** for infrared cameras the pupil, glints, the iris and torsion; for webcams the face,
+  the eye regions, the irises, the eyelids and the head's pose. Plugins add more (dual Purkinje
+  imaging, learned models such as SaccadeJS's gaze and SAM's iris).
+- **Calibration:** the rig (each camera's lens, mirror and place), the 3D eye model, gaze
+  calibrations (one target from an average eye, or a grid of targets, shown on the tracking
+  computer, on a remote app's screen or by another program), head and torsion references, with
+  quality and accuracy reports.
 - **Analysis:** event detection (saccades, fixations, blinks…) and derived signals, live or
   offline, as plugins (see [12.5](#125-analysis-plugins)).
-- **Recording:** raw video, data, events, auxiliary sensors, and a full description of the session.
-- **Offline:** play, pause, seek, re-process with new settings, batch-process folders.
-- **Remote control and streaming:** commands, low-latency live data, LSL.
-- **Configuration:** profiles, settings per computer or rig, settings changed live.
+- **Recording:** raw video, data, events, the calibrations run, sensors, and a full description of
+  the session.
+- **Offline:** play, pause, seek, re-process with new settings; recordings made by other programs,
+  through a plugin; batch-process folders.
+- **Remote control and streaming:** commands, low-latency live data, LSL, and the app controlling
+  an engine on another computer.
+- **Configuration:** profiles, settings per computer or rig, the plugins turned on on each
+  computer, settings changed live.
 - **User interface:** camera views with overlays, live traces, settings, calibration, status.
 - **Latency measurement:** built in (see [17.2](#172-built-in-latency-test)).
+- **Embedding:** the engine without the interface, in another program, as a headless server, or on
+  a small computer by the setup (see [22.2](#222-embedded-linux-boards)).
 
 ### Out of scope
 
-- Showing stimuli. That's the stimulus program's job (PsychoPy, Psychtoolbox…).
-- Training ML models. Running them is fine, through a plugin (for example ONNX Runtime).
-- Head-mounted or mobile tracking with a scene camera, FPGA or smart cameras, and embedded boards
-  aren't goals for now, but the design keeps them possible (see [22](#22-doors-kept-open)).
+- Showing stimuli. That's the stimulus program's job (PsychoPy, Psychtoolbox…); OpenIris 2 shows
+  only its own calibration targets.
+- Training ML models. Running them is fine, through a plugin (ONNX Runtime).
+- Head-mounted or mobile tracking with a scene camera, and FPGA or smart cameras, aren't goals for
+  now, but the design keeps them possible (see [22](#22-doors-kept-open)).
 
 ## 5. Milestones and version numbers
 
-The work is planned in **milestones**, groups of features, separate from the **version numbers**
-of releases ([5.1](#51-version-numbers)).
+The work was first planned in three **milestones**, groups of features, separate from the
+**version numbers** of releases ([5.1](#51-version-numbers)). Milestone 1 deliberately proved the
+architecture before any SDK got in the way: synthetic eyes and videos are enough to build and test
+everything except camera drivers.
 
-| Milestone | Contents |
-|---|---|
-| **Milestone 1** | **No camera hardware.** Frame sources are **synthetic eyes** (known ground truth) and **sample videos played in a loop**. Includes the core (frame pool, live and recording paths, state machine, settings, command registry), a simple pupil pipeline, **recordings**, offline processing, and the **user interface**. Runs on **Windows, Linux and macOS**. |
-| **Milestone 2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. |
-| **Milestone 3** | Calibration (3D eye model), glints, torsion, DPI, analysis plugins. |
+| Milestone | Contents | Where it stands (2026-11-15) |
+|---|---|---|
+| **Milestone 1** | **No camera hardware.** Frame sources are **synthetic eyes** (known ground truth) and **sample videos played in a loop**. Includes the core (frame pool, live and recording paths, state machine, settings, command registry), a simple pupil pipeline, **recordings**, offline processing, and the **user interface**. Runs on **Windows, Linux and macOS**. | Built on macOS; Windows builds and runs; Linux isn't built yet |
+| **Milestone 2** | **Spinnaker and webcams.** The remote API (JSON-RPC, shared memory, UDP, LSL) with MATLAB and Python clients. The latency test, which needs a real camera. | Built, with a C client, the old OpenIris's text protocol and the app controlling a remote engine. The latency test's analyses run on a simulated loop, not yet on a real camera |
+| **Milestone 3** | Calibration (3D eye model), glints, torsion, DPI, analysis plugins. | Built in a first form and tested on simulated and ray-traced eyes, not yet on real eyes |
 
-Milestone 1 deliberately proves the architecture before any SDK gets in the way. Synthetic eyes and videos
-are enough to build and test everything except camera drivers.
-
-**Implemented ahead of schedule** (on `main`): from milestone 2, the remote API (JSON-RPC,
-UDP push, shared memory), the OpenIris text protocol, Python, MATLAB and C clients, the LSL bridge,
-webcams with face tracking (MediaPipe's face, face mesh and iris networks through OpenCV's DNN
-module, as a frame-set stage: face, eyes, irises, eyelids, head pose; [PLUGINS-SPEC 4](PLUGINS-SPEC.md#4-views-and-scopes))
-and the latency test's analyses on a simulated loop; from milestone 3, glint detection and analysis plugins (saccades, blinks).
+Much came on top: webcams with face tracking and gaze from learned models, the rig, ray-traced
+eyes, Varjo headsets, OMLab Mobile's recordings, plugins as modules turned on and off for each
+computer, and plugins built outside OpenIris 2. Since then the work is planned one feature at a
+time in the [roadmap](../roadmap.md), towards 1.0: the lab running real experiments with it
+([5.1](#51-version-numbers)).
 
 ### 5.1 Version numbers
 
@@ -149,28 +235,31 @@ and the latency test's analyses on a simulated loop; from milestone 3, glint det
 | Live latency, frame arrival → sample pushed | **< 2 ms, worst case (99.9th percentile)**, at 1000 Hz with the simple pipeline. Set by the hardest use case: **retinal stabilization**. |
 | Platforms | Windows, Linux and macOS (Apple Silicon), from milestone 1 |
 
-In milestone 1 the targets are tested with synthetic eyes and videos fed at the target rate. They're
-verified with real cameras in milestone 2.
+The targets are measured with synthetic eyes fed at the target rate (`openiris2-bench`). On the
+reference machine, two cameras at 1000 Hz: live latency median 0.18 ms, 99.9th percentile 0.2 to
+0.5 ms, no frame dropped while recording. With real cameras, two Teledyne cameras have run at
+500 Hz; the targets aren't yet verified on real cameras at 1000 Hz.
 
 ### 6.1 Reference machine
 
 The targets are measured on a defined machine for every release. Cloud CI machines are shared and
-noisy: CI checks that the timing tests run, but doesn't judge the targets.
+noisy: CI checks that the timing tests run, but doesn't judge the targets (and the CI workflow is
+switched off for now: the tests run on a developer's machine before each commit).
 
-**For now (milestone 1):** a MacBook Pro 14" (Mac14,9), Apple M2 Pro, 10 cores (6 performance + 4
+**For now:** a MacBook Pro 14" (Mac14,9), Apple M2 Pro, 10 cores (6 performance + 4
 efficiency), 16 GB RAM, 512 GB internal SSD, macOS 27. Measured plugged in to power.
 
 Notes:
 
-- macOS doesn't let programs pin threads to specific cores on Apple Silicon. OpenIris 2 uses
-  real-time (time-constraint) thread policies there instead, so latency results on macOS may differ
-  from Windows and Linux.
+- macOS doesn't let programs pin threads to specific cores on Apple Silicon. OpenIris 2 gives the
+  camera and live threads the highest quality-of-service class there instead (time-constraint
+  policies aren't used yet), so latency results on macOS may differ from Windows and Linux.
 - What matters most in a reference machine: single-core speed (it drives live latency), about 8 or
   more cores (camera, live, recording and UI threads each get their own), NVMe storage with enough
   sustained write speed for raw video, and from milestone 2 on, a separate USB3 controller per camera.
 
 **[open]** A Windows and Linux reference machine (a current mid-range desktop, dual-booting both
-systems), needed by milestone 2 when real cameras arrive.
+systems), needed now that real cameras run.
 
 ## 7. Architecture
 
@@ -197,19 +286,26 @@ skip.
   frame.
 - Frames have reference counts. A frame returns to the pool when its last user releases it. Who
   owns a frame is never ambiguous.
-- Frames are **read-only** once captured. Results are separate objects. This allows the same frame
-  to be processed again and again with different settings (re-processing a paused frame).
-- The pool holds several seconds of frames, so the recording path can absorb disk hiccups.
+- Frames are **read-only** once captured: the source fills a frame, nothing after it writes to one
+  (a rule of the code: the type still lets a holder write). Results are separate objects. This
+  allows the same frame to be processed again and again with different settings (re-processing a
+  paused frame).
+- The pool holds `engine.pool_seconds` of frames from every camera (1 s by default, up to 10; at
+  least 64 frames, at most 1 GB), so the recording path can absorb disk hiccups. A new pool is
+  made at every Start.
 
 ### 7.3 Paths and threads
 
 | Thread | Job | Priority |
 |---|---|---|
-| One per camera | Get frames from the SDK into the pool | Highest, pinned to a core (where the OS allows it) |
+| One per camera | Get frames from the SDK into the pool | Highest |
 | Sync | Group the frames of all synchronized cameras that belong to the same moment into a FrameSet (by frame number or timestamp) | High |
-| Live processing | Run the pipeline on the newest FrameSet, eyes in parallel, and publish the sample | Highest, pinned to cores |
-| Recording | Write raw frames, then samples, events and auxiliary data | High, never blocks the cameras |
-| Consumers | UI, traces, calibration, analysis plugins, LSL, remote clients, each with its own queue | Normal (causal analysis plugins feeding live events: high) |
+| Live processing | Run the pipeline on the newest FrameSet, eyes in parallel (a helper thread takes the second eye), and publish the sample | Highest |
+| Recording | Write raw frames (compressed on a pool of threads), then samples, events and auxiliary data | High for the frames, normal for the data; never blocks the cameras |
+| Analysis | Analysis plugins and calibration procedures, from one queue | High |
+| Consumers | The UI and traces (reading the latest sample and fixed histories), remote clients (each with its own queue); LSL runs in a program of its own | Normal |
+
+Offline, every thread runs at normal priority.
 
 Rules:
 
@@ -234,9 +330,11 @@ Rules:
   settled. The timestamps are then a check: frames the numbers pair but whose times differ by more
   than a frame period are reported (a miswired trigger, a camera that missed one). The frames of a
   set without a trigger can be up to half a period apart; each keeps its own timestamp, recorded,
-  so analyses that need it (vergence) can interpolate. Today only matching by frame number is
-  built (triggered and synthetic cameras); matching by time comes with the first camera pair
-  without a trigger.
+  so analyses that need it (vergence) can interpolate. **As built:** matching by frame number
+  only (triggered and synthetic cameras): frames the numbers don't pair are dropped from the live
+  path and counted as unpaired. Not built: matching by time, the clock fit, a source or profile
+  saying the cameras are triggered, and the check of their timestamps; they come with the first
+  camera pair without a trigger.
 - **Nothing slow sits on the live path.** The sample is published first. Recording, the UI and
   calibration read it afterwards. On the live thread after the pipeline there are only the live
   listeners (shared memory, the UDP push: microseconds each, never waiting) and hand-offs: a copy
@@ -251,9 +349,15 @@ Rules:
 - **Parallelize within a frame, not across frames.** The live path makes each frame as fast as
   possible (both eyes in parallel) and doesn't put frames back in order.
 - **Offline mode** may process several frames at once for throughput, with a single thread that puts
-  results back in order and is the only one to hand them on.
+  results back in order and is the only one to hand them on. *Not built:* reprocessing runs one
+  frame set at a time, both eyes in parallel, as live.
 - **Operating system tuning:** Windows MMCSS, Linux `SCHED_FIFO` with isolated cores, macOS
-  time-constraint threads. The UI redraws at about 60 Hz on other cores.
+  time-constraint threads, and the camera and live threads pinned to cores where the system allows
+  it. The UI redraws at about 60 Hz on other cores. **As built:** macOS quality-of-service classes
+  (user-interactive for the highest, user-initiated for high); Windows above-normal priority for
+  the highest (high stays normal: spinning threads strictly first starved the others) and a 1 ms
+  timer; Linux names the threads and nothing more. Nothing is pinned; MMCSS, `SCHED_FIFO` and
+  time-constraint threads aren't built.
 - **Spinning before sleeping:** while waiting for a frame, the live threads spin for a short time
   (setting `engine.live_spin`, 2 ms by default) before sleeping. Waking a sleeping thread can take
   milliseconds when its core has gone idle; milestone 1 measurements showed 99.9th-percentile latency drop
@@ -266,15 +370,16 @@ Rules:
 OpenIris is always in one explicit state. State is never inferred from which objects are null.
 
 ```
-Idle ─► Starting ─► Tracking ─► Recording
-                      │  ▲          │
-                      ▼  │          ▼
-                   Calibrating   (back to Tracking)
+Idle ─► Starting ─► Tracking ◄─► Recording
 any ─► Stopping ─► Idle            any ─► Error ─► Idle
 ```
 
 - All transitions happen in one place.
-- Each command declares in which states it's allowed (see [14](#14-commands-and-remote-control)).
+- Each command declares in which states it's allowed (see [14](#14-commands-and-remote-control));
+  one that declares nothing is allowed in all.
+- **Calibration isn't a state of its own:** its procedures run while tracking or recording, on the
+  analysis thread, so a calibration can be recorded ([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration-draft)).
+  The code's list of states still has a `Calibrating` that nothing enters.
 - Video playback uses the same states, plus play, pause and seek controls (see
   [16](#16-offline-processing)).
 
@@ -282,29 +387,33 @@ any ─► Stopping ─► Idle            any ─► Error ─► Idle
 
 There are no singletons or static mutable state. The core is a library object. Several instances
 can run in one process (for example in tests, or batch processing next to a live session). The
-exceptions are what belongs to the process: the plugins loaded and the kinds of stage, source,
-calibration and analysis they registered, and the log.
+exceptions are what belongs to the process: the plugins loaded and which are turned on, what they
+registered (the kinds of step, source, calibration, analysis and file reader, their profiles,
+output definitions and camera views), and the log.
 
 ## 8. Data model
 
 | Type | Contents |
 |---|---|
-| **Frame** | Pixels (read-only, from the pool) in a **pixel format** ([8.1](#81-pixels-and-color)), camera ID, **role**, frame number, hardware timestamp, host arrival timestamp, ROI |
-| **FrameSet** | The frames that belong to the same moment, plus a **mapping from eyes to regions of those frames** |
-| **Sample** | Per-eye measures ([10](#10-measures)), calibrated eye orientation and gaze, head data, status and quality, per-stage timestamps, settings version, derived signals from analysis plugins. Measures come from the pipeline or **directly from the source** (see [22.1](#221-fpgas-and-smart-cameras)). |
+| **Frame** | Pixels (read-only, from the pool) in a **pixel format** ([8.1](#81-pixels-and-color)), camera ID, **role**, frame number, hardware timestamp, host arrival timestamp, ROI, its position in a file that plays, the camera's digital input lines |
+| **FrameSet** | The frames that belong to the same moment (up to 8 cameras), plus their **views**: each eye in each camera that sees it, as four corners in that camera's image (up to 8; [PLUGINS-SPEC 4.1](PLUGINS-SPEC.md#41-views)) |
+| **Sample** | The outputs of the profile's steps ([10](#10-measures)): per view, per eye, for both eyes and per frame set, each with its status; laid out when the profile loads ([PLUGINS-SPEC 3.10](PLUGINS-SPEC.md#310-at-run-time-the-sample)). With its timing (arrival, processing start and end, published) and the settings version. Outputs come from the steps or **directly from the source** (see [22.1](#221-fpgas-and-smart-cameras)). |
 | **Event** | A timestamped message from the stimulus program, the UI, a plugin, an analysis plugin (saccade, blink…) or the core (for example a settings edit) |
-| **Aux sample** | Data from an auxiliary sensor (IMU, DAQ…) at its own rate, with its own timestamps |
+| **Aux sample** | Data from an auxiliary sensor (IMU, DAQ…) at its own rate, with its own timestamps. *Not built;* drafted as sensors that are sources ([PLUGINS-SPEC 9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft)) |
 
-**Every frame says what it is.** Its role is `eye`, `scene` or `other`. Frames of any role can be
-recorded. They're processed only if the profile assigns them a pipeline. A scene camera is
-therefore just another frame source whose frames are recorded and, later, maybe processed (see
-[22.3](#223-head-mounted-and-scene-cameras)).
+**Every frame says what it is.** What each camera sees (`cameras.N.sees`: left eye, right eye,
+both eyes, face, scene, retina, nothing) gives its frames' role: `eye`, `face`, `scene`, `retina`
+or `other`. Frames of any role can be recorded. They're processed only if a step of the profile
+reads them: an eye camera's views as `image`, the others' frames as `frame/face`, `frame/scene` or
+`frame/retina`. A scene camera is therefore just another camera whose frames are recorded and,
+later, maybe processed (see [22.3](#223-head-mounted-and-scene-cameras)).
 
-The eye mapping replaces OpenIris's "one camera = one eye" model. It supports:
+Views replace OpenIris's "one camera = one eye" model. They support:
 
-- one camera seeing both eyes;
+- one camera seeing both eyes (a region for each, or one image of both);
 - two cameras, one per eye;
-- two cameras on one eye (3D);
+- several cameras on one eye;
+- a webcam whose face step finds the eyes, frame by frame;
 - the latency test, where one camera sees two "pupils" on a screen.
 
 ### 8.1 Pixels and color
@@ -337,7 +446,7 @@ the common case, stay monochrome and pay nothing for this.
   from the pool, read-only once captured.
 - **Recordings keep the format** ([15.4](#154-video)): a color camera records in color, and the
   sidecar and frame files say which format each camera used. A profile may choose to record a
-  color camera in gray to save space.
+  color camera in gray to save space. *Not built* (as built, below: luminance only).
 - **The interface** shows color frames in color.
 
 **As built (2026-11-12):** frames are `gray8` or `yuv420` (`Frame::format()`), and `data()`,
@@ -396,6 +505,11 @@ research (Haslwanter 1995), shared with robotics (ROS).
   profile (Helmholtz `YZX`…), stated in the sidecar. Each angle is named by the axis it rotates
   about (z, y, x), never by its place in the order. **Positive = rightward, upward and clockwise,
   from the subject's point of view.** See [outputs/README.md](../outputs/README.md#euler-angles).
+  **As built:** the eyes' angles are Fick with the subject's signs; no setting chooses another
+  sequence, and the sidecar states the signs but not the sequence. The head's angles
+  (`oi/head/orientation`) follow the right-hand rule instead: `euler_z` is positive to the
+  subject's **left**, as the sidecar says. **[open]** Whether the head's angles take the
+  subject's signs too, so eyes and head read alike.
 - **Gaze direction** is a unit vector in the head frame. There's no separate "up" vector: it follows
   from the quaternion.
 - **Transforms** between frames are 4×4 matrices in calibration files, named by direction, for
@@ -408,31 +522,50 @@ research (Haslwanter 1995), shared with robotics (ROS).
 
 The client and reader libraries convert to common other conventions, for example `to_unity()`
 (left-handed, y up), `to_opengl()` (right-handed, y up), and screen coordinates for PsychoPy and
-Psychtoolbox.
+Psychtoolbox. *Not built:* the clients (Python, MATLAB, C) have no converters yet, and there are
+no reader libraries ([15.3](#153-data-files)).
 
 ## 10. Measures
 
-Measures are the contract between plugins. Raw measures are in image coordinates
-([9.1](#91-image-coordinates-raw-data)). Calibrated ones are in the head frame
-([9.2](#92-3d-frames-calibrated-data)).
+Measures are the contract between plugins. Each is an **output** defined once, with an ID, its
+fields and their units, apart from the plugins that make it; a step reads an output by its ID,
+whoever makes it ([PLUGINS-SPEC 3](PLUGINS-SPEC.md#3-outputs-measures-images-models-events)).
+Raw measures are in image coordinates ([9.1](#91-image-coordinates-raw-data)). Calibrated ones are
+in the head frame ([9.2](#92-3d-frames-calibrated-data)).
 
 ### 10.1 Core measures
 
-| Measure | Per frame | Fixed (in the eye model) |
+The core outputs are defined by OpenIris 2 itself, in the `oi/` library
+([docs/outputs/oi](../outputs/README.md)), each family split into small **facets** with IDs of
+their own (`oi/pupil/center`), so a step reads exactly what it uses
+([PLUGINS-SPEC 3.5](PLUGINS-SPEC.md#35-small-outputs-facets)).
+
+| Family | Facets, per frame | Fixed (in a model) |
 |---|---|---|
-| `pupil.approx` | Center (approximate), used by later steps | — |
-| `pupil` | Area centroid, area, equivalent diameter, radial shape ([10.2](#102-pupil)) | — |
-| `glints` | Position, size, labels ([10.3](#103-glints)) | — |
-| `eyelids` | Upper and lower lid position, eye opening ([10.5](#105-eyelids)) | — |
-| `mask` | The region of the eye where tracking applies (an intermediate result, not recorded by default) | — |
-| `iris` | Center, ellipse ([10.4](#104-iris)) | Radius in mm |
-| `torsion` | Raw angle in the image ([10.6](#106-torsion)) | Reference image |
+| `oi/pupil_approx` | `center`, `size`: a quick first pass, for the steps after it | — |
+| `oi/pupil` | `center` (area centroid), `size` (area, equivalent diameter), `contour` (radial shape), `ellipse` ([10.2](#102-pupil)) | — |
+| `oi/glints` | A list: position, size, labels ([10.3](#103-glints)) | — |
+| `oi/iris` | `center`, `size`, `ellipse`, `contour` ([10.4](#104-iris)) | Radius in mm |
+| `oi/eyelids` | `opening`, `outline`, `profile`, `landmarks` ([10.5](#105-eyelids)) | — |
+| `oi/torsion` | `angle`: raw, in the image ([10.6](#106-torsion)) | Reference pattern |
+| `oi/head` | `orientation`, `position`, `relative` | Head reference |
+| `oi/gaze` | Each eye's `angles`, `direction`, `eye_orientation`, `screen_point`; both eyes' `conjugate_angles`, `conjugate_screen_point`, `vergence`; `reference` (another tracker's gaze) | Eye model, gaze maps |
+| `oi/face` | `detection`, `landmarks` (webcams) | — |
+| `oi/eyes` | `embedding`: a network's numbers for both eyes | — |
+| `oi/target` | Where a file says the subject's target was | — |
 
-Each measure also has a **status** and a **quality** ([10.7](#107-status-and-quality)).
+Models (`oi/model/…`: the camera, the eye, the gaze maps, the head and torsion references) are
+outputs too ([PLUGINS-SPEC 3.3](PLUGINS-SPEC.md#33-models)). Defined but made by no step yet:
+`oi/iris/contour`, `oi/eyelids/profile`, `oi/eyelids/landmarks`.
 
-**Only core measures can be required** by other plugins. Plugins can add outputs (they become
-extension columns, see [15.3](#153-data-files)), but nothing can depend on a plugin's private
-output.
+Each output also has a **status**, and a **quality** when its definition says what that means
+([10.7](#107-status-and-quality)).
+
+**Any plugin can publish outputs, and any step can read them by ID:** the DPI plugin defines
+`dpi/p4`, and its calibration reads it. Core outputs promise more: standard columns in every
+recording, built-in support in the interface, and changes only with a new version
+([PLUGINS-SPEC 3.6](PLUGINS-SPEC.md#36-core-outputs)). **[open]** The review of the proposed core
+facets, and whether the face's outputs are core.
 
 ### 10.2 Pupil
 
@@ -443,7 +576,7 @@ distorts it, and in patients it can be irregular. So:
 - **Size:** the **area** (px²) and the **equivalent diameter** (the diameter of a circle with the
   same area), in px raw and in mm when calibrated.
 - **Shape: a radial function.** The radius r(θ) at **N equally spaced angles** (default **32**,
-  configurable), in px.
+  `pipeline.pupil.angles`, 4 to 128), in px.
   - The origin is the area centroid. θ follows the image convention (from +x toward +y).
   - **NaN where the edge wasn't seen** (hidden by an eyelid or a glint, or outside the image). The
     data says what was seen and what wasn't.
@@ -451,9 +584,10 @@ distorts it, and in patients it can be irregular. So:
     harmonics on demand: harmonic 0 is the mean radius, harmonic 1 is about 0 when the origin is
     the centroid (a quality check), and harmonic 2 gives ellipticity and orientation.
   - An **ellipse can be derived** from the shape, for legacy analyses or eye models that assume a
-    circular pupil.
-  - Shapes are stored in their own file ([15.1](#151-session-folder)), only when the profile asks
-    for them.
+    circular pupil, by a step of its own ([PLUGINS-SPEC 3.5](PLUGINS-SPEC.md#35-small-outputs-facets));
+    as built, only DPI's pupil step gives an ellipse.
+  - Shapes are stored in their own file ([15.1](#151-session-folder)), when `recording.shapes` is
+    on (the default).
 
 ### 10.3 Glints
 
@@ -466,7 +600,9 @@ cornea's front surface (P4 doesn't).
   - **`purkinje`:** which Purkinje image it is (P1, P2, P3 or P4).
 - A glint is identified by **both labels together**: with several LEDs there can be several P1s
   and several P4s, each a distinct glint.
-- A stage that doesn't know which spot is which leaves the labels empty.
+- A stage that doesn't know which spot is which leaves the labels empty (`glints.blob` does; DPI
+  labels its P1).
+- Glints are a list of up to a declared number (`pipeline.glints.blob.max_count`, 4 by default).
 
 ### 10.4 Iris
 
@@ -481,15 +617,23 @@ at an angle, its image really is an ellipse, so an ellipse is the right model he
 
 Ellipse axes are **full lengths**, not half-axes, stated explicitly since libraries disagree.
 
+**As built:** no infrared iris step yet. The iris's ellipse comes from the webcam's iris step
+(`iris.mediapipe`) and from SAM in videos (`iris.sam`); its size can be typed in for each eye
+(`iris.manual`).
+
 ### 10.5 Eyelids
 
 - **Core:** the upper and lower lid positions (y, in px) at the column of the pupil's center, and the
-  **eye opening** (px raw, mm calibrated).
+  **eye opening** (px raw, mm calibrated) (`oi/eyelids/opening`); the eye's **outline**
+  (`oi/eyelids/outline`).
 - **Optional extensions**, for stages that compute them:
   - a **lid profile:** the lid's y position at M fixed columns relative to the pupil center, NaN
     where not seen;
   - **landmarks:** the eye corners (inner and outer canthus) and the highest and lowest points of
     the lids.
+
+**As built:** only the webcam's iris step (`iris.mediapipe`) gives the eyelids, the opening and
+the outline; there's no eyelid step for infrared cameras yet.
 
 **[open]** Which optional eyelid representation, if any, becomes standard.
 
@@ -500,12 +644,19 @@ Ellipse axes are **full lengths**, not half-axes, stated explicitly since librar
   follow the image.
 - **Calibrated:** part of the eye's orientation (the quaternion) and the Fick T angle, with the
   subject's-view sign (positive = clockwise for the subject).
+- **As built:** `torsion.iris`, against a reference pattern taken by `torsion.reference`: within
+  0.2° of the ray-traced eyes' exact torsion; not yet tried on real irises
+  ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)).
 
 ### 10.7 Status and quality
 
-- **Status per eye and per measure**, from a fixed list: `good`, `no_pupil`, `blink`,
-  `out_of_roi`, `skipped` (a stage running at a lower rate), and a few more.
-- **Quality** from 0 to 1, when the stage can estimate it.
+- **Status per eye and per output**, from a fixed list: `good`, `no_pupil`, `blink`,
+  `out_of_roi`, `no_face`, `failed`, `not_measured`; and in the recorded data `held` (a value
+  repeated from an earlier frame) and `not_tracked` (the eye's camera had no frame). The code's
+  list also has `skipped`, which nothing sets: a step's rate is its own business
+  ([11.3](#113-rates-and-state)).
+- **Quality** from 0 to 1, when the stage can estimate it and the output's definition says what
+  it means.
 - A frame can have a good pupil and a failed torsion.
 
 ## 11. Pipelines
@@ -516,71 +667,98 @@ A profile's pipeline is **steps**: each a plugin in use, with its own ID
 ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)).
 
 ```
-frame-set steps → eye steps, for each eye → calibrations → analysis
-                  (for example: pupil (approx) → glints → pupil (refined) → P4)
+source → frame-set steps → eye steps, for each view → calibrations → analysis
+                           (for example: pupil (approx) → glints → pupil (refined) → P4)
 ```
 
-- **Four lists, run in that order every frame,** with any number of steps in each.
+- **Lists run in that order every frame,** with any number of steps in each: the source's own
+  outputs (the step `source`, [22.1](#221-fpgas-and-smart-cameras)), the frame-set steps, the eye
+  steps for each view, and the calibrations, on the live thread; the analysis plugins after the
+  sample is published, on their own thread ([7.3](#73-paths-and-threads)).
 - **Each input is connected to one step that produces an output with its ID** (the pupil center
-  from a pupil center), saved in the profile; by default the first step in the profile that
-  produces it.
+  from a pupil center), saved in the profile; by default the first step that produces it, in the
+  same list or an earlier one.
 - **Several steps may produce the same output** (the blob finder's glints for the eye model, P1
-  for DPI), and a frame-set or eye plugin can be used twice (`glints.blob-2`).
+  for DPI), and a frame-set or eye plugin can be used twice (`glints.blob-2`); a calibration or an
+  analysis plugin only once.
 - **The order follows from the connections:** in each list a step runs after the steps it reads,
   otherwise in the profile's order. Loops are refused.
-- A refined measure is a different measure from the approximate one (`pupil.approx` vs. `pupil`).
-  Nothing is overwritten.
+- A refined measure is a different measure from the approximate one (`oi/pupil_approx/center` vs.
+  `oi/pupil/center`). Nothing is overwritten.
+- **Draft:** one list of steps, each plugin saying what it runs on (a view, an eye, both eyes, the
+  frame set), in place of the separate lists
+  ([PLUGINS-SPEC 19](PLUGINS-SPEC.md#19-eyes-views-and-where-steps-run-draft)).
 
 ### 11.2 Sharing work
 
 - Each measure is computed once per frame and every later step can read it.
-- Intermediate images (thresholded, downsampled, the mask) are computed when a step first asks for
-  them, then cached for the rest of the frame.
-- Steps read the same read-only frame through ROI views, without copies.
+- Intermediate images (thresholded, downsampled, a mask, an eye cut out of a face) are outputs of
+  the step that makes them, made every frame or not at all, read by later steps, recordable and
+  shown in a Debug tab ([PLUGINS-SPEC 3.2](PLUGINS-SPEC.md#32-images)). *Not built:* steps can't
+  hand images on yet, and there's no Debug tab.
+- Steps read the same read-only frame through their views, without copies: a view that is an
+  upright rectangle is read in place; any other is resampled by the step that reads it.
 
 ### 11.3 Rates and state
 
-- **Each step can have its own rate**, for example torsion every 5th frame live and every frame
-  offline.
+- **A step's rate is its own:** the core runs every step on every frame set; a step too slow for
+  every frame decides by itself when to work, and on the other frames repeats its outputs marked
+  `held` ([PLUGINS-SPEC 6.3](PLUGINS-SPEC.md#63-rates-are-internal)). As built, no step does yet.
+  A slow step runs inline like any other: when the pipeline is slower than the camera, the live
+  path skips frame sets (counted) and the recording keeps every frame.
 - On the live path, each eye's frames go through in order, so a step can keep state across frames
-  (for example eyelid filtering).
+  (for example eyelid filtering). A jump in a file that plays resets it
+  ([16.3](#163-what-any-file-does)).
 - **Draft:** steps that declare how much past and future they read, and streams at their own
   rates beside the samples ([PLUGINS-SPEC 23](PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft)).
 
 ### 11.4 Overlays and timing
 
-- Each step draws its own overlay (pupil contour, glints, iris ellipse, P4…). Nothing outside a step
-  needs to know its settings.
-- The core times every step automatically, and the times are saved with each recording.
+- **Each step declares its overlay** as marks on its outputs (a spot, a cross, a contour, an
+  ellipse, an outline, a square), and the interface draws them from the sample, in the order the
+  steps run. The app draws nothing of its own about what was found, and a remote interface draws
+  the same ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)).
+- The core times every step automatically, and the times are saved with each recording. *As
+  built:* the core times the whole frame set (arrival, processing start and end, published), and
+  the samples file has its latency; each step's own time isn't measured yet.
 
 ## 12. Plugins
 
-The plugin contracts are detailed in [PLUGINS-SPEC.md](PLUGINS-SPEC.md), which also lists where it
-changes sections 10 to 12.
+The plugin contracts are detailed in [PLUGINS-SPEC.md](PLUGINS-SPEC.md). **One rule:** every
+plugin declares its inputs and its outputs, by ID, in one `declare()`; that is the whole contract
+between plugins, and the types below differ only in what they typically take and give
+([PLUGINS-SPEC 2](PLUGINS-SPEC.md#2-one-rule-inputs-and-outputs)). Feedback (an eye model that
+helps find the pupil, a torsion reference) goes through **models**, fitted from past frames and
+applied from the next one, so outputs only flow forward within a frame.
 
 ### 12.1 Types
 
 | Type | Provides | Requires |
 |---|---|---|
-| **Frame source** | Cameras, the eye mapping, **capabilities**, and outputs of its own its hardware measures with each frame ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)) | — |
-| **Pipeline stage** | Measures, as a step of the pipeline | Measures from the steps its inputs are connected to, sometimes capabilities |
-| **Calibration** | Eye model, gaze mapping | Measures, sometimes capabilities |
-| **Auxiliary sensor** | Timestamped streams (head orientation, triggers…). Draft: a source of its own ([PLUGINS-SPEC 9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft)) | — |
+| **Frame source** | Cameras, what each sees (its views), **capabilities**, and outputs of its own, measured by its hardware with each frame ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)) | — |
+| **Pipeline stage** | Outputs, as a step of the pipeline: measures, and the views of the eyes it finds (a face stage) | Outputs from the steps its inputs are connected to, sometimes capabilities |
+| **Calibration** | Procedures, the models they fit (eye model, gaze maps, references) and the calibrated outputs (gaze) | Outputs, sometimes capabilities |
 | **Analysis** | Events and derived signals ([12.5](#125-analysis-plugins)) | Samples |
+| **File reader** | Another program's recordings, played in place of the cameras ([16.8](#168-files-a-plugin-reads)) | — |
+| **Auxiliary sensor** | Timestamped streams (head orientation, triggers…). *Not built;* drafted as a source of its own ([PLUGINS-SPEC 9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft)) | — |
+
+A plugin may also bring its own output definitions, profiles that use it, and learned model files
+([12.4](#124-building-and-loading)).
 
 ### 12.2 Capabilities
 
 A short, fixed list:
 
-- **seekable** (video files)
+- **seekable** (video files, recordings)
 - **movable ROI**
 - **exposure control**
 - **hardware timestamps**
 - **illuminator geometry** known (needed by DPI or a 3D eye model)
-- **stimulus channel** connected (needed by remote-driven calibration)
 
 A source that measures something itself says so by declaring those outputs, not by a capability
 ([22.1](#221-fpgas-and-smart-cameras), [PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)).
+A *stimulus channel* was once on this list, for calibrations driven by another program; those
+targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters)).
 
 ### 12.3 Rules
 
@@ -594,17 +772,35 @@ A source that measures something itself says so by declaring those outputs, not 
 ### 12.4 Building and loading
 
 - **A small core, plugins as modules.** The core keeps the engine, the basic sources (synthetic
-  eyes, video files, webcams, recordings), the infrared pupil and glint stages and the basic
-  calibrations, so a plain build still tracks. Everything else (webcam face tracking, learned
-  models, camera SDKs, analysis) is a plugin in its own folder of `plugins/`, built as a module
-  that every program loads when it starts ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)).
-- **Or built in,** with one build switch, for tests and packages that want one file. A plugin
-  registers its pieces with one function either way.
-- **A module must be built for this core,** with the same compiler; otherwise it's refused with a
-  message saying why. A missing plugin never stops the program: what needs it says so.
-- Plugins with a dependency are **optional build switches**, so people without an SDK can still
-  build.
-- Each plugin can declare commands and its own UI panel.
+  eyes, the sample videos, video files, webcams, recordings) and one infrared path: its steps
+  (`pupil.centroid` and its first pass, `glints.blob`, `iris.manual`, `torsion.iris`, `head.fixed`)
+  and calibrations (`gaze.eye_model`, `gaze.pupil`, `head.reference`, `torsion.reference`), so the
+  core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
+  built as a module that every program loads when it starts
+  ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Nine ship with OpenIris 2: `dpi`,
+  `events` (saccades and blinks), `mediapipe` (webcam face, eyes and irises), `omlab` (OMLab
+  Mobile's recordings), `rendered` (ray-traced eyes), `saccadejs` (webcam gaze), `sam` (the iris
+  in videos), `spinnaker` (Teledyne cameras) and `varjo` (Varjo headsets).
+- **Turned on and off for each computer** (Settings · Plugins, `plugins.set`): an off plugin isn't
+  loaded, and the profiles that need it are hidden
+  ([PLUGINS-SPEC 21](PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
+- **Or built in,** with one build switch (`OPENIRIS_BUILTIN_PLUGINS`), for tests and packages that
+  want one file. A plugin registers its pieces with one function (`OI_PLUGIN`) either way.
+- **A module must be built for this core:** the same plugin API, the same core headers (a
+  fingerprint) and the same compiler and standard library; otherwise it's refused with a message
+  saying why ([2](#2-principles), principle 11). A missing plugin never stops the program: what
+  needs it says so.
+- Plugins with a dependency are **optional build switches** (`OPENIRIS_PLUGIN_<NAME>`), left out
+  by themselves when the dependency isn't found, so people without an SDK can still build.
+- **A plugin brings what is its own:** the definitions of outputs only it uses, the profiles that
+  use it (its `profiles/` folder; the core keeps only those that use the core alone), and its
+  learned models (`models/<plugin>/`).
+- **Built outside OpenIris 2:** a lab's own plugin is built in its own repository with the plugin
+  kit (`find_package(OpenIris2)`) and added to the user's plugins folder
+  ([PLUGINS-SPEC 22](PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)).
+- **Design, not built:** a plugin declaring commands of its own (today the core makes the commands
+  of a plugin's source) and one optional panel of its own in the interface
+  ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)).
 
 ### 12.5 Analysis plugins
 
@@ -617,16 +813,24 @@ Rules:
 
 - Each plugin declares whether it's **causal** (uses only past samples, so it can run live) or
   **needs future samples** (offline only).
-- **Live events are pushed immediately** through the same channels as samples. Online saccade
-  detection is then available to stimulus programs, for saccade-contingent experiments.
+  A plugin that isn't causal is refused live.
+- **Live events are pushed immediately** to remote clients. Online saccade detection is then
+  available to stimulus programs, for saccade-contingent experiments. *As built:* as JSON-RPC
+  notifications (and through them to LSL); not yet over UDP or shared memory.
+- Analysis plugins run on their own thread, after the sample is published, so they never delay
+  tracking ([7.3](#73-paths-and-threads)).
 - Events go to the events file, derived signals to extension columns. The sidecar names the plugin,
   its version and its settings.
 - Analysis plugins can be **re-run offline** on any recording, with different settings, without
-  re-tracking.
+  re-tracking. *Not built* ([16.5](#165-reprocessing)): today a recording is tracked again to
+  find its events again.
 - **Outputs are a special case:** a plugin that consumes samples and sends them somewhere (a custom
-  UDP format, a device) is an analysis plugin that produces no events.
-- OpenIris 2 ships simple built-in examples: velocity-threshold saccade detection and blink
-  detection.
+  UDP format, a device) is an analysis plugin that produces no events. None is built: LSL is a
+  program of its own ([14.2](#142-protocols)).
+- OpenIris 2 ships simple examples, in the `events` plugin: velocity-threshold saccade detection
+  (`saccades.velocity`) and blink detection (`blinks.status`), both causal.
+- **Draft:** analysis plugins as steps that declare how much past and future they read
+  ([PLUGINS-SPEC 23](PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft)).
 
 ## 13. Profiles and settings
 
@@ -635,24 +839,34 @@ Rules:
 Profiles are the unit users choose: the frame source, the pipeline's steps, the calibration, the
 analysis plugins and all their settings.
 
-- **Built-in profiles** ship with OpenIris 2, are read-only, and are tested in CI. In milestone 1: synthetic
-  eyes and sample videos. Later, for example: desktop binocular pupil-glint at 500 Hz, head-mounted
-  with torsion and IMU, DPI, latency test.
-- **User profiles** start as a copy of a built-in profile. Updates improve the built-in profiles
-  without changing anyone's copy.
-- A frame source can name its default profile.
+- **Built-in profiles** ship with OpenIris 2, are read-only, and are tested (every one loads, in
+  the tests). The core's own use the core alone: synthetic eyes, the sample videos, the latency
+  test. The others come with the plugin they're for, in its `profiles/` folder, and are listed
+  only when it's on: the rendered eyes' rigs, DPI, Varjo headsets, webcams (MediaPipe, SaccadeJS),
+  videos with SAM ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)).
+- **User profiles** start as a copy of another profile, saved whole under a new name. Updates
+  improve the built-in profiles without changing anyone's copy.
+- A frame source can name its default profile. *Not built.*
 - Profiles are checked when they load (see [12.3](#123-rules)).
 
 ### 13.2 Layers
 
 ```
-defaults → built-in profile → user profile → rig → session changes
+defaults (declared) → profile → changes in this session
+the computer's own, beside them: the rig, the folders, the plugins turned on
 ```
 
-- **Rig** settings belong to the machine: camera serial numbers, geometry, illuminator positions.
-  One profile works on every rig of the same type.
-- **Session** changes come from the UI or remote commands while running.
-- Each value shows which layer it came from.
+- **A profile holds every value it sets.** A user profile is a whole copy, not a layer over a
+  built-in one.
+- **Rig** settings belong to the computer and its cameras, never to a profile: each camera's lens,
+  mirror, place and lights, kept for each camera on this computer (Teledyne cameras by serial),
+  from the source when it knows its geometry, else defaults
+  ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)). One profile works on every rig
+  of the same type. So do the recordings and profiles folders, and which plugins are on.
+- **Session** changes come from the UI or remote commands while running, and stay unsaved until
+  the profile is saved.
+- Each value shows which layer it came from. *As built:* only the rig, which says for each camera
+  whether its numbers are the defaults, the source's or kept on this computer.
 
 ### 13.3 Declared settings
 
@@ -660,12 +874,17 @@ Each setting is declared once, with:
 
 - type, default, range or allowed values, units, help text;
 - **static** (needs a restart of tracking) or **dynamic** (applies live);
-- an optional check that can reject a value with a message.
+- an optional check that can reject a value with a message;
+- optionally, a **preview** drawn on the eye's image while it changes (a tint, a circle, a range),
+  which makes it a subject parameter shown in Adjust; and **groups** of settings that are one
+  thing (a rectangle, a size, a point, a place, angles, a range), shown as one row and changed as
+  one change ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)).
 
 Each setting has one path (for example `pipeline.pupil.threshold`) used by the UI, profiles, the
-remote API and the logs. The UI builds its forms from the declarations. Profiles are saved as JSON,
-with a schema version. Until OpenIris 2 is in use, a renamed setting has no old name and nothing
-converts older profiles.
+remote API and the logs; a step's own settings are named after the step
+(`pipeline.<step>.`). The UI builds its forms from the declarations. Profiles are saved as JSON,
+with a schema version (`"openiris2_profile": 1`). Until OpenIris 2 is in use, a renamed setting
+has no old name and nothing converts older profiles ([2](#2-principles), principle 12).
 
 ### 13.4 Applying and logging changes
 
@@ -686,29 +905,42 @@ Every action is a command declared once:
 
 - name, typed parameters, result, help text;
 - **the states in which it's allowed**;
+- whether it's a query (changes nothing) and whether it runs only on the engine's computer
+  ([16.6](#166-local-only));
 - whether it finishes immediately or runs long (calibration, processing a video), sending progress
   and completion notifications.
 
+*As built:* parameters and results are JSON, checked by each command (no typed schema yet); a long
+command returns at once and its progress is read from the status (`calibration.status`,
+`finished` in `status`), not pushed.
+
 Every front end dispatches through the registry: UI buttons, keyboard shortcuts, remote clients.
-Plugins register their own commands (move camera, LED on). Settings are commands too
-(`settings.get`, `settings.set`). Every command is logged with a timestamp, except queries, which
-change nothing (`pipeline.list`, `status`…), so an interface can ask for them every frame
-([ENGINE-SPEC 6.1](ENGINE-SPEC.md#61-what-the-app-sees)).
+Plugins register their own commands (move camera, LED on); *not built:* the core makes the
+commands of a plugin's source (`source.<name>`, [12.4](#124-building-and-loading)). Settings are
+commands too (`settings.get`, `settings.set`). Every command is logged with a timestamp, except
+queries, which change nothing (`pipeline.list`, `status`…), so an interface can ask for them every
+frame ([ENGINE-SPEC 6.1](ENGINE-SPEC.md#61-what-the-app-sees)), and a few that log their own way or
+come often (settings changes, [13.4](#134-applying-and-logging-changes); playback controls;
+reading traces, events and the log).
 
 ### 14.2 Protocols
 
 | Channel | Use |
 |---|---|
-| **JSON-RPC 2.0** over TCP (one message per line) and WebSocket | Commands, replies, and notifications pushed from the server (state changes, settings changes, errors) |
-| **Shared memory** | Live samples on the same computer: a named ring of fixed 80-byte records, written by the live thread; readers check a counter before and after copying, so they never block the writer or accept a torn record. Python and C readers. Microseconds of latency. |
-| **UDP push** | Live samples and events over the network, one packet per sample |
-| **LSL** | Logging and sync with other devices. Not for gaze-contingent control. A separate program, `openiris2-lsl`, reads the shared-memory channel and publishes it: liblsl bundles its own copy of the networking library, and the two copies crashed in one program. |
-| **Legacy adapter** | Translates OpenIris's text protocol (`STARTRECORDING`…) so existing scripts keep working |
+| **JSON-RPC 2.0** over TCP (one message per line; `127.0.0.1:9010` by default) and WebSocket | Commands, replies, and notifications pushed from the server (state changes, settings changes, events, errors); eye images, a few a second (at most 15), for an interface on another computer. *WebSocket isn't built.* |
+| **Shared memory** | Live samples on the same computer, written by the live thread: self-describing (the field names in its header, a record of 64-bit numbers per sample, a counter that says when the fields change); readers check a counter before and after copying, so they never block the writer or accept a torn record. Python and C readers. Microseconds of latency. |
+| **UDP push** | Live samples over the network, one datagram per sample, as flat JSON keyed like the samples file's columns. Events too: *not built*, they go as JSON-RPC notifications |
+| **LSL** | Logging and sync with other devices. Not for gaze-contingent control. A separate program, `openiris2-lsl`, reads the shared-memory channel (and the events over JSON-RPC) and publishes them: liblsl bundles its own copy of the networking library, and the two copies crashed in one program. |
+| **Legacy adapter** | Translates OpenIris's text protocol (`STARTRECORDING`…, TCP 9002 and UDP 9003) so existing scripts keep working |
+
+The details of each channel as built are in [docs/remote.md](../remote.md).
 
 The stimulus program sometimes runs on the same computer as OpenIris 2 and sometimes on another
 one. The client libraries (MATLAB, Python, C) therefore hide the channel: the program connects to
 an address, and the library uses shared memory if OpenIris 2 is on the same computer, and UDP if
-not. Experiment code is the same in both cases.
+not. Experiment code is the same in both cases. *Not built:* the Python client has both, chosen by
+the program (UDP, or a shared-memory reader of its own); the MATLAB client has UDP only, the C
+client shared memory only.
 
 The network is rarely the bottleneck: UDP over a direct cable adds about 0.1–0.3 ms, while the
 camera and the display take several ms each. The docs recommend two computers on a direct cable
@@ -720,70 +952,91 @@ light.
 ### 15.1 Session folder
 
 ```
-session01/
-  session01_samples.tsv       one row per frame: core columns + extension columns
-  session01_samples.json      sidecar: columns, units, conventions, stages and versions, settings
-  session01_events.tsv        messages, commands, settings edits, analysis events
-  session01_frames.tsv        timing per frame: hardware timestamp, arrival, drops
-  session01_shapes.bin        pupil radial shapes (and optional lid profiles), when enabled
-  session01_imu.tsv           auxiliary sensors at their own rate (one file per sensor)
-  calibrations/               every calibration procedure run during the recording: a copy of its
-                              file, with the frames it used (PLUGINS-SPEC 8.7)
-  session01_left.mkv          raw video, one file per camera
-  session01_right.mkv
+subject01_20261115-104207/
+  subject01_samples.tsv     one row per tracked frame set: timing, then the recorded outputs
+  subject01_samples.json    sidecar: the build, plugins and model files; columns, units, the
+                            outputs' definitions, conventions, settings, the source, the steps,
+                            a summary
+  subject01_events.tsv      messages, commands, settings edits, models fitted, analysis events
+  subject01_frames.tsv      timing of every recorded frame, per camera
+  subject01_shapes.bin      contours and outlines, when recording.shapes is on (the default)
+  subject01_cam0.oivid      raw frames, one file per camera (or .mkv or .mp4, 15.4)
+  subject01_cam1.oivid
+  calibrations/             every calibration procedure run during the recording: a copy of its
+                            file, with the frames it used (PLUGINS-SPEC 8.7)
 ```
 
-**[open]** The format of the shapes file (a simple documented binary layout, or Parquet).
+Each file's layout is in [docs/file-formats.md](../file-formats.md). *Not built:* a file for each
+auxiliary sensor at its own rate (`subject01_imu.tsv`): there are no sensors yet
+([PLUGINS-SPEC 9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft)).
+
+**[open]** The format of the shapes file: as built, a simple documented binary layout (version 2);
+whether it stays so, or becomes Parquet.
 
 ### 15.2 Frame accounting
 
 For every frame number, the session records whether it was delivered by the camera, recorded, and
 tracked live. Losses at the camera or USB level are reported separately, because no software can
-recover them.
+recover them. *As built,* it follows from the files rather than one table: `frames.tsv` has every
+recorded frame of each camera (a gap in its frame numbers is a frame the camera dropped); a frame
+set the live path skipped has no row in the samples; each loss is an event (`frames_dropped`: at
+the camera, the recording behind, no free frame in the pool, unpaired, not recorded), and the
+sidecar's summary counts them.
 
 ### 15.3 Data files
 
 - **TSV** (tab-separated text) with a **JSON sidecar** describing every column. Text can be appended
   while recording, so a crash doesn't lose data. MATLAB and Python read it directly.
-- **Core columns** are always present, NaN if not measured:
-  - **frame and timing:** frame number, hardware timestamp, host time;
-  - **per eye:** status and quality; pupil centroid, area and equivalent diameter; glints
-    (numbered: `left_glint1_x`, `left_glint1_y`, `left_glint1_size`…); iris center; eyelid
-    positions and eye opening; raw torsion;
-  - **calibrated, per eye:** orientation quaternion, Fick angles H, V, T, gaze vector, gaze on the
-    screen;
-  - **head**, when a head sensor or head tracking is present.
-- **Glint labels:** in the sidecar when they're fixed for the session (glint1 = LED 1, P1), as
-  columns (`left_glint1_source`, `left_glint1_purkinje`) when they can change per frame.
-- **Extension columns** are declared by stages and analysis plugins, with the plugin as a prefix
-  (`dpi.p4_x`). The sidecar gives units, description, and the plugin and version that produced each
-  column. They replace OpenIris's general `Int0–7` and `Double0–7` columns.
+- **Timing columns,** always: `frame_number`, `source_position` (in a file that plays, else −1),
+  `hw_timestamp`, `host_time`, `latency` (arrival to published) and `settings_version`.
+- **A column for each field of each recorded output,** named after the output's ID: the eye, the
+  ID without `oi/`, the field, list items numbered from 1 (`left_pupil_center_x`,
+  `left_pupil_size_area`, `left_glints_2_position_x`, `left_gaze_angles_h`,
+  `head_orientation_euler_z`), and for each output a `…_status` column, and a `…_quality` column
+  when its definition says what quality means
+  ([PLUGINS-SPEC 3.8](PLUGINS-SPEC.md#38-consumers-recording-streams-remote-clients)). Outputs
+  defined by a plugin (`dpi/p4`) are recorded the same way. The sidecar gives each column's units,
+  description, output, field and the step that made it. They replace OpenIris's general `Int0–7`
+  and `Double0–7` columns.
+- **Which outputs are recorded:** the profile's record list (`record.outputs`, IDs with
+  wildcards). Core outputs were to be always present, NaN when not measured
+  ([PLUGINS-SPEC 3.6](PLUGINS-SPEC.md#36-core-outputs)); *as built,* an output has columns only
+  when a step makes it and the record list names it. **[open]** Which of the two.
+- **Glint labels** (`left_glints_1_source`, `left_glints_1_purkinje`) are text columns, empty when
+  unknown.
 - **Auxiliary sensors** (IMU…) go to their own files at their own rates, not into the samples.
+  The Varjo headset's head pose and gaze, given with each frame, are columns like any output.
 - Columns are fixed for the whole session.
 - **Several producers:** when several steps produce the same output, the first in the order they
   run keeps the plain names; the others' columns end in their step
   (`left_glints_1_position_x__glints_blob_2`,
   [PLUGINS-SPEC 18.8](PLUGINS-SPEC.md#188-files-names-and-commands)).
 - **Raw measures are always saved.** Calibrated columns come from the calibration in effect, so a
-  session can be re-calibrated offline without re-tracking.
+  session can be re-calibrated offline without re-tracking. *Not built:* today a recording is
+  reprocessed, tracked again, to apply another calibration ([16.5](#165-reprocessing)).
 - Follows the **BIDS** conventions (column names, sidecar fields) where they exist, so files are
-  BIDS-ready. An optional export arranges sessions into a BIDS study layout. *(To do: check the
-  current version of the BIDS eye-tracking specification.)*
-- Small reader libraries for MATLAB and Python load a session as a table with units.
-- Optional export to Parquet or HDF5 at the end of a session.
+  BIDS-ready. An optional export arranges sessions into a BIDS study layout. **[open]** Not
+  checked yet against the current BIDS eye-tracking specification, and the export isn't built:
+  the column names follow OpenIris 2's output IDs.
+- Small reader libraries for MATLAB and Python load a session as a table with units. *Not built:*
+  MATLAB's `readtable` and pandas' `read_csv` read the files directly
+  ([docs/file-formats.md](../file-formats.md)).
+- Optional export to Parquet or HDF5 at the end of a session. *Not built.*
 
 ### 15.4 Video
 
 - **Record fast, compress later.** During recording, write something cheap enough to never fall
   behind: raw frames, or fast lossless compression per frame (LZ4/zstd). Convert to **FFV1 in
   MKV** (lossless, standard, seekable) after the session or in the background.
-- Optional lossy H.264/HEVC (GPU encoding) for long sessions.
+- Optional lossy H.264/HEVC (GPU encoding) for long sessions. *As built:* H.264 on the CPU
+  (`libx264`); no HEVC or GPU encoding.
 - `frames.tsv` holds the frame number and timestamps of every frame. They're never inferred from a
   frame's position in the video.
-- **In milestone 1,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
-  compressed on its own with zstd, with its frame number and timestamps. It's lossless, keeps up at
-  1000 Hz on one core, can be read from any frame, and survives a crash up to the last complete
-  frame. Its layout is documented in [docs/file-formats.md](../file-formats.md).
+- **As built,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
+  compressed on its own with zstd, on a pool of threads (two per camera, at most half the cores),
+  with its frame number and timestamps. It's lossless, keeps up at 1000 Hz, can be read from any
+  frame, and survives a crash up to the last complete frame. Its layout is documented in
+  [docs/file-formats.md](../file-formats.md).
 - **Standard videos** (done 2026-11-09): `openiris2-convert` writes FFV1/MKV and H.264/MP4 from the
   `.oivid` files (and `.oivid` back from them), and `recording.video_format` records straight to
   either. Both run the ffmpeg program rather than linking its libraries: nothing to build or ship,
@@ -791,13 +1044,19 @@ recover them.
   because MATLAB on macOS and QuickTime can't read FFV1.
 - **Frames are recorded in their pixel format** ([8.1](#81-pixels-and-color)): `gray8` as one
   plane, `yuv420` as its three planes, which map directly to the codecs' `gray` and `yuv420p`.
+  *Not built:* every format is recorded as its luminance, `gray8`.
 
 ### 15.5 Checks and warnings
 
 - **Before recording:** disk write speed, USB bandwidth, camera buffer count. Warn before the
-  session, not after.
+  session, not after. *As built* (`recording.check`, shown on the Record button): the free space
+  as minutes of recording at the current rate, a measured write speed, and warnings for a
+  recordings folder on a USB drive or synced by a cloud service. Not built: USB bandwidth and the
+  cameras' buffer counts.
 - **During recording:** buffer fill levels always visible, and an alarm if the recording backlog
-  grows.
+  grows (the status bar's "recording falling behind"). The free space and the bytes written each
+  second are watched, and the recording stops before the disk is full (`recording.keep_free_mb`,
+  an event `disk_full`).
 
 ## 16. Offline processing
 
@@ -869,7 +1128,7 @@ computer ([16.6](#166-local-only)).
   no calibrated data.
 - No calibration procedures while a file plays: a recorded subject can't look at targets.
   **[open]** Fitting again from a recorded procedure, where the recording holds its targets and
-  timing. **Built ([16.9](#169-reprocessing-what-plays-from-the-playback-bar-draft)):** one target
+  timing. **Built ([16.9](#169-reprocessing-what-plays-from-the-playback-bar)):** one target
   any time, on the next frame; the reference tracker over the whole file. **Draft:** N targets on a
   file that gives its targets.
 
@@ -951,25 +1210,25 @@ runs its own engine, so it isn't remote.
 
 | Command | Does | Allowed |
 |---|---|---|
-| `playback.videos {files}` | Videos replace the cameras, one per camera ([16.1](#161-videos-replace-cameras)). | Idle |
-| `playback.open {path, as_recorded}` | Opens a recording as the source: an OpenIris session's folder ([16.2](#162-replaying-a-recording)), or another program's a plugin reads ([16.8](#168-files-a-plugin-reads-draft)); with `as_recorded` (OpenIris recordings), also loads the profile *As recorded*. | Idle |
-| `playback.close` | Back to the profile's cameras: its camera views, eye regions and models | Idle |
+| `playback.videos {files, loop}` | Videos replace the cameras, one per camera ([16.1](#161-videos-replace-cameras)). | Idle (or Error) |
+| `playback.open {path, as_recorded, loop}` | Opens a recording as the source: an OpenIris session's folder ([16.2](#162-replaying-a-recording)), or another program's a plugin reads ([16.8](#168-files-a-plugin-reads)); with `as_recorded` (OpenIris recordings), also loads the profile *As recorded*. | Idle (or Error) |
+| `playback.close` | Back to the profile's cameras: its camera views, eye regions and models | Idle (or Error) |
 | `playback.play`, `.pause`, `.seek {position}`, `.step {frames}` | Playback controls ([16.4](#164-playback)) | Tracking, Recording; not while reprocessing |
-| `processing.run {path} or {files}, name, as_recorded` | Reprocesses into a new session ([16.5](#165-reprocessing)); returns its folder at once, `finished` in the status says when it's done. While a file plays, stops it and reprocesses it with what's in effect ([16.9](#169-reprocessing-what-plays-from-the-playback-bar-draft)) | Idle, Tracking a file |
+| `processing.run {path} or {files}, name, profile, as_recorded` | Reprocesses into a new session ([16.5](#165-reprocessing)), with the profile in use or the one named; returns its folder at once, `finished` in the status says when it's done. While a file plays, stops it and reprocesses it with what's in effect ([16.9](#169-reprocessing-what-plays-from-the-playback-bar)) | Idle (or Error), Tracking a file |
 | `profile.load {"name": "As recorded"}` | The recording's own stages, plugins and settings | Idle, a recording open |
 
 All are local only. The status says what is open: `playback` (`kind` videos, recording or a file
 reader's name such as `omlab`, the files or folder, the session, its `title`, `reprocessing`), with `seekable`, `paused`, `position` and
 `frame_count` for the playback bar.
 
-- In milestone 1, **sample videos played in a loop** serve as a stand-in for live cameras. They're
+- **The sample videos** (`source.samples`), played in a loop, stand in for live cameras. They're
   a source of their own (not seekable, frames numbered like a camera's), chosen and recorded like
   cameras, not playback.
 
-### 16.8 Files a plugin reads (draft)
+### 16.8 Files a plugin reads
 
-**Status:** draft, 2026-11-11, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)); the PI
-agreed to it the same day. **Built the same day**, with the `omlab` plugin; "As built" below.
+**Status:** decided 2026-11-11, for OMLab Mobile's recordings ([OMLAB-SPEC](OMLAB-SPEC.md)); the
+PI agreed to it the same day. **Built the same day**, with the `omlab` plugin; "As built" below.
 
 - **A plugin may add a kind of file that plays in place of the cameras,** as videos and recordings
   do: a recording another program made. It registers a reader: a name (`omlab`), a title ("OMLab
@@ -998,11 +1257,13 @@ times (`recorded_timing`); *As recorded* is offered only for OpenIris recordings
 reader's `title`; the app names the file by it ("The OMLab Mobile recording … in place of the
 cameras"). `bgr_to_gray` (video_source.hpp) gives plugins the core's gray conversion.
 
-### 16.9 Reprocessing what plays, from the playback bar (draft)
+### 16.9 Reprocessing what plays, from the playback bar
 
-**Status:** draft, 2026-11-11; the PI agreed to it the same day. **Built the same night,** one target
-as the PI then asked ("do the single target any time and not show the target when video is playing,
-instead just capture the next sample"): "As built" at the end.
+**Status:** decided 2026-11-11; the PI agreed to it the same day. **Built the same night,** one
+target as the PI then asked ("do the single target any time and not show the target when video is
+playing, instead just capture the next sample"): "As built" at the end, which replaces the draft
+where they differ. Not built: *N targets* on a file that gives its targets, and the file's own
+target for one target.
 
 **The workflow (the PI):** play a file to adjust the settings; while it's paused, perhaps
 calibrate on one target; then reprocess the whole file with those settings and that calibration,
@@ -1036,7 +1297,8 @@ from one button, there.
     ([OMLAB-SPEC 5.1](OMLAB-SPEC.md#51-arkit-as-the-teacher)).
 - **The command:** `processing.run` is also allowed while a file plays (it stops tracking first;
   refused while recording), with `"calibration": "now"` (the models in effect, for every frame) or
-  `"as recorded"` (16.2). The playback bar sends `"now"`.
+  `"as recorded"` (16.2). The playback bar sends `"now"`. *As built:* no such parameter; which
+  models apply follows from whether one was fitted on the file while it played (below).
 
 **Questions**
 
@@ -1079,8 +1341,10 @@ from one button, there.
 ### 17.1 Timestamps
 
 - Each frame carries the camera's hardware timestamp and the host arrival time. The core fits the
-  mapping between the two clocks continuously, including drift.
-- Each sample carries per-stage timestamps: arrival, processing start and end, sent.
+  mapping between the two clocks continuously, including drift. *Not built* (with matching by
+  time, [7.3](#73-paths-and-threads)): both times are recorded, unfitted.
+- Each sample carries per-stage timestamps: arrival, processing start and end, published. The
+  files and streams carry the latency (published minus arrival).
 - LSL, data files and remote clients all take timing from this single source.
 
 ### 17.2 Built-in latency test
@@ -1092,7 +1356,14 @@ https://doi.org/10.3758/s13428-025-02864-3.
 The tracker is pointed at a screen showing two simulated pupils. The first moves along a set path.
 The second is drawn at the measured vertical position of the first. The time lag between the two
 recorded traces is the latency of the whole loop: camera, processing, transmission, rendering and
-display. No extra hardware is needed. It needs a real camera, so it arrives in milestone 2.
+display. No extra hardware is needed, but a real camera is.
+
+**As built:** the paper's three analyses, run on a simulated loop whose true latency is known
+(`openiris2-latency`, and the app's Latency test window): they recover it within 0.1 ms, and added
+delays show up as in the paper's validation; the latency test profile. Not built: the test on a
+real camera, either mode below, the breakdown, saving the result with recordings, and a command
+for it ([ENGINE-SPEC 9](ENGINE-SPEC.md#9-steps): the app runs it directly, on its own engine
+only).
 
 - **Two modes:**
   - **OpenIris alone:** OpenIris 2 draws the pupils in its own full-screen window. This measures
@@ -1111,34 +1382,43 @@ display. No extra hardware is needed. It needs a real camera, so it arrives in m
 
 ## 18. User interface
 
-The interface is detailed in its own document, [UI-SPEC.md](UI-SPEC.md): Setup while idle, then
-Adjust and Monitor tabs while tracking, per-eye subject parameters, and configurable trace panels.
+The interface is detailed in its own document, [UI-SPEC.md](UI-SPEC.md): **Setup** while idle
+(a profile, a source, Start, Play or Process); while tracking, **Adjust** (each eye with its own
+subject parameters, and Cameras with the whole frames), **Monitor** (trace panels the profile
+chooses, saccades and blinks, camera thumbnails) and **Calibrate** (the procedures, the models in
+effect, the gaze over the targets); and the **Settings** window (Profiles, Plugins, System,
+Tracking, Rig, Data pipeline).
 
 - **Dear ImGui + ImPlot**, a client of the engine: in the same process (the default), or connected
-  to an engine on another computer through the remote API, with the same code. How is in
-  [ENGINE-SPEC.md](ENGINE-SPEC.md). Part of milestone 1.
-- Camera views with overlays drawn by each step. Live traces at full rate. Settings forms built from
-  the declarations. Calibration views. Status: frame rates, drops, buffer levels, latency.
-- **Plugins add their own panels** with a single draw function.
+  to an engine on another computer through the remote API, with the same code
+  (`openiris2 --connect host:port`). How is in [ENGINE-SPEC.md](ENGINE-SPEC.md).
+- Camera views with the overlays each step declares ([11.4](#114-overlays-and-timing)). Live
+  traces at full rate. Settings forms built from the declarations. Calibration views. Status:
+  latency, lost and skipped frames, the recording falling behind; the frame rates, the pool and
+  the recorder's queue in a Details window.
+- **Plugins add their own panels** with a single draw function. *Not built:* everything a plugin
+  shows comes from its declarations (settings, previews, overlays, outputs as trace panels).
+- **A Debug tab** shows the steps' images ([11.2](#112-sharing-work)). *Not built.*
 - The UI runs every action through the command registry, so everything the UI does can also be done
   remotely, and reads everything it shows from commands and notifications, so everything it sees can
-  be seen remotely.
-- The core can run without the UI (headless), controlled remotely.
+  be seen remotely. *The exception:* the latency test, run directly on the app's own engine.
+- The core can run without the UI (headless, `openiris2-serve`), controlled remotely.
 
 ## 19. Technology
 
 | Area | Choice |
 |---|---|
 | Language | C++20 |
-| Build | CMake + vcpkg, CI on Windows, Linux and macOS |
-| Image processing | OpenCV (Apache-2.0), only the modules needed |
-| Video | FFmpeg (FFV1/MKV, H.264/HEVC) |
-| Sync and streaming | liblsl |
-| Settings and JSON | glaze (or similar), structs described with `boost::describe` or glaze |
-| UI | Dear ImGui + ImPlot |
-| Logging | spdlog |
-| Tests | Catch2 or GoogleTest |
-| Cameras (milestone 2) | Vendor C APIs (Spinnaker C…), each an optional build target |
+| Build | CMake; dependencies fetched at pinned versions with their SHA-256 (`FetchContent`, `cmake/deps.txt`), OpenCV and ffmpeg from the system. A CI workflow for Windows, Linux and macOS, with ThreadSanitizer and AddressSanitizer + UBSan on Linux, switched off for now |
+| Image processing | OpenCV (Apache-2.0), only the modules needed (core, imgproc, imgcodecs, videoio; dnn and calib3d for MediaPipe) |
+| Video | The ffmpeg program, run rather than linked (FFV1/MKV, H.264/MP4, [15.4](#154-video)); frame files compressed with zstd |
+| Learned models | ONNX Runtime, prebuilt per platform; MediaPipe's networks through OpenCV's DNN module ([PLUGINS-SPEC 16](PLUGINS-SPEC.md#16-learned-models)) |
+| Sync and streaming | liblsl, in its own program (`openiris2-lsl`); asio for the network |
+| Settings and JSON | nlohmann/json |
+| UI | Dear ImGui + ImPlot, on GLFW; native file dialogs (nfd) |
+| Logging | OpenIris 2's own ([19.1](#191-log)) |
+| Tests | Catch2 |
+| Cameras | The makers' SDKs, each in its own plugin and an optional build target: Spinnaker's C++ API (Teledyne cameras), Varjo's Native SDK |
 
 **[open]** License. OpenIris is AGPL-3.0, which IPIRA (UC Berkeley's technology transfer office)
 didn't favor. Options discussed: BSD-3-Clause, MPL-2.0, LGPL-3.0. To be decided with IPIRA.
@@ -1154,9 +1434,11 @@ procedure run, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)): `~/Ope
 when set, instead (the tests set it to a temporary folder). Recordings are large, and a synced folder uploads
 them and may remove them from the disk until opened (iCloud Drive syncs `~/Documents` on many Macs,
 OneDrive on many PCs). A computer whose `~/Documents/OpenIris2` (the default before 2026-11-10)
-already holds sessions or profiles keeps using it: nothing is moved. When the recordings folder is
-synced, the log says so once and Settings · Recording says so: a warning only, the folder is the
-person's to choose (the PI, 2026-11-11: "warning is enough"). The app remembers the folders chosen on its computer. It's separate from
+already holds sessions or profiles keeps using it: nothing is moved (*to remove*: a compatibility
+with an older OpenIris 2, against [principle 12](#2-principles)). When the recordings folder is
+synced, or on a USB drive, the log says so once and the app says so beside the recordings
+folder: a warning only, the folder is the person's to choose (the PI, 2026-11-11: "warning is
+enough"). The app remembers the folders chosen on its computer. It's separate from
 recordings and written whether or not anything is recorded, so what went wrong can be read
 afterwards.
 
@@ -1177,27 +1459,43 @@ afterwards.
   stage. Two kinds: flat drawings, fast enough for the headline rates (`source.synthetic`), and
   **rendered eyes**, a physical eye model ray traced with refraction, P1 to P4, a textured iris,
   lids and lashes ([RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md), `source.rendered`).
-- **Regression tests** on sample videos: results must not change unexpectedly.
-- **Every built-in profile** runs in CI on synthetic eyes and sample videos.
-- **Timing tests:** latency and drop counters under load, at the target rates.
-- **Recording integrity tests:** kill the process mid-recording and check what survives.
+- **Regression tests** on sample videos: results must not change unexpectedly. *As built:* a
+  synthetic recording reprocessed and compared with stored results (`tests/test_golden.cpp`); not
+  yet on the sample videos.
+- **Every built-in profile** runs in CI on synthetic eyes and sample videos. *As built:* every
+  built-in profile loads, in the tests; the CI workflow is switched off, so the tests (`ctest`)
+  run before each commit on a developer's machine, and under the sanitizers when the CI runs.
+- **Timing tests:** latency and drop counters under load, at the target rates (the `[realtime]`
+  tests, run alone).
+- **Recording integrity tests:** kill the process mid-recording and check what survives. *As
+  built:* a frame file cut short reads up to its last complete frame; killing the process isn't
+  tested yet.
+- **Each plugin's tests** are in its folder, built and run with the core's.
 
 ## 21. Compatibility and code
 
+This is compatibility with the **old OpenIris**. Within OpenIris 2 there is none until it's in
+use ([2](#2-principles), principle 12).
+
 - **Old data files:** a **converter** turns OpenIris data files into the new format (TSV + sidecar,
-  new column names).
+  new column names). *Not built.*
 - OpenIris 2 doesn't re-process OpenIris videos and doesn't write the old data layout. OpenIris
-  itself stays available for old work.
-- The legacy remote protocol is supported through an adapter (see [14.2](#142-protocols)).
+  itself stays available for old work. (The OpenIris sample videos play as a source of their own,
+  [16.7](#167-commands).)
+- The legacy remote protocol is supported through an adapter (see [14.2](#142-protocols)). Built.
 - **Code is written fresh from this specification.** Specific proven algorithms (for example the
   pupil, glint and torsion tracking of OpenIris) may be ported later, case by case, with the
-  agreement of their copyright holders where needed.
+  agreement of their copyright holders where needed. Plugins that redo another lab's or program's
+  method (DPI after Ryan Ressmeyer's OpenIrisDPI, the Varjo headsets after the lab's VarjoOpenIris)
+  are new implementations from a reading of it, and say so ([DPI-SPEC](DPI-SPEC.md),
+  [VARJO-SPEC](VARJO-SPEC.md)).
 - The project keeps the name **OpenIris 2**.
 
 ## 22. Doors kept open
 
-These aren't goals for now. The design must not close them off: each one rests on a small decision
-taken now that costs little.
+Smart cameras (22.1), scene cameras (22.3) and retinal images (22.4) aren't goals for now. Small
+boards (22.2) became one (goal 6, [1](#1-mission-and-goals)), not yet built. The design must not
+close any of them off: each one rests on a small decision taken now that costs little.
 
 ### 22.1 FPGAs and smart cameras
 
@@ -1217,11 +1515,20 @@ OpenIris 2 won't target FPGA development, but it can host such devices:
 ### 22.2 Embedded Linux boards
 
 Small Linux boards (Jetson Orin, Raspberry Pi 5, RK3588 boards) could run the core as a headless
-tracker. Constraints from day one:
+tracker by the setup, controlled from the app on another computer (goal 6). Constraints from day
+one:
 
-- The core has no desktop dependencies. The UI is separate and headless mode works.
+- The core has no desktop dependencies. The UI is separate and headless mode works
+  (`openiris2-serve`).
 - No x86-only optimizations without an ARM fallback.
 - CMake cross-compiling, and an **arm64 Linux build in CI**, so portability never quietly breaks.
+
+**Where it stands:** nothing in the code is x86-only, and ONNX Runtime's ARM Linux build is wired
+in. Missing: a Linux build that has ever run, cross-compiling, the arm64 build in CI (the CI is
+off), real-time priority on Linux ([7.3](#73-paths-and-threads)), and a board's measured rate
+([roadmap](../roadmap.md), Platforms). No camera videos are recorded on a board: the samples are,
+and the app on the other computer sees the eyes through the images it already streams
+([14.2](#142-protocols)).
 
 What would decide whether a board works is hardware, not code: camera SDKs available for ARM,
 enough CPU for the per-frame budget (slow stages working on fewer frames help), NVMe storage
@@ -1248,6 +1555,11 @@ already say what they are ([8](#8-data-model)), so this needs no special case:
 - Scene video is often large and color ([8.1](#81-pixels-and-color)). Its compression is chosen separately from the eye videos
   (for example H.264/HEVC), since lossless isn't usually needed there.
 
+**As built:** a camera can say it sees the scene, and its frames are handed on as `frame/scene`
+for a step to read; but every camera is in the synchronized group, at one rate, so a scene camera
+at another rate is refused until free cameras and the clock mapping exist
+([7.3](#73-paths-and-threads)).
+
 ### 22.4 Retinal images
 
 Some systems track the eye from images of the retina instead of the front of the eye: fundus
@@ -1265,20 +1577,87 @@ registering each image against a reference. The design keeps this possible:
 - **Faster than the frame rate:** scanning systems build each frame line by line, so registering
   strips of a frame gives several samples per frame (for example 30 Hz frames → 960 Hz
   samples). A stage may therefore produce more than one sample per FrameSet, each with its own
-  timestamp. The data model allows it; the recorder writes one row per sample.
+  timestamp, and the recorder writes one row per sample. *Not yet:* a step writes one sample per
+  frame set; steps that write streams, several values per frame set, are drafted in
+  [PLUGINS-SPEC 23](PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft), with
+  the first retinal step.
+- **As built:** a camera can say it sees the retina, and its frames are handed on as
+  `frame/retina`; no retinal step exists.
 - **Calibration** maps retinal displacement to eye rotation from the optics (degrees per pixel),
   usually without a gaze calibration.
 
 ## 23. Open questions
 
-1. **Windows and Linux reference machine,** needed by milestone 2. See
+Questions that need a decision, not work that is decided and not yet built (that is marked *not
+built* where it's described, and planned in the [roadmap](../roadmap.md)). Gathered 2026-11-15.
+
+### 23.1 In this specification
+
+1. **Windows and Linux reference machine,** needed now that real cameras run. See
    [6.1](#61-reference-machine).
 2. **Optional eyelid representation:** lid profile, landmarks, or neither. See
    [10.5](#105-eyelids).
-3. **Shapes file format.** See [15.1](#151-session-folder).
-4. **License,** with IPIRA. See [19](#19-technology).
+3. **Shapes file format:** the documented binary layout as built, or Parquet. See
+   [15.1](#151-session-folder).
+4. **License,** with IPIRA. See [19](#19-technology), and
+   [PLUGINS-SPEC 22.8](PLUGINS-SPEC.md#228-open-questions) (question 3) for plugins under the GPL.
 5. **More pixel formats** (`gray16`, `bayer8`): whether and when. See [8.1](#81-pixels-and-color).
 6. **Playback and reprocessing, later:** applying a recording's settings edits when replaying it
    *As recorded*; a setup's other sensors taken from a recording while videos replace its cameras;
-   fitting a calibration again from a recorded procedure; measures that came from the source
-   itself, copied from the original samples. See [16](#16-offline-processing).
+   fitting a calibration again from a recorded procedure. See [16](#16-offline-processing). (The
+   source's own measures given back from the original samples, once in this list, are built:
+   [16.2](#162-replaying-a-recording).)
+7. **One target on a file that gives its targets:** the center only (as built), the file's own
+   target, or a position typed in. See [16.9](#169-reprocessing-what-plays-from-the-playback-bar),
+   question 2.
+8. **The head's angles:** the right-hand signs as built, or the subject's signs like the eyes'.
+   See [9.3](#93-rotations).
+9. **Core columns:** always present, NaN when nothing makes them, or only when a step makes them
+   and the record list names them (as built). See [15.3](#153-data-files).
+10. **Common terms (goal 4):** the review of the proposed core outputs in
+    [docs/outputs](../outputs/README.md), whether the face's outputs are core, and the check
+    against the current BIDS eye-tracking specification. See [10.1](#101-core-measures),
+    [15.3](#153-data-files).
+
+### 23.2 In the other specifications
+
+Each list is the source; this is an index, as of 2026-11-15.
+
+- **Plugins** ([PLUGINS-SPEC](PLUGINS-SPEC.md)):
+  - [15](PLUGINS-SPEC.md#15-open-questions): calibration details (how a target is accepted, and
+    the error on fresh targets); combining an eye's views when no joint step does; column names
+    with several views of an eye; lists in samples beyond numbered columns; the Debug tab;
+    binocular gaze on the screen; an eye model backtracked from a regression's fit.
+  - [8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern): the torsion reference in
+    calibration files, the iris filter on real eyes, torsion's subject parameters per eye.
+  - [8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5: the head's
+    roll and the head's frame.
+  - [9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3: devices and sources (a
+    profile with a sensor and no camera); a sensor's values in the samples file.
+  - [10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare): a step that keeps state in pixels when
+    its view's scale changes.
+  - [16.6](PLUGINS-SPEC.md#166-a-segmentation-network-for-videos-draft): SAM's lid clicks in
+    color, strong side gaze, CoreML processes stopping each other, how its model files ship.
+  - [18.12](PLUGINS-SPEC.md#1812-not-in-this-change-open): a step that needs both eyes' results,
+    a second copy with its own subject parameters, consumers choosing a step.
+  - [19.7](PLUGINS-SPEC.md#197-not-in-this-draft-open): more than two processing threads, the rig's
+    geometry as a model for a 3D pupil, a joint step on two views' images, the eye regions step's
+    settings, batching a network over views.
+  - [22.8](PLUGINS-SPEC.md#228-open-questions): the plugin kit in an installed OpenIris 2,
+    licences, who can build a plugin while OpenIris 2's repository is private.
+  - [23.7](PLUGINS-SPEC.md#237-open-questions): analysis plugins as steps with windows, lookaheads
+    live, a window that depends on the circumstances, who sets it, streams in the samples file and
+    for remote clients.
+- **The interface** ([UI-SPEC 11](UI-SPEC.md#11-open-questions)): several cameras in the Cameras
+  view; validation, and accepting a fit after seeing it.
+- **The engine** ([ENGINE-SPEC 13](ENGINE-SPEC.md#13-open-questions)): interface choices per
+  computer rather than in profiles; a lighter app for remote use; the presenters' messages
+  (targets shown by another program).
+- **DPI** ([DPI-SPEC 9](DPI-SPEC.md#9-open-questions)): whether `dpi/p1` should exist beside a
+  glint labelled P1; a monocular DPI profile; drawing P4's search regions.
+- **OMLab Mobile** ([OMLAB-SPEC 6](OMLAB-SPEC.md#6-questions)), questions 2 to 5: the app's zip,
+  which of its data with each frame, rows whose picture the phone dropped, targets from a
+  computer's messages.
+- **Varjo headsets** ([VARJO-SPEC 9](VARJO-SPEC.md#9-open-questions)), questions 1 to 8 and 12: to
+  check on a real headset (which eye is which, the pose's timing, the rate, the gaze's frames and
+  axes, the images' orientation, the LEDs, access to the eye cameras).

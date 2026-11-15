@@ -766,7 +766,7 @@ What the current interface already does, kept as rules:
   1234 of 5000 frames"), without controls; a remote window shows the same bar, "Playing on the
   engine's computer" (SPEC 16.5, 16.6). **Reprocess** at its right end (built 2026-11-11): the
   whole file again, with the settings and the calibration in effect now, then back to the frame it
-  was on, paused ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft));
+  was on, paused ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar));
   greyed while recording. **Every Reprocess asks first** (here, in Setup and in the source's card):
   a dialog says what it will do (frames, steps, calibration, where the new session goes), with
   **Reprocess** and **Cancel**.
@@ -902,7 +902,7 @@ other step; this tab runs them.
   target don't run (a recorded subject can't look at targets); the tab says so in amber and greys
   their **Run**. A recording's models
   are in effect as recorded, changing at the frames they changed (SPEC 16.2). **Draft
-  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)):** *N targets* on
+  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)):** *N targets* on
   a file that gives its targets, while it plays. **Built:** *Calibrate, 1 target* runs any time on a
   file, playing or paused, and takes the next frame as the subject looking at the center; no target
   window opens over a file.

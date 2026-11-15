@@ -19,7 +19,7 @@ frame ([section 4](#4-the-apps-data-with-each-frame)).
 
 **Related:** files in place of the cameras and reprocessing ([SPEC 16](SPEC.md#16-offline-processing));
 files a plugin reads and reprocessing from the playback bar are drafted there in
-[16.8](SPEC.md#168-files-a-plugin-reads-draft) and [16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft).
+[16.8](SPEC.md#168-files-a-plugin-reads) and [16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar).
 A source's own outputs: [PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs).
 SaccadeJS: [the plugin](../../plugins/saccadejs/README.md), [PLUGINS-SPEC 16](PLUGINS-SPEC.md#16-learned-models).
 
@@ -80,7 +80,7 @@ falls on its row to within 0.83 ms, no row twice.
   sees the face; the profile in use processes it: *Webcam (SaccadeJS)* or *Webcam (MediaPipe)*, or
   any profile with one camera.
 - **Made by a plugin, `omlab`**, through the engine's new door for files a plugin reads
-  ([SPEC 16.8](SPEC.md#168-files-a-plugin-reads-draft)). It recognizes the folder by its files.
+  ([SPEC 16.8](SPEC.md#168-files-a-plugin-reads)). It recognizes the folder by its files.
 - **Without a camera video** (`videoMode` `screen` or `none`, or a build before 1.1) it's refused,
   saying why: "this recording has no camera video (OMLab Mobile's Settings, Video: Camera)".
 
@@ -143,7 +143,7 @@ are some (5.2).
   ([PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references)).
   - **The scale comes from ARKit:** it's as right as ARKit is on average. ARKit's gain errors carry
     over; one target on a paused frame fixes the offset
-    ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)), not the gain.
+    ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)), not the gain.
   - **The timing comes from SaccadeJS:** it reads each frame on its own, where ARKit seems to smooth
     its eye angles. So its saccades may be sharper than ARKit's (onsets, peak speeds), on ARKit's
     scale. To be checked (5.3).
@@ -172,7 +172,7 @@ are some (5.2).
 - The **Saccades demo is a grid** in all but name: both eyes on a cross of known targets, 3 s each,
   each one twice.
 - On a file that gives `oi/target`, *Calibrate, N targets* runs while the file plays
-  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar-draft)): no target is shown;
+  ([SPEC 16.9](SPEC.md#169-reprocessing-what-plays-from-the-playback-bar)): no target is shown;
   it collects at each target the file had, from when it appeared plus the settle time, and fits when
   the targets end (or when stopped). The error on left-out targets as now.
 - Then **Reprocess** with that calibration, from the playback bar (SPEC 16.9).
@@ -200,7 +200,7 @@ iPad).
 ### As built (2026-11-11): the import
 
 - **The `omlab` plugin** (`plugins/omlab`, on at first, needs OpenCV's videoio): the file reader
-  `omlab` ([SPEC 16.8](SPEC.md#168-files-a-plugin-reads-draft)). It recognizes a folder by its data
+  `omlab` ([SPEC 16.8](SPEC.md#168-files-a-plugin-reads)). It recognizes a folder by its data
   file's header (`Time, RightEyeX…`); `playback.open {path}` and `processing.run {path}` open it;
   the app's *A recording* field and a dropped folder take it.
 - **Frames:** OpenCV reads the video; the frame times and the rotation come from the MP4's own
