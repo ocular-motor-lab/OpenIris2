@@ -5,10 +5,10 @@ so a crash loses at most the last moments. The JSON sidecar is written when reco
 rewritten with a summary when it stops.
 
 ```
-<name>_<date-time>/
+<participant>_<name>_<date-time>/
   <name>_samples.tsv     one row per tracked frame set
-  <name>_samples.json    sidecar: software, columns, shapes, outputs, units, conventions, settings,
-                         source, steps, summary
+  <name>_samples.json    sidecar: software, plugins, source, columns, shapes, outputs, conventions,
+                         settings, the profile's steps, models, summary
   <name>_events.tsv      events: messages, commands, settings edits
   <name>_frames.tsv      timing of every recorded frame, per camera
   <name>_shapes.bin      geometry: contours, outlines (optional, recording.shapes)
@@ -19,7 +19,32 @@ rewritten with a summary when it stops.
   calibrations/          a copy of every calibration run during the recording (below)
 ```
 
+The folder's name leaves out what's empty: without a participant (`recording.participant`) it's
+`<name>_<date-time>`, and the name is `session` unless one is given (`recording.session_name`, or
+the name `recording.start` is given). A folder that already exists gets `-2`, `-3`… The files inside
+are named with `<name>` alone. With `recording.raw_video` off, and in a session made by
+reprocessing ([SPEC 16.5](spec/SPEC.md#165-reprocessing)), there are no camera videos and
+`_frames.tsv` has only its header.
+
 All binary values are little-endian (every supported platform is).
+
+**The sidecar** (`_samples.json`) has these keys:
+
+| Key | |
+|---|---|
+| `software`, `plugins`, `model_files` | The build that made the recording, the plugin modules loaded, the learned models in use (below) |
+| `session`, `started`, `finished` | The session's name; local times it started and stopped. A recording cut short (a crash) has no `finished` |
+| `conventions` | Units, axes and signs ([SPEC 9](spec/SPEC.md#9-coordinate-conventions)) |
+| `source` | Its `name`, `cameras` (each one's `index`, `name`, `role`, `width`, `height`, `frame_rate`), `eyes`, `views` and `capabilities` |
+| `columns`, `column_names`, `shapes` | The samples file's columns, how they're named, and the shapes file's shapes (below) |
+| `settings` | Every setting's value when recording started |
+| `files` | The data files' names (`shapes` null when there's none) and the camera videos' format (`raw_video_format`) |
+| `record`, `outputs` | The record list (`record.outputs`) and the definition of every output recorded |
+| `pacing`, `profile` | `real_time` or `as_fast_as_possible`; the profile in use |
+| `pipeline`, `calibration`, `analysis` | The profile's steps |
+| `models` | The calibration models in effect when recording started |
+| `derived_from` | Only for a session made while a file played: what it came from |
+| `summary` | Written at the end: frame sets recorded, frames lost and why (`frames_lost`), samples, events, bytes, the recording queue's peak, and `video_errors` when there were any |
 
 The sidecar's `software` says which build made the recording (spec 5.1): `version` (for example
 `0.1.0`), `commit` (the git commit, empty for a build without git), `dirty` (true if built with
@@ -51,7 +76,8 @@ the recording's, and has none either.
 
 **Names come from the output's ID** (decided 2026-11-09): the eye (`left_`, `right_`) for per-view
 and per-eye outputs, the ID without `oi/`, then the field and its part; a field named like its
-facet or family is left out, and list items are numbered from 1.
+facet or family is left out, and list items are numbered from 1. An eye's second view (a second
+camera on it) adds its number after the eye: `left_2_pupil_center_x`, `left_2_view_x0`.
 
 | Output, field | Column |
 |---|---|
@@ -79,13 +105,16 @@ each column (`step`).
   `…_quality` when the output's definition says what its quality means (the pupil center: the
   fraction of its edge seen), then its fields, in the units of its definition.
 - Lists (glints) have as many items as their step's size setting says
-  (`pipeline.glints.blob.max_count`), `…_count` items in use, the others `NaN`. Labels (a glint's
-  Purkinje image) are text, empty when unknown.
+  (`pipeline.glints.blob.max_count`), `…_count` items in use, the others `NaN`. Labels with named
+  values (a glint's Purkinje image) are text, empty when unknown; a label without names is its
+  number.
 - **How each sample's gaze was made** ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
   `left_gaze_angles_basis`, `right_gaze_angles_basis` and `gaze_conjugate_angles_basis`, next to
   h and v: `fitted` (a grid's model), `fitted, outside` (more than 1° beyond its targets),
-  `fallback` (its reduced model this frame, a lost glint), `fallback, outside`, or `average` (an
-  average eye placed by one target, no grid yet). Both eyes together take the worse of the two.
+  `fallback` (its reduced model this frame, a lost glint), `fallback, outside`, `taught` (fitted to
+  another tracker's gaze rather than to targets), `taught, outside` (beyond the range that gaze
+  covered), or `average` (an average eye placed by one target, no grid yet). Both eyes together
+  take the worse of the two.
   Empty without gaze.
 - Geometry (contours, outlines) goes to the shapes file, not to columns.
 - With a face stage, each eye's region as four corners: `left_view_x0`, `left_view_y0` … `left_view_x3`,
@@ -111,15 +140,14 @@ for an event found after the fact, a saccade's onset; the same as `host_time` fo
 `frame_number` (the sample it was found on; the latest frame for messages), `source` (`ui`,
 `remote`, `settings`, `command`, `core`, a plugin…), `type` (a plugin's event type,
 `saccade_start`; empty for messages), `message`, `data` (a plugin's event fields as JSON:
-`{"eye": "left", "onset_t": 4.5, …}`; empty for messages). Settings edits appear as
-`edit started <path>` and `edit finished <path> = <value>` (spec 13.4).
+`{"eye": "left", "onset_t": 4.5, …}`; empty for messages). Settings changes (spec 13.4) appear as
+`setting <path> = <value> (<origin>)`, or `settings a = 1, b = 2 (<origin>)` for several at once
+(a group's parts); an interactive edit (a dragged slider) as `edit started <path>` and
+`edit finished <path> = <value>`, with every part of a group.
 
 **Spans** (saccades, blinks) are a start and an end event. Every start gets an end: when one is cut
 short, its end says why in `ended`: `lost` (the pupil was lost), `too_long` (a blink longer than
 its maximum), `interrupted` (tracking stopped, or the samples jumped: a seek).
-
-Before 2026-11-09 the columns were `host_time`, `frame_number`, `source`, `message` (a plugin's
-type and fields in the message, `saccade_start {…}`).
 
 ## Frame timing: `_frames.tsv`
 
@@ -132,7 +160,7 @@ of the exposure, bit i for line i (Teledyne cameras; line 0 is free for a sync s
 ## Shapes: `_shapes.bin`
 
 Geometry fields of the recorded outputs (PLUGINS-SPEC 3.7): radial contours (the pupil's r(θ)),
-profiles, polygons (an eye's outline). The sidecar's `shapes` lists them: each with its `index`,
+profiles, polygons (an eye's outline), and vectors (a network's embedding). The sidecar's `shapes` lists them: each with its `index`,
 `name` (as a column would be named, `left_pupil_contour`), `output`, `field`, `eye`, `type`,
 `units` and what its values are. A record is written for each shape whose count isn't 0.
 
@@ -150,9 +178,7 @@ records: uint64   frame_number
   (x₀ + rᵢ cos θᵢ, y₀ + rᵢ sin θᵢ).
 - **Profile:** the heights at the profile's fixed columns.
 - **Polygon:** x, y of each point.
-
-Version 1 (sessions before 2026-11-09) held only the pupil's radii: `uint64 frame_number, uint8
-eye, uint8 reserved, uint16 N, float32 radius[N]`, around the pupil centroid of the samples file.
+- **Vector:** the values, in order.
 
 ## Raw frames: `.oivid`
 
@@ -168,7 +194,7 @@ header (64 bytes):
   uint32   camera index
   uint32   maximum width
   uint32   maximum height
-  uint32   role (0 eye, 1 scene, 2 retina, 3 other)
+  uint32   role (0 eye, 1 scene, 2 retina, 3 other, 4 face)
   uint32   compression (1 = zstd)
   …        zero padding to 64 bytes
 
@@ -187,6 +213,10 @@ each frame (68-byte header, then the pixels):
 
 To find a frame, read the 68-byte headers in order, skipping each frame's pixels. A last frame
 whose pixels are cut short is ignored.
+
+**Color isn't recorded yet.** A camera that gives color ([SPEC 8.1](spec/SPEC.md#81-pixels-and-color))
+is recorded as its luminance, in the `.oivid` and in the standard videos alike: reprocessing such a
+session gives its steps no color.
 
 Python reader (needs the `zstandard` package):
 
@@ -222,7 +252,7 @@ read it in MATLAB when an approximate image is enough.
 
 **Making them.** After recording, `openiris2-convert SESSION_DIR` writes both next to the
 `.oivid` files (`--to mkv` or `--to mp4` for one; `--verify` reads each back and compares it with
-the original, every pixel for `.mkv`). Or record straight to one of them with the setting
+the original, every pixel for `.mkv`; videos already there are kept unless `--overwrite`). Or record straight to one of them with the setting
 `recording.video_format` (`oivid`, `mkv`, `mp4`; in the app: the pipeline's Camera videos box): then
 there's no `.oivid`. Both need the ffmpeg program ([building.md](building.md#running)).
 Writing `.mkv` or `.mp4` takes more processor time than `.oivid`: at high frame rates, record
@@ -288,7 +318,8 @@ end
 Every calibration procedure run writes one, recording or not, fitted or not
 ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)), in `<data folder>/calibrations/`,
 named `<participant>_<date-time>_<plugin>_<procedure>.json` (`P01_20261110-142233_gaze.pupil_grid.json`;
-without a participant, the date-time first). A recording keeps a copy in its own `calibrations/`.
+without a participant, the date-time first; `/`, `\`, `:` and spaces become `-`, and a name already
+used gets `_2`, `_3`…). A recording keeps a copy in its own `calibrations/`.
 It's one JSON object, a key per line, the frames a row per line:
 
 | Key | |
@@ -301,7 +332,7 @@ It's one JSON object, a key per line, the frames a row per line:
 | `recording` | the session folder it ran in (`null`: not recording) |
 | `targets`, `settle`, `collect` | `[[h, v], …]` in degrees, and the seconds per target |
 | `settings` | `{path: value}`: the plugin's settings (`calibration.<plugin>.*`), the display's, and the rig it used (`rig.*`: each camera's lens and place, [PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)) |
-| `models` | the models fitted, as the sidecar writes models: `id`, `source`, `by`, `time`, `values`, `quality` |
+| `models` | the models fitted, as the sidecar writes models: `id`, `source`, `by`, `fitted_at` (host seconds, `null` if not fitted here), `time`, `values`, `quality`, and `file` for one loaded from a file |
 | `models_before` | the models in effect when it started (one target's base) |
 | `build`, `model_files` | the program's build (`0.1.0+b427aaf`), and the learned models in use: `plugin`, `name`, `version`, `sha256` |
 | `inputs` | the outputs the frames hold: `id`, `hash` (its definition's; a refit refuses a changed one) and `definition` (the whole definition, so a refit works without the module that made it) |

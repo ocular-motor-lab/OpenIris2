@@ -1,7 +1,9 @@
 # OpenIris 2: user interface specification
 
-**Status:** decisions from 2026-11-08, implemented on `main` (calibration not yet).
-Items marked **[open]** still need a decision.
+**Status:** decisions from 2026-11-08 on, implemented on `main`, Calibrate included
+([12](#12-calibrate)). Items marked **[open]** still need a decision. Reviewed against the code on
+2026-11-15: where the app differs, the section says so (*as built*, *not built*); what's marked
+*draft* (5.6) isn't built.
 
 This document details the user interface of OpenIris 2. It extends section
 [18 of the main specification](SPEC.md#18-user-interface), which gives the technology (Dear ImGui
@@ -77,7 +79,9 @@ A typical session has three moments, with different needs:
 ## 4. Setup
 
 Shown only while idle. **Only the profile**: the start screen has the profiles, the selected
-profile's description, the source it uses, a big **Start**, and **Settings…**.
+profile's description, the source it uses, a big **Start**, and **Settings…**. (*As built,* also
+**Play** and **Process**, side by side under Start: a recording or videos in place of the cameras,
+[SPEC 16](SPEC.md#16-offline-processing).)
 
 **The profiles, simplified** (the PI, 2026-11-15: "suggest the frequently used ones and hide all
 the others under, maybe grouped by plugin"):
@@ -88,7 +92,7 @@ the others under, maybe grouped by plugin"):
   one to look at it doesn't. The counts are in the app's preferences (`profile_starts`), beside
   the last profile. With none yet, only the loaded one.
 - **All profiles (N)**, a list with a search field, grouped by who brings them: *This recording*,
-  *Yours*, *OpenIris 2* (the core's: the basic synthetic eyes, the demo video), then each plugin's
+  *Yours*, *OpenIris 2* (the core's: the basic synthetic eyes, the demo video, the latency test), then each plugin's
   under its title (*DPI*, *Realistic synthetic eyes*, *Teledyne cameras*, *Webcam*…), from
   `profile.list`'s `plugin` ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)).
   A profile of yours the app can no longer read (a format that's gone) isn't listed.
@@ -104,7 +108,8 @@ starts with *This recording*: **As recorded**, its own steps and settings (2026-
 **Hardware is taken only at Start.** Choosing a profile or a source never opens a camera: a
 camera source opens its device when tracking starts and gives it back when it stops
 (`FrameSource::open()` / `close()`). Starting runs in the background; until the first frames
-arrive the window shows a spinner and "Starting the camera…" (opening a camera can take seconds,
+arrive the window shows a spinner and "Starting the camera…" (for a webcam; "Loading the sample
+videos…" for the demo video, "Starting…" for the others) (opening a camera can take seconds,
 and macOS asks for access the first time). If the camera can't be opened, a notice says why and
 the app goes back to idle.
 
@@ -114,7 +119,9 @@ Windows, `~/.config/OpenIris2` on Linux). If it can't be loaded (deleted, a came
 notice says so and the default setup is used.
 
 **Settings** is one window whose tabs follow the data from camera to file (also opened while
-tracking, and from Tools → Profiles). It can be moved out of the main window. Each step's card holds its
+tracking, and from Tools → Profiles). (*As built:* the tabs are for anyone first, then the
+graphical tools, 13.1; it opens from the ☰ menu, at Profiles, and from the start screen's
+**Settings…**, at the source's card in Data pipeline; there's no Tools menu.) It can be moved out of the main window. Each step's card holds its
 plugin and its settings: its own, named after the step, and a shared one (the pupil threshold) in
 the card of the last step that uses it. Steps change only while idle. Only the settings of what's
 in use appear: a plugin that no step uses (another source, a pupil finder not chosen, an analysis
@@ -134,7 +141,9 @@ thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
   plugin that's off isn't listed; one of yours is marked with what it needs (*Needs DPI, which is
   off*, in amber), and loading it asks to turn that on first
   ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes)).
-- **Rig** (draft 2026-11-11, the PI; not built), before Data pipeline: the hardware's geometry,
+- **Rig** (draft 2026-11-11, the PI; *superseded* by the built Rig tab, the next item; not built
+  from this draft: the three views to snap to, a scene camera's and a chin rest's outlines, where
+  each number came from, and **Calibrate the cameras…**), before Data pipeline: the hardware's geometry,
   drawn in 3D with its measurements, and edited there ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration)).
   - **The drawing:** the head with its two eyes, each camera (with the cone of what it sees, to its
     eye or the face), its lights, the screen (or a headset's displays), a scene camera; a chin rest,
@@ -151,7 +160,8 @@ thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
     redraw at once. Each number says where it came from: typed in, the source (a headset that
     knows its cameras), or the camera calibration tool, with its date.
   - **Calibrate the cameras…** opens the camera calibration tool (PLUGINS-SPEC 8.9; later), here,
-    not in Tools: it measures what this tab shows.
+    not in Tools: it measures what this tab shows. (*As built,* the ☰ menu has a greyed *Camera
+    calibration (later)*, as 7 says. **[open]** Where the tool opens: here, or the ☰ menu.)
 - **Rig** ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration), built 2026-11-11):
   the rig drawn in 3D on the left (the head and the eyes; each camera with its line to the eye it
   sees, dashed through a mirror, where its image in the mirror is; the lights; the screen straight
@@ -273,7 +283,8 @@ thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
     its short line, **Add**; what can't be added yet says what it needs first, and opened, which
     step to add. Adding puts the step where what it reads places it (`pipeline.add`) and never
     replaces one: P1 can be added next to the blob finder. Another plugin in a step's place is
-    chosen in its "Plugin".
+    chosen in its "Plugin". (*Sources* and *Sinks* list no plugins yet: a second source and other
+    sinks come later, 13.4.)
 - **Plugins** ([PLUGINS-SPEC 21.5](PLUGINS-SPEC.md#215-the-plugins-tab)): every plugin found, under
   *Shipped with OpenIris 2* and *Added on this computer*, one line each: a switch, its title and
   its line (or, in amber, why it can't load), with a **search** above and how many are on. A row
@@ -308,13 +319,15 @@ For checking the rig and fitting the subject: the first two tabs.
 │  Glint threshold   [=====| ] │  Glint threshold   [=====| ] │
 │  [Copy to left eye]          │  [Copy to right eye]         │
 └──────────────────────────────┴──────────────────────────────┘
-   (Settings: a button in the header opens a separate window)
+   (Settings: the ☰ menu opens a separate window)
 ```
 
 - **A webcam** (a camera that sees the face): each eye's panel shows the level, fixed-scale eye
   image the face stage resampled (it follows the head), with the iris and the eyelid outline its
   steps declare ([8.2](#82-subject-parameters)). The face stage's subject settings (blink ratio,
-  minimum score, field of view) are not per eye: they're shown once, below both eyes. In the
+  minimum score, field of view) are not per eye: they're shown once, below both eyes. (*Since
+  2026-11-14,* none of them declares a preview, so none is a subject parameter: they show with
+  *Show all settings*, and in Settings · Tracking.) In the
   Cameras view a face camera shows the face step's marks (the face's outline with its score, the
   square it was searched in) and each eye's square; its eyes are found on every frame, so it has
   no eye regions to drag.
@@ -345,7 +358,7 @@ where the camera's region of interest (ROI) is on the sensor; the rest of the se
 Used for:
 
 - **What each camera sees:** under each camera, a **Sees** dropdown: left eye, right eye, both
-  eyes, scene, retina, nothing, or a view a plugin adds (setting `cameras.<N>.sees`; it starts as
+  eyes, face, scene, retina, nothing, or a view a plugin adds (setting `cameras.<N>.sees`; it starts as
   the source says, and follows it when the source's cameras change, unless you chose otherwise).
   Which camera tracks which eye follows from it. Each eye's region is a rectangle drawn on its
   camera that you drag and resize; with no region set it's what the source says, all the camera
@@ -424,11 +437,14 @@ registration settings for retinal imaging ([SPEC 22.4](SPEC.md#224-retinal-image
 Subject parameters **can be changed at any time, also while recording.** Every change is already
 logged in the recording with a timestamp ([SPEC 13.4](SPEC.md#134-applying-and-logging-changes)),
 so analysis can find and exclude the samples recorded while a value was changing. While recording,
-the Cameras and Eyes tabs show a red **Recording** banner as a reminder.
+the Cameras and Eyes tabs show a red **Recording** banner as a reminder. **As built:** a drag is one edit:
+its start and its final value are logged (`settings.begin_edit`, `settings.end_edit`), the values
+between apply live without a line each; the reminder is a red pill above the tab,
+*Recording: changes are logged*.
 
 ### 5.5 Settings while tracking
 
-**Settings** in the top bar ([7](#7-always-visible)) opens the Settings window ([4](#4-setup)) from
+**Settings** in the top bar's ☰ menu ([7](#7-always-visible)) opens the Settings window ([4](#4-setup)) from
 any screen or tab, in a window of its own that can be moved and resized, also out of the main window,
 so the eyes stay in view. Settings that can change only while idle appear disabled, with the
 reason.
@@ -620,13 +636,21 @@ For running the experiment. The traces are large; the cameras are small.
   | Retinal motion | retinal displacement, registration quality | retinal stages ([SPEC 22.4](SPEC.md#224-retinal-images)) |
   | Any measure | any output being produced, by its ID: one line per number it has | any stage or plugin |
 
+  **As built:** the panel kinds are Horizontal and Vertical (the pupil's center in pixels,
+  calibrated or not), Pupil size, Velocity (pixels per second from the pupil, no threshold drawn),
+  Gaze horizontal and Gaze vertical (degrees, each eye and both together), and Head; torsion,
+  vergence and anything else are *Any measure* (*Add panel*, *Other outputs*:
+  `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
 - **Plugins can add their own panels** ([SPEC 18](SPEC.md#18-user-interface)), for things a line
-  plot doesn't show well (a gaze map, a torsion polar plot).
+  plot doesn't show well (a gaze map, a torsion polar plot). *Not built* (PLUGINS-SPEC 10).
 - One **time window** for all panels (2, 5, 10, 30 s), with all panels sharing the time axis.
-  Each panel scales its own y axis automatically, or to fixed limits set per panel.
+  Each panel scales its own y axis automatically, or to fixed limits set per panel. (*As built:*
+  2, 5 or 10 s, the engine keeping about 10; the y axis is always automatic.)
 - **Calibrated data.** With a calibration, panels show calibrated gaze in degrees, and raw image
   measures (pupil position in pixels) are never plotted; they're still recorded. Without a
   calibration (today, and while calibrating), panels show image pixels, and the axis says so.
+  *Not built:* nothing switches when a calibration exists; gaze has its own panels, which a
+  profile or *Add panel* adds.
 
 ### 6.2 Events and cameras
 
@@ -643,7 +667,11 @@ For running the experiment. The traces are large; the cameras are small.
 - **Top bar:** the state (Idle, Tracking, Recording, Error); **Start/Stop**; **Record/Stop
   recording** with the elapsed time; **participant** and **session** boxes (the recording's folder
   is `participant_session_date-time`, empty parts left out; both are saved with it, setting
-  `recording.participant`); the live rate and latency; and a **☰ menu**.
+  `recording.participant`); the live rate and latency; and a **☰ menu**. While tracking, the
+  profile and source are shown as plain text (not controls). **As built:** the state also says
+  Starting…, Paused, Calibrating and Stopping…; and **Record** carries the disk check
+  ([SPEC 15.5](SPEC.md#155-checks-and-warnings), `recording.check`): a red or amber badge with the
+  problems on hover, and a chip beside it (*Slow disk*, *N min of disk left*).
 - **☰ menu**, from every screen and tab: **Settings…** (opens at Profiles, its first tab, [13.1](#131-the-tabs)),
   **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
   camera calibration (later), **Details**, **About OpenIris 2…** (the version and exact build,
@@ -658,7 +686,8 @@ For running the experiment. The traces are large; the cameras are small.
   and crash reports red. A filter box, *Warnings and errors only*, **Copy all** (the lines shown)
   and **Open log folder** (reveals the file in Finder or Explorer). It reads `recent_log_lines`
   four times a second while open, once a second otherwise (for the badge).
-- **Plugins help** (in Tools): every plugin in this build, grouped by kind in the order frames go
+- **Plugins help** (in the ☰ menu): every plugin in this build (*as built,* every plugin that's
+  on), grouped by kind in the order frames go
   through them, the ones in use marked. It opens at **About plugin types**: the order a frame goes
   through the kinds (source, whole-frame stages, eye stages, calibration, analysis, then the
   recording, remote clients and the screen), what each kind is, and where sources come from (they
@@ -668,19 +697,26 @@ For running the experiment. The traces are large; the cameras are small.
   **reads** (required or used when present) and **produces**, its settings (default, units, per
   eye, in Eyes, idle only), and, collapsed, how it works (for developers), the two levels of
   PLUGINS-SPEC 10.2. Clicking an output shows its definition (from `docs/outputs/`, compiled into the
-  app). The data is `describe_plugins()`, also the remote command `plugins.describe`. While tracking,
-  the profile and source are shown as plain text (not controls).
+  app; *as built,* the engine's, `outputs.describe`, [ENGINE-SPEC 5.7](ENGINE-SPEC.md#57-plugins-outputs-source-and-cameras)).
+  The data is `describe_plugins()`, also the remote command `plugins.describe` (*as built,* the
+  app reads the command).
 - **Status bar:** latency (99.9th percentile), dropped frames, processing time, remote clients,
   each with a colored dot; *Details* opens the engine statistics and the event log. When an error
   has been logged since the Log window was last open, a red **Error · see the log** item (the
   error on hover) opens it. The bars stay part of the main window (they never become windows of
-  their own when several viewports are on).
+  their own when several viewports are on). **As built,** it also shows the source, frames lost
+  with their cause, *Live: skipping N %* and *Not recorded: N*; while recording the disk (*Disk: N
+  min left*, *Recording falling behind*, *Videos not saved*); connected to another engine, its
+  address, or in red *Connection lost: host, reconnecting*. Remote clients show only while
+  JSON-RPC is open.
 - **Notices** appear briefly in a corner; errors stay longer. No dialogs block the screen while
-  tracking.
+  tracking. **As built,** one does: when the disk check fails, Record asks first (*Record
+  anyway?*). **[open]** Keep that one dialog, or make it a notice and a refusal?
 
 ## 8. Changes to the core
 
 The interface needs three things the core doesn't have yet. All of them are useful remotely too.
+(*Built,* all three: per-eye settings, previews, panels in profiles.)
 
 ### 8.1 Per-eye settings
 
@@ -700,7 +736,8 @@ need one value per eye.
   eye's first image's value. The bare path still sets them all. Any per-eye setting a step
   declares gets them: the steps don't change, each image's copy of a step reads its own.
 - The eye region (`eyes.<eye>.x` …) is per eye already, but can change only while idle. It must
-  become **dynamic** (change while tracking), so it can be dragged in the Cameras view.
+  become **dynamic** (change while tracking), so it can be dragged in the Cameras view. (*Built:*
+  dynamic, and one rectangle, [13.3](#133-setting-controls).)
 
 ### 8.2 Subject parameters
 
@@ -751,22 +788,26 @@ the pupil, to match to the iris's edge).
 
 Previews are drawn from settings, and only while one is in use; overlays are drawn from outputs, all
 the time ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)). They are the same
-kind of drawing, and should share their primitives.
+kind of drawing, and should share their primitives. (*Not yet:* the app draws them apart.)
 
 ### 8.3 Profiles choose the Monitor panels
 
 A profile lists its Monitor panels:
 
 ```json
-"monitor": { "panels": ["horizontal", "vertical", "torsion"] }
+"monitor": { "panels": ["horizontal", "vertical", "oi/torsion/angle"] }
 ```
+
+A panel is one of the kinds ([6.1](#61-trace-panels)) or any output's ID.
 
 The Eyes tab's subject parameters are the steps': a profile used to add or hide some
 (`"adjust": {"add": […], "hide": […]}`). That's gone (the PI, 2026-11-14): the built-in profiles only
 hid settings of steps they don't have, which never show anyway, and added a webcam's face score,
 blink ratio and field of view, and SAM's runtime, which have nothing to show on the eye while they
 change, so they aren't subject parameters (the PI): they're in the Tracking tab, and under the eyes
-with *Show all settings*. A profile with `"adjust"` is refused, with the reason. A retinal profile's steps bring their own registration parameters.
+with *Show all settings*. A profile with `"adjust"` is refused, with the reason. A retinal profile's steps bring their own registration parameters (*no retinal steps yet*).
+(The refusal is the one place the core still knows the old key; with no backward compatibility,
+such a profile could just as well have the key ignored, as other unknown keys are.)
 
 ## 9. Look and interaction
 
@@ -774,14 +815,20 @@ What the current interface already does, kept as rules:
 
 - Dark theme with one accent color (blue) for anything interactive; red only for recording and
   errors; amber for warnings. Colors are never the only signal: each colored dot has text.
-- Embedded fonts, sharp on high-DPI screens; numbers in a monospace font.
+  (*As built,* green marks good states too: Tracking, Done, a fitted model; the Data pipeline
+  gives calibration and each sink a color of its own.)
+- Embedded fonts, sharp on high-DPI screens; numbers in a monospace font (*as built,* in tables,
+  the event log and the frame counter; slider values are in Roboto).
 - **Group headers in lists** ("Built in", "Yours", "Can be added", the plugin kinds) look the same
   everywhere: flush left (never indented like an item), small spaced capitals in full-strength
   text, a rule across the rest of the row, space above. Never dim text that reads like an item.
+  (*As built,* the Tracking tab's groups are bars that open and close, 13.2.)
 - **Keyboard:** Enter starts and stops tracking, R starts and stops recording, Space pauses
   videos, the arrow keys step one frame. Nothing else: tabs and views switch by clicking, and
   there is no key for events. Space and the arrows do nothing to a file that is being reprocessed,
-  or that plays on another computer's engine.
+  or that plays on another computer's engine. **As built:** when no file plays, Space starts and
+  stops tracking too, as Enter does; and the arrows move a slider that was just clicked (13.3).
+  **[open]** Should Space start and stop tracking?
 - **The playback bar** (under the tabs while a file plays): back, play or pause, forward, the
   position slider and the frame counter. While reprocessing it is a progress bar ("Reprocessing:
   1234 of 5000 frames"), without controls; a remote window shows the same bar, "Playing on the
@@ -798,7 +845,9 @@ What the current interface already does, kept as rules:
   declares. Only when the engine runs in this app: an engine elsewhere opens paths on its own
   computer. A Linux build without GTK 3 has no dialog, and no buttons.
 - Slow work (loading videos) runs in the background, with a message; the window never freezes.
-- Every control has a tooltip: what it does, its units, its default, and its setting path.
+- Every control has a tooltip: what it does, its units, its default, and its setting path. (*As
+  built,* a setting's: its help, units, the profile's value when it differs, and its path; not
+  its default.)
 
 ## 10. Decisions
 
@@ -811,62 +860,62 @@ What the current interface already does, kept as rules:
 | 2026-11-08 | Subject parameters are **independent per eye**, with a *copy to the other eye* button. For the current stages: pupil threshold, pupil softness, pupil size range, glint threshold. |
 | 2026-11-08 | Pipeline stages declare which parameters are subject parameters; profiles can add or hide some. (Profiles no longer can: 2026-11-14.) |
 | 2026-11-08 | Subject parameters can be changed while recording; changes are logged; a banner reminds you that you're recording. |
-| 2026-11-08 | The full settings list opens in a separate, movable *Advanced settings* window from Adjust (and is in Setup), not a drawer: the eyes must stay visible. |
+| 2026-11-08 | The full settings list opens in a separate, movable *Advanced settings* window from Adjust (and is in Setup), not a drawer: the eyes must stay visible. (One Settings window since: below.) |
 | 2026-11-08 | Monitor shows trace panels, events on them, and camera thumbnails. |
 | 2026-11-08 | One measure per trace panel, each on its own axis (horizontal and vertical separate). Panels are chosen from the measures available (torsion, head, velocity…), plugins can add panels, and the layout is saved in the profile. Default: Horizontal and Vertical. |
 | 2026-11-08 | No data-quality indicator: it depends too much on the pipeline, and the traces already show lost tracking. |
 | 2026-11-08 | No event marking by hand in the interface; events come from programs through the remote API. |
 | 2026-11-08 | No keyboard shortcuts for tabs and views. |
-| 2026-11-08 | Calibration, once designed, is a third tab: Adjust · Calibrate · Monitor. |
+| 2026-11-08 | Calibration, once designed, is a third tab: Adjust · Calibrate · Monitor. (Built as Adjust · Monitor · Calibrate, the row below; since 2026-11-15 four tabs, the last row.) |
 | 2026-11-08 | The Cameras view shows each sensor with its hardware ROI, exposure and gain; the synthetic cameras simulate them. |
-| 2026-11-08 | Profiles and Advanced settings merge into one **Settings** window with tabs: **Profile** (load, save, save as, rename, delete; editing = load, change, Save), **OpenIris** (the plugins in use: source, pipeline stages, analysis; then OpenIris's own settings), **Plugins** (each plugin's settings, titled by plugin). |
-| 2026-11-08 | The Settings tabs follow the data: **Profile · Hardware · Tracking · Calibration · Analysis · Recording · System**. Each step's tab has the plugin choice for that step and its settings (replacing the OpenIris / Plugins split, which wasn't intuitive). |
-| 2026-11-08 | Webcams: the Eyes view shows the head-following eye images with iris and eyelids; the Cameras view draws the face, its search square and the eye squares; Monitor has a Head panel (yaw, pitch, roll). Settings that aren't per eye appear once below both eyes. |
-| 2026-11-08 | A **Plugins help** window (Tools) lists every plugin with what it reads, produces and its settings; outputs open their definitions. |
+| 2026-11-08 | Profiles and Advanced settings merge into one **Settings** window with tabs: **Profile** (load, save, save as, rename, delete; editing = load, change, Save), **OpenIris** (the plugins in use: source, pipeline stages, analysis; then OpenIris's own settings), **Plugins** (each plugin's settings, titled by plugin). (Tabs superseded: 2026-11-14.) |
+| 2026-11-08 | The Settings tabs follow the data: **Profile · Hardware · Tracking · Calibration · Analysis · Recording · System**. Each step's tab has the plugin choice for that step and its settings (replacing the OpenIris / Plugins split, which wasn't intuitive). (Superseded: 2026-11-14.) |
+| 2026-11-08 | Webcams: the Eyes view shows the head-following eye images with iris and eyelids; the Cameras view draws the face, its search square and the eye squares; Monitor has a Head panel (yaw, pitch, roll). Settings that aren't per eye appear once below both eyes. (Since 2026-11-14 a face step's settings aren't subject parameters: 5.1.) |
+| 2026-11-08 | A **Plugins help** window (Tools) lists every plugin with what it reads, produces and its settings; outputs open their definitions. (In the ☰ menu; it lists the plugins that are on.) |
 | 2026-11-08 | Only the settings of what's in use are shown: the current source and its cameras, the pipeline stages in use, the analysis plugins that run. Others keep their values but stay out of sight. |
 | 2026-11-08 | The last profile loaded is remembered and loaded again at start (app preferences, not a profile). |
-| 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. |
+| 2026-11-08 | **Settings** is reachable from any screen or tab; it reopens at the tab last used. (It opens at Profiles since 2026-11-14.) |
 | 2026-11-08 | General rule: **hardware is opened only when Start is pressed**, never when a profile or source is chosen; starting shows a waiting indicator. |
 | 2026-11-08 | The samples file has columns only for outputs the pipeline produces and the record list keeps (no columns of NaN for what nothing measures). |
 | 2026-11-08 | A recording's files are separate sinks: Samples file, Events file, Camera videos. Each sink box says what it amounts to (outputs and columns; event types; cameras). |
 | 2026-11-08 | **What a recording keeps** is chosen per output: switches in Recording's card, and its red dot on each output (filled kept, ring not). Only kept outputs get columns; timing, events and models always are. Saved with the profile as `record.outputs`. |
 | 2026-11-09 | **About OpenIris 2** in the ☰ menu: version, build (commit, and a warning when built with uncommitted changes), platform, log file, and **Copy** ("OpenIris 2 0.1.0+b427aaf (macOS arm64)"). The window title shows the build. |
-| 2026-11-09 | **FLIR cameras** (Spinnaker) is a source in the dropdown, next to Webcam: disabled with "needs the Spinnaker SDK" in builds without it; its card lists the connected cameras on demand (*Look for cameras*, only while stopped). The Cameras view shows each FLIR camera's input line 0 (high/low) to check a sync signal. |
+| 2026-11-09 | **FLIR cameras** (Spinnaker) is a source in the dropdown, next to Webcam: disabled with "needs the Spinnaker SDK" in builds without it; its card lists the connected cameras on demand (*Look for cameras*, only while stopped). The Cameras view shows each FLIR camera's input line 0 (high/low) to check a sync signal. (Since 2026-11-11 every plugin's source is listed as it describes itself, *Teledyne cameras*, with *Look for devices*: PLUGINS-SPEC 21.11.) |
 | 2026-11-08 | A live camera never "ends": a failed read is retried, and only 5 s without frames is an error (a webcam read dropped once used to stop tracking as "all frames processed"). The **Eye regions** settings (each eye's region by hand) are hidden when a step finds the eyes every frame. |
-| 2026-11-08 | **Fixed values are plugins**: what a setup doesn't measure comes from a step's settings, so what depends on it works. *Head fixed* (whole-frame step: the pose and distance set, for a chin rest) and *Gaze (fixed gain)* (calibration: pixels per degree and one look at the center). Later: a typed model, fixed eye regions. |
+| 2026-11-08 | **Fixed values are plugins**: what a setup doesn't measure comes from a step's settings, so what depends on it works. *Head fixed* (whole-frame step: the pose and distance set, for a chin rest) and *Gaze (fixed gain)* (calibration: pixels per degree and one look at the center). Later: a typed model, fixed eye regions. (*Gaze (fixed gain)* is gone: one target and a model from the start, 2026-11-11, PLUGINS-SPEC 8.8.) |
 | 2026-11-08 | While tracking, the Data pipeline tab says steps and the source change when stopped (their controls were greyed without a reason). Settings read at start are only greyed while tracking, no tag (tried "at Start" tags: redundant). Remote control's are tagged **after restart**. Steps still change only while stopped (swapping them between frames was considered and left for later). |
 | 2026-11-08 | **Sources have contracts too**, built from their cameras and what each sees; the diagram draws only declared outputs (the source box used to list whatever the steps read, so synthetic eyes under a webcam pipeline claimed a whole frame). Images, timing, eye regions and targets have output definitions; Monitor panels name the output they plot; Camera videos take only the source's frames. |
 | 2026-11-08 | Quitting with changes not saved in the profile asks to save them (built-in profiles: as a new profile). Built-in profiles stay read-only. |
-| 2026-11-08 | Eye step cards have a **Remove this step** button like the other cards; the plugin shows as **Plugin**, a dropdown only when another plugin can do the step (was "Done by", with Remove hidden in it). The gaze calibration's procedure is **Fit gaze model** (was "Gaze grid" / "9-point gaze"). |
+| 2026-11-08 | Eye step cards have a **Remove this step** button like the other cards; the plugin shows as **Plugin**, a dropdown only when another plugin can do the step (was "Done by", with Remove hidden in it). The gaze calibration's procedure is **Fit gaze model** (was "Gaze grid" / "9-point gaze"). (Now *Calibrate, 1 target* and *Calibrate, N targets*: PLUGINS-SPEC 8.8.) |
 | 2026-11-08 | The first Settings tab is **Profiles** (was Main). The ☰ menu has one **Settings…** entry; no separate Profiles… (it opened the same window). |
-| 2026-11-08 | Settings tabs: **Main · Data pipeline · System** (Recording merged into System). Camera videos are a sink of their own, consuming the frames. Group headers in lists have one style (UI-SPEC 9): indented, dim headers read like items. |
+| 2026-11-08 | Settings tabs: **Main · Data pipeline · System** (Recording merged into System). Camera videos are a sink of their own, consuming the frames. Group headers in lists have one style (UI-SPEC 9): indented, dim headers read like items. (Superseded: 2026-11-14.) |
 | 2026-11-08 | Sinks (recording, Monitor, remote clients) are boxes at the end of the pipeline, color coded, without lines: each output carries a dot per sink that takes it. The pupil contour counts as recorded when shapes are recorded. |
 | 2026-11-11 | The samples file's dot is only on what's a column in every sample (the PI: "is not obvious what is recorded every sample and what is fixed output"). Models and the rig have none: a recording keeps a model when it's fitted (in the session's file, as an event), and the rig with its settings; hovering one says so. The *Target display* box folds into *Rig*. |
-| 2026-11-08 | Settings tabs: **Main · Data pipeline · Recording · System**. Sources and processing are one **Data pipeline** tab: the diagram on the left, the selected box's card at the side (clicking used to scroll to the card, which was disorienting). Sources are boxes too; Add a step lists them (several sources, such as a head sensor, later). The Settings window opens larger (up to 1320 points wide). |
+| 2026-11-08 | Settings tabs: **Main · Data pipeline · Recording · System**. Sources and processing are one **Data pipeline** tab: the diagram on the left, the selected box's card at the side (clicking used to scroll to the card, which was disorienting). Sources are boxes too; Add a step lists them (several sources, such as a head sensor, later). The Settings window opens larger (up to 1320 points wide). (Tabs superseded: 2026-11-14.) |
 | 2026-11-08 | The source is **one dropdown** (each source with a line saying what it is, unavailable ones greyed with why), then the chosen source's own settings: the webcam's camera, width, height and frame rate are settings (`source.webcam.*`), read when Start opens it. A long list of sources stays one line. |
 | 2026-11-08 | Calibration targets must fit the target screen: the Calibrate tab shows its reach in degrees, warns and offers to fit the targets; during a procedure only Esc works. (A user's 9-point run on a laptop went off the top of the screen, and Space stopped tracking.) |
 | 2026-11-08 | A **Log** window (☰ menu) shows this run's log with a filter, warnings and errors only, Copy all and Open log folder; a red status-bar item appears when an error was logged since the window was last open. |
-| 2026-11-08 | **Calibrate** is a third tab of the main window (Adjust · Monitor · Calibrate): the procedures of the calibration plugins in use (Run, progress, Stop, result), the models in effect (source, time, error, reset), the screen the targets go on, and the gaze over the targets. Targets show full screen on a second screen if there is one; Esc stops. The Calibration tab of Settings is gone: calibration plugins are Tracking steps. |
+| 2026-11-08 | **Calibrate** is a third tab of the main window (Adjust · Monitor · Calibrate): the procedures of the calibration plugins in use (Run, progress, Stop, result), the models in effect (source, time, error, reset), the screen the targets go on, and the gaze over the targets. Targets show full screen on a second screen if there is one; Esc stops. The Calibration tab of Settings is gone: calibration plugins are Tracking steps. (Calibration plugins are added in Data pipeline, and their settings are in Tracking, since 2026-11-14; the screens are this computer's: presenters aren't built, 12.) |
 | 2026-11-08 | Calibration is plugins too: procedures (started and stopped) read tracking outputs and write **models**; the plugin's every-frame part writes **calibrated data**; any stage may read a model (torsion: the eye model and a reference image), always as last fitted. The diagram shows procedures in a second lane, *during calibration*, with dashed model lines going up. Analysis plugins are ordinary steps (no Analysis tab). |
-| 2026-11-08 | The Tracking tab opens with a **data flow diagram** of the plugins in use, drawn from their declared inputs and outputs: a view to read and click, not an editor (connections follow from the IDs). Recorded outputs are marked, missing inputs warned. **Adding a step** is a separate card that lists what can be added and, greyed, what can't yet and why. |
-| 2026-11-08 | The Tracking tab shows the pipeline as **steps** (cards: what it does, the plugin doing it, its settings) instead of slots, IDs and separate settings sections, which weren't understandable. |
+| 2026-11-08 | The Tracking tab opens with a **data flow diagram** of the plugins in use, drawn from their declared inputs and outputs: a view to read and click, not an editor (connections follow from the IDs). Recorded outputs are marked, missing inputs warned. **Adding a step** is a separate card that lists what can be added and, greyed, what can't yet and why. (That tab is Data pipeline now; *Tracking* names the settings list since 2026-11-14.) |
+| 2026-11-08 | The Tracking tab shows the pipeline as **steps** (cards: what it does, the plugin doing it, its settings) instead of slots, IDs and separate settings sections, which weren't understandable. (Data pipeline now.) |
 | 2026-11-08 | The top bar gets **participant** and **session** boxes; recording folders are `participant_session_time`. Settings and Tools merge into one **☰ menu** at the right end, to keep the bar compact. |
 | 2026-11-08 | Every setting row has a small **reset** button (a circular arrow) at its end, shown only when the value differs from the profile's (or the default); ROI width and height reset to the full sensor. Right-click still resets too. |
-| 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). |
-| 2026-11-08 | Floating windows (Advanced settings, Profiles, Details, Latency test) can be moved **out of the main window**, onto another screen (Dear ImGui's docking build, multi-viewports). |
+| 2026-11-08 | The start screen has **only the profile** and Start; the source and all settings are in the Advanced window, profiles in their own **Profiles** window (load, save as, rename, delete). (One Settings window since: the rows above.) |
+| 2026-11-08 | Floating windows (Advanced settings, Profiles, Details, Latency test) can be moved **out of the main window**, onto another screen (Dear ImGui's docking build, multi-viewports). (Now Settings, Plugins help, Log, Details, Latency test and About.) |
 | 2026-11-08 | Each camera says what it **sees** (left eye, right eye, both eyes, scene, retina, nothing, or a plugin's view), instead of each eye naming its camera: more general. |
 | 2026-11-08 | The hardware ROI isn't dragged (what's outside it is invisible): arrow buttons with a step, size sliders, Full sensor, and a generic **Center eye**. Each camera source decides how to find the eye; one that can uses a full-sensor frame. |
-| 2026-11-08 | Occasional procedures go in a **Tools** menu, each in its own window: the latency test now, camera calibration later. |
-| 2026-11-08 | With a calibration, Monitor shows calibrated data only; raw pixels only when there's no calibration. |
+| 2026-11-08 | Occasional procedures go in a **Tools** menu, each in its own window: the latency test now, camera calibration later. (The ☰ menu: the row on the top bar.) |
+| 2026-11-08 | With a calibration, Monitor shows calibrated data only; raw pixels only when there's no calibration. (Not built: 6.1.) |
 | 2026-11-09 | The hardware ROI and the eye regions stay separate, for one camera per eye or one for both: the ROI is the camera's, fixed for consistent videos and frame rate; an eye region is where the eye steps look within it (separating the eyes, leaving out a shadow). Regions are drawn on the sensor and cut to what the camera sends; automatic ones are all of it, or its halves. |
-| 2026-11-09 | The target display moves from the source's card to calibration: a *Target display* box in the during-calibration lane, feeding the procedures' target positions. It's what the subject looks at (a model, PLUGINS-SPEC 8.5), not a source. |
+| 2026-11-09 | The target display moves from the source's card to calibration: a *Target display* box in the during-calibration lane, feeding the procedures' target positions. It's what the subject looks at (a model, PLUGINS-SPEC 8.5), not a source. (Folded into Rig, 2026-11-11.) |
 | 2026-11-09 | The tracker runs as a library independent of the interface (the engine); the interface is a client that controls it in the same process or over the remote API, through one interface, and never reaches into the tracker: everything it shows is a command or a notification (the design: [ENGINE-SPEC](ENGINE-SPEC.md)). Several interfaces can control one engine at once, often one on the tracking computer and one remote. |
 | 2026-11-09 | Trace panels plot the output they name, not a fixed set of measures: the engine's trace history keeps the panels' columns, so any output can be traced, and a remote interface gets the same traces (ENGINE-SPEC 5.10). *+ Add panel* also offers every other measure being produced. |
 | 2026-11-09 | Calibration targets are shown on the tracking computer, on a remote interface's computer, or by a separate program ([12](#12-calibrate), ENGINE-SPEC 5.11). |
-| 2026-11-09 | Videos and recordings play **in place of the cameras**, not as a source of the profile: the source's card opens them (one video per camera; a recording with this profile's steps or its own, *As recorded*), and Setup and the card say what plays, with **Reprocess** and **Back to the cameras**. While reprocessing, the playback bar is a progress bar; on a file, Calibrate's procedures don't run; a remote window can't open or control files ([SPEC 16](SPEC.md#16-offline-processing)). |
-| 2026-11-10 | The Data pipeline shows **steps and connections** ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)): boxes are steps, in the order they run, and lines are the connections. A step's card has its **Plugin** (another of the same kind that produces some of the same outputs can take its place), its **Inputs** with the step each comes from (a menu when several could, *None* for an optional one), **Read by** and **Remove this step**. **Add a step** lists every plugin not in use: P1 couldn't be added while the blob finder held the glints slot. Slots and their titles are gone. |
+| 2026-11-09 | Videos and recordings play **in place of the cameras**, not as a source of the profile: the source's card opens them (one video per camera; a recording with this profile's steps or its own, *As recorded*), and Setup and the card say what plays, with **Reprocess** and **Back to the cameras**. While reprocessing, the playback bar is a progress bar; on a file, Calibrate's procedures don't run; a remote window can't open or control files ([SPEC 16](SPEC.md#16-offline-processing)). (On a file, *Calibrate, 1 target* and *on the reference tracker* run: 12.) |
+| 2026-11-10 | The Data pipeline shows **steps and connections** ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)): boxes are steps, in the order they run, and lines are the connections. A step's card has its **Plugin** (another of the same kind that produces some of the same outputs can take its place), its **Inputs** with the step each comes from (a menu when several could, *None* for an optional one), **Read by** and **Remove this step**. **Add a step** lists every plugin not in use: P1 couldn't be added while the blob finder held the glints slot. Slots and their titles are gone. (*Add a step* became the Add card by kind, 2026-11-14: 13.4.) |
 | 2026-11-10 | **Calibration gets a band of its own** in the Data pipeline, between *every frame* and *after each sample*, in its own color: its every-frame step and its procedures together. **Boxes say what they run on**: the source its cameras, an eye step how many images, a calibration which eyes. |
-| 2026-11-11 | **A Rig tab in Settings, before Data pipeline** (the PI): the rig drawn in 3D (cameras, eyes, head, lights, screen) with its measurements, a card to edit each part's numbers, and *Calibrate the cameras…*, where the camera calibration tool opens (not Tools). Not built. |
+| 2026-11-11 | **A Rig tab in Settings, before Data pipeline** (the PI): the rig drawn in 3D (cameras, eyes, head, lights, screen) with its measurements, a card to edit each part's numbers, and *Calibrate the cameras…*, where the camera calibration tool opens (not Tools). Not built. (*Built* 2026-11-11, but *Calibrate the cameras…*: the tool is the ☰ menu's greyed *Camera calibration*, later.) |
 | 2026-11-11 | **One box per calibration in the Data pipeline** (the PI): its procedures (*1 target*, *grid*) are named inside it, not boxes of their own; they read the same signals and write the same model, so separate boxes only drew the same lines twice. Calibrate keeps a Run for each. Revised the same day (the PI): the procedures together, but apart from what gives calibrated data, which runs every frame: **two boxes per calibration**, the every-frame step and, dashed under it, one box that fits its model (its procedures named in it, the models it makes among its outputs with their state, the targets from *Target display*). |
 | 2026-11-11 | **Calibrate shows the eyes,** small, as Monitor's camera thumbnails, to see the pupil is found while the subject looks at the targets (the PI). Both lay them out in two or three columns when one doesn't fit. |
 | 2026-11-11 | **Path fields get a folder button** (the PI) that opens the system's dialog (nativefiledialog-extended: macOS, Windows, Linux with GTK 3). A setting says it is a path by its declaration (`declare_folder`, `declare_file` with its file types), not by its name. |
@@ -881,16 +930,24 @@ What the current interface already does, kept as rules:
 
 ## 11. Open questions
 
-1. **Camera arrangement in the Cameras view:** how a profile lays out several cameras (a grid, eye
-   cameras first, a scene camera large?).
-2. **Validation:** a procedure that only measures the error on new targets, without fitting; and
-   whether a fit is accepted automatically (now) or after looking at it.
+1. **[open]** **Camera arrangement in the Cameras view:** how a profile lays out several cameras (a grid, eye
+   cameras first, a scene camera large?). As built: in camera order, up to three per row; no
+   profile chooses.
+2. **[open]** **Validation:** a procedure that only measures the error on new targets, without fitting; and
+   whether a fit is accepted automatically (now) or after looking at it. As built: no validation
+   procedure; a fit is in effect as soon as it's made, its quality the left-out error and the
+   drift.
+3. **[open]** Three more, found in the review of 2026-11-15: where the camera calibration tool
+   opens (4, the Rig tab); whether Space starts and stops tracking (9); and the one dialog while
+   tracking, *Record anyway?* (7). And 13.2's groups all open at first, "for now".
 
 ## 12. Calibrate
 
 A tab of the main window while tracking, between Eyes and Monitor. Calibration plugins
 ([PLUGINS-SPEC 8](PLUGINS-SPEC.md#8-calibration-draft)) are chosen in Settings · Tracking like any
-other step; this tab runs them.
+other step; this tab runs them. (*As built,* they're added in Settings · Data pipeline, its
+*Calibration* button, since *Tracking* became the settings list, 2026-11-14; their settings are
+in Tracking.)
 
 ```
 ┌─ Procedures ───────────────────┐ ┌─ Gaze  ● left ● right ● both ───┐ ┌──────┐
@@ -916,7 +973,9 @@ other step; this tab runs them.
 - **Models in effect:** each model, where it came from, when, by which procedure, and how good
   (the error on left-out targets, the drift one target found after a grid, or "an average eye,
   placed by one target"); the reset arrow forgets it (its calibrated data stops). Loading a profile
-  starts uncalibrated.
+  starts uncalibrated. **As built:** every run is saved with its frames (the result says so), and
+  *Load a calibration…* puts one back, from the newest files or a path (`calibration.files`,
+  `calibration.load`; [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)).
 - **One target and the grid:** every gaze calibration has *Calibrate, 1 target* and *Calibrate, 9
   targets* ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)). A
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
@@ -944,7 +1003,9 @@ other step; this tab runs them.
   stimulus program can show them itself, from `calibration.status` and the events. The screens
   offered are those of every presenter connected: the tracking computer's (the app running
   there), an interface's on another computer (the app shows them in its own window), or a separate
-  program's ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)).
+  program's ([ENGINE-SPEC 5.11](ENGINE-SPEC.md#511-calibration-targets-three-places)). *Not
+  built:* presenters; the screens offered are the app's own computer's, and an app connected to
+  an engine elsewhere draws the targets on its own screen.
   **Show the gaze on the calibration screen** (under the Gaze legend, off at start): a dot where
   each eye looks on that screen in the legend's colors (left blue, right orange, both white: a
   webcam network gives one gaze for both eyes), in a window of its own over everything there,
@@ -959,7 +1020,7 @@ other step; this tab runs them.
 - **The target window:** full screen, mid-gray, a white disk that shrinks while the eye gets there
   and holds while samples are collected, with a black center; Esc stops.
 - **Monitor** can show calibrated gaze (Gaze horizontal, Gaze vertical panels). Showing only
-  calibrated data once calibrated (Decisions) is not done yet.
+  calibrated data once calibrated (Decisions) is not done yet ([6.1](#61-trace-panels)).
 
 ## 13. Settings for anyone
 
@@ -1049,8 +1110,9 @@ ANALYSIS STEPS
 - **This subject:** the subject parameters the steps in use declare (`profile.status` `adjust`,
   [5.3](#53-subject-parameters)), as the Eyes tab shows them: the eyes
   side by side as if looking at the subject (the right eye on the left, [5.1](#51-eyes-view)), each
-  in its color, with *Copy to the other eye*. A face step's settings, which aren't per eye, span
-  both, as in 5.1.
+  in its color, with *Copy to the other eye* (*as built:* *Copy right eye to left* and *Copy left
+  eye to right*). A face step's settings, which aren't per eye, span both, as in 5.1 (*as built,*
+  none now: every setting with a preview is per eye, 8.2).
 - **Rig** (2026-11-14, the PI: one group called Rig, as Settings, Rig has it): the source's own
   settings first, under its name; then a block per camera, titled
   with what it sees and its sensor: what it sees (`cameras.<N>.sees`), the region of each eye it
@@ -1075,7 +1137,7 @@ ANALYSIS STEPS
 This subject shows each eye's first camera; an eye seen by several cameras has its others' values
 in the Eyes tab, under each image ([5.1](#51-eyes-view)).
 
-**All open at first** (the PI, for now: "we'll see how it looks"): every group shows its rows
+**All open at first** (the PI, for now: "we'll see how it looks"; **[open]**, 11): every group shows its rows
 when the tab opens; clicking a group's header closes it. If the tab turns out too long, the parts
 mostly for experts (each step, each camera's Place and lens, Rig, System) are the ones to start
 closed.
@@ -1095,8 +1157,8 @@ rows start where its title's text starts, after the arrow, so they read as its o
 
 **The rows** are the ones used everywhere ([13.3](#133-setting-controls)). Settings read when
 tracking starts are greyed while tracking, with the reason, as in the cards
-([5.5](#55-settings-while-tracking)). Steps are added and removed in Data pipeline, and All
-settings follows.
+([5.5](#55-settings-while-tracking)). Steps are added and removed in Data pipeline, and the
+Tracking tab follows.
 
 ### 13.3 Setting controls
 
@@ -1111,13 +1173,13 @@ settings follows.
 - **Typed numbers:** some numbers aren't amounts but names: the network port (9010), which
   webcam (0, 1, 2), which monitor, a random seed. Nobody drags a slider to find port 9010, and the
   number next to one isn't "a bit more" of it. These are declared as typed (`ParamDesc::typed`) and
-  shown as a box to type in, with − and + at its ends as a slider has them (the PI). Found: `remote.port` (today a slider from 1 to 65,535),
+  shown as a box to type in, with − and + at its ends as a slider has them (the PI; built). Found: `remote.port` (until then a slider from 1 to 65,535),
   `source.webcam.camera`, `calibration.display.monitor`, the rendered eyes' `iris_seed`; a
   plugin's own are declared the same way as they come. A number without a range is a box
   already.
 - **Named values:** a setting can name a value that means something special, shown as words in
-  place of the number (`ParamDesc::named`): the rendered eyes' `threads` 0 is *All cores*. Today
-  the help says it, and the row shows 0.
+  place of the number (`ParamDesc::named`): the rendered eyes' `threads` 0 is *All cores* (built;
+  before, the help said it, and the row showed 0).
 - **Lists of points** (2026-11-14, the PI: the lights were one line of numbers to type): a text
   that holds points, "40 -14 -24; 40 46 -24", declares its fields (`ParamDesc::points`: forward,
   left, up) and its units; the row shows the fields' names, a row of number boxes per point, each
@@ -1165,9 +1227,10 @@ settings follows.
   both circles, their own end bold), and the range shows the one of the handle in use: both
   circles, the end being dragged bold ([8.2](#82-subject-parameters)).
 - **Everywhere settings are drawn:** the Tracking tab, the cards, System, Rig and Eyes. In the
-  Cameras view, the ROI and the eye region become the rectangle row, found by their group (today
-  the view finds the ROI by its settings' names, `roi.x`…); its arrows, step, Center eye and Full
-  sensor stay next to it (commands, not settings).
+  Cameras view, the ROI and the eye region become the rectangle row, found by their group (until
+  then the view found the ROI by its settings' names, `roi.x`…; *as built,* by its group, though
+  finding a camera's settings' prefix still looks for `roi.x` and `exposure` by name); its arrows,
+  step, Center eye and Full sensor stay next to it (commands, not settings).
 
 **The groups to declare** (all found on 2026-11-14):
 
@@ -1187,25 +1250,32 @@ settings follows.
 | `pipeline.glints.blob` | `min_area`, `max_area` | range |
 | the blinks step (`blinks.status`) | `min_duration`, `max_duration` | range |
 
+**As built,** most groups have a path of their own, which `settings.reset` and
+`settings.begin_edit` take: `pipeline.pupil.size` (per eye, `.left` and `.right`),
+`source.webcam.size`, `source.rendered.sensor`, `pipeline.head.skin.opening`,
+`rig.camera<N>.principal` and `.place`, `pipeline.head.fixed.pose`,
+`source.varjo.simulated.rest`, and the glints' and blinks' ranges under their step
+(`…area`, `…duration`); `eyes.<eye>` and the ROIs are as in the table.
+
 **The pupil's size as two radii** (the PI): `pipeline.pupil.min_area` (px²) becomes
 `pipeline.pupil.min_radius` (px), default 4 (today's 50 px² is a radius of 4.0 px). With no
 conversion, everything that names `min_area` changes with it: the pupil stages and Center eye (which
 finds the eye with them), the preview shorthands (*size-area* goes: one range, both ends radii), the
-built-in profiles that hide it from Adjust, the tests, the Python client's test, the docs. A
+tests, the Python client's test, the docs. A
 profile that sets `min_area` reports it as unknown.
 
 **The webcam's size** is what to *ask* the camera for, not a size it must have: the camera gives
 the size it has nearest, and the source uses what it got (`source.describe` says it, and the
 Cameras view shows it). 1280 × 720 is the common HD size ("720p") that nearly every webcam offers,
-not one model's. Today the settings are 0 by default, and 0 means "ask for 1280 × 720", so the rows
-show *0 px*. The default becomes 1280 × 720 itself, and 0 goes: it was a second way to write the
-same size. When the camera gives another size, the row says so ("asked 1280 × 720, got 640 × 480").
+not one model's. Until 2026-11-14 the settings were 0 by default, and 0 meant "ask for 1280 × 720", so the rows
+showed *0 px*. The default becomes 1280 × 720 itself, and 0 goes: it was a second way to write the
+same size (built). When the camera gives another size, the row says so ("asked 1280 × 720, got 640 × 480").
 Later, a menu of the sizes and rates this camera offers, listed on demand (*Look for sizes*, as the
-FLIR source's *Look for cameras*), since a camera is only taken at Start ([4](#4-setup)).
+Teledyne source's *Look for devices*), since a camera is only taken at Start ([4](#4-setup)).
 
 ### 13.4 Adding to the Data pipeline
 
-Today one card, *Add a step*, starts with Sources and Sinks (mostly text, their buttons greyed:
+Before 2026-11-14 one card, *Add a step*, started with Sources and Sinks (mostly text, their buttons greyed:
 not built yet), then every plugin not in use with its whole description, five or six lines each:
 finding one means scrolling. This takes in the backlog's *one add button per kind* (the PI,
 2026-11-11), with a search and one line per plugin.
