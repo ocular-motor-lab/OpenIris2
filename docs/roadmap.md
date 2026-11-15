@@ -83,12 +83,14 @@ Not ordered within a group. When one moves to Next it gets a row above.
   pupil is framed, and pauses when the eye is lost (the PI, 2026-11-14; decided, in
   [UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)). About **M**, plus a test on
   the FLIR cameras.
-- **Eyelids for infrared cameras,** well under 1 ms a frame: edges anchored across the iris with
-  lashes filtered out, then the lid tracked by matching its band between frames (lashes move with
-  the lid), for blink kinematics at 500 to 1000 Hz. Also the first step to read its past through
-  the core's window, the test *Steps over time* needs (the PI, 2026-11-15; draft with questions in
-  [PLUGINS-SPEC 24](spec/PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)).
-  About **M**, after the core's windows of the past if question 4 says so.
+- **Eyelids for infrared cameras,** well under 1 ms a frame, for blink kinematics at 500 to 1000 Hz:
+  lashes filtered out, then in every frame the arch most of 16 columns agree on (the margin's dark
+  line or the rise to skin), the innermost; each lid given by the eye's corners and its highest or
+  lowest point. Tried on the sample videos with a prototype: upper lid found in 99 to 100 % of
+  frames, lower in 96 %, about 9 in 10 on the margin by eye. Also the first step to read its past
+  through the core's window, the test *Steps over time* needs (the PI, 2026-11-15; draft in
+  [PLUGINS-SPEC 24](spec/PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft),
+  one question open). About **M**, after the core's windows of the past if question 4 says so.
 
 ### Webcams
 
@@ -148,7 +150,7 @@ Not code: answers that unblock code.
 
 - **License,** with IPIRA ([SPEC 19](spec/SPEC.md#19-technology)).
 - **The eyelids' optional representation:** profile, landmarks, or neither ([SPEC 10.5](spec/SPEC.md#105-eyelids));
-  for the infrared eyelids, [PLUGINS-SPEC 24](spec/PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft), question 1.
+  for the infrared eyelids, decided: the eye's corners and each lid's highest or lowest point ([PLUGINS-SPEC 24](spec/PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft), decision 1).
 - **The core outputs:** review the proposed definitions in [docs/outputs](outputs/README.md); whether the
   face's outputs become core.
 - **Lists in samples:** whether numbered columns up to a maximum are enough for every list (an ML
