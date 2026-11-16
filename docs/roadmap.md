@@ -62,6 +62,11 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **A warning when the eye has moved in the camera since calibration** (head slip), from the eye's
   center on the sensor ([UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)): gaze
   accuracy drops when it does, with or without the ROI following.
+- **The eyelids on the eye model** ([PLUGINS-SPEC 24.10](spec/PLUGINS-SPEC.md#2410-the-eyelids-on-the-eye-model-each-lid-a-circle-on-the-globe-draft),
+  draft 2026-11-16): each lid the circle a plane through the eye's two corners cuts on a sphere
+  around the eye, one angle a frame instead of a free parabola, the corners fixed on the head; each
+  lid's elevation in degrees, beside the eye's. The PI: "it should be better locked to the eye
+  model". Six questions. About **M**.
 
 ### Cameras and views
 

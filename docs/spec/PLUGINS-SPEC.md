@@ -4456,7 +4456,8 @@ Examples:
 **Status:** decided 2026-11-15. Tried the same day on the sample videos with a prototype (24.6),
 which changed the method: the lid is found in every frame by what most columns agree on, not
 tracked by matching. The PI answered questions 1, 4, 5 and 6, and the test answered 2 and 3
-(24.8). **Built the same day** on the core's window of the past (23.8, *As built*): 24.9. The
+(24.8). **Built the same day** on the core's window of the past (23.8, *As built*): 24.9. **The
+lids on the eye model,** each a circle on the globe: drafted 2026-11-16, with questions (24.10). The
 PI: "any way to do eyelids tracking in sub-ms timing?"; "but eyelashes complicate that a lot"; "it
 is also a test of the [steps] that use a window of time. Something we haven't done yet."
 
@@ -4603,7 +4604,8 @@ of 24.3 (steps 1 to 4; step 5 tried separately):
   instead of a parabola's extrapolation. Without a model a free ellipse has five numbers, too many
   for the stretch across the iris where it's measured, over which a parabola differs from it by
   well under a pixel: the parabola until a model is there. A calibration that places the globe,
-  the cornea and kappa by hand, drafted separately, would give one without targets.
+  the cornea and kappa by hand, drafted separately, would give one without targets. Drafted in
+  24.10, once that calibration was built.
 - **A small neural network for anchoring**, trained on infrared eyes (the rendered eyes can make the
   training images, with the lids' truth): later, if the edges aren't enough.
 - **The lids' outline beyond the parabola** near the corners.
@@ -4655,4 +4657,94 @@ of 24.3 (steps 1 to 4; step 5 tried separately):
   pictures, and extrapolated).
 - **Cost:** 0.17 ms of CPU a frame and eye in the median, 0.31 ms at the 99th percentile (a hidden
   `[.timing]` test measures it), most of it the band's filtering.
-- **No settings.** Not built: the lookahead (decision 5), the circles on the globe (24.7).
+- **No settings.** Not built: the lookahead (decision 5), the circles on the globe (24.10, draft).
+
+### 24.10 The eyelids on the eye model: each lid a circle on the globe (draft)
+
+**Status:** draft with questions, 2026-11-16. The PI: "the eyelid tracking is not very good … I
+think it should be better locked to the eye model"; earlier, "maybe instead of fitting a parabola we
+should fit whatever a projection of a circle on a sphere makes" (24.7). The eye model placed by
+hand ([8.8.1](#881-the-eye-model-placed-by-hand-draft)) gives a model without targets.
+
+**What's loose now (24.9).** Each frame's lid is a free parabola, three numbers, fitted on 16
+columns across the iris. The corners are where the two parabolas cross, held as a 2 s median; they
+are mostly outside the picture, so they're extrapolated, and the outline between the iris and the
+corners bends with them. Nothing ties a lid to the eye, so a lash line or the iris's edge with a
+similar arch can win.
+
+**The geometry.** In the eye model's head frame ([8.5](#85-the-basic-sets)): the center of
+rotation, seen orthographically from the camera's direction (`camera`), at `mm_per_px`, placed at
+`center_px`.
+
+- The lids slide over the front of the eye: their margins lie on a **lid sphere** around the
+  center of rotation, a little bigger than the globe (12.3 mm for an iris 11.7 mm wide), since the
+  lid rides over the cornea, whose apex is 13.5 mm from the center. The rendered eyes put their
+  lids on a sphere of 13.8 mm.
+- The eye's **corners** are two points on that sphere, fixed on the head: they don't move when the
+  eye turns or the lids open.
+- A lid's margin is **the circle where a plane through both corners cuts the sphere**. The plane
+  turns about the line between the corners, like a hinge, so each lid is **one number** a frame: the
+  elevation of its middle, in degrees as seen from the eye's center (the rendered eyes' upper lid,
+  open, is at about 18°, the lower at −22°).
+- In the image each lid is an arc of the ellipse that circle makes, from corner to corner.
+
+**How, per frame.** 24.3's steps 1, 2 and 4 stay: lashes closed away, the candidates in each column,
+the support rule. Step 3 changes:
+
+- **Each candidate proposes an angle.** Its point in the image, taken onto the front of the lid
+  sphere, and the two corners make one plane, so one elevation. For each proposal, the count of
+  columns with a candidate within 3 px of its arc decides, as now; the innermost among the near-best
+  wins, last frame's angle breaks near-ties; then least squares on one number.
+- **The shape isn't free any more.** An arch tighter or flatter than the sphere and the corners
+  allow can't win: a lash line has to fit the corners to be picked.
+- **The columns could reach beyond the iris,** over the sclera to the corners, since the arc there
+  is no longer extrapolated: tried on the sample videos and the rendered eyes, kept if it helps.
+- **Cost:** about a hundred proposals of one number instead of up to 6000 triplets; the filtering
+  stays most of it (24.9: 0.17 ms a frame and eye).
+
+**The corners** (question 1): placed by hand with the eye model (two more points per eye on the
+held frame of 8.8.1); or found by the step over the first seconds, as the two points on the lid
+sphere that best explain the free arcs (24.3) over many frames, which narrows the parabolas'
+crossings; or both, found and then moved by hand if wrong. Fixed on the head means fixed with the
+eye model: if the model's center moves in the camera
+([UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)), they move with it.
+
+**The lid's surface** (question 2): one sphere a little bigger than the globe (13.5 mm, the
+cornea's apex, or fitted with the corners); or the globe and the cornea as they are, so that where
+the lid crosses the cornea the margin rides on its bulge, about 1.2 mm out of the globe's sphere.
+With the camera 20 to 30° below the eye, that's about half a millimeter in the image, around 5 px
+on the sample videos, where the lid crosses the iris.
+
+**When** (question 3): only with an eye model that a calibration fitted or a person placed, as for
+the ROI following; else the parabola (24.3), as now. A population model is centered on a guess.
+
+**What it gives:** the same outputs (24.2): the opening at the pupil's column; the landmarks, the
+corners now fixed and each lid's extreme; the outline, the two arcs. New (question 4): **each lid's
+elevation in degrees**, the same kind of number as the eye's vertical position, for the lids'
+saccades and how the upper lid follows the eye; the opening in degrees too.
+
+**What it reads:** the eye model (`oi/model/eye`, as torsion does, 8.5.1), the pupil, and its window
+(24.4): last frame's angles, and while the corners are being found, the free arcs' frames.
+
+**Testing:**
+
+- **The rendered eyes:** their lids lie on a 13.8 mm sphere around the center of rotation, with
+  fixed corners, but their margin isn't a plane's cut (its elevation follows a sine to the power
+  0.7 between the corners), so the test also shows how far a circle is from a lid it doesn't
+  exactly fit. Against the truth: each lid at the pupil's column, the corners (testable now), each
+  lid's elevation against the truth's, with lashes and with mascara, through blinks. The eye model
+  from the truth, and from the hand placement's starting guess (the globe from the glints, 8.8.1).
+- **The sample videos:** an eye model placed on each (question 5), then 24.9's numbers side by side:
+  how often each lid is found, the jitter, the jumps, and frames checked by eye.
+- **Speed,** as 24.9 measures it.
+
+**Questions:**
+
+1. **The corners:** placed by hand with the eye model, found by the step, or both?
+2. **The lid's surface:** one sphere a little bigger than the globe, or the globe and the cornea as
+   they are?
+3. **When:** only with an eye model that was fitted or placed, the parabola otherwise?
+4. **Each lid's elevation in degrees** as a new output?
+5. **The sample videos' eye models:** placed by the PI with *Calibrate by hand*, or by me from their
+   frames for the PI to check?
+6. **What looked worst** in the tracking as built: the corners, the lower lid, the jumps, or lashes?
