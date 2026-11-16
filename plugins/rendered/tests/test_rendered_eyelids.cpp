@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -54,18 +55,41 @@ TEST_CASE("rendered eyes: eyelids.edges finds the lids against the truth, with l
     }
     t.add_step("eyelids.edges");
     REQUIRE(t.plugin_problems().empty());
-    t.commands().invoke("tracking.start");
-    const double start = now();
-    while (t.stats().live_processed < 60 && now() - start < 60) sleep_until(now() + 0.05);
-    REQUIRE(t.stats().live_processed >= 60);
+    // As fast as possible, not in real time: every frame is rendered and tracked, so the step sees
+    // the frames one after another however busy the computer is. In real time a busy computer
+    // skips frames, and the latest sample can stay the same one for a while: one frame would then
+    // count as many. A frame's time is its own (its number over the rate), and the truth is taken
+    // at it, so the pace doesn't change what's checked.
+    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+    // 60 frames first, however slowly they come: it fails only when they stop for 30 s.
+    std::uint64_t seen = t.stats().live_processed;
+    double grew = now();
+    while (seen < 60) {
+      REQUIRE(now() - grew < 30.0);
+      sleep_until(now() + 0.01);
+      if (const std::uint64_t c = t.stats().live_processed; c != seen) {
+        seen = c;
+        grew = now();
+      }
+    }
     RenderedEyeParams p;  // the truth: the profile changes only the frame rate and the ROIs
     p.mascara = mascara;
     std::vector<double> upper_err, lower_err;  // signed: + below the truth
     double iris = kNaN;
     int open = 0;
+    std::optional<std::uint64_t> last;  // the last sample counted: 20 different ones
+    grew = now();
     for (int k = 0; k < 20; ++k) {
-      const auto s = t.latest_sample();
+      auto s = t.latest_sample();
       REQUIRE(s);
+      while (last && s->info.sequence == *last) {
+        REQUIRE(now() - grew < 30.0);
+        sleep_until(now() + 0.01);
+        s = t.latest_sample();
+        REQUIRE(s);
+      }
+      last = s->info.sequence;
+      grew = now();
       for (const Eye eye : kEyes) {
         const int view = s->layout().view_of(eye);
         REQUIRE(view >= 0);
