@@ -15,6 +15,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "openiris/clock.hpp"
@@ -542,6 +543,77 @@ TEST_CASE("rendered eyes: the source gives frames, their truth, and its settings
   const auto dpi = source.truth(0, ref->info().frame_number);
   REQUIRE(dpi);
   REQUIRE(dpi->mm_per_px < 0.03);  // high magnification
+}
+
+TEST_CASE("rendered eyes: in real time a rig's cameras lose the same frames when the computer is slow", "[rendered]") {
+  // Six cameras at 100 Hz, each taken more slowly than the frame period and the 50 ms buffer (the
+  // computer busy elsewhere), each at its own pace. They lose frames, but as cameras triggered
+  // together do: the same frames, so whatever frame one camera keeps, the others have too, and
+  // the frame sets stay complete.
+  Settings settings;
+  RenderedEyeSource source;
+  source.declare_settings(settings);
+  settings.set("source.rendered.rig", std::string("three per eye"));
+  settings.set("source.rendered.frame_rate", 100.0);
+  for (int c = 0; c < kRenderedMaxCameras; ++c) {  // tiny images: the time is the host's, not the renderer's
+    const std::string roi = "source.rendered.camera" + std::to_string(c) + ".roi.";
+    settings.set(roi + "x", std::int64_t{300});
+    settings.set(roi + "y", std::int64_t{220});
+    settings.set(roi + "width", std::int64_t{32});
+    settings.set(roi + "height", std::int64_t{32});
+  }
+  REQUIRE(source.cameras().size() == static_cast<std::size_t>(kRenderedMaxCameras));
+  source.start(Pacing::RealTime);
+  struct Got {
+    std::uint64_t number;
+    double time;
+  };
+  std::array<std::vector<Got>, kRenderedMaxCameras> got;
+  std::vector<std::thread> threads;
+  const double end = now() + 2.0;
+  for (int c = 0; c < kRenderedMaxCameras; ++c) {
+    threads.emplace_back([&, c] {
+      FramePool pool(1, 32, 32);
+      while (now() < end) {
+        FrameRef ref = pool.acquire();
+        if (!source.grab(c, *ref.writable())) break;
+        got[static_cast<std::size_t>(c)].push_back({ref->info().frame_number, ref->info().hw_timestamp});
+        sleep_until(now() + 0.06 + 0.005 * c);
+      }
+    });
+  }
+  for (auto& t : threads) t.join();
+  source.stop();
+  // Each camera's frames come in order, each at its number's time (the truth is computed from it).
+  std::uint64_t last_common = ~0ull;
+  for (const auto& g : got) {
+    REQUIRE(g.size() >= 10);
+    for (std::size_t i = 0; i < g.size(); ++i) {
+      if (i > 0) REQUIRE(g[i].number > g[i - 1].number);
+      REQUIRE(std::abs(g[i].time - static_cast<double>(g[i].number) / 100.0) < 1e-9);
+    }
+    REQUIRE(2 * g.size() < g.back().number);  // it lost frames: it couldn't keep up
+    last_common = std::min(last_common, g.back().number);
+  }
+  // Up to the last frame every camera reached (they stop at different moments): the frames any
+  // camera kept, and those every camera kept.
+  std::vector<std::uint64_t> any, every;
+  for (const auto& g : got) {
+    for (const auto& f : g) {
+      if (f.number <= last_common) any.push_back(f.number);
+    }
+  }
+  std::sort(any.begin(), any.end());
+  any.erase(std::unique(any.begin(), any.end()), any.end());
+  for (const std::uint64_t n : any) {
+    const bool all = std::all_of(got.begin(), got.end(), [&](const auto& g) {
+      return std::any_of(g.begin(), g.end(), [&](const Got& f) { return f.number == n; });
+    });
+    if (all) every.push_back(n);
+  }
+  INFO("frames kept by any camera " << any.size() << ", by every camera " << every.size() << ", up to frame " << last_common);
+  REQUIRE(every.size() >= 10);
+  REQUIRE(static_cast<double>(every.size()) >= 0.9 * static_cast<double>(any.size()));
 }
 
 TEST_CASE("rendered eyes: the tracker tracks them with their profile, against the truth", "[rendered]") {

@@ -390,6 +390,26 @@ Changing the setup or the lights is a choice among presets; their geometry is in
 [--overlay] [--bench N]` writes frames as PGM (PPM with the truth drawn on them), prints their
 ground truth, and times the renderer.
 
+### 10.1 Real time: the rig's cameras together
+
+A frame's number fixes its time (`hw_timestamp` = number / frame rate, from where the rate last
+changed) and so the eyes in it; offline (`as_fast_as_possible`) every camera renders every frame.
+In real time a frame is rendered at its time, and when the computer can't keep up, frames are
+lost, as by a camera whose SDK buffer (50 ms) overflows. The rig's cameras are triggered together,
+so they lose the same frames and every frame one keeps the others have too: the tracker's frame
+sets stay complete (it pairs frames by number).
+
+The rig keeps one list of the frames it takes. The first camera to need a frame after the rig's
+newest decides the next: the next number, or, more than the buffer late, the frame now due. The
+other cameras take the rig's frames after their last, in order, so each renders the same ones.
+Rendering shares all the cores, so when every render is late the cameras finish one after another:
+before deciding, a camera waits for those still on the frame before the newest. One that is
+rendering it comes soon; one away in the tracker longer than 0.25 s is left behind (a camera that
+has stopped holds the rig once), and when it comes back, if its next frame has left its buffer, it
+takes the rig's newest. The first camera to render a frame computes the eyes in it, and the others
+show the same eyes (the target's appearance, [10](#10-the-source-and-its-settings), goes by the
+clock, not by frame time).
+
 ## 11. Tests and what they measured
 
 `plugins/rendered/tests/test_rendered_eye.cpp`:
@@ -413,6 +433,9 @@ ground truth, and times the renderer.
 - **Presets:** every setup with every light preset renders a pupil and the P1 of every LED.
 - **The source** (frames, ROI, truth by frame number, a preset change) and **the tracker** with the
   built-in profile: the whole pipeline's pupil against the truth of the same frames.
+- **Real time, slow:** six cameras at 100 Hz, each taken every 60 to 85 ms (a busy computer, each
+  camera at its own pace): they lose most frames, each frame at its number's time, and at least
+  90 % of the frames any camera keeps every camera keeps ([10.1](#101-real-time-the-rigs-cameras-together)).
 - **Speed:** time per frame at 640 × 480.
 
 ### 11.1 Measured
@@ -437,6 +460,18 @@ On the development Mac (M2 Pro, 10 cores), 2026-11-09, while other heavy work sh
 So the rendered eyes run **live** at the profile's 60 Hz (two 320 × 240 ROIs), and at about 50 Hz
 with both full 640 × 480 sensors. Faster rates are for offline processing (`as_fast_as_possible`),
 which gets every frame.
+
+On a busy computer (2026-11-16, 12 busy loops on the 10 cores, with other sessions' work), live,
+frame sets a second and frames a second left without a partner, before (each camera chose its
+own frame when late) and with the rig's frames ([10.1](#101-real-time-the-rigs-cameras-together)):
+
+| Profile | Before | The rig's frames |
+|---|---|---|
+| "…three cameras per eye", 30 Hz, 30 s | 1 frame set in 30 s; 75 without a partner | 12, steady; none without a partner |
+| "Synthetic DPI rig (realistic)", 2 cameras at 100 Hz, 20 s | 7.5, uneven (3 to 12); 43 without a partner | 24, steady; none without a partner |
+
+The cameras lost as many frames either way (the six, 18 of their 30 a second); now they lose the
+same ones. In the slow-computer test, the frames every camera kept: 1 of 106 before, 21 of 21.
 
 What the tests showed about the pipeline: the first pupil pass took dark lashes for pupil when they
 were in its region (a centroid of dark pixels); it's now a blob detector that erodes them away
