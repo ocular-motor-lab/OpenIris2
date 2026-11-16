@@ -54,6 +54,20 @@ void set(Tracker& t, const std::string& path, const Json& value) {
   t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
 }
 
+/// Shows the eyes a target, then waits until the latest sample is from a frame taken once they had
+/// looked at it for 0.3 s (30 frames at 100 Hz). The rendered eyes turn to a target 0.15 s after
+/// it appears, and a frame's time (hw_timestamp) counts from when the source started, no earlier
+/// than `started` (now() before tracking.start). A wait on the frames, not on the clock: a busy
+/// computer renders and tracks them late.
+bool look_at(Tracker& t, double started, double h, double v) {
+  t.source()->show_target(true, h, v);
+  const double from = now() - started + 0.15 + 0.3;
+  return wait_for([&] {
+    const auto s = t.latest_sample();
+    return s && s->info.hw_timestamp >= from;
+  }, 60.0);
+}
+
 }  // namespace
 
 TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4", "[rendered]") {
@@ -117,6 +131,7 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the pro
   REQUIRE(t.plugin_problems().empty());
   set(t, "calibration.gaze.dpi.settle", 0.3);
   set(t, "calibration.gaze.dpi.collect", 0.3);
+  const double started = now();
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
   t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "grid"}});
@@ -131,8 +146,7 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the pro
     INFO(eye << " eye: " << model->quality.dump());
     CHECK(model->quality[std::string(eye) + "_left_out_deg"].get<double>() < 0.3);
   }
-  t.source()->show_target(true, 4.0, -3.0);
-  sleep_until(now() + 0.5);
+  REQUIRE(look_at(t, started, 4.0, -3.0));
   const auto s = t.latest_sample();
   REQUIRE(s);
   for (const Eye eye : kEyes) {
@@ -178,7 +192,9 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   Tracker t;
   REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
   set(t, "calibration.gaze.dpi.settle", 0.3);
-  set(t, "calibration.gaze.dpi.collect", 0.3);
+  // Collected for the default 0.8 s, not 0.3 s as in the grid: one target needs 3 frames, and a
+  // busy computer tracks only a few a second.
+  const double started = now();
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
   t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "one_point"}});
@@ -190,8 +206,7 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   REQUIRE(model);
   CHECK(model->values["default"] == true);
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{4.0, -3.0}, {-5.0, 4.0}}) {
-    t.source()->show_target(true, h, v);
-    sleep_until(now() + 0.5);
+    REQUIRE(look_at(t, started, h, v));
     const auto s = t.latest_sample();
     REQUIRE(s);
     for (const Eye eye : kEyes) {

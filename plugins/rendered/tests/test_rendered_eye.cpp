@@ -40,6 +40,29 @@ bool wait_until(const std::function<bool()>& done, double seconds) {
   return done();
 }
 
+/// Waits until `count` (frames tracked, frame sets written) reaches `n`, however slowly they come:
+/// gives up only when it hasn't grown for `stalled` seconds. A busy computer renders the eyes
+/// slowly, six cameras' worth most slowly, so a deadline would fail a slow run, not only a stuck one.
+///
+/// The tests below that wait this way track as fast as possible, not in real time: on a busy
+/// computer each rendered camera then falls behind the clock on its own and skips to a different
+/// frame, and a frame set needs every camera's frame of the same number, so six cameras in real
+/// time can stop making frame sets at all. These tests check views, settings and recordings, not
+/// the pace.
+bool wait_for_count(const std::function<std::uint64_t()>& count, std::uint64_t n, double stalled = 30.0) {
+  std::uint64_t last = count();
+  double grew = now();
+  while (last < n) {
+    if (now() - grew > stalled) return false;
+    sleep_until(now() + 0.01);
+    if (const std::uint64_t c = count(); c != last) {
+      last = c;
+      grew = now();
+    }
+  }
+  return true;
+}
+
 struct Image {
   FramePool pool{1, 2048, 2048};
   FrameRef frame;
@@ -581,8 +604,8 @@ TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth
     REQUIRE(static_cast<int>(t.source_contract()["cameras"].size()) == rendered_camera_count(p));
     // Laid out for the profile's views as soon as it's loaded, before tracking starts.
     REQUIRE(t.commands().invoke("samples.layout")["layout"]["views"].size() == k.views.size());
-    t.commands().invoke("tracking.start");
-    REQUIRE(wait_until([&] { return t.stats().live_processed >= 20; }, 30.0));
+    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+    REQUIRE(wait_for_count([&] { return t.stats().live_processed; }, 20));
     int compared = 0;
     double worst = 0;
     for (int n = 0; n < 6; ++n) {
@@ -676,9 +699,9 @@ TEST_CASE("rendered eyes: six cameras recorded, then reprocessed with their six 
     Tracker t;
     REQUIRE(t.load_profile("Realistic synthetic eyes, three cameras per eye").empty());
     t.settings().set("recording.folder", data.string());
-    t.commands().invoke("tracking.start");
+    t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
     folder = t.commands().invoke("recording.start", {{"name", "six"}}).at("folder").get<std::string>();
-    const bool written = wait_until([&] { return t.stats().recorder.framesets_written > 20; }, 20.0);
+    const bool written = wait_for_count([&] { return t.stats().recorder.framesets_written; }, 21);
     INFO("written " << t.stats().recorder.framesets_written << ", processed " << t.stats().live_processed << ", unpaired "
                     << t.stats().unpaired);
     REQUIRE(written);
@@ -724,8 +747,8 @@ TEST_CASE("rendered eyes: each camera on an eye has its own subject settings", "
   REQUIRE(value("pipeline.pupil.threshold.right_3") == 55.0);
   // The left eye's second camera alone finds no pupil: nothing is darker than 0.
   REQUIRE(set.set("pipeline.pupil.threshold.left_2", 0.0).empty());
-  t.commands().invoke("tracking.start");
-  REQUIRE(wait_until([&] { return t.stats().live_processed >= 10; }, 30.0));
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  REQUIRE(wait_for_count([&] { return t.stats().live_processed; }, 10));
   const auto s = t.latest_sample();
   t.commands().invoke("tracking.stop");
   REQUIRE(s);
