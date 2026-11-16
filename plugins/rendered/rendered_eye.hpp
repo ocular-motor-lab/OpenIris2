@@ -91,7 +91,7 @@ struct RenderedEyeParams {
   double blinks = 0.0;           ///< Per minute.
   bool lashes = true;
   bool mascara = false;          ///< Thick, dark lashes, as with mascara: to test what looks at the lids.
-  int iris_seed = 1;            ///< Which iris (the right eye's is iris_seed + 1000).
+  int iris_seed = 1;             ///< Which iris (the right eye's is iris_seed + 1000).
   double led_power = 1.0;        ///< Irradiance at the eye, 1: the sclera at about 190 gray levels.
   double led_radius = 1.5;       ///< mm, the LEDs' discs with custom lights or a custom setup.
   RenderedCameraRig rig = RenderedCameraRig::OnePerEye;
