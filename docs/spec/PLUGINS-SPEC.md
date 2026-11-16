@@ -4773,15 +4773,22 @@ Then, from building it (2026-11-16):
    hand"), not the free arches there. The step's own search put them where nobody could check them,
    and differently from run to run.
 8. **The lid's shape:** a fuller arch, its fullness fitted (the PI: "Fuller arch, fitted"): with
-   the corners where the lids really meet, a circle through them couldn't follow the lids.
+   the corners where the lids really meet, a circle through them couldn't follow the lids. Then,
+   from the PI's look at the app ("something is wrong with the curvature" on the right eye): each
+   lid's peak over where the eye points, as a lid drapes over the cornea, by an amount found once.
 
 **As built (2026-11-16).** `eyelids.edges` on the eye model, in `src/core/src/stages_eyelids.cpp`.
 
 - **The shape** (decision 8): on the lid sphere, through the corners. Along a lid its azimuth goes
   evenly from one corner to the other, and its elevation from the corners' line toward its
-  middle's, m, as sin(πs) to a power p, the lid's **fullness** (1 a sine; below 1 fuller near the
-  corners): the rendered eyes' own lids (RENDERED-EYE-SPEC 4, with 0.7). m is the one number a frame,
-  `upper_deg` and `lower_deg`. **Why not the circle:** with the corners where the lids meet, a
+  **peak's**, m, rising from each corner as a quarter sine to a power p, the lid's **fullness** (1 a
+  sine; below 1 fuller near the corners; the rendered eyes' own lids are 0.7 with the peak midway,
+  RENDERED-EYE-SPEC 4). m is the one number a frame, `upper_deg` and `lower_deg`. **The peak sits
+  over where the eye points** (its pupil's axis, horizontally, from the eye model), by a fraction
+  and an offset: a lid drapes over the cornea. First built with the peak midway between the
+  corners: with the corners as placed on the sample videos, 78° and 38° either side of the eye, the
+  peak sat 20° off, and the fit made the arch nearly boxy to reach the margin (the PI's screenshot
+  of the right eye); with the peak midway, or held, the lower lid sagged when the eye looked aside. **Why not the circle:** with the corners where the lids meet, a
   real upper lid rises steeply from its corner and then flattens; a circle through the corners rose
   too slowly, cut through the iris or lay flat, and whatever else fitted it (the iris's top edge)
   won for stretches of frames: on the sample videos 57 and 31 moves of over 10 px, against the free
@@ -4793,16 +4800,22 @@ Then, from building it (2026-11-16):
   lid through its point at the pupil's column: on the model a lid is never lost that the free search
   finds. **0.10 ms** a frame and eye in the median, 0.16 ms at the 99th percentile (the free
   arches': 0.13 and 0.22), the hidden `[.timing]` tests.
-- **Each lid's fullness**, found over the first seconds: 40 frames' free arches, 50 ms apart, half
-  their columns agreeing, the columns across ±0.9 iris radii meanwhile (more of each lid); Nelder
-  and Mead's simplex, one step a frame (0.33 ms at most while it lasts); 0.7 until then. Kept through
-  a seek; a new eye model starts again.
+- **Each lid's form**, found over the first seconds: its fullness (0.3 to 1.2), how far its peak
+  follows the eye sideways (0 to 1) and the peak's offset from where the eye points (within 15°);
+  from 40 frames' free arches, 50 ms apart, half their columns agreeing, the columns across ±0.9 iris
+  radii meanwhile (more of each lid), each frame with where the eye pointed; Nelder and Mead's
+  simplex, one step a frame (0.5 ms at most while it lasts); 0.7, half-following, until then. Kept
+  through a seek; a new eye model starts again. The bounds keep each lid a broad arch: freer, the
+  lower lid's fit went to a narrow dip under the cornea with straight sides (its points are all
+  near the pupil). On the sample videos: the upper lids' fullness about 0.5, following the eye by
+  half and 0.9; the lower lids' at the bounds (1.2, following fully).
 - **The corners** (decisions 1 and 7): placed in *Calibrate by hand* ([UI-SPEC 12](UI-SPEC.md#12-calibrate)):
   each eye's two corners as squares to drag, starting where the eyelid step has them, zoomed out to
   reach them beyond the image (`calibration.placing` offers them, `calibration.place` takes them); kept with the eye model as `lids` (each corner's Fick angles and the
   sphere's radius, 13.5 mm or as far out as a corner is) and `corners_px`. Unplaced, the step finds
-  them over the first seconds as drafted above, the fullness held at 0.7 (found with the corners,
-  it trades with where they are): approximate, as decision 7 found.
+  them over the first seconds as drafted above, the fullness held at 0.7 and each peak straight
+  ahead (found with the corners, the form trades with where they are): approximate, as decision 7
+  found, 0.15 to 0.4 iris diameters from the truth from run to run on the rendered eyes.
 - **The rendered eyes** (`test_rendered_eyelids.cpp`, the eye model placed where the truth puts the
   globe; an iris 260 px across; medians):
 
@@ -4826,14 +4839,16 @@ Then, from building it (2026-11-16):
 
   | | Free arches | On the model, corners placed |
   |---|---|---|
-  | Upper lid found (left, right eye) | 100 %, 97.9 % | 100 %, 98.7 % |
-  | Lower lid found | 97.7 %, 96.9 % | 99.9 %, 99.3 % |
-  | Frame-to-frame change, median | 0.36, 0.43 px | 0.21, 0.29 px |
-  | Moves over 10 px (the blink's included) | 17, 10 | 20, 19 |
+  | Upper lid found (left, right eye) | 100 %, 97.9 % | 100 %, 98.6 % |
+  | Lower lid found | 97.7 %, 96.9 % | 100 %, 99.8 % |
+  | Frame-to-frame change, median | 0.36, 0.43 px | 0.21, 0.30 px |
+  | Moves over 10 px (the blink's included) | 17, 10 | 20, 13 |
 
-  By eye: both lids on their margins through the eye's movements, the upper rising steeply from the
-  outer corner; the left eye's lower lid below its margin when the eye looks toward the nose (its
-  inner corner is a guess from outside the picture).
-- **Open:** a close camera's perspective (the eye model is orthographic everywhere); the corners the
-  step finds itself are approximate (placing them is the remedy); the left sample video's lower lid
-  looking toward the nose; the lookahead (decision 5 of 24.8).
+  The points 4.0 and 4.4 px from the lids in the median square (5.3 and 5.0 with the peak midway).
+  By eye: the upper lids on their margins through the eye's movements, rising steeply from the
+  outer corner and peaking over the cornea; the lower lids on theirs, but straighter than they are
+  from the outer corner when the eye looks far aside (about 10 px off in the middle there).
+- **Open:** the lower lid hugs the cornea's bulge under the pupil, which one arch between far
+  corners can't (decision 2's other surface, the globe and the cornea, would); a close camera's
+  perspective (the eye model is orthographic everywhere); the corners the step finds itself are
+  approximate (placing them is the remedy); the lookahead (decision 5 of 24.8).

@@ -33,14 +33,14 @@
       "name": "Upper lid, elevation",
       "type": "number",
       "units": "deg",
-      "help": "The upper lid's middle, up from the eye's center as seen from it (+ up): on an eye model only."
+      "help": "The upper lid's peak (its highest point), up from the eye's center as seen from it (+ up): on an eye model only."
     },
     {
       "id": "lower_deg",
       "name": "Lower lid, elevation",
       "type": "number",
       "units": "deg",
-      "help": "The lower lid's middle, up from the eye's center as seen from it (+ up, so usually negative): on an eye model only."
+      "help": "The lower lid's peak (its lowest point), up from the eye's center as seen from it (+ up, so usually negative): on an eye model only."
     },
     {
       "id": "opening_deg",
