@@ -4457,7 +4457,7 @@ Examples:
 which changed the method: the lid is found in every frame by what most columns agree on, not
 tracked by matching. The PI answered questions 1, 4, 5 and 6, and the test answered 2 and 3
 (24.8). **Built the same day** on the core's window of the past (23.8, *As built*): 24.9. **The
-lids on the eye model,** each a circle on the globe: drafted 2026-11-16, with questions (24.10). The
+lids on the eye model,** each a circle on the globe: drafted and decided 2026-11-16 (24.10). The
 PI: "any way to do eyelids tracking in sub-ms timing?"; "but eyelashes complicate that a lot"; "it
 is also a test of the [steps] that use a window of time. Something we haven't done yet."
 
@@ -4661,7 +4661,8 @@ of 24.3 (steps 1 to 4; step 5 tried separately):
 
 ### 24.10 The eyelids on the eye model: each lid a circle on the globe (draft)
 
-**Status:** draft with questions, 2026-11-16. The PI: "the eyelid tracking is not very good … I
+**Status:** drafted and decided 2026-11-16 (the PI answered all six questions); not built. The PI:
+"the eyelid tracking is not very good … I
 think it should be better locked to the eye model"; earlier, "maybe instead of fitting a parabola we
 should fit whatever a projection of a circle on a sphere makes" (24.7). The eye model placed by
 hand ([8.8.1](#881-the-eye-model-placed-by-hand-draft)) gives a model without targets.
@@ -4733,6 +4734,10 @@ eye model; the fit gives them, so they cost nothing more.
 
 **Testing:**
 
+- **The corners first** (decision 6: what looked worst as built, the ends of the lids bending
+  toward corners guessed outside the picture): against the rendered eyes' truth, how far each
+  corner is and how much it moves over a recording; on the sample videos, by eye, with the placed
+  models.
 - **The rendered eyes:** their lids lie on a 13.8 mm sphere around the center of rotation, with
   fixed corners, but their margin isn't a plane's cut (its elevation follows a sine to the power
   0.7 between the corners), so the test also shows how far a circle is from a lid it doesn't
@@ -4755,7 +4760,5 @@ eye model; the fit gives them, so they cost nothing more.
    PI: "Yes, add it").
 5. **The sample videos' eye models:** placed by Claude from their frames, for the PI to check (the
    PI: "you place them").
-
-**Questions:**
-
-6. **What looked worst** in the tracking as built: the corners, the lower lid, the jumps, or lashes?
+6. **What looked worst** in the tracking as built: the corners (the PI: "The corners"). They're
+   tested first.

@@ -66,7 +66,7 @@ Not ordered within a group. When one moves to Next it gets a row above.
   draft 2026-11-16): each lid the circle a plane through the eye's two corners cuts on a sphere
   around the eye, one angle a frame instead of a free parabola, the corners fixed on the head; each
   lid's elevation in degrees, beside the eye's. The PI: "it should be better locked to the eye
-  model". Six questions. About **M**.
+  model". Decided 2026-11-16. About **M**.
 
 ### Cameras and views
 
