@@ -3,6 +3,7 @@
 #include "rendered_eye.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
@@ -2262,12 +2263,23 @@ void RenderedEyeSource::start(Pacing pacing) {
     for (auto& k : kept_) k.clear();
   }
   stopping_ = false;
-  next_ = {};
-  anchor_t_ = {};
-  anchor_k_ = {};
-  period_ = {};
-  skipped_to_ = 0;
+  {
+    std::lock_guard lock(rig_mutex_);
+    rig_frames_.clear();
+    taken_ = {};
+    rendering_ = {};
+    returned_at_ = {};
+    anchor_k_ = 0;
+    anchor_t_ = 0.0;
+    period_ = 0.0;
+  }
   t0_ = now() + 0.01;
+}
+
+void RenderedEyeSource::stop() {
+  stopping_ = true;
+  std::lock_guard lock(rig_mutex_);  // a camera waiting for the others sees it
+  rig_changed_.notify_all();
 }
 
 void RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg) {
@@ -2339,55 +2351,146 @@ bool RenderedEyeSource::grab_full_frame(int camera, Frame& frame) {
   return true;
 }
 
+namespace {
+// Like a camera with an SDK buffer (as the synthetic source): a late grab gets the buffered frame;
+// when the buffer overflows, frames are lost and the number jumps.
+constexpr double kRigBuffer = 0.05;
+// How long the rig waits for a camera still on the frame before its newest that isn't rendering
+// it (away in the tracker): far longer than the tracker is away between frames, so a camera that
+// has stopped holds the rig once, this long, and is then left behind.
+constexpr double kRigStall = 0.25;
+// The rig's frames remembered: every camera's last frame is among them unless one has stopped.
+constexpr std::size_t kRigFramesKept = 512;
+}  // namespace
+
+std::optional<RenderedEyeSource::RigFrame> RenderedEyeSource::take_frame(int camera, const RenderedEyeParams& p) {
+  const auto c = static_cast<std::size_t>(camera);
+  const bool real_time = pacing_ == Pacing::RealTime;
+  const int cameras = rendered_camera_count(p);
+  const double t0 = t0_.load();
+  std::unique_lock lock(rig_mutex_);
+  auto time_of = [&](std::uint64_t n) {
+    return anchor_t_ + (static_cast<double>(n) - static_cast<double>(anchor_k_)) * period_;
+  };
+  RigFrame f;
+  for (;;) {
+    if (stopping_) return std::nullopt;
+    const auto next = !taken_[c] ? rig_frames_.begin()
+                                 : std::upper_bound(rig_frames_.begin(), rig_frames_.end(), *taken_[c],
+                                                    [](std::uint64_t n, const RigFrame& r) { return n < r.number; });
+    if (next != rig_frames_.end()) {
+      // The rig took frames since this camera's last: it takes the next.
+      f = *next;
+      if (real_time && std::next(next) != rig_frames_.end() && now() - (t0 + next->time) > kRigBuffer) {
+        // A camera the rig didn't wait for (it was away): its buffer lost that one; the rig's newest.
+        f = rig_frames_.back();
+      } else if (const std::uint64_t want = taken_[c] ? *taken_[c] + 1 : 0; !real_time && next->number != want) {
+        // Offline every frame, even those the rig no longer remembers (this camera far behind).
+        f = {want, time_of(want), std::nullopt};
+      }
+      break;
+    }
+    // This camera is the first to need a new frame: it decides the rig's next. In real time it
+    // first waits for the cameras still on the frame before the newest, so that the rig keeps
+    // only frames all its cameras take: cameras triggered together lose the same frames. One
+    // rendering it comes soon; one away in the tracker is waited for kRigStall at most.
+    if (real_time && rig_frames_.size() >= 2) {
+      const std::uint64_t behind = rig_frames_[rig_frames_.size() - 2].number;
+      bool wait = false;
+      double until = std::numeric_limits<double>::infinity();
+      for (int o = 0; o < cameras; ++o) {
+        const auto oc = static_cast<std::size_t>(o);
+        if (o == camera || taken_[oc] != behind) continue;
+        if (rendering_[oc]) {
+          wait = true;
+        } else if (const double give_up = returned_at_[oc] + kRigStall; now() < give_up) {
+          wait = true;
+          until = std::min(until, give_up);
+        }
+      }
+      if (wait) {
+        if (std::isinf(until)) {
+          rig_changed_.wait(lock);
+        } else {
+          rig_changed_.wait_for(lock, std::chrono::duration<double>(until - now()));
+        }
+        continue;
+      }
+    }
+    const std::uint64_t first = rig_frames_.empty() ? 0 : rig_frames_.back().number + 1;
+    const double period = rendered_period(p);
+    if (period != period_) {
+      if (period_ > 0) {
+        anchor_t_ = time_of(first);
+        anchor_k_ = first;
+      }
+      period_ = period;
+    }
+    std::uint64_t n = first;
+    if (real_time) {
+      // Late past the buffer: the rig lost frames, every camera the same ones.
+      const double late = now() - (t0 + time_of(n));
+      if (late > kRigBuffer) n += static_cast<std::uint64_t>((late - kRigBuffer) / period) + 1;
+    }
+    rig_frames_.push_back({n, time_of(n), std::nullopt});
+    while (rig_frames_.size() > kRigFramesKept) rig_frames_.pop_front();
+    f = rig_frames_.back();
+    break;
+  }
+  taken_[c] = f.number;
+  rendering_[c] = true;
+  lock.unlock();
+  rig_changed_.notify_all();
+  return f;
+}
+
+std::array<RenderedEyeState, kEyeCount> RenderedEyeSource::rig_states(const RigFrame& f, const RenderedEyeParams& p) {
+  std::lock_guard lock(rig_mutex_);
+  const auto it = std::lower_bound(rig_frames_.begin(), rig_frames_.end(), f.number,
+                                   [](const RigFrame& r, std::uint64_t n) { return r.number < n; });
+  if (it == rig_frames_.end() || it->number != f.number) return states_at(f.time, p);  // no longer remembered
+  if (!it->states) it->states = states_at(f.time, p);
+  return *it->states;
+}
+
 bool RenderedEyeSource::grab(int camera, Frame& frame) {
   if (stopping_) return false;
   const RenderedEyeParams p = params();
   if (!camera_in_rig(p, camera)) return false;
-  const double period = rendered_period(p);
   const auto c = static_cast<std::size_t>(camera);
-  auto& k = next_[c];
-  if (period != period_[c]) {
-    if (period_[c] > 0) {
-      anchor_t_[c] += static_cast<double>(k - anchor_k_[c]) * period_[c];
-      anchor_k_[c] = k;
-    }
-    period_[c] = period;
-  }
-  auto frame_time = [&](std::uint64_t i) { return anchor_t_[c] + static_cast<double>(i - anchor_k_[c]) * period; };
-  if (pacing_ == Pacing::RealTime) {
-    // Like a camera with an SDK buffer (as the synthetic source): a late grab gets the buffered
-    // frame; when the buffer (50 ms) overflows, frames are lost and the number jumps.
-    constexpr double kBuffer = 0.05;
-    const double t0 = t0_.load();
-    const double late = now() - (t0 + frame_time(k));
-    if (late > kBuffer) {
-      k += static_cast<std::uint64_t>((late - kBuffer) / period) + 1;
-      // The rig's cameras are triggered together: the others lose these frames too.
-      std::uint64_t to = skipped_to_.load();
-      while (k > to && !skipped_to_.compare_exchange_weak(to, k)) {
+  const std::optional<RigFrame> f = take_frame(camera, p);
+  if (!f) return false;
+  struct Returned {  // however it returns, the camera has stopped rendering its frame
+    RenderedEyeSource& s;
+    std::size_t c;
+    ~Returned() {
+      {
+        std::lock_guard lock(s.rig_mutex_);
+        s.rendering_[c] = false;
+        s.returned_at_[c] = now();
       }
+      s.rig_changed_.notify_all();
     }
-    k = std::max(k, skipped_to_.load());
-    sleep_until(t0 + frame_time(k));
+  } returned{*this, c};
+  if (pacing_ == Pacing::RealTime) {
+    sleep_until(t0_.load() + f->time);
     if (stopping_) return false;
   }
-  const std::uint64_t n = k++;
-  const double t = frame_time(n);
   const Rect roi = rendered_roi(p, camera);
   frame.resize(roi.width, roi.height);
-  const auto states = states_at(t, p);
-  render_rendered_camera(frame, p, camera, states, roi, n * kRenderedMaxCameras + static_cast<std::uint64_t>(camera));
+  const auto states = rig_states(*f, p);
+  render_rendered_camera(frame, p, camera, states, roi, f->number * kRenderedMaxCameras + static_cast<std::uint64_t>(camera));
   {
     std::lock_guard lock(kept_mutex_);
     auto& kept = kept_[c];
-    kept.push_back({n, states, p});
+    kept.push_back({f->number, states, p});
     while (kept.size() > 512) kept.pop_front();
   }
   auto& info = frame.mutable_info();
   info.camera = camera;
   info.role = FrameRole::Eye;
-  info.frame_number = n;
-  info.hw_timestamp = t;
+  info.frame_number = f->number;
+  info.hw_timestamp = f->time;
   info.host_timestamp = now();
   info.roi = roi;
   info.source_position = -1;

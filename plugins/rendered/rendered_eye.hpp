@@ -16,6 +16,7 @@
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <mutex>
@@ -233,7 +234,9 @@ class RenderedEyeSource : public FrameSource {
 
   void declare_settings(Settings& settings) override;
   void start(Pacing pacing) override;
-  void stop() override { stopping_ = true; }
+  void stop() override;
+  /// In real time the rig's cameras are triggered together (RENDERED-EYE-SPEC 10.1): when the
+  /// computer can't keep up they lose the same frames, so their frame sets stay complete.
   bool grab(int camera, Frame& frame) override;
   bool grab_full_frame(int camera, Frame& frame) override;
   /// The subject looks at the target 0.15 s after it appears, and holds still on it.
@@ -255,18 +258,37 @@ class RenderedEyeSource : public FrameSource {
   [[nodiscard]] RenderedEyeState state_at(Eye eye, double t, const RenderedEyeParams& p) const;
   [[nodiscard]] std::array<RenderedEyeState, kEyeCount> states_at(double t, const RenderedEyeParams& p) const;
 
+  /// A frame the rig takes, every camera at once: its number and its time since t0.
+  struct RigFrame {
+    std::uint64_t number = 0;
+    double time = 0.0;
+    /// The eyes then, computed by the first camera to render it, so every camera shows the same.
+    std::optional<std::array<RenderedEyeState, kEyeCount>> states;
+  };
+  /// The next frame camera `camera` renders (RENDERED-EYE-SPEC 10.1): the rig's next frame after
+  /// its last; or, if it is the first to need one, a new frame it decides for the rig. Waits, in
+  /// real time, for the cameras still a frame behind. Nothing when stopping.
+  std::optional<RigFrame> take_frame(int camera, const RenderedEyeParams& p);
+  /// The eyes in the rig's frame `f` (the first camera to ask computes them).
+  std::array<RenderedEyeState, kEyeCount> rig_states(const RigFrame& f, const RenderedEyeParams& p);
+
   mutable RenderedEyeParams params_;
   mutable std::mutex params_mutex_;
   mutable std::uint64_t seen_version_ = 0;
   Settings* settings_ = nullptr;
   std::atomic<double> t0_{0.0};
-  std::array<std::uint64_t, kRenderedMaxCameras> next_{};
-  std::array<double, kRenderedMaxCameras> anchor_t_{};
-  std::array<std::uint64_t, kRenderedMaxCameras> anchor_k_{};
-  std::array<double, kRenderedMaxCameras> period_{};
-  /// The frame a late camera skipped to: the rig's other cameras skip to it too, as cameras
-  /// triggered together lose the same frames, so the frame sets stay complete.
-  std::atomic<std::uint64_t> skipped_to_{0};
+  // The rig's frames (rig_mutex_): the recent ones it took, oldest first; the last each camera
+  // took, whether it is rendering it, and when it last returned one; the frames' times (anchored
+  // where the period last changed).
+  std::mutex rig_mutex_;
+  std::condition_variable rig_changed_;
+  std::deque<RigFrame> rig_frames_;
+  std::array<std::optional<std::uint64_t>, kRenderedMaxCameras> taken_{};
+  std::array<bool, kRenderedMaxCameras> rendering_{};
+  std::array<double, kRenderedMaxCameras> returned_at_{};
+  std::uint64_t anchor_k_ = 0;
+  double anchor_t_ = 0.0;
+  double period_ = 0.0;
   std::atomic<bool> stopping_{false};
   std::atomic<bool> target_visible_{false};
   std::atomic<double> target_h_{0.0};
