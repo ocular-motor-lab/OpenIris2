@@ -861,6 +861,7 @@ void register_builtin_stages() {
          [] { return std::make_unique<PupilCentroidStage>(); }});
   register_glint_stages();
   register_torsion_stages();
+  register_eyelid_stages();
   register_fixed_stages();
 }
 

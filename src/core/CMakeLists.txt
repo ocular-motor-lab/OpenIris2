@@ -51,6 +51,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/latency.cpp
   src/log.cpp
   src/model_files.cpp
+  src/past.cpp
   src/pipeline.cpp
   src/playback.cpp
   src/plugin_catalog.cpp
@@ -63,6 +64,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/smoothing.cpp
   src/stages_fixed.cpp
   src/stages_glints.cpp
+  src/stages_eyelids.cpp
   src/stages_pupil.cpp
   src/stages_torsion.cpp
   src/calibration_eye.cpp

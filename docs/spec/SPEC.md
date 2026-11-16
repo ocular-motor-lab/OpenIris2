@@ -633,9 +633,10 @@ Ellipse axes are **full lengths**, not half-axes, stated explicitly since librar
     the lids.
 
 **As built:** only the webcam's iris step (`iris.mediapipe`) gives the eyelids, the opening and
-the outline; there's no eyelid step for infrared cameras yet. **Draft:** one well under 1 ms a frame,
-which tracks the lids through lashes and is the first step to read its past through the core's
-window ([PLUGINS-SPEC 24](PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)).
+the outline; and, for infrared cameras, `eyelids.edges` (2026-11-15): the opening, the landmarks
+(the eye's corners and the lids' extremes) and the outline, through lashes and blinks, 0.17 ms a frame
+and eye, the first step to read its past through the core's window
+([PLUGINS-SPEC 24](PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft), 24.9).
 
 **[open]** Which optional eyelid representation, if any, becomes standard.
 
@@ -714,6 +715,8 @@ source → frame-set steps → eye steps, for each view → calibrations → ana
   ([16.3](#163-what-any-file-does)).
 - **Draft:** steps that declare how much past and future they read, and streams at their own
   rates beside the samples ([PLUGINS-SPEC 23](PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft)).
+  *Built:* the window of the past for eye steps (23.8, *As built*): a step declares how far back it
+  reads, and the core keeps those samples and hands them over.
 
 ### 11.4 Overlays and timing
 

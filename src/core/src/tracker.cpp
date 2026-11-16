@@ -732,6 +732,7 @@ void Tracker::declare_plugins() {
 
   // 4. Declared again in that order, each producer at its place (its handles say where it is).
   std::vector<PluginDeclaration> decls;
+  std::vector<std::pair<double, std::string>> eye_past;  // each eye step's window of the past
   int k = 0;
   if (with_source) {
     if (auto decl = declare_source(k)) decls.push_back(std::move(*decl));
@@ -749,6 +750,7 @@ void Tracker::declare_plugins() {
       const std::string prefix = "pipeline." + eye_steps_[i].id + ".";
       Declarations d(settings_, prefix, eye_steps_[i].id, k);
       model[i]->declare(d);
+      eye_past.emplace_back(d.declaration().past_ms, d.declaration().past_setting);
       decls.push_back(d.take());
       for (std::size_t v = 1; v < pipelines_.size(); ++v) {
         const auto others = pipelines_[v]->stages();
@@ -818,6 +820,7 @@ void Tracker::declare_plugins() {
   {
     std::lock_guard lock(profile_mutex_);
     declarations_ = std::move(decls);
+    eye_step_past_ = std::move(eye_past);
     layout_ = std::move(layout);
     plugin_problems_ = problems;
     // The profile with every connection and in the order the steps run (PLUGINS-SPEC 18.4):
@@ -2771,8 +2774,14 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
         std::lock_guard profile(profile_mutex_);
         layout = layout_;
       }
-      // Room for every sample the analysis and the recorder can be holding, and those in flight.
-      sample_pool_ = std::make_unique<SamplePool>(layout, kAnalysisQueue + kRecorderDataQueue + 64);
+      // The window of the past (PLUGINS-SPEC 23.3): the longest any eye step declared, at the
+      // cameras' rate, kept in a ring sized here. Its samples are the old pool's: let go first.
+      past_.clear();
+      const std::size_t past = past_capacity(*snap, cams);
+      // Room for every sample the analysis and the recorder can be holding, those in flight, and
+      // those the window of the past keeps.
+      sample_pool_ = std::make_unique<SamplePool>(layout, kAnalysisQueue + kRecorderDataQueue + 64 + past);
+      past_.reserve(past);
       analysis_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAnalysisQueue);  // calibrations collect here too
     }
     // A file that played to its end starts again from the beginning (SPEC 16.4).
@@ -2857,6 +2866,41 @@ void Tracker::join_threads() {
   }
 }
 
+std::size_t Tracker::past_capacity(const SettingsSnapshot& settings, const std::vector<CameraInfo>& cams) {
+  std::vector<std::pair<double, std::string>> declared;
+  {
+    std::lock_guard lock(profile_mutex_);
+    declared = eye_step_past_;
+  }
+  // Each eye step's window, in seconds: its ms, or its own setting's (a number in ms).
+  std::vector<double> windows;
+  double longest = 0.0;
+  for (const auto& [ms, setting] : declared) {
+    double w = ms;
+    if (!setting.empty()) {
+      w = 0.0;
+      if (const int i = settings.index_of(setting); i >= 0) {
+        const Value& v = settings.value(i);
+        if (std::holds_alternative<double>(v)) w = std::get<double>(v);
+        if (std::holds_alternative<std::int64_t>(v)) w = static_cast<double>(std::get<std::int64_t>(v));
+      }
+    }
+    w = std::isfinite(w) && w > 0 ? w / 1000.0 : 0.0;
+    windows.push_back(w);
+    longest = std::max(longest, w);
+  }
+  for (auto& p : pipelines_) {
+    if (p) p->set_windows(windows);
+  }
+  double rate = 0.0;
+  for (const auto& c : cams) rate = std::max(rate, c.frame_rate);
+  if (!(rate > 0)) rate = 1000.0;  // a camera that doesn't say: as if at 1000 Hz
+  past_period_ = 1.0 / rate;
+  if (longest <= 0) return 0;
+  // A quarter more than the rate says, for cameras a little faster than they report; within 60 s.
+  return static_cast<std::size_t>(std::ceil(std::min(longest, 60.0) * rate * 1.25)) + 4;
+}
+
 void Tracker::stop() {
   std::lock_guard lifecycle(lifecycle_mutex_);
   const State s = states_.state();
@@ -2865,6 +2909,7 @@ void Tracker::stop() {
   if (s == State::Recording) stop_recording();
   states_.transition(State::Stopping);
   join_threads();
+  past_.clear();     // the window of the past's samples go back to the pool
   source_->close();  // give the hardware back
   states_.transition(State::Idle);
   add_event("core", "tracking stopped");
@@ -3510,6 +3555,11 @@ void Tracker::process_eye(const FrameSet& set, Eye eye, const SettingsSnapshot& 
     info.corners = reg.corners;
     EyeImage image{f.get(), eye, reg.region, reg.corners};
     ViewContext context{image, view, s, sample, info, &models_};
+    if (past_.capacity() > 0) {
+      context.past_samples = &past_;
+      context.now = sample_time(sample.info);
+      context.period = past_period_;
+    }
     pipelines_[static_cast<std::size_t>(view)]->process(context);
   }
 }
@@ -3580,6 +3630,7 @@ void Tracker::live_loop() {
       if (seeks != seen_seeks || (have_last && backwards)) {
         seen_seeks = seeks;
         b.info.discontinuity = true;
+        past_.clear();  // the window of the past starts again (PLUGINS-SPEC 23.4)
         for (auto& stage : frameset_stages_) stage->reset();
         for (auto& p : pipelines_) {
           if (p) p->reset();
@@ -3636,6 +3687,9 @@ void Tracker::live_loop() {
       // Calibrated data from the models in effect (PLUGINS-SPEC 8).
       for (auto& c : calibrations_) c->apply(b, models_, *settings);
       b.info.times.process_end = now();
+      // It joins the window of the past, for the next frames' steps (between frames: no step reads
+      // it now).
+      if (past_.capacity() > 0) past_.push(ref);
       live_processed_.fetch_add(1, std::memory_order_relaxed);
       set_phase(kSlot, Phase::Publish);
       publish(std::move(ref), *set);

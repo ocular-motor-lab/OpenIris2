@@ -429,6 +429,22 @@ for a file, its first frame when processed from the start, as both passes of `op
 
 ---
 
+### eyelids.edges
+
+**For users:** Where the upper and lower lids are, how open the eye is, and the eye's corners, on infrared eye cameras, through lashes and blinks, fast enough for every frame at 1000 Hz (0.17 ms a frame and eye). The lids must be in the picture: a window cropped tight around the pupil leaves them out. Drawn on the eye as its outline, with the corners marked. On the old OpenIris's sample videos: the upper lid found in 98 to 100 % of frames, the lower in 97 %; on the ray-traced eyes, 1 to 4 px from the truth (an iris 256 px across), 5 to 6 px with mascara.
+
+**For developers:** PLUGINS-SPEC 24. Bands of 16 columns across ±0.45 iris radii around the pupil's column (the last reliable pupil in a blink), from half an iris radius on the far side of the pupil to 1.7 outward, only rows the camera sends. Lashes closed away along each row (a maximum then a minimum over about 9 px), then smoothed sideways. Per column the candidates: a rise toward the skin's level (a fall where the skin is darker than the iris), and thin dark valleys darker than the iris (in infrared the upper margin is a dark line along the top of the iris); not on the pupil's own circle. The arch most columns agree on (triplets of candidates from columns spread across the band, at most 6000), within a lid's curvature (no tighter than a circle of 1.4 iris radii), the innermost of those with three quarters of the best count; leaving last frame's lid needs as much support as staying; least squares on the agreeing columns. Sizes scale with the iris (`oi/iris/ellipse`, else 2.4 pupil radii). The first step on the window of the past (PLUGINS-SPEC 23.3): 2 s of the last reliable pupil, the pupil's usual size and last frame's lids. The eye's corners held as the median of where the lids met over 2 s (kept by the step), inner by the eye and the rig's mirror; each lid then the parabola through the corners and its extreme.
+
+| | |
+|---|---|
+| **From** | the core |
+| **Reads** | `image`: the eye's image: the lids' edges · `oi/pupil/center`: where the bands are placed · `oi/pupil/size`: the iris's size without an iris step; a pupil much smaller than usual isn't trusted · `oi/glints` (if there): masked in the bands · `oi/iris/ellipse` (if there): the iris's size · 2 s of the past |
+| **Produces** | `oi/eyelids/opening`: the lids at the pupil's column and the opening · `oi/eyelids/landmarks`: the corners and the lids' highest and lowest points · `oi/eyelids/outline`: both lids between the corners |
+
+No settings.
+
+---
+
 ### Dual Purkinje imaging (DPI)
 
 **For users:** three stages for a DPI tracker, used by the plugin's own profiles *DPI binocular rig*,

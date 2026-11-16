@@ -503,6 +503,10 @@ class Tracker {
   void plan_traces();
   void fail(const std::string& message);
   void join_threads();
+  /// Sizes the window of the past when tracking starts (PLUGINS-SPEC 23.3): each eye step's window
+  /// (its ms, or its setting's), handed to the pipelines, and the samples to keep for the longest
+  /// at the cameras' rate. 0 when no step reads the past.
+  std::size_t past_capacity(const SettingsSnapshot& settings, const std::vector<CameraInfo>& cams);
 
   // Serializes start, stop, recording and source changes: commands may come from any thread.
   // Recursive: processing.run changes the source and starts within one command.
@@ -597,6 +601,9 @@ class Tracker {
   // The plugins' declarations and the samples' layout (PLUGINS-SPEC 3.10); guarded by
   // profile_mutex_, replaced only while idle.
   std::vector<PluginDeclaration> declarations_;
+  // Each eye step's window of the past, in the order they run: ms, or the setting that says
+  // (PluginDeclaration::past_ms, past_setting).
+  std::vector<std::pair<double, std::string>> eye_step_past_;
   SampleLayoutPtr layout_;
   std::vector<std::string> plugin_problems_;
   std::atomic<bool> color_wanted_{false};  // a step of the profile uses color (SPEC 8.1)
@@ -608,6 +615,10 @@ class Tracker {
   std::thread helper_thread_;
   std::thread analysis_thread_;
   std::unique_ptr<SamplePool> sample_pool_;  // before the queues that hold its samples
+  // The window of the past (PLUGINS-SPEC 23.3): the last samples, for the eye steps that read
+  // over time. After the pool, whose samples it holds; written by the live thread between frames.
+  PastSamples past_;
+  double past_period_ = 0.0;  // s: the nominal frame period, for samples without times
   std::unique_ptr<BoundedQueue<FrameRef>> ingest_;
   std::unique_ptr<Mailbox<FrameSet>> live_mailbox_;      // real time
   std::unique_ptr<BoundedQueue<FrameSet>> live_queue_;   // offline

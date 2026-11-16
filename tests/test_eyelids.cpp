@@ -1,0 +1,160 @@
+// The eyelids for infrared cameras (PLUGINS-SPEC 24): eyelids.edges on the old OpenIris's sample
+// videos (both eyes, 100 Hz, one blink), the numbers its prototype reached (24.6) as the bar.
+// OPENIRIS_TEST_EYELIDS_CSV=<file> also writes every frame's lids there, to look at.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "openiris/tracker.hpp"
+#include "openiris/video_source.hpp"
+
+using namespace oi;
+
+namespace {
+
+struct Row {
+  std::uint64_t frame = 0;
+  double upper[2] = {kNaN, kNaN};
+  double lower[2] = {kNaN, kNaN};
+  double inner_x[2] = {kNaN, kNaN};
+};
+
+struct EyeNumbers {
+  double upper_found = 0, lower_found = 0, jitter = kNaN;
+  int jumps = 0;
+};
+
+EyeNumbers numbers(const std::vector<Row>& rows, int eye) {
+  EyeNumbers n;
+  int up = 0, lo = 0;
+  std::vector<double> d;
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    up += std::isfinite(rows[i].upper[eye]) ? 1 : 0;
+    lo += std::isfinite(rows[i].lower[eye]) ? 1 : 0;
+    if (i > 0 && std::isfinite(rows[i].upper[eye]) && std::isfinite(rows[i - 1].upper[eye])) {
+      const double step = std::abs(rows[i].upper[eye] - rows[i - 1].upper[eye]);
+      d.push_back(step);
+      n.jumps += step > 10 ? 1 : 0;
+    }
+  }
+  n.upper_found = static_cast<double>(up) / static_cast<double>(rows.size());
+  n.lower_found = static_cast<double>(lo) / static_cast<double>(rows.size());
+  if (!d.empty()) {
+    std::nth_element(d.begin(), d.begin() + static_cast<std::ptrdiff_t>(d.size() / 2), d.end());
+    n.jitter = d[d.size() / 2];
+  }
+  return n;
+}
+
+}  // namespace
+
+TEST_CASE("eyelids.edges on the sample videos: both lids found through the eye's movements and a blink") {
+  const auto files = find_sample_videos();
+  if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
+  Tracker t;
+  REQUIRE(t.load_profile("Demo video").empty());
+  t.use_source(make_video_source(files, false));  // played once, every frame
+  t.add_step("eyelids.edges");
+  REQUIRE(t.plugin_problems().empty());
+  std::mutex m;
+  std::vector<Row> rows;
+  t.on_sample([&](const SampleRef& s) {
+    Row r;
+    r.frame = s->info.frame_number;
+    for (int e = 0; e < 2; ++e) {
+      const Eye eye = e == 0 ? Eye::Left : Eye::Right;
+      if (const auto o = s->read<out::EyelidsOpening>(eye)) {
+        r.upper[e] = o->upper;
+        r.lower[e] = o->lower;
+      }
+      if (const auto l = s->read<out::EyelidsLandmarks>(eye); l.good()) r.inner_x[e] = l->inner_corner.x;
+    }
+    std::lock_guard lock(m);
+    rows.push_back(r);
+  });
+  t.start(Pacing::AsFastAsPossible);
+  REQUIRE(t.wait_until_finished(120.0));
+  const double process_median = t.stats().process_time_median;
+  t.stop();
+  std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.frame < b.frame; });
+  REQUIRE(rows.size() > 3900);
+
+  if (const char* csv = std::getenv("OPENIRIS_TEST_EYELIDS_CSV"); csv && *csv) {
+    if (FILE* f = std::fopen(csv, "w")) {
+      std::fprintf(f, "frame,left_upper,left_lower,right_upper,right_lower,left_inner_x,right_inner_x\n");
+      for (const auto& r : rows) {
+        std::fprintf(f, "%llu,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", static_cast<unsigned long long>(r.frame), r.upper[0],
+                     r.lower[0], r.upper[1], r.lower[1], r.inner_x[0], r.inner_x[1]);
+      }
+      std::fclose(f);
+    }
+  }
+  for (int e = 0; e < 2; ++e) {
+    const auto n = numbers(rows, e);
+    INFO((e == 0 ? "left" : "right") << " eye: upper lid found " << n.upper_found << ", lower " << n.lower_found
+                                      << ", median frame-to-frame change " << n.jitter << " px, jumps over 10 px "
+                                      << n.jumps << "; pipeline per frame set " << process_median * 1e3 << " ms");
+    // The prototype on these videos (24.6): upper 98.6 to 100 %, lower 96 %, 0.27 to 0.35 px, 18 to 26 jumps.
+    CHECK(n.upper_found >= 0.97);
+    CHECK(n.lower_found >= 0.93);
+    CHECK(n.jitter <= 0.5);
+    CHECK(n.jumps <= 40);
+  }
+}
+
+namespace {
+/// eyelids.edges itself, its process() timed by the thread's CPU clock (not the wall's: other
+/// programs don't count).
+class TimedEyelids : public Stage {
+ public:
+  TimedEyelids() : inner_(StageRegistry::instance().create("eyelids.edges")) {}
+  [[nodiscard]] std::string name() const override { return "test.timed_eyelids"; }
+  void declare(Declarations& d) override { inner_->declare(d); }
+  void reset() override { inner_->reset(); }
+  void process(ViewContext& v) override {
+    timespec a{}, b{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &a);
+    inner_->process(v);
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &b);
+    const double us = static_cast<double>(b.tv_sec - a.tv_sec) * 1e6 + static_cast<double>(b.tv_nsec - a.tv_nsec) / 1e3;
+    std::lock_guard lock(mutex_);
+    times_.push_back(us);
+  }
+  static std::vector<double> times() {
+    std::lock_guard lock(mutex_);
+    return times_;
+  }
+
+ private:
+  StagePtr inner_;
+  static inline std::mutex mutex_;
+  static inline std::vector<double> times_;
+};
+}  // namespace
+
+TEST_CASE("eyelids.edges: what it costs per frame and view, on the sample videos", "[.timing]") {
+  // Not run by default: the step's CPU time per frame and view.
+  const auto files = find_sample_videos();
+  if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
+  StageRegistry::instance().add({"test.timed_eyelids", "", [] { return std::make_unique<TimedEyelids>(); }});
+  Tracker t;
+  REQUIRE(t.load_profile("Demo video").empty());
+  t.use_source(make_video_source(files, false));
+  t.add_step("test.timed_eyelids");
+  REQUIRE(t.plugin_problems().empty());
+  t.start(Pacing::AsFastAsPossible);
+  REQUIRE(t.wait_until_finished(120.0));
+  t.stop();
+  auto us = TimedEyelids::times();
+  REQUIRE(!us.empty());
+  std::sort(us.begin(), us.end());
+  WARN("eyelids.edges, CPU time per frame and view: median " << us[us.size() / 2] << " us, 99th percentile "
+                                                             << us[us.size() * 99 / 100] << " us, over " << us.size());
+}

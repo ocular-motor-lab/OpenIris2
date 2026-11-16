@@ -2036,7 +2036,7 @@ sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
 | What moves | where each subject's eyes sit (a few mm to a cm in a chin rest), a slow drift through a session, small turns of the head | the goggles, slipping | the headset, slipping |
 | Each eye's direction to a target | from the target's place on the screen and the eye's place | as on a desk, the head facing the screen while calibrating; or through the sensor's pose | from the display, the target's distance and the eye's place; no head pose |
 | The eye moving in the camera (`oi/eye/center`, [UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)) | the head moving in the world | slip | slip |
-| Waits for | nothing | sensors as sources (9.2) | the presenters' messages (roadmap, Next 3), the headset (Next 8) |
+| Waits for | nothing | sensors as sources (9.2) | the presenters' messages (roadmap, Next 1), the headset (Next 6) |
 
 **The design**
 
@@ -2085,7 +2085,7 @@ sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
      inward at 60 cm), not at zero.
    - **The presenters' messages carry points** (a place on a screen, or a direction and a distance
      in a headset), not only angles, so a program that leads with its own targets gives each eye's
-     direction too. Part of Next 3's design.
+     direction too. Part of Next 1's design.
    - **Simulated eyes converge:** `show_target` gives the point, and the synthetic eyes, the
      rendered eyes and the simulated headset turn each eye to it from its own place, so the tests
      see the parallax.
@@ -2141,7 +2141,7 @@ sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
 **Built in this order:** the simulated eyes converging and the head moving (they test the rest);
 the eyes' places and the parallax, the screen point from geometry, `head.fixed` gone (the largest
 gain, for head-fixed rigs); `oi/eye/center` and the warning; the head pose box (8.11); a headset's
-targets with the presenters (Next 3).
+targets with the presenters (Next 1).
 
 **Open questions**
 
@@ -4339,7 +4339,7 @@ Examples:
 | A sensor at the frame set's time, newest value before (9.2 now) | one sensor period | 0 |
 | The same, interpolated | one sensor period | one sensor period |
 | Torsion's reference, the ROI following | 2 to 3 s | 0 |
-| The infrared eyelids ([24](#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)) | the last reliable pupil, 1 s of levels, 2 s of the eye's corners | 0 (24.8, decision 5) |
+| The infrared eyelids ([24](#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)) | 2 s: the last reliable pupil, the pupil's usual size, last frame's lids | 0 (24.8, decision 5) |
 | Smoothing gaze, zero phase, over 20 ms | 20 ms | 20 ms |
 | Saccades | its window | its decision delay (the longest it waits before deciding) |
 | Filling a blink's gap | its window | the longest blink |
@@ -4404,12 +4404,33 @@ Examples:
 4. Analysis plugins as steps with windows, if question 1 says so.
 5. Steps that write streams (several values per frame set), with the first retinal step.
 
+**As built (2026-11-15): step 2, the window of the past, for eye steps.**
+
+- **Declared:** `Declarations::reads_past(ms, note)`, or `reads_past_setting(path, note)` for one of
+  the step's own settings (ms), read at Start (question 4). The help (`plugins.describe`) says it.
+- **Kept:** when tracking starts the core sizes a ring of the last samples for the longest window
+  any eye step declared, at the cameras' rate (a quarter more, within 60 s), with room for them in
+  the sample pool; nothing when no step declares one. The live thread adds each processed sample
+  between frames (a reference, nothing copied); a jump empties it, as the steps are reset; a
+  sample of another layout empties it first; stopping lets the samples go.
+- **Handed over:** `ViewContext::past` while a step processes a frame: `past.at(1)` the previous
+  sample to `past.at(past.count())` the oldest within the step's own window, by the camera's clock
+  (by the frame period without one). A step reads its own earlier outputs through its Out handles
+  (`SampleBlock::get(Out)`), its inputs through its In handles.
+- **The first step on it:** the infrared eyelids (24). What isn't a measure can't be in the window,
+  which holds samples: the eyelids keep where the lids met themselves. Torsion's patterns aren't
+  moved yet (a review of torsion was under way); they are the same case, data a step reads back
+  that isn't a measure.
+- **Tests:** `test_past.cpp`: the ring, windows by time and by frame period, a profile's change;
+  a step reading its own outputs of the 20 samples before at 1000 Hz, none without a window, a window
+  from a setting.
+
 ## 24. Infrared eyelids: the first step that reads over time (draft)
 
 **Status:** decided 2026-11-15. Tried the same day on the sample videos with a prototype (24.6),
 which changed the method: the lid is found in every frame by what most columns agree on, not
 tracked by matching. The PI answered questions 1, 4, 5 and 6, and the test answered 2 and 3
-(24.8). Nothing built in the engine: it waits for the core's window of the past (decision 4). The
+(24.8). **Built the same day** on the core's window of the past (23.8, *As built*): 24.9. The
 PI: "any way to do eyelids tracking in sub-ms timing?"; "but eyelashes complicate that a lot"; "it
 is also a test of the [steps] that use a window of time. Something we haven't done yet."
 
@@ -4548,9 +4569,15 @@ of 24.3 (steps 1 to 4; step 5 tried separately):
 
 ### 24.7 Not in this draft
 
-- **With an eye model** (the PI): the lids rest on the globe, so a fitted model (its center and size
-  on the image) would bound where the lids can be and how curved. A calibration that places the
-  globe, the cornea and kappa by hand, drafted separately, would give one without targets.
+- **With an eye model: each lid a circle on a sphere** (the PI: "maybe instead of fitting a
+  parabola we should fit whatever a projection of a circle on a sphere makes"). The lid's margin
+  slides over the globe: a circle on a sphere around the eye, whose image is an ellipse. With the
+  globe's center and size on the image, each lid is one or two numbers (its circle's height and
+  tilt), the corners are where the two circles meet, and the lids near the corners follow the eye
+  instead of a parabola's extrapolation. Without a model a free ellipse has five numbers, too many
+  for the stretch across the iris where it's measured, over which a parabola differs from it by
+  well under a pixel: the parabola until a model is there. A calibration that places the globe,
+  the cornea and kappa by hand, drafted separately, would give one without targets.
 - **A small neural network for anchoring**, trained on infrared eyes (the rendered eyes can make the
   training images, with the lids' truth): later, if the edges aren't enough.
 - **The lids' outline beyond the parabola** near the corners.
@@ -4571,3 +4598,35 @@ of 24.3 (steps 1 to 4; step 5 tried separately):
    seconds of a step's numbers for any step that asks), then this step written on it, its first
    test (the PI: "Memory first").
 6. **Mascara:** thick, dark lashes as an option of the rendered eyes.
+
+### 24.9 As built (2026-11-15)
+
+`eyelids.edges`, a core eye step (`src/core/src/stages_eyelids.cpp`), on the window of the past.
+
+- **As 24.3**, with what building it on the sample videos and the rendered eyes added:
+  - only rows the camera sends count: a lid outside its window isn't guessed;
+  - the pupil's own circle isn't a lid (a lid over the pupil cuts it inside the circle);
+  - where the lid's skin is darker than the iris (as on the rendered eyes), the lid is a fall instead
+    of a rise; the skin's level is then the band's outer part;
+  - the triplets are counted by columns and at most 6000 evaluated.
+- **The window** (2 s): the last reliable pupil, the pupil's usual size, last frame's lids. **Where
+  the lids met** on each frame isn't a measure, so the step keeps those itself (a ring sized once)
+  for the corners' median: the window holds samples (23.8, *As built*).
+- **The outputs:** `oi/eyelids/opening` from each frame's arches at the pupil's column;
+  `oi/eyelids/landmarks`, the held corners (inner by the eye and the rig's mirror) and each arch's
+  vertex between them; `oi/eyelids/outline`, each lid the parabola through the corners and its
+  extreme (decision 1), 32 points, the corners at 0 and 16. The overlay draws the outline and the
+  corners.
+- **The sample videos** (`test_eyelids.cpp`, 3960 frames each): the upper lid found in 100 and
+  97.9 % of frames, the lower in 97.7 and 96.9 %; median frame-to-frame change 0.36 and 0.43 px;
+  17 and 10 moves over 10 px, the blink's included (the prototype: 26 and 18). Within a pixel of the
+  Python prototype in the median; where they differ by more than 5 px, the built step is more often
+  the one on the margin (the prototype followed the iris's edge).
+- **The rendered eyes' truth** (`test_rendered_eyelids.cpp`, the whole sensor; the truth now has the
+  eye's corners): the upper lid 1.4 to 2.2 px from the truth, the lower 3 to 4 px, with an iris 256 px
+  across; with `source.rendered.mascara` (lashes about twice as thick, longer, much darker), the upper
+  lid 5 to 6 px. Not yet: the corners against the truth (they're outside the sample videos'
+  pictures, and extrapolated).
+- **Cost:** 0.17 ms of CPU a frame and eye in the median, 0.31 ms at the 99th percentile (a hidden
+  `[.timing]` test measures it), most of it the band's filtering.
+- **No settings.** Not built: the lookahead (decision 5), the circles on the globe (24.7).

@@ -77,6 +77,16 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
             {"inputs", in},
             {"outputs", out},
             {"settings", settings_json(settings)}};
+  // How far back it reads the samples (PLUGINS-SPEC 23.3).
+  if (d.past_ms > 0 || !d.past_setting.empty()) {
+    Json past = {{"note", d.past_note}};
+    if (!d.past_setting.empty()) {
+      past["setting"] = d.past_setting;
+    } else {
+      past["ms"] = d.past_ms;
+    }
+    j["past"] = past;
+  }
   if (!d.overlay.empty()) {
     Json marks = Json::array();
     for (const auto& m : d.overlay) marks.push_back(to_json(m));
