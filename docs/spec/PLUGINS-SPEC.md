@@ -4717,8 +4717,9 @@ globe and the cornea as they are: where the lid crosses the cornea it rides on i
 millimeter in the image, around 5 px on the sample videos, over the iris only; a lid that is no
 longer a circle there costs more to fit. The rendered eyes show what's left.
 
-**When** (question 3): only with an eye model that a calibration fitted or a person placed, as for
-the ROI following; else the parabola (24.3), as now. A population model is centered on a guess.
+**When** (decision 3): only with an eye model that a calibration fitted or a person placed, as for
+the ROI following; else the parabola (24.3), as now. A population model is centered on a guess, and
+lids held to a globe in the wrong place would be worse than free ones.
 
 **What it gives:** the same outputs (24.2): the opening at the pupil's column; the landmarks, the
 corners now fixed and each lid's extreme; the outline, the two arcs. New (question 4): **each lid's
@@ -4744,10 +4745,11 @@ saccades and how the upper lid follows the eye; the opening in degrees too.
 
 1. **The corners:** both: found by the step, moved by hand if wrong (the PI: "Yes, both").
 2. **The lid's surface:** one sphere a little bigger than the globe (the PI: "Yes, one sphere").
+3. **When:** only with an eye model that was fitted or placed, the parabola otherwise (the PI:
+   "Yes, only then").
 
 **Questions:**
 
-3. **When:** only with an eye model that was fitted or placed, the parabola otherwise?
 4. **Each lid's elevation in degrees** as a new output?
 5. **The sample videos' eye models:** placed by the PI with *Calibrate by hand*, or by me from their
    frames for the PI to check?
