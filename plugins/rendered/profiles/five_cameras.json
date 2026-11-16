@@ -1,7 +1,7 @@
 {
   "openiris2_profile": 1,
   "name": "Realistic synthetic eyes, five cameras",
-  "description": "The rendered eyes seen by five cameras on a bar 40 cm in front of them, lit by one LED above the middle camera: the middle camera sees both eyes (about 5 px/mm), one straight in front of each eye zooms in on its pupil for dual Purkinje imaging (about 53 px/mm), and one 10° temporal of each eye sees the whole eye (about 18 px/mm). Six views, each tracked on its own. 20 Hz.",
+  "description": "The rendered eyes seen by five cameras on a bar 50 cm away and 15° below them, lit by one LED above the middle camera: the middle camera sees both eyes (about 5 px/mm), one in front of each eye zooms in on its pupil for dual Purkinje imaging (about 53 px/mm), and one 10° temporal of each eye sees the whole eye (about 19 px/mm). Six views, each tracked on its own. 20 Hz.",
   "source": {
     "type": "rendered"
   },

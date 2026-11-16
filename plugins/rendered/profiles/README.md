@@ -16,7 +16,7 @@ they are:
   come).
 - **Five cameras:** six views ten times apart in scale, so each view has its own pupil size, about
   1.2 times the largest pupil the renderer draws (5 mm seen through the cornea): 16 px in the middle
-  camera, 160 in the close-ups, 55 on the sides. That size is also how far around the first pass
+  camera, 160 in the close-ups, 55 on the sides (the bar 15° below the eyes, 50 cm away). That size is also how far around the first pass
   the pupil step looks: the default 80 reached the lashes, as dark as the pupil, and moved the
   pupil 3 to 8 px up (in the close-ups, 200 did). The middle camera's threshold is 40: its lid
   margin and blurred lashes (36 to 68) were inside 60's soft edge; the pupil is 17, the iris

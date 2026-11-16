@@ -720,17 +720,19 @@ TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth
   }
 }
 
-TEST_CASE("rendered eyes: the five cameras stand on a bar and share one LED, above the middle one", "[rendered]") {
+TEST_CASE("rendered eyes: the five cameras stand on a bar below the eyes and share one LED, above the middle one", "[rendered]") {
   RenderedEyeParams p;
   p.rig = RenderedCameraRig::Five;
   const RenderedEyeSource source(p);
   REQUIRE(source.cameras().size() == 5);
+  // The bar: 500 mm from the eyes and 15° below them.
+  const double forward = 500 * std::cos(15 * kPi / 180), below = 500 * std::sin(15 * kPi / 180);
   // Every camera's LED, placed from the eye it sees or the point between the eyes, is one light:
-  // 400 mm in front of the eyes, 40 mm up, on the midline.
+  // on the midline, 50 mm above the bar (in tenths of a mm).
   const auto shared = source.rig_shared();
   REQUIRE(shared);
   REQUIRE(shared->lights.size() == 1);
-  CHECK(shared->lights[0] == RigLight{400.0, 0.0, 40.0});
+  CHECK(shared->lights[0] == RigLight{std::round(forward * 10) / 10, 0.0, std::round((50 - below) * 10) / 10});
   CHECK_FALSE(shared->lights_head_fixed);
   for (int c = 0; c < 5; ++c) {
     INFO("camera " << c);
@@ -738,8 +740,10 @@ TEST_CASE("rendered eyes: the five cameras stand on a bar and share one LED, abo
     REQUIRE(rig);
     CHECK_FALSE(rig->head_fixed);
     CHECK_FALSE(rig->mirror);
-    // On the bar: 400 mm in front of the eye's center (or the point between the eyes).
-    CHECK(std::abs(rig->distance * std::cos(rig->azimuth * kPi / 180) - 400.0) < 1e-9);
+    // On the bar, seen from the eye (or the point between the eyes).
+    const double el = rig->elevation * kPi / 180, az = rig->azimuth * kPi / 180;
+    CHECK(std::abs(rig->distance * std::cos(el) * std::cos(az) - forward) < 1e-9);
+    CHECK(std::abs(rig->distance * std::sin(el) + below) < 1e-9);
   }
   // Six views: the middle camera gives each eye a half; the others one eye each.
   const auto views = source.views();
