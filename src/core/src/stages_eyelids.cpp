@@ -906,7 +906,8 @@ class EyelidsEdgesStage : public Stage {
       return true;
     };
     V3 inner, outer;
-    if (!(rho >= kLidSphereMin && rho <= kLidSphereMax) || !corner("inner", inner) || !corner("outer", outer)) return;
+    // Placed by hand: as far out as the corners are (beyond the search's bounds).
+    if (!(rho >= kLidSphereMin && rho <= 3 * kLidSphereMax) || !corner("inner", inner) || !corner("outer", outer)) return;
     if (mv_.image(inner).x > mv_.image(outer).x) std::swap(inner, outer);
     hinge_ok_ = hinge_.set(inner, outer, rho);
     if (hinge_ok_) fit_phase_ = FitPhase::Done;

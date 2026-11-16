@@ -166,7 +166,8 @@ TEST_CASE("eyelids.edges: what it costs per frame and view, on the sample videos
 // placement starts (8.8.1), not by a calibration. The eye's center from the glints: on the line from
 // the pupil through the glint, 1.2 times beyond it (a light at the camera), the median over every
 // frame; the pixel size from the iris, 144 px across for 11.7 mm. No zero: the camera where the
-// profile's rig puts it.
+// profile's rig puts it. The eye's corners (decision 7, by hand): the outer ones where the lids meet
+// in the pictures; the inner ones, beyond them, where the margins converge toward (read by eye).
 const std::string kSampleEyeModels = std::string(OPENIRIS_SOURCE_DIR) + "/tests/data/sample-videos-eye-models.json";
 
 // Makes them again, when the videos change. Hidden: run it by its tag, [.sample-eye-models].
@@ -216,6 +217,8 @@ TEST_CASE("eyelids.edges: the sample videos' eye models, made again", "[.sample-
                                          {"mm_per_px", 11.7 / 144.0},
                                          {"pupil_distance_mm", 10.4},
                                          {"kappa_deg", {e == 0 ? 5.0 : -5.0, 0.0}}};
+    placed[e == 0 ? "left" : "right"]["corners"] = e == 0 ? Json{{"inner", {390.0, 140.0}}, {"outer", {14.0, 132.0}}}
+                                                          : Json{{"inner", {-85.0, 125.0}}, {"outer", {285.0, 114.0}}};
   }
   t.commands().invoke("calibration.place", {{"placed", placed}});
   INFO(t.calibration_status().dump());

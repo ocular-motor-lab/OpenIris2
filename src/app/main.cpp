@@ -4917,9 +4917,15 @@ class App {
     double cx = 0, cy = 0, mm_per_px = 0.07, pupil_distance = 10.4, kappa_h = 0, kappa_v = 0;
     oi::Json start = oi::Json::object();  // where placing started, and why
     std::string from;
+    // The eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10): where the eyelid step
+    // has them, or the placement in effect; sent when there are some (offered or placed here).
+    bool corners = false;
+    double inner_x = NAN, inner_y = NAN, outer_x = NAN, outer_y = NAN;
+    oi::Json start_corners = oi::Json();
+    std::string corners_from;
     float zoom = 1.0f;
     double view_x = 0, view_y = 0;  // the middle of what's shown when zoomed
-    int drag = 0;                   // what the mouse holds: 1 the globe, 2 its edge, 3 the cornea
+    int drag = 0;  // what the mouse holds: 1 the globe, 2 its edge, 3 the cornea, 4 the inner corner, 5 the outer
   };
   struct PlacingImage {
     Texture texture;
@@ -4999,6 +5005,7 @@ class App {
       pe.rig = {rig.value("azimuth", 0.0), rig.value("elevation", 0.0), rig.value("roll", 0.0), rig.value("direct_view", false)};
       pe.start = e.value("start", oi::Json::object());
       pe.from = e.value("from", std::string());
+      pe.start_corners = e.value("corners", oi::Json());
       placing_start_again(pe);
       placing_.eyes.push_back(std::move(pe));
     }
@@ -5018,6 +5025,32 @@ class App {
     }
     e.view_x = e.cx;
     e.view_y = e.cy;
+    e.corners = false;
+    e.inner_x = e.inner_y = e.outer_x = e.outer_y = NAN;
+    const oi::Json& k = e.start_corners;
+    if (k.is_object() && k.contains("inner") && k.contains("outer") && k["inner"].size() == 2 && k["outer"].size() == 2) {
+      e.inner_x = k["inner"][0].get<double>();
+      e.inner_y = k["inner"][1].get<double>();
+      e.outer_x = k["outer"][0].get<double>();
+      e.outer_y = k["outer"][1].get<double>();
+      e.corners = true;
+      e.corners_from = k.value("from", std::string());
+    }
+  }
+
+  /// The eye's corners where none were offered: either side of the globe, at its center's height,
+  /// at the lids' sphere (13.5 mm), the inner one toward the nose (the rig says which side).
+  void placing_corners_here(PlacingEye& e) const {
+    const double r = 13.5 / e.mm_per_px * 0.95;
+    // The nasal side in the image: the subject's right for the left eye, seen directly or through a mirror.
+    const oi::EyeCameraAxes ax = oi::eye_camera_axes(e.rig);
+    const double nasal_x = (e.key == "left" ? -1.0 : 1.0) * ax.right.y;  // the subject's right is head -y
+    const double s = nasal_x >= 0 ? 1.0 : -1.0;
+    e.inner_x = e.cx + s * r;
+    e.outer_x = e.cx - s * r;
+    e.inner_y = e.outer_y = e.cy;
+    e.corners = true;
+    e.corners_from = "either side of the globe";
   }
 
   /// What's placed, as calibration.place takes it.
@@ -5028,6 +5061,7 @@ class App {
                        {"mm_per_px", e.mm_per_px},
                        {"pupil_distance_mm", e.pupil_distance},
                        {"kappa_deg", {e.kappa_h, e.kappa_v}}};
+      if (e.corners) placed[e.key]["corners"] = {{"inner", {e.inner_x, e.inner_y}}, {"outer", {e.outer_x, e.outer_y}}};
     }
     return placed;
   }
@@ -5043,7 +5077,9 @@ class App {
     ui::caption("Frame %llu, held. Drag the globe's center (+) and its edge until the drawn iris matches the iris: its size "
                 "gives the eye's size in the image, its roundness and tilt where the globe's center is (an eye turned "
                 "away from the camera shows it best). Slide the cornea (o) along the pupil's axis when the glints show "
-                "where it is. Scroll to zoom; the arrow keys move the globe a pixel.",
+                "where it is. Drag the eye's corners (the squares) to where the lids meet, beyond the image's edge "
+                "when they're out of it (zoom out to reach them): the lids are then drawn through them on the "
+                "eye model. Scroll to zoom; the arrow keys move the globe a pixel.",
                 static_cast<unsigned long long>(placing_.frame));
     if (!placing_.error.empty()) ImGui::TextColored(col::vec(col::kWarn), "%s", placing_.error.c_str());
     if (placing_.eyes.empty() && placing_.error.empty()) ui::caption("No eye to place on this frame.");
@@ -5133,9 +5169,13 @@ class App {
     }
     // What's shown: the eye's region, zoomed around where the globe was when zooming.
     const oi::Rect region = e.region.empty() ? roi : e.region;
+    // Zoomed in, the view stays within the region; zoomed out (below 1), it shows around it too, to
+    // reach corners beyond the image's edge.
     const double vw = region.width / e.zoom, vh = region.height / e.zoom;
-    const double x0 = std::clamp(e.view_x - vw / 2, static_cast<double>(region.x), region.x + region.width - vw);
-    const double y0 = std::clamp(e.view_y - vh / 2, static_cast<double>(region.y), region.y + region.height - vh);
+    const double x0 = e.zoom >= 1 ? std::clamp(e.view_x - vw / 2, static_cast<double>(region.x), region.x + region.width - vw)
+                                  : region.x + region.width / 2.0 - vw / 2;
+    const double y0 = e.zoom >= 1 ? std::clamp(e.view_y - vh / 2, static_cast<double>(region.y), region.y + region.height - vh)
+                                  : region.y + region.height / 2.0 - vh / 2;
     const float scale = static_cast<float>(side / std::max(vw, vh));
     const ImVec2 size(static_cast<float>(vw) * scale, static_cast<float>(vh) * scale);
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -5151,9 +5191,11 @@ class App {
     const bool hovered = ImGui::IsItemHovered();
     const bool active = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 uv0(static_cast<float>((x0 - roi.x) / roi.width), static_cast<float>((y0 - roi.y) / roi.height));
-    const ImVec2 uv1(static_cast<float>((x0 + vw - roi.x) / roi.width), static_cast<float>((y0 + vh - roi.y) / roi.height));
-    dl->AddImage(tex, p0, ImVec2(p0.x + size.x, p0.y + size.y), uv0, uv1);
+    // The image where it is in the view (beyond it, dark), clipped to the view.
+    dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
+    dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), IM_COL32(20, 20, 24, 255));
+    dl->AddImage(tex, to_screen(roi.x - 0.5, roi.y - 0.5), to_screen(roi.x + roi.width - 0.5, roi.y + roi.height - 0.5));
+    dl->PopClipRect();
     const oi::EyeDrawing d = oi::eye_drawing(e.cx, e.cy, e.mm_per_px, e.pupil_distance, px, py, e.iris_mm);
     const bool has_pupil = !std::isnan(px) && !std::isnan(py);
     const ImVec2 c = to_screen(e.cx, e.cy);
@@ -5168,6 +5210,11 @@ class App {
       const float to_k = std::hypot(m.x - k.x, m.y - k.y);
       const float to_edge = std::abs(to_c - static_cast<float>(d.globe_r) * scale);
       e.drag = to_c < 10 ? 1 : cornea_handle && to_k < 9 ? 3 : to_edge < 8 ? 2 : 1;
+      if (e.corners) {
+        const ImVec2 ci = to_screen(e.inner_x, e.inner_y), co = to_screen(e.outer_x, e.outer_y);
+        if (std::hypot(m.x - ci.x, m.y - ci.y) < 9) e.drag = 4;
+        if (std::hypot(m.x - co.x, m.y - co.y) < 9) e.drag = 5;
+      }
     }
     if (active && e.drag != 0) {
       double mx = 0, my = 0;
@@ -5178,6 +5225,9 @@ class App {
       } else if (e.drag == 2) {
         const double r = std::hypot(mx - e.cx, my - e.cy);
         if (r > 2) e.mm_per_px = std::clamp(oi::eye_outline(e.iris_mm).globe_radius_mm / r, 1e-4, 2.0);
+      } else if (e.drag == 4 || e.drag == 5) {
+        (e.drag == 4 ? e.inner_x : e.outer_x) = mx;
+        (e.drag == 4 ? e.inner_y : e.outer_y) = my;
       } else if (e.drag == 3 && has_pupil) {
         const double ax = px - e.cx, ay = py - e.cy;
         const double t = ((mx - e.cx) * ax + (my - e.cy) * ay) / std::max(1e-9, ax * ax + ay * ay);
@@ -5186,7 +5236,7 @@ class App {
     }
     if (!active) e.drag = 0;
     if (hovered && io.MouseWheel != 0) {
-      e.zoom = std::clamp(e.zoom * std::pow(1.25f, io.MouseWheel), 1.0f, 8.0f);
+      e.zoom = std::clamp(e.zoom * std::pow(1.25f, io.MouseWheel), 0.5f, 8.0f);
       e.view_x = e.cx;
       e.view_y = e.cy;
     }
@@ -5222,6 +5272,15 @@ class App {
     if (!live) {
       for (const ImVec2& g : e.glints) dl->AddCircle(to_screen(g.x, g.y), 4, col::kWarn, 12, 1.5f);
     }
+    if (e.corners) {  // the eye's corners: squares, joined by a faint line
+      const ImVec2 ci = to_screen(e.inner_x, e.inner_y), co = to_screen(e.outer_x, e.outer_y);
+      dl->AddLine(ci, co, col::alpha(e.color, 90), 1);
+      for (const auto& [q, which, name] : {std::tuple{ci, 4, "inner"}, std::tuple{co, 5, "outer"}}) {
+        const ImU32 cc = e.drag == which ? col::kText : line;
+        dl->AddRect(ImVec2(q.x - 5, q.y - 5), ImVec2(q.x + 5, q.y + 5), cc, 0, 0, 2);
+        dl->AddText(ImVec2(q.x + 8, q.y - 7), cc, name);
+      }
+    }
     char label[64];
     std::snprintf(label, sizeof label, "%s eye%s", e.key == "left" ? "Left" : "Right", live ? " · following the video" : "");
     dl->AddText(ImVec2(p0.x + 8, p0.y + 6), col::kText, label);
@@ -5229,7 +5288,10 @@ class App {
       dl->AddText(ImVec2(p0.x + 8, p0.y + 24), col::kWarn, "The pupil is beyond the globe: make it bigger, or move it.");
     }
     dl->PopClipRect();
-    if (hovered && e.drag == 0) ui::tooltip("Drag the + to move the globe, its edge to size it, the o to slide the cornea. Scroll to zoom.");
+    if (hovered && e.drag == 0) {
+      ui::tooltip("Drag the + to move the globe, its edge to size it, the o to slide the cornea, the squares to the eye's "
+                  "corners. Scroll to zoom (out, to reach corners beyond the image).");
+    }
 
     // Its numbers, typed in too.
     ImGui::PushItemWidth(std::min(width, size.x) * 0.55f);
@@ -5256,6 +5318,21 @@ class App {
       e.kappa_v = kappa[1];
     }
     if (ImGui::IsItemHovered()) ui::tooltip("The line of sight minus the pupil's axis, horizontal and vertical: typically 5° toward the nose.");
+    if (e.corners) {
+      double in[2] = {e.inner_x, e.inner_y}, outc[2] = {e.outer_x, e.outer_y};
+      if (ImGui::DragScalarN("Inner corner, px", ImGuiDataType_Double, in, 2, 0.25f, nullptr, nullptr, "%.1f")) {
+        e.inner_x = in[0];
+        e.inner_y = in[1];
+      }
+      if (ImGui::DragScalarN("Outer corner, px", ImGuiDataType_Double, outc, 2, 0.25f, nullptr, nullptr, "%.1f")) {
+        e.outer_x = outc[0];
+        e.outer_y = outc[1];
+      }
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("Where the lids meet, toward the nose and away from it: the lids on the eye model go through them "
+                    "(PLUGINS-SPEC 24.10). Beyond the image's edge when they're out of it.");
+      }
+    }
     ImGui::PopItemWidth();
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::min(width, size.x));
     if (placing_.zero) {
@@ -5275,7 +5352,14 @@ class App {
       }
     }
     ui::caption("Started from %s.", e.from.c_str());
+    if (e.corners) {
+      ui::caption("The corners from %s.", e.corners_from.c_str());
+    } else {
+      ui::caption("No corners: the eyelid step finds them itself over the first seconds, when it's in the steps.");
+    }
     ImGui::PopTextWrapPos();
+    if (!e.corners && ui::icon_button("corners", Icon::None, "Place the corners", Tone::Ghost)) placing_corners_here(e);
+    if (!e.corners) ImGui::SameLine();
     if (ui::icon_button("start", Icon::Reset, "Start again", Tone::Ghost)) placing_start_again(e);
   }
 
