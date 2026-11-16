@@ -2,6 +2,7 @@
 
 #include <unordered_map>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
@@ -449,6 +450,20 @@ Settings::ViewScope::~ViewScope() {
 
 std::string Settings::view_suffix(int eye, int rank) {
   return std::string(eye == 0 ? ".left" : ".right") + (rank > 0 ? "_" + std::to_string(rank + 1) : "");
+}
+
+bool Settings::is_other_view_path(const std::string& path) {
+  const auto dot = path.rfind('.');
+  if (dot == std::string::npos) return false;
+  const std::string tail = path.substr(dot + 1);
+  for (const std::string eye : {"left_", "right_"}) {
+    if (tail.size() > eye.size() && tail.compare(0, eye.size(), eye) == 0 &&
+        std::all_of(tail.begin() + static_cast<std::ptrdiff_t>(eye.size()), tail.end(),
+                    [](unsigned char c) { return std::isdigit(c) != 0; })) {
+      return true;
+    }
+  }
+  return false;
 }
 
 std::array<int, 2> Settings::declare_per_eye(ParamDesc desc) {

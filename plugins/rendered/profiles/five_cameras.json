@@ -1,0 +1,46 @@
+{
+  "openiris2_profile": 1,
+  "name": "Realistic synthetic eyes, five cameras",
+  "description": "The rendered eyes seen by five cameras on a bar 40 cm in front of them, lit by one LED above the middle camera: the middle camera sees both eyes (about 5 px/mm), one straight in front of each eye zooms in on its pupil for dual Purkinje imaging (about 53 px/mm), and one 10° temporal of each eye sees the whole eye (about 18 px/mm). Six views, each tracked on its own. 20 Hz.",
+  "source": {
+    "type": "rendered"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model"
+  ],
+  "settings": {
+    "pipeline.pupil.max_radius.left": 16.0,
+    "pipeline.pupil.max_radius.left_2": 160.0,
+    "pipeline.pupil.max_radius.left_3": 55.0,
+    "pipeline.pupil.max_radius.right": 16.0,
+    "pipeline.pupil.max_radius.right_2": 160.0,
+    "pipeline.pupil.max_radius.right_3": 55.0,
+    "pipeline.pupil.min_radius.left_2": 40.0,
+    "pipeline.pupil.min_radius.left_3": 15.0,
+    "pipeline.pupil.min_radius.right_2": 40.0,
+    "pipeline.pupil.min_radius.right_3": 15.0,
+    "pipeline.pupil.threshold.left": 40.0,
+    "pipeline.pupil.threshold.right": 40.0,
+    "source.rendered.camera0.roi.height": 160,
+    "source.rendered.camera0.roi.width": 640,
+    "source.rendered.camera0.roi.x": 0,
+    "source.rendered.camera0.roi.y": 160,
+    "source.rendered.camera3.roi.height": 240,
+    "source.rendered.camera3.roi.width": 400,
+    "source.rendered.camera3.roi.x": 136,
+    "source.rendered.camera3.roi.y": 120,
+    "source.rendered.camera4.roi.height": 240,
+    "source.rendered.camera4.roi.width": 400,
+    "source.rendered.camera4.roi.x": 104,
+    "source.rendered.camera4.roi.y": 120,
+    "source.rendered.frame_rate": 20.0,
+    "source.rendered.rig": "five cameras"
+  }
+}

@@ -248,6 +248,7 @@ views ([PLUGINS-SPEC 19](PLUGINS-SPEC.md)) on every arrangement it has to handle
 | `one eye` | 1 | the eye `source.rendered.eye` says (default right), placed by the setup |
 | `both eyes` | 1 | both eyes, the subject's left eye on the right half of the image (the camera faces the subject) |
 | `three per eye` | 6 | camera0–2 the left eye, camera3–5 the right: the setup's camera, one 20° temporal of it and one 20° nasal |
+| `five cameras` | 5 | on a bar in front of the eyes, one LED above its middle: camera0 in the middle sees both eyes; camera1 and camera2 straight in front of the left and right eye, close-ups of the pupil; camera3 and camera4 10° temporal of the left and right eye, the whole eye. Six views |
 
 A camera that sees **both eyes** is placed from the point midway between the eyes' centers of
 rotation (`source.rendered.ipd` apart, 63 mm by default) instead of from one eye: on the midline,
@@ -257,6 +258,29 @@ rigs, from the midpoint). It is rendered as two scenes on one sensor: each half 
 traced in its eye's frame, so each eye is exact and the halves meet at the midline, where there
 is only skin; the face's texture is continuous across. Each eye's iris, lids and lashes are its
 own whatever camera sees it, so the three cameras of an eye see the same eye.
+
+The **five cameras** (2026-11-16, the PI's design) stand on a bar 400 mm in front of the eyes'
+centers of rotation, at their height: identical 640 × 480 cameras of 4.8 µm pixels with three
+lenses, and one LED for all of them, 40 mm above the middle camera. Each camera aims at the
+entrance pupil of the eye it sees (the middle one at the point between the two):
+
+| Camera | Where | Lens | At the pupil | Field |
+|---|---|---|---|---|
+| 0, middle | on the midline | 10 mm | 0.187 mm/px (5.3 px/mm) | 120 × 90 mm: both eyes, a pupil 24 px wide |
+| 1, 2, close-ups | straight in front of the left and right eye (half the `ipd` from the midline) | 100 mm | 0.0187 mm/px (53 px/mm) | 12 × 9 mm: the pupil and the iris around it, a pupil 240 px wide that stays in view over ±15° horizontally and ±10° vertically |
+| 3, 4, sides | 10° temporal of the left and right eye (406 mm from it) | 35 mm | 0.054 mm/px (18 px/mm) | 35 × 26 mm: the whole eye |
+
+The LED is a disc of 5 mm (as the dpi setup's), 5.7° above the middle camera's direction as the
+eyes see it: the least that keeps the pupil dark in that camera (closer, the retina's light
+starts to show; at 3° the pupil would be about 60 instead of 20). From each eye it is 4.5° nasal
+and 5.7° up of its close-up, 7.3° off that camera's axis: P1 above the pupil's center and P4 below
+it, about 70 px apart in the close-up at straight-ahead gaze. They meet where the eye's optical
+axis, 5° temporal of the line of sight (kappa), points near the LED: 7 px apart at 10° nasal and 5°
+up, inside the eyes' movements here, so P4 is lost in P1 there. A 5 mm disc 400 mm away is small
+(0.7° across), so P2, P3 and P4 are saturated in the close-ups and the side cameras
+([5](#5-lights)); in the middle camera, smaller than a pixel, P4 is about 45. The setup and the
+lights apply only when custom: then each camera is the custom setup's `camera<N>` (camera0 placed
+from the point between the eyes), lit as with the other rigs.
 
 ## 7. Eye movements
 
@@ -385,6 +409,7 @@ Changing the setup or the lights is a choice among presets; their geometry is in
 | "Realistic synthetic eyes, one camera on one eye" | `one eye`, the right | 60 Hz | 320 × 240 (x 180, y 150) | the same |
 | "Realistic synthetic eyes, one camera for both eyes" | `both eyes`, 1280 × 480 sensor | 60 Hz | 1280 × 240 (y 120) | 0.099 mm/px, camera 15° below |
 | "Realistic synthetic eyes, three cameras per eye" | `three per eye` | 30 Hz (six images to render) | 320 × 240 on each | each eye's first camera, the goggles': 0.045 mm/px, 10° below |
+| "Realistic synthetic eyes, five cameras" | `five cameras` | 20 Hz (two whole close-ups to render) | the middle camera 640 × 160 (y 160); the close-ups whole; the sides 400 × 240 around each eye | each eye's first view, the middle camera's: 0.187 mm/px, straight ahead |
 
 **Tool:** `openiris2-render --out DIR [--setup …] [--lights …] [--rig …] [--camera N] [--times 0,0.5] [--gaze h,v]
 [--overlay] [--bench N]` writes frames as PGM (PPM with the truth drawn on them), prints their
@@ -456,6 +481,7 @@ On the development Mac (M2 Pro, 10 cores), 2026-11-09, while other heavy work sh
 | 640 × 480, all cores | 9 to 10 ms per frame (about 100 frames per second for one camera, 50 for both) |
 | 640 × 480, one core | 56 ms per frame |
 | The first frame of an iris | about 50 ms more (the iris's table is made once per seed) |
+| The five cameras' profile, each of its six views against the truth (2026-11-16, 187 frame sets) | within 0.24 px, every view (0.045 mm in the middle camera, 0.004 mm in a close-up) |
 
 So the rendered eyes run **live** at the profile's 60 Hz (two 320 × 240 ROIs), and at about 50 Hz
 with both full 640 × 480 sensors. Faster rates are for offline processing (`as_fast_as_possible`),
@@ -472,6 +498,10 @@ own frame when late) and with the rig's frames ([10.1](#101-real-time-the-rigs-c
 
 The cameras lost as many frames either way (the six, 18 of their 30 a second); now they lose the
 same ones. In the slow-computer test, the frames every camera kept: 1 of 106 before, 21 of 21.
+
+The five cameras (2026-11-16, load 8 to 13 from other work, 15 s): at the profile's 20 Hz, 17.5
+frame sets a second, none without a partner; at 30 Hz, 13.7. A frame set takes about 40 ms to
+render, three quarters of it the two whole close-ups (15 ms each at 640 × 480).
 
 What the tests showed about the pipeline: the first pupil pass took dark lashes for pupil when they
 were in its region (a centroid of dark pixels); it's now a blob detector that erodes them away

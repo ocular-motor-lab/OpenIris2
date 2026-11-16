@@ -4543,17 +4543,22 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     if (is_machine_setting(it.key())) it = values.erase(it);
     else ++it;
   }
-  auto problems = settings_.load_json(values, ChangeOrigin::Profile);
+  // What each camera sees, and an eye's other views' own settings (".left_2"…), exist once the
+  // profile's settings have made the cameras and the views: each is loaded after them.
+  auto sees = [](const std::string& path) {
+    return path.rfind("cameras.", 0) == 0 && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0;
+  };
+  Json first = Json::object(), cameras_see = Json::object(), views_own = Json::object();
+  for (const auto& [path, v] : values.items()) {
+    (sees(path) ? cameras_see : Settings::is_other_view_path(path) ? views_own : first)[path] = v;
+  }
+  auto problems = settings_.load_json(first, ChangeOrigin::Profile);
   {
     // What each camera sees starts as the source says (with the profile's settings: a rig may have
     // more cameras), unless the profile says otherwise (the reset above gave every camera the first
     // source's default).
     sync_camera_views(true);
-    for (const auto& [path, v] : values.items()) {
-      if (path.rfind("cameras.", 0) == 0 && path.size() > 5 && path.compare(path.size() - 5, 5, ".sees") == 0) {
-        settings_.load_json({{path, v}}, ChangeOrigin::Profile);
-      }
-    }
+    for (auto& problem : settings_.load_json(cameras_see, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
   }
   if (playing) {
     // The profile's own camera views and eye regions wait for the file to close. As recorded is
@@ -4569,6 +4574,7 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   // The steps again, now that the profile's settings are in: the views follow them (a rig's
   // cameras, what each sees), each view with its own steps, and the samples laid out for them.
   build_pipelines();
+  for (auto& problem : settings_.load_json(views_own, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
