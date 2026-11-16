@@ -9,8 +9,9 @@
 // columns agree on (every triplet of candidates spread across the columns proposes one), the
 // innermost of the strong ones; leaving last frame's lid takes at least as much support as
 // staying. The first step written on the window of the past (PLUGINS-SPEC 23.3): the last reliable
-// pupil, the pupil's usual size, last frame's lids and the eye's corners come from the samples
-// before this one.
+// pupil, the pupil's usual size and last frame's lids come from the samples before this one. The
+// eye's corners are held as the median of where the lids met over 2 s, kept by the step itself
+// (where they met isn't a measure); each lid is then given by the corners and its extreme.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -73,8 +74,9 @@ class EyelidsEdgesStage : public Stage {
                "along each row (wider than a lash) and sideways smoothing; per column the candidates (a rise to the "
                "skin, a dark valley darker than the iris); the arch most columns agree on, within a lid's curvature, "
                "the innermost of the strong ones; leaving last frame's lid needs as much support as staying. Reads "
-               "2 s of the past: the last reliable pupil, the pupil's usual size, last frame's lids, and the eye's "
-               "corners held as the median of where the lids met. Sizes scale with the iris (oi/iris/ellipse, else "
+               "2 s of the past: the last reliable pupil, the pupil's usual size, last frame's lids. The eye's corners "
+               "held as the median of where the lids met over 2 s; each lid then the parabola through the corners and "
+               "its extreme. Sizes scale with the iris (oi/iris/ellipse, else "
                "2.4 pupil radii).");
     d.uses("image", "The eye's image: the lids' edges.");
     pupil_ = d.require<out::PupilCenter>("Where the bands are placed: on the pupil's column.");
@@ -86,9 +88,9 @@ class EyelidsEdgesStage : public Stage {
     landmarks_ = d.provide<out::EyelidsLandmarks>(
         "The eye's corners (held as the median of where the lids met over the last 2 s) and the lids' highest and "
         "lowest points: three points give each lid's parabola.");
-    outline_ = d.provide<out::EyelidsOutline>("Both lids between where they meet on this frame.");
-    d.reads_past(kPastMs, "The last reliable pupil (a blink loses it), the pupil's usual size, last frame's lids, "
-                          "and the eye's corners: the median of where the lids met over the last 2 s.");
+    outline_ = d.provide<out::EyelidsOutline>("Both lids between the corners, each the parabola through them and its extreme.");
+    d.reads_past(kPastMs, "The last reliable pupil (a blink loses it), the pupil's usual size over 2 s, and last "
+                          "frame's lids.");
     d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/eyelids/outline", .field = "outline", .color = 0xF5A524FFu});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eyelids/landmarks", .field = "inner_corner", .color = 0xF5A524FFu});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eyelids/landmarks", .field = "outer_corner", .color = 0xF5A524FFu});
@@ -98,6 +100,7 @@ class EyelidsEdgesStage : public Stage {
     iris_level_ = kNaN;
     skin_level_ = {kNaN, kNaN};
     last_time_ = kNaN;
+    corner_next_ = corner_count_ = 0;
   }
 
   void process(ViewContext& v) override {
@@ -413,69 +416,93 @@ class EyelidsEdgesStage : public Stage {
       }
     }
     const bool corners_now = std::isfinite(ul) && ul < -1.0 * ri && ul > -4.0 * ri && ur > 1.0 * ri && ur < 4.0 * ri;
-    if (corners_now) {
-      auto& ol = v.write(outline_, Status::Good, std::min(agreement[0], agreement[1]));
-      // From the left corner along the lower lid to the right corner (points 0 to 8), back along the
-      // upper lid (9 to 15), as the outline is defined.
-      ol.outline.count = 16;
-      for (int i = 0; i <= 8; ++i) {
-        const double uu = ul + (ur - ul) * i / 8.0;
-        ol.outline.points[static_cast<std::size_t>(i)] = Point{cx + uu, y_lower(uu)};
-      }
-      for (int i = 1; i <= 7; ++i) {
-        const double uu = ur - (ur - ul) * i / 8.0;
-        ol.outline.points[static_cast<std::size_t>(8 + i)] = Point{cx + uu, y_upper(uu)};
-      }
-      const Point& a = ol.outline.points[0];
-      const Point& b = ol.outline.points[8];
-      ol.width = std::hypot(b.x - a.x, b.y - a.y);
-      const Point& m1 = ol.outline.points[4];
-      const Point& m2 = ol.outline.points[12];
-      ol.height = std::hypot(m1.x - m2.x, m1.y - m2.y);
-    } else {
-      v.write(outline_, Status::Failed);
-    }
 
-    // The corners, held: the median of where the lids met over the window (they're fixed on the
-    // head; one frame's estimate wanders).
+    // The corners, held: the median of where the lids met over the last 2 s (they're fixed on the
+    // head; one frame's estimate wanders). Where they met isn't a measure, so the step keeps those
+    // itself (a ring sized once), not the core's window, which holds the samples' outputs.
+    const double t_now = std::isfinite(v.now) ? v.now : frames_seen_ * (v.period > 0 ? v.period : 0.01);
+    ++frames_seen_;
+    if (corner_ring_.empty()) corner_ring_.resize(static_cast<std::size_t>(std::min(20000.0, std::ceil((kPastMs / 1000.0) / std::max(v.period, 1e-4)))) + 16);
+    if (corners_now) {
+      corner_ring_[corner_next_] = {t_now, Point{cx + ul, y_lower(ul)}, Point{cx + ur, y_lower(ur)}};
+      corner_next_ = (corner_next_ + 1) % corner_ring_.size();
+      corner_count_ = std::min(corner_count_ + 1, corner_ring_.size());
+    }
     std::vector<double>& lx = scratch_;
-    std::vector<double> ly, rx, ry;  // small: at most kMedianSamples + 1 each
+    std::vector<double>& ly = scratch2_;
     lx.clear();
-    ly.reserve(kMedianSamples + 2);
-    rx.reserve(kMedianSamples + 2);
-    ry.reserve(kMedianSamples + 2);
-    auto take = [&](const Point& a, const Point& b) {
-      lx.push_back(a.x);
-      ly.push_back(a.y);
-      rx.push_back(b.x);
-      ry.push_back(b.y);
-    };
-    if (corners_now) take(Point{cx + ul, y_lower(ul)}, Point{cx + ur, y_lower(ur)});
-    for (int k = 1; k <= past.count(); k += stride) {
-      const auto o = past.at(k)->get(outline_, v.view);
-      if (o.good() && o->outline.count == 16) take(o->outline.points[0], o->outline.points[8]);
+    ly.clear();
+    rx_.clear();
+    ry_.clear();
+    const std::size_t step_c = std::max<std::size_t>(1, corner_count_ / kMedianSamples);
+    for (std::size_t i = 0; i < corner_count_; i += step_c) {
+      const CornerSeen& c = corner_ring_[(corner_next_ + corner_ring_.size() - 1 - i) % corner_ring_.size()];
+      if (!(t_now - c.t <= kPastMs / 1000.0)) continue;
+      lx.push_back(c.left.x);
+      ly.push_back(c.left.y);
+      rx_.push_back(c.right.x);
+      ry_.push_back(c.right.y);
     }
     if (lx.empty()) {
+      v.write(outline_, Status::Failed);
       v.write(landmarks_, Status::Failed);
       return;
     }
     const Point left{median_of(lx), median_of(ly)};
-    const Point right{median_of(rx), median_of(ry)};
+    const Point right{median_of(rx_), median_of(ry_)};
     // Each lid's extreme: its parabola's vertex, between the corners.
     auto extreme = [&](const Arch& arch) {
       double uu = arch.c < 0 ? -arch.b / (2 * arch.c) : 0.0;
       return std::clamp(uu, left.x - cx, right.x - cx);
     };
+    const double uu_up = extreme(up), uu_lo = extreme(lo);
+    const Point upper_ex{cx + uu_up, y_upper(uu_up)};
+    const Point lower_ex{cx + uu_lo, y_lower(uu_lo)};
     // Which corner is the inner one: the nasal side, from the eye and whether the camera sees it
     // through a mirror (the rig).
     const bool mirror = v.info.camera >= 0 ? camera_rig(v.settings, v.info.camera).mirror : true;
     const bool nasal_right = (v.eye() == Eye::Left) == mirror;  // left eye: the subject's right, mirrored to the image's right
-    auto& lm = v.write(landmarks_, Status::Good, std::min(agreement[0], agreement[1]));
-    lm.inner_corner = nasal_right ? right : left;
-    lm.outer_corner = nasal_right ? left : right;
-    const double uu_up = extreme(up), uu_lo = extreme(lo);
-    lm.upper_extreme = Point{cx + uu_up, y_upper(uu_up)};
-    lm.lower_extreme = Point{cx + uu_lo, y_lower(uu_lo)};
+    {
+      auto& lm = v.write(landmarks_, Status::Good, std::min(agreement[0], agreement[1]));
+      lm.inner_corner = nasal_right ? right : left;
+      lm.outer_corner = nasal_right ? left : right;
+      lm.upper_extreme = upper_ex;
+      lm.lower_extreme = lower_ex;
+    }
+    // The outline: each lid the parabola through the corners and its extreme (three points give it,
+    // decision 1), from the left corner along the lower lid to the right corner (points 0 to 16) and
+    // back along the upper lid (17 to 31). When an extreme sits at a corner, the lid's middle instead.
+    auto through = [&](const Point& e, auto y_of) {
+      if (std::abs(e.x - left.x) >= 1.0 && std::abs(e.x - right.x) >= 1.0) return e;
+      const double um = (left.x + right.x) / 2.0 - cx;
+      return Point{cx + um, y_of(um)};
+    };
+    auto parabola_y = [&](const Point& m, double x) {  // through left, m and right (Lagrange)
+      const double x0 = left.x, x1 = m.x, x2 = right.x;
+      return left.y * (x - x1) * (x - x2) / ((x0 - x1) * (x0 - x2)) + m.y * (x - x0) * (x - x2) / ((x1 - x0) * (x1 - x2)) +
+             right.y * (x - x0) * (x - x1) / ((x2 - x0) * (x2 - x1));
+    };
+    if (right.x - left.x > 2.0) {
+      const Point lm_lo = through(lower_ex, y_lower);
+      const Point lm_up = through(upper_ex, y_upper);
+      auto& ol = v.write(outline_, Status::Good, std::min(agreement[0], agreement[1]));
+      constexpr int kHalf = 16;
+      ol.outline.count = 2 * kHalf;
+      for (int i = 0; i <= kHalf; ++i) {
+        const double x = left.x + (right.x - left.x) * i / kHalf;
+        ol.outline.points[static_cast<std::size_t>(i)] = Point{x, parabola_y(lm_lo, x)};
+      }
+      for (int i = 1; i < kHalf; ++i) {
+        const double x = right.x - (right.x - left.x) * i / kHalf;
+        ol.outline.points[static_cast<std::size_t>(kHalf + i)] = Point{x, parabola_y(lm_up, x)};
+      }
+      ol.width = std::hypot(right.x - left.x, right.y - left.y);
+      const Point& m1 = ol.outline.points[kHalf / 2];
+      const Point& m2 = ol.outline.points[kHalf + kHalf / 2];
+      ol.height = std::hypot(m1.x - m2.x, m1.y - m2.y);
+    } else {
+      v.write(outline_, Status::Failed);
+    }
   }
 
  private:
@@ -643,7 +670,16 @@ class EyelidsEdgesStage : public Stage {
   Out<out::EyelidsOpening> opening_;
   Out<out::EyelidsLandmarks> landmarks_;
   Out<out::EyelidsOutline> outline_;
-  // Small state (SPEC 11.3): the iris's and the skin's levels, running means over about a second.
+  // Small state (SPEC 11.3): where the lids met over the last 2 s (a ring, sized once), and the
+  // iris's and the skin's levels, running means over about a second.
+  struct CornerSeen {
+    double t = kNaN;
+    Point left, right;
+  };
+  std::vector<CornerSeen> corner_ring_;
+  std::size_t corner_next_ = 0, corner_count_ = 0;
+  double frames_seen_ = 0;
+  std::vector<double> rx_, ry_;
   double iris_level_ = kNaN;
   std::array<double, 2> skin_level_{kNaN, kNaN};
   double last_time_ = kNaN;
