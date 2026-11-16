@@ -4739,8 +4739,10 @@ eye model; the fit gives them, so they cost nothing more.
   exactly fit. Against the truth: each lid at the pupil's column, the corners (testable now), each
   lid's elevation against the truth's, with lashes and with mascara, through blinks. The eye model
   from the truth, and from the hand placement's starting guess (the globe from the glints, 8.8.1).
-- **The sample videos:** an eye model placed on each (question 5), then 24.9's numbers side by side:
-  how often each lid is found, the jitter, the jumps, and frames checked by eye.
+- **The sample videos:** an eye model placed on each (decision 5: by Claude from their frames,
+  starting from the glints as 8.8.1 does and the iris's width, shown to the PI to check), saved as
+  calibration files the test loads; then 24.9's numbers side by side: how often each lid is found,
+  the jitter, the jumps, and frames checked by eye.
 - **Speed,** as 24.9 measures it.
 
 **Decisions** (the PI, 2026-11-16):
@@ -4751,9 +4753,9 @@ eye model; the fit gives them, so they cost nothing more.
    "Yes, only then").
 4. **Each lid's elevation in degrees,** and the opening, as new fields of `oi/eyelids/opening` (the
    PI: "Yes, add it").
+5. **The sample videos' eye models:** placed by Claude from their frames, for the PI to check (the
+   PI: "you place them").
 
 **Questions:**
 
-5. **The sample videos' eye models:** placed by the PI with *Calibrate by hand*, or by me from their
-   frames for the PI to check?
 6. **What looked worst** in the tracking as built: the corners, the lower lid, the jumps, or lashes?
