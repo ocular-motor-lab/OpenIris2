@@ -312,6 +312,13 @@ class Tracker {
   void start_procedure(const std::string& plugin, const std::string& procedure);
   /// Stops the procedure running, without fitting.
   void stop_procedure();
+  /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): the frame held for it, each camera's image
+  /// (gray, base64) with where it sits on the sensor, the views, and what its plugin says to draw
+  /// and where to start placing.
+  [[nodiscard]] Json placing() const;
+  /// What the person placed on the held frame (calibration.place): its plugin fits it, and the run
+  /// ends as any procedure's. A placement that doesn't fit is refused, the frame kept.
+  Json place(const Json& placed);
   /// The procedure running (target, phase, progress) and the last one's result (with its file).
   [[nodiscard]] Json calibration_status() const;
   /// Calibration files (PLUGINS-SPEC 8.7): every procedure run writes one, in
@@ -454,6 +461,8 @@ class Tracker {
     std::string procedure, name;
     std::vector<TaggedSample> samples;
     CalibrationRunInfo info;
+    /// Kept beside the file: a frame placed by hand that is the zero (PLUGINS-SPEC 8.8.1).
+    std::shared_ptr<const std::vector<HeldImage>> images;
   };
   CollectedRun take_collected_locked();
   /// Fits what was collected, keeps the models and the result, saves its file (analysis thread).
@@ -461,11 +470,14 @@ class Tracker {
   /// Calibrating on the reference tracker (OMLAB-SPEC 5.1): the file open, from its first frame to
   /// its last, as fast as possible, nothing recorded; the procedure collects every frame.
   void teach(const std::string& plugin, const ProcedureInfo& info);
+  /// A procedure placed by hand (PLUGINS-SPEC 8.8.1): holds the frame shown, with its images, until
+  /// calibration.place or stop.
+  void hold_for_placing(const std::string& plugin, const ProcedureInfo& info);
   /// The file ended before its last frame reached the procedure: fit what was collected.
   void finish_teaching(std::uint64_t frame_number);
   /// Writes a procedure run's file (and its copy in the session folder); its path, or "" (logged).
   std::string save_calibration_run(CalibrationRunInfo info, const FitResult& result,
-                                   const std::vector<TaggedSample>& samples);
+                                   const std::vector<TaggedSample>& samples, const std::vector<HeldImage>* images = nullptr);
   void camera_loop(int camera);
   void sync_loop();
   /// Frames lost since the last report, by cause, as a frames_dropped event (into the recording,
@@ -536,6 +548,11 @@ class Tracker {
     // One target on a file (SPEC 16.9): no target shown; the next frame is the one where the
     // subject looks at the center.
     bool next_frame = false;
+    // Placed by hand (PLUGINS-SPEC 8.8.1): the frame shown at the start, held with its images until
+    // calibration.place (or stop); nothing happens per frame meanwhile.
+    bool by_hand = false;
+    std::shared_ptr<const SampleBlock> held;
+    std::shared_ptr<const std::vector<HeldImage>> held_images;
     std::vector<TaggedSample> samples;
     std::vector<Model> models_before;  // in effect when it started: the file records them
   };

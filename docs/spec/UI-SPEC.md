@@ -981,13 +981,19 @@ in Tracking.)
   targets* ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)). A
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
   and says why.
-- **By hand** (decided, not built, [PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft)):
-  *Calibrate by hand*, the procedure of the plugin *3D eye model, by hand* (`eye_model.manual`), an
-  alternative to the 9 targets, has no target. Its *Run* takes a frame and shows each eye's image
-  large in place of the gaze field, with the eye model drawn on it to drag into place (the globe's
-  center and size, the cornea along its axis), kappa typed in, and a switch for a frame where the
-  subject looks at the zero position; *Apply* makes the model, *Cancel* nothing. Live and on a file
-  alike; no target window opens.
+- **By hand** ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft), built
+  2026-11-15): *Calibrate by hand*, the procedure of the plugin *3D eye model, by hand*
+  (`eye_model.manual`), an alternative to the 9 targets, has no target. Its *Run* holds the frame
+  shown (its row says "Placing by hand on frame N") and shows each eye's image large in place of the
+  gaze field, the eye model drawn on it in the eye's color: the globe with a + at its center, the
+  cornea dashed with an o to slide it along the pupil's axis, the iris as the ellipse that eye
+  shows, the pupil, the glints. Dragging the + (or anywhere) moves the globe, its edge sizes it;
+  the wheel zooms, the arrow keys move it a pixel (with Shift, a fifth). Under each image its
+  numbers, typed in too (the globe's center and diameter, the pupil's distance, kappa), where the
+  eye looks on that frame with the rig's camera, where placing started, and *Start again*. Under
+  them: *The subject looks at the zero position on this frame*, *Follow the video* (the same model
+  on the frames coming in, turned by each frame's pupil), and *Apply*, *Another frame*, *Cancel*.
+  Live and on a file alike; no target window opens.
 - **On a file** (videos or a recording in place of the cameras): procedures with more than one
   target don't run (a recorded subject can't look at targets); the tab says so in amber and greys
   their **Run**. A recording's models
