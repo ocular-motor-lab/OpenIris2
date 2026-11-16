@@ -1,0 +1,104 @@
+name: Windows package
+
+# Run by hand only (Actions → Windows package → Run workflow), never on push: minutes are paid, and
+# Windows minutes count double. Builds OpenIris 2 for Windows with Varjo's Native SDK, runs the
+# tests, and uploads the package (OpenIris2-<version>-windows-x64.zip) as the run's artifact.
+#
+# Varjo's SDK isn't in the repository (it's Varjo's): the run takes it from a release of this
+# (private) repository, as a .zip asset, e.g.
+#   gh release create varjo-sdk --prerelease --title "Varjo SDK (Windows build)" --notes "For the Windows package" varjo-sdk.zip
+on:
+  workflow_dispatch:
+    inputs:
+      varjo_sdk_release:
+        description: "Release of this repository with Varjo's SDK as a .zip asset (empty: build without it, simulated headset only)"
+        type: string
+        default: varjo-sdk
+      bundle_varjo_dll:
+        description: "Copy VarjoLib.dll into the package (only if Varjo's SDK terms allow passing it on)"
+        type: boolean
+        default: false
+      run_tests:
+        description: "Run the tests before packaging"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      # Dependency archives come from GitHub, whose downloads have failed for minutes at a time:
+      # fetch them first with patient retries, and cache them between runs.
+      - name: Cache dependency archives
+        uses: actions/cache@v4
+        with:
+          path: .deps-cache
+          key: deps-${{ hashFiles('cmake/deps.txt') }}
+      - name: Fetch dependency archives
+        shell: bash
+        run: scripts/fetch-deps.sh
+
+      - name: Varjo SDK
+        if: inputs.varjo_sdk_release != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.varjo_sdk_release }}
+        run: |
+          gh release download "$env:RELEASE" --repo "${{ github.repository }}" --pattern "*.zip" --dir "$env:RUNNER_TEMP\varjo-zip"
+          if ($LASTEXITCODE -ne 0) { throw "no .zip in the release $env:RELEASE" }
+          $sdk = "$env:RUNNER_TEMP\varjo-sdk"
+          Get-ChildItem "$env:RUNNER_TEMP\varjo-zip\*.zip" | ForEach-Object { Expand-Archive $_.FullName -DestinationPath $sdk -Force }
+          # The SDK's folder: the one whose include\ has Varjo.h (and lib\ VarjoLib.lib).
+          $header = Get-ChildItem $sdk -Recurse -Filter Varjo.h | Select-Object -First 1
+          if (-not $header) { throw "Varjo.h isn't in the SDK's zip" }
+          $root = $header.Directory.Parent.FullName
+          Write-Host "Varjo SDK: $root"
+          Get-ChildItem "$root\lib", "$root\bin" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
+          "VARJO_SDK_DIR=$($root -replace '\\', '/')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Configure
+        shell: bash
+        run: |
+          args=(-S . -B build -A x64)
+          if [ -n "$VARJO_SDK_DIR" ]; then
+            args+=("-DOPENIRIS_VARJO_SDK_DIR=$VARJO_SDK_DIR")
+            if [ "${{ inputs.bundle_varjo_dll }}" = "true" ]; then args+=(-DOPENIRIS_BUNDLE_VARJO=ON); fi
+          fi
+          cmake "${args[@]}" | tee configure.log
+          # Asked for the SDK, but CMake didn't find it: stop here, not after the build.
+          if [ -n "$VARJO_SDK_DIR" ] && ! grep -q "Varjo SDK found" configure.log; then
+            echo "::error::CMake didn't find Varjo's SDK in $VARJO_SDK_DIR"
+            exit 1
+          fi
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        if: inputs.run_tests
+        timeout-minutes: 30
+        # Timing-sensitive tests use generous limits: CI machines are shared and noisy.
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 180
+
+      - name: Package
+        shell: bash
+        run: |
+          cmake --build build --config Release --target package
+          ls -l build/OpenIris2-*.zip
+          # What's in it, for the run's log: the program, the plugins, and Varjo's DLL if bundled.
+          unzip -l build/OpenIris2-*.zip | grep -i -E "openiris2\.exe|plugins/|varjolib" || true
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenIris2-windows-x64
+          path: build/OpenIris2-*.zip
+          retention-days: 14
+          if-no-files-found: error

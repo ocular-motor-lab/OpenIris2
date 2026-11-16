@@ -93,7 +93,10 @@ head's pose from the headset's tracking with each frame, and Varjo's own gaze
 - **Varjo's Native SDK** (from Varjo's developer site): configure with
   `-DOPENIRIS_VARJO_SDK_DIR=<the SDK's folder>` (the one with `include/Varjo.h` and
   `lib/VarjoLib.lib`); CMake prints `Varjo SDK found` when it finds it, and copies the SDK's
-  `bin/VarjoLib.dll` next to the plugin.
+  `bin/VarjoLib.dll` next to the plugin. A package leaves `VarjoLib.dll` out unless built with
+  `-DOPENIRIS_BUNDLE_VARJO=ON`: put it next to `openiris2.exe`
+  ([Packages](building.md#packages-running-on-another-computer); GitHub's *Windows package* workflow
+  builds one by hand).
 - **The eye camera stream** may need allowing in Varjo Base (or a license): without it, Start says
   the headset offers no eye camera stream.
 - **Settings** `source.varjo.*`: `swap_eyes` if the left and right eyes come out swapped (close one

@@ -140,6 +140,11 @@ relative to the eyes, which sets the 1-point calibration's starting point) isn't
   Varjo's SDK…"*, and the simulated headset still works.
 - The headset's code (`varjo_headset.cpp`) is compiled only with the SDK. It was written against
   the SDK 4.5 headers, and checked for compile errors against them on macOS; it has never run.
+- **A package for a Windows computer with the headset:** GitHub's *Windows package* workflow, run
+  by hand, builds one with the SDK (taken from a release of the repository) and runs the tests
+  ([building.md](../building.md#packages-running-on-another-computer)). It leaves Varjo's
+  `VarjoLib.dll` out unless asked to bundle it (`OPENIRIS_BUNDLE_VARJO`, only if Varjo's terms
+  allow it); without it, the DLL from the SDK goes next to `openiris2.exe`.
 
 ## 8. What's tested, and what isn't
 

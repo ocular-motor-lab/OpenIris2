@@ -225,6 +225,22 @@ Spinnaker: as on macOS, the SDK stays out, and without it the spinnaker plugin d
 (`-DOPENIRIS_BUNDLE_SPINNAKER=ON` copies its DLLs in, only if its license agreement allows it for
 you).
 
+Varjo: built with Varjo's Native SDK (`-DOPENIRIS_VARJO_SDK_DIR=...`), the varjo plugin drives a
+headset, and needs Varjo's `VarjoLib.dll` to load. The SDK is Varjo's and its terms weren't checked
+here, so the package leaves the DLL out: put the one from the SDK (its `bin` folder) next to
+`openiris2.exe`. `-DOPENIRIS_BUNDLE_VARJO=ON` copies it in, only if Varjo's terms allow passing it
+on.
+
+**Built on GitHub, by hand.** The workflow *Windows package* (`.github/workflows/windows-package.yml`)
+runs only when started (Actions → Windows package → Run workflow, or `gh workflow run
+windows-package.yml`), never on a push: it builds on Windows with Varjo's SDK, runs the tests, and
+leaves `OpenIris2-<version>-windows-x64.zip` as the run's artifact (`gh run download`), kept 14
+days. Varjo's SDK comes from a release of the repository (private), a `.zip` asset: `gh release
+create varjo-sdk --prerelease --title "Varjo SDK (Windows build)" --notes "For the Windows package"
+<the SDK's zip>`. Its inputs: the release's tag (empty: no SDK, simulated headset only), whether to
+bundle `VarjoLib.dll`, and whether to run the tests. Without OpenCV on the build machine, the
+package has no video files or webcams (none are needed for the headset).
+
 ### Linux (not tested yet)
 
 `bin/openiris2`, `lib/` with the core and the libraries that don't come from the distribution (an

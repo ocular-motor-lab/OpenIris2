@@ -32,6 +32,17 @@ if(OPENIRIS_PLUGIN_SPINNAKER AND SPINNAKER_INCLUDE_DIR AND SPINNAKER_LIBRARY)
   set(_oi_spinnaker "${SPINNAKER_LIBRARY}")
 endif()
 
+# Varjo's Native SDK (Windows) is Varjo's too, and its terms weren't checked here: packages leave its
+# VarjoLib.dll out, and the varjo plugin, which needs it, doesn't load without it (the log says
+# why); put the DLL from the SDK next to openiris2.exe. OPENIRIS_BUNDLE_VARJO copies it in.
+option(OPENIRIS_BUNDLE_VARJO
+  "Copy Varjo's VarjoLib.dll into packages (only if the Varjo SDK's terms allow passing it on)" OFF)
+set(_oi_varjo_bin "")
+if(TARGET openiris-varjo AND VARJO_LIBRARY AND VARJO_INCLUDE_DIR)
+  get_filename_component(_oi_varjo_bin "${VARJO_INCLUDE_DIR}" DIRECTORY)  # <sdk>/include → <sdk>/bin
+  set(_oi_varjo_bin "${_oi_varjo_bin}/bin")
+endif()
+
 # The plugin modules (none when they're built into the core, OPENIRIS_BUILTIN_PLUGINS).
 get_property(_oi_plugin_names GLOBAL PROPERTY OI_PLUGIN_NAMES)
 set(_oi_modules "")
@@ -81,6 +92,11 @@ elseif(WIN32)
     get_filename_component(_d "${_oi_spinnaker}" DIRECTORY)
     string(REPLACE "/lib64/" "/bin64/" _d "${_d}")
     list(APPEND _oi_lib_dirs "${_d}")
+  endif()
+  if(_oi_varjo_bin AND NOT OPENIRIS_BUNDLE_VARJO)
+    list(APPEND _oi_exclude "^[Vv][Aa][Rr][Jj][Oo][Ll][Ii][Bb]")
+  elseif(_oi_varjo_bin)
+    list(APPEND _oi_lib_dirs "${_oi_varjo_bin}")
   endif()
   install(TARGETS openiris2 RUNTIME_DEPENDENCY_SET openiris_runtime RUNTIME DESTINATION . COMPONENT OpenIris2)
   if(_oi_core_type STREQUAL "SHARED_LIBRARY")

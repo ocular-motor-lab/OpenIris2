@@ -38,8 +38,9 @@ oi_add_plugin(varjo
   INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}
   TESTS tests/test_varjo.cpp)
 
-# Varjo's DLL next to the plugin in the build, as the old plugin did, so the module loads (not in
-# packages: it's Varjo's). Untested: there's no Windows build yet.
+# Varjo's DLL next to the plugin in the build, as the old plugin did, so the module loads (in
+# packages only with OPENIRIS_BUNDLE_VARJO: it's Varjo's, cmake/Package.cmake). Untested: there's no
+# Windows build yet.
 if(VARJO_LIBRARY AND TARGET openiris-varjo)
   get_filename_component(_varjo_root ${VARJO_INCLUDE_DIR} DIRECTORY)
   if(EXISTS ${_varjo_root}/bin/VarjoLib.dll)
