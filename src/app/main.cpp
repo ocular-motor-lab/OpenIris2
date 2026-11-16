@@ -5035,6 +5035,15 @@ class App {
       e.outer_y = k["outer"][1].get<double>();
       e.corners = true;
       e.corners_from = k.value("from", std::string());
+      // Corners beyond the image: zoomed out to show them, around the eye's region.
+      const double hw = e.region.width / 2.0, hh = e.region.height / 2.0;
+      if (hw > 0 && hh > 0) {
+        const double mx = e.region.x + hw, my = e.region.y + hh;
+        double need = 1.0;
+        for (const double x : {e.inner_x, e.outer_x}) need = std::max(need, (std::abs(x - mx) + 12) / hw);
+        for (const double y : {e.inner_y, e.outer_y}) need = std::max(need, (std::abs(y - my) + 12) / hh);
+        e.zoom = static_cast<float>(std::max(0.5, 1.0 / need));
+      }
     }
   }
 

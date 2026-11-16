@@ -133,6 +133,10 @@ class TimedEyelids : public Stage {
     std::lock_guard lock(mutex_);
     return times_;
   }
+  static void clear() {
+    std::lock_guard lock(mutex_);
+    times_.clear();
+  }
 
  private:
   StagePtr inner_;
@@ -145,7 +149,10 @@ TEST_CASE("eyelids.edges: what it costs per frame and view, on the sample videos
   // Not run by default: the step's CPU time per frame and view.
   const auto files = find_sample_videos();
   if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
-  StageRegistry::instance().add({"test.timed_eyelids", "", [] { return std::make_unique<TimedEyelids>(); }});
+  if (!StageRegistry::instance().create("test.timed_eyelids")) {
+    StageRegistry::instance().add({"test.timed_eyelids", "", [] { return std::make_unique<TimedEyelids>(); }});
+  }
+  TimedEyelids::clear();
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
   t.use_source(make_video_source(files, false));
@@ -317,4 +324,32 @@ TEST_CASE("eyelids.edges on the sample videos, on their eye models: the lids thr
     CHECK(n.jitter <= 0.5);
     CHECK(corner_moves < 0.01);  // held: fixed on the head
   }
+}
+
+TEST_CASE("eyelids.edges: what it costs per frame and view on the eye model, on the sample videos", "[.timing]") {
+  // Not run by default: as above, with the sample videos' eye models (their corners placed); each
+  // lid's fullness found over the first seconds, then the lids on the model.
+  const auto files = find_sample_videos();
+  if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
+  if (!StageRegistry::instance().create("test.timed_eyelids")) {
+    StageRegistry::instance().add({"test.timed_eyelids", "", [] { return std::make_unique<TimedEyelids>(); }});
+  }
+  TimedEyelids::clear();
+  Tracker t;
+  REQUIRE(t.load_profile("Demo video").empty());
+  t.use_source(make_video_source(files, false));
+  t.add_step("test.timed_eyelids");
+  REQUIRE(t.plugin_problems().empty());
+  t.commands().invoke("calibration.load", {{"file", kSampleEyeModels}, {"pipeline", "keep"}});
+  t.start(Pacing::AsFastAsPossible);
+  REQUIRE(t.wait_until_finished(120.0));
+  t.stop();
+  auto us = TimedEyelids::times();
+  REQUIRE(us.size() > 1000);
+  const std::vector<double> first(us.begin(), us.begin() + 600);  // both eyes' first 3 s: the fullness found
+  std::vector<double> rest(us.begin() + 600, us.end());
+  std::sort(rest.begin(), rest.end());
+  WARN("eyelids.edges on the eye model, CPU time per frame and view: median " << rest[rest.size() / 2]
+       << " us, 99th percentile " << rest[rest.size() * 99 / 100] << " us; while each lid's fullness is found, the "
+       << "largest " << *std::max_element(first.begin(), first.end()) << " us");
 }
