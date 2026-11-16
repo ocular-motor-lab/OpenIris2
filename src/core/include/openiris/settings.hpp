@@ -295,6 +295,9 @@ class Settings {
   };
   /// The suffix of a per-eye setting for an eye's view: ".left", ".left_2"…
   static std::string view_suffix(int eye, int rank);
+  /// Whether a path is a per-eye setting's for an eye's other view (".left_2"…, by its suffix):
+  /// those are declared with the views' steps, once the cameras are known.
+  static bool is_other_view_path(const std::string& path);
   template <class T>
   EyeParam<T> declare_per_eye_param(ParamDesc desc) {
     return EyeParam<T>{declare_per_eye(std::move(desc))};

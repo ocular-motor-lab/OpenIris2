@@ -652,7 +652,7 @@ TEST_CASE("rendered eyes: the tracker tracks them with their profile, against th
 }
 
 TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth", "[rendered]") {
-  // The four rigs (RENDERED-EYE-SPEC 6.1), each with its profile: the views the tracker makes, and
+  // The five rigs (RENDERED-EYE-SPEC 6.1), each with its profile: the views the tracker makes, and
   // the pupil in each against the ray tracer's truth for that camera and eye.
   struct Case {
     const char* profile;
@@ -665,11 +665,16 @@ TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth
       {"Realistic synthetic eyes, one camera for both eyes", RenderedCameraRig::BothEyes, {{0, Eye::Left}, {0, Eye::Right}}},
       {"Realistic synthetic eyes, three cameras per eye", RenderedCameraRig::ThreePerEye,
        {{0, Eye::Left}, {1, Eye::Left}, {2, Eye::Left}, {3, Eye::Right}, {4, Eye::Right}, {5, Eye::Right}}},
+      // Five cameras, six views: the middle camera gives each eye a view.
+      {"Realistic synthetic eyes, five cameras", RenderedCameraRig::Five,
+       {{0, Eye::Left}, {1, Eye::Left}, {3, Eye::Left}, {0, Eye::Right}, {2, Eye::Right}, {4, Eye::Right}}},
   };
   for (const Case& k : cases) {
     INFO(k.profile);
     Tracker t;
-    REQUIRE(t.load_profile(k.profile).empty());
+    const auto problems = t.load_profile(k.profile);
+    for (const auto& problem : problems) UNSCOPED_INFO(problem);
+    REQUIRE(problems.empty());
     RenderedEyeParams p;  // as the profile has it: the rig, and the sensor of the camera for both eyes
     p.rig = k.rig;
     if (k.rig == RenderedCameraRig::BothEyes) p.width = 1280, p.height = 480;
@@ -689,10 +694,10 @@ TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth
         const ViewInfo& vi = s->info.views[static_cast<std::size_t>(v)];
         REQUIRE(vi.camera == k.views[static_cast<std::size_t>(v)].first);
         REQUIRE(eye == k.views[static_cast<std::size_t>(v)].second);
-        if (k.rig == RenderedCameraRig::BothEyes) {
+        if (rendered_eyes_of(p, vi.camera).size() > 1) {
           // Each eye in its half: the left eye on the right.
-          REQUIRE(vi.region.x == (eye == Eye::Left ? 640 : 0));
-          REQUIRE(vi.region.width == 640);
+          REQUIRE(vi.region.x == (eye == Eye::Left ? p.width / 2 : 0));
+          REQUIRE(vi.region.width == p.width / 2);
         }
         const RenderedEyeTruth truth = rendered_eye_truth(p, vi.camera, eye, rendered_eye_state(eye, vi.hw_timestamp, p));
         if (truth.pupil_edge_visible < 1.0) continue;  // a blink, or a lash over the edge
@@ -713,6 +718,35 @@ TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth
     REQUIRE(compared >= 3 * static_cast<int>(k.views.size()));
     WARN(k.profile << ": every view's pupil within " << worst << " px of the truth");
   }
+}
+
+TEST_CASE("rendered eyes: the five cameras stand on a bar and share one LED, above the middle one", "[rendered]") {
+  RenderedEyeParams p;
+  p.rig = RenderedCameraRig::Five;
+  const RenderedEyeSource source(p);
+  REQUIRE(source.cameras().size() == 5);
+  // Every camera's LED, placed from the eye it sees or the point between the eyes, is one light:
+  // 400 mm in front of the eyes, 40 mm up, on the midline.
+  const auto shared = source.rig_shared();
+  REQUIRE(shared);
+  REQUIRE(shared->lights.size() == 1);
+  CHECK(shared->lights[0] == RigLight{400.0, 0.0, 40.0});
+  CHECK_FALSE(shared->lights_head_fixed);
+  for (int c = 0; c < 5; ++c) {
+    INFO("camera " << c);
+    const auto rig = source.camera_rig(c);
+    REQUIRE(rig);
+    CHECK_FALSE(rig->head_fixed);
+    CHECK_FALSE(rig->mirror);
+    // On the bar: 400 mm in front of the eye's center (or the point between the eyes).
+    CHECK(std::abs(rig->distance * std::cos(rig->azimuth * kPi / 180) - 400.0) < 1e-9);
+  }
+  // Six views: the middle camera gives each eye a half; the others one eye each.
+  const auto views = source.views();
+  REQUIRE(views.size() == 6);
+  int middle = 0;
+  for (const auto& v : views) middle += v.camera == 0 ? 1 : 0;
+  CHECK(middle == 2);
 }
 
 TEST_CASE("rendered eyes: changing the rig by hand changes the cameras and what each sees", "[rendered]") {
@@ -829,6 +863,25 @@ TEST_CASE("rendered eyes: each camera on an eye has its own subject settings", "
     INFO("view " << v);
     CHECK(s->read<out::PupilCenter>(v).good() == (v != 1));
   }
+  // A profile keeps them: saved, and loaded where no view but each eye's first is declared yet,
+  // each camera has its own back (declared with the views, once the profile's rig has made them).
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / ("openiris2-test-views-" + std::to_string(static_cast<long long>(now() * 1e6)));
+  REQUIRE(set.set("profiles.folder", dir.string()).empty());
+  t.save_profile("Six cameras, one without a pupil", "");
+  {
+    Tracker fresh;
+    REQUIRE(fresh.settings().set("profiles.folder", dir.string()).empty());
+    REQUIRE(fresh.settings().index_of("pipeline.pupil.threshold.left_2") < 0);
+    const auto problems = fresh.load_profile("Six cameras, one without a pupil");
+    for (const auto& problem : problems) UNSCOPED_INFO(problem);
+    REQUIRE(problems.empty());
+    const auto again = fresh.settings().to_json();
+    REQUIRE(again["pipeline.pupil.threshold.left_2"] == 0.0);
+    REQUIRE(again["pipeline.pupil.threshold.right_3"] == 55.0);
+  }
+  std::error_code ec;
+  fs::remove_all(dir, ec);
 }
 
 namespace {

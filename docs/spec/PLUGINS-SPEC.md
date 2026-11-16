@@ -3429,8 +3429,8 @@ gone.)
 ## 19. Eyes, views and where steps run (draft)
 
 **Status:** draft for review, 2026-11-10. Built so far: any number of views (19.4, and 19.6's
-first item and the Eyes tab), tried on the rendered eyes' four rigs (one camera per eye, one
-eye, one camera for both, three per eye; RENDERED-EYE-SPEC 6.1); each view's eye steps run on
+first item and the Eyes tab), tried on the rendered eyes' five rigs (one camera per eye, one
+eye, one camera for both, three per eye, five cameras with six views; RENDERED-EYE-SPEC 6.1); each view's eye steps run on
 its eye's thread, and calibrations read each eye's first view; steps that give views on a face
 camera, each eye's or one of both eyes (the two webcam profiles). Not built: cameras as a scope,
 one list of steps, combining an eye's views. (*Checked 2026-11-15:* also built, several cameras
@@ -3532,7 +3532,8 @@ both-eyes gaze from those (*as built,* the calibration itself gives it, 20).
   view's camera), settling question 3 of [15](#15-open-questions).
 - **An eye's subject parameters** (its pupil threshold) are each view's own: a view after the
   eye's first has `<setting>.left_2`… (UI-SPEC 8.1), starting at the first view's value. Built
-  2026-11-10.
+  2026-11-10. A profile keeps them: they exist once its rig has made the views, so it loads them
+  last (2026-11-16; before, a profile with them reported each as unknown and lost it).
 
 ### 19.5 Examples
 

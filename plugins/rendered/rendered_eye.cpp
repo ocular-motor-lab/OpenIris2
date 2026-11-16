@@ -1335,6 +1335,7 @@ const char* to_string(RenderedCameraRig r) {
     case RenderedCameraRig::OneEye: return "one eye";
     case RenderedCameraRig::BothEyes: return "both eyes";
     case RenderedCameraRig::ThreePerEye: return "three per eye";
+    case RenderedCameraRig::Five: return "five cameras";
   }
   return "one per eye";
 }
@@ -1345,6 +1346,7 @@ int rendered_camera_count(const RenderedEyeParams& p) {
     case RenderedCameraRig::OneEye: return 1;
     case RenderedCameraRig::BothEyes: return 1;
     case RenderedCameraRig::ThreePerEye: return 6;
+    case RenderedCameraRig::Five: return 5;
   }
   return 2;
 }
@@ -1357,9 +1359,32 @@ std::vector<RenderedEyeView> rendered_eyes_of(const RenderedEyeParams& p, int ca
     case RenderedCameraRig::OneEye: return {{p.rig_eye, 0, w}};
     case RenderedCameraRig::BothEyes: return {{Eye::Left, w / 2, w}, {Eye::Right, 0, w / 2}};
     case RenderedCameraRig::ThreePerEye: return {{camera < 3 ? Eye::Left : Eye::Right, 0, w}};
+    case RenderedCameraRig::Five:
+      if (camera == 0) return {{Eye::Left, w / 2, w}, {Eye::Right, 0, w / 2}};
+      return {{camera % 2 == 1 ? Eye::Left : Eye::Right, 0, w}};
   }
   return {};
 }
+
+namespace {
+// The five cameras' bar (RENDERED-EYE-SPEC 6.1): straight in front of the eyes, at their height,
+// 400 mm from their centers of rotation; identical cameras (4.8 µm pixels) with three lenses; one
+// LED 40 mm above the middle camera, the least that keeps the pupil dark in it (5.7° off its axis).
+constexpr double kBarDistance = 400;    // mm, from the eyes' centers of rotation, along the line of sight
+constexpr double kBarPixel = 4.8;       // µm
+constexpr double kBarSideAngle = 10;    // deg, the side cameras temporal of their eyes
+constexpr double kBarLedHeight = 40;    // mm above the middle camera
+constexpr double kBarLedRadius = 5;     // mm
+
+/// Whether the rig places its cameras itself, on the five cameras' bar (not a custom setup).
+bool on_bar(const RenderedEyeParams& p) { return p.rig == RenderedCameraRig::Five && p.setup != RenderedSetup::Custom; }
+
+/// Whether the cameras and lights stand in front of the subject (a desk, DPI's bench, the bar)
+/// rather than on the head.
+bool on_world(const RenderedEyeParams& p) {
+  return p.setup == RenderedSetup::Desk || p.setup == RenderedSetup::Dpi || on_bar(p);
+}
+}  // namespace
 
 RenderedEyeParams::RenderedEyeParams() {
   // Custom lights start as the One preset of the goggles, temporal for each eye (the cameras'
@@ -1379,8 +1404,9 @@ std::optional<CameraRig> RenderedEyeSource::camera_rig(int camera) const {
   if (camera < 0 || camera >= rendered_camera_count(p)) return std::nullopt;
   const RenderedRig g = rendered_rig(p, camera);
   CameraRig r;
-  // A desk, DPI's bench, one camera for both eyes: on the world; goggles and a headset: the head.
-  r.head_fixed = !(p.setup == RenderedSetup::Desk || p.setup == RenderedSetup::Dpi || rendered_eyes_of(p, camera).size() > 1);
+  // A desk, DPI's bench, the five cameras' bar, one camera for both eyes: on the world; goggles and
+  // a headset: the head.
+  r.head_fixed = !(on_world(p) || rendered_eyes_of(p, camera).size() > 1);
   r.mirror = g.mirror;
   r.distance = g.distance;
   r.azimuth = g.azimuth;
@@ -1457,7 +1483,7 @@ std::optional<RigShared> RenderedEyeSource::rig_shared() const {
   const RenderedEyeParams p = params();
   RigShared shared;
   shared.eye_distance = p.ipd;
-  shared.lights_head_fixed = !(p.setup == RenderedSetup::Desk || p.setup == RenderedSetup::Dpi);
+  shared.lights_head_fixed = !on_world(p);
   constexpr double kRad = 3.14159265358979323846 / 180.0;
   for (int c = 0; c < rendered_camera_count(p); ++c) {
     const RenderedRig g = rendered_rig(p, c);
@@ -1538,6 +1564,14 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
     if (k == 1) r.azimuth += 20 * temporal;
     if (k == 2) r.azimuth += 20 * nasal;
   }
+  if (on_bar(p)) {
+    // Five cameras on a bar (RENDERED-EYE-SPEC 6.1): the middle one, on the midline, sees both eyes;
+    // one straight in front of each eye zooms in on its pupil; one 10° temporal of each eye, with a
+    // lens in between, sees the whole eye.
+    if (camera == 0) r = {false, kBarDistance, 0, 0, 0, 10, kBarPixel};
+    else if (camera <= 2) r = {false, kBarDistance, 0, 0, 0, 100, kBarPixel};
+    else r = {false, kBarDistance / std::cos(kBarSideAngle * kDeg), kBarSideAngle * temporal, 0, 0, 35, kBarPixel};
+  }
   const double az = r.azimuth, el = r.elevation;
   switch (p.lights) {
     case RenderedLights::One:
@@ -1567,6 +1601,16 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
       r.led = cam.led;
       r.led_radius = p.led_radius;
       break;
+  }
+  if (on_bar(p) && p.lights != RenderedLights::Custom) {
+    // The bar's one LED, above the middle camera, placed from this camera's eye (the middle is half
+    // the eyes' distance nasal of it) or from the point between the eyes: every camera sees it.
+    const double side = both ? 0.0 : 0.5 * p.ipd;
+    const double across = std::hypot(kBarDistance, side);
+    r.leds = 1;
+    r.led[0] = {nasal * std::atan2(side, kBarDistance) / kDeg, std::atan2(kBarLedHeight, across) / kDeg,
+                std::hypot(across, kBarLedHeight)};
+    r.led_radius = kBarLedRadius;
   }
   return r;
 }
@@ -1997,6 +2041,7 @@ std::vector<CameraInfo> RenderedEyeSource::cameras() const {
     if (eyes.size() > 1) name += "both eyes";
     else name += to_string(eyes[0].eye);
     if (p.rig == RenderedCameraRig::ThreePerEye) name += " " + std::to_string(c % 3 + 1);
+    if (p.rig == RenderedCameraRig::Five && c > 0) name += c <= 2 ? " close-up" : " side";
     out.push_back({name, FrameRole::Eye, p.width, p.height, rate});
   }
   return out;
@@ -2060,12 +2105,15 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   sensor.help = "Each camera's sensor, in pixels.";
   sensor.parts = {{"width", p + "width"}, {"height", p + "height"}};
   settings.declare_group(std::move(sensor));
-  settings.declare_choice(p + "rig", to_string(d.rig), {"one per eye", "one eye", "both eyes", "three per eye"},
+  settings.declare_choice(p + "rig", to_string(d.rig), {"one per eye", "one eye", "both eyes", "three per eye", "five cameras"},
                           "The cameras. one per eye: two cameras (camera0 the left eye, camera1 the right). one eye: one "
                           "camera, on the eye chosen below. both eyes: one camera on the midline, 55 cm away, that sees "
                           "both eyes (the left eye on the right half of its image; the setup applies only when custom). "
                           "three per eye: six cameras (camera0-2 the left eye, camera3-5 the right), the setup's and one "
-                          "20° to each side of it.",
+                          "20° to each side of it. five cameras: a bar 40 cm in front of the eyes, one LED above its "
+                          "middle; camera0 in the middle sees both eyes, camera1 and 2 straight in front of the left and "
+                          "right eye zoom in on the pupil, camera3 and 4 10° temporal of the left and right eye see the "
+                          "whole eye (the setup and the lights apply only when custom).",
                           false);
   settings.declare_choice(p + "eye", to_string(d.rig_eye), {"left", "right"}, "The eye a one-eye rig sees.", false);
   settings.declare_double(p + "ipd", d.ipd, 40, 80, "mm",
@@ -2208,7 +2256,8 @@ void RenderedEyeSource::refresh_params() const {
   get_i(p + "width", params_.width);
   get_i(p + "height", params_.height);
   const std::string rig = get_s(p + "rig");
-  for (auto r : {RenderedCameraRig::OnePerEye, RenderedCameraRig::OneEye, RenderedCameraRig::BothEyes, RenderedCameraRig::ThreePerEye}) {
+  for (auto r : {RenderedCameraRig::OnePerEye, RenderedCameraRig::OneEye, RenderedCameraRig::BothEyes, RenderedCameraRig::ThreePerEye,
+                 RenderedCameraRig::Five}) {
     if (rig == to_string(r)) params_.rig = r;
   }
   const std::string eye = get_s(p + "eye");

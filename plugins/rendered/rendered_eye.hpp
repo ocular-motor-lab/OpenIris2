@@ -10,8 +10,9 @@
 // Everything is a function of the parameters, the camera, the eye it sees and the eye's state, so
 // every frame is repeatable, and the ground truth comes from the same tracer as the image: the
 // pupil's center as seen through the cornea, P1–P4 of every LED, gaze and torsion. The cameras
-// come in rigs (RENDERED-EYE-SPEC 6.1): one per eye, one for one eye, one that sees both eyes, or
-// three per eye; an eye looks the same from each camera (its iris, its lids, its lashes).
+// come in rigs (RENDERED-EYE-SPEC 6.1): one per eye, one for one eye, one that sees both eyes,
+// three per eye, or five on a bar (both eyes, a close-up of each pupil, each eye from the side); an
+// eye looks the same from each camera (its iris, its lids, its lashes).
 #pragma once
 
 #include <array>
@@ -36,7 +37,7 @@ enum class RenderedSetup : std::uint8_t { Goggles, Headset, Desk, Dpi, Custom };
 enum class RenderedLights : std::uint8_t { One, Two, Ring, Coaxial, Custom };
 
 /// How many cameras, and which eyes each sees (RENDERED-EYE-SPEC 6.1).
-enum class RenderedCameraRig : std::uint8_t { OnePerEye, OneEye, BothEyes, ThreePerEye };
+enum class RenderedCameraRig : std::uint8_t { OnePerEye, OneEye, BothEyes, ThreePerEye, Five };
 
 const char* to_string(RenderedSetup s);
 const char* to_string(RenderedLights l);

@@ -2,7 +2,7 @@
 // their ground truth, and times the renderer.
 //
 //   openiris2-render --out DIR [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]
-//                    [--rig "one per eye"|"one eye"|"both eyes"|"three per eye"] [--camera N] [--times 0,0.5,1.2] [--gaze h,v] [--width 640] [--height 480] [--overlay]
+//                    [--rig "one per eye"|"one eye"|"both eyes"|"three per eye"|"five cameras"] [--camera N] [--times 0,0.5,1.2] [--gaze h,v] [--width 640] [--height 480] [--overlay]
 //                    [--noise 2] [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]
 //
 // Images are PGM (gray), or PPM with --overlay (the truth drawn on them: pupil center blue, as
@@ -32,7 +32,7 @@ struct Rgb {
 void usage() {
   std::fprintf(stderr,
                "usage: openiris2-render --out DIR [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]\n"
-               "       [--rig \"one per eye\"|\"one eye\"|\"both eyes\"|\"three per eye\"] [--camera N] [--times 0,0.5] [--gaze h,v] [--width 640] [--height 480] [--overlay] [--noise 2]\n"
+               "       [--rig \"one per eye\"|\"one eye\"|\"both eyes\"|\"three per eye\"|\"five cameras\"] [--camera N] [--times 0,0.5] [--gaze h,v] [--width 640] [--height 480] [--overlay] [--noise 2]\n"
                "       [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]\n");
 }
 
@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
       const std::string s = next();
       bool ok = false;
       for (auto v : {RenderedCameraRig::OnePerEye, RenderedCameraRig::OneEye, RenderedCameraRig::BothEyes,
-                     RenderedCameraRig::ThreePerEye}) {
+                     RenderedCameraRig::ThreePerEye, RenderedCameraRig::Five}) {
         if (s == to_string(v)) p.rig = v, ok = true;
       }
       if (!ok) return usage(), 2;
