@@ -4710,11 +4710,12 @@ that loads it starts with them and the step doesn't look for them again. Fixed o
 fixed with the eye model: if the model's center moves in the camera
 ([UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)), they move with it.
 
-**The lid's surface** (question 2): one sphere a little bigger than the globe (13.5 mm, the
-cornea's apex, or fitted with the corners); or the globe and the cornea as they are, so that where
-the lid crosses the cornea the margin rides on its bulge, about 1.2 mm out of the globe's sphere.
-With the camera 20 to 30° below the eye, that's about half a millimeter in the image, around 5 px
-on the sample videos, where the lid crosses the iris.
+**The lid's surface** (decision 2: one sphere), a little bigger than the globe, so each lid stays a
+circle. Its radius starts at 13.5 mm (the cornea's apex) and is found with the corners. Not the
+globe and the cornea as they are: where the lid crosses the cornea it rides on its bulge, about
+1.2 mm out of the globe's sphere, which with the camera 20 to 30° below the eye is about half a
+millimeter in the image, around 5 px on the sample videos, over the iris only; a lid that is no
+longer a circle there costs more to fit. The rendered eyes show what's left.
 
 **When** (question 3): only with an eye model that a calibration fitted or a person placed, as for
 the ROI following; else the parabola (24.3), as now. A population model is centered on a guess.
@@ -4742,11 +4743,10 @@ saccades and how the upper lid follows the eye; the opening in degrees too.
 **Decisions** (the PI, 2026-11-16):
 
 1. **The corners:** both: found by the step, moved by hand if wrong (the PI: "Yes, both").
+2. **The lid's surface:** one sphere a little bigger than the globe (the PI: "Yes, one sphere").
 
 **Questions:**
 
-2. **The lid's surface:** one sphere a little bigger than the globe, or the globe and the cornea as
-   they are?
 3. **When:** only with an eye model that was fitted or placed, the parabola otherwise?
 4. **Each lid's elevation in degrees** as a new output?
 5. **The sample videos' eye models:** placed by the PI with *Calibrate by hand*, or by me from their
