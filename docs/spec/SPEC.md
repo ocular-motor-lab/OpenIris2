@@ -1036,7 +1036,9 @@ sidecar's summary counts them.
   behind: raw frames, or fast lossless compression per frame (LZ4/zstd). Convert to **FFV1 in
   MKV** (lossless, standard, seekable) after the session or in the background.
 - Optional lossy H.264/HEVC (GPU encoding) for long sessions. *As built:* H.264 on the CPU
-  (`libx264`); no HEVC or GPU encoding.
+  (`libx264`); no HEVC or GPU encoding. Lossy compression costs torsion: at the default CRF 18 its
+  noise from frame to frame nearly doubles ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern));
+  record lossless when torsion matters.
 - `frames.tsv` holds the frame number and timestamps of every frame. They're never inferred from a
   frame's position in the video.
 - **As built,** raw frames go to an OpenIris frame file (`.oivid`, one per camera): each frame
