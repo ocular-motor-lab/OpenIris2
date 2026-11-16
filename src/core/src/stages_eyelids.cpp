@@ -291,11 +291,34 @@ class EyelidsEdgesStage : public Stage {
           if (s % 2 == 0) vals.push_back(cm[k]);
         }
       }
-      // The skin's level: high in the band.
+      // Only rows the camera sends count (but its last ones, which repeat beyond): a lid outside the window
+      // isn't there to find.
+      const int y_lo = roi.y + 1, y_hi = roi.y + roi.height - 2;
+      int s_lo = len, s_hi = -1;
+      for (int s = 0; s < len; ++s) {
+        const int y = ycenter + sgn * (s - off0);
+        if (y >= y_lo && y <= y_hi) {
+          s_lo = std::min(s_lo, s);
+          s_hi = std::max(s_hi, s);
+        }
+      }
+      // The skin's level: in infrared the lid's skin is usually brighter than the iris (high in the
+      // band); where it's darker, the lid is found as a fall instead of a rise.
       if (reliable_now && !vals.empty()) {
         const auto at95 = vals.begin() + static_cast<std::ptrdiff_t>(0.95 * static_cast<double>(vals.size() - 1));
         std::nth_element(vals.begin(), at95, vals.end());
-        const double sk = *at95;
+        double sk = *at95;
+        // The band's outer part (beyond 1.2 iris radii) is lid: when it's darker than the iris, the
+        // skin is dark.
+        std::vector<double>& outer = scratch2_;
+        outer.clear();
+        for (int s = std::max(s_lo, off0 + static_cast<int>(1.2 * ri)); s <= s_hi; ++s) {
+          for (int k = 0; k < kColumns; ++k) outer.push_back(prof_[static_cast<std::size_t>(k * len + s)]);
+        }
+        if (!outer.empty() && std::isfinite(iris_level_)) {
+          const double om = median_of(outer);
+          if (om < iris_level_) sk = om;
+        }
         skin_level_[static_cast<std::size_t>(li)] =
             std::isfinite(skin_level_[static_cast<std::size_t>(li)])
                 ? skin_level_[static_cast<std::size_t>(li)] + alpha * (sk - skin_level_[static_cast<std::size_t>(li)])
@@ -303,9 +326,13 @@ class EyelidsEdgesStage : public Stage {
       }
       const double iris_l = iris_level_;
       const double skin_l = skin_level_[static_cast<std::size_t>(li)];
-      if (!std::isfinite(iris_l) || !std::isfinite(skin_l) || skin_l <= iris_l) continue;
-      const double span = skin_l - iris_l;
-      const double level = iris_l + kRise * span;
+      if (!std::isfinite(iris_l) || !std::isfinite(skin_l) || std::abs(skin_l - iris_l) < 4.0 || s_hi < s_lo) continue;
+      const double dir = skin_l > iris_l ? 1.0 : -1.0;  // toward the skin: brighter (a rise) or darker
+      const double span = std::abs(skin_l - iris_l);
+      const double level = iris_l + dir * kRise * span;
+      // The pupil's own edge isn't a lid (a lid over the pupil cuts it inside its circle).
+      const double rp_now = reliable_now ? size_now->diameter / 2.0 : rp;
+      const double edge_tol = std::max(2.0, 0.1 * rp_now);
 
       // Candidates per column, as outward offsets (px) from the pupil's center.
       std::array<std::array<double, kMaxCandidates>, kColumns> cand{};
@@ -313,17 +340,23 @@ class EyelidsEdgesStage : public Stage {
       for (int k = 0; k < kColumns; ++k) {
         const float* p = &prof_[static_cast<std::size_t>(k * len)];
         int& n = n_cand[static_cast<std::size_t>(k)];
+        const double uk = u[static_cast<std::size_t>(k)];
         auto add = [&](double s) {
-          if (n < kMaxCandidates) cand[static_cast<std::size_t>(k)][static_cast<std::size_t>(n++)] = s - off0;
+          const double off = s - off0;
+          if (std::abs(std::hypot(uk, off) - rp_now) < edge_tol) return;  // on the pupil's circle
+          if (n < kMaxCandidates) cand[static_cast<std::size_t>(k)][static_cast<std::size_t>(n++)] = off;
         };
-        for (int s = 5; s < len - 5; ++s) {  // a rise from below the level to above it, with a real step
-          if (p[s - 1] < level && level <= p[s] &&
-              p[std::min(len - 1, s + edge_w)] - p[std::max(0, s - edge_w)] >= 0.25 * span) {
+        const int a = std::max(5, s_lo), b = std::min(len - 5, s_hi);
+        for (int s = a; s < b; ++s) {  // past the level toward the skin's, with a real step
+          const double prev_v = dir * (p[s - 1] - level), here_v = dir * (p[s] - level);
+          if (prev_v < 0 && here_v >= 0 &&
+              dir * (p[std::min(len - 1, s + edge_w)] - p[std::max(0, s - edge_w)]) >= 0.25 * span) {
             add(s - 1 + (level - p[s - 1]) / (p[s] - p[s - 1]));
           }
         }
-        for (int s = edge_w; s < len - edge_w - 1; ++s) {  // a thin dark valley, darker than the iris
-          if (!(p[s] < p[s - 1] && p[s] <= p[s + 1] && p[s] < iris_l - 0.1 * span)) continue;
+        const double darkest = std::min(iris_l, skin_l);
+        for (int s = std::max(edge_w, s_lo); s < std::min(len - edge_w - 1, s_hi); ++s) {  // a thin dark valley
+          if (!(p[s] < p[s - 1] && p[s] <= p[s + 1] && p[s] < darkest - 0.1 * span)) continue;
           float lmax = p[s - 1], rmax = p[s + 1];
           for (int i = 1; i <= edge_w; ++i) {
             lmax = std::max(lmax, p[s - i]);
@@ -618,7 +651,7 @@ class EyelidsEdgesStage : public Stage {
   std::vector<float> colmean_, prof_;  // each band row's column means; a lid's profiles
   std::vector<std::uint8_t> raw_, dil_, ero_;  // one row: as read, dilated, eroded
   std::vector<int> smooth_sum_;
-  std::vector<double> scratch_;
+  std::vector<double> scratch_, scratch2_;
   std::vector<Hyp> hyps_;
 };
 

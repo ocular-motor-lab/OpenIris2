@@ -835,13 +835,16 @@ Sample shade(const Scene& sc, double u, double v) {
 
 // ---- Building a frame's scene ----
 
-void add_lashes(Scene& sc, std::uint64_t seed) {
+void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
   // Lashes grow from the front edge of the lid margin in two or three irregular rows, longest in
   // the middle and short at the corners. An upper lash leaves the margin pointing forward and a
   // little down, then curls up, more toward its tip; a lower lash points forward and down. Thick at
   // the root, tapering to a fine tip; neighbors grow in small clumps that point the same way.
   Rng rng{seed * 31 + 7};
   const V3 up_axis{0, 0, 1};
+  // Mascara: lashes about twice as thick, a little longer, and much darker (its pigment, carbon
+  // black, absorbs infrared).
+  const double thick = mascara ? 2.2 : 1.0, longer = mascara ? 1.1 : 1.0, darker = mascara ? 0.3 : 1.0;
   for (int lid = 0; lid < 2; ++lid) {
     const bool upper = lid == 0;
     const int n = upper ? 140 : 40;
@@ -881,11 +884,13 @@ void add_lashes(Scene& sc, std::uint64_t seed) {
       }
       const double splay = ((s - 0.5) * (upper ? 80.0 : 60.0) * rng.range(0.5, 1.0) + clump_splay + rng.range(-8.0, 8.0)) * kDeg;
       const double bend = (clump_bend + rng.range(-12.0, 12.0)) * kDeg;
-      const double shade = rng.range(0.6, 1.4);  // some lashes are darker than others
+      const double shade = rng.range(0.6, 1.4) * darker;  // some lashes are darker than others
       const V3 out = normalize(std::cos(splay) * fwd + std::sin(splay) * side);
       constexpr int kSegments = 12;
       std::array<V3, kSegments + 1> pts;
       std::array<double, kSegments + 1> radii;
+      length *= longer;
+      r0 *= thick;
       pts[0] = root;
       radii[0] = r0;
       for (int k = 0; k < kSegments; ++k) {
@@ -1019,7 +1024,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   sc.skin_seed = e * 101 + 3;
   sc.face_seed = sees_both(p, camera) ? 3 : sc.skin_seed;
   sc.face_shift = -1.0 * origin;
-  if (p.lashes) add_lashes(sc, e + 11);
+  if (p.lashes) add_lashes(sc, e + 11, p.mascara);
   return sc;
 }
 
@@ -1673,6 +1678,13 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
       t.iris_diameter = 2 * std::sqrt(pp.area / kPi);
     }
   }
+  // The corners of the eye: where the lids' margins meet, at their ends.
+  for (const double s_end : {0.0, 1.0}) {
+    double cu = kNaN, cv = kNaN;
+    if (!sc.cam.project(kLidR * sc.lid_dir(Lids::alpha_of(s_end), sc.lids.upper(s_end)), cu, cv)) continue;
+    (s_end == 0.0 ? t.corner_temporal_x : t.corner_nasal_x) = cu;
+    (s_end == 0.0 ? t.corner_temporal_y : t.corner_nasal_y) = cv;
+  }
   // The Purkinje images.
   t.leds = sc.nleds;
   for (int j = 0; j < sc.nleds; ++j) {
@@ -2081,6 +2093,8 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "How much the upper lid follows the eye up and down (the lower lid follows 0.3 times as much).");
   settings.declare_double(p + "blinks", d.blinks, 0, 60, "per minute", "Blinks.");
   settings.declare_bool(p + "lashes", d.lashes, "Draw eyelashes.");
+  settings.declare_bool(p + "mascara", d.mascara,
+                        "Thick, dark lashes, as with mascara: to test the steps that look at the lids.");
   {
     ParamDesc seed;  // a number that names an iris: typed (UI-SPEC 13.3)
     seed.path = p + "iris_seed";
@@ -2208,6 +2222,7 @@ void RenderedEyeSource::refresh_params() const {
   get_d(p + "lid_follow", params_.lid_follow);
   get_d(p + "blinks", params_.blinks);
   get_b(p + "lashes", params_.lashes);
+  get_b(p + "mascara", params_.mascara);
   get_i(p + "iris_seed", params_.iris_seed);
   get_d(p + "led_power", params_.led_power);
   get_d(p + "led_radius", params_.led_radius);

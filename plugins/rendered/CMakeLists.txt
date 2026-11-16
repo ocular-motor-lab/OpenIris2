@@ -8,7 +8,7 @@ oi_add_plugin(rendered
   ENTRY plugin.cpp
   SOURCES rendered_eye.cpp
   INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}
-  TESTS tests/test_rendered_eye.cpp)
+  TESTS tests/test_rendered_eye.cpp tests/test_rendered_eyelids.cpp)
 
 # Frames of the rendered eyes as image files, with their ground truth, and the renderer's speed. It
 # calls the renderer directly, so it links the plugin's code (in the core already when plugins are
