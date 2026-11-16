@@ -883,7 +883,8 @@ the pupil center (infrared; or the iris center and the eye corners, webcam) in m
 view's scale ([4.1](#41-views)), and glints when there are some, with the lights' geometry, it
 gives the eye's orientation in the head frame every frame: `oi/gaze/eye_orientation`,
 `oi/gaze/direction`, `oi/gaze/angles`; torsion, when a torsion stage measures it, is the third
-angle of the orientation. Two procedures:
+angle of the orientation. Two procedures (and, instead of a grid, the model placed by hand with no
+target, a plugin of its own: [8.8.1](#881-the-eye-model-placed-by-hand-draft)):
 
 - **One point (the default):** population values for the spheres and kappa, plus the camera's
   geometry, give roughly right gaze from the start; one look at a known target sets each eye's
@@ -938,17 +939,21 @@ procedure looking straight ahead), and provides `oi/torsion/angle`. The two mode
 
 #### 8.5.1 Torsion from the iris pattern
 
-**Status:** design 2026-11-10, at the PI's request built the same night: on the ray-traced eyes,
-within 0.2° of the exact torsion (eyes moving ±15° with the eye model; straight ahead without it);
-open questions below. The
-method is the one OpenIris used (Otero-Millan et al., 2015: the iris unwrapped around the pupil,
-corrected with the eye model, cross-correlated with a reference), written fresh from this
-description rather than ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's, and
-OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-code)).
+**Status:** design 2026-11-10, at the PI's request built the same night; reworked 2026-11-15 after
+its first run on real irises (below). On the ray-traced eyes, against their exact torsion: a
+median error of 0.02° (95 % within 0.04°) with the eyes moving ±15° and the eye model; 0.05°
+(0.21°) with the eyes up to 30° off the camera's axis; 0.07° (0.22°) with the lids over the iris's
+top and bottom. On the OpenIris demo videos (a head roll in front of cameras that stay still), the
+two eyes agree within 0.7° (robust SD), and both are measured in 84 % of the frames. Open questions
+below. The method grew from the one OpenIris used (Otero-Millan et al., 2015: the iris unwrapped
+around the pupil, corrected with the eye model, cross-correlated with a reference), written fresh
+from this description rather than ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's,
+and OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-code)).
 
 - **The pattern, every frame** (`torsion.iris`, per view): the iris sampled on rings around the
   pupil (8 by default) at every degree of angle (360 samples a ring), from just outside the pupil
-  (1.25 times its radius) to inside the limbus (85 % of the iris's radius).
+  (1.25 times its radius) to inside the limbus (85 % of the iris's radius). Each ring is the mean
+  of circles across its band, about one a pixel apart (up to 8), so every pixel of the iris counts.
   - **With the eye model** (`oi/model/eye`, fitted on the pupil): the samples lie on the iris
     plane in the eye's own frame, turned by where the pupil's axis points (its Fick angles,
     without torsion) and projected through the model, so the eye's rotation and the camera's
@@ -960,29 +965,62 @@ OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-code)
     pupil's): circles around the pupil in the image, the iris's radius from `oi/iris/ellipse`, a
     setting, or 2.4 pupil radii. Good near the camera's axis; the pattern's distortion grows with
     the eye's rotation.
-  - **Masked:** samples outside the image, glints (bright), lashes (dark), and each ring's
-    outliers (the lids: beyond 3.5 robust deviations of the ring's median).
+  - **Masked:** samples outside the image, glints (bright, and within each `oi/glints` reflection's
+    radius plus 2 px of halo), lashes (dark), and each ring's outliers (the lids: beyond 3.5
+    robust deviations of the ring's median).
   - **Filtered:** each ring minus its moving average over 30°, so slow changes of light and
-    shadow around the iris don't count, only its fine structure.
-- **Torsion:** the shift, within ±15° (a setting), that best matches the reference by normalized
-  cross-correlation over the samples valid in both, refined between samples (a parabola through
-  the peak). Quality: the peak's correlation (0 to 1). Status `failed` below a minimum
-  correlation (0.3) or with fewer than 30 % of the samples valid; `not_measured` without a
-  reference.
+    shadow around the iris don't count, only its fine structure; then divided by its own spread
+    (its median absolute value) and clipped at 1.5. The correlation weighs each sample by its
+    contrast squared: without the clip a few strong edges (a lid's margin, a lash, a reflection)
+    outvote the faint texture of the whole iris. On the demo videos the clip took the frames
+    failed from 44 % to 12 % (the left eye) and the two eyes' disagreement from 1.4° to 0.7°.
+- **Torsion,** in two steps:
+  - **The whole iris:** the shift, within ±15° (a setting), that best matches the reference by
+    normalized cross-correlation over the samples valid in both. Quality: this peak's correlation
+    (0 to 1). Status `failed` below a minimum correlation (0.3), with fewer than 30 % of the
+    samples valid, or with the peak at either end of the range (the torsion beyond it, or no
+    match); `not_measured` without a reference.
+  - **In wedges:** the iris in 12 wedges of 30°, all rings in each; each wedge's own peak near
+    the whole iris's (within 6°, refined by a parabola). A wedge's shift is the torsion plus a
+    distortion that varies smoothly around the iris — once around where the pupil isn't at the
+    iris's center (its decentration, the cornea's refraction), twice around from the oblique view
+    and the cornea, which the eye model undoes only in part and the image's circles not at all —
+    plus, for some wedges, an error of their own (a lid, lashes, a reflection). A robust fit over
+    the wedges of s(θ) = τ + a₁ cos θ + b₁ sin θ + a₂ cos 2θ + b₂ sin 2θ gives the torsion τ: each
+    wedge weighed by its peak's height times its sharpness; the harmonics held near zero (a ridge,
+    0.1 of the wedges' weight) where the wedges can't tell them from τ, as when the lids hide the
+    top and bottom; wedges far off the fit (beyond 1.5°) weighed down (Huber: the robust form of
+    a lasso on each wedge's own error). The fit is repeated once with each wedge's peak sought
+    near what the first fit says for it. Too few wedges with a peak of their own: the whole iris's
+    shift, refined by a parabola. Distortions symmetric about the gaze direction cancel in the
+    whole iris's match only when every wedge counts equally; the fit doesn't need that.
 - **The reference** (`oi/model/torsion_reference`): the pattern looking straight ahead, per eye.
   The procedure *Set torsion reference* (calibration plugin `torsion.reference`, one target at the
   center, 1 s collected) records which frames each eye was collected over; the torsion step,
   which keeps its last 3 seconds of patterns (sampled at most every 20 ms), averages those frames'
   patterns into the reference and completes the model with it. A model holding a pattern (a
   recording's, *As recorded*) is used as it is.
-- **Cost:** about 3,000 samples and 31 shifts a frame and view: a fraction of a millisecond. Only
-  when the step is in the profile.
+- **Cost:** up to 8 × 360 × 8 samples and 31 shifts a frame and view; on the demo videos
+  (320 × 240, 3 circles a ring) about 0.15 ms a frame and view on the development Mac. Only when the step is
+  in the profile.
+
+**Tried and left out (2026-11-15):** dropping the wedges that disagree with the majority (a
+consensus, then the agreeing wedges pooled): more frames measured, but less accurately, since off
+the camera's axis opposite wedges disagree by the distortion, not by error, and dropping one side
+leaves the other's distortion in; the fit above keeps them all. Rings on an ellipse shaped as the
+pupil (of the same area), to undo the oblique view in the image: slightly better on the ray-traced
+eyes, worse on the demo videos (the pupil's shape is noisy, and the cornea refracts the iris
+differently from the pupil). Each ring's sign alone (a clip near zero): noisier than the clip at 1.5.
 
 **Open questions [open]:** whether the reference pattern should also be written to the calibration
 file (today the file holds the request, so loading it means setting the reference again);
-the old method's Sobel-and-clip filter versus the moving-average one here (measure on real iris
-images); subject parameters per eye (the rings' range) when real eyes need them; torsion from a
-model fitted on the pupil–glint vector.
+the wedges add jitter on a soft, low-resolution iris (0.05° to 0.08° frame to frame while fixating
+on the demo videos), which a filter over time on the distortion (it changes with the eye's
+position, slowly) would remove; a few borderline matches (correlation just above 0.3) far up are
+off by 3° on the ray-traced eyes; the old method's angular gradient clipped to its positive half, not tried against the clip
+here; subject parameters per eye (the rings' range) when real eyes need them; torsion from a model fitted on the pupil–glint vector; the lids from the eyelids step
+([24](#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)) when it's built, instead of
+each ring's outliers.
 
 **Head-mounted and VR** uses the infrared set's eye stages, so it's a set of its own only because
 of what surrounds them:
@@ -1279,6 +1317,199 @@ has the word in its column.
 - **The range** is recorded with the model when a grid is fitted (`range_deg`: the outermost
   targets, h and v) and kept when one target moves it.
 - **Nothing per frame worth measuring:** a small number per eye, written with the gaze.
+
+#### 8.8.1 The eye model placed by hand (draft)
+
+**Status:** draft 2026-11-15; the PI answered its eight questions the same day (Decisions, at the
+end), and the design below follows them. Nothing built. The PI: "we could create a calibration by
+hand, which I think is something we should create. A calibration step that is manual and allows to
+position the globe and the cornea and maybe kappa".
+
+**Why.** Every eye model so far is placed by the subject looking at targets (one target, a grid).
+Some eyes can't, and some videos never had any:
+
+- **Videos and recordings with no calibration:** a clinic's video, a recording whose calibration
+  failed. Gaze in degrees from the image alone, and torsion with the eye model's correction of the
+  iris's distortion ([8.5.1](#851-torsion-from-the-iris-pattern)) in place of circles around the
+  pupil.
+- **Eyes that can't look at targets:** infants, low vision, nystagmus, an eye that deviates (each
+  eye is placed on its own, so the deviating eye needs no fixation), animals.
+
+**An alternative to the grid** (decision 6): the model is made by hand or by a grid of targets, not
+by both together. A grid starts from typical values, as today, whatever was placed; a placement
+replaces a grid's model and its correction. One target works after either (decision 5).
+
+**What it can give.** The globe's size sets the gain (degrees per pixel) about as well as the
+iris's width does today (`iris.manual`). The zero is only as good as the globe's center, which is
+inside the eye and never seen: 1 px of center is about 0.25° at 0.045 mm per pixel (the rendered
+eyes' camera at 70 mm), 0.14° at DPI's 0.0255. So by hand suits amplitudes, velocities and torsion;
+where the eye points needs a zero: a reference frame in the calibration (below), or one target
+afterwards. How well a person places the center is measured on the rendered eyes before it's
+promised (*Tested*, below).
+
+**A plugin of its own** (decision 7): `eye_model.manual` (*3D eye model, by hand*), a calibration
+plugin with one procedure, *Calibrate by hand*, that makes `oi/model/eye`. It gives no gaze itself:
+`gaze.eye_model` applies the model, whoever made it, so it has to be in the profile too; without
+it, the card says so and *Run* is greyed with the reason ([UI-SPEC 12](UI-SPEC.md#12-calibrate)).
+In the Data pipeline it's a calibration box with only its fitting part, its line going to the eye
+model.
+
+**What's placed, and how** (decisions 1, 3 and 4). The procedure takes one frame and draws the eye
+model on each eye's image, a wire model of the eye laid over it. The person moves it until it
+matches:
+
+- **The globe:** a circle (12.3 mm, the rendered eyes' sclera) with a cross at its center.
+  Dragging the cross moves the globe's center (`center_px`: where the pupil is when its axis points
+  at the camera, which is where the center of rotation is in the image); dragging its edge sizes it,
+  which sets the pixel size at the eye (`mm_per_px`).
+- **Drawn from the globe and the frame's pupil:** the pupil's axis, from the globe's center through
+  the pupil (its length says how far the eye is turned from the camera); the **iris** (the limbus,
+  `view.iris_mm`, 11.7 mm) as the ellipse that eye would show; and the **cornea**, its center 5.7
+  mm along the axis, its outline 7.8 mm, dashed. The iris's edge is the sharpest thing to match:
+  its size gives the scale, its roundness and tilt the globe's center. But an eye turned 30° from
+  the camera shows its iris 35 px narrower than wide (at 0.045 mm per pixel), one turned 10° only
+  4 px: on a frame with the eye near the camera's axis, the center is placed roughly.
+- **The cornea:** follows the globe, on the axis. Sliding it along the axis changes how far the
+  pupil is from the globe's center (`pupil_distance_mm`, 10.4 mm), and so the gain.
+- **With glints** (decision 3), the cornea starts where they say (its center, from the glints and
+  the rig's lights), and the globe on the line from the pupil through it at the typical ratio (the
+  glints plus 1.2 times the pupil-to-glint vector, as [UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)):
+  a start the person checks and can move.
+- **Kappa:** typed in, per eye, 5° nasal by default (decision 4). Nothing on an image shows it.
+- **The camera's direction** (azimuth, elevation, roll, mirror): the rig's
+  ([8.9](#89-the-camera-calibration)), unless the frame is the reference (below).
+- **Typed in too:** under each image, the center (x, y px), the globe's diameter (px) with the pixel
+  size it gives, the pupil's distance and kappa, each with − and + ([UI-SPEC 13.3](UI-SPEC.md#133-setting-controls));
+  the arrow keys nudge the globe a pixel. The image zooms.
+- **It starts from** the last placement by hand when that's the model in effect; otherwise from
+  typical values placed as if the subject looked straight ahead on that frame (what one target
+  does), so the globe starts near the eye. Not from a grid's model (decision 6).
+
+**One frame, and the reference** (decisions 2 and 8). One frame set: live, the one at *Run* (the
+subject opens the eyes wide, so the iris's edge shows; the person can take another); on a file, the
+frame shown, paused or playing, as one target takes it ([UI-SPEC 12](UI-SPEC.md#12-calibrate)).
+Each eye is placed on its own image, from the camera the eye model reads (the eye's first view, as
+`eye_view_of`); a camera that sees both eyes shows one image with both eyes placed on it. A second
+camera on the same eye isn't placed: the eye model has one geometry per eye. Other frames are only
+for looking: *Follow the video* draws the same model on the live or playing frames, each frame's
+pupil turning it, and changes nothing.
+
+- **The frame can be the reference:** a switch, *The subject looks at the zero position on this
+  frame*. Then the globe stays where it was placed, and the zero sets the camera's direction as
+  seen from the eye (its azimuth and elevation; the roll and the mirror stay the rig's), so that
+  frame reads straight ahead (decision 8). Gaze is then right at zero whatever the center; a center
+  that's off costs only away from zero, more the farther (measured, *Tested*). Without a reference,
+  the zero is where the rig puts the camera, and one target afterwards corrects it.
+- **A reference keeps its images:** every image of that frame set (each camera's), saved with the
+  calibration's file, so the zero can be looked at, and the model rebuilt, without the video, which
+  a clinic may not keep. Without a reference, the file holds numbers only, as every calibration's.
+
+**How it becomes a model**
+
+- **The grid's model, the same fields:** `oi/model/eye`, so whatever reads it works as it is:
+  `gaze.eye_model` applies it every frame, torsion undoes the iris's distortion with it (8.5.1),
+  and both eyes' gaze and the vergence follow ([20](#20-gaze-each-eye-both-together-and-vergence-draft)).
+  With `use_glints`, the pupil-to-glint vector's center follows from the same placement and the
+  frame's glint.
+- **Marked as placed by hand:** `source` `by hand` (8.2's *typed in*, which nothing has used), `by`
+  `eye_model.manual: Calibrate by hand`, and what the hand set (`placed`: `center`, `scale`,
+  `pupil_distance`, `kappa`, and `zero` with a reference) beside what targets fitted (`fitted`:
+  nothing). A grid's correction (`oi/model/gaze_correction`) goes with the grid's model.
+- **Its gaze's label is `by hand`** (the `basis` of 8.8), after `average`: no grid has checked it.
+  Both eyes together take the worse, as now.
+- **Saved and recorded as every calibration** ([8.7](#87-calibration-files)): a file per run, with
+  the frame (its number and time; each eye's pupil, glints and iris), the placements in pixels on
+  that frame, whether it's the reference, and the settings; a reference's images with it. In a
+  recording, the "model fitted" event at that frame. *Load a calibration…* puts it back; fitting
+  again rebuilds the model from the placements, with the settings changed (the iris's width, kappa).
+- **Through commands,** as every procedure ([8.4](#84-plugin-roles)): the procedure keeps the frame
+  and gives its images to whoever places (the app, an app connected from elsewhere, a script); the
+  placements come back as the procedure's tags ([8.1](#81-collect-fit-apply): what is known about
+  the frame is where the eye is, in place of a target). The commands are named when built.
+- **No cost per frame:** the procedure makes a model, as the others do; the drawing is the
+  interface's, while placing. Like one target's, a placed globe stays where it was put: the head
+  moving in the camera moves gaze, unless the model reads the pupil-to-glint vector.
+
+**With a target afterwards** (decision 5). The 3D eye model's *Calibrate, 1 target* after a
+placement moves the globe to where the target says, keeping its size, the cornea, kappa and the
+camera's direction, as it does after a grid; the shift and how far the placed model was off go in
+the drift list (8.8), which says how good the placement was. A reference frame keeps the globe
+instead because the globe was placed on that very frame; a target later finds where the eye is in
+the camera now. A grid after a placement starts from typical values (decision 6). Neither moves the
+eyes' places ([8.12](#812-the-eyes-places-parallax-and-the-head-draft), decision 8: only the grid,
+at first).
+
+**Who else wants the globe's center** (not designed here):
+
+- **The ROI following the eye** ([UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)):
+  `oi/eye/center`, the eye's center on the sensor. With glints, the calibrations that make an eye
+  model fit its ratio k (decision 8 there), and a placement by hand gives one when the globe is moved
+  off the typical ratio. With the pupil alone, a placed center is where the eye was on that frame,
+  not a measure on every frame.
+- **The infrared eyelids** ([24](#24-infrared-eyelids-the-first-step-that-reads-over-time-draft)):
+  the PI noted the lids could use the globe's center when there's an eye model; the lids ride on
+  the globe.
+
+**Tested against the truth** (rendered eyes, synthetic eyes):
+
+- **The truth gains the globe:** where the center of rotation and the cornea's center are in each
+  image (the rendered camera knows), added to [RENDERED-EYE-SPEC 9](RENDERED-EYE-SPEC.md#9-ground-truth).
+- **Placed from the truth:** the globe at the true center, its size from the true pixel size: gaze
+  over ±20° against the truth (what the model gets wrong when nothing is placed wrong: an
+  orthographic model of a pinhole camera), and the drawn iris against the rendered limbus
+  (`iris_x`, `iris_y`, `iris_width`). On the synthetic eyes, drawn from the model's own geometry,
+  exact.
+- **What a careless hand costs:** the center 5 px off, the size 10 % off: the gaze error that
+  follows, without a reference and with one (where it's zero at zero and grows away from it),
+  stated in the procedure's help.
+- **A person's placement:** someone in the lab places the globe on rendered frames at several gaze
+  positions without seeing the truth: how far off, in pixels and degrees; then on real eyes, against
+  a grid's model.
+- **With glints:** the globe's center from the glints and the pupil against the truth.
+- **The reference:** on a frame looking at zero, the camera's direction it sets against the rendered
+  camera's; its images, saved and loaded, rebuild the same model.
+- **Afterwards:** one target after a placement records its error at the target; torsion with a
+  placed model is within what it is with a grid's.
+
+**Not in this draft:** the globe's center found by the computer from the iris's or the pupil's
+ellipses over many frames (8.10's roles, decision 6), which this could become; several frames
+placed together (decision 2); kappa measured from a look into the camera (decision 4); a grid's
+model drawn on the eye to look at it, and the model drawn on the Eyes tab's images all the time (it
+would come with `oi/eye/center`); a second camera on the same eye; `gaze.iris`'s average eye
+([16.6](#166-a-segmentation-network-for-videos-draft)) reading a placement, the same need on phone
+clips.
+
+**Questions**
+
+1. *Answered (decision 1, below):* the globe, and the cornea along the axis.
+2. *Answered (decision 2, below):* one frame per eye.
+3. *Answered (decision 3, below):* start from the glints.
+4. *Answered (decision 4, below):* kappa typed in only.
+5. *Answered (decision 5, below):* one target moves the globe.
+6. *Answered (decision 6, below):* an alternative to the grid.
+7. *Answered (decision 7, below):* a plugin of its own.
+8. *Answered (decision 8, below):* a reference frame, with its images.
+
+**Decisions (2026-11-15, the PI)**
+
+1. **What's placed:** the globe's center and size by dragging, the cornea slid along the pupil's
+   axis (the pupil's distance), kappa typed in, the camera's direction the rig's.
+2. **One frame per eye;** other frames only to look (*Follow the video*), not placed together.
+3. **With glints, start from them:** the cornea on the glints and the globe at the typical ratio,
+   checked and moved by hand.
+4. **Kappa typed in only,** 5° nasal by default; not measured from a look into the camera.
+5. **One target afterwards moves the globe,** keeping its size and the rest, as after a grid, and
+   records how far off the placement was.
+6. **An alternative to the 9-target calibration, not something that works with it** (the PI's
+   words). A grid ignores a placement; a placement replaces a grid's model and its correction.
+7. **A plugin of its own** that makes the eye model, which the 3D eye model applies (not a third
+   procedure of the 3D eye model, nor settings in the Eyes tab).
+8. **A reference eye position, with its images** (the PI: the calibration may include a reference
+   eye position, with all the images of the frame where the eye looks at the reference, zero,
+   position). The frame placed on can be marked as the subject looking at zero, and the calibration
+   then keeps every image of that frame. Asked the same day: the globe stays where it was placed,
+   and the zero sets the camera's direction from the eye (not moved as one target moves it).
+   Without a reference, numbers only.
 
 ### 8.9 The camera calibration
 
@@ -2371,6 +2602,7 @@ in parentheses (2026-11-15).
 | 2026-11-10 | **Steps and connections, no slots** ([18](#18-steps-and-connections-not-slots)): a profile's pipeline is lists of steps (frame set, eye, calibration, analysis), any number, a frame-set or eye plugin usable twice (`glints.blob-2`). Several steps may produce the same output. Each input is connected to a step that produces an output with its ID (by default the first in the profile), saved in the profile; the order follows from the connections, loops refused. A step's own settings are named after it (`pipeline.<step>.`), shared ones (the pupil and glint thresholds) keep theirs; this replaces the slot-named settings above. |
 | 2026-11-10 | **Output definitions load with their module** ([18.10](#1810-output-definitions-load-with-their-module)): a plugin's own outputs are generated with it and registered when it loads; an ID defined differently refuses the module; recordings, calibration files and remote clients carry the definitions they use. |
 | 2026-11-10 | **No backward compatibility** for this change (OpenIris 2 is still being built): a profile with slots doesn't load, and the renamed pipeline settings have no old names. |
+| 2026-11-15 | **Torsion reworked after its first run on real irises** ([8.5.1](#851-torsion-from-the-iris-pattern)): each ring the mean of circles across its band; each ring's pattern in units of its spread, clipped; the torsion from 12 wedges' own shifts, fitted robustly with a distortion once and twice around the iris (the PI's idea: wedges, and something like a lasso to drop those that disagree; dropping them outright was tried and was worse off the camera's axis); a peak at the end of the range searched is `failed`; glints masked with their halos from `oi/glints`. The demo videos' left–right agreement and the ray-traced eyes with the lids over the iris are tests. |
 
 ## 15. Open questions
 

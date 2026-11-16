@@ -4,9 +4,11 @@
 // "torsion.iris" (per view) samples the iris on rings around the pupil, every degree of angle:
 // on the iris plane in the eye's own frame through the eye model when there is one (so the eye's
 // rotation and the camera's oblique view are undone), on circles in the image otherwise. It masks
-// glints, lashes and lids, removes slow changes along each ring, and finds the shift that best
-// matches the reference pattern by normalized cross-correlation. The method is OpenIris's
-// (Otero-Millan et al., 2015), written fresh from its description in the spec.
+// glints, lashes and lids, keeps only each ring's fine structure, in units of its own spread and
+// clipped, and compares it with the reference pattern by normalized cross-correlation: the whole
+// iris for the peak, then in wedges, whose own shifts give the torsion with the distortion around
+// the iris fitted out. The method grew from OpenIris's (Otero-Millan et al., 2015), written fresh
+// from its description in the spec.
 //
 // "torsion.reference" (a calibration plugin) is the procedure that sets the reference: one target
 // at the center; its model records which frames each eye was collected over, and the torsion step,
@@ -33,7 +35,15 @@ constexpr int kKept = 160;          // patterns kept for a reference: 3.2 s at o
 constexpr double kKeepEvery = 0.02;  // s between kept patterns
 constexpr double kInner = 1.25;      // the rings start this many pupil radii out
 constexpr double kOuter = 0.85;      // and end at this fraction of the iris's radius
+constexpr int kMaxCircles = 8;       // circles averaged across a ring's band, about one a pixel
 constexpr double kHighPassDeg = 30;  // each ring minus its moving average over this many degrees
+constexpr float kClip = 1.5f;        // each ring's samples clipped at this many of its spreads
+constexpr int kWedges = 12;          // the iris in wedges of 30°, all rings in each
+constexpr int kHarmonics = 2;        // the distortion around the iris: once around and twice
+constexpr double kWedgeWindowDeg = 6;  // a wedge's own peak, this near the whole iris's
+constexpr double kRidge = 0.1;       // the harmonics held near zero, relative to the wedges' weight
+constexpr double kHuberDeg = 1.5;    // a wedge this far off the fit counts less (Huber)
+constexpr double kGlintMargin = 2;   // px around each glint masked, beyond its radius (its halo)
 constexpr float kNoValue = std::numeric_limits<float>::quiet_NaN();
 
 const char* eye_key(Eye e) { return e == Eye::Left ? "left" : "right"; }
@@ -65,6 +75,19 @@ float sample_at(const EyeImage& image, double x, double y) {
   return static_cast<float>((1 - fy) * ((1 - fx) * r0[0] + fx * r0[1]) + fy * ((1 - fx) * r1[0] + fx * r1[1]));
 }
 
+/// The sums a normalized cross-correlation needs, over some samples.
+struct Sums {
+  double c = 0, r = 0, cc = 0, rr = 0, cr = 0;
+  int n = 0;
+  void add(const Sums& o) { c += o.c, r += o.r, cc += o.cc, rr += o.rr, cr += o.cr, n += o.n; }
+  [[nodiscard]] double ncc() const {
+    if (n < 16) return -1;
+    const double vc = cc - c * c / n, vr = rr - r * r / n;
+    if (!(vc > 0 && vr > 0)) return -1;
+    return (cr - c * r / n) / std::sqrt(vc * vr);
+  }
+};
+
 class TorsionIrisStage : public Stage {
  public:
   [[nodiscard]] std::string name() const override { return "torsion.iris"; }
@@ -76,12 +99,15 @@ class TorsionIrisStage : public Stage {
                "model, it's the torsion of the eye's orientation (Fick); without it, the rotation of the iris in the "
                "image, good near the camera's axis.",
                "PLUGINS-SPEC 8.5.1. The iris sampled on rings around the pupil (from 1.25 pupil radii to 85 % of the "
-               "iris's radius) every step degrees: on the iris plane in the eye's own frame, turned by the pupil "
-               "axis's Fick angles and projected through oi/model/eye (fitted on the pupil), or on circles in the "
-               "image. Glints, lashes and each ring's outliers (lids) masked; each ring minus its moving average over "
-               "30 degrees; the shift within max_torsion that best matches the reference by normalized "
-               "cross-correlation, refined by a parabola. Quality: the peak's correlation. Raw angle in the image's "
-               "sense (clockwise as displayed), as oi/torsion/angle is defined.");
+               "iris's radius, each ring the mean of circles across its band) every step degrees: on the iris plane "
+               "in the eye's own frame, turned by the pupil axis's Fick angles and projected through oi/model/eye "
+               "(fitted on the pupil), or on circles in the image. Glints, lashes and each ring's outliers (lids) "
+               "masked; each ring minus its moving average over 30 degrees, in units of its spread, clipped at 1.5. "
+               "The shift within max_torsion that best matches the reference by normalized cross-correlation over "
+               "the whole iris; then each of 12 wedges' own shift near it, and a robust fit of the torsion plus a "
+               "distortion once and twice around the iris (the pupil off the iris's center, the oblique view, the "
+               "cornea). Quality: the whole iris's peak correlation. Raw angle in the image's sense (clockwise as "
+               "displayed), as oi/torsion/angle is defined.");
     Settings& s = d.settings();
     const std::string& p = d.prefix();
     rings_ = Param<int>{s.declare_int(p + "rings", 8, 2, 32, "",
@@ -103,6 +129,7 @@ class TorsionIrisStage : public Stage {
     pupil_ = d.require<out::PupilCenter>("The center the iris is unwrapped around.");
     size_ = d.can_use<out::PupilSize>("Where the iris starts.");
     iris_ = d.can_use<out::IrisEllipse>("Where the iris ends, without the eye model.");
+    glints_ = d.can_use<out::Glints>("The reflections on the iris, and their halos, left out.");
     d.reads_model("oi/model/eye", "To undo the iris image's distortion by the eye's rotation and the camera.");
     d.reads_model(kReferenceId, "The iris pattern at zero torsion (completed here from the frames its procedure collected).");
     torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");
@@ -148,6 +175,7 @@ class TorsionIrisStage : public Stage {
       const double set = v.settings.get(iris_px_);
       return set > 0 ? set : (std::isfinite(pupil_r) ? 2.4 * pupil_r : kNaN);
     }();
+    read_glints(v);
     if (!sample_pattern(v, want, px, py, pupil_r, iris_px, v.settings.get(iris_mm_))) {
       v.write(torsion_, Status::Failed);
       return;
@@ -160,9 +188,12 @@ class TorsionIrisStage : public Stage {
       return;
     }
     double shift = 0, peak = 0;
-    const int max_shift = std::max(1, static_cast<int>(std::lround(v.settings.get(max_) / step)));
-    const int valid = correlate(max_shift, shift, peak);
-    if (valid < 0.3 * static_cast<double>(pattern_.size()) || !(peak >= v.settings.get(min_quality_))) {
+    const int max_shift = std::min(kMaxShift, std::max(1, static_cast<int>(std::lround(v.settings.get(max_) / step))));
+    const int valid = correlate(max_shift, step, shift, peak);
+    // Not measured: too little iris in common with the reference, too weak a match, or the best
+    // match at the end of the range searched (the torsion is beyond it, or nothing matches).
+    if (valid < 0.3 * static_cast<double>(pattern_.size()) || !(peak >= v.settings.get(min_quality_)) ||
+        !(std::abs(shift) < max_shift)) {
       v.write(torsion_, Status::Failed, std::clamp(peak, 0.0, 1.0));
       return;
     }
@@ -189,14 +220,25 @@ class TorsionIrisStage : public Stage {
   }
 
  private:
+  static constexpr int kMaxShift = 180;  // 45° at 0.25° a sample
+
   void resize(int rings, int angles) {
     rings_n_ = rings;
     angles_n_ = angles;
     const auto n = static_cast<std::size_t>(rings) * static_cast<std::size_t>(angles);
+    const auto a = static_cast<std::size_t>(angles);
     pattern_.assign(n, kNoValue);
     reference_.assign(n, kNoValue);
-    raw_.assign(static_cast<std::size_t>(angles), kNoValue);
-    scratch_.assign(static_cast<std::size_t>(angles), 0.0f);
+    raw_.assign(a, kNoValue);
+    scratch_.assign(a, 0.0f);
+    sum_.assign(a, 0.0f);
+    count_.assign(a, 0);
+    cos_.resize(a);
+    sin_.resize(a);
+    for (std::size_t i = 0; i < a; ++i) {
+      cos_[i] = std::cos(2 * kPi * static_cast<double>(i) / angles);
+      sin_[i] = std::sin(2 * kPi * static_cast<double>(i) / angles);
+    }
     kept_.assign(kKept, Kept{});
     for (auto& k : kept_) k.pattern.assign(n, kNoValue);
     reset();
@@ -236,6 +278,26 @@ class TorsionIrisStage : public Stage {
       pending_from_ = r.value("from", kNaN);
       pending_to_ = r.value("to", kNaN);
     }
+  }
+
+  /// This frame's glints, as discs to leave out: each one's radius plus its halo.
+  void read_glints(const ViewContext& v) {
+    glint_count_ = 0;
+    const auto g = v.get(glints_);
+    if (!g.good()) return;
+    for (std::int32_t i = 0; i < g->glints.count && glint_count_ < static_cast<int>(glint_.size()); ++i) {
+      const auto& it = g->glints.items[static_cast<std::size_t>(i)];
+      if (!std::isfinite(it.position.x) || !std::isfinite(it.position.y)) continue;
+      const double r = (std::isfinite(it.size) ? it.size / 2 : 0.0) + kGlintMargin;
+      glint_[static_cast<std::size_t>(glint_count_++)] = {it.position.x, it.position.y, r * r};
+    }
+  }
+  [[nodiscard]] bool on_glint(const Point& q) const {
+    for (int i = 0; i < glint_count_; ++i) {
+      const Glint& g = glint_[static_cast<std::size_t>(i)];
+      if ((q.x - g.x) * (q.x - g.x) + (q.y - g.y) * (q.y - g.y) < g.r2) return true;
+    }
+    return false;
   }
 
   /// The iris pattern of this frame into pattern_ (rings × angles, NaN where not usable).
@@ -284,12 +346,23 @@ class TorsionIrisStage : public Stage {
     ring_ = {frame, px, py, d, u, w};
     ring_inner_ = inner;
     ring_outer_ = outer;
-    const double da = 2 * kPi / angles_n_;
+    // Each ring is the mean of circles across its band, about one a pixel apart, so every pixel of
+    // the iris counts (a single circle per ring reads a fraction of them, and their noise).
+    const double band_px = (outer - inner) / rings_n_ * (frame == Sampling::EyeModel ? geometry_.gain : 1.0);
+    const int circles = std::clamp(static_cast<int>(std::lround(band_px)), 1, kMaxCircles);
     for (int r = 0; r < rings_n_; ++r) {
-      const double rho = inner + (outer - inner) * (r + 0.5) / rings_n_;
-      for (int i = 0; i < angles_n_; ++i) {
-        const Point q = ring_point(rho, i * da);
-        raw_[static_cast<std::size_t>(i)] = sample_at(v.image, q.x, q.y);
+      std::fill(sum_.begin(), sum_.end(), 0.0f);
+      std::fill(count_.begin(), count_.end(), 0);
+      for (int c = 0; c < circles; ++c) {
+        const double rho = inner + (outer - inner) * (r + (c + 0.5) / circles) / rings_n_;
+        for (std::size_t k = 0; k < sum_.size(); ++k) {
+          const Point q = ring_point(rho, cos_[k], sin_[k]);
+          const float x = sample_at(v.image, q.x, q.y);
+          if (x > 6.0f && x < 235.0f && !on_glint(q)) sum_[k] += x, ++count_[k];  // lashes and shadow; glints
+        }
+      }
+      for (std::size_t k = 0; k < raw_.size(); ++k) {
+        raw_[k] = count_[k] * 2 > circles ? sum_[k] / static_cast<float>(count_[k]) : kNoValue;
       }
       filter_ring(&pattern_[static_cast<std::size_t>(r) * static_cast<std::size_t>(angles_n_)]);
     }
@@ -297,8 +370,8 @@ class TorsionIrisStage : public Stage {
   }
 
   /// Where the ring of radius rho meets the angle a, in the image, in the frame last sampled.
-  [[nodiscard]] Point ring_point(double rho, double a) const {
-    const double cp = std::cos(a), sp = std::sin(a);
+  [[nodiscard]] Point ring_point(double rho, double a) const { return ring_point(rho, std::cos(a), std::sin(a)); }
+  [[nodiscard]] Point ring_point(double rho, double cp, double sp) const {
     if (ring_.frame == Sampling::EyeModel) {
       // On the iris plane, one sphere unit in front of the center, in the eye's frame: the angle
       // from its left toward its up, which a torsion clockwise for the subject increases.
@@ -313,13 +386,13 @@ class TorsionIrisStage : public Stage {
     return {ring_.px + rho * cp, ring_.py + rho * sp};
   }
 
-  /// One ring: glints, lashes and outliers masked; minus its moving average around the ring.
+  /// One ring: outliers masked; minus its moving average around the ring; in units of its spread,
+  /// clipped.
   void filter_ring(float* out) {
     const int n = angles_n_;
     int valid = 0;
     for (int i = 0; i < n; ++i) {
-      float& x = raw_[static_cast<std::size_t>(i)];
-      if (!(x > 6.0f && x < 235.0f)) x = kNoValue;  // lashes and shadow; glints
+      const float x = raw_[static_cast<std::size_t>(i)];
       if (std::isfinite(x)) scratch_[static_cast<std::size_t>(valid++)] = x;
     }
     if (valid < n / 4) {
@@ -353,52 +426,170 @@ class TorsionIrisStage : public Stage {
       if (std::isfinite(leaving)) sum -= leaving, --count;
       if (std::isfinite(entering)) sum += entering, ++count;
     }
+    // In units of the ring's own spread (its median absolute value), clipped: the correlation
+    // weighs each sample by its contrast squared, so without it a few strong edges (a lid's margin,
+    // a lash, a reflection) outvote the faint texture of the whole iris.
+    valid = 0;
+    for (int i = 0; i < n; ++i) {
+      if (std::isfinite(out[i])) scratch_[static_cast<std::size_t>(valid++)] = std::abs(out[i]);
+    }
+    if (valid < 16) return;
+    mid = scratch_.begin() + valid / 2;
+    std::nth_element(scratch_.begin(), mid, scratch_.begin() + valid);
+    const float spread = 1.4826f * *mid;
+    if (!(spread > 0)) return;
+    for (int i = 0; i < n; ++i) {
+      if (std::isfinite(out[i])) out[i] = std::clamp(out[i] / spread, -kClip, kClip);
+    }
   }
 
-  /// The best shift (in samples, refined) of this frame's pattern against the reference, and its
-  /// correlation. Returns how many samples are valid in this frame.
-  int correlate(int max_shift, double& shift, double& peak) {
-    max_shift = std::min(max_shift, kMaxShift);
-    int valid = 0;
-    for (float x : pattern_) valid += std::isfinite(x) ? 1 : 0;
-    double best = -2;
-    int best_s = 0;
-    for (int s = -max_shift; s <= max_shift; ++s) {
-      const double c = ncc(s);
-      ncc_[static_cast<std::size_t>(s + max_shift)] = c;
-      if (c > best) best = c, best_s = s;
-    }
-    shift = best_s;
-    if (best_s > -max_shift && best_s < max_shift) {
-      const double a = ncc_[static_cast<std::size_t>(best_s - 1 + max_shift)];
-      const double c = ncc_[static_cast<std::size_t>(best_s + 1 + max_shift)];
-      const double den = a - 2 * best + c;
-      if (den < 0) shift += std::clamp(0.5 * (a - c) / den, -0.5, 0.5);
-    }
-    peak = best;
-    return valid;
-  }
-
-  /// Normalized cross-correlation of this frame's pattern with the reference shifted by s samples
-  /// (this frame's sample i against the reference's i − s), over the samples valid in both.
-  double ncc(int s) const {
+  /// This frame's pattern against the reference: the shift (in samples, refined) and the peak
+  /// correlation over the whole iris; then, from each wedge's own shift near that peak, the torsion
+  /// with the distortion around the iris fitted out (fit_wedges). Returns the samples the peak's
+  /// correlation rests on.
+  int correlate(int max_shift, double step, double& shift, double& peak) {
     const int n = angles_n_;
-    double sc = 0, sr = 0, scc = 0, srr = 0, scr = 0;
-    int count = 0;
+    const int shifts = 2 * max_shift + 1;
+    // The sums for each wedge (all rings over 360 / kWedges degrees of this frame) at each shift
+    // (this frame's sample i against the reference's i − s).
+    wsums_.assign(static_cast<std::size_t>(kWedges * shifts), Sums{});
     for (int r = 0; r < rings_n_; ++r) {
       const float* c = &pattern_[static_cast<std::size_t>(r) * static_cast<std::size_t>(n)];
       const float* ref = &reference_[static_cast<std::size_t>(r) * static_cast<std::size_t>(n)];
       for (int i = 0; i < n; ++i) {
-        const float a = c[i], b = ref[((i - s) % n + n) % n];
-        if (!std::isfinite(a) || !std::isfinite(b)) continue;
-        sc += a, sr += b, scc += a * a, srr += b * b, scr += a * b;
-        ++count;
+        const float a = c[i];
+        if (!std::isfinite(a)) continue;
+        Sums* z = &wsums_[static_cast<std::size_t>(i * kWedges / n * shifts)];
+        for (int s = -max_shift; s <= max_shift; ++s, ++z) {
+          int j = i - s;
+          j += j < 0 ? n : (j >= n ? -n : 0);
+          const float b = ref[j];
+          if (!std::isfinite(b)) continue;
+          z->c += a, z->r += b, z->cc += a * a, z->rr += b * b, z->cr += a * b;
+          ++z->n;
+        }
       }
     }
-    if (count < 16) return -1;
-    const double vc = scc - sc * sc / count, vr = srr - sr * sr / count;
-    if (!(vc > 0 && vr > 0)) return -1;
-    return (scr - sc * sr / count) / std::sqrt(vc * vr);
+    // The whole iris: every wedge's sums pooled.
+    double best = -2;
+    int best_s = 0, valid = 0;
+    for (int s = -max_shift; s <= max_shift; ++s) {
+      Sums all;
+      for (int w = 0; w < kWedges; ++w) all.add(wsums_[at(w, s, max_shift)]);
+      const double c = all.ncc();
+      ncc_[static_cast<std::size_t>(s + max_shift)] = c;
+      if (c > best) best = c, best_s = s, valid = all.n;
+    }
+    peak = best;
+    shift = best_s;
+    if (best_s <= -max_shift || best_s >= max_shift) return valid;  // at the end of the range
+    const double a = ncc_[static_cast<std::size_t>(best_s - 1 + max_shift)];
+    const double c = ncc_[static_cast<std::size_t>(best_s + 1 + max_shift)];
+    const double den = a - 2 * best + c;
+    if (den < 0) shift += std::clamp(0.5 * (a - c) / den, -0.5, 0.5);
+    const double tau = fit_wedges(max_shift, best_s, step);
+    if (std::isfinite(tau)) shift = tau;
+    return valid;
+  }
+  [[nodiscard]] static std::size_t at(int w, int s, int max_shift) {
+    return static_cast<std::size_t>(w * (2 * max_shift + 1) + s + max_shift);
+  }
+
+  /// Each wedge's own shift near `center` is the torsion plus a smooth distortion around the iris
+  /// (once around: the pupil off the iris's center; twice: the oblique view, the cornea; the eye
+  /// model undoes part of it, the image's circles none), plus, for some wedges, an error of their own
+  /// (a lid, lashes, a reflection). A robust fit over the wedges of
+  ///   s(θ) = τ + Σₖ aₖ cos kθ + bₖ sin kθ,  k = 1, 2
+  /// gives the torsion τ: each wedge weighed by its peak's height times its sharpness, the
+  /// harmonics held near zero (a ridge) where the wedges can't tell them from τ (the lids hiding the
+  /// top and bottom), and wedges far off the fit weighed down (Huber: the lasso's robust form).
+  /// NaN when too few wedges have a peak of their own.
+  double fit_wedges(int max_shift, int center, double step) {
+    constexpr int k = 1 + 2 * kHarmonics;
+    const double full = static_cast<double>(rings_n_) * angles_n_ / kWedges;
+    const int window = std::max(2, static_cast<int>(std::lround(kWedgeWindowDeg / step)));
+    const double huber = kHuberDeg / step;
+    std::array<double, kWedges> theta{}, own{}, weight{};
+    std::array<double, k> p{};  // τ, a1, b1, a2, b2
+    p[0] = center;
+    std::array<std::array<double, k>, kWedges> x{};
+    for (int w = 0; w < kWedges; ++w) {
+      const auto wi = static_cast<std::size_t>(w);
+      theta[wi] = 2 * kPi * (w + 0.5) / kWedges;
+      x[wi][0] = 1;
+      for (int h = 1; h <= kHarmonics; ++h) {
+        x[wi][static_cast<std::size_t>(2 * h - 1)] = std::cos(h * theta[wi]);
+        x[wi][static_cast<std::size_t>(2 * h)] = std::sin(h * theta[wi]);
+      }
+    }
+    const auto model = [&](std::size_t w) {
+      double m = 0;
+      for (std::size_t i = 0; i < k; ++i) m += p[i] * x[w][i];
+      return m;
+    };
+    double tau = kNaN;
+    // Twice: each wedge's peak near the whole iris's, then near what the first fit says for it.
+    for (int pass = 0; pass < 2; ++pass) {
+      int rows = 0;
+      double total = 0;
+      for (int w = 0; w < kWedges; ++w) {
+        const auto wi = static_cast<std::size_t>(w);
+        const int expect = pass == 0 ? center : static_cast<int>(std::lround(model(wi)));
+        const int reach = pass == 0 ? window : 2;
+        const int lo = std::max(-max_shift, expect - reach), hi = std::min(max_shift, expect + reach);
+        weight[wi] = 0;
+        if (lo >= hi) continue;
+        int bs = lo;
+        for (int s = lo; s <= hi; ++s) {
+          if (wsums_[at(w, s, max_shift)].ncc() > wsums_[at(w, bs, max_shift)].ncc()) bs = s;
+        }
+        const double q = wsums_[at(w, bs, max_shift)].ncc();
+        if (bs <= lo || bs >= hi || !(q > 0.1)) continue;  // no peak of its own here
+        const double a = wsums_[at(w, bs - 1, max_shift)].ncc(), c = wsums_[at(w, bs + 1, max_shift)].ncc();
+        const double den = a - 2 * q + c;
+        if (!(den < 0)) continue;
+        own[wi] = bs + std::clamp(0.5 * (a - c) / den, -0.5, 0.5);
+        weight[wi] = q * -den * std::min(1.0, wsums_[at(w, bs, max_shift)].n / full);
+        total += weight[wi];
+        ++rows;
+      }
+      if (rows < k + 2) return tau;
+      std::array<double, kWedges> robust{};
+      robust.fill(1.0);
+      for (int it = 0; it < 6; ++it) {
+        // The normal equations, with the ridge on the harmonics; solved by Gauss–Jordan (k = 5).
+        std::array<std::array<double, k + 1>, k> m{};
+        for (std::size_t w = 0; w < kWedges; ++w) {
+          const double wt = weight[w] * robust[w];
+          if (!(wt > 0)) continue;
+          for (std::size_t i = 0; i < k; ++i) {
+            for (std::size_t j = 0; j < k; ++j) m[i][j] += wt * x[w][i] * x[w][j];
+            m[i][k] += wt * x[w][i] * own[w];
+          }
+        }
+        for (std::size_t i = 1; i < k; ++i) m[i][i] += kRidge * total;
+        for (std::size_t i = 0; i < k; ++i) {
+          std::size_t pivot = i;
+          for (std::size_t r = i + 1; r < k; ++r) {
+            if (std::abs(m[r][i]) > std::abs(m[pivot][i])) pivot = r;
+          }
+          std::swap(m[i], m[pivot]);
+          if (!(std::abs(m[i][i]) > 1e-12)) return tau;
+          for (std::size_t r = 0; r < k; ++r) {
+            if (r == i) continue;
+            const double f = m[r][i] / m[i][i];
+            for (std::size_t j = i; j <= k; ++j) m[r][j] -= f * m[i][j];
+          }
+        }
+        for (std::size_t i = 0; i < k; ++i) p[i] = m[i][k] / m[i][i];
+        for (std::size_t w = 0; w < kWedges; ++w) {
+          const double r = std::abs(own[w] - model(w));
+          robust[w] = r > huber ? huber / r : 1.0;
+        }
+      }
+      tau = p[0];
+    }
+    return tau;
   }
 
   /// Keeps this frame's pattern (at most one per kKeepEvery s), for a reference.
@@ -455,12 +646,16 @@ class TorsionIrisStage : public Stage {
     Sampling frame = Sampling::Image;
     std::vector<float> pattern;
   };
+  struct Glint {
+    double x = 0, y = 0, r2 = 0;
+  };
 
   Param<int> rings_;
   Param<double> step_, max_, iris_mm_, iris_px_, min_quality_;
   In<out::PupilCenter> pupil_;
   In<out::PupilSize> size_;
   In<out::IrisEllipse> iris_;
+  In<out::Glints> glints_;
   Out<out::TorsionAngle> torsion_;
   /// The frame last sampled in (sample_pattern), for ring_point: the ring and the spoke drawn.
   struct Ring {
@@ -470,11 +665,15 @@ class TorsionIrisStage : public Stage {
   };
   Ring ring_;
   double ring_inner_ = 0, ring_outer_ = 0;
+  std::array<Glint, 8> glint_{};
+  int glint_count_ = 0;
 
   int rings_n_ = 0, angles_n_ = 0;
-  std::vector<float> pattern_, reference_, raw_, scratch_;
-  static constexpr int kMaxShift = 180;          // 45° at 0.25° a sample
-  std::array<double, 2 * kMaxShift + 1> ncc_{};  // the correlation at each shift
+  std::vector<float> pattern_, reference_, raw_, scratch_, sum_;
+  std::vector<int> count_;
+  std::vector<double> cos_, sin_;  // around the ring, at every sample
+  std::vector<Sums> wsums_;        // per wedge and shift
+  std::array<double, 2 * kMaxShift + 1> ncc_{};  // the whole iris's correlation at each shift
   std::vector<Kept> kept_;
   int kept_count_ = 0, kept_next_ = 0;
   double last_kept_ = -1e300;

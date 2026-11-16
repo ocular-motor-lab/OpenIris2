@@ -647,9 +647,10 @@ and eye, the first step to read its past through the core's window
   follow the image.
 - **Calibrated:** part of the eye's orientation (the quaternion) and the Fick T angle, with the
   subject's-view sign (positive = clockwise for the subject).
-- **As built:** `torsion.iris`, against a reference pattern taken by `torsion.reference`: within
-  0.2° of the ray-traced eyes' exact torsion; not yet tried on real irises
-  ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)).
+- **As built:** `torsion.iris`, against a reference pattern taken by `torsion.reference`: on the
+  ray-traced eyes a median error of 0.02° to 0.07° (95 % within 0.04° to 0.22°, the eyes far off
+  the camera's axis or the lids over the iris); on the OpenIris demo videos the two eyes agree
+  within 0.7° ([PLUGINS-SPEC 8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern)).
 
 ### 10.7 Status and quality
 
@@ -1637,7 +1638,7 @@ Each list is the source; this is an index, as of 2026-11-15.
     with several views of an eye; lists in samples beyond numbered columns; the Debug tab;
     binocular gaze on the screen; an eye model backtracked from a regression's fit.
   - [8.5.1](PLUGINS-SPEC.md#851-torsion-from-the-iris-pattern): the torsion reference in
-    calibration files, the iris filter on real eyes, torsion's subject parameters per eye.
+    calibration files, the wedges' jitter on soft irises, torsion's subject parameters per eye.
   - [8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5: the head's
     roll and the head's frame.
   - [9.2](PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3: devices and sources (a
