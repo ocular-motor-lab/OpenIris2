@@ -1486,7 +1486,8 @@ pupil turning it, and changes nothing.
   frame's glint.
 - **Marked as placed by hand:** `source` `by hand` (8.2's *typed in*, which nothing has used), `by`
   `eye_model.manual: Calibrate by hand`, and what the hand set (`placed`: `center`, `scale`,
-  `pupil_distance`, `kappa`, and `zero` with a reference) beside what targets fitted (`fitted`:
+  `pupil_distance`, `kappa`, `zero` with a reference, and `corners` when the eye's corners were
+  placed, for the lids on the eye model: [24.10](#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners)) beside what targets fitted (`fitted`:
   nothing). A grid's correction (`oi/model/gaze_correction`) goes with the grid's model.
 - **Its gaze's label is `by hand`** (the `basis` of 8.8), after `average`: no grid has checked it.
   Both eyes together take the worse, as now.
@@ -4457,7 +4458,8 @@ Examples:
 which changed the method: the lid is found in every frame by what most columns agree on, not
 tracked by matching. The PI answered questions 1, 4, 5 and 6, and the test answered 2 and 3
 (24.8). **Built the same day** on the core's window of the past (23.8, *As built*): 24.9. **The
-lids on the eye model,** each a circle on the globe: drafted and decided 2026-11-16 (24.10). The
+lids on the eye model,** each on the globe through the eye's corners: drafted, decided and built
+2026-11-16 (24.10). The
 PI: "any way to do eyelids tracking in sub-ms timing?"; "but eyelashes complicate that a lot"; "it
 is also a test of the [steps] that use a window of time. Something we haven't done yet."
 
@@ -4657,11 +4659,12 @@ of 24.3 (steps 1 to 4; step 5 tried separately):
   pictures, and extrapolated).
 - **Cost:** 0.17 ms of CPU a frame and eye in the median, 0.31 ms at the 99th percentile (a hidden
   `[.timing]` test measures it), most of it the band's filtering.
-- **No settings.** Not built: the lookahead (decision 5), the circles on the globe (24.10, draft).
+- **No settings.** Not built: the lookahead (decision 5). On an eye model: 24.10.
 
-### 24.10 The eyelids on the eye model: each lid a circle on the globe (draft)
+### 24.10 The eyelids on the eye model: each lid on the globe, through the corners
 
-**Status:** drafted and decided 2026-11-16 (the PI answered all six questions); not built. The PI:
+**Status:** drafted and decided 2026-11-16 (the PI answered all six questions), **built the same
+day** after two more decisions on what building it showed (7 and 8): *As built* below. The PI:
 "the eyelid tracking is not very good … I
 think it should be better locked to the eye model"; earlier, "maybe instead of fitting a parabola we
 should fit whatever a projection of a circle on a sphere makes" (24.7). The eye model placed by
@@ -4683,11 +4686,12 @@ rotation, seen orthographically from the camera's direction (`camera`), at `mm_p
   lids on a sphere of 13.8 mm.
 - The eye's **corners** are two points on that sphere, fixed on the head: they don't move when the
   eye turns or the lids open.
-- A lid's margin is **the circle where a plane through both corners cuts the sphere**. The plane
-  turns about the line between the corners, like a hinge, so each lid is **one number** a frame: the
-  elevation of its middle, in degrees as seen from the eye's center (the rendered eyes' upper lid,
-  open, is at about 18°, the lower at −22°).
-- In the image each lid is an arc of the ellipse that circle makes, from corner to corner.
+- A lid's margin, as drafted, is **the circle where a plane through both corners cuts the sphere**.
+  The plane turns about the line between the corners, like a hinge, so each lid is **one number** a
+  frame: the elevation of its middle, in degrees as seen from the eye's center (the rendered eyes'
+  upper lid, open, is at about 18°, the lower at −22°). **As built, a fuller arch** (decision 8): a
+  circle can't follow a real lid from its corners (*As built*).
+- In the image each lid is the arch that curve makes, from corner to corner.
 
 **How, per frame.** 24.3's steps 1, 2 and 4 stay: lashes closed away, the candidates in each column,
 the support rule. Step 3 changes:
@@ -4762,3 +4766,74 @@ eye model; the fit gives them, so they cost nothing more.
    PI: "you place them").
 6. **What looked worst** in the tracking as built: the corners (the PI: "The corners"). They're
    tested first.
+
+Then, from building it (2026-11-16):
+
+7. **Corners a video doesn't show:** placed by hand, beyond the image's edge (the PI: "Corners by
+   hand"), not the free arches there. The step's own search put them where nobody could check them,
+   and differently from run to run.
+8. **The lid's shape:** a fuller arch, its fullness fitted (the PI: "Fuller arch, fitted"): with
+   the corners where the lids really meet, a circle through them couldn't follow the lids.
+
+**As built (2026-11-16).** `eyelids.edges` on the eye model, in `src/core/src/stages_eyelids.cpp`.
+
+- **The shape** (decision 8): on the lid sphere, through the corners. Along a lid its azimuth goes
+  evenly from one corner to the other, and its elevation from the corners' line toward its
+  middle's, m, as sin(πs) to a power p, the lid's **fullness** (1 a sine; below 1 fuller near the
+  corners): the rendered eyes' own lids (RENDERED-EYE-SPEC 4, with 0.7). m is the one number a frame,
+  `upper_deg` and `lower_deg`. **Why not the circle:** with the corners where the lids meet, a
+  real upper lid rises steeply from its corner and then flattens; a circle through the corners rose
+  too slowly, cut through the iris or lay flat, and whatever else fitted it (the iris's top edge)
+  won for stretches of frames: on the sample videos 57 and 31 moves of over 10 px, against the free
+  arches' 17 and 10. The step's own search put the corners too high for the same reason.
+- **Per frame:** each candidate gives the lid through it at once (its elevation on the sphere, less
+  the corners' line, over sin(πs)^p), no search; agreement within 3 px, the innermost, the support
+  rule, as 24.3; then the weighted mean of the agreeing columns' m, each weighted by how far a
+  degree moves it. When too few columns agree (a lid isn't exactly the shape), the free arch, and the
+  lid through its point at the pupil's column: on the model a lid is never lost that the free search
+  finds. **0.10 ms** a frame and eye in the median, 0.16 ms at the 99th percentile (the free
+  arches': 0.13 and 0.22), the hidden `[.timing]` tests.
+- **Each lid's fullness**, found over the first seconds: 40 frames' free arches, 50 ms apart, half
+  their columns agreeing, the columns across ±0.9 iris radii meanwhile (more of each lid); Nelder
+  and Mead's simplex, one step a frame (0.33 ms at most while it lasts); 0.7 until then. Kept through
+  a seek; a new eye model starts again.
+- **The corners** (decisions 1 and 7): placed in *Calibrate by hand* ([UI-SPEC 12](UI-SPEC.md#12-calibrate)):
+  each eye's two corners as squares to drag, starting where the eyelid step has them, zoomed out to
+  reach them beyond the image (`calibration.placing` offers them, `calibration.place` takes them); kept with the eye model as `lids` (each corner's Fick angles and the
+  sphere's radius, 13.5 mm or as far out as a corner is) and `corners_px`. Unplaced, the step finds
+  them over the first seconds as drafted above, the fullness held at 0.7 (found with the corners,
+  it trades with where they are): approximate, as decision 7 found.
+- **The rendered eyes** (`test_rendered_eyelids.cpp`, the eye model placed where the truth puts the
+  globe; an iris 260 px across; medians):
+
+  | | Free arches | On the model, corners found | Corners placed at the truth |
+  |---|---|---|---|
+  | Inner corner, from the truth | 107 px, wandering | 78 px, fixed | 0 |
+  | Outer corner | 70 px, wandering | 41 px, fixed | 0 |
+  | Upper lid at the pupil's column | 1.6 px | 1.7 px | 2.0 px |
+  | Lower lid | 4.6 px | 2.6 px | 3.4 px |
+  | Each lid's elevation (upper, lower) | | −3.1°, +0.3° | +2.1°, −1.8° |
+
+  With the corners at the truth what's left is mostly the eye model's orthographic view of a camera
+  70 mm away: the lids' middles, 13 mm nearer it than the eye's center, look a few percent farther
+  out.
+- **The sample videos** (`test_eyelids.cpp`), on eye models placed by Claude (decision 5): the globe
+  from the glints, as *Calibrate by hand* starts (the median over every frame of the point 1.2 times
+  beyond each glint from the pupil), 144 px for the iris's 11.7 mm, no zero; the outer corners where
+  the lids meet in the pictures, the inner ones beyond them where the margins converge, read by eye.
+  In `tests/data/sample-videos-eye-models.json`, made again by the hidden test tagged
+  `[.sample-eye-models]`.
+
+  | | Free arches | On the model, corners placed |
+  |---|---|---|
+  | Upper lid found (left, right eye) | 100 %, 97.9 % | 100 %, 98.7 % |
+  | Lower lid found | 97.7 %, 96.9 % | 99.9 %, 99.3 % |
+  | Frame-to-frame change, median | 0.36, 0.43 px | 0.21, 0.29 px |
+  | Moves over 10 px (the blink's included) | 17, 10 | 20, 19 |
+
+  By eye: both lids on their margins through the eye's movements, the upper rising steeply from the
+  outer corner; the left eye's lower lid below its margin when the eye looks toward the nose (its
+  inner corner is a guess from outside the picture).
+- **Open:** a close camera's perspective (the eye model is orthographic everywhere); the corners the
+  step finds itself are approximate (placing them is the remedy); the left sample video's lower lid
+  looking toward the nose; the lookahead (decision 5 of 24.8).

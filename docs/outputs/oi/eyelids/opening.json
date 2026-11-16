@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "How open the eye is.",
-  "developer": "Upper and lower lid positions at the column of the pupil center, and their distance (SPEC 10.5).",
+  "developer": "Upper and lower lid positions at the column of the pupil center, and their distance (SPEC 10.5). On an eye model (PLUGINS-SPEC 24.10), each lid's elevation as seen from the eye's center, and the opening in degrees.",
   "fields": [
     {
       "id": "upper",
@@ -27,6 +27,27 @@
       "type": "number",
       "units": "px",
       "help": "lower − upper."
+    },
+    {
+      "id": "upper_deg",
+      "name": "Upper lid, elevation",
+      "type": "number",
+      "units": "deg",
+      "help": "The upper lid's middle, up from the eye's center as seen from it (+ up): on an eye model only."
+    },
+    {
+      "id": "lower_deg",
+      "name": "Lower lid, elevation",
+      "type": "number",
+      "units": "deg",
+      "help": "The lower lid's middle, up from the eye's center as seen from it (+ up, so usually negative): on an eye model only."
+    },
+    {
+      "id": "opening_deg",
+      "name": "Eye opening, degrees",
+      "type": "number",
+      "units": "deg",
+      "help": "upper_deg − lower_deg: on an eye model only."
     }
   ]
 }

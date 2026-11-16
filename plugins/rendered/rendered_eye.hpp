@@ -182,6 +182,10 @@ struct RenderedEyeTruth {
   // The lid margins at the column of the pupil's center (SPEC 10.5), px.
   double upper_lid_y = kNaN;
   double lower_lid_y = kNaN;
+  // The lids' middles, halfway between the corners, as seen from the eye's center: their elevation,
+  // deg (PLUGINS-SPEC 24.10). The lids lie on a sphere of 13.8 mm around it.
+  double upper_lid_deg = kNaN;
+  double lower_lid_deg = kNaN;
   double mm_per_px = kNaN;  ///< At the pupil.
   // The globe (PLUGINS-SPEC 8.8.1): the center of rotation, and the cornea's center (its anterior
   // sphere's, 5.7 mm in front of it along the optical axis), as the camera sees them, px.

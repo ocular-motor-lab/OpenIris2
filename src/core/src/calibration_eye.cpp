@@ -865,6 +865,9 @@ class EyeModelByHand : public CalibrationPlugin {
     center_ = d.require<out::PupilCenter>("Per eye: the pupil on the frame, which turns the drawn eye.");
     glints_ = d.can_use<out::Glints>("Where to start: the cornea's center from the glints.");
     iris_ = d.can_use<out::IrisSize>("Where to start: the pixel size at the eye from the iris's width.");
+    corners_ = d.can_use<out::EyelidsLandmarks>(
+        "Where to start the eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10): where the eyelid step has "
+        "them.");
     d.reads_model("oi/model/camera", "The rig: the camera's direction from each eye, and the pixel size to start from.");
     d.reads_model("oi/model/eye", "A placement by hand in effect is where the next one starts.");
     d.procedure({"by_hand",
@@ -923,6 +926,18 @@ class EyeModelByHand : public CalibrationPlugin {
         }
       }
       eye["glints"] = glints;
+      // The eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10): the placement in effect's,
+      // else where the eyelid step has them on the frame.
+      if (current && current->values.contains(eye_key(e)) && current->values[eye_key(e)].contains("lids") &&
+          current->values[eye_key(e)].contains("corners_px")) {
+        eye["corners"] = current->values[eye_key(e)]["corners_px"];
+        eye["corners"]["from"] = "the placement in effect";
+      } else if (const auto lm = sample.get(corners_, v); lm.good() && std::isfinite(lm->inner_corner.x) &&
+                                                          std::isfinite(lm->outer_corner.x)) {
+        eye["corners"] = {{"inner", {lm->inner_corner.x, lm->inner_corner.y}},
+                          {"outer", {lm->outer_corner.x, lm->outer_corner.y}},
+                          {"from", "the eyelid step"}};
+      }
       // Where to start: the pixel size from the iris when a step gives its width, else the rig's.
       double mm_per_px = view.mm_per_px;
       if (const auto iris = sample.get(iris_, v); iris.good() && iris->diameter > 0) {
@@ -1065,6 +1080,37 @@ class EyeModelByHand : public CalibrationPlugin {
         }
       }
       m.values[eye] = encode(p, mm_per_px, false, direct, Json::array());
+      // The eye's corners (PLUGINS-SPEC 24.10), when placed: each one's direction from the eye's center
+      // on the lids' sphere, 13.5 mm (the cornea's apex), or bigger when a corner shows beyond its
+      // outline. Seen as the model sees the eye: orthographically.
+      if (const Json k = hand.value("corners", Json()); k.is_object()) {
+        auto point = [&](const char* name, double& x, double& y) {
+          const Json c2 = k.value(name, Json());
+          if (!c2.is_array() || c2.size() != 2 || !c2[0].is_number() || !c2[1].is_number()) return false;
+          x = c2[0].get<double>();
+          y = c2[1].get<double>();
+          return std::isfinite(x) && std::isfinite(y);
+        };
+        double ix = 0, iy = 0, ox = 0, oy = 0;
+        if (point("inner", ix, iy) && point("outer", ox, oy)) {
+          const CameraAxes ax = camera_axes(EyeCamera{p.azimuth, p.elevation, p.roll, direct});
+          const double ri = std::hypot(ix - p.cx, iy - p.cy) * mm_per_px, ro = std::hypot(ox - p.cx, oy - p.cy) * mm_per_px;
+          const double rho = std::max(13.5, std::max(ri, ro) / 0.98);
+          auto direction = [&](double x, double y) {
+            const double a = (x - p.cx) * mm_per_px, b = (y - p.cy) * mm_per_px;
+            const double w = std::sqrt(std::max(0.0, rho * rho - a * a - b * b));
+            const V3 d{(a * ax.right.x + b * ax.down.x + w * ax.toward.x) / rho,
+                       (a * ax.right.y + b * ax.down.y + w * ax.toward.y) / rho,
+                       (a * ax.right.z + b * ax.down.z + w * ax.toward.z) / rho};
+            return Json{{"h", std::atan2(-d.y, d.x) / kRad}, {"v", std::asin(std::clamp(d.z, -1.0, 1.0)) / kRad}};
+          };
+          m.values[eye]["lids"] = {{"radius_mm", rho}, {"inner", direction(ix, iy)}, {"outer", direction(ox, oy)}};
+          m.values[eye]["corners_px"] = {{"inner", {ix, iy}}, {"outer", {ox, oy}}};
+          what.push_back("corners");
+        } else {
+          note(eye + ": the corners need both, inner and outer");
+        }
+      }
       m.values[eye]["placed"] = what;
       ++done;
     }
@@ -1085,6 +1131,7 @@ class EyeModelByHand : public CalibrationPlugin {
   In<out::PupilCenter> center_;
   In<out::Glints> glints_;
   In<out::IrisSize> iris_;
+  In<out::EyelidsLandmarks> corners_;
 };
 
 }  // namespace

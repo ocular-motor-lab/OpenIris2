@@ -995,7 +995,12 @@ in Tracking.)
   shows, the pupil, the glints. Dragging the + (or anywhere) moves the globe, its edge sizes it;
   the wheel zooms, the arrow keys move it a pixel (with Shift, a fifth). Under each image its
   numbers, typed in too (the globe's center and diameter, the pupil's distance, kappa), where the
-  eye looks on that frame with the rig's camera, where placing started, and *Start again*. Under
+  eye looks on that frame with the rig's camera, where placing started, and *Start again*. The eye's
+  corners, for the lids on the eye model ([PLUGINS-SPEC 24.10](PLUGINS-SPEC.md#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners)),
+  are two squares labelled *inner* and *outer* to drag to where the lids meet, starting where the
+  eyelid step has them (else *Place the corners* puts them either side of the globe), typed in too;
+  when they're beyond the image the view opens zoomed out to show them, the image dark around it,
+  and the wheel zooms out to half the image's size. Under
   them: *The subject looks at the zero position on this frame*, *Follow the video* (the same model
   on the frames coming in, turned by each frame's pupil), and *Apply*, *Another frame*, *Cancel*.
   Live and on a file alike; no target window opens.

@@ -3,13 +3,16 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "openiris/clock.hpp"
+#include "openiris/eye_model.hpp"
 #include "openiris/tracker.hpp"
 #include "rendered_eye.hpp"
 
@@ -126,4 +129,197 @@ TEST_CASE("rendered eyes: eyelids.edges finds the lids against the truth, with l
     CHECK(up < bar);
     CHECK(lo < bar);
   }
+}
+
+TEST_CASE("rendered eyes: eyelids.edges on the eye model: the corners found, the lids through them, in degrees",
+          "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  auto& set = t.settings();
+  for (int c = 0; c < 2; ++c) {
+    const std::string roi = "source.rendered.camera" + std::to_string(c) + ".roi.";
+    for (const char* k : {"x", "y", "width", "height"}) set.set(roi + k, std::int64_t{0});  // the whole sensor
+    t.commands().invoke("rig.reset", {{"camera", c}});  // the rig the eyes are rendered with
+  }
+  t.add_step("eyelids.edges");
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model", "eye_model.manual"})}});
+  INFO(Json(t.plugin_problems()).dump());
+  REQUIRE(t.plugin_problems().empty());
+  // As fast as possible: every frame tracked, the frames' own times (see the test above).
+  t.commands().invoke("tracking.start", {{"pacing", "as_fast_as_possible"}});
+  // Waits until `done`, failing only when the frames stop coming for 30 s.
+  auto wait_for = [&](const std::function<bool()>& done) {
+    std::uint64_t seen = t.stats().live_processed;
+    double grew = now();
+    while (!done()) {
+      if (now() - grew > 30.0) return false;
+      sleep_until(now() + 0.01);
+      if (const std::uint64_t c = t.stats().live_processed; c != seen) {
+        seen = c;
+        grew = now();
+      }
+    }
+    return true;
+  };
+  REQUIRE(wait_for([&] { return t.stats().live_processed >= 20; }));
+
+  RenderedEyeParams p;  // the truth: the profile changes only the frame rate and the ROIs
+  // Each eye against the truth on 20 different samples: the corners, the lids at the pupil's column,
+  // and on the eye model each lid's elevation.
+  struct Errors {
+    std::vector<double> inner, outer, upper, lower, upper_deg, lower_deg;
+    std::array<std::vector<double>, 2> inner_x;  // each eye's inner corner, x: does it move?
+    double iris = kNaN;
+  };
+  auto measure = [&] {
+    Errors e;
+    std::optional<std::uint64_t> last;
+    for (int k = 0; k < 20; ++k) {
+      auto s = t.latest_sample();
+      REQUIRE(wait_for([&] {
+        s = t.latest_sample();
+        return s && (!last || s->info.sequence != *last);
+      }));
+      last = s->info.sequence;
+      for (const Eye eye : kEyes) {
+        const int view = s->layout().view_of(eye);
+        REQUIRE(view >= 0);
+        const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
+        const RenderedEyeTruth truth = rendered_eye_truth(p, vi.camera, eye, rendered_eye_state(eye, vi.hw_timestamp, p));
+        e.iris = truth.iris_diameter;
+        if (const auto lm = s->read<out::EyelidsLandmarks>(eye); lm) {
+          e.inner_x[static_cast<std::size_t>(index(eye))].push_back(lm->inner_corner.x);
+          e.inner.push_back(std::hypot(lm->inner_corner.x - truth.corner_nasal_x, lm->inner_corner.y - truth.corner_nasal_y));
+          e.outer.push_back(
+              std::hypot(lm->outer_corner.x - truth.corner_temporal_x, lm->outer_corner.y - truth.corner_temporal_y));
+        }
+        if (!(truth.lower_lid_y - truth.upper_lid_y > 0.5 * truth.iris_diameter)) continue;  // a blink
+        const auto o = s->read<out::EyelidsOpening>(eye);
+        if (!o) continue;
+        if (std::isfinite(o->upper)) e.upper.push_back(std::abs(o->upper - truth.upper_lid_y));
+        if (std::isfinite(o->lower)) e.lower.push_back(std::abs(o->lower - truth.lower_lid_y));
+        if (std::isfinite(o->upper_deg)) e.upper_deg.push_back(o->upper_deg - truth.upper_lid_deg);
+        if (std::isfinite(o->lower_deg)) e.lower_deg.push_back(o->lower_deg - truth.lower_lid_deg);
+      }
+      sleep_until(now() + 0.05);
+    }
+    return e;
+  };
+
+  // Without the model first, for comparison: the corners held where the free arches met.
+  auto corners_held = [&] {
+    const auto s = t.latest_sample();
+    if (!s) return false;
+    for (const Eye eye : kEyes) {
+      if (!s->read<out::EyelidsLandmarks>(eye)) return false;
+    }
+    return true;
+  };
+  REQUIRE(wait_for(corners_held));
+  const Errors free = measure();
+
+  // The eye model placed where the truth puts the globe (the rig's camera, typical kappa).
+  t.commands().invoke("calibration.start", {{"plugin", "eye_model.manual"}, {"procedure", "by_hand"}});
+  REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
+  Json placed = Json::object();
+  for (const Eye eye : kEyes) {
+    const RenderedEyeTruth c = rendered_eye_truth(p, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, p));
+    placed[to_string(eye)] = {{"center", {c.center_x, c.center_y}},
+                              {"mm_per_px", c.mm_per_px},
+                              {"pupil_distance_mm", EyePopulation::pupil_distance_mm},
+                              {"kappa_deg", {eye == Eye::Left ? 5.0 : -5.0, 0.0}}};
+  }
+  t.commands().invoke("calibration.place", {{"placed", placed}});
+  INFO(t.calibration_status().dump());
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+
+  // The corners found over the first seconds: then each lid comes in degrees. How long, in the frames'
+  // own time.
+  auto frame_time = [&] {
+    const auto s = t.latest_sample();
+    return s ? s->info.views[0].hw_timestamp : kNaN;
+  };
+  const double placed_at = frame_time();
+  auto on_model = [&] {
+    const auto s = t.latest_sample();
+    if (!s) return false;
+    for (const Eye eye : kEyes) {
+      const auto o = s->read<out::EyelidsOpening>(eye);
+      if (!o || !std::isfinite(o->upper_deg)) return false;
+    }
+    return true;
+  };
+  REQUIRE(wait_for(on_model));
+  const double found_after = frame_time() - placed_at;
+  const Errors globe = measure();
+
+  // Then the corners moved by hand to where the truth puts them (decision 1), with the same globe.
+  t.commands().invoke("calibration.start", {{"plugin", "eye_model.manual"}, {"procedure", "by_hand"}});
+  const Json offered = t.commands().invoke("calibration.placing");
+  for (const Eye eye : kEyes) {
+    INFO(offered.dump());
+    CHECK(offered["placing"]["eyes"][to_string(eye)].contains("corners"));  // the step's, to start from
+    const RenderedEyeTruth c = rendered_eye_truth(p, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, p));
+    placed[to_string(eye)]["corners"] = {{"inner", {c.corner_nasal_x, c.corner_nasal_y}},
+                                         {"outer", {c.corner_temporal_x, c.corner_temporal_y}}};
+  }
+  t.commands().invoke("calibration.place", {{"placed", placed}});
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  // Each lid's fullness found again over the first seconds (decision 8): 3 s of frames.
+  const double placed_again = frame_time();
+  REQUIRE(wait_for([&] { return frame_time() - placed_again >= 3.0; }));
+  const Errors by_hand = measure();
+  t.commands().invoke("tracking.stop");
+
+  auto absolute = [](std::vector<double> v) {
+    for (auto& x : v) x = std::abs(x);
+    return v;
+  };
+  auto spread = [](std::vector<double> v) {  // how much an error changes from sample to sample: its IQR
+    if (v.size() < 4) return kNaN;
+    std::sort(v.begin(), v.end());
+    return v[v.size() * 3 / 4] - v[v.size() / 4];
+  };
+  const double iris = globe.iris;
+  WARN("the corners from the truth (median, and their IQR over 20 samples), the iris "
+       << iris << " px across: free arches, inner " << median(free.inner) << " px (" << spread(free.inner) << "), outer "
+       << median(free.outer) << " px (" << spread(free.outer) << "); on the eye model (found " << found_after
+       << " s of frames after placing), inner " << median(globe.inner) << " px (" << spread(globe.inner) << "), outer "
+       << median(globe.outer) << " px (" << spread(globe.outer) << ")");
+  WARN("at the pupil's column: free arches, upper lid " << median(free.upper) << " px, lower " << median(free.lower)
+                                                        << " px; on the eye model, upper " << median(globe.upper)
+                                                        << " px, lower " << median(globe.lower)
+                                                        << " px; each lid's elevation, upper " << median(globe.upper_deg)
+                                                        << "° (signed), lower " << median(globe.lower_deg) << "°");
+  WARN("the corners placed by hand at the truth: inner " << median(by_hand.inner) << " px, outer "
+                                                        << median(by_hand.outer) << " px; at the pupil's column, upper lid "
+                                                        << median(by_hand.upper) << " px, lower " << median(by_hand.lower)
+                                                        << " px; each lid's elevation, upper " << median(by_hand.upper_deg)
+                                                        << "° (signed), lower " << median(by_hand.lower_deg) << "°");
+  REQUIRE(globe.inner.size() >= 20);
+  REQUIRE(globe.upper.size() >= 10);
+  REQUIRE(by_hand.upper.size() >= 10);
+  // Measured 2026-11-16 (PLUGINS-SPEC 24.10, As built): the corners the step finds are 0.15 to 0.3 iris
+  // diameters from the truth (the columns see the lids' middles), closer than the free arches' and
+  // fixed; the lids at the pupil's column within 2.5 % of the iris, their elevation about 3° off with
+  // those corners. Placed by hand at the truth, the corners stay there, the lids within 5 % and their
+  // elevation within about 2° (the eye model's orthographic view of a camera 70 mm away).
+  CHECK(median(globe.inner) < 0.35 * iris);
+  CHECK(median(globe.outer) < 0.35 * iris);
+  CHECK(median(globe.inner) < median(free.inner));
+  CHECK(median(globe.outer) < median(free.outer));
+  for (const auto& xs : globe.inner_x) {  // fixed on the head: the same in every sample
+    REQUIRE(!xs.empty());
+    CHECK(*std::max_element(xs.begin(), xs.end()) - *std::min_element(xs.begin(), xs.end()) < 1e-6);
+  }
+  CHECK(median(globe.upper) < 0.025 * iris);
+  CHECK(median(globe.lower) < 0.025 * iris);
+  CHECK(median(absolute(globe.upper_deg)) < 4.0);
+  CHECK(median(absolute(globe.lower_deg)) < 4.0);
+  CHECK(median(by_hand.inner) < 1.0);
+  CHECK(median(by_hand.outer) < 1.0);
+  CHECK(median(by_hand.upper) < 0.05 * iris);
+  CHECK(median(by_hand.lower) < 0.05 * iris);
+  CHECK(median(absolute(by_hand.upper_deg)) < 3.0);
+  CHECK(median(absolute(by_hand.lower_deg)) < 3.0);
 }

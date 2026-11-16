@@ -322,6 +322,7 @@ shared among all cores (`threads`, 0 = all).
 | `gaze`, `optical_axis`, `orientation` | Unit vectors and the quaternion, head frame | |
 | `upper_lid_y`, `lower_lid_y` | The lid margins at the pupil's column, px ([SPEC 10.5](SPEC.md#105-eyelids)) | The margin curves projected |
 | `corner_temporal_x/y`, `corner_nasal_x/y` | The eye's corners, where the lids' margins meet, px | The margins' ends projected |
+| `upper_lid_deg`, `lower_lid_deg` | Each lid's middle (halfway between the corners), its elevation as seen from the eye's center, deg ([PLUGINS-SPEC 24.10](PLUGINS-SPEC.md#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners)) | The lids' shape at its middle |
 | `mm_per_px` | The image's scale at the pupil | From the camera |
 | `center_x`, `center_y` | The center of rotation, where the globe's center is in the image ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft)) | Projected straight |
 | `cornea_x`, `cornea_y` | The anterior cornea's center, 5.7 mm along the optical axis | Projected straight |
