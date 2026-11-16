@@ -4722,9 +4722,11 @@ the ROI following; else the parabola (24.3), as now. A population model is cente
 lids held to a globe in the wrong place would be worse than free ones.
 
 **What it gives:** the same outputs (24.2): the opening at the pupil's column; the landmarks, the
-corners now fixed and each lid's extreme; the outline, the two arcs. New (question 4): **each lid's
+corners now fixed and each lid's extreme; the outline, the two arcs. New (decision 4): **each lid's
 elevation in degrees**, the same kind of number as the eye's vertical position, for the lids'
-saccades and how the upper lid follows the eye; the opening in degrees too.
+saccades and how the upper lid follows the eye; the opening in degrees too. They're three more
+fields of `oi/eyelids/opening` (`upper_deg`, `lower_deg`, `opening_deg`), unmeasured without an
+eye model; the fit gives them, so they cost nothing more.
 
 **What it reads:** the eye model (`oi/model/eye`, as torsion does, 8.5.1), the pupil, and its window
 (24.4): last frame's angles, and while the corners are being found, the free arcs' frames.
@@ -4747,10 +4749,11 @@ saccades and how the upper lid follows the eye; the opening in degrees too.
 2. **The lid's surface:** one sphere a little bigger than the globe (the PI: "Yes, one sphere").
 3. **When:** only with an eye model that was fitted or placed, the parabola otherwise (the PI:
    "Yes, only then").
+4. **Each lid's elevation in degrees,** and the opening, as new fields of `oi/eyelids/opening` (the
+   PI: "Yes, add it").
 
 **Questions:**
 
-4. **Each lid's elevation in degrees** as a new output?
 5. **The sample videos' eye models:** placed by the PI with *Calibrate by hand*, or by me from their
    frames for the PI to check?
 6. **What looked worst** in the tracking as built: the corners, the lower lid, the jumps, or lashes?
