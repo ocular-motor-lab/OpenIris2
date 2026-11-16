@@ -137,7 +137,9 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
       REQUIRE(f);
       const std::string mark = m.value("mark", "");
       kinds.insert(mark);
-      if (mark == "spot" || mark == "cross" || mark == "square") CHECK(f->type == FieldType::Point);
+      // A spot is on a point, or on each point of a polygon (torsion's wedges).
+      if (mark == "spot") CHECK((f->type == FieldType::Point || (f->type == FieldType::Polygon && !list)));
+      if (mark == "cross" || mark == "square") CHECK(f->type == FieldType::Point);
       if (mark == "contour") CHECK(f->type == FieldType::Radial);
       if (mark == "ellipse") CHECK(f->type == FieldType::Ellipse);
       if (mark == "outline" || mark == "line") CHECK(f->type == FieldType::Polygon);
@@ -146,8 +148,15 @@ TEST_CASE("overlays: each mark draws a field of an output its step gives, of a t
         const FieldDef* size_list = nullptr;
         const FieldDef* size = find_field(*def, m.value("size", ""), &size_list);
         REQUIRE(size);
-        CHECK(size->type == FieldType::Number);
-        CHECK(size_list == list);  // a list item's size is the same item's
+        if (f->type == FieldType::Polygon) {
+          // Each point's size from the same place of a vector as long as the polygon.
+          CHECK(size->type == FieldType::Vector);
+          CHECK(size->capacity == f->capacity);
+          CHECK(size_list == nullptr);
+        } else {
+          CHECK(size->type == FieldType::Number);
+          CHECK(size_list == list);  // a list item's size is the same item's
+        }
       }
       // Numbers of the output itself, not of a list's items: a square's turn, a number written
       // after the label, and the camera a frame's output is on (a view's is its view's camera).

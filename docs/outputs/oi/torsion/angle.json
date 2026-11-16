@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "How much the eye has rotated around its line of sight.",
-  "developer": "Rotation of the iris pattern relative to the reference image (a model, PLUGINS-SPEC 3.3), in image coordinates: positive = clockwise as displayed. The camera may be mirrored, so raw values follow the image; the calibrated sign is in oi/gaze/eye_orientation (SPEC 10.6). With it, for the overlay (PLUGINS-SPEC 10): the ring of iris read, its inner and outer edges every 10° in the image, and a spoke across it turned by the torsion found (in the shapes file, not the samples file).",
+  "developer": "Rotation of the iris pattern relative to the reference image (a model, PLUGINS-SPEC 3.3), in image coordinates: positive = clockwise as displayed. The camera may be mirrored, so raw values follow the image; the calibrated sign is in oi/gaze/eye_orientation (SPEC 10.6). With it, for the overlay (PLUGINS-SPEC 10): the ring of iris read, its inner and outer edges every 10° in the image; a spoke across it turned by the torsion found; and the wedges the torsion is fitted from, each with a dot as big as its weight (all in the shapes file, not the samples file).",
   "fields": [
     {
       "id": "angle",
@@ -37,6 +37,22 @@
       "units": "px",
       "max": 2,
       "help": "A line across the ring, turned by the torsion found: its two ends."
+    },
+    {
+      "id": "wedges",
+      "name": "Wedges",
+      "type": "polygon",
+      "units": "px",
+      "max": 12,
+      "help": "The middle of each of the 12 wedges the torsion is fitted from (30° of all the rings each), on the ring; unset where a wedge didn't count (no match of its own)."
+    },
+    {
+      "id": "wedge_size",
+      "name": "Wedges' weight",
+      "type": "vector",
+      "units": "px",
+      "length": 12,
+      "help": "For the overlay: a dot's diameter for each wedge, its area as the wedge's weight in the fit relative to the one that weighed most."
     }
   ]
 }

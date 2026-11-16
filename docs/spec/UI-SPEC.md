@@ -755,7 +755,7 @@ declares its own **overlay**, marks made from its outputs (a spot, a cross, a co
 an outline, a square), drawn in the order the steps run, one over the other; a step may have none
 ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare), built 2026-11-14): the pupil's
 outline and center, the glints, DPI's P1 and P4, labelled; a webcam's iris and eyelids, and its
-face; torsion's ring of iris and its spoke, with the angle. The marks go wherever the image is drawn: an eye's crop, a Monitor thumbnail, the eye image a
+face; torsion's ring of iris and its spoke, with the angle, and a dot on each wedge as big as its weight. The marks go wherever the image is drawn: an eye's crop, a Monitor thumbnail, the eye image a
 step resampled from a tilted square (the marks follow the square), the whole sensor in the Cameras
 view. What a step didn't find is said by its marks too ("Pupil not found", "Iris not found", "No
 face"), not by the interface.
