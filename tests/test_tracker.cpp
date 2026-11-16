@@ -2,11 +2,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <filesystem>
 #include <fstream>
@@ -994,6 +996,112 @@ TEST_CASE("all cameras must run at the same frame rate: start refuses otherwise,
   t.use_source(std::make_unique<TwoRateSource>(500.0, 499.9));
   t.start();
   REQUIRE((t.state() == State::Tracking));
+  t.stop();
+}
+
+namespace {
+// Six cameras at 1 Hz, so the pool is the smallest (64 frames), each giving 20 frames and then
+// ending, as a replay does. Camera 0 is late with every frame: it gives it only once the other
+// cameras have stopped asking for frames for 20 ms, that is, once they've gone as far ahead as the
+// engine lets them. It counts the most frames the others held at once waiting for camera 0's
+// partners (frames they took with numbers camera 0 hadn't given yet).
+class LateCameraSource : public FrameSource {
+ public:
+  static constexpr int kCameras = 6;
+  static constexpr std::uint64_t kFrames = 20;
+  [[nodiscard]] std::string name() const override { return "late camera"; }
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    std::vector<CameraInfo> c;
+    for (int i = 0; i < kCameras; ++i) c.push_back({"camera " + std::to_string(i), FrameRole::Eye, 64, 48, 1.0});
+    return c;
+  }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
+    return {EyeRegion{0, Rect{0, 0, 64, 48}, {}}, EyeRegion{1, Rect{0, 0, 64, 48}, {}}};
+  }
+  bool grab(int camera, Frame& frame) override {
+    std::uint64_t n = 0;
+    if (camera == 0) {
+      while (true) {
+        {
+          std::lock_guard lock(m_);
+          if (stopped_ || given_[0] >= kFrames) return false;
+          if (now() - last_other_ >= 0.02) {
+            n = ++given_[0];
+            break;
+          }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+    } else {
+      std::lock_guard lock(m_);
+      auto& g = given_[static_cast<std::size_t>(camera)];
+      if (stopped_ || g >= kFrames) return false;
+      n = ++g;
+      last_other_ = now();
+      std::uint64_t held = 0;
+      for (int c = 1; c < kCameras; ++c) held += given_[static_cast<std::size_t>(c)] - std::min(given_[static_cast<std::size_t>(c)], given_[0]);
+      most_held_ = std::max(most_held_, held);
+    }
+    frame.resize(64, 48);
+    for (int y = 0; y < 48; ++y) std::memset(frame.mutable_row(y), 128, 64);
+    auto& info = frame.mutable_info();
+    info.camera = camera;
+    info.role = FrameRole::Eye;
+    info.frame_number = n;
+    info.hw_timestamp = static_cast<double>(n);
+    info.host_timestamp = now();
+    info.roi = Rect{0, 0, 64, 48};
+    info.source_position = -1;
+    return true;
+  }
+  void start(Pacing p) override {
+    pacing_ = p;
+    std::lock_guard lock(m_);
+    stopped_ = false;
+    given_ = {};
+    most_held_ = 0;
+    last_other_ = now();
+  }
+  void stop() override {
+    std::lock_guard lock(m_);
+    stopped_ = true;
+  }
+  [[nodiscard]] std::uint64_t most_held() const {
+    std::lock_guard lock(m_);
+    return most_held_;
+  }
+
+ private:
+  mutable std::mutex m_;
+  bool stopped_ = false;
+  std::array<std::uint64_t, kCameras> given_{};
+  std::uint64_t most_held_ = 0;
+  double last_other_ = 0.0;
+};
+}  // namespace
+
+TEST_CASE("offline, the cameras ahead of a late one leave room in the pool: a replay of many cameras never stalls") {
+  // Six cameras 16 frames ahead of a late one would hold 80 frames waiting for its partners, more
+  // than the 64-frame pool: the late camera would find no free frame and every camera would wait
+  // for ever (a replay of a six-camera recording that had lost frames stalled this way).
+  Tracker t;
+  Watchdog dog(t, 90);
+  auto source = std::make_unique<LateCameraSource>();
+  LateCameraSource* src = source.get();
+  t.use_source(std::move(source));
+  t.start(Pacing::AsFastAsPossible);
+  const auto pool = t.stats().pool_capacity;
+  const bool finished = t.wait_until_finished(20.0 * time_scale());
+  const auto st = t.stats();
+  INFO("frame sets " << st.framesets << " of " << LateCameraSource::kFrames << ", pool " << pool
+                     << " frames, most held waiting for the late camera " << src->most_held());
+  REQUIRE(pool == 64);
+  REQUIRE(finished);
+  REQUIRE(st.framesets == LateCameraSource::kFrames);
+  REQUIRE(st.unpaired == 0);
+  // The frames waiting for the late camera's partners never took more than half the pool.
+  REQUIRE(src->most_held() > 0);
+  REQUIRE(src->most_held() * 2 <= pool);
   t.stop();
 }
 

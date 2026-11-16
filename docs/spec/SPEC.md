@@ -293,6 +293,12 @@ skip.
 - The pool holds `engine.pool_seconds` of frames from every camera (1 s by default, up to 10; at
   least 64 frames, at most 1 GB), so the recording path can absorb disk hiccups. A new pool is
   made at every Start.
+- Offline, nothing paces the cameras: each runs at most a few frames ahead of the slowest, so the
+  frames waiting in sync for the slowest camera's partners hold at most half the pool (up to 16
+  frames ahead; 6 for six cameras and the smallest pool). The other half is for the slowest camera
+  and the frame sets on their way. Otherwise the faster cameras could take every frame while one
+  starts late, and it would wait for a free frame for ever (a six-camera recording that had lost
+  frames, replayed with a 64-frame pool, stalled this way).
 
 ### 7.3 Paths and threads
 

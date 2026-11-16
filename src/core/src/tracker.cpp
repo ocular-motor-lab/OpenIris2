@@ -100,6 +100,17 @@ std::string learns_from_needs(const std::string& output) {
          " with each frame.";
 }
 
+/// Offline, how many frames a camera may run ahead of the slowest (SPEC 7.2): enough to keep the
+/// cameras busy, at most 16. The frames the faster cameras hold, waiting in sync for the slowest
+/// camera's partners, must never fill the pool: the slowest would find no free frame, and every
+/// camera would wait for ever (six cameras 16 frames ahead hold 80, more than a 64-frame pool).
+/// They hold at most half of it; the other half is for the slowest camera and the frame sets on
+/// their way through the live path, the display and the recording.
+std::uint64_t offline_lead(std::size_t pool, int cameras) {
+  if (cameras < 2) return 16;
+  return std::clamp<std::uint64_t>(pool / (2 * static_cast<std::size_t>(cameras - 1)), 1, 16);
+}
+
 }  // namespace
 
 const char* Tracker::phase_name(Phase p) {
@@ -3417,16 +3428,17 @@ void Tracker::camera_loop(int camera) {
   bool waited_for_frame = false;
   bool recording_held_pool = false;
   const int cameras = static_cast<int>(source_->cameras().size());
+  const std::uint64_t lead = offline_lead(pool_->capacity(), cameras);
   try {
     while (running_) {
       // Offline, nothing paces the cameras: keep each within a few frames of the slowest, or one
-      // can starve the other of pool frames and its extra frames would be dropped unpaired.
+      // can starve the others of pool frames (offline_lead() says how many).
       if (pacing_ == Pacing::AsFastAsPossible && cameras > 1) {
         set_phase(camera, Phase::KeepInStep);
         while (running_) {
           std::uint64_t slowest = ~0ull;
           for (int c = 0; c < cameras; ++c) slowest = std::min(slowest, grabbed_[static_cast<std::size_t>(c)].load());
-          if (grabbed_[static_cast<std::size_t>(camera)].load() < slowest + 16) break;
+          if (grabbed_[static_cast<std::size_t>(camera)].load() < slowest + lead) break;
           std::this_thread::sleep_for(std::chrono::microseconds(50));
         }
       }
