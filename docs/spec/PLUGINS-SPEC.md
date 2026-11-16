@@ -1003,7 +1003,11 @@ and OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-c
   center, 1 s collected) records which frames each eye was collected over; the torsion step,
   which keeps its last 3 seconds of patterns (sampled at most every 20 ms), averages those frames'
   patterns into the reference and completes the model with it. A model holding a pattern (a
-  recording's, *As recorded*) is used as it is.
+  recording's, *As recorded*, or a saved calibration's) is used as it is, sampled the way it was
+  (in the image or through the eye model). The *Demo video* profile loads one with the profile
+  (2026-11-16): the steadiest look of the demo videos, frames 190 to 240, in the image, saved
+  beside the videos as `JorgeCalibration.json` (made again by the test tagged
+  `[.demo-calibration]`); torsion is measured from the first frame.
 - **Cost:** up to 8 × 360 × 8 samples and 31 shifts a frame and view; on the demo videos
   (320 × 240, 3 circles a ring) about 0.15 ms a frame and view on the development Mac. Only when the step is
   in the profile.
@@ -1057,10 +1061,10 @@ iris deforms with the pupil: the rings are spaced evenly from the
 pupil's edge to the iris's (a linear "rubber sheet"); with the reference at a 4 mm pupil, the
 ray-traced eyes measure as well at 3 mm and 6 mm (a median of 0.02° to 0.03°), but they deform their
 iris the same linear way, and real irises don't: a nonlinear deformation in the rendered eyes, or
-recordings with the pupil changing under a fixed gaze, would test it. Whether the reference
-pattern should also be written to the calibration
-file (today the file holds the request, so loading it means setting the reference again);
-the wedges add jitter on a soft, low-resolution iris (0.06° to 0.08° RMS frame to frame while
+recordings with the pupil changing under a fixed gaze, would test it. Whether a run's file should
+also hold the reference's pattern (it holds the request, the torsion step completing the model
+after the file is written; a saved calibration and a recording hold the pattern,
+[8.7](#87-calibration-files)); the wedges add jitter on a soft, low-resolution iris (0.06° to 0.08° RMS frame to frame while
 fixating on the demo videos), which a filter over time on the distortion (it changes with the eye's
 position, slowly) would remove; a few borderline matches (correlation just above 0.3) far up are
 off by 3° on the ray-traced eyes; the old method's angular gradient clipped to its positive half, not tried against the clip
@@ -1219,25 +1223,47 @@ The Data pipeline shows their inputs as any plugin's.
 ### 8.7 Calibration files
 
 **Status:** implemented 2026-11-10 (`calibration_file.hpp`, the tracker's `calibration.*` commands,
-the Calibrate tab). Every procedure run is kept, so a calibration can be looked at, put back, fitted
-again or corrected later, without the subject.
+the Calibrate tab); saving, loading a recording's, and the steps they were made with 2026-11-16
+(the PI: save and load a calibration from a file, the same thing a recording keeps, matched to the
+pipeline with a choice when it isn't). Every procedure run is kept, so a calibration can be looked
+at, put back, fitted again or corrected later, without the subject.
 
 - **Every run writes a file**, recording or not, and whether the fit worked or not (a failed
   calibration can be looked at): `<data folder>/calibrations/<participant>_<date-time>_<plugin>_<procedure>.json`
   (no participant: date-time first). During a recording a copy goes in the session folder's
   `calibrations/` (SPEC 15.1). It holds the plugin, procedure, targets, timing and settings used
-  (the plugin's and the display's); the models fitted, with their quality (the left-out errors),
-  and the models in effect when it started (what the fit could read, one target's base); the
-  build and the model files' fingerprints; and **every collected frame**: its frame number and
-  time, the target showing and where, which views were filmed, and each input's numbers, status
-  and quality, a column per field of the outputs the plugin reads (the ones the profile provided).
-  The layout is in [file-formats.md](../file-formats.md#calibration-files-calibrationsjson).
+  (the plugin's and the display's); the steps in use (the pipeline and the calibration plugins);
+  the models fitted, with their quality (the left-out errors), and the models in effect when it
+  started (what the fit could read, one target's base); the build and the model files'
+  fingerprints; and **every collected frame**: its frame number and time, the target showing and
+  where, which views were filmed, and each input's numbers, status and quality, a column per
+  field of the outputs the plugin reads (the ones the profile provided). The layout is in
+  [file-formats.md](../file-formats.md#calibration-files-calibrationsjson).
+- **Saving the calibration** (`calibration.save {file}`, or *Save the calibration…* in the
+  Calibrate tab) writes every model in effect, with the steps in use, in one file: what a
+  recording's sidecar keeps of the calibration (`pipeline`, `calibration`, `models`, from the same
+  function, `Tracker::calibration_in_effect()`), with the rig. No frames: it can't be fitted
+  again. Without a file, `<data folder>/calibrations/<participant>_<date-time>_saved.json`.
 - **A model knows its file** (`file` in the model, and so in a recording's sidecar and its
   "model fitted" events), and the status of the last run names it.
 - **Loading** (`calibration.load {file}`, or *Load a calibration…* in the Calibrate tab, which
-  lists the newest) puts a file's models back in effect, as `loaded`. The log and a recording note
-  the file (a "model loaded" event with the model). A file whose plugin isn't in the profile loads
-  with a warning: nothing applies its models until the plugin is there.
+  lists the newest runs, takes a path, and on this computer has the system's dialog) puts the
+  models back in effect, as `loaded`, from any of three: a run's file, a saved calibration, or a
+  **recording** (its folder or its `_samples.json`): the models in effect at its end, those at its
+  start with each one fitted, loaded or reset during it. The log and a recording note it (a "model
+  loaded" event with the model).
+- **The steps must match** (the PI, 2026-11-16): each of the three says the steps it was made
+  with, and loading compares them with the steps in use (`calibration.check {file}` says how they
+  differ): the pipeline's two lists must name the same plugins in the same order, and the
+  calibration in use must have the plugin of each of its models. When they differ, loading needs a
+  choice: `"pipeline": "use"` changes the pipeline and the calibration to its own first (not while
+  tracking), `"keep"` loads it with the steps in use (its models do nothing where their plugin
+  isn't there). The app asks, with *Use its steps*, *Load anyway* and *Cancel*. Files written
+  before files said their steps (version 1) don't load.
+- **A profile can name one** (`"calibration_file"`, SPEC 13.1), loaded with it, after its steps
+  are in and the models cleared. A relative path is beside the profile's file; a built-in profile
+  has no file, and its path is beside its source's video files (the demo videos'). Missing, or made
+  with other steps: the profile loads, says so, and keeps its steps.
 - **Fitting again** (`calibration.refit {file, settings}`) rebuilds the collected frames from the
   file, has a new instance of its plugin fit them with the file's settings and the ones given
   changed (order, λ, invariance…), and writes a new file whose `from` names the first. The models

@@ -856,6 +856,10 @@ analysis plugins and all their settings.
   by plugin ([UI-SPEC 4](UI-SPEC.md#4-setup)).
 - **User profiles** start as a copy of another profile, saved whole under a new name. Updates
   improve the built-in profiles without changing anyone's copy.
+- **A profile can load a calibration** with it (`"calibration_file"`: a calibration file, a saved
+  calibration or a recording, [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files); built
+  2026-11-16). Otherwise loading a profile starts uncalibrated. The *Demo video* profile loads the
+  demo videos' torsion reference. Saving a profile doesn't write one: models belong to the subject.
 - A frame source can name its default profile. *Not built.*
 - Profiles are checked when they load (see [12.3](#123-rules)).
 
@@ -1124,7 +1128,9 @@ computer ([16.6](#166-local-only)).
 2026-11-09: the recording may not hold the targets needed to fit again).
 
 - The models in effect when recording started, then each fit made during the session, from the
-  frame after the one it was fitted on. A recording logs each model fitted or reset as an event
+  frame after the one it was fitted on. The sidecar keeps them as a saved calibration does
+  (`pipeline`, `calibration`, `models`), so a recording's calibration loads like a calibration
+  file, as it was at its end ([PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)). A recording logs each model fitted or reset as an event
   (type `model`, the model in its data), so it knows every model it used.
 - **Compatibility, by output IDs** like the plugin check (PLUGINS-SPEC 5): the calibrated data
   the recording's calibration made must come from that calibration. A calibration plugin of the

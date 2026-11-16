@@ -974,9 +974,14 @@ in Tracking.)
 - **Models in effect:** each model, where it came from, when, by which procedure, and how good
   (the error on left-out targets, the drift one target found after a grid, or "an average eye,
   placed by one target"); the reset arrow forgets it (its calibrated data stops). Loading a profile
-  starts uncalibrated. **As built:** every run is saved with its frames (the result says so), and
-  *Load a calibration…* puts one back, from the newest files or a path (`calibration.files`,
-  `calibration.load`; [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)).
+  starts uncalibrated, unless the profile names a calibration. **As built:** every run is saved
+  with its frames (the result says so); *Save the calibration…* writes every model in effect to a
+  file (the system's dialog on this computer; the engine's calibrations folder when it runs
+  elsewhere); *Load a calibration…* puts one back, from the newest runs, a path, or the system's
+  dialog: a run's file, a saved calibration, or a recording's folder or `_samples.json`. One made
+  with other steps opens *Other steps*: what differs, with *Use its steps* (only while stopped),
+  *Load anyway* and *Cancel* (`calibration.files`, `calibration.check`, `calibration.load`,
+  `calibration.save`; [PLUGINS-SPEC 8.7](PLUGINS-SPEC.md#87-calibration-files)).
 - **One target and the grid:** every gaze calibration has *Calibrate, 1 target* and *Calibrate, 9
   targets* ([PLUGINS-SPEC 8.8](PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)). A
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*

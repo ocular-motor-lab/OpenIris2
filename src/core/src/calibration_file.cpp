@@ -26,6 +26,7 @@ using Json = nlohmann::json;
 namespace {
 
 constexpr const char* kFormat = "openiris2-calibration";
+constexpr int kVersion = 2;  // 2: the steps it was made with, and saved calibrations
 
 std::string local_time(const char* format) {
   const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -106,10 +107,11 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
 /// The file as text: a key per line, and the frames table a row per line (readable, and a diff of
 /// two files shows what changed).
 std::string file_text(const Json& j) {
-  static const char* kOrder[] = {"format",       "version",  "plugin",   "procedure", "name",     "time",
-                                 "participant",  "ok",       "message",  "from",      "recording", "targets",
-                                 "settle",       "collect",  "placed",   "images",    "settings", "models", "models_before",
-                                 "build",        "model_files", "inputs", "statuses"};
+  static const char* kOrder[] = {"format",   "version",  "kind",        "plugin",   "procedure", "name",
+                                 "time",     "participant", "ok",       "message",  "from",      "recording",
+                                 "targets",  "settle",   "collect",     "placed",   "images",    "pipeline",
+                                 "calibration", "settings", "models",   "models_before", "build", "model_files",
+                                 "inputs",   "statuses"};
   std::string out = "{\n";
   bool first = true;
   auto key = [&](const std::string& k, const std::string& value) {
@@ -161,7 +163,8 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
   Json statuses = Json::object();
   for (int s = 0; s <= static_cast<int>(Status::NoFace); ++s) statuses[std::to_string(s)] = to_string(static_cast<Status>(s));
   return {{"format", kFormat},
-          {"version", 1},
+          {"version", kVersion},
+          {"kind", "run"},
           {"plugin", run.plugin},
           {"procedure", run.procedure},
           {"name", run.name},
@@ -178,6 +181,8 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
           // target, and the frame's images when they were kept.
           {"placed", samples.empty() ? Json() : samples.front().placed},
           {"images", run.images},
+          {"pipeline", run.pipeline},
+          {"calibration", run.calibration},
           {"settings", run.settings},
           {"models", models},
           {"models_before", before},
@@ -186,6 +191,31 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
           {"inputs", ins},
           {"statuses", statuses},
           {"frames", frames_json(samples, used)}};
+}
+
+Json saved_calibration_json(const Json& in_effect, const std::string& participant, const Json& settings) {
+  Json files = Json::array();
+  for (const auto& f : model_files()) {
+    files.push_back({{"plugin", f.plugin}, {"name", f.name}, {"version", f.version}, {"sha256", f.sha256}});
+  }
+  Json out = {{"format", kFormat},
+              {"version", kVersion},
+              {"kind", "saved"},
+              {"time", local_time("%Y-%m-%dT%H:%M:%S")},
+              {"participant", participant},
+              {"settings", settings},
+              {"build", build_id()},
+              {"model_files", files}};
+  for (const char* key : {"pipeline", "calibration", "models"}) out[key] = in_effect.at(key);
+  return out;
+}
+
+std::string saved_calibration_file_name(const std::string& participant) {
+  std::string name = (participant.empty() ? "" : participant + "_") + local_time("%Y%m%d-%H%M%S") + "_saved";
+  for (char& c : name) {
+    if (c == '/' || c == '\\' || c == ':' || c == ' ') c = '-';
+  }
+  return name + ".json";
 }
 
 std::string calibration_file_name(const std::string& participant, const std::string& plugin, const std::string& procedure) {
@@ -214,6 +244,14 @@ fs::path write_calibration_file(const Json& content, const fs::path& folder, con
   return path;
 }
 
+void write_calibration_file_at(const Json& content, const fs::path& path) {
+  if (path.has_parent_path()) fs::create_directories(path.parent_path());
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  if (!out) throw std::runtime_error("can't write " + path.string());
+  out << file_text(content);
+  if (!out) throw std::runtime_error("can't write " + path.string());
+}
+
 Json read_calibration_file(const fs::path& path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) throw std::runtime_error("can't read " + path.string());
@@ -226,7 +264,67 @@ Json read_calibration_file(const fs::path& path) {
   if (!j.is_object() || j.value("format", "") != kFormat) {
     throw std::runtime_error(path.filename().string() + " isn't a calibration file");
   }
+  if (j.value("version", 0) != kVersion) {
+    throw std::runtime_error(path.filename().string() + " is a calibration file of version " +
+                             std::to_string(j.value("version", 0)) + ", from before files said their pipeline: run its procedure again");
+  }
+  const std::string kind = j.value("kind", "");
+  if ((kind != "run" && kind != "saved") || !j.contains("pipeline") || !j["pipeline"].is_object() ||
+      !j.contains("calibration") || !j["calibration"].is_array()) {
+    throw std::runtime_error(path.filename().string() + " isn't a complete calibration file (kind, pipeline, calibration)");
+  }
   return j;
+}
+
+namespace {
+
+/// The plugins a list of steps names, in order: a step is a plugin's ID or {"step", "plugin", ...}.
+std::vector<std::string> step_plugins(const Json& list) {
+  std::vector<std::string> out;
+  if (!list.is_array()) return out;
+  for (const auto& s : list) {
+    if (s.is_string()) out.push_back(s.get<std::string>());
+    else if (s.is_object()) out.push_back(s.value("plugin", s.value("step", "")));
+  }
+  return out;
+}
+
+std::string joined(const std::vector<std::string>& v) {
+  if (v.empty()) return "none";
+  std::string out;
+  for (const auto& x : v) out += (out.empty() ? "" : ", ") + x;
+  return out;
+}
+
+}  // namespace
+
+std::vector<std::string> calibration_pipeline_differences(const Json& file, const Json& pipeline, const Json& calibration) {
+  std::vector<std::string> out;
+  const Json their = file.value("pipeline", Json::object());
+  for (const char* list : {"frameset", "eye"}) {
+    const auto a = step_plugins(their.value(list, Json::array()));
+    const auto b = step_plugins(pipeline.value(list, Json::array()));
+    if (a != b) out.push_back(std::string("its ") + list + " steps are " + joined(a) + "; in use: " + joined(b));
+  }
+  // The calibration plugins its models come from (a run's own, and each model's "by").
+  std::vector<std::string> need;
+  auto add = [&](const std::string& p) {
+    if (!p.empty() && std::find(need.begin(), need.end(), p) == need.end()) need.push_back(p);
+  };
+  add(file.value("plugin", ""));
+  for (const auto& m : file.value("models", Json::array())) {
+    const std::string by = m.value("by", "");
+    add(by.substr(0, by.find(':')));
+  }
+  const auto have = step_plugins(calibration);
+  std::vector<std::string> missing;
+  for (const auto& p : need) {
+    if (std::find(have.begin(), have.end(), p) == have.end()) missing.push_back(p);
+  }
+  if (!missing.empty()) {
+    out.push_back("its models are " + joined(missing) + "'s, not in the calibration in use (" + joined(have) + ")");
+  }
+  return out;
 }
 
 namespace {
@@ -414,6 +512,8 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   }
   for (const auto& m : file.value("models_before", Json::array())) run.models_before.push_back(Model::from_json(m));
   run.participant = file.value("participant", "");
+  run.pipeline = file.value("pipeline", Json::object());
+  run.calibration = file.value("calibration", Json::array());
   return out;
 }
 

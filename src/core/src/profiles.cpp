@@ -74,10 +74,13 @@ const std::vector<nlohmann::json>& core_profiles() {
           {"name", "Demo video"},
           {"description",
            "Real eyes: the demo videos from the OpenIris repository, one per eye, looping like live cameras (100 "
-           "Hz). Torsion from the iris too: set its reference in Calibrate."},
+           "Hz). Torsion from the iris too, its reference loaded with the profile (from the videos' steadiest look)."},
           {"source", {{"type", "samples"}}},
           {"pipeline", {{"eye", {"pupil.centroid.approx", "glints.blob", "pupil.centroid", "torsion.iris"}}}},
           {"calibration", {"gaze.eye_model", "torsion.reference"}},
+          // Beside the videos (a built-in profile's relative path is its source's files' folder):
+          // made from them, with the test tagged [.demo-calibration].
+          {"calibration_file", "JorgeCalibration.json"},
           {"settings", nlohmann::json::object()},
           {"monitor", {{"panels", {"horizontal", "vertical", "oi/torsion/angle"}}}},
       },
@@ -184,6 +187,9 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
   if (p.contains("settings") && !p["settings"].is_object()) problems.emplace_back("\"settings\" must be an object");
   if (p.contains("analysis") && !p["analysis"].is_array()) problems.emplace_back("\"analysis\" must be a list");
   if (p.contains("calibration") && !p["calibration"].is_array()) problems.emplace_back("\"calibration\" must be a list");
+  if (p.contains("calibration_file") && (!p["calibration_file"].is_string() || p["calibration_file"].get<std::string>().empty())) {
+    problems.emplace_back("\"calibration_file\" must be a calibration file's path");
+  }
   if (p.contains("record") && (!p["record"].is_object() || (p["record"].contains("outputs") && !p["record"]["outputs"].is_array()))) {
     problems.emplace_back("\"record\" must be an object with an \"outputs\" list");
   }

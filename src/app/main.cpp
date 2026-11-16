@@ -324,6 +324,36 @@ std::string choose_path(bool folder, const std::string& current, const std::vect
 #endif
 }
 
+/// Opens the system's dialog to save a file named `name` (one of `types`, extensions without the
+/// dot) in `folder`. Waits for the person: empty when they cancel, or on a build without the dialog.
+std::string choose_save_path(const std::string& folder, const std::string& name, const std::vector<std::string>& types = {}) {
+#if defined(OPENIRIS_HAVE_FILE_DIALOG)
+  static const bool ready = NFD_Init() == NFD_OKAY;  // once, on the interface's thread
+  if (!ready) return {};
+  std::error_code ec;
+  const bool exists = !folder.empty() && fs::is_directory(folder, ec);
+  std::string spec;
+  for (const auto& t : types) spec += (spec.empty() ? "" : ",") + t;
+  const nfdu8filteritem_t filter{"Files", spec.c_str()};
+  nfdu8char_t* out = nullptr;
+  const nfdresult_t result = NFD_SaveDialogU8(&out, types.empty() ? nullptr : &filter, types.empty() ? 0 : 1,
+                                              exists ? folder.c_str() : nullptr, name.c_str());
+  std::string chosen;
+  if (result == NFD_OKAY && out != nullptr) {
+    chosen = out;
+    NFD_FreePathU8(out);
+  } else if (result == NFD_ERROR) {
+    oi::log_warning("app", std::string("the dialog to save a file failed: ") + NFD_GetError());
+  }
+  return chosen;
+#else
+  (void)folder;
+  (void)name;
+  (void)types;
+  return {};
+#endif
+}
+
 const char* eye_name(oi::Eye e) { return e == oi::Eye::Left ? "Left eye" : "Right eye"; }
 const char* eye_suffix(oi::Eye e) { return e == oi::Eye::Left ? ".left" : ".right"; }
 ImU32 eye_color(oi::Eye e) { return e == oi::Eye::Left ? col::kLeft : col::kRight; }
@@ -1108,11 +1138,56 @@ class App {
 
   bool can(const std::string& command) { return client_->available(command); }
 
-  /// calibration.load, with what happened as a notice.
-  void load_calibration_file(const std::string& file) {
+  /// calibration.load, with what happened as a notice; `pipeline` "use" or "keep" for a file made
+  /// with other steps.
+  void load_calibration_file(const std::string& file, const std::string& pipeline = "") {
     try {
-      const oi::Json r = client_->call("calibration.load", {{"file", file}});
-      notify(r.contains("warning") ? r.value("warning", "") : "Loaded " + fs::path(file).filename().string());
+      oi::Json params = {{"file", file}};
+      if (!pipeline.empty()) params["pipeline"] = pipeline;
+      const oi::Json r = client_->call("calibration.load", params);
+      notify(r.contains("warning") ? "Loaded " + fs::path(file).filename().string() + ", " + r.value("warning", "")
+                                   : "Loaded " + fs::path(file).filename().string() +
+                                         (pipeline == "use" ? ", and its steps are in use" : ""));
+    } catch (const std::exception& e) {
+      notify(e.what(), true);
+    }
+  }
+
+  /// A calibration file to load: as it is when it was made with the steps in use; otherwise the
+  /// person chooses, in the Other steps dialog (PLUGINS-SPEC 8.7).
+  void request_calibration_load(const std::string& file) {
+    try {
+      const oi::Json c = client_->call("calibration.check", {{"file", file}});
+      if (c.value("differences", oi::Json::array()).empty()) {
+        load_calibration_file(file);
+        return;
+      }
+      calibration_check_ = c;
+      open_calibration_steps_ = true;
+    } catch (const std::exception& e) {
+      notify(e.what(), true);
+    }
+  }
+
+  /// The data folder's calibrations folder, where procedures write their files.
+  [[nodiscard]] std::string calibrations_folder() const {
+    const int i = client_->settings()->index_of("recording.folder");
+    if (i < 0) return {};
+    const oi::Value v = client_->settings()->snapshot()->value(i);
+    return std::holds_alternative<std::string>(v) ? (fs::path(std::get<std::string>(v)) / "calibrations").string() : std::string();
+  }
+
+  /// calibration.save: where the person chooses on this computer, or in the engine's calibrations
+  /// folder when it runs elsewhere.
+  void save_calibration() {
+    std::string file;
+    if (paths_here()) {
+      file = choose_save_path(calibrations_folder(), "calibration.json", {"json"});
+      if (file.empty()) return;
+    }
+    try {
+      const oi::Json r = client_->call("calibration.save", file.empty() ? oi::Json::object() : oi::Json{{"file", file}});
+      notify("Saved the calibration: " + r.value("file", ""));
     } catch (const std::exception& e) {
       notify(e.what(), true);
     }
@@ -4693,8 +4768,19 @@ class App {
       }
       ImGui::PopID();
     }
-    // Every procedure run is saved with its frames (PLUGINS-SPEC 8.7): one can be put back.
+    // Every procedure run is saved with its frames (PLUGINS-SPEC 8.7): one can be put back; and
+    // every model in effect can be saved in one file.
     ImGui::Spacing();
+    if (ui::icon_button("savecal", Icon::None, "Save the calibration…", Tone::Neutral,
+                        can("calibration.save") && !list["models"].empty() && !active)) {
+      save_calibration();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip(list["models"].empty() ? "Nothing is calibrated yet."
+                                         : "Every model in effect, in one file, with the steps in use: loading it puts "
+                                           "them all back.");
+    }
+    ImGui::SameLine();
     if (ui::icon_button("loadcal", Icon::None, "Load a calibration…", Tone::Neutral, can("calibration.load") && !active)) {
       try {
         calibration_files_ = client_->call("calibration.files", {{"limit", 12}}).value("files", oi::Json::array());
@@ -4704,8 +4790,9 @@ class App {
       ImGui::OpenPopup("##load_calibration");
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ui::tooltip("Every procedure run is saved, with the frames it used, in the data folder's calibrations folder. "
-                  "Puts a saved calibration's models back in effect.");
+      ui::tooltip("Puts a calibration's models back in effect: a procedure run (each is saved, with the frames it used, "
+                  "in the data folder's calibrations folder), a calibration saved, or a recording's (its folder or its "
+                  "_samples.json: the models in effect at its end).");
     }
     if (ImGui::BeginPopup("##load_calibration")) {
       ui::caption("The newest:");
@@ -4713,19 +4800,59 @@ class App {
       for (const auto& f : calibration_files_) {
         const std::string file = f.value("file", "");
         if (ImGui::Selectable((f.value("name", "") + "##" + file).c_str())) {
-          load_calibration_file(file);
+          request_calibration_load(file);
           ImGui::CloseCurrentPopup();
         }
         if (ImGui::IsItemHovered()) ui::tooltip("%s\n%s", f.value("time", "").c_str(), file.c_str());
       }
       ImGui::Separator();
-      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 28);
-      ImGui::InputTextWithHint("##calfile", "or the path to a calibration file", calibration_path_, sizeof calibration_path_);
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 28 - browse_width());
+      ImGui::InputTextWithHint("##calfile",
+                               paths_here() ? "or a calibration file, or a recording's folder"
+                                            : "or a calibration file or recording on the engine's computer",
+                               calibration_path_, sizeof calibration_path_);
+      // The dialog starts in the calibrations folder, or near the path typed.
+      const std::string near = calibration_path_[0] != 0 ? std::string(calibration_path_)
+                                                          : (fs::path(calibrations_folder()) / "calibration.json").string();
+      if (const std::string chosen = browse_button("browsecal", false, near, {"json"}); !chosen.empty()) {
+        std::snprintf(calibration_path_, sizeof calibration_path_, "%s", chosen.c_str());
+      }
       ImGui::SameLine();
       if (ui::icon_button("load", Icon::None, "Load", Tone::Primary, calibration_path_[0] != 0)) {
-        load_calibration_file(calibration_path_);
+        request_calibration_load(calibration_path_);
         ImGui::CloseCurrentPopup();
       }
+      ImGui::EndPopup();
+    }
+    // A file made with other steps: its steps, these, or not at all (PLUGINS-SPEC 8.7).
+    if (open_calibration_steps_) {
+      ImGui::OpenPopup("Other steps##calibration_steps");
+      open_calibration_steps_ = false;
+    }
+    if (ImGui::BeginPopupModal("Other steps##calibration_steps", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+      const std::string file = calibration_check_.value("file", "");
+      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32);
+      ImGui::TextUnformatted((fs::path(file).filename().string() + " was made with other steps:").c_str());
+      for (const auto& d : calibration_check_.value("differences", oi::Json::array())) ImGui::BulletText("%s", d.get<std::string>().c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::Spacing();
+      const bool can_change = can("pipeline.set");
+      if (ui::icon_button("use", Icon::None, "Use its steps", Tone::Primary, can_change)) {
+        load_calibration_file(file, "use");
+        ImGui::CloseCurrentPopup();
+      }
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui::tooltip(can_change ? "Change the pipeline and the calibration to the ones it was made with, then load it."
+                               : "Stop tracking first: the steps change only while stopped.");
+      }
+      ImGui::SameLine();
+      if (ui::icon_button("keep", Icon::None, "Load anyway", Tone::Neutral, true)) {
+        load_calibration_file(file, "keep");
+        ImGui::CloseCurrentPopup();
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("Keep the steps in use: models whose plugin isn't in the calibration do nothing until it is.");
+      ImGui::SameLine();
+      if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Neutral, true)) ImGui::CloseCurrentPopup();
       ImGui::EndPopup();
     }
     ui::end_card();
@@ -10198,6 +10325,8 @@ class App {
   char recording_folder_[512] = {};
   oi::Json calibration_files_ = oi::Json::array();  // the Load a calibration list, read when it opens
   char calibration_path_[1024] = {};
+  oi::Json calibration_check_;           // a file made with other steps: calibration.check's answer
+  bool open_calibration_steps_ = false;  // the Other steps dialog opens next frame
   Placing placing_;  // a procedure placed by hand: the frame held, and what's placed (PLUGINS-SPEC 8.8.1)
   char session_[128] = {};
   char profile_name_[128] = "My profile";

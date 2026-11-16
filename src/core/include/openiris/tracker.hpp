@@ -323,8 +323,21 @@ class Tracker {
   [[nodiscard]] Json calibration_status() const;
   /// Calibration files (PLUGINS-SPEC 8.7): every procedure run writes one, in
   /// <recording.folder>/calibrations (and in the session folder while recording).
-  /// Puts a file's models back in effect; the log and a recording note it. Not while a procedure runs.
-  Json load_calibration(const std::string& file);
+  /// The calibration in effect: {"pipeline", "calibration", "models"} (every model in the store).
+  /// A recording's sidecar keeps it, and a saved calibration file holds it.
+  [[nodiscard]] Json calibration_in_effect() const;
+  /// Puts a calibration's models back in effect: a calibration file's, or a recording's (its folder
+  /// or sidecar: the models in effect at its end). The log and a recording note it. Not while a
+  /// procedure runs. One made with other steps (calibration_pipeline_differences) needs `pipeline`:
+  /// "use" sets its pipeline and calibration first (not while tracking), "keep" loads it with the
+  /// steps in use.
+  Json load_calibration(const std::string& file, const std::string& pipeline = "");
+  /// What loading one would do: its kind (run, saved, recording), models and steps, and how they
+  /// differ from the steps in use (none: it loads as it is).
+  [[nodiscard]] Json check_calibration(const std::string& file) const;
+  /// Writes calibration_in_effect() to `file` (over a file there), or with none to
+  /// <recording.folder>/calibrations/<participant>_<date-time>_saved.json. Its path.
+  Json save_calibration(const std::string& file);
   /// Fits a file's frames again with its settings and `settings` ({path: value}) changed, and writes
   /// the result to a new file naming the first. The models in effect don't change (load it for that).
   Json refit_calibration(const std::string& file, const Json& settings);

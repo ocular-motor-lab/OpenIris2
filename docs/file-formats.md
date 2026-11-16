@@ -42,7 +42,7 @@ All binary values are little-endian (every supported platform is).
 | `record`, `outputs` | The record list (`record.outputs`) and the definition of every output recorded |
 | `pacing`, `profile` | `real_time` or `as_fast_as_possible`; the profile in use |
 | `pipeline`, `calibration`, `analysis` | The profile's steps |
-| `models` | The calibration models in effect when recording started |
+| `models` | The calibration models in effect when recording started (with `pipeline` and `calibration`, what a saved calibration holds: a recording loads as a calibration, its models as at its end, [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)) |
 | `derived_from` | Only for a session made while a file played: what it came from |
 | `summary` | Written at the end: frame sets recorded, frames lost and why (`frames_lost`), samples, events, bytes, the recording queue's peak, and `video_errors` when there were any |
 
@@ -324,7 +324,7 @@ It's one JSON object, a key per line, the frames a row per line:
 
 | Key | |
 |---|---|
-| `format`, `version` | `"openiris2-calibration"`, 1 |
+| `format`, `version`, `kind` | `"openiris2-calibration"`, 2, `"run"` (a saved calibration: `"saved"`, below) |
 | `plugin`, `procedure`, `name` | `gaze.pupil`, `grid`, `Calibrate, 9 targets` |
 | `time`, `participant` | local time it was written (`2026-11-10T14:22:33`), `recording.participant` |
 | `ok`, `message` | whether it fitted, and its summary (the left-out errors, or why not) |
@@ -333,6 +333,7 @@ It's one JSON object, a key per line, the frames a row per line:
 | `targets`, `settle`, `collect` | `[[h, v], …]` in degrees, and the seconds per target |
 | `placed` | placed by hand ([PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft)): what the person placed on the frame, per eye `center` ([x, y] px), `mm_per_px`, `pupil_distance_mm`, `kappa_deg` ([h, v]), and `zero` (the subject looked at zero); `null` otherwise |
 | `images` | the frame's images kept beside the file, when a frame placed by hand was the zero: each `file` (`<this file>_camera<N>.png`, 8-bit gray), `camera`, and `roi` ([x, y, width, height] on the sensor); `[]` otherwise |
+| `pipeline`, `calibration` | the steps in use: the pipeline (`{"frameset": [...], "eye": [...]}`) and the calibration plugins, as `pipeline.set` and `calibration.set` take them and the sidecar keeps them. Loading compares them with the steps in use |
 | `settings` | `{path: value}`: the plugin's settings (`calibration.<plugin>.*`), the display's, and the rig it used (`rig.*`: each camera's lens and place, [PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)) |
 | `models` | the models fitted, as the sidecar writes models: `id`, `source`, `by`, `fitted_at` (host seconds, `null` if not fitted here), `time`, `values`, `quality`, and `file` for one loaded from a file |
 | `models_before` | the models in effect when it started (one target's base) |
@@ -347,6 +348,12 @@ frame), then one per field of each input: `<output>[<instance>].<path>`, the ins
 (a view's output), the eye (0 left, 1 right) or 0 (the frame set's). `status` and `quality` are the
 output's; arrays hold their values in use (`[…]`), and a list's items have a column per field
 (`oi/glints[0].glints[0].position.x`). `null` is a value not measured.
+
+**A saved calibration** (`calibration.save`, `<participant>_<date-time>_saved.json` unless named)
+has `format`, `version`, `kind` (`"saved"`), `time`, `participant`, `pipeline`, `calibration`,
+`models` (every model in effect: the same three keys, written by the same function, as a
+recording's sidecar), `settings` (the rig: `rig.*`), `build` and `model_files`; no frames.
+A recording's sidecar loads as one too ([PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)).
 
 ```python
 import json, pandas as pd

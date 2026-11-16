@@ -1837,6 +1837,8 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
         info.settings[path] = value;
       }
     }
+    info.pipeline = pipeline_config();
+    info.calibration = calibration_config();
     const auto snap = settings_.snapshot();
     auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
     info.participant = text("recording.participant");
@@ -1879,22 +1881,76 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
   }
 }
 
-Json Tracker::load_calibration(const std::string& file) {
+Json Tracker::calibration_in_effect() const {
+  Json models = Json::array();
+  for (const auto& m : models_.all()) models.push_back(m->to_json());
+  return {{"pipeline", pipeline_config()}, {"calibration", calibration_config()}, {"models", models}};
+}
+
+namespace {
+
+/// A calibration to load: a calibration file, or a recording (its folder, or its sidecar).
+Json read_calibration_source(const std::string& file) {
+  try {
+    std::error_code ec;
+    const fs::path p(file);
+    const std::string name = p.filename().string();
+    const std::string sidecar = "_samples.json";
+    const bool recording = fs::is_directory(p, ec) ||
+                           (name.size() > sidecar.size() && name.compare(name.size() - sidecar.size(), sidecar.size(), sidecar) == 0);
+    return recording ? recording_calibration(p) : read_calibration_file(p);
+  } catch (const std::exception& e) {
+    throw CommandError(e.what());
+  }
+}
+
+}  // namespace
+
+Json Tracker::check_calibration(const std::string& file) const {
+  const Json content = read_calibration_source(file);
+  Json ids = Json::array();
+  for (const auto& m : content.value("models", Json::array())) ids.push_back(m.value("id", ""));
+  Json differences = Json::array();
+  for (auto& d : calibration_pipeline_differences(content, pipeline_config(), calibration_config())) differences.push_back(d);
+  return {{"file", file},
+          {"kind", content.value("kind", "")},
+          {"plugin", content.value("plugin", "")},
+          {"time", content.value("time", "")},
+          {"models", ids},
+          {"pipeline", content["pipeline"]},
+          {"calibration", content["calibration"]},
+          {"differences", differences}};
+}
+
+Json Tracker::load_calibration(const std::string& file, const std::string& pipeline) {
   {
     std::lock_guard lock(procedure_mutex_);
     if (run_.active) throw CommandError("a calibration is running: stop it first");
   }
-  Json content;
-  try {
-    content = read_calibration_file(file);
-  } catch (const std::exception& e) {
-    throw CommandError(e.what());
+  if (!pipeline.empty() && pipeline != "use" && pipeline != "keep") {
+    throw CommandError("pipeline is \"use\" (its steps) or \"keep\" (the steps in use), not \"" + pipeline + "\"");
   }
+  const Json content = read_calibration_source(file);
   const std::string plugin = content.value("plugin", "");
   const Json models = content.value("models", Json::array());
-  if (models.empty()) throw CommandError("this calibration fitted nothing (" + content.value("message", "") + "): nothing to load");
-  bool in_profile = false;
-  for (const auto& c : calibrations_) in_profile = in_profile || c->name() == plugin;
+  if (models.empty()) {
+    throw CommandError(content.value("kind", "") == "run"
+                           ? "this calibration fitted nothing (" + content.value("message", "") + "): nothing to load"
+                           : "it has no models: nothing to load");
+  }
+  // Made with other steps: the person chooses (PLUGINS-SPEC 8.7).
+  const auto differences = calibration_pipeline_differences(content, pipeline_config(), calibration_config());
+  std::string why;
+  for (const auto& d : differences) why += (why.empty() ? "" : "; ") + d;
+  if (!differences.empty() && pipeline.empty()) {
+    throw CommandError("this calibration was made with other steps: " + why +
+                       ". Load it with \"pipeline\": \"use\" to change to its steps, or \"keep\" to keep these");
+  }
+  if (!differences.empty() && pipeline == "use") {
+    set_steps({{"frameset", content["pipeline"].value("frameset", Json::array())},
+               {"eye", content["pipeline"].value("eye", Json::array())},
+               {"calibration", content["calibration"]}});
+  }
   Json loaded = Json::array();
   for (const auto& mj : models) {
     Model m = Model::from_json(mj);
@@ -1909,11 +1965,45 @@ Json Tracker::load_calibration(const std::string& file) {
     models_.set(std::move(m));
     add_event(std::move(e));
   }
-  add_event("calibration", "loaded: " + file + " (" + plugin + ", " + content.value("time", "") + ")");
+  const std::string what = content.value("kind", "") == "run" ? plugin : content.value("kind", "");
+  add_event("calibration", "loaded: " + file + " (" + what + ", " + content.value("time", "") + ")" +
+                               (differences.empty() ? "" : pipeline == "use" ? "; its steps now in use" : "; other steps: " + why));
   changed({"calibration"});
-  Json out = {{"file", file}, {"plugin", plugin}, {"models", loaded}};
-  if (!in_profile) out["warning"] = plugin + " isn't in this profile's calibration: nothing applies these models until it is";
+  Json out = {{"file", file}, {"kind", content.value("kind", "")}, {"plugin", plugin}, {"models", loaded}};
+  if (!differences.empty() && pipeline == "keep") out["warning"] = "made with other steps: " + why;
+  if (!differences.empty() && pipeline == "use") out["pipeline"] = pipeline_config();
   return out;
+}
+
+Json Tracker::save_calibration(const std::string& file) {
+  const Json in_effect = calibration_in_effect();
+  if (in_effect["models"].empty()) throw CommandError("nothing is calibrated: no model to save");
+  Json rig = Json::object();
+  const Json all = settings_.to_json();  // kept: items() refers to it
+  for (const auto& [path, value] : all.items()) {
+    if (path.rfind("rig.", 0) == 0) rig[path] = value;
+  }
+  const auto snap = settings_.snapshot();
+  auto text = [&](const char* path) { return std::get<std::string>(snap->value(settings_.index_of(path))); };
+  const std::string participant = text("recording.participant");
+  const Json content = saved_calibration_json(in_effect, participant, rig);
+  fs::path path;
+  try {
+    if (file.empty()) {
+      path = write_calibration_file(content, fs::path(text("recording.folder")) / "calibrations",
+                                    saved_calibration_file_name(participant));
+    } else {
+      path = file;
+      if (path.extension() != ".json") path += ".json";
+      write_calibration_file_at(content, path);
+    }
+  } catch (const std::exception& e) {
+    throw CommandError(std::string("couldn't save the calibration: ") + e.what());
+  }
+  Json ids = Json::array();
+  for (const auto& m : in_effect["models"]) ids.push_back(m.value("id", ""));
+  add_event("calibration", "saved: " + path.string() + " (" + std::to_string(ids.size()) + " models)");
+  return {{"file", path.string()}, {"models", ids}};
 }
 
 Json Tracker::refit_calibration(const std::string& file, const Json& settings) {
@@ -1921,6 +2011,7 @@ Json Tracker::refit_calibration(const std::string& file, const Json& settings) {
   Refit refit;
   try {
     content = read_calibration_file(file);
+    if (content.value("kind", "") != "run") throw std::runtime_error("a saved calibration has no frames to fit again");
     refit = oi::refit_calibration(content, settings);
   } catch (const std::exception& e) {
     throw CommandError(e.what());
@@ -2975,12 +3066,11 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   cfg.eyes = eye_mapping();
   cfg.views = run_views_;
 
-  Json extra = {{"pacing", pacing_ == Pacing::RealTime ? "real_time" : "as_fast_as_possible"},
-                {"profile", current_profile()},
-                {"pipeline", pipeline_config()},
-                {"analysis", analysis_config()},
-                {"calibration", calibration_config()},
-                {"models", calibration_list()["models"]}};
+  // The calibration in effect (pipeline, calibration, models), as a saved calibration holds it.
+  Json extra = calibration_in_effect();
+  extra["pacing"] = pacing_ == Pacing::RealTime ? "real_time" : "as_fast_as_possible";
+  extra["profile"] = current_profile();
+  extra["analysis"] = analysis_config();
   // Made while a file plays: what it came from (SPEC 16.4, 16.5).
   if (Json from = derived_from(); !from.is_null()) extra["derived_from"] = std::move(from);
   auto recorder = std::make_shared<Recorder>(cfg, *source_, settings_.to_json(), extra);
@@ -4376,11 +4466,13 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   for (const auto& p : built_in_profiles()) {
     if (p["name"] == name) profile = p;
   }
+  fs::path profile_file;  // a user's profile's file; none for a built-in one
   if (profile.is_null()) {
     for (const auto& info : profiles()) {
       if (!info.built_in && info.name == name) {
         std::ifstream in(info.file);
         profile = Json::parse(in, nullptr, false);
+        profile_file = info.file;
       }
     }
   }
@@ -4481,6 +4573,35 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   }
   plan_traces();  // its panels
   add_event("core", "profile loaded: " + name);
+  // Its calibration (PLUGINS-SPEC 8.7), once the models are cleared and its steps are in: a
+  // relative path is next to the profile's file, or for a built-in profile next to its source's
+  // video files. Missing or made with other steps: the profile loads, and says so.
+  if (profile.contains("calibration_file") && !(playing && playing->kind == "recording")) {
+    fs::path file = profile["calibration_file"].get<std::string>();
+    if (file.is_relative()) {
+      fs::path base;
+      if (!profile_file.empty()) {
+        base = profile_file.parent_path();
+      } else if (spec.value("type", "") == "samples") {
+        const auto videos = find_sample_videos();
+        if (!videos.empty()) base = fs::path(videos.front()).parent_path();
+      } else if (spec.contains("files") && spec["files"].is_array() && !spec["files"].empty()) {
+        base = fs::path(spec["files"][0].get<std::string>()).parent_path();
+      }
+      file = base / file;
+    }
+    std::error_code ec;
+    if (!fs::is_regular_file(file, ec)) {
+      problems.push_back("its calibration file isn't there: " + file.string());
+    } else {
+      try {
+        const Json r = load_calibration(file.string(), "keep");
+        if (r.contains("warning")) problems.push_back("its calibration " + r.value("warning", ""));
+      } catch (const CommandError& e) {
+        problems.push_back(std::string("its calibration didn't load: ") + e.what());
+      }
+    }
+  }
   changed({"profile", "plugins", "source", "recording", "calibration"});
   return problems;
 }
@@ -4948,8 +5069,22 @@ void Tracker::register_commands() {
                  StateSet{State::Tracking, State::Recording}, [this](const Json& p) { return place(p.value("placed", Json())); }});
   commands_.add({"calibration.status", "The procedure running (target, phase, progress) and the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
-  commands_.add({"calibration.load", "Put a calibration file's models back in effect: {\"file\": path}.", StateSet::all(),
-                 [this](const Json& p) { return load_calibration(p.at("file").get<std::string>()); }});
+  commands_.add({"calibration.load",
+                 "Put a calibration's models back in effect: {\"file\": path}, a calibration file or a recording (its "
+                 "folder or sidecar: the models in effect at its end). One made with other steps (calibration.check) "
+                 "also needs {\"pipeline\": \"use\"} to change to its steps first (not while tracking), or \"keep\" "
+                 "to keep the steps in use.",
+                 StateSet::all(), [this](const Json& p) {
+                   return load_calibration(p.at("file").get<std::string>(), p.value("pipeline", ""));
+                 }});
+  commands_.add({"calibration.check",
+                 "What loading a calibration would do: {\"file\": path}, a calibration file or a recording. Its kind "
+                 "(run, saved, recording), models, and steps, and how they differ from the steps in use (differences).",
+                 StateSet::all(), [this](const Json& p) { return check_calibration(p.at("file").get<std::string>()); }});
+  commands_.add({"calibration.save",
+                 "Save every model in effect, with the steps in use: {\"file\": path} (over a file there), or {} for "
+                 "the data folder's calibrations folder. Loading it puts them all back.",
+                 StateSet::all(), [this](const Json& p) { return save_calibration(p.value("file", "")); }});
   commands_.add({"calibration.refit",
                  "Fit a calibration file's frames again, with settings changed: {\"file\": path, \"settings\": "
                  "{path: value}}. Writes a new file; the models in effect don't change.",
@@ -5346,6 +5481,7 @@ void Tracker::register_commands() {
   // Queries (ENGINE-SPEC 6.1): asked without parameters they change nothing, so they aren't logged
   // as events, and an interface can ask for them every frame.
   commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "calibration.files",
+                         "calibration.check",
                          "calibration.placing", "models.list",
                          "profile.list", "recording.outputs", "source.describe", "plugins.describe", "plugins.list",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",

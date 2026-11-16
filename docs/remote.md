@@ -58,7 +58,8 @@ main ones:
 | `analysis.list`, `calibration.list` | the analysis plugins available and running; the calibration plugins in use, their procedures (with their targets) and the models |
 | `calibration.start` | `plugin`, `procedure` (`{"plugin": "gaze.eye_model", "procedure": "grid"}`): its targets are shown one after another, then the plugin fits its models |
 | `calibration.stop`, `calibration.status` | stop the procedure running without fitting; the procedure running (target, phase, progress) and the last result |
-| `calibration.files`, `calibration.load`, `calibration.refit` | `limit` (20): the newest calibration files; `file`: put a file's models back in effect; `file`, `settings` (`{path: value}`): fit a file's frames again with settings changed, into a new file |
+| `calibration.files`, `calibration.load`, `calibration.refit` | `limit` (20): the newest calibration files; `file` (a calibration file, or a recording's folder or sidecar), and `pipeline` (`use` or `keep`) when it was made with other steps: put its models back in effect; `file`, `settings` (`{path: value}`): fit a run's frames again with settings changed, into a new file |
+| `calibration.check`, `calibration.save` | `file`: what loading it would do (its kind, models, steps, and `differences` from the steps in use); `file` (optional): every model in effect, with the steps in use, into one file |
 | `models.list`, `models.reset` | the models in effect; `id`: forget one, or all without it |
 | `profile.list`, `profile.load`, `profile.save` | `name`, `description` |
 | `profile.rename`, `profile.delete` | `name`, `new_name`; `name` (your profiles only) |

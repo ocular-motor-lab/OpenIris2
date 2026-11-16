@@ -86,6 +86,64 @@ bool parse_event_line(const std::string& line, Event& e) {
   return true;
 }
 
+bool model_change_of(const Event& e, ModelChange& c) {
+  if (e.type != "model" || !e.data.is_object()) return false;
+  c.event = e;
+  if (e.data.value("all", false)) return true;  // every model reset: no id
+  if (!e.data.contains("id")) return false;
+  c.id = e.data.value("id", "");
+  if (e.data.contains("model") && e.data["model"].is_object()) c.model = Model::from_json(e.data["model"]);
+  return true;
+}
+
+Json recording_calibration(const fs::path& path) {
+  std::error_code ec;
+  const fs::path folder = fs::is_directory(path, ec) ? path : path.parent_path();
+  if (!fs::is_directory(folder, ec)) throw std::runtime_error("no folder " + folder.string());
+  const std::string name = session_name(folder);  // throws when it isn't a session
+  Json sidecar;
+  {
+    std::ifstream in(folder / (name + "_samples.json"));
+    sidecar = Json::parse(in, nullptr, false);
+    if (!sidecar.is_object()) throw std::runtime_error("the session's sidecar can't be read: " + name + "_samples.json");
+  }
+  // The models at its start, then each change in order: those in effect at its end.
+  std::vector<Model> models;
+  auto put = [&](Model m) {
+    for (auto& x : models) {
+      if (x.id == m.id) {
+        x = std::move(m);
+        return;
+      }
+    }
+    models.push_back(std::move(m));
+  };
+  for (const auto& m : sidecar.value("models", Json::array())) {
+    Model model = Model::from_json(m);
+    if (!model.id.empty()) put(std::move(model));
+  }
+  std::ifstream in(folder / (name + "_events.tsv"));
+  std::string line;
+  std::getline(in, line);  // the header
+  while (std::getline(in, line)) {
+    Event e;
+    ModelChange c;
+    if (!parse_event_line(line, e) || !model_change_of(e, c)) continue;
+    if (c.id.empty()) models.clear();
+    else if (c.model) put(std::move(*c.model));
+    else std::erase_if(models, [&](const Model& m) { return m.id == c.id; });
+  }
+  Json list = Json::array();
+  for (const auto& m : models) list.push_back(m.to_json());
+  return {{"kind", "recording"},
+          {"recording", folder.string()},
+          {"time", sidecar.value("started", "")},
+          {"participant", sidecar.value("settings", Json::object()).value("recording.participant", "")},
+          {"pipeline", sidecar.value("pipeline", Json::object())},
+          {"calibration", sidecar.value("calibration", Json::array())},
+          {"models", list}};
+}
+
 std::vector<std::string> RecordedSession::model_fitters() const {
   std::set<std::string> out;
   for (const auto& m : initial_models) {
@@ -154,18 +212,9 @@ RecordedSession read_recorded_session(const fs::path& folder) {
     if (!parse_event_line(line, e)) continue;
     const std::int64_t pos = position_of(e.frame_number);
     if (e.type == "model") {
-      // {"id", "model"} fitted (or null: reset), or {"all": true}: every model reset.
       ModelChange c;
       c.position = pos;
-      c.event = e;
-      if (e.data.is_object() && e.data.value("all", false)) {
-        s.model_changes.push_back(std::move(c));
-        continue;
-      }
-      if (!e.data.is_object() || !e.data.contains("id")) continue;
-      c.id = e.data.value("id", "");
-      if (e.data.contains("model") && e.data["model"].is_object()) c.model = Model::from_json(e.data["model"]);
-      s.model_changes.push_back(std::move(c));
+      if (model_change_of(e, c)) s.model_changes.push_back(std::move(c));
       continue;
     }
     // Events a plugin found are found again by the processing profile's plugins (SPEC 16.2).
