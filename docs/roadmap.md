@@ -64,15 +64,6 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **A warning when the eye has moved in the camera since calibration** (head slip), from the eye's
   center on the sensor ([UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)): gaze
   accuracy drops when it does, with or without the ROI following.
-- **The eye model placed by hand,** with no target (the PI, 2026-11-15: "a calibration step that is
-  manual and allows to position the globe and the cornea and maybe kappa"): a plugin of its own, an
-  alternative to the 9 targets, that draws the eye model on one frame of each eye; the globe's
-  center and size and the cornea dragged into place (started from the glints when there are some),
-  kappa typed in; the frame can be the zero, its images then kept with the calibration. The same
-  `oi/model/eye`, saved as a calibration. For videos with no calibration and eyes that can't look
-  at targets; the ROI following and the infrared eyelids want the globe's center too. Decided the
-  same day, in [PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft).
-  About **M**, most of it the placement view.
 
 ### Cameras and views
 
@@ -186,6 +177,7 @@ Recent, newest first (the specs have the details).
 
 | Date | Feature |
 |---|---|
+| 2026-11-15 | The eye model placed by hand (PLUGINS-SPEC 8.8.1): a calibration plugin of its own, `eye_model.manual`, an alternative to the 9 targets with no targets at all. *Calibrate by hand* holds the frame shown; the app draws the eye model on each eye (globe, cornea, the iris's ellipse, the pupil's axis) to drag into place, with the numbers typed in too, kappa typed, *Follow the video*; the frame can be the zero, which sets the camera's direction and keeps the frame's images with the calibration. Starts from the glints with the rig's lights (0.35 mm from the globe's true center on the realistic synthetic eyes). On those eyes, placed where the truth puts the globe, with the zero: gaze within 0.22° over ±15°. Gaze labelled `by hand`; one target afterwards records how far off it was. Open: the pupil-to-glint vector by hand, drawing with the camera's perspective |
 | 2026-11-15 | The start screen's profiles (UI-SPEC 4): the loaded one and the most started on top with their counts, the rest under All profiles grouped by the plugin that brings them, New profile. The profiles that use a plugin moved into it (PLUGINS-SPEC 22.4); the core keeps the basic synthetic eyes, the demo video (torsion on) and the latency test. MediaPipe and SaccadeJS are one plugin, `webcam`; the rendered eyes are the *realistic synthetic eyes*; DPI's rigs renamed; three profiles for Teledyne (FLIR) cameras. Torsion draws its ring of iris and a spoke turned by the angle (a new mark, `line`). Play and Process open pinned to their buttons. While tracking, four tabs in the order a session goes: Cameras · Eyes · Calibrate · Monitor (UI-SPEC 3); Show all settings a small switch at the bottom of Eyes |
 | 2026-11-14 | Each step declares its overlay (PLUGINS-SPEC 10): marks from its outputs (spot, cross, contour, ellipse), drawn in run order; the app names no output. DPI back in OpenIris 2 (merged from `claude/dpi-back`), its P1 and P4 drawn and labelled. Settings round two: the Tracking tab (was All settings), Rig as one group, Show all settings in Adjust, subject parameters by preview (the role and the profiles' adjust lists gone), rig numbers reset to the source's, lights as a list. Then a webcam's iris, eyelids and face as declared marks too (outline and square marks, marks through a resampled view's square, "not found" declared): the app's own drawing of them is gone |
 | 2026-11-14 | Settings for anyone (UI-SPEC 13): tabs Profiles · Plugins · System · Tracking · Rig · Data pipeline, opening at Profiles; *Tracking* (first called All settings), every setting of what's in use by what people change, with a search and Changed only; settings that are one thing declared as groups (rectangles, sizes, points, places, angles, ranges), one row and one change (`settings.set {values}`); sliders with − and +; typed numbers and named values; the pupil's size as two radii; the webcam asks for 1280 × 720 at 30 Hz (no 0); the Add card one kind at a time, with a search and a short line per plugin. Takes in *one add button per kind* (2026-11-11) |

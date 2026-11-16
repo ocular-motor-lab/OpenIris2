@@ -1304,6 +1304,7 @@ Json Tracker::calibration_list() const {
         if (!on_file || !given) proc["needs"] = learns_from_needs(p.reference);
       }
       if (!p.amplitude_setting.empty()) proc["amplitude_setting"] = p.amplitude_setting;
+      if (p.by_hand) proc["by_hand"] = true;  // no targets: placed on a frame (PLUGINS-SPEC 8.8.1)
       procs.push_back(std::move(proc));
     }
     plugins.push_back({{"name", c->name()}, {"procedures", procs}});
@@ -1342,6 +1343,10 @@ void Tracker::start_procedure(const std::string& plugin, const std::string& proc
     return;
   }
   if (st != State::Tracking && st != State::Recording) throw CommandError("start tracking before calibrating");
+  if (info->by_hand) {
+    hold_for_placing(plugin, *info);
+    return;
+  }
   if (on_file && info->targets.size() > 1) {
     // One target only, playing or paused (SPEC 16.9): a recorded subject can't look at targets.
     throw CommandError("on a video or recording only one target runs (a recorded subject can't look at targets): it takes "
@@ -1371,6 +1376,142 @@ void Tracker::start_procedure(const std::string& plugin, const std::string& proc
   add_event("calibration", "started: " + plugin + " " + info->name + " (" + std::to_string(info->targets.size()) +
                                (info->targets.size() == 1 ? " target)" : " targets)"));
   changed({"calibration"});
+}
+
+void Tracker::hold_for_placing(const std::string& plugin, const ProcedureInfo& info) {
+  // The frame shown now: the latest sample and the frames it was measured on, which publish()
+  // keeps together. Copied here, off the live thread; the frames go back to their pool at once.
+  SampleRef latest;
+  std::array<FrameRef, kMaxCameras> frames{};
+  int count = 0;
+  // Just started: the first frame, if it comes soon.
+  const double give_up = now() + 2.0;
+  while (true) {
+    {
+      std::lock_guard lock(data_mutex_);
+      latest = latest_;
+      count = published_frames_count_;
+      for (int c = 0; c < count; ++c) frames[static_cast<std::size_t>(c)] = published_frames_[static_cast<std::size_t>(c)];
+    }
+    if (latest || now() > give_up) break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  if (!latest) throw CommandError("no frame yet: wait for the cameras");
+  auto held = std::shared_ptr<const SampleBlock>(SampleBlock::copy_of(*latest));
+  latest = SampleRef();
+  auto images = std::make_shared<std::vector<HeldImage>>();
+  for (int c = 0; c < count; ++c) {
+    const Frame* f = frames[static_cast<std::size_t>(c)].get();
+    if (!f || f->width() <= 0 || f->height() <= 0) continue;
+    HeldImage im;
+    im.camera = c;
+    im.roi = f->info().roi;
+    im.width = f->width();
+    im.height = f->height();
+    im.gray.resize(static_cast<std::size_t>(im.width) * static_cast<std::size_t>(im.height));
+    for (int y = 0; y < im.height; ++y) {
+      std::copy_n(f->row(y), im.width, im.gray.begin() + static_cast<std::ptrdiff_t>(y) * im.width);
+    }
+    images->push_back(std::move(im));
+  }
+  frames = {};
+  const std::uint64_t frame_number = held->info.frame_number;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (run_.active) throw CommandError("a calibration is already running: stop it first");
+    run_ = ProcedureRun{};
+    run_.active = true;
+    run_.plugin = plugin;
+    run_.procedure = info.id;
+    run_.name = info.name;
+    run_.by_hand = true;
+    run_.held = std::move(held);
+    run_.held_images = std::move(images);
+    for (const auto& m : models_.all()) run_.models_before.push_back(*m);
+    last_result_ = Json();
+  }
+  // Nothing to do per frame until it's placed: procedure_active_ stays off.
+  add_event("calibration", "started: " + plugin + " " + info.name + " (placed by hand on frame " +
+                               std::to_string(frame_number) + ")", frame_number);
+  changed({"calibration"});
+}
+
+Json Tracker::placing() const {
+  std::shared_ptr<const SampleBlock> held;
+  std::shared_ptr<const std::vector<HeldImage>> images;
+  std::string plugin, procedure;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (!run_.active || !run_.by_hand) throw CommandError("no calibration is being placed by hand: start one first");
+    held = run_.held;
+    images = run_.held_images;
+    plugin = run_.plugin;
+    procedure = run_.procedure;
+  }
+  const CalibrationPlugin* found = nullptr;
+  for (const auto& c : calibrations_) {
+    if (c->name() == plugin) found = c.get();
+  }
+  if (!found) throw CommandError("the calibration plugin \"" + plugin + "\" is gone");
+  Json what = found->placing(procedure, TaggedSample{0, Target{}, held, Json()}, models_, *settings_.snapshot());
+  Json imgs = Json::array();
+  for (const auto& im : *images) {
+    std::string pixels;
+    append_base64(pixels, im.gray.data(), im.gray.size());
+    imgs.push_back({{"camera", im.camera},
+                    {"roi", {im.roi.x, im.roi.y, im.roi.width, im.roi.height}},
+                    {"width", im.width},
+                    {"height", im.height},
+                    {"pixels", std::move(pixels)}});
+  }
+  Json views = Json::array();
+  const SampleLayout& layout = held->layout();
+  for (int v = 0; v < layout.view_count(); ++v) {
+    const ViewInfo& vi = held->info.views[static_cast<std::size_t>(v)];
+    views.push_back({{"eye", to_string(layout.view_eye(v))},
+                     {"camera", vi.camera},
+                     {"tracked", vi.tracked},
+                     {"region", {vi.region.x, vi.region.y, vi.region.width, vi.region.height}}});
+  }
+  return {{"plugin", plugin}, {"procedure", procedure}, {"frame", held->info.frame_number},
+          {"images", std::move(imgs)}, {"views", std::move(views)}, {"placing", std::move(what)}};
+}
+
+Json Tracker::place(const Json& placed) {
+  if (!placed.is_object()) {
+    throw CommandError("placed: {\"left\": {\"center\": [x, y], \"mm_per_px\": s, \"pupil_distance_mm\": d, "
+                       "\"kappa_deg\": [h, v]}, \"right\": {...}, \"zero\": false}");
+  }
+  std::shared_ptr<const SampleBlock> held;
+  CalibrationPlugin* plugin = nullptr;
+  std::string procedure;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (!run_.active || !run_.by_hand || run_.fitting) throw CommandError("no calibration is being placed by hand");
+    held = run_.held;
+    procedure = run_.procedure;
+    for (const auto& c : calibrations_) {
+      if (c->name() == run_.plugin) plugin = c.get();
+    }
+  }
+  if (!plugin) throw CommandError("the calibration plugin is gone");
+  // A placement that doesn't fit is refused, and the frame kept, so it can be corrected.
+  const FitResult dry = plugin->fit(procedure, {TaggedSample{0, Target{}, held, placed}}, models_, *settings_.snapshot());
+  if (!dry.ok) throw CommandError(dry.message);
+  std::optional<CollectedRun> collected;
+  std::uint64_t frame_number = 0;
+  {
+    std::lock_guard lock(procedure_mutex_);
+    if (!run_.active || !run_.by_hand || run_.fitting) throw CommandError("the placing was stopped");
+    run_.samples = {TaggedSample{0, Target{}, run_.held, placed}};
+    frame_number = run_.held->info.frame_number;
+    std::shared_ptr<const std::vector<HeldImage>> images = run_.held_images;
+    collected = take_collected_locked();
+    // The zero's frame is kept with its images: the zero can be looked at again without the video.
+    if (placed.value("zero", false)) collected->images = std::move(images);
+  }
+  fit_collected(std::move(*collected), frame_number);
+  return calibration_status();
 }
 
 void Tracker::teach(const std::string& plugin, const ProcedureInfo& info) {
@@ -1460,6 +1601,19 @@ Json Tracker::calibration_status() const {
   std::lock_guard lock(procedure_mutex_);
   Json j = {{"active", run_.active}, {"result", last_result_}};
   if (!run_.active) return j;
+  if (run_.by_hand) {
+    // No targets: the frame held, waiting for what's placed on it (PLUGINS-SPEC 8.8.1).
+    j["plugin"] = run_.plugin;
+    j["procedure"] = run_.procedure;
+    j["name"] = run_.name;
+    j["by_hand"] = true;
+    j["frame"] = run_.held ? run_.held->info.frame_number : 0;
+    j["target"] = 0;
+    j["targets"] = 0;
+    j["phase"] = run_.fitting ? "fitting" : "placing";
+    j["progress"] = run_.fitting ? 1.0 : 0.0;
+    return j;
+  }
   if (run_.teaching) {
     // No targets: how far through the file (OMLAB-SPEC 5.1).
     j["plugin"] = run_.plugin;
@@ -1612,7 +1766,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   for (std::size_t i = 0; i < c.samples.size(); ++i) {
     count += i == 0 || c.samples[i].sample != c.samples[i - 1].sample ? 1 : 0;
   }
-  const std::string file = save_calibration_run(std::move(c.info), r, c.samples);
+  const std::string file = save_calibration_run(std::move(c.info), r, c.samples, c.images.get());
   {
     // The models, the result and the end of the procedure, all at once: whoever reads the status
     // sees either "active" or the result. Stopped while fitting: the fit is dropped.
@@ -1623,6 +1777,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
       fitted.push_back(m.to_json());
       models_.set(std::move(m));
     }
+    for (const auto& id : r.cleared) models_.clear(id);
     last_result_ = {{"ok", r.ok}, {"plugin", c.plugin ? c.plugin->name() : ""}, {"procedure", c.procedure},
                     {"message", r.message}, {"time", wall}, {"samples", count},
                     {"file", file.empty() ? Json() : Json(file)}};
@@ -1647,11 +1802,21 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
     e.data = {{"id", m.value("id", "")}, {"model", std::move(m)}};
     add_event(std::move(e));
   }
+  // As models.reset says it, so a replay follows (SPEC 16.2).
+  for (const auto& id : r.cleared) {
+    Event e;
+    e.frame_number = frame_number;
+    e.source = "calibration";
+    e.type = "model";
+    e.message = "model reset: " + id + " (" + c.name + ")";
+    e.data = {{"id", id}, {"model", nullptr}};
+    add_event(std::move(e));
+  }
   changed({"calibration"});
 }
 
 std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResult& result,
-                                         const std::vector<TaggedSample>& samples) {
+                                         const std::vector<TaggedSample>& samples, const std::vector<HeldImage>* images) {
   try {
     std::vector<const OutputDef*> inputs;
     {
@@ -1676,12 +1841,32 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
       std::lock_guard lock(recorder_mutex_);
       if (recorder_) info.recording = recorder_->folder().string();
     }
+    const fs::path folder = fs::path(text("recording.folder")) / "calibrations";
+    const std::string name = calibration_file_name(info.participant, info.plugin, info.procedure);
+    // Images kept with it are named after it: <file>_camera<N>.png, beside it (PLUGINS-SPEC 8.8.1).
+    const std::string stem = free_calibration_path(folder, name).stem().string();
+    if (images) {
+      for (const auto& im : *images) {
+        info.images.push_back({{"file", stem + "_camera" + std::to_string(im.camera) + ".png"},
+                               {"camera", im.camera},
+                               {"roi", {im.roi.x, im.roi.y, im.roi.width, im.roi.height}}});
+      }
+    }
     const Json content = calibration_file_json(info, result, samples, inputs);
-    const fs::path path = write_calibration_file(content, fs::path(text("recording.folder")) / "calibrations",
-                                                 calibration_file_name(info.participant, info.plugin, info.procedure));
+    const fs::path path = write_calibration_file(content, folder, name);
+    auto write_images = [&](const fs::path& into) {
+      if (!images) return;
+      for (std::size_t k = 0; k < images->size(); ++k) {
+        const HeldImage& im = (*images)[k];
+        const fs::path file = into / info.images[k]["file"].get<std::string>();
+        if (!fs::exists(file)) write_gray_png(file, im.width, im.height, im.gray.data());
+      }
+    };
+    write_images(path.parent_path());
     // In a recording, a copy in its session folder: the session holds what it was calibrated with.
     if (!info.recording.empty()) {
       write_calibration_file(content, fs::path(info.recording) / "calibrations", path.filename().string());
+      write_images(fs::path(info.recording) / "calibrations");
     }
     add_event("calibration", "saved: " + path.string());
     return path.string();
@@ -4696,6 +4881,17 @@ void Tracker::register_commands() {
                    stop_procedure();
                    return calibration_status();
                  }});
+  commands_.add({"calibration.placing",
+                 "A procedure placed by hand (PLUGINS-SPEC 8.8.1): the frame held for it, each camera's image (gray, "
+                 "base64, with its roi on the sensor), the views, and what its plugin says to draw and where to start "
+                 "(placing).",
+                 StateSet::all(), [this](const Json&) { return placing(); }});
+  commands_.add({"calibration.place",
+                 "What was placed by hand on the frame held: {\"placed\": {\"left\": {\"center\": [x, y], "
+                 "\"mm_per_px\": s, \"pupil_distance_mm\": d, \"kappa_deg\": [h, v]}, \"right\": {...}, "
+                 "\"zero\": false}}; zero: the subject looks at the zero position on that frame. Its plugin fits it "
+                 "and the run ends; a placement that doesn't fit is refused and the frame kept.",
+                 StateSet{State::Tracking, State::Recording}, [this](const Json& p) { return place(p.value("placed", Json())); }});
   commands_.add({"calibration.status", "The procedure running (target, phase, progress) and the last result.",
                  StateSet::all(), [this](const Json&) { return calibration_status(); }});
   commands_.add({"calibration.load", "Put a calibration file's models back in effect: {\"file\": path}.", StateSet::all(),
@@ -5095,7 +5291,8 @@ void Tracker::register_commands() {
 
   // Queries (ENGINE-SPEC 6.1): asked without parameters they change nothing, so they aren't logged
   // as events, and an interface can ask for them every frame.
-  commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "calibration.files", "models.list",
+  commands_.set_queries({"pipeline.list", "analysis.list", "calibration.list", "calibration.status", "calibration.files",
+                         "calibration.placing", "models.list",
                          "profile.list", "recording.outputs", "source.describe", "plugins.describe", "plugins.list",
                          "settings.describe", "profile.status", "monitor.panels", "outputs.describe",
                          "outputs.produced", "recording.columns", "samples.layout"});

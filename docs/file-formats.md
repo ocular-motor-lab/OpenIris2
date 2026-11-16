@@ -331,6 +331,8 @@ It's one JSON object, a key per line, the frames a row per line:
 | `from` | the file it came from: a refit, or one target on a loaded calibration (`null` otherwise) |
 | `recording` | the session folder it ran in (`null`: not recording) |
 | `targets`, `settle`, `collect` | `[[h, v], …]` in degrees, and the seconds per target |
+| `placed` | placed by hand ([PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft)): what the person placed on the frame, per eye `center` ([x, y] px), `mm_per_px`, `pupil_distance_mm`, `kappa_deg` ([h, v]), and `zero` (the subject looked at zero); `null` otherwise |
+| `images` | the frame's images kept beside the file, when a frame placed by hand was the zero: each `file` (`<this file>_camera<N>.png`, 8-bit gray), `camera`, and `roi` ([x, y, width, height] on the sensor); `[]` otherwise |
 | `settings` | `{path: value}`: the plugin's settings (`calibration.<plugin>.*`), the display's, and the rig it used (`rig.*`: each camera's lens and place, [PLUGINS-SPEC 8.9](spec/PLUGINS-SPEC.md#89-the-camera-calibration)) |
 | `models` | the models fitted, as the sidecar writes models: `id`, `source`, `by`, `fitted_at` (host seconds, `null` if not fitted here), `time`, `values`, `quality`, and `file` for one loaded from a file |
 | `models_before` | the models in effect when it started (one target's base) |

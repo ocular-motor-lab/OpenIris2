@@ -5,20 +5,25 @@
 
 #include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <random>
 #include <set>
 #include <thread>
 
 #include "openiris/calibration.hpp"
+#include "openiris/calibration_file.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/rig.hpp"
+#include "openiris/sample_codec.hpp"
 #include "openiris/plugin_catalog.hpp"
 #include "openiris/tracker.hpp"
 
 using namespace oi;
 using Catch::Matchers::WithinAbs;
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -435,4 +440,401 @@ TEST_CASE("the eye model lists its settings, so the interface shows them") {
   REQUIRE(iris.size() == 1);
   // It works on any view: it doesn't need a step that finds the eye regions (a face stage's views).
   for (const auto& in : iris[0]["inputs"]) CHECK(in["id"] != "views");
+}
+
+// ---- The eye model placed by hand (PLUGINS-SPEC 8.8.1) ----
+
+namespace {
+
+/// The eye model placed by hand on its own, with the 3D eye model that applies it: a pupil and a
+/// glint before them, two eyes, a camera on each.
+struct HandBench {
+  Settings settings;
+  CalibrationPluginPtr hand, model;
+  Out<out::PupilCenter> center;
+  Out<out::Glints> glints;
+  Out<out::IrisSize> iris;
+  std::shared_ptr<const SampleLayout> layout;
+  ModelStore models;
+
+  HandBench() {
+    register_builtin_calibrations();
+    hand = CalibrationRegistry::instance().create("eye_model.manual");
+    model = CalibrationRegistry::instance().create("gaze.eye_model");
+    REQUIRE(hand);
+    REQUIRE(model);
+    Declarations stage(settings, "test.", "test.pupil", 0);
+    center = stage.provide<out::PupilCenter>();
+    glints = stage.provide<out::Glints>();
+    iris = stage.provide<out::IrisSize>();
+    Declarations h(settings, "calibration.eye_model.manual.", "eye_model.manual", 1);
+    hand->declare(h);
+    Declarations m(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 2);
+    model->declare(m);
+    layout = SampleLayout::build({stage.take(), h.take(), m.take()}, {Eye::Left, Eye::Right});
+    // A camera on each eye (0 left, 1 right): the rig's defaults (straight ahead, through a
+    // mirror), at 0.07 mm per pixel.
+    for (int c = 0; c < kEyeCount; ++c) {
+      declare_camera_rig(settings, c);
+      CameraRig rig;
+      rig.focal_length = rig.focal_length_for(0.07);
+      set_camera_rig(settings, c, rig, ChangeOrigin::Code);
+    }
+  }
+
+  /// A sample with each eye's pupil, and each eye's glint (none when NaN).
+  [[nodiscard]] std::shared_ptr<SampleBlock> sample(const std::array<std::array<double, 2>, 2>& pupil,
+                                                    const std::array<std::array<double, 2>, 2>& glint = {{{kNaN, kNaN}, {kNaN, kNaN}}}) const {
+    auto b = SampleBlock::make(layout);
+    for (int e = 0; e < kEyeCount; ++e) {
+      const auto ue = static_cast<std::size_t>(e);
+      const int view = layout->view_of(static_cast<Eye>(e));
+      b->info.views[static_cast<std::size_t>(view)].tracked = true;
+      b->info.views[static_cast<std::size_t>(view)].camera = e;
+      b->info.views[static_cast<std::size_t>(view)].region = {0, 0, 320, 240};
+      b->write(center, view, Status::Good).center = {pupil[ue][0], pupil[ue][1]};
+      auto& g = b->write(glints, view, Status::Good);
+      g.glints.count = std::isnan(glint[ue][0]) ? 0 : 1;
+      g.glints.items[0].position = {glint[ue][0], glint[ue][1]};
+    }
+    return b;
+  }
+
+  FitResult place(const Json& placed, const std::shared_ptr<SampleBlock>& frame) {
+    auto r = hand->fit("by_hand", {TaggedSample{0, Target{}, frame, placed}}, models, *settings.snapshot());
+    if (r.ok) {
+      for (auto& m : r.models) models.set(m);
+      for (const auto& id : r.cleared) models.clear(id);
+    }
+    return r;
+  }
+
+  /// Gaze for a sample, per eye, from the model in effect.
+  std::array<Output<out::GazeAngles>, 2> gaze(SampleBlock& s) {
+    model->apply(s, models, *settings.snapshot());
+    return {s.read<out::GazeAngles>(Eye::Left), s.read<out::GazeAngles>(Eye::Right)};
+  }
+};
+
+/// Two typical eyes, 0.07 mm per pixel; the camera seen from them where `camera` says.
+std::array<EyeGeometry, 2> typical_eyes(EyeCamera camera = {}) {
+  std::array<EyeGeometry, 2> eyes{};
+  for (std::size_t e = 0; e < 2; ++e) {
+    eyes[e].center_x = 150 + 20.0 * static_cast<double>(e);
+    eyes[e].center_y = 110;
+    eyes[e].gain = EyePopulation::pupil_distance_mm / 0.07;
+    eyes[e].camera = camera;
+    eyes[e].kappa_h = e == 0 ? EyePopulation::kappa_nasal_deg : -EyePopulation::kappa_nasal_deg;
+  }
+  return eyes;
+}
+
+std::array<std::array<double, 2>, 2> pupils_of(const std::array<EyeGeometry, 2>& eyes, double h, double v) {
+  std::array<std::array<double, 2>, 2> p{};
+  for (std::size_t e = 0; e < 2; ++e) REQUIRE(eye_project(eyes[e], h, v, p[e][0], p[e][1]));
+  return p;
+}
+
+/// What a hand would place for these eyes: their centers and size, typical kappa.
+Json placement_of(const std::array<EyeGeometry, 2>& eyes, bool zero = false) {
+  Json placed = {{"zero", zero}};
+  for (std::size_t e = 0; e < 2; ++e) {
+    placed[e == 0 ? "left" : "right"] = {{"center", {eyes[e].center_x, eyes[e].center_y}},
+                                         {"mm_per_px", EyePopulation::pupil_distance_mm / eyes[e].gain},
+                                         {"pupil_distance_mm", EyePopulation::pupil_distance_mm},
+                                         {"kappa_deg", {eyes[e].kappa_h, eyes[e].kappa_v}}};
+  }
+  return placed;
+}
+
+}  // namespace
+
+TEST_CASE("the eye model placed by hand: exact when the globe is put where it is (PLUGINS-SPEC 8.8.1)") {
+  HandBench bench;
+  const auto eyes = typical_eyes();
+  // Placed on a frame where the eye looks somewhere unknown, not at a target.
+  const auto r = bench.place(placement_of(eyes), bench.sample(pupils_of(eyes, 8, 3)));
+  INFO(r.message);
+  REQUIRE(r.ok);
+  CHECK(r.message.find("left looking 8.0° right, 3.0° up on its frame") != std::string::npos);
+  const auto m = bench.models.get("oi/model/eye");
+  REQUIRE(m);
+  CHECK(m->source == "by hand");
+  CHECK(m->values["left"]["placed"] == Json::array({"center", "scale", "pupil_distance", "kappa"}));
+  CHECK(m->values["left"]["fitted"].empty());
+  auto s = bench.sample(pupils_of(eyes, 12, -7));
+  const auto gaze = bench.gaze(*s);
+  for (const auto& g : gaze) {
+    REQUIRE(g.good());
+    CHECK_THAT(g->h, WithinAbs(12, 1e-6));
+    CHECK_THAT(g->v, WithinAbs(-7, 1e-6));
+    CHECK(g->basis == gaze_basis::kByHand);  // no grid has checked it
+  }
+  // Torsion reads the same model (eye_geometry_from_model).
+  EyeGeometry g;
+  double mm = 0;
+  bool vector = true;
+  REQUIRE(eye_geometry_from_model(m->values["left"], g, mm, vector));
+  CHECK_FALSE(vector);
+  CHECK_THAT(g.center_x, WithinAbs(150, 1e-12));
+  CHECK_THAT(mm, WithinAbs(0.07, 1e-12));
+}
+
+TEST_CASE("the eye model placed by hand: where placing starts") {
+  HandBench bench;
+  const auto eyes = typical_eyes();
+  const auto frame_at = [&](double h, double v, bool glints) {
+    const auto p = pupils_of(eyes, h, v);
+    std::array<std::array<double, 2>, 2> g{{{kNaN, kNaN}, {kNaN, kNaN}}};
+    if (glints) {
+      // A light at the camera: its glint is where the cornea's center is in the image, 5.7 mm
+      // along the pupil's axis.
+      for (std::size_t e = 0; e < 2; ++e) {
+        const double k = EyePopulation::cornea_offset_mm / EyePopulation::pupil_distance_mm;
+        g[e] = {eyes[e].center_x + k * (p[e][0] - eyes[e].center_x), eyes[e].center_y + k * (p[e][1] - eyes[e].center_y)};
+      }
+    }
+    return TaggedSample{0, Target{}, bench.sample(p, g), Json()};
+  };
+  const auto snap = bench.settings.snapshot();
+  // Nothing in effect, no glints: typical values, as if the eye looked straight ahead.
+  Json w = bench.hand->placing("by_hand", frame_at(0, 0, false), bench.models, *snap);
+  REQUIRE(w["eyes"].contains("left"));
+  CHECK(w["eyes"]["left"]["from"] == "typical values, the eye looking straight ahead");
+  CHECK_THAT(w["eyes"]["left"]["start"]["center"][0].get<double>(), WithinAbs(150, 1e-6));
+  CHECK_THAT(w["eyes"]["left"]["start"]["mm_per_px"].get<double>(), WithinAbs(0.07, 1e-9));
+  CHECK(w["eyes"]["left"]["pupil"].is_array());
+  // With glints: the cornea's center at them, the globe at the typical ratio beyond: exact for a
+  // typical eye, wherever it looks.
+  w = bench.hand->placing("by_hand", frame_at(14, -9, true), bench.models, *snap);
+  CHECK(w["eyes"]["right"]["from"] == "the glints (a light at the camera taken: the rig has none)");
+  CHECK_THAT(w["eyes"]["right"]["start"]["center"][0].get<double>(), WithinAbs(170, 1e-6));
+  CHECK_THAT(w["eyes"]["right"]["start"]["center"][1].get<double>(), WithinAbs(110, 1e-6));
+  CHECK(w["eyes"]["right"]["glints"].size() == 1);
+  // A placement by hand in effect: the next starts from it.
+  Json placed = placement_of(eyes);
+  placed["left"]["center"] = {140, 100};
+  REQUIRE(bench.place(placed, bench.sample(pupils_of(eyes, 0, 0))).ok);
+  w = bench.hand->placing("by_hand", frame_at(5, 5, true), bench.models, *snap);
+  CHECK(w["eyes"]["left"]["from"] == "the placement in effect");
+  CHECK_THAT(w["eyes"]["left"]["start"]["center"][0].get<double>(), WithinAbs(140, 1e-9));
+}
+
+TEST_CASE("the eye model placed by hand with the zero: the camera's direction from that frame") {
+  HandBench bench;
+  // The camera isn't where the rig says (straight ahead): 20° below the eye and 5° to its right.
+  const auto eyes = typical_eyes({.azimuth = 5, .elevation = -20});
+  auto later = bench.sample(pupils_of(eyes, 12, -7));
+  SECTION("without the zero, the rig's direction: gaze is off") {
+    REQUIRE(bench.place(placement_of(eyes), bench.sample(pupils_of(eyes, 3, 2))).ok);
+    const auto gaze = bench.gaze(*later);
+    REQUIRE(gaze[0].good());
+    CHECK(std::hypot(gaze[0]->h - 12, gaze[0]->v + 7) > 5);
+  }
+  SECTION("the frame is the subject looking at zero: right everywhere") {
+    const auto r = bench.place(placement_of(eyes, true), bench.sample(pupils_of(eyes, 0, 0)));
+    INFO(r.message);
+    REQUIRE(r.ok);
+    const auto m = bench.models.get("oi/model/eye");
+    CHECK(m->values["left"]["placed"].back() == "zero");
+    CHECK_THAT(m->values["left"]["camera"]["azimuth"].get<double>(), WithinAbs(5, 1e-6));
+    CHECK_THAT(m->values["left"]["camera"]["elevation"].get<double>(), WithinAbs(-20, 1e-6));
+    CHECK(m->quality["zero"] == true);
+    const auto gaze = bench.gaze(*later);
+    for (const auto& g : gaze) {
+      REQUIRE(g.good());
+      CHECK_THAT(g->h, WithinAbs(12, 1e-6));
+      CHECK_THAT(g->v, WithinAbs(-7, 1e-6));
+    }
+  }
+}
+
+TEST_CASE("the eye model placed by hand: what doesn't fit is refused, and a grid's correction goes") {
+  HandBench bench;
+  const auto eyes = typical_eyes();
+  auto frame = bench.sample(pupils_of(eyes, 10, 0));
+  SECTION("nothing placed") { CHECK_FALSE(bench.place(Json(), frame).ok); }
+  SECTION("the pupil beyond the globe") {
+    Json placed = placement_of(eyes);
+    placed["left"]["center"] = {150 + 200, 110};  // 200 px from the pupil: the pupil's sphere is 149 px
+    placed.erase("right");
+    const auto r = bench.place(placed, frame);
+    CHECK_FALSE(r.ok);
+    CHECK(r.message.find("farther from the globe's center") != std::string::npos);
+  }
+  SECTION("a pupil's distance no eye has") {
+    Json placed = placement_of(eyes);
+    placed["left"]["pupil_distance_mm"] = 3.0;
+    placed.erase("right");
+    CHECK_FALSE(bench.place(placed, frame).ok);
+  }
+  SECTION("a grid's correction goes: by hand is an alternative to the grid") {
+    Model correction;
+    correction.id = "oi/model/gaze_correction";
+    correction.values = {{"left", {{"terms", 3}}}};
+    bench.models.set(correction);
+    const auto r = bench.place(placement_of(eyes), frame);
+    REQUIRE(r.ok);
+    CHECK(r.cleared == std::vector<std::string>{"oi/model/gaze_correction"});
+    CHECK_FALSE(bench.models.get("oi/model/gaze_correction"));
+  }
+}
+
+TEST_CASE("one target after a placement by hand moves the globe and says how far off it was") {
+  HandBench bench;
+  const auto eyes = typical_eyes();
+  Json placed = placement_of(eyes);
+  placed["left"]["center"] = {160, 110};  // 10 px off: about 3.9° at 0.07 mm per pixel
+  REQUIRE(bench.place(placed, bench.sample(pupils_of(eyes, 4, 4))).ok);
+  // The 3D eye model's one target: the subject looks at the center.
+  std::vector<TaggedSample> look;
+  for (int i = 0; i < 5; ++i) look.push_back({0, Target{0, 0}, bench.sample(pupils_of(eyes, 0, 0))});
+  auto r = bench.model->fit("one_point", look, bench.models, *bench.settings.snapshot());
+  INFO(r.message);
+  REQUIRE(r.ok);
+  for (auto& m : r.models) bench.models.set(m);
+  const auto m = bench.models.get("oi/model/eye");
+  CHECK(m->values["left"].contains("placed"));  // what the hand set stays, and says so
+  CHECK(m->values["left"]["fitted"] == Json::array({"center"}));
+  CHECK_THAT(m->values["left"]["center_px"]["x"].get<double>(), WithinAbs(150, 1e-6));
+  REQUIRE(m->values["drift"].size() == 2);
+  CHECK_THAT(m->quality["drift_deg"]["left"].get<double>(), WithinAbs(std::asin(10 * 0.07 / 10.4) * 180 / 3.14159265358979, 0.2));
+  CHECK(m->quality["drift_deg"]["right"].get<double>() < 1e-6);
+  auto s = bench.sample(pupils_of(eyes, -9, 6));
+  const auto gaze = bench.gaze(*s);
+  REQUIRE(gaze[0].good());
+  CHECK_THAT(gaze[0]->h, WithinAbs(-9, 1e-6));
+  CHECK(gaze[0]->basis == gaze_basis::kByHand);
+}
+
+TEST_CASE("the eye model drawn for placing it: the iris's ellipse and the globe") {
+  // Le Grand's eye with an 11.7 mm iris, the rendered eyes': the limbus 10.86 mm in front of the
+  // center of rotation, the sclera 12.34 mm around it.
+  const EyeOutline o = eye_outline(11.7);
+  CHECK_THAT(o.limbus_depth_mm, WithinAbs(10.859, 1e-3));
+  CHECK_THAT(o.globe_radius_mm, WithinAbs(12.335, 1e-3));
+  // Looking at the camera: the pupil on the center, the iris a circle.
+  EyeDrawing d = eye_drawing(100, 80, 0.05, 10.4, 100, 80, 11.7);
+  REQUIRE(d.valid);
+  CHECK_THAT(d.limbus_major, WithinAbs(5.85 / 0.05, 1e-9));
+  CHECK_THAT(d.limbus_minor, WithinAbs(d.limbus_major, 1e-9));
+  CHECK_THAT(d.globe_r, WithinAbs(12.335 / 0.05, 0.05));
+  // Turned 30° to the image's right: narrower along the turn by cos 30°, the cornea and the limbus
+  // on the axis.
+  const double off = 10.4 * 0.5 / 0.05;
+  d = eye_drawing(100, 80, 0.05, 10.4, 100 + off, 80, 11.7);
+  REQUIRE(d.valid);
+  CHECK_THAT(d.turned_deg, WithinAbs(30, 1e-9));
+  CHECK_THAT(d.limbus_minor / d.limbus_major, WithinAbs(std::cos(30 * 3.14159265358979 / 180), 1e-9));
+  CHECK_THAT(d.limbus_x, WithinAbs(100 + off * o.limbus_depth_mm / 10.4, 1e-9));
+  CHECK_THAT(d.cornea_x, WithinAbs(100 + off * 5.7 / 10.4, 1e-9));
+  CHECK_THAT(std::cos(d.limbus_angle), WithinAbs(0, 1e-9));  // the major axis up and down
+  // The pupil beyond the pupil's sphere: no eye puts it there.
+  CHECK_FALSE(eye_drawing(100, 80, 0.05, 10.4, 100 + 300, 80, 11.7).valid);
+}
+
+TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes") {
+  const fs::path data = fs::temp_directory_path() / ("openiris2-test-by-hand-" + std::to_string(std::random_device{}()));
+  Tracker t;
+  t.commands().invoke("settings.set", {{"path", "recording.folder"}, {"value", data.string()}});
+  // The synthetic cameras' own rig, whatever an earlier test kept for them on this computer.
+  for (int c = 0; c < kEyeCount; ++c) t.commands().invoke("rig.reset", {{"camera", c}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model", "eye_model.manual"})}});
+  // No glints: the synthetic eyes' glint isn't a cornea's reflection, so placing would start the globe
+  // from where it isn't; without them it starts from typical values, as one target places them.
+  t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "pupil.centroid"}}});
+  const Json list = t.calibration_list();
+  bool listed = false;
+  for (const auto& p : list["plugins"]) {
+    if (p["name"] != "eye_model.manual") continue;
+    REQUIRE(p["procedures"].size() == 1);
+    CHECK(p["procedures"][0]["id"] == "by_hand");
+    CHECK(p["procedures"][0]["by_hand"] == true);
+    CHECK(p["procedures"][0]["targets"].empty());
+    listed = true;
+  }
+  REQUIRE(listed);
+  CHECK_THROWS(t.commands().invoke("calibration.placing"));  // nothing held
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+  t.source()->show_target(true, 0, 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+
+  // Stopped: nothing changes.
+  t.commands().invoke("calibration.start", {{"plugin", "eye_model.manual"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.stop");
+  CHECK(t.calibration_status()["active"] == false);
+  CHECK_FALSE(t.models().get("oi/model/eye"));
+  // Stopping hides the target: the subject looks at the center again for the frame placed on.
+  t.source()->show_target(true, 0, 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+
+  const Json st = t.commands().invoke("calibration.start", {{"plugin", "eye_model.manual"}, {"procedure", "by_hand"}});
+  CHECK(st["active"] == true);
+  CHECK(st["by_hand"] == true);
+  CHECK(st["phase"] == "placing");
+  // Nothing happens per frame meanwhile: still placing a while later.
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  CHECK(t.calibration_status()["phase"] == "placing");
+  const Json w = t.commands().invoke("calibration.placing");
+  CHECK(w["frame"] == st["frame"]);
+  REQUIRE(w["images"].size() == 2);
+  for (const auto& im : w["images"]) {
+    const auto pixels = base64_decode(im["pixels"].get<std::string>());
+    CHECK(pixels.size() == im["width"].get<std::size_t>() * im["height"].get<std::size_t>());
+  }
+  REQUIRE(w["views"].size() == 2);
+  const Json eyes = w["placing"]["eyes"];
+  REQUIRE(eyes.contains("left"));
+  REQUIRE(eyes.contains("right"));
+  // A placement that doesn't fit is refused, and the frame kept.
+  Json bad = {{"left", {{"center", {0, 0}}, {"mm_per_px", 0.07}}}};
+  CHECK_THROWS(t.commands().invoke("calibration.place", {{"placed", bad}}));
+  CHECK(t.calibration_status()["phase"] == "placing");
+  // Where it started, the frame the zero.
+  Json placed = {{"zero", true}};
+  for (const char* eye : {"left", "right"}) placed[eye] = eyes[eye]["start"];
+  t.commands().invoke("calibration.place", {{"placed", placed}});
+  const Json done = t.calibration_status();
+  INFO(done.dump());
+  REQUIRE(done["active"] == false);
+  REQUIRE(done["result"]["ok"] == true);
+  const auto m = t.models().get("oi/model/eye");
+  REQUIRE(m);
+  CHECK(m->source == "by hand");
+  // The file: what was placed, and the zero's images beside it.
+  const fs::path file = done["result"]["file"].get<std::string>();
+  const Json content = read_calibration_file(file);
+  CHECK(content["placed"]["zero"] == true);
+  REQUIRE(content["images"].size() == 2);
+  for (const auto& im : content["images"]) {
+    const fs::path png = file.parent_path() / im["file"].get<std::string>();
+    REQUIRE(fs::exists(png));
+    std::ifstream in(png, std::ios::binary);
+    char sig[8] = {};
+    in.read(sig, 8);
+    CHECK(std::string(sig + 1, 3) == "PNG");
+  }
+  // Gaze as one target would give it: the synthetic eyes aren't quite the model.
+  t.source()->show_target(true, 6.0, -4.0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  const auto s = t.latest_sample();
+  REQUIRE(s);
+  for (const Eye eye : kEyes) {
+    const auto gaze = s->read<out::GazeAngles>(eye);
+    REQUIRE(gaze.good());
+    CHECK_THAT(gaze->h, WithinAbs(6.0, 0.5));
+    CHECK_THAT(gaze->v, WithinAbs(-4.0, 0.5));
+    CHECK(gaze->basis == gaze_basis::kByHand);
+  }
+  // Fitted again from the file: the same model.
+  const Json refit = t.commands().invoke("calibration.refit", {{"file", file.string()}});
+  INFO(refit.dump());
+  REQUIRE(refit["ok"] == true);
+  CHECK_THAT(refit["models"][0]["values"]["left"]["center_px"]["x"].get<double>(),
+             WithinAbs(m->values["left"]["center_px"]["x"].get<double>(), 1e-9));
+  CHECK_THROWS(t.commands().invoke("calibration.place", {{"placed", placed}}));  // nothing held now
+  t.commands().invoke("tracking.stop");
+  std::error_code ec;
+  fs::remove_all(data, ec);
 }

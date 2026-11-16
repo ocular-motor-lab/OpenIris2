@@ -179,6 +179,12 @@ struct RenderedEyeTruth {
   double upper_lid_y = kNaN;
   double lower_lid_y = kNaN;
   double mm_per_px = kNaN;  ///< At the pupil.
+  // The globe (PLUGINS-SPEC 8.8.1): the center of rotation, and the cornea's center (its anterior
+  // sphere's, 5.7 mm in front of it along the optical axis), as the camera sees them, px.
+  double center_x = kNaN;
+  double center_y = kNaN;
+  double cornea_x = kNaN;
+  double cornea_y = kNaN;
 };
 
 /// The ground truth of a frame (RENDERED-EYE-SPEC 9): eye `eye` as camera `camera` sees it,

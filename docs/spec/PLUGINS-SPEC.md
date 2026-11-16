@@ -728,7 +728,8 @@ Built (`calibration.hpp`): calibration plugins with procedures and an every-samp
 model store, the commands `calibration.list/set/start/stop/status/files/load/refit` and
 `models.list/reset`, calibration files ([8.7](#87-calibration-files)), the eye model, and models
 read by tracking stages (torsion reads the eye model and its reference). The calibrations: in the
-core `gaze.eye_model`, `gaze.pupil`, `head.reference` and `torsion.reference`; `gaze.dpi` (the
+core `gaze.eye_model`, `eye_model.manual` (placed by hand, [8.8.1](#881-the-eye-model-placed-by-hand-draft)),
+`gaze.pupil`, `head.reference` and `torsion.reference`; `gaze.dpi` (the
 `dpi` plugin), `gaze.embedding` (`webcam`) and `gaze.iris` (`sam`, [16.6](#166-a-segmentation-network-for-videos-draft)).
 *Not built:* presenters other than the app's window (8.3), validation
 ([UI-SPEC 11](UI-SPEC.md#11-open-questions)), blended calibrations and fit steps shared between
@@ -1283,8 +1284,9 @@ has the word in its column.
 
 #### 8.8.1 The eye model placed by hand (draft)
 
-**Status:** draft 2026-11-15; the PI answered its eight questions the same day (Decisions, at the
-end), and the design below follows them. Nothing built. The PI: "we could create a calibration by
+**Status:** draft 2026-11-15; the PI answered its eight questions the same day (Decisions, below),
+and the design follows them. **Built** the same day, at the PI's request (*As built*, at the end).
+The PI: "we could create a calibration by
 hand, which I think is something we should create. A calibration step that is manual and allows to
 position the globe and the cornea and maybe kappa".
 
@@ -1473,6 +1475,61 @@ clips.
    then keeps every image of that frame. Asked the same day: the globe stays where it was placed,
    and the zero sets the camera's direction from the eye (not moved as one target moves it).
    Without a reference, numbers only.
+
+**As built (2026-11-15)**
+
+- **The plugin:** `eye_model.manual` in the core (`calibration_eye.cpp`, beside `gaze.eye_model`,
+  whose geometry it shares), one procedure, `by_hand`, which `calibration.list` marks
+  `"by_hand": true` with no targets. It requires the pupil, can use the glints and the iris's size,
+  and gives nothing per frame.
+- **The commands:** `calibration.start` holds the frame shown (the latest sample and the frames it
+  was measured on, copied; it waits up to 2 s for the first frame after tracking starts), phase
+  `placing`, nothing done per frame meanwhile; `calibration.placing` gives each camera's image
+  (gray, base64, with its place on the sensor), the views, and per eye the pupil, glints, iris
+  size, the rig's camera and where to start; `calibration.place {placed}` fits it: a placement that
+  doesn't fit is refused and the frame kept; `calibration.stop` cancels. `placed` is
+  `{"left": {"center": [x, y], "mm_per_px", "pupil_distance_mm", "kappa_deg": [h, v]}, "right":
+  {…}, "zero": bool}`, the frame's tag (`TaggedSample::placed`).
+- **Where placing starts:** the placement in effect if it was by hand; else, with glints, the
+  globe from them (`globe_from_glints`, `eye_model.hpp`): each of the rig's lights facing the
+  cornea shows where the cornea faces halfway between it and the camera, seen through a pinhole at
+  the rig's distance, so the cornea's center is the glints less those offsets (none for a light at
+  the camera), found with the eye's axis that places it; the globe then 1.2 times the pupil-to-cornea
+  vector beyond. Glints that don't match the lights that should show aren't used. Else typical
+  values placed as if the eye looked straight ahead. On the rendered goggles (one light 14° off the
+  camera, 24° below), the start is 0.35 mm from the true center looking straight ahead and 0.78 mm
+  at worst over ±20° × ±15°; with a light at the camera, 0.20 and 0.58 mm (the glints' mean alone,
+  before the lights were used: 4.4 mm with the goggles' light).
+- **The zero:** Newton's method on the camera's azimuth and elevation (the roll and the mirror the
+  rig's), so straight ahead shows the pupil where it is on the frame. Exact on eyes made by the
+  model (a camera 20° below and 5° to the side, the rig saying straight ahead).
+- **The model:** `oi/model/eye` with the same fields, `source` `by hand`, `fitted` empty,
+  `placed` per eye (`center`, `scale`, `pupil_distance`, `kappa`, and `zero`), quality
+  `{"by_hand": true, "zero": …}`; *Models in effect* says "placed by hand" (", its zero on the
+  frame"). Its gaze's `basis` is `by hand` (`gaze_basis::kByHand`, after `average`). A grid's
+  correction is taken out of effect (`FitResult::cleared`), with a "model reset" event a replay
+  follows. One target afterwards (the 3D eye model's) moves the globe, keeps the rest and `placed`,
+  sets `fitted` to `center`, and records the drift; the gaze stays `by hand`.
+- **The file:** `placed` at the top, and with the zero `images`: each camera's frame as an 8-bit
+  gray PNG beside the file, `<file>_camera<N>.png` (and in the session folder's copy); fitting again
+  rebuilds the model from `placed`.
+- **The drawing** (`eye_drawing`, `eye_outline`, `eye_model.hpp`): the globe at the sclera's
+  radius (12.3 mm for an 11.7 mm iris, from the iris's width with Le Grand's cornea), the cornea
+  (7.8 mm, dashed) at 5.7 mm along the pupil's axis, the limbus at 10.86 mm as the ellipse that
+  axis shows, orthographic as the model. Against the rendered eyes, placed where the truth puts the
+  globe: the drawn iris's width within 0.4 % looking straight ahead and 8 % at 20° up, 30° from the
+  camera's axis, where the camera's perspective departs from the model; its middle up to 8 px from
+  the limbus's (it follows the pupil seen through the cornea: the globe hardly moves it).
+- **Against the truth** (rendered goggles, 0.045 mm per pixel at the pupil): placed where the truth
+  puts the globe, gaze within 0.74° over ±20° from the model alone; through the commands with the
+  zero, within 0.22° over ±15°, with the globe 5 px off within 0.66°, its size 10 % off within
+  1.70°. On the synthetic eyes, the commands end to end: the same gaze as one target's, within
+  0.5°.
+- **The app** (UI-SPEC 12): the placement view, in place of the gaze field.
+- **Not built:** the pupil-to-glint vector placed by hand (the model is the pupil's; with
+  `use_glints` on, the 3D eye model's one target starts again from typical values); drawing with
+  the camera's perspective; a calibration's kept images opened to place again; a second camera on
+  an eye; the ratio k for the ROI following (UI-SPEC 5.6, not built either).
 
 ### 8.9 The camera calibration
 

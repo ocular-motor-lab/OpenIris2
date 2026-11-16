@@ -5,6 +5,7 @@
 // again from its frames with other settings, and a drift check of a loaded calibration names it.
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -12,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/calibration.hpp"
+#include "openiris/frame.hpp"
 
 namespace oi {
 
@@ -25,7 +27,23 @@ struct CalibrationRunInfo {
   std::string participant;
   std::string from;       ///< The file it came from: a refit, or a drift check of a loaded calibration.
   std::string recording;  ///< The session folder, when it ran during a recording.
+  /// Images kept beside the file (PLUGINS-SPEC 8.8.1: the frame placed by hand, when it's the zero):
+  /// each {"file", "camera", "roi": [x, y, width, height]}, the file's name in the same folder.
+  nlohmann::json images = nlohmann::json::array();
 };
+
+/// One camera's image of a frame held for a procedure placed by hand: its luminance, and where it
+/// sits on the sensor.
+struct HeldImage {
+  int camera = -1;
+  Rect roi;
+  int width = 0, height = 0;
+  std::vector<std::uint8_t> gray;
+};
+
+/// Writes an 8-bit gray image as a PNG (stored, not compressed: every viewer opens it, and no
+/// library is needed). Throws std::runtime_error if it can't.
+void write_gray_png(const std::filesystem::path& path, int width, int height, const std::uint8_t* pixels);
 
 /// The file's content ("format": "openiris2-calibration", version 1). `inputs` are the outputs the
 /// plugin reads: their numbers in every collected frame make the frames table.
@@ -40,6 +58,9 @@ std::string calibration_file_name(const std::string& participant, const std::str
 /// Writes it into `folder` (made if needed), never over another file (_2, _3… then); its path.
 std::filesystem::path write_calibration_file(const nlohmann::json& content, const std::filesystem::path& folder,
                                              const std::string& name);
+/// The path write_calibration_file would take for `name` in `folder` now: for files beside it,
+/// named after it, before it's written.
+std::filesystem::path free_calibration_path(const std::filesystem::path& folder, const std::string& name);
 
 /// Reads one; throws std::runtime_error naming the problem.
 nlohmann::json read_calibration_file(const std::filesystem::path& path);
