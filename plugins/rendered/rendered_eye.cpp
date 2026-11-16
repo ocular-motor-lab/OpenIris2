@@ -1742,6 +1742,9 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
       (lid == 0 ? t.upper_lid_y : t.lower_lid_y) = best;
     }
   }
+  // The lids' middles (halfway between the corners), as seen from the eye's center.
+  t.upper_lid_deg = sc.lids.upper(0.5);
+  t.lower_lid_deg = sc.lids.lower(0.5);
   {
     const V3 pc = sc.R_ho * V3{kEntrancePupilX, 0, 0};
     t.mm_per_px = dot(pc - sc.cam.pos, sc.cam.fwd) / sc.cam.f;
