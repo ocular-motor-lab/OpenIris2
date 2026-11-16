@@ -117,12 +117,13 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   const double sd = robust_sd(diff);
   const double far = static_cast<double>(std::count_if(diff.begin(), diff.end(), [&](double d) { return std::abs(d - median) > 2; })) /
                      static_cast<double>(diff.size());
-  // Today: both measured in 86 % of the frames, 0.68 deg apart (robust SD), more than 2 deg apart in
-  // 1.4 %, about 10 of the 12 wedges counted. Before the wedges and the clip (then with the
-  // reference at 660 to 760 and the frames from 800): 55 %, 1.4 deg and 15 %.
+  // Today: both measured in 83 % of the frames, 0.53 deg apart (robust SD), more than 2 deg apart in
+  // 0.2 %, about 11 of the 12 wedges counted. On the earlier, more compressed demo videos (until
+  // 2026-11-16): 86 %, 0.68 deg and 1.4 %; before the wedges and the clip (then with the reference
+  // at 660 to 760 and the frames from 800): 55 %, 1.4 deg and 15 %.
   CHECK(both > 0.75);
-  CHECK(sd < 0.9);
-  CHECK(far < 0.03);
+  CHECK(sd < 0.7);
+  CHECK(far < 0.01);
   WARN("torsion on the demo videos: both eyes measured in " << 100 * both << " % of the frames; left minus right "
                                                             << sd << " deg (robust SD), beyond 2 deg in " << 100 * far
                                                             << " %; " << wedges / measured << " wedges of 12 counted");

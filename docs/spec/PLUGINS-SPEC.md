@@ -945,7 +945,7 @@ its first run on real irises (below). On the ray-traced eyes, against their exac
 median error of 0.02° (95 % within 0.04°) with the eyes moving ±15° and the eye model; 0.05°
 (0.21°) with the eyes up to 30° off the camera's axis; 0.07° (0.22°) with the lids over the iris's
 top and bottom. On the OpenIris demo videos (a head roll in front of cameras that stay still), the
-two eyes agree within 0.68° (robust SD), and both are measured in 86 % of the frames, the
+two eyes agree within 0.53° (robust SD), and both are measured in 83 % of the frames, the
 reference at the steadiest look. Open questions below. The method grew from the one OpenIris used
 (Otero-Millan et al., 2015: the iris unwrapped around the pupil, corrected with the eye model, cross-correlated with a reference), written fresh
 from this description rather than ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's,
@@ -974,7 +974,8 @@ and OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-c
     (its median absolute value) and clipped at 1.5. The correlation weighs each sample by its
     contrast squared: without the clip a few strong edges (a lid's margin, a lash, a reflection)
     outvote the faint texture of the whole iris. On the demo videos the clip took the frames
-    failed from 44 % to 12 % (the left eye) and the two eyes' disagreement from 1.4° to 0.7°.
+    failed from 44 % to 12 % (the left eye) and the two eyes' disagreement from 1.4° to 0.7° (the
+    earlier, more compressed demo videos).
 - **Torsion,** in two steps:
   - **The whole iris:** the shift, within ±15° (a setting), that best matches the reference by
     normalized cross-correlation over the samples valid in both. Quality: this peak's correlation
@@ -1015,23 +1016,37 @@ pupil (of the same area), to undo the oblique view in the image: slightly better
 eyes, worse on the demo videos (the pupil's shape is noisy, and the cornea refracts the iris
 differently from the pupil). Each ring's sign alone (a clip near zero): noisier than the clip at 1.5.
 
-**Compared with OpenIris 1 (2026-11-15):** its method (TorsionTracking.cs, rewritten call for call
-in a scratch program, not in OpenIris 2) on the same demo videos, each with the reference at the
-steadiest look (OpenIris 1 one frame, 215; OpenIris 2 frames 190 to 240). On OpenIris 1's
-full-quality recordings (uncompressed, 320 × 240), OpenIris 2 jitters half as much while fixating
-(0.06° to 0.08° RMS frame to frame for 0.13° to 0.14°) and its two eyes agree twice as well (the RMS
-of left minus right 0.51° for 1.07°, on the frames both measure). OpenIris 1 measures more frames
-(88 % for 82 %), since nothing fails its match (only a missing pupil), but 30 to 50 % of the frames
-only it measures are more than 2° off. On the h264 videos the two are about even (0.73° for 0.68°, the jitter 0.06° to 0.09°
-for both).
+**The video's compression (2026-11-16):** the demo videos were MP4s of 1.3 MB an eye (H.264 with
+B-frames: three frames of every four rebuilt from their neighbours). Their iris moved in jerks locked
+to that cycle, which OpenIris 1 measured too: the torsion's step into a full frame was 0.45 times the
+local mean step, into the next two 1.3 and 1.5 times. While the head rolled, each eye's own noise
+from frame to frame (what the two eyes don't share) was 0.42° RMS, against 0.15° on OpenIris 1's
+full-quality recordings (uncompressed, 670 MB an eye). Re-encoded from those at CRF 12 without
+B-frames (14 MB an eye; the OpenIris repository's sample-videos/README.md has the command), it is
+0.19°, and the jerks are gone; CRF 15 gives 0.21° in 6 MB, CRF 18 0.27° in 3 MB, and below CRF 12
+nothing improves. The demo videos are those since 2026-11-16, with their frame numbers unchanged.
+OpenIris 2's own MP4 recordings cost torsion the same way (CRF 18 by default,
+[SPEC 15.4](SPEC.md#154-video)); its `.oivid` and FFV1 recordings are lossless.
+
+**Compared with OpenIris 1 (2026-11-15, the demo again 2026-11-16):** its method (TorsionTracking.cs,
+rewritten call for call in a scratch program, not in OpenIris 2) on the same demo videos, each with
+the reference at the steadiest look (OpenIris 1 one frame, 215; OpenIris 2 frames 190 to 240). On
+OpenIris 1's full-quality recordings, OpenIris 2 jitters half as much while fixating (0.06° to
+0.08° RMS frame to frame for 0.13° to 0.14°) and its two eyes agree twice as well (the RMS of left
+minus right 0.52° for 1.10°, on the frames both measure). On the demo videos (CRF 12) the eyes
+agree 0.53° for 1.21°, and the jitter is 0.07° for 0.06° to 0.13°. OpenIris 1 measures more frames
+(88 % to 99 % for 80 % to 82 %), since nothing fails its match (only a missing pupil), but 30 to
+50 % of the frames only it measures are more than 2° off (48 % on the demo videos). On the earlier,
+more compressed demo videos the two were about even (0.75° for 0.71°).
 
 **Open questions [open]:** where the band starts and ends (the PI: the pupil's margin holds
 texture too, and "all the iris" should count). Measured 2026-11-15, as RMS errors on the ray-traced
-eyes, and on the demo videos (both recordings, the reference at frames 190 to 240) as the RMS of
+eyes, and on the demo videos (the full-quality recordings and the earlier, more compressed MP4s,
+the reference at frames 190 to 240) as the RMS of
 left minus right on the frames both eyes measure, and the jitter while fixating. Starting at the
 pupil's edge (1.0 pupil radii, not 1.25) helps on the ray-traced eyes (0.077° for 0.136° with the
 lids over the iris, 0.15° for 0.23° up to 30° off the camera's axis), not on the demo videos (the
-eyes 0.52° apart for 0.51° uncompressed, 0.81° for 0.73° h264, with more jitter: up to 0.15° for
+eyes 0.52° apart for 0.51° uncompressed, 0.81° for 0.73° on the MP4s, with more jitter: up to 0.15° for
 0.08°). Ending at the limbus (95 % of the iris's true radius, 80 px on the demo, where 2.4 pupil
 radii gives about 70) brings the demo's eyes a little closer (0.47° for 0.51°, 0.63° for 0.73°), with
 a little more jitter and fewer frames measured (79 % for 82 %, 76 % for 83 %: the lids cover the
@@ -1045,7 +1060,7 @@ iris the same linear way, and real irises don't: a nonlinear deformation in the 
 recordings with the pupil changing under a fixed gaze, would test it. Whether the reference
 pattern should also be written to the calibration
 file (today the file holds the request, so loading it means setting the reference again);
-the wedges add jitter on a soft, low-resolution iris (0.06° to 0.09° RMS frame to frame while
+the wedges add jitter on a soft, low-resolution iris (0.06° to 0.08° RMS frame to frame while
 fixating on the demo videos), which a filter over time on the distortion (it changes with the eye's
 position, slowly) would remove; a few borderline matches (correlation just above 0.3) far up are
 off by 3° on the ray-traced eyes; the old method's angular gradient clipped to its positive half, not tried against the clip
