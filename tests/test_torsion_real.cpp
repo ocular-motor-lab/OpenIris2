@@ -40,18 +40,20 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   t.set_analysis(Json::array({"blinks.status"}));
   t.commands().invoke("playback.videos", {{"files", files}, {"loop", false}});
   REQUIRE(t.plugin_problems().empty());
-  // The reference: a steady look near the middle (frames 660 to 760), as Set torsion reference
-  // would take it; its model holds the time span, and the torsion step completes it.
+  // The reference: the steadiest look, the head still (frames 190 to 240), as Set torsion reference
+  // would take it; its model holds the time span, and the torsion step completes it. A window
+  // with some head roll in it blurs the reference and costs every frame after it.
   const double rate = t.source()->cameras()[0].frame_rate;
   Model m;
   m.id = "oi/model/torsion_reference";
   m.source = "typed";
-  m.values = {{"left", {{"from", 660 / rate}, {"to", 760 / rate}}}, {"right", {{"from", 660 / rate}, {"to", 760 / rate}}}};
+  m.values = {{"left", {{"from", 190 / rate}, {"to", 240 / rate}}}, {"right", {{"from", 190 / rate}, {"to", 240 / rate}}}};
   t.models().set(m);
   struct Row {
     std::int64_t frame = 0;
     std::array<Status, 2> status{};
     std::array<double, 2> angle{kNaN, kNaN}, quality{kNaN, kNaN};
+    std::array<int, 2> wedges{};  // with a dot (a weight in the fit), its size positive
   };
   std::mutex mu;
   std::vector<Row> rows;
@@ -65,6 +67,12 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
       r.status[e] = z.status();
       r.angle[e] = z.good() ? z->angle : kNaN;
       r.quality[e] = z.header ? z.header->quality : kNaN;
+      if (z.good()) {
+        for (int w = 0; w < z->wedges.count; ++w) {
+          const auto wi = static_cast<std::size_t>(w);
+          r.wedges[e] += std::isfinite(z->wedges.points[wi].x) && z->wedge_size.values[wi] > 0 ? 1 : 0;
+        }
+      }
     }
     const std::lock_guard lock(mu);
     rows.push_back(r);
@@ -84,14 +92,22 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
     }
     std::fclose(f);
   }
-  // After the reference: how often both eyes are measured, and how far apart they are.
+  // After the reference: how often both eyes are measured, and how far apart they are; and the
+  // wedges that counted, each with its dot (the overlay).
   int after = 0;
   std::vector<double> diff;
+  double wedges = 0;
+  int measured = 0;
   for (const Row& r : rows) {
-    if (r.frame < 800) continue;
+    if (r.frame < 250) continue;
     ++after;
     if (r.status[0] == Status::Good && r.status[1] == Status::Good) diff.push_back(r.angle[0] - r.angle[1]);
+    for (std::size_t e = 0; e < 2; ++e) {
+      if (r.status[e] == Status::Good) wedges += r.wedges[e], ++measured;
+    }
   }
+  REQUIRE(measured > 0);
+  CHECK(wedges / measured > 6);
   REQUIRE(after > 3000);
   REQUIRE(diff.size() > 100);
   std::vector<double> sorted = diff;
@@ -101,11 +117,13 @@ TEST_CASE("torsion on the demo videos: the two eyes agree") {
   const double sd = robust_sd(diff);
   const double far = static_cast<double>(std::count_if(diff.begin(), diff.end(), [&](double d) { return std::abs(d - median) > 2; })) /
                      static_cast<double>(diff.size());
-  // Today: both measured in 84 % of the frames, 0.7 deg apart (robust SD), more than 2 deg apart in
-  // 1 %. Before the wedges and the clip: 55 %, 1.4 deg and 15 %.
+  // Today: both measured in 86 % of the frames, 0.68 deg apart (robust SD), more than 2 deg apart in
+  // 1.4 %, about 10 of the 12 wedges counted. Before the wedges and the clip (then with the
+  // reference at 660 to 760 and the frames from 800): 55 %, 1.4 deg and 15 %.
   CHECK(both > 0.75);
   CHECK(sd < 0.9);
   CHECK(far < 0.03);
   WARN("torsion on the demo videos: both eyes measured in " << 100 * both << " % of the frames; left minus right "
-                                                            << sd << " deg (robust SD), beyond 2 deg in " << 100 * far << " %");
+                                                            << sd << " deg (robust SD), beyond 2 deg in " << 100 * far
+                                                            << " %; " << wedges / measured << " wedges of 12 counted");
 }

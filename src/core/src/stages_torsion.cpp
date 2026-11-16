@@ -133,12 +133,15 @@ class TorsionIrisStage : public Stage {
     d.reads_model("oi/model/eye", "To undo the iris image's distortion by the eye's rotation and the camera.");
     d.reads_model(kReferenceId, "The iris pattern at zero torsion (completed here from the frames its procedure collected).");
     torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");
-    // What it draws on the eye all the time (PLUGINS-SPEC 10): the ring of iris it reads, and a
-    // spoke across it turned by the torsion, with the angle at its end.
+    // What it draws on the eye all the time (PLUGINS-SPEC 10): the ring of iris it reads, a spoke
+    // across it turned by the torsion, with the angle at its end, and a dot on each wedge as big as
+    // its weight in the fit.
     d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/torsion/angle", .field = "inner", .color = 0xC084FC80u});
     d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/torsion/angle", .field = "outer", .color = 0xC084FC80u});
     d.overlay({.kind = OverlayMark::Kind::Line, .output = "oi/torsion/angle", .field = "spoke", .color = 0xC084FCFFu,
                .value = "angle", .missing = "Torsion not measured"});
+    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "oi/torsion/angle", .field = "wedges", .size = "wedge_size",
+               .color = 0xC084FCC0u});
   }
 
   void reset() override {
@@ -216,6 +219,19 @@ class TorsionIrisStage : public Stage {
     t.spoke.count = 2;
     t.spoke.points[0] = ring_point(ring_outer_, turn + kPi);
     t.spoke.points[1] = ring_point(ring_outer_, turn);
+    // Each wedge at its middle, a dot whose area is its weight in the fit (relative to the most):
+    // where the iris told the torsion, and where a lid, lashes or a reflection kept it from it.
+    const double most = *std::max_element(wedge_weight_.begin(), wedge_weight_.end());
+    t.wedges.count = kWedges;
+    t.wedge_size.count = kWedges;
+    for (int w = 0; w < kWedges; ++w) {
+      const auto wi = static_cast<std::size_t>(w);
+      if (!(most > 0 && wedge_weight_[wi] > 0)) continue;  // unset: it didn't count
+      const double a = 2 * kPi * (w + 0.5) / kWedges;
+      const Point in = ring_point(ring_inner_, a), out = ring_point(ring_outer_, a);
+      t.wedges.points[wi] = {(in.x + out.x) / 2, (in.y + out.y) / 2};
+      t.wedge_size.values[wi] = static_cast<float>(0.6 * std::hypot(out.x - in.x, out.y - in.y) * std::sqrt(wedge_weight_[wi] / most));
+    }
     v.set(torsion_, t, Status::Good, std::clamp(peak, 0.0, 1.0));
   }
 
@@ -482,6 +498,7 @@ class TorsionIrisStage : public Stage {
     }
     peak = best;
     shift = best_s;
+    wedge_weight_.fill(0.0);
     if (best_s <= -max_shift || best_s >= max_shift) return valid;  // at the end of the range
     const double a = ncc_[static_cast<std::size_t>(best_s - 1 + max_shift)];
     const double c = ncc_[static_cast<std::size_t>(best_s + 1 + max_shift)];
@@ -588,6 +605,7 @@ class TorsionIrisStage : public Stage {
         }
       }
       tau = p[0];
+      for (std::size_t w = 0; w < kWedges; ++w) wedge_weight_[w] = weight[w] * robust[w];
     }
     return tau;
   }
@@ -673,6 +691,7 @@ class TorsionIrisStage : public Stage {
   std::vector<int> count_;
   std::vector<double> cos_, sin_;  // around the ring, at every sample
   std::vector<Sums> wsums_;        // per wedge and shift
+  std::array<double, kWedges> wedge_weight_{};  // each wedge's in the fit (0: it didn't count)
   std::array<double, 2 * kMaxShift + 1> ncc_{};  // the whole iris's correlation at each shift
   std::vector<Kept> kept_;
   int kept_count_ = 0, kept_next_ = 0;

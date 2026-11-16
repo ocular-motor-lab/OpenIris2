@@ -167,7 +167,8 @@ struct DeclaredItem {
 /// the time, made from one of its outputs' fields, so any interface draws it from the sample. A step's
 /// marks are drawn in the order the steps run, one over the other.
 struct OverlayMark {
-  /// spot: a point with its size (a reflection); cross: a point (a center); contour: a radial
+  /// spot: a point with its size (a reflection), or each point of a polygon with its size from the
+  /// same place of a vector field (torsion's wedges); cross: a point (a center); contour: a radial
   /// field's outline, with dots where it's unseen; ellipse: an ellipse field; outline: a polygon
   /// field, closed (eyelids, a face); line: a polygon field, open, its label at its last point (a
   /// torsion spoke); square: a rotated square, its center a point field, its side and angle number

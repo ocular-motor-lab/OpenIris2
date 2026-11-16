@@ -9502,6 +9502,25 @@ class App {
       }
       return;
     }
+    if (kind == "spot" && f->type == oi::FieldType::Polygon) {
+      // A spot at each point of a polygon (torsion's wedges), its size from the same place of the
+      // mark's vector field when it names one; unset points none.
+      std::int32_t n = 0;
+      std::memcpy(&n, value->data + f->offset + f->count_offset, sizeof n);
+      n = std::clamp<std::int32_t>(n, 0, f->capacity);
+      std::vector<oi::Point> points(static_cast<std::size_t>(n));
+      std::memcpy(points.data(), value->data + f->offset + f->data_offset, sizeof(oi::Point) * points.size());
+      const oi::FieldDef* sf = m.contains("size") ? oi::find_field(*def, m.value("size", "")) : nullptr;
+      std::vector<float> sizes;
+      if (sf && sf->type == oi::FieldType::Vector) {
+        std::int32_t k = 0;
+        std::memcpy(&k, value->data + sf->offset + sf->count_offset, sizeof k);
+        sizes.resize(static_cast<std::size_t>(std::clamp<std::int32_t>(k, 0, sf->capacity)));
+        std::memcpy(sizes.data(), value->data + sf->offset + sf->data_offset, sizeof(float) * sizes.size());
+      }
+      for (std::size_t i = 0; i < points.size(); ++i) spot(points[i], i < sizes.size() ? sizes[i] : oi::kNaN);
+      return;
+    }
     if (kind == "spot") {
       spot(point_at(value->data, *f), number_of(m.value("size", "")));
     } else if (kind == "cross") {

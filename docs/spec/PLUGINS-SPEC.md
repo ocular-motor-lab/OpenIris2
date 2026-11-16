@@ -945,9 +945,9 @@ its first run on real irises (below). On the ray-traced eyes, against their exac
 median error of 0.02° (95 % within 0.04°) with the eyes moving ±15° and the eye model; 0.05°
 (0.21°) with the eyes up to 30° off the camera's axis; 0.07° (0.22°) with the lids over the iris's
 top and bottom. On the OpenIris demo videos (a head roll in front of cameras that stay still), the
-two eyes agree within 0.7° (robust SD), and both are measured in 84 % of the frames. Open questions
-below. The method grew from the one OpenIris used (Otero-Millan et al., 2015: the iris unwrapped
-around the pupil, corrected with the eye model, cross-correlated with a reference), written fresh
+two eyes agree within 0.68° (robust SD), and both are measured in 86 % of the frames, the
+reference at the steadiest look. Open questions below. The method grew from the one OpenIris used
+(Otero-Millan et al., 2015: the iris unwrapped around the pupil, corrected with the eye model, cross-correlated with a reference), written fresh
 from this description rather than ported: the old code is AGPL, Johns Hopkins' and UC Berkeley's,
 and OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-code)).
 
@@ -994,7 +994,9 @@ and OpenIris 2's license is still open ([SPEC 21](SPEC.md#21-compatibility-and-c
     a lasso on each wedge's own error). The fit is repeated once with each wedge's peak sought
     near what the first fit says for it. Too few wedges with a peak of their own: the whole iris's
     shift, refined by a parabola. Distortions symmetric about the gaze direction cancel in the
-    whole iris's match only when every wedge counts equally; the fit doesn't need that.
+    whole iris's match only when every wedge counts equally; the fit doesn't need that. The
+    overlay shows each wedge's weight: a dot at its middle, its area as the weight
+    ([10](#10-what-every-plugin-can-declare)).
 - **The reference** (`oi/model/torsion_reference`): the pattern looking straight ahead, per eye.
   The procedure *Set torsion reference* (calibration plugin `torsion.reference`, one target at the
   center, 1 s collected) records which frames each eye was collected over; the torsion step,
@@ -1013,10 +1015,38 @@ pupil (of the same area), to undo the oblique view in the image: slightly better
 eyes, worse on the demo videos (the pupil's shape is noisy, and the cornea refracts the iris
 differently from the pupil). Each ring's sign alone (a clip near zero): noisier than the clip at 1.5.
 
-**Open questions [open]:** whether the reference pattern should also be written to the calibration
+**Compared with OpenIris 1 (2026-11-15):** its method (TorsionTracking.cs, rewritten call for call
+in a scratch program, not in OpenIris 2) on the same demo videos, each with the reference at the
+steadiest look (OpenIris 1 one frame, 215; OpenIris 2 frames 190 to 240). On OpenIris 1's
+full-quality recordings (uncompressed, 320 × 240), OpenIris 2 jitters half as much while fixating
+(0.06° to 0.08° RMS frame to frame for 0.13° to 0.14°) and its two eyes agree twice as well (the RMS
+of left minus right 0.51° for 1.07°, on the frames both measure). OpenIris 1 measures more frames
+(88 % for 82 %), since nothing fails its match (only a missing pupil), but 30 to 50 % of the frames
+only it measures are more than 2° off. On the h264 videos the two are about even (0.73° for 0.68°, the jitter 0.06° to 0.09°
+for both).
+
+**Open questions [open]:** where the band starts and ends (the PI: the pupil's margin holds
+texture too, and "all the iris" should count). Measured 2026-11-15, as RMS errors on the ray-traced
+eyes, and on the demo videos (both recordings, the reference at frames 190 to 240) as the RMS of
+left minus right on the frames both eyes measure, and the jitter while fixating. Starting at the
+pupil's edge (1.0 pupil radii, not 1.25) helps on the ray-traced eyes (0.077° for 0.136° with the
+lids over the iris, 0.15° for 0.23° up to 30° off the camera's axis), not on the demo videos (the
+eyes 0.52° apart for 0.51° uncompressed, 0.81° for 0.73° h264, with more jitter: up to 0.15° for
+0.08°). Ending at the limbus (95 % of the iris's true radius, 80 px on the demo, where 2.4 pupil
+radii gives about 70) brings the demo's eyes a little closer (0.47° for 0.51°, 0.63° for 0.73°), with
+a little more jitter and fewer frames measured (79 % for 82 %, 76 % for 83 %: the lids cover the
+outer iris more), and is worse on the ray-traced eyes with the lids over the iris (0.23° for 0.14°,
+ending at 93 %). Neither is clear enough to change the band; a sharper real recording would decide
+it. The range: ±15°, where OpenIris 1 searched ±25° and the demo's head roll goes beyond 15°. How the
+iris deforms with the pupil: the rings are spaced evenly from the
+pupil's edge to the iris's (a linear "rubber sheet"); with the reference at a 4 mm pupil, the
+ray-traced eyes measure as well at 3 mm and 6 mm (a median of 0.02° to 0.03°), but they deform their
+iris the same linear way, and real irises don't: a nonlinear deformation in the rendered eyes, or
+recordings with the pupil changing under a fixed gaze, would test it. Whether the reference
+pattern should also be written to the calibration
 file (today the file holds the request, so loading it means setting the reference again);
-the wedges add jitter on a soft, low-resolution iris (0.05° to 0.08° frame to frame while fixating
-on the demo videos), which a filter over time on the distortion (it changes with the eye's
+the wedges add jitter on a soft, low-resolution iris (0.06° to 0.09° RMS frame to frame while
+fixating on the demo videos), which a filter over time on the distortion (it changes with the eye's
 position, slowly) would remove; a few borderline matches (correlation just above 0.3) far up are
 off by 3° on the ray-traced eyes; the old method's angular gradient clipped to its positive half, not tried against the clip
 here; subject parameters per eye (the rings' range) when real eyes need them; torsion from a model fitted on the pupil–glint vector; the lids from the eyelids step
@@ -2384,7 +2414,8 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
   mark:
   - **spot:** a point and, optionally, a number field with its diameter: a ring that size (at
     least a few px), and a label beside it ("P4"); in a list, each item ("glints.position",
-    "glints.size");
+    "glints.size"); on a polygon, each point, its diameter from the same place of a vector field
+    (torsion's wedges, "wedges", "wedge_size"), unset points none;
   - **cross:** a point (a center);
   - **contour:** a radial field's outline, with gaps where unseen, and dots on the unseen angles;
   - **ellipse:** an ellipse field (full axes, angle in degrees);
@@ -2404,10 +2435,12 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
   face step (`face.mediapipe`) its outline with the score and its search square, its iris step
   (`iris.mediapipe`) the eyelid outline, the iris ellipse and center; SAM's iris its ellipse and
   center; torsion (`torsion.iris`, the PI 2026-11-15:
-  "torsion needs an overlay") the ring of iris it reads, its inner and outer edges, and a spoke
+  "torsion needs an overlay") the ring of iris it reads, its inner and outer edges, a spoke
   across it turned by the torsion found, the angle at its end ("−6.6°"; a number field in degrees is
-  written with °). Its output carries that geometry as polygons, in the shapes file, so the samples
-  file and its Monitor panel keep only the angle. A setting's **preview** is the other kind of
+  written with °), and (the PI, 2026-11-15) a dot on each of the 12 wedges the torsion is fitted
+  from, its area as the wedge's weight in the fit, none where a wedge didn't count. Its output
+  carries that geometry as polygons and a vector, in the shapes file, so the samples file and its
+  Monitor panel keep only the angle. A setting's **preview** is the other kind of
   drawing: made from settings, shown only while the setting changes
   ([UI-SPEC 8.2](UI-SPEC.md#82-subject-parameters)).
 - **Traces:** which of its measures can be shown as Monitor panels, with units and a suggested
