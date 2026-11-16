@@ -4702,11 +4702,12 @@ the support rule. Step 3 changes:
 - **Cost:** about a hundred proposals of one number instead of up to 6000 triplets; the filtering
   stays most of it (24.9: 0.17 ms a frame and eye).
 
-**The corners** (question 1): placed by hand with the eye model (two more points per eye on the
-held frame of 8.8.1); or found by the step over the first seconds, as the two points on the lid
-sphere that best explain the free arcs (24.3) over many frames, which narrows the parabolas'
-crossings; or both, found and then moved by hand if wrong. Fixed on the head means fixed with the
-eye model: if the model's center moves in the camera
+**The corners** (decision 1: both). **Found by the step** over the first seconds, as the two
+points on the lid sphere that best explain the free arcs (24.3) over many frames, which narrows the
+parabolas' crossings; the free parabolas meanwhile. **Moved by hand if wrong:** two more points per
+eye on the held frame where the eye model is placed (8.8.1), kept with the eye model, so a session
+that loads it starts with them and the step doesn't look for them again. Fixed on the head means
+fixed with the eye model: if the model's center moves in the camera
 ([UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft)), they move with it.
 
 **The lid's surface** (question 2): one sphere a little bigger than the globe (13.5 mm, the
@@ -4738,9 +4739,12 @@ saccades and how the upper lid follows the eye; the opening in degrees too.
   how often each lid is found, the jitter, the jumps, and frames checked by eye.
 - **Speed,** as 24.9 measures it.
 
+**Decisions** (the PI, 2026-11-16):
+
+1. **The corners:** both: found by the step, moved by hand if wrong (the PI: "Yes, both").
+
 **Questions:**
 
-1. **The corners:** placed by hand with the eye model, found by the step, or both?
 2. **The lid's surface:** one sphere a little bigger than the globe, or the globe and the cornea as
    they are?
 3. **When:** only with an eye model that was fitted or placed, the parabola otherwise?
