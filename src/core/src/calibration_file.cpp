@@ -2,6 +2,7 @@
 #include "openiris/calibration_file.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <ctime>
@@ -107,7 +108,7 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
 std::string file_text(const Json& j) {
   static const char* kOrder[] = {"format",       "version",  "plugin",   "procedure", "name",     "time",
                                  "participant",  "ok",       "message",  "from",      "recording", "targets",
-                                 "settle",       "collect",  "settings", "models",    "models_before",
+                                 "settle",       "collect",  "placed",   "images",    "settings", "models", "models_before",
                                  "build",        "model_files", "inputs", "statuses"};
   std::string out = "{\n";
   bool first = true;
@@ -173,6 +174,10 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
           {"targets", targets},
           {"settle", run.settle_seconds},
           {"collect", run.collect_seconds},
+          // Placed by hand (PLUGINS-SPEC 8.8.1): what the person placed on the frame, in place of a
+          // target, and the frame's images when they were kept.
+          {"placed", samples.empty() ? Json() : samples.front().placed},
+          {"images", run.images},
           {"settings", run.settings},
           {"models", models},
           {"models_before", before},
@@ -191,12 +196,17 @@ std::string calibration_file_name(const std::string& participant, const std::str
   return name + ".json";
 }
 
-fs::path write_calibration_file(const Json& content, const fs::path& folder, const std::string& name) {
-  fs::create_directories(folder);
+fs::path free_calibration_path(const fs::path& folder, const std::string& name) {
   fs::path path = folder / name;
   for (int k = 2; fs::exists(path); ++k) {
     path = folder / (fs::path(name).stem().string() + "_" + std::to_string(k) + ".json");
   }
+  return path;
+}
+
+fs::path write_calibration_file(const Json& content, const fs::path& folder, const std::string& name) {
+  fs::create_directories(folder);
+  const fs::path path = free_calibration_path(folder, name);
   std::ofstream out(path, std::ios::binary);
   if (!out) throw std::runtime_error("can't write " + path.string());
   out << file_text(content);
@@ -217,6 +227,79 @@ Json read_calibration_file(const fs::path& path) {
     throw std::runtime_error(path.filename().string() + " isn't a calibration file");
   }
   return j;
+}
+
+namespace {
+
+std::uint32_t crc32(const std::uint8_t* data, std::size_t n, std::uint32_t crc = 0) {
+  static const auto table = [] {
+    std::array<std::uint32_t, 256> t{};
+    for (std::uint32_t i = 0; i < 256; ++i) {
+      std::uint32_t c = i;
+      for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+      t[i] = c;
+    }
+    return t;
+  }();
+  crc = ~crc;
+  for (std::size_t i = 0; i < n; ++i) crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+  return ~crc;
+}
+
+void put32(std::vector<std::uint8_t>& out, std::uint32_t v) {
+  for (int s = 24; s >= 0; s -= 8) out.push_back(static_cast<std::uint8_t>(v >> s));
+}
+
+void chunk(std::vector<std::uint8_t>& out, const char* type, const std::vector<std::uint8_t>& data) {
+  put32(out, static_cast<std::uint32_t>(data.size()));
+  const std::size_t start = out.size();
+  out.insert(out.end(), type, type + 4);
+  out.insert(out.end(), data.begin(), data.end());
+  put32(out, crc32(out.data() + start, out.size() - start));
+}
+
+}  // namespace
+
+void write_gray_png(const fs::path& path, int width, int height, const std::uint8_t* pixels) {
+  if (width <= 0 || height <= 0 || !pixels) throw std::runtime_error("no image to write");
+  std::vector<std::uint8_t> png = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+  std::vector<std::uint8_t> header;
+  put32(header, static_cast<std::uint32_t>(width));
+  put32(header, static_cast<std::uint32_t>(height));
+  header.insert(header.end(), {8, 0, 0, 0, 0});  // 8-bit gray, deflate, adaptive filters, no interlace
+  chunk(png, "IHDR", header);
+  // The rows, each after its filter byte (none), as zlib's stored blocks of up to 65535 bytes.
+  const std::size_t row = static_cast<std::size_t>(width) + 1;
+  std::vector<std::uint8_t> raw(row * static_cast<std::size_t>(height));
+  for (int y = 0; y < height; ++y) {
+    raw[static_cast<std::size_t>(y) * row] = 0;
+    std::copy_n(pixels + static_cast<std::size_t>(y) * static_cast<std::size_t>(width), static_cast<std::size_t>(width),
+                raw.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * row + 1));
+  }
+  std::vector<std::uint8_t> z = {0x78, 0x01};
+  std::uint32_t a = 1, b = 0;  // Adler-32
+  for (std::size_t at = 0; at < raw.size() || raw.empty(); at += 65535) {
+    const std::size_t n = std::min<std::size_t>(65535, raw.size() - at);
+    z.push_back(at + n >= raw.size() ? 1 : 0);
+    z.push_back(static_cast<std::uint8_t>(n & 0xFF));
+    z.push_back(static_cast<std::uint8_t>(n >> 8));
+    z.push_back(static_cast<std::uint8_t>(~n & 0xFF));
+    z.push_back(static_cast<std::uint8_t>((~n >> 8) & 0xFF));
+    z.insert(z.end(), raw.begin() + static_cast<std::ptrdiff_t>(at), raw.begin() + static_cast<std::ptrdiff_t>(at + n));
+    for (std::size_t i = at; i < at + n; ++i) {
+      a = (a + raw[i]) % 65521;
+      b = (b + a) % 65521;
+    }
+    if (raw.empty()) break;
+  }
+  put32(z, (b << 16) | a);
+  chunk(png, "IDAT", z);
+  chunk(png, "IEND", {});
+  fs::create_directories(path.parent_path());
+  std::ofstream out(path, std::ios::binary);
+  if (!out) throw std::runtime_error("can't write " + path.string());
+  out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+  if (!out) throw std::runtime_error("can't write " + path.string());
 }
 
 Refit refit_calibration(const Json& file, const Json& overrides) {
@@ -305,6 +388,11 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
     }
     out.samples.push_back({row[2].get<int>(), Target{row[3].get<double>(), row[4].get<double>()},
                            std::shared_ptr<const SampleBlock>(std::move(block))});
+  }
+  // Placed by hand: what the person placed is every frame's tag (there's one).
+  const Json placed = file.value("placed", Json());
+  if (!placed.is_null()) {
+    for (auto& t : out.samples) t.placed = placed;
   }
   ModelStore models;
   for (const auto& m : file.value("models_before", Json::array())) models.set(Model::from_json(m));

@@ -1615,6 +1615,18 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
     t.orientation = to_quaternion(sc.R_he);
   }
   t.pupil_diameter_mm = 2 * sc.pupil_r;
+  // The globe: the center of rotation (the eye's origin) and the cornea's center, projected straight.
+  {
+    double u = 0, v = 0;
+    if (sc.cam.project(V3{0, 0, 0}, u, v)) {
+      t.center_x = u;
+      t.center_y = v;
+    }
+    if (sc.cam.project(sc.R_ho * V3{kC1, 0, 0}, u, v)) {
+      t.cornea_x = u;
+      t.cornea_y = v;
+    }
+  }
   // The pupil's edge seen through the cornea, and projected straight.
   constexpr int kEdge = 360;
   std::vector<double> xs, ys, ux, uy;

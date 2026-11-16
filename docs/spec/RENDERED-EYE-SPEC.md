@@ -323,6 +323,8 @@ shared among all cores (`threads`, 0 = all).
 | `upper_lid_y`, `lower_lid_y` | The lid margins at the pupil's column, px ([SPEC 10.5](SPEC.md#105-eyelids)) | The margin curves projected |
 | `corner_temporal_x/y`, `corner_nasal_x/y` | The eye's corners, where the lids' margins meet, px | The margins' ends projected |
 | `mm_per_px` | The image's scale at the pupil | From the camera |
+| `center_x`, `center_y` | The center of rotation, where the globe's center is in the image ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft)) | Projected straight |
+| `cornea_x`, `cornea_y` | The anterior cornea's center, 5.7 mm along the optical axis | Projected straight |
 
 The Purkinje positions are the images of the **centers** of the LEDs (the chief rays). The
 measured spot is the image of the whole disc, whose centroid is a little off that (the image of a

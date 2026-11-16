@@ -95,6 +95,10 @@ struct ProcedureInfo {
   /// a file, every frame of it from start to end, as fast as possible, nothing recorded. Empty: a
   /// procedure with targets.
   std::string reference;
+  /// Placed by hand on one frame (PLUGINS-SPEC 8.8.1): no targets. The frame shown when it starts
+  /// is held, with its images (calibration.placing); the person places the model on it, and what
+  /// they placed (calibration.place) is the frame's tag, `TaggedSample::placed`, for the fit.
+  bool by_hand = false;
 };
 
 /// One sample collected during a procedure, with the target shown: a copy, kept until the fit.
@@ -102,12 +106,16 @@ struct TaggedSample {
   int target = -1;
   Target at;
   std::shared_ptr<const SampleBlock> sample;
+  /// A procedure placed by hand: what the person placed on this frame, in place of a target.
+  nlohmann::json placed;
 };
 
 struct FitResult {
   bool ok = false;
   std::string message;  ///< "gaze error 0.4° (left), 0.5° (right)" or why it failed
   std::vector<Model> models;
+  /// Models the fit takes out of effect (a placement by hand drops a grid's correction).
+  std::vector<std::string> cleared;
 };
 
 /// How each sample's gaze was made (PLUGINS-SPEC 8.8): the `basis` label of oi/gaze/angles and
@@ -120,6 +128,7 @@ inline constexpr Label kFallbackOutside = 3;
 inline constexpr Label kTaught = 4;            ///< Fitted to another tracker's gaze, not to targets (OMLAB-SPEC 5.1).
 inline constexpr Label kTaughtOutside = 5;     ///< Beyond the range that tracker's gaze covered.
 inline constexpr Label kAverage = 6;           ///< An average eye placed by one target, no grid yet.
+inline constexpr Label kByHand = 7;            ///< An eye model placed by hand (PLUGINS-SPEC 8.8.1).
 /// Beyond the outermost targets of a grid by more than this (deg, h or v): outside.
 inline constexpr double kOutsideDeg = 1.0;
 /// The label for gaze (h, v): from an average eye, or a grid's model (its reduced one when
@@ -169,6 +178,12 @@ class CalibrationPlugin {
   /// the live thread.
   virtual FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples,
                         const ModelStore& models, const SettingsSnapshot& settings) = 0;
+  /// A procedure placed by hand (ProcedureInfo::by_hand): what to draw on the frame held for it, and
+  /// where to start placing, for whoever places (the app, a remote client). Off the live thread.
+  [[nodiscard]] virtual nlohmann::json placing(const std::string& procedure, const TaggedSample& frame,
+                                               const ModelStore& models, const SettingsSnapshot& settings) const {
+    return nlohmann::json::object();
+  }
   /// Every sample, on the live thread, after the stages: calibrated data from the measures and the
   /// models in effect. Must be fast and must not allocate.
   virtual void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) {}

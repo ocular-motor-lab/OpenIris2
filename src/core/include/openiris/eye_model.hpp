@@ -110,4 +110,44 @@ bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px
 /// center isn't the pupil's. False if the values aren't an eye model.
 bool eye_geometry_from_model(const nlohmann::json& eye_values, EyeGeometry& g, double& mm_per_px, bool& glints);
 
+/// Where the globe's center is in the image, from the pupil and the glints found, for a typical eye
+/// (PLUGINS-SPEC 8.8.1): a light shows where the cornea faces halfway between it and the camera, so
+/// the cornea's center is the glints less the offsets the lights predict (none for a light at the
+/// camera), and the globe is on the line from the pupil through it, 1.2 times the pupil-to-cornea
+/// vector beyond (5.7 / (10.4 − 5.7)). The eye's axis, which places the cornea's center, is found
+/// with it. `lights`: each light from the eye's center of rotation, mm, head frame (x forward, y
+/// left, z up); the ones facing the cornea are taken to be the glints found. None known: a light at
+/// the camera. False when the glints found don't match the lights that should show.
+bool globe_from_glints(const std::vector<Point>& glints, double pupil_x, double pupil_y, const std::vector<Vec3>& lights,
+                       const EyeCamera& camera, double camera_distance_mm, double mm_per_px, double& x, double& y);
+
+/// The eye's outline from the iris's width, with Le Grand's cornea (the rendered eyes'): the
+/// limbus's plane in front of the center of rotation, where the cornea's sphere is as wide as the
+/// iris, and the globe's radius, the sclera's sphere around the center of rotation that meets the
+/// cornea there. 10.86 and 12.34 mm for an iris 11.7 mm wide.
+struct EyeOutline {
+  double limbus_depth_mm = 0.0;
+  double limbus_radius_mm = 0.0;
+  double globe_radius_mm = 0.0;
+};
+[[nodiscard]] EyeOutline eye_outline(double iris_mm);
+
+/// The eye model as drawn on a frame for placing it by hand (PLUGINS-SPEC 8.8.1), in image px,
+/// seen orthographically as the model sees it: the globe around the center of rotation, the cornea
+/// on the pupil's axis, and the limbus as the ellipse that eye shows. The pupil's axis goes from the
+/// globe's center through the pupil found on the frame.
+struct EyeDrawing {
+  bool valid = false;  ///< False when the pupil is beyond the pupil's sphere: no eye puts it there.
+  double globe_x = 0, globe_y = 0, globe_r = 0;
+  double cornea_x = 0, cornea_y = 0, cornea_r = 0;
+  double limbus_x = 0, limbus_y = 0;          ///< The ellipse's center.
+  double limbus_major = 0, limbus_minor = 0;  ///< Half-axes.
+  double limbus_angle = 0;                    ///< rad: the major axis's direction (x right, y down).
+  double turned_deg = 0;                      ///< The pupil's axis from the camera's direction.
+};
+/// The drawing for the globe's center (center_x, center_y), the pixel size at the eye, the pupil's
+/// distance from the center of rotation (10.4 mm typical) and the pupil found at (pupil_x, pupil_y).
+[[nodiscard]] EyeDrawing eye_drawing(double center_x, double center_y, double mm_per_px, double pupil_distance_mm,
+                                     double pupil_x, double pupil_y, double iris_mm);
+
 }  // namespace oi
