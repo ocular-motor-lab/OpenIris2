@@ -1367,14 +1367,28 @@ std::vector<RenderedEyeView> rendered_eyes_of(const RenderedEyeParams& p, int ca
 }
 
 namespace {
-// The five cameras' bar (RENDERED-EYE-SPEC 6.1): straight in front of the eyes, at their height,
-// 400 mm from their centers of rotation; identical cameras (4.8 µm pixels) with three lenses; one
-// LED 40 mm above the middle camera, the least that keeps the pupil dark in it (5.7° off its axis).
-constexpr double kBarDistance = 400;    // mm, from the eyes' centers of rotation, along the line of sight
+// The five cameras' bar (RENDERED-EYE-SPEC 6.1): in front of the eyes and 15° below them, 500 mm
+// from their centers of rotation; identical cameras (4.8 µm pixels) with three lenses; one LED
+// 50 mm above the middle camera, the least that keeps the pupil dark in it (5.6° off its axis).
+constexpr double kBarDistance = 500;    // mm, from an eye's center of rotation to the camera in front of it
+constexpr double kBarBelow = 15;        // deg, the bar below the eyes, as they see it
 constexpr double kBarPixel = 4.8;       // µm
-constexpr double kBarSideAngle = 10;    // deg, the side cameras temporal of their eyes
-constexpr double kBarLedHeight = 40;    // mm above the middle camera
+constexpr double kBarSideAngle = 10;    // deg, the side cameras temporal of their eyes, seen from above
+constexpr double kBarLedHeight = 50;    // mm above the middle camera
 constexpr double kBarLedRadius = 5;     // mm
+
+/// A point on the bar as an eye (or the point between the eyes) sees it: `across` mm to the
+/// subject's right of straight ahead, `up` mm above the bar. Azimuth, elevation (deg), distance (mm).
+struct BarPlace {
+  double azimuth, elevation, distance;
+};
+BarPlace bar_place(double across, double up) {
+  constexpr double kRad = 3.14159265358979323846 / 180.0;
+  const double forward = kBarDistance * std::cos(kBarBelow * kRad);
+  const double height = -kBarDistance * std::sin(kBarBelow * kRad) + up;
+  const double level = std::hypot(forward, across);
+  return {std::atan2(across, forward) / kRad, std::atan2(height, level) / kRad, std::hypot(level, height)};
+}
 
 /// Whether the rig places its cameras itself, on the five cameras' bar (not a custom setup).
 bool on_bar(const RenderedEyeParams& p) { return p.rig == RenderedCameraRig::Five && p.setup != RenderedSetup::Custom; }
@@ -1565,12 +1579,13 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
     if (k == 2) r.azimuth += 20 * nasal;
   }
   if (on_bar(p)) {
-    // Five cameras on a bar (RENDERED-EYE-SPEC 6.1): the middle one, on the midline, sees both eyes;
-    // one straight in front of each eye zooms in on its pupil; one 10° temporal of each eye, with a
-    // lens in between, sees the whole eye.
-    if (camera == 0) r = {false, kBarDistance, 0, 0, 0, 10, kBarPixel};
-    else if (camera <= 2) r = {false, kBarDistance, 0, 0, 0, 100, kBarPixel};
-    else r = {false, kBarDistance / std::cos(kBarSideAngle * kDeg), kBarSideAngle * temporal, 0, 0, 35, kBarPixel};
+    // Five cameras on a bar 15° below the eyes (RENDERED-EYE-SPEC 6.1): the middle one, on the
+    // midline, sees both eyes; one in front of each eye zooms in on its pupil; one 10° temporal of
+    // each eye, with a lens in between, sees the whole eye.
+    const double forward = kBarDistance * std::cos(kBarBelow * kDeg);
+    const BarPlace at = bar_place(camera <= 2 ? 0.0 : temporal * forward * std::tan(kBarSideAngle * kDeg), 0.0);
+    const double lens = camera == 0 ? 12.5 : camera <= 2 ? 125 : 45;
+    r = {false, at.distance, at.azimuth, at.elevation, 0, lens, kBarPixel};
   }
   const double az = r.azimuth, el = r.elevation;
   switch (p.lights) {
@@ -1605,11 +1620,9 @@ RenderedRig rendered_rig(const RenderedEyeParams& p, int camera) {
   if (on_bar(p) && p.lights != RenderedLights::Custom) {
     // The bar's one LED, above the middle camera, placed from this camera's eye (the middle is half
     // the eyes' distance nasal of it) or from the point between the eyes: every camera sees it.
-    const double side = both ? 0.0 : 0.5 * p.ipd;
-    const double across = std::hypot(kBarDistance, side);
+    const BarPlace led = bar_place(both ? 0.0 : nasal * 0.5 * p.ipd, kBarLedHeight);
     r.leds = 1;
-    r.led[0] = {nasal * std::atan2(side, kBarDistance) / kDeg, std::atan2(kBarLedHeight, across) / kDeg,
-                std::hypot(across, kBarLedHeight)};
+    r.led[0] = {led.azimuth, led.elevation, led.distance};
     r.led_radius = kBarLedRadius;
   }
   return r;
@@ -2110,8 +2123,8 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
                           "camera, on the eye chosen below. both eyes: one camera on the midline, 55 cm away, that sees "
                           "both eyes (the left eye on the right half of its image; the setup applies only when custom). "
                           "three per eye: six cameras (camera0-2 the left eye, camera3-5 the right), the setup's and one "
-                          "20° to each side of it. five cameras: a bar 40 cm in front of the eyes, one LED above its "
-                          "middle; camera0 in the middle sees both eyes, camera1 and 2 straight in front of the left and "
+                          "20° to each side of it. five cameras: a bar 50 cm away and 15° below the eyes, one LED above its "
+                          "middle; camera0 in the middle sees both eyes, camera1 and 2 in front of the left and "
                           "right eye zoom in on the pupil, camera3 and 4 10° temporal of the left and right eye see the "
                           "whole eye (the setup and the lights apply only when custom).",
                           false);
