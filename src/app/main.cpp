@@ -1043,6 +1043,10 @@ class App {
   struct StepView {
     std::string id, plugin, list;  // list: frameset, eye, calibration, analysis
     std::vector<StepInput> inputs;
+    /// It reads ahead (PLUGINS-SPEC 23.3): it runs beside the live path, its outputs this late.
+    bool reads_ahead = false;
+    double lookahead_ms = 0.0, delay_ms = 0.0, past_ms = 0.0;
+    double reprocessing_ms = 0.0;  ///< A longer lookahead used only when reprocessing; 0: none.
   };
   /// Every step in use, in the order they run.
   [[nodiscard]] std::vector<StepView> steps_in_use() {
@@ -1055,6 +1059,13 @@ class App {
       if (!steps.contains(id)) continue;
       const oi::Json& s = steps.at(id);
       StepView v{id, s.value("plugin", id), s.value("list", std::string()), {}};
+      if (const auto a = s.find("reads_ahead"); a != s.end() && a->is_object()) {
+        v.reads_ahead = true;
+        v.lookahead_ms = a->value("lookahead_ms", 0.0);
+        v.delay_ms = a->value("delay_ms", 0.0);
+        v.past_ms = a->value("past_ms", 0.0);
+        v.reprocessing_ms = a->value("reprocessing_lookahead_ms", 0.0);
+      }
       const oi::Json inputs = s.value("inputs", oi::Json::object());
       for (const auto& [in, info] : inputs.items()) {
         StepInput i;
@@ -6951,8 +6962,12 @@ class App {
     std::map<std::string, std::string> from;
     int number = 0;  // a step's place in the order steps run, as its card says (0: not a step)
     // 0: every frame; 3: calibration, every frame (after the eyes); 1: during calibration (the
-    // target display); 2: after each sample (analysis). Calibration's lanes share a band.
+    // target display); 2: after each sample (a step that reads ahead, analysis). Calibration's
+    // lanes share a band.
     int lane = 0;
+    // A step that reads ahead (PLUGINS-SPEC 23.3): how late its outputs are, and why.
+    bool reads_ahead = false;
+    double lookahead_ms = 0.0, delay_ms = 0.0, reprocessing_ms = 0.0;
     std::string note;  // under the title: what it runs on ("× 6 images, 3 per eye")
     std::string procedures;  // a fit box's procedures, under its title ("1 target · a grid of targets")
     std::string settings;    // a model the core gives: the settings that hold it ("rig."), opened by a click
@@ -6982,6 +6997,7 @@ class App {
   // steps from kFirstEyeOrder, calibrations from 60, analysis from 100, each list in the order
   // the engine runs it.
   static constexpr int kFirstEyeOrder = 20;
+  static constexpr int kAheadOrder = 80;  // eye steps that read ahead: after the calibrations
   static int list_base(const std::string& list) {
     return list == "frameset" ? 1 : list == "eye" ? kFirstEyeOrder : list == "calibration" ? 60 : 100;
   }
@@ -6995,9 +7011,18 @@ class App {
                           : s.list == "eye"    ? FlowKind::Eye
                           : s.list == "calibration" ? FlowKind::Calibrated
                                                     : FlowKind::Analysis;
-    FlowNode n = flow_node(s.id, kind, list_base(s.list) + position, s.plugin);
+    // A step that reads ahead runs after the calibrations (it may read gaze), on its own thread,
+    // behind the live path: in the band after each sample, before the analysis.
+    FlowNode n = flow_node(s.id, kind, (s.reads_ahead ? kAheadOrder : list_base(s.list)) + position, s.plugin);
     n.steps = true;
     if (s.list == "analysis") n.lane = 2;  // its own band: its own thread, after each sample
+    if (s.reads_ahead) {
+      n.lane = 2;
+      n.reads_ahead = true;
+      n.lookahead_ms = s.lookahead_ms;
+      n.delay_ms = s.delay_ms;
+      n.reprocessing_ms = s.reprocessing_ms;
+    }
     for (const auto& i : s.inputs) n.from[i.id] = i.from;
     return n;
   }
@@ -7130,10 +7155,17 @@ class App {
       int frameset = 0, eye = 0;
       for (const auto& s : steps_in_use()) {
         if (s.list == "frameset") nodes.push_back(step_node(s, frameset++));
-        if (s.list == "eye") nodes.push_back(step_node(s, eye++));
+        if (s.list == "eye" && !s.reads_ahead) nodes.push_back(step_node(s, eye++));
       }
     }
     add_calibration_nodes(nodes);
+    {
+      // The eye steps that read ahead run after the calibrations (PLUGINS-SPEC 23.3).
+      int ahead = 0;
+      for (const auto& s : steps_in("eye")) {
+        if (s.reads_ahead) nodes.push_back(step_node(s, ahead++));
+      }
+    }
     {
       int position = 0;
       for (const auto& a : steps_in("analysis")) nodes.push_back(step_node(a, position++));
@@ -7249,7 +7281,22 @@ class App {
       else if (n.kind == FlowKind::Eye && n.lane == 0) n.note = images;
       else if (n.lane == 3) n.note = eyes_of(n);
       if (n.lane == 1 && !n.procedures.empty()) n.note = n.procedures;
+      if (n.reads_ahead) n.note = behind_note(n);
     }
+  }
+
+  /// How late a step that reads ahead is (PLUGINS-SPEC 23.3): "20 ms behind: reads 20 ms ahead",
+  /// and what reprocessing uses when it declared a longer lookahead for it.
+  static std::string behind_note(const FlowNode& n) {
+    auto ms = [](double x) {
+      char b[32];
+      std::snprintf(b, sizeof b, "%g ms", x);
+      return std::string(b);
+    };
+    std::string note = ms(n.delay_ms) + " behind: reads " + ms(n.lookahead_ms) + " ahead";
+    if (n.delay_ms > n.lookahead_ms + 1e-9) note += ", after steps " + ms(n.delay_ms - n.lookahead_ms) + " behind";
+    if (n.reprocessing_ms > n.lookahead_ms) note += "; " + ms(n.reprocessing_ms) + " ahead when reprocessing";
+    return note;
   }
 
   /// Whether something produces `id` for a box that runs at `order` in `lane`: a step before it,
@@ -7341,7 +7388,8 @@ class App {
 
   /// The diagram: each plugin a box, a line from each output to whatever reads it. Three bands:
   /// every frame on top; calibration under it (its every-frame step, and its procedures, dashed);
-  /// analysis, after each sample, at the bottom.
+  /// after each sample at the bottom: the steps that read ahead, behind the live path, and the
+  /// analysis.
   /// Lines that carry the last value (models, predictions) are dashed. Recorded outputs have a
   /// red dot; inputs nothing produces are amber. Clicking a box goes to its card.
   void draw_flow_diagram(std::vector<FlowNode>& nodes) {
@@ -7456,8 +7504,12 @@ class App {
     if (analysis) {
       const float y = origin.y + top2 - lane_label - 13;
       dashed_line(dl, ImVec2(origin.x, y), ImVec2(origin.x + total_w, y), col::kBorder, 1.0f);
+      // Steps that read ahead are in it too (PLUGINS-SPEC 23.3): as far behind as they read ahead.
+      const bool ahead = std::any_of(nodes.begin(), nodes.end(), [](const FlowNode& n) { return n.reads_ahead; });
       dl->AddText(small, small_px, ImVec2(origin.x, origin.y + top2 - lane_label), col::kTextFaint,
-                  "AFTER EACH SAMPLE  (their own thread: they never delay tracking)");
+                  ahead ? "AFTER EACH SAMPLE  (their own threads: they never delay tracking. A step that reads ahead runs "
+                          "that far behind, and its outputs, marked +ms, come that much later)"
+                        : "AFTER EACH SAMPLE  (their own thread: they never delay tracking)");
     }
 
 
@@ -7583,6 +7635,12 @@ class App {
           if (j != k) used = feeds(n, nodes[j], id);
         }
         std::string label = output_name(id);
+        // Late outputs say how late: a step that reads ahead adds them that long after the sample.
+        if (n.reads_ahead) {
+          char late[32];
+          std::snprintf(late, sizeof late, " · +%g ms", n.delay_ms);
+          label += late;
+        }
         ImU32 label_col = used ? col::kTextDim : col::kTextFaint;
         if (auto st = n.model_state.find(id); st != n.model_state.end()) {
           // A model its procedures make: where it stands.
@@ -7785,12 +7843,13 @@ class App {
 
     // Whole-frame steps first (a webcam's face tracking), then the eye steps.
     for (const auto& st : steps) {
-      if (st.list == "frameset" || st.list == "eye") card(st);
+      if ((st.list == "frameset" || st.list == "eye") && !st.reads_ahead) card(st);
     }
     // Calibrations (their every-frame part gives calibrated data; their procedures run in the
-    // Calibrate tab), then the steps on the samples (analysis plugins).
+    // Calibrate tab), then the eye steps that read ahead (after the calibrations, behind the live
+    // path), then the steps on the samples (analysis plugins): the order they run in.
     for (const auto& st : steps) {
-      if (st.list == "calibration" || st.list == "analysis") card(st);
+      if (st.list == "calibration" || st.list == "analysis" || st.reads_ahead) card(st);
     }
     // A sink: what it takes, and its settings.
     for (const auto& sk : sinks()) {
@@ -8296,6 +8355,15 @@ class App {
     ImGui::PushTextWrapPos(0);
     ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
     if (step.list == "frameset") ui::caption("Works on the whole frame, before the eye steps.");
+    if (step.reads_ahead) {
+      // A lookahead is a delay (PLUGINS-SPEC 23.3): said plainly, with the numbers.
+      ui::caption("Reads %g ms back and %g ms ahead, so it runs %g ms behind the newest frame, on its own thread: "
+                  "it never delays tracking. Its outputs reach the recording and the plots %g ms after the others, "
+                  "stamped with their sample's time (remote streams don't have them yet); what doesn't read them "
+                  "doesn't wait.%s",
+                  step.past_ms, step.lookahead_ms, step.delay_ms, step.delay_ms,
+                  step.reprocessing_ms > step.lookahead_ms ? " Reprocessing a recording, it reads further ahead (see the recording's sidecar)." : "");
+    }
     if (step.list == "analysis") {
       ui::caption("Runs on its own thread, after each sample is sent: it never delays tracking. Its events "
                   "reach the recording and remote clients a moment after the sample.");

@@ -87,6 +87,19 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
     }
     j["past"] = past;
   }
+  // How far ahead (23.3): a step that runs that far behind the live path, its outputs as late.
+  if (d.reads_ahead) {
+    Json ahead = {{"note", d.ahead_note}};
+    if (!d.ahead_setting.empty()) {
+      ahead["setting"] = d.ahead_setting;
+    } else {
+      ahead["ms"] = d.ahead_ms;
+    }
+    // A longer one used only when reprocessing (23.7, decision 3).
+    if (!d.ahead_reprocessing_setting.empty()) ahead["reprocessing_setting"] = d.ahead_reprocessing_setting;
+    if (d.ahead_reprocessing_ms > 0) ahead["reprocessing_ms"] = d.ahead_reprocessing_ms;
+    j["ahead"] = ahead;
+  }
   if (!d.overlay.empty()) {
     Json marks = Json::array();
     for (const auto& m : d.overlay) marks.push_back(to_json(m));

@@ -48,13 +48,23 @@ struct StepNode {
   const PluginDeclaration* declaration = nullptr;
 };
 
+/// Where a step runs, in order (PLUGINS-SPEC 18.4, 23.3): the source, the frame-set steps, the eye
+/// steps of the live path, the calibrations, the eye steps that read ahead (behind the live path, so
+/// they may read gaze), then the analysis. A step reads only from steps of its place or before.
+int run_rank(StepGroup group, bool reads_ahead);
+/// A step's, from its list and what its plugin declared.
+int run_rank(const StepNode& node);
+
 /// The order steps run in and what they read.
 struct StepPlan {
   /// Node indexes, in the order they run: the source, the frame-set steps, then the eye steps,
   /// the calibrations and the analysis, each list after the steps it reads (PLUGINS-SPEC 18.4).
   std::vector<int> order;
-  /// Per node, per input in the order its plugin declared them: the node it reads, or -1.
+  /// Per node, per input in the order its plugin declared them: the node it reads, -1 (none), or
+  /// kRefused (a step of the live path that would read what a step that reads ahead gives later:
+  /// its problem said).
   std::vector<std::vector<int>> from;
+  static constexpr int kRefused = -2;
   /// Per node: its connections as the profile writes them (every input connected, and the ones
   /// set to none; an input nothing produces stays out, so a step added later connects it).
   std::vector<nlohmann::json> inputs;

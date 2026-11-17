@@ -235,6 +235,19 @@ struct PluginDeclaration {
   double past_ms = 0.0;
   std::string past_setting;
   std::string past_note;  ///< What it reads the past for, for the help.
+  /// It reads ahead (PLUGINS-SPEC 23.3): it runs beside the live path, that far behind the newest
+  /// frame set, and its outputs join the sample later (lookahead.hpp). Set by reads_ahead(), even
+  /// for a lookahead of 0 ms (one of its settings may say 0).
+  bool reads_ahead = false;
+  /// How far ahead (ms), or, when `ahead_setting` is set, that setting of its own (ms), read when
+  /// tracking starts.
+  double ahead_ms = 0.0;
+  std::string ahead_setting;
+  std::string ahead_note;  ///< What it reads ahead for, for the help.
+  /// A longer lookahead used only when reprocessing a recording (23.7, decision 3), in ms or from a
+  /// setting of its own; 0 and empty: the same as live.
+  double ahead_reprocessing_ms = 0.0;
+  std::string ahead_reprocessing_setting;
 };
 
 /// What a plugin's declare() is given: settings, as before, and the outputs it provides and reads.
@@ -300,6 +313,34 @@ class Declarations {
     declaration_.past_setting = std::move(path);
     declaration_.past_note = std::move(note);
   }
+  /// Reads the samples of the next `ms` milliseconds (PLUGINS-SPEC 23.3): the step runs that far
+  /// behind the newest frame set, beside the live path (never on it), and hands over the samples
+  /// after this one (ViewContext::ahead). Its outputs join the sample later; what doesn't read them
+  /// isn't delayed. For eye steps that work on the samples, not the images.
+  void reads_ahead(double ms, std::string note = {}) {
+    declaration_.reads_ahead = true;
+    declaration_.ahead_ms = ms;
+    declaration_.ahead_setting.clear();
+    declaration_.ahead_note = std::move(note);
+  }
+  /// The same, as far as one of its own settings says (a number, in ms; its full path), read when
+  /// tracking starts.
+  void reads_ahead_setting(std::string path, std::string note = {}) {
+    declaration_.reads_ahead = true;
+    declaration_.ahead_ms = 0.0;
+    declaration_.ahead_setting = std::move(path);
+    declaration_.ahead_note = std::move(note);
+  }
+  /// A longer lookahead used only when reprocessing a recording (PLUGINS-SPEC 23.7, decision 3): a
+  /// recording's sidecar says which one each output was made with. After reads_ahead().
+  void reads_ahead_when_reprocessing(double ms) {
+    declaration_.ahead_reprocessing_ms = ms;
+    declaration_.ahead_reprocessing_setting.clear();
+  }
+  void reads_ahead_when_reprocessing_setting(std::string path) {
+    declaration_.ahead_reprocessing_ms = 0.0;
+    declaration_.ahead_reprocessing_setting = std::move(path);
+  }
 
   [[nodiscard]] const PluginDeclaration& declaration() const { return declaration_; }
   [[nodiscard]] PluginDeclaration take() { return std::move(declaration_); }
@@ -333,6 +374,9 @@ struct FieldColumn {
   int instance = 0;   ///< Which view, eye (0 left, 1 right), or 0 for the frame set.
   int eye = -1;       ///< The eye it's about; -1 for frame-set outputs.
   bool analysis = false;  ///< Written by an analysis plugin: there when the sample is complete.
+  /// Written by a step that reads ahead (PLUGINS-SPEC 23.3): its place among them, the sample's
+  /// bit that says it's there (SampleBlock::ahead_done). -1: the live path's.
+  int ahead = -1;
   std::string path;   ///< "status", "quality", "center.x", "glints[1].position.x", "contour.radii"
   std::string units;
   ScalarType scalar = ScalarType::Float64;
@@ -358,6 +402,9 @@ class SampleLayout {
     const OutputDef* def = nullptr;
     int producer = -1;       ///< Index into producers().
     bool analysis = false;
+    /// Its producer reads ahead: its place among those that do (its bit in the sample's
+    /// ahead_done), -1 for the live path's (PLUGINS-SPEC 23.3).
+    int ahead = -1;
     std::size_t offset = 0;  ///< Of instance 0's header.
     std::size_t stride = 0;  ///< Between instances.
     int count = 0;           ///< Instances: views, eyes, or 1.
@@ -369,6 +416,10 @@ class SampleLayout {
   using Connections = std::vector<std::vector<int>>;
   static constexpr int kUnconnected = -1;
   static constexpr int kAny = -2;
+  /// Connected to nothing because the connection was refused, its problem already said.
+  static constexpr int kRefused = -3;
+  /// At most this many steps that read ahead (a bit each in a sample's ahead_done).
+  static constexpr int kMaxAhead = 64;
 
   /// Checks the declarations of a profile's plugins, given in the order they run (frame-set
   /// stages, eye stages, calibration, analysis), with what each input is connected to (none
@@ -395,6 +446,10 @@ class SampleLayout {
   /// How many plugins provide an output (columns then say which, PLUGINS-SPEC 18.8).
   [[nodiscard]] int producers_of(const OutputDef* def) const;
   [[nodiscard]] const std::vector<std::string>& producers() const { return producers_; }
+  /// Each producer's place among the steps that read ahead (PLUGINS-SPEC 23.3), -1 for the others.
+  [[nodiscard]] const std::vector<int>& ahead_of_producer() const { return ahead_; }
+  /// How many producers read ahead.
+  [[nodiscard]] int ahead_count() const { return ahead_count_; }
   /// Where each producer's settings are ("pipeline.glints."): sizes set by a setting are found there.
   [[nodiscard]] const std::vector<std::string>& producer_prefixes() const { return prefixes_; }
   [[nodiscard]] int view_count() const { return static_cast<int>(view_eyes_.size()); }
@@ -436,6 +491,8 @@ class SampleLayout {
   std::vector<int> input_base_, inputs_;    // producer p's inputs: inputs_[input_base_[p] + k], an entry or -1
   std::vector<std::string> producers_;
   std::vector<std::string> prefixes_;
+  std::vector<int> ahead_;  // per producer: its place among those that read ahead, or -1
+  int ahead_count_ = 0;
   std::vector<Eye> view_eyes_;
   std::size_t size_ = 0;
   std::unique_ptr<std::byte, AlignedBytesFree> blank_;
@@ -513,10 +570,13 @@ class SampleBlock {
   [[nodiscard]] Output<T> get(Out<T> out, int instance = 0) const {
     return at<T>(layout_->output_entry(out.producer(), out.output()), instance);
   }
-  /// Reads any output (consumers: the interface, the recorder).
+  /// Reads any output (consumers: the interface, the recorder). Empty while it's an output of a step
+  /// that reads ahead that hasn't added it yet (PLUGINS-SPEC 23.3).
   template <OutputType T>
   [[nodiscard]] Output<T> read(int instance = 0) const {
-    return at<T>(layout_->entry(T::def().index), instance);
+    const SampleLayout::Entry* e = layout_->entry(T::def().index);
+    if (e && !ahead_there(e->ahead)) return {};
+    return at<T>(e, instance);
   }
   /// Reads an entry of this layout (one producer's output, PLUGINS-SPEC 18.6).
   template <OutputType T>
@@ -572,6 +632,21 @@ class SampleBlock {
   /// Back to empty: every slot not measured, every field NaN, the info reset.
   void clear();
 
+  /// The sample is ready in stages (PLUGINS-SPEC 3.10, 23.3): published with the live path's
+  /// outputs, then each step that reads ahead adds its own, later, on another thread. Bit k: the k-th
+  /// such step (SampleLayout::Entry::ahead) has added them. Readers that may get the sample before
+  /// then (read(), read_number) see those outputs only once their bit is set (acquire: what the step
+  /// wrote is visible).
+  [[nodiscard]] std::uint64_t ahead_done() const { return ahead_done_.load(std::memory_order_acquire); }
+  [[nodiscard]] bool ahead_there(int ahead) const {
+    return ahead < 0 || (ahead_done() >> static_cast<unsigned>(ahead) & 1U) != 0;
+  }
+  /// The k-th step that reads ahead has written its outputs (release: they're visible to whoever
+  /// sees the bit). Only the thread that runs those steps calls it.
+  void mark_ahead_done(int ahead) {
+    ahead_done_.fetch_or(std::uint64_t{1} << static_cast<unsigned>(ahead), std::memory_order_release);
+  }
+
  private:
   friend class SamplePool;
   friend class SampleRef;
@@ -583,6 +658,7 @@ class SampleBlock {
   std::byte* data_ = nullptr;
   std::unique_ptr<std::byte, AlignedBytesFree> own_;  // standalone blocks: their memory
   std::atomic<int> refs_{0};
+  std::atomic<std::uint64_t> ahead_done_{0};
   SamplePool* pool_ = nullptr;
 };
 

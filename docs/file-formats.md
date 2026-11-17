@@ -44,6 +44,7 @@ All binary values are little-endian (every supported platform is).
 | `pipeline`, `calibration`, `analysis` | The profile's steps |
 | `models` | The calibration models in effect when recording started (with `pipeline` and `calibration`, what a saved calibration holds: a recording loads as a calibration, its models as at its end, [PLUGINS-SPEC 8.7](spec/PLUGINS-SPEC.md#87-calibration-files)) |
 | `derived_from` | Only for a session made while a file played: what it came from |
+| `lookaheads` | Only when a step reads ahead ([PLUGINS-SPEC 23.3](spec/PLUGINS-SPEC.md#233-the-direction)): for each such step, its `outputs`, the window they were made with (`past_ms`, `lookahead_ms`), how late they were (`delay_ms`: its lookahead, plus those of the steps it reads that read ahead), and `window`: `live`, or `reprocessing` when it used the longer lookahead it declared for reprocessing (23.7, decision 3) |
 | `summary` | Written at the end: frame sets recorded, frames lost and why (`frames_lost`), samples, events, bytes, the recording queue's peak, and `video_errors` when there were any |
 
 The sidecar's `software` says which build made the recording (spec 5.1): `version` (for example
@@ -53,6 +54,11 @@ changes not yet committed) and `build`, all three in one string: `0.1.0+b427aaf`
 ([PLUGINS-SPEC 17.7](spec/PLUGINS-SPEC.md#177-when-a-plugin-is-missing)): each one's `name`,
 `version`, `file` and `built_with` (the core build it was built with), and `model_files` the
 learned models in use ([PLUGINS-SPEC 16.2](spec/PLUGINS-SPEC.md#162-model-files-are-data)).
+
+A step that reads ahead adds its outputs to a sample after the live path's; the samples file's row
+is written once they're there, so it has them all, with the sample's own time. Where the samples
+stop before a step's window does (the first and last moments of a recording, a seek), its outputs
+there say `cut_short`.
 
 The sidecar's `pipeline`, `calibration` and `analysis` are the profile's steps, each with its
 connections ([PLUGINS-SPEC 18.8](spec/PLUGINS-SPEC.md#188-files-names-and-commands)). `outputs`
@@ -101,7 +107,9 @@ each column (`step`).
 - Timing, always: `frame_number`, `source_position`, `hw_timestamp` (camera clock, s), `host_time`
   (host clock when the frames arrived, s), `latency` (arrival to published, s), `settings_version`.
 - For each output and eye: `…_status` (`good`, `no_pupil`, `blink`, `no_face`…; `held` when the
-  value is repeated from an earlier frame; `not_tracked` when the eye's camera had no frame), then
+  value is repeated from an earlier frame; `not_tracked` when the eye's camera had no frame;
+  `cut_short` when a step that reads over time had less of its window than it declared, at a
+  recording's end or after a seek, PLUGINS-SPEC 23.4), then
   `…_quality` when the output's definition says what its quality means (the pupil center: the
   fraction of its edge seen), then its fields, in the units of its definition.
 - Lists (glints) have as many items as their step's size setting says

@@ -441,7 +441,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     Cell cell;
     cell.column = c;
     Column col{named(column_name(*c.output, c.eye, c.path, rank), *c.output, c.producer), c.units, describe(c),
-               c.output->id, c.path, c.eye, layout.producers().at(static_cast<std::size_t>(c.producer))};
+               c.output->id, c.path, c.eye, layout.producers().at(static_cast<std::size_t>(c.producer)), c.ahead};
     if (c.path == "held") continue;  // shown in the status
     if (c.path == "status") {
       cell.kind = Kind::Status;
@@ -550,6 +550,11 @@ SampleTable::Value SampleTable::value(std::size_t k, const SampleBlock& s) const
       if (c.view >= 0 && !in.views[static_cast<std::size_t>(c.view)].tracked) {
         v.text = "not_tracked";
         v.number = kStatusNotTracked;
+        break;
+      }
+      if (!s.ahead_there(c.column.ahead)) {  // a step that reads ahead hasn't added it yet
+        v.text = to_string(Status::NotMeasured);
+        v.number = 0;
         break;
       }
       const auto* h = reinterpret_cast<const SlotHeader*>(s.data() + c.column.offset);
@@ -1521,7 +1526,7 @@ class RecordingSource : public FrameSource {
     if (field == "status") {
       if (text == "held") return kStatusHeld;
       if (text == "not_tracked") return kStatusNotTracked;
-      for (int i = 0; i <= static_cast<int>(Status::NoFace); ++i) {
+      for (int i = 0; i <= static_cast<int>(Status::CutShort); ++i) {
         if (text == to_string(static_cast<Status>(i))) return i;
       }
       return kNaN;

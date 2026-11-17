@@ -232,6 +232,8 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
     const PluginDeclaration& p = plugins[k];
     layout->producers_.push_back(p.plugin);
     layout->prefixes_.push_back(p.prefix);
+    // A step that reads ahead (PLUGINS-SPEC 23.3): its place among them, a bit in each sample.
+    layout->ahead_.push_back(p.reads_ahead && !p.analysis ? layout->ahead_count_++ : -1);
     for (std::size_t a = 0; a < p.provides.size(); ++a) {
       for (std::size_t b = 0; b < a; ++b) {
         if (p.provides[a].def->index == p.provides[b].def->index) {
@@ -288,8 +290,18 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
       if (c == kUnconnected && in.required) {
         problems.push_back(p.plugin + " needs " + in.def->id + ": no plugin in the profile provides it");
       }
+      // A delay goes along connections (PLUGINS-SPEC 23.4): a step of the live path can't read
+      // what a step that reads ahead gives later.
+      if (c >= 0 && layout->ahead_[static_cast<std::size_t>(c)] >= 0 && layout->ahead_[k] < 0 && !p.analysis) {
+        problems.push_back(p.plugin + " reads " + in.def->id + " from " + plugins[static_cast<std::size_t>(c)].plugin +
+                           ", which reads ahead: its outputs come later, and a step of the live path can't wait for them");
+        c = kRefused;
+      }
       from[k].push_back(c >= 0 ? c : kUnconnected);
     }
+  }
+  if (layout->ahead_count_ > kMaxAhead) {
+    problems.push_back(std::to_string(layout->ahead_count_) + " steps read ahead: at most " + std::to_string(kMaxAhead));
   }
   if (!problems.empty()) throw LayoutError(std::move(problems));
 
@@ -305,6 +317,7 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
       e.def = o.def;
       e.producer = static_cast<int>(k);
       e.analysis = plugins[k].analysis;
+      e.ahead = layout->ahead_[k];
       e.count = layout->instances(o.def->scope);
       e.stride = round_up(sizeof(SlotHeader) + o.def->size, 16);
       e.offset = offset;
@@ -601,6 +614,7 @@ void SampleLayout::make_field_table() {
       base.instance = i;
       base.eye = e.def->scope == Scope::View ? index(view_eye(i)) : e.def->scope == Scope::Eye ? i : -1;
       base.analysis = e.analysis;
+      base.ahead = e.ahead;
       auto header = [&](const char* path, ScalarType scalar, std::size_t off) {
         FieldColumn c = base;
         c.path = path;
@@ -653,14 +667,19 @@ std::unique_ptr<SampleBlock> SampleBlock::make(SampleLayoutPtr layout) {
 
 std::unique_ptr<SampleBlock> SampleBlock::copy_of(const SampleBlock& other) {
   auto b = make(other.layout_);
+  // What the steps that read ahead had added before the copy (PLUGINS-SPEC 23.3): the copy shows
+  // those, not what they may be writing while it's made.
+  const std::uint64_t done = other.ahead_done();
   std::memcpy(b->data_, other.data_, other.layout_->size());
   b->info = other.info;
+  b->ahead_done_.store(done, std::memory_order_relaxed);
   return b;
 }
 
 void SampleBlock::clear() {
   std::memcpy(data_, layout_->blank(), layout_->size());
   info = {};
+  ahead_done_.store(0, std::memory_order_relaxed);
 }
 
 SampleRef& SampleRef::operator=(const SampleRef& other) {
@@ -759,6 +778,8 @@ void write_number(SampleBlock& block, const FieldColumn& c, int i, double value)
 
 double read_number(const SampleBlock& block, const FieldColumn& c, int i) {
   if (i < 0 || i >= c.length) return kNaN;
+  // A step that reads ahead adds its outputs later (PLUGINS-SPEC 23.3): until then, not there.
+  if (c.ahead >= 0 && !block.ahead_there(c.ahead)) return kNaN;
   const std::byte* data = block.data();
   if (c.count_offset >= 0) {
     std::int32_t count = 0;
@@ -803,6 +824,7 @@ std::optional<Point> read_point_at(const SampleBlock& block, std::string_view id
   if (!e) return std::nullopt;
   const int instance = def->scope == Scope::View ? view : def->scope == Scope::Eye ? index(eye) : 0;
   if (instance < 0 || instance >= e->count) return std::nullopt;
+  if (!block.ahead_there(e->ahead)) return std::nullopt;  // a step that reads ahead hasn't added it yet
   const std::byte* p = block.data() + e->offset + static_cast<std::size_t>(instance) * e->stride;
   SlotHeader h;
   std::memcpy(&h, p, sizeof h);
@@ -837,6 +859,7 @@ std::optional<OutputValue> read_output_of_view(const SampleBlock& block, std::st
   if (!e) return std::nullopt;
   const int instance = def->scope == Scope::View ? view : def->scope == Scope::Eye ? index(layout.view_eye(view)) : 0;
   if (instance < 0 || instance >= e->count) return std::nullopt;
+  if (!block.ahead_there(e->ahead)) return std::nullopt;  // a step that reads ahead hasn't added it yet
   const std::byte* p = block.data() + e->offset + static_cast<std::size_t>(instance) * e->stride;
   SlotHeader h;
   std::memcpy(&h, p, sizeof h);

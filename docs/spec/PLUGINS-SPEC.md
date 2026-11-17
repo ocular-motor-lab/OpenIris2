@@ -468,6 +468,16 @@ so every consumer gets the sample when it's published (the recorder too, before 
 a sample the full queue can't take is dropped from analysis and counted. The layout has the room
 for analysis outputs, unused.
 
+*As built (2026-11-17), the stages of steps that read ahead* ([23.8](#238-built-in-this-order),
+step 3): between the two moments, each step that reads ahead adds its outputs to the same block, in
+slots of its own, and marks the sample (`SampleBlock::ahead_done`, a bit per step). A consumer that
+reads those outputs gets the sample once their bits are set (the recording when it records them,
+the analysis when a plugin reads them, the Monitor's traces, a listener that names them); the
+others get it when it's published. A reader that gets it earlier sees them as not there
+(`read_number`, `read<T>`, the samples table: not measured), never half written. A sample the full
+queue of those steps can't take (real time) is dropped and counted (`ahead_dropped`): it never gets
+their outputs, nor reaches what waits for them.
+
 **Consumers read through the layout.** The layout carries a **field table**: every output
 instance's fields with name, type, units and position. Every consumer works from it: one column
 writer for the samples file (column names and the sidecar's descriptions from the definitions),
@@ -4317,7 +4327,8 @@ built. **Every question decided** (23.7): question 4 on 2026-11-15, the rest on 
 (analysis plugins kept a kind of their own; lookaheads live, as a declared delay; a longer window
 for reprocessing, if the step declares one; a sensor in both files; streams to remote clients by
 name, at their own rates). Question 4 decided 2026-11-15, which is all the window of the
-past (23.8, step 2) needed.
+past (23.8, step 2) needed. **Built:** the window of the past (step 2, 2026-11-15) and lookaheads
+(step 3, 2026-11-17), each with its *As built* in 23.8.
 
 ### 23.1 What's there
 
@@ -4500,6 +4511,68 @@ Examples:
 - **Tests:** `test_past.cpp`: the ring, windows by time and by frame period, a profile's change;
   a step reading its own outputs of the 20 samples before at 1000 Hz, none without a window, a window
   from a setting.
+
+**As built (2026-11-17): step 3, lookaheads.** Interpolating sensors waits for streams (step 1).
+
+- **Declared:** `Declarations::reads_ahead(ms, note)`, or `reads_ahead_setting(path, note)` for one
+  of the step's own settings (ms), read at Start, beside `reads_past` (question 4); a longer one used
+  only when reprocessing, `reads_ahead_when_reprocessing(ms)` or `_setting(path)` (question 3).
+  Declaring one at all makes the step one that reads ahead, even when its setting says 0. For eye
+  steps, for now; one of another kind is refused, and so is one that uses `image` or `color` (the
+  frames are gone by the time it runs: it works on the samples). The help (`plugins.describe`) says
+  it (`ahead`).
+- **Where it runs** (question 2): after the calibrations, so it may read gaze (`run_rank`: the
+  source, frame-set steps, the live path's eye steps, calibrations, eye steps that read ahead,
+  analysis), never on the live path: the live path publishes the sample as before and hands it to a
+  thread of their own (`oi-ahead`, `lookahead.hpp`), which keeps the samples in a ring sized at
+  Start for the longest past plus delay, at the cameras' rate (a quarter more, within 60 s), with
+  room for them and its queue in the sample pool. Each step processes the sample its **delay**
+  behind the newest, by the camera's clock (by the frame period without one): its lookahead, plus
+  the delay of any step that reads ahead whose outputs it reads (23.4: a delay goes along
+  connections), so what it reads ahead is there. It gets `ViewContext::past` and `ahead`
+  (`ahead.at(1)` the next sample … `ahead.at(ahead.count())` the furthest within its lookahead), no
+  image, and a copy of the view's record. Real time, a full queue drops the sample, counted; offline
+  the live path waits.
+- **The sample in stages** (3.10): published, then each step that reads ahead adds its outputs to
+  the same block and sets its bit; each consumer gets it once the outputs it chose are there:
+  `Tracker::on_sample(callback, outputs)` for a listener (with no outputs of a step that reads
+  ahead, it's called at publish as before), the recording when it records them (before it closes,
+  it waits for the samples still on their way; a paused file's are finished at once, cut short),
+  the analysis when a plugin reads them, the Monitor's traces (their late channels filled in at the
+  sample's time). The others don't wait.
+- **The load check** (23.4): a step of the live path (eye steps of one frame or with only a past,
+  frame-set steps, a calibration's `apply()`) connected to an output of a step that reads ahead is
+  refused, by the rule or by name; such outputs aren't offered as its connections.
+- **The delay shown:** `pipeline.list` gives each such step's `reads_ahead` (`past_ms`,
+  `lookahead_ms`, `delay_ms`, and `reprocessing_lookahead_ms` when longer); the Data pipeline puts
+  it in the band after each sample, with how far behind it is, its outputs marked +ms, and its card
+  says it in words. The sidecar's `lookaheads`: each one's outputs, the window they were made with
+  and their delay, and `window`, `live` or `reprocessing` (question 3).
+- **Live and reprocessed:** the same samples give the same windows, so the same numbers, except
+  where the recording's samples stop: its first and last window (a live recording's last rows had
+  the frames after it; reprocessing has none).
+- **Where the samples stop:** at the end of the source, when tracking stops, and at a jump (a seek,
+  a file looping), the samples waiting are processed with what there is, and `Ahead::cut()` (or
+  `Past::cut()`, just after a start or a jump: less than half a frame period short counts as whole)
+  says the window was cut short; outputs then say `cut_short`, a new status. After a jump the
+  ring is emptied and the steps that read ahead are reset on their own thread (the live path resets
+  only its own), so the windows fill again.
+- **The first step that reads ahead:** `gaze.smooth`, in the `smoothing` plugin (off at first):
+  each eye's gaze averaged over ±`window` ms (20), zero phase, as `smoothing/gaze`; cut short, both
+  sides to the shorter one.
+- **Not yet:** shared memory, remote streams and LSL get each sample when it's published, so the
+  outputs of a step that reads ahead come to them as not measured (`on_sample(callback, outputs)`
+  is there for them); the analysis waits for all the steps that read ahead its plugins read, as one
+  consumer; only eye steps read ahead.
+- **Tests:** `test_lookahead.cpp`: the windows before and after, cut short; each step at its delay
+  and each consumer when its outputs are there (unit); in the tracker, 1000 Hz synthetic eyes:
+  published without them, a listener of the live path's outputs not waiting, those that read them
+  in order, each sample at least its delay behind the newest (10 ms, 15 ms along a connection);
+  the refused connection (by the rule and by name) and the refused image; a recording and its
+  reprocessing equal row for row but for the end, which is cut short; the reprocessing-only window
+  (8 ms live, 40 ms reprocessed, both sidecars); a file looping, the windows cut short either side
+  of the jump and filled again. `plugins/smoothing/tests/test_smoothing.cpp`: a ramp unchanged and
+  a sine in phase, the start, end and a seek cut short, a blink left out.
 
 ## 24. Infrared eyelids: the first step that reads over time (draft)
 

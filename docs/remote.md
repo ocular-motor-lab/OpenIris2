@@ -186,10 +186,13 @@ fields, named from the output's ID. `null` for values not measured.
 prefixes ending in `*` (`["oi/gaze/angles", "oi/pupil/*"]`, `["*"]` for everything; `oi/glints/*` includes `oi/glints` itself). Without it,
 the default: `oi/pupil/center`, `oi/pupil/size`, `oi/gaze/angles`, `oi/head/orientation`, those the
 plugins in use produce. Statuses are `good`, `no_pupil`, `blink`, `no_face`…, `held` (repeated from
-an earlier frame), `not_tracked` (the eye's camera had no frame). Pupil positions are in
+an earlier frame), `not_tracked` (the eye's camera had no frame), `cut_short` (a step that reads
+over time had less of its window than it declared: a recording's end, a seek). Pupil positions are in
 full-sensor pixels (y down); head angles are right-hand Euler angles about the axes of SPEC 9.2
 (`head_orientation_euler_z` is yaw, positive to the subject's **left**). UDP datagrams are sent
-straight from the live thread, one per sample.
+straight from the live thread, one per sample. The outputs of a step that reads ahead (`smoothing/gaze`, PLUGINS-SPEC
+23.3) join a sample after it's sent: in streams they're `null` (not measured) for now; the
+recording has them.
 
 ## Eye images
 

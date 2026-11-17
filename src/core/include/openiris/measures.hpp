@@ -17,7 +17,9 @@ namespace oi {
 inline constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 /// Status of a measure (spec 10.7).
-enum class Status : std::uint8_t { NotMeasured, Good, NoPupil, Blink, OutOfRoi, Skipped, Failed, NoFace };
+/// CutShort: measured, but over a shorter window than the step declared, because the samples stop
+/// there: a recording's end, or a seek (PLUGINS-SPEC 23.4).
+enum class Status : std::uint8_t { NotMeasured, Good, NoPupil, Blink, OutOfRoi, Skipped, Failed, NoFace, CutShort };
 const char* to_string(Status status);
 
 inline constexpr int kMaxRadialAngles = 128;

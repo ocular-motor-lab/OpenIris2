@@ -67,12 +67,13 @@ Not ordered within a group. When one moves to Next it gets a row above.
 
 - **Steps that read over time, and streams at their own rates**
   ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft),
-  every question decided 2026-11-16): the window of the past is built (23.8, step 2); still to
-  build, in order: streams from sensor sources (Varjo's head and gaze first), recorded in their own
-  file and in the samples, and to remote clients by name at their own rates; lookaheads, live as a
-  declared delay, with a longer window for reprocessing when a step declares one, and a smoothing
-  filter as the first step that reads ahead; steps that write streams (retinal strips). Analysis
-  plugins stay a kind of their own. Also torsion's kept patterns moved to the window.
+  every question decided 2026-11-16): the window of the past (23.8, step 2) and lookaheads (step 3)
+  are built; still to build, in order: streams from sensor sources (Varjo's head and gaze first),
+  recorded in their own file and in the samples, and to remote clients by name at their own rates,
+  then sensors interpolated at the frame set's time (a lookahead of one sensor period); steps that
+  write streams (retinal strips). Analysis plugins stay a kind of their own. Also torsion's kept
+  patterns moved to the window; shared memory, remote streams and LSL waiting for the outputs of
+  steps that read ahead (they get them as not measured now).
 
 ### Cameras and views
 
@@ -169,6 +170,7 @@ Recent, newest first (the specs have the details).
 
 | Date | Feature |
 |---|---|
+| 2026-11-17 | Lookaheads (PLUGINS-SPEC 23.8, step 3): an eye step may read the samples after the one it works on (`reads_ahead`, its ms or one of its settings), and a lookahead is a delay: such a step runs that far behind the newest frame, on a thread of its own after the calibrations, never on the live path, and its outputs join the same sample later. The delay goes along connections; a step of the live path can't read a delayed output (refused). The sample ready in stages: the recording, the analysis, the Monitor's plots and listeners that read those outputs get it once they're there, everything else when it's published. The delay in the Data pipeline (+ms on the outputs) and in the sidecar (`lookaheads`), with which window each output was made with: a step may declare a longer lookahead used only when reprocessing. At a recording's end and across a seek the window is cut short, and the outputs say `cut_short` (a new status). The first step that reads ahead, `gaze.smooth` (the `smoothing` plugin): gaze averaged over ±20 ms, zero phase. Live and reprocessed give the same numbers, but for a recording's first and last window. Open: shared memory, remote streams and LSL don't wait for late outputs yet; interpolating sensors waits for streams |
 | 2026-11-16 | The rendered eyes' simple model (RENDERED-EYE-SPEC 12), the PI's "sphere that rotates": `source.rendered.model` = simple draws the same eyes, rigs, lights and truth as flat shapes (the lids' opening, the globe, iris and pupil projected straight as conics, P1 to P4 as spots), 0.25 to 0.56 ms a frame on one core, so five cameras at 500 Hz take about one core; every rig's views within 0.17 px of the truth. A profile, "Simple synthetic eyes, five cameras, 500 Hz", and `openiris2-bench --profile`. Live it draws 495 frame sets a second; tracking its six views keeps 193 (4.1 ms a frame set): next, the close-ups' tracking. Open: the core's basic synthetic eyes and their tests moved to it; the profiles split into core and advanced |
 | 2026-11-16 | The rendered eyes in the core again (PLUGINS-SPEC 21.2), beside the basic synthetic eyes, the first step to one source with a simple and a ray-traced model; the PI: "have all the rendered sources code in the core", profiles to be split into core and advanced. The core's profiles are files now (`src/core/profiles`), its four and the five realistic rigs; `openiris2-render` in `src/tools`; the plugin `rendered` gone, so it can't be turned off |
 | 2026-11-16 | Calibrate by hand as the 3D eye model's third procedure (PLUGINS-SPEC 8.8.1, decision 7 changed): beside *Calibrate, 1 target* and *Calibrate, N targets* of `gaze.eye_model`, which makes the eye model and applies it, so nothing else goes in a profile; the plugin of its own, `eye_model.manual`, gone. The PI: "The calibrate by hand should just be an option of the npoint calibration" |

@@ -16,6 +16,7 @@ const char* to_string(Status status) {
     case Status::Skipped: return "skipped";
     case Status::Failed: return "failed";
     case Status::NoFace: return "no_face";
+    case Status::CutShort: return "cut_short";
   }
   return "failed";
 }
@@ -60,11 +61,17 @@ void Pipeline::reorder(const std::vector<int>& order) {
 }
 
 void Pipeline::reset() {
+  const std::size_t live = ahead_from();
+  for (std::size_t i = 0; i < live; ++i) stages_[i]->reset();
+}
+
+void Pipeline::reset_all() {
   for (auto& s : stages_) s->reset();
 }
 
 void Pipeline::process(ViewContext& v) {
-  for (std::size_t i = 0; i < stages_.size(); ++i) {
+  const std::size_t live = ahead_from();  // those that read ahead run later, off the live path
+  for (std::size_t i = 0; i < live; ++i) {
     // Each step sees the past only as far back as it declared.
     const double window = i < windows_.size() ? windows_[i] : 0.0;
     v.past = window > 0 && v.past_samples ? Past(v.past_samples, window, v.now, v.period) : Past{};

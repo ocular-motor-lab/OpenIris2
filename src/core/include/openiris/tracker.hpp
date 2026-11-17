@@ -31,6 +31,7 @@
 #include "openiris/calibration_file.hpp"
 #include "openiris/commands.hpp"
 #include "openiris/frame.hpp"
+#include "openiris/lookahead.hpp"
 #include "openiris/output_store.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/steps.hpp"
@@ -70,6 +71,9 @@ struct TrackerStats {
   std::uint64_t live_processed = 0;
   std::uint64_t live_skipped = 0;          ///< Replaced before the live path got to them.
   std::uint64_t analysis_dropped = 0;      ///< Samples the analysis plugins missed (their queue was full).
+  /// Samples the steps that read ahead missed (their queue was full): those samples never got their
+  /// outputs, nor reached the consumers waiting for them (PLUGINS-SPEC 23.3).
+  std::uint64_t ahead_dropped = 0;
   double frameset_rate = 0.0;              ///< Hz, last second.
   double live_rate = 0.0;                  ///< Hz, last second.
   LatencyStats latency;                    ///< Arrival → published, last 10 000 samples.
@@ -380,7 +384,27 @@ class Tracker {
   /// until it lets go) and read it on another thread.
   /// Returns an id for remove_sample_listener.
   int on_sample(std::function<void(const SampleRef&)> callback);
+  /// The same for a listener that reads `outputs` (IDs, or prefixes ending in `*`, as a record
+  /// list): it gets each sample once they're there (PLUGINS-SPEC 3.10, 23.3). Those of the live
+  /// path are there when it's published (the listener is then one of the above); a step that reads
+  /// ahead adds its own later, and the listener is called then, on that step's thread, in order.
+  int on_sample(std::function<void(const SampleRef&)> callback, std::vector<std::string> outputs);
   void remove_sample_listener(int id);
+  /// What each step that reads ahead does (PLUGINS-SPEC 23.3, 23.4): with `settings` (the values
+  /// in effect when tracking starts) and live or when reprocessing (decision 3).
+  struct AheadWindow {
+    std::string step;
+    int ahead = 0;           ///< Its place among the steps that read ahead.
+    double past_ms = 0.0;    ///< How far back it reads.
+    double lookahead_ms = 0.0;  ///< How far ahead.
+    double delay_ms = 0.0;   ///< How late its outputs are: its lookahead plus those of what it reads.
+    bool reprocessing = false;  ///< Made with its longer lookahead, used only when reprocessing.
+    std::vector<std::string> outputs;
+  };
+  [[nodiscard]] std::vector<AheadWindow> ahead_windows(const SettingsSnapshot& settings, bool reprocessing) const;
+  /// The steps that read ahead whose outputs `outputs` (IDs or prefixes, as a record list) includes:
+  /// a bit each (SampleLayout::Entry::ahead); 0: all are the live path's.
+  [[nodiscard]] std::uint64_t ahead_mask(const std::vector<std::string>& outputs) const;
   /// Called for every event (commands, settings edits, state changes as source "state"), on the
   /// thread that caused it. Keep it fast.
   int on_event(std::function<void(const Event&)> callback);
@@ -494,6 +518,18 @@ class Tracker {
                                    const std::vector<TaggedSample>& samples, const std::vector<HeldImage>* images = nullptr);
   void camera_loop(int camera);
   void sync_loop();
+  /// The steps that read ahead (PLUGINS-SPEC 23.3), on a thread of their own, behind the live path.
+  void ahead_loop();
+  /// The traces' channels from steps that read ahead, filled in once a sample has their outputs,
+  /// at its time (PLUGINS-SPEC 23.4: late outputs keep their times). On the lookahead thread.
+  void fill_late_traces(const SampleBlock& sample);
+  /// When tracking starts: who waits for the steps that read ahead (the analysis, the traces, the
+  /// listeners that read their outputs). Their masks follow the layout.
+  void plan_ahead_consumers();
+  /// Waits until every sample published before now has reached the recording (when it waits for
+  /// steps that read ahead), at most a few lookaheads; then asks for the rest to be finished with
+  /// what there is (playback paused: no more samples come).
+  void finish_late_recording();
   /// Frames lost since the last report, by cause, as a frames_dropped event (into the recording,
   /// to remote clients) and a warning in the log. At most once a second unless `now_anyway`
   /// (recording starting or stopping: its summary must add up).
@@ -618,6 +654,8 @@ class Tracker {
   // Each eye step's window of the past, in the order they run: ms, or the setting that says
   // (PluginDeclaration::past_ms, past_setting).
   std::vector<std::pair<double, std::string>> eye_step_past_;
+  // How many of the eye steps are the live path's: those after them read ahead (PLUGINS-SPEC 23.3).
+  std::size_t live_eye_steps_ = 0;
   SampleLayoutPtr layout_;
   std::vector<std::string> plugin_problems_;
   std::atomic<bool> color_wanted_{false};  // a step of the profile uses color (SPEC 8.1)
@@ -637,6 +675,17 @@ class Tracker {
   std::unique_ptr<Mailbox<FrameSet>> live_mailbox_;      // real time
   std::unique_ptr<BoundedQueue<FrameSet>> live_queue_;   // offline
   std::unique_ptr<BoundedQueue<SampleRef>> analysis_queue_;  // live → analysis: the same samples, shared
+  // The steps that read ahead (PLUGINS-SPEC 23.3): the live path hands them each sample it
+  // publishes (an empty reference: finish what waits now); they run on their own thread.
+  Lookaheads ahead_;
+  std::unique_ptr<BoundedQueue<SampleRef>> ahead_queue_;
+  std::thread ahead_thread_;
+  std::atomic<bool> ahead_running_{false};  // this run has steps that read ahead
+  std::atomic<std::uint64_t> ahead_pushed_{0};  // samples handed to them in this run
+  // The analysis waits for the steps that read ahead whose outputs it reads: fed by them, not by
+  // the live path.
+  std::atomic<bool> analysis_late_{false};
+  int analysis_consumer_ = 0, trace_consumer_ = 0;  // their places among the lookaheads' consumers
   std::atomic<bool> source_ended_{false};  // the live path processed every frame of a finite source
   std::atomic<bool> running_{false};
   std::atomic<bool> finished_{false};
@@ -679,6 +728,7 @@ class Tracker {
   std::atomic<std::uint64_t> live_processed_{0};
   std::atomic<std::uint64_t> live_skipped_{0};
   std::atomic<std::uint64_t> analysis_dropped_{0};
+  std::atomic<std::uint64_t> ahead_dropped_{0};
   std::atomic<std::uint64_t> last_frame_number_{0};
   std::atomic<std::uint64_t> seeks_{0};  // seeks and steps that jump: the live path notices
   std::uint64_t seeks_at_start_ = 0;     // seeks_ when tracking started (set before the threads)
@@ -708,6 +758,14 @@ class Tracker {
   // after remove_*_listener returns, that listener is never called again (its owner can go away).
   mutable std::shared_mutex listeners_mutex_;
   std::map<int, std::function<void(const SampleRef&)>> callbacks_;
+  // Listeners that read outputs of steps that read ahead (on_sample with outputs): called by those
+  // steps' thread once a sample has them. Their places among its consumers follow the layout.
+  struct LateListener {
+    std::function<void(const SampleRef&)> callback;
+    std::vector<std::string> outputs;
+    int consumer = 0;  // 0: on callbacks_ (published), or a consumer of ahead_
+  };
+  std::map<int, LateListener> late_listeners_;  // guarded by listeners_mutex_
   SampleRef latest_;  // guarded by data_mutex_
   std::map<int, std::function<void(const Event&)>> event_callbacks_;
   std::map<int, std::function<void(const std::vector<std::string>&)>> change_callbacks_;
@@ -717,6 +775,9 @@ class Tracker {
   mutable std::mutex recorder_mutex_;
   std::shared_ptr<Recorder> recorder_;
   double recording_started_ = kNaN;  // now() when recorder_ was made; guarded by recorder_mutex_
+  // The recording waits for steps that read ahead (it records their outputs): they hand it each
+  // sample, not the live path. Guarded by recorder_mutex_.
+  int recorder_consumer_ = 0;
 
   // The recording's drive (recording_check, and once a second while recording from the sync thread).
   void check_disk_while_recording();

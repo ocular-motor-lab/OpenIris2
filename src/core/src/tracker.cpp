@@ -735,6 +735,16 @@ void Tracker::declare_plugins() {
       if (p) p->reorder(eye);
     }
     permute(eye_steps_, eye);
+    // The eye steps that read ahead come after those of the live path (PLUGINS-SPEC 23.3): they run
+    // after the calibrations, beside the live path.
+    live_eye_steps_ = 0;
+    for (std::size_t p = 0; p < plan.order.size(); ++p) {
+      const auto n = static_cast<std::size_t>(plan.order[p]);
+      if (refs[n].group == StepGroup::Eye && !first[n].reads_ahead) ++live_eye_steps_;
+    }
+    for (auto& p : pipelines_) {
+      if (p) p->set_ahead_from(live_eye_steps_);
+    }
     permute(calibrations_, cal);
     permute(calibration_steps_, cal);
     permute(analysis_, an);
@@ -754,10 +764,10 @@ void Tracker::declare_plugins() {
     frameset_stages_[i]->declare(d);
     decls.push_back(d.take());
   }
-  if (!pipelines_.empty()) {
-    // One instance per view, one declaration: the instances share their producer index.
-    const auto model = pipelines_[0]->stages();
-    for (std::size_t i = 0; i < model.size(); ++i) {
+  // One instance per view, one declaration: the instances share their producer index.
+  const auto model = pipelines_.empty() ? std::vector<Stage*>{} : pipelines_[0]->stages();
+  auto declare_eye_steps = [&](std::size_t from, std::size_t to) {
+    for (std::size_t i = from; i < to && i < model.size(); ++i) {
       const std::string prefix = "pipeline." + eye_steps_[i].id + ".";
       Declarations d(settings_, prefix, eye_steps_[i].id, k);
       model[i]->declare(d);
@@ -776,12 +786,15 @@ void Tracker::declare_plugins() {
       }
       ++k;
     }
-  }
+  };
+  declare_eye_steps(0, live_eye_steps_);
   for (std::size_t i = 0; i < calibrations_.size(); ++i) {
     Declarations d(settings_, "calibration." + calibration_steps_[i].id + ".", calibration_steps_[i].id, k++);
     calibrations_[i]->declare(d);
     decls.push_back(d.take());
   }
+  // Those that read ahead run after the calibrations (they may read gaze), beside the live path.
+  declare_eye_steps(live_eye_steps_, model.size());
   for (std::size_t i = 0; i < analysis_.size(); ++i) {
     Declarations d(settings_, "analysis." + analysis_steps_[i].id + ".", analysis_steps_[i].id, k++, true);
     analysis_[i]->declare(d);
@@ -793,13 +806,29 @@ void Tracker::declare_plugins() {
     const int p = run_position[n];
     if (p < 0) continue;
     for (int from : plan.from[n]) {
-      connections[static_cast<std::size_t>(p)].push_back(from >= 0 ? run_position[static_cast<std::size_t>(from)]
-                                                                     : SampleLayout::kUnconnected);
+      connections[static_cast<std::size_t>(p)].push_back(from >= 0                    ? run_position[static_cast<std::size_t>(from)]
+                                                         : from == StepPlan::kRefused ? SampleLayout::kRefused
+                                                                                      : SampleLayout::kUnconnected);
     }
   }
 
   SampleLayoutPtr layout;
   std::vector<std::string> problems = plan.problems;
+  // Steps that read ahead (PLUGINS-SPEC 23.3): eye steps, for now, that work on the samples; the
+  // frames are gone by the time they run.
+  for (std::size_t n = 0; n < refs.size(); ++n) {
+    const PluginDeclaration& d = first[n];
+    if (!d.reads_ahead) continue;
+    if (refs[n].group != StepGroup::Eye) {
+      problems.push_back(d.plugin + " reads ahead, which only eye steps can, for now");
+      continue;
+    }
+    for (const auto& u : d.uses) {
+      if (u.id == "image" || u.id == "color") {
+        problems.push_back(d.plugin + " reads ahead, so it runs after its frame's images are gone: it can't use the " + u.id);
+      }
+    }
+  }
   // Color (SPEC 8.1): the source keeps it only when a step uses it. A step that needs it can't run
   // on cameras that give only luminance.
   bool color = false;
@@ -854,6 +883,10 @@ struct Tracker::TracePlan {
   std::vector<int> source;  // channel k: a column of `table`, or -1 - i for the head's angle i, or kNone
   bool head = false;        // some channel is a head angle
   mutable std::vector<double> scratch;  // the table's numbers: the live thread's alone
+  // The channels whose column a step that reads ahead makes (PLUGINS-SPEC 23.3): filled in later,
+  // by that step's thread (fill_late_traces), with numbers of its own.
+  std::vector<int> late;
+  mutable std::vector<double> late_scratch;
   static constexpr int kNone = -100;
 };
 
@@ -896,8 +929,12 @@ void Tracker::plan_traces() {
         if (cols[i].name == name) src = static_cast<int>(i);
       }
     }
+    if (src >= 0 && plan->table->columns()[static_cast<std::size_t>(src)].ahead >= 0) {
+      plan->late.push_back(static_cast<int>(plan->source.size()));
+    }
     plan->source.push_back(src);
   }
+  if (!plan->late.empty() && plan->table) plan->late_scratch.resize(plan->table->columns().size());
   std::shared_ptr<TracePlan> old;
   {
     std::lock_guard lock(trace_plan_mutex_);
@@ -1202,6 +1239,23 @@ std::vector<std::string> Tracker::produced_outputs() const {
   return out;
 }
 
+namespace {
+/// A window a step declared (PLUGINS-SPEC 23.3, 23.7 decision 4): its ms, or one of its own
+/// settings' (a number in ms), as `settings` has it. 0 when neither says a positive length.
+double window_ms(double ms, const std::string& setting, const SettingsSnapshot& settings) {
+  double w = ms;
+  if (!setting.empty()) {
+    w = 0.0;
+    if (const int i = settings.index_of(setting); i >= 0) {
+      const Value& v = settings.value(i);
+      if (std::holds_alternative<double>(v)) w = std::get<double>(v);
+      if (std::holds_alternative<std::int64_t>(v)) w = static_cast<double>(std::get<std::int64_t>(v));
+    }
+  }
+  return std::isfinite(w) && w > 0 ? w : 0.0;
+}
+}  // namespace
+
 Json Tracker::pipeline_list() const {
   Json available = Json::array();
   for (const auto& s : FrameSetStageRegistry::instance().all()) {
@@ -1216,6 +1270,7 @@ Json Tracker::pipeline_list() const {
     int list = 0;  // 0 frameset, 1 eye, 2 calibration, 3 analysis: the order they run in
     std::string key, plugin;
     Json inputs;
+    int rank = 0;  // where it runs (run_rank): an eye step that reads ahead after the calibrations
   };
   std::map<std::string, Info> info;
   int rank = 0;
@@ -1227,6 +1282,17 @@ Json Tracker::pipeline_list() const {
   for (const auto& d : decls) {
     if (d.plugin == kSourceStep) info[kSourceStep] = {-1, "source", source_step_.plugin, Json::object()};
   }
+  for (const auto& d : decls) {
+    if (const auto it = info.find(d.plugin); it != info.end()) {
+      static constexpr StepGroup kGroups[] = {StepGroup::FrameSet, StepGroup::Eye, StepGroup::Calibration, StepGroup::Analysis};
+      it->second.rank = it->second.list < 0 ? run_rank(StepGroup::Source, false)
+                                            : run_rank(kGroups[it->second.list], d.reads_ahead);
+    }
+  }
+  // Each step that reads ahead (PLUGINS-SPEC 23.3): its windows and how late its outputs are, with
+  // the settings as they are now (live; a recording's sidecar says what reprocessing used).
+  std::map<std::string, AheadWindow> windows;
+  for (auto& w : ahead_windows(*settings_.snapshot(), false)) windows[w.step] = std::move(w);
   // Whether step a reads step b, directly or not: b then can't feed a step a feeds (a loop).
   auto reads = [&](const std::string& a, const std::string& b) {
     std::vector<std::string> todo{a};
@@ -1256,11 +1322,11 @@ Json Tracker::pipeline_list() const {
       Json candidates = Json::array();
       for (const auto& other : decls) {
         const auto them = info.find(other.plugin);
-        if (other.plugin == d.plugin || them == info.end() || them->second.list > me->second.list) continue;
+        if (other.plugin == d.plugin || them == info.end() || them->second.rank > me->second.rank) continue;
         bool provides = false;
         for (const auto& o : other.provides) provides = provides || o.def->id == in.def->id;
         if (!provides) continue;
-        if (them->second.list == me->second.list && reads(other.plugin, d.plugin)) continue;
+        if (them->second.rank == me->second.rank && reads(other.plugin, d.plugin)) continue;
         candidates.push_back(other.plugin);
       }
       Json from = nullptr;
@@ -1268,6 +1334,12 @@ Json Tracker::pipeline_list() const {
       inputs[in.def->id] = {{"name", in.def->name}, {"from", from}, {"required", in.required}, {"candidates", candidates}};
     }
     steps[d.plugin] = {{"plugin", me->second.plugin}, {"list", me->second.key}, {"inputs", inputs}};
+    if (const auto w = windows.find(d.plugin); w != windows.end()) {
+      Json ahead = {{"past_ms", w->second.past_ms}, {"lookahead_ms", w->second.lookahead_ms}, {"delay_ms", w->second.delay_ms}};
+      const double longer = window_ms(d.ahead_reprocessing_ms, d.ahead_reprocessing_setting, *settings_.snapshot());
+      if (longer > w->second.lookahead_ms) ahead["reprocessing_lookahead_ms"] = longer;
+      steps[d.plugin]["reads_ahead"] = std::move(ahead);
+    }
   }
   return {{"available", available},
           {"in_use", pipeline_config()},
@@ -2768,7 +2840,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     build_pipelines();
     for (auto& stage : frameset_stages_) stage->reset();
     for (auto& p : pipelines_) {
-      if (p) p->reset();
+      if (p) p->reset_all();
     }
     if (const auto problems = plugin_problems(); !problems.empty()) {
       std::string message = "the profile's plugins don't fit together:";
@@ -2854,6 +2926,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     for (auto& g : gaps_) g = 0;
     for (auto& g : lost_no_free_frame_) g = 0;
     pool_exhausted_ = lost_recording_behind_ = framesets_ = unpaired_ = live_processed_ = live_skipped_ = analysis_dropped_ = 0;
+    ahead_dropped_ = 0;
     {
       std::lock_guard lock(drop_report_mutex_);
       drop_reported_ = {};
@@ -2879,13 +2952,42 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       // The window of the past (PLUGINS-SPEC 23.3): the longest any eye step declared, at the
       // cameras' rate, kept in a ring sized here. Its samples are the old pool's: let go first.
       past_.clear();
+      ahead_.clear();
+      ahead_queue_.reset();
       const std::size_t past = past_capacity(*snap, cams);
-      // Room for every sample the analysis and the recorder can be holding, those in flight, and
-      // those the window of the past keeps.
-      sample_pool_ = std::make_unique<SamplePool>(layout, kAnalysisQueue + kRecorderDataQueue + 64 + past);
+      // The steps that read ahead (23.3): each one's windows and delay, live or reprocessing
+      // (decision 3); the samples they keep, for the longest past and delay, at the cameras' rate.
+      constexpr std::size_t kAheadQueue = 1024;
+      std::vector<AheadStep> ahead_steps;
+      double longest = 0.0;
+      for (const auto& w : ahead_windows(*snap, reprocessing_.load())) {
+        AheadStep a;
+        a.step = w.step;
+        a.ahead = w.ahead;
+        a.past = w.past_ms / 1000.0;
+        a.lookahead = w.lookahead_ms / 1000.0;
+        a.delay = w.delay_ms / 1000.0;
+        // Its instance in each view's pipeline: the eye steps after the live path's, in order.
+        const std::size_t at = live_eye_steps_ + static_cast<std::size_t>(w.ahead);
+        for (auto& p : pipelines_) a.views.push_back(p ? p->stage(at) : nullptr);
+        longest = std::max(longest, a.past + a.delay);
+        ahead_steps.push_back(std::move(a));
+      }
+      const bool ahead = !ahead_steps.empty();
+      const std::size_t kept =
+          ahead ? static_cast<std::size_t>(std::ceil(std::min(longest, 60.0) / past_period_ * 1.25)) + 8 : 0;
+      // Room for every sample the analysis and the recorder can be holding, those in flight, those
+      // the window of the past keeps, and those waiting for the steps that read ahead.
+      sample_pool_ = std::make_unique<SamplePool>(
+          layout, kAnalysisQueue + kRecorderDataQueue + 64 + past + (ahead ? kAheadQueue + kept : 0));
       past_.reserve(past);
       analysis_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAnalysisQueue);  // calibrations collect here too
+      ahead_.configure(std::move(ahead_steps), kept, past_period_);
+      if (ahead) ahead_queue_ = std::make_unique<BoundedQueue<SampleRef>>(kAheadQueue);
+      ahead_running_ = ahead;
+      ahead_pushed_ = 0;
     }
+    plan_ahead_consumers();
     // A file that played to its end starts again from the beginning (SPEC 16.4).
     if (finished_.load() && source_->capabilities().seekable) source_->seek(0);
     source_ended_ = false;
@@ -2912,6 +3014,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     fine_timer_ = true;
     source_->start(pacing);
     analysis_thread_ = std::thread([this] { analysis_loop(); });
+    if (ahead_running_) ahead_thread_ = std::thread([this] { ahead_loop(); });
     helper_thread_ = std::thread([this] { helper_loop(); });
     live_thread_ = std::thread([this] { live_loop(); });
     sync_thread_ = std::thread([this] { sync_loop(); });
@@ -2958,6 +3061,9 @@ void Tracker::join_threads() {
   helper_quit_ = true;
   if (helper_job_) helper_job_->increment();
   if (helper_thread_.joinable()) helper_thread_.join();
+  // The steps that read ahead finish what's queued, the windows cut short, and hand it on.
+  if (ahead_queue_) ahead_queue_->close();
+  if (ahead_thread_.joinable()) ahead_thread_.join();
   if (analysis_queue_) analysis_queue_->close();  // the analysis thread finishes what's queued
   if (analysis_thread_.joinable()) analysis_thread_.join();
   if (ingest_) ingest_->clear();
@@ -2968,28 +3074,23 @@ void Tracker::join_threads() {
   }
 }
 
+
 std::size_t Tracker::past_capacity(const SettingsSnapshot& settings, const std::vector<CameraInfo>& cams) {
   std::vector<std::pair<double, std::string>> declared;
+  std::size_t live = 0;
   {
     std::lock_guard lock(profile_mutex_);
     declared = eye_step_past_;
+    live = live_eye_steps_;
   }
-  // Each eye step's window, in seconds: its ms, or its own setting's (a number in ms).
+  // Each eye step's window, in seconds. The live path keeps the past only for its own steps: those
+  // that read ahead read theirs from the lookahead's samples (lookahead.hpp).
   std::vector<double> windows;
   double longest = 0.0;
-  for (const auto& [ms, setting] : declared) {
-    double w = ms;
-    if (!setting.empty()) {
-      w = 0.0;
-      if (const int i = settings.index_of(setting); i >= 0) {
-        const Value& v = settings.value(i);
-        if (std::holds_alternative<double>(v)) w = std::get<double>(v);
-        if (std::holds_alternative<std::int64_t>(v)) w = static_cast<double>(std::get<std::int64_t>(v));
-      }
-    }
-    w = std::isfinite(w) && w > 0 ? w / 1000.0 : 0.0;
+  for (std::size_t i = 0; i < declared.size(); ++i) {
+    const double w = window_ms(declared[i].first, declared[i].second, settings) / 1000.0;
     windows.push_back(w);
-    longest = std::max(longest, w);
+    if (i < live) longest = std::max(longest, w);
   }
   for (auto& p : pipelines_) {
     if (p) p->set_windows(windows);
@@ -3003,6 +3104,63 @@ std::size_t Tracker::past_capacity(const SettingsSnapshot& settings, const std::
   return static_cast<std::size_t>(std::ceil(std::min(longest, 60.0) * rate * 1.25)) + 4;
 }
 
+std::vector<Tracker::AheadWindow> Tracker::ahead_windows(const SettingsSnapshot& settings, bool reprocessing) const {
+  std::vector<PluginDeclaration> decls;
+  SampleLayoutPtr layout;
+  {
+    std::lock_guard lock(profile_mutex_);
+    decls = declarations_;
+    layout = layout_;
+  }
+  std::vector<AheadWindow> out;
+  if (!layout) return out;
+  const auto& ahead = layout->ahead_of_producer();
+  std::vector<double> delay(static_cast<std::size_t>(std::max(layout->ahead_count(), 0)), 0.0);
+  for (std::size_t p = 0; p < decls.size() && p < ahead.size(); ++p) {
+    const int a = ahead[p];
+    if (a < 0) continue;
+    const PluginDeclaration& d = decls[p];
+    AheadWindow w;
+    w.step = d.plugin;
+    w.ahead = a;
+    w.past_ms = window_ms(d.past_ms, d.past_setting, settings);
+    w.lookahead_ms = window_ms(d.ahead_ms, d.ahead_setting, settings);
+    if (reprocessing) {
+      // The longer lookahead it declared for reprocessing (23.7, decision 3), when longer.
+      const double longer = window_ms(d.ahead_reprocessing_ms, d.ahead_reprocessing_setting, settings);
+      if (longer > w.lookahead_ms) {
+        w.lookahead_ms = longer;
+        w.reprocessing = true;
+      }
+    }
+    // A delay goes along connections (23.4): its own lookahead, after the latest of what it reads.
+    double before = 0.0;
+    for (std::size_t i = 0; i < d.inputs.size(); ++i) {
+      const SampleLayout::Entry* e = layout->input_entry(static_cast<int>(p), static_cast<int>(i));
+      if (e && e->ahead >= 0 && e->ahead < a) before = std::max(before, delay[static_cast<std::size_t>(e->ahead)]);
+    }
+    w.delay_ms = before + w.lookahead_ms;
+    delay[static_cast<std::size_t>(a)] = w.delay_ms;
+    for (const auto& o : d.provides) w.outputs.push_back(o.def->id);
+    out.push_back(std::move(w));
+  }
+  return out;
+}
+
+std::uint64_t Tracker::ahead_mask(const std::vector<std::string>& outputs) const {
+  SampleLayoutPtr layout;
+  {
+    std::lock_guard lock(profile_mutex_);
+    layout = layout_;
+  }
+  std::uint64_t mask = 0;
+  if (!layout) return mask;
+  for (const auto& e : layout->entries()) {
+    if (e.ahead >= 0 && record_list_has(outputs, e.def->id)) mask |= std::uint64_t{1} << static_cast<unsigned>(e.ahead);
+  }
+  return mask;
+}
+
 void Tracker::stop() {
   std::lock_guard lifecycle(lifecycle_mutex_);
   const State s = states_.state();
@@ -3012,6 +3170,7 @@ void Tracker::stop() {
   states_.transition(State::Stopping);
   join_threads();
   past_.clear();     // the window of the past's samples go back to the pool
+  ahead_.clear();    // and those the steps that read ahead kept
   source_->close();  // give the hardware back
   states_.transition(State::Idle);
   add_event("core", "tracking stopped");
@@ -3084,11 +3243,30 @@ std::string Tracker::create_recorder(const std::string& name_arg) {
   extra["analysis"] = analysis_config();
   // Made while a file plays: what it came from (SPEC 16.4, 16.5).
   if (Json from = derived_from(); !from.is_null()) extra["derived_from"] = std::move(from);
+  // The steps that read ahead (PLUGINS-SPEC 23.3, 23.7 decision 3): the window each output was
+  // made with, and how late it is, live or reprocessing.
+  {
+    Json lookaheads = Json::array();
+    for (const auto& w : ahead_windows(*snap, reprocessing_.load())) {
+      lookaheads.push_back({{"step", w.step},
+                            {"outputs", w.outputs},
+                            {"past_ms", w.past_ms},
+                            {"lookahead_ms", w.lookahead_ms},
+                            {"delay_ms", w.delay_ms},
+                            {"window", w.reprocessing ? "reprocessing" : "live"}});
+    }
+    if (!lookaheads.empty()) extra["lookaheads"] = std::move(lookaheads);
+  }
   auto recorder = std::make_shared<Recorder>(cfg, *source_, settings_.to_json(), extra);
   report_drops(true);  // losses until now aren't the recording's
+  // It records outputs of steps that read ahead: it gets each sample once they're there, from
+  // their thread; otherwise from the live path, as it's published.
+  const std::uint64_t mask = ahead_running_.load() ? ahead_mask(cfg.outputs) & ahead_.all() : 0;
+  const int consumer = mask != 0 ? ahead_.add(mask, [recorder](const SampleRef& s) { recorder->push(s); }) : 0;
   {
     std::lock_guard lock(recorder_mutex_);
     recorder_ = recorder;
+    recorder_consumer_ = consumer;
     recording_started_ = now();
   }
   settings_.set_logging(true);
@@ -3103,12 +3281,17 @@ void Tracker::stop_recording() {
     recorder = recorder_;
   }
   if (!recorder) return;
+  // The samples still waiting for steps that read ahead reach it first (PLUGINS-SPEC 23.3).
+  finish_late_recording();
   report_drops(true);  // the last second's losses, into the recording and its summary
   add_event("core", "recording stopped");
+  int consumer = 0;
   {
     std::lock_guard lock(recorder_mutex_);
     recorder_.reset();
+    consumer = std::exchange(recorder_consumer_, 0);
   }
+  if (consumer != 0) ahead_.remove(consumer);
   settings_.set_logging(false);
   if (states_.state() == State::Recording) states_.transition(State::Tracking);
   recorder->close();  // flushes the queues; the threads above no longer push to it
@@ -3177,9 +3360,11 @@ void Tracker::stop_recording_for_disk(double free_bytes) {
   e.message = text;
   e.data = {{"free_bytes", free_bytes}, {"folder", rec->folder().string()}};
   add_event(std::move(e));  // into the recording too: it's still attached
+  int consumer = 0;
   {
     std::lock_guard lock(recorder_mutex_);
     recorder_.reset();
+    consumer = std::exchange(recorder_consumer_, 0);
   }
   settings_.set_logging(false);
   if (states_.state() == State::Recording) states_.transition(State::Tracking);
@@ -3188,8 +3373,9 @@ void Tracker::stop_recording_for_disk(double free_bytes) {
   disk_last_time_ = kNaN;
   // What's queued is written while tracking goes on.
   std::lock_guard lock(closers_mutex_);
-  closers_.emplace_back([this, rec] {
+  closers_.emplace_back([this, rec, consumer] {
     configure_current_thread("oi-record-close", ThreadPriority::Normal);
+    if (consumer != 0) ahead_.remove(consumer);  // the steps that read ahead stop handing it samples
     rec->close();
     remember_compression(*rec);
   });
@@ -3796,12 +3982,41 @@ void Tracker::live_loop() {
       set_phase(kSlot, Phase::Publish);
       publish(std::move(ref), *set);
     }
-    // The analysis thread says "finished" once it has seen every sample too.
+    // The analysis thread says "finished" once it has seen every sample too: after the steps that
+    // read ahead, when there are some (they close its queue once they've finished theirs).
     source_ended_ = running_.load();
-    analysis_queue_->close();
+    if (ahead_running_) {
+      ahead_queue_->close();
+    } else {
+      analysis_queue_->close();
+    }
   } catch (const std::exception& e) {
     fail(std::string("live: ") + e.what());
   }
+}
+
+void Tracker::ahead_loop() {
+  // The steps that read ahead (PLUGINS-SPEC 23.3), never on the live thread: each processes the
+  // sample its delay behind the newest, adds its outputs, and the consumers waiting for them get it.
+  configure_current_thread("oi-ahead", realtime_priority(ThreadPriority::High));
+  try {
+    while (true) {
+      std::optional<SampleRef> s = ahead_queue_->pop();
+      if (!s) break;
+      const auto settings = settings_.snapshot();
+      if (!*s) {
+        ahead_.flush(*settings, &models_);  // asked to finish what waits (a recording stopping)
+      } else {
+        ahead_.push(*s, *settings, &models_);
+      }
+    }
+    // The end (of the source, or of tracking): what still waits has no more future.
+    const auto settings = settings_.snapshot();
+    ahead_.flush(*settings, &models_);
+  } catch (const std::exception& e) {
+    fail(std::string("lookahead: ") + e.what());
+  }
+  analysis_queue_->close();  // the analysis has had every sample, those handed on from here too
 }
 
 void Tracker::analysis_loop() {
@@ -3915,9 +4130,9 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
   std::shared_ptr<Recorder> rec;
   {
     std::lock_guard lock(recorder_mutex_);
-    rec = recorder_;
+    if (recorder_consumer_ == 0) rec = recorder_;  // otherwise the steps that read ahead hand it on
   }
-  if (rec) rec->push(block);  // the same sample, shared
+  if (rec) rec->push(block);  // the same sample, shared (unless it waits for steps that read ahead)
   const double latency = times.latency();
   const double process_time = times.process_end - times.process_start;
   {
@@ -3931,10 +4146,23 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
   }
   // Analysis plugins get it on their own thread. In real time the live thread never waits for
   // them (a full queue drops the sample, counted); offline it waits, so they see every sample.
-  if (!analysis_.empty() || procedure_active_.load(std::memory_order_relaxed)) {
+  // When they read outputs of steps that read ahead, those steps hand it on instead.
+  if (!analysis_late_.load(std::memory_order_relaxed) &&
+      (!analysis_.empty() || procedure_active_.load(std::memory_order_relaxed))) {
+    SampleRef shared = block;
     const bool queued =
-        pacing_ == Pacing::RealTime ? analysis_queue_->try_push(std::move(block)) : analysis_queue_->push(std::move(block));
+        pacing_ == Pacing::RealTime ? analysis_queue_->try_push(std::move(shared)) : analysis_queue_->push(std::move(shared));
     if (!queued) analysis_dropped_.fetch_add(1, std::memory_order_relaxed);
+  }
+  // The steps that read ahead, on their own thread: never waited for in real time (a full queue
+  // drops the sample, counted: it gets no outputs from them, nor reaches what waits for them).
+  if (ahead_running_.load(std::memory_order_relaxed)) {
+    const bool queued = pacing_ == Pacing::RealTime ? ahead_queue_->try_push(std::move(block)) : ahead_queue_->push(std::move(block));
+    if (queued) {
+      ahead_pushed_.fetch_add(1, std::memory_order_relaxed);
+    } else {
+      ahead_dropped_.fetch_add(1, std::memory_order_relaxed);
+    }
   }
 
   std::lock_guard lock(data_mutex_);
@@ -4013,9 +4241,136 @@ int Tracker::on_sample(std::function<void(const SampleRef&)> callback) {
   return id;
 }
 
+int Tracker::on_sample(std::function<void(const SampleRef&)> callback, std::vector<std::string> outputs) {
+  // While tracking, its place at once: the layout of this run says which steps it waits for.
+  const std::uint64_t mask = ahead_running_.load() ? ahead_mask(outputs) & ahead_.all() : 0;
+  std::unique_lock lock(listeners_mutex_);
+  const int id = next_listener_id_++;
+  LateListener l{std::move(callback), std::move(outputs), 0};
+  if (mask != 0) {
+    l.consumer = ahead_.add(mask, l.callback);
+  } else {
+    callbacks_[id] = l.callback;
+  }
+  late_listeners_[id] = std::move(l);
+  return id;
+}
+
 void Tracker::remove_sample_listener(int id) {
   std::unique_lock lock(listeners_mutex_);  // waits for calls in progress
   callbacks_.erase(id);
+  if (const auto it = late_listeners_.find(id); it != late_listeners_.end()) {
+    if (it->second.consumer != 0) ahead_.remove(it->second.consumer);  // waits for a call in progress
+    late_listeners_.erase(it);
+  }
+}
+
+void Tracker::plan_ahead_consumers() {
+  // Tracking starts (no thread runs yet): the consumers that wait for steps that read ahead, by the
+  // outputs they read (PLUGINS-SPEC 3.10, 23.3). The others get each sample when it's published.
+  const bool ahead = ahead_running_.load();
+  const std::uint64_t all = ahead_.all();
+  if (analysis_consumer_ != 0) ahead_.remove(analysis_consumer_);
+  if (trace_consumer_ != 0) ahead_.remove(trace_consumer_);
+  analysis_consumer_ = trace_consumer_ = 0;
+  analysis_late_ = false;
+  if (ahead) {
+    // The analysis plugins: the steps whose outputs any of them reads.
+    std::uint64_t mask = 0;
+    {
+      std::lock_guard lock(profile_mutex_);
+      if (layout_) {
+        for (std::size_t p = 0; p < declarations_.size(); ++p) {
+          if (!declarations_[p].analysis) continue;
+          for (std::size_t i = 0; i < declarations_[p].inputs.size(); ++i) {
+            const SampleLayout::Entry* e = layout_->input_entry(static_cast<int>(p), static_cast<int>(i));
+            if (e && e->ahead >= 0) mask |= std::uint64_t{1} << static_cast<unsigned>(e->ahead);
+          }
+        }
+      }
+    }
+    mask &= all;
+    if (mask != 0) {
+      analysis_late_ = true;
+      analysis_consumer_ = ahead_.add(mask, [this](const SampleRef& s) {
+        if (analysis_.empty() && !procedure_active_.load(std::memory_order_relaxed)) return;
+        SampleRef shared = s;
+        const bool queued = pacing_ == Pacing::RealTime ? analysis_queue_->try_push(std::move(shared))
+                                                        : analysis_queue_->push(std::move(shared));
+        if (!queued) analysis_dropped_.fetch_add(1, std::memory_order_relaxed);
+      });
+    }
+    // The traces (the Monitor's plots): their channels from steps that read ahead, filled in late.
+    trace_consumer_ = ahead_.add(all, [this](const SampleRef& s) { fill_late_traces(*s); });
+  }
+  // The listeners that said what they read.
+  std::vector<std::pair<int, std::vector<std::string>>> listeners;
+  {
+    std::shared_lock lock(listeners_mutex_);
+    for (const auto& [id, l] : late_listeners_) listeners.emplace_back(id, l.outputs);
+  }
+  std::vector<std::pair<int, std::uint64_t>> masks;
+  for (const auto& [id, outputs] : listeners) masks.emplace_back(id, ahead ? ahead_mask(outputs) & all : 0);
+  std::unique_lock lock(listeners_mutex_);
+  for (const auto& [id, mask] : masks) {
+    const auto it = late_listeners_.find(id);
+    if (it == late_listeners_.end()) continue;
+    LateListener& l = it->second;
+    if (l.consumer != 0) ahead_.remove(l.consumer);
+    l.consumer = 0;
+    callbacks_.erase(id);
+    if (mask != 0) {
+      l.consumer = ahead_.add(mask, l.callback);
+    } else {
+      callbacks_[id] = l.callback;
+    }
+  }
+}
+
+void Tracker::fill_late_traces(const SampleBlock& b) {
+  std::shared_ptr<TracePlan> plan;
+  {
+    std::lock_guard lock(trace_plan_mutex_);
+    plan = trace_plan_;
+  }
+  if (!plan || !plan->table || plan->layout != b.layout_ptr() || plan->late.empty()) return;
+  plan->late_scratch.resize(plan->table->columns().size());  // sized once: no allocation after
+  plan->table->numbers(b, plan->late_scratch.data());
+  const double t = b.info.times.arrival;
+  // Its row, stamped with the sample's time (PLUGINS-SPEC 23.4): near the newest, a delay back.
+  std::lock_guard lock(data_mutex_);
+  for (std::size_t r = history_.size(); r-- > 0;) {
+    TraceRow& row = history_[r];
+    if (row.t < t) break;
+    if (row.t != t) continue;
+    for (const int k : plan->late) {
+      const int src = plan->source[static_cast<std::size_t>(k)];
+      row.v[static_cast<std::size_t>(k)] = static_cast<float>(plan->late_scratch[static_cast<std::size_t>(src)]);
+    }
+    break;
+  }
+}
+
+void Tracker::finish_late_recording() {
+  int consumer = 0;
+  {
+    std::lock_guard lock(recorder_mutex_);
+    consumer = recorder_consumer_;
+  }
+  if (consumer == 0 || !ahead_running_.load()) return;
+  // Every sample handed to the steps that read ahead before now reaches the recording: those
+  // steps get there as the next frames come, a delay later.
+  const std::uint64_t wanted = ahead_pushed_.load();
+  double longest = 0.0;
+  for (const auto& st : ahead_.steps()) longest = std::max(longest, st.delay);
+  auto wait = [&](double seconds) {
+    const double end = now() + seconds;
+    while (ahead_.delivered() < wanted && now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return ahead_.delivered() >= wanted;
+  };
+  if (wait(2 * longest + 0.25)) return;
+  // No more frames come (playback paused): finish them with what there is, the windows cut short.
+  if (ahead_queue_ && ahead_queue_->push(SampleRef{})) wait(2.0);
 }
 
 int Tracker::on_event(std::function<void(const Event&)> callback) {
@@ -4087,6 +4442,7 @@ TrackerStats Tracker::stats() const {
   st.live_processed = live_processed_.load();
   st.live_skipped = live_skipped_.load();
   st.analysis_dropped = analysis_dropped_.load();
+  st.ahead_dropped = ahead_dropped_.load();
   {
     std::lock_guard lock(pool_mutex_);
     if (pool_) {
@@ -4175,6 +4531,7 @@ TrackerStats stats_from_json(const Json& j) {
   s.live_processed = j.value("live_processed", std::uint64_t{0});
   s.live_skipped = j.value("live_skipped", std::uint64_t{0});
   s.analysis_dropped = j.value("analysis_dropped", std::uint64_t{0});
+  s.ahead_dropped = j.value("ahead_dropped", std::uint64_t{0});
   s.live_rate = j.value("live_rate_hz", 0.0);
   if (const auto l = j.find("latency_ms"); l != j.end() && l->is_object()) {
     s.latency.median = num(*l, "median") / 1000;
@@ -4264,6 +4621,7 @@ Json Tracker::stats_json() const {
       {"live_processed", s.live_processed},
       {"live_skipped", s.live_skipped},
       {"analysis_dropped", s.analysis_dropped},
+      {"ahead_dropped", s.ahead_dropped},
       {"live_rate_hz", s.live_rate},
       {"latency_ms",
        {{"median", s.latency.median * 1000},

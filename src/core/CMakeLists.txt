@@ -50,6 +50,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/rotated_square.cpp
   src/latency.cpp
   src/log.cpp
+  src/lookahead.cpp
   src/model_files.cpp
   src/past.cpp
   src/pipeline.cpp

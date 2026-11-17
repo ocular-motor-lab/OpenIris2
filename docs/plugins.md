@@ -15,7 +15,7 @@ marked **per eye** have a value for each eye; those that draw a preview on the e
 the Eyes tab, and every setting of what's in use is in Settings · Tracking.
 
 **On at first** are the core, `webcam` (MediaPipe's steps and SaccadeJS's), `events`, `spinnaker`
-and `omlab`; `dpi`, `sam` and `varjo` are off until turned on in Settings · Plugins,
+and `omlab`; `dpi`, `sam`, `smoothing` and `varjo` are off until turned on in Settings · Plugins,
 and their steps, sources and profiles aren't offered until then
 ([PLUGINS-SPEC 21](spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
 
@@ -62,6 +62,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`iris.manual`](#irismanual) | eye stage | settings (per eye) | iris size, typed in | core |
 | [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion | core |
 | [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
+| [`gaze.smooth`](#gazesmooth) | eye stage that reads ahead | gaze angles, 20 ms before and after | smoothed gaze (`smoothing/gaze`), 20 ms late | smoothing |
 | [`saccades.velocity`](#saccadesvelocity) | analysis | both eyes' gaze, timestamps | saccade events | events |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | events |
 | [Sources](#sources) | frame sources | cameras, files | frames, eye regions | core, omlab, spinnaker, varjo |
@@ -481,6 +482,41 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 | `pipeline.dpi.p4.max_diameter` | 0 px (none) | 0–100 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
 | `pipeline.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. |
 | `pipeline.dpi.p4.p1_exclusion` | 40 px | 0–200 | Pixels this close to P1 are left out of P4's search. |
+
+### Steps that read ahead
+
+An eye step may read the samples after the one it works on, not only those before
+([PLUGINS-SPEC 23.3](spec/PLUGINS-SPEC.md#233-the-direction)): it declares how far
+(`Declarations::reads_ahead(ms)`, or `reads_ahead_setting(path)` for one of its own settings, read
+when tracking starts), and gets them while it processes a sample (`ViewContext::ahead`; the samples
+before in `ViewContext::past`, as `reads_past` declares). A lookahead is a delay: such a step runs
+that far behind the newest frame, on a thread of its own beside the live path, after the
+calibrations (so it may read gaze), and its outputs join the sample that much later. It works on the
+samples, not the images (a step that reads ahead and uses the image is refused), and a step of the
+live path can't read its outputs (refused too); a step that reads ahead may read another's, and is
+then behind by both. Whatever reads its outputs gets the sample when they're there (the recording,
+the Monitor's plots, the analysis, a listener that names them); everything else as before. The
+Data pipeline shows it in the band after each sample, with how far behind it is, and its outputs
+marked +ms. It may also declare a longer lookahead used only when reprocessing a recording
+(`reads_ahead_when_reprocessing`); the recording's sidecar says which window each output was made
+with (`lookaheads`). Where the samples stop before its window does (a recording's start or end, a
+seek), `ViewContext::past.cut()` or `ahead.cut()` says so, and its outputs should say `cut_short`.
+
+### gaze.smooth
+
+**For users:** Each eye's gaze averaged over the samples just before and just after each one: less noise, and no lag, since it looks as far ahead as back. Its outputs come that much later than the others (20 ms by default); nothing else waits for them. A moving average turns a saccade into a ramp as long as the window: for fixations and slow movements, not for saccades' speed. Needs a gaze calibration. From the `smoothing` plugin, off at first.
+
+**For developers:** PLUGINS-SPEC 23.8, step 3: the first step that reads ahead. The mean of `oi/gaze/angles` (h, v) over the samples with good gaze within ±window of the sample's time (a zero-phase moving average). Where the samples stop before the window does (a recording's start or end, a seek), both sides are cut to the shorter one, so it stays zero phase, and the status is `cut_short`. Not measured when the sample's own gaze isn't (its status then the gaze's).
+
+| | |
+|---|---|
+| **From** | the `smoothing` plugin |
+| **Reads** | `oi/gaze/angles`: each eye's gaze · the window's samples, back and ahead |
+| **Produces** | `smoothing/gaze`: each eye's gaze averaged (`h`, `v`, deg), the half-window used (`window`, ms) and how many samples it averaged (`samples`) |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.gaze.smooth.window` | 20 ms | 1–500 | How far back and how far ahead it averages; its outputs come this much later. Changed only while not tracking. |
 
 ## Analysis
 

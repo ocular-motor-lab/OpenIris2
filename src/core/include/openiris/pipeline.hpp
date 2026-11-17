@@ -8,6 +8,7 @@
 // through in order.
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <memory>
@@ -66,6 +67,9 @@ struct ViewContext {
   /// The samples before this one, back as far as the step declared (Declarations::reads_past,
   /// PLUGINS-SPEC 23.3): set by the pipeline before each step runs. Empty for a step of one frame.
   Past past{};
+  /// The samples after this one, as far ahead as a step that reads ahead declared
+  /// (Declarations::reads_ahead): set by the core before it runs. Empty for every other step.
+  Ahead ahead{};
   /// Where the pipeline finds the past for each step: the core's samples, this sample's time
   /// (sample_time), and the nominal frame period for samples without times. Null: no past (tests).
   const PastSamples* past_samples = nullptr;
@@ -73,17 +77,22 @@ struct ViewContext {
   double period = 0.0;
 
   [[nodiscard]] Eye eye() const { return image.eye; }
+  /// The instance of an output of this scope that this view is about (PLUGINS-SPEC 3.10): the view's
+  /// own, its eye's, or the frame set's one.
+  [[nodiscard]] int instance(Scope scope) const {
+    return scope == Scope::View ? view : scope == Scope::Eye ? index(eye()) : 0;
+  }
   template <OutputType T>
   [[nodiscard]] Output<T> get(In<T> in) const {
-    return sample.get(in, view);
+    return sample.get(in, instance(T::kScope));
   }
   template <OutputType T>
   T& write(Out<T> out, Status status, double quality = kNaN) {
-    return sample.write(out, view, status, quality);
+    return sample.write(out, instance(T::kScope), status, quality);
   }
   template <OutputType T>
   void set(Out<T> out, const T& value, Status status, double quality = kNaN) {
-    sample.set(out, view, value, status, quality);
+    sample.set(out, instance(T::kScope), value, status, quality);
   }
 };
 
@@ -137,13 +146,23 @@ class Pipeline {
   /// How far back each stage reads (s), in the order they run (PLUGINS-SPEC 23.3): set when
   /// tracking starts. Missing ones read none.
   void set_windows(std::vector<double> seconds) { windows_ = std::move(seconds); }
+  /// The stages from `first` on read ahead (PLUGINS-SPEC 23.3): they come after the others, and
+  /// never run on the live path; the core runs them later, one at a time (stage(), lookahead.hpp).
+  void set_ahead_from(std::size_t first) { ahead_from_ = first; }
+  [[nodiscard]] std::size_t ahead_from() const { return std::min(ahead_from_, stages_.size()); }
+  [[nodiscard]] Stage* stage(std::size_t i) const { return i < stages_.size() ? stages_[i].get() : nullptr; }
+  /// Resets the stages of the live path (a jump): those that read ahead are reset by their own thread.
   void reset();
+  /// Resets every stage (tracking starts).
+  void reset_all();
+  /// The live path's stages, in order.
   void process(ViewContext& v);
 
  private:
   Eye eye_;
   std::vector<StagePtr> stages_;
   std::vector<double> windows_;
+  std::size_t ahead_from_ = static_cast<std::size_t>(-1);
 };
 
 /// A stage that sees the whole frame set, once per set, before the eye pipelines (PLUGINS-SPEC
