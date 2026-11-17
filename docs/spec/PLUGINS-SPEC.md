@@ -1105,8 +1105,7 @@ replaced `gaze.poly`; one target on its average eye's map replaced `gaze.gain`
 
 #### 8.5.2 Raw torsion in the image, torsion in 3D from the eye model (draft)
 
-**Status:** drafted 2026-11-16, with two questions at the end; question 1 answered the same day
-(decision 1); nothing built. From the iris's
+**Status:** drafted and decided 2026-11-16 (decisions 1 and 2, at the end); nothing built. From the iris's
 outline ([8.13.1](#8131-the-iriss-outline-from-the-eye-model-draft), decision 2), the PI: "I think
 iris center makes the most sense for the image computation. But then to define actual torsion we
 need to be careful. Maybe the raw torsion step will give you just that rotation around that center.
@@ -1190,10 +1189,7 @@ frame's projection, no slower); the model adds a few turns per eye and frame: mi
 **Questions**
 
 1. *Answered (decision 1, below):* separate panels.
-2. **The reference's own torsion:** taken looking at the center, it's zero. Taken looking elsewhere
-   (the demo's steadiest look), is its torsion zero in Fick coordinates at its gaze, as now, or what
-   Listing's law gives at its gaze (recommended, if the reference isn't at the center: an eye that
-   follows Listing's law has some Fick torsion at an oblique gaze)?
+2. *Answered (decision 2, below):* Listing's law's, discounted.
 
 **Decisions** (the PI, 2026-11-16):
 
@@ -1202,6 +1198,12 @@ frame's projection, no slower); the model adds a few turns per eye and frame: mi
    once an eye model is in effect. The raw angle stays a panel of its own (*Any measure*,
    `oi/torsion/angle`), named as raw: the iris's rotation in the image. A profile chooses either or
    both; the demo videos' shows both.
+2. **A reference away from primary position is discounted by Listing's law.** A reference is best
+   taken near primary position (*Set torsion reference* shows the center target), and then its
+   torsion is zero. When it isn't (the demo's steadiest look, a subject who can't look straight
+   ahead), its torsion is taken as what Listing's law gives at its gaze, primary position straight
+   ahead, and the torsion in 3D is measured from that. The PI: "Ideally we should try to get a
+   reference near primary position, but we may not and if thats the case we discount it."
 
 ### 8.6 One regression for gaze
 
