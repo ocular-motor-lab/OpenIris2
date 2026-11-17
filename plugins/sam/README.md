@@ -16,7 +16,7 @@ face for it to find. Three pieces:
   frame, by Lucas-Kanade alignment, coarse to fine, with robust weights. Gives `sam/skin`. No
   network: about 20–40 ms per eye and frame on the CPU, next to SAM's 200 ms or more.
 - **`gaze.iris`** (calibration): rough eye angles from the iris alone. The iris's width in the
-  image gives the scale at the eye (the subject's iris width, 11.7 mm unless set), and a reference
+  image gives the scale at the eye (the subject's iris width, set in Calibrate), and a reference
   gives straight ahead: a moment of looking at the center, or the median over a whole file. The
   head's place, when a step gives it, keeps the head's movement out (the angles are the eye's in
   the head): the skin around the eye (`head.skin`), or the eye's corners on the face (a face

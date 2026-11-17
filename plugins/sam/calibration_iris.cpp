@@ -1,5 +1,5 @@
 // gaze.iris: rough eye angles from the iris alone, for videos with no targets: its width in the
-// image gives the scale at the eye (the subject's iris width, 11.7 mm by default), and a reference
+// image gives the scale at the eye (the subject's iris width, set in Calibrate), and a reference
 // gives straight ahead, either a moment of looking at the center (one target) or the median over a
 // whole file. The eye turns the iris on a sphere of the population's radius (10.4 mm), seen by the
 // camera as the rig places it (the core's eye model, PLUGINS-SPEC 8.5, with no kappa: straight
@@ -76,13 +76,14 @@ class IrisCalibration : public CalibrationPlugin {
   void declare(Declarations& d) override {
     d.describe("Eye angles from the iris (rough)", "Rough eye angles from where the iris is",
                "Where each eye points, roughly, from where its iris is: the iris's width in the image gives the "
-               "scale (the subject's iris width, 11.7 mm unless set), and a reference gives straight ahead: a moment "
+               "scale (the subject's iris width, set in Calibrate: 11.7 mm unless measured), and a reference gives straight ahead: a moment "
                "of looking at the center, or the middle of where the eye was over a whole video. For videos with no "
                "targets (clinical, phones). The head's movement is kept out (the eye in the head) when a step says "
                "where the head is: the skin around the eye (head.skin, for close-ups of the eyes) or the eye's "
                "corners on the face (a face stage); with neither, a head or a camera that moves moves these angles "
                "too. Set the rig for the camera that filmed (no mirror, how far it was).",
-               "Per eye: mm per pixel = the iris width setting (view.iris_mm) over the median iris diameter "
+               "Per eye: mm per pixel = the subject's iris width (subject.iris_mm, or the width the models in effect were "
+               "made with, PLUGINS-SPEC 8.13; recorded in the model as iris_mm) over the median iris diameter "
                "(oi/iris/size, else oi/iris/ellipse's major axis) of the samples; straight ahead = the median iris "
                "center (oi/iris/center) of the samples. The core's eye model (PLUGINS-SPEC 8.5): the center on a "
                "sphere of 10.4 mm (the entrance pupil's distance from the center of rotation; the iris plane is about "
@@ -95,7 +96,6 @@ class IrisCalibration : public CalibrationPlugin {
                "the head's median place, roll and size over the samples: the head's shift, roll and distance taken "
                "out (not its yaw or pitch). Frame by frame the corners are smoothed (an exponential average, a "
                "quarter new each frame), the skin not. Gaze basis: average.");
-    iris_mm_ = IrisWidth::declare(d.settings());
     head_ = Param<std::string>{d.settings().declare_choice(
         d.prefix() + "head", "head", {"head", "camera"},
         "What the angles are relative to: the head, from the skin around the eye or the eye's corners on the face "
@@ -136,7 +136,7 @@ class IrisCalibration : public CalibrationPlugin {
     return {now, file};
   }
 
-  FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples, const ModelStore&,
+  FitResult fit(const std::string& procedure, const std::vector<TaggedSample>& samples, const ModelStore& models,
                 const SettingsSnapshot& s) override {
     FitResult result;
     Model m;
@@ -205,13 +205,15 @@ class IrisCalibration : public CalibrationPlugin {
       EyeView view;
       if (!eye_view_of(samples, s, e, view)) continue;
       const double diameter = median(diameters);
-      const double mm_per_px = s.get(iris_mm_.mm[e]) / diameter;
+      const double iris_mm = iris_width(s, models, e);  // the subject's, or the models' in effect (PLUGINS-SPEC 8.13)
+      const double mm_per_px = iris_mm / diameter;
       const double x0 = median(xs), y0 = median(ys);
       std::vector<double> dev;
       for (std::size_t i = 0; i < xs.size(); ++i) dev.push_back(std::hypot(xs[i] - x0, ys[i] - y0));
       m.values[eye] = {{"x", x0},
                        {"y", y0},
                        {"mm_per_px", mm_per_px},
+                       {"iris_mm", iris_mm},
                        {"iris_px", diameter},
                        {"radius_mm", EyePopulation::pupil_distance_mm},
                        {"camera",
@@ -363,7 +365,6 @@ class IrisCalibration : public CalibrationPlugin {
     }
   }
 
-  IrisWidth iris_mm_;
   Param<std::string> head_;
   In<out::sam::Skin> skin_;
   In<out::FaceLandmarks> landmarks_;

@@ -206,7 +206,7 @@ const std::vector<Section>& core_sections() {
       {"pipeline.", "Pipeline", "", true, Tab::Processing},
       {"analysis.", "Analysis", "", true, Tab::Processing},
       {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
-      {"view.", "The eyes", "The subject's iris, for the pixel size at the eye when a step measures it. Where the cameras are is the rig's (Settings, Profile, Rig).", false, Tab::Processing},
+      {"subject.", "The subject", "The subject's iris width: set in Calibrate, locked while a model made with it is in effect. Where the cameras are is the rig's (Settings, Profile, Rig).", false, Tab::Processing},
       {"rig.", "Rig", "Each camera's lens, mirror and place, and the lights (Settings, Profile, Rig).", false, Tab::Rig},
       {"calibration.", "Calibration", "", true, Tab::Processing},
       {"cameras.", "Cameras", "What each camera sees. Easiest in the Cameras tab.", false, Tab::Acquiring},
@@ -3945,7 +3945,7 @@ class App {
     if (d.group) return first_meeting(*d.group) && draw_group_row(*d.group);
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
-    const bool locked = !d.dynamic && !idle();
+    const bool locked = (!d.dynamic && !idle()) || !setting_lock(d).empty();
     // "Changed" compares with what reset goes back to: the profile's value, or the default.
     const oi::Value reset = reset_value(d);
     const bool modified = !(v == reset);
@@ -4494,6 +4494,7 @@ class App {
 
   bool draw_setting_control(const oi::ParamDesc& d, const oi::Value& v, bool locked, bool modified, const oi::Value& reset) {
     if (d.group) return draw_group_control(*d.group);
+    locked = locked || !setting_lock(d).empty();  // the iris width, while a model made with it is in effect
     if (d.type == oi::ParamType::Text && !d.points.empty() && std::holds_alternative<std::string>(v)) {
       return draw_points_control(d, std::get<std::string>(v), locked, modified, reset);
     }
@@ -4673,16 +4674,74 @@ class App {
     return {};
   }
 
-  static void setting_tooltip(const oi::ParamDesc& d, bool locked, bool modified, const oi::Value& reset) {
+  void setting_tooltip(const oi::ParamDesc& d, bool locked, bool modified, const oi::Value& reset) {
     std::string text = d.help.empty() ? humanize(d.path) : d.help;
     if (!d.units.empty()) text += "\nUnits: " + d.units;
     if (modified) text += "\nProfile value: " + value_text(reset) + " (the arrow at the right, or right-click, resets it)";
-    if (locked) text += "\nRead when tracking starts: stop tracking to change it.";
+    if (const std::string why = setting_lock(d); !why.empty()) {
+      text += "\n" + why;
+    } else if (locked) {
+      text += "\nRead when tracking starts: stop tracking to change it.";
+    }
     if ((d.type == oi::ParamType::Double || d.type == oi::ParamType::Int) && d.min < d.max) {
       text += "\nDouble-click to type a value. Click it, then \xE2\x86\x90 \xE2\x86\x92 to nudge (Shift: ten steps).";
     }
     text += "\n" + d.path;
     ui::tooltip("%s", text.c_str());
+  }
+
+  // ---- The subject's iris width (PLUGINS-SPEC 8.13) ----
+
+  /// The subject's iris width for an eye (0 left, 1 right), mm, as set: the engine keeps it to the
+  /// width of a model in effect made with it. NaN when not declared.
+  [[nodiscard]] double subject_iris(int eye) {
+    const oi::Value v = value_of(std::string(oi::kSubjectIrisMm) + (eye == 0 ? ".left" : ".right"));
+    return std::holds_alternative<double>(v) ? std::get<double>(v) : NAN;
+  }
+  /// Why an eye's iris width can't change now (a model in effect was made with it), as the engine
+  /// says it; empty when it can.
+  [[nodiscard]] std::string iris_lock(int eye) {
+    const auto list = client_->query("calibration.list");
+    if (!list || !list->contains("subject")) return {};
+    const oi::Json& w = (*list)["subject"].value("iris_mm", oi::Json::object());
+    const oi::Json l = w.value(eye == 0 ? "left" : "right", oi::Json::object());
+    return l.contains("locked") ? l["locked"].value("reason", std::string()) : std::string();
+  }
+  /// Why a setting can't change now beyond tracking: the iris width, locked.
+  [[nodiscard]] std::string setting_lock(const oi::ParamDesc& d) {
+    return d.base == oi::kSubjectIrisMm && (d.eye == 0 || d.eye == 1) ? iris_lock(d.eye) : std::string();
+  }
+  /// One eye's iris width, typed in, `width` wide (`label`: ImGui's, "##…" for none); greyed while
+  /// locked, the reason when hovered. True when it changed.
+  bool iris_width_input(int eye, const char* label, float width) {
+    double mm = subject_iris(eye);
+    if (std::isnan(mm)) return false;
+    const std::string why = iris_lock(eye);
+    ImGui::PushID(eye);
+    ImGui::BeginDisabled(!why.empty() || !can("settings.set"));
+    ImGui::SetNextItemWidth(width);
+    ImGui::InputDouble(label, &mm, 0, 0, "%.1f mm");
+    const bool done = ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip("%s", why.empty() ? "The iris's true width, white to white, this eye's: about 11.7 mm in adults. The "
+                                      "pixel size at the eye is this width over the iris's width in the image, and "
+                                      "Calibrate by hand draws the iris and the globe from it. The subject's: changing "
+                                      "it isn't a change to the profile."
+                                    : why.c_str());
+    }
+    ImGui::PopID();
+    if (!done) return false;
+    set_setting(std::string(oi::kSubjectIrisMm) + (eye == 0 ? ".left" : ".right"), std::clamp(mm, 8.0, 16.0));
+    return true;
+  }
+  /// The iris width's lock at the end of a row: the first eye's reason (they're made together).
+  void iris_lock_mark() {
+    std::string why = iris_lock(0);
+    if (why.empty()) why = iris_lock(1);
+    if (why.empty()) return;
+    ImGui::SameLine();
+    ui::lock_mark(why.c_str());
   }
 
   // ---- Calibrate (UI-SPEC 5.4) ----
@@ -4921,6 +4980,26 @@ class App {
     // The models in effect.
     ui::begin_card("models");
     ui::card_title("Models in effect");
+    // The subject's iris width first (PLUGINS-SPEC 8.13): the ruler the models are made with, set by
+    // hand, locked while one made with it is in effect.
+    {
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextColored(col::vec(col::kTextDim), "Iris width");
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip("The subject's iris, white to white, per eye: the ruler every calibration reads (the pixel size at "
+                    "the eye is this width over the iris's width in the image). Typed in; locked while a model made with "
+                    "it is in effect.");
+      }
+      const float w = ImGui::GetFontSize() * 4.6f;
+      for (int e = 0; e < oi::kEyeCount; ++e) {
+        ImGui::SameLine(0, e == 0 ? 12.0f : 10.0f);
+        ui::dot_text(e == 0 ? col::kLeft : col::kRight, "%s", e == 0 ? "left" : "right");
+        ImGui::SameLine(0, 6);
+        iris_width_input(e, "##iris_width", w);
+      }
+      iris_lock_mark();
+      ImGui::Spacing();
+    }
     if (list["models"].empty()) {
       ImGui::PushTextWrapPos(0);
       if (stats_.playback == "recording") {
@@ -4973,7 +5052,18 @@ class App {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       ui::tooltip("Puts a calibration's models back in effect: a procedure run (each is saved, with the frames it used, "
                   "in the data folder's calibrations folder), a calibration saved, or a recording's (its folder or its "
-                  "_samples.json: the models in effect at its end).");
+                  "_samples.json: the models in effect at its end). Its iris width comes back with it, locked.");
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("clearcal", Icon::None, "Clear the calibration", Tone::Neutral,
+                        can("models.reset") && !list["models"].empty() && !active)) {
+      run("models.reset");
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip(list["models"].empty() ? "Nothing is calibrated."
+                                         : "Forgets every model in effect at once, as each one's reset arrow does: the "
+                                           "calibrated data stops, and the iris width unlocks. Every run is saved: Load "
+                                           "a calibration… puts one back.");
     }
     if (ImGui::BeginPopup("##load_calibration")) {
       ui::caption("The newest:");
@@ -5092,7 +5182,7 @@ class App {
     oi::Rect region;  // the eye's view on its camera, full-sensor px
     double pupil_x = NAN, pupil_y = NAN;
     std::vector<ImVec2> glints;
-    double iris_mm = 11.7;
+    double iris_mm = NAN;  // the subject's iris width (calibration.placing gives it), mm
     oi::EyeCamera rig;  // the camera seen from the eye, the rig's
     // What's placed: the globe's center (px), the pixel size at the eye, the pupil's distance, kappa.
     double cx = 0, cy = 0, mm_per_px = 0.07, pupil_distance = 10.4, kappa_h = 0, kappa_v = 0;
@@ -5181,7 +5271,11 @@ class App {
       for (const auto& g : e.value("glints", oi::Json::array())) {
         pe.glints.emplace_back(static_cast<float>(g[0].get<double>()), static_cast<float>(g[1].get<double>()));
       }
-      pe.iris_mm = e.value("iris_mm", 11.7);
+      if (!e.contains("iris_mm") || !e["iris_mm"].is_number()) {
+        placing_.error = "the engine didn't give the " + key + " eye's iris width";
+        continue;
+      }
+      pe.iris_mm = e["iris_mm"].get<double>();
       const oi::Json rig = e.value("rig", oi::Json::object());
       pe.rig = {rig.value("azimuth", 0.0), rig.value("elevation", 0.0), rig.value("roll", 0.0), rig.value("direct_view", false)};
       pe.start = e.value("start", oi::Json::object());
@@ -5386,6 +5480,8 @@ class App {
     dl->AddRectFilled(p0, ImVec2(p0.x + size.x, p0.y + size.y), IM_COL32(20, 20, 24, 255));
     dl->AddImage(tex, to_screen(roi.x - 0.5, roi.y - 0.5), to_screen(roi.x + roi.width - 0.5, roi.y + roi.height - 0.5));
     dl->PopClipRect();
+    // The iris and the globe follow the subject's iris width, set here or in Models in effect (PLUGINS-SPEC 8.13).
+    if (const double now = subject_iris(e.key == "left" ? 0 : 1); now > 0) e.iris_mm = now;
     const oi::EyeDrawing d = oi::eye_drawing(e.cx, e.cy, e.mm_per_px, e.pupil_distance, px, py, e.iris_mm);
     const bool has_pupil = !std::isnan(px) && !std::isnan(py);
     const ImVec2 c = to_screen(e.cx, e.cy);
@@ -5524,6 +5620,16 @@ class App {
       }
     }
     ImGui::PopItemWidth();
+    {
+      // The subject's iris width (PLUGINS-SPEC 8.13): the drawn iris and globe follow it; locked as
+      // in Models in effect.
+      const int eye = e.key == "left" ? 0 : 1;
+      iris_width_input(eye, "Iris width", std::min(width, size.x) * 0.55f);
+      if (const std::string why = iris_lock(eye); !why.empty()) {
+        ImGui::SameLine();
+        ui::lock_mark(why.c_str());
+      }
+    }
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::min(width, size.x));
     if (placing_.zero) {
       ui::caption("This frame is the zero: the camera's direction from the eye is set from it.");
@@ -6338,6 +6444,16 @@ class App {
       } else {
         const int i = view->index_of(path);
         take(subject, i, i >= 0 ? subject_label(path) : std::string());
+      }
+    }
+    {
+      // The subject's iris width (PLUGINS-SPEC 8.13): set in Calibrate, and here, as every setting is.
+      const int a = view->index_of(std::string(oi::kSubjectIrisMm) + eye_suffix(shown[0]));
+      const int b = view->index_of(std::string(oi::kSubjectIrisMm) + eye_suffix(shown[1]));
+      if (a >= 0 && b >= 0 && a < n && b < n && !placed[static_cast<std::size_t>(a)]) {
+        mark(a);
+        mark(b);
+        subject.rows.push_back({row_label(at(a), "Iris width"), {a, b}});
       }
     }
     out.push_back(std::move(subject));

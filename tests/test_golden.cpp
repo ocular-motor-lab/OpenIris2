@@ -239,6 +239,7 @@ fs::path write_fixed_session(const fs::path& data) {
                          {"center_px", {{"x", x}, {"y", y}}},
                          {"pupil_distance_mm", 10.4},
                          {"mm_per_px", 10.4 / 150.0},
+                         {"iris_mm", 11.7},
                          {"camera", {{"azimuth", 0.0}, {"elevation", 0.0}, {"roll", 0.0}, {"direct_view", false}}},
                          {"kappa_deg", {{"h", 0.0}, {"v", 0.0}}},
                          {"fitted", Json::array({"center"})}};

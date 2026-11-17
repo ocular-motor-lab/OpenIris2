@@ -2597,7 +2597,9 @@ around." The head pose box of 8.5 and 8.11, as a calibration plugin, **`head.pos
 
 ### 8.13 The iris's true width, set by hand (draft)
 
-**Status:** drafted and decided 2026-11-16 (decisions 1 to 3, at the end); nothing built. The PI: "the iris width right now its a weird setting. not sure how to go about it. it seems to be in a few places",
+**Status:** drafted and decided 2026-11-16 (decisions 1 to 4, at the end); built 2026-11-17
+(*As built*, after the decisions), after the PI asked "where is the iris size slider at the end? I
+don't see it in the calibration. I thought we had agreed to have it there to edit it by hand." The PI: "the iris width right now its a weird setting. not sure how to go about it. it seems to be in a few places",
 then "it should be set by hand separate from the model. Because there will be cases where we do iris
 by hand but rest of the model by fitting".
 
@@ -2743,6 +2745,56 @@ reads the model's width once per model.
    hand:** the iris drawn over the eye (an ellipse when the eye is turned), sized by dragging the
    globe's edge. Matching it sets how big a pixel is, never how wide the iris truly is, so the
    *Iris width* row has no circle of its own: the true width is measured, or 11.7.
+
+**As built (2026-11-17)**
+
+- **The setting:** `subject.iris_mm`, per eye (11.7 mm, 8 to 16), declared by the core
+  (`declare_subject`, in `eye_model.hpp`) in the tracker and when a saved run is fitted again;
+  read by path (`subject_iris_mm`) as the rig's settings are, so no plugin declares it and it shows
+  in no step's card. `view.iris_mm`, torsion's `iris_radius_mm` and `iris_radius_px`, `iris.manual`
+  and the *iris-diameter* preview are gone, with no old names. It's in the profile's settings like
+  the participant, and like it not counted as a change to the profile; the Settings view has it in
+  *This subject*, eyes side by side.
+- **What each model records:** `iris_mm` beside `mm_per_px` in each eye of `oi/model/eye` (always:
+  its pixel size, its drawing by hand and torsion's limbus come from it; an eye without it isn't an
+  eye model), in each eye of `gaze.iris`'s model, and in an average eye's group when it took its
+  scale from the iris (`from_iris`). `model_iris_mm` reads it.
+- **The width a calibration uses** (`iris_width`): the one the models in effect were made with,
+  when one was (the eye model's first), else the setting. So a model in effect and the next one
+  always share one ruler, a refit uses the run's models before and settings, and the lock and the
+  fits can't disagree.
+- **The lock:** `iris_locks` finds, per eye, the model in effect made with a width; `settings.set`
+  refuses another value for that eye with the reason, "Locked: the eye model was made with it.
+  Clear the calibration, or reset that model, to change it." (another model's name in place of the
+  eye model's when it's the one), and the tracker sets the setting to the models' width whenever
+  they change through a command (a fit, a calibration loaded, a recording opened or closed, a
+  profile or settings loaded while a recording's models stay). `calibration.list` gives
+  `subject.iris_mm` per eye: `mm`, and `locked` with `model` and `reason`. Loading a calibration
+  with another width than a model still in effect forgets that model (an event says so), so every
+  model in effect has one ruler.
+- **Clear the calibration** is `models.reset {}`, which existed; the button is beside *Save the
+  calibration…* and *Load a calibration…*.
+- **Runs:** a calibration's saved run keeps the `subject.` settings with its own, the display's and
+  the rig's; `calibration.refit` declares the subject's settings and loads the run's.
+- **Torsion** with the eye model rings out to 85 % of half the model's `iris_mm` (11.7 mm wide now,
+  where its own radius said 11.8); without it, `oi/iris/ellipse`, else 2.4 pupil radii.
+- **The app:** *Iris width*, left and right, typed in (`%.1f mm`), first in *Models in effect*, a
+  padlock at its end while locked with the reason as its tooltip; the same under each eye's numbers
+  in *Calibrate by hand*, where the drawn iris and globe follow it; `calibration.placing` gives each
+  eye's `iris_mm` and the app has no width of its own.
+- **Tested against the truth** (`test_eye_model.cpp`, rendered eyes, whose iris is 11.7 mm wide;
+  a test step gives the iris's width in the image, 11.7 mm over the truth's pixel size, as SAM's
+  would): a grid with the true width gave a pupil distance of 10.44 and 10.50 mm (truth 10.4) and
+  gaze within 0.22° of the truth; with the width 10 % larger, 11.52 mm for both eyes (1.10 and 1.097
+  times) and gaze within 0.11°; the first run fitted again with the setting at 12.87 mm used its
+  own 11.7 mm and gave the same pupil distance. Torsion's ring on the rendered eyes with the eye
+  model is the model's width within 2 % (`test_rendered_eye.cpp`). On synthetic eyes: the width
+  recorded, locked (refused, with the reason), unchanged by the same value, unlocked by *Clear the
+  calibration* and by resetting the eye model, and brought back locked by loading the saved
+  calibration; a model in effect's width used over the setting; the setting the core's with no
+  calibration in the profile, and no old names.
+- **Not built:** the scale frame by frame, measuring the width from the rig, the glints' scale
+  (*Not in this draft*); 8.13.1, the iris's outline from the eye model.
 
 #### 8.13.1 The iris's outline from the eye model (draft)
 

@@ -508,6 +508,9 @@ class Tracker {
   [[nodiscard]] Json derived_from() const;
   /// On the live thread: the recording's models and events up to this position (SPEC 16.2).
   void replay_to(std::int64_t position, bool jumped);
+  /// The subject's iris width takes the width the models in effect were made with, per eye, where
+  /// one was (PLUGINS-SPEC 8.13): the width shown is always theirs. After models change.
+  void follow_iris_locks();
   void set_source_spec(Json spec);
   /// Sets the webcam settings from a source spec or command ("index", "width", "height", "fps").
   void apply_webcam_params(const Json& p);

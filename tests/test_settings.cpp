@@ -131,7 +131,7 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
   REQUIRE(Preview("threshold-above") == Preview::tint_above());
   REQUIRE(Preview("size-min") == Preview::range({{}, Size::Radius}, {"max_radius", Size::Radius}, "oi/pupil/center"));
   REQUIRE(Preview::range({{}, Size::Area}, {"max_radius", Size::Radius}).min.size == Size::Area);  // areas still draw
-  REQUIRE(Preview("iris-diameter") == Preview::circle_of(Size::Diameter, "oi/pupil/center"));
+  REQUIRE_THROWS_AS(Preview("iris-diameter"), std::invalid_argument);  // went with iris.manual (PLUGINS-SPEC 8.13)
   REQUIRE(Preview("").empty());
   REQUIRE(to_json(Preview()).is_null());
   REQUIRE_THROWS_AS(Preview("no-such-preview"), std::invalid_argument);

@@ -71,7 +71,7 @@ void apply_theme(float scale);
 
 // ---- Widgets ----
 
-enum class Icon { None, Play, Pause, Stop, Record, StepBack, StepForward, Folder, Eye, Up, Down, Left, Right, Close, Plus, Reset, Menu };
+enum class Icon { None, Play, Pause, Stop, Record, StepBack, StepForward, Folder, Eye, Up, Down, Left, Right, Close, Plus, Reset, Menu, Lock };
 enum class Tone { Primary, Danger, Neutral, Ghost };
 
 /// A button with a drawn icon and an optional label. `height` 0: the normal control height.
@@ -100,6 +100,9 @@ void card_title(const char* text);
 void group_header(const char* text, bool first = false);
 /// The same, clickable (a help list: the group's own page). True when clicked.
 bool group_header_button(const char* text, bool first, bool selected);
+/// A padlock at the end of a row, the size of a control: what can't change now, and why when
+/// hovered (`why`).
+void lock_mark(const char* why);
 /// A hover tooltip that wraps nicely.
 void tooltip(const char* fmt, ...) IM_FMTARGS(1);
 /// A selectable row with a title and a description, for choosing among options.

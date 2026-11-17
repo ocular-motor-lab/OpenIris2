@@ -101,7 +101,8 @@ class TorsionIrisStage : public Stage {
                "PLUGINS-SPEC 8.5.1. The iris sampled on rings around the pupil (from 1.25 pupil radii to 85 % of the "
                "iris's radius, each ring the mean of circles across its band) every step degrees: on the iris plane "
                "in the eye's own frame, turned by the pupil axis's Fick angles and projected through oi/model/eye "
-               "(fitted on the pupil), or on circles in the image. Glints, lashes and each ring's outliers (lids) "
+               "(fitted on the pupil; the iris as wide as the model was made with, its iris_mm, PLUGINS-SPEC 8.13), "
+               "or on circles in the image (the iris's radius from oi/iris/ellipse, else 2.4 pupil radii). Glints, lashes and each ring's outliers (lids) "
                "masked; each ring minus its moving average over 30 degrees, in units of its spread, clipped at 1.5. "
                "The shift within max_torsion that best matches the reference by normalized cross-correlation over "
                "the whole iris; then each of 12 wedges' own shift near it, and a robust fit of the torsion plus a "
@@ -118,11 +119,6 @@ class TorsionIrisStage : public Stage {
                                            "Angle between samples around each ring. Changing it needs a new reference.",
                                            false)};
     max_ = Param<double>{s.declare_double(p + "max_torsion", 15, 1, 45, "deg", "The largest torsion looked for.")};
-    iris_mm_ = Param<double>{s.declare_double(p + "iris_radius_mm", 5.9, 3, 8, "mm",
-                                              "The iris's radius, with the eye model (its scale gives the pixels).")};
-    iris_px_ = Param<double>{s.declare_double(p + "iris_radius_px", 0, 0, 1000, "px",
-                                              "The iris's radius in the image, without the eye model and without an "
-                                              "iris step (0: 2.4 pupil radii).")};
     min_quality_ = Param<double>{s.declare_double(p + "min_quality", 0.3, 0, 1, "",
                                                   "The least correlation with the reference that counts as measured.")};
     d.uses("image", "The eye's image: the iris pattern.");
@@ -170,13 +166,14 @@ class TorsionIrisStage : public Stage {
       v.write(torsion_, Status::NotMeasured);  // the reference needs the eye model, gone since
       return;
     }
+    // Without the eye model, the iris's outline from a step that finds it, else 2.4 pupil radii
+    // (PLUGINS-SPEC 8.13, decision 3).
     const double iris_px = [&] {
       if (const auto ie = v.get(iris_); ie.good() && ie->ellipse.major > 0) return ie->ellipse.major / 2;
-      const double set = v.settings.get(iris_px_);
-      return set > 0 ? set : (std::isfinite(pupil_r) ? 2.4 * pupil_r : kNaN);
+      return std::isfinite(pupil_r) ? 2.4 * pupil_r : kNaN;
     }();
     read_glints(v);
-    if (!sample_pattern(v, want, px, py, pupil_r, iris_px, v.settings.get(iris_mm_))) {
+    if (!sample_pattern(v, want, px, py, pupil_r, iris_px)) {
       v.write(torsion_, Status::Failed);
       return;
     }
@@ -269,6 +266,8 @@ class TorsionIrisStage : public Stage {
       if (model && model->values.contains(eye_key(eye))) {
         bool glints = false;
         geometry_ok_ = eye_geometry_from_model(model->values[eye_key(eye)], geometry_, mm_per_px_, glints) && !glints;
+        // The limbus from the width the model was made with, not the setting: its scale's (PLUGINS-SPEC 8.13).
+        iris_radius_mm_ = model_iris_mm(*model, eye == Eye::Left ? 0 : 1) / 2;
         if (geometry_ok_) axes_ = eye_camera_axes(geometry_.camera);
       }
     }
@@ -314,8 +313,7 @@ class TorsionIrisStage : public Stage {
   }
 
   /// The iris pattern of this frame into pattern_ (rings × angles, NaN where not usable).
-  bool sample_pattern(const ViewContext& v, Sampling frame, double px, double py, double pupil_r, double iris_px,
-                      double iris_mm) {
+  bool sample_pattern(const ViewContext& v, Sampling frame, double px, double py, double pupil_r, double iris_px) {
     // Each sample's position in the image.
     double inner = 0, outer = 0;  // ring radii: sphere units (eye model) or px (image)
     Vec3 d{}, u{}, w{};
@@ -348,7 +346,7 @@ class TorsionIrisStage : public Stage {
       if (!(wn > 0)) return false;
       w = {w.x / wn, w.y / wn, w.z / wn};
       u = {w.y * d.z - w.z * d.y, w.z * d.x - w.x * d.z, w.x * d.y - w.y * d.x};  // w × d: left, as y = z × x
-      outer = kOuter * iris_mm / mm_per_px_ / g;
+      outer = kOuter * iris_radius_mm_ / mm_per_px_ / g;
       inner = std::isfinite(pupil_r) ? kInner * pupil_r / g : 0.35 * outer;
     } else {
       if (!std::isfinite(iris_px)) return false;
@@ -666,7 +664,7 @@ class TorsionIrisStage : public Stage {
   };
 
   Param<int> rings_;
-  Param<double> step_, max_, iris_mm_, iris_px_, min_quality_;
+  Param<double> step_, max_, min_quality_;
   In<out::PupilCenter> pupil_;
   In<out::PupilSize> size_;
   In<out::IrisEllipse> iris_;
@@ -699,6 +697,7 @@ class TorsionIrisStage : public Stage {
   EyeGeometry geometry_;
   EyeCameraAxes axes_{};
   double mm_per_px_ = 0;
+  double iris_radius_mm_ = 0;  // half the width the eye model was made with
   bool has_reference_ = false;
   Sampling reference_frame_ = Sampling::Image;
   bool pending_ = false;

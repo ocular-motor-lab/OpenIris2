@@ -233,8 +233,6 @@ Preview::Preview(const std::string& shorthand) {
     *this = range({{}, Size::Radius}, {"max_radius", Size::Radius}, "oi/pupil/center");
   } else if (s == "size-max") {
     *this = range({"min_radius", Size::Radius}, {{}, Size::Radius}, "oi/pupil/center");
-  } else if (s == "iris-diameter") {
-    *this = circle_of(Size::Diameter, "oi/pupil/center");
   } else {
     throw std::invalid_argument("Preview: no shorthand named \"" + s + "\"");
   }

@@ -1,6 +1,7 @@
 // The rendered eyes (RENDERED-EYE-SPEC), in the core: repeatable frames, and the measured pupil,
 // glints and torsion against the ray tracer's ground truth.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
 #include <array>
@@ -963,6 +964,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   p.upper_lid = c.upper_lid;
   p.lower_lid = c.lower_lid;
   std::vector<double> errors;
+  std::array<bool, kEyeCount> ring_checked{};
   int vergence_seen = 0;
   const double end = now() + 8.0;
   while (now() < end && errors.size() < 80) {
@@ -976,6 +978,27 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
       const RenderedEyeTruth truth = rendered_eye_truth(p, vi.camera, eye, rendered_eye_state(eye, vi.hw_timestamp, p));
       const auto m = s->read<out::TorsionAngle>(view);
       if (truth.pupil_edge_visible < 1.0 || !m.good()) continue;
+      if (eye_model && !ring_checked[static_cast<std::size_t>(eye)]) {
+        // The ring's outer edge from the width the eye model was made with (PLUGINS-SPEC 8.13): 85 %
+        // of the iris's radius, at the model's scale; seen obliquely it's an ellipse whose longest
+        // half-axis is that radius.
+        const Json ev = t.models().get("oi/model/eye")->values[to_string(eye)];
+        const double expected = 0.85 * ev["iris_mm"].get<double>() / 2 / ev["mm_per_px"].get<double>();
+        double cx = 0, cy = 0;
+        const int n = m->outer.count;
+        for (int i = 0; i < n; ++i) {
+          cx += m->outer.points[static_cast<std::size_t>(i)].x / n;
+          cy += m->outer.points[static_cast<std::size_t>(i)].y / n;
+        }
+        double longest = 0;
+        for (int i = 0; i < n; ++i) {
+          const auto& q = m->outer.points[static_cast<std::size_t>(i)];
+          longest = std::max(longest, std::hypot(q.x - cx, q.y - cy));
+        }
+        INFO(to_string(eye) << " eye: the ring's outer edge " << longest << " px, the model's " << expected << " px");
+        CHECK_THAT(longest, Catch::Matchers::WithinRel(expected, 0.02));
+        ring_checked[static_cast<std::size_t>(eye)] = true;
+      }
       const double err = std::abs(m->angle - truth.torsion);
       INFO(to_string(eye) << " eye at (" << truth.h << ", " << truth.v << "): " << m->angle << " measured, " << truth.torsion
                           << " true, quality " << m.header->quality);
@@ -995,6 +1018,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   }
   t.commands().invoke("tracking.stop");
   if (eye_model) CHECK(vergence_seen > 10);
+  if (eye_model) CHECK((ring_checked[0] && ring_checked[1]));
   return errors;
 }
 
