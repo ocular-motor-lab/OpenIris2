@@ -4313,7 +4313,8 @@ called "a big decision I have been postponing", tied to others; and the PI's not
 decision 1: "Right now most is thought of as a per frame independent calculation but there is value
 in implementing things that depend over time. then they may depend on past and future depending on
 the circumstances. Interpolating sensors with different rates is a mini version of that." Not
-built; the questions are in 23.7. Question 4 decided 2026-11-15, which is all the window of the
+built; the questions are in 23.7. Question 2 decided 2026-11-16 (lookaheads live, as a declared
+delay). Question 4 decided 2026-11-15, which is all the window of the
 past (23.8, step 2) needed.
 
 ### 23.1 What's there
@@ -4434,7 +4435,10 @@ Examples:
 ### 23.7 Open questions
 
 1. **Analysis plugins as steps with windows** (one kind), or kept as a kind of their own.
-2. **Lookaheads live:** allowed, as a declared delay (proposed), or only when reprocessing.
+2. **Lookaheads live:** decided (the PI, 2026-11-16: "Yes, as a delay"): allowed live, as a
+   declared delay. A step that reads ahead runs that far behind the newest frame set, and only what
+   reads its outputs waits; the live path's steps of one frame don't. Live and reprocessed give the
+   same numbers (23.3, 3).
 3. **A window that depends on the circumstances** (the PI: "past and future depending on the
    circumstances"): a step causal live and with a lookahead when reprocessing (better numbers
    offline, different from live, said in the sidecar), or one window always.
