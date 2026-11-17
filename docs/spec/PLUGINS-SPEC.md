@@ -1124,14 +1124,33 @@ already says the angle is raw, in the image, and that the calibrated torsion bel
 **Proposed: two steps, as for the pupil and gaze.**
 
 1. **Raw torsion, in the image** (`torsion.iris`, `oi/torsion/angle`): the iris pattern's rotation
-   about the iris's center, from the reference, clockwise as displayed. It needs no eye model.
+   about the iris's center, from the reference, clockwise as displayed. Its angle is the iris's own
+   rotation, with no line of sight, kappa or coordinate system in it. It works without an eye model
+   and measures better with one: the split is about what the angle means, not about what the step
+   may read. The PI: "1 kinda needs an eye model or at least it could use it, to figure out the
+   distortion".
    - **On the iris's own plane, from its outline:** an iris turned from the camera is an ellipse in
      the image, and the iris's circles are smaller ellipses of the same shape around the same center.
      So the rings are those ellipses, from just outside the pupil to inside the outline, at every
      degree around them, and an iris seen obliquely is sampled as evenly as one seen head on. The
      angle's zero is the image's horizontal, carried onto the iris's plane.
    - **The outline** is `oi/iris/ellipse`, from the iris from the eye model or a step that finds the
-     iris. Without one, circles around the pupil, 2.4 pupil radii out, as now.
+     iris. Without one, circles around the pupil, 2.4 pupil radii out, as now. The model's outline
+     is steady from frame to frame; a measured one is not, and rings shaped by a measured shape
+     were tried and were worse on the demo videos (8.5.1, *Tried and left out*: the pupil's shape).
+     So with a model, its outline shapes the rings.
+   - **The cornea's distortion, from the eye model** (the PI: "not sure if it would be helpful to
+     set the current eye model as a prior somehow"). The iris is seen through the cornea, which
+     shifts and stretches its pattern more the further the eye is turned from the camera. Today the
+     wedge fit takes that out freely on every frame (once and twice around the iris), holding it near
+     zero. With a model, the distortion can be predicted: the model has the cornea's sphere, and
+     tracing the iris through it, as the rendered eyes do, gives how each wedge's pattern shifts at
+     this frame's turn. The fit then holds the distortion near the prediction instead of near zero:
+     a prior, which the wedges can still overrule where the subject's cornea differs. The
+     prediction depends only on how far and which way the eye is turned from the camera, so it's a
+     table made once per model, looked up each frame. Whether it helps is the test's to say: less
+     jitter where the iris is soft (the wedges add 0.06° to 0.08° on the demo videos) and better
+     far from the camera's axis, or it doesn't go in.
    - The masks, the clip, the whole iris then the wedges: as now.
 2. **Torsion in 3D, in the eye model** (`gaze.eye_model`, `oi/gaze/eye_orientation`): the eye's
    orientation with its third angle, the torsion about the line of sight. The model knows where the
@@ -1147,7 +1166,8 @@ already says the angle is raw, in the image, and that the calibrated torsion bel
 
 - `oi/torsion/angle` means one thing, with or without a model: the iris's rotation in the image.
 - A torsion reference outlives the eye model: fitting the model again, or resetting it, doesn't stop
-  the raw torsion, and the 3D torsion comes back with the next model.
+  the raw torsion (without a model it goes on with circles, less exactly far from the camera's
+  axis), and the 3D torsion comes back with the next model.
 - Kappa, the camera's direction and the mirror are in one place, the eye model, for the gaze and the
   torsion alike.
 
@@ -1162,6 +1182,9 @@ frame's projection, no slower); the model adds a few turns per eye and frame: mi
   predicts, and the model's correction taking it to 0.
 - A reference taken looking 15° aside and up: the 3D torsion still right everywhere (question 2).
 - Resetting the eye model: the raw torsion goes on; the 3D torsion returns with the next model.
+- The cornea's distortion as a prior: the predicted wedge shifts against the rendered eyes' (which
+  trace a real cornea), then torsion with the prior and without it, on the rendered eyes up to 30°
+  off the camera's axis and on the demo videos (the jitter while fixating).
 
 **Questions**
 
