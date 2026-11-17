@@ -446,11 +446,11 @@ TEST_CASE("the eye model lists its settings, so the interface shows them") {
 
 namespace {
 
-/// The eye model placed by hand on its own, with the 3D eye model that applies it: a pupil and a
-/// glint before them, two eyes, a camera on each.
+/// The 3D eye model placed by hand (its Calibrate by hand) and applying it: a pupil and a glint
+/// before it, two eyes, a camera on each.
 struct HandBench {
   Settings settings;
-  CalibrationPluginPtr hand, model;
+  CalibrationPluginPtr model;
   Out<out::PupilCenter> center;
   Out<out::Glints> glints;
   Out<out::IrisSize> iris;
@@ -459,19 +459,15 @@ struct HandBench {
 
   HandBench() {
     register_builtin_calibrations();
-    hand = CalibrationRegistry::instance().create("eye_model.manual");
     model = CalibrationRegistry::instance().create("gaze.eye_model");
-    REQUIRE(hand);
     REQUIRE(model);
     Declarations stage(settings, "test.", "test.pupil", 0);
     center = stage.provide<out::PupilCenter>();
     glints = stage.provide<out::Glints>();
     iris = stage.provide<out::IrisSize>();
-    Declarations h(settings, "calibration.eye_model.manual.", "eye_model.manual", 1);
-    hand->declare(h);
-    Declarations m(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 2);
+    Declarations m(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
     model->declare(m);
-    layout = SampleLayout::build({stage.take(), h.take(), m.take()}, {Eye::Left, Eye::Right});
+    layout = SampleLayout::build({stage.take(), m.take()}, {Eye::Left, Eye::Right});
     // A camera on each eye (0 left, 1 right): the rig's defaults (straight ahead, through a
     // mirror), at 0.07 mm per pixel.
     for (int c = 0; c < kEyeCount; ++c) {
@@ -501,7 +497,7 @@ struct HandBench {
   }
 
   FitResult place(const Json& placed, const std::shared_ptr<SampleBlock>& frame) {
-    auto r = hand->fit("by_hand", {TaggedSample{0, Target{}, frame, placed}}, models, *settings.snapshot());
+    auto r = model->fit("by_hand", {TaggedSample{0, Target{}, frame, placed}}, models, *settings.snapshot());
     if (r.ok) {
       for (auto& m : r.models) models.set(m);
       for (const auto& id : r.cleared) models.clear(id);
@@ -598,7 +594,7 @@ TEST_CASE("the eye model placed by hand: where placing starts") {
   };
   const auto snap = bench.settings.snapshot();
   // Nothing in effect, no glints: typical values, as if the eye looked straight ahead.
-  Json w = bench.hand->placing("by_hand", frame_at(0, 0, false), bench.models, *snap);
+  Json w = bench.model->placing("by_hand", frame_at(0, 0, false), bench.models, *snap);
   REQUIRE(w["eyes"].contains("left"));
   CHECK(w["eyes"]["left"]["from"] == "typical values, the eye looking straight ahead");
   CHECK_THAT(w["eyes"]["left"]["start"]["center"][0].get<double>(), WithinAbs(150, 1e-6));
@@ -606,7 +602,7 @@ TEST_CASE("the eye model placed by hand: where placing starts") {
   CHECK(w["eyes"]["left"]["pupil"].is_array());
   // With glints: the cornea's center at them, the globe at the typical ratio beyond: exact for a
   // typical eye, wherever it looks.
-  w = bench.hand->placing("by_hand", frame_at(14, -9, true), bench.models, *snap);
+  w = bench.model->placing("by_hand", frame_at(14, -9, true), bench.models, *snap);
   CHECK(w["eyes"]["right"]["from"] == "the glints (a light at the camera taken: the rig has none)");
   CHECK_THAT(w["eyes"]["right"]["start"]["center"][0].get<double>(), WithinAbs(170, 1e-6));
   CHECK_THAT(w["eyes"]["right"]["start"]["center"][1].get<double>(), WithinAbs(110, 1e-6));
@@ -615,7 +611,7 @@ TEST_CASE("the eye model placed by hand: where placing starts") {
   Json placed = placement_of(eyes);
   placed["left"]["center"] = {140, 100};
   REQUIRE(bench.place(placed, bench.sample(pupils_of(eyes, 0, 0))).ok);
-  w = bench.hand->placing("by_hand", frame_at(5, 5, true), bench.models, *snap);
+  w = bench.model->placing("by_hand", frame_at(5, 5, true), bench.models, *snap);
   CHECK(w["eyes"]["left"]["from"] == "the placement in effect");
   CHECK_THAT(w["eyes"]["left"]["start"]["center"][0].get<double>(), WithinAbs(140, 1e-9));
 }
@@ -739,19 +735,20 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   t.commands().invoke("settings.set", {{"path", "recording.folder"}, {"value", data.string()}});
   // The synthetic cameras' own rig, whatever an earlier test kept for them on this computer.
   for (int c = 0; c < kEyeCount; ++c) t.commands().invoke("rig.reset", {{"camera", c}});
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model", "eye_model.manual"})}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
   // No glints: the synthetic eyes' glint isn't a cornea's reflection, so placing would start the globe
   // from where it isn't; without them it starts from typical values, as one target places them.
   t.commands().invoke("pipeline.set", {{"eye", {"pupil.centroid.approx", "pupil.centroid"}}});
   const Json list = t.calibration_list();
   bool listed = false;
   for (const auto& p : list["plugins"]) {
-    if (p["name"] != "eye_model.manual") continue;
-    REQUIRE(p["procedures"].size() == 1);
-    CHECK(p["procedures"][0]["id"] == "by_hand");
-    CHECK(p["procedures"][0]["by_hand"] == true);
-    CHECK(p["procedures"][0]["targets"].empty());
-    listed = true;
+    if (p["name"] != "gaze.eye_model") continue;
+    for (const auto& proc : p["procedures"]) {  // the third procedure of the 3D eye model
+      if (proc["id"] != "by_hand") continue;
+      CHECK(proc["by_hand"] == true);
+      CHECK(proc["targets"].empty());
+      listed = true;
+    }
   }
   REQUIRE(listed);
   CHECK_THROWS(t.commands().invoke("calibration.placing"));  // nothing held
@@ -761,7 +758,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
 
   // Stopped: nothing changes.
-  t.commands().invoke("calibration.start", {{"plugin", "eye_model.manual"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
   t.commands().invoke("calibration.stop");
   CHECK(t.calibration_status()["active"] == false);
   CHECK_FALSE(t.models().get("oi/model/eye"));
@@ -769,7 +766,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   t.source()->show_target(true, 0, 0);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
 
-  const Json st = t.commands().invoke("calibration.start", {{"plugin", "eye_model.manual"}, {"procedure", "by_hand"}});
+  const Json st = t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
   CHECK(st["active"] == true);
   CHECK(st["by_hand"] == true);
   CHECK(st["phase"] == "placing");

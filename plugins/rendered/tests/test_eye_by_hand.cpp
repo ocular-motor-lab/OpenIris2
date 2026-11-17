@@ -164,7 +164,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
   REQUIRE(set.set("source.rendered.motion", 0.0).empty());  // still, looking where it's shown
   REQUIRE(set.set("source.rendered.torsion", 0.0).empty());
   for (int c = 0; c < kEyeCount; ++c) t.commands().invoke("rig.reset", {{"camera", c}});
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model", "eye_model.manual"})}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   t.commands().invoke("tracking.start");
@@ -190,7 +190,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
   // then the eyes looking around: the worst error over both eyes.
   auto place_and_look = [&](double dx, double size) {
     look_at(0, 0);
-    t.commands().invoke("calibration.start", {{"plugin", "eye_model.manual"}, {"procedure", "by_hand"}});
+    t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
     const Json w = t.commands().invoke("calibration.placing");
     REQUIRE(w["images"].size() == 2);
     Json placed = {{"zero", true}};

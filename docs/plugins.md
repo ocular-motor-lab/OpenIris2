@@ -44,8 +44,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`eyes.mediapipe`](#eyesmediapipe) | frame-set stage | face landmarks | each eye's image (its region as four corners) | webcam |
 | [`eyes.saccadejs`](#eyessaccadejs) | frame-set stage | the whole frame, face landmarks | one image of both eyes (the strip), eye embedding (128 numbers), frame usability | webcam |
 | [`head.fixed`](#headfixed) | frame-set stage | settings | head pose of a head that doesn't move | core |
-| [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), the rig (and its screen for the targets) | gaze angles, direction, eye orientation | core |
-| [`eye_model.manual`](#eye_modelmanual) | calibration | pupil (glints and the iris's size, if there), the rig, a frame placed on by hand | the eye model, which `gaze.eye_model` applies | core |
+| [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), the rig (and its screen for the targets), or a frame placed on by hand | gaze angles, direction, eye orientation | core |
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), the rig (and its screen for the targets) | gaze angles, screen point | core |
 | [`gaze.dpi`](#gazedpi) | calibration | P1 and P4, the rig (and its screen for the targets) | gaze angles, screen point | dpi |
 | [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, the rig (and its screen for the targets) | gaze on the screen, both eyes (angles and mm) | webcam |
@@ -543,8 +542,8 @@ model of the eye; it works on any measure, and the app names it after its input:
 (`gaze.embedding`).
 
 **By hand, with no targets:** the 3D eye model can also be placed by hand on a frame of each eye
-([`eye_model.manual`](#eye_modelmanual)), for videos with no calibration and eyes that can't look
-at targets: an alternative to the grid.
+(its *Calibrate by hand*, [`gaze.eye_model`](#gazeeye_model)), for videos with no calibration and
+eyes that can't look at targets: an alternative to the grid.
 
 **Two buttons, the same in every gaze calibration on targets** (not `gaze.iris`, which has its own; a regression a reference tracker can teach adds a third) ([PLUGINS-SPEC 8.8](spec/PLUGINS-SPEC.md#88-one-target-and-a-model-from-the-start)):
 
@@ -612,16 +611,31 @@ eyes (`gaze.embedding`) gives both together directly, and no vergence.
 
 **For users:** Where each eye looks, from a model of the eye: the pupil turning on a sphere around the eye's center, seen by the camera, and the angle between the pupil's axis and the line of sight. Starts from typical values: one look at a target is enough for roughly right gaze, and a grid of targets fits the model to the subject and corrects what's left.
 
-**For developers:** PLUGINS-SPEC 8.5. Per eye: the pupil (or the pupil-to-glint vector, whose sphere's radius is the pupil's distance minus the cornea's offset) on a sphere around the center of rotation, seen orthographically from the camera's direction (azimuth, elevation, image roll, mirror), and kappa as an offset of the Fick angles. One target: population values (pupil 10.4 mm from the center of rotation, kappa 5° nasal), the camera settings and the pixel size (from the iris's width when a step gives it, oi/iris/size, else the rig's), and the target places the eye in the image. A grid: Levenberg-Marquardt on the pupil's distance, the camera's direction and kappa, with typical values as priors, then a polynomial correction (second order from 9 targets, linear from 3) on the remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third angle of the eye's orientation (0, Fick, otherwise).
+**Calibrate by hand** places the model with no targets to look at: for videos with no calibration,
+and eyes that can't look at targets (infants, low vision, nystagmus, an eye that deviates,
+animals). It holds the frame shown and draws the eye model on each eye, and the eye's corners, for
+the lids on the eye model. Drag the globe's center and its edge until the drawn iris matches the
+iris: its size gives the eye's size in the image, its roundness and tilt where the globe's center
+is (an eye turned away from the camera shows it best). With glints and the rig's lights, placing
+starts close (within about 0.4 mm of the globe's center looking straight ahead, on the realistic
+synthetic eyes). Slide the cornea along the pupil's axis if the glints say so; type kappa. If the
+subject looks at the zero position on that frame, say so: the zero is then right, and the frame's
+images are kept with the calibration. Without a zero, gaze's zero is where the rig puts the camera,
+and *Calibrate, 1 target* afterwards moves the globe to where the target says and records how far
+off the placement was. How careful to be: 1 px of the globe's center is about 0.25° at 0.045 mm per
+pixel; on the realistic synthetic eyes, with the zero, a globe 5 px off gave gaze within 0.7°, its
+size 10 % off within 1.7° over ±15°.
+
+**For developers:** PLUGINS-SPEC 8.5. Per eye: the pupil (or the pupil-to-glint vector, whose sphere's radius is the pupil's distance minus the cornea's offset) on a sphere around the center of rotation, seen orthographically from the camera's direction (azimuth, elevation, image roll, mirror), and kappa as an offset of the Fick angles. One target: population values (pupil 10.4 mm from the center of rotation, kappa 5° nasal), the camera settings and the pixel size (from the iris's width when a step gives it, oi/iris/size, else the rig's), and the target places the eye in the image. A grid: Levenberg-Marquardt on the pupil's distance, the camera's direction and kappa, with typical values as priors, then a polynomial correction (second order from 9 targets, linear from 3) on the remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third angle of the eye's orientation (0, Fick, otherwise). By hand (PLUGINS-SPEC 8.8.1): `oi/model/eye` from what `calibration.place` gives for the frame `calibration.start` held (`calibration.placing` gives its images and where to start): per eye the globe's center, the pixel size at the eye, the pupil's distance from the center of rotation, kappa, and the eye's corners (PLUGINS-SPEC 24.10); the camera's direction is the rig's, or, with the zero, the one that shows the pupil where it is for straight ahead. `source` `by hand`, `placed` lists what the hand set, and gaze from it is labelled `by hand`. It replaces a grid's model and takes its correction out of effect.
 
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/model/eye`: the eye's geometry, as the camera sees it · `oi/model/gaze_correction`: what the model leaves, from a grid calibration |
+| **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector; by hand, where the cornea starts · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/eyelids/landmarks` (if there): by hand, where the eye's corners start · `oi/model/camera`: the rig, the camera's direction from each eye and its lights · `oi/model/eye`: the eye's geometry, as the camera sees it; a placement by hand in effect is where the next one starts · `oi/model/gaze_correction`: what the model leaves, from a grid calibration |
 | **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) |
-| **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target; after a grid or a placement by hand, it records the drift · Calibrate (`grid`): targets on a grid (9 by default); the subject looks at each until it moves |
+| **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target; after a grid or a placement by hand, it records the drift · Calibrate (`grid`): targets on a grid (9 by default); the subject looks at each until it moves · Calibrate by hand (`by_hand`): the eye model placed by hand on the frame shown, no targets |
 
-Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)).
+Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)); the subject's `view.iris_mm` (the iris's true width) sets the drawn globe's and iris's size when placing by hand.
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -630,41 +644,6 @@ Its camera's place and the pixel size at the eye start from the rig ([*The rig*]
 | `calibration.gaze.eye_model.amplitude` | 10 deg | 1–40 | How far the grid's outer targets are from the center. |
 | `calibration.gaze.eye_model.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
 | `calibration.gaze.eye_model.collect` | 0.8 s | 0.05–10 | Collected per target. |
-
-### eye_model.manual
-
-**For users:** The 3D eye model placed by hand, with no targets to look at: for videos with no
-calibration, and eyes that can't look at targets (infants, low vision, nystagmus, an eye that
-deviates, animals). *Calibrate by hand* holds the frame shown and draws the eye model on each eye, and the eye's corners, for the lids on the eye model.
-Drag the globe's center and its edge until the drawn iris matches the iris: its size gives the
-eye's size in the image, its roundness and tilt where the globe's center is (an eye turned away from
-the camera shows it best). With glints and the rig's lights, placing starts close (within about
-0.4 mm of the globe's center looking straight ahead, on the realistic synthetic eyes). Slide the
-cornea along the pupil's axis if the glints say so; type kappa. If the subject looks at the zero
-position on that frame, say so: the zero is then right, and the frame's images are kept with the
-calibration. Without a zero, gaze's zero is where the rig puts the camera, and *Calibrate, 1
-target* afterwards moves the globe to where the target says and records how far off the placement
-was. How careful to be: 1 px of the globe's center is about 0.25° at 0.045 mm per pixel; on the
-realistic synthetic eyes, with the zero, a globe 5 px off gave gaze within 0.7°, its size 10 % off
-within 1.7° over ±15°. The 3D eye model applies it, so it must be in the profile too.
-
-**For developers:** PLUGINS-SPEC 8.8.1. Makes `oi/model/eye` from what `calibration.place` gives
-for the frame `calibration.start` held (`calibration.placing` gives its images and where to start):
-per eye the globe's center, the pixel size at the eye, the pupil's distance from the center of
-rotation and kappa; the camera's direction is the rig's, or, with the zero, the one that shows the
-pupil where it is for straight ahead. `source` `by hand`, `placed` lists what the hand set, and
-gaze from it is labelled `by hand`. It replaces a grid's model and takes its correction out of
-effect.
-
-| | |
-|---|---|
-| **From** | the core |
-| **Reads** | `oi/pupil/center`: per eye, the pupil on the frame, which turns the drawn eye · `oi/glints` (if there): where the cornea starts · `oi/iris/size` (if there): the pixel size to start from · `oi/eyelids/landmarks` (if there): where the eye's corners start · `oi/model/camera`: the rig, the camera's direction from each eye and its lights · `oi/model/eye`: a placement by hand in effect is where the next one starts |
-| **Produces** | `oi/model/eye` (no output per frame: `gaze.eye_model` applies the model) |
-| **Procedures** | Calibrate by hand (`by_hand`): the eye model placed by hand on the frame shown, no targets |
-
-Its only setting is the subject's `view.iris_mm` (the iris's true width, [*The rig*](#the-rig)),
-which sets the drawn globe's and iris's size.
 
 ### gaze.pupil
 
