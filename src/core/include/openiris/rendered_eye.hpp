@@ -38,10 +38,14 @@ enum class RenderedLights : std::uint8_t { One, Two, Ring, Coaxial, Custom };
 
 /// How many cameras, and which eyes each sees (RENDERED-EYE-SPEC 6.1).
 enum class RenderedCameraRig : std::uint8_t { OnePerEye, OneEye, BothEyes, ThreePerEye, Five };
+/// How the eyes are drawn (RENDERED-EYE-SPEC 12): ray traced, or simple, the same eyes, rigs and
+/// truth drawn as flat shapes from their outlines, fast enough for many cameras at hundreds of Hz.
+enum class RenderedModel : std::uint8_t { RayTraced, Simple };
 
 const char* to_string(RenderedSetup s);
 const char* to_string(RenderedLights l);
 const char* to_string(RenderedCameraRig r);
+const char* to_string(RenderedModel m);
 
 /// The most cameras a rig has (three per eye).
 constexpr int kRenderedMaxCameras = 6;
@@ -72,15 +76,16 @@ struct RenderedCameraParams {
 };
 
 struct RenderedEyeParams {
+  RenderedModel model = RenderedModel::RayTraced;
   int width = 640;  ///< Sensor size.
   int height = 480;
   double frame_rate = 60.0;
   RenderedSetup setup = RenderedSetup::Goggles;
   RenderedLights lights = RenderedLights::One;
   double noise = 2.0;   ///< Sensor noise, gray levels (standard deviation).
-  double blur = 0.5;    ///< The optics' blur, Gaussian σ in px (0: none).
-  int samples = 4;      ///< Rays per side of a pixel at edges.
-  int threads = 0;      ///< 0: all cores.
+  double blur = 0.5;    ///< The optics' blur, Gaussian σ in px (0: none); simple: only the small reflections'.
+  int samples = 4;      ///< Rays per side of a pixel at edges (ray traced).
+  int threads = 0;      ///< 0: all cores (ray traced; simple draws each camera on its own thread).
   double motion = 1.0;  ///< Scale of the eye movements; 0 keeps the eyes still.
   double torsion = 2.0; ///< deg, amplitude of torsion about the line of sight.
   bool listing = true;  ///< The eye follows Listing's law.
@@ -91,7 +96,7 @@ struct RenderedEyeParams {
   double lower_lid = -22.0;      ///< deg
   double lid_follow = 0.8;       ///< How much the upper lid follows the eye's vertical movements.
   double blinks = 0.0;           ///< Per minute.
-  bool lashes = true;
+  bool lashes = true;            ///< Ray traced only.
   bool mascara = false;          ///< Thick, dark lashes, as with mascara: to test what looks at the lids.
   int iris_seed = 1;             ///< Which iris (the right eye's is iris_seed + 1000).
   double led_power = 1.0;        ///< Irradiance at the eye, 1: the sclera at about 190 gray levels.
@@ -156,7 +161,8 @@ struct PurkinjeImage {
 };
 
 struct RenderedEyeTruth {
-  // The pupil, as the camera sees it through the cornea (the area centroid of its image).
+  // The pupil, as the camera sees it through the cornea (the area centroid of its image); with the
+  // simple model, as drawn: projected straight, the same as pupil_unrefracted_*.
   double pupil_x = kNaN;
   double pupil_y = kNaN;
   double pupil_area = kNaN;  ///< px²

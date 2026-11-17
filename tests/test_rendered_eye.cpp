@@ -650,9 +650,11 @@ TEST_CASE("rendered eyes: the tracker tracks them with their profile, against th
   WARN("the tracker's pupil (default pipeline, rendered-eyes profile) within " << worst << " px of the truth");
 }
 
-TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth", "[rendered]") {
-  // The five rigs (RENDERED-EYE-SPEC 6.1), each with its profile: the views the tracker makes, and
-  // the pupil in each against the ray tracer's truth for that camera and eye.
+namespace {
+
+/// The five rigs (RENDERED-EYE-SPEC 6.1), each with its profile, drawn by `model`: the views the
+/// tracker makes, and the pupil in each against the truth for that camera and eye.
+void track_every_rig(RenderedModel model) {
   struct Case {
     const char* profile;
     RenderedCameraRig rig;
@@ -674,7 +676,9 @@ TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth
     const auto problems = t.load_profile(k.profile);
     for (const auto& problem : problems) UNSCOPED_INFO(problem);
     REQUIRE(problems.empty());
+    t.settings().set("source.rendered.model", std::string(to_string(model)));
     RenderedEyeParams p;  // as the profile has it: the rig, and the sensor of the camera for both eyes
+    p.model = model;
     p.rig = k.rig;
     if (k.rig == RenderedCameraRig::BothEyes) p.width = 1280, p.height = 480;
     REQUIRE(static_cast<int>(t.source_contract()["cameras"].size()) == rendered_camera_count(p));
@@ -715,8 +719,18 @@ TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth
     }
     t.commands().invoke("tracking.stop");
     REQUIRE(compared >= 3 * static_cast<int>(k.views.size()));
-    WARN(k.profile << ": every view's pupil within " << worst << " px of the truth");
+    WARN(k.profile << ", " << to_string(model) << ": every view's pupil within " << worst << " px of the truth");
   }
+}
+
+}  // namespace
+
+TEST_CASE("rendered eyes: every rig's profile tracks each view against the truth", "[rendered]") {
+  track_every_rig(RenderedModel::RayTraced);
+}
+
+TEST_CASE("rendered eyes, simple: every rig's profile tracks each view against the truth", "[rendered]") {
+  track_every_rig(RenderedModel::Simple);
 }
 
 TEST_CASE("rendered eyes: the five cameras stand on a bar below the eyes and share one LED, above the middle one", "[rendered]") {
@@ -1059,4 +1073,70 @@ TEST_CASE("rendered eyes: time per frame at 640 x 480", "[rendered]") {
   const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / kFrames;
   WARN("rendering 640 x 480: " << ms << " ms per frame on all cores (" << 1000.0 / ms << " frames per second, one camera)");
   REQUIRE(ms < 1000);  // generous: shared CI machines are slow; the number is the report
+}
+
+TEST_CASE("rendered eyes, simple: P1 and P4 are where the truth puts them, and the pupil is drawn straight", "[rendered]") {
+  RenderedEyeParams p;
+  p.model = RenderedModel::Simple;
+  Image img;
+  for (const auto [h, v] : {std::pair{0.0, 0.0}, {5.0, 0.0}, {-5.0, 0.0}, {0.0, 4.0}, {0.0, -4.0}, {4.0, 3.0}}) {
+    const RenderedEyeState s = looking(h, v, 0, 5.0);
+    const RenderedEyeTruth t = rendered_eye_truth(p, 0, s);
+    INFO("gaze " << h << ", " << v << " deg");
+    // Without the cornea the pupil is drawn, and its truth is, projected straight.
+    REQUIRE(t.pupil_x == t.pupil_unrefracted_x);
+    REQUIRE(t.pupil_y == t.pupil_unrefracted_y);
+    const PurkinjeImage& t1 = t.purkinje[0][0];
+    const PurkinjeImage& t4 = t.purkinje[0][3];
+    REQUIRE(t1.visible);
+    REQUIRE(t4.visible);
+    render(img, p, s);
+    const PupilMeasure m = measure_pupil(*img.frame, t);
+    REQUIRE(m.good());
+    double x1, y1, x4, y4;
+    REQUIRE(spot_centroid(*img.frame, t1.x, t1.y, 10, 250, x1, y1));
+    REQUIRE(spot_centroid(*img.frame, t4.x, t4.y, 5, 60, x4, y4));
+    const double e1 = std::hypot(x1 - t1.x, y1 - t1.y), e4 = std::hypot(x4 - t4.x, y4 - t4.y);
+    const double ep = std::hypot(m.cx - t.pupil_x, m.cy - t.pupil_y);
+    INFO("P1 error " << e1 << " px, P4 error " << e4 << " px, pupil error " << ep << " px");
+    REQUIRE(e1 < 0.3);
+    REQUIRE(e4 < 0.3);
+    REQUIRE(ep < (glint_on_edge(t) ? 1.5 : 0.4));
+  }
+}
+
+TEST_CASE("rendered eyes, simple: time per frame, the five cameras' at 640 x 480 and at 720 x 450", "[rendered]") {
+  // Each camera is drawn on its own thread, as the source does: the time of one camera's frame on one
+  // core, and what a 500 Hz frame set of five costs.
+  for (const auto [width, height] : {std::pair{640, 480}, {720, 450}}) {
+    RenderedEyeParams p;
+    p.model = RenderedModel::Simple;
+    p.rig = RenderedCameraRig::Five;
+    p.width = width;
+    p.height = height;
+    Image img;
+    double total_ms = 0;
+    std::string each;
+    for (int camera = 0; camera < rendered_camera_count(p); ++camera) {
+      const Eye eye = rendered_eyes_of(p, camera).front().eye;
+      render(img, p, rendered_eye_state(eye, 0, p), camera);  // the iris is made once
+      constexpr int kFrames = 200;
+      const auto t0 = std::chrono::steady_clock::now();
+      for (int i = 0; i < kFrames; ++i) {
+        const double t = i / 500.0;
+        const std::array<RenderedEyeState, kEyeCount> states{rendered_eye_state(Eye::Left, t, p), rendered_eye_state(Eye::Right, t, p)};
+        img.frame.reset();
+        img.frame = img.pool.acquire();
+        Frame& f = *img.frame.writable();
+        f.resize(width, height);
+        render_rendered_camera(f, p, camera, states, Rect{0, 0, width, height}, static_cast<std::uint64_t>(i));
+      }
+      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / kFrames;
+      total_ms += ms;
+      each += (camera ? ", " : "") + std::to_string(ms);
+    }
+    WARN("simple, five cameras at " << width << " x " << height << ": " << each << " ms per frame on one core each; "
+                                    << total_ms * 500 / 1000 << " cores for 500 frame sets a second");
+    REQUIRE(total_ms < 50);  // generous: a shared machine is slow; the numbers are the report
+  }
 }

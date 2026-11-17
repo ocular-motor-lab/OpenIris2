@@ -13,7 +13,9 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
 
 #include "Spinnaker.h"
@@ -22,18 +24,38 @@
 #include "openiris/clock.hpp"
 #include "openiris/log.hpp"
 #include "openiris/settings.hpp"
+#include "spinnaker_plan.hpp"
 
 namespace oi {
 
 namespace {
 
-constexpr int kMaxSpinCameras = 2;
+using spinnaker::kMaxSpinCameras;
 constexpr const char* kTriggerLine = "Line2";  // red wire: the leader's exposure signal
 constexpr const char* kStrobeLine = "Line1";   // white wire
 constexpr const char* kInputLine = "Line0";    // black wire: free for a sync input
 constexpr int kStreamBuffers = 200;            // ~0.4 s at 500 Hz: frames waiting are never overwritten
 
 std::string text_of(const Spinnaker::GenICam::gcstring& s) { return std::string(s.c_str()); }
+
+/// "500", "499.5".
+std::string number(double v) {
+  char b[32];
+  std::snprintf(b, sizeof b, "%g", v);
+  return b;
+}
+
+/// "162 MB/s" (1 MB = 10^6 bytes, as USB rates are given).
+std::string megabytes(double bytes_per_second) {
+  char b[32];
+  std::snprintf(b, sizeof b, "%.0f MB/s", bytes_per_second / 1e6);
+  return b;
+}
+
+/// A USB link Spinnaker lists cameras on (an interface: its ID, and its name for people).
+struct UsbLink {
+  std::string id, name;
+};
 
 // Spinnaker nodes that a camera model may not have: try, and say why not in the log.
 template <class F>
@@ -108,10 +130,12 @@ class SpinnakerSource : public FrameSource {
     return c;
   }
 
+  /// Until each camera's "sees" (cameras.N.sees) says otherwise: camera 0 the left eye, camera 1
+  /// the right, any others nothing.
   [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
     std::lock_guard lock(mutex_);
     if ((count_ > 0 ? count_ : planned_cameras()) >= 2) return {EyeRegion{0, {}, {}}, EyeRegion{1, {}, {}}};
-    return {EyeRegion{0, {}, {}}, EyeRegion{-1, {}, {}}};  // one camera: the left eye, until "sees" says otherwise
+    return {EyeRegion{0, {}, {}}, EyeRegion{-1, {}, {}}};
   }
 
   /// A camera by its serial (filled in when it first opens), else by its place (PLUGINS-SPEC 8.9):
@@ -130,12 +154,15 @@ class SpinnakerSource : public FrameSource {
   void declare_settings(Settings& settings) override {
     settings_ = &settings;
     settings.declare_int("source.spinnaker.cameras", 2, 1, kMaxSpinCameras, "",
-                         "How many cameras: 2 are wired so that one triggers the other (docs/hardware.md).", false);
+                         "How many cameras: with more than one, they're wired so that one (the leader) triggers all the "
+                         "others (docs/hardware.md).",
+                         false);
     settings.declare_double("source.spinnaker.frame_rate", 500, 1, 2000, "Hz",
                             "Frames per second of every camera. Smaller images, shorter ones especially, allow more.", false);
-    settings.declare_choice("source.spinnaker.leader", "camera 0", {"camera 0", "camera 1"},
-                            "With two cameras: the one that runs on its own clock and triggers the other (any camera can, "
-                            "they're wired the same).", false);
+    settings.declare_choice("source.spinnaker.leader", "camera 0", spinnaker::leader_choices(),
+                            "With several cameras: the one that runs on its own clock and triggers all the others (any "
+                            "camera can, they're wired the same). One of the cameras used.",
+                            false);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
       const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
       settings.declare_text(p + "serial", "",
@@ -174,8 +201,9 @@ class SpinnakerSource : public FrameSource {
   void open() override {
     std::lock_guard lock(mutex_);
     if (count_ > 0) return;
-    read_settings();
+    read_settings();  // throws when the leader isn't one of the cameras
     system_ = std::make_unique<SystemHandle>();
+    const auto links = usb_links();  // before listing the cameras: listing the links lists them again
     list_ = (*system_)->GetCameras();
     const int found = static_cast<int>(list_.GetSize());
     if (found < want_) {
@@ -188,33 +216,23 @@ class SpinnakerSource : public FrameSource {
     }
     try {
       // The cameras by serial number when given, else in the order Spinnaker lists them.
-      std::vector<bool> taken(static_cast<std::size_t>(found), false);
-      for (int c = 0; c < want_; ++c) {
-        const auto& s = cfg_[static_cast<std::size_t>(c)].serial;
-        if (s.empty()) continue;
-        Spinnaker::CameraPtr cam;
-        try_node("GetBySerial", [&] { cam = list_.GetBySerial(s); });
-        if (!cam.IsValid()) {
-          log_warning("spinnaker", "camera " + std::to_string(c) + ": no camera with serial " + s + "; using the next one found");
-          continue;
-        }
-        cams_[static_cast<std::size_t>(c)] = cam;
-        for (int i = 0; i < found; ++i) {
-          if (text_of(list_.GetByIndex(static_cast<unsigned>(i))->TLDevice.DeviceSerialNumber.GetValue()) == s) taken[static_cast<std::size_t>(i)] = true;
-        }
+      std::vector<std::string> wanted, connected;
+      for (int c = 0; c < want_; ++c) wanted.push_back(cfg_[static_cast<std::size_t>(c)].serial);
+      for (int i = 0; i < found; ++i) {
+        connected.push_back(text_of(list_.GetByIndex(static_cast<unsigned>(i))->TLDevice.DeviceSerialNumber.GetValue()));
       }
+      const auto assigned = spinnaker::assign_cameras(wanted, connected);
+      for (const auto& note : assigned.notes) log_warning("spinnaker", note);
       for (int c = 0; c < want_; ++c) {
-        if (cams_[static_cast<std::size_t>(c)].IsValid()) continue;
-        for (int i = 0; i < found; ++i) {
-          if (taken[static_cast<std::size_t>(i)]) continue;
-          taken[static_cast<std::size_t>(i)] = true;
-          cams_[static_cast<std::size_t>(c)] = list_.GetByIndex(static_cast<unsigned>(i));
-          break;
-        }
+        const int i = assigned.connected[static_cast<std::size_t>(c)];
+        cams_[static_cast<std::size_t>(c)] = list_.GetByIndex(static_cast<unsigned>(i));
+        const auto link = links.find(connected[static_cast<std::size_t>(i)]);
+        link_[static_cast<std::size_t>(c)] = link == links.end() ? UsbLink{} : link->second;
       }
       count_ = want_;
       for (int c = 0; c < count_; ++c) configure(c);
-      if (count_ == 2) configure_triggers();
+      if (count_ > 1) configure_triggers();
+      report_links();
     } catch (const Spinnaker::Exception& e) {
       release_cameras();
       throw std::runtime_error(std::string("Spinnaker: ") + e.what());
@@ -234,12 +252,9 @@ class SpinnakerSource : public FrameSource {
     stopping_ = false;
     std::lock_guard lock(mutex_);
     try {
-      // The follower first: it then waits for the leader's first exposure, so both cameras' first
+      // The followers first: each then waits for the leader's first exposure, so all cameras' first
       // frames are the same moment and their frame numbers match.
-      for (int c = 0; c < count_; ++c) {
-        if (c != leader_ || count_ == 1) cams_[static_cast<std::size_t>(c)]->BeginAcquisition();
-      }
-      if (count_ == 2) cams_[static_cast<std::size_t>(leader_)]->BeginAcquisition();
+      for (const int c : spinnaker::start_order(count_, leader_)) cams_[static_cast<std::size_t>(c)]->BeginAcquisition();
     } catch (const Spinnaker::Exception& e) {
       throw std::runtime_error(std::string("Spinnaker: can't start acquiring: ") + e.what());
     }
@@ -261,6 +276,13 @@ class SpinnakerSource : public FrameSource {
         if (stopping_) return false;
         throw std::runtime_error("Spinnaker camera " + std::to_string(camera) + ": " + e.what());
       }
+      // Frame numbers count from the camera's first frame, even one that came incomplete: a
+      // follower whose first frame is lost then still numbers its frames as the others do.
+      const std::uint64_t id = image->GetFrameID();
+      if (!have_first_[c]) {
+        first_id_[c] = id;
+        have_first_[c] = true;
+      }
       if (image->IsIncomplete()) {
         incomplete_[c].fetch_add(1, std::memory_order_relaxed);
         image->Release();
@@ -278,11 +300,6 @@ class SpinnakerSource : public FrameSource {
       auto& info = frame.mutable_info();
       info.camera = camera;
       info.role = FrameRole::Eye;
-      const std::uint64_t id = image->GetFrameID();
-      if (!have_first_[c]) {
-        first_id_[c] = id;
-        have_first_[c] = true;
-      }
       info.frame_number = id - first_id_[c];
       info.hw_timestamp = static_cast<double>(image->GetTimeStamp()) * 1e-9;
       info.host_timestamp = now();
@@ -332,7 +349,7 @@ class SpinnakerSource : public FrameSource {
   void read_settings() {
     want_ = std::clamp(get<int>("source.spinnaker.cameras", 2), 1, kMaxSpinCameras);
     frame_rate_ = get<double>("source.spinnaker.frame_rate", 500);
-    leader_ = get<std::string>("source.spinnaker.leader", "camera 0") == "camera 1" && want_ == 2 ? 1 : 0;
+    leader_ = spinnaker::leader_index(get<std::string>("source.spinnaker.leader", "camera 0"), want_);
     for (int c = 0; c < kMaxSpinCameras; ++c) {
       const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".";
       auto& s = cfg_[static_cast<std::size_t>(c)];
@@ -360,6 +377,27 @@ class SpinnakerSource : public FrameSource {
     return out;
   }
 
+  // Which USB link (Spinnaker's interface) each connected camera is on, by serial. Nothing when
+  // Spinnaker can't say: the links then go unreported.
+  std::map<std::string, UsbLink> usb_links() {
+    std::map<std::string, UsbLink> out;
+    try_node("interfaces", [&] {
+      Spinnaker::InterfaceList interfaces = (*system_)->GetInterfaces();
+      for (unsigned i = 0; i < interfaces.GetSize(); ++i) {
+        Spinnaker::InterfacePtr link = interfaces.GetByIndex(i);
+        UsbLink l;
+        l.id = text_of(link->TLInterface.InterfaceID.GetValue());
+        try_node("InterfaceDisplayName", [&] { l.name = text_of(link->TLInterface.InterfaceDisplayName.GetValue()); });
+        if (l.name.empty()) l.name = l.id;
+        Spinnaker::CameraList on = link->GetCameras();
+        for (unsigned k = 0; k < on.GetSize(); ++k) out[text_of(on.GetByIndex(k)->TLDevice.DeviceSerialNumber.GetValue())] = l;
+        on.Clear();
+      }
+      interfaces.Clear();
+    });
+    return out;
+  }
+
   double exposure_us(int c) const {
     const double period_us = 1e6 / frame_rate_;
     const double want = cfg_[static_cast<std::size_t>(c)].exposure_ms * 1000.0;
@@ -380,7 +418,7 @@ class SpinnakerSource : public FrameSource {
     const std::string firmware = text_of(cam->DeviceFirmwareVersion.GetValue());
     info_[cc].name = model + " " + serial;
     log_info("spinnaker", "camera " + std::to_string(c) + ": " + model + ", serial " + serial + ", firmware " + firmware +
-                              (count_ == 2 ? (c == leader_ ? " (leader)" : " (follower)") : ""));
+                              (count_ > 1 ? (c == leader_ ? " (leader)" : " (follower)") : ""));
     if (settings_ && cfg_[cc].serial != serial) {
       (void)settings_->set("source.spinnaker.camera" + std::to_string(c) + ".serial", serial, ChangeOrigin::Code);
     }
@@ -452,6 +490,28 @@ class SpinnakerSource : public FrameSource {
                                    ") can't report its input lines with each frame: that needs firmware 2306.0.653.0 or later");
     }
 
+    // Line 0 (black wire) reads a sync signal, whatever the number of cameras.
+    try_node("input line 0", [&] {
+      cam->LineSelector.FromString(kInputLine);
+      cam->LineMode.FromString("Input");
+      cam->LineInverter.SetValue(false);
+    });
+
+    // The USB link at its fastest, every time: a camera can come back from a power cycle with a
+    // lower throughput limit, which caps its frame rate (and sends each frame more slowly).
+    std::int64_t limit = 0;
+    try_node("DeviceLinkThroughputLimit", [&] { cam->DeviceLinkThroughputLimit.SetValue(cam->DeviceLinkThroughputLimit.GetMax()); });
+    try_node("DeviceLinkThroughputLimit read", [&] { limit = cam->DeviceLinkThroughputLimit.GetValue(); });
+    need_[cc] = spinnaker::mono8_bytes_per_second(s.width, s.height, frame_rate_);
+    const std::string sends = std::to_string(s.width) + " x " + std::to_string(s.height) + " pixels at " + number(frame_rate_) +
+                              " Hz, Mono8: " + megabytes(need_[cc]);
+    const std::string carries = limit > 0 ? megabytes(static_cast<double>(limit)) : std::string("an unknown rate");
+    log_info("spinnaker", "camera " + std::to_string(c) + " sends " + sends + "; its USB link is set to carry up to " + carries);
+    if (limit > 0 && need_[cc] > static_cast<double>(limit)) {
+      log_warning("spinnaker", "camera " + std::to_string(c) + " needs more than its USB link carries (" + sends + ", up to " +
+                                   carries + "): a smaller image or a lower frame rate");
+    }
+
     cam->GainAuto.FromString("Off");
     cam->Gain.SetValue(std::clamp(s.gain_db, cam->Gain.GetMin(), cam->Gain.GetMax()));
     cam->ExposureAuto.FromString("Off");
@@ -460,7 +520,10 @@ class SpinnakerSource : public FrameSource {
     if (frame_rate_ > max_rate) {
       throw std::runtime_error("camera " + std::to_string(c) + " (" + model + ") can take at most " +
                                std::to_string(static_cast<int>(max_rate)) + " frames per second at " + std::to_string(s.width) +
-                               "x" + std::to_string(s.height) + " pixels, not " + std::to_string(frame_rate_));
+                               "x" + std::to_string(s.height) + " pixels, not " + number(frame_rate_) +
+                               (limit > 0 && need_[cc] > static_cast<double>(limit)
+                                    ? " (that needs " + megabytes(need_[cc]) + ", its USB link carries up to " + carries + ")"
+                                    : std::string()));
     }
     cam->ExposureTime.SetValue(std::clamp(exposure_us(c), cam->ExposureTime.GetMin(), cam->ExposureTime.GetMax()));
     cam->AcquisitionFrameRate.SetValue(frame_rate_);
@@ -468,52 +531,71 @@ class SpinnakerSource : public FrameSource {
     have_first_[cc] = false;
   }
 
-  // Two cameras: the leader drives line 2 with its exposure; the follower triggers on it.
+  // Several cameras: the leader drives line 2 (red wire) with its exposure; every other camera
+  // takes a frame on each rising edge of it.
   void configure_triggers() {
     Spinnaker::CameraPtr lead = cams_[static_cast<std::size_t>(leader_)];
-    Spinnaker::CameraPtr follow = cams_[static_cast<std::size_t>(1 - leader_)];
-
     lead->LineSelector.FromString(kTriggerLine);
     lead->LineMode.FromString("Output");
     lead->LineSource.FromString("ExposureActive");
     lead->TriggerMode.FromString("Off");  // runs on its own clock
 
-    // The follower's own rate a little above the leader's, so it's never the one holding back;
-    // the triggers set the real rate.
-    try_node("follower rate", [&] {
-      follow->AcquisitionFrameRate.SetValue(std::min(frame_rate_ + 50.0, follow->AcquisitionFrameRate.GetMax()));
-    });
-    follow->LineSelector.FromString(kTriggerLine);
-    try_node("V3_3Enable", [&] { follow->V3_3Enable.SetValue(false); });
-    follow->LineMode.FromString("Input");
-    try_node("LineInverter", [&] { follow->LineInverter.SetValue(false); });
-    try_node("Deglitch", [&] { follow->LineInputFilterSelector.FromString("Deglitch"); });
-    follow->TriggerMode.FromString("Off");  // the trigger source can only be set with triggers off
-    follow->TriggerSelector.FromString("FrameStart");
-    follow->TriggerSource.FromString(kTriggerLine);
-    follow->TriggerActivation.FromString("RisingEdge");
-    try_node("TriggerOverlap", [&] { follow->TriggerOverlap.FromString("ReadOut"); });
-    follow->TriggerMode.FromString("On");
+    std::vector<int> followers;
+    for (int c = 0; c < count_; ++c) {
+      if (c == leader_) continue;
+      followers.push_back(c);
+      Spinnaker::CameraPtr follow = cams_[static_cast<std::size_t>(c)];
+      // Each follower's own rate a little above the leader's, so it's never the one holding back;
+      // the triggers set the real rate.
+      try_node("follower rate", [&] {
+        follow->AcquisitionFrameRate.SetValue(std::min(frame_rate_ + 50.0, follow->AcquisitionFrameRate.GetMax()));
+      });
+      follow->LineSelector.FromString(kTriggerLine);
+      try_node("V3_3Enable", [&] { follow->V3_3Enable.SetValue(false); });
+      follow->LineMode.FromString("Input");
+      try_node("LineInverter", [&] { follow->LineInverter.SetValue(false); });
+      try_node("Deglitch", [&] { follow->LineInputFilterSelector.FromString("Deglitch"); });
+      follow->TriggerMode.FromString("Off");  // the trigger source can only be set with triggers off
+      follow->TriggerSelector.FromString("FrameStart");
+      follow->TriggerSource.FromString(kTriggerLine);
+      follow->TriggerActivation.FromString("RisingEdge");
+      try_node("TriggerOverlap", [&] { follow->TriggerOverlap.FromString("ReadOut"); });
+      follow->TriggerMode.FromString("On");
 
-    // The strobe: only the leader may pull the shared line low, so the others' outputs stay high.
-    for (auto cam : {follow}) {
+      // The strobe: only the leader may pull the shared line low, so the followers' outputs stay high.
       try_node("strobe line", [&] {
-        cam->LineSelector.FromString(kStrobeLine);
-        cam->LineInverter.SetValue(false);
-        cam->LineSource.FromString("UserOutput3");
-        cam->UserOutputSelector.FromString("UserOutput3");
-        cam->UserOutputValue.SetValue(true);
+        follow->LineSelector.FromString(kStrobeLine);
+        follow->LineInverter.SetValue(false);
+        follow->LineSource.FromString("UserOutput3");
+        follow->UserOutputSelector.FromString("UserOutput3");
+        follow->UserOutputValue.SetValue(true);
       });
     }
-    for (auto cam : {lead, follow}) {
-      try_node("input line 0", [&] {
-        cam->LineSelector.FromString(kInputLine);
-        cam->LineMode.FromString("Input");
-        cam->LineInverter.SetValue(false);
-      });
+    log_info("spinnaker", "camera " + std::to_string(leader_) + " leads; camera" + (followers.size() > 1 ? "s " : " ") +
+                              spinnaker::camera_list(followers) + " follow" + (followers.size() > 1 ? "" : "s") +
+                              " its triggers on " + kTriggerLine);
+  }
+
+  // What the cameras send on each USB link (Spinnaker's interfaces), against what one USB 3 host
+  // controller carries.
+  void report_links() const {
+    std::vector<std::string> ids;
+    std::vector<double> need;
+    for (int c = 0; c < count_; ++c) {
+      ids.push_back(link_[static_cast<std::size_t>(c)].id);
+      need.push_back(need_[static_cast<std::size_t>(c)]);
     }
-    log_info("spinnaker", "camera " + std::to_string(leader_) + " leads, camera " + std::to_string(1 - leader_) +
-                              " follows its triggers on " + kTriggerLine);
+    for (const auto& l : spinnaker::link_loads(ids, need)) {
+      const std::string what = "camera" + std::string(l.cameras.size() > 1 ? "s " : " ") + spinnaker::camera_list(l.cameras) +
+                               " on USB interface " + link_[static_cast<std::size_t>(l.cameras.front())].name + ": " +
+                               megabytes(l.bytes_per_second) + (l.cameras.size() > 1 ? " together" : "");
+      if (l.too_much()) {
+        log_warning("spinnaker", what + ", more than one USB 3 host controller carries (about 320 to 380 MB/s): frames will "
+                                        "be lost if they share one. Spread them over more controllers (docs/hardware.md).");
+      } else {
+        log_info("spinnaker", what);
+      }
+    }
   }
 
   void set_offset(int c, int x, int y) {
@@ -578,6 +660,7 @@ class SpinnakerSource : public FrameSource {
       }
       cam = Spinnaker::CameraPtr();
     }
+    link_.fill(UsbLink{});
     count_ = 0;
     list_.Clear();
     system_.reset();
@@ -598,6 +681,8 @@ class SpinnakerSource : public FrameSource {
   std::array<bool, kMaxSpinCameras> have_first_{};
   std::array<std::uint64_t, kMaxSpinCameras> first_id_{};
   std::array<std::atomic<std::uint64_t>, kMaxSpinCameras> incomplete_{};
+  std::array<double, kMaxSpinCameras> need_{};  // bytes per second each camera sends
+  std::array<UsbLink, kMaxSpinCameras> link_{};
   std::atomic<bool> stopping_{false};
   int count_ = 0;  // cameras opened
   int want_ = 2;

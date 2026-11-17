@@ -1025,7 +1025,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   sc.skin_seed = e * 101 + 3;
   sc.face_seed = sees_both(p, camera) ? 3 : sc.skin_seed;
   sc.face_shift = -1.0 * origin;
-  if (p.lashes) add_lashes(sc, e + 11, p.mascara);
+  if (p.lashes && p.model == RenderedModel::RayTraced) add_lashes(sc, e + 11, p.mascara);
   return sc;
 }
 
@@ -1078,7 +1078,7 @@ bool solve_pixel(F residual, double& u, double& v, double tolerance = 1e-9) {
 // The pixel whose ray, reflected at surface k (P1 to P4), leaves the eye straight at LED j's center.
 // With pupil_r the iris's outer radius, the iris doesn't stop the path: where a reflection hidden
 // behind the iris would be.
-bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double pupil_r) {
+bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double pupil_r, bool search = true) {
   const V3 right_o = sc.R_oh * sc.cam.right, down_o = sc.R_oh * sc.cam.down;
   const V3 led = sc.leds[static_cast<std::size_t>(j)].o;
   auto residual = [&](double x, double y, double* r) {
@@ -1112,6 +1112,7 @@ bool solve_purkinje(const Scene& sc, int k, int j, double& u, double& v, double 
     v = v0;
     if (solve_pixel(residual, u, v)) return true;
   }
+  if (!search) return false;
   // Else a search over the pupil's image, then Newton from the best point.
   double pu, pv;
   if (!sc.cam.project(sc.R_ho * V3{kIrisX, 0, 0}, pu, pv)) return false;
@@ -1339,6 +1340,8 @@ const char* to_string(RenderedCameraRig r) {
   }
   return "one per eye";
 }
+
+const char* to_string(RenderedModel m) { return m == RenderedModel::Simple ? "simple" : "ray traced"; }
 
 int rendered_camera_count(const RenderedEyeParams& p) {
   switch (p.rig) {
@@ -1660,6 +1663,7 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, cons
 
 RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye eye, const RenderedEyeState& s) {
   const Scene sc = make_scene(p, camera, eye, s);
+  const bool simple = p.model == RenderedModel::Simple;
   RenderedEyeTruth t;
   // Gaze.
   {
@@ -1697,6 +1701,12 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
     if (!sc.cam.project(sc.R_ho * m, su, sv)) continue;
     ux.push_back(su);
     uy.push_back(sv);
+    if (simple) {  // drawn projected straight
+      xs.push_back(su);
+      ys.push_back(sv);
+      if (open_at(sc, su, sv)) ++visible;
+      continue;
+    }
     if (!std::isfinite(u)) {
       u = su;
       v = sv;
@@ -1810,6 +1820,355 @@ RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye 
   return t;
 }
 
+// ---- The simple model (RENDERED-EYE-SPEC 12) ----
+
+namespace {
+
+/// A conic in full-sensor pixels, a u² + b uv + c v² + d u + e v + f, negative inside, and its
+/// bounding box (empty if it isn't an ellipse).
+struct Conic {
+  double a = 0, b = 0, c = 0, d = 0, e = 0, f = 0;
+  double u0 = 0, u1 = -1, v0 = 0, v1 = -1;
+  [[nodiscard]] double at(double u, double v) const { return (a * u + b * v + d) * u + (c * v + e) * v + f; }
+  [[nodiscard]] bool near(double u, double v) const { return u >= u0 - 1 && u <= u1 + 1 && v >= v0 - 1 && v <= v1 + 1; }
+  /// How much of the pixel at (u, v) is inside, from its distance to the edge (to first order).
+  [[nodiscard]] double cover(double u, double v) const {
+    const double q = at(u, v);
+    const double gu = 2 * a * u + b * v + d, gv = b * u + 2 * c * v + e;
+    const double g2 = gu * gu + gv * gv;
+    if (q * q >= g2) return q < 0 ? 1.0 : 0.0;  // a pixel or more from the edge
+    return std::clamp(0.5 - q / std::sqrt(g2), 0.0, 1.0);
+  }
+};
+
+/// The conic of the symmetric matrix S over (u, v, 1), with its bounding box: a line l touches it
+/// when lᵀ adj(S) l = 0, and u = t is the line (1, 0, −t).
+Conic conic_of(const double (&S)[3][3]) {
+  Conic k;
+  k.a = S[0][0];
+  k.b = 2 * S[0][1];
+  k.c = S[1][1];
+  k.d = 2 * S[0][2];
+  k.e = 2 * S[1][2];
+  k.f = S[2][2];
+  const double A00 = S[1][1] * S[2][2] - S[1][2] * S[1][2], A11 = S[0][0] * S[2][2] - S[0][2] * S[0][2];
+  const double A22 = S[0][0] * S[1][1] - S[0][1] * S[0][1];
+  const double A02 = S[0][1] * S[1][2] - S[1][1] * S[0][2], A12 = S[0][1] * S[0][2] - S[0][0] * S[1][2];
+  auto range = [&](double aii, double ai2, double& lo, double& hi) {
+    const double disc = ai2 * ai2 - aii * A22;
+    if (disc < 0) return false;
+    lo = (ai2 - std::sqrt(disc)) / A22;
+    hi = (ai2 + std::sqrt(disc)) / A22;
+    if (lo > hi) std::swap(lo, hi);
+    return true;
+  };
+  if (!(A22 > 0) || !range(A00, A02, k.u0, k.u1) || !range(A11, A12, k.v0, k.v1)) {
+    k.u0 = k.v0 = 0;
+    k.u1 = k.v1 = -1;
+  }
+  return k;
+}
+
+/// The image of the circle of radius r around c, in the plane of the unit vectors e1 and e2 (head
+/// frame): its points c + r (cos φ e1 + sin φ e2) map to the pixels H (cos φ, sin φ, 1), so the
+/// conic is H⁻ᵀ diag(1, 1, −1) H⁻¹, negative inside.
+Conic circle_image(const Camera& cam, V3 c, V3 e1, V3 e2, double r) {
+  const V3 m0 = cam.f * cam.right + cam.cx * cam.fwd, m1 = cam.f * cam.down + cam.cy * cam.fwd, m2 = cam.fwd;
+  auto image = [&](V3 v) { return V3{dot(m0, v), dot(m1, v), dot(m2, v)}; };
+  const V3 h0 = image(r * e1), h1 = image(r * e2), h2 = image(c - cam.pos);
+  const double det = dot(h0, cross(h1, h2));
+  if (!(std::abs(det) > 1e-300)) return {};
+  const V3 rows[3] = {(1.0 / det) * cross(h1, h2), (1.0 / det) * cross(h2, h0), (1.0 / det) * cross(h0, h1)};
+  auto comp = [](V3 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; };
+  double S[3][3];
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      S[i][j] = comp(rows[0], i) * comp(rows[0], j) + comp(rows[1], i) * comp(rows[1], j) - comp(rows[2], i) * comp(rows[2], j);
+    }
+  }
+  return conic_of(S);
+}
+
+/// The silhouette of the sphere of radius r around the eye's center: the pixels whose rays m meet
+/// it, (pos · m)² ≥ (m · m)(|pos|² − r²), with m linear in (u, v, 1).
+Conic sphere_image(const Camera& cam, double r) {
+  const V3 n[3] = {(1.0 / cam.f) * cam.right, (1.0 / cam.f) * cam.down,
+                   cam.fwd - (cam.cx / cam.f) * cam.right - (cam.cy / cam.f) * cam.down};
+  const double k = dot(cam.pos, cam.pos) - r * r;
+  double S[3][3];
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) S[i][j] = k * dot(n[i], n[j]) - dot(n[i], cam.pos) * dot(n[j], cam.pos);
+  }
+  return conic_of(S);
+}
+
+/// The rows of the lids' margins at the columns [x0, x1) of the sensor, NaN beyond the eye's
+/// corners: each margin projected at 96 points and joined by straight lines. `top` ends up the
+/// smaller row of the two.
+void lid_rows(const Scene& sc, int x0, int x1, float* top, float* bottom) {
+  constexpr int kSteps = 96;
+  const auto n = static_cast<std::size_t>(x1 - x0);
+  std::fill(top, top + n, std::numeric_limits<float>::quiet_NaN());
+  std::fill(bottom, bottom + n, std::numeric_limits<float>::quiet_NaN());
+  for (int lid = 0; lid < 2; ++lid) {
+    float* rows = lid == 0 ? top : bottom;
+    double pu = kNaN, pv = kNaN;
+    for (int i = 0; i <= kSteps; ++i) {
+      const double s = static_cast<double>(i) / kSteps;
+      double u = 0, v = 0;
+      if (!sc.cam.project(kLidR * sc.lid_dir(Lids::alpha_of(s), lid == 0 ? sc.lids.upper(s) : sc.lids.lower(s)), u, v)) {
+        pu = kNaN;
+        continue;
+      }
+      if (std::isfinite(pu)) {
+        const double lo = std::min(pu, u), hi = std::max(pu, u);
+        const int xa = std::max(x0, static_cast<int>(std::ceil(lo))), xb = std::min(x1 - 1, static_cast<int>(std::floor(hi)));
+        for (int x = xa; x <= xb; ++x) {
+          float& r = rows[x - x0];
+          if (std::isnan(r)) r = static_cast<float>(hi > lo ? pv + (v - pv) * (x - pu) / (u - pu) : v);
+        }
+      }
+      pu = u;
+      pv = v;
+    }
+  }
+  for (std::size_t i = 0; i < n; ++i) {
+    if (std::isnan(top[i]) || std::isnan(bottom[i])) {
+      top[i] = bottom[i] = std::numeric_limits<float>::quiet_NaN();
+    } else if (top[i] > bottom[i]) {
+      std::swap(top[i], bottom[i]);
+    }
+  }
+}
+
+/// The flat gray levels (before exposure) of what the simple model draws, from the scene's own
+/// lights, as the ray tracer shades them on average.
+struct Levels {
+  double skin = 0, sclera = 0, canthus = 0, iris = 0, pupil = 0;
+};
+Levels levels_of(const Scene& sc) {
+  Levels l;
+  for (const double eps : {sc.lids.upper_mid + 8, sc.lids.lower_mid - 8}) {  // the lids above and below, facing out
+    l.skin += 0.5 * kAlbedoSkin * sc.irradiance(kLidR * sc.lid_dir(0.0, eps), V3{1, 0, 0}, false);
+  }
+  for (int i = 0; i < 4; ++i) {  // the sclera around the limbus, 45° from the optical axis
+    const double phi = kTwoPi * i / 4;
+    const V3 n{std::cos(45 * kDeg), std::sin(45 * kDeg) * std::cos(phi), std::sin(45 * kDeg) * std::sin(phi)};
+    l.sclera += 0.25 * kAlbedoSclera * sc.irradiance(kScleraR * n, n, true);
+  }
+  double albedo = 0, lit = 0;
+  for (int a = 0; a < 32; ++a) {
+    for (int r = 0; r < 8; ++r) albedo += sc.iris->at(kTwoPi * a / 32, (r + 0.5) / 8) / 256;
+  }
+  for (int a = 0; a < 8; ++a) {  // around the iris's middle
+    const double phi = kTwoPi * a / 8, rho = 0.5 * (sc.pupil_r + kIrisR);
+    lit += sc.irradiance(V3{kIrisX, rho * std::cos(phi), rho * std::sin(phi)}, V3{1, 0, 0}, true) / 8;
+  }
+  constexpr double kIn = 0.97;  // what gets through the cornea's front (Fresnel)
+  l.iris = albedo * lit * kIn;
+  l.pupil = sc.fundus * kIn;
+  l.canthus = sc.canthus;
+  return l;
+}
+
+/// A Purkinje image as the simple model draws it: where the solver puts it, the LED's disc as its
+/// surface mirrors it (radius R, focal length R / 2), and its radiance.
+struct Spot {
+  double u = 0, v = 0, radius = 0, radiance = 0;
+};
+std::vector<Spot> spots_of(const Scene& sc) {
+  std::vector<Spot> out;
+  constexpr double kRadius[4] = {kR1, kR2, kR3, kR4};
+  const double depth = dot(sc.R_ho * V3{kC1 + kR1, 0, 0} - sc.cam.pos, sc.cam.fwd);  // the corneal apex's
+  for (int j = 0; j < sc.nleds; ++j) {
+    const Light& l = sc.leds[static_cast<std::size_t>(j)];
+    for (int k = 0; k < 4; ++k) {
+      double u = 0, v = 0;
+      if (!solve_purkinje(sc, k, j, u, v, sc.pupil_r, false)) continue;
+      const double w = purkinje_weight(sc, k, u, v, sc.pupil_r);
+      if (!(w > 0)) continue;
+      const double mm = std::sqrt(l.r2) * 0.5 * kRadius[k] / norm(l.o - V3{kC1, 0, 0});
+      out.push_back({u, v, mm * sc.cam.f / depth, w * l.radiance});
+    }
+  }
+  return out;
+}
+
+/// One eye's part of the image: its columns of the region (frame columns), and what's drawn there.
+struct SimplePart {
+  const Scene* sc = nullptr;
+  int x0 = 0, x1 = 0;
+};
+
+/// The simple model's frame: per pixel, the lids' opening, then the globe's silhouette, the iris and
+/// the pupil (the limbus and the pupil's circles projected straight), each a flat gray with an
+/// antialiased edge; then exposure and noise; then the Purkinje images as spots. On the caller's
+/// thread: each camera has its own.
+void render_simple(Frame& frame, const RenderedEyeParams& p, int camera, const std::vector<SimplePart>& parts, const Rect& roi,
+                   std::uint64_t noise_seed) {
+  const int w = roi.width, h = roi.height;
+  struct Drawn {
+    SimplePart part;
+    std::vector<float> top, bottom;
+    int open_x0 = 0, open_x1 = 0;                 // the columns with an opening
+    double open_top = kInf, open_bottom = -kInf;  // and its rows
+    Conic globe, iris, pupil;
+    Levels level;
+    std::vector<Spot> spots;
+  };
+  std::vector<Drawn> drawn;
+  for (const SimplePart& part : parts) {
+    if (part.x0 >= part.x1) continue;
+    Drawn d;
+    d.part = part;
+    const Scene& sc = *part.sc;
+    d.top.resize(static_cast<std::size_t>(part.x1 - part.x0));
+    d.bottom.resize(d.top.size());
+    lid_rows(sc, roi.x + part.x0, roi.x + part.x1, d.top.data(), d.bottom.data());
+    d.open_x0 = part.x1;
+    d.open_x1 = part.x0;
+    for (int x = part.x0; x < part.x1; ++x) {
+      const auto i = static_cast<std::size_t>(x - part.x0);
+      if (std::isnan(d.top[i])) continue;
+      d.open_x0 = std::min(d.open_x0, x);
+      d.open_x1 = std::max(d.open_x1, x + 1);
+      d.open_top = std::min(d.open_top, static_cast<double>(d.top[i]));
+      d.open_bottom = std::max(d.open_bottom, static_cast<double>(d.bottom[i]));
+    }
+    const V3 e1 = sc.R_ho * V3{0, 1, 0}, e2 = sc.R_ho * V3{0, 0, 1};
+    d.globe = sphere_image(sc.cam, kScleraR);
+    d.iris = circle_image(sc.cam, sc.R_ho * V3{kLimbusX, 0, 0}, e1, e2, kLimbusR);
+    d.pupil = circle_image(sc.cam, sc.R_ho * V3{kIrisX, 0, 0}, e1, e2, sc.pupil_r);
+    d.level = levels_of(sc);
+    d.spots = spots_of(sc);
+    drawn.push_back(std::move(d));
+  }
+  const auto& cam = p.cameras[static_cast<std::size_t>(std::clamp(camera, 0, kRenderedMaxCameras - 1))];
+  const double gain = std::pow(10.0, cam.gain_db / 20.0);
+  const auto scale = static_cast<float>(cam.exposure_ms / 0.8 * gain);
+  const auto sigma = static_cast<float>(p.noise * gain);
+  const auto& table = noise_table();
+  const std::size_t offset0 = static_cast<std::size_t>(mix(noise_seed + 0x5bd1e995ULL)) & (kNoiseSize - 1);
+  // How open the lids are at a pixel: 0 closed, 1 open, between along the margins.
+  auto open_at_pixel = [](const Drawn& d, int x, double sy) {
+    const float t = d.top[static_cast<std::size_t>(x - d.part.x0)], b = d.bottom[static_cast<std::size_t>(x - d.part.x0)];
+    if (!(sy > t - 0.5 && sy < b + 0.5)) return 0.0;  // NaN beyond the corners: closed
+    return std::min({sy - t + 0.5, b - sy + 0.5, 1.0});
+  };
+  // A conic's columns on row v: where a u² + (b v + d) u + (c v² + e v + f) < 0.
+  auto span = [](const Conic& k, double v, double& lo, double& hi) {
+    if (!(k.a > 0) || v < k.v0 - 0.5 || v > k.v1 + 0.5) return false;
+    const double B = k.b * v + k.d, C = (k.c * v + k.e) * v + k.f;
+    const double disc = B * B - 4 * k.a * C;
+    if (!(disc > 0)) return false;
+    lo = (-B - std::sqrt(disc)) / (2 * k.a);
+    hi = (-B + std::sqrt(disc)) / (2 * k.a);
+    return true;
+  };
+  thread_local std::vector<float> lum, eye, open;
+  lum.resize(static_cast<std::size_t>(w));
+  eye.resize(lum.size());
+  open.resize(lum.size());
+  for (int y = 0; y < h; ++y) {
+    const double sy = roi.y + y;
+    for (const Drawn& d : drawn) {
+      std::fill(lum.begin() + d.part.x0, lum.begin() + d.part.x1, static_cast<float>(d.level.skin));
+      if (sy < d.open_top - 0.5 || sy > d.open_bottom + 0.5) continue;
+      // The lids: how open each column is on this row (0 closed: past a margin by half a pixel).
+      const int xa = d.open_x0, xb = d.open_x1 - 1;
+      const auto syf = static_cast<float>(sy);
+      for (int x = xa; x <= xb; ++x) {
+        const auto i = static_cast<std::size_t>(x - d.part.x0);
+        const float o = std::min(std::min(syf - d.top[i] + 0.5f, d.bottom[i] - syf + 0.5f), 1.0f);
+        open[static_cast<std::size_t>(x)] = std::max(o, 0.0f);
+      }
+      // The eye under them: the canthus, then the globe, the iris and the pupil. Deep inside a conic
+      // (inside on this row and the next ones, a pixel in from the ends) its level; near its edge
+      // what it covers.
+      std::fill(eye.begin() + xa, eye.begin() + xb + 1, static_cast<float>(d.level.canthus));
+      for (const auto& [k, level] : {std::pair<const Conic*, double>{&d.globe, d.level.sclera}, {&d.iris, d.level.iris},
+                                     {&d.pupil, d.level.pupil}}) {
+        double lo[3], hi[3];
+        bool any = false, all = true;
+        double outer_lo = kInf, outer_hi = -kInf, inner_lo = -kInf, inner_hi = kInf;
+        for (int r = 0; r < 3; ++r) {
+          if (span(*k, sy + r - 1, lo[r], hi[r])) {
+            any = true;
+            outer_lo = std::min(outer_lo, lo[r]);
+            outer_hi = std::max(outer_hi, hi[r]);
+            inner_lo = std::max(inner_lo, lo[r]);
+            inner_hi = std::min(inner_hi, hi[r]);
+          } else {
+            all = false;
+          }
+        }
+        if (!any) continue;
+        const int ca = std::max(xa, static_cast<int>(std::floor(outer_lo - 1.5)) - roi.x);
+        const int cb = std::min(xb, static_cast<int>(std::ceil(outer_hi + 1.5)) - roi.x);
+        // Deep inside: [ia, ib].
+        int ia = cb + 1, ib = cb;
+        if (all && inner_hi - inner_lo > 2) {
+          ia = std::max(ca, static_cast<int>(std::ceil(inner_lo + 1)) - roi.x);
+          ib = std::min(cb, static_cast<int>(std::floor(inner_hi - 1)) - roi.x);
+          if (ia > ib) ia = cb + 1, ib = cb;
+        }
+        const auto lv = static_cast<float>(level);
+        auto edge = [&](int from, int to) {
+          for (int x = from; x <= to; ++x) {
+            float& e = eye[static_cast<std::size_t>(x)];
+            e += (lv - e) * static_cast<float>(k->cover(roi.x + x, sy));
+          }
+        };
+        edge(ca, std::min(ia - 1, cb));
+        if (ia <= ib) std::fill(eye.begin() + ia, eye.begin() + ib + 1, lv);
+        edge(std::max(ib + 1, ia), cb);
+      }
+      for (int x = xa; x <= xb; ++x) {
+        const auto i = static_cast<std::size_t>(x);
+        lum[i] += (eye[i] - lum[i]) * open[i];
+      }
+    }
+    // Exposure and noise, as the ray tracer's sensor.
+    std::uint8_t* row = frame.mutable_row(y);
+    const std::size_t base = (offset0 + static_cast<std::size_t>(y) * static_cast<std::size_t>(w)) & (kNoiseSize - 1);
+    const int run = static_cast<int>(std::min<std::size_t>(static_cast<std::size_t>(w), kNoiseSize - base));
+    const float* n0 = table.data() + base;
+    const float* l = lum.data();
+    for (int x = 0; x < run; ++x) row[x] = static_cast<std::uint8_t>(std::min(std::max(l[x] * scale + sigma * n0[x] + 0.5f, 0.0f), 255.0f));
+    for (int x = run; x < w; ++x) {
+      row[x] = static_cast<std::uint8_t>(std::min(std::max(l[x] * scale + sigma * table[static_cast<std::size_t>(x - run)] + 0.5f, 0.0f), 255.0f));
+    }
+  }
+  // The Purkinje images, over the eye where the lids are open: a disc a pixel or more across, else
+  // the LED's light spread by the optics' blur.
+  const double blur = std::max(p.blur, 0.5);
+  for (const Drawn& d : drawn) {
+    for (const Spot& s : d.spots) {
+      const bool disc = s.radius >= 1.0;
+      const double reach = disc ? s.radius + 1.0 : 3.0 * blur + s.radius;
+      const double peak = disc ? s.radiance : s.radiance * s.radius * s.radius / (2 * blur * blur);
+      const int xa = std::max(d.part.x0, static_cast<int>(std::floor(s.u - reach)) - roi.x);
+      const int xb = std::min(d.part.x1 - 1, static_cast<int>(std::ceil(s.u + reach)) - roi.x);
+      const int ya = std::max(0, static_cast<int>(std::floor(s.v - reach)) - roi.y);
+      const int yb = std::min(h - 1, static_cast<int>(std::ceil(s.v + reach)) - roi.y);
+      for (int y = ya; y <= yb; ++y) {
+        std::uint8_t* row = frame.mutable_row(y);
+        const double sy = roi.y + y;
+        for (int x = xa; x <= xb; ++x) {
+          const double lids = open_at_pixel(d, x, sy);
+          if (lids <= 0) continue;
+          const double dist = std::hypot(roi.x + x - s.u, sy - s.v);
+          const double light = disc ? peak * std::clamp(s.radius + 0.5 - dist, 0.0, 1.0)
+                                    : peak * std::exp(-dist * dist / (2 * blur * blur));
+          row[x] = static_cast<std::uint8_t>(std::clamp(row[x] + light * lids * scale + 0.5, 0.0, 255.0));
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
 void render_rendered_eye(Frame& frame, const RenderedEyeParams& p, int camera, const RenderedEyeState& s, const Rect& roi,
                          std::uint64_t noise_seed) {
   render_rendered_camera(frame, p, camera, {s, s}, roi, noise_seed);
@@ -1827,6 +2186,14 @@ void render_rendered_camera(Frame& frame, const RenderedEyeParams& p, int camera
     parts.push_back({make_scene(p, camera, view.eye, states[static_cast<std::size_t>(index(view.eye))]), view.x0, view.x1});
   }
   if (parts.empty()) parts.push_back({make_scene(p, camera, first_eye(p, camera), states[0]), 0, p.width});
+  if (p.model == RenderedModel::Simple) {
+    std::vector<SimplePart> simple;
+    for (const Part& part : parts) {
+      simple.push_back({&part.sc, std::clamp(part.x0 - roi.x, 0, roi.width), std::clamp(part.x1 - roi.x, 0, roi.width)});
+    }
+    render_simple(frame, p, camera, simple, roi, noise_seed);
+    return;
+  }
   // The scene of a column of the sensor (a pixel's rays all use its column's).
   auto scene = [&](int sx) -> const Scene& {
     for (const Part& part : parts) {
@@ -2105,6 +2472,11 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings_ = &settings;
   const RenderedEyeParams& d = params_;
   const std::string p = "source.rendered.";
+  settings.declare_choice(p + "model", to_string(d.model), {"ray traced", "simple"},
+                          "How the eyes are drawn. ray traced: refraction through the cornea, the iris's texture, "
+                          "shading, lashes and P1 to P4 (milliseconds a frame). simple: the same eyes, rigs, lights "
+                          "and truth as flat shapes: the globe, the iris and the pupil projected straight (no "
+                          "cornea), the lids, P1 to P4 as spots; fast enough for several cameras at hundreds of Hz.");
   settings.declare_double(p + "frame_rate", d.frame_rate, 1, 2000, "Hz",
                           "Frame rate of the rendered cameras. Rendering takes milliseconds per frame: above what the "
                           "computer can render, frames are dropped (offline processing gets them all).",
@@ -2265,6 +2637,10 @@ void RenderedEyeSource::refresh_params() const {
     return i >= 0 ? std::get<std::string>(snap->value(i)) : std::string{};
   };
   const std::string p = "source.rendered.";
+  const std::string model = get_s(p + "model");
+  for (auto m : {RenderedModel::RayTraced, RenderedModel::Simple}) {
+    if (model == to_string(m)) params_.model = m;
+  }
   get_d(p + "frame_rate", params_.frame_rate);
   get_i(p + "width", params_.width);
   get_i(p + "height", params_.height);
