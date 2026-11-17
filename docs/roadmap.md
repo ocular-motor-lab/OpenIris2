@@ -61,7 +61,8 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **An eye model backtracked from a regression's fit** ([PLUGINS-SPEC 15, question 9](spec/PLUGINS-SPEC.md#15-open-questions)).
 - **The iris's true width, set by hand** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft),
   decided 2026-11-16): one per-eye setting of the subject's, the core's, set in Calibrate and
-  locked while calibrated, with a *Clear the calibration* button;
+  locked while calibrated, with a *Clear the calibration* button; the typed-in iris size
+  (`iris.manual`) goes;
   today four calibrations each declare `view.iris_mm`, torsion keeps its own iris radius, no model
   records the width it used, and fitting a saved run again forgets it. The PI: "it seems to be in a
   few places".

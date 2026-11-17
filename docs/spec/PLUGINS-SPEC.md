@@ -2222,8 +2222,8 @@ one length has to be given. The iris's true width (white to white, about 11.7 mm
 the one that can be measured, or taken as typical, and its width in the image is easy to see.
 Every procedure reads it; none fits it:
 
-- **When a step gives the iris's width in the image** (`oi/iris/size`: `iris.manual`, typed in
-  under each eye in the Eyes tab with a circle to match, or SAM's iris), the pixel size at the eye
+- **When a step gives the iris's width in the image** (`oi/iris/size`: SAM's iris; `iris.manual`,
+  typed in under each eye in the Eyes tab, goes, decision 4), the pixel size at the eye
   is the true width over it. The 3D eye model's *Calibrate, 1 target* and *Calibrate, N targets*
   start from that pixel size, and the grid then fits the pupil's distance, the camera's direction
   and kappa in those millimeters ([8.8](#88-one-target-and-a-model-from-the-start)). An average
@@ -2238,7 +2238,7 @@ Every procedure reads it; none fits it:
 
 So the iris by hand and the rest fitted is already the usual case, not a special one.
 
-**Steps that track the iris** (`iris.manual`, SAM's, a webcam's) give its outline in the image,
+**Steps that track the iris** (SAM's, a webcam's) give its outline in the image,
 in pixels, frame by frame (`oi/iris/ellipse`, `oi/iris/size`): its width there changes with the
 camera's distance and as the eye turns. None of them fits the true width, which stays a constant
 of the calibration. The PI, 2026-11-16: "they track the outline, the size itself in mm is a
@@ -2293,11 +2293,13 @@ the lock (decision 2) covers it, since what it gives feeds the models.
    one; the width unlocks. Every run is saved, so *Load a calibration…* can put it back.
    **Loading a calibration brings back its width**, which follows from the lock: the setting takes
    the loaded models' width, per eye, locked.
-6. **Torsion's image radius goes too** (decision 3). Without an iris step's ellipse, torsion reads
-   the iris's width in the image from `oi/iris/size` (the Eyes tab's *Iris diameter*), else 2.4
-   pupil radii, as now. ([8.13.1](#8131-the-iriss-outline-from-the-eye-model-draft), drafted after,
-   moves that into a basic iris step that torsion reads.)
-7. **The app's own 11.7 goes:** `calibration.placing` always gives the width.
+6. **Torsion's image radius goes too** (decision 3): torsion reads the iris's outline, from a basic
+   iris step or one that finds the iris ([8.13.1](#8131-the-iriss-outline-from-the-eye-model-draft)),
+   else 2.4 pupil radii, as now.
+7. **The typed-in iris size goes** (decision 4): `iris.manual`, its *Iris diameter* under each eye
+   in the Eyes tab, and the *iris-diameter* preview it alone uses. The pixel size at the eye comes
+   from the rig, from a step that finds the iris (SAM's), or from Calibrate by hand.
+8. **The app's own 11.7 goes:** `calibration.placing` always gives the width.
 
 **What it costs:** nothing per frame. The setting is read when a calibration runs, and torsion
 reads the model's width once per model.
@@ -2345,7 +2347,14 @@ reads the model's width once per model.
    calibration is cleared or reset. Which is an option that maybe we should have."
 3. **Torsion's image radius goes:** `iris_radius_px` is removed; without an iris step's ellipse,
    torsion reads the iris's width in the image from `oi/iris/size` (the Eyes tab's *Iris
-   diameter*), else 2.4 pupil radii.
+   diameter*), else 2.4 pupil radii. *Changed by decision 4:* torsion reads the outline only
+   (8.13.1), else 2.4 pupil radii.
+4. **The typed-in iris size goes** (`iris.manual`, the Eyes tab's *Iris diameter*, in pixels). It
+   gave the pixel size at the eye by matching a circle to the iris, which Calibrate by hand does
+   better, in Calibrate, and the rig and the steps that find the iris give it otherwise; no built-in
+   profile used it, and it was one more iris number in another place. What's lost: a one-target
+   regression's average eye takes the rig's pixel size instead of one set per subject. The PI agreed
+   2026-11-16 ("ok"), unsure whether to keep it.
 
 #### 8.13.1 The iris's outline from the eye model (draft)
 
@@ -2371,9 +2380,8 @@ view, after the pupil:
 
 1. **It gives the iris's outline,** `oi/iris/ellipse`, on every frame: the limbus as the eye model
    in effect shows that eye, from the frame's pupil and the width the model was made with, as
-   Calibrate by hand draws it (`eye_drawing`). Without an eye model but with the iris's width typed
-   in (`iris.manual`'s *Iris diameter*, `oi/iris/size`), a circle that wide around the pupil.
-   Otherwise not measured.
+   Calibrate by hand draws it (`eye_drawing`). Without an eye model, not measured (the typed-in iris
+   size it would have drawn from goes, 8.13, decision 4).
 2. **Not centered on the pupil.** In the eye model the limbus is 10.86 mm from the center of
    rotation, further out than the pupil (10.4 mm). So when the eye turns, the iris's center in the
    image moves away from the pupil's: 0.23 mm at 30°, about 5 px at 0.045 mm per pixel. It's an
@@ -2383,9 +2391,8 @@ view, after the pupil:
    that's where a calibration takes the pixel size from (8.13), and an outline made from the model's
    pixel size would only give the model back its own.
 4. **Torsion reads the outline only,** from this step or from one that finds the iris in the image:
-   its rings go from the pupil's edge to the outline. Its own limbus goes, and so does decision 3's
-   reading of `oi/iris/size` (it moves into this step, 1). Without any outline, 2.4 pupil radii
-   around the pupil, as now.
+   its rings go from the pupil's edge to the outline. Its own limbus goes, and so does its reading of
+   `oi/iris/size` (8.13, decision 4). Without any outline, 2.4 pupil radii around the pupil, as now.
 5. **The eyelids get their scale from it** (they read the outline already), and the app draws it as
    the step's overlay: where torsion samples.
 6. **Profiles:** each one with torsion gets the step (the demo videos, the rendered eyes). The demo's
