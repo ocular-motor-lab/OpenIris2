@@ -59,7 +59,7 @@ TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes") {
   CHECK(model->values["inputs"][0]["output"] == "dpi/p1");
   CHECK(model->values["inputs"][1]["output"] == "dpi/p4");
   CHECK(model->values["invariance"]["applied"] == true);
-  t.source()->show_target(true, 4.0, -3.0);
+  t.source()->show_target(true, 4.0, -3.0, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();
   REQUIRE(s);

@@ -80,6 +80,20 @@ void declare_camera_rig(Settings& s, int camera) {
   s.declare_double(p + "principal_x", d.principal_x, -5000, 5000, "px",
                    "Where the lens's axis meets the sensor, from its center (0: the center).", false);
   s.declare_double(p + "principal_y", d.principal_y, -5000, 5000, "px", "As principal_x, down.", false);
+  s.declare_int(p + "sensor_width", d.sensor_width, 0, 20000, "px",
+                "The sensor's whole width (0: not known). With the lens's center, where the camera points in its "
+                "images, so where each eye is in the rig.",
+                false);
+  s.declare_int(p + "sensor_height", d.sensor_height, 0, 20000, "px", "The sensor's whole height (0: not known).",
+                false);
+  GroupDesc sensor;  // one row (UI-SPEC 13.3)
+  sensor.path = p + "sensor";
+  sensor.kind = GroupKind::Size;
+  sensor.label = "Sensor";
+  sensor.help = "The sensor's whole size in pixels (0: not known): where its center is.";
+  sensor.parts = {{"width", p + "sensor_width"}, {"height", p + "sensor_height"}};
+  sensor.camera = camera;
+  s.declare_group(std::move(sensor));
   // Groups (UI-SPEC 13.3): where the camera is, and the lens's center.
   GroupDesc place;
   place.path = p + "place";
@@ -106,10 +120,15 @@ void declare_camera_rig(Settings& s, int camera) {
   declare_rig_shared(s);
 }
 
+int declare_rig_eye_distance(Settings& s) {
+  return s.declare_double(kRigEyeDistance, 63.0, 40, 80, "mm",
+                          "Between the eyes' centers of rotation: where the eyes usually are (no subject's sit exactly "
+                          "there), for the targets' directions from each eye and a camera that sees both.",
+                          false);
+}
+
 void declare_rig_shared(Settings& s) {
-  s.declare_double(kRigEyeDistance, 63.0, 40, 80, "mm",
-                   "Between the eyes' centers of rotation: where the eyes usually are, for a camera that sees both.",
-                   false);
+  (void)declare_rig_eye_distance(s);
   {
     // A list of points: a row of boxes per light in an interface (UI-SPEC 13.3).
     ParamDesc lights;
@@ -165,6 +184,8 @@ Json camera_rig_values(int camera, const CameraRig& rig) {
             {p + "pixel_size", rig.pixel_size},
             {p + "principal_x", rig.principal_x},
             {p + "principal_y", rig.principal_y},
+            {p + "sensor_width", static_cast<std::int64_t>(rig.sensor_width)},
+            {p + "sensor_height", static_cast<std::int64_t>(rig.sensor_height)},
             {p + "k1", rig.k1},
             {p + "k2", rig.k2},
             {p + "p1", rig.p1},
@@ -190,6 +211,8 @@ CameraRig camera_rig(const SettingsSnapshot& s, int camera) {
   r.pixel_size = number(s, p + "pixel_size", r.pixel_size);
   r.principal_x = number(s, p + "principal_x", r.principal_x);
   r.principal_y = number(s, p + "principal_y", r.principal_y);
+  r.sensor_width = static_cast<int>(number(s, p + "sensor_width", 0.0));
+  r.sensor_height = static_cast<int>(number(s, p + "sensor_height", 0.0));
   r.k1 = number(s, p + "k1", 0.0);
   r.k2 = number(s, p + "k2", 0.0);
   r.p1 = number(s, p + "p1", 0.0);
@@ -235,6 +258,7 @@ Json to_json(const CameraRig& r) {
           {"focal_length", r.focal_length},
           {"pixel_size", r.pixel_size},
           {"principal_point", {r.principal_x, r.principal_y}},
+          {"sensor", {r.sensor_width, r.sensor_height}},
           {"distortion", {r.k1, r.k2, r.p1, r.p2, r.k3}},
           {"mm_per_px", r.mm_per_px()}};
 }
@@ -253,6 +277,10 @@ bool from_json(const Json& j, CameraRig& r) {
   if (const auto it = j.find("principal_point"); it != j.end() && it->is_array() && it->size() == 2) {
     out.principal_x = (*it)[0].get<double>();
     out.principal_y = (*it)[1].get<double>();
+  }
+  if (const auto it = j.find("sensor"); it != j.end() && it->is_array() && it->size() == 2) {
+    out.sensor_width = (*it)[0].get<int>();
+    out.sensor_height = (*it)[1].get<int>();
   }
   if (const auto it = j.find("distortion"); it != j.end() && it->is_array() && it->size() == 5) {
     out.k1 = (*it)[0].get<double>();

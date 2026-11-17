@@ -11,6 +11,7 @@
 #include <random>
 #include <set>
 #include <thread>
+#include <tuple>
 
 #include "openiris/calibration.hpp"
 #include "openiris/calibration_file.hpp"
@@ -133,6 +134,7 @@ struct Subject {
     for (std::size_t k = 0; k < targets.size(); ++k) {
       for (int i = 0; i < 5; ++i) {
         out.push_back({static_cast<int>(k), targets[k], bench.sample(pupils(targets[k].h, targets[k].v), gx, gy)});
+        out.back().eyes = {targets[k], targets[k]};  // each eye looks along the target's line (far away)
       }
     }
     return out;
@@ -252,13 +254,19 @@ TEST_CASE("one target with the iris's width: the eye's size in the image from th
   }
 }
 
-TEST_CASE("a grid fits the eye and the camera, corrects what's left, and one target re-places it") {
+TEST_CASE("a grid fits the eye, the camera where the rig says, corrects what's left, and one target re-places it") {
   for (const bool glints : {false, true}) {
     INFO((glints ? "pupil-to-glint vector" : "pupil"));
     Bench bench;
     bench.settings.set("calibration.gaze.eye_model.use_glints", glints);
-    for (const char* path : {"rig.camera0.elevation", "rig.camera1.elevation"}) bench.settings.set(path, -15.0);  // roughly where it is
-    // Not a typical eye, a camera below and to the side, and a pixel size the settings don't know.
+    // Not a typical eye, a camera below and to the side, and a pixel size the settings don't know. The
+    // cameras are where the rig says: the grid takes their direction from it (PLUGINS-SPEC 8.12).
+    for (const auto& [c, az, el, roll] : {std::tuple{0, 9.0, -21.0, 4.0}, std::tuple{1, -7.0, -19.0, -3.0}}) {
+      const std::string p = camera_rig_prefix(c);
+      bench.settings.set(p + "azimuth", az);
+      bench.settings.set(p + "elevation", el);
+      bench.settings.set(p + "roll", roll);
+    }
     Subject subject;
     subject.glints = glints;
     const double mm_per_px = 0.062;
@@ -325,7 +333,7 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
 
   auto look = [&](double h, double v, double tolerance) {
-    t.source()->show_target(true, h, v);
+    t.source()->show_target(true, h, v, kFarAway);
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
     const auto s = t.latest_sample();
     REQUIRE(s);
@@ -361,8 +369,9 @@ TEST_CASE("the eye model on synthetic eyes: one target, then a grid") {
   look(6, -4, 0.3);
   CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kFitted);
   look(-8, 7, 0.3);
-  // Beyond the grid's ±10° by more than 1°: the model extrapolates, and the data says so.
-  t.source()->show_target(true, 14, 0);
+  // Beyond the grid's targets by more than 1°: the model extrapolates, and the data says so. Each
+  // eye's own targets (PLUGINS-SPEC 8.12): at 600 mm the left eye's ±10° grid goes to about +13°.
+  t.source()->show_target(true, 16, 0, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   CHECK(t.latest_sample()->read<out::GazeAngles>(Eye::Left)->basis == gaze_basis::kFittedOutside);
 
@@ -410,7 +419,7 @@ TEST_CASE("the iris's width typed in: the eye model gets the pixel size from it,
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  t.source()->show_target(true, 6.0, -4.0);
+  t.source()->show_target(true, 6.0, -4.0, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();
   REQUIRE(s);
@@ -684,7 +693,10 @@ TEST_CASE("one target after a placement by hand moves the globe and says how far
   REQUIRE(bench.place(placed, bench.sample(pupils_of(eyes, 4, 4))).ok);
   // The 3D eye model's one target: the subject looks at the center.
   std::vector<TaggedSample> look;
-  for (int i = 0; i < 5; ++i) look.push_back({0, Target{0, 0}, bench.sample(pupils_of(eyes, 0, 0))});
+  for (int i = 0; i < 5; ++i) {
+    look.push_back({0, Target{0, 0}, bench.sample(pupils_of(eyes, 0, 0))});
+    look.back().eyes = {Target{0, 0}, Target{0, 0}};  // each eye straight ahead (far away)
+  }
   auto r = bench.model->fit("one_point", look, bench.models, *bench.settings.snapshot());
   INFO(r.message);
   REQUIRE(r.ok);
@@ -754,7 +766,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   CHECK_THROWS(t.commands().invoke("calibration.placing"));  // nothing held
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
-  t.source()->show_target(true, 0, 0);
+  t.source()->show_target(true, 0, 0, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
 
   // Stopped: nothing changes.
@@ -763,7 +775,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
   CHECK(t.calibration_status()["active"] == false);
   CHECK_FALSE(t.models().get("oi/model/eye"));
   // Stopping hides the target: the subject looks at the center again for the frame placed on.
-  t.source()->show_target(true, 0, 0);
+  t.source()->show_target(true, 0, 0, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
 
   const Json st = t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
@@ -813,7 +825,7 @@ TEST_CASE("the eye model placed by hand through the commands, on synthetic eyes"
     CHECK(std::string(sig + 1, 3) == "PNG");
   }
   // Gaze as one target would give it: the synthetic eyes aren't quite the model.
-  t.source()->show_target(true, 6.0, -4.0);
+  t.source()->show_target(true, 6.0, -4.0, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();
   REQUIRE(s);

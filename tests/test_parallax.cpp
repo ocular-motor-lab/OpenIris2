@@ -1,0 +1,327 @@
+// Parallax (PLUGINS-SPEC 8.12): a target is shown from the point between the eyes, and each eye is
+// fitted on its own direction to it, from where the rig says it is. On a screen at 60 cm each eye
+// turns about 3° inward to the center target, and the eyes converge about 6°.
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <thread>
+
+#include "openiris/calibration.hpp"
+#include "openiris/clock.hpp"
+#include "openiris/eye_model.hpp"
+#include "openiris/outputs.hpp"
+#include "openiris/rendered_eye.hpp"
+#include "openiris/rig.hpp"
+#include "openiris/source.hpp"
+#include "openiris/tracker.hpp"
+
+using namespace oi;
+using Catch::Matchers::WithinAbs;
+
+namespace {
+
+constexpr double kDeg = 180.0 / 3.14159265358979323846;
+
+bool wait_for(const std::function<bool()>& done, double seconds) {
+  const double end = now() + seconds;
+  while (now() < end) {
+    if (done()) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return done();
+}
+
+void set(Tracker& t, const std::string& path, const Json& value) {
+  t.commands().invoke("settings.set", {{"path", path}, {"value", value}});
+}
+
+void run(Tracker& t, const std::string& plugin, const std::string& procedure) {
+  t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", procedure}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+  INFO(t.calibration_status().dump());
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+}
+
+}  // namespace
+
+TEST_CASE("parallax: each eye's own direction to a target, and where its line of sight meets the screen") {
+  const EyePlaces eyes = usual_eye_places(63.0);
+  CHECK(eyes[0].y == 31.5);  // the left eye to the subject's left
+  CHECK(eyes[1].y == -31.5);
+  // The center target at 600 mm: each eye turns inward (nasal), the left eye to the subject's right.
+  const double inward = std::atan2(31.5, 600.0) * kDeg;
+  CHECK_THAT(eye_target({0, 0}, eyes[0], 600).h, WithinAbs(inward, 1e-12));
+  CHECK_THAT(eye_target({0, 0}, eyes[1], 600).h, WithinAbs(-inward, 1e-12));
+  CHECK_THAT(inward, WithinAbs(3.0, 0.01));
+  // Far away, both eyes look along the line from between them.
+  const Target far = eye_target({7, -3}, eyes[0], kFarAway);
+  CHECK(far.h == 7);
+  CHECK(far.v == -3);
+  // Each eye's line of sight to a target meets the screen at the target, at any distance.
+  for (const double d : {400.0, 600.0, 1000.0}) {
+    for (const Target at : {Target{10, 5}, Target{-12, -8}, Target{0, 0}}) {
+      double tx = 0, ty = 0;
+      REQUIRE(fick_to_screen(at.h, at.v, d, tx, ty));
+      for (const Vec3& place : eyes) {
+        const Target own = eye_target(at, place, d);
+        double x = 0, y = 0;
+        REQUIRE(eye_to_screen(own.h, own.v, place, d, x, y));
+        CHECK_THAT(x, WithinAbs(tx, 1e-9));
+        CHECK_THAT(y, WithinAbs(ty, 1e-9));
+      }
+    }
+  }
+  // The head rolled 5° (right ear down): the left eye 2.75 mm up, the right one down. Each eye sees
+  // the center target a little below or above: 0.26° apart, opposite ways.
+  const double up = 31.5 * std::sin(5.0 / kDeg);
+  const Target left = eye_target({0, 0}, {0, 31.5, up}, 600);
+  const Target right = eye_target({0, 0}, {0, -31.5, -up}, 600);
+  CHECK_THAT(left.v, WithinAbs(-std::atan2(up, std::hypot(600.0, 31.5)) * kDeg, 1e-9));
+  CHECK_THAT(left.v - right.v, WithinAbs(-0.52, 0.01));
+}
+
+TEST_CASE("parallax: the pupil regression on synthetic eyes, each eye's gaze and its point on the screen") {
+  Tracker t;
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
+  set(t, "calibration.gaze.pupil.settle", 0.3);
+  set(t, "calibration.gaze.pupil.collect", 0.25);
+  set(t, "calibration.display.distance", 600.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 5.0));
+  run(t, "gaze.pupil", "grid");
+
+  // A target on the screen: each eye looks at it from its own place.
+  const Target at{6, -4};
+  t.source()->show_target(true, at.h, at.v, 600);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  const auto s = t.latest_sample();
+  REQUIRE(s);
+  double tx = 0, ty = 0;
+  REQUIRE(fick_to_screen(at.h, at.v, 600, tx, ty));
+  const EyePlaces eyes = usual_eye_places(63.0);
+  for (int e = 0; e < kEyeCount; ++e) {
+    const Eye eye = kEyes[static_cast<std::size_t>(e)];
+    INFO(to_string(eye) << " eye");
+    const Target own = eye_target(at, eyes[static_cast<std::size_t>(e)], 600);
+    const auto gaze = s->read<out::GazeAngles>(eye);
+    REQUIRE(gaze.good());
+    CHECK_THAT(gaze->h, WithinAbs(own.h, 0.3));
+    CHECK_THAT(gaze->v, WithinAbs(own.v, 0.3));
+    // Its point on the screen, from its place: the target's (0.3° at 600 mm is 3.1 mm).
+    const auto point = s->read<out::GazeScreenPoint>(eye);
+    REQUIRE(point.good());
+    CHECK_THAT(point->point.x, WithinAbs(tx, 3.1));
+    CHECK_THAT(point->point.y, WithinAbs(ty, 3.1));
+  }
+  // The eyes converge on it: left minus right, about 6°.
+  const auto vergence = s->read<out::GazeVergence>();
+  REQUIRE(vergence.good());
+  const double truth = eye_target(at, eyes[0], 600).h - eye_target(at, eyes[1], 600).h;
+  CHECK(truth > 5.5);
+  CHECK_THAT(vergence->h, WithinAbs(truth, 0.4));
+  // Both eyes together point at it, from between them.
+  const auto both = s->read<out::GazeConjugateAngles>();
+  REQUIRE(both.good());
+  CHECK_THAT(both->h, WithinAbs(at.h, 0.3));
+  CHECK_THAT(both->v, WithinAbs(at.v, 0.3));
+  t.commands().invoke("tracking.stop");
+}
+
+TEST_CASE("the rig's camera: where an eye shows in its image, and back to where the eye is") {
+  // A goggles' camera: 10° below, 70 mm, through a mirror, an 8 mm lens on 6 µm pixels.
+  CameraRig rig;
+  rig.elevation = -10;
+  rig.distance = 70;
+  rig.focal_length = 8;
+  rig.pixel_size = 6;
+  const Vec3 usual{.x = 0, .y = 31.5, .z = 0};
+  CHECK_FALSE(rig_camera_pose(rig, usual).known);  // no sensor size: where it points isn't known
+  rig.sensor_width = 640;
+  rig.sensor_height = 480;
+  const RigCameraPose pose = rig_camera_pose(rig, usual);
+  REQUIRE(pose.known);
+  // It points at the pupil of an eye there looking straight ahead: that shows at the lens's center.
+  auto image_of = [&](const Vec3& q, double& x, double& y) {
+    const Vec3 r{.x = q.x - pose.position.x, .y = q.y - pose.position.y, .z = q.z - pose.position.z};
+    const double z = r.x * pose.forward.x + r.y * pose.forward.y + r.z * pose.forward.z;
+    x = pose.cx + pose.f_px * (r.x * pose.right.x + r.y * pose.right.y + r.z * pose.right.z) / z;
+    y = pose.cy + pose.f_px * (r.x * pose.down.x + r.y * pose.down.y + r.z * pose.down.z) / z;
+  };
+  double x = 0, y = 0;
+  image_of({.x = EyePopulation::pupil_distance_mm, .y = 31.5, .z = 0}, x, y);
+  CHECK_THAT(x, WithinAbs(319.5, 1e-9));
+  CHECK_THAT(y, WithinAbs(239.5, 1e-9));
+  // An eye 2 mm to the left and 1.5 mm down: from its image, back to it.
+  const Vec3 eye{.x = 0, .y = 33.5, .z = -1.5};
+  image_of(eye, x, y);
+  Vec3 found;
+  REQUIRE(eye_center_from_image(pose, x, y, 0.0, found));
+  CHECK_THAT(found.y, WithinAbs(33.5, 1e-9));
+  CHECK_THAT(found.z, WithinAbs(-1.5, 1e-9));
+  // The camera seen from there: to the right (the eye moved left), and less far below (the eye moved
+  // down toward it): atan(2 / 70) and atan(1.5 / 70), about.
+  double az = 0, el = 0, d = 0;
+  camera_seen_from(pose, found, az, el, d);
+  CHECK_THAT(az, WithinAbs(1.6, 0.1));
+  CHECK_THAT(el, WithinAbs(-8.8, 0.1));
+}
+
+TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' distance, from the eye models", "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  const RenderedEyeParams sensor;
+  for (const int c : {0, 1}) {  // the whole sensor: a head that sits off moves the eyes in the images
+    const std::string p = "source.rendered.camera" + std::to_string(c) + ".roi.";
+    set(t, p + "x", 0);
+    set(t, p + "y", 0);
+    set(t, p + "width", sensor.width);
+    set(t, p + "height", sensor.height);
+  }
+  // The subject's head 2 mm to the left and 1.5 mm low of where the rig expects it, rolled 3° (right
+  // ear down), the eyes 3 mm closer together than the rig says.
+  set(t, "source.rendered.head_y", 2.0);
+  set(t, "source.rendered.head_z", -1.5);
+  set(t, "source.rendered.head_roll", 3.0);
+  set(t, "source.rendered.eyes_wider", -3.0);
+  set(t, "calibration.gaze.eye_model.settle", 0.4);
+  set(t, "calibration.gaze.eye_model.collect", 0.3);
+  set(t, "calibration.display.distance", 600.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  const RenderedEyeParams p = source->params();
+  const std::array<Vec3, kEyeCount> truth{rendered_subject_eye(p, Eye::Left), rendered_subject_eye(p, Eye::Right)};
+  const double true_roll = 3.0, true_apart = 60.0;
+
+  auto check_places = [&](const char* after, double tolerance_mm) {
+    const auto model = t.models().get("oi/model/eye");
+    REQUIRE(model);
+    for (int e = 0; e < kEyeCount; ++e) {
+      Vec3 found;
+      INFO(after << ", " << (e == 0 ? "left" : "right") << " eye: " << model->values.dump());
+      REQUIRE(model_eye_place(model->values, e, found));
+      const Vec3& want = truth[static_cast<std::size_t>(e)];
+      WARN(after << ", " << (e == 0 ? "left" : "right") << " eye at (" << found.y << ", " << found.z << ") mm, truth ("
+                 << want.y << ", " << want.z << ")");
+      CHECK_THAT(found.y, WithinAbs(want.y, tolerance_mm));
+      CHECK_THAT(found.z, WithinAbs(want.z, tolerance_mm));
+    }
+    REQUIRE(model->values.contains("head"));
+    const Json& head = model->values["head"];
+    WARN(after << ": " << head.dump());
+    CHECK_THAT(head["roll_deg"].get<double>(), WithinAbs(true_roll, 2 * tolerance_mm / 60.0 / (3.14159265 / 180)));
+    CHECK_THAT(head["eye_distance_mm"].get<double>(), WithinAbs(true_apart, 2 * tolerance_mm));
+  };
+
+  run(t, "gaze.eye_model", "one_point");
+  check_places("one target", 0.6);
+  run(t, "gaze.eye_model", "grid");
+  check_places("a grid", 0.4);
+
+  // Gaze: each eye against its truth, and the vergence, with the eyes where they are.
+  double worst = 0, worst_vergence = 0;
+  for (const Target at : {Target{0, 0}, Target{6, -4}, Target{-8, 5}}) {
+    source->show_target(true, at.h, at.v, 600);
+    const double shown = now();
+    REQUIRE(wait_for([&] {
+      const auto s = t.latest_sample();
+      return s && now() - shown > 0.5 && s->info.times.arrival > shown + 0.3;
+    }, 30.0));
+    const auto s = t.latest_sample();
+    std::array<double, kEyeCount> truth_h{}, truth_v{};
+    bool both = true;
+    for (int e = 0; e < kEyeCount; ++e) {
+      const Eye eye = kEyes[static_cast<std::size_t>(e)];
+      const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(eye))];
+      const auto state = source->state(vi.camera, eye, vi.frame_number);
+      REQUIRE(state);
+      const auto gaze = s->read<out::GazeAngles>(eye);
+      if (!gaze.good()) {
+        both = false;
+        continue;
+      }
+      CHECK_THAT(gaze->h, WithinAbs(state->h, 0.3));
+      CHECK_THAT(gaze->v, WithinAbs(state->v, 0.3));
+      worst = std::max({worst, std::abs(gaze->h - state->h), std::abs(gaze->v - state->v)});
+      truth_h[static_cast<std::size_t>(e)] = state->h;
+      truth_v[static_cast<std::size_t>(e)] = state->v;
+    }
+    if (!both) continue;
+    const auto vergence = s->read<out::GazeVergence>();
+    REQUIRE(vergence.good());
+    // Horizontal: within 0.004° (2026-11-17). Vertical: each eye's own vertical error (up to about
+    // 0.17° here, either way) adds up, measured −0.24° to +0.29°.
+    CHECK_THAT(vergence->h, WithinAbs(truth_h[0] - truth_h[1], 0.1));
+    CHECK_THAT(vergence->v, WithinAbs(truth_v[0] - truth_v[1], 0.4));
+    worst_vergence = std::max({worst_vergence, std::abs(vergence->h - (truth_h[0] - truth_h[1])),
+                               std::abs(vergence->v - (truth_v[0] - truth_v[1]))});
+  }
+  t.commands().invoke("tracking.stop");
+  WARN("the head off and rolled: each eye within " << worst << "° of the truth, the vergence within " << worst_vergence << "°");
+}
+
+TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its truth at 40 and 60 cm", "[rendered]") {
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  set(t, "calibration.gaze.eye_model.settle", 0.4);
+  set(t, "calibration.gaze.eye_model.collect", 0.3);
+  set(t, "calibration.display.distance", 600.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
+  run(t, "gaze.eye_model", "grid");
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+
+  // Fitted at 600 mm, then shown at 600 and at 400: each eye's gaze is its own, so it holds.
+  double worst = 0, worst_vergence = 0;
+  for (const double distance : {600.0, 400.0}) {
+    for (const Target at : {Target{0, 0}, Target{6, -4}, Target{-8, 5}}) {
+      source->show_target(true, at.h, at.v, distance);
+      const double shown = now();
+      // A frame taken once the eyes were on it (they turn 0.15 s after it appears).
+      REQUIRE(wait_for([&] {
+        const auto s = t.latest_sample();
+        return s && now() - shown > 0.5 && s->info.times.arrival > shown + 0.3;
+      }, 30.0));
+      const auto s = t.latest_sample();
+      std::array<double, kEyeCount> truth_h{};
+      bool both = true;
+      for (int e = 0; e < kEyeCount; ++e) {
+        const Eye eye = kEyes[static_cast<std::size_t>(e)];
+        const int view = s->layout().view_of(eye);
+        REQUIRE(view >= 0);
+        const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
+        const auto truth = source->state(vi.camera, eye, vi.frame_number);
+        REQUIRE(truth);
+        const auto gaze = s->read<out::GazeAngles>(eye);
+        if (!gaze.good()) {
+          both = false;  // a blink
+          continue;
+        }
+        INFO(to_string(eye) << " eye at " << at.h << ", " << at.v << ", " << distance << " mm: gaze " << gaze->h << ", "
+                            << gaze->v << "; truth " << truth->h << ", " << truth->v);
+        CHECK_THAT(gaze->h, WithinAbs(truth->h, 0.3));
+        CHECK_THAT(gaze->v, WithinAbs(truth->v, 0.3));
+        worst = std::max({worst, std::abs(gaze->h - truth->h), std::abs(gaze->v - truth->v)});
+        truth_h[static_cast<std::size_t>(e)] = truth->h;
+      }
+      if (!both) continue;
+      // The vergence is the true one: about 6° at 600 mm, 9° at 400.
+      const auto vergence = s->read<out::GazeVergence>();
+      REQUIRE(vergence.good());
+      const double truth = truth_h[0] - truth_h[1];
+      CHECK(truth > 5.5);
+      CHECK_THAT(vergence->h, WithinAbs(truth, 0.4));
+      worst_vergence = std::max(worst_vergence, std::abs(vergence->h - truth));
+    }
+  }
+  t.commands().invoke("tracking.stop");
+  WARN("the eye model fitted with each eye's own targets: each eye within " << worst << "° of the truth, vergence within "
+                                                                          << worst_vergence << "°");
+}

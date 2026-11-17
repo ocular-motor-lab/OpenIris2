@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/settings.hpp"
 
@@ -945,6 +946,16 @@ void add_lashes(Scene& sc, std::uint64_t seed, bool mascara) {
 /// Whether camera `camera` sees both eyes.
 bool sees_both(const RenderedEyeParams& p, int camera) { return rendered_eyes_of(p, camera).size() > 1; }
 
+}  // namespace
+
+Vec3 rendered_subject_eye(const RenderedEyeParams& p, Eye eye) {
+  const double side = (eye == Eye::Left ? 0.5 : -0.5) * (p.ipd + p.eyes_wider);
+  const double r = p.head_roll * kDeg;  // right ear down: the left eye (+y) goes up
+  return {.x = p.head_x, .y = side * std::cos(r) + p.head_y, .z = side * std::sin(r) + p.head_z};
+}
+
+namespace {
+
 Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const RenderedEyeState& s) {
   Scene sc;
   const RenderedRig rig = rendered_rig(p, camera);
@@ -955,11 +966,16 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   // that sees both eyes, the point midway between them (toward the nose: the subject's right, −y,
   // for the left eye).
   const V3 origin = sees_both(p, camera) ? V3{0, sc.nasal_sign * -0.5 * p.ipd, 0} : V3{0, 0, 0};
+  // The subject's eye may sit off where the rig expects it (PLUGINS-SPEC 8.12): in the eye's frame
+  // the rig, its cameras and lights, sit off the other way.
+  const Vec3 at = rendered_subject_eye(p, eye);
+  const V3 off{at.x, at.y - sc.nasal_sign * 0.5 * p.ipd, at.z};
 
   // The camera.
   Camera& c = sc.cam;
   c.pos = origin + rig.distance * fick_dir(rig.azimuth, rig.elevation);
-  c.fwd = normalize(origin + V3{kEntrancePupilX, 0, 0} - c.pos);
+  c.fwd = normalize(origin + V3{kEntrancePupilX, 0, 0} - c.pos);  // aimed where an eye usually is
+  c.pos = c.pos - off;
   V3 right0 = normalize(cross(c.fwd, V3{0, 0, 1}));
   if (norm(cross(c.fwd, V3{0, 0, 1})) < 1e-9) right0 = V3{0, 1, 0};
   const V3 down0 = cross(c.fwd, right0);
@@ -996,7 +1012,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
     const RenderedLed& led = rig.led[static_cast<std::size_t>(j)];
     Light& l = sc.leds[static_cast<std::size_t>(j)];
     const double dist = std::max(led.distance, kLidR + 1.0);
-    l.h = origin + dist * fick_dir(led.azimuth, led.elevation);
+    l.h = origin + dist * fick_dir(led.azimuth, led.elevation) - off;
     l.o = sc.R_oh * l.h;
     l.normal_o = sc.R_oh * normalize(-l.h);
     l.axis_h = normalize(-l.h);
@@ -1431,6 +1447,8 @@ std::optional<CameraRig> RenderedEyeSource::camera_rig(int camera) const {
   r.roll = g.roll;
   r.focal_length = g.focal_length;
   r.pixel_size = g.pixel_size;
+  r.sensor_width = p.width;  // the lens's axis at its center, as make_scene draws
+  r.sensor_height = p.height;
   return r;
 }
 
@@ -2503,6 +2521,23 @@ void RenderedEyeSource::declare_settings(Settings& settings) {
   settings.declare_choice(p + "eye", to_string(d.rig_eye), {"left", "right"}, "The eye a one-eye rig sees.", false);
   settings.declare_double(p + "ipd", d.ipd, 40, 80, "mm",
                           "Distance between the eyes' centers of rotation, for a camera that sees both.", false);
+  // The subject in the rig (PLUGINS-SPEC 8.12): the cameras and lights stay where the rig puts them.
+  settings.declare_double(p + "head_x", d.head_x, -50, 50, "mm", "The subject's head, forward of where the rig expects it.");
+  settings.declare_double(p + "head_y", d.head_y, -50, 50, "mm", "To the subject's left of where the rig expects it.");
+  settings.declare_double(p + "head_z", d.head_z, -50, 50, "mm", "Above where the rig expects it.");
+  {
+    GroupDesc head;  // one row (UI-SPEC 13.3)
+    head.path = p + "head";
+    head.kind = GroupKind::Point;
+    head.label = "Subject's head";
+    head.help = "Where the subject's head sits from where the rig expects it, mm: forward, to the left, up.";
+    head.parts = {{"x", p + "head_x"}, {"y", p + "head_y"}, {"z", p + "head_z"}};
+    settings.declare_group(std::move(head));
+  }
+  settings.declare_double(p + "head_roll", d.head_roll, -30, 30, "deg",
+                          "The subject's head rolled (right ear down +): one eye higher than the other.");
+  settings.declare_double(p + "eyes_wider", d.eyes_wider, -20, 20, "mm",
+                          "How much farther apart the subject's eyes are than ipd, where the rig expects them.");
   settings.declare_choice(p + "setup", to_string(d.setup), {"goggles", "headset", "desk", "dpi", "custom"},
                           "Where the camera is. goggles: through a hot mirror, 10° below, 70 mm from the eye (mirrored "
                           "image). headset: directly, from 30° below and 20° temporal, 45 mm away. desk: a camera per eye "
@@ -2653,6 +2688,11 @@ void RenderedEyeSource::refresh_params() const {
   if (eye == "left") params_.rig_eye = Eye::Left;
   if (eye == "right") params_.rig_eye = Eye::Right;
   get_d(p + "ipd", params_.ipd);
+  get_d(p + "head_x", params_.head_x);
+  get_d(p + "head_y", params_.head_y);
+  get_d(p + "head_z", params_.head_z);
+  get_d(p + "head_roll", params_.head_roll);
+  get_d(p + "eyes_wider", params_.eyes_wider);
   const std::string setup = get_s(p + "setup");
   for (auto s : {RenderedSetup::Goggles, RenderedSetup::Headset, RenderedSetup::Desk, RenderedSetup::Dpi, RenderedSetup::Custom}) {
     if (setup == to_string(s)) params_.setup = s;
@@ -2738,9 +2778,10 @@ void RenderedEyeSource::stop() {
   rig_changed_.notify_all();
 }
 
-void RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg) {
+void RenderedEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
   target_h_ = h_deg;
   target_v_ = v_deg;
+  target_distance_ = distance_mm;
   target_since_ = now();
   target_visible_ = visible;
 }
@@ -2749,9 +2790,11 @@ RenderedEyeState RenderedEyeSource::state_at(Eye eye, double t, const RenderedEy
   if (!target_visible_.load(std::memory_order_relaxed) || now() - target_since_.load() < 0.15) {
     return rendered_eye_state(eye, t, p);
   }
-  // At the target, with a tiny fixational tremor.
-  return rendered_eye_looking(eye, t, target_h_.load() + 0.01 * std::sin(kTwoPi * 31.0 * t),
-                              target_v_.load() + 0.01 * std::cos(kTwoPi * 27.0 * t), p);
+  // At the target, each eye from its own place (PLUGINS-SPEC 8.12), with a tiny fixational tremor.
+  const Target at = eye_target({target_h_.load(), target_v_.load()},
+                               rendered_subject_eye(p, eye), target_distance_.load());
+  return rendered_eye_looking(eye, t, at.h + 0.01 * std::sin(kTwoPi * 31.0 * t),
+                              at.v + 0.01 * std::cos(kTwoPi * 27.0 * t), p);
 }
 
 std::array<RenderedEyeState, kEyeCount> RenderedEyeSource::states_at(double t, const RenderedEyeParams& p) const {

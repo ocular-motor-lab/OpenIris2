@@ -63,7 +63,7 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
   CHECK(model->values["inputs"][0]["output"] == "oi/pupil/center");
   CHECK(model->values["inputs"][1]["output"] == "oi/glints");
 
-  t.source()->show_target(true, 6.0, -4.0);
+  t.source()->show_target(true, 6.0, -4.0, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   auto s = t.latest_sample();
   REQUIRE(s);
@@ -76,9 +76,11 @@ TEST_CASE("gaze.pupil: synthetic eyes calibrated in the tracker, then a drift ch
     CHECK(gaze->basis == gaze_basis::kFitted);
     const auto screen = s->read<out::GazeScreenPoint>(eye);
     REQUIRE(screen.good());
-    // The Fick angles' line of sight on the screen at 600 mm (PLUGINS-SPEC 8.3).
+    // The Fick angles' line of sight on the screen at 600 mm (PLUGINS-SPEC 8.3), from the eye's
+    // place, 31.5 mm to its side (8.12): the eye to the subject's left sees the screen from there.
     const double hr = gaze->h * 3.14159265358979 / 180, vr = gaze->v * 3.14159265358979 / 180;
-    CHECK_THAT(screen->point.x, WithinAbs(600 * std::tan(hr), 1e-6));
+    const double side = eye == Eye::Left ? -31.5 : 31.5;  // its x on the screen: right is +x
+    CHECK_THAT(screen->point.x, WithinAbs(side + 600 * std::tan(hr), 1e-6));
     CHECK_THAT(screen->point.y, WithinAbs(600 * std::tan(vr) / std::cos(hr), 1e-6));
   }
 
@@ -129,6 +131,7 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
       auto s = SampleBlock::make(layout);
       eye(*s, procs[0].targets[k].h, procs[0].targets[k].v, 0, 0, true);
       collected.push_back({static_cast<int>(k), procs[0].targets[k], std::shared_ptr<const SampleBlock>(std::move(s))});
+      collected.back().eyes = {procs[0].targets[k], procs[0].targets[k]};  // each eye along the target's line (far away)
     }
   }
   ModelStore models;
@@ -195,6 +198,7 @@ TEST_CASE("gaze.pupil: a camera slip isn't gaze, a lost glint falls back, and no
                Status::Good, 1.0);
       }
       pupil_only.push_back({static_cast<int>(k), procs[0].targets[k], std::shared_ptr<const SampleBlock>(std::move(p))});
+      pupil_only.back().eyes = {procs[0].targets[k], procs[0].targets[k]};  // each eye along the target's line
     }
   }
   ModelStore plain_models;

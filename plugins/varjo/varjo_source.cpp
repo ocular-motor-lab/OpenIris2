@@ -10,6 +10,7 @@
 #include <numbers>
 #include <stdexcept>
 
+#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/head_angles.hpp"
@@ -45,6 +46,8 @@ class VarjoSource : public FrameSource {
     CameraRig r;
     r.distance = 50.0;
     r.focal_length = r.focal_length_for(EyePopulation::pupil_distance_mm / 150.0);
+    r.sensor_width = kWidth;  // the synthetic eyes, drawn at the image's center
+    r.sensor_height = kHeight;
     return r;
   }
   /// The simulated headset and a real one each have their own rig.
@@ -239,9 +242,14 @@ class VarjoSource : public FrameSource {
     return grab_simulated(camera, frame);
   }
 
-  void show_target(bool visible, double h_deg, double v_deg) override {
-    target_h_ = h_deg;
-    target_v_ = v_deg;
+  void show_target(bool visible, double h_deg, double v_deg, double distance_mm) override {
+    // Each eye from its place, the rig's usual one (PLUGINS-SPEC 8.12).
+    const EyePlaces places = usual_eye_places(RigShared{}.eye_distance);
+    for (std::size_t e = 0; e < places.size(); ++e) {
+      const Target t = eye_target({h_deg, v_deg}, places[e], distance_mm);
+      target_h_[e] = t.h;
+      target_v_[e] = t.v;
+    }
     target_since_ = now();
     target_visible_ = visible;
   }
@@ -291,7 +299,9 @@ class VarjoSource : public FrameSource {
     const std::uint64_t n = k++;
     const double t = static_cast<double>(n) * period;
     Look look;
-    if (target_visible_.load() && now() - target_since_.load() >= 0.15) look = {true, target_h_.load(), target_v_.load()};
+    if (target_visible_.load() && now() - target_since_.load() >= 0.15) {
+      look = {true, {target_h_[0].load(), target_h_[1].load()}, {target_v_[0].load(), target_v_[1].load()}};
+    }
     const SimulatedTruth truth = simulated_truth(t, p, look);
     const Eye eye = camera == 0 ? Eye::Left : Eye::Right;
     const auto e = static_cast<std::size_t>(camera);
@@ -366,7 +376,8 @@ class VarjoSource : public FrameSource {
   double t0_ = 0;
   std::array<std::uint64_t, kCameras> next_{0, 0};
   std::atomic<bool> target_visible_{false};
-  std::atomic<double> target_h_{0.0}, target_v_{0.0}, target_since_{0.0};
+  std::array<std::atomic<double>, 2> target_h_{}, target_v_{};  // each eye's direction to the target
+  std::atomic<double> target_since_{0.0};
 };
 
 }  // namespace
@@ -386,8 +397,8 @@ SimulatedTruth simulated_truth(double t, const SimulatedParams& p, const Look& l
   // target, which moves with the head, plus a tiny tremor.
   for (std::size_t e = 0; e < 2; ++e) {
     if (look.on) {
-      s.h[e] = look.h + 0.02 * std::sin(kTwoPi * 31.0 * t);
-      s.v[e] = look.v + 0.02 * std::cos(kTwoPi * 27.0 * t);
+      s.h[e] = look.h[e] + 0.02 * std::sin(kTwoPi * 31.0 * t);
+      s.v[e] = look.v[e] + 0.02 * std::cos(kTwoPi * 27.0 * t);
     } else {
       s.h[e] = p.eyes * std::sin(kTwoPi * 0.37 * t) + (e == 0 ? 1.0 : -1.0);
       s.v[e] = 0.6 * p.eyes * std::sin(kTwoPi * 0.29 * t + 0.7);

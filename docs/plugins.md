@@ -43,7 +43,6 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`face.mediapipe`](#facemediapipe) | frame-set stage | the whole frame | head pose, face, landmarks | webcam |
 | [`eyes.mediapipe`](#eyesmediapipe) | frame-set stage | face landmarks | each eye's image (its region as four corners) | webcam |
 | [`eyes.saccadejs`](#eyessaccadejs) | frame-set stage | the whole frame, face landmarks | one image of both eyes (the strip), eye embedding (128 numbers), frame usability | webcam |
-| [`head.fixed`](#headfixed) | frame-set stage | settings | head pose of a head that doesn't move | core |
 | [`gaze.eye_model`](#gazeeye_model) | calibration | pupil (or pupil-glint), the rig (and its screen for the targets), or a frame placed on by hand | gaze angles, direction, eye orientation | core |
 | [`gaze.pupil`](#gazepupil) | calibration | pupil (and a glint, if there), the rig (and its screen for the targets) | gaze angles, screen point | core |
 | [`gaze.dpi`](#gazedpi) | calibration | P1 and P4, the rig (and its screen for the targets) | gaze angles, screen point | dpi |
@@ -144,27 +143,6 @@ threads on an M2 Pro (PLUGINS-SPEC 16).
 | `pipeline.eyes.saccadejs.threads` | 4 | 1–16 | Processor cores the network may use. |
 | `pipeline.eyes.saccadejs.runtime` | CPU | CPU, CoreML | What runs the network: the CPU gives the same numbers everywhere; CoreML (macOS) may use the GPU, in lower precision. |
 | `pipeline.eyes.saccadejs.model_file` | (the shipped file) | | Another network taking the same input. |
-
-### head.fixed
-
-**For users:** For a head that doesn't move (a chin rest, a bite bar): gives the head's pose and distance from its settings every frame, so what needs the head (head reference, head-relative data) works without a camera that sees the face.
-
-**For developers:** Writes the settings into the head's outputs every frame, status good. Position: the head the distance set behind the screen, straight ahead of it (SPEC 9.2). Nothing is measured.
-
-| | |
-|---|---|
-| **From** | the core |
-| **Reads** | `samples`: every frame: the pose is written for each |
-| **Produces** | `oi/head/orientation`: the yaw, pitch and roll set · `oi/head/position`: the distance set, straight ahead of the screen |
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| `pipeline.head.fixed.yaw` | 0 deg | -90–90 | Head yaw (+ toward the subject's right). 0: facing the screen. |
-| `pipeline.head.fixed.pitch` | 0 deg | -90–90 | Head pitch (+ chin up). |
-| `pipeline.head.fixed.roll` | 0 deg | -90–90 | Head roll (+ right ear down). |
-| `pipeline.head.fixed.distance` | 600 mm | 50–5000 | From the eyes to the screen, straight ahead. |
-
----
 
 ## Eye stages
 
@@ -823,14 +801,14 @@ reference tracker), on `oi/iris/center`.
 
 ### head.reference
 
-**For users:** The head's pose relative to a moment looking straight ahead, so head angles start at zero. Needs a camera that sees the face, a headset that tracks the head (Varjo), or Head fixed.
+**For users:** The head's pose relative to a moment looking straight ahead, so head angles start at zero. Needs a camera that sees the face, or a headset that tracks the head (Varjo).
 
 **For developers:** The median head yaw, pitch and roll over the collection period is the reference; applied by subtracting the angles (good for small rotations).
 
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/head/orientation`: from a face stage, a headset's source (varjo), or Head fixed · `oi/model/head_reference`: the reference |
+| **Reads** | `oi/head/orientation`: from a face stage, or a headset's source (varjo) · `oi/model/head_reference`: the reference |
 | **Produces** | `oi/head/relative`: yaw, pitch, roll relative to the reference, deg |
 | **Procedures** | Set head reference (`reset`): half a second looking straight ahead, head at rest |
 

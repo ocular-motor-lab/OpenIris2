@@ -63,7 +63,7 @@ Json run_procedure(Tracker& t, const std::string& plugin, const std::string& pro
 
 /// Gaze of the left eye while the subject looks at (h, v), once the tracker has caught up.
 Output<out::GazeAngles> look(Tracker& t, double h, double v, SampleRef& keep) {
-  t.source()->show_target(true, h, v);
+  t.source()->show_target(true, h, v, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   keep = t.latest_sample();
   REQUIRE(keep);

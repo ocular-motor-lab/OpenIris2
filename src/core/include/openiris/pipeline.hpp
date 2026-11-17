@@ -206,7 +206,7 @@ class FrameSetStageRegistry : public Registry<FrameSetStageInfo> {
   [[nodiscard]] FrameSetStagePtr create(const std::string& name) const;  ///< nullptr if unknown.
 };
 
-/// Registers the fixed-value stages ("head.fixed"): what a setup doesn't measure, from settings.
+/// Registers the fixed-value stages ("iris.manual"): what a setup doesn't measure, from settings.
 void register_fixed_stages();
 
 }  // namespace oi

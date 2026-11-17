@@ -129,11 +129,12 @@ struct SimulatedTruth {
   std::array<double, 2> pupil_mm{};
 };
 
-/// Where the simulated subject looks: on its own (on false), or at a target (h, v in the head, deg:
-/// VR targets move with the head).
+/// Where the simulated subject looks: on its own (on false), or at a target, each eye's direction to
+/// it (h, v in the head, deg, left eye first: VR targets move with the head; each eye sees a near
+/// one from its own place).
 struct Look {
   bool on = false;
-  double h = 0, v = 0;
+  std::array<double, 2> h{}, v{};
 };
 
 /// The subject at time t (seconds since the start of tracking: the frame's hw_timestamp).

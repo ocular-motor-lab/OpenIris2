@@ -56,6 +56,10 @@ struct CameraRig {
   double pixel_size = 3.45;   ///< µm: the sensor's pixel pitch (binned: the binned pixel's).
   double principal_x = 0.0;   ///< px: the principal point, from the sensor's center.
   double principal_y = 0.0;
+  /// px: the sensor's whole size, so where its center is, and so where the camera points in its
+  /// images (PLUGINS-SPEC 8.12). 0: not known (the eyes then stay where the rig says).
+  int sensor_width = 0;
+  int sensor_height = 0;
   double k1 = 0.0, k2 = 0.0, p1 = 0.0, p2 = 0.0, k3 = 0.0;  ///< The lens's distortion, as OpenCV's.
 
   /// The size of a pixel at the pupil (mm), the pupil 10.4 mm in front of the eye's center of
@@ -80,6 +84,8 @@ inline constexpr const char* kRigLightsFixedTo = "rig.lights_fixed_to";
 void declare_camera_rig(Settings& settings, int camera);
 /// Declares the shared settings: rig.eye_distance, rig.lights, rig.lights_fixed_to.
 void declare_rig_shared(Settings& settings);
+/// Declares rig.eye_distance (again: the same) and returns its index, for a step that reads it.
+[[nodiscard]] int declare_rig_eye_distance(Settings& settings);
 void set_rig_shared(Settings& settings, const RigShared& shared, ChangeOrigin origin);
 /// Those settings' values for `shared`, {path: value}.
 [[nodiscard]] nlohmann::json rig_shared_values(const RigShared& shared);

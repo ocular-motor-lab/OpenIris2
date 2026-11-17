@@ -9,13 +9,45 @@
 #include "openiris/clock.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/plugin_loader.hpp"
+#include "openiris/rig.hpp"
 
 namespace oi {
 
-Label gaze_basis::of(bool average, bool fallback, double h, double v, double range_h, double range_v, bool taught) {
+void GazeRange::add(double h, double v) {
+  if (!std::isfinite(h) || !std::isfinite(v)) return;
+  if (empty()) {
+    h_min = h_max = h;
+    v_min = v_max = v;
+    return;
+  }
+  h_min = std::min(h_min, h);
+  h_max = std::max(h_max, h);
+  v_min = std::min(v_min, v);
+  v_max = std::max(v_max, v);
+}
+
+nlohmann::json GazeRange::to_json() const {
+  if (empty()) return nullptr;
+  return {{"h", {h_min, h_max}}, {"v", {v_min, v_max}}};
+}
+
+GazeRange GazeRange::from_json(const nlohmann::json& j) {
+  GazeRange r;
+  if (!j.is_object() || !j.contains("h") || !j.contains("v") || !j["h"].is_array() || !j["v"].is_array() ||
+      j["h"].size() != 2 || j["v"].size() != 2) {
+    return r;
+  }
+  r.h_min = j["h"][0].get<double>();
+  r.h_max = j["h"][1].get<double>();
+  r.v_min = j["v"][0].get<double>();
+  r.v_max = j["v"][1].get<double>();
+  return r;
+}
+
+Label gaze_basis::of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught) {
   if (average) return kAverage;
-  const bool outside = (std::isfinite(range_h) && std::abs(h) > range_h + kOutsideDeg) ||
-                       (std::isfinite(range_v) && std::abs(v) > range_v + kOutsideDeg);
+  const bool outside = !range.empty() && (h < range.h_min - kOutsideDeg || h > range.h_max + kOutsideDeg ||
+                                          v < range.v_min - kOutsideDeg || v > range.v_max + kOutsideDeg);
   if (taught) return outside ? kTaughtOutside : kTaught;
   if (fallback) return outside ? kFallbackOutside : kFallback;
   return outside ? kFittedOutside : kFitted;
@@ -156,6 +188,62 @@ void screen_to_fick(double x, double y, double distance, double& h_deg, double& 
   v_deg = std::atan2(y, std::hypot(distance, x)) * kDeg;
 }
 
+EyePlaces usual_eye_places(double eye_distance_mm) {
+  const double half = eye_distance_mm / 2;
+  return {Vec3{.x = 0, .y = half, .z = 0}, Vec3{.x = 0, .y = -half, .z = 0}};  // the left eye to the subject's left, +y
+}
+
+bool model_eye_place(const nlohmann::json& values, int eye, Vec3& place) {
+  const char* key = eye == 0 ? "left" : "right";
+  if (!values.is_object() || !values.contains(key) || !values[key].is_object() || !values[key].contains("place_mm")) {
+    return false;
+  }
+  const auto& p = values[key]["place_mm"];
+  if (!p.is_array() || p.size() != 3) return false;
+  place = {.x = p[0].get<double>(), .y = p[1].get<double>(), .z = p[2].get<double>()};
+  return true;
+}
+
+EyePlaces eye_places(const SettingsSnapshot& settings, const ModelStore& models) {
+  EyePlaces places = usual_eye_places(rig_eye_distance(settings));
+  if (const auto eye = models.get("oi/model/eye")) {
+    for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(eye->values, e, places[static_cast<std::size_t>(e)]);
+  }
+  return places;
+}
+
+double target_distance(const SettingsSnapshot& settings) {
+  if (const int i = settings.index_of("calibration.display.distance"); i >= 0) {
+    if (const auto* d = std::get_if<double>(&settings.value(i))) return *d;
+  }
+  return 600.0;
+}
+
+Target eye_target(const Target& at, const Vec3& place, double distance) {
+  double x = 0, y = 0;
+  // Far away, or not on the screen: as seen from between the eyes.
+  if (!std::isfinite(distance) || !fick_to_screen(at.h, at.v, distance, x, y)) return at;
+  // The target from the eye: forward, to the subject's right (−y) and up.
+  Target t;
+  screen_to_fick(x + place.y, y - place.z, distance - place.x, t.h, t.v);
+  return t;
+}
+
+bool eye_to_screen(double h_deg, double v_deg, const Vec3& place, double distance, double& x, double& y) {
+  if (!fick_to_screen(h_deg, v_deg, distance - place.x, x, y)) return false;
+  x -= place.y;  // the eye is place.y to the subject's left: −place.y to the right
+  y += place.z;
+  return true;
+}
+
+void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const ModelStore& models) {
+  const EyePlaces places = eye_places(settings, models);
+  const double distance = target_distance(settings);
+  for (auto& t : samples) {
+    for (std::size_t e = 0; e < places.size(); ++e) t.eyes[e] = eye_target(t.at, places[e], distance);
+  }
+}
+
 std::vector<Target> grid_targets(int n, double amplitude) {
   n = std::max(1, n | 1);  // odd, so there's a center
   std::vector<Target> out{{0.0, 0.0}};
@@ -200,12 +288,12 @@ class HeadReferenceCalibration : public CalibrationPlugin {
   void declare(Declarations& d) override {
     d.describe("Head reference", "Head angles from zero, looking straight ahead",
                "The head's pose relative to a moment looking straight ahead, so head angles start at zero. Needs a "
-               "camera that sees the face, a headset that tracks the head (Varjo), or Head fixed.",
+               "camera that sees the face, or a headset that tracks the head (Varjo).",
                "The median head yaw, pitch and roll over the collection period is the reference; applied by "
                "subtracting the angles (good for small rotations).");
     collect_ = Param<double>{d.settings().declare_double(d.prefix() + "collect", 0.5, 0.1, 5, "s",
                                                          "How long the head is averaged while looking straight ahead.")};
-    orientation_ = d.require<out::HeadOrientation>("From a face stage, a headset's source (varjo), or Head fixed.");
+    orientation_ = d.require<out::HeadOrientation>("From a face stage, or a headset's source (varjo).");
     d.reads_model("oi/model/head_reference", "The reference.");
     relative_ = d.provide<out::HeadRelative>("Yaw, pitch, roll relative to the reference, deg.");
     d.procedure({"reset",
@@ -240,7 +328,7 @@ class HeadReferenceCalibration : public CalibrationPlugin {
       roll.push_back(r);
     }
     if (yaw.size() < 5) {
-      result.message = "no head pose: this needs a camera that sees the face, a headset, or Head fixed";
+      result.message = "no head pose: this needs a camera that sees the face, or a headset";
       return result;
     }
     const double my = median(yaw);

@@ -81,6 +81,27 @@ struct IrisWidth {
   static IrisWidth declare(Settings& s);
 };
 
+/// A camera of the rig in the head's frame (PLUGINS-SPEC 8.12): where it is and how it's turned. It
+/// points at the pupil of an eye where eyes usually are, looking straight ahead (a camera that sees
+/// both eyes: midway between them), as the rendered eyes' cameras do; through a mirror, this is its
+/// image in it. Not `known` when the rig doesn't give its sensor's size.
+struct RigCameraPose {
+  bool known = false;
+  Vec3 position;                ///< mm, head frame (x forward, y left, z up), from the point between the eyes.
+  Vec3 forward, right, down;    ///< Unit axes: along its axis, and its image's right and down.
+  double f_px = 0, cx = 0, cy = 0;  ///< Focal length (px) and the lens's center (full-sensor px).
+};
+/// The pose of camera `rig`, placed from `origin`: where the eye it sees usually is, or for a camera
+/// that sees both eyes, the point midway between them.
+[[nodiscard]] RigCameraPose rig_camera_pose(const CameraRig& rig, const Vec3& origin);
+/// Where an eye's center of rotation is in the head's frame, from where it shows in the camera's
+/// image (full-sensor px): on that line of sight, as far forward as `forward_x` (the head's distance,
+/// as the rig says). False when the pose isn't known or the line runs along that plane.
+bool eye_center_from_image(const RigCameraPose& pose, double x, double y, double forward_x, Vec3& center);
+/// The camera seen from an eye whose center is at `center`: its direction (Fick, deg, + to the
+/// subject's right and up) and distance (mm).
+void camera_seen_from(const RigCameraPose& pose, const Vec3& center, double& azimuth, double& elevation, double& distance);
+
 /// What an eye's camera gives the calibrations (PLUGINS-SPEC 8.9): the camera seen from that eye,
 /// the size of a pixel at the eye (at the pupil), and how far the camera is.
 struct EyeView {
@@ -88,6 +109,10 @@ struct EyeView {
   EyeCamera camera_place;
   double mm_per_px = 0.0;
   double distance = 0.0;  ///< mm, from the eye's center of rotation.
+  /// Where this eye usually is (head frame, from the point between the eyes), and its camera's pose:
+  /// what turns where the eye is in the image into where it is in the rig (PLUGINS-SPEC 8.12).
+  Vec3 usual;
+  RigCameraPose pose;
 };
 /// Eye `eye` (0 left, 1 right) seen by a camera of the rig. A camera that sees both eyes is placed
 /// from the point between them: each eye, half of `eye_distance_mm` to its side, sees it from its
