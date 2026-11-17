@@ -1635,7 +1635,10 @@ clips.
   values placed as if the eye looked straight ahead. On the rendered goggles (one light 14° off the
   camera, 24° below), the start is 0.35 mm from the true center looking straight ahead and 0.78 mm
   at worst over ±20° × ±15°; with a light at the camera, 0.20 and 0.58 mm (the glints' mean alone,
-  before the lights were used: 4.4 mm with the goggles' light).
+  before the lights were used: 4.4 mm with the goggles' light). The same model the other way,
+  `glints_of_lights` (2026-11-17), says where each light's reflection shows for a pupil and a
+  center seen where they are: the DPI plugin's P1 is looked for there (DPI-SPEC 7). On the same
+  eyes, within 0.35 mm of the true P1 over ±20° × ±15°, from the true center or the rig's.
 - **The zero:** Newton's method on the camera's azimuth and elevation (the roll and the mirror the
   rig's), so straight ahead shows the pupil where it is on the frame. Exact on eyes made by the
   model (a camera 20° below and 5° to the side, the rig saying straight ahead).

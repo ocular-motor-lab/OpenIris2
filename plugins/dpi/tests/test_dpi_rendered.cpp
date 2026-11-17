@@ -12,6 +12,7 @@
 #include "dpi.hpp"
 
 #include "openiris/calibration.hpp"
+#include "openiris/eye_model.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
@@ -65,6 +66,37 @@ bool look_at(Tracker& t, double started, double h, double v) {
     const auto s = t.latest_sample();
     return s && s->info.hw_timestamp >= from;
   }, 60.0);
+}
+
+/// Where the rig's lights put P1 (glints_of_lights), as glints.p1 works it out from the rig the
+/// rendered source gives: its camera with the sensor's size (so its pose), and its LEDs from the eye.
+std::vector<Point> p1_from_lights(const RenderedEyeParams& p, int camera, Eye eye, Point pupil, double& mm_per_px) {
+  const RenderedRig g = rendered_rig(p, camera);
+  CameraRig r;
+  r.mirror = g.mirror;
+  r.distance = g.distance;
+  r.azimuth = g.azimuth;
+  r.elevation = g.elevation;
+  r.roll = g.roll;
+  r.focal_length = g.focal_length;
+  r.pixel_size = g.pixel_size;
+  r.sensor_width = p.width;
+  r.sensor_height = p.height;
+  const EyeView view = eye_view(r, index(eye), false, p.ipd);
+  constexpr double kRad = 3.14159265358979323846 / 180.0;
+  std::vector<Vec3> lights;
+  for (int k = 0; k < g.leds; ++k) {
+    const auto& l = g.led[static_cast<std::size_t>(k)];
+    lights.push_back({.x = l.distance * std::cos(l.elevation * kRad) * std::cos(l.azimuth * kRad),
+                      .y = -l.distance * std::cos(l.elevation * kRad) * std::sin(l.azimuth * kRad),
+                      .z = l.distance * std::sin(l.elevation * kRad)});
+  }
+  Point center;
+  REQUIRE(rig_project(view.pose, view.usual, center.x, center.y));
+  std::vector<Point> out;
+  REQUIRE(glints_of_lights(center, pupil, lights, view.camera_place, view.distance, view.mm_per_px, out));
+  mm_per_px = view.mm_per_px;
+  return out;
 }
 
 }  // namespace
@@ -235,8 +267,8 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
   unlimited.max_diameter = 1000;
   dpi::P4Params p4p;
   p4p.background = 60;  // the pupil threshold's default
-  int on_skin = 0, on_edge = 0, p4_near_edge = 0, frames = 0;
-  double worst_p1 = 0, worst_p4 = 0;
+  int on_skin = 0, on_edge = 0, p4_near_edge = 0, frames = 0, default_size_wrong = 0;
+  double worst_p1 = 0, worst_p4 = 0, worst_prediction = 0, worst_lights = 0;
   for (int i = 0; i < 20; ++i) {
     const int camera = i % 2;  // both eyes
     const Eye eye = rendered_eyes_of(p, camera)[0].eye;
@@ -263,6 +295,26 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
     INFO("P1 found at " << p1.x << ", " << p1.y << ", " << p1.minor << " to " << p1.major << " px wide");
     REQUIRE(p1.good());
     worst_p1 = std::max(worst_p1, std::hypot(p1.x - t1.x, p1.y - t1.y));
+
+    // Where the rig's lights put it, P1 is found at the default size range (5-40 px), which lets
+    // patches of lit skin through by size.
+    double mm_per_px = 0;
+    const std::vector<Point> predicted = p1_from_lights(p, camera, eye, around, mm_per_px);
+    REQUIRE(predicted.size() == 1);
+    worst_prediction = std::max(worst_prediction, std::hypot(predicted[0].x - t1.x, predicted[0].y - t1.y) * mm_per_px);
+    dpi::P1Params lit;
+    lit.threshold = 230;
+    lit.light_window = 3.0 / mm_per_px;  // the setting's default, 3 mm
+    REQUIRE(lit.rough == dpi::P1Params::Rough::Lights);
+    const dpi::Spot by_lights = dpi::find_p1(image, around, lit, w, predicted);
+    INFO("P1 from the lights at " << predicted[0].x << ", " << predicted[0].y << "; found at " << by_lights.x << ", "
+                                  << by_lights.y);
+    REQUIRE(by_lights.good());
+    worst_lights = std::max(worst_lights, std::hypot(by_lights.x - t1.x, by_lights.y - t1.y));
+    dpi::P1Params largest = lit;
+    largest.rough = dpi::P1Params::Rough::Largest;
+    const dpi::Spot by_size = dpi::find_p1(image, around, largest, w);
+    if (!by_size.good() || std::hypot(by_size.x - t1.x, by_size.y - t1.y) > 10) ++default_size_wrong;
 
     // The pupil as a step without an ellipse gives it: a circle as large.
     Ellipse pupil;
@@ -291,10 +343,71 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
   }
   WARN("goggles: P1 within " << worst_p1 << " px, P4 within " << worst_p4 << " px of the truth on " << frames
                              << " frames; without a widest P1, P1 wrong on " << on_skin << "; P1 on the pupil's edge on "
-                             << on_edge << "; P4 left out near the pupil's edge on " << p4_near_edge);
+                             << on_edge << "; P4 left out near the pupil's edge on " << p4_near_edge
+                             << ". From the lights, at the default P1 size: P1 within " << worst_lights
+                             << " px (where they put it, within " << worst_prediction
+                             << " mm), where the largest region at that size is wrong on " << default_size_wrong);
   REQUIRE(frames >= 16);
   CHECK(on_edge > 0);
   CHECK(on_skin > 0);
   CHECK(worst_p1 < 1.0);
   CHECK(worst_p4 < 0.5);
+  CHECK(default_size_wrong > 0);
+  CHECK(worst_lights < 1.0);
+  CHECK(worst_prediction < 1.0);
+}
+
+TEST_CASE("dpi on the goggles' rendered eyes, tracked: glints.p1 finds P1 where the rig's lights put it", "[rendered]") {
+  // The stage itself, in the tracker: the rig the rendered source gives (its cameras, with the
+  // sensor's size, and its LEDs, one per camera, each also in front of the other eye), the whole
+  // 640 x 480 image (the lit skin below the lids in view), and the stages' defaults (P1 size 5-40 px,
+  // rough = lights).
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  for (int c = 0; c < 2; ++c) {
+    const std::string cam = "source.rendered.camera" + std::to_string(c) + ".roi.";
+    REQUIRE(t.settings().set(cam + "x", 0).empty());
+    REQUIRE(t.settings().set(cam + "y", 0).empty());
+    REQUIRE(t.settings().set(cam + "width", 640).empty());
+    REQUIRE(t.settings().set(cam + "height", 480).empty());
+  }
+  t.set_pipeline(Json{{"eye", Json::array({"pupil.centroid.approx", "glints.p1", "pupil.centroid"})}});
+  INFO(Json(t.plugin_problems()).dump());
+  REQUIRE(t.plugin_problems().empty());
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
+  RenderedEyeParams p;  // the profile's: goggles, one LED per camera
+  p.frame_rate = 60;
+  int compared = 0;
+  double worst = 0, worst_predicted = 0;
+  for (int k = 0; k < 12; ++k) {
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    for (const Eye eye : kEyes) {
+      const int view = s->layout().view_of(eye);
+      REQUIRE(view >= 0);
+      const ViewInfo& vi = s->info.views[static_cast<std::size_t>(view)];
+      const RenderedEyeTruth truth = truth_of(vi, p);
+      const PurkinjeImage& t1 = truth.purkinje[0][0];
+      if (!t1.visible) continue;
+      INFO(to_string(eye) << " eye, frame " << vi.frame_number << ": P1 at " << t1.x << ", " << t1.y);
+      const auto p1 = s->read<out::dpi::P1>(eye);
+      REQUIRE(p1.good());
+      INFO("found at " << p1->p1.x << ", " << p1->p1.y << "; the lights put it at " << p1->predicted.x << ", "
+                       << p1->predicted.y);
+      REQUIRE(std::isfinite(p1->predicted.x));
+      const double e = std::hypot(p1->p1.x - t1.x, p1->p1.y - t1.y);
+      const double ep = std::hypot(p1->predicted.x - t1.x, p1->predicted.y - t1.y) * truth.mm_per_px;
+      CHECK(e < 1.0);
+      CHECK(ep < 1.0);
+      worst = std::max(worst, e);
+      worst_predicted = std::max(worst_predicted, ep);
+      ++compared;
+    }
+    sleep_until(now() + 0.07);
+  }
+  t.commands().invoke("tracking.stop");
+  REQUIRE(compared >= 12);
+  WARN("goggles, tracked: P1 within " << worst << " px of the truth; where the lights put it within " << worst_predicted
+                                      << " mm");
 }

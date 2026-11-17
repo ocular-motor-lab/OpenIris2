@@ -1716,6 +1716,76 @@ bool eye_geometry_from_model(const nlohmann::json& eye_values, EyeGeometry& g, d
   return true;
 }
 
+namespace {
+
+/// The camera as globe_from_glints and glints_of_lights see a typical eye (PLUGINS-SPEC 8.8.1): a
+/// pinhole at its distance from the eye's center of rotation, its scale the one at the pupil; and
+/// where on the cornea a light shows, where the cornea faces halfway between it and the camera.
+struct CorneaCamera {
+  CameraAxes axes;
+  double depth = 0.0;  ///< mm from the eye's center to the camera.
+  double focal = 0.0;  ///< px.
+  V3 at{};             ///< The camera, mm from the eye's center.
+  /// Lights facing the cornea's cap (out to the limbus, asin(5.85 / 7.8), 48.6° for an iris 11.7 mm
+  /// wide, and a little more) show on it.
+  static constexpr double kCap = 50.0 * kRad;
+
+  CorneaCamera(const EyeCamera& camera, double camera_distance_mm, double mm_per_px) : axes(camera_axes(camera)) {
+    depth = std::max(camera_distance_mm, EyePopulation::pupil_distance_mm + 1.0);
+    focal = (depth - EyePopulation::pupil_distance_mm) / mm_per_px;
+    at = {depth * axes.toward.x, depth * axes.toward.y, depth * axes.toward.z};
+  }
+  /// A point (mm, from the eye's center) seen this far from where the center is seen, px.
+  void image(const V3& p, double& u, double& v) const {
+    const double z = depth - dot(p, axes.toward);
+    u = focal * dot(p, axes.right) / z;
+    v = focal * dot(p, axes.down) / z;
+  }
+  /// The direction halfway between light `l` and the camera, from the cornea's center `k3`.
+  bool half_way(const Vec3& l, const V3& k3, V3& half) const {
+    const V3 to_cam{at.x - k3.x, at.y - k3.y, at.z - k3.z};
+    const V3 to_light{l.x - k3.x, l.y - k3.y, l.z - k3.z};
+    const double cn = std::sqrt(dot(to_cam, to_cam)), ln = std::sqrt(dot(to_light, to_light));
+    if (!(cn > 0) || !(ln > 0)) return false;
+    half = {to_light.x / ln + to_cam.x / cn, to_light.y / ln + to_cam.y / cn, to_light.z / ln + to_cam.z / cn};
+    const double m = std::sqrt(dot(half, half));
+    if (!(m > 1e-9)) return false;
+    half = {half.x / m, half.y / m, half.z / m};
+    return true;
+  }
+  /// Where light `l` shows on the cornea centered at `k3`, from where its center shows, px; false
+  /// when the light doesn't face the cornea's cap around `axis`.
+  bool glint_offset(const Vec3& l, const V3& k3, const V3& axis, double& u, double& v) const {
+    V3 half{};
+    if (!half_way(l, k3, half) || std::acos(std::clamp(dot(half, axis), -1.0, 1.0)) > kCap) return false;
+    double ku = 0, kv = 0;
+    image(k3, ku, kv);
+    const double r = EyePopulation::cornea_radius_mm;
+    image({k3.x + r * half.x, k3.y + r * half.y, k3.z + r * half.z}, u, v);
+    u -= ku;
+    v -= kv;
+    return true;
+  }
+  /// The eye's axis, for a pupil seen (a, b) pupil distances from where the center is seen,
+  /// orthographically; false if no axis puts it there.
+  [[nodiscard]] bool axis_of(double a, double b, V3& axis) const {
+    const double q = 1.0 - a * a - b * b;
+    if (!(q > 0)) return false;
+    const double w = std::sqrt(q);
+    axis = {a * axes.right.x + b * axes.down.x + w * axes.toward.x,  //
+            a * axes.right.y + b * axes.down.y + w * axes.toward.y,  //
+            a * axes.right.z + b * axes.down.z + w * axes.toward.z};
+    return true;
+  }
+};
+
+V3 cornea_center(const V3& axis) {
+  const double d = EyePopulation::cornea_offset_mm;
+  return {d * axis.x, d * axis.y, d * axis.z};
+}
+
+}  // namespace
+
 bool globe_from_glints(const std::vector<Point>& glints, double pupil_x, double pupil_y, const std::vector<Vec3>& lights,
                        const EyeCamera& camera, double camera_distance_mm, double mm_per_px, double& x, double& y) {
   if (glints.empty() || !(mm_per_px > 0) || std::isnan(pupil_x) || std::isnan(pupil_y)) return false;
@@ -1726,58 +1796,32 @@ bool globe_from_glints(const std::vector<Point>& glints, double pupil_x, double 
   }
   gx /= static_cast<double>(glints.size());
   gy /= static_cast<double>(glints.size());
-  const CameraAxes axes = camera_axes(camera);
+  const CorneaCamera cc(camera, camera_distance_mm, mm_per_px);
   const double ratio = EyePopulation::cornea_offset_mm / (EyePopulation::pupil_distance_mm - EyePopulation::cornea_offset_mm);
-  // The camera as a pinhole at its distance, its scale the one at the pupil: a point (mm, from the
-  // eye's center) seen this far from where the center is seen, px.
-  const double depth = std::max(camera_distance_mm, EyePopulation::pupil_distance_mm + 1.0);
-  const double focal = (depth - EyePopulation::pupil_distance_mm) / mm_per_px;
-  auto image = [&](const V3& p, double& u, double& v) {
-    const double z = depth - dot(p, axes.toward);
-    u = focal * dot(p, axes.right) / z;
-    v = focal * dot(p, axes.down) / z;
-  };
-  const V3 cam{depth * axes.toward.x, depth * axes.toward.y, depth * axes.toward.z};
-  // Which lights the glints are: those facing the cornea's cap (out to the limbus, asin(5.85 / 7.8),
-  // 48.6° for an iris 11.7 mm wide, and a little more), the eye taken to face the camera.
-  constexpr double kCap = 50.0 * kRad;
-  auto half_way = [&](const Vec3& l, const V3& k3, V3& half) {
-    V3 to_cam{cam.x - k3.x, cam.y - k3.y, cam.z - k3.z};
-    V3 to_light{l.x - k3.x, l.y - k3.y, l.z - k3.z};
-    const double cn = std::sqrt(dot(to_cam, to_cam)), ln = std::sqrt(dot(to_light, to_light));
-    if (!(cn > 0) || !(ln > 0)) return false;
-    half = {to_light.x / ln + to_cam.x / cn, to_light.y / ln + to_cam.y / cn, to_light.z / ln + to_cam.z / cn};
-    const double m = std::sqrt(dot(half, half));
-    if (!(m > 1e-9)) return false;
-    half = {half.x / m, half.y / m, half.z / m};
-    return true;
-  };
+  // Which lights the glints are: those facing the cornea's cap, the eye taken to face the camera.
   std::vector<Vec3> facing;
   {
-    const V3 k3{EyePopulation::cornea_offset_mm * axes.toward.x, EyePopulation::cornea_offset_mm * axes.toward.y,
-                EyePopulation::cornea_offset_mm * axes.toward.z};
+    const V3 axis = cc.axes.toward;
+    const V3 k3 = cornea_center(axis);
     for (const Vec3& l : lights) {
-      V3 half{};
-      if (half_way(l, k3, half) && std::acos(std::clamp(dot(half, axes.toward), -1.0, 1.0)) <= kCap) facing.push_back(l);
+      double u = 0, v = 0;
+      if (cc.glint_offset(l, k3, axis, u, v)) facing.push_back(l);
     }
   }
   if (facing.empty() && !lights.empty()) return false;  // lights known, none facing the cornea: these glints are something else
   if (!facing.empty() && facing.size() != glints.size()) return false;
   // The cornea's center, from where the eye's axis puts it; the axis from the globe that gives; again.
-  V3 axis = axes.toward;
+  V3 axis = cc.axes.toward;
   for (int iteration = 0; iteration < 8; ++iteration) {
-    const V3 k3{EyePopulation::cornea_offset_mm * axis.x, EyePopulation::cornea_offset_mm * axis.y,
-                EyePopulation::cornea_offset_mm * axis.z};
-    double ku = 0, kv = 0;
-    image(k3, ku, kv);
+    const V3 k3 = cornea_center(axis);
     double ox = 0, oy = 0;
     for (const Vec3& l : facing) {
       V3 half{};
-      if (!half_way(l, k3, half)) return false;
-      double u = 0, v = 0;
-      image({k3.x + EyePopulation::cornea_radius_mm * half.x, k3.y + EyePopulation::cornea_radius_mm * half.y,
-             k3.z + EyePopulation::cornea_radius_mm * half.z},
-            u, v);
+      if (!cc.half_way(l, k3, half)) return false;
+      double ku = 0, kv = 0, u = 0, v = 0;
+      cc.image(k3, ku, kv);
+      const double r = EyePopulation::cornea_radius_mm;
+      cc.image({k3.x + r * half.x, k3.y + r * half.y, k3.z + r * half.z}, u, v);
       ox += u - ku;
       oy += v - kv;
     }
@@ -1786,12 +1830,29 @@ bool globe_from_glints(const std::vector<Point>& glints, double pupil_x, double 
     x = kx + ratio * (kx - pupil_x);
     y = ky + ratio * (ky - pupil_y);
     const double gain = EyePopulation::pupil_distance_mm / mm_per_px;
-    const double a = (pupil_x - x) / gain, b = (pupil_y - y) / gain;
-    const double q = 1.0 - a * a - b * b;
-    if (!(q > 0)) return false;
-    const double w = std::sqrt(q);
-    axis = {a * axes.right.x + b * axes.down.x + w * axes.toward.x, a * axes.right.y + b * axes.down.y + w * axes.toward.y,
-            a * axes.right.z + b * axes.down.z + w * axes.toward.z};
+    if (!cc.axis_of((pupil_x - x) / gain, (pupil_y - y) / gain, axis)) return false;
+  }
+  return true;
+}
+
+bool glints_of_lights(const Point& center, const Point& pupil, const std::vector<Vec3>& lights, const EyeCamera& camera,
+                      double camera_distance_mm, double mm_per_px, std::vector<Point>& glints) {
+  glints.clear();
+  if (!(mm_per_px > 0) || std::isnan(pupil.x) || std::isnan(pupil.y) || std::isnan(center.x) || std::isnan(center.y)) {
+    return false;
+  }
+  const CorneaCamera cc(camera, camera_distance_mm, mm_per_px);
+  const double gain = EyePopulation::pupil_distance_mm / mm_per_px;
+  V3 axis{};
+  if (!cc.axis_of((pupil.x - center.x) / gain, (pupil.y - center.y) / gain, axis)) return false;
+  // The cornea's center as globe_from_glints places it: on the line from the center through the
+  // pupil, 5.7 / 10.4 of the way.
+  const double share = EyePopulation::cornea_offset_mm / EyePopulation::pupil_distance_mm;
+  const Point cornea{center.x + share * (pupil.x - center.x), center.y + share * (pupil.y - center.y)};
+  const V3 k3 = cornea_center(axis);
+  for (const Vec3& l : lights) {
+    double u = 0, v = 0;
+    glints.push_back(cc.glint_offset(l, k3, axis, u, v) ? Point{cornea.x + u, cornea.y + v} : Point{});
   }
   return true;
 }

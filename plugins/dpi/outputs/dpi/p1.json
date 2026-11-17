@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "draft",
   "user": "The first Purkinje image: the bright reflection of the light on the front of the cornea. With P4, it gives the eye's rotation in a dual Purkinje (DPI) tracker.",
-  "developer": "Centroid of the spot's brightness above the P1 threshold, in a square around its rough position, on the smoothed image (DPI-SPEC 2, 4). Image coordinates, pixel centers at integers (SPEC 9.1). Status failed when no spot at least min_diameter across is found. Method: Ryan Ressmeyer's OpenIrisDPI.",
+  "developer": "Centroid of the spot's brightness above the P1 threshold, in a square around its rough position, on the smoothed image (DPI-SPEC 2, 4). Image coordinates, pixel centers at integers (SPEC 9.1). Status failed when no spot at least min_diameter across is found. Method: Ryan Ressmeyer's OpenIrisDPI. predicted: where the rig's light nearest the eye puts P1 on a typical eye (glints_of_lights, DPI-SPEC 7); NaN when the rig has no lights or P1 isn't looked for there (rough = largest or all).",
   "fields": [
     {
       "id": "p1",
@@ -20,6 +20,13 @@
       "type": "number",
       "units": "px",
       "help": "Diameter of the spot: √(major × minor) of its moment ellipse, each axis 4√λ of the brightness-weighted second moments. A uniform disk's diameter; 4σ for a Gaussian spot."
+    },
+    {
+      "id": "predicted",
+      "name": "P1 from the light",
+      "type": "point",
+      "units": "px",
+      "help": "Where the rig's light puts P1 on a typical eye whose pupil is at the rough pupil center: what P1 was looked for near. Missing (NaN) when the rig has no lights."
     }
   ]
 }

@@ -461,7 +461,7 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 
 | Stage | Reads | Produces |
 |---|---|---|
-| `glints.p1` | eye image · approximate pupil center (can use) | `dpi/p1` · `oi/glints` (one glint, labeled P1) |
+| `glints.p1` | eye image · approximate pupil center (can use) · the rig's light and camera | `dpi/p1` (with where the light puts it) · `oi/glints` (one glint, labeled P1) |
 | `pupil.hull` | eye image · approximate pupil center (can use) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
 | `dpi.p4` | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) | `dpi/p4`, `dpi/p4_p1` |
 
@@ -472,8 +472,9 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 | `pipeline.dpi.search_radius` (**per eye**) | 200 px | 5–1000 | The pupil and P1 are searched this close to the approximate pupil. |
 | `pipeline.dpi.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
 | `pipeline.glints.p1.roi_radius` (**per eye**) | 40 px | 1–200 | Half-width of the square where P1 is measured. |
-| `pipeline.glints.p1.min_diameter`, `max_diameter` (**per eye**, one range: *P1 size*) | 5–40 px | 0–100, 1–100 | Narrower spots aren't P1; nor are wider bright regions or spots (the lid's skin, the sclera, lit by the light). Set it for the camera: P1 is about 10 px across on the rendered goggles, where 5–20 px finds it. |
-| `pipeline.glints.p1.rough` | largest | largest, all | Where P1's rough position is: in the largest bright region (the most light above the threshold), measured on its own pixels; or the centroid of all of them (Ryan's rule; another bright reflection pulls it away). |
+| `pipeline.glints.p1.min_diameter`, `max_diameter` (**per eye**, one range: *P1 size*) | 5–40 px | 0–100, 1–100 | Narrower spots aren't P1; nor are wider bright regions or spots (the lid's skin, the sclera, lit by the light). Without the rig's lights, set it for the camera: P1 is about 10 px across on the rendered goggles, where 5–20 px finds it (with the lights, 5–40 does). |
+| `pipeline.glints.p1.rough` | lights | lights, largest, all | Where P1's rough position is: in the bright region nearest where the rig's light puts P1 on a typical eye (as largest when the rig has no lights; drawn as a faint cross); in the largest bright region (the most light above the threshold); or the centroid of all of them (Ryan's rule; another bright reflection pulls it away). Measured on its own pixels. |
+| `pipeline.glints.p1.light_window` | 3 mm | 0.5–20 | With `lights`, how far from where the light puts it P1 can be. |
 | `pipeline.dpi.p4.roi_radius` (**per eye**) | 15 px | 1–200 | Half-width of the square where P4 is measured. |
 | `pipeline.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
 | `pipeline.dpi.p4.max_diameter` | 0 px (none) | 0–100 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |

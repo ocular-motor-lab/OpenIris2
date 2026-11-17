@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "openiris/output_types.hpp"
@@ -66,11 +67,15 @@ struct P1Params {
   /// the light) isn't P1.
   double max_diameter = 40;
   int blur = 2;
-  /// Where the rough position is (pipeline.glints.p1.rough). true: the largest bright region (the
-  /// most light above the threshold), so another bright reflection (a saturated P4, a second light,
-  /// a lit fleck of skin) can't pull it off P1. false: the centroid of every bright region, as
-  /// Ryan's plugin does.
-  bool largest = true;
+  /// Where the rough position is (pipeline.glints.p1.rough). Lights: in the bright region nearest
+  /// where the rig's lights put P1 (find_p1's `predicted`), within light_window, of those with at
+  /// least a quarter of the most light there; Largest without a prediction. Largest: in the largest
+  /// bright region (the most light above the threshold), so another bright reflection (a saturated
+  /// P4, a second light, a lit fleck of skin) can't pull it off P1. All: the centroid of every bright
+  /// region, as Ryan's plugin does.
+  enum class Rough : std::uint8_t { Lights, Largest, All };
+  Rough rough = Rough::Lights;
+  double light_window = 60;  ///< px: how far from where the lights put it P1 can be (Lights).
 };
 
 struct P4Params {
@@ -94,6 +99,13 @@ struct Workspace {
   std::vector<double> angles;
   std::vector<int> cells;  ///< P1's coarse grid: which bright region each bright block is in.
   std::vector<float> light;  ///< P1's coarse grid: each bright block's brightness above the threshold.
+  struct Region {
+    double x = 0, y = 0;  ///< Centroid of its blocks.
+    double light = 0;     ///< Brightness above the threshold, summed.
+    double off = 0;       ///< Distance to the nearest place the lights put P1, px.
+    int label = 0;        ///< Its number in `cells`.
+  };
+  std::vector<Region> regions;  ///< P1: the regions near where the lights put it.
   std::vector<std::uint8_t> chosen;  ///< P1: which bright regions are P1's, by their number in `cells`.
   std::vector<std::uint8_t> place;  ///< P4: each pixel's place (outside the pupil, inside, searched, left out).
   std::vector<int> stack;
@@ -107,11 +119,14 @@ void find_pupil(const EyeImage& image, Point rough, const HullParams& p, Workspa
 
 /// P1 (DPI-SPEC 2, step 4, 7): the bright blocks, in regions of blocks touching or one block
 /// apart; those reaching into the search circle around `around` (anywhere in the eye's region
-/// when `around` is NaN) and no wider than max_diameter can be P1. The centroid of the one with the
-/// most light above the threshold (or of all of them, as Ryan's), then measured in a square around
-/// it on those regions' pixels. Failed when nothing is bright enough, or the spot's narrowest width
-/// is below min_diameter or its widest above max_diameter.
-Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w);
+/// when `around` is NaN) and no wider than max_diameter can be P1. The centroid of the one nearest
+/// where the lights put P1 (`predicted`, one place per light, NaN for a light that doesn't show;
+/// rough = lights), or with the most light above the threshold (largest, or lights with no
+/// prediction), or of all of them (as Ryan's); then measured in a square around it on that one's
+/// or those regions' pixels. Failed when nothing is bright enough, no region is within the light
+/// window, or the spot's narrowest width is below min_diameter or its widest above max_diameter.
+Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w,
+             std::span<const Point> predicted = {});
 
 /// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin
 /// and away from `p1` (ignored when NaN), then measured in a square around it on the pixels of

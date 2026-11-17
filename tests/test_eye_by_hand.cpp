@@ -154,6 +154,80 @@ TEST_CASE("rendered eyes: where placing starts from the glints, against the glob
   }
 }
 
+TEST_CASE("rendered eyes: where the lights put P1, against the truth (glints_of_lights)", "[rendered]") {
+  // The forward model of globe_from_glints: a typical eye whose pupil and center show where they
+  // do, its cornea, and each light's reflection where it faces halfway between the light and the
+  // camera. From the true center, and from where the rig says the eye usually is (the camera's
+  // pose: the eyes still where the rig puts them); the goggles' one light and a light at the camera.
+  for (const RenderedLights lights : {RenderedLights::One, RenderedLights::Coaxial}) {
+    RenderedEyeParams p;
+    p.motion = 0;
+    p.torsion = 0;
+    p.lights = lights;
+    const RenderedRig rig = rendered_rig(p, 0);
+    EyeView view = rendered_view(p, 0, Eye::Left);
+    {  // with the sensor's size, the rig gives the camera's pose
+      const RenderedRig g = rendered_rig(p, 0);
+      CameraRig r;
+      r.mirror = g.mirror;
+      r.distance = g.distance;
+      r.azimuth = g.azimuth;
+      r.elevation = g.elevation;
+      r.roll = g.roll;
+      r.focal_length = g.focal_length;
+      r.pixel_size = g.pixel_size;
+      r.sensor_width = p.width;
+      r.sensor_height = p.height;
+      view = eye_view(r, 0, false, p.ipd);
+    }
+    REQUIRE(view.pose.known);
+    Point usual;
+    REQUIRE(rig_project(view.pose, view.usual, usual.x, usual.y));
+    std::vector<Vec3> from_eye;
+    for (int k = 0; k < rig.leds; ++k) {
+      const auto& l = rig.led[static_cast<std::size_t>(k)];
+      const double ch = std::cos(l.azimuth * kPi / 180), sh = std::sin(l.azimuth * kPi / 180);
+      const double cv = std::cos(l.elevation * kPi / 180), sv = std::sin(l.elevation * kPi / 180);
+      from_eye.push_back({.x = l.distance * cv * ch, .y = -l.distance * cv * sh, .z = l.distance * sv});
+    }
+    double worst_true = 0, worst_rig = 0, mm = 0, center_off = 0;
+    int n = 0;
+    for (double h = -20; h <= 20; h += 10) {
+      for (double v = -15; v <= 15; v += 15) {
+        const RenderedEyeTruth t = rendered_eye_truth(p, 0, Eye::Left, rendered_eye_looking(Eye::Left, 0, h, v, p));
+        if (!std::isfinite(t.pupil_x)) continue;
+        const Point pupil{t.pupil_x, t.pupil_y};
+        std::vector<Point> from_true, from_rig;
+        REQUIRE(glints_of_lights({t.center_x, t.center_y}, pupil, from_eye, view.camera_place, view.distance,
+                                 t.mm_per_px, from_true));
+        REQUIRE(glints_of_lights(usual, pupil, from_eye, view.camera_place, view.distance, view.mm_per_px, from_rig));
+        REQUIRE(from_true.size() == static_cast<std::size_t>(rig.leds));
+        center_off = std::max(center_off, std::hypot(usual.x - t.center_x, usual.y - t.center_y) * t.mm_per_px);
+        for (int j = 0; j < rig.leds; ++j) {
+          const PurkinjeImage& p1 = t.purkinje[static_cast<std::size_t>(j)][0];
+          if (!p1.visible) continue;
+          const Point& a = from_true[static_cast<std::size_t>(j)];
+          const Point& b = from_rig[static_cast<std::size_t>(j)];
+          INFO("looking at " << h << ", " << v << ": light " << j);
+          REQUIRE(std::isfinite(a.x));
+          REQUIRE(std::isfinite(b.x));
+          worst_true = std::max(worst_true, std::hypot(a.x - p1.x, a.y - p1.y));
+          worst_rig = std::max(worst_rig, std::hypot(b.x - p1.x, b.y - p1.y));
+          ++n;
+        }
+        mm = t.mm_per_px;
+      }
+    }
+    WARN("lights " << to_string(lights) << ": P1 where the lights put it within " << worst_true * mm
+                   << " mm of the truth from the true center, " << worst_rig * mm
+                   << " mm from the rig's (itself within " << center_off << " mm), over ±20° × ±15° (" << n
+                   << " reflections)");
+    REQUIRE(n >= 10);
+    CHECK(worst_true * mm < 0.5);
+    CHECK(worst_rig * mm < 0.8);
+  }
+}
+
 TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, against the truth", "[rendered]") {
   const std::filesystem::path data =
       std::filesystem::temp_directory_path() / ("openiris2-test-rendered-by-hand-" + std::to_string(std::random_device{}()));

@@ -182,6 +182,15 @@ bool eye_geometry_from_model(const nlohmann::json& eye_values, EyeGeometry& g, d
 bool globe_from_glints(const std::vector<Point>& glints, double pupil_x, double pupil_y, const std::vector<Vec3>& lights,
                        const EyeCamera& camera, double camera_distance_mm, double mm_per_px, double& x, double& y);
 
+/// The other way (PLUGINS-SPEC 8.8.1): where the lights' reflections on the cornea (the glints, P1)
+/// show, for a typical eye whose center of rotation shows at `center` and its pupil at `pupil`
+/// (px). The eye's axis from the two, its cornea's center 5.7 mm along it, and each light's
+/// reflection where the cornea faces halfway between the light and the camera. `lights`: each from
+/// the eye's center of rotation, mm, head frame; `glints` gets one point per light, NaN where the
+/// light doesn't face the cornea. False when no eye puts the pupil there (too far from the center).
+bool glints_of_lights(const Point& center, const Point& pupil, const std::vector<Vec3>& lights, const EyeCamera& camera,
+                      double camera_distance_mm, double mm_per_px, std::vector<Point>& glints);
+
 /// The eye's outline from the iris's width, with Le Grand's cornea (the rendered eyes'): the
 /// limbus's plane in front of the center of rotation, where the cornea's sphere is as wide as the
 /// iris, and the globe's radius, the sclera's sphere around the center of rotation that meets the

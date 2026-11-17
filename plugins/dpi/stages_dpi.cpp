@@ -8,13 +8,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numbers>
+#include <span>
 #include <tuple>
 #include <utility>
 
+#include "openiris/eye_model.hpp"
 #include "openiris/outputs.hpp"
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 #include "openiris/pupil.hpp"
+#include "openiris/rig.hpp"
 
 namespace oi {
 
@@ -28,6 +32,9 @@ constexpr int kMinDarkPixels = 10;
 /// pupil (a reflection on its border, an eyelash): the pupil's own edge is unseen there. Points on
 /// a seen edge are within a fraction of a pixel of the hull.
 constexpr double kNotch = 1.0;
+/// With P1 looked for where the lights put it: a region needs this share of the most light near
+/// there to be P1 (a lit fleck of skin or iris has a fifth of a saturated P1's or less).
+constexpr double kFirstLight = 0.25;
 /// Bright blocks this many apart (or closer) are one region for P1: 2, a dark block between them
 /// (a lash across the lit skin).
 constexpr int kLashGap = 2;
@@ -294,7 +301,7 @@ void find_pupil(const EyeImage& image, Point rough, const HullParams& p, Workspa
   out.status = Status::Good;
 }
 
-Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w) {
+Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w, std::span<const Point> predicted) {
   Spot failed;
   failed.status = Status::Failed;
   const Rect region = eye_region(image);
@@ -346,10 +353,20 @@ Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& 
   // The bright regions: groups of bright blocks touching or one block apart, so the lashes
   // crossing the lit skin don't cut it into pieces as small as P1. Only those reaching into the
   // search circle can be P1. One wider than the widest P1 (the lid's skin or the sclera, lit by
-  // the light) isn't P1. Of the others, P1 is the largest: the one with the most light above the
-  // threshold (P1 is the biggest reflection, saturated, where a lit fleck of skin or iris just
-  // passes the threshold), or all of them (Ryan's rule).
+  // the light) isn't P1. Of the others, P1 is:
+  // - lights: the nearest where the rig's lights put it, within the light window, of those with at
+  //   least kFirstLight of the most light there (a fleck of skin or iris barely passes the
+  //   threshold; P1 saturates);
+  // - largest (and lights with no prediction): the one with the most light above the threshold
+  //   (P1 is the biggest reflection);
+  // - all: all of them (Ryan's rule).
+  bool any_predicted = false;
+  for (const Point& g : predicted) any_predicted = any_predicted || finite(g);
+  using Rough = P1Params::Rough;
+  const Rough rule = p.rough == Rough::Lights && !any_predicted ? Rough::Largest : p.rough;
+  const double window2 = p.light_window * p.light_window;
   w.chosen.assign(1, 0);  // by region number; 0 is no region
+  w.regions.clear();
   double best = -1, best_x = 0, best_y = 0;
   int best_label = 0;
   double sx = 0, sy = 0, n = 0;
@@ -387,22 +404,46 @@ Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& 
         }
       }
       const bool candidate = in && std::max(x1 - x0 + 1, y1 - y0 + 1) * step <= p.max_diameter;
-      w.chosen.push_back(candidate && !p.largest ? 1 : 0);
+      w.chosen.push_back(candidate && rule == Rough::All ? 1 : 0);
       if (!candidate) continue;
+      const double cx = rx / count, cy = ry / count;
+      if (rule == Rough::Lights) {
+        double off2 = std::numeric_limits<double>::infinity();
+        for (const Point& g : predicted) {
+          if (finite(g)) off2 = std::min(off2, (cx - g.x) * (cx - g.x) + (cy - g.y) * (cy - g.y));
+        }
+        if (off2 <= window2) {
+          w.regions.push_back({.x = cx, .y = cy, .light = light, .off = std::sqrt(off2), .label = label});
+        }
+        continue;
+      }
       sx += rx;
       sy += ry;
       n += count;
       if (light > best) {
         best = light;
-        best_x = rx / count;
-        best_y = ry / count;
+        best_x = cx;
+        best_y = cy;
         best_label = label;
       }
     }
   }
+  if (rule == Rough::Lights) {
+    double most = 0;
+    for (const auto& r : w.regions) most = std::max(most, r.light);
+    const Workspace::Region* nearest = nullptr;
+    for (const auto& r : w.regions) {
+      if (r.light >= kFirstLight * most && (!nearest || r.off < nearest->off)) nearest = &r;
+    }
+    if (!nearest) return failed;
+    best_x = nearest->x;
+    best_y = nearest->y;
+    best_label = nearest->label;
+    n = 1;
+  }
   if (n == 0) return failed;
-  if (p.largest) w.chosen[static_cast<std::size_t>(best_label)] = 1;
-  const Point rough = p.largest ? Point{best_x, best_y} : Point{sx / n, sy / n};
+  if (rule != Rough::All) w.chosen[static_cast<std::size_t>(best_label)] = 1;
+  const Point rough = rule == Rough::All ? Point{sx / n, sy / n} : Point{best_x, best_y};
 
   // Measured in a square around it, on the smoothed image, on P1's own pixels: those of its
   // region's blocks and of the blocks touching them (P1's rim, below the block threshold, still
@@ -732,12 +773,17 @@ class GlintP1Stage : public Stage {
                            "(blocks search_radius / 100 px wide), in groups of blocks touching or one block apart (a "
                            "lash doesn't cut the lit skin into pieces); groups reaching within pipeline.dpi.search_radius "
                            "of the rough pupil center (anywhere in the eye's region without one) and no wider than "
-                           "max_diameter (the lid's skin and the sclera are wider). The centroid of the one with the "
-                           "most light above the threshold (rough = largest) or of all of them (rough = all, Ryan's "
-                           "rule). Then, in a square of half-width roi_radius around it, on those groups' pixels only "
-                           "(and their rims), the centroid and second moments of the smoothed brightness above the "
+                           "max_diameter (the lid's skin and the sclera are wider). rough = lights: where the rig's "
+                           "light nearest the eye puts P1 on a typical eye whose pupil is at the rough center and "
+                           "whose center of rotation is where the rig says (glints_of_lights; facing the camera when "
+                           "the rig doesn't give the camera's pose or the camera is on the world), the group nearest "
+                           "it within light_window, of those with a quarter of the most light there; as largest when "
+                           "the rig has no lights. rough = largest: the one "
+                           "with the most light above the threshold. rough = all: the centroid of all of them (Ryan's "
+                           "rule). Then, in a square of half-width roi_radius around it, on that group's pixels only "
+                           "(and its rim), the centroid and second moments of the smoothed brightness above the "
                            "threshold. Failed when the spot's narrowest width is below min_diameter or its widest "
-                           "above max_diameter. ") +
+                           "above max_diameter, or (lights) no group is within the window. ") +
                    kCredit);
     Settings& s = d.settings();
     threshold_ = declare_glint_threshold(s);
@@ -749,17 +795,23 @@ class GlintP1Stage : public Stage {
                               "dpi/p1");
     std::tie(min_diameter_, max_diameter_) = declare_p1_size(s, d.prefix());
     rough_ = Param<std::string>{s.declare_choice(
-        d.prefix() + "rough", "largest", {"largest", "all"},
-        "Where P1's rough position is among the bright regions near the pupil. largest: in the largest, the one "
-        "with the most light above the glint threshold, so another bright reflection (a saturated P4, a second "
-        "light, a lit fleck of skin) can't pull it off P1. all: the centroid of all of them, as Ryan's plugin "
-        "does.")};
+        d.prefix() + "rough", "lights", {"lights", "largest", "all"},
+        "Where P1's rough position is among the bright regions near the pupil. lights: the one nearest where the "
+        "rig's light nearest the eye puts P1 (the rig's light and camera, a typical eye), of those with a quarter of "
+        "the most light there; as largest when the rig has no lights. largest: the one with the most light above "
+        "the glint threshold, so another bright reflection (a saturated P4, a second light, a lit fleck of skin) "
+        "can't pull it off P1. all: the centroid of all of them, as Ryan's plugin does.")};
+    light_window_ = Param<double>{s.declare_double(
+        d.prefix() + "light_window", 3, 0.5, 20, "mm",
+        "With rough = lights, P1 is this close to where the rig's light puts it, or not found: larger for an eye "
+        "far from typical, or a head far from where the rig puts it.")};
     d.uses("image", "The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to search; without it, anywhere in the eye's region.");
-    p1_ = d.provide<out::dpi::P1>("Position and size of P1.");
+    p1_ = d.provide<out::dpi::P1>("Position and size of P1, and where the rig's light puts it.");
     glints_ = d.provide<out::Glints>("P1 as the eye's one glint, labeled P1.");
     d.overlay({.kind = OverlayMark::Kind::Spot, .output = "dpi/p1", .field = "p1", .size = "size", .color = 0xFFD60AE6u,
-               .label = "P1"});
+               .label = "P1", .missing = "P1 not found"});
+    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "dpi/p1", .field = "predicted", .color = 0xFFD60A99u});
   }
 
   void process(ViewContext& v) override {
@@ -771,17 +823,30 @@ class GlintP1Stage : public Stage {
     p.min_diameter = v.settings.get(min_diameter_[e]);
     p.max_diameter = v.settings.get(max_diameter_[e]);
     p.blur = v.settings.get(blur_);
-    p.largest = v.settings.get(rough_) != "all";
+    const std::string& rough = v.settings.get(rough_);
+    p.rough = rough == "all" ? dpi::P1Params::Rough::All
+              : rough == "largest" ? dpi::P1Params::Rough::Largest
+                                   : dpi::P1Params::Rough::Lights;
     Point around;  // NaN: anywhere
     if (const auto a = v.get(approx_); a.good()) around = a->center;
-    const dpi::Spot spot = dpi::find_p1(v.image, around, p, work_);
+    predicted_.clear();
+    if (p.rough == dpi::P1Params::Rough::Lights && dpi::finite(around)) {
+      const Rig& rig = rig_of(v);
+      if (!rig.lights.empty() && glints_of_lights(rig.center_known ? rig.center : around, around, rig.lights,
+                                                  rig.view.camera_place, rig.view.distance, rig.view.mm_per_px,
+                                                  predicted_)) {
+        p.light_window = v.settings.get(light_window_) / rig.view.mm_per_px;
+      }
+    }
+    const dpi::Spot spot = dpi::find_p1(v.image, around, p, work_, predicted_);
     auto& g = v.write(glints_, Status::Good);
     if (!spot.good()) {
       v.write(p1_, spot.status);
       g.glints.count = 0;
       return;
     }
-    v.set(p1_, {.p1 = {spot.x, spot.y}, .size = spot.size}, Status::Good);
+    const Point predicted = predicted_.empty() ? Point{} : predicted_[0];  // the nearest light's: one at most
+    v.set(p1_, {.p1 = {spot.x, spot.y}, .size = spot.size, .predicted = predicted}, Status::Good);
     g.glints.count = 1;
     auto& item = g.glints.items[0];
     item.position = {spot.x, spot.y};
@@ -798,10 +863,47 @@ class GlintP1Stage : public Stage {
   EyeParam<double> min_diameter_;
   EyeParam<double> max_diameter_;
   Param<std::string> rough_;
+  Param<double> light_window_;
   In<out::PupilApproxCenter> approx_;
   Out<out::dpi::P1> p1_;
   Out<out::Glints> glints_;
   dpi::Workspace work_;
+
+  /// What the rig says of this eye's camera and light (PLUGINS-SPEC 8.9): the light nearest the eye
+  /// (P1 is its reflection; slip_geometry takes the same one), from the eye's center of rotation,
+  /// and where the center shows when the rig gives the camera's pose and the camera is on the head
+  /// (goggles, a headset: the eye stays about where the rig puts it). A camera on the world (a desk)
+  /// sees the head move: the eye is taken to face it.
+  struct Rig {
+    EyeView view;
+    std::vector<Vec3> lights;  ///< The nearest light, or none.
+    bool center_known = false;
+    Point center;
+  };
+  /// Worked out again only when the settings or the camera change (a pointer compare otherwise).
+  const Rig& rig_of(ViewContext& v) {
+    if (&v.settings == rig_settings_ && v.info.camera == rig_camera_) return rig_;
+    rig_settings_ = &v.settings;
+    rig_camera_ = v.info.camera;
+    rig_ = {};
+    if (!eye_view_of(v.sample, v.settings, index(v.eye()), rig_.view) || !(rig_.view.mm_per_px > 0)) return rig_;
+    double nearest = std::numeric_limits<double>::infinity();
+    for (const auto& l : rig_shared(v.settings).lights) {
+      const Vec3 from_eye{.x = l.x - rig_.view.usual.x, .y = l.y - rig_.view.usual.y, .z = l.z - rig_.view.usual.z};
+      const double d = std::hypot(from_eye.x, from_eye.y, from_eye.z);
+      if (d < nearest) {
+        nearest = d;
+        rig_.lights.assign(1, from_eye);
+      }
+    }
+    rig_.center_known = camera_rig(v.settings, rig_.view.camera).head_fixed &&
+                        rig_project(rig_.view.pose, rig_.view.usual, rig_.center.x, rig_.center.y);
+    return rig_;
+  }
+  const SettingsSnapshot* rig_settings_ = nullptr;
+  int rig_camera_ = -2;
+  Rig rig_;
+  std::vector<Point> predicted_;
 };
 
 // ---- Extras: P4, and the DPI signal ----

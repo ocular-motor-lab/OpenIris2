@@ -345,11 +345,11 @@ TEST_CASE("P1's rough position is the largest bright region: a saturated P4 does
   dpi::P1Params p = p1_params();
   p.roi_radius = 15;
   const Point around{s.pupil_x + 2, s.pupil_y - 3};
-  p.largest = false;
+  p.rough = dpi::P1Params::Rough::All;
   const auto all = dpi::find_p1(r.image(), around, p, w);
   INFO("all bright pixels: " << (all.good() ? distance(all.x, all.y, s.p1_x, s.p1_y) : -1.0) << " px from P1");
   CHECK((!all.good() || distance(all.x, all.y, s.p1_x, s.p1_y) > 1));
-  p.largest = true;
+  p.rough = dpi::P1Params::Rough::Largest;
   const auto largest = dpi::find_p1(r.image(), around, p, w);
   REQUIRE(largest.good());
   CHECK(distance(largest.x, largest.y, s.p1_x, s.p1_y) < 0.05);
