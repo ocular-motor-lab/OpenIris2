@@ -50,6 +50,7 @@
 #include "openiris/log.hpp"
 #include "openiris/analysis.hpp"
 #include "openiris/app_folders.hpp"
+#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/eye_model.hpp"
@@ -4702,19 +4703,34 @@ class App {
         if (!makes.empty()) ui::caption("Makes: %s.", makes.c_str());
         // Targets the screen can't show (a laptop at 60 cm shows about ±9° vertically).
         double reach_h = 0, reach_v = 0;
+        const TargetScreen scr = target_screen();
+        bool off_screen = false;
         for (const auto& t : proc["targets"]) {
           reach_h = std::max(reach_h, std::abs(t[0].get<double>()));
           reach_v = std::max(reach_v, std::abs(t[1].get<double>()));
+          if (scr.index >= 0 && !scr.shows(t[0].get<double>(), t[1].get<double>())) off_screen = true;
         }
-        const TargetScreen scr = target_screen();
-        const bool off_screen = scr.index >= 0 && (reach_h > scr.half_h_deg || reach_v > scr.half_v_deg);
         if (off_screen) {
-          ImGui::TextColored(col::vec(col::kWarn), "Some targets are off the screen: they reach ±%.0f° × ±%.0f°, the screen shows ±%.1f° × ±%.1f°.",
+          // Fick angles: a target toward a corner lands higher or lower than one straight above or
+          // below (y = d·tan v / cos h), so the corners leave the screen first.
+          ImGui::TextColored(col::vec(col::kWarn),
+                             "Some targets are off the screen: they reach ±%.0f° × ±%.0f°; the screen shows ±%.1f° × ±%.1f° "
+                             "across its middle, less toward its corners.",
                              reach_h, reach_v, scr.half_h_deg, scr.half_v_deg);
-          // A grid's size is its amplitude setting, when the procedure names one: offer to fit it.
+          // A grid's size is its amplitude setting, when the procedure names one: offer the largest
+          // that shows every target, scaled as the grid is (to 95 % of it, and whole degrees).
           const std::string amplitude = proc.value("amplitude_setting", "");
-          if (!amplitude.empty()) {
-            const double fit = std::floor(std::min(scr.half_h_deg, scr.half_v_deg) * 0.95);
+          const double reach = std::max(reach_h, reach_v);
+          if (!amplitude.empty() && reach > 0) {
+            const auto all_show = [&](double a) {
+              for (const auto& t : proc["targets"]) {
+                if (!scr.shows(t[0].get<double>() * a / reach, t[1].get<double>() * a / reach)) return false;
+              }
+              return true;
+            };
+            double lo = 0, hi = reach;
+            for (int i = 0; i < 40; ++i) (all_show((lo + hi) / 2) ? lo : hi) = (lo + hi) / 2;
+            const double fit = std::floor(lo * 0.95);
             char lab[64];
             std::snprintf(lab, sizeof lab, "Fit to the screen (±%.0f°)", fit);
             if (ui::icon_button("fit", Icon::None, lab, Tone::Neutral, fit >= 1)) set_setting(amplitude, fit);
@@ -4921,7 +4937,7 @@ class App {
     if (screen.index >= 0) {
       ui::caption("Screen %d of %d · %.0f × %.0f · %.0f mm wide%s", screen.index + 1, screen.count, screen.size.x, screen.size.y,
                   screen.width_mm, screen.same_as_window ? " · this window's screen: it covers it while calibrating" : "");
-      ui::caption("At %.0f mm it shows targets up to ±%.1f° horizontally and ±%.1f° vertically.", screen.distance_mm,
+      ui::caption("At %.0f mm it shows targets up to ±%.1f° horizontally and ±%.1f° vertically, across its middle.", screen.distance_mm,
                   screen.half_h_deg, screen.half_v_deg);
     }
     {
@@ -5521,9 +5537,22 @@ class App {
     {
       const TargetScreen scr = target_screen();
       if (scr.index >= 0) {
-        const ImVec2 a = at(-std::min(scr.half_h_deg, extent), std::min(scr.half_v_deg, extent));
-        const ImVec2 b = at(std::min(scr.half_h_deg, extent), -std::min(scr.half_v_deg, extent));
-        dashed_rect(dl, a, b, col::kTextFaint);
+        // Its edges in Fick angles (PLUGINS-SPEC 8.3): the sides straight, the top and bottom lower
+        // toward the corners. Clipped to the field.
+        const double w = scr.half_w_mm, hh = scr.half_h_mm, d = scr.distance_mm;
+        std::vector<ImVec2> edge;
+        auto add = [&](double x, double y) {
+          double h = 0, v = 0;
+          oi::screen_to_fick(x, y, d, h, v);
+          edge.push_back(at(std::clamp(h, -extent, extent), std::clamp(v, -extent, extent)));
+        };
+        constexpr int kSteps = 24;
+        for (int i = 0; i <= kSteps; ++i) add(-w + 2 * w * i / kSteps, hh);    // top, left to right
+        for (int i = 1; i <= kSteps; ++i) add(w, hh - 2 * hh * i / kSteps);    // right side, down
+        for (int i = 1; i <= kSteps; ++i) add(w - 2 * w * i / kSteps, -hh);    // bottom, right to left
+        for (int i = 1; i <= kSteps; ++i) add(-w, -hh + 2 * hh * i / kSteps);  // left side, up
+        dashed_polyline(dl, edge, col::kTextFaint, 1.2f);
+        const ImVec2 a = edge.front();
         dl->AddText(ui::fonts().small, ui::fonts().small->FontSize * ImGui::GetIO().FontGlobalScale, ImVec2(a.x + 4, a.y + 3),
                     col::kTextFaint, "the screen");
       }
@@ -5571,7 +5600,13 @@ class App {
     ImVec2 pos, size;
     double width_mm = 0;
     double distance_mm = 600;
-    double half_h_deg = 0, half_v_deg = 0;  // how far a target can be from the center and still show
+    double half_h_deg = 0, half_v_deg = 0;  // how far a target can be from the center, across its middle
+    double half_w_mm = 0, half_h_mm = 0;    // where a target's center can be and still show, from the center
+    /// Whether a target at Fick angles (h, v) shows whole (PLUGINS-SPEC 8.3: x = d·tan h, y = d·tan v / cos h).
+    [[nodiscard]] bool shows(double h, double v) const {
+      double x = 0, y = 0;
+      return oi::fick_to_screen(h, v, distance_mm, x, y) && std::abs(x) <= half_w_mm && std::abs(y) <= half_h_mm;
+    }
     bool same_as_window = false;
   };
   TargetScreen target_screen() {
@@ -5615,8 +5650,10 @@ class App {
     t.distance_mm = std::max(1.0, number("calibration.display.distance"));
     const double mm_per_pt = t.width_mm / t.size.x;
     constexpr double kRad = 180.0 / 3.14159265358979323846;
-    t.half_h_deg = std::atan((t.size.x * 0.5 - 25) * mm_per_pt / t.distance_mm) * kRad;
-    t.half_v_deg = std::atan((t.size.y * 0.5 - 25) * mm_per_pt / t.distance_mm) * kRad;
+    t.half_w_mm = std::max(0.0, (t.size.x * 0.5 - 25) * mm_per_pt);
+    t.half_h_mm = std::max(0.0, (t.size.y * 0.5 - 25) * mm_per_pt);
+    t.half_h_deg = std::atan(t.half_w_mm / t.distance_mm) * kRad;
+    t.half_v_deg = std::atan(t.half_h_mm / t.distance_mm) * kRad;
     return t;
   }
 
@@ -5646,10 +5683,12 @@ class App {
       ImDrawList* dl = ImGui::GetWindowDrawList();
       const double distance = number("calibration.display.distance");
       const double px_per_mm = screen.size.x / screen.width_mm;
-      constexpr double kDeg = 3.14159265358979323846 / 180.0;
+      // Where the line of sight at the target's Fick angles meets the screen (PLUGINS-SPEC 8.3).
       const double h = st["at"][0].get<double>(), v = st["at"][1].get<double>();
-      const ImVec2 c(screen.pos.x + screen.size.x * 0.5f + static_cast<float>(std::tan(h * kDeg) * distance * px_per_mm),
-                     screen.pos.y + screen.size.y * 0.5f - static_cast<float>(std::tan(v * kDeg) * distance * px_per_mm));
+      double tx = 1e9, ty = 1e9;  // beyond the screen when the line misses it
+      (void)oi::fick_to_screen(h, v, distance, tx, ty);
+      const ImVec2 c(screen.pos.x + screen.size.x * 0.5f + static_cast<float>(tx * px_per_mm),
+                     screen.pos.y + screen.size.y * 0.5f - static_cast<float>(ty * px_per_mm));
       const float shrink = std::clamp(static_cast<float>(oi::now() - target_since_) / 0.4f, 0.0f, 1.0f);
       const float r = 22.0f - 12.0f * shrink;
       const bool inside = c.x >= screen.pos.x && c.x < screen.pos.x + screen.size.x && c.y >= screen.pos.y &&
@@ -5696,13 +5735,13 @@ class App {
       ImU32 color;
     };
     std::vector<Dot> dots;
-    constexpr double kDeg = 3.14159265358979323846 / 180.0;
     for (oi::Eye eye : oi::kEyes) {
+      double x = 0, y = 0;
       if (const auto p = sample->read<oi::out::GazeScreenPoint>(eye); p.good()) {
         dots.push_back({at_mm(p->point.x, p->point.y), eye_color(eye)});
-      } else if (const auto a = sample->read<oi::out::GazeAngles>(eye); a.good()) {
-        dots.push_back({at_mm(std::tan(a->h * kDeg) * screen.distance_mm, std::tan(a->v * kDeg) * screen.distance_mm),
-                        eye_color(eye)});
+      } else if (const auto a = sample->read<oi::out::GazeAngles>(eye);
+                 a.good() && oi::fick_to_screen(a->h, a->v, screen.distance_mm, x, y)) {
+        dots.push_back({at_mm(x, y), eye_color(eye)});  // the Fick angles' line of sight on the screen
       }
     }
     // One dot per eye (as asked); both eyes together only when no eye has its own (a webcam network).
@@ -7260,6 +7299,26 @@ class App {
       const float t0 = static_cast<float>(i) / dashes, t1 = std::min(1.0f, static_cast<float>(i + 1) / dashes);
       dl->AddLine(ImVec2(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0),
                   ImVec2(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1), col, thickness);
+    }
+  }
+  /// Dashed along a polyline as a whole (8 px on, 8 off), so short segments still dash.
+  static void dashed_polyline(ImDrawList* dl, const std::vector<ImVec2>& p, ImU32 col, float thickness) {
+    constexpr float kDash = 8.0f;
+    float along = 0;  // where in the on-off cycle the next segment starts
+    for (std::size_t i = 0; i + 1 < p.size(); ++i) {
+      const ImVec2 a = p[i], b = p[i + 1];
+      const float len = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+      float t = 0;
+      while (t < len) {
+        const float in_cycle = std::fmod(along, 2 * kDash);
+        const float step = std::min(len - t, (in_cycle < kDash ? kDash : 2 * kDash) - in_cycle);
+        if (in_cycle < kDash && len > 0) {
+          dl->AddLine(ImVec2(a.x + (b.x - a.x) * t / len, a.y + (b.y - a.y) * t / len),
+                      ImVec2(a.x + (b.x - a.x) * (t + step) / len, a.y + (b.y - a.y) * (t + step) / len), col, thickness);
+        }
+        t += step;
+        along += step;
+      }
     }
   }
   static void dashed_bezier(ImDrawList* dl, ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, ImU32 col, float thickness) {

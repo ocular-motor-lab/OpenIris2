@@ -554,7 +554,9 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
 
 void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance,
                            Label basis) {
-  const double sx = distance * std::tan(h * kDeg), sy = distance * std::tan(v * kDeg);
+  // Where that line of sight meets the screen straight ahead (gaze angles are Fick's, PLUGINS-SPEC 8.3).
+  double sx = kNaN, sy = kNaN;
+  (void)fick_to_screen(h, v, distance, sx, sy);
   if (g == 2) {
     s.set(both_angles_, 0, {.h = h, .v = v, .basis = basis}, status, quality);
     auto& p = s.write(both_screen_, 0, status, quality);

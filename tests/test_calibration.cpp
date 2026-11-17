@@ -52,6 +52,39 @@ TEST_CASE("grid targets: center first, then rows from the top, spanning the ampl
   CHECK(grid_targets(5, 12).size() == 25);
 }
 
+TEST_CASE("targets are Fick angles: drawn where that line of sight meets the screen, and back (PLUGINS-SPEC 8.3)") {
+  using Catch::Matchers::WithinAbs;
+  constexpr double kPi = 3.14159265358979323846, d = 600;
+  double x = 0, y = 0;
+  // Straight across and straight up: the plain tangents.
+  REQUIRE(fick_to_screen(15, 0, d, x, y));
+  CHECK_THAT(x, WithinAbs(d * std::tan(15 * kPi / 180), 1e-9));
+  CHECK_THAT(y, WithinAbs(0, 1e-9));
+  REQUIRE(fick_to_screen(0, 15, d, x, y));
+  CHECK_THAT(x, WithinAbs(0, 1e-9));
+  CHECK_THAT(y, WithinAbs(d * std::tan(15 * kPi / 180), 1e-9));
+  // A corner: the vertical is the Fick elevation, so the target sits higher than straight up's,
+  // by 1 / cos h (3.5 % at 15°: 5.7 mm at 600 mm).
+  REQUIRE(fick_to_screen(15, 15, d, x, y));
+  CHECK_THAT(x, WithinAbs(d * std::tan(15 * kPi / 180), 1e-9));
+  CHECK_THAT(y, WithinAbs(d * std::tan(15 * kPi / 180) / std::cos(15 * kPi / 180), 1e-9));
+  // That point's line of sight is 15° up from the horizontal plane: the Fick elevation, asin of
+  // the direction's up component.
+  const double up = y / std::sqrt(x * x + y * y + d * d);
+  CHECK_THAT(std::asin(up) * 180 / kPi, WithinAbs(15, 1e-9));
+  // And back, everywhere a target goes.
+  for (double h : {-30.0, -12.5, 0.0, 7.0, 25.0}) {
+    for (double v : {-20.0, -3.0, 0.0, 9.5, 20.0}) {
+      REQUIRE(fick_to_screen(h, v, d, x, y));
+      double h2 = 0, v2 = 0;
+      screen_to_fick(x, y, d, h2, v2);
+      CHECK_THAT(h2, WithinAbs(h, 1e-9));
+      CHECK_THAT(v2, WithinAbs(v, 1e-9));
+    }
+  }
+  CHECK_FALSE(fick_to_screen(95, 0, d, x, y));  // behind the subject
+}
+
 TEST_CASE("the model store replaces, clears and counts versions") {
   ModelStore store;
   const auto v0 = store.version();
