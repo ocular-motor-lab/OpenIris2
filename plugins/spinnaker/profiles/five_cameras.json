@@ -1,0 +1,48 @@
+{
+  "openiris2_profile": 1,
+  "name": "FLIR cameras, five on a bar",
+  "description": "Five Teledyne (FLIR) cameras at 500 Hz on a bar 50 cm away and 15° below the eyes, as the realistic synthetic eyes' five-camera rig: camera 0 in the middle sees both eyes, cameras 1 and 2 zoom in on the left and right pupil (for dual Purkinje imaging), cameras 3 and 4, 10° temporal of the left and right eye, see the whole eye. Camera 0 triggers the other four (docs/hardware.md). At 720 × 450 each camera sends 162 MB/s: at most two cameras on each USB 3 controller. The pupil sizes are for the rig's magnifications (about 5, 53 and 19 px/mm). Six views, each tracked on its own: infrared pupil and glints, gaze from the eye model, saccades and blinks.",
+  "source": {
+    "type": "spinnaker"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model"
+  ],
+  "analysis": [
+    "saccades.velocity",
+    "blinks.status"
+  ],
+  "settings": {
+    "cameras.0.sees": "both eyes",
+    "cameras.1.sees": "left eye",
+    "cameras.2.sees": "right eye",
+    "cameras.3.sees": "left eye",
+    "cameras.4.sees": "right eye",
+    "pipeline.pupil.max_radius.left": 16.0,
+    "pipeline.pupil.max_radius.left_2": 160.0,
+    "pipeline.pupil.max_radius.left_3": 55.0,
+    "pipeline.pupil.max_radius.right": 16.0,
+    "pipeline.pupil.max_radius.right_2": 160.0,
+    "pipeline.pupil.max_radius.right_3": 55.0,
+    "pipeline.pupil.min_radius.left_2": 40.0,
+    "pipeline.pupil.min_radius.left_3": 15.0,
+    "pipeline.pupil.min_radius.right_2": 40.0,
+    "pipeline.pupil.min_radius.right_3": 15.0,
+    "source.spinnaker.cameras": 5,
+    "source.spinnaker.frame_rate": 500.0,
+    "source.spinnaker.leader": "camera 0"
+  },
+  "monitor": {
+    "panels": [
+      "horizontal",
+      "vertical"
+    ]
+  }
+}

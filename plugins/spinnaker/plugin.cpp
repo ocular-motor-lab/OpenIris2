@@ -27,8 +27,8 @@ OI_PLUGIN(spinnaker, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
 #endif
   oi::SourceRegistry::instance().add(
       {"spinnaker",
-       "Use Teledyne cameras (Spinnaker SDK): one, or two wired so one triggers the other. Their settings are "
-       "source.spinnaker.*; the cameras open when tracking starts.",
+       "Use Teledyne cameras (Spinnaker SDK): one, or several wired so one triggers all the others. Their settings "
+       "are source.spinnaker.*; the cameras open when tracking starts.",
        [](const json&) { return oi::make_spinnaker_source(); },
        [] {
          json devices = json::array();
@@ -38,5 +38,5 @@ OI_PLUGIN(spinnaker, OI_CORE_VERSION, OI_PLUGIN_DESCRIPTION) {
          return json{{"available", oi::spinnaker_available()}, {"devices", devices}};
        },
        "Teledyne cameras",
-       "Spinnaker: one camera, or two triggered together"});
+       "Spinnaker: one camera, or several triggered together"});
 }
