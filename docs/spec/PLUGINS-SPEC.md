@@ -2390,7 +2390,7 @@ simulated headset (its truth tests the rest), then on the headset, the first rea
    source, cameras and sensors as kinds, or cameras treated apart): whether that's the form. And
    whether a profile may have no cameras at all, a sensor only.
 2. *Answered (decision 1, below):* the same rule as live, for now.
-3. **The samples file:** also each frame set's value (as the Varjo head's columns today: next to
+3. *Answered 2026-11-16 ([23.7](#237-open-questions), question 5): both.* **The samples file:** also each frame set's value (as the Varjo head's columns today: next to
    gaze, easy to analyze), or only the sensor's own file.
 4. *Answered (decision 2, below):* a source of its own.
 5. **Streams at a sensor's own rate** for analysis plugins and remote clients. The PI: a big
@@ -4313,9 +4313,9 @@ called "a big decision I have been postponing", tied to others; and the PI's not
 decision 1: "Right now most is thought of as a per frame independent calculation but there is value
 in implementing things that depend over time. then they may depend on past and future depending on
 the circumstances. Interpolating sensors with different rates is a mini version of that." Not
-built; the questions are in 23.7. Questions 1 to 3 decided 2026-11-16 (analysis plugins kept a
-kind of their own; lookaheads live, as a declared delay; a longer window for reprocessing, if the
-step declares one). Question 4 decided 2026-11-15, which is all the window of the
+built; the questions are in 23.7. Questions 1 to 3 and 5 decided 2026-11-16 (analysis plugins
+kept a kind of their own; lookaheads live, as a declared delay; a longer window for reprocessing,
+if the step declares one; a sensor in both files). Question 4 decided 2026-11-15, which is all the window of the
 past (23.8, step 2) needed.
 
 ### 23.1 What's there
@@ -4455,8 +4455,10 @@ Examples:
    hidden; a step that declares one window gives the same numbers either way.
 4. **Who sets a window:** decided (the PI, 2026-11-15: "The step declares it"): the step's
    declaration, which may take the length from one of the step's own settings, read at Start.
-5. **The samples file and streams:** whether a stream the pipeline reads also has its frame-time
-   values in the samples (9.2, question 3).
+5. **The samples file and streams:** decided (the PI, 2026-11-16: "Yes, both files"): a stream the
+   pipeline reads is recorded whole in its own file, and the value each frame set read is in the
+   samples file too, next to gaze, so analyzing them together needs no matching by time (as the
+   Varjo head's columns are). It answers 9.2's question 3.
 6. **Streams for remote clients:** subscribed by name, each at its own rate; the protocol's
    messages ([ENGINE-SPEC 5](ENGINE-SPEC.md#5-the-interface-protocol)).
 
