@@ -580,6 +580,47 @@ class EyeModelCalibration : public CalibrationPlugin {
   }
 
   /// The median input at each target, for an eye.
+  /// This eye's k for where its center is in the image (eye.center, PLUGINS-SPEC 8.12): the k that
+  /// keeps the first glint plus k times the pupil-to-glint vector still across the targets (the
+  /// eye turned, the head didn't). From each target's median pupil and glint; false without glints
+  /// at enough targets, or when the targets barely turned the eye.
+  bool center_k(const std::vector<TaggedSample>& samples, int e, double& k) const {
+    std::map<int, std::array<std::vector<double>, 4>> per_target;  // pupil x, y, glint x, y
+    for (const auto& t : samples) {
+      const int view = t.sample->layout().view_of(static_cast<Eye>(e));
+      if (view < 0 || !t.sample->info.views[static_cast<std::size_t>(view)].tracked) continue;
+      const auto c = t.sample->get(center_, view);
+      const auto g = t.sample->get(glints_, view);
+      if (!c.good() || !g || g->glints.count < 1) continue;
+      auto& v = per_target[t.target];
+      v[0].push_back(c->center.x);
+      v[1].push_back(c->center.y);
+      v[2].push_back(g->glints.items[0].position.x);
+      v[3].push_back(g->glints.items[0].position.y);
+    }
+    std::vector<std::array<double, 4>> m;  // each target's medians: glint (x, y), glint minus pupil (x, y)
+    for (auto& [target, v] : per_target) {
+      if (v[0].size() < 3) continue;
+      const double px = median(v[0]), py = median(v[1]), gx = median(v[2]), gy = median(v[3]);
+      m.push_back({gx, gy, gx - px, gy - py});
+    }
+    if (m.size() < 5) return false;
+    std::array<double, 4> mean{};
+    for (const auto& r : m) {
+      for (std::size_t i = 0; i < 4; ++i) mean[i] += r[i] / static_cast<double>(m.size());
+    }
+    // Least squares: Σ |(g − ḡ) + k (d − d̄)|² smallest.
+    double gd = 0, dd = 0;
+    for (const auto& r : m) {
+      const double gx = r[0] - mean[0], gy = r[1] - mean[1], dx = r[2] - mean[2], dy = r[3] - mean[3];
+      gd += gx * dx + gy * dy;
+      dd += dx * dx + dy * dy;
+    }
+    if (!(dd > 1.0)) return false;  // px²: the vector barely changed
+    k = -gd / dd;
+    return std::isfinite(k) && k > 0.3 && k < 4.0;
+  }
+
   std::vector<Observation> observations(const std::vector<TaggedSample>& samples, int e, bool glints) const {
     std::map<int, std::pair<std::vector<double>, std::vector<double>>> per_target;
     std::map<int, const TaggedSample*> where;
@@ -805,6 +846,9 @@ class EyeModelCalibration : public CalibrationPlugin {
       }
       m.values[eye_key(e)] = encode(p, mm_per_px, glints, direct, fitted);
       if (in_rig) m.values[eye_key(e)]["place_mm"] = {here.x, here.y, here.z};
+      if (from_model && current->values[eye_key(e)].contains("center_k")) {  // the grid's, kept
+        m.values[eye_key(e)]["center_k"] = current->values[eye_key(e)]["center_k"];
+      }
       // A grid's range stays with what it fitted, and what a hand placed with the placement.
       if (from_model && current->values[eye_key(e)].contains("range_deg")) {
         m.values[eye_key(e)]["range_deg"] = current->values[eye_key(e)]["range_deg"];
@@ -959,6 +1003,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                                       in_rig ? Json::array({"center", "pupil_distance", "kappa", "place"})
                                              : Json::array({"center", "pupil_distance", "kappa"}));
       if (in_rig) eye.values[eye_key(e)]["place_mm"] = {here.x, here.y, here.z};
+      if (double k = 0; center_k(samples, e, k)) eye.values[eye_key(e)]["center_k"] = k;  // for eye.center
       // How far this eye's targets went: beyond them the model extrapolates (the gaze basis, 8.8).
       GazeRange range;
       for (const auto& o : obs) range.add(o.h, o.v);
@@ -1279,6 +1324,47 @@ RigCameraPose rig_camera_pose(const CameraRig& rig, const Vec3& origin) {
     p.known = true;
   }
   return p;
+}
+
+SlipGeometry slip_geometry(const EyeView& view, const std::vector<RigLight>& lights, double fitted_k) {
+  SlipGeometry g;
+  // The cornea's center, the eye looking straight ahead where it usually is; the camera, and the
+  // nearest light (none: a light at the camera).
+  const V3 cornea = {view.usual.x + EyePopulation::cornea_offset_mm, view.usual.y, view.usual.z};
+  const V3 to_camera = {view.pose.position.x - cornea.x, view.pose.position.y - cornea.y, view.pose.position.z - cornea.z};
+  const double camera = std::sqrt(dot(to_camera, to_camera));
+  double light = camera;
+  for (const auto& l : lights) {
+    const V3 d = {l.x - cornea.x, l.y - cornea.y, l.z - cornea.z};
+    light = std::min(light, std::sqrt(dot(d, d)));
+  }
+  if (camera > 1.0 && light > 1.0) {
+    g.glint_shift = std::max(0.1, 1.0 - EyePopulation::cornea_radius_mm / 2 * (1.0 / light + 1.0 / camera));
+  }
+  // In the image: the glint, on the cornea's surface, is nearer the camera than the pupil, so its
+  // image moves that much more for the same move (5 % at 70 mm).
+  const double glint_depth = view.distance - EyePopulation::cornea_offset_mm - EyePopulation::cornea_radius_mm;
+  if (glint_depth > 1.0 && view.distance > EyePopulation::pupil_distance_mm) {
+    g.glint_shift *= (view.distance - EyePopulation::pupil_distance_mm) / glint_depth;
+  }
+  const double share = EyePopulation::cornea_offset_mm * g.glint_shift / EyePopulation::pupil_distance_mm;
+  g.k = std::isfinite(fitted_k) && fitted_k > 0 ? fitted_k : share / (1.0 - share);
+  const double gain = (1.0 + g.k) * g.glint_shift - g.k;  // how far q moves for the eye's own move
+  const double depth = view.distance > EyePopulation::pupil_distance_mm
+                           ? (view.distance - EyePopulation::pupil_distance_mm) / view.distance
+                           : 1.0;  // the center's image moves less than the pupil's: it's farther
+  if (gain > 0.2) g.scale = depth / gain;
+  return g;
+}
+
+bool rig_project(const RigCameraPose& pose, const Vec3& point, double& x, double& y) {
+  if (!pose.known) return false;
+  const V3 r = {point.x - pose.position.x, point.y - pose.position.y, point.z - pose.position.z};
+  const double z = r.x * pose.forward.x + r.y * pose.forward.y + r.z * pose.forward.z;
+  if (!(z > 0)) return false;
+  x = pose.cx + pose.f_px * (r.x * pose.right.x + r.y * pose.right.y + r.z * pose.right.z) / z;
+  y = pose.cy + pose.f_px * (r.x * pose.down.x + r.y * pose.down.y + r.z * pose.down.z) / z;
+  return true;
 }
 
 bool eye_center_from_image(const RigCameraPose& pose, double x, double y, double forward_x, Vec3& center) {

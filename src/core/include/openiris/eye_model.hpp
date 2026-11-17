@@ -94,6 +94,9 @@ struct RigCameraPose {
 /// The pose of camera `rig`, placed from `origin`: where the eye it sees usually is, or for a camera
 /// that sees both eyes, the point midway between them.
 [[nodiscard]] RigCameraPose rig_camera_pose(const CameraRig& rig, const Vec3& origin);
+/// Where a point (head frame, mm) shows in the camera's image (full-sensor px). False when the pose
+/// isn't known or the point is behind the camera.
+bool rig_project(const RigCameraPose& pose, const Vec3& point, double& x, double& y);
 /// Where an eye's center of rotation is in the head's frame, from where it shows in the camera's
 /// image (full-sensor px): on that line of sight, as far forward as `forward_x` (the head's distance,
 /// as the rig says). False when the pose isn't known or the line runs along that plane.
@@ -101,6 +104,24 @@ bool eye_center_from_image(const RigCameraPose& pose, double x, double y, double
 /// The camera seen from an eye whose center is at `center`: its direction (Fick, deg, + to the
 /// subject's right and up) and distance (mm).
 void camera_seen_from(const RigCameraPose& pose, const Vec3& center, double& azimuth, double& elevation, double& distance);
+
+struct EyeView;
+/// How the pupil and the first glint move, for the eye's center (eye.center, PLUGINS-SPEC 8.12): a
+/// typical eye (the cornea's center 5.7 mm and the pupil 10.4 mm in front of the center of
+/// rotation, the cornea 7.8 mm in radius) with its camera and the nearest light where the rig puts
+/// them. center = A + (q − A)·scale with q = (1 + k)·glint − k·pupil: k cancels the eye turning,
+/// and scale makes q's moves the center's image's when the eye moves against the camera.
+struct SlipGeometry {
+  /// How far the glint moves when the eye moves, as a share of the eye's own move: a sphere's
+  /// reflection moves less than the sphere, the more so the nearer the light and the camera,
+  /// 1 − (R/2)(1/light + 1/camera).
+  double glint_shift = 1.0;
+  double k = 0.0;      ///< What cancels a turn: the glint moves 5.7·glint_shift / 10.4 as far as the pupil.
+  double scale = 1.0;  ///< From q's moves to the center's image's: the center 10.4 mm deeper than the pupil.
+};
+/// For the eye `view` shows, with the rig's `lights` (head frame); `fitted_k` (finite) in place of
+/// the typical eye's k, as a calibration fitted it.
+[[nodiscard]] SlipGeometry slip_geometry(const EyeView& view, const std::vector<RigLight>& lights, double fitted_k);
 
 /// What an eye's camera gives the calibrations (PLUGINS-SPEC 8.9): the camera seen from that eye,
 /// the size of a pixel at the eye (at the pupil), and how far the camera is.
