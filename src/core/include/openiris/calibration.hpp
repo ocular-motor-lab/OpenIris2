@@ -31,11 +31,19 @@
 
 namespace oi {
 
-/// Where a target is, in degrees from straight ahead: h positive to the subject's right, v up.
+/// Where a target is: the Fick angles of the line of sight to it, in degrees from straight ahead
+/// (h positive to the subject's right, v up; h first, then v), as gaze angles are (SPEC 10.8).
 struct Target {
   double h = 0.0;
   double v = 0.0;
 };
+
+/// Where the line of sight at Fick angles (h, v) meets a flat screen square to straight ahead at
+/// `distance` (PLUGINS-SPEC 8.3): x right, y up from the screen's center, in the distance's units.
+/// x = distance·tan h, y = distance·tan v / cos h. False when the line doesn't reach the screen.
+bool fick_to_screen(double h_deg, double v_deg, double distance, double& x, double& y);
+/// The Fick angles (deg) of the line of sight through (x, y) on that screen.
+void screen_to_fick(double x, double y, double distance, double& h_deg, double& v_deg);
 
 /// A model (PLUGINS-SPEC 8.2): parameters that change only when something fits them.
 struct Model {

@@ -251,7 +251,8 @@ TEST_CASE("gaze.embedding learns a map from embeddings to the screen, checked on
   std::vector<TaggedSample> collected;
   for (std::size_t k = 0; k < procs[0].targets.size(); ++k) {
     const Target t = procs[0].targets[k];
-    const double x = distance * std::tan(t.h * 3.14159265358979 / 180), y = distance * std::tan(t.v * 3.14159265358979 / 180);
+    double x = 0, y = 0;  // where the target is drawn: its Fick angles' line of sight on the screen
+    REQUIRE(fick_to_screen(t.h, t.v, distance, x, y));
     for (int frame = 0; frame < 15; ++frame) {
       auto s = SampleBlock::make(layout);
       embed(x, y, *s, frame == 3 ? 0.0 : 0.9);  // one blink-like frame per target

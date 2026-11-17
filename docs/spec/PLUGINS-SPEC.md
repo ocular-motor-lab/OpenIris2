@@ -827,6 +827,17 @@ fixation. *Not built:* presenters registering, a reply when a target is on scree
 client leads, a client's display geometry, and *None* (every procedure shows a target, the
 references' too). The messages are question 1 of [15](#15-open-questions).
 
+**Where a target is drawn** (a fix, 2026-11-16): a target is the Fick angles of the line of sight to
+it, as gaze is ([SPEC 9.3](SPEC.md#93-rotations)). On a flat screen square to straight ahead, at the
+viewing distance d, it's drawn where that line meets the screen: x = d·tan H, y = d·tan V / cos H
+(`fick_to_screen`, `calibration.hpp`). So a target toward a corner sits a little higher or lower
+than one straight above or below (5.7 mm at (15°, 15°) and 600 mm), and the corners leave the screen
+first. The regressions' screen point and the gaze shown on the calibration screen use the same.
+Until then the window drew y = d·tan V, and so did the regressions' screen point, while the eye
+model read the targets as Fick: the eye model was fitted to directions about 0.5° off at the
+corners of a ±15° grid, 1.1° at ±20°. The PI kept Fick over angles symmetric in horizontal and
+vertical: "sometimes there is no screen … I think fick is easier to document".
+
 ### 8.4 Plugin roles
 
 | Role | Inputs | Outputs |
@@ -929,7 +940,8 @@ gives where each eye's line of sight meets the screen (`oi/gaze/screen_point`, m
 Likewise a head-fixed display's projection gives the point on the display, and a scene camera's
 the point in its image. Gaze in angles never depends on any of them. *Not built:* the projection
 step. The regressions write `oi/gaze/screen_point` themselves, in mm, from their angles and
-`calibration.display.distance` (no pixels); the eye model gives no screen point.
+`calibration.display.distance`, where the Fick angles' line of sight meets the screen (8.3; no
+pixels); the eye model gives no screen point.
 
 **Torsion** needs the eye model: the iris pattern turns with the eye, but the image of it is also
 distorted by the eye's rotation and the camera's projection, which the model undoes. A torsion

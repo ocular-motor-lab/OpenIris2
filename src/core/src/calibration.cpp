@@ -138,6 +138,24 @@ CalibrationPluginPtr CalibrationRegistry::create(const std::string& name) const 
   return p ? p->create() : nullptr;
 }
 
+bool fick_to_screen(double h_deg, double v_deg, double distance, double& x, double& y) {
+  constexpr double kRad = 3.14159265358979323846 / 180.0;
+  const double h = h_deg * kRad, v = v_deg * kRad;
+  // The line of sight (Fick: turned h about the vertical, then v up): forward cos v cos h, right
+  // cos v sin h, up sin v; it meets the screen where forward = distance.
+  const double forward = std::cos(v) * std::cos(h);
+  if (!(forward > 1e-9) || !(distance > 0)) return false;
+  x = distance * std::cos(v) * std::sin(h) / forward;
+  y = distance * std::sin(v) / forward;
+  return true;
+}
+
+void screen_to_fick(double x, double y, double distance, double& h_deg, double& v_deg) {
+  constexpr double kDeg = 180.0 / 3.14159265358979323846;
+  h_deg = std::atan2(x, distance) * kDeg;
+  v_deg = std::atan2(y, std::hypot(distance, x)) * kDeg;
+}
+
 std::vector<Target> grid_targets(int n, double amplitude) {
   n = std::max(1, n | 1);  // odd, so there's a center
   std::vector<Target> out{{0.0, 0.0}};

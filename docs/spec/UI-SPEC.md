@@ -1070,7 +1070,11 @@ in Tracking.)
   notice gives the result when it ends, with "Reprocess to apply it to every frame".
 - **Targets that don't fit:** the tab says how far the target screen reaches at the viewing
   distance (a laptop at 60 cm: about ±14° × ±9°). A procedure whose targets go beyond it says so,
-  and the gaze grid offers **Fit to the screen**; the gaze field outlines the screen. A target
+  and the gaze grid offers **Fit to the screen**; the gaze field outlines the screen. Targets are
+  Fick angles ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-targets-and-presenters)), so the screen
+  reaches less far up and down toward its sides: the reach given is across its middle, a target is
+  off the screen when its own point is, *Fit to the screen* offers the largest grid whose every
+  target shows, and the outline's top and bottom curve in toward the corners. A target
   that's still off the screen is never a silently empty screen: the target window says where it
   would be. While a procedure runs, keys other than Esc do nothing (Space no longer stops
   tracking under the subject).
