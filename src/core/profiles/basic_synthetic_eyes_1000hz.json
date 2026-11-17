@@ -1,0 +1,22 @@
+{
+  "openiris2_profile": 1,
+  "name": "Basic synthetic eyes, 1000 Hz",
+  "description": "Two synthetic cameras with exact ground truth, at the headline rate.",
+  "source": {
+    "type": "synthetic"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model"
+  ],
+  "settings": {
+    "source.synthetic.frame_rate": 1000.0,
+    "source.synthetic.noise": 2.0
+  }
+}

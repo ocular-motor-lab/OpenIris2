@@ -3691,7 +3691,7 @@ or on the screen (not necessarily both), the best that what's measured allows.
 stays in the core until it's settled and doesn't hold up the rest. Built, all three steps of 21.7
 ([21.11](#2111-as-built)). It revises
 [17.1](#171-what-stays-in-the-core) (what stays in the core) and adds a Plugins tab to Settings
-([UI-SPEC 4](UI-SPEC.md)).
+([UI-SPEC 4](UI-SPEC.md)). *Revised 2026-11-16:* the rendered eyes are in the core again (21.2).
 
 **Why.** Every plugin found is loaded and offered everywhere. The Profiles list has 15 built-in
 profiles (on 2026-11-11; 20 on 2026-11-15, 16 of them from plugins, 22.4), five of them rendered rigs and two each for Varjo headsets and DPI. *Add a step*, each step's
@@ -3719,7 +3719,7 @@ lab may want its own), and the webcam network's calibration, which only SaccadeJ
 | Stays in the core | Why |
 |---|---|
 | The engine, the registries, the loader and the catalog, settings, profiles, recording and replay, the log, the remote API | Everything else plugs into them |
-| The sources that play files and test: video files and the sample videos, recordings, synthetic eyes; webcams | Playing a file is the engine's ([SPEC 16](SPEC.md#16-offline-processing)); every test and the first profile run on synthetic eyes; webcams need only OpenCV's video module, which the core has anyway |
+| The sources that play files and test: video files and the sample videos, recordings, synthetic eyes (basic, and since 2026-11-16 the rendered eyes); webcams | Playing a file is the engine's ([SPEC 16](SPEC.md#16-offline-processing)); every test and the first profile run on synthetic eyes; webcams need only OpenCV's video module, which the core has anyway |
 | One infrared path: `pupil.centroid` and its first pass, `glints.blob`, `gaze.eye_model`, `iris.manual`, `torsion.iris` and `torsion.reference` | A plain build still tracks, calibrates and measures torsion; the reference for the live path's speed; `iris.manual` is how the eye model gets its scale without glints |
 | The other basic calibration: `gaze.pupil` (the regression on the pupil, and a glint) | The regression is the usual method, and the webcam path's; which calibration is the default is question 9. `gaze.gain` is gone ([8.8](#88-one-target-and-a-model-from-the-start)) |
 | For now, the head: `head.fixed`, `head.reference` | How head movements are calibrated is to be thought through first (question 8) |
@@ -3735,6 +3735,17 @@ Moving out, with their tests:
 The plugins already out of the core stay as they are: `mediapipe`, `saccadejs`, `dpi`, `rendered`,
 `varjo`, `spinnaker`. (2026-11-15: `mediapipe` and `saccadejs` became one plugin, `webcam`, the PI:
 "saccade js and mediapipe should all be under openiris webcam plugin"; 22.4.)
+
+*2026-11-16:* `rendered` came back into the core, beside the basic synthetic eyes, so the two can
+become one source with a model to choose, simple or ray traced, and the same rigs, ground truth and
+rig previews (the basic eyes drew none). The PI: "have all the rendered sources code in the core …
+then it is just the profiles themselves that are separated into core and advanced", the advanced
+ones being "different configurations of sources already included in core". Its code is
+`src/core/src/rendered_eye.cpp`, its profiles `src/core/profiles/realistic_*.json` (the core's
+others are files there too now), its tests in `tests/`, `openiris2-render` in `src/tools/`; it
+can't be turned off. Done in steps: the move; a simple model in the rendered source; the tests
+moved from the basic eyes to it, the basic eyes then gone; the profiles split into core and
+advanced.
 
 Two things that depend on these today change with them:
 
@@ -3756,7 +3767,7 @@ Two things that depend on these today change with them:
   per-user folder as the app's preferences (`~/Library/Application Support/OpenIris2` on macOS,
   `%APPDATA%\OpenIris2` on Windows, `~/.config/OpenIris2` on Linux). The loader reads it, so the
   app and `openiris2-serve` agree. It holds only what someone chose
-  (`{"dpi": true, "rendered": false}`); a plugin not in it is as it is at first.
+  (`{"dpi": true, "varjo": false}`); a plugin not in it is as it is at first.
 - **At first,** a shipped plugin is on or off as its build says (`ON_AT_FIRST` in its
   `oi_add_plugin`, [21.11](#2111-as-built)): only a few are on (which: question 7). A plugin added to the
   user's plugins folder is on: someone put it there to use it. Installing will later ask what the
@@ -4016,9 +4027,9 @@ repository keeps his license and credit, and holds the OpenIris 2 plugin in a fo
     (as `plugins/` does: the tests link the code and load the module);
   - where that build's modules and programs are (`OpenIris2_PLUGINS_DIR`, `OpenIris2_BIN_DIR`), so
     an outside plugin's tests can load the shipped plugins it works with;
-  - the rendered eyes' code (`OpenIris2::rendered`), for tests only: they're how a plugin is
-    tested against exact truth ([RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md)), and a test reads that
-    truth from their code;
+  - the rendered eyes' code, for tests: they're how a plugin is tested against exact truth
+    ([RENDERED-EYE-SPEC](RENDERED-EYE-SPEC.md)), and a test reads that truth from their code (in
+    the core since 2026-11-16, `openiris/rendered_eye.hpp`; before, `OpenIris2::rendered`);
   - the compiler the core was built with: configuring with another stops with a message, rather
     than building a module that [17.4](#174-built-for-this-core-or-refused) would refuse.
 - **One recipe for every plugin.** `oi_add_plugin` in `plugins/` becomes `openiris2_add_plugin`
@@ -4211,8 +4222,8 @@ writes; the fork builds only its own plugin and tests, in seconds.
   (its project's, for one built outside).
 - **The kit** is written by `cmake/PluginKit.cmake`: `OpenIris2Config.cmake` (from
   `cmake/OpenIris2Config.cmake.in`), `OpenIris2ConfigVersion.cmake` and `OpenIris2Targets*.cmake`,
-  with `OpenIris2::core`, `OpenIris2::outputs_gen` and `OpenIris2::rendered` (the rendered eyes'
-  compiled code). It checks the compiler (its name and major version, as the loader does) and sets
+  with `OpenIris2::core` (the rendered eyes' code in it since 2026-11-16) and
+  `OpenIris2::outputs_gen`. It checks the compiler (its name and major version, as the loader does) and sets
   `OPENIRIS2_INSTALL_PLUGINS_DIR` to the user's plugins folder.
 - **Installed as built:** a module built with the kit has its search path set when it's built
   (`@loader_path`, `$ORIGIN`), so `cmake --install` copies it as it is. On a Mac whose first

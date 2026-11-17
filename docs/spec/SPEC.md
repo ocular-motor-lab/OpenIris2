@@ -784,15 +784,14 @@ targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-tar
 ### 12.4 Building and loading
 
 - **A small core, plugins as modules.** The core keeps the engine, the basic sources (synthetic
-  eyes, the sample videos, video files, webcams, recordings) and one infrared path: its steps
+  eyes, basic and ray traced, the sample videos, video files, webcams, recordings) and one infrared path: its steps
   (`pupil.centroid` and its first pass, `glints.blob`, `iris.manual`, `torsion.iris`, `head.fixed`)
   and calibrations (`gaze.eye_model`, with *Calibrate by hand*, `gaze.pupil`, `head.reference`,
   `torsion.reference`), so the
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,
   built as a module that every program loads when it starts
-  ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Eight ship with OpenIris 2: `dpi`,
-  `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `rendered` (the realistic
-  synthetic eyes, ray traced), `sam` (the iris in videos), `spinnaker` (Teledyne cameras), `varjo`
+  ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). Seven ship with OpenIris 2: `dpi`,
+  `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `sam` (the iris in videos), `spinnaker` (Teledyne cameras), `varjo`
   (Varjo headsets) and `webcam` (MediaPipe's face, eyes and irises, and SaccadeJS's gaze; one
   plugin since 2026-11-15).
 - **Turned on and off for each computer** (Settings · Plugins, `plugins.set`): an off plugin isn't

@@ -1,6 +1,7 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/plugin_loader.hpp"
+#include "openiris/rendered_eye.hpp"
 #include "openiris/source.hpp"
 
 namespace oi {
@@ -20,6 +21,21 @@ std::vector<EyeRegion> FrameSource::views() const {
 SourceRegistry& SourceRegistry::instance() {
   static SourceRegistry registry;
   return registry;
+}
+
+void register_builtin_sources() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  SourceRegistry::instance().add(
+      {"rendered",
+       "Use realistic synthetic eyes: a physical eye model (Le Grand's eye, iris, lids, lashes), ray traced, with "
+       "exact ground truth (RENDERED-EYE-SPEC). Their settings are source.rendered.*.",
+       [](const nlohmann::json&) { return std::make_unique<RenderedEyeSource>(); },
+       {},
+       "Realistic synthetic eyes",
+       "A ray-traced eye: refraction, Purkinje images, iris, lids; exact ground truth",
+       &rendered_rig_preview});
 }
 
 

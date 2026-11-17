@@ -60,6 +60,7 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/regression.cpp
   src/rig.cpp
   src/recording.cpp
+  src/rendered_eye.cpp
   src/settings.cpp
   src/smoothing.cpp
   src/stages_fixed.cpp
@@ -78,6 +79,9 @@ add_library(openiris_core ${OI_CORE_LIBRARY_TYPE}
   src/tracker.cpp
   src/video_source.cpp)
 add_library(openiris::core ALIAS openiris_core)
+# The core's profiles (profiles/, PLUGINS-SPEC 22.4), one file each, compiled in as
+# oi_plugin_profiles_core() the way a plugin's are.
+openiris2_plugin_profiles(openiris_core core ${CMAKE_CURRENT_SOURCE_DIR}/profiles _oi_core_profiles)
 
 # The version and git commit (SPEC 5.1), refreshed at every build; the same build id for plugins.
 set(OI_VERSION_CPP ${CMAKE_CURRENT_BINARY_DIR}/version_info.cpp)

@@ -57,8 +57,8 @@ run `ctest` before committing.
 
 | Folder | What's in it |
 |---|---|
-| `src/core/` | the core: the engine (cameras, tracking, recording, settings, profiles, the rig), the sources that play files and test (synthetic eyes, video files, recordings) and webcams, one infrared path (the pupil, glints, the iris, torsion, the 3D eye model, the regression on the pupil, the head and torsion references), and the plugin loader |
-| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `dpi` (dual Purkinje imaging), `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `rendered` (the realistic synthetic eyes, ray traced), `sam` (the iris in videos), `spinnaker` (Teledyne cameras), `varjo` (Varjo headsets), `webcam` (MediaPipe's face tracking and SaccadeJS's gaze). Each is a module the programs load when they start, if it's on ([plugins/README.md](plugins/README.md)) |
+| `src/core/` | the core: the engine (cameras, tracking, recording, settings, profiles, the rig), the sources that play files and test (synthetic eyes, basic and ray traced, video files, recordings) and webcams, one infrared path (the pupil, glints, the iris, torsion, the 3D eye model, the regression on the pupil, the head and torsion references), and the plugin loader |
+| `plugins/` | everything else, one folder per plugin, each with its code, tests and README: `dpi` (dual Purkinje imaging), `events` (saccades and blinks), `omlab` (OMLab Mobile's recordings), `sam` (the iris in videos), `spinnaker` (Teledyne cameras), `varjo` (Varjo headsets), `webcam` (MediaPipe's face tracking and SaccadeJS's gaze). Each is a module the programs load when they start, if it's on ([plugins/README.md](plugins/README.md)) |
 | `src/remote/` | remote control and streaming to other programs |
 | `src/client/` | what the interface talks to: the engine in the same program, or one on another computer |
 | `src/app/` | the program with the user interface |

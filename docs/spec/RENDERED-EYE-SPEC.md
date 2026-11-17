@@ -1,7 +1,8 @@
 # OpenIris 2: rendered eyes (a ray-traced synthetic eye)
 
-**Status:** 2026-11-09. Built (`source.rendered`), tested; since 2026-11-10 the plugin `rendered`
-(`plugins/rendered`: `rendered_eye.hpp`, `tests/test_rendered_eye.cpp`). Choices made by the user: Le Grand's eye, goggles with a hot mirror
+**Status:** 2026-11-09. Built (`source.rendered`), tested; from 2026-11-10 the plugin `rendered`, and
+since 2026-11-16 in the core again, beside the basic synthetic eyes (`src/core`: `openiris/rendered_eye.hpp`,
+`tests/test_rendered_eye.cpp`; its profiles in `src/core/profiles`, PLUGINS-SPEC 21.2). Choices made by the user: Le Grand's eye, goggles with a hot mirror
 as the default camera, one LED below and temporal as the default light, a realistic iris for
 torsion, eyelids and eyelashes, and presets for other cameras and lights.
 
@@ -21,7 +22,7 @@ CPU. What they give that the synthetic eyes can't:
 - exact ground truth for all of it, per frame.
 
 It is not a game engine (rejected as too heavy): a few analytic surfaces, a pinhole camera and a
-short ray tree per pixel, in one C++ file (`plugins/rendered/rendered_eye.cpp`).
+short ray tree per pixel, in one C++ file (`src/core/src/rendered_eye.cpp`).
 
 ![Rendered eyes](../images/rendered-eyes.png)
 
@@ -366,7 +367,7 @@ of a frame it received: `RenderedEyeSource::truth(camera, frame_number)`.
 
 ## 10. The source and its settings
 
-`source.rendered` (command and profile source type `rendered`, from the plugin `rendered`), class
+`source.rendered` (command and profile source type `rendered`, the core's), class
 `RenderedEyeSource`. Two
 cameras, one eye each, unless the rig says otherwise ([6.1](#61-rigs)): its views give a camera
 that sees both eyes a half each. Like the synthetic source: hardware timestamps, a movable ROI, exposure and
@@ -441,7 +442,7 @@ clock, not by frame time).
 
 ## 11. Tests and what they measured
 
-`plugins/rendered/tests/test_rendered_eye.cpp`:
+`tests/test_rendered_eye.cpp`:
 
 - **Repeatable:** the same frame twice, and with 1 and with all threads, is the same byte for
   byte; a ROI is that part of the full frame.

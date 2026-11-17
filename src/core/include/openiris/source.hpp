@@ -164,9 +164,9 @@ struct RigPreviewImage {
   std::vector<std::uint8_t> pixels;  ///< 8-bit gray, rows packed.
 };
 
-/// A kind of source added by a plugin (PLUGINS-SPEC 17): a profile's source type, and the command
-/// source.<name> that chooses it. The core's own (synthetic, samples, video, recording, webcam)
-/// are built into the engine.
+/// A kind of source added by a plugin (PLUGINS-SPEC 17), or the core's rendered eyes: a profile's
+/// source type, and the command source.<name> that chooses it. The core's other sources (synthetic,
+/// samples, video, recording, webcam) are built into the engine.
 struct SourceInfo {
   std::string name;         ///< "spinnaker": the profile's source type.
   std::string description;  ///< The help of source.<name>.
@@ -183,10 +183,15 @@ struct SourceInfo {
   std::function<RigPreviewImage(const RigPreviewRequest&)> preview;
 };
 
-/// The sources of the plugins that are on (registry.hpp).
+/// The sources of the plugins that are on (registry.hpp), and the core's own that draw rig
+/// previews: the rendered eyes.
 class SourceRegistry : public Registry<SourceInfo> {
  public:
   static SourceRegistry& instance();
 };
+
+/// Registers the core's sources that go through the registry (the rendered eyes,
+/// RENDERED-EYE-SPEC), once; load_plugins() calls it first, as for the core's stages.
+void register_builtin_sources();
 
 }  // namespace oi

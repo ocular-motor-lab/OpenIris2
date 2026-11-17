@@ -15,7 +15,7 @@ marked **per eye** have a value for each eye; those that draw a preview on the e
 the Eyes tab, and every setting of what's in use is in Settings · Tracking.
 
 **On at first** are the core, `webcam` (MediaPipe's steps and SaccadeJS's), `events`, `spinnaker`
-and `omlab`; `dpi`, `sam`, `rendered` and `varjo` are off until turned on in Settings · Plugins,
+and `omlab`; `dpi`, `sam` and `varjo` are off until turned on in Settings · Plugins,
 and their steps, sources and profiles aren't offered until then
 ([PLUGINS-SPEC 21](spec/PLUGINS-SPEC.md#21-turning-plugins-on-and-off)).
 
@@ -64,7 +64,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
 | [`saccades.velocity`](#saccadesvelocity) | analysis | both eyes' gaze, timestamps | saccade events | events |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | events |
-| [Sources](#sources) | frame sources | cameras, files | frames, eye regions | core, omlab, rendered, spinnaker, varjo |
+| [Sources](#sources) | frame sources | cameras, files | frames, eye regions | core, omlab, spinnaker, varjo |
 
 ---
 
@@ -450,7 +450,7 @@ No settings.
 
 **For users:** three stages for a DPI tracker, used by the plugin's own profiles *DPI binocular rig*,
 *Synthetic DPI rig (basic)* and *Synthetic DPI rig (realistic)* (the last two need no DPI camera;
-the realistic one needs the `rendered` plugin on too):
+the realistic one uses the core's rendered eyes):
 `glints.p1` finds P1 (the corneal reflection), `pupil.hull` the pupil, and `dpi.p4` finds P4 (the
 dim reflection from the back of the lens, seen through the pupil) and the DPI signal P4 − P1, which
 follows the eye's rotation and ignores small shifts. The method is **Ryan Ressmeyer's**
@@ -814,7 +814,7 @@ what its source gave, from its samples file.
 | Source | Command | Produces | Capabilities |
 |---|---|---|---|
 | Basic synthetic eyes | `source.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.synthetic.p4`, for DPI) | movable ROI, exposure control, hardware timestamps |
-| Realistic synthetic eyes, from the [rendered](../plugins/rendered/README.md) plugin | `source.rendered` | two cameras by default (`source.rendered.rig`: one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
+| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) | `source.rendered` | two cameras by default (`source.rendered.rig`: one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Demo video | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
 | Recorded session | `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable, hardware timestamps |

@@ -1,6 +1,5 @@
-// The rendered plugin (RENDERED-EYE-SPEC): repeatable frames, and the measured pupil, glints and
-// torsion against the ray tracer's ground truth. The renderer is linked into the tests; the source
-// the tracker uses comes from the loaded module, as in the programs.
+// The rendered eyes (RENDERED-EYE-SPEC), in the core: repeatable frames, and the measured pupil,
+// glints and torsion against the ray tracer's ground truth.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -21,7 +20,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/playback.hpp"
 #include "openiris/pupil.hpp"
-#include "rendered_eye.hpp"
+#include "openiris/rendered_eye.hpp"
 #include "openiris/settings.hpp"
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
@@ -623,7 +622,7 @@ TEST_CASE("rendered eyes: the tracker tracks them with their profile, against th
   const double start = now();
   while (t.stats().live_processed < 30 && now() - start < 30) sleep_until(now() + 0.05);
   REQUIRE(t.stats().live_processed >= 30);
-  REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "rendered");  // from the plugin
+  REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "core");  // the core's
   const RenderedEyeParams p;  // the profile changes only the frame rate and the ROIs
   int compared = 0;
   double worst = 0;

@@ -1,8 +1,23 @@
-# The realistic synthetic eyes' profiles
+# The core's profiles
 
-Each file is a profile this plugin brings (PLUGINS-SPEC 22.4), listed under *Realistic synthetic
-eyes* on the start screen; the basic synthetic eyes are the core's own. Why their settings are what
-they are:
+Each file is a profile the core brings (PLUGINS-SPEC 22.4), compiled in by
+`src/core/CMakeLists.txt` and listed under *OpenIris 2* on the start screen, in the order of their
+file names. A plugin's profiles are in its own `profiles/` folder. Why their settings are what they
+are:
+
+## Basic synthetic eyes, the demo video and the latency test
+
+- **Basic synthetic eyes:** the rig is the synthetic eyes' own (PLUGINS-SPEC 8.9). The noisy one
+  is a harder case: a lower rate, strong sensor noise, large eye movements.
+- **Demo video:** `calibration_file` is relative, and a built-in profile's relative path is its
+  source's files' folder: beside the sample videos, made from them by the test tagged
+  `[.demo-calibration]`.
+- **Latency test:** pupil only, and no analysis: there's no gaze, so there would be no saccades
+  (they read it), and nothing beside the pupil, for the latency.
+
+## Realistic synthetic eyes (`realistic_*`)
+
+The rendered eyes ([RENDERED-EYE-SPEC](../../../docs/spec/RENDERED-EYE-SPEC.md)), one profile per rig.
 
 - **One camera per eye:** a 320 × 240 region on each eye, 4 times faster to render. The rig, and so
   where the calibration starts, is the goggles' geometry, from the source (PLUGINS-SPEC 8.9).

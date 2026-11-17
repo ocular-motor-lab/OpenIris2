@@ -8,7 +8,6 @@
 # It gives:
 #   OpenIris2::core          the core library, with its headers (and the JSON library's) and C++20
 #   OpenIris2::outputs_gen   the output generator, for a plugin's outputs/ folder
-#   OpenIris2::rendered      the rendered eyes' code, for tests (if this build has them)
 #   openiris2_add_plugin()   the module openiris-<name>, as a shipped plugin is built; `cmake
 #                            --install` puts it in OPENIRIS2_INSTALL_PLUGINS_DIR
 #   OpenIris2_SOURCE_DIR, OpenIris2_BUILD_DIR, OpenIris2_PLUGINS_DIR (this build's modules, for an

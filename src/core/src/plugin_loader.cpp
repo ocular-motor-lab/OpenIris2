@@ -436,6 +436,7 @@ void load_plugins() {
     choices() = read_choices();
     if (plugins_all_on()) log_info("plugins", "every plugin is on ($OPENIRIS_PLUGINS_ALL_ON)");
     // The core's own, first: a plugin may replace one of them, by registering the same name.
+    register_builtin_sources();
     register_builtin_stages();
     register_builtin_calibrations();
 

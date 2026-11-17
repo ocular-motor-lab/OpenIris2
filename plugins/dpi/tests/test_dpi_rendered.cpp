@@ -1,6 +1,5 @@
-// The dpi plugin on the rendered eyes' DPI setup (plugins/rendered): ray-traced eyes seen by a DPI
-// camera, with P1 to P4 from the cornea and the lens, and their exact positions. Built only with the
-// rendered plugin.
+// The dpi plugin on the rendered eyes' DPI setup (the core's, RENDERED-EYE-SPEC): ray-traced eyes
+// seen by a DPI camera, with P1 to P4 from the cornea and the lens, and their exact positions.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -18,7 +17,7 @@
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
-#include "rendered_eye.hpp"
+#include "openiris/rendered_eye.hpp"
 
 using namespace oi;
 
@@ -78,7 +77,7 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   const double start = now();
   while (t.stats().live_processed < 20 && now() - start < 60) sleep_until(now() + 0.05);
   REQUIRE(t.stats().live_processed >= 20);
-  REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "rendered");
+  REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "core");
   const RenderedEyeParams p = dpi_setup();
   int compared = 0;
   double worst_pupil = 0, worst1 = 0, worst4 = 0;

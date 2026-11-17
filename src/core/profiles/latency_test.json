@@ -1,0 +1,20 @@
+{
+  "openiris2_profile": 1,
+  "name": "Latency test",
+  "description": "Pupil only, no filtering (spec 17.2). In milestone 1 with synthetic eyes; with a camera from milestone 2.",
+  "source": {
+    "type": "synthetic"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "pupil.centroid"
+    ]
+  },
+  "calibration": [],
+  "analysis": [],
+  "settings": {
+    "pipeline.pupil.angles": 16,
+    "source.synthetic.glint": false
+  }
+}

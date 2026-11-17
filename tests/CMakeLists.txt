@@ -31,6 +31,9 @@ add_executable(openiris_tests
   test_profiles.cpp
   test_recording.cpp
   test_regression.cpp
+  test_rendered_eye.cpp
+  test_rendered_eyelids.cpp
+  test_eye_by_hand.cpp
   test_rig.cpp
   test_remote.cpp
   test_remote_client.cpp

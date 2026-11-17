@@ -14,7 +14,7 @@
 #include "openiris/eye_model.hpp"
 #include "openiris/rig.hpp"
 #include "openiris/tracker.hpp"
-#include "rendered_eye.hpp"
+#include "openiris/rendered_eye.hpp"
 
 using namespace oi;
 

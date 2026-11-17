@@ -1331,7 +1331,7 @@ class App {
     if (name == "recording") return SourceKind::Recording;
     if (name == "webcam") return SourceKind::Webcam;
     for (const auto& p : plugin_sources_) {
-      if (p.name == name) return SourceKind::Plugin;  // a plugin's source (rendered eyes…)
+      if (p.name == name) return SourceKind::Plugin;  // a registered source: a plugin's, or the core's rendered eyes
     }
     return SourceKind::Synthetic;
   }

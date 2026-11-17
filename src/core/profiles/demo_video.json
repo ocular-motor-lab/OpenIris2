@@ -1,0 +1,29 @@
+{
+  "openiris2_profile": 1,
+  "name": "Demo video",
+  "description": "Real eyes: the demo videos from the OpenIris repository, one per eye, looping like live cameras (100 Hz). Torsion from the iris too, its reference loaded with the profile (from the videos' steadiest look).",
+  "source": {
+    "type": "samples"
+  },
+  "pipeline": {
+    "eye": [
+      "pupil.centroid.approx",
+      "glints.blob",
+      "pupil.centroid",
+      "torsion.iris"
+    ]
+  },
+  "calibration": [
+    "gaze.eye_model",
+    "torsion.reference"
+  ],
+  "calibration_file": "JorgeCalibration.json",
+  "settings": {},
+  "monitor": {
+    "panels": [
+      "horizontal",
+      "vertical",
+      "oi/torsion/angle"
+    ]
+  }
+}

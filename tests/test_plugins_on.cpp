@@ -208,19 +208,19 @@ TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the
     Tracker t;
     t.settings().set("profiles.folder", dir.string());
     REQUIRE(listed(t.profiles(), "Varjo headset (simulated)"));
-    REQUIRE(listed(t.profiles(), "Realistic synthetic eyes, one camera per eye"));
+    REQUIRE(listed(t.profiles(), "Synthetic DPI rig (basic)"));
     // A user's profile that uses a Varjo headset.
     REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
     t.save_profile("My Varjo rig", "");
     t.load_profile("Basic synthetic eyes, 1000 Hz");
 
-    set_plugin_on("rendered", false);
+    set_plugin_on("dpi", false);
     set_plugin_on("varjo", false);
     const auto list = t.profiles();
     for (const auto& p : list) {
       INFO(p.name);
       if (p.built_in) REQUIRE(p.needs.empty());
-      REQUIRE(p.name.rfind("Realistic synthetic eyes", 0) != 0);
+      REQUIRE(p.name.find("DPI rig") == std::string::npos);
       REQUIRE(p.name.rfind("Varjo headset", 0) != 0);
     }
     const auto mine = std::find_if(list.begin(), list.end(), [](const auto& p) { return p.name == "My Varjo rig"; });
@@ -239,8 +239,8 @@ TEST_CASE("plugins: built-in profiles that need an off plugin aren't listed; the
     }
     set_plugin_on("varjo", true);
     t.load_profile("My Varjo rig");
-    set_plugin_on("rendered", true);
-    REQUIRE(listed(t.profiles(), "Realistic synthetic eyes, one camera per eye"));
+    set_plugin_on("dpi", true);
+    REQUIRE(listed(t.profiles(), "Synthetic DPI rig (basic)"));
   }
   std::error_code ec;
   fs::remove_all(dir, ec);
@@ -267,13 +267,14 @@ TEST_CASE("plugins: with every shipped plugin off, the core alone tracks and cal
 
   Tracker t;
   REQUIRE(t.analysis_config() == default_analysis());
-  // The profiles listed are the core's own: no webcams, no rendered eyes.
+  // The profiles listed are the core's own, the rendered eyes among them: no webcams, no DPI rigs.
   std::vector<std::string> names;
   for (const auto& p : t.profiles()) names.push_back(p.name);
   INFO(Json(names).dump());
   REQUIRE(std::find(names.begin(), names.end(), "Basic synthetic eyes, 1000 Hz") != names.end());
   REQUIRE(std::find(names.begin(), names.end(), "Webcam (MediaPipe)") == names.end());
-  for (const auto& n : names) REQUIRE(n.rfind("Realistic synthetic eyes", 0) != 0);
+  REQUIRE(std::find(names.begin(), names.end(), "Realistic synthetic eyes, five cameras") != names.end());
+  for (const auto& n : names) REQUIRE(n.find("DPI rig") == std::string::npos);
 
   t.load_profile("Basic synthetic eyes, 1000 Hz");
   REQUIRE(t.plugin_problems().empty());
@@ -331,8 +332,8 @@ TEST_CASE("plugins: a recording made with a plugin that's now off still plays ba
   fs::remove_all(data, ec);
 }
 
-// Run by the next test in a program of its own, started with a plugins.json: rendered on (it's off
-// at first), and nothing said of Varjo headsets (off at first).
+// Run by the next test in a program of its own, started with a plugins.json: DPI on (it's off at
+// first), and nothing said of Varjo headsets (off at first).
 TEST_CASE("plugins: started with a plugins file", "[.started_with_plugins_file]") {
   if (plugins_all_on()) SKIP("run by the next test, in a program of its own");
   load_plugins();
@@ -344,10 +345,10 @@ TEST_CASE("plugins: started with a plugins file", "[.started_with_plugins_file]"
   REQUIRE(varjo->status == (plugins_built_in() ? "built in" : "not loaded"));
   REQUIRE_FALSE(SourceRegistry::instance().find("varjo").has_value());
   REQUIRE(plugin_giving("varjo") == "varjo");  // what it says it gives
-  const PluginModule* rendered = module_named(modules, "rendered");
-  REQUIRE(rendered != nullptr);
-  REQUIRE(rendered->on);
-  REQUIRE(SourceRegistry::instance().find("rendered").has_value());
+  const PluginModule* dpi = module_named(modules, "dpi");
+  REQUIRE(dpi != nullptr);
+  REQUIRE(dpi->on);
+  REQUIRE(StageRegistry::instance().find("dpi.p4").has_value());
   // The core alone still tracks synthetic eyes.
   REQUIRE(StageRegistry::instance().find("pupil.centroid").has_value());
 
@@ -356,9 +357,9 @@ TEST_CASE("plugins: started with a plugins file", "[.started_with_plugins_file]"
   REQUIRE(on.on);
   REQUIRE((on.status == "loaded" || on.status == "built in"));
   REQUIRE(SourceRegistry::instance().find("varjo").has_value());
-  // Rendered back to as it is at first (off): its choice leaves the file.
-  set_plugin_on("rendered", false);
-  REQUIRE_FALSE(SourceRegistry::instance().find("rendered").has_value());
+  // DPI back to as it is at first (off): its choice leaves the file.
+  set_plugin_on("dpi", false);
+  REQUIRE_FALSE(StageRegistry::instance().find("dpi.p4").has_value());
 }
 
 #if defined(OPENIRIS_TESTS_EXE)
@@ -370,7 +371,7 @@ TEST_CASE("plugins: an off plugin isn't loaded when the program starts, and choi
   set_env("OPENIRIS_PREFERENCES", prefs.string());
   const fs::path file = plugins_file();
   REQUIRE(file == prefs / "plugins.json");
-  std::ofstream(file) << R"({"rendered": true})";
+  std::ofstream(file) << R"({"dpi": true})";
 
   set_env("OPENIRIS_PLUGINS_ALL_ON", "");
   set_env("OPENIRIS_TEST_PLUGINS_FROM_FILE", "1");
@@ -384,8 +385,8 @@ TEST_CASE("plugins: an off plugin isn't loaded when the program starts, and choi
   set_env("OPENIRIS_PREFERENCES", old_prefs);
   REQUIRE(rc == 0);
 
-  // What it chose: Varjo headsets on (off at first); rendered back to off, as at first, so not in
-  // the file.
+  // What it chose: Varjo headsets on (off at first); DPI back to off, as at first, so not in the
+  // file.
   std::ifstream in(file);
   REQUIRE(Json::parse(in) == Json{{"varjo", true}});
   std::error_code ec;

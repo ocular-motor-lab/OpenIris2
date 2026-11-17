@@ -163,7 +163,7 @@ about 3 px across, 25 px apart), so the profile sets smaller values than Ryan's:
 exclusion 8 px. Same pipeline, calibration, Monitor and Eyes tab as the rig's. P4 is off in the other synthetic
 profiles (ordinary infrared trackers rarely see it), so their results don't change.
 
-**"Synthetic DPI rig (realistic)"**, with exact ground truth: the rendered-eye plugin's DPI setup (ray-traced
+**"Synthetic DPI rig (realistic)"**, with exact ground truth: the core's rendered eyes' DPI setup (ray-traced
 eyes, a camera straight ahead at about 39 px/mm, one LED), so P1 to P4 come from the cornea and the
 lens as in a real eye, and the eyes look at calibration targets. 100 Hz on a 432 × 336 region
 per eye, which holds the pupil (about 190 px across) wherever it moves, at ±8° too.

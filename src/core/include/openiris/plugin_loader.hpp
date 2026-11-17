@@ -53,7 +53,7 @@ PluginModule load_plugin_module(const std::filesystem::path& file);
 [[nodiscard]] nlohmann::json plugin_modules_json();
 
 /// Where the choices of which plugins are on are kept: plugins.json in preferences_folder(), holding
-/// only what someone chose ({"dpi": true, "rendered": false}); a plugin not in it is as it is at
+/// only what someone chose ({"dpi": true, "varjo": false}); a plugin not in it is as it is at
 /// first: a shipped one as it says (ShippedPlugin::on_at_first), an added one on. Empty if the
 /// system gives no home folder.
 [[nodiscard]] std::filesystem::path plugins_file();
