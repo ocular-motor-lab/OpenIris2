@@ -254,6 +254,10 @@ class Tracker {
   [[nodiscard]] std::vector<std::string> monitor_panels() const;
   /// Changes the panels for this session; saved with the profile.
   void set_monitor_panels(std::vector<std::string> panels);
+  /// The panels' y axes ("monitor.panels" axes; monitor_axes_problem says the form): fixed ranges
+  /// and middles, saved with the profile. Setting them checks them (CommandError).
+  [[nodiscard]] Json monitor_axes() const;
+  void set_monitor_axes(Json axes);
   /// What "reset" goes back to, when it isn't the default: the value the profile gives a setting
   /// (a per-eye path also matches the profile's base path); for the rig's numbers, which profiles
   /// don't keep, the source's (UI-SPEC 4, Rig). Null: the default.
@@ -651,6 +655,7 @@ class Tracker {
   std::atomic<bool> procedure_active_{false};
   std::string current_profile_;
   std::vector<std::string> monitor_panels_{"horizontal", "vertical"};
+  Json monitor_axes_ = Json::object();  // {panel: {span, center}}: those not listed fit their data
   Json profile_settings_ = Json::object();
   Json profile_baseline_;  // profile_content() when the profile was loaded or saved
   mutable std::mutex profile_mutex_;

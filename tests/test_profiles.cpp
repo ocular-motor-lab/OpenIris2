@@ -203,6 +203,23 @@ TEST_CASE("the Adjust parameters are what the steps declare; profiles choose the
   }
   REQUIRE(t.load_profile("Mine").empty());
   REQUIRE(t.monitor_panels() == std::vector<std::string>{"vertical"});
+
+  // Each panel's y axis (UI-SPEC 6.1): a fixed range, a fixed middle; an unsaved change, saved
+  // with the profile, and gone with its panel. A wrong one is refused.
+  REQUIRE(t.monitor_axes().empty());
+  t.set_monitor_panels({"vertical", "horizontal"});
+  t.set_monitor_axes(nlohmann::json::parse(R"({"vertical": {"span": 40}, "horizontal": {"span": 60, "center": 150}})"));
+  const auto unsaved = t.unsaved_changes();
+  CHECK(std::find(unsaved.begin(), unsaved.end(), "monitor") != unsaved.end());
+  t.save_profile("Axes", "");
+  REQUIRE(t.load_profile("Axes").empty());
+  CHECK(t.monitor_axes()["horizontal"]["center"] == 150);
+  CHECK(t.monitor_axes()["vertical"]["span"] == 40);
+  t.set_monitor_panels({"horizontal"});
+  CHECK_FALSE(t.monitor_axes().contains("vertical"));
+  REQUIRE_THROWS_AS(t.set_monitor_axes(nlohmann::json::parse(R"({"horizontal": {"span": 0}})")), CommandError);
+  REQUIRE_THROWS_AS(t.set_monitor_axes(nlohmann::json::parse(R"({"horizontal": {"zoom": 2}})")), CommandError);
+  CHECK(t.monitor_axes()["horizontal"]["span"] == 60);  // unchanged
   remove_folder(folder);
 }
 
@@ -211,6 +228,12 @@ TEST_CASE("a profile with an adjust list, or a malformed monitor section, is ref
   REQUIRE(problems.size() == 1);
   REQUIRE(problems[0].find("\"adjust\" is gone") != std::string::npos);
   REQUIRE_FALSE(validate_profile(nlohmann::json::parse(R"({"openiris2_profile":1,"name":"x","monitor":{"panels":[1]}})")).empty());
+  REQUIRE_FALSE(validate_profile(nlohmann::json::parse(
+                                     R"({"openiris2_profile":1,"name":"x","monitor":{"axes":{"vertical":{"span":-1}}}})"))
+                    .empty());
+  REQUIRE(validate_profile(nlohmann::json::parse(
+                               R"({"openiris2_profile":1,"name":"x","monitor":{"axes":{"vertical":{"center":0}}}})"))
+              .empty());
 }
 
 TEST_CASE("a profile's source is checked for its shape, not its name (PLUGINS-SPEC 22.12)") {

@@ -704,7 +704,15 @@ For running the experiment. The traces are large; the cameras are small.
   shows it at once; ahead of what was played is empty until it plays. Live cameras go by the
   clock as before, the last 10 s kept.
   Each panel scales its own y axis automatically, or to fixed limits set per panel. (*As built:*
-  2, 5 or 10 s, the engine keeping about 10; the y axis is always automatic.)
+  2, 5 or 10 s, the engine keeping about 10.)
+- **Each panel's y axis** (the PI, 2026-11-17: "two checks actually, one to fix the range, one to
+  fix the zero. Often is nice to have fixed range but zero that moves with the mean/median of the
+  data"): two small toggles in its header, by its arrows, **Range** and **Zero**. Neither: it fits
+  the data. **Range**: the span shown when it was turned on stays, its middle following the
+  median of the data in view (a trace that drifts stays in the panel, at the same scale), with
+  **−** and **+** beside it to zoom in and out (×1.5). **Zero**: the middle shown when it was
+  turned on stays, the span fitting the data around it. Both: fixed limits. Saved with the
+  profile (`monitor.panels` axes), and gone with the panel.
 - **Calibrated data.** With a calibration, panels show calibrated gaze in degrees, and raw image
   measures (pupil position in pixels) are never plotted; they're still recorded. Without a
   calibration (today, and while calibrating), panels show image pixels, and the axis says so.
@@ -720,6 +728,17 @@ For running the experiment. The traces are large; the cameras are small.
   first, as in reading), each labelled with what its camera sees (*Left eye*, *Right eye*), in two
   or three columns when one doesn't fit. Clicking one opens Eyes.
   Calibrate shows the same, on its right, after the procedures and the gaze.
+- **The head, under the eye images** (the PI, 2026-11-17: "a small head pose display… Maybe that's
+  weird but I think it will be useful"; first beside the eyes in the Eyes tab, then "better in the
+  monitor… more consistent"), when a step gives the head's pose (`oi/head/orientation`: a
+  headset, a face camera). Side by side: the head in 3D turned by its pose (seen from in front, a
+  little to its right and above, its left on our right as the eye images; its eyes in their
+  colors, its nose; a collar under it that doesn't turn), and its pitch and roll as a dot in a
+  bullseye with rings at 10°, 20° and 30° (chin up is up; right ear down is to our left, as the
+  head beside it tips; past 30° a hollow dot on the edge); under them, yaw, pitch and roll, and
+  above, which step measures it. **Relative to what:** the pose's own pitch and roll (the PI chose
+  this over a gravity output), so level with a headset's tracking, the camera's with a face
+  camera; its tooltip says so.
 - **No settings, and no event marking, in Monitor.** The interface doesn't add events by hand;
   events come from programs, through the remote API.
 
@@ -1007,7 +1026,8 @@ What the current interface already does, kept as rules:
 | 2026-11-17 | **The Monitor follows a file playing** (the PI: it "does not behave as you want when you are scrolling and pausing"): it plotted by when samples arrived, so a pause scrolled the paused frame's numbers across and pushed the rest out, and a seek joined parts of the file as if one. Now the file's time is the axis, and a frame processed again replaces its row. |
 | 2026-11-17 | **The Cameras view has no step marks** (the PI): the whole frames as the cameras give them, with the eye regions (and a face camera's eye squares) to place the eyes; the marks are on the Eyes view and the Monitor's thumbnails. |
 | 2026-11-17 | **Playing several cameras' files, they seek together** (the PI: "the images of the two eyes are out of sync" when scrolling, in every view): a seek is applied by every camera at the same frame. The Monitor keeps 40 s of the file either side of the frame shown; its thumbnails say which eye. |
-| 2026-11-17 | **The head beside the eyes** (the PI): a slice on the right of the Eyes tab when a step gives the head's pose, the head in 3D and its pitch and roll in a bullseye. The angles are the pose's own (the PI's choice): a gravity output (`oi/head/gravity`, from a headset, a phone or an IMU) was the other way, not built. The Monitor, scrolling: frames more than two apart are never joined (a lone one a dot), where a spacing rule joined sparse frames. |
+| 2026-11-17 | **The head under the Monitor's eye images** (the PI; first a slice in the Eyes tab, then "better in the monitor"): when a step gives the head's pose, the head in 3D and its pitch and roll in a bullseye, small. The angles are the pose's own (the PI's choice): a gravity output (`oi/head/gravity`, from a headset, a phone or an IMU) was the other way, not built. The Monitor, scrolling: frames more than two apart are never joined (a lone one a dot), where a spacing rule joined sparse frames. |
+| 2026-11-17 | **A panel's y axis: Range and Zero** (the PI): small toggles by its arrows; a fixed range follows the data's median unless Zero is fixed too, with − and + to zoom; saved with the profile. |
 
 ## 11. Open questions
 

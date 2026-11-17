@@ -1,6 +1,7 @@
 #include "openiris/profiles.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 #include "openiris/log.hpp"
@@ -163,10 +164,25 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
   if (p.contains("monitor")) {
     const auto& m = p["monitor"];
     if (!m.is_object() || (m.contains("panels") && !string_list(m["panels"]))) {
-      problems.emplace_back("\"monitor\" must be {\"panels\": [names]}");
+      problems.emplace_back("\"monitor\" must be {\"panels\": [names], \"axes\": {panel: {span, center}}}");
+    } else if (m.contains("axes")) {
+      if (const std::string why = monitor_axes_problem(m["axes"]); !why.empty()) problems.emplace_back("\"monitor\": " + why);
     }
   }
   return problems;
+}
+
+std::string monitor_axes_problem(const nlohmann::json& axes) {
+  if (!axes.is_object()) return "axes must be {panel: {\"span\", \"center\"}}";
+  for (const auto& [panel, a] : axes.items()) {
+    if (!a.is_object()) return "the axis of " + panel + " must be {\"span\", \"center\"}";
+    for (const auto& [key, v] : a.items()) {
+      if (key != "span" && key != "center") return "the axis of " + panel + " has \"" + key + "\": only span and center";
+      if (!v.is_number() || !std::isfinite(v.get<double>())) return "the axis of " + panel + ": " + key + " must be a number";
+    }
+    if (a.contains("span") && a["span"].get<double>() <= 0) return "the axis of " + panel + ": span must be more than 0";
+  }
+  return {};
 }
 
 }  // namespace oi

@@ -9835,10 +9835,44 @@ class App {
         }
         eye_shaded[e] = !has || shown;
       }
+      // What it plots: each line shown, its numbers (Velocity: each eye's speed, from its two lines).
+      struct Series {
+        std::string id;
+        ImU32 color = 0;
+        std::vector<double> y;
+      };
+      std::vector<Series> series;
+      if (panels[pi] == "velocity") {
+        for (const auto& [label, color] : key) {
+          const auto l = std::find_if(lines.begin(), lines.end(), [&](const Line& m) { return m.label == label; });
+          const int e = l->eye == "left" ? 0 : l->eye == "right" ? 1 : -1;
+          if (e >= 0 && !hidden(label)) series.push_back({label, color, v[static_cast<std::size_t>(e)]});
+        }
+      } else {
+        for (const auto& l : lines) {
+          if (!hidden(l.label)) series.push_back({l.label + "##" + l.column, l.color, column(l.column)});
+        }
+      }
+      // Its y axis (UI-SPEC 6.1, the PI 2026-11-17): fitted to the data, or a fixed range, a fixed
+      // middle, or both; kept with the profile (monitor.panels axes).
+      const oi::Json axes = panel_list->value("axes", oi::Json::object());
+      const oi::Json axis = axes.value(panels[pi], oi::Json::object());
+      const bool fixed_span = axis.contains("span"), fixed_center = axis.contains("center");
+      auto set_axis = [&](oi::Json a) {
+        oi::Json all = axes;
+        if (a.empty()) {
+          all.erase(panels[pi]);
+        } else {
+          all[panels[pi]] = std::move(a);
+        }
+        run("monitor.panels", {{"axes", all}});
+      };
+      const auto shown = last_view_.find(panels[pi]);  // the range it showed last frame
       ImGui::PushID(static_cast<int>(pi));
-      // Header: title and units, the key, then up, down, remove on the right.
+      // Header: title and units, the key, then the axis's controls, up, down, remove on the right.
       const float bs = head_h;
-      const float right_x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - 3 * (bs + 4);
+      const float axis_w = mini_width("Range") + 4 + mini_width("Zero") + (fixed_span ? 4 + mini_width("−") + 4 + mini_width("+") : 0) + 12;
+      const float right_x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - 3 * (bs + 4) - axis_w;
       ImGui::TextUnformatted(k->title.c_str());
       if (ImGui::IsItemHovered() && !k->help.empty()) ui::tooltip("%s", k->help.c_str());
       ImGui::SameLine(0, 6);
@@ -9870,6 +9904,55 @@ class App {
         key_x = ImGui::GetItemRectMax().x;
       }
       ImGui::SameLine(right_x - ImGui::GetWindowPos().x + ImGui::GetScrollX());
+      if (mini_button("range", "Range", fixed_span, bs)) {
+        oi::Json a = axis;
+        if (fixed_span) {
+          a.erase("span");
+        } else {
+          const double span = shown != last_view_.end() ? shown->second.second - shown->second.first : 0.0;
+          a["span"] = span > 0 && std::isfinite(span) ? span : 1.0;
+        }
+        set_axis(a);
+      }
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip(fixed_span ? "Fixed range: click to fit the data again."
+                               : "Keep this range (zoom with − and +); its middle follows the data's median, unless Zero "
+                                 "is fixed too.");
+      }
+      ImGui::SameLine(0, 4);
+      if (mini_button("zero", "Zero", fixed_center, bs)) {
+        oi::Json a = axis;
+        if (fixed_center) {
+          a.erase("center");
+        } else {
+          const double center = shown != last_view_.end() ? (shown->second.first + shown->second.second) * 0.5 : 0.0;
+          a["center"] = std::isfinite(center) ? center : 0.0;
+        }
+        set_axis(a);
+      }
+      if (ImGui::IsItemHovered()) {
+        ui::tooltip(fixed_center ? "Fixed middle: click to let it follow the data."
+                                 : "Keep the axis's middle where it is; the range fits the data around it, unless Range "
+                                   "is fixed too.");
+      }
+      if (fixed_span) {
+        const double span = axis["span"].get<double>();
+        ImGui::SameLine(0, 4);
+        if (mini_button("in", "−", false, bs)) {
+          oi::Json a = axis;
+          a["span"] = span / 1.5;
+          set_axis(a);
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("Zoom in: a smaller range");
+        ImGui::SameLine(0, 4);
+        if (mini_button("out", "+", false, bs)) {
+          oi::Json a = axis;
+          a["span"] = span * 1.5;
+          set_axis(a);
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("Zoom out: a larger range");
+      }
+      ImGui::SameLine(0, 12);
       if (ui::icon_button("up", Icon::Up, nullptr, Tone::Ghost, pi > 0, bs)) {
         move_from = static_cast<int>(pi);
         move_to = static_cast<int>(pi) - 1;
@@ -9887,15 +9970,48 @@ class App {
 
       const float plot_h = ph - head_h - head_gap + (last ? time_axis_h_ : 0);
       const ImPlotFlags pf = ImPlotFlags_NoTitle | ImPlotFlags_NoMouseText | ImPlotFlags_NoLegend | ImPlotFlags_NoMenus;
+      // A fixed range or middle: the limits from them, the rest from the data in view (its median,
+      // or how far it goes from the middle).
+      const bool fixed = fixed_span || fixed_center;
+      double y_lo = 0, y_hi = 1;
+      if (fixed) {
+        std::vector<double> all;
+        for (const auto& s : series) {
+          for (double y : s.y) {
+            if (std::isfinite(y)) all.push_back(y);
+          }
+        }
+        double median = shown != last_view_.end() ? (shown->second.first + shown->second.second) * 0.5 : 0.0;
+        if (!all.empty()) {
+          std::nth_element(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(all.size() / 2), all.end());
+          median = all[all.size() / 2];
+        }
+        const double center = fixed_center ? axis["center"].get<double>() : median;
+        double span = 1.0;
+        if (fixed_span) {
+          span = axis["span"].get<double>();
+        } else {
+          double most = 0;
+          for (double y : all) most = std::max(most, std::abs(y - center));
+          if (most > 0) span = 2.2 * most;
+        }
+        y_lo = center - span * 0.5;
+        y_hi = center + span * 0.5;
+      }
       if (ImPlot::BeginPlot("##p", ImVec2(-1, plot_h), pf)) {
         ImPlot::SetupAxes(last ? "seconds" : nullptr, nullptr, last ? 0 : ImPlotAxisFlags_NoTickLabels,
-                          ImPlotAxisFlags_AutoFit | ImPlotAxisFlags_RangeFit);
+                          fixed ? 0 : ImPlotAxisFlags_AutoFit | ImPlotAxisFlags_RangeFit);
         ImPlot::SetupAxisLimits(ImAxis_X1, -window, 0, ImPlotCond_Always);
+        if (fixed) ImPlot::SetupAxisLimits(ImAxis_Y1, y_lo, y_hi, ImPlotCond_Always);
         // Saccades and blinks as shaded spans, events from programs as ticks.
         ImDrawList* dl = ImPlot::GetPlotDrawList();
         const ImVec2 pp = ImPlot::GetPlotPos();
         const ImVec2 ps = ImPlot::GetPlotSize();
         (last ? area_bottom : area_top) = ps.y;
+        {
+          const ImPlotRect shown_now = ImPlot::GetPlotLimits();
+          last_view_[panels[pi]] = {shown_now.Y.Min, shown_now.Y.Max};
+        }
         ImPlot::PushPlotClipRect();
         for (const auto& sp : spans) {
           if (!eye_shaded[sp.eye == 1 ? 1 : 0]) continue;
@@ -9915,32 +10031,19 @@ class App {
           if (pi == 0) dl->AddText(ImVec2(px + 4, pp.y + 4), col::kWarn, tk.text.c_str());
         }
         ImPlot::PopPlotClipRect();
-        if (panels[pi] == "velocity") {
-          // Velocity: each eye's speed, from its two lines (x and y), not the lines themselves.
-          for (const auto& [label, color] : key) {
-            const auto l = std::find_if(lines.begin(), lines.end(), [&](const Line& m) { return m.label == label; });
-            const int e = l->eye == "left" ? 0 : l->eye == "right" ? 1 : -1;
-            if (e < 0 || hidden(label)) continue;
-            ImPlot::SetNextLineStyle(col::vec(color));
-            ImPlot::PlotLine(label.c_str(), t.data(), v[static_cast<std::size_t>(e)].data(), static_cast<int>(n));
+        for (const auto& s : series) {
+          ImPlot::SetNextLineStyle(col::vec(s.color));
+          ImPlot::PlotLine(s.id.c_str(), t.data(), s.y.data(), static_cast<int>(n));
+          // A frame alone between gaps (passed while scrolling): a dot, as a line can't show it.
+          std::vector<double> lone_x, lone_y;
+          for (std::size_t i = 0; i < n; ++i) {
+            if (!lone[i] || std::isnan(s.y[i])) continue;
+            lone_x.push_back(t[i]);
+            lone_y.push_back(s.y[i]);
           }
-        } else {
-          for (const auto& l : lines) {
-            if (hidden(l.label)) continue;
-            const std::vector<double> values = column(l.column);
-            ImPlot::SetNextLineStyle(col::vec(l.color));
-            ImPlot::PlotLine((l.label + "##" + l.column).c_str(), t.data(), values.data(), static_cast<int>(n));
-            // A frame alone between gaps (passed while scrolling): a dot, as a line can't show it.
-            std::vector<double> lone_x, lone_y;
-            for (std::size_t i = 0; i < n; ++i) {
-              if (!lone[i] || std::isnan(values[i])) continue;
-              lone_x.push_back(t[i]);
-              lone_y.push_back(values[i]);
-            }
-            if (!lone_x.empty()) {
-              ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 2.0f, col::vec(l.color), 0.0f);
-              ImPlot::PlotScatter(("##lone" + l.column).c_str(), lone_x.data(), lone_y.data(), static_cast<int>(lone_x.size()));
-            }
+          if (!lone_x.empty()) {
+            ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 2.0f, col::vec(s.color), 0.0f);
+            ImPlot::PlotScatter(("##lone" + s.id).c_str(), lone_x.data(), lone_y.data(), static_cast<int>(lone_x.size()));
           }
         }
         ImPlot::EndPlot();
@@ -10212,6 +10315,33 @@ class App {
     ImGui::SetCursorScreenPos(ImVec2(origin.x, row_y + row_h));
     ImGui::Dummy(ImVec2(0, 0));
     ImGui::EndChild();
+  }
+
+  /// A small control in a panel's header (an axis's Range, Zero, zoom): a word in a pill, lit when on.
+  static bool mini_button(const char* id, const char* text, bool on, float h) {
+    ImFont* font = ui::fonts().small;
+    ImGui::PushFont(font);
+    const ImVec2 ts = ImGui::CalcTextSize(text);
+    const float fs = ImGui::GetFontSize();
+    ImGui::PopFont();
+    const float w = mini_width(text);
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    ImGui::PushID(id);
+    const bool clicked = ImGui::InvisibleButton("##m", ImVec2(w, h));
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::PopID();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), on ? col::alpha(col::kAccent, 45) : hovered ? col::kFieldHover : col::kField,
+                      h * 0.5f);
+    dl->AddText(font, fs, ImVec2(a.x + (w - ts.x) * 0.5f, a.y + (h - ts.y) * 0.5f),
+                on ? col::kAccent : hovered ? col::kText : col::kTextDim, text);
+    return clicked;
+  }
+  static float mini_width(const char* text) {
+    ImGui::PushFont(ui::fonts().small);
+    const float w = ImGui::CalcTextSize(text).x + 14;
+    ImGui::PopFont();
+    return std::max(w, 22.0f);
   }
 
   /// A key entry, small: a short stroke in the line's color and its name; a click hides or shows it.
@@ -11086,6 +11216,7 @@ class App {
   std::set<std::string> hidden_lines_;  // Monitor: the lines hidden, by name ("Left eye"), on every panel
   double trace_window_ = 5;
   float time_axis_h_ = 0;  // Monitor: the bottom panel's time axis, for every plot area the same height
+  std::map<std::string, std::pair<double, double>> last_view_;  // Monitor: each panel's y range last drawn
   // Videos in place of the cameras (SPEC 16.1): one path per camera of the profile's source.
   std::vector<std::array<char, 512>> video_paths_;
   std::vector<std::string> sample_videos_;  // the defaults for the first cameras, when found

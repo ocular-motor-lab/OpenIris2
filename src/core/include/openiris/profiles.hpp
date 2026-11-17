@@ -70,4 +70,9 @@ std::vector<std::string> plugins_off_for(const nlohmann::json& profile);
 /// Checks a profile's structure. Returns a list of problems (empty if fine).
 std::vector<std::string> validate_profile(const nlohmann::json& profile);
 
+/// The Monitor panels' y axes (UI-SPEC 6.1), as a profile keeps them: {panel: {"span": the range
+/// shown, fixed (> 0), "center": its middle, fixed}}, either or both; a panel not listed fits its
+/// data. What's wrong with one, or empty.
+std::string monitor_axes_problem(const nlohmann::json& axes);
+
 }  // namespace oi

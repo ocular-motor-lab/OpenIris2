@@ -5147,6 +5147,7 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
     if (profile.contains("monitor") && profile["monitor"].contains("panels")) {
       monitor_panels_ = profile["monitor"]["panels"].get<std::vector<std::string>>();
     }
+    monitor_axes_ = profile.contains("monitor") ? profile["monitor"].value("axes", Json::object()) : Json::object();
   }
   {
     Json content = profile_content();
@@ -5301,7 +5302,8 @@ Json Tracker::profile_content() const {
           {"calibration", calibration_config_},
           {"record", {{"outputs", record_outputs_}}},
           {"settings", values},
-          {"monitor", {{"panels", monitor_panels_}}}};
+          {"monitor", monitor_axes_.empty() ? Json{{"panels", monitor_panels_}}
+                                            : Json{{"panels", monitor_panels_}, {"axes", monitor_axes_}}}};
 }
 
 std::vector<std::string> Tracker::unsaved_changes() const {
@@ -5424,8 +5426,30 @@ void Tracker::set_monitor_panels(std::vector<std::string> panels) {
   {
     std::lock_guard lock(profile_mutex_);
     monitor_panels_ = std::move(panels);
+    // A panel removed takes its axis with it.
+    for (auto it = monitor_axes_.begin(); it != monitor_axes_.end();) {
+      if (std::find(monitor_panels_.begin(), monitor_panels_.end(), it.key()) == monitor_panels_.end()) {
+        it = monitor_axes_.erase(it);
+      } else {
+        ++it;
+      }
+    }
   }
   plan_traces();  // what the panels plot is traced from now on
+  changed({"profile"});
+}
+
+Json Tracker::monitor_axes() const {
+  std::lock_guard lock(profile_mutex_);
+  return monitor_axes_;
+}
+
+void Tracker::set_monitor_axes(Json axes) {
+  if (const std::string why = monitor_axes_problem(axes); !why.empty()) throw CommandError(why);
+  {
+    std::lock_guard lock(profile_mutex_);
+    monitor_axes_ = std::move(axes);
+  }
   changed({"profile"});
 }
 
@@ -5993,16 +6017,19 @@ void Tracker::register_commands() {
                                {"values", profile_values()}};
                  }});
   commands_.add({"monitor.panels",
-                 "The Monitor panels: {\"panels\": [names]} sets them for this session (saved with the profile); "
-                 "without it, returns them. With the kinds of panels there are, and the lines each panel in use plots: "
-                 "its trace column, its name and whose it is ({\"column\", \"label\", \"eye\"}; a panel can also be "
-                 "an output's ID).",
+                 "The Monitor panels: {\"panels\": [names]} sets them for this session (saved with the profile), "
+                 "{\"axes\": {panel: {\"span\": fixed range, \"center\": fixed middle}}} their y axes (a panel not "
+                 "listed fits its data); without them, returns them. With the kinds of panels there are, and the lines "
+                 "each panel in use plots: its trace column, its name and whose it is ({\"column\", \"label\", "
+                 "\"eye\"}; a panel can also be an output's ID).",
                  StateSet::all(), [this](const Json& p) {
                    if (p.contains("panels")) {
                      if (!p["panels"].is_array()) throw CommandError("panels must be a list of panel names");
                      set_monitor_panels(p["panels"].get<std::vector<std::string>>());
                    }
-                   return Json{{"panels", monitor_panels()}, {"kinds", panel_kinds_json()}, {"lines", panel_lines_json()}};
+                   if (p.contains("axes")) set_monitor_axes(p["axes"]);
+                   return Json{{"panels", monitor_panels()}, {"axes", monitor_axes()}, {"kinds", panel_kinds_json()},
+                               {"lines", panel_lines_json()}};
                  }});
   commands_.add({"outputs.describe", "The output definitions of this build, as written (PLUGINS-SPEC 11.1).",
                  StateSet::all(), [](const Json&) { return Json{{"definitions", output_definitions()}}; }});
