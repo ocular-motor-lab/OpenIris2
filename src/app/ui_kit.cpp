@@ -98,9 +98,9 @@ void apply_theme(float scale) {
   c[ImGuiCol_Button] = vec(kField);
   c[ImGuiCol_ButtonHovered] = vec(kFieldHover);
   c[ImGuiCol_ButtonActive] = vec(kFieldActive);
-  c[ImGuiCol_Header] = vec(rgb(0x4C8DFF, 50));
-  c[ImGuiCol_HeaderHovered] = vec(rgb(0x4C8DFF, 35));
-  c[ImGuiCol_HeaderActive] = vec(rgb(0x4C8DFF, 70));
+  c[ImGuiCol_Header] = vec(alpha(kAccent, 40));
+  c[ImGuiCol_HeaderHovered] = vec(alpha(kAccent, 26));
+  c[ImGuiCol_HeaderActive] = vec(alpha(kAccent, 60));
   c[ImGuiCol_Separator] = vec(kBorder);
   c[ImGuiCol_SeparatorHovered] = vec(kAccent);
   c[ImGuiCol_SeparatorActive] = vec(kAccent);
@@ -118,7 +118,7 @@ void apply_theme(float scale) {
   c[ImGuiCol_TableBorderLight] = vec(kBorder);
   c[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
   c[ImGuiCol_TableRowBgAlt] = ImVec4(1, 1, 1, 0.02f);
-  c[ImGuiCol_TextSelectedBg] = vec(rgb(0x4C8DFF, 90));
+  c[ImGuiCol_TextSelectedBg] = vec(alpha(kAccent, 80));
   c[ImGuiCol_NavHighlight] = vec(kAccent);
   c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.5f);
   s.ScaleAllSizes(scale);
@@ -245,7 +245,7 @@ bool segmented(const char* id, const char* const* labels, int count, int* curren
     } else if (hovered) {
       dl->AddRectFilled(ImVec2(x, a.y + 2), ImVec2(x + w, a.y + height - 2), kFieldHover, rounding - 1);
     }
-    dl->AddText(ImVec2(x + pad, a.y + (height - ts.y) * 0.5f), selected ? rgb(0xFFFFFF) : kTextDim, labels[i]);
+    dl->AddText(ImVec2(x + pad, a.y + (height - ts.y) * 0.5f), selected ? kOnAccent : kTextDim, labels[i]);
     x += w;
   }
   ImGui::PopID();
@@ -261,6 +261,35 @@ void spinner(ImDrawList* dl, ImVec2 center, float radius, ImU32 col) {
 }
 
 float pulse() { return 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 5.0f); }
+
+void draw_logo(ImDrawList* dl, ImVec2 c, float size) {
+  // In the SVG's units: a 79-unit square around the eye's center (115.06, 105.87).
+  const float k = size / 79.0f;
+  auto at = [&](float x, float y) { return ImVec2(c.x + (x - 115.06f) * k, c.y + (y - 105.87f) * k); };
+  using color::rgb;
+  const ImU32 black = rgb(0x231F20), white = rgb(0xFFFFFF), lime = rgb(0xD7DF23), red = rgb(0xE53935);
+  // The eye: white, in a dark ring 5 units wide around radius 36.3.
+  dl->AddCircleFilled(c, 38.8f * k, black, 64);
+  dl->AddCircleFilled(c, 33.8f * k, white, 64);
+  // The iris, the pupil and the reflection: each path is four quarter arcs, an ellipse whose
+  // conjugate half-diameters u and v are the first two ends' offsets from its center.
+  auto ellipse = [&](float ox, float oy, float ux, float uy, float vx, float vy, ImU32 col) {
+    constexpr int n = 40;
+    ImVec2 pts[n];
+    for (int i = 0; i < n; ++i) {
+      const float t = 6.2831853f * static_cast<float>(i) / n;
+      pts[i] = at(ox + ux * std::cos(t) + vx * std::sin(t), oy + uy * std::cos(t) + vy * std::sin(t));
+    }
+    dl->AddConvexPolyFilled(pts, n, col);
+  };
+  ellipse(101.96f, 96.92f, 9.97f, 6.55f, -10.63f, 16.18f, lime);
+  ellipse(100.62f, 96.04f, 3.99f, 2.62f, -4.25f, 6.47f, black);
+  ellipse(101.78f, 108.77f, -4.66f, -3.06f, 3.23f, -4.91f, white);
+  // The tracking cross, thicker when small (as the small icons have it), at least a pixel and a half.
+  const float w = std::max(1.5f, (size < 40 ? 4.8f : 2.4f) * k);
+  dl->AddLine(at(105.91f, 69.51f), at(95.33f, 122.57f), red, w);
+  dl->AddLine(at(78.67f, 101.33f), at(122.57f, 90.75f), red, w);
+}
 
 void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
   const float h = s * 0.5f;
@@ -377,7 +406,7 @@ bool icon_button(const char* id, Icon icon, const char* label, Tone tone, bool e
   switch (tone) {
     case Tone::Primary:
       bg = held ? kAccentActive : hovered ? kAccentHover : kAccent;
-      fg = rgb(0xFFFFFF);
+      fg = kOnAccent;
       break;
     case Tone::Danger:
       bg = held ? kBad : hovered ? kRecordHover : kRecord;

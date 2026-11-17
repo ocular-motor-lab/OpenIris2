@@ -920,7 +920,7 @@ std::vector<std::string> Tracker::trace_columns() const {
   return trace_plan_ ? trace_plan_->names : std::vector<std::string>{};
 }
 
-Json Tracker::panel_columns_json() const {
+Json Tracker::panel_lines_json() const {
   SampleLayoutPtr layout;
   std::vector<std::string> panels;
   {
@@ -930,7 +930,7 @@ Json Tracker::panel_columns_json() const {
   }
   const Json settings = settings_.to_json();
   Json out = Json::object();
-  for (const auto& p : panels) out[p] = panel_columns(p, layout.get(), settings);
+  for (const auto& p : panels) out[p] = oi::panel_lines_json(panel_lines(p, layout.get(), settings));
   return out;
 }
 
@@ -5429,14 +5429,15 @@ void Tracker::register_commands() {
                  }});
   commands_.add({"monitor.panels",
                  "The Monitor panels: {\"panels\": [names]} sets them for this session (saved with the profile); "
-                 "without it, returns them. With the kinds of panels there are, and the trace columns each panel in "
-                 "use plots (a panel can also be an output's ID).",
+                 "without it, returns them. With the kinds of panels there are, and the lines each panel in use plots: "
+                 "its trace column, its name and whose it is ({\"column\", \"label\", \"eye\"}; a panel can also be "
+                 "an output's ID).",
                  StateSet::all(), [this](const Json& p) {
                    if (p.contains("panels")) {
                      if (!p["panels"].is_array()) throw CommandError("panels must be a list of panel names");
                      set_monitor_panels(p["panels"].get<std::vector<std::string>>());
                    }
-                   return Json{{"panels", monitor_panels()}, {"kinds", panel_kinds_json()}, {"columns", panel_columns_json()}};
+                   return Json{{"panels", monitor_panels()}, {"kinds", panel_kinds_json()}, {"lines", panel_lines_json()}};
                  }});
   commands_.add({"outputs.describe", "The output definitions of this build, as written (PLUGINS-SPEC 11.1).",
                  StateSet::all(), [](const Json&) { return Json{{"definitions", output_definitions()}}; }});

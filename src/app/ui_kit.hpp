@@ -15,19 +15,23 @@ inline constexpr ImU32 rgb(unsigned v, unsigned a = 255) {
 }
 inline ImVec4 vec(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
 
-inline constexpr ImU32 kBackground = rgb(0x111317);  // behind everything
-inline constexpr ImU32 kPanel = rgb(0x181B20);       // sidebars, bars
-inline constexpr ImU32 kCard = rgb(0x1F232A);        // grouped content
-inline constexpr ImU32 kField = rgb(0x2A2F38);       // inputs, sliders
-inline constexpr ImU32 kFieldHover = rgb(0x333944);
-inline constexpr ImU32 kFieldActive = rgb(0x3B4250);
-inline constexpr ImU32 kBorder = rgb(0x2C313A);
-inline constexpr ImU32 kText = rgb(0xE6E8EC);
-inline constexpr ImU32 kTextDim = rgb(0x8B94A3);
-inline constexpr ImU32 kTextFaint = rgb(0x5D6573);
-inline constexpr ImU32 kAccent = rgb(0x4C8DFF);  // the one interactive color
-inline constexpr ImU32 kAccentHover = rgb(0x6AA0FF);
-inline constexpr ImU32 kAccentActive = rgb(0x3A78E8);
+// The OpenIris logo's colors (the PI, 2026-11-16: "brand it more like the open iris logo… use the
+// green instead of the blue"): its warm black for the dark grays, its lime iris for the one
+// interactive color, with dark text on it.
+inline constexpr ImU32 kBackground = rgb(0x141413);  // behind everything
+inline constexpr ImU32 kPanel = rgb(0x1A1A19);       // sidebars, bars
+inline constexpr ImU32 kCard = rgb(0x222220);        // grouped content
+inline constexpr ImU32 kField = rgb(0x2D2D2A);       // inputs, sliders
+inline constexpr ImU32 kFieldHover = rgb(0x363633);
+inline constexpr ImU32 kFieldActive = rgb(0x40403C);
+inline constexpr ImU32 kBorder = rgb(0x30302D);
+inline constexpr ImU32 kText = rgb(0xEDEDE8);
+inline constexpr ImU32 kTextDim = rgb(0x9A9A92);
+inline constexpr ImU32 kTextFaint = rgb(0x67675F);
+inline constexpr ImU32 kAccent = rgb(0xD7DF23);  // the one interactive color: the logo's iris
+inline constexpr ImU32 kAccentHover = rgb(0xE3EA5A);
+inline constexpr ImU32 kAccentActive = rgb(0xBDC51B);
+inline constexpr ImU32 kOnAccent = rgb(0x1C1C10);  // text on it
 inline constexpr ImU32 kRecord = rgb(0xE5484D);
 inline constexpr ImU32 kRecordHover = rgb(0xF0666A);
 inline constexpr ImU32 kGood = rgb(0x30A46C);
@@ -38,10 +42,12 @@ inline constexpr ImU32 kLeft = rgb(0x4C8DFF);
 inline constexpr ImU32 kLeftLight = rgb(0x9DC1FF);
 inline constexpr ImU32 kRight = rgb(0xFF8A3D);
 inline constexpr ImU32 kRightLight = rgb(0xFFC496);
-// One gaze for both eyes (a webcam network's), white.
+// Both eyes together (PLUGINS-SPEC 20: their mean, or a webcam network's one gaze), white.
 inline constexpr ImU32 kBoth = rgb(0xF2F2F2);
+// A panel's other lines (the head's angles, an output's numbers), in turn: none an eye's color.
+inline constexpr ImU32 kLines[] = {rgb(0x2DD4BF), rgb(0xF472B6), rgb(0xA78BFA)};  // teal, pink, violet
 // Calibration's steps and procedures in the Data pipeline (UI-SPEC 4).
-inline constexpr ImU32 kCalibration = rgb(0xB8D65A);
+inline constexpr ImU32 kCalibration = rgb(0xA78BFA);  // violet: the accent is the logo's lime
 /// A color with another alpha.
 inline constexpr ImU32 alpha(ImU32 c, unsigned a) { return (c & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT); }
 }  // namespace color
@@ -71,6 +77,9 @@ enum class Tone { Primary, Danger, Neutral, Ghost };
 /// A button with a drawn icon and an optional label. `height` 0: the normal control height.
 bool icon_button(const char* id, Icon icon, const char* label, Tone tone, bool enabled = true, float height = 0,
                  float min_width = 0);
+/// The OpenIris logo (docs/images/logo.svg in the OpenIris repository): the eye, its lime iris and
+/// pupil, and the red tracking cross, centered at `center`, `size` wide.
+void draw_logo(ImDrawList* dl, ImVec2 center, float size);
 /// Draws an icon centered at `center`, `size` wide.
 void draw_icon(ImDrawList* dl, Icon icon, ImVec2 center, float size, ImU32 col);
 

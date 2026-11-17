@@ -2547,7 +2547,7 @@ Every plugin, output, setting and model has two descriptions (*as built,* a sett
 A plugin also has a **short line** (2026-11-14): what it gives, in at most 60 characters, for lists
 where a whole description is too long ("Head pose typed in, for a chin rest or bite bar"). It is
 declared with the others, `describe(name, summary, user, developer)`, and `plugins.describe` gives
-it as `summary`; the Add card and the Tracking tab show it ([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)).
+it as `summary`; the Add card and the Settings view show it ([UI-SPEC 13.4](UI-SPEC.md#134-adding-to-the-data-pipeline)).
 A test checks every plugin has one.
 
 ### 11.3 Where the documentation appears
@@ -4076,7 +4076,7 @@ repository keeps his license and credit, and holds the OpenIris 2 plugin in a fo
   and the `rendered` plugin's the *realistic* ones (its title, *Realistic synthetic eyes*); the
   sample videos' profile is *Demo video*, with torsion on.
 - **`profile.list` names the plugin that brings each** (`plugin`, absent for the core's and the
-  user's), and the start screen and the Profiles tab group them by it, under the plugin's title
+  user's), and the start screen's list, also on top of Settings · Profile, groups them by it, under the plugin's title
   ([UI-SPEC 4](UI-SPEC.md#4-setup)).
 
 ### 22.5 DPI moves to the fork

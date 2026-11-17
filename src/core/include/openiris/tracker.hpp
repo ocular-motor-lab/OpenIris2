@@ -356,9 +356,10 @@ class Tracker {
   /// The live traces with arrival time after `since` (kept for about 10 s), at most `max_points`
   /// (evenly thinned): the columns the Monitor's panels plot, and the base ones (ENGINE-SPEC 5.10).
   [[nodiscard]] Traces trace_since(double since, std::size_t max_points = 4000) const;
-  /// The columns the traces keep now, and those each Monitor panel plots ({panel: [columns]}).
+  /// The columns the traces keep now, and the lines each Monitor panel plots
+  /// ({panel: [{column, label, eye}]}).
   [[nodiscard]] std::vector<std::string> trace_columns() const;
-  [[nodiscard]] Json panel_columns_json() const;
+  [[nodiscard]] Json panel_lines_json() const;
   /// The newest frames, for display.
   [[nodiscard]] std::vector<FrameRef> latest_frames() const;
   /// The newest published sample and the frames it was measured on, one per camera (empty where a

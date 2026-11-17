@@ -179,16 +179,16 @@ std::string preview_words(const nlohmann::json& p, const nlohmann::json& definit
 }
 
 /// Where a setting appears in the full list: its section's title, and the prefix the label drops.
-/// The Settings window's tabs (UI-SPEC 4), following the data from camera to file.
-// Settings tabs: Profiles · Rig (the cameras' places and lenses, PLUGINS-SPEC 8.9) · Data pipeline
-// (sources and every step: tracking, calibration, analysis) · Plugins (which are on, PLUGINS-SPEC
-// 21.5) · System (recording too). Acquiring is the sources' group of settings,
-// shown in the pipeline when the source box is selected. Calibrations run in the Calibrate tab.
-// The order (UI-SPEC 13.1): what anyone uses first (Profiles, Plugins, System, Tracking), then
-// the graphical tools, mostly for experts (Rig, Data pipeline).
+/// What the Settings window shows (UI-SPEC 13.1): its tabs, Profile (Main) · Plugins (which are on,
+/// PLUGINS-SPEC 21.5) · System (recording too), and Profile's views: Settings (All), Rig (the
+/// cameras' places and lenses, PLUGINS-SPEC 8.9) and Data pipeline (Processing: sources and every
+/// step). Acquiring is the sources' group of settings, shown in the pipeline when the source box is
+/// selected; Recording's are in System. Calibrations run in the Calibrate tab.
 enum class Tab { Main, Acquiring, Processing, Plugins, Recording, System, Rig, All };
-constexpr Tab kShownTabs[] = {Tab::Main, Tab::Plugins, Tab::System, Tab::All, Tab::Rig, Tab::Processing};
-constexpr const char* kShownTabNames[] = {"Profiles", "Plugins", "System", "Tracking", "Rig", "Data pipeline"};
+// Settings' tabs (UI-SPEC 13, the PI 2026-11-16): the profile, with its views (Settings, Rig, Data
+// pipeline: Tab::All, Tab::Rig, Tab::Processing), then what belongs to this computer.
+constexpr Tab kShownTabs[] = {Tab::Main, Tab::Plugins, Tab::System};
+constexpr const char* kShownTabNames[] = {"Profile", "Plugins", "System"};
 
 struct Section {
   std::string prefix;
@@ -204,8 +204,8 @@ const std::vector<Section>& core_sections() {
       {"pipeline.", "Pipeline", "", true, Tab::Processing},
       {"analysis.", "Analysis", "", true, Tab::Processing},
       {"calibration.display.", "Target display", "The screen calibration targets are shown on.", false, Tab::Processing},
-      {"view.", "The eyes", "The subject's iris, for the pixel size at the eye when a step measures it. Where the cameras are is the rig's (Settings, Rig).", false, Tab::Processing},
-      {"rig.", "Rig", "Each camera's lens, mirror and place, and the lights (Settings, Rig).", false, Tab::Rig},
+      {"view.", "The eyes", "The subject's iris, for the pixel size at the eye when a step measures it. Where the cameras are is the rig's (Settings, Profile, Rig).", false, Tab::Processing},
+      {"rig.", "Rig", "Each camera's lens, mirror and place, and the lights (Settings, Profile, Rig).", false, Tab::Rig},
       {"calibration.", "Calibration", "", true, Tab::Processing},
       {"cameras.", "Cameras", "What each camera sees. Easiest in the Cameras tab.", false, Tab::Acquiring},
       {"eyes.", "Eye regions", "Where each eye is in its camera's image (all 0: automatic). Easiest in the Cameras tab. "
@@ -370,11 +370,6 @@ oi::Rect visible_region(const oi::Frame& f, const oi::Rect& region) {
   if (x1 <= x0 || y1 <= y0) return roi;
   return oi::Rect{x0, y0, x1 - x0, y1 - y0};
 }
-
-/// A Monitor panel (UI-SPEC 6.1): one measure, its own axis.
-/// The Head panel's lines.
-constexpr const char* kHeadNames[] = {"yaw", "pitch", "roll"};
-constexpr ImU32 kHeadColors[] = {col::kAccent, col::kGood, col::kWarn};
 
 /// A saccade or blink, as a span on the traces.
 struct Span {
@@ -655,6 +650,7 @@ class App {
     if (show_details_) draw_details_window();
     if (show_about_) draw_about_window();
     if (show_settings_) draw_settings_window();
+    watch_settings_closing();
     if (show_help_) draw_help_window();
     if (show_latency_) draw_latency_window();
     poll_log();
@@ -809,7 +805,7 @@ class App {
   void target_window(bool on) { target_window_ = on; }
   void gaze_overlay(bool on) { gaze_overlay_ = on; }
   void show_advanced() { open_settings(static_cast<int>(Tab::Acquiring)); }
-  void show_profiles() { open_settings(0); }
+  void show_profiles() { open_settings(static_cast<int>(Tab::Main)); }
   void show_settings(int tab) { open_settings(tab); }
   /// The window is asked to close (UI-SPEC 7): true if it may. With changes to the profile not
   /// saved, it asks first (Save, Quit without saving, Cancel) and says no for now.
@@ -825,6 +821,8 @@ class App {
   void show_quit_dialog() { quit_dialog_ = true; }
   void show_profile_list() { open_profile_list_ = true; }
   void show_play_popup() { open_play_popup_ = true; }
+  void close_settings() { show_settings_ = false; }  // as its close button does (smoke runs)
+  void show_main_menu() { open_main_menu_ = true; }
   /// For screenshots: the playback bar's Reprocess, asked.
   void show_reprocess_dialog() { ask_reprocess({{"name", "reprocessed"}}, {}, true); }
   /// Selects a box in the Data pipeline (--step, for screenshots).
@@ -1226,9 +1224,33 @@ class App {
     }
     write_preferences(prefs);
   }
-  /// The recordings folder is synced by a cloud service (engine.describe, SPEC 19.1): say so. A
-  /// warning only: the folder is the person's to choose (recording.folder).
-  void draw_synced_folder_warning() {
+  /// Where recordings go (engine.describe): the folder recording.folder names, as the engine has it.
+  std::string recordings_folder() {
+    const auto engine = client_->query("engine.describe");
+    if (!engine || !engine->contains("folders")) return {};
+    return engine->at("folders").value("recordings", std::string());
+  }
+  /// Opens the recordings folder in Finder or Explorer (the PI, 2026-11-16: "easier to open the data
+  /// folder directly"), made first if nothing was recorded yet. On the engine's computer only.
+  void open_recordings_folder() {
+    const fs::path folder = recordings_folder();
+    if (folder.empty() || !local()) return;
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    open_in_file_manager(folder);
+  }
+
+  /// Under the recording settings: a button to open the folder, and when it's synced by a cloud
+  /// service or on a USB drive (engine.describe, SPEC 19.1), a warning. Only a warning: the folder
+  /// is the person's to choose (recording.folder).
+  void draw_recordings_folder() {
+    ImGui::Spacing();
+    if (local()) {
+      if (ui::icon_button("openrecordings", Icon::Folder, "Open recordings folder", Tone::Neutral, !recordings_folder().empty())) {
+        open_recordings_folder();
+      }
+      if (ImGui::IsItemHovered()) ui::tooltip("%s", recordings_folder().c_str());
+    }
     const auto engine = client_->query("engine.describe");
     if (!engine || !engine->contains("folders")) return;
     const oi::Json& f = engine->at("folders");
@@ -1589,8 +1611,8 @@ class App {
     ImGui::SetCursorPosY((h - 22.0f) * 0.5f);
     {
       const ImVec2 p = ImGui::GetCursorScreenPos();
-      ui::draw_icon(ImGui::GetWindowDrawList(), Icon::Eye, ImVec2(p.x + 11, p.y + 11), 22, col::kAccent);
-      ImGui::Dummy(ImVec2(22, 22));
+      ui::draw_logo(ImGui::GetWindowDrawList(), ImVec2(p.x + 15, p.y + 11), 30);  // the OpenIris logo
+      ImGui::Dummy(ImVec2(30, 22));
     }
     ImGui::SameLine(0, 10);
     ImGui::SetCursorPosY((h - ImGui::GetFontSize() * 18.0f / 15.0f) * 0.5f);
@@ -1826,28 +1848,96 @@ class App {
     return out;
   }
 
-  /// One profile on the start screen: a row with a mark when it's the one loaded, its name, a note
-  /// on the right ("12 starts"), its description on hover. Returns whether it was clicked.
-  bool draw_profile_choice(const std::string& name, const std::string& description, bool chosen, const std::string& note) {
-    ImGui::PushID(name.c_str());
-    const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    const float w = ImGui::GetContentRegionAvail().x;
-    const float h = ImGui::GetFrameHeight() + 4;
-    const bool clicked = ImGui::Selectable("##choice", chosen, 0, ImVec2(w, h));
-    if (ImGui::IsItemHovered() && !description.empty()) ui::tooltip("%s", description.c_str());
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float cy = p0.y + h * 0.5f;
-    const ImVec2 dot(p0.x + 14, cy);
-    dl->AddCircle(dot, 6.5f, chosen ? col::kAccent : col::kTextFaint, 0, 1.5f);
-    if (chosen) dl->AddCircleFilled(dot, 3.5f, col::kAccent);
-    ImFont* small = ui::fonts().small;
-    const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
-    const float note_w = note.empty() ? 0 : small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x;
-    const std::string shown = fit_text(ImGui::GetFont(), ImGui::GetFontSize(), name, w - 34 - note_w - 20);
-    dl->AddText(ImVec2(p0.x + 30, cy - ImGui::GetTextLineHeight() * 0.5f), chosen ? col::kText : col::kTextDim, shown.c_str());
-    if (!note.empty()) dl->AddText(small, small_px, ImVec2(p0.x + w - note_w - 10, cy - small_px * 0.5f), col::kTextFaint, note.c_str());
-    ImGui::PopID();
-    return clicked;
+  /// The profile list (UI-SPEC 4): closed, the profile in use; open, a search, the ones used most
+  /// with their counts, then all of them by the plugin that brings them. The start screen's, and
+  /// Settings · Profile's. `smoke_open`: the one --profile-list opens.
+  void draw_profile_picker(const char* id, const std::vector<oi::ProfileInfo>& list, const std::string& selected,
+                           float width, bool smoke_open) {
+    ImGui::SetNextItemWidth(width);
+    if (smoke_open && open_profile_list_ && !busy_) {
+      // Opened from the command line (smoke runs): the combo's own popup.
+      ImGui::PushID(id);
+      const ImGuiID popup = ImGui::GetID("##ComboPopup");
+      ImGui::PopID();
+      ImGui::OpenPopup(popup);
+      open_profile_list_ = false;
+    }
+    const std::string shown_name = selected.empty() ? std::string("Default setup (synthetic eyes)") : selected;
+    if (ImGui::BeginCombo(id, shown_name.c_str(), ImGuiComboFlags_HeightLargest)) {
+      const auto top = frequent_profiles(list, selected);
+      // Search: by name or description, as you type (the field has the keys when the list opens).
+      if (ImGui::IsWindowAppearing()) {
+        profile_search_[0] = 0;
+        ImGui::SetKeyboardFocusHere();
+        profile_list_all_ = false;
+      }
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      ImGui::InputTextWithHint("##search", "Search profiles", profile_search_, sizeof profile_search_);
+      ImFont* small = ui::fonts().small;
+      const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
+      // A profile: its name (and what it needs that's off), a note on the right ("12 starts").
+      auto row = [&](const oi::ProfileInfo& p, const std::string& note, int section) {
+        ImGui::PushID(section);
+        ImGui::PushID(p.name.c_str());
+        const std::string label = p.needs.empty() ? p.name : p.name + "  (needs " + needs_text(p.needs) + ")";
+        if (ImGui::Selectable(label.c_str(), p.name == selected) && p.name != selected) choose_profile(p);
+        if (ImGui::IsItemHovered() && !p.description.empty()) ui::tooltip("%s", p.description.c_str());
+        if (!note.empty()) {
+          const ImVec2 r1 = ImGui::GetItemRectMax(), r0 = ImGui::GetItemRectMin();
+          const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, note.c_str()).x;
+          ImGui::GetWindowDrawList()->AddText(small, small_px, ImVec2(r1.x - w - 6, (r0.y + r1.y - small_px) * 0.5f),
+                                              col::kTextFaint, note.c_str());
+        }
+        ImGui::PopID();
+        ImGui::PopID();
+      };
+      auto groups = [&](int section, bool first) {
+        int n = 0;
+        for (const auto& g : profile_groups(list)) {
+          bool header = false;
+          for (const oi::ProfileInfo* p : g.items) {
+            if (!profile_matches(*p, profile_search_)) continue;
+            if (!header) {
+              ui::group_header(g.title.c_str(), first);
+              header = true;
+              first = false;
+            }
+            ++n;
+            row(*p, "", section);
+          }
+        }
+        return n;
+      };
+      if (profile_search_[0] != 0) {
+        // Searching: every profile that matches, by group.
+        if (groups(2, true) == 0) ui::caption("No profile matches \"%s\".", profile_search_);
+      } else if (top.size() < 2) {
+        groups(2, true);  // nothing used most yet: just all of them
+      } else {
+        for (const auto& [p, note] : top) row(*p, note, 1);
+        // All of them, opened in place (the list stays open).
+        char all[64];
+        std::snprintf(all, sizeof all, "All profiles (%d)", static_cast<int>(list.size()));
+        if (ImGui::Selectable("##allprofiles", false, ImGuiSelectableFlags_NoAutoClosePopups,
+                              ImVec2(0, ImGui::GetTextLineHeight()))) {
+          profile_list_all_ = !profile_list_all_;
+        }
+        {
+          // In bold, so it's seen that it opens (the PI): the one font drawn twice, half a point apart.
+          const ImVec2 r0 = ImGui::GetItemRectMin(), r1 = ImGui::GetItemRectMax();
+          ImDrawList* dl = ImGui::GetWindowDrawList();
+          // Where a row's own text starts: its rectangle reaches half the spacing past it.
+          const ImVec2 t(r0.x + std::floor(ImGui::GetStyle().ItemSpacing.x * 0.5f),
+                         r0.y + std::floor(ImGui::GetStyle().ItemSpacing.y * 0.5f));
+          dl->AddText(t, col::kText, all);
+          dl->AddText(ImVec2(t.x + 0.5f, t.y), col::kText, all);
+          ui::draw_icon(ImGui::GetWindowDrawList(), profile_list_all_ ? Icon::Up : Icon::Down,
+                        ImVec2(r1.x - 12, (r0.y + r1.y) * 0.5f), 10, col::kTextDim);
+        }
+        if (profile_list_all_) groups(2, false);
+      }
+      ImGui::EndCombo();
+    }
   }
 
   /// New profile (UI-SPEC 4): a copy of the one selected under a new name, made a profile of yours,
@@ -1867,7 +1957,6 @@ class App {
       const std::string name = profile_name_;
       if (run("profile.save", {{"name", name}})) {
         notify("Profile created: " + name);
-        selected_profile_ = name;
         open_settings(static_cast<int>(Tab::Processing));
       }
       ImGui::CloseCurrentPopup();
@@ -1888,80 +1977,32 @@ class App {
     ImGui::PushFont(ui::fonts().large);
     ImGui::TextUnformatted("Choose a profile");
     ImGui::PopFont();
-    ui::caption("A ready-made setup: source, pipeline, settings and Monitor panels.");
     ImGui::Spacing();
     const auto list = profiles();
     const std::string current = current_profile();
     const std::string selected = !loading_profile_.empty() ? loading_profile_ : current;
-    auto load = [&](const oi::ProfileInfo& p) {
-      if (p.needs.empty()) {
-        loading_profile_ = p.name;
-        in_background("Loading " + p.name + "…", [this, name = p.name] { load_profile_ui(name); });
-      } else {
-        // The question to turn its plugins on is asked in Settings, Profiles.
-        selected_profile_ = p.name;
-        choose_profile(p);
-        open_settings(static_cast<int>(Tab::Main));
-      }
-    };
     ImGui::BeginDisabled(busy_);
-    // The ones used most, one click each; the rest under All profiles, by the plugin that brings
-    // them (UI-SPEC 4).
-    const auto top = frequent_profiles(list, selected);
-    if (top.empty()) {
-      draw_profile_choice("Default setup (synthetic eyes)", "", true, "loaded");
-    }
-    for (const auto& [p, note] : top) {
-      if (draw_profile_choice(p->name, p->description, p->name == selected, note) && p->name != selected) load(*p);
-    }
-    ImGui::Spacing();
-    char all_label[64];
-    std::snprintf(all_label, sizeof all_label, "All profiles (%d)", static_cast<int>(list.size()));
-    const float new_w = ImGui::CalcTextSize("New profile…").x + ImGui::GetFrameHeight() + 28;
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - new_w - ImGui::GetStyle().ItemSpacing.x);
-    if (open_profile_list_) {
-      // Opened from the command line (smoke runs): the combo's own popup.
-      ImGui::PushID("##profiles");
-      const ImGuiID popup = ImGui::GetID("##ComboPopup");
-      ImGui::PopID();
-      ImGui::OpenPopup(popup);
-      open_profile_list_ = false;
-    }
-    if (ImGui::BeginCombo("##profiles", all_label, ImGuiComboFlags_HeightLargest)) {
-      // Search: by name or description, as you type (the field has the keys when the list opens).
-      if (ImGui::IsWindowAppearing()) {
-        profile_search_[0] = 0;
-        ImGui::SetKeyboardFocusHere();
-      }
-      ImGui::SetNextItemWidth(-FLT_MIN);
-      ImGui::InputTextWithHint("##search", "Search profiles", profile_search_, sizeof profile_search_);
-      int shown = 0;
-      bool first = true;
-      for (const auto& g : profile_groups(list)) {
-        bool header = false;
-        for (const oi::ProfileInfo* p : g.items) {
-          if (!profile_matches(*p, profile_search_)) continue;
-          if (!header) {
-            ui::group_header(g.title.c_str(), first);
-            header = true;
-            first = false;
-          }
-          ++shown;
-          const std::string label = p->needs.empty() ? p->name : p->name + "  (needs " + needs_text(p->needs) + ")";
-          if (ImGui::Selectable(label.c_str(), p->name == selected) && p->name != selected) load(*p);
-          if (ImGui::IsItemHovered() && !p->description.empty()) ui::tooltip("%s", p->description.c_str());
-        }
-      }
-      if (shown == 0) ui::caption("No profile matches \"%s\".", profile_search_);
-      ImGui::EndCombo();
-    }
+    // One list (UI-SPEC 4, the PI 2026-11-15), and beside it New and Edit (2026-11-16: in place of
+    // Settings at the bottom).
+    const float new_w = ImGui::CalcTextSize("New").x + ImGui::GetFrameHeight() + 26;
+    const float edit_w = ImGui::CalcTextSize("Edit").x + 32;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    draw_profile_picker("##profiles", list, selected, ImGui::GetContentRegionAvail().x - new_w - edit_w - 2 * gap, true);
     ImGui::SameLine();
-    if (ui::icon_button("newprofile", Icon::Plus, "New profile…", Tone::Neutral, true, 0, new_w)) {
+    if (ui::icon_button("newprofile", Icon::Plus, "New", Tone::Neutral, true, 0, new_w)) {
       std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
       ImGui::OpenPopup("New profile");
     }
     if (ImGui::IsItemHovered()) ui::tooltip("A copy of this profile under a new name, to change in Settings");
+    ImGui::SameLine();
+    // Edit opens Settings on the profile (the PI, 2026-11-16); closing it asks to save what changed,
+    // as a new profile when it's built in (watch_settings_closing).
+    if (ui::icon_button("editprofile", Icon::None, "Edit", Tone::Neutral, true, 0, edit_w)) {
+      open_settings(static_cast<int>(Tab::All));
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("Change this profile: its source, steps and settings (Settings)");
     draw_new_profile_popup(list, selected.empty() ? std::string("the default setup") : selected);
+    draw_profile_needs_popup(list);
     ImGui::EndDisabled();
     for (const auto& p : list) {
       if (p.name == selected && !p.description.empty()) {
@@ -2005,10 +2046,6 @@ class App {
     }
     draw_play_files_popup(row_min, ImGui::GetItemRectMax());
     ImGui::Spacing();
-    if (ui::icon_button("settings_idle", Icon::None, "Settings…", Tone::Neutral, true, 0, ImGui::GetContentRegionAvail().x)) {
-      open_settings(static_cast<int>(Tab::Acquiring));
-    }
-    if (ImGui::IsItemHovered()) ui::tooltip("The profile, the sources, the processing steps (tracking, calibration, analysis), recording and system.");
     ui::end_card();
     ImGui::EndChild();
   }
@@ -2686,7 +2723,7 @@ class App {
   void choose_profile(const oi::ProfileInfo& p) {
     if (!p.needs.empty()) {
       profile_needing_ = p.name;
-      ask_profile_needs_ = true;  // the question opens in the tab's scope (draw_profile_tab)
+      ask_profile_needs_ = true;  // asked beside the list it was chosen in (draw_profile_needs_popup)
       return;
     }
     loading_profile_ = p.name;
@@ -2702,199 +2739,155 @@ class App {
     return out;
   }
 
+  /// Settings · Profile (UI-SPEC 13, the PI 2026-11-16): the profile in use, chosen from the same
+  /// list as the start screen, what can be done with it, and three views of it: Settings (for
+  /// anyone), Rig and Data pipeline.
   void draw_profile_tab() {
-    {
-      const auto list = profiles();
-      const std::string current = current_profile();
-      if (selected_profile_.empty()) selected_profile_ = current;
-      // Search: by name or description, as you type.
-      ImGui::SetNextItemWidth(std::min(420.0f, ImGui::GetContentRegionAvail().x));
-      ImGui::InputTextWithHint("##search", "Search profiles", profiles_tab_search_, sizeof profiles_tab_search_);
-      const std::string query = profiles_tab_search_;
-      int shown = 0;
-      for (const auto& p : list) shown += profile_matches(p, query) ? 1 : 0;
-      ImGui::SameLine(0, 14);
-      ImGui::AlignTextToFramePadding();
-      ui::caption(query.empty() ? "%d profiles" : "%d of %d profiles", shown, static_cast<int>(list.size()));
-
-      // One line each: the name, then its description cut to fit (all of it on hover, and for the
-      // selected one below the list). Double-click loads.
-      const oi::ProfileInfo* selected = nullptr;
-      for (const auto& p : list) {
-        if (p.name == selected_profile_) selected = &p;
+    const auto list = profiles();
+    const std::string current = current_profile();
+    const std::string selected = !loading_profile_.empty() ? loading_profile_ : current;
+    bool built_in = current.empty();  // the default setup can't be saved over either
+    const oi::ProfileInfo* info = nullptr;
+    for (const auto& p : list) {
+      if (p.name == current) {
+        built_in = p.built_in;
+        info = &p;
       }
-      ImFont* small = ui::fonts().small;
-      const float small_px = small->FontSize * ImGui::GetIO().FontGlobalScale;
-      const char* loaded_tag = "LOADED";
-      const float tag_w = small->CalcTextSizeA(small_px, FLT_MAX, 0, loaded_tag).x + 12;
-      float name_w = 0;
-      for (const auto& p : list) name_w = std::max(name_w, ImGui::CalcTextSize(p.name.c_str()).x);
-      const float details_h = selected && !selected->description.empty() ? ImGui::GetTextLineHeight() * 2.6f : 0;
-      const float buttons_h = ImGui::GetFrameHeightWithSpacing() * 2 + 12;
-      ImGui::BeginChild("##list", ImVec2(0, ImGui::GetContentRegionAvail().y - buttons_h - details_h), ImGuiChildFlags_FrameStyle);
-      name_w = std::min(name_w + tag_w + 24, ImGui::GetContentRegionAvail().x * 0.45f);
-      // By who brings them, as on the start screen (UI-SPEC 4); yours always, to say how to make one.
-      bool first_group = true;
-      for (const auto& g : profile_groups(list)) {
-        const bool yours = g.title == "Yours";
-        if (g.items.empty() && !yours) continue;
-        bool any = false;
-        for (const oi::ProfileInfo* item : g.items) any = any || profile_matches(*item, query);
-        if (!any && !query.empty() && !yours) continue;
-        ui::group_header(g.title.c_str(), first_group);
-        first_group = false;
-        for (const oi::ProfileInfo* item : g.items) {
-          const oi::ProfileInfo& p = *item;
-          if (!profile_matches(p, query)) continue;
-          ImGui::PushID(p.name.c_str());
-          const ImVec2 p0 = ImGui::GetCursorScreenPos();
-          const float row_w = ImGui::GetContentRegionAvail().x;
-          if (ImGui::Selectable("##row", p.name == selected_profile_, ImGuiSelectableFlags_AllowDoubleClick)) {
-            selected_profile_ = p.name;
-            if (ImGui::IsMouseDoubleClicked(0) && idle() && !busy_) choose_profile(p);
-          }
-          if (ImGui::IsItemHovered() && !p.needs.empty()) {
-            ui::tooltip("%s%sNeeds %s, which %s off on this computer: loading it offers to turn %s on.",
-                        p.description.c_str(), p.description.empty() ? "" : "\n\n", needs_text(p.needs).c_str(),
-                        p.needs.size() == 1 ? "is" : "are", p.needs.size() == 1 ? "it" : "them");
-          } else if (ImGui::IsItemHovered() && !p.description.empty()) {
-            ui::tooltip("%s", p.description.c_str());
-          }
-          ImDrawList* dl = ImGui::GetWindowDrawList();
-          const float text_y = p0.y + (ImGui::GetTextLineHeight() - small_px) * 0.5f;
-          const std::string name = fit_text(ImGui::GetFont(), ImGui::GetFontSize(), p.name,
-                                            name_w - 24 - (p.name == current ? tag_w : 0));
-          dl->AddText(ImVec2(p0.x + 4, p0.y), col::kText, name.c_str());
-          if (p.name == current) {
-            const float x = p0.x + 4 + ImGui::CalcTextSize(name.c_str()).x + 10;
-            dl->AddText(small, small_px, ImVec2(x, text_y), col::kAccent, loaded_tag);
-          }
-          if (!p.needs.empty()) {
-            // Marked with what it needs that's off (PLUGINS-SPEC 21.4).
-            const std::string d = fit_text(small, small_px, "Needs " + needs_text(p.needs) + ", which " +
-                                                                (p.needs.size() == 1 ? "is" : "are") + " off",
-                                           row_w - name_w - 8);
-            dl->AddText(small, small_px, ImVec2(p0.x + name_w, text_y), col::kWarn, d.c_str());
-          } else if (!p.description.empty()) {
-            const std::string d = fit_text(small, small_px, p.description, row_w - name_w - 8);
-            dl->AddText(small, small_px, ImVec2(p0.x + name_w, text_y), col::kTextDim, d.c_str());
-          }
-          ImGui::PopID();
-        }
-        if (!any) ui::caption("%s", g.items.empty() ? "None yet: New profile on the start screen, or Save as below." : "None matches.");
-      }
-      ImGui::EndChild();
-      if (details_h > 0) {
-        ImGui::BeginChild("##details", ImVec2(0, details_h));
-        ui::caption("%s", selected->description.c_str());
-        ImGui::EndChild();
-      }
-
-      bool built_in = false;
-      bool exists = false;
-      for (const auto& p : list) {
-        if (p.name == selected_profile_) {
-          exists = true;
-          built_in = p.built_in;
-        }
-      }
-      ImGui::Spacing();
-      if (ui::icon_button("load", Icon::Play, "Load", Tone::Primary, exists && idle() && !busy_, 0, 110)) {
-        for (const auto& p : list) {
-          if (p.name == selected_profile_) choose_profile(p);
-        }
-      }
-      if (!idle() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("Stop tracking to load a profile.");
+    }
+    const bool can_load = idle() && !busy_;
+    const bool yours = info && !built_in;
+    // The row: the list, then New, Save, Save as, and for yours Rename and Delete.
+    auto width_of = [](const char* label, bool icon) {
+      return ImGui::CalcTextSize(label).x + (icon ? ImGui::GetFrameHeight() + 26 : 32);
+    };
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    float buttons = width_of("New", true) + width_of("Save", false) + width_of("Save as…", false) + 2 * gap;
+    if (yours) buttons += width_of("Rename…", false) + width_of("Delete…", false) + 2 * gap;
+    ImGui::BeginDisabled(!can_load);
+    draw_profile_picker("##profile_in_settings", list, selected,
+                        std::max(220.0f, ImGui::GetContentRegionAvail().x - buttons - gap), false);
+    ImGui::EndDisabled();
+    if (!idle() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::tooltip("Stop tracking to change the profile.");
+    ImGui::SameLine();
+    if (ui::icon_button("new", Icon::Plus, "New", Tone::Neutral, true, 0, width_of("New", true))) {
+      std::snprintf(profile_name_, sizeof profile_name_, "%s", "My profile");
+      ImGui::OpenPopup("New profile");
+    }
+    if (ImGui::IsItemHovered()) ui::tooltip("A copy of this profile under a new name");
+    ImGui::SameLine();
+    if (ui::icon_button("save", Icon::None, "Save", Tone::Neutral, yours, 0, width_of("Save", false))) {
+      if (run("profile.save", {{"name", current}})) notify("Profile saved: " + current);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip(yours ? "Save the changes into this profile."
+                        : "Built-in profiles stay as they are: Save as… keeps the changes as a new profile.");
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral, true, 0, width_of("Save as…", false))) {
+      std::snprintf(profile_name_, sizeof profile_name_, "%s", yours ? current.c_str() : "My profile");
+      ImGui::OpenPopup("Save as");
+    }
+    if (yours) {
       ImGui::SameLine();
-      // Editing a profile: load it, change settings in the other tabs, Save (UI-SPEC 4).
-      bool current_built_in = current.empty();
-      for (const auto& p : list) {
-        if (p.name == current && p.built_in) current_built_in = true;
-      }
-      const std::string save_label = current.empty() ? std::string("Save") : "Save \"" + current + "\"";
-      if (ui::icon_button("save", Icon::None, save_label.c_str(), Tone::Neutral, !current_built_in)) {
-        if (run("profile.save", {{"name", current}})) notify("Profile saved: " + current);
-      }
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ui::tooltip(current_built_in ? "Built-in profiles are read-only: Save as… a new name."
-                                     : "Save the current settings into the loaded profile.");
-      }
-      ImGui::SameLine();
-      if (ui::icon_button("saveas", Icon::None, "Save as…", Tone::Neutral)) {
-        std::snprintf(profile_name_, sizeof profile_name_, "%s", current.empty() || built_in ? "My profile" : current.c_str());
-        ImGui::OpenPopup("Save as");
-      }
-      ImGui::SameLine();
-      if (ui::icon_button("rename", Icon::None, "Rename…", Tone::Neutral, exists && !built_in)) {
-        std::snprintf(profile_name_, sizeof profile_name_, "%s", selected_profile_.c_str());
+      if (ui::icon_button("rename", Icon::None, "Rename…", Tone::Neutral, true, 0, width_of("Rename…", false))) {
+        std::snprintf(profile_name_, sizeof profile_name_, "%s", current.c_str());
         ImGui::OpenPopup("Rename");
       }
       ImGui::SameLine();
-      if (ui::icon_button("delete", Icon::None, "Delete…", Tone::Ghost, exists && !built_in)) ImGui::OpenPopup("Delete");
-      if (built_in && exists) ui::caption("Built-in profiles can't be changed: save a copy under a new name.");
-
-      auto name_popup = [&](const char* id, const char* action, const std::function<void(const std::string&)>& done) {
-        if (!ImGui::BeginPopup(id)) return;
-        ImGui::TextUnformatted("Profile name");
-        ImGui::SetNextItemWidth(260);
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-        const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
-        if (ui::icon_button("ok", Icon::None, action, Tone::Primary, profile_name_[0] != 0) || (enter && profile_name_[0])) {
-          done(profile_name_);
-          ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-      };
-      name_popup("Save as", "Save", [&](const std::string& name) {
-        if (run("profile.save", {{"name", name}})) {
-          notify("Profile saved: " + name);
-          selected_profile_ = name;
-        }
-      });
-      name_popup("Rename", "Rename", [&](const std::string& name) {
-        if (run("profile.rename", {{"name", selected_profile_}, {"new_name", name}})) {
-          notify("Profile renamed: " + name);
-          selected_profile_ = name;
-        }
-      });
-      if (ImGui::BeginPopup("Delete")) {
-        ImGui::Text("Delete \"%s\"? Its file is removed.", selected_profile_.c_str());
-        if (ui::icon_button("yes", Icon::None, "Delete", Tone::Danger)) {
-          if (run("profile.delete", {{"name", selected_profile_}})) notify("Profile deleted: " + selected_profile_);
-          selected_profile_.clear();
-          ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-      }
-      if (std::exchange(ask_profile_needs_, false)) ImGui::OpenPopup("Turn plugins on");
-      if (ImGui::BeginPopup("Turn plugins on")) {
-        std::vector<std::string> needs;
-        for (const auto& p : list) {
-          if (p.name == profile_needing_) needs = p.needs;
-        }
-        const std::string what = needs_text(needs);
-        ImGui::Text("\"%s\" needs %s, which %s off on this computer.", profile_needing_.c_str(), what.c_str(),
-                    needs.size() == 1 ? "is" : "are");
-        ImGui::TextUnformatted(needs.size() == 1 ? "Turn it on and load the profile?" : "Turn them on and load the profile?");
-        ImGui::Spacing();
-        if (ui::icon_button("yes", Icon::None, "Turn on and load", Tone::Primary, idle() && !busy_)) {
-          in_background("Loading " + profile_needing_ + "…", [this, name = profile_needing_, needs] {
-            for (const auto& n : needs) {
-              if (!run("plugins.set", {{"name", n}, {"on", true}})) return;
-            }
-            load_profile_ui(name);
-          });
-          ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
+      if (ui::icon_button("delete", Icon::None, "Delete…", Tone::Ghost, true, 0, width_of("Delete…", false))) {
+        ImGui::OpenPopup("Delete");
       }
     }
+    // What it is, and what isn't saved in it yet.
+    std::string line = info && !info->description.empty() ? info->description : std::string();
+    if (built_in) line += std::string(line.empty() ? "" : " ") + "Built in: it stays as it is; Save as… keeps changes as a new profile.";
+    const auto changes = unsaved_changes();
+    if (!changes.empty()) {
+      line += std::string(line.empty() ? "" : " ") + std::to_string(changes.size()) +
+              (changes.size() == 1 ? " change not saved." : " changes not saved.");
+    }
+    if (!line.empty()) {
+      ImGui::PushTextWrapPos(0);
+      ui::caption("%s", line.c_str());
+      ImGui::PopTextWrapPos();
+    }
+    ImGui::Spacing();
+
+    auto name_popup = [&](const char* id, const char* action, const std::function<void(const std::string&)>& done) {
+      if (!ImGui::BeginPopup(id)) return;
+      ImGui::TextUnformatted("Profile name");
+      ImGui::SetNextItemWidth(260);
+      if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+      const bool enter = ImGui::InputText("##name", profile_name_, sizeof profile_name_, ImGuiInputTextFlags_EnterReturnsTrue);
+      if (ui::icon_button("ok", Icon::None, action, Tone::Primary, profile_name_[0] != 0) || (enter && profile_name_[0])) {
+        done(profile_name_);
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (ui::icon_button("cancel", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+    };
+    name_popup("Save as", "Save", [&](const std::string& name) {
+      if (run("profile.save", {{"name", name}})) notify("Profile saved: " + name);
+    });
+    name_popup("Rename", "Rename", [&](const std::string& name) {
+      if (run("profile.rename", {{"name", current}, {"new_name", name}})) notify("Profile renamed: " + name);
+    });
+    if (ImGui::BeginPopup("Delete")) {
+      ImGui::Text("Delete \"%s\"? Its file is removed.", current.c_str());
+      if (ui::icon_button("yes", Icon::None, "Delete", Tone::Danger)) {
+        if (run("profile.delete", {{"name", current}})) notify("Profile deleted: " + current);
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+    }
+    draw_new_profile_popup(list, selected.empty() ? std::string("the default setup") : selected);
+    draw_profile_needs_popup(list);
+
+    // Its three views (the PI: "inside the options to see the rig or to see the data pipeline").
+    const char* views[] = {"Settings", "Rig", "Data pipeline"};
+    static constexpr Tab kViews[] = {Tab::All, Tab::Rig, Tab::Processing};
+    int v = 0;
+    for (int i = 0; i < 3; ++i) {
+      if (kViews[i] == profile_view_) v = i;
+    }
+    if (ui::segmented("profile_views", views, 3, &v)) profile_view_ = kViews[v];
+    if (profile_view_ == Tab::All && profile_view_shown_ != Tab::All) all_focus_ = true;  // ready to type
+    profile_view_shown_ = profile_view_;
+    ImGui::Spacing();
+    ImGui::BeginChild("##view");
+    draw_settings_tab(profile_view_);
+    ImGui::EndChild();
+  }
+
+  /// The question when a profile chosen needs plugins that are off (PLUGINS-SPEC 21.4): turn them
+  /// on and load it. Drawn beside each profile list (choose_profile asks for it).
+  void draw_profile_needs_popup(const std::vector<oi::ProfileInfo>& list) {
+    if (std::exchange(ask_profile_needs_, false)) ImGui::OpenPopup("Turn plugins on");
+    if (!ImGui::BeginPopup("Turn plugins on")) return;
+    std::vector<std::string> needs;
+    for (const auto& p : list) {
+      if (p.name == profile_needing_) needs = p.needs;
+    }
+    const std::string what = needs_text(needs);
+    ImGui::Text("\"%s\" needs %s, which %s off on this computer.", profile_needing_.c_str(), what.c_str(),
+                needs.size() == 1 ? "is" : "are");
+    ImGui::TextUnformatted(needs.size() == 1 ? "Turn it on and load the profile?" : "Turn them on and load the profile?");
+    ImGui::Spacing();
+    if (ui::icon_button("yes", Icon::None, "Turn on and load", Tone::Primary, idle() && !busy_)) {
+      in_background("Loading " + profile_needing_ + "…", [this, name = profile_needing_, needs] {
+        for (const auto& n : needs) {
+          if (!run("plugins.set", {{"name", n}, {"on", true}})) return;
+        }
+        load_profile_ui(name);
+      });
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ui::icon_button("no", Icon::None, "Cancel", Tone::Ghost)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
   }
 
   void draw_source_card() {
@@ -3134,20 +3127,27 @@ class App {
   /// The ☰ menu (UI-SPEC 7): settings and occasional tools, from every screen and tab.
   void draw_main_menu(float h, float w) {
     ImGui::SetCursorPosY((h - w) * 0.5f);
-    if (ui::icon_button("menu", Icon::Menu, nullptr, show_settings_ ? Tone::Primary : Tone::Ghost, true, w)) {
+    if (ui::icon_button("menu", Icon::Menu, nullptr, show_settings_ ? Tone::Primary : Tone::Ghost, true, w) ||
+        std::exchange(open_main_menu_, false)) {
       ImGui::OpenPopup("##mainmenu");
     }
     if (ImGui::IsItemHovered()) ui::tooltip("Settings and profiles, help and tools");
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y + 6), ImGuiCond_Appearing, ImVec2(1, 0));
-    if (ImGui::BeginPopup("##mainmenu")) {
+    // The theme's padding: the top bar it opens from has none, which the menu would take.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 10));
+    const bool menu_open = ImGui::BeginPopup("##mainmenu");
+    ImGui::PopStyleVar();
+    if (menu_open) {
       if (ImGui::MenuItem("Settings…", nullptr, show_settings_)) {
         if (show_settings_) {
           show_settings_ = false;
         } else {
-          open_settings(static_cast<int>(Tab::Main));  // Settings opens at Profiles (UI-SPEC 13.1)
+          open_settings(static_cast<int>(Tab::All));  // Settings opens at Profile, its Settings view (UI-SPEC 13.1)
         }
       }
       if (ImGui::IsItemHovered()) ui::tooltip("Profiles, the data pipeline, recording and system settings.");
+      if (local() && ImGui::MenuItem("Open recordings folder")) open_recordings_folder();
+      if (ImGui::IsItemHovered()) ui::tooltip("%s", recordings_folder().c_str());
       ImGui::Separator();
       if (ImGui::MenuItem("Plugins help…", nullptr, show_help_)) show_help_ = true;
       if (ImGui::IsItemHovered()) ui::tooltip("Every plugin: what it does, what it reads and produces, its settings.");
@@ -3311,6 +3311,29 @@ class App {
     ImGui::EndPopup();
   }
 
+  /// Settings closing with changes made while it was open (the PI, 2026-11-16: "the settings
+  /// dialog should ask when closed if the settings have changed"): it stays open behind the same
+  /// question quitting asks, Save or Keep unsaved. Changes made before it opened (the subject
+  /// parameters in Eyes) don't ask by themselves; quitting does.
+  void watch_settings_closing() {
+    if (show_settings_ && !settings_was_open_) settings_changes_at_open_ = unsaved_changes();
+    if (!show_settings_ && settings_was_open_ && !settings_close_confirmed_) {
+      const auto now = unsaved_changes();
+      if (!now.empty() && now != settings_changes_at_open_) {
+        show_settings_ = true;  // kept open behind the question
+        save_dialog_for_settings_ = true;
+        quit_dialog_ = true;
+      }
+    }
+    settings_close_confirmed_ = false;
+    settings_was_open_ = show_settings_;
+  }
+  /// Settings closed after the question: no second one.
+  void close_settings_confirmed() {
+    show_settings_ = false;
+    settings_close_confirmed_ = true;
+  }
+
   void draw_quit_dialog() {
     if (quit_dialog_) {
       quit_dialog_ = false;
@@ -3321,7 +3344,9 @@ class App {
         if (p.name == current) built_in = p.built_in;
       }
       quit_built_in_ = built_in;
-      std::snprintf(profile_name_, sizeof profile_name_, "%s", built_in ? "My profile" : current.c_str());
+      // A built-in profile's changes go to a new one, named after it to start with.
+      const std::string suggested = !built_in ? current : current.empty() ? "My profile" : current + ", mine";
+      std::snprintf(profile_name_, sizeof profile_name_, "%s", suggested.c_str());
       ImGui::OpenPopup("Save changes?");
     }
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -3330,8 +3355,11 @@ class App {
     ImGui::SetNextWindowSize(ImVec2(520, 0));
     if (!ImGui::BeginPopupModal("Save changes?", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
     const std::string current = current_profile();
+    const bool for_settings = save_dialog_for_settings_;
     ImGui::PushFont(ui::fonts().title);
-    ImGui::TextUnformatted("Save your changes before quitting?");
+    ImGui::TextUnformatted(!for_settings ? "Save your changes before quitting?"
+                           : quit_built_in_ ? "Save your changes as a new profile?"
+                                            : "Save your changes to the profile?");
     ImGui::PopFont();
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
@@ -3366,17 +3394,32 @@ class App {
     if (ui::icon_button("quitsave", Icon::None, save_label.c_str(), Tone::Primary, !quit_built_in_ || profile_name_[0] != 0)) {
       const std::string name = quit_built_in_ ? std::string(profile_name_) : current;
       if (run("profile.save", {{"name", name}})) {
-        quit_confirmed_ = true;
+        if (for_settings) {
+          notify("Profile saved: " + name);
+          close_settings_confirmed();
+        } else {
+          quit_confirmed_ = true;
+        }
+        save_dialog_for_settings_ = false;
         ImGui::CloseCurrentPopup();
       }
     }
     ImGui::SameLine();
-    if (ui::icon_button("quitdiscard", Icon::None, "Quit without saving", Tone::Neutral)) {
-      quit_confirmed_ = true;
+    if (ui::icon_button("quitdiscard", Icon::None, for_settings ? "Keep unsaved" : "Quit without saving", Tone::Neutral)) {
+      if (for_settings) {
+        close_settings_confirmed();  // the changes stay in use; quitting asks again
+      } else {
+        quit_confirmed_ = true;
+      }
+      save_dialog_for_settings_ = false;
       ImGui::CloseCurrentPopup();
+    }
+    if (for_settings && ImGui::IsItemHovered()) {
+      ui::tooltip("Close Settings: the changes stay in use, not in the profile, and quitting asks again.");
     }
     ImGui::SameLine();
     if (ui::icon_button("quitcancel", Icon::None, "Cancel", Tone::Ghost) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      save_dialog_for_settings_ = false;  // back to Settings, still open
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -3444,6 +3487,19 @@ class App {
   void browse_into(const char* id, bool folder, char* buf, std::size_t size, const std::vector<std::string>& types = {}) {
     const std::string chosen = browse_button(id, folder, buf, types);
     if (!chosen.empty()) std::snprintf(buf, size, "%s", chosen.c_str());
+  }
+
+  /// Opens a folder in Finder or Explorer (or the file manager on Linux), without waiting.
+  static void open_in_file_manager(const fs::path& folder) {
+    if (folder.empty()) return;
+#if defined(__APPLE__)
+    const std::string cmd = "open \"" + folder.string() + "\"";
+#elif defined(_WIN32)
+    const std::string cmd = "explorer \"" + folder.string() + "\"";
+#else
+    const std::string cmd = "xdg-open \"" + folder.string() + "\"";
+#endif
+    std::thread([cmd] { [[maybe_unused]] const int r = std::system(cmd.c_str()); }).detach();
   }
 
   /// Shows a file in Finder or Explorer (or opens its folder on Linux), without waiting.
@@ -3765,7 +3821,7 @@ class App {
         }
         ImGui::EndTable();
       }
-      if (s.prefix == "recording.") draw_synced_folder_warning();
+      if (s.prefix == "recording.") draw_recordings_folder();
       ImGui::PopID();
       ImGui::Spacing();
     }
@@ -6471,7 +6527,7 @@ class App {
   }
 
   /// The Eyes tab with Show all settings (the PI, 2026-11-14): under the eyes, every setting of the
-  /// tracking steps in use (the whole frame's and the eyes'), step by step as the Tracking tab has them,
+  /// tracking steps in use (the whole frame's and the eyes'), step by step as the Settings view has them,
   /// without the subject parameters already under each eye. Two columns when wide enough.
   void draw_adjust_all() {
     std::map<std::string, std::string> lists;  // step ID → its list
@@ -6605,15 +6661,31 @@ class App {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
     if (ImGui::Begin("Settings", &show_settings_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
       if (ImGui::BeginTabBar("##settings", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
+        // A view of the profile asked for (the sources are part of the pipeline) opens the Profile tab
+        // on it; Recording's settings are in System.
+        int asked = settings_tab_request_;
+        switch (static_cast<Tab>(asked)) {
+          case Tab::All:
+          case Tab::Rig:
+          case Tab::Processing:
+            profile_view_ = static_cast<Tab>(asked);
+            asked = static_cast<int>(Tab::Main);
+            break;
+          case Tab::Acquiring:
+            profile_view_ = Tab::Processing;
+            asked = static_cast<int>(Tab::Main);
+            break;
+          case Tab::Recording:
+            asked = static_cast<int>(Tab::System);
+            break;
+          default:
+            break;
+        }
         for (std::size_t k = 0; k < std::size(kShownTabs); ++k) {
           const int i = static_cast<int>(kShownTabs[k]);
-          // The sources are part of the pipeline: asking for them opens it.
-          const int asked = settings_tab_request_ == static_cast<int>(Tab::Acquiring)   ? static_cast<int>(Tab::Processing)
-                            : settings_tab_request_ == static_cast<int>(Tab::Recording) ? static_cast<int>(Tab::System)
-                                                                                       : settings_tab_request_;
           const ImGuiTabItemFlags f = asked == i ? ImGuiTabItemFlags_SetSelected : 0;
           if (!ImGui::BeginTabItem(kShownTabNames[k], nullptr, f)) continue;
-          if (kShownTabs[k] == Tab::All && settings_last_tab_ != i) all_focus_ = true;  // ready to type
+          if (settings_last_tab_ != i) profile_view_shown_ = Tab::Main;  // back on Profile: its view takes the keys again
           settings_last_tab_ = i;
           ImGui::BeginChild("##tab");
           draw_settings_tab(kShownTabs[k]);
@@ -7575,7 +7647,7 @@ class App {
     ImGui::PopFont();
   }
 
-  /// Tracking tab (UI-SPEC 4): the data flow on the left; at the side, the card of the box
+  /// The Data pipeline view (UI-SPEC 4): the data flow on the left; at the side, the card of the box
   /// selected (what it does, the plugin doing it, its settings), or Add a step. The diagram never
   /// moves when a box is clicked.
   void draw_tracking_steps(bool can_change) {
@@ -7731,7 +7803,7 @@ class App {
           }
           ImGui::EndTable();
         }
-        if (!video) draw_synced_folder_warning();
+        if (!video) draw_recordings_folder();
       }
     }
     if (selected_step_ == "#add") {
@@ -8091,8 +8163,8 @@ class App {
   }
 
   /// The source's settings in its card (the PI, 2026-11-14): open rows, no sections to open and no
-  /// search (the Tracking tab has one). The source's own, then each camera's: what it sees, the region
-  /// of each eye it sees, its controls, as the Tracking tab's Rig group has them (its rig numbers are
+  /// search (the Settings view has one). The source's own, then each camera's: what it sees, the region
+  /// of each eye it sees, its controls, as the Settings view's Rig group has them (its rig numbers are
   /// in Settings, Rig).
   void draw_source_settings() {
     const auto blocks = all_settings_blocks();
@@ -8120,7 +8192,7 @@ class App {
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
     ui::caption("Easiest in the Cameras tab: drag the eye regions, move the ROI with its arrows. The cameras' places and "
-                "lenses: Settings, Rig.");
+                "lenses: Settings, Profile, Rig.");
     ImGui::PopTextWrapPos();
   }
 
@@ -9215,16 +9287,9 @@ class App {
   // ---- Monitor (UI-SPEC 6) ----
 
   void draw_monitor_header() {
-    ImGui::SameLine(0, 24);
-    const float y = ImGui::GetCursorPosY() + (34 - ImGui::GetFrameHeight()) * 0.5f;
-    ImGui::SetCursorPosY(y);
-    legend_toggle("Left eye", col::kLeft, &show_left_);
-    ImGui::SameLine(0, 8);
-    ImGui::SetCursorPosY(y);
-    legend_toggle("Right eye", col::kRight, &show_right_);
-
     const float right_w = 90 + 130 + 12;
     ImGui::SameLine(ImGui::GetWindowWidth() - right_w - ImGui::GetStyle().WindowPadding.x);
+    const float y = ImGui::GetCursorPosY() + (34 - ImGui::GetFrameHeight()) * 0.5f;
     ImGui::SetCursorPosY(y);
     if (ui::icon_button("addpanel", Icon::Plus, "Add panel", Tone::Neutral, true, 0, 130)) ImGui::OpenPopup("Add panel");
     if (ImGui::BeginPopup("Add panel")) {
@@ -9335,12 +9400,8 @@ class App {
     auto per_eye = [&](const char* field) {
       return std::array<std::vector<double>, 2>{column(std::string("left_") + field), column(std::string("right_") + field)};
     };
-    const auto x = per_eye("pupil_center_x"), y = per_eye("pupil_center_y"), d = per_eye("pupil_size_diameter");
-    const auto gh = per_eye("gaze_angles_h"), gv = per_eye("gaze_angles_v");
-    // Both eyes together (PLUGINS-SPEC 20): on the gaze panels, in white, when there is one.
-    const std::vector<double> conj_h = column("gaze_conjugate_angles_h"), conj_v = column("gaze_conjugate_angles_v");
-    const std::array<std::vector<double>, 3> head = {column("head_yaw"), column("head_pitch"), column("head_roll")};
-    std::array<std::vector<double>, 2> v;  // speed, from the position
+    const auto x = per_eye("pupil_center_x"), y = per_eye("pupil_center_y");
+    std::array<std::vector<double>, 2> v;  // Velocity's: the speed, from the position
     for (int e = 0; e < 2; ++e) {
       v[e].assign(n, NAN);
       for (std::size_t i = 1; i < n; ++i) {
@@ -9349,8 +9410,9 @@ class App {
         }
       }
     }
-    // What each panel plots, from the engine (panels of any output).
+    // What each panel plots, from the engine: its lines, each named and whose (panels of any output too).
     const auto panel_list = client_->query("monitor.panels");
+    auto hidden = [&](const std::string& label) { return hidden_lines_.count(label) > 0; };
     std::vector<Span> spans;
     std::vector<Tick> ticks;
     collect_events(t_now, window, spans, ticks);
@@ -9370,29 +9432,81 @@ class App {
       const auto k = panel_info(panels[pi]);
       if (!k) continue;
       const bool last = pi + 1 == panels.size();
-      const std::array<std::vector<double>, 2>& data =
-          panels[pi] == "horizontal" ? x : panels[pi] == "vertical" ? y : panels[pi] == "size" ? d
-          : panels[pi] == "gaze_h"   ? gh : panels[pi] == "gaze_v" ? gv : v;
-      // A panel of any output: one line per number it has.
-      std::vector<std::string> lines;
-      if (!k->kind && panel_list->contains("columns") && panel_list->at("columns").contains(panels[pi])) {
-        lines = panel_list->at("columns").at(panels[pi]).get<std::vector<std::string>>();
+      // Its lines, colored by whose they are: the eyes theirs (a second number of an eye lighter),
+      // both eyes together white, the others in turn. A name keeps one color within the panel.
+      struct Line {
+        std::string column, label, eye;
+        ImU32 color = 0;
+      };
+      std::vector<Line> lines;
+      std::vector<std::pair<std::string, ImU32>> key;  // each name once, in order
+      if (panel_list->contains("lines") && panel_list->at("lines").contains(panels[pi])) {
+        std::size_t other = 0, of_eye[2] = {0, 0};
+        for (const auto& l : panel_list->at("lines").at(panels[pi])) {
+          Line line{l.value("column", ""), l.value("label", ""), l.value("eye", "")};
+          const auto named = std::find_if(key.begin(), key.end(), [&](const auto& k) { return k.first == line.label; });
+          if (named != key.end()) {
+            line.color = named->second;
+          } else {
+            const int e = line.eye == "left" ? 0 : line.eye == "right" ? 1 : -1;
+            if (e >= 0) {
+              const ImU32 shades[2][2] = {{col::kLeft, col::kLeftLight}, {col::kRight, col::kRightLight}};
+              line.color = shades[e][of_eye[e]++ % 2];
+            } else {
+              line.color = line.eye == "both" ? col::kBoth : col::kLines[other++ % std::size(col::kLines)];
+            }
+            key.emplace_back(line.label, line.color);
+          }
+          lines.push_back(std::move(line));
+        }
+      }
+      // An eye's saccades and blinks are shaded unless every line of that eye here is hidden.
+      bool eye_shaded[2] = {true, true};
+      for (int e = 0; e < 2; ++e) {
+        bool has = false, shown = false;
+        for (const auto& l : lines) {
+          if (l.eye != (e == 0 ? "left" : "right")) continue;
+          has = true;
+          shown = shown || !hidden(l.label);
+        }
+        eye_shaded[e] = !has || shown;
       }
       ImGui::PushID(static_cast<int>(pi));
-      // Header: title and units, then up, down, remove on the right.
+      // Header: title and units, the key, then up, down, remove on the right.
       const float bs = 22;
+      const float right_x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - 3 * (bs + 4);
       ImGui::AlignTextToFramePadding();
       ImGui::TextUnformatted(k->title.c_str());
       if (ImGui::IsItemHovered() && !k->help.empty()) ui::tooltip("%s", k->help.c_str());
       ImGui::SameLine(0, 6);
       ImGui::TextColored(col::vec(col::kTextFaint), "%s", k->units.c_str());
-      if (panels[pi] == "head") {
-        for (int h = 0; h < 3; ++h) {
-          ImGui::SameLine(0, 14);
-          ui::dot_text(kHeadColors[h], "%s", kHeadNames[h]);
+      // The key: each line by name; a click hides or shows that name on every panel. What doesn't
+      // fit before the buttons is counted, its names on hover.
+      float key_x = ImGui::GetItemRectMax().x;
+      for (std::size_t ki = 0; ki < key.size(); ++ki) {
+        const float gap = ki == 0 ? 16 : 6;
+        const float w = legend_toggle_width(key[ki].first.c_str());
+        const float more = ki + 1 < key.size() ? 60 : 0;  // room for "+N"
+        if (key_x + gap + w + more > right_x - 12) {
+          std::string rest;
+          for (std::size_t r = ki; r < key.size(); ++r) rest += (rest.empty() ? "" : ", ") + key[r].first;
+          ImGui::SameLine(0, gap);
+          ImGui::TextColored(col::vec(col::kTextDim), "+%zu", key.size() - ki);
+          if (ImGui::IsItemHovered()) ui::tooltip("Also: %s. Widen the window to show or hide them.", rest.c_str());
+          break;
         }
+        ImGui::SameLine(0, gap);
+        const std::string& label = key[ki].first;
+        if (legend_toggle(label.c_str(), key[ki].second, !hidden(label))) {
+          if (hidden(label)) {
+            hidden_lines_.erase(label);
+          } else {
+            hidden_lines_.insert(label);
+          }
+        }
+        key_x = ImGui::GetItemRectMax().x;
       }
-      ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - 3 * (bs + 4));
+      ImGui::SameLine(right_x - ImGui::GetWindowPos().x + ImGui::GetScrollX());
       ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetFrameHeight() - bs) * 0.5f);
       if (ui::icon_button("up", Icon::Up, nullptr, Tone::Ghost, pi > 0, bs)) {
         move_from = static_cast<int>(pi);
@@ -9421,7 +9535,7 @@ class App {
         const ImVec2 ps = ImPlot::GetPlotSize();
         ImPlot::PushPlotClipRect();
         for (const auto& sp : spans) {
-          if ((sp.eye == 0 && !show_left_) || (sp.eye == 1 && !show_right_)) continue;
+          if (!eye_shaded[sp.eye == 1 ? 1 : 0]) continue;
           const float x0 = ImPlot::PlotToPixels(sp.t0 - t_now, 0).x;
           const float x1 = std::max(x0 + 1.0f, ImPlot::PlotToPixels(sp.t1 - t_now, 0).x);
           // Saccades: a light band (both eyes usually together); blinks: a darker one.
@@ -9434,33 +9548,21 @@ class App {
           if (pi == 0) dl->AddText(ImVec2(px + 4, pp.y + 4), col::kWarn, tk.text.c_str());
         }
         ImPlot::PopPlotClipRect();
-        if (panels[pi] == "head") {
-          // One head: yaw, pitch and roll, not one line per eye.
-          for (int h = 0; h < 3; ++h) {
-            ImPlot::SetNextLineStyle(col::vec(kHeadColors[h]));
-            ImPlot::PlotLine(kHeadNames[h], t.data(), head[static_cast<std::size_t>(h)].data(), static_cast<int>(n));
-          }
-        } else if (!k->kind) {
-          // Each of the output's numbers: the eyes in their colors, others in turn.
-          int other = 0;
-          for (const auto& name : lines) {
-            const bool left = name.rfind("left_", 0) == 0;
-            const bool right = name.rfind("right_", 0) == 0;
-            if ((left && !show_left_) || (right && !show_right_)) continue;
-            const std::vector<double> values = column(name);
-            ImPlot::SetNextLineStyle(col::vec(left ? col::kLeft : right ? col::kRight : kHeadColors[other++ % 3]));
-            ImPlot::PlotLine(name.c_str(), t.data(), values.data(), static_cast<int>(n));
+        if (panels[pi] == "velocity") {
+          // Velocity: each eye's speed, from its two lines (x and y), not the lines themselves.
+          for (const auto& [label, color] : key) {
+            const auto l = std::find_if(lines.begin(), lines.end(), [&](const Line& m) { return m.label == label; });
+            const int e = l->eye == "left" ? 0 : l->eye == "right" ? 1 : -1;
+            if (e < 0 || hidden(label)) continue;
+            ImPlot::SetNextLineStyle(col::vec(color));
+            ImPlot::PlotLine(label.c_str(), t.data(), v[static_cast<std::size_t>(e)].data(), static_cast<int>(n));
           }
         } else {
-          for (int e = 0; e < 2; ++e) {
-            if ((e == 0 && !show_left_) || (e == 1 && !show_right_)) continue;
-            ImPlot::SetNextLineStyle(col::vec(e == 0 ? col::kLeft : col::kRight));
-            ImPlot::PlotLine(e == 0 ? "left" : "right", t.data(), data[e].data(), static_cast<int>(n));
-          }
-          if (panels[pi] == "gaze_h" || panels[pi] == "gaze_v") {
-            const std::vector<double>& c = panels[pi] == "gaze_h" ? conj_h : conj_v;
-            ImPlot::SetNextLineStyle(col::vec(col::kBoth));
-            ImPlot::PlotLine("both", t.data(), c.data(), static_cast<int>(n));
+          for (const auto& l : lines) {
+            if (hidden(l.label)) continue;
+            const std::vector<double> values = column(l.column);
+            ImPlot::SetNextLineStyle(col::vec(l.color));
+            ImPlot::PlotLine((l.label + "##" + l.column).c_str(), t.data(), values.data(), static_cast<int>(n));
           }
         }
         ImPlot::EndPlot();
@@ -9558,21 +9660,25 @@ class App {
     ImGui::EndChild();
   }
 
-  static void legend_toggle(const char* label, ImU32 c, bool* on) {
+  /// A key entry: a swatch of the line's color and its name; a click hides or shows it.
+  static bool legend_toggle(const char* label, ImU32 c, bool on) {
     const float h = ImGui::GetFrameHeight();
+    const float w = legend_toggle_width(label);
     const ImVec2 ts = ImGui::CalcTextSize(label);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     ImGui::PushID(label);
-    if (ImGui::InvisibleButton("##t", ImVec2(ts.x + 30, h))) *on = !*on;
+    const bool clicked = ImGui::InvisibleButton("##t", ImVec2(w, h));
     const bool hovered = ImGui::IsItemHovered();
     ImGui::PopID();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, ImVec2(a.x + ts.x + 30, a.y + h), hovered ? col::kFieldHover : col::kField, 6);
+    dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), hovered ? col::kFieldHover : col::kField, 6);
     const ImVec2 sw(a.x + 9, a.y + h * 0.5f - 1.5f);
-    dl->AddRectFilled(sw, ImVec2(sw.x + 12, sw.y + 3), *on ? c : col::kTextFaint, 1.5f);
-    dl->AddText(ImVec2(a.x + 26, a.y + (h - ts.y) * 0.5f), *on ? col::kText : col::kTextFaint, label);
-    if (hovered) ui::tooltip(*on ? "Click to hide" : "Click to show");
+    dl->AddRectFilled(sw, ImVec2(sw.x + 12, sw.y + 3), on ? c : col::kTextFaint, 1.5f);
+    dl->AddText(ImVec2(a.x + 26, a.y + (h - ts.y) * 0.5f), on ? col::kText : col::kTextFaint, label);
+    if (hovered) ui::tooltip(on ? "Click to hide, on every panel" : "Click to show, on every panel");
+    return clicked;
   }
+  static float legend_toggle_width(const char* label) { return ImGui::CalcTextSize(label).x + 34; }
 
   // ---- Shared drawing ----
 
@@ -10363,7 +10469,9 @@ class App {
   oi::Json profile_starts_;         // starts per profile (preferences), read once
   bool was_running_ = false;        // to count a start once
   bool open_profile_list_ = false;  // the start screen's All profiles, opened (smoke runs)
+  bool profile_list_all_ = false;   // the start screen's list: every profile shown, not only the ones used most
   bool open_play_popup_ = false;    // the start screen's Play, opened (smoke runs)
+  bool open_main_menu_ = false;     // the ☰ menu, opened (smoke runs)
   bool play_popup_placed_ = false;  // Play/Process: where it opens, decided when it opens
   bool play_popup_above_ = false;
   int settings_tab_request_ = -1;
@@ -10379,8 +10487,11 @@ class App {
   bool quit_confirmed_ = false;  // the user chose to quit (saved or not)
   bool quit_built_in_ = false;   // the profile can't be saved over: save as a new one
   std::vector<std::string> quit_changes_;
+  bool save_dialog_for_settings_ = false;  // the question asked as Settings closes, not on quitting
+  bool settings_was_open_ = false;
+  bool settings_close_confirmed_ = false;
+  std::vector<std::string> settings_changes_at_open_;  // unsaved changes when Settings opened
   char profile_search_[128] = {};  // the profile list's search field
-  char profiles_tab_search_[128] = {};  // Settings · Profiles' search field
   bool play_process_ = false;  // the main screen's files popup: Process (true) or Play
   int play_videos_ = 0;        // in it: 0 a recording, 1 videos
   std::string type_path_;    // a slider double-clicked: typed into on the next frame
@@ -10399,7 +10510,8 @@ class App {
   int target_shown_ = -1;     // the calibration target on screen, and since when
   double target_since_ = 0;  // a step card to scroll to (clicked in the diagram)
   int settings_last_tab_ = -1;
-  std::string selected_profile_;
+  Tab profile_view_ = Tab::All;        // Settings · Profile: Settings, Rig or Data pipeline
+  Tab profile_view_shown_ = Tab::Main;  // the one drawn last (Main: none yet)
   bool show_latency_ = false;
   bool show_log_ = false;
   std::vector<std::string> log_lines_;  // this run's recent log lines (poll_log)
@@ -10408,8 +10520,7 @@ class App {
   char log_filter_[128] = "";
   bool log_problems_only_ = false;
   std::size_t log_shown_count_ = 0;
-  bool show_left_ = true;
-  bool show_right_ = true;
+  std::set<std::string> hidden_lines_;  // Monitor: the lines hidden, by name ("Left eye"), on every panel
   double trace_window_ = 5;
   // Videos in place of the cameras (SPEC 16.1): one path per camera of the profile's source.
   std::vector<std::array<char, 512>> video_paths_;
@@ -10424,11 +10535,11 @@ class App {
   char session_[128] = {};
   char profile_name_[128] = "My profile";
   char settings_filter_[128] = {};
-  char all_filter_[128] = {};  // the Tracking tab's search
+  char all_filter_[128] = {};  // the Settings view's search
   int add_kind_ = 1;           // the Add card's kind: 0 sources, 1 tracking, 2 calibration, 3 analysis, 4 sinks
   std::string add_open_;       // the plugin whose whole description is open in it
   char add_filter_[128] = {};  // its search
-  bool all_focus_ = false;     // the Tracking tab just opened: its search takes the keys
+  bool all_focus_ = false;     // the Settings view just opened: its search takes the keys
   bool all_changed_only_ = false;
   bool adjust_all_ = false;  // the Eyes tab: every setting of the tracking steps, not just the subject's
 };
@@ -10483,6 +10594,8 @@ void save_screenshot(const std::string& path, int w, int h) {
 //   --quit-dialog with --smoke: show the "Save changes?" dialog once started
 //   --profile-list with --smoke --idle: open the start screen's All profiles
 //   --play-popup  with --smoke --idle: open the start screen's Play
+//   --close-settings with --smoke --settings N --set …: close Settings after the changes
+//   --main-menu   with --smoke: open the ☰ menu
 //   --screenshot  with --smoke: save the last frame drawn
 //   --connect A   control the engine at A (host:port, or host for port 9010) instead of running one
 int main(int argc, char** argv) {
@@ -10506,6 +10619,8 @@ int main(int argc, char** argv) {
   bool quit_dialog = false;
   bool profile_list = false;
   bool play_popup = false;
+  bool close_settings = false;
+  bool main_menu = false;
   bool reprocess_dialog = false;
   bool calibrate = false;  // smoke: run the gaze calibration once tracking
   bool target_window = false;
@@ -10541,6 +10656,8 @@ int main(int argc, char** argv) {
     else if (a == "--quit-dialog") quit_dialog = true;
     else if (a == "--profile-list") profile_list = true;
     else if (a == "--play-popup") play_popup = true;
+    else if (a == "--close-settings") close_settings = true;
+    else if (a == "--main-menu") main_menu = true;
     else if (a == "--reprocess-dialog") reprocess_dialog = true;
     else if (a == "--help-window") help_window = true;
     else if (a == "--step-help") step_help = true;
@@ -10694,6 +10811,8 @@ int main(int argc, char** argv) {
           if (quit_dialog) app.show_quit_dialog();
           if (profile_list) app.show_profile_list();
           if (play_popup) app.show_play_popup();
+          if (close_settings) app.close_settings();
+          if (main_menu) app.show_main_menu();
           if (reprocess_dialog) app.show_reprocess_dialog();
           if (!app.last_error().empty()) {
             std::fprintf(stderr, "smoke: %s\n", app.last_error().c_str());

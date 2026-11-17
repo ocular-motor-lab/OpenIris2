@@ -78,28 +78,50 @@ A typical session has three moments, with different needs:
 
 ## 4. Setup
 
-Shown only while idle. **Only the profile**: the start screen has the profiles, the selected
-profile's description, the source it uses, a big **Start**, and **Settings…**. (*As built,* also
-**Play** and **Process**, side by side under Start: a recording or videos in place of the cameras,
-[SPEC 16](SPEC.md#16-offline-processing).)
+Shown only while idle. **Only the profile**: the start screen has the profiles with **New** and
+**Edit** beside them, the selected profile's description, the source it uses, a big **Start**, and
+**Play** and **Process** side by side under it (a recording or videos in place of the cameras,
+[SPEC 16](SPEC.md#16-offline-processing)). Settings is in the menu; Edit opens it on the profile
+(the PI, 2026-11-16: New and Edit "next to the drop down… instead of the settings at the
+bottom").
 
-**The profiles, simplified** (the PI, 2026-11-15: "suggest the frequently used ones and hide all
-the others under, maybe grouped by plugin"):
+**The profiles: one list** (the PI, 2026-11-15: "suggest the frequently used ones and hide all
+the others under, maybe grouped by plugin"; then, the same day, "I don't like the mix of radial
+button select and drop down": radio rows above a dropdown were tried, and gone). One dropdown, the
+width of the card:
 
-- **The ones you use, one click each:** the loaded profile first (marked, "loaded"; "loading…"
-  while the last one loads at start), then the ones started most on this computer, four rows at
-  most, each with its count ("12 starts"). A start counts when tracking starts with it; loading
-  one to look at it doesn't. The counts are in the app's preferences (`profile_starts`), beside
-  the last profile. With none yet, only the loaded one.
-- **All profiles (N)**, a list with a search field, grouped by who brings them: *This recording*,
-  *Yours*, *OpenIris 2* (the core's: the basic synthetic eyes, the demo video, the latency test), then each plugin's
-  under its title (*DPI*, *Realistic synthetic eyes*, *Teledyne cameras*, *Webcam*…), from
-  `profile.list`'s `plugin` ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)).
-  A profile of yours the app can no longer read (a format that's gone) isn't listed.
-  The Profiles tab in Settings groups them the same way.
-- **New profile…** beside it: a name, then a copy of the selected profile under it, yours, and
-  Settings opens on its Data pipeline to change its source and steps. A name already used is
-  refused. While a file plays
+- **Closed,** it shows the profile in use ("Default setup (synthetic eyes)" with none): the last
+  one used, loaded again at start ("loading…" while it loads).
+- **Open:** a search field, then the ones used most, one click each: the loaded profile first
+  ("loaded"), then the ones started most on this computer, four rows at most, each with its count
+  ("12 starts"). A start counts when tracking starts with it; loading one to look at it doesn't.
+  The counts are in the app's preferences (`profile_starts`), beside the last profile. Then, in
+  bold so it's seen that it opens, **All
+  profiles (N)**, which opens in place, the list staying open: every profile, grouped by who brings
+  them: *This recording*, *Yours*, *OpenIris 2* (the core's: the basic synthetic eyes, the demo
+  video, the latency test), then each plugin's under its title (*DPI*, *Realistic synthetic
+  eyes*, *Teledyne cameras*, *Webcam*…), from `profile.list`'s `plugin`
+  ([PLUGINS-SPEC 22.4](PLUGINS-SPEC.md#224-profiles-from-plugins)). With nothing started yet, the
+  list is all of them at once. Typing in the search field shows every match, grouped. A profile of
+  yours the app can no longer read (a format that's gone) isn't listed. Settings · Profile in
+  Settings groups them the same way.
+- **New** beside it: a name, then a copy of the profile in use under it, yours, and Settings opens
+  on its Data pipeline to change its source and steps. A name already used is refused. **Edit**
+  opens Settings on the profile in use, on its Settings view, built in or yours (the PI,
+  2026-11-16): a built-in one stays read-only ("changing them should require saving a new one"), so
+  what changes is asked about when Settings closes: saved as a new profile, named after it
+  ("…, mine") to start with. Settings changed while a built-in profile is loaded (the subject parameters
+  while tracking) stay unsaved changes, and quitting offers to save them as a new profile.
+
+**When profiles are saved** (the PI, 2026-11-16): only when asked. New writes the copy at once; Save and Save as in Settings · Profile; and two questions. **Quitting** with
+unsaved changes asks Save (Save as new profile for a built-in one), Quit without saving, or
+Cancel. **Closing Settings** with changes made while it was open asks the same: Save, **Keep
+unsaved** (Settings closes, the changes stay in use and quitting asks again) or Cancel (back to
+Settings); changes from before it opened (the subject parameters in Eyes) don't ask by themselves.
+Saved on their own, outside profiles: each camera's rig (`rigs.json`), the plugins that are on, this
+computer's folders, the last profile and the start counts.
+
+While a file plays
 in place of the cameras ([SPEC 16](SPEC.md#16-offline-processing)), the source line says what
 ("The recording demo in place of the cameras", and whether this profile's steps or its own process
 it), with **Reprocess** and **Back to the cameras**. While a recording is open the profile list
@@ -119,17 +141,19 @@ Windows, `~/.config/OpenIris2` on Linux). If it can't be loaded (deleted, a came
 notice says so and the default setup is used.
 
 **Settings** is one window whose tabs follow the data from camera to file (also opened while
-tracking, and from Tools → Profiles). (*As built:* the tabs are for anyone first, then the
-graphical tools, 13.1; it opens from the ☰ menu, at Profiles, and from the start screen's
-**Settings…**, at the source's card in Data pipeline; there's no Tools menu.) It can be moved out of the main window. Each step's card holds its
+tracking). (*As built:* the tabs are Profile · Plugins · System, 13.1; it opens from the ☰ menu,
+at Profile's Settings view, and from the start screen's **Edit** and **New**; there's no Tools
+menu. The recording settings, in System and in the Recording box, end with **Open recordings
+folder**, then the warning when a cloud service syncs it or it's on a USB drive.) It can be moved out of the main window. Each step's card holds its
 plugin and its settings: its own, named after the step, and a shared one (the pupil threshold) in
 the card of the last step that uses it. Steps change only while idle. Only the settings of what's
 in use appear: a plugin that no step uses (another source, a pupil finder not chosen, an analysis
-plugin that's off) keeps its values but isn't shown. The tabs (2026-11-14,
-[13](#13-settings-for-anyone)): **Profiles · Plugins · System · Tracking · Rig · Data
-pipeline**, the graphical tools last; Settings opens at Profiles. *Tracking* has every setting
-of what's in use, for anyone, with a search ([13.2](#132-the-tracking-tab)); settings that are one
-thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
+plugin that's off) keeps its values but isn't shown. The tabs (2026-11-16,
+[13.1](#131-the-tabs)): **Profile · Plugins · System**. *Profile* is the profile in use and three
+views of it: **Settings**, every setting of what's in use, for anyone, with a search
+([13.2](#132-the-settings-view)), then the graphical **Rig** and **Data pipeline**; Settings opens
+on it. Settings that are one thing (a rectangle, a range) are one row
+([13.3](#133-setting-controls)).
 
 - **Profiles:** the built-in and user profiles, one line each: the name (*LOADED* by the one in
   use) and its description cut to fit, all of it on hover and, for the one selected, under the
@@ -223,8 +247,8 @@ thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
     and files in place of the cameras: *Videos instead of the cameras*, *A recording*; each with a
     line saying what it is, unavailable ones greyed with why); then its own settings (the webcam's
     camera, size and frame rate), and each camera's: what it sees, the eye regions and the camera
-    controls (easiest in the Cameras tab). Open rows, as the Tracking tab's Rig group has them: no
-    sections to open, and no search of their own (the PI, 2026-11-14; the Tracking tab has the search). Files ([SPEC 16](SPEC.md#16-offline-processing), 2026-11-09):
+    controls (easiest in the Cameras tab). Open rows, as the Settings view's Rig group has them: no
+    sections to open, and no search of their own (the PI, 2026-11-14; the Settings view has the search). Files ([SPEC 16](SPEC.md#16-offline-processing), 2026-11-09):
     - *Videos instead of the cameras:* one path per camera of the profile's source, in camera
       order, each labelled with what its camera sees ("Camera 0 · sees the left eye"); **Open**
       plays them in place of the cameras, **Reprocess** runs them from start to end into a new
@@ -294,8 +318,8 @@ thing (a rectangle, a range) are one row ([13.3](#133-setting-controls)).
 - **System:** what a recording saves and where (also reachable from the Recording and Camera videos
   boxes in the pipeline), then the engine, profiles folder, remote control and interface: each
   group always open, under a group header, not a section to open (the PI, 2026-11-14), with a
-  search above; in two columns when the window is wide enough, as the Tracking tab
-  ([13.2](#132-the-tracking-tab)).
+  search above; in two columns when the window is wide enough, as the Settings view
+  ([13.2](#132-the-settings-view)).
 
 ## 5. Cameras and Eyes
 
@@ -415,7 +439,7 @@ paths.
 **Show all settings** (2026-11-14, the PI; a small switch at the bottom of the tab since
 2026-11-15, "does not need to be so prominent"): under the eyes,
 every other setting of the tracking steps in use (the whole frame's and the eyes'), step by step as
-the Tracking tab has them ([13.2](#132-the-tracking-tab)), in two columns when the window is wide enough.
+the Settings view has them ([13.2](#132-the-settings-view)), in two columns when the window is wide enough.
 Which settings change from subject to subject isn't always known in advance: this way any of them
 can be tried while watching the eyes. Off when the app starts.
 
@@ -616,7 +640,17 @@ For running the experiment. The traces are large; the cameras are small.
 
 - **One measure per panel, each on its own axis.** Horizontal and vertical position are separate
   panels, never two lines sharing one axis, so each gets a sensible scale. Both eyes share a panel
-  (left blue, right orange), each can be hidden.
+  (left blue, right orange).
+- **Each panel has its own key**, in its header: the lines it plots, by name (*Left eye*, *Right
+  eye*, *Both eyes*; *Yaw*, *Pitch*, *Roll*; an output's numbers by their fields, *Horizontal
+  vergence*). Click one to hide or show it: on every panel with a line of that name, so hiding the
+  left eye hides it everywhere. An eye's saccades and blinks stay shaded unless all its lines on
+  that panel are hidden. The names and whose each line is come from the engine (`monitor.panels`),
+  so a panel of any output gets its key the same way.
+- **Colors say whose a line is:** the left eye blue, the right orange (an eye's second number, an
+  output's y, lighter), both eyes together white; every other line (the head's angles, a vergence)
+  teal, pink and violet in turn, never an eye's color. The accent's lime is for controls, not
+  lines.
 - **You choose the panels:** add them (*+ Add panel*), and move or remove each from its header
   (up, down, remove). The layout is saved in the profile, so a torsion profile opens with a
   torsion panel.
@@ -639,7 +673,8 @@ For running the experiment. The traces are large; the cameras are small.
 
   **As built:** the panel kinds are Horizontal and Vertical (the pupil's center in pixels,
   calibrated or not), Pupil size, Velocity (pixels per second from the pupil, no threshold drawn),
-  Gaze horizontal and Gaze vertical (degrees, each eye and both together), and Head; torsion,
+  Gaze horizontal and Gaze vertical (degrees, each eye and *Both eyes*: their mean, or the one eye
+  measured, PLUGINS-SPEC 20.3), and Head; torsion,
   vergence and anything else are *Any measure* (*Add panel*, *Other outputs*:
   `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
 - **Plugins can add their own panels** ([SPEC 18](SPEC.md#18-user-interface)), for things a line
@@ -673,8 +708,10 @@ For running the experiment. The traces are large; the cameras are small.
   Starting…, Paused, Calibrating and Stopping…; and **Record** carries the disk check
   ([SPEC 15.5](SPEC.md#155-checks-and-warnings), `recording.check`): a red or amber badge with the
   problems on hover, and a chip beside it (*Slow disk*, *N min of disk left*).
-- **☰ menu**, from every screen and tab: **Settings…** (opens at Profiles, its first tab, [13.1](#131-the-tabs)),
-  **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
+- **☰ menu**, from every screen and tab: **Settings…** (opens at Profile, on its Settings view,
+  [13.1](#131-the-tabs)), **Open recordings folder** (in Finder or Explorer, made first if nothing
+  was recorded yet; on the engine's computer only; the PI, 2026-11-16: "easier to open the data
+  folder directly"), **Plugins help…**, **Log…**, **Latency test…** ([SPEC 17.2](SPEC.md#172-built-in-latency-test)),
   camera calibration (later), **Details**, **About OpenIris 2…** (the version and exact build,
   [SPEC 5.1](SPEC.md#51-version-numbers), with **Copy** for bug reports). Each opens its own window. The
   window title carries the build too.
@@ -805,7 +842,7 @@ The Eyes tab's subject parameters are the steps': a profile used to add or hide 
 (`"adjust": {"add": […], "hide": […]}`). That's gone (the PI, 2026-11-14): the built-in profiles only
 hid settings of steps they don't have, which never show anyway, and added a webcam's face score,
 blink ratio and field of view, and SAM's runtime, which have nothing to show on the eye while they
-change, so they aren't subject parameters (the PI): they're in the Tracking tab, and under the eyes
+change, so they aren't subject parameters (the PI): they're in the Settings view, and under the eyes
 with *Show all settings*. A profile with `"adjust"` is refused, with the reason. A retinal profile's steps bring their own registration parameters (*no retinal steps yet*).
 (The refusal is the one place the core still knows the old key; with no backward compatibility,
 such a profile could just as well have the key ignored, as other unknown keys are.)
@@ -814,16 +851,22 @@ such a profile could just as well have the key ignored, as other unknown keys ar
 
 What the current interface already does, kept as rules:
 
-- Dark theme with one accent color (blue) for anything interactive; red only for recording and
+- Dark theme with one accent color for anything interactive; red only for recording and
   errors; amber for warnings. Colors are never the only signal: each colored dot has text.
   (*As built,* green marks good states too: Tracking, Done, a fitted model; the Data pipeline
-  gives calibration and each sink a color of its own.)
+  gives calibration (violet) and each sink a color of its own.)
+- **The OpenIris logo's colors** (the PI, 2026-11-16: "brand it more like the open iris logo, dark
+  theme probably still ok… use the green instead of the blue, also use the logo"): the accent is
+  the logo's lime iris (`#D7DF23`), with dark text on it; the grays lean to its warm black
+  (`#231F20`) rather than blue. The logo itself, drawn from its SVG's shapes (the eye, the lime
+  iris, the pupil, the red tracking cross), is at the left of the top bar, as it's the app's icon.
+  The eyes keep their own colors (left blue, right orange), and the head's angles theirs.
 - Embedded fonts, sharp on high-DPI screens; numbers in a monospace font (*as built,* in tables,
   the event log and the frame counter; slider values are in Roboto).
 - **Group headers in lists** ("Built in", "Yours", "Can be added", the plugin kinds) look the same
   everywhere: flush left (never indented like an item), small spaced capitals in full-strength
   text, a rule across the rest of the row, space above. Never dim text that reads like an item.
-  (*As built,* the Tracking tab's groups are bars that open and close, 13.2.)
+  (*As built,* the Settings view's groups are bars that open and close, 13.2.)
 - **Keyboard:** Enter starts and stops tracking, R starts and stops recording, Space pauses
   videos, the arrow keys step one frame. Nothing else: tabs and views switch by clicking, and
   there is no key for events. Space and the arrows do nothing to a file that is being reprocessed,
@@ -928,6 +971,11 @@ What the current interface already does, kept as rules:
 | 2026-11-14 | **Settings for anyone** (the PI; built, [13](#13-settings-for-anyone)): the tabs become **Profiles · Plugins · System · All settings · Rig · Data pipeline**, the graphical tools last, mostly for experts; *All settings* is for anyone, with a search, and a camera's rig numbers are in its block there. Settings opens at Profiles (was: the tab last used). The Add card has Sources and Sinks now. Sliders stay the default for numbers, with − and + for fine control; numbers that are names (a port, a camera's index) are typed. All settings starts with every group open, for now. The pupil's size range is two radii (`min_radius`, `max_radius`; was a minimum area and a maximum radius). |
 | 2026-11-15 | **Four tabs while tracking, in the order a session goes** (the PI): **Cameras · Eyes · Calibrate · Monitor**, instead of Adjust (with Eyes and Cameras inside) · Monitor · Calibrate. Starting tracking opens Cameras. *Show all settings* moves to a small switch at the bottom of Eyes. |
 | 2026-11-15 | **The start screen's profiles, simplified** (the PI): the loaded one and the most started on top, one click each, with their counts; the rest under All profiles, grouped by the plugin that brings them; New profile beside it. The profiles that use a plugin moved into it (PLUGINS-SPEC 22.4). Then, the PI: the basic and realistic synthetic eyes named so, *Demo video* with torsion, MediaPipe and SaccadeJS one *Webcam* plugin, DPI's rigs renamed, and three profiles for Teledyne (FLIR) cameras. |
+| 2026-11-15 | **The start screen's profiles: one dropdown** (the PI: radio rows above a dropdown were "confusing"): closed, the profile in use; open, the ones used most with their counts, then *All profiles* (bold) opening in place, grouped by plugin. **New** and **Edit** beside it, in place of the Settings button at the bottom (2026-11-16). |
+| 2026-11-16 | **Built-in profiles stay read-only, and closing Settings asks** (the PI): Edit opens Settings on any profile; closing it with changes made while it was open asks Save (for a built-in one, Save as new profile, "…, mine" to start with), Keep unsaved or Cancel, as quitting does. |
+| 2026-11-16 | **Settings: Profile · Plugins · System** (the PI): the profile in use on top (the start screen's list, New, Save, Save as, Rename, Delete) and three views of it, **Settings** (was the Tracking tab), **Rig** and **Data pipeline**; Plugins and System are this computer's. The Profiles tab's list of every profile goes. |
+| 2026-11-16 | **The OpenIris logo's look** (the PI): the accent is the logo's lime instead of blue, with dark text on it; warm dark grays; the logo in the top bar. Calibration's color in the Data pipeline becomes violet. |
+| 2026-11-16 | **A key on each Monitor panel** (the PI: "I don't know what the gray one is"): the Left eye and Right eye toggles at the top named two of the gaze panels' three lines, nothing of the Head panel's (whose yaw was the left eye's blue) or an output's. Each panel now names its own lines, from the engine; hiding one hides that name on every panel; lines that aren't an eye's never take an eye's color. |
 
 ## 11. Open questions
 
@@ -1053,7 +1101,7 @@ in Tracking.)
 the same day ([13.7](#137-answers)): sliders stay the default for numbers, with − and +; numbers
 that are names are typed; the pupil's size range is two radii; the tabs are Profiles · Plugins ·
 System · Tracking · Rig · Data pipeline, and Settings opens at Profiles (the tab first called All
-settings is *Tracking*); a camera's rig numbers are in its block; the Tracking tab starts with
+settings is *Tracking*); a camera's rig numbers are in its block; the Settings view starts with
 everything open, for now; the Add card has
 Sources and Sinks now. Settled as written unless the PI says otherwise: the webcam's size. Where
 the build differs from the draft, the text says so (*as built*).
@@ -1066,20 +1114,32 @@ and overwhelming to some users: the window needs a tab that anyone can use.
 
 ### 13.1 The tabs
 
-**Profiles · Plugins · System · Tracking · Rig · Data pipeline** (the PI). The first four
-are for anyone; Rig and Data pipeline, last, are the graphical tools, mostly for experts (*as
-built:* no wider gap before Rig: Dear ImGui's tab bar has no gap between tabs). Every setting is in the Tracking tab, so nobody needs the graphical
-tabs to change a value: they show how things fit together, and are where steps are added and
-removed and the rig is drawn.
+**Profile · Plugins · System** (the PI, 2026-11-16: "a tab for profile settings and then inside
+the options to see the rig or to see the data pipeline… instead of the tracking tab"). What
+belongs to the profile in use is in one tab; what belongs to this computer, whatever the profile,
+in the other two.
 
-**Settings opens at Profiles** (the PI) from the ☰ menu, every time: it no longer reopens at the
-tab last used ([7](#7-always-visible), decision of 2026-11-08). What opens Settings for a reason
-still opens its tab: *Show in Data pipeline*, the Rig box, the Recording box.
+- **Profile:** on top, the same list as the start screen ([4](#4-setup)), to change the profile
+  (idle only), with **New**, **Save** (yours only: a built-in profile stays as it is), **Save
+  as…**, and for yours **Rename…** and **Delete…**; under it its description, and how many
+  changes aren't saved in it. Then three **views** of it: **Settings** (for anyone, 13.2), **Rig**
+  and **Data pipeline** (the graphical tools, mostly for experts: how things fit together, where
+  steps are added and removed and the rig is drawn). Every setting is in the Settings view, so
+  nobody needs the graphical ones to change a value.
+- **Plugins** and **System:** this computer's.
 
-### 13.2 The Tracking tab
+(Before 2026-11-16: Profiles · Plugins · System · Tracking · Rig · Data pipeline, with every
+profile listed in Profiles with its description; the list on top replaces it.)
 
-Called *All settings* while it was built, then *Tracking* (the PI, 2026-11-14): next to Profiles,
-Plugins and System, how the eyes are tracked.
+**Settings opens at Profile, on its Settings view** (the PI) from the ☰ menu, every time: it no
+longer reopens at the tab last used ([7](#7-always-visible), decision of 2026-11-08). What opens
+Settings for a reason still opens its view: *Show in Data pipeline*, the Rig box, the Recording box
+(System), Edit on the start screen (the Settings view), New (the Data pipeline).
+
+### 13.2 The Settings view
+
+Called *All settings* while it was built, then the *Tracking* tab (the PI, 2026-11-14), then the
+Profile tab's **Settings** view (2026-11-16): every setting of the profile in use.
 
 Every setting of what's in use (the rule of [4](#4-setup): the source in use, its cameras, the
 steps in use), one row each, organized by what a person wants to change rather than by how the
@@ -1183,7 +1243,7 @@ rows start where its title's text starts, after the arrow, so they read as its o
 **The rows** are the ones used everywhere ([13.3](#133-setting-controls)). Settings read when
 tracking starts are greyed while tracking, with the reason, as in the cards
 ([5.5](#55-settings-while-tracking)). Steps are added and removed in Data pipeline, and the
-Tracking tab follows.
+Settings view follows.
 
 ### 13.3 Setting controls
 
@@ -1251,7 +1311,7 @@ Tracking tab follows.
 - **A group's preview** (*as built*): each part keeps its own (the pupil's two radii each draw
   both circles, their own end bold), and the range shows the one of the handle in use: both
   circles, the end being dragged bold ([8.2](#82-subject-parameters)).
-- **Everywhere settings are drawn:** the Tracking tab, the cards, System, Rig and Eyes. In the
+- **Everywhere settings are drawn:** the Settings view, the cards, System, Rig and Eyes. In the
   Cameras view, the ROI and the eye region become the rectangle row, found by their group (until
   then the view found the ROI by its settings' names, `roi.x`…; *as built,* by its group, though
   finding a camera's settings' prefix still looks for `roi.x` and `exposure` by name); its arrows,
@@ -1343,7 +1403,7 @@ Iris size (typed in)    Pixel size from the iris's width         [+ Add]
 most 60 characters ("Head pose typed in, for a chin rest"), declared with the others
 (`describe(name, summary, user, developer)`) and in `plugins.describe` as `summary`. Not the first
 sentence of the user description, cut: those run long (Head fixed's is about 40 words). Used here
-and in the Tracking tab's step rows; a line that doesn't fit its row ends in "…". Every plugin has one.
+and in the Settings view's step rows; a line that doesn't fit its row ends in "…". Every plugin has one.
 
 ### 13.5 What the core needs
 
@@ -1374,7 +1434,7 @@ ENGINE-SPEC 5.5, PLUGINS-SPEC 10 and 11.2 and [remote.md](../remote.md) describe
 - **The declarations** (`test_plugin_catalog`): the eye regions, the pupil's size, the synthetic
   cameras' ROIs and the target screen's typed number are declared as 13.3 says, and every plugin
   has a short line of at most 60 characters.
-- **In the app,** with screenshots (`--settings`, `--search`): the Tracking tab on synthetic eyes,
+- **In the app,** with screenshots (`--settings`, `--search`): the Settings view on synthetic eyes,
   rendered eyes and a webcam profile; a search that finds a setting in a step closed by hand, and one in
   System; Changed only; the Add card at each kind, and with a search; the Cameras view's ROI row;
   the pupil's size range in the Eyes tab, with its preview.
@@ -1388,8 +1448,8 @@ The PI, 2026-11-14:
 2. **Settings opens at Profiles.**
 3. **Typed numbers:** yes. And sliders get − and + too, for fine control: dragging is sometimes
    too rough ([13.3](#133-setting-controls)).
-4. **A camera's rig numbers** are in its block in the Tracking tab (*Place and lens*).
-5. **All open at first,** for now: "we'll see how it looks" ([13.2](#132-the-tracking-tab)).
+4. **A camera's rig numbers** are in its block in the Settings view (*Place and lens*).
+5. **All open at first,** for now: "we'll see how it looks" ([13.2](#132-the-settings-view)).
 6. **Sources and Sinks** are segments of the Add card now.
 7. **The webcam's size:** the PI asked whether 1280 × 720 is one webcam's. It's the common HD size
    nearly every webcam offers, and only what's asked for: the camera gives its nearest (13.3). The

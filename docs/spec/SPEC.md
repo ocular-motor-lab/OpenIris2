@@ -1410,8 +1410,8 @@ The interface is detailed in its own document, [UI-SPEC.md](UI-SPEC.md): **Setup
 (a profile, a source, Start, Play or Process); while tracking, four tabs in the order a session
 goes: **Cameras** (the whole frames), **Eyes** (each eye with its own subject parameters),
 **Calibrate** (the procedures, the models in effect, the gaze over the targets) and **Monitor**
-(trace panels the profile chooses, saccades and blinks, camera thumbnails); and the **Settings** window (Profiles, Plugins, System,
-Tracking, Rig, Data pipeline).
+(trace panels the profile chooses, saccades and blinks, camera thumbnails); and the **Settings** window (Profile, with its views Settings,
+Rig and Data pipeline; Plugins; System).
 
 - **Dear ImGui + ImPlot**, a client of the engine: in the same process (the default), or connected
   to an engine on another computer through the remote API, with the same code

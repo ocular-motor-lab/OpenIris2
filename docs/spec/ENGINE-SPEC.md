@@ -394,8 +394,9 @@ the remote client rebuilds the same sample:
   panels and the Calibrate tab's trail); then each panel's (a panel added while tracking starts its
   trace from then; a channel that changes column starts over). **Built** (step 6): the panel kinds
   and what each plots are the engine's (`monitor.hpp`; `monitor.panels` gives them, with each
-  panel's columns), and a panel can be any output by its ID (`oi/torsion/angle`), plotting its
-  numbers; the Monitor offers the outputs being produced.
+  panel's lines: its trace column, its name and whose it is, for the panel's key), and a panel can
+  be any output by its ID (`oi/torsion/angle`), plotting its numbers, named by the eye and, when
+  it has several, the field; the Monitor offers the outputs being produced.
   - **`traces.recent {since, max_points}`** returns that history:
     `{"t": [...], "columns": {"left_gaze_angles_h": [...], …}}`, thinned evenly like `trace_since`.
     A remote interface calls it when it connects.
