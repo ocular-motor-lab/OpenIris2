@@ -1105,7 +1105,8 @@ replaced `gaze.poly`; one target on its average eye's map replaced `gaze.gain`
 
 #### 8.5.2 Raw torsion in the image, torsion in 3D from the eye model (draft)
 
-**Status:** drafted 2026-11-16, with two questions at the end; nothing built. From the iris's
+**Status:** drafted 2026-11-16, with two questions at the end; question 1 answered the same day
+(decision 1); nothing built. From the iris's
 outline ([8.13.1](#8131-the-iriss-outline-from-the-eye-model-draft), decision 2), the PI: "I think
 iris center makes the most sense for the image computation. But then to define actual torsion we
 need to be careful. Maybe the raw torsion step will give you just that rotation around that center.
@@ -1188,13 +1189,19 @@ frame's projection, no slower); the model adds a few turns per eye and frame: mi
 
 **Questions**
 
-1. **Monitor's torsion panel:** show the torsion in 3D (the eye orientation's third angle) when the
-   eye model is in effect, else the raw angle, labelled which (recommended)? Or always the raw angle,
-   with the 3D torsion as a panel of its own?
+1. *Answered (decision 1, below):* separate panels.
 2. **The reference's own torsion:** taken looking at the center, it's zero. Taken looking elsewhere
    (the demo's steadiest look), is its torsion zero in Fick coordinates at its gaze, as now, or what
    Listing's law gives at its gaze (recommended, if the reference isn't at the center: an eye that
    follows Listing's law has some Fick torsion at an oblique gaze)?
+
+**Decisions** (the PI, 2026-11-16):
+
+1. **Separate panels in Monitor:** *Torsion*, a panel kind like *Gaze horizontal* and *Gaze
+   vertical*: the torsion about the line of sight in degrees, each eye, from the eye orientation,
+   once an eye model is in effect. The raw angle stays a panel of its own (*Any measure*,
+   `oi/torsion/angle`), named as raw: the iris's rotation in the image. A profile chooses either or
+   both; the demo videos' shows both.
 
 ### 8.6 One regression for gaze
 
