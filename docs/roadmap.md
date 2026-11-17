@@ -63,6 +63,17 @@ Not ordered within a group. When one moves to Next it gets a row above.
   center on the sensor ([UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)): gaze
   accuracy drops when it does, with or without the ROI following.
 
+### Time and streams
+
+- **Steps that read over time, and streams at their own rates**
+  ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft),
+  every question decided 2026-11-16): the window of the past is built (23.8, step 2); still to
+  build, in order: streams from sensor sources (Varjo's head and gaze first), recorded in their own
+  file and in the samples, and to remote clients by name at their own rates; lookaheads, live as a
+  declared delay, with a longer window for reprocessing when a step declares one, and a smoothing
+  filter as the first step that reads ahead; steps that write streams (retinal strips). Analysis
+  plugins stay a kind of their own. Also torsion's kept patterns moved to the window.
+
 ### Cameras and views
 
 - **Combining an eye's cameras:** a 3D pupil from two or three cameras, with the rig's geometry as
@@ -151,13 +162,6 @@ Not code: answers that unblock code.
   found from the eyes' places ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5).
 - **Sensors as sources:** devices and sources as proposed, and the samples file
   ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3).
-- **Streams at their own rates, and steps over time**
-  ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft), draft
-  2026-11-15): streams for remote clients (23.7). Decided: *who sets a window*
-  (the step declares it), which is all the window of the past, and so the infrared eyelids,
-  needed; *analysis plugins stay a kind of their own*, *lookaheads live*, as a declared delay, and
-  *a longer window for reprocessing*, if the step declares one, and *a sensor in both files*, its
-  own and the samples (2026-11-16).
 
 ## Done
 

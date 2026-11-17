@@ -1668,9 +1668,6 @@ Each list is the source; this is an index, as of 2026-11-15.
     settings, batching a network over views.
   - [22.8](PLUGINS-SPEC.md#228-open-questions): the plugin kit in an installed OpenIris 2,
     licences, who can build a plugin while OpenIris 2's repository is private.
-  - [23.7](PLUGINS-SPEC.md#237-open-questions): analysis plugins as steps with windows, lookaheads
-    live, a window that depends on the circumstances, who sets it, streams in the samples file and
-    for remote clients.
 - **The interface** ([UI-SPEC 11](UI-SPEC.md#11-open-questions)): several cameras in the Cameras
   view; validation, and accepting a fit after seeing it.
 - **The engine** ([ENGINE-SPEC 13](ENGINE-SPEC.md#13-open-questions)): interface choices per

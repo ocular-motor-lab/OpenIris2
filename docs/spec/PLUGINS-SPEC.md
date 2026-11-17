@@ -2390,7 +2390,7 @@ simulated headset (its truth tests the rest), then on the headset, the first rea
    source, cameras and sensors as kinds, or cameras treated apart): whether that's the form. And
    whether a profile may have no cameras at all, a sensor only.
 2. *Answered (decision 1, below):* the same rule as live, for now.
-3. *Answered 2026-11-16 ([23.7](#237-open-questions), question 5): both.* **The samples file:** also each frame set's value (as the Varjo head's columns today: next to
+3. *Answered 2026-11-16 ([23.7](#237-questions-all-decided), question 5): both.* **The samples file:** also each frame set's value (as the Varjo head's columns today: next to
    gaze, easy to analyze), or only the sensor's own file.
 4. *Answered (decision 2, below):* a source of its own.
 5. **Streams at a sensor's own rate** for analysis plugins and remote clients. The PI: a big
@@ -4313,9 +4313,10 @@ called "a big decision I have been postponing", tied to others; and the PI's not
 decision 1: "Right now most is thought of as a per frame independent calculation but there is value
 in implementing things that depend over time. then they may depend on past and future depending on
 the circumstances. Interpolating sensors with different rates is a mini version of that." Not
-built; the questions are in 23.7. Questions 1 to 3 and 5 decided 2026-11-16 (analysis plugins
-kept a kind of their own; lookaheads live, as a declared delay; a longer window for reprocessing,
-if the step declares one; a sensor in both files). Question 4 decided 2026-11-15, which is all the window of the
+built. **Every question decided** (23.7): question 4 on 2026-11-15, the rest on 2026-11-16
+(analysis plugins kept a kind of their own; lookaheads live, as a declared delay; a longer window
+for reprocessing, if the step declares one; a sensor in both files; streams to remote clients by
+name, at their own rates). Question 4 decided 2026-11-15, which is all the window of the
 past (23.8, step 2) needed.
 
 ### 23.1 What's there
@@ -4434,7 +4435,7 @@ Examples:
 - **The future only when reprocessing:** simpler (nothing late live), but live and reprocessed
   would differ, and live gets no smoothing or interpolation at all.
 
-### 23.7 Open questions
+### 23.7 Questions (all decided)
 
 1. **Analysis plugins as steps with windows** (one kind), or kept as a kind of their own: decided
    (the PI, 2026-11-16: "Keep them apart"). They were made apart so that a slow one never delays a
@@ -4459,8 +4460,11 @@ Examples:
    pipeline reads is recorded whole in its own file, and the value each frame set read is in the
    samples file too, next to gaze, so analyzing them together needs no matching by time (as the
    Varjo head's columns are). It answers 9.2's question 3.
-6. **Streams for remote clients:** subscribed by name, each at its own rate; the protocol's
-   messages ([ENGINE-SPEC 5](ENGINE-SPEC.md#5-the-interface-protocol)).
+6. **Streams for remote clients:** decided (the PI, 2026-11-16: "Yes, own rate"): a client
+   subscribes to a stream by name and gets it at its own rate (a 1 kHz IMU, Varjo's gaze), in
+   messages of their own ([ENGINE-SPEC 5](ENGINE-SPEC.md#5-the-interface-protocol): their form
+   when it's built); LSL gets an outlet per stream. The samples keep each frame set's value
+   (question 5), so a client that wants only the samples sees no change.
 
 ### 23.8 Built in this order
 
