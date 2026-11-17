@@ -361,9 +361,8 @@ For checking the rig and fitting the subject: the first two tabs.
   minimum score, field of view) are not per eye: they're shown once, below both eyes. (*Since
   2026-11-14,* none of them declares a preview, so none is a subject parameter: they show with
   *Show all settings*, and in Settings · Tracking.) In the
-  Cameras view a face camera shows the face step's marks (the face's outline with its score, the
-  square it was searched in) and each eye's square; its eyes are found on every frame, so it has
-  no eye regions to drag.
+  Cameras view a face camera shows each eye's square (since 2026-11-17 not the face step's marks:
+  the Cameras view has none); its eyes are found on every frame, so it has no eye regions to drag.
 - **One panel per eye some camera sees, as if looking at the subject:** the right eye on the left
   of the screen, the left eye on the right. This is the default; a setting can swap it. A camera
   on one eye only: one panel, the width of the window. No camera on either eye: both panels, each
@@ -693,6 +692,12 @@ For running the experiment. The traces are large; the cameras are small.
 - One **time window** for all panels (2, 5, 10, 30 s), with all panels sharing the time axis,
   labeled once under the bottom panel; that panel is taller by it, so every plot is the same
   height.
+- **Playing a file, the panels follow the file, not the clock** (the PI, 2026-11-17): 0 is the
+  frame shown and the window is the seconds of the file before it. Paused, the plot holds still
+  (a setting changed shows on that frame); a seek or the playback bar moves it with the position,
+  showing what was processed of that part of the file in the last seconds (played again, the
+  newest), with a gap where nothing was; saccades, blinks and events sit at their frames. Live
+  cameras go by the clock as before.
   Each panel scales its own y axis automatically, or to fixed limits set per panel. (*As built:*
   2, 5 or 10 s, the engine keeping about 10; the y axis is always automatic.)
 - **Calibrated data.** With a calibration, panels show calibrated gaze in degrees, and raw image
@@ -806,9 +811,10 @@ declares its own **overlay**, marks made from its outputs (a spot, a cross, a co
 an outline, a square), drawn in the order the steps run, one over the other; a step may have none
 ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare), built 2026-11-14): the pupil's
 outline and center, the glints, DPI's P1 and P4, labelled; a webcam's iris and eyelids, and its
-face; torsion's spoke. The marks go wherever the image is drawn: an eye's crop, a Monitor thumbnail, the eye image a
-step resampled from a tilted square (the marks follow the square), the whole sensor in the Cameras
-view. What a step didn't find is said by its marks too ("Pupil not found", "Iris not found", "No
+face; torsion's spoke. The marks go wherever an eye's image is drawn: an eye's crop, a Monitor thumbnail, the eye image a
+step resampled from a tilted square (the marks follow the square); not the Cameras view, which
+shows the frames as the cameras give them, with only the eye regions (the PI, 2026-11-17: "the
+cameras view should not have overlays"). What a step didn't find is said by its marks too ("Pupil not found", "Iris not found", "No
 face"), not by the interface.
 
 A preview is one of a few
@@ -991,6 +997,9 @@ What the current interface already does, kept as rules:
 | 2026-11-16 | **The OpenIris logo's look** (the PI): the accent is the logo's lime instead of blue, with dark text on it; warm dark grays; the logo in the top bar. Calibration's color in the Data pipeline becomes violet. |
 | 2026-11-16 | **A key on each Monitor panel** (the PI: "I don't know what the gray one is"): the Left eye and Right eye toggles at the top named two of the gaze panels' three lines, nothing of the Head panel's (whose yaw was the left eye's blue) or an output's. Each panel now names its own lines, from the engine; hiding one hides that name on every panel; lines that aren't an eye's never take an eye's color. The key is small text with a stroke of each color, not buttons, and each panel's header is one line of text right over its plot, the panels closer (the PI: they took too much room). The camera thumbnails move to the left of the traces (the PI: "more natural"). |
 | 2026-11-17 | **A profile with a step whose plugin isn't here opens** (the PI: it couldn't be selected at all, to edit it): Start is off with the reason, and the Data pipeline marks the step *Not available*, to replace or remove. Torsion's overlay is only its spoke, without the number; a pupil contour's unseen angles are small faint dots (the PI: too salient). |
+| 2026-11-17 | **The pupil in the logo's colors** (the PI): its edge lime, its center cross red (the pupil step's and DPI's hull's marks), and torsion's spoke red; the iris marks keep their green. |
+| 2026-11-17 | **The Monitor follows a file playing** (the PI: it "does not behave as you want when you are scrolling and pausing"): it plotted by when samples arrived, so a pause scrolled the paused frame's numbers across and pushed the rest out, and a seek joined parts of the file as if one. Now the file's time is the axis, and a frame processed again replaces its row. |
+| 2026-11-17 | **The Cameras view has no step marks** (the PI): the whole frames as the cameras give them, with the eye regions (and a face camera's eye squares) to place the eyes; the marks are on the Eyes view and the Monitor's thumbnails. |
 
 ## 11. Open questions
 

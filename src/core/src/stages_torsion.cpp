@@ -137,8 +137,8 @@ class TorsionIrisStage : public Stage {
     // the torsion, without the number (the Monitor has it). The ring of iris it reads (inner,
     // outer) and its wedges with their weights stay in its output, not drawn (the PI, 2026-11-17:
     // just the line), for debug images later.
-    d.overlay({.kind = OverlayMark::Kind::Line, .output = "oi/torsion/angle", .field = "spoke", .color = 0xC084FCFFu,
-               .missing = "Torsion not measured"});
+    d.overlay({.kind = OverlayMark::Kind::Line, .output = "oi/torsion/angle", .field = "spoke", .color = 0xE53935FFu,
+               .missing = "Torsion not measured"});  // the logo's red, as the pupil's center (the PI)
   }
 
   void reset() override {

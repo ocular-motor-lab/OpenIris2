@@ -398,8 +398,13 @@ the remote client rebuilds the same sample:
   be any output by its ID (`oi/torsion/angle`), plotting its numbers, named by the eye and, when
   it has several, the field; the Monitor offers the outputs being produced.
   - **`traces.recent {since, max_points}`** returns that history:
-    `{"t": [...], "columns": {"left_gaze_angles_h": [...], …}}`, thinned evenly like `trace_since`.
-    A remote interface calls it when it connects.
+    `{"t": [...], "file_t": [...], "columns": {"left_gaze_angles_h": [...], …}}`, thinned evenly
+    like `trace_since`. A remote interface calls it when it connects.
+  - **A file playing** (SPEC 16; the PI, 2026-11-17: the Monitor "does not behave as you want when
+    you are scrolling and pausing"): each row also has its frame's time in the file (`file_t`, the
+    frame's timestamp; null for live cameras), and a frame processed again (paused: the frame shown
+    is processed over and over) takes its row's place with its new numbers instead of adding rows,
+    so a pause neither fills the history with copies nor pushes the rest out.
   - **Then the remote client keeps its own:** it subscribes to samples at full rate with the panels'
     outputs (`remote.subscribe {"samples": true, "outputs": […]}`, exists) and keeps the last 10 s
     in the same form. A sample per message is fine at 1000 Hz on a local network (about 0.5 MB/s);

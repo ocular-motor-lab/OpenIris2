@@ -9305,25 +9305,18 @@ class App {
         dl->AddRect(q0, q1, IM_COL32(255, 255, 255, 140), 2, 0, 1.0f);
         chip(ImVec2(q0.x + 6, q1.y - 28), "Camera ROI", 0);
       }
-      // What the steps draw on this camera's image (UI-SPEC 8.2): the frame's marks on it (a face:
-      // its outline, where it was searched), each view's square when a step cut it (a webcam's
-      // eyes), and each view's marks.
+      // The whole frames, as the cameras give them: no step's marks here (the PI, 2026-11-17; the
+      // Eyes view and the Monitor's thumbnails have them). Only where each eye's image comes from:
+      // its region (below), or its square when a step cut it from a face camera (a webcam's eyes).
       if (sample) {
-        dl->PushClipRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), true);  // a search square can reach past the image
-        ImageMap map = crop_map(p0, scale, sensor);
-        map.note_y = 8;  // "No face", in the image's corner
-        draw_frame_overlays(dl, map, *sample, static_cast<int>(c));
-        map.notes = false;  // an eye's are said on its own image (Eyes view)
+        dl->PushClipRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), true);
         for (int v = 0; v < sample->layout().view_count(); ++v) {
           const EyeOutputs er = view_outputs(*sample, sample->layout().view_eye(v), v);
-          if (!er.tracked || er.camera != static_cast<int>(c)) continue;
-          if (er.resampled()) {
-            const oi::Corners& k = er.view->corners;
-            ImVec2 pts[4];
-            for (int i = 0; i < 4; ++i) pts[i] = to_screen(k.x(i), k.y(i));
-            dl->AddPolyline(pts, 4, eye_color(sample->layout().view_eye(v)), ImDrawFlags_Closed, 2.0f);
-          }
-          draw_step_overlays(dl, map, *sample, v);
+          if (!er.tracked || er.camera != static_cast<int>(c) || !er.resampled()) continue;
+          const oi::Corners& k = er.view->corners;
+          ImVec2 pts[4];
+          for (int i = 0; i < 4; ++i) pts[i] = to_screen(k.x(i), k.y(i));
+          dl->AddPolyline(pts, 4, eye_color(sample->layout().view_eye(v)), ImDrawFlags_Closed, 2.0f);
         }
         dl->PopClipRect();
       }
@@ -9669,16 +9662,78 @@ class App {
     // The traces (ENGINE-SPEC 5.10): the columns the panels plot, on the engine's clock.
     const double t_now = client_->now();
     const double window = trace_window_;
-    const oi::Traces traces = client_->trace_since(t_now - window, 2000);
-    const std::size_t n = traces.t.size();
+    oi::Traces traces = client_->trace_since(t_now - window, 2000);
+    // A file playing (SPEC 16): the plot follows the file, not the clock. 0 is the frame shown, a
+    // pause holds the plot still, a seek moves it with the position; what was processed of the
+    // file in the last seconds shows at its place in it, the newest of each frame, and a part not
+    // processed (skipped by a seek) is a gap.
+    const bool file = !traces.file_t.empty() && std::isfinite(traces.file_t.back());
+    if (file) traces = client_->trace_since(-1e300, 8000);  // rows from before a pause too
+    const double f_now = file ? traces.file_t.back() : 0.0;
+    // The rows plotted, in order (indexes into the traces; -1: a break in the line), and when each is.
+    std::vector<long> rows;
+    std::vector<double> when;  // seconds: arrival, or time in the file
+    if (!file) {
+      for (std::size_t i = 0; i < traces.t.size(); ++i) {
+        rows.push_back(static_cast<long>(i));
+        when.push_back(traces.t[i]);
+      }
+    } else {
+      std::vector<std::size_t> idx;
+      for (std::size_t i = 0; i < traces.file_t.size(); ++i) {
+        const double f = traces.file_t[i];
+        if (std::isfinite(f) && f >= f_now - window - 1e-9 && f <= f_now + 1e-9) idx.push_back(i);
+      }
+      // By time in the file; of the same frame processed twice (played again), the newest.
+      std::stable_sort(idx.begin(), idx.end(), [&](std::size_t a, std::size_t b) { return traces.file_t[a] < traces.file_t[b]; });
+      std::vector<std::size_t> kept;
+      for (std::size_t i : idx) {
+        if (!kept.empty() && std::abs(traces.file_t[kept.back()] - traces.file_t[i]) < 1e-9) {
+          if (i > kept.back()) kept.back() = i;
+          continue;
+        }
+        kept.push_back(i);
+      }
+      // A gap: much longer than the frames' usual spacing.
+      std::vector<double> steps;
+      for (std::size_t k = 1; k < kept.size(); ++k) steps.push_back(traces.file_t[kept[k]] - traces.file_t[kept[k - 1]]);
+      double usual = 0;
+      if (!steps.empty()) {
+        std::nth_element(steps.begin(), steps.begin() + static_cast<std::ptrdiff_t>(steps.size() / 2), steps.end());
+        usual = steps[steps.size() / 2];
+      }
+      for (std::size_t k = 0; k < kept.size(); ++k) {
+        const double f = traces.file_t[kept[k]];
+        if (k > 0 && usual > 0 && f - when.back() > 4 * usual) {
+          rows.push_back(-1);
+          when.push_back(f);
+        }
+        rows.push_back(static_cast<long>(kept[k]));
+        when.push_back(f);
+      }
+    }
+    const double now0 = file ? f_now : t_now;
+    const std::size_t n = rows.size();
     std::vector<double> t(n);
-    for (std::size_t i = 0; i < n; ++i) t[i] = traces.t[i] - t_now;
+    for (std::size_t i = 0; i < n; ++i) t[i] = when[i] - now0;
     auto column = [&](const std::string& name) {  // as doubles for ImPlot; NaN where not kept
       std::vector<double> out(n, NAN);
       if (const auto* c = traces.column(name)) {
-        for (std::size_t i = 0; i < n; ++i) out[i] = (*c)[i];
+        for (std::size_t i = 0; i < n; ++i) {
+          if (rows[i] >= 0) out[i] = (*c)[static_cast<std::size_t>(rows[i])];
+        }
       }
       return out;
+    };
+    // An event's time (the engine's clock) where the plot has it: as is live; for a file, the time
+    // in the file of the row that arrived nearest to it (NaN: none near).
+    auto x_of = [&](double host) {
+      if (!file) return host - t_now;
+      const auto it = std::lower_bound(traces.t.begin(), traces.t.end(), host);
+      std::size_t i = static_cast<std::size_t>(it - traces.t.begin());
+      if (i == traces.t.size() || (i > 0 && host - traces.t[i - 1] < traces.t[i] - host)) i = i > 0 ? i - 1 : 0;
+      if (traces.t.empty() || std::abs(traces.t[i] - host) > 0.25 || !std::isfinite(traces.file_t[i])) return double(NAN);
+      return traces.file_t[i] - f_now;
     };
     auto per_eye = [&](const char* field) {
       return std::array<std::vector<double>, 2>{column(std::string("left_") + field), column(std::string("right_") + field)};
@@ -9688,8 +9743,8 @@ class App {
     for (int e = 0; e < 2; ++e) {
       v[e].assign(n, NAN);
       for (std::size_t i = 1; i < n; ++i) {
-        if (traces.t[i] > traces.t[i - 1]) {
-          v[e][i] = std::hypot(x[e][i] - x[e][i - 1], y[e][i] - y[e][i - 1]) / (traces.t[i] - traces.t[i - 1]);
+        if (when[i] > when[i - 1]) {
+          v[e][i] = std::hypot(x[e][i] - x[e][i - 1], y[e][i] - y[e][i - 1]) / (when[i] - when[i - 1]);
         }
       }
     }
@@ -9698,7 +9753,7 @@ class App {
     auto hidden = [&](const std::string& label) { return hidden_lines_.count(label) > 0; };
     std::vector<Span> spans;
     std::vector<Tick> ticks;
-    collect_events(t_now, window, spans, ticks);
+    collect_events(t_now, file ? 10.0 : window, spans, ticks);  // a file: those of the rows kept
 
     // Panels.
     auto panels = monitor_panels();
@@ -9832,14 +9887,18 @@ class App {
         ImPlot::PushPlotClipRect();
         for (const auto& sp : spans) {
           if (!eye_shaded[sp.eye == 1 ? 1 : 0]) continue;
-          const float x0 = ImPlot::PlotToPixels(sp.t0 - t_now, 0).x;
-          const float x1 = std::max(x0 + 1.0f, ImPlot::PlotToPixels(sp.t1 - t_now, 0).x);
+          const double a = x_of(sp.t0), b = x_of(sp.t1);
+          if (std::isnan(a) || std::isnan(b) || b < a) continue;
+          const float x0 = ImPlot::PlotToPixels(a, 0).x;
+          const float x1 = std::max(x0 + 1.0f, ImPlot::PlotToPixels(b, 0).x);
           // Saccades: a light band (both eyes usually together); blinks: a darker one.
           const ImU32 c = sp.blink ? IM_COL32(0, 0, 0, 90) : IM_COL32(255, 255, 255, 16);
           dl->AddRectFilled(ImVec2(x0, pp.y), ImVec2(x1, pp.y + ps.y), c);
         }
         for (const auto& tk : ticks) {
-          const float px = ImPlot::PlotToPixels(tk.t - t_now, 0).x;
+          const double at = x_of(tk.t);
+          if (std::isnan(at)) continue;
+          const float px = ImPlot::PlotToPixels(at, 0).x;
           dl->AddLine(ImVec2(px, pp.y), ImVec2(px, pp.y + ps.y), col::rgb(0xF5A524, 170), 1.2f);
           if (pi == 0) dl->AddText(ImVec2(px + 4, pp.y + 4), col::kWarn, tk.text.c_str());
         }

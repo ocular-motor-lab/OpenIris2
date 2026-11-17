@@ -125,7 +125,10 @@ struct Display {
 /// Live traces (ENGINE-SPEC 5.10): arrival times, and a column of numbers per name, named like the
 /// samples file's columns ("left_pupil_center_x"), NaN where nothing was measured.
 struct Traces {
-  std::vector<double> t;
+  std::vector<double> t;  ///< Arrival times (the engine's clock), increasing.
+  /// While a file plays (SPEC 16): each row's time in the file (its frame's), so the Monitor
+  /// follows the file through pauses and seeks; NaN for live cameras.
+  std::vector<double> file_t;
   std::vector<std::string> names;
   std::vector<std::vector<float>> columns;  ///< One per name, as long as t.
   /// A column by name, or nullptr if the traces don't keep it.
@@ -751,8 +754,11 @@ class Tracker {
   static constexpr int kTraceChannels = 32;
   struct TraceRow {
     double t = kNaN;  // arrival time
+    double file_t = kNaN;        // a file playing: its frame's time in the file
+    std::int64_t position = -1;  // and its place: a frame processed again replaces its row
     std::array<float, kTraceChannels> v{};
   };
+  std::atomic<bool> file_clock_{false};  // a file plays (a seekable source): rows carry its time
   struct TracePlan;
   Ring<TraceRow> history_{20000};     // about 10 s (trimmed by time), at most 20 000 rows
   std::shared_ptr<TracePlan> trace_plan_;  // guarded by trace_plan_mutex_; replaced, never changed

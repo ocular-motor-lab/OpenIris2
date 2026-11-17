@@ -3103,6 +3103,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
     if (finished_.load() && source_->capabilities().seekable) source_->seek(0);
     source_ended_ = false;
     seeks_at_start_ = seeks_.load(std::memory_order_relaxed);
+    file_clock_ = source_->capabilities().seekable;
     helper_quit_ = false;
     finished_ = false;
     cameras_active_ = static_cast<int>(cams.size());
@@ -4215,6 +4216,10 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
   // Its row of the traces, from the plan (no allocation: the plan's table and scratch exist).
   TraceRow row;
   row.t = block->info.times.arrival;
+  if (file_clock_.load(std::memory_order_relaxed) && block->info.source_position >= 0) {
+    row.file_t = block->info.hw_timestamp;  // the frame's time in the file
+    row.position = block->info.source_position;
+  }
   row.v.fill(NAN);
   {
     std::shared_ptr<TracePlan> plan;
@@ -4280,6 +4285,12 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
   // Reprocessing a recording: the frames carry the recorded times, so there's no latency to measure.
   if (!recorded_timing_.load(std::memory_order_relaxed)) latencies_.push_back(latency);
   process_times_.push_back(process_time);
+  // The same frame processed again (a file paused): its row takes the new numbers (a setting
+  // changed), in its place; the traces don't fill with copies of it, nor lose the rest.
+  if (row.position >= 0 && !history_.empty() && history_.back().position == row.position) {
+    history_[history_.size() - 1].v = row.v;
+    return;
+  }
   history_.push_back(row);
   while (!history_.empty() && history_.front().t < row.t - kHistorySeconds) history_.pop_front();
 }
@@ -4318,10 +4329,12 @@ Traces Tracker::trace_since(double since, std::size_t max_points) const {
   const std::size_t n = history_.size() - lo;
   const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
   out.t.reserve(n / stride + 1);
+  out.file_t.reserve(n / stride + 1);
   for (auto& c : out.columns) c.reserve(n / stride + 1);
   for (std::size_t i = lo; i < history_.size(); i += stride) {
     const TraceRow& r = history_[i];
     out.t.push_back(r.t);
+    out.file_t.push_back(r.file_t);
     for (std::size_t k = 0; k < channels; ++k) out.columns[k].push_back(r.v[k]);
   }
   return out;
@@ -5962,7 +5975,8 @@ void Tracker::register_commands() {
   commands_.add({"traces.recent",
                  "The live traces of the last seconds (about 10 kept): {\"since\": engine time (default: all), "
                  "\"max_points\": thinned evenly (default 4000), \"columns\": [names] (default: all kept)}. Returns "
-                 "{\"t\": [...], \"columns\": {name: [...]}}, null where nothing was measured.",
+                 "{\"t\": [...], \"file_t\": [...], \"columns\": {name: [...]}}, null where nothing was measured; "
+                 "file_t: while a file plays, each row's time in the file (null for live cameras).",
                  StateSet::all(), [this](const Json& p) {
                    const double since = p.value("since", -1e300);
                    const auto max_points = static_cast<std::size_t>(std::max(1, p.value("max_points", 4000)));
@@ -5975,7 +5989,9 @@ void Tracker::register_commands() {
                      for (float v : tr.columns[k]) values.push_back(std::isnan(v) ? Json(nullptr) : Json(v));
                      columns[tr.names[k]] = std::move(values);
                    }
-                   return Json{{"t", tr.t}, {"columns", std::move(columns)}};
+                   Json file_t = Json::array();
+                   for (double f : tr.file_t) file_t.push_back(std::isnan(f) ? Json(nullptr) : Json(f));
+                   return Json{{"t", tr.t}, {"file_t", std::move(file_t)}, {"columns", std::move(columns)}};
                  }});
   commands_.add({"events.recent",
                  "The recent events (the last 500), as event notifications give them: {\"since\": engine time} for "

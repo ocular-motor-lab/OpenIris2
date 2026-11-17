@@ -486,6 +486,36 @@ TEST_CASE("playback replays the recording's events and models at their frames, a
   remove_folder(data);
 }
 
+TEST_CASE("the traces follow the file: each row its time in it, a pause adds none, a seek moves it", "[realtime]") {
+  const fs::path data = temp_folder("pb-traces");
+  const std::string folder = record_session(data);
+  Tracker t;
+  t.commands().invoke("playback.open", {{"path", folder}, {"loop", false}});
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.trace_since(-1e300, 100000).t.size() > 30; }, 5.0 * time_scale()));
+  t.commands().invoke("playback.pause");
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));  // the frame in flight lands
+  const Traces before = t.trace_since(-1e300, 100000);
+  REQUIRE(before.file_t.size() == before.t.size());
+  for (double f : before.file_t) REQUIRE(std::isfinite(f));  // live cameras' rows have none
+  for (std::size_t i = 1; i < before.file_t.size(); ++i) CHECK(before.file_t[i] > before.file_t[i - 1]);
+  // Paused, the frame shown is processed again and again: its row takes the numbers, no rows are
+  // added, and nothing before it is lost (UI-SPEC 6.1: the Monitor holds still).
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  const Traces paused = t.trace_since(-1e300, 100000);
+  CHECK(paused.t.size() == before.t.size());
+  CHECK(paused.file_t.back() == before.file_t.back());
+  // A seek back: the newest row is that frame's, earlier in the file.
+  t.commands().invoke("playback.seek", {{"position", 2}});
+  REQUIRE(wait_for([&] {
+    const auto s = t.latest_sample();
+    return s && s->info.source_position == 2;
+  }, 5.0 * time_scale()));
+  REQUIRE(wait_for([&] { return t.trace_since(-1e300, 100000).file_t.back() < before.file_t.back(); }, 2.0));
+  t.commands().invoke("tracking.stop");
+  remove_folder(data);
+}
+
 TEST_CASE("videos replace the cameras: one per camera, and the profile stays") {
   Tracker t;
   REQUIRE(t.source()->cameras().size() == 2);

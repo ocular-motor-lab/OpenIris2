@@ -232,6 +232,7 @@ class RemoteClient::Impl {
     const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
     for (std::size_t i = lo; i < trace_t_.size(); i += stride) {
       out.t.push_back(trace_t_[i]);
+      out.file_t.push_back(trace_file_t_[i]);
       for (std::size_t k = 0; k < trace_cols_.size(); ++k) out.columns[k].push_back(trace_cols_[k][i]);
     }
     return out;
@@ -397,6 +398,7 @@ class RemoteClient::Impl {
     {
       std::lock_guard lock(m_);
       trace_t_.clear();
+      trace_file_t_.clear();
       trace_names_.clear();
       trace_cols_.clear();
       trace_last_ = -1e300;
@@ -713,10 +715,12 @@ class RemoteClient::Impl {
         trace_cols_.emplace_back(trace_t_.size(), NAN);
       }
     }
+    const Json& file_t = r.value("file_t", Json::array());
     for (std::size_t i = 0; i < t.size(); ++i) {
       const double ti = t[i].get<double>();
       if (ti <= trace_last_) continue;
       trace_t_.push_back(ti);
+      trace_file_t_.push_back(i < file_t.size() && file_t[i].is_number() ? file_t[i].get<double>() : NAN);
       for (std::size_t k = 0; k < trace_names_.size(); ++k) {
         float v = NAN;
         if (const auto it = columns.find(trace_names_[k]); it != columns.end() && i < it->size() && (*it)[i].is_number()) {
@@ -731,6 +735,7 @@ class RemoteClient::Impl {
     while (drop < trace_t_.size() && trace_t_[drop] < trace_last_ - kHistorySeconds) ++drop;
     if (drop > 0) {
       trace_t_.erase(trace_t_.begin(), trace_t_.begin() + static_cast<std::ptrdiff_t>(drop));
+      trace_file_t_.erase(trace_file_t_.begin(), trace_file_t_.begin() + static_cast<std::ptrdiff_t>(drop));
       for (auto& c : trace_cols_) c.erase(c.begin(), c.begin() + static_cast<std::ptrdiff_t>(drop));
     }
   }
@@ -779,6 +784,7 @@ class RemoteClient::Impl {
   TrackerStats stats_;
   std::deque<Event> events_;
   std::vector<double> trace_t_;
+  std::vector<double> trace_file_t_;  // a file playing: each row's time in it (NaN live)
   std::vector<std::string> trace_names_;
   std::vector<std::vector<float>> trace_cols_;
   double trace_last_ = -1e300;

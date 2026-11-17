@@ -535,8 +535,9 @@ class PupilHullStage : public Stage {
     center_ = d.provide<out::PupilCenter>("Centroid of the hull.");
     size_ = d.provide<out::PupilSize>("Area of the hull, and the diameter of a circle as large.");
     ellipse_ = d.provide<out::PupilEllipse>("The ellipse with the hull's first and second moments.");
-    d.overlay({.kind = OverlayMark::Kind::Ellipse, .output = "oi/pupil/ellipse", .field = "ellipse", .color = 0x34D399FFu});
-    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/pupil/center", .field = "center", .color = 0x34D399FFu,
+    // The pupil as the pupil step draws it: its edge lime, its center red.
+    d.overlay({.kind = OverlayMark::Kind::Ellipse, .output = "oi/pupil/ellipse", .field = "ellipse", .color = 0xD7DF23FFu});
+    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/pupil/center", .field = "center", .color = 0xE53935FFu,
                .missing = "Pupil not found"});
   }
 

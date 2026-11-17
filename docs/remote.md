@@ -81,7 +81,7 @@ main ones:
 | `plugins.set` | `name`, `on`: turn a plugin on or off on the engine's computer, while idle (not one the profile uses) |
 | `rig.reset` | `camera`: forget what's kept on the engine's computer for a camera's rig (its lens and place, the settings `rig.camera<N>.*`); without it, for what the cameras share (`rig.eye_distance`, `rig.lights`, `rig.lights_fixed_to`): the source's again, or the defaults |
 | `rig.preview` | `camera`, `width` (320): what that camera would see of a typical subject's eyes with the rig as it is: `width`, `height`, `pixels` (base64, 8-bit gray), `by`; drawn by a plugin that simulates eyes |
-| `traces.recent` | `since` (engine time), `max_points`, `columns`: the last seconds of the traces the Monitor plots, `{"t": [...], "columns": {name: [...]}}`, null where nothing was measured |
+| `traces.recent` | `since` (engine time), `max_points`, `columns`: the last seconds of the traces the Monitor plots, `{"t": [...], "file_t": [...], "columns": {name: [...]}}`, null where nothing was measured; `file_t`, while a file plays, each row's time in it (null for live cameras) |
 | `events.recent` | `since`: the recent events (the last 500), as `event` notifications give them |
 
 `status` gives the state, rates and latency, the recording (`recording`, `recording_folder`,
