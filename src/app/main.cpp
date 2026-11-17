@@ -9667,9 +9667,12 @@ class App {
     // pause holds the plot still, a seek moves it with the position; what was processed of the
     // file in the last seconds shows at its place in it, the newest of each frame, and a part not
     // processed (skipped by a seek) is a gap.
-    const bool file = !traces.file_t.empty() && std::isfinite(traces.file_t.back());
-    if (file) traces = client_->trace_since(-1e300, 8000);  // rows from before a pause too
-    const double f_now = file ? traces.file_t.back() : 0.0;
+    // (A pause adds no rows: what plays is known from the source, not from the last seconds.)
+    const bool file = stats_.seekable || (!traces.file_t.empty() && std::isfinite(traces.file_t.back()));
+    // A file: the window before the frame shown, by time in the file, the newest of each frame
+    // (the engine keeps 40 s of the file either side of it, whenever processed).
+    if (file) traces = client_->trace_of_file(window, 0.0, 4000);
+    const double f_now = file && std::isfinite(traces.file_now) ? traces.file_now : 0.0;
     // The rows plotted, in order (indexes into the traces; -1: a break in the line), and when each is.
     std::vector<long> rows;
     std::vector<double> when;  // seconds: arrival, or time in the file
@@ -9679,36 +9682,22 @@ class App {
         when.push_back(traces.t[i]);
       }
     } else {
-      std::vector<std::size_t> idx;
-      for (std::size_t i = 0; i < traces.file_t.size(); ++i) {
-        const double f = traces.file_t[i];
-        if (std::isfinite(f) && f >= f_now - window - 1e-9 && f <= f_now + 1e-9) idx.push_back(i);
-      }
-      // By time in the file; of the same frame processed twice (played again), the newest.
-      std::stable_sort(idx.begin(), idx.end(), [&](std::size_t a, std::size_t b) { return traces.file_t[a] < traces.file_t[b]; });
-      std::vector<std::size_t> kept;
-      for (std::size_t i : idx) {
-        if (!kept.empty() && std::abs(traces.file_t[kept.back()] - traces.file_t[i]) < 1e-9) {
-          if (i > kept.back()) kept.back() = i;
-          continue;
-        }
-        kept.push_back(i);
-      }
-      // A gap: much longer than the frames' usual spacing.
+      // A gap (a part of the file not processed, skipped by a seek): much longer than the frames'
+      // usual spacing.
       std::vector<double> steps;
-      for (std::size_t k = 1; k < kept.size(); ++k) steps.push_back(traces.file_t[kept[k]] - traces.file_t[kept[k - 1]]);
+      for (std::size_t k = 1; k < traces.file_t.size(); ++k) steps.push_back(traces.file_t[k] - traces.file_t[k - 1]);
       double usual = 0;
       if (!steps.empty()) {
         std::nth_element(steps.begin(), steps.begin() + static_cast<std::ptrdiff_t>(steps.size() / 2), steps.end());
         usual = steps[steps.size() / 2];
       }
-      for (std::size_t k = 0; k < kept.size(); ++k) {
-        const double f = traces.file_t[kept[k]];
+      for (std::size_t k = 0; k < traces.file_t.size(); ++k) {
+        const double f = traces.file_t[k];
         if (k > 0 && usual > 0 && f - when.back() > 4 * usual) {
           rows.push_back(-1);
           when.push_back(f);
         }
-        rows.push_back(static_cast<long>(kept[k]));
+        rows.push_back(static_cast<long>(k));
         when.push_back(f);
       }
     }
@@ -9727,13 +9716,19 @@ class App {
     };
     // An event's time (the engine's clock) where the plot has it: as is live; for a file, the time
     // in the file of the row that arrived nearest to it (NaN: none near).
+    std::vector<std::pair<double, double>> by_arrival;  // a file: (arrival, time in the file), by arrival
+    if (file) {
+      for (std::size_t i = 0; i < traces.t.size(); ++i) by_arrival.emplace_back(traces.t[i], traces.file_t[i]);
+      std::sort(by_arrival.begin(), by_arrival.end());
+    }
     auto x_of = [&](double host) {
       if (!file) return host - t_now;
-      const auto it = std::lower_bound(traces.t.begin(), traces.t.end(), host);
-      std::size_t i = static_cast<std::size_t>(it - traces.t.begin());
-      if (i == traces.t.size() || (i > 0 && host - traces.t[i - 1] < traces.t[i] - host)) i = i > 0 ? i - 1 : 0;
-      if (traces.t.empty() || std::abs(traces.t[i] - host) > 0.25 || !std::isfinite(traces.file_t[i])) return double(NAN);
-      return traces.file_t[i] - f_now;
+      if (by_arrival.empty()) return double(NAN);
+      const auto it = std::lower_bound(by_arrival.begin(), by_arrival.end(), std::make_pair(host, -1e300));
+      std::size_t i = static_cast<std::size_t>(it - by_arrival.begin());
+      if (i == by_arrival.size() || (i > 0 && host - by_arrival[i - 1].first < by_arrival[i].first - host)) i = i > 0 ? i - 1 : 0;
+      if (std::abs(by_arrival[i].first - host) > 0.25) return double(NAN);
+      return by_arrival[i].second - f_now;
     };
     auto per_eye = [&](const char* field) {
       return std::array<std::vector<double>, 2>{column(std::string("left_") + field), column(std::string("right_") + field)};
@@ -10004,6 +9999,14 @@ class App {
           if (er.tracked && er.camera == static_cast<int>(c)) draw_step_overlays(dl, map, *sample, v);
         }
         dl->PopClipRect();
+      }
+      // What the camera sees, as the Cameras and Eyes views label it (the PI, 2026-11-17).
+      const oi::Value sees = value_of("cameras." + std::to_string(c) + ".sees");
+      if (std::holds_alternative<std::string>(sees)) {
+        std::string what = std::get<std::string>(sees);
+        const ImU32 dot = what == "left eye" ? col::kLeft : what == "right eye" ? col::kRight : what == "both eyes" ? col::kBoth : 0;
+        if (!what.empty()) what[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(what[0])));
+        chip(ImVec2(p0.x + 8, p0.y + 8), what.c_str(), dot);
       }
       if (hovered) {
         dl->AddRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), col::kAccent, 6, 0, 2);

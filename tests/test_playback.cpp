@@ -512,8 +512,78 @@ TEST_CASE("the traces follow the file: each row its time in it, a pause adds non
     return s && s->info.source_position == 2;
   }, 5.0 * time_scale()));
   REQUIRE(wait_for([&] { return t.trace_since(-1e300, 100000).file_t.back() < before.file_t.back(); }, 2.0));
+  // What played before the seek stays (the engine keeps 40 s of the file either side of the frame
+  // shown, whenever processed): ahead of the frame shown now, in the file's order, a row a frame.
+  const Traces around = t.trace_of_file(0.0, kTraceFileSpanSeconds, 100000);
+  REQUIRE(std::isfinite(around.file_now));
+  REQUIRE_FALSE(around.file_t.empty());
+  CHECK(around.file_t.front() >= around.file_now - 1e-9);
+  CHECK(around.file_t.back() >= before.file_t.back() - 1e-9);
+  for (std::size_t i = 1; i < around.file_t.size(); ++i) CHECK(around.file_t[i] > around.file_t[i - 1]);
+  // The window before it: up to the frame shown.
+  const Traces window = t.trace_of_file(5.0, 0.0, 100000);
+  REQUIRE_FALSE(window.file_t.empty());
+  CHECK(window.file_t.back() == window.file_now);
   t.commands().invoke("tracking.stop");
   remove_folder(data);
+}
+
+TEST_CASE("a file's traces around the frame shown: in the file's order, the newest of each frame") {
+  // Rows as they arrived: played 0.0 to 0.3, scrolled back to 0.1 and played on (0.1, 0.2 again),
+  // then a frame 50 s away the window leaves out. The newest row is the frame shown (0.2).
+  const std::vector<double> f = {0.0, 0.1, 0.2, 0.3, 50.0, 0.1, 0.2};
+  double now = 0;
+  const auto rows = file_window_rows([&](std::size_t i) { return f[i]; }, f.size(), 1.0, 1.0, now);
+  CHECK(now == 0.2);
+  CHECK(rows == std::vector<std::size_t>{0, 5, 6, 3});  // 0.1 and 0.2 played again: the newest
+  const auto before = file_window_rows([&](std::size_t i) { return f[i]; }, f.size(), 0.15, 0.0, now);
+  CHECK(before == std::vector<std::size_t>{5, 6});
+  const std::vector<double> live = {NAN, NAN};
+  CHECK(file_window_rows([&](std::size_t i) { return live[i]; }, live.size(), 1.0, 1.0, now).empty());
+  CHECK(std::isnan(now));
+}
+
+TEST_CASE("two cameras played from files stay in step through seeks, playing and paused", "[realtime]") {
+  // Many seeks (scrolling), playing then paused: every frame set holds the same position of the
+  // file from each camera (the PI, 2026-11-17: "the images of the two eyes are out of sync").
+  auto scroll = [](Tracker& t, std::int64_t last) {
+    t.commands().invoke("tracking.start");
+    std::mt19937 rng(3);
+    std::uniform_int_distribution<std::int64_t> anywhere(0, last);
+    int sets = 0, apart = 0;
+    for (int k = 0; k < 60; ++k) {
+      if (k == 30) t.commands().invoke("playback.pause");
+      t.commands().invoke("playback.seek", {{"position", anywhere(rng)}});
+      for (int w = 0; w < 6; ++w) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        const auto frames = t.latest_frames();
+        if (frames.size() < 2 || !frames[0] || !frames[1]) continue;
+        ++sets;
+        if (frames[0]->info().source_position != frames[1]->info().source_position) ++apart;
+      }
+    }
+    t.commands().invoke("tracking.stop");
+    CHECK(sets > 100);
+    CHECK(apart == 0);
+  };
+  SECTION("two videos") {
+    const auto files = find_sample_videos();
+    if (!video_files_supported() || files.size() < 2) SKIP("needs OpenCV and the sample videos");
+    Tracker t;
+    t.commands().invoke("playback.videos", {{"files", files}, {"loop", true}});
+    scroll(t, 300);
+  }
+  SECTION("a recording of two cameras") {
+    const fs::path data = temp_folder("pb-step");
+    const std::string folder = record_session(data);
+    {
+      Tracker t;
+      t.commands().invoke("playback.open", {{"path", folder}, {"loop", true}});
+      REQUIRE(t.source()->cameras().size() == 2);
+      scroll(t, t.source()->frame_count() - 1);
+    }
+    remove_folder(data);
+  }
 }
 
 TEST_CASE("videos replace the cameras: one per camera, and the profile stays") {

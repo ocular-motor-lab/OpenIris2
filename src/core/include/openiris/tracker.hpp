@@ -18,6 +18,7 @@
 #include <deque>
 #include <functional>
 #include <initializer_list>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -129,6 +130,8 @@ struct Traces {
   /// While a file plays (SPEC 16): each row's time in the file (its frame's), so the Monitor
   /// follows the file through pauses and seeks; NaN for live cameras.
   std::vector<double> file_t;
+  /// trace_of_file: the time in the file of the frame shown (the newest row's); NaN otherwise.
+  double file_now = std::numeric_limits<double>::quiet_NaN();
   std::vector<std::string> names;
   std::vector<std::vector<float>> columns;  ///< One per name, as long as t.
   /// A column by name, or nullptr if the traces don't keep it.
@@ -139,6 +142,18 @@ struct Traces {
     return nullptr;
   }
 };
+
+/// How much of a file's traces is kept around the frame shown (SPEC 16, UI-SPEC 6.1): this much of
+/// the file before it and after it, whenever it was processed: four times the Monitor's longest
+/// window (the PI, 2026-11-17: "4x that before and after"). Live, the last 10 s.
+inline constexpr double kTraceFileSpanSeconds = 40.0;
+
+/// The rows of a file's traces around the frame shown (rows given in the order they arrived, the
+/// newest the frame shown, `file_t(i)` each one's time in the file): those within `before` and
+/// `after` of it in the file, in the file's order, the newest of each frame. `now` is set to the
+/// frame shown's time (NaN: no file).
+std::vector<std::size_t> file_window_rows(const std::function<double(std::size_t)>& file_t, std::size_t count,
+                                          double before, double after, double& now);
 
 /// The statistics from the status command's reply (a remote interface): what it has.
 TrackerStats stats_from_json(const Json& status);
@@ -368,6 +383,9 @@ class Tracker {
   /// The live traces with arrival time after `since` (kept for about 10 s), at most `max_points`
   /// (evenly thinned): the columns the Monitor's panels plot, and the base ones (ENGINE-SPEC 5.10).
   [[nodiscard]] Traces trace_since(double since, std::size_t max_points = 4000) const;
+  /// A file playing: the traces within `before` and `after` seconds of the frame shown, by time in
+  /// the file (file_window_rows), at most `max_points`; `file_now` the frame shown's time.
+  [[nodiscard]] Traces trace_of_file(double before, double after, std::size_t max_points = 4000) const;
   /// The columns the traces keep now, and the lines each Monitor panel plots
   /// ({panel: [{column, label, eye}]}).
   [[nodiscard]] std::vector<std::string> trace_columns() const;
@@ -760,7 +778,9 @@ class Tracker {
   };
   std::atomic<bool> file_clock_{false};  // a file plays (a seekable source): rows carry its time
   struct TracePlan;
-  Ring<TraceRow> history_{20000};     // about 10 s (trimmed by time), at most 20 000 rows
+  // Live, about 10 s (trimmed by time); a file, kTraceFileSpanSeconds of it either side of the
+  // frame shown (trimmed by time in the file). At most 100 000 rows (15 MB): 80 s at 1250 Hz.
+  Ring<TraceRow> history_{100000};
   std::shared_ptr<TracePlan> trace_plan_;  // guarded by trace_plan_mutex_; replaced, never changed
   mutable std::mutex trace_plan_mutex_;
   Ring<double> latencies_{10000};     // the last 10 000 samples

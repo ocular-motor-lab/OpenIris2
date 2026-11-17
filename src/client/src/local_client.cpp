@@ -157,6 +157,9 @@ void LocalClient::declare(const ParamDesc& setting) { call("settings.declare", d
 Display LocalClient::display() { return engine_.tracker().latest_display(); }
 
 Traces LocalClient::trace_since(double since, std::size_t max_points) { return engine_.tracker().trace_since(since, max_points); }
+Traces LocalClient::trace_of_file(double before, double after, std::size_t max_points) {
+  return engine_.tracker().trace_of_file(before, after, max_points);
+}
 
 std::vector<Event> LocalClient::recent_events() { return engine_.tracker().recent_events(); }
 

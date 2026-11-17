@@ -41,6 +41,7 @@ class RemoteClient final : public Client {
   void declare(const ParamDesc& setting) override;
   [[nodiscard]] Display display() override;
   [[nodiscard]] Traces trace_since(double since, std::size_t max_points) override;
+  [[nodiscard]] Traces trace_of_file(double before, double after, std::size_t max_points) override;
   [[nodiscard]] std::vector<Event> recent_events() override;
   [[nodiscard]] double now() override;
   void poll() override;

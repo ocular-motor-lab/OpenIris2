@@ -696,8 +696,11 @@ For running the experiment. The traces are large; the cameras are small.
   frame shown and the window is the seconds of the file before it. Paused, the plot holds still
   (a setting changed shows on that frame); a seek or the playback bar moves it with the position,
   showing what was processed of that part of the file in the last seconds (played again, the
-  newest), with a gap where nothing was; saccades, blinks and events sit at their frames. Live
-  cameras go by the clock as before.
+  newest), with a gap where nothing was; saccades, blinks and events sit at their frames. The
+  engine keeps 40 s of the file either side of the frame shown, whenever processed (four times the
+  longest window; the PI: "4x that before and after"), so scrolling back over what was played
+  shows it at once; ahead of what was played is empty until it plays. Live cameras go by the
+  clock as before, the last 10 s kept.
   Each panel scales its own y axis automatically, or to fixed limits set per panel. (*As built:*
   2, 5 or 10 s, the engine keeping about 10; the y axis is always automatic.)
 - **Calibrated data.** With a calibration, panels show calibrated gaze in degrees, and raw image
@@ -712,7 +715,8 @@ For running the experiment. The traces are large; the cameras are small.
   ([SPEC 12.5](SPEC.md#125-analysis-plugins)) as shaded spans; events sent by other programs (for
   example the stimulus program, through the remote API) as ticks with their text.
 - **Camera thumbnails** with their overlays, to glance at, on the left of the traces (the eyes
-  first, as in reading), in two or three columns when one doesn't fit. Clicking one opens Eyes.
+  first, as in reading), each labelled with what its camera sees (*Left eye*, *Right eye*), in two
+  or three columns when one doesn't fit. Clicking one opens Eyes.
   Calibrate shows the same, on its right, after the procedures and the gaze.
 - **No settings, and no event marking, in Monitor.** The interface doesn't add events by hand;
   events come from programs, through the remote API.
@@ -1000,6 +1004,7 @@ What the current interface already does, kept as rules:
 | 2026-11-17 | **The pupil in the logo's colors** (the PI): its edge lime, its center cross red (the pupil step's and DPI's hull's marks), and torsion's spoke red; the iris marks keep their green. |
 | 2026-11-17 | **The Monitor follows a file playing** (the PI: it "does not behave as you want when you are scrolling and pausing"): it plotted by when samples arrived, so a pause scrolled the paused frame's numbers across and pushed the rest out, and a seek joined parts of the file as if one. Now the file's time is the axis, and a frame processed again replaces its row. |
 | 2026-11-17 | **The Cameras view has no step marks** (the PI): the whole frames as the cameras give them, with the eye regions (and a face camera's eye squares) to place the eyes; the marks are on the Eyes view and the Monitor's thumbnails. |
+| 2026-11-17 | **Playing several cameras' files, they seek together** (the PI: "the images of the two eyes are out of sync" when scrolling, in every view): a seek is applied by every camera at the same frame. The Monitor keeps 40 s of the file either side of the frame shown; its thumbnails say which eye. |
 
 ## 11. Open questions
 

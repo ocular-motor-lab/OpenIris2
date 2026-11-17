@@ -4292,7 +4292,57 @@ void Tracker::publish(SampleRef block, const FrameSet& set) {
     return;
   }
   history_.push_back(row);
-  while (!history_.empty() && history_.front().t < row.t - kHistorySeconds) history_.pop_front();
+  if (row.position >= 0) {
+    // A file: what's near the frame shown in it stays, whenever it was processed (scrolling back
+    // over it shows it at once); live rows from before go.
+    while (!history_.empty() && !(std::abs(history_.front().file_t - row.file_t) <= kTraceFileSpanSeconds)) {
+      history_.pop_front();
+    }
+  } else {
+    while (!history_.empty() && history_.front().t < row.t - kHistorySeconds) history_.pop_front();
+  }
+}
+
+std::vector<std::size_t> file_window_rows(const std::function<double(std::size_t)>& file_t, std::size_t count,
+                                          double before, double after, double& now) {
+  now = kNaN;
+  std::vector<std::size_t> out;
+  if (count == 0 || !std::isfinite(file_t(count - 1))) return out;
+  now = file_t(count - 1);
+  for (std::size_t i = 0; i < count; ++i) {
+    const double f = file_t(i);
+    if (std::isfinite(f) && f >= now - before - 1e-9 && f <= now + after + 1e-9) out.push_back(i);
+  }
+  // By time in the file; of a frame processed more than once (played again), the newest.
+  std::stable_sort(out.begin(), out.end(), [&](std::size_t a, std::size_t b) { return file_t(a) < file_t(b); });
+  std::vector<std::size_t> kept;
+  for (std::size_t i : out) {
+    if (!kept.empty() && std::abs(file_t(kept.back()) - file_t(i)) < 1e-9) {
+      kept.back() = std::max(kept.back(), i);
+      continue;
+    }
+    kept.push_back(i);
+  }
+  return kept;
+}
+
+Traces Tracker::trace_of_file(double before, double after, std::size_t max_points) const {
+  Traces out;
+  out.names = trace_columns();
+  const std::size_t channels = std::min<std::size_t>(out.names.size(), kTraceChannels);
+  out.names.resize(channels);
+  out.columns.resize(channels);
+  std::lock_guard lock(data_mutex_);
+  const auto rows = file_window_rows([&](std::size_t i) { return history_[i].file_t; }, history_.size(), before, after,
+                                     out.file_now);
+  const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, rows.size() / max_points) : 1;
+  for (std::size_t k = 0; k < rows.size(); k += stride) {
+    const TraceRow& r = history_[rows[k]];
+    out.t.push_back(r.t);
+    out.file_t.push_back(r.file_t);
+    for (std::size_t c = 0; c < channels; ++c) out.columns[c].push_back(r.v[c]);
+  }
+  return out;
 }
 
 bool Tracker::wait_until_finished(double timeout_seconds) const {
@@ -5973,7 +6023,8 @@ void Tracker::register_commands() {
                  }});
   // History (ENGINE-SPEC 5.10): what an interface shows when it connects.
   commands_.add({"traces.recent",
-                 "The live traces of the last seconds (about 10 kept): {\"since\": engine time (default: all), "
+                 "The traces kept (live, about 10 s; a file, 40 s of it either side of the frame shown), in the order "
+                 "they arrived: {\"since\": engine time (default: all), "
                  "\"max_points\": thinned evenly (default 4000), \"columns\": [names] (default: all kept)}. Returns "
                  "{\"t\": [...], \"file_t\": [...], \"columns\": {name: [...]}}, null where nothing was measured; "
                  "file_t: while a file plays, each row's time in the file (null for live cameras).",

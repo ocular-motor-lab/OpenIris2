@@ -120,6 +120,41 @@ TEST_CASE("sample videos: found, loaded into memory, and looped like a live came
   REQUIRE(length > 100);  // it wrapped: the loop restarted at the first frame
 }
 
+TEST_CASE("a video file seeks to exactly the frame asked for, as reading on gets to it") {
+  if (!have_videos()) SKIP("needs OpenCV and the sample videos");
+  // Both eyes' images come from where the seek lands (the PI, 2026-11-17: out of sync when
+  // scrolling): a seek must land on the frame itself, not a key frame near it.
+  for (const auto& file : files()) {
+    INFO(file);
+    auto src = make_video_source({file}, false);
+    src->start(Pacing::AsFastAsPossible);
+    FramePool pool(1, 2048, 2048);
+    const FrameRef ref = pool.acquire();
+    Frame& f = *ref.writable();
+    auto checksum = [&] {
+      std::uint64_t h = 1469598103934665603ull;
+      for (int y = 0; y < f.height(); ++y) {
+        const std::uint8_t* row = f.row(y);
+        for (int x = 0; x < f.width(); ++x) h = (h ^ row[x]) * 1099511628211ull;
+      }
+      return h;
+    };
+    std::vector<std::uint64_t> in_order;
+    for (int i = 0; i < 160; ++i) {
+      REQUIRE(src->grab(0, f));
+      REQUIRE(f.info().source_position == i);
+      in_order.push_back(checksum());
+    }
+    for (const std::int64_t to : {100, 37, 5, 151, 64, 0, 99}) {
+      INFO("seek to " << to);
+      src->seek(to);
+      REQUIRE(src->grab(0, f));
+      REQUIRE(f.info().source_position == to);
+      CHECK(checksum() == in_order[static_cast<std::size_t>(to)]);
+    }
+  }
+}
+
 TEST_CASE("sample videos: choosing them only reads their sizes; Start decodes them") {
   if (!have_videos()) SKIP("needs OpenCV and the sample videos");
   // Copies, so the test can take them away once they're chosen.

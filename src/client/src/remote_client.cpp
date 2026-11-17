@@ -238,6 +238,22 @@ class RemoteClient::Impl {
     return out;
   }
 
+  Traces trace_of_file(double before, double after, std::size_t max_points) {
+    std::lock_guard lock(m_);
+    Traces out;
+    out.names = trace_names_;
+    out.columns.resize(trace_names_.size());
+    const auto rows = file_window_rows([&](std::size_t i) { return trace_file_t_[i]; }, trace_t_.size(), before, after,
+                                       out.file_now);
+    const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, rows.size() / max_points) : 1;
+    for (std::size_t k = 0; k < rows.size(); k += stride) {
+      out.t.push_back(trace_t_[rows[k]]);
+      out.file_t.push_back(trace_file_t_[rows[k]]);
+      for (std::size_t c = 0; c < trace_cols_.size(); ++c) out.columns[c].push_back(trace_cols_[c][rows[k]]);
+    }
+    return out;
+  }
+
   std::vector<Event> recent_events() {
     std::lock_guard lock(m_);
     return {events_.begin(), events_.end()};
@@ -730,9 +746,16 @@ class RemoteClient::Impl {
       }
       trace_last_ = ti;
     }
-    // About 10 s, as the engine keeps.
+    // As the engine keeps: live, about 10 s; a file, kTraceFileSpanSeconds of it either side of
+    // the frame shown; at most 100 000 rows.
     std::size_t drop = 0;
-    while (drop < trace_t_.size() && trace_t_[drop] < trace_last_ - kHistorySeconds) ++drop;
+    const double f_last = trace_file_t_.empty() ? NAN : trace_file_t_.back();
+    while (drop < trace_t_.size() &&
+           (std::isfinite(f_last) ? !(std::abs(trace_file_t_[drop] - f_last) <= kTraceFileSpanSeconds)
+                                  : trace_t_[drop] < trace_last_ - kHistorySeconds)) {
+      ++drop;
+    }
+    if (trace_t_.size() - drop > 100000) drop = trace_t_.size() - 100000;
     if (drop > 0) {
       trace_t_.erase(trace_t_.begin(), trace_t_.begin() + static_cast<std::ptrdiff_t>(drop));
       trace_file_t_.erase(trace_file_t_.begin(), trace_file_t_.begin() + static_cast<std::ptrdiff_t>(drop));
@@ -819,6 +842,9 @@ void RemoteClient::reset(const std::string& path, Done done) { impl_->reset(path
 void RemoteClient::declare(const ParamDesc& setting) { impl_->declare(setting); }
 Display RemoteClient::display() { return impl_->display(); }
 Traces RemoteClient::trace_since(double since, std::size_t max_points) { return impl_->trace_since(since, max_points); }
+Traces RemoteClient::trace_of_file(double before, double after, std::size_t max_points) {
+  return impl_->trace_of_file(before, after, max_points);
+}
 std::vector<Event> RemoteClient::recent_events() { return impl_->recent_events(); }
 double RemoteClient::now() { return impl_->now(); }
 void RemoteClient::poll() { impl_->poll(); }

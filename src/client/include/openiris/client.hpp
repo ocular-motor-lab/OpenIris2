@@ -127,6 +127,9 @@ class Client {
   /// The traces after `since` (engine time), at most `max_points`: the columns the Monitor's
   /// panels plot, and the base ones.
   [[nodiscard]] virtual Traces trace_since(double since, std::size_t max_points) = 0;
+  /// A file playing (SPEC 16): the traces within `before` and `after` seconds of the frame shown,
+  /// by time in the file, the newest of each frame (Tracker::trace_of_file).
+  [[nodiscard]] virtual Traces trace_of_file(double before, double after, std::size_t max_points) = 0;
   /// The recent events, oldest first.
   [[nodiscard]] virtual std::vector<Event> recent_events() = 0;
   /// The engine's clock (ENGINE-SPEC 7.2): what every time in samples, events and traces is on.

@@ -25,6 +25,7 @@
 
 #include "openiris/clock.hpp"
 #include "openiris/log.hpp"
+#include "openiris/seek_together.hpp"
 
 namespace oi {
 
@@ -1331,6 +1332,7 @@ class RecordingSource : public FrameSource {
       }
     }
     count_ = static_cast<std::int64_t>(cams_[0]->reader.size());
+    seeks_ = std::make_unique<SeekTogether>(static_cast<int>(cams_.size()));
     if (count_ >= 2) {
       const double t0 = cams_[0]->reader.record(0).info.hw_timestamp;
       const double t1 = cams_[0]->reader.record(static_cast<std::size_t>(count_ - 1)).info.hw_timestamp;
@@ -1423,6 +1425,7 @@ class RecordingSource : public FrameSource {
       c->emitted = 0;
       c->next_due = 0.0;
     }
+    seeks_->restart();
   }
   void stop() override { stopping_ = true; }
 
@@ -1441,10 +1444,8 @@ class RecordingSource : public FrameSource {
     // Read again: a pause (and seek) may have come while this thread slept. With the value from
     // before the sleep, a paused source would move on one frame.
     const bool hold = paused_.load();
-    if (c.seek_generation != seek_generation_.load()) {
-      c.seek_generation = seek_generation_.load();
-      c.position = seek_target_.load();
-    }
+    // A seek, at the same frame for every camera (SeekTogether): the frame sets stay in step.
+    if (const auto seek_to = seeks_->due(camera, c.emitted)) c.position = *seek_to;
     std::int64_t pos = c.position;
     if (pos >= count_) {
       if (!loop_) return false;
@@ -1478,8 +1479,14 @@ class RecordingSource : public FrameSource {
   [[nodiscard]] std::int64_t frame_count() const override { return count_; }
   [[nodiscard]] std::int64_t position() const override { return position_.load(); }
   void seek(std::int64_t pos) override {
-    seek_target_.store(std::clamp<std::int64_t>(pos, 0, std::max<std::int64_t>(0, count_ - 1)));
-    seek_generation_.fetch_add(1);
+    // With every camera's grab held: the next frame none has given is the same for all.
+    std::vector<std::unique_lock<std::mutex>> held;
+    std::uint64_t at = 0;
+    for (auto& c : cams_) {
+      held.emplace_back(c->mutex);
+      at = std::max(at, c->emitted);
+    }
+    seeks_->request(std::clamp<std::int64_t>(pos, 0, std::max<std::int64_t>(0, count_ - 1)), at);
   }
   void set_paused(bool p) override { paused_.store(p); }
   [[nodiscard]] bool paused() const override { return paused_.load(); }
@@ -1639,11 +1646,11 @@ class RecordingSource : public FrameSource {
     std::map<std::uint64_t, std::size_t> by_number;
     std::int64_t position = 0;
     std::uint64_t emitted = 0;
-    std::uint64_t seek_generation = 0;
     double next_due = 0.0;
     std::mutex mutex;
   };
   std::vector<std::unique_ptr<Cam>> cams_;
+  std::unique_ptr<SeekTogether> seeks_;
   std::array<EyeRegion, kEyeCount> mapping_{};
   std::vector<EyeRegion> views_;  // from the sidecar, when it lists them
   std::int64_t count_ = 0;
@@ -1653,8 +1660,6 @@ class RecordingSource : public FrameSource {
   std::atomic<bool> stopping_{false};
   std::atomic<bool> paused_{false};
   std::atomic<std::int64_t> position_{0};
-  std::atomic<std::int64_t> seek_target_{0};
-  std::atomic<std::uint64_t> seek_generation_{0};
 };
 
 }  // namespace

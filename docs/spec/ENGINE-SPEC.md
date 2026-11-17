@@ -404,7 +404,11 @@ the remote client rebuilds the same sample:
     you are scrolling and pausing"): each row also has its frame's time in the file (`file_t`, the
     frame's timestamp; null for live cameras), and a frame processed again (paused: the frame shown
     is processed over and over) takes its row's place with its new numbers instead of adding rows,
-    so a pause neither fills the history with copies nor pushes the rest out.
+    so a pause neither fills the history with copies nor pushes the rest out. What's kept is the
+    file around the frame shown, not the last seconds: 40 s of it either side
+    (`kTraceFileSpanSeconds`, four times the Monitor's longest window), whenever processed, at
+    most 100 000 rows; `trace_of_file(before, after)` gives the window by time in the file, the
+    newest of each frame (the remote client keeps and answers the same from `traces.recent`).
   - **Then the remote client keeps its own:** it subscribes to samples at full rate with the panels'
     outputs (`remote.subscribe {"samples": true, "outputs": […]}`, exists) and keeps the last 10 s
     in the same form. A sample per message is fine at 1000 Hz on a local network (about 0.5 MB/s);
