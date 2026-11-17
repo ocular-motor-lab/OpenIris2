@@ -58,7 +58,6 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`iris.mediapipe`](#irismediapipe) | eye stage | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | webcam |
 | [`iris.sam`](#irissam) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) | sam |
 | [`head.skin`](#headskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/skin`) | sam |
-| [`iris.manual`](#irismanual) | eye stage | settings (per eye) | iris size, typed in | core |
 | [`eye.center`](#eyecenter) | eye stage | pupil, glints | the eye's center in the image: the slip | core |
 | [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion | core |
 | [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
@@ -371,22 +370,6 @@ for a file, its first frame when processed from the start, as both passes of `op
 | `pipeline.head.skin.opening_height` | 0.56 | 0–1 | How tall it is: a fraction of the region's height. |
 | `pipeline.head.skin.min_match` | 0.5 | 0–1 | How alike the skin must be to the first frame's, once aligned, to count as found. |
 
-### iris.manual
-
-**For users:** How wide the iris looks in each eye's image, typed in below the eye: a circle on the eye shows the size while you change it, to match the iris's edge. The iris is about 11.7 mm across in every adult, so this tells the eye model how big a pixel is at the eye; a one-target calibration then gets the eye's size in the image right.
-
-**For developers:** Writes the diameter set for the view's eye into oi/iris/size every frame, status good; 0 (not set): not measured. Nothing is measured from the image. Subject setting, per eye, in image pixels: it is what gives the pixel size (PLUGINS-SPEC 8.5).
-
-| | |
-|---|---|
-| **From** | the core |
-| **Reads** | `samples`: every frame: the diameter set for the view's eye |
-| **Produces** | `oi/iris/size`: the diameter set, per eye |
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| `pipeline.iris.manual.diameter` (**per eye**) | 0 px | 0–2000 | How wide the iris looks in this eye's image, edge to edge. 0: not set. |
-
 ### eye.center
 
 **For users:** Where the eye's center of rotation is in the image, every frame. It moves when the eye moves against the camera (the head in a chin rest, goggles or a headset slipping on the head), not when the eye turns, so it tracks the slip. Its steady center, the median over the last 2 s, is what the [3D eye model](#gazeeye_model) follows the head with. Needs the glints: with the pupil alone, a frame can't tell a slip from the eye turning.
@@ -407,7 +390,7 @@ for a file, its first frame when processed from the start, as both passes of `op
 
 **For users:** How much each eye rotates about its line of sight, from the pattern of the iris. First set the reference: *Set torsion reference* in the Calibrate tab ([`torsion.reference`](#torsionreference)), looking at the center target; *Save the calibration…* keeps it, pattern and all, and *Load a calibration…* puts it back. The *Demo video* profile loads one. With the eye model calibrated, torsion is the third angle of the eye's orientation (Fick), and both eyes' give the torsional vergence; without it, it's the iris's rotation in the image, good near the camera's axis. On the ray-traced eyes: a median error of 0.02° with the eye model (eyes moving ±15°), 0.07° with the lids over the iris; on the OpenIris demo videos, the two eyes agree within about 0.5°. Lids, lashes and reflections over part of the iris are tolerated: the iris is matched in wedges, and a wedge that disagrees counts less. On the eye it draws a spoke turned by the torsion.
 
-**For developers:** PLUGINS-SPEC 8.5.1; the method of Otero-Millan et al. (2015), written fresh. The iris sampled on rings (8) around the pupil every degree, from 1.25 pupil radii to 85 % of the iris's radius: with `oi/model/eye` (fitted on the pupil), on the iris plane in the eye's own frame at zero torsion (the line of sight's Fick rotation, then kappa), projected through the model; otherwise on circles in the image. Each ring the mean of circles across its band. Glints (and their halos, from `oi/glints`), lashes and each ring's outliers (lids) masked; each ring minus its moving average over 30°, in units of its spread, clipped at 1.5. The shift within ±15° that best matches the reference by normalized cross-correlation over the whole iris; then each of 12 wedges' own shift near it, and a robust fit (Huber, a ridge on the harmonics) of the torsion plus a distortion once and twice around the iris. Quality: the whole iris's peak correlation; `failed` below 0.3, with fewer than 30 % of the samples valid, or with the peak at the end of the range. It keeps its last 3 s of patterns, and completes the reference model with the mean of the frames the procedure collected. Raw angle clockwise as displayed (SPEC 10.6).
+**For developers:** PLUGINS-SPEC 8.5.1; the method of Otero-Millan et al. (2015), written fresh. The iris sampled on rings (8) around the pupil every degree, from 1.25 pupil radii to 85 % of the iris's radius: with `oi/model/eye` (fitted on the pupil), on the iris plane in the eye's own frame at zero torsion (the line of sight's Fick rotation, then kappa), projected through the model, the iris as wide as the model was made with (its `iris_mm`, PLUGINS-SPEC 8.13); otherwise on circles in the image, the iris's radius from `oi/iris/ellipse`, else 2.4 pupil radii. Each ring the mean of circles across its band. Glints (and their halos, from `oi/glints`), lashes and each ring's outliers (lids) masked; each ring minus its moving average over 30°, in units of its spread, clipped at 1.5. The shift within ±15° that best matches the reference by normalized cross-correlation over the whole iris; then each of 12 wedges' own shift near it, and a robust fit (Huber, a ridge on the harmonics) of the torsion plus a distortion once and twice around the iris. Quality: the whole iris's peak correlation; `failed` below 0.3, with fewer than 30 % of the samples valid, or with the peak at the end of the range. It keeps its last 3 s of patterns, and completes the reference model with the mean of the frames the procedure collected. Raw angle clockwise as displayed (SPEC 10.6).
 
 | | |
 |---|---|
@@ -420,8 +403,6 @@ for a file, its first frame when processed from the start, as both passes of `op
 | `pipeline.torsion.iris.rings` | 8 | 2–32 | Rings of the iris sampled (a new reference after a change) |
 | `pipeline.torsion.iris.step` | 1° | 0.25–5 | Angle between samples (a new reference after a change) |
 | `pipeline.torsion.iris.max_torsion` | 15° | 1–45 | The largest torsion looked for |
-| `pipeline.torsion.iris.iris_radius_mm` | 5.9 mm | 3–8 | The iris's radius, with the eye model |
-| `pipeline.torsion.iris.iris_radius_px` | 0 px | 0–1000 | The iris's radius without the eye model or an iris step (0: 2.4 pupil radii) |
 | `pipeline.torsion.iris.min_quality` | 0.3 | 0–1 | The least correlation that counts as measured |
 
 ---
@@ -629,8 +610,21 @@ pupil, 10.4 mm in front of the eye's center. `rig.reset {"camera": N}` forgets w
 camera, `rig.reset {}` for what they share; `rig.preview {"camera": N}` draws what a camera would
 see, when a plugin that simulates eyes is on (the realistic synthetic eyes).
 
-The subject's own: `view.iris_mm` (11.7 mm, per eye), the iris's true width, for the pixel size at
-the eye when a step measures the iris (Iris size) instead of the rig's.
+**The subject's iris width** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft)):
+`subject.iris_mm` (11.7 mm, per eye; the base path sets both), the iris's true width, white to
+white. The core's, declared whatever the profile, and set by hand in Calibrate (the first row of
+*Models in effect*, and under each eye in *Calibrate by hand*). It's the ruler every calibration
+reads and none fits: the pixel size at the eye is this width over the iris's width in the image
+when a step measures the iris (`oi/iris/size`, SAM's), else the rig's; Calibrate by hand draws the
+iris and the globe from it. Each model made with it records it beside the pixel size it gave
+(`iris_mm`: each eye of `oi/model/eye`, `gaze.iris`'s model, an average eye's map scaled by the
+iris), and a calibration reads a model in effect's width over the setting. While such a model is in
+effect the width is **locked** (`settings.set` refuses it, saying why; `calibration.list` gives
+`subject.iris_mm` per eye, with `locked` and its reason): *Clear the calibration*
+(`models.reset {}`) or resetting that model unlocks it, and loading a calibration brings its width
+back, locked. A calibration's saved run keeps the `subject.` settings, so fitting it again
+(`calibration.refit`) uses its width. The subject's, not the setup's: changing it isn't a change
+to the profile.
 
 **Each eye, both together, and vergence** ([PLUGINS-SPEC 20](spec/PLUGINS-SPEC.md#20-gaze-each-eye-both-together-and-vergence-draft)):
 a calibration that gives each eye's gaze also gives **both eyes together**
@@ -662,7 +656,7 @@ off the placement was. How careful to be: 1 px of the globe's center is about 0.
 pixel; on the realistic synthetic eyes, with the zero, a globe 5 px off gave gaze within 0.7°, its
 size 10 % off within 1.7° over ±15°.
 
-**For developers:** PLUGINS-SPEC 8.5. Per eye: the pupil (or the pupil-to-glint vector, whose sphere's radius is the pupil's distance minus the cornea's offset) on a sphere around the center of rotation, seen orthographically from the camera's direction (azimuth, elevation, image roll, mirror), and kappa as an offset of the Fick angles. One target: population values (pupil 10.4 mm from the center of rotation, kappa 5° nasal), the camera settings and the pixel size (from the iris's width when a step gives it, oi/iris/size, else the rig's), and the target places the eye in the image. A grid: Levenberg-Marquardt on the pupil's distance, the camera's direction and kappa, with typical values as priors, then a polynomial correction (second order from 9 targets, linear from 3) on the remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third angle of the eye's orientation (0, Fick, otherwise). By hand (PLUGINS-SPEC 8.8.1): `oi/model/eye` from what `calibration.place` gives for the frame `calibration.start` held (`calibration.placing` gives its images and where to start): per eye the globe's center, the pixel size at the eye, the pupil's distance from the center of rotation, kappa, and the eye's corners (PLUGINS-SPEC 24.10); the camera's direction is the rig's, or, with the zero, the one that shows the pupil where it is for straight ahead. `source` `by hand`, `placed` lists what the hand set, and gaze from it is labelled `by hand`. It replaces a grid's model and takes its correction out of effect. Following the head (PLUGINS-SPEC 8.12, part 2b): each fit keeps, per eye, where `eye.center` put its center while collecting (`center_seen_px`); each frame, each eye's steady center on its camera's line of sight at its depth, against there, gives that eye's move; the two give one move of the head (left, up, roll; one eye: its move, the roll held), `oi/head/moved`, with what moved from the eyes' cameras' `fixed_to` (the head, or cameras on the head slipping: then the eyes stay put against a screen, `eyes_in_world`); each eye's model center moves as its input (the pupil, or the pupil-to-glint vector) would for that eye's move, through the rig's pinhole for a typical eye (`SlipGeometry`'s px per mm). No eye's center this frame: the last move.
+**For developers:** PLUGINS-SPEC 8.5. Per eye: the pupil (or the pupil-to-glint vector, whose sphere's radius is the pupil's distance minus the cornea's offset) on a sphere around the center of rotation, seen orthographically from the camera's direction (azimuth, elevation, image roll, mirror), and kappa as an offset of the Fick angles. One target: population values (pupil 10.4 mm from the center of rotation, kappa 5° nasal), the camera settings and the pixel size (the subject's iris width, `subject.iris_mm`, over the iris's width in the image when a step gives it, oi/iris/size, else the rig's), and the target places the eye in the image. Each eye records the width it was made with (`iris_mm`), and a model in effect's width is used over the setting (PLUGINS-SPEC 8.13). A grid: Levenberg-Marquardt on the pupil's distance, the camera's direction and kappa, with typical values as priors, then a polynomial correction (second order from 9 targets, linear from 3) on the remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third angle of the eye's orientation (0, Fick, otherwise). By hand (PLUGINS-SPEC 8.8.1): `oi/model/eye` from what `calibration.place` gives for the frame `calibration.start` held (`calibration.placing` gives its images and where to start): per eye the globe's center, the pixel size at the eye, the pupil's distance from the center of rotation, kappa, and the eye's corners (PLUGINS-SPEC 24.10); the camera's direction is the rig's, or, with the zero, the one that shows the pupil where it is for straight ahead. `source` `by hand`, `placed` lists what the hand set, and gaze from it is labelled `by hand`. It replaces a grid's model and takes its correction out of effect. Following the head (PLUGINS-SPEC 8.12, part 2b): each fit keeps, per eye, where `eye.center` put its center while collecting (`center_seen_px`); each frame, each eye's steady center on its camera's line of sight at its depth, against there, gives that eye's move; the two give one move of the head (left, up, roll; one eye: its move, the roll held), `oi/head/moved`, with what moved from the eyes' cameras' `fixed_to` (the head, or cameras on the head slipping: then the eyes stay put against a screen, `eyes_in_world`); each eye's model center moves as its input (the pupil, or the pupil-to-glint vector) would for that eye's move, through the rig's pinhole for a typical eye (`SlipGeometry`'s px per mm). No eye's center this frame: the last move.
 
 | | |
 |---|---|
@@ -671,7 +665,7 @@ size 10 % off within 1.7° over ±15°.
 | **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) · `oi/head/moved`: how far the head has moved against the cameras since calibration |
 | **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target; after a grid or a placement by hand, it records the drift · Calibrate (`grid`): targets on a grid (9 by default); the subject looks at each until it moves · Calibrate by hand (`by_hand`): the eye model placed by hand on the frame shown, no targets |
 
-Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)); the subject's `view.iris_mm` (the iris's true width) sets the drawn globe's and iris's size when placing by hand.
+Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)); the subject's iris width (`subject.iris_mm`, [above](#the-rig)) sets the drawn globe's and iris's size when placing by hand, typed in under each eye's numbers; on the realistic synthetic eyes a grid with the true width (11.7 mm) gives the true pupil distance (10.44 and 10.50 mm for 10.4), and one 10 % wider a pupil distance 10 % larger with the same gaze (within 0.22° and 0.11° of the truth).
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -786,7 +780,7 @@ the time span only, so loading one means setting the reference again.
 
 **For users:** rough angles for each eye from where its iris is, for videos with no targets (phones,
 clinical videos). The iris's width in the image gives the scale (the subject's iris width,
-`view.iris_mm`, 11.7 mm unless set), and a reference gives straight ahead: a moment of looking at
+set in Calibrate, 11.7 mm unless measured), and a reference gives straight ahead: a moment of looking at
 the center (**Straight ahead, now**: on a video, the next frame), or the middle of where the eye
 was over the whole file (**Straight ahead, the middle of the file**; `openiris2-process
 --reference`). **The eye in the head** when a step says where the head is: the skin around the eye
@@ -796,8 +790,9 @@ the camera: a head or a phone that moves moves them too. Set the rig for the cam
 (`rig.camera0.mirror` off) from about 30–40 cm (`rig.camera0.distance`); otherwise the horizontal
 angle has the wrong sign or each eye a wrong direction.
 
-**For developers:** per eye, mm per pixel = `view.iris_mm` over the median iris diameter of the
-samples (`oi/iris/size`, else `oi/iris/ellipse`'s major axis); straight ahead = their median iris
+**For developers:** per eye, mm per pixel = the subject's iris width (`subject.iris_mm`, or the
+width the models in effect were made with; recorded in the model as `iris_mm`, PLUGINS-SPEC 8.13)
+over the median iris diameter of the samples (`oi/iris/size`, else `oi/iris/ellipse`'s major axis); straight ahead = their median iris
 center. With `head` = head, the head's place in the image: the skin around the eye (`sam/skin`:
 where it moved, its roll and scale) if at least half the samples with the iris have it, else the
 eye's corners on the face mesh (`oi/face/landmarks`: the left eye's 362 and 263, the right eye's 33

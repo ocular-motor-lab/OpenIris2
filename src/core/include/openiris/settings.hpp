@@ -73,8 +73,7 @@ struct Preview {
   Preview() = default;
   /// A shorthand (UI-SPEC 8.2): "threshold-below", "threshold-above", "edge-band" (around the
   /// sibling `threshold`), "size-min" and "size-max" (the range of the sibling radii `min_radius`
-  /// and `max_radius`, around the pupil, this one bold), "iris-diameter" (a circle that wide around the pupil);
-  /// empty: none. Throws std::invalid_argument for any other name.
+  /// and `max_radius`, around the pupil, this one bold); empty: none. Throws std::invalid_argument for any other name.
   Preview(const char* shorthand);         // NOLINT(google-explicit-constructor): d.preview = "edge-band"
   Preview(const std::string& shorthand);  // NOLINT(google-explicit-constructor)
 

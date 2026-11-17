@@ -164,6 +164,14 @@ bool reset_button(const char* id, bool show, const char* help, float spacing) {
   return pressed;
 }
 
+void lock_mark(const char* why) {
+  const float s = ImGui::GetFrameHeight();
+  const ImVec2 a = ImGui::GetCursorScreenPos();
+  ImGui::Dummy(ImVec2(s, s));
+  draw_icon(ImGui::GetWindowDrawList(), Icon::Lock, ImVec2(a.x + s * 0.5f, a.y + s * 0.5f), s * 0.55f, color::kTextDim);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) tooltip("%s", why);
+}
+
 bool range_slider(const char* id, double* lo, double* hi, double min, double max, const char* text, int* last) {
   using namespace color;
   const ImGuiStyle& style = ImGui::GetStyle();
@@ -349,6 +357,16 @@ void draw_icon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
       const ImVec2 tip(c.x + r * std::cos(-1.2f), c.y + r * std::sin(-1.2f));
       dl->AddTriangleFilled(ImVec2(tip.x - h * 0.45f, tip.y - h * 0.35f), ImVec2(tip.x + h * 0.4f, tip.y - h * 0.45f),
                             ImVec2(tip.x + h * 0.05f, tip.y + h * 0.4f), col);
+      break;
+    }
+    case Icon::Lock: {
+      // A padlock: the shackle's arch over a body.
+      const float bw = h * 0.75f, top = c.y - h * 0.05f;
+      dl->PathArcTo(ImVec2(c.x, top - h * 0.05f), h * 0.45f, 3.14159265f, 2 * 3.14159265f, 12);
+      dl->PathStroke(col, 0, 1.6f);
+      dl->AddLine(ImVec2(c.x - h * 0.45f, top - h * 0.05f), ImVec2(c.x - h * 0.45f, top), col, 1.6f);
+      dl->AddLine(ImVec2(c.x + h * 0.45f, top - h * 0.05f), ImVec2(c.x + h * 0.45f, top), col, 1.6f);
+      dl->AddRectFilled(ImVec2(c.x - bw, top), ImVec2(c.x + bw, c.y + h * 0.85f), col, 1.5f);
       break;
     }
     case Icon::Menu:

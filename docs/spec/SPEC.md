@@ -624,8 +624,9 @@ at an angle, its image really is an ellipse, so an ellipse is the right model he
 Ellipse axes are **full lengths**, not half-axes, stated explicitly since libraries disagree.
 
 **As built:** no infrared iris step yet. The iris's ellipse comes from the webcam's iris step
-(`iris.mediapipe`) and from SAM in videos (`iris.sam`); its size can be typed in for each eye
-(`iris.manual`).
+(`iris.mediapipe`) and from SAM in videos (`iris.sam`). (Its size typed in for each eye, `iris.manual`,
+went in [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft), decision 4: the
+subject's iris width in mm, set in Calibrate, is the ruler.)
 
 ### 10.5 Eyelids
 
@@ -785,7 +786,7 @@ targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-tar
 
 - **A small core, plugins as modules.** The core keeps the engine, the basic sources (synthetic
   eyes, basic and ray traced, the sample videos, video files, webcams, recordings) and one infrared path: its steps
-  (`pupil.centroid` and its first pass, `glints.blob`, `iris.manual`, `torsion.iris`)
+  (`pupil.centroid` and its first pass, `glints.blob`, `torsion.iris`)
   and calibrations (`gaze.eye_model`, with *Calibrate by hand*, `gaze.pupil`, `head.pose`,
   `torsion.reference`), so the
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,

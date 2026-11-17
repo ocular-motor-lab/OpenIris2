@@ -210,20 +210,26 @@ bool place(Parameters& p, double mm_per_px, bool glints, bool direct, const Obse
   return true;
 }
 
-Json encode(const Parameters& p, double mm_per_px, bool glints, bool direct, const Json& fitted) {
+/// One eye's values; `iris_mm`: the iris's true width it was made with (PLUGINS-SPEC 8.13), beside
+/// the pixel size.
+Json encode(const Parameters& p, double mm_per_px, double iris_mm, bool glints, bool direct, const Json& fitted) {
   return {{"input", glints ? "pupil-glint" : "pupil"},
           {"center_px", {{"x", p.cx}, {"y", p.cy}}},
           {"pupil_distance_mm", p.pupil_distance},
           {"cornea_offset_mm", EyePopulation::cornea_offset_mm},
           {"cornea_radius_mm", EyePopulation::cornea_radius_mm},
           {"mm_per_px", mm_per_px},
+          {"iris_mm", iris_mm},
           {"camera", {{"azimuth", p.azimuth}, {"elevation", p.elevation}, {"roll", p.roll}, {"direct_view", direct}}},
           {"kappa_deg", {{"h", p.kappa_h}, {"v", p.kappa_v}}},
           {"fitted", fitted}};
 }
 
-bool decode_eye(const Json& v, Parameters& p, double& mm_per_px, bool& glints, bool& direct) {
+/// False when `v` isn't an eye: its center, its pixel size and the width it was made with are needed.
+bool decode_eye(const Json& v, Parameters& p, double& mm_per_px, double& iris_mm, bool& glints, bool& direct) {
   if (!v.is_object() || !v.contains("center_px")) return false;
+  iris_mm = v.value("iris_mm", 0.0);
+  if (!(iris_mm > 0)) return false;
   glints = v.value("input", "pupil") == "pupil-glint";
   p.cx = v["center_px"].value("x", 0.0);
   p.cy = v["center_px"].value("y", 0.0);
@@ -328,20 +334,21 @@ class EyeModelCalibration : public CalibrationPlugin {
                "pupil's distance minus the cornea's offset) on a sphere around the center of rotation, seen "
                "orthographically from the camera's direction (azimuth, elevation, image roll, mirror), and kappa as an "
                "offset of the Fick angles. One target: population values (pupil 10.4 mm from the center of rotation, "
-               "kappa 5° nasal), the camera settings and the pixel size (from the iris's width when a step gives "
-               "it, oi/iris/size, else the setting), and the target places the eye in the image. A grid: "
+               "kappa 5° nasal), the camera settings and the pixel size (the subject's iris width, subject.iris_mm, "
+               "over the iris's width in the image when a step gives it, oi/iris/size, else the rig's), and the target "
+               "places the eye in the image. Each eye records the width it was made with (iris_mm), and a model in "
+               "effect's width is used over the setting (PLUGINS-SPEC 8.13). A grid: "
                "Levenberg-Marquardt on the pupil's distance, the camera's direction and kappa, with typical values "
                "as priors, then a polynomial correction (second order from 9 targets, linear from 3) on the "
                "remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third "
                "angle of the eye's orientation (0, Fick, otherwise). By hand (PLUGINS-SPEC 8.8.1): calibration.place "
                "gives, for the frame calibration.start held, per eye the globe's center and the pixel size (the "
-               "globe's size: 12.3 mm for an 11.7 mm iris), the pupil's distance and kappa, and the eye's corners "
+               "globe's size, from the iris's width: 12.3 mm for an 11.7 mm iris), the pupil's distance and kappa, and the eye's corners "
                "(PLUGINS-SPEC 24.10); the camera's direction the rig's, or with the zero the one that shows the pupil "
                "for straight ahead. The model lists what the hand set (placed); gaze from it is labelled \"by hand\"; "
                "it replaces a grid's model, whose correction goes. Placing starts from the last placement by hand, "
                "else from the glints and the rig's lights, else typical values.");
     Settings& s = d.settings();
-    iris_mm_ = IrisWidth::declare(s);  // the subject's; the camera's place and lens are the rig's (PLUGINS-SPEC 8.9)
     use_glints_ = Param<bool>{s.declare_bool(d.prefix() + "use_glints", false,
                                              "Use the pupil-to-glint vector instead of the pupil: follows the camera "
                                              "moving relative to the head (a headset slipping).")};
@@ -452,7 +459,7 @@ class EyeModelCalibration : public CalibrationPlugin {
       EyeView view;
       if (!eye_view_of(sample, s, e, view)) continue;
       const int v = sample.layout().view_of(static_cast<Eye>(e));
-      const double iris_mm = s.get(iris_mm_.mm[e]);
+      const double iris_mm = iris_width(s, models, e);  // the subject's, or the models' in effect (PLUGINS-SPEC 8.13)
       Json eye = {{"camera", view.camera},
                   {"iris_mm", iris_mm},
                   {"rig",
@@ -499,10 +506,10 @@ class EyeModelCalibration : public CalibrationPlugin {
       const bool direct = view.camera_place.direct_view;
       std::string from;
       Parameters q;
-      double scale = 0;
+      double scale = 0, held = 0;
       bool vector = false, d = false;
       if (current && current->values.contains(eye_key(e)) && placed_by_hand(current->values[eye_key(e)]) &&
-          decode_eye(current->values[eye_key(e)], q, scale, vector, d) && !vector) {
+          decode_eye(current->values[eye_key(e)], q, scale, held, vector, d) && !vector) {
         p = q;
         mm_per_px = scale;
         from = "the placement in effect";
@@ -878,7 +885,7 @@ class EyeModelCalibration : public CalibrationPlugin {
 
   /// The pixel size at the eye from the iris's width in the image (median over the samples), or the
   /// rig's when no step gives it. `from_iris` says which.
-  double pixel_size(const std::vector<TaggedSample>& samples, int e, const SettingsSnapshot& s, const EyeView& view,
+  double pixel_size(const std::vector<TaggedSample>& samples, int e, double iris_mm, const EyeView& view,
                     bool& from_iris) const {
     std::vector<double> diameters;
     for (const auto& t : samples) {
@@ -888,7 +895,7 @@ class EyeModelCalibration : public CalibrationPlugin {
       if (iris.good() && iris->diameter > 0) diameters.push_back(iris->diameter);
     }
     from_iris = !diameters.empty();
-    return from_iris ? s.get(iris_mm_.mm[e]) / median(diameters) : view.mm_per_px;
+    return from_iris ? iris_mm / median(diameters) : view.mm_per_px;
   }
 
   // Reads the models once per model (not per sample).
@@ -898,10 +905,10 @@ class EyeModelCalibration : public CalibrationPlugin {
     for (int e = 0; e < kEyeCount; ++e) {
       Decoded d;
       Parameters p;
-      double mm_per_px = 0;
+      double mm_per_px = 0, iris_mm = 0;
       bool direct = false;
       if (eye && eye->values.contains(eye_key(e)) &&
-          decode_eye(eye->values[eye_key(e)], p, mm_per_px, d.glints, direct)) {
+          decode_eye(eye->values[eye_key(e)], p, mm_per_px, iris_mm, d.glints, direct)) {
         d.valid = true;
         d.geometry = geometry(p, mm_per_px, d.glints, direct);
         const Json& ev = eye->values[eye_key(e)];
@@ -951,16 +958,18 @@ class EyeModelCalibration : public CalibrationPlugin {
       (void)eye_view_of(samples, s, e, view);  // the eye has observations, so a view
       Parameters p = start(e, view);
       bool from_iris = false;
-      double mm_per_px = pixel_size(samples, e, s, view, from_iris);
+      double iris_mm = iris_width(s, models, e);  // the subject's, or the models' in effect (PLUGINS-SPEC 8.13)
+      double mm_per_px = pixel_size(samples, e, iris_mm, view, from_iris);
       bool direct = view.camera_place.direct_view;
       bool from_model = false;
       if (current && current->values.contains(eye_key(e))) {
         Parameters q;
-        double scale = 0;
+        double scale = 0, width = 0;
         bool g = false, d = false;
-        if (decode_eye(current->values[eye_key(e)], q, scale, g, d) && g == glints) {
+        if (decode_eye(current->values[eye_key(e)], q, scale, width, g, d) && g == glints) {
           p = q;
           mm_per_px = scale;
+          iris_mm = width;
           direct = d;
           from_model = true;
           from_iris = false;
@@ -1028,7 +1037,7 @@ class EyeModelCalibration : public CalibrationPlugin {
         std::snprintf(buf, sizeof buf, "%s was %.2f° off", eye_key(e), drift);
         summary += std::string(summary.empty() ? "" : "; ") + buf;
       }
-      m.values[eye_key(e)] = encode(p, mm_per_px, glints, direct, fitted);
+      m.values[eye_key(e)] = encode(p, mm_per_px, iris_mm, glints, direct, fitted);
       if (in_rig) m.values[eye_key(e)]["place_mm"] = {here.x, here.y, here.z};
       double k = kNaN;  // eye.center's: the grid's, kept, else the rig's
       if (from_model && current->values[eye_key(e)].contains("center_k")) {
@@ -1045,7 +1054,7 @@ class EyeModelCalibration : public CalibrationPlugin {
       if (by_hand) m.values[eye_key(e)]["placed"] = current->values[eye_key(e)]["placed"];
       if (from_iris) {
         char buf[96];
-        std::snprintf(buf, sizeof buf, "%s: %.4f mm/px from the iris", eye_key(e), mm_per_px);
+        std::snprintf(buf, sizeof buf, "%s: %.4f mm/px from the iris (%.1f mm wide)", eye_key(e), mm_per_px, iris_mm);
         summary += std::string(summary.empty() ? "" : "; ") + buf;
       }
       if (!from_model && kept_correction.contains(eye_key(e))) {
@@ -1101,7 +1110,8 @@ class EyeModelCalibration : public CalibrationPlugin {
       EyeView view;
       (void)eye_view_of(samples, s, e, view);
       bool from_iris = false;
-      const double mm_per_px = pixel_size(samples, e, s, view, from_iris);
+      const double iris_mm = iris_width(s, models, e);  // the subject's, or the models' in effect (PLUGINS-SPEC 8.13)
+      const double mm_per_px = pixel_size(samples, e, iris_mm, view, from_iris);
       const bool direct = view.camera_place.direct_view;
       const Parameters prior = start(e, view);
       Parameters p = prior;
@@ -1188,7 +1198,7 @@ class EyeModelCalibration : public CalibrationPlugin {
       }
       const double rms = std::sqrt(sum2 / static_cast<double>(rows.size()));
       // The camera's direction isn't fitted: the rig's, seen from where the eye is (PLUGINS-SPEC 8.12).
-      eye.values[eye_key(e)] = encode(p, mm_per_px, glints, direct,
+      eye.values[eye_key(e)] = encode(p, mm_per_px, iris_mm, glints, direct,
                                       in_rig ? Json::array({"center", "pupil_distance", "kappa", "place"})
                                              : Json::array({"center", "pupil_distance", "kappa"}));
       if (in_rig) eye.values[eye_key(e)]["place_mm"] = {here.x, here.y, here.z};
@@ -1323,7 +1333,6 @@ class EyeModelCalibration : public CalibrationPlugin {
     }
   }
 
-  IrisWidth iris_mm_;
   Param<double> amplitude_, settle_, collect_;
   std::string amplitude_path_;
   Param<bool> use_glints_;
@@ -1437,7 +1446,8 @@ class EyeModelCalibration : public CalibrationPlugin {
           note(buf);
         }
       }
-      m.values[eye] = encode(p, mm_per_px, false, direct, Json::array());
+      // The globe was drawn from the width (PLUGINS-SPEC 8.13): the subject's, or the models' in effect.
+      m.values[eye] = encode(p, mm_per_px, iris_width(s, models, e), false, direct, Json::array());
       // The eye's corners (PLUGINS-SPEC 24.10), when placed: each one's direction from the eye's center
       // on the lids' sphere, 13.5 mm (the cornea's apex), or bigger when a corner shows beyond its
       // outline. Seen as the model sees the eye: orthographically.
@@ -1488,20 +1498,67 @@ class EyeModelCalibration : public CalibrationPlugin {
 
 }  // namespace
 
-IrisWidth IrisWidth::declare(Settings& s) {
+void declare_subject(Settings& s) {
   ParamDesc d;
-  d.path = "view.iris_mm";
+  d.path = kSubjectIrisMm;
   d.label = "Iris width";
   d.type = ParamType::Double;
   d.default_value = 11.7;
   d.min = 8;
   d.max = 16;
   d.units = "mm";
-  d.help = "The iris's true width, the subject's: for the pixel size at the eye when a step gives its width in the "
-           "image (Iris size). About 11.7 mm in adults.";
-  IrisWidth w;
-  w.mm.index = s.declare_per_eye(std::move(d));
-  return w;
+  d.help = "The iris's true width, white to white, the subject's: the ruler every calibration reads. The pixel size "
+           "at the eye is this width over the iris's width in the image, and Calibrate by hand draws the iris and "
+           "the globe from it. About 11.7 mm in adults. Set in Calibrate; locked while a model made with it is in "
+           "effect.";
+  (void)s.declare_per_eye(std::move(d));
+}
+
+double subject_iris_mm(const SettingsSnapshot& s, int eye) {
+  const int i = s.index_of(std::string(kSubjectIrisMm) + (eye == 0 ? ".left" : ".right"));
+  if (i < 0) return kNaN;
+  const auto* v = std::get_if<double>(&s.value(i));
+  return v ? *v : kNaN;
+}
+
+double model_iris_mm(const Model& m, int eye) {
+  const char* key = eye_key(eye);
+  for (const Json* at : {&m.values, m.values.is_object() && m.values.contains("groups") ? &m.values["groups"] : nullptr}) {
+    if (!at || !at->is_object() || !at->contains(key)) continue;
+    const Json& e = (*at)[key];
+    if (e.is_object() && e.contains("iris_mm") && e["iris_mm"].is_number()) return e["iris_mm"].get<double>();
+  }
+  return kNaN;
+}
+
+std::array<IrisLock, kEyeCount> iris_locks(const ModelStore& models) {
+  std::array<IrisLock, kEyeCount> out{};
+  auto all = models.all();
+  // The eye model's first: it's the one the lock names when several were made with the width.
+  std::stable_partition(all.begin(), all.end(), [](const auto& m) { return m->id == "oi/model/eye"; });
+  for (const auto& m : all) {
+    for (int e = 0; e < kEyeCount; ++e) {
+      IrisLock& l = out[static_cast<std::size_t>(e)];
+      if (l.locked()) continue;
+      const double mm = model_iris_mm(*m, e);
+      if (mm > 0) l = {mm, m->id};
+    }
+  }
+  return out;
+}
+
+double iris_width(const SettingsSnapshot& s, const ModelStore& models, int eye) {
+  const IrisLock lock = iris_locks(models)[static_cast<std::size_t>(eye)];
+  return lock.locked() ? lock.mm : subject_iris_mm(s, eye);
+}
+
+std::string iris_lock_reason(const IrisLock& lock) {
+  if (!lock.locked()) return {};
+  const OutputDef* def = OutputCatalog::instance().find(lock.model);
+  const std::string what = lock.model == "oi/model/eye" ? std::string("the eye model")
+                           : def                         ? def->name
+                                                         : lock.model;
+  return "Locked: " + what + " was made with it. Clear the calibration, or reset that model, to change it.";
 }
 
 RigCameraPose rig_camera_pose(const CameraRig& rig, const Vec3& origin) {
@@ -1711,7 +1768,8 @@ EyeCameraAxes eye_camera_axes(const EyeCamera& c) {
 bool eye_geometry_from_model(const nlohmann::json& eye_values, EyeGeometry& g, double& mm_per_px, bool& glints) {
   Parameters p;
   bool direct = false;
-  if (!decode_eye(eye_values, p, mm_per_px, glints, direct) || !(mm_per_px > 0)) return false;
+  double iris_mm = 0;
+  if (!decode_eye(eye_values, p, mm_per_px, iris_mm, glints, direct) || !(mm_per_px > 0)) return false;
   g = geometry(p, mm_per_px, false, direct);  // the pupil's sphere
   return true;
 }

@@ -962,7 +962,8 @@ procedure looking straight ahead), and provides `oi/torsion/angle`. The two mode
 #### 8.5.1 Torsion from the iris pattern
 
 **Status:** design 2026-11-10, at the PI's request built the same night; reworked 2026-11-15 after
-its first run on real irises (below). On the ray-traced eyes, against their exact torsion: a
+its first run on real irises (below). *Draft 2026-11-16* ([8.5.2](#852-raw-torsion-in-the-image-torsion-in-3d-from-the-eye-model-draft)):
+the raw rotation in the image here, the torsion in 3D in the eye model. On the ray-traced eyes, against their exact torsion: a
 median error of 0.02° (95 % within 0.04°) with the eyes moving ±15° and the eye model; 0.05°
 (0.21°) with the eyes up to 30° off the camera's axis; 0.07° (0.22°) with the lids over the iris's
 top and bottom. On the OpenIris demo videos (a head roll in front of cameras that stay still), the
@@ -1122,6 +1123,108 @@ of what surrounds them:
 The head pose box is `head.pose` since 2026-11-17 ([8.12](#812-the-eyes-places-parallax-and-the-head-draft), part 3). `gaze.pupil` ([8.6](#86-one-regression-for-gaze))
 replaced `gaze.poly`; one target on its average eye's map replaced `gaze.gain`
 ([8.8](#88-one-target-and-a-model-from-the-start)).
+
+#### 8.5.2 Raw torsion in the image, torsion in 3D from the eye model (draft)
+
+**Status:** drafted and decided 2026-11-16 (decisions 1 and 2, at the end); nothing built. From the iris's
+outline ([8.13.1](#8131-the-iriss-outline-from-the-eye-model-draft), decision 2), the PI: "I think
+iris center makes the most sense for the image computation. But then to define actual torsion we
+need to be careful. Maybe the raw torsion step will give you just that rotation around that center.
+But the actual torsion in the 3d pose will have to take into account the visual axis, kappa angle,
+etc..."
+
+**What's there now (8.5.1).** `torsion.iris` does both jobs at once. With the eye model it samples
+the iris in the eye's own frame, turned by the pupil axis's Fick angles and kappa, so the angle it
+finds is already the Fick torsion about the line of sight. Without the model it samples circles in
+the image around the pupil, and the angle is the image's. So `oi/torsion/angle` means one thing or
+the other depending on whether a model is in effect, and a reference taken in the eye's frame stops
+measuring when the model is reset ("the reference needs the eye model"). The output's definition
+already says the angle is raw, in the image, and that the calibrated torsion belongs in
+`oi/gaze/eye_orientation`.
+
+**Proposed: two steps, as for the pupil and gaze.**
+
+1. **Raw torsion, in the image** (`torsion.iris`, `oi/torsion/angle`): the iris pattern's rotation
+   about the iris's center, from the reference, clockwise as displayed. Its angle is the iris's own
+   rotation, with no line of sight, kappa or coordinate system in it. It works without an eye model
+   and measures better with one: the split is about what the angle means, not about what the step
+   may read. The PI: "1 kinda needs an eye model or at least it could use it, to figure out the
+   distortion".
+   - **On the iris's own plane, from its outline:** an iris turned from the camera is an ellipse in
+     the image, and the iris's circles are smaller ellipses of the same shape around the same center.
+     So the rings are those ellipses, from just outside the pupil to inside the outline, at every
+     degree around them, and an iris seen obliquely is sampled as evenly as one seen head on. The
+     angle's zero is the image's horizontal, carried onto the iris's plane.
+   - **The outline** is `oi/iris/ellipse`, from the iris from the eye model or a step that finds the
+     iris. Without one, circles around the pupil, 2.4 pupil radii out, as now. The model's outline
+     is steady from frame to frame; a measured one is not, and rings shaped by a measured shape
+     were tried and were worse on the demo videos (8.5.1, *Tried and left out*: the pupil's shape).
+     So with a model, its outline shapes the rings.
+   - **The cornea's distortion, from the eye model** (the PI: "not sure if it would be helpful to
+     set the current eye model as a prior somehow"). The iris is seen through the cornea, which
+     shifts and stretches its pattern more the further the eye is turned from the camera. Today the
+     wedge fit takes that out freely on every frame (once and twice around the iris), holding it near
+     zero. With a model, the distortion can be predicted: the model has the cornea's sphere, and
+     tracing the iris through it, as the rendered eyes do, gives how each wedge's pattern shifts at
+     this frame's turn. The fit then holds the distortion near the prediction instead of near zero:
+     a prior, which the wedges can still overrule where the subject's cornea differs. The
+     prediction depends only on how far and which way the eye is turned from the camera, so it's a
+     table made once per model, looked up each frame. Whether it helps is the test's to say: less
+     jitter where the iris is soft (the wedges add 0.06° to 0.08° on the demo videos) and better
+     far from the camera's axis, or it doesn't go in.
+   - The masks, the clip, the whole iris then the wedges: as now.
+2. **Torsion in 3D, in the eye model** (`gaze.eye_model`, `oi/gaze/eye_orientation`): the eye's
+   orientation with its third angle, the torsion about the line of sight. The model knows where the
+   eye points (its h and v), kappa (the line of sight against the pupil's axis), the camera's
+   direction, and whether the camera sees the eye through a mirror. From these it works out where
+   the raw angle's zero lies on the eye at this frame and at the reference's, and turns the raw angle
+   into the Fick torsion: the raw angle plus the difference. The arithmetic is today's (the turns by
+   the Fick angles and kappa), moved out of the pattern into the model.
+3. **The reference** keeps its pattern as now, plus where the eye pointed when it was taken (its h
+   and v, from the eye model then, if any), so the model can place its zero.
+
+**What it gains:**
+
+- `oi/torsion/angle` means one thing, with or without a model: the iris's rotation in the image.
+- A torsion reference outlives the eye model: fitting the model again, or resetting it, doesn't stop
+  the raw torsion (without a model it goes on with circles, less exactly far from the camera's
+  axis), and the 3D torsion comes back with the next model.
+- Kappa, the camera's direction and the mirror are in one place, the eye model, for the gaze and the
+  torsion alike.
+
+**What it costs:** the same per frame as now in the torsion step (ellipses in place of the eye
+frame's projection, no slower); the model adds a few turns per eye and frame: microseconds.
+
+**Tested against the truth** (the rendered eyes, which know their torsion about the line of sight):
+
+- The 3D torsion as accurate as now: a median within 0.02° with the eyes moving ±15°, 0.05° up to
+  30° off the camera's axis, 0.07° with the lids over the iris (8.5.1).
+- The raw torsion of an eye turned 30° from the camera with no torsion: the rotation the geometry
+  predicts, and the model's correction taking it to 0.
+- A reference taken looking 15° aside and up: the 3D torsion still right everywhere (question 2).
+- Resetting the eye model: the raw torsion goes on; the 3D torsion returns with the next model.
+- The cornea's distortion as a prior: the predicted wedge shifts against the rendered eyes' (which
+  trace a real cornea), then torsion with the prior and without it, on the rendered eyes up to 30°
+  off the camera's axis and on the demo videos (the jitter while fixating).
+
+**Questions**
+
+1. *Answered (decision 1, below):* separate panels.
+2. *Answered (decision 2, below):* Listing's law's, discounted.
+
+**Decisions** (the PI, 2026-11-16):
+
+1. **Separate panels in Monitor:** *Torsion*, a panel kind like *Gaze horizontal* and *Gaze
+   vertical*: the torsion about the line of sight in degrees, each eye, from the eye orientation,
+   once an eye model is in effect. The raw angle stays a panel of its own (*Any measure*,
+   `oi/torsion/angle`), named as raw: the iris's rotation in the image. A profile chooses either or
+   both; the demo videos' shows both.
+2. **A reference away from primary position is discounted by Listing's law.** A reference is best
+   taken near primary position (*Set torsion reference* shows the center target), and then its
+   torsion is zero. When it isn't (the demo's steadiest look, a subject who can't look straight
+   ahead), its torsion is taken as what Listing's law gives at its gaze, primary position straight
+   ahead, and the torsion in 3D is measured from that. The PI: "Ideally we should try to get a
+   reference near primary position, but we may not and if thats the case we discount it."
 
 ### 8.6 One regression for gaze
 
@@ -2494,6 +2597,273 @@ around." The head pose box of 8.5 and 8.11, as a calibration plugin, **`head.pos
   world with cameras on the world (a webcam with a measured head); both eyes' gaze in the world; an
   IMU (sensors as sources, 9.2); a head tracker's zero without a gaze calibration; refitting a
   calibration file does not run the joined fits again.
+
+### 8.13 The iris's true width, set by hand (draft)
+
+**Status:** drafted and decided 2026-11-16 (decisions 1 to 4, at the end); built 2026-11-17
+(*As built*, after the decisions), after the PI asked "where is the iris size slider at the end? I
+don't see it in the calibration. I thought we had agreed to have it there to edit it by hand." The PI: "the iris width right now its a weird setting. not sure how to go about it. it seems to be in a few places",
+then "it should be set by hand separate from the model. Because there will be cases where we do iris
+by hand but rest of the model by fitting".
+
+**What it's for: a ruler.** From the image alone, a bigger eye and a closer camera look the same:
+the pupil's distance from the center of rotation and the size of a pixel at the eye trade off, so
+one length has to be given. The iris's true width (white to white, about 11.7 mm in adults) is
+the one that can be measured, or taken as typical, and its width in the image is easy to see.
+Every procedure reads it; none fits it:
+
+- **When a step gives the iris's width in the image** (`oi/iris/size`: SAM's iris; `iris.manual`,
+  typed in under each eye in the Eyes tab, goes, decision 4), the pixel size at the eye
+  is the true width over it. The 3D eye model's *Calibrate, 1 target* and *Calibrate, N targets*
+  start from that pixel size, and the grid then fits the pupil's distance, the camera's direction
+  and kappa in those millimeters ([8.8](#88-one-target-and-a-model-from-the-start)). An average
+  eye's map (`gaze.pupil`, `gaze.dpi`) takes its slope from it, and SAM's `gaze.iris`
+  ([16.6](#166-a-segmentation-network-for-videos-draft)) is built on it.
+- **Calibrate by hand** draws the iris that wide, and the globe from it (12.34 mm for an iris
+  11.7 mm wide, [8.8.1](#881-the-eye-model-placed-by-hand-draft)). Matching the drawn iris to the
+  image's sets the pixel size.
+- **When no step gives the iris's width in the image,** the fits take the rig's pixel size (the
+  camera's lens and distance, [8.9](#89-the-camera-calibration)), and only Calibrate by hand uses
+  the true width.
+
+So the iris by hand and the rest fitted is already the usual case, not a special one.
+
+**Steps that track the iris** (SAM's, a webcam's) give its outline in the image,
+in pixels, frame by frame (`oi/iris/ellipse`, `oi/iris/size`): its width there changes with the
+camera's distance and as the eye turns. None of them fits the true width, which stays a constant
+of the calibration. The PI, 2026-11-16: "they track the outline, the size itself in mm is a
+constant in the calibration". A step that ever needs the true width reads the same setting, and
+the lock (decision 2) covers it, since what it gives feeds the models.
+
+**What's wrong with it now:**
+
+1. **It's declared by whatever reads it.** `view.iris_mm` (per eye, 11.7 mm, 8 to 16) is declared by
+   each calibration that reads it: `gaze.eye_model`, `gaze.pupil` and `gaze.dpi` (for an average
+   eye), and `gaze.iris`. It shows among those plugins' settings, and nowhere when none of them is
+   in the profile. Its path is left over from the view's settings; the others went to the rig in
+   8.9.
+2. **Torsion keeps its own copies.** `pipeline.torsion.iris.iris_radius_mm` (5.9 mm, so 11.8 wide)
+   places the limbus with the eye model, and changing the iris width doesn't change it. Its
+   `iris_radius_px` (the iris's radius in the image, without the eye model or an iris step) holds
+   what `iris.manual` already gives as `oi/iris/size`.
+3. **Nothing records which width was used.** The eye model keeps the pixel size the width led to
+   (`mm_per_px`), not the width; `gaze.iris` keeps the pixel size and the iris's width in the
+   image. A calibration's run keeps the settings under its plugin's prefix,
+   `calibration.display.` and `rig.`, but not `view.`, so fitting a saved run again uses the
+   default width, not the run's.
+4. **The app has its own default.** The placement view takes 11.7 when `calibration.placing`
+   doesn't give the width.
+
+**Proposed:**
+
+1. **One setting, the core's, about the subject:** `subject.iris_mm`, per eye, 11.7 mm (8 to 16).
+   The core declares it once, as it does the rig's and the target screen's settings, whatever is in
+   the profile. `view.iris_mm` and torsion's `iris_radius_mm` go, with no old names kept. Every
+   reader reads this one setting: the eye model's three procedures, an average eye's map,
+   `gaze.iris` and Calibrate by hand's drawing.
+2. **Set by hand, in Calibrate** (decision 1), **in the *Models in effect* card**, not a card of its
+   own (the PI: "That screen is going to get crowded!"). Its first row is *Iris width*, left and
+   right, typed in, with a lock at its end while it's locked (4). In Calibrate by hand it's also a
+   row under each eye's numbers, locked the same way, and the drawn iris and globe follow it. Like
+   the participant, it belongs to the subject, not the setup, so changing it doesn't count as a
+   change to the profile.
+3. **Each model records the width it was made with.** Each eye of `oi/model/eye` gets `iris_mm`,
+   and so do `gaze.iris`'s model and an average eye's, beside the pixel size it gave. A recording
+   then says which ruler its millimeters came from. A step that reads a model in effect takes the
+   model's width, not the setting (torsion's limbus), so it stays consistent with the model's
+   scale. A calibration's run keeps the `subject.` settings with the rig's, so fitting a saved run
+   again uses the width it was made with.
+4. **Locked while calibrated** (decision 2): the width can't be changed while a model made with it
+   is in effect (the eye model, `gaze.iris`'s, an average eye's that took its scale from the iris).
+   Its lock says why when hovered: "Locked: the eye model was made with it. Clear the calibration,
+   or reset that model, to change it." So the width shown is always the one the models in effect
+   were made with, and there's nothing to reconcile.
+5. **Clear the calibration** (decision 2): a button beside *Save the calibration…* and *Load a
+   calibration…* that forgets every model in effect at once, as each model's reset arrow does for
+   one; the width unlocks. Every run is saved, so *Load a calibration…* can put it back.
+   **Loading a calibration brings back its width**, which follows from the lock: the setting takes
+   the loaded models' width, per eye, locked.
+6. **Torsion's image radius goes too** (decision 3): torsion reads the iris's outline, from a basic
+   iris step or one that finds the iris ([8.13.1](#8131-the-iriss-outline-from-the-eye-model-draft)),
+   else 2.4 pupil radii, as now.
+7. **The typed-in iris size goes** (decision 4): `iris.manual`, its *Iris diameter* under each eye
+   in the Eyes tab, and the *iris-diameter* preview it alone uses. The pixel size at the eye comes
+   from the rig, from a step that finds the iris (SAM's), or from Calibrate by hand.
+8. **The app's own 11.7 goes:** `calibration.placing` always gives the width.
+
+**What it costs:** nothing per frame. The setting is read when a calibration runs, and torsion
+reads the model's width once per model.
+
+**Tested against the truth** (the rendered eyes, whose iris is 11.7 mm wide):
+
+- The setting exists once, the core's, with no calibration in the profile; `view.iris_mm`,
+  `iris_radius_mm` and `iris_radius_px` don't exist.
+- A grid with the true width gives the truth's pupil distance; with a width 10 % larger it gives a
+  pupil distance about 10 % larger, and the gaze is the same within the fit's error. The model
+  records the width it used.
+- Fitting a saved run again uses the run's width, not today's setting.
+- Torsion's ring with the eye model comes from the model's width.
+- The width is locked while a model made with it is in effect, and unlocks when it's reset or the
+  calibration cleared; loading a calibration sets the width, locked.
+- In the app: the row in *Models in effect* and in Calibrate by hand, the lock and its reason,
+  *Clear the calibration*.
+
+**Not in this draft:**
+
+- **The scale frame by frame.** The eye model takes its pixel size once, when it's calibrated (the
+  iris's median width then). Where the camera's distance changes (a webcam, a phone), a tracked
+  iris could give the pixel size on every frame: the true width over the iris's width on that frame.
+- **Measuring the width.** With the camera's lens and distance known (the rig), the iris's width in
+  the image times the rig's pixel size measures the true width, which could be offered instead of
+  typing it.
+- **Taking the scale from the glints instead.** The cornea's size against the glints' spacing gives
+  a scale too, with its own assumption (the cornea's radius).
+
+**Questions**
+
+1. *Answered (decision 1, below):* in Calibrate.
+2. *Answered (decision 2, below):* locked while calibrated.
+3. *Follows from decision 2:* loading a calibration brings its width back, locked.
+4. *Answered (decision 3, below):* it goes.
+
+**Decisions** (the PI, 2026-11-16):
+
+1. **Set in Calibrate,** and in a row under each eye's numbers in Calibrate by hand; not in the
+   Eyes tab. Drafted as a card of its own, *The subject*; it became a row of *Models in effect*
+   when the PI said the screen would get crowded.
+2. **Locked while calibrated:** the width can't change while a model made with it is in effect;
+   clearing the calibration, or resetting that model, unlocks it. A *Clear the calibration* button
+   forgets every model in effect at once. The PI: "How about being locked and only unlock if
+   calibration is cleared or reset. Which is an option that maybe we should have."
+3. **Torsion's image radius goes:** `iris_radius_px` is removed; without an iris step's ellipse,
+   torsion reads the iris's width in the image from `oi/iris/size` (the Eyes tab's *Iris
+   diameter*), else 2.4 pupil radii. *Changed by decision 4:* torsion reads the outline only
+   (8.13.1), else 2.4 pupil radii.
+4. **The typed-in iris size goes** (`iris.manual`, the Eyes tab's *Iris diameter*, in pixels). It
+   gave the pixel size at the eye by matching a circle to the iris, which Calibrate by hand does
+   better, in Calibrate, and the rig and the steps that find the iris give it otherwise; no built-in
+   profile used it, and it was one more iris number in another place. What's lost: a one-target
+   regression's average eye takes the rig's pixel size instead of one set per subject. The PI agreed
+   2026-11-16 ("ok"), unsure whether to keep it. **The circle to match moves to Calibrate by
+   hand:** the iris drawn over the eye (an ellipse when the eye is turned), sized by dragging the
+   globe's edge. Matching it sets how big a pixel is, never how wide the iris truly is, so the
+   *Iris width* row has no circle of its own: the true width is measured, or 11.7.
+
+**As built (2026-11-17)**
+
+- **The setting:** `subject.iris_mm`, per eye (11.7 mm, 8 to 16), declared by the core
+  (`declare_subject`, in `eye_model.hpp`) in the tracker and when a saved run is fitted again;
+  read by path (`subject_iris_mm`) as the rig's settings are, so no plugin declares it and it shows
+  in no step's card. `view.iris_mm`, torsion's `iris_radius_mm` and `iris_radius_px`, `iris.manual`
+  and the *iris-diameter* preview are gone, with no old names. It's in the profile's settings like
+  the participant, and like it not counted as a change to the profile; the Settings view has it in
+  *This subject*, eyes side by side.
+- **What each model records:** `iris_mm` beside `mm_per_px` in each eye of `oi/model/eye` (always:
+  its pixel size, its drawing by hand and torsion's limbus come from it; an eye without it isn't an
+  eye model), in each eye of `gaze.iris`'s model, and in an average eye's group when it took its
+  scale from the iris (`from_iris`). `model_iris_mm` reads it.
+- **The width a calibration uses** (`iris_width`): the one the models in effect were made with,
+  when one was (the eye model's first), else the setting. So a model in effect and the next one
+  always share one ruler, a refit uses the run's models before and settings, and the lock and the
+  fits can't disagree.
+- **The lock:** `iris_locks` finds, per eye, the model in effect made with a width; `settings.set`
+  refuses another value for that eye with the reason, "Locked: the eye model was made with it.
+  Clear the calibration, or reset that model, to change it." (another model's name in place of the
+  eye model's when it's the one), and the tracker sets the setting to the models' width whenever
+  they change through a command (a fit, a calibration loaded, a recording opened or closed, a
+  profile or settings loaded while a recording's models stay). `calibration.list` gives
+  `subject.iris_mm` per eye: `mm`, and `locked` with `model` and `reason`. Loading a calibration
+  with another width than a model still in effect forgets that model (an event says so), so every
+  model in effect has one ruler.
+- **Clear the calibration** is `models.reset {}`, which existed; the button is beside *Save the
+  calibration…* and *Load a calibration…*.
+- **Runs:** a calibration's saved run keeps the `subject.` settings with its own, the display's and
+  the rig's; `calibration.refit` declares the subject's settings and loads the run's.
+- **Torsion** with the eye model rings out to 85 % of half the model's `iris_mm` (11.7 mm wide now,
+  where its own radius said 11.8); without it, `oi/iris/ellipse`, else 2.4 pupil radii.
+- **The app:** *Iris width*, left and right, typed in (`%.1f mm`), first in *Models in effect*, a
+  padlock at its end while locked with the reason as its tooltip; the same under each eye's numbers
+  in *Calibrate by hand*, where the drawn iris and globe follow it; `calibration.placing` gives each
+  eye's `iris_mm` and the app has no width of its own.
+- **Tested against the truth** (`test_eye_model.cpp`, rendered eyes, whose iris is 11.7 mm wide;
+  a test step gives the iris's width in the image, 11.7 mm over the truth's pixel size, as SAM's
+  would): a grid with the true width gave a pupil distance of 10.44 and 10.50 mm (truth 10.4) and
+  gaze within 0.22° of the truth; with the width 10 % larger, 11.52 mm for both eyes (1.10 and 1.097
+  times) and gaze within 0.11°; the first run fitted again with the setting at 12.87 mm used its
+  own 11.7 mm and gave the same pupil distance. Torsion's ring on the rendered eyes with the eye
+  model is the model's width within 2 % (`test_rendered_eye.cpp`). On synthetic eyes: the width
+  recorded, locked (refused, with the reason), unchanged by the same value, unlocked by *Clear the
+  calibration* and by resetting the eye model, and brought back locked by loading the saved
+  calibration; a model in effect's width used over the setting; the setting the core's with no
+  calibration in the profile, and no old names.
+- **Not built:** the scale frame by frame, measuring the width from the rig, the glints' scale
+  (*Not in this draft*); 8.13.1, the iris's outline from the eye model.
+
+#### 8.13.1 The iris's outline from the eye model (draft)
+
+**Status:** drafted 2026-11-16, with two questions at the end; question 2 answered the same day
+(decision 2); nothing built. The PI: "the torsion
+needs the outline though. So maybe we need a basic iris module that just puts the iris around the
+pupil using the iris size from the calibration and that is what the torsion uses. So potentially the
+iris would not need to be centered on the pupil".
+
+**What's there now.** Torsion samples the iris on rings from the pupil's edge to near the limbus,
+always around the pupil's center ([8.5.1](#851-torsion-from-the-iris-pattern)), and works out where
+the limbus is by itself, three ways:
+
+- with the eye model, from its own iris radius (5.9 mm, going: 8.13, decision 3);
+- without the eye model, from an iris step's ellipse (SAM's, the webcam's), else from a radius typed
+  in px (going too), else 2.4 pupil radii.
+
+Nothing tells it where the iris is; it assumes the iris is centered on the pupil. The eyelids do
+the same for their scale (the iris ellipse's width, else 2.4 pupil diameters). The plan was always
+that torsion reads `oi/iris/ellipse`, whatever step gives it ([3.4](#34-ids-and-names)).
+
+**Proposed: a basic iris step, `iris.eye_model`** ("Iris from the eye model"), in the core, one per
+view, after the pupil:
+
+1. **It gives the iris's outline,** `oi/iris/ellipse`, on every frame: the limbus as the eye model
+   in effect shows that eye, from the frame's pupil and the width the model was made with, as
+   Calibrate by hand draws it (`eye_drawing`). Without an eye model, not measured (the typed-in iris
+   size it would have drawn from goes, 8.13, decision 4).
+2. **Not centered on the pupil.** In the eye model the limbus is 10.86 mm from the center of
+   rotation, further out than the pupil (10.4 mm). So when the eye turns, the iris's center in the
+   image moves away from the pupil's: 0.23 mm at 30°, about 5 px at 0.045 mm per pixel. It's an
+   ellipse, narrower the more the eye is turned from the camera. The model doesn't know a subject's
+   pupil off the iris's center; a step that finds the iris in the image does.
+3. **Not the iris's size.** It doesn't write `oi/iris/size`, the iris's width measured in the image:
+   that's where a calibration takes the pixel size from (8.13), and an outline made from the model's
+   pixel size would only give the model back its own.
+4. **Torsion reads the outline only,** from this step or from one that finds the iris in the image:
+   its rings go from the pupil's edge to the outline, around the outline's center (decision 2;
+   [8.5.2](#852-raw-torsion-in-the-image-torsion-in-3d-from-the-eye-model-draft)). Its own limbus goes, and so does its reading of
+   `oi/iris/size` (8.13, decision 4). Without any outline, 2.4 pupil radii around the pupil, as now.
+5. **The eyelids get their scale from it** (they read the outline already), and the app draws it as
+   the step's overlay: where torsion samples.
+6. **Profiles:** each one with torsion gets the step (the demo videos, the rendered eyes). The demo's
+   torsion reference, loaded with its profile, is remade, since the rings change.
+
+**What it costs:** per frame and eye, the drawing's arithmetic, a few square roots: microseconds.
+
+**Tested against the truth** (the rendered eyes, which draw their limbus):
+
+- The outline within a pixel or two of the rendered limbus with the eye straight at the camera and
+  15° and 30° off it; its center off the pupil's by the model's amount.
+- Torsion with the outline from this step is as good as now (8.5.1's numbers).
+- Torsion with its rings around the outline's center on eyes whose pupil is off the iris's center
+  and changes size (the rendered eyes would need such a pupil): no torsion from the pupil moving.
+
+**Questions**
+
+1. **Name and place:** `iris.eye_model`, a core step, "Iris from the eye model" (recommended)?
+2. *Answered (decision 2, below):* around the iris's center.
+
+**Decisions** (the PI, 2026-11-16):
+
+2. **Torsion's rings go around the iris's center,** the outline's, not the pupil's: "I think iris
+   center makes the most sense for the image computation." With it, torsion splits into a raw
+   rotation in the image and the torsion in 3D from the eye model
+   ([8.5.2](#852-raw-torsion-in-the-image-torsion-in-3d-from-the-eye-model-draft), draft).
 
 ## 9. Frame sources
 

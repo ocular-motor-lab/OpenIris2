@@ -12,6 +12,7 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "openiris/eye_model.hpp"
 #include "openiris/frameset.hpp"
 #include "openiris/measures.hpp"
 #include "openiris/model_files.hpp"
@@ -420,6 +421,7 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   if (!plugin) throw std::runtime_error("the calibration plugin \"" + name + "\" isn't loaded");
   // The plugin, alone, with the file's settings and the changes asked for.
   Settings settings;
+  declare_subject(settings);  // the subject's iris width, the core's: the run's (PLUGINS-SPEC 8.13)
   const std::string prefix = "calibration." + name + ".";
   Declarations d(settings, prefix, name, 1);
   plugin->declare(d);
@@ -521,7 +523,8 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   run.collect_seconds = file.value("collect", 0.0);
   const Json used = settings.to_json();  // kept: items() refers to it
   for (const auto& [path, value] : used.items()) {
-    if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0 || path.rfind("rig.", 0) == 0) {
+    if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0 || path.rfind("rig.", 0) == 0 ||
+        path.rfind("subject.", 0) == 0) {
       run.settings[path] = value;
     }
   }

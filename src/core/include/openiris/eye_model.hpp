@@ -74,13 +74,36 @@ struct EyeCameraAxes {
 };
 [[nodiscard]] EyeCameraAxes eye_camera_axes(const EyeCamera& c);
 
-/// The iris's true width, the subject's (PLUGINS-SPEC 8.9): `view.iris_mm`, per eye (the base path
-/// sets both), for the pixel size at the eye when a step gives the iris's width in the image.
-/// Declaring it again returns the same.
-struct IrisWidth {
-  EyeParam<double> mm;
-  static IrisWidth declare(Settings& s);
+/// The iris's true width, the subject's (PLUGINS-SPEC 8.13): one setting, the core's, per eye
+/// (`subject.iris_mm.left`, `.right`; the base path sets both), set by hand in Calibrate. The ruler
+/// every calibration reads, none fits: the pixel size at the eye is this width over the iris's
+/// width in the image, and Calibrate by hand draws the iris and the globe from it.
+inline constexpr const char* kSubjectIrisMm = "subject.iris_mm";
+/// Declares the subject's settings, once, whatever the profile (the tracker, and a saved run fitted
+/// again).
+void declare_subject(Settings& s);
+/// The width set for eye `eye` (0 left, 1 right), mm; NaN when not declared.
+[[nodiscard]] double subject_iris_mm(const SettingsSnapshot& s, int eye);
+
+class ModelStore;
+struct Model;
+/// The width a model was made with, for eye `eye`: `iris_mm` beside the pixel size it gave, in that
+/// eye's values (the eye model, gaze.iris) or its group's (an average eye's map). NaN when it wasn't
+/// made with one (a regression's grid, an average eye scaled by the rig).
+[[nodiscard]] double model_iris_mm(const Model& m, int eye);
+/// What holds an eye's width (PLUGINS-SPEC 8.13, decision 2): a model in effect made with it. While
+/// one is, the width can't change; clearing the calibration, or resetting that model, unlocks it.
+struct IrisLock {
+  double mm = kNaN;   ///< The width the model was made with; NaN: not locked.
+  std::string model;  ///< Its ID ("oi/model/eye"), the eye model's first.
+  [[nodiscard]] bool locked() const { return !model.empty(); }
 };
+[[nodiscard]] std::array<IrisLock, kEyeCount> iris_locks(const ModelStore& models);
+/// The width a calibration uses for eye `eye`: the one the models in effect were made with, when one
+/// was (a step reading a model takes the model's), else the setting.
+[[nodiscard]] double iris_width(const SettingsSnapshot& s, const ModelStore& models, int eye);
+/// Why the width can't change while `lock` holds it, as the interface says it.
+[[nodiscard]] std::string iris_lock_reason(const IrisLock& lock);
 
 /// A camera of the rig in the head's frame (PLUGINS-SPEC 8.12): where it is and how it's turned. It
 /// points at the pupil of an eye where eyes usually are, looking straight ahead (a camera that sees

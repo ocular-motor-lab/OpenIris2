@@ -270,9 +270,9 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   REQUIRE(t.source()->capabilities().seekable);
   // Its model is the recording's: none yet at the start.
   CHECK_FALSE(t.models().get("oi/model/eye"));
-  // A different stage: no glints; and a step that gives the iris's size (a new output).
+  // A different stage: no glints; and a step that gives the eyelids (a new output).
   t.remove_step("glints.blob");
-  (void)t.add_step("iris.manual");
+  (void)t.add_step("eyelids.edges");
   REQUIRE(t.plugin_problems().empty());
 
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
@@ -321,11 +321,11 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
     CHECK(std::abs(std::stod(r[static_cast<std::size_t>(ht)]) - std::stod(it->second)) < 1e-5);
   }
   CHECK(compared > n / 2);
-  // Columns: the glints are gone, the iris's size is new, the pupil is still there.
+  // Columns: the glints are gone, the eyelids are new, the pupil is still there.
   CHECK(orig.column("left_glints_1_position_x") >= 0);
   CHECK(again.column("left_glints_1_position_x") < 0);
   CHECK(again.column("left_pupil_center_x") >= 0);
-  CHECK(again.column("left_iris_size_diameter") >= 0);
+  CHECK(again.column("left_eyelids_opening_upper_deg") >= 0);
   // Calibrated gaze once the recorded model applies, not before.
   const int gaze = again.column("left_gaze_angles_h");
   REQUIRE(gaze >= 0);
@@ -340,7 +340,7 @@ TEST_CASE("reprocessing a recording with another stage: a complete new session, 
   CHECK(from["reprocessing"] == true);
   CHECK(from["recorded_by"] == original_side["software"]["build"]);
   CHECK(from["outputs_not_reproduced"].dump().find("oi/glints") != std::string::npos);
-  CHECK(from["outputs_new"].dump().find("oi/iris/size") != std::string::npos);
+  CHECK(from["outputs_new"].dump().find("oi/eyelids/opening") != std::string::npos);
   CHECK(from["models_from_recording"].dump().find("oi/model/eye") != std::string::npos);
   CHECK(from.contains("note"));  // other stages than the model was fitted on
 

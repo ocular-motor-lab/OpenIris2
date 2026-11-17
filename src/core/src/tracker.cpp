@@ -26,6 +26,7 @@
 #include <sstream>
 
 #include "openiris/clock.hpp"
+#include "openiris/eye_model.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/video_source.hpp"
@@ -173,6 +174,8 @@ Tracker::Tracker() {
   settings_.declare_text("recording.session_name", "", "Name of the next session (a date and time is added); empty: \"session\".");
   settings_.declare_text("recording.participant", "",
                          "Who is recorded (an ID such as P012). Starts the recording's folder name, and is saved with it.");
+  // The subject's iris width (PLUGINS-SPEC 8.13): the core's, whatever the profile.
+  declare_subject(settings_);
   // Where calibration targets are shown (the display model, PLUGINS-SPEC 8.2): the interface's
   // target window, or a remote client that shows them itself.
   {
@@ -1509,7 +1512,16 @@ Json Tracker::calibration_list() const {
   // What the core gives that calibrations read like models, not fitted and not in the store: the
   // rig (PLUGINS-SPEC 8.9), with where it comes from and the settings that hold it.
   const Json given = Json::array({{{"id", "oi/model/camera"}, {"source", rig_origin()}, {"settings", "rig."}}});
-  return {{"plugins", plugins}, {"models", models}, {"given", given}};
+  // The subject's iris width, per eye, and what holds it: a model in effect made with it (PLUGINS-SPEC 8.13).
+  Json iris = Json::object();
+  const auto locks = iris_locks(models_);
+  for (int e = 0; e < kEyeCount; ++e) {
+    const IrisLock& l = locks[static_cast<std::size_t>(e)];
+    Json eye = {{"mm", l.locked() ? l.mm : subject_iris_mm(*snap, e)}};
+    if (l.locked()) eye["locked"] = {{"model", l.model}, {"reason", iris_lock_reason(l)}};
+    iris[e == 0 ? "left" : "right"] = std::move(eye);
+  }
+  return {{"plugins", plugins}, {"models", models}, {"given", given}, {"subject", {{"iris_mm", iris}}}};
 }
 
 void Tracker::start_procedure(const std::string& plugin, const std::string& procedure) {
@@ -1990,6 +2002,7 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
                     {"file", file.empty() ? Json() : Json(file)}};
     run_ = ProcedureRun{};
   }
+  follow_iris_locks();
   bool on_file = false;
   {
     std::lock_guard lock(profile_mutex_);
@@ -2036,8 +2049,9 @@ std::string Tracker::save_calibration_run(CalibrationRunInfo info, const FitResu
     const std::string prefix = "calibration." + info.plugin + ".";
     const Json all = settings_.to_json();  // kept: items() refers to it
     for (const auto& [path, value] : all.items()) {
-      // Its own, the display's, and the rig it used (PLUGINS-SPEC 8.9).
-      if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0 || path.rfind("rig.", 0) == 0) {
+      // Its own, the display's, the rig it used (PLUGINS-SPEC 8.9) and the subject's iris width (8.13).
+      if (path.rfind(prefix, 0) == 0 || path.rfind("calibration.display.", 0) == 0 || path.rfind("rig.", 0) == 0 ||
+          path.rfind("subject.", 0) == 0) {
         info.settings[path] = value;
       }
     }
@@ -2169,6 +2183,36 @@ Json Tracker::load_calibration(const std::string& file, const std::string& pipel
     models_.set(std::move(m));
     add_event(std::move(e));
   }
+  // Its width comes back with it, locked (PLUGINS-SPEC 8.13): a model still in effect made with another
+  // width for an eye is forgotten, so every model in effect has one ruler.
+  {
+    std::set<std::string> from_file;
+    for (const auto& mj : models) from_file.insert(mj.value("id", ""));
+    std::array<double, kEyeCount> width{kNaN, kNaN};
+    for (const auto& id : from_file) {
+      if (const auto m = models_.get(id)) {
+        for (int e = 0; e < kEyeCount; ++e) {
+          if (const double mm = model_iris_mm(*m, e); mm > 0) width[static_cast<std::size_t>(e)] = mm;
+        }
+      }
+    }
+    for (const auto& m : models_.all()) {
+      if (from_file.count(m->id)) continue;
+      for (int e = 0; e < kEyeCount; ++e) {
+        const double mm = model_iris_mm(*m, e), w = width[static_cast<std::size_t>(e)];
+        if (!(mm > 0) || !(w > 0) || std::abs(mm - w) < 1e-9) continue;
+        models_.clear(m->id);
+        Event ev;
+        ev.source = "calibration";
+        ev.type = "model";
+        ev.message = "model reset: " + m->id + " (made with another iris width than " + fs::path(file).filename().string() + ")";
+        ev.data = {{"id", m->id}, {"model", nullptr}};
+        add_event(std::move(ev));
+        break;
+      }
+    }
+  }
+  follow_iris_locks();
   const std::string what = content.value("kind", "") == "run" ? plugin : content.value("kind", "");
   add_event("calibration", "loaded: " + file + " (" + what + ", " + content.value("time", "") + ")" +
                                (differences.empty() ? "" : pipeline == "use" ? "; its steps now in use" : "; other steps: " + why));
@@ -2530,6 +2574,7 @@ void Tracker::restore_aside(const PlaybackState& pb, bool views) {
   if (pb.kind == "recording") {
     models_.clear_all();
     for (const auto& m : pb.aside_models) models_.set(m);
+    follow_iris_locks();
   }
   // The eye regions as the profile had them (all of them: a recording may have set any).
   const auto snap = settings_.snapshot();
@@ -2634,6 +2679,7 @@ void Tracker::open_recording(const std::string& folder, bool as_recorded, bool l
   // The recording's models, as they were when it started; the live path follows their changes.
   models_.clear_all();
   for (const auto& m : session->initial_models) models_.set(m);
+  follow_iris_locks();
   add_event("core", "recording opened: " + folder);
   changed({"source", "calibration", "profile"});
   if (as_recorded) load_profile(kAsRecordedProfile);
@@ -2899,6 +2945,14 @@ Json Tracker::derived_from() const {
     j["note"] = "the calibration models were fitted on measures from other stages (recorded_pipeline): calibrated data may be biased";
   }
   return j;
+}
+
+void Tracker::follow_iris_locks() {
+  const auto locks = iris_locks(models_);
+  for (int e = 0; e < kEyeCount; ++e) {
+    const IrisLock& l = locks[static_cast<std::size_t>(e)];
+    if (l.locked()) (void)settings_.set(std::string(kSubjectIrisMm) + (e == 0 ? ".left" : ".right"), l.mm, ChangeOrigin::Code);
+  }
 }
 
 void Tracker::replay_to(std::int64_t position, bool jumped) {
@@ -5149,6 +5203,7 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   // cameras, what each sees), each view with its own steps, and the samples laid out for them.
   build_pipelines();
   for (auto& problem : settings_.load_json(views_own, ChangeOrigin::Profile)) problems.push_back(std::move(problem));
+  follow_iris_locks();  // a recording's models stay while it plays, and their width with them (PLUGINS-SPEC 8.13)
   {
     std::lock_guard lock(profile_mutex_);
     current_profile_ = name;
@@ -5333,7 +5388,8 @@ std::vector<std::string> Tracker::unsaved_changes() const {
   for (const auto& d : settings_.descriptors()) defaults[d.path] = Settings::value_to_json(d.default_value);
   const Json& was = base["settings"];
   for (const auto& [path, value] : now["settings"].items()) {
-    if (path == "recording.session_name" || path == "recording.participant") continue;
+    // The subject's, not the setup's (PLUGINS-SPEC 8.13: the iris width as the participant).
+    if (path == "recording.session_name" || path == "recording.participant" || path.rfind("subject.", 0) == 0) continue;
     const Json before = was.contains(path) ? was[path] : (defaults.count(path) ? defaults[path] : Json());
     if (value != before) out.push_back(path);
   }
@@ -5876,10 +5932,22 @@ void Tracker::register_commands() {
                  "Change a setting: {\"path\": ..., \"value\": ...}; or several as one change (a group's parts): "
                  "{\"values\": {path: value, ...}}, all applied or none.",
                  StateSet::all(), [this](const Json& p) {
+                   // The subject's iris width doesn't change while a model in effect was made with it
+                   // (PLUGINS-SPEC 8.13, decision 2): clearing the calibration, or resetting that model, unlocks it.
+                   auto check_iris = [this](const std::string& path, const Json& value) {
+                     if (path.rfind(kSubjectIrisMm, 0) != 0) return;
+                     const auto locks = iris_locks(models_);
+                     for (int e = 0; e < kEyeCount; ++e) {
+                       const IrisLock& l = locks[static_cast<std::size_t>(e)];
+                       if (!l.locked() || (path != kSubjectIrisMm && path != std::string(kSubjectIrisMm) + (e == 0 ? ".left" : ".right"))) continue;
+                       if (!(value.is_number() && std::abs(value.get<double>() - l.mm) < 1e-9)) throw CommandError(iris_lock_reason(l));
+                     }
+                   };
                    std::string err;
                    if (p.contains("values")) {
                      const Json& values = p.at("values");
                      if (!values.is_object()) throw CommandError("values must be an object of paths and values");
+                     for (const auto& [path, v] : values.items()) check_iris(path, v);
                      std::vector<std::pair<std::string, Value>> list;
                      for (const auto& [path, v] : values.items()) {
                        if (v.is_boolean()) list.emplace_back(path, v.get<bool>());
@@ -5890,6 +5958,7 @@ void Tracker::register_commands() {
                      }
                      err = settings_.set(list, CommandRegistry::caller().origin);
                    } else {
+                     check_iris(p.at("path").get<std::string>(), p.at("value"));
                      err = settings_.set_json(p.at("path").get<std::string>(), p.at("value"), CommandRegistry::caller().origin);
                    }
                    if (!err.empty()) throw CommandError(err);
@@ -5991,6 +6060,7 @@ void Tracker::register_commands() {
                    if (!in) throw CommandError("can't read the file");
                    Json j = Json::parse(in);
                    auto problems = settings_.load_json(j.contains("values") ? j["values"] : j, ChangeOrigin::Profile);
+                   follow_iris_locks();  // a width locked by a model in effect stays (PLUGINS-SPEC 8.13)
                    return Json{{"problems", problems}};
                  }});
   commands_.add({"processing.run",

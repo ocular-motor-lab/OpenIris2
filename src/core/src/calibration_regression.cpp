@@ -80,7 +80,6 @@ void GazeRegression::declare(Declarations& d) {
                                                  "to this much isn't gaze (camera or goggle slip, a head drifting in a "
                                                  "chin rest). 0: off. Needs two points or more.")};
   }
-  if (setup_.average_radius_mm > 0) iris_mm_ = IrisWidth::declare(s);
   if (setup_.average_radius_mm > 0) {
     iris_ = d.can_use<out::IrisSize>("The iris's width in the image: the pixel size at the eye, for an average eye's map.");
   }
@@ -592,7 +591,7 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
   const auto current = models.get(setup_.model_id);
   const bool after_grid = current && !current->values.value("default", false);
   if (!after_grid) {
-    if (setup_.average_radius_mm > 0) return average_map(samples, s);
+    if (setup_.average_radius_mm > 0) return average_map(samples, models, s);
     result.message = "calibrate with a grid first: there's no average map to start from";
     return result;
   }
@@ -672,7 +671,8 @@ double median_of(std::vector<double> v) {
 /// camera's place), centered on the inputs at the target, of the point the setup's weights make from
 /// them (input 0 alone; DPI's P4 − P1). It's an ordinary linear fit in the model, so apply() and one
 /// target after it need nothing else; `default` marks it.
-FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s) {
+FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, const ModelStore& models,
+                                      const SettingsSnapshot& s) {
   FitResult result;
   if (samples.empty()) {
     result.message = "nothing collected";
@@ -731,7 +731,9 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
     const bool from_iris = !iris.empty();
     EyeView view;
     (void)eye_view_of(samples, s, g, view);  // the rig's defaults if the eye has no view
-    const double mm_per_px = from_iris ? s.get(iris_mm_.mm[g]) / median_of(iris) : view.mm_per_px;
+    // The subject's iris width, or the models' in effect (PLUGINS-SPEC 8.13).
+    const double iris_mm = iris_width(s, models, g);
+    const double mm_per_px = from_iris ? iris_mm / median_of(iris) : view.mm_per_px;
     std::array<double, 4> a{};
     if (!average_eye_map(view.camera_place, setup_.average_radius_mm, mm_per_px, a)) {
       note(std::string(group_key(g)) + ": the camera can't see the eye (check the rig's camera in Settings, Rig)");
@@ -755,10 +757,13 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
                                         {"offset", {at.h, at.v}},
                                         {"mm_per_px", mm_per_px},
                                         {"from_iris", from_iris}};
+    // Scaled by the iris: the width it was made with, beside the pixel size (PLUGINS-SPEC 8.13).
+    if (from_iris) m.values["groups"][group_key(g)]["iris_mm"] = iris_mm;
     any = true;
     char buf2[128];
-    std::snprintf(buf2, sizeof buf2, "%s: an average eye at %.4f mm/px%s", group_key(g), mm_per_px,
-                  from_iris ? " (from the iris)" : "");
+    char from[48] = "";
+    if (from_iris) std::snprintf(from, sizeof from, " (from the iris, %.1f mm wide)", iris_mm);
+    std::snprintf(buf2, sizeof buf2, "%s: an average eye at %.4f mm/px%s", group_key(g), mm_per_px, from);
     note(buf2);
   }
   result.ok = any;

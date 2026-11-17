@@ -116,7 +116,7 @@ class GazeRegression : public CalibrationPlugin {
   /// One target: the drift after a grid (re-zeroes the fitted map, and records how far off it was),
   /// or an average eye's map (average_map()) before one.
   FitResult one_target(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s);
-  FitResult average_map(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s);
+  FitResult average_map(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s);
   /// Taught by the reference tracker (OMLAB-SPEC 5.1): every frame collected, its target the
   /// reference's gaze, frames with the head turned away or the reference's eyes moving left out;
   /// the left-out error by fifths of the file, frame by frame.
@@ -132,7 +132,6 @@ class GazeRegression : public CalibrationPlugin {
   Param<double> lambda_, amplitude_, settle_, collect_, invariance_, distance_, eye_distance_;
   EyePlaces places_{};  // this frame's eyes' places, for their points on the screen (PLUGINS-SPEC 8.12)
   std::string amplitude_path_;
-  IrisWidth iris_mm_;  // the subject's iris, for the pixel size; the camera's place and lens are the rig's
   In<out::IrisSize> iris_;
   Out<out::GazeAngles> angles_;
   Out<out::GazeScreenPoint> screen_;
