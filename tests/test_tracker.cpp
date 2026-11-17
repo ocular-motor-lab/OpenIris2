@@ -1105,6 +1105,100 @@ TEST_CASE("offline, the cameras ahead of a late one leave room in the pool: a re
   t.stop();
 }
 
+namespace {
+// Five cameras triggered together, as Teledyne cameras are (one leads, the others take a frame on
+// each of its exposures): every camera's frame k is the same moment, numbered k. Some frames are
+// lost on the way, given as (camera, number): a camera's dropped frame.
+class TriggeredCamerasSource : public FrameSource {
+ public:
+  static constexpr int kCameras = 5;
+  static constexpr std::uint64_t kFrames = 200;
+  explicit TriggeredCamerasSource(std::set<std::pair<int, std::uint64_t>> lost) : lost_(std::move(lost)) {}
+  [[nodiscard]] std::string name() const override { return "triggered cameras"; }
+  [[nodiscard]] std::vector<CameraInfo> cameras() const override {
+    std::vector<CameraInfo> c;
+    for (int i = 0; i < kCameras; ++i) c.push_back({"camera " + std::to_string(i), FrameRole::Eye, 64, 48, 500.0});
+    return c;
+  }
+  [[nodiscard]] std::array<EyeRegion, kEyeCount> eye_mapping() const override {
+    return {EyeRegion{0, Rect{0, 0, 64, 48}, {}}, EyeRegion{1, Rect{0, 0, 64, 48}, {}}};
+  }
+  bool grab(int camera, Frame& frame) override {
+    auto& next = next_[static_cast<std::size_t>(camera)];  // only this camera's thread touches it
+    while (true) {
+      if (stopped_ || next >= kFrames) return false;
+      const std::uint64_t n = next++;
+      if (lost_.count({camera, n}) > 0) continue;
+      frame.resize(64, 48);
+      for (int y = 0; y < 48; ++y) std::memset(frame.mutable_row(y), 128, 64);
+      auto& info = frame.mutable_info();
+      info.camera = camera;
+      info.role = FrameRole::Eye;
+      info.frame_number = n;
+      info.hw_timestamp = static_cast<double>(n) / 500.0;
+      info.host_timestamp = now();
+      info.roi = Rect{0, 0, 64, 48};
+      info.source_position = -1;
+      return true;
+    }
+  }
+  void start(Pacing p) override {
+    pacing_ = p;
+    next_ = {};
+    stopped_ = false;
+  }
+  void stop() override { stopped_ = true; }
+
+ private:
+  std::set<std::pair<int, std::uint64_t>> lost_;
+  std::array<std::uint64_t, kCameras> next_{};
+  std::atomic<bool> stopped_{false};
+};
+}  // namespace
+
+TEST_CASE("five triggered cameras: a frame set for each number every camera gave; each lost frame unpairs its partners") {
+  // The five-camera bar on Teledyne cameras (one leader, four followers): a frame set is complete
+  // when every camera's frame of that trigger has arrived. A frame whose partner one camera lost
+  // is unpaired, never matched with another trigger's frame.
+  const std::set<std::pair<int, std::uint64_t>> lost = {
+      {2, 0},                    // a follower's first frame
+      {1, 10},                   // one frame of one camera
+      {3, 50}, {3, 51}, {3, 52},  // three in a row
+      {0, 100}, {4, 100},        // the leader's and a follower's of the same trigger
+      {4, 150}, {1, 151},        // two cameras, neighbouring triggers
+  };
+  std::set<std::uint64_t> numbers;  // the triggers some camera lost
+  for (const auto& [camera, n] : lost) numbers.insert(n);
+  // Of each, the frames the other cameras gave are unpaired.
+  std::uint64_t unpaired = 0;
+  for (const auto n : numbers) {
+    for (int c = 0; c < TriggeredCamerasSource::kCameras; ++c) unpaired += lost.count({c, n}) == 0 ? 1 : 0;
+  }
+  // A camera's gaps: the frames it lost after its first.
+  std::array<std::uint64_t, TriggeredCamerasSource::kCameras> gaps{};
+  for (const auto& [camera, n] : lost) gaps[static_cast<std::size_t>(camera)] += n > 0 ? 1 : 0;
+
+  Tracker t;
+  Watchdog dog(t, 90);
+  t.use_source(std::make_unique<TriggeredCamerasSource>(lost));
+  t.start(Pacing::AsFastAsPossible);
+  const bool finished = t.wait_until_finished(20.0 * time_scale());
+  const auto st = t.stats();
+  INFO("frame sets " << st.framesets << ", unpaired " << st.unpaired);
+  REQUIRE(finished);
+  CHECK(st.framesets == TriggeredCamerasSource::kFrames - numbers.size());
+  CHECK(st.unpaired == unpaired);
+  REQUIRE(st.camera_gaps.size() == static_cast<std::size_t>(TriggeredCamerasSource::kCameras));
+  for (int c = 0; c < TriggeredCamerasSource::kCameras; ++c) {
+    INFO("camera " << c);
+    CHECK(st.camera_gaps[static_cast<std::size_t>(c)] == gaps[static_cast<std::size_t>(c)]);
+    CHECK(st.grabbed[static_cast<std::size_t>(c)] ==
+          TriggeredCamerasSource::kFrames - static_cast<std::uint64_t>(std::count_if(
+                                                 lost.begin(), lost.end(), [&](const auto& l) { return l.first == c; })));
+  }
+  t.stop();
+}
+
 TEST_CASE("a webcam's camera and image size are settings, set by the command or an older profile's source") {
   if (!video_files_supported()) SKIP("built without OpenCV");
   Tracker t;

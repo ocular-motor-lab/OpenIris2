@@ -1,13 +1,14 @@
 // openiris2-spinnaker: checks Teledyne cameras (Spinnaker SDK) without the user interface. Lists the
-// cameras, tracks with them for a few seconds and prints what came in: frame rate, frames the
-// cameras dropped, frames without a partner (two cameras: a trigger problem), and the input lines.
-// It uses the spinnaker plugin as the app does, through the engine's commands.
+// cameras, tracks with them for a few seconds and prints what came in: frame rate, frames each
+// camera dropped, frames without all their partners (several cameras: a trigger problem), and the
+// input lines; then, per camera, whether its triggers arrived. It uses the spinnaker plugin as the
+// app does, through the engine's commands.
 //
-//   openiris2-spinnaker [--cameras 1|2] [--rate HZ] [--seconds S] [--width W --height H] [--record DIR]
+//   openiris2-spinnaker [--cameras N] [--leader N] [--rate HZ] [--seconds S] [--width W --height H] [--record DIR]
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <string>
 #include <thread>
 
@@ -15,28 +16,50 @@
 #include "openiris/plugin_loader.hpp"
 #include "openiris/source.hpp"
 #include "openiris/tracker.hpp"
+#include "spinnaker_plan.hpp"
 
 using namespace oi;
+
+namespace {
+
+/// "0 1 2 " from per-camera counts.
+std::string counts(const std::vector<std::uint64_t>& v) {
+  std::string out;
+  for (auto n : v) out += std::to_string(n) + " ";
+  return out;
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
   oi::set_plugins_all_on();  // a tool: every plugin on, whatever this computer chose (PLUGINS-SPEC 21.8)
   start_log(default_log_folder(), "openiris2-spinnaker");
-  int cameras = 0;
+  int cameras = 0, leader = -1;
   double rate = 0, seconds = 5;
   int width = 0, height = 0;
   std::string record;
+  const std::string most = std::to_string(spinnaker::kMaxSpinCameras);
+  const std::string usage =
+      "usage: openiris2-spinnaker [--cameras N] [--leader N] [--rate HZ] [--seconds S] [--width W --height H] [--record DIR]\n"
+      "  --cameras  how many cameras (1 to " + most + "; default: every camera connected, at most " + most + ")\n"
+      "  --leader   the camera that triggers the others (default: the setting, camera 0 at first)\n";
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--cameras" && i + 1 < argc) cameras = std::atoi(argv[++i]);
+    else if (a == "--leader" && i + 1 < argc) leader = std::atoi(argv[++i]);
     else if (a == "--rate" && i + 1 < argc) rate = std::atof(argv[++i]);
     else if (a == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
     else if (a == "--width" && i + 1 < argc) width = std::atoi(argv[++i]);
     else if (a == "--height" && i + 1 < argc) height = std::atoi(argv[++i]);
     else if (a == "--record" && i + 1 < argc) record = argv[++i];
     else {
-      std::fprintf(stderr, "usage: openiris2-spinnaker [--cameras 1|2] [--rate HZ] [--seconds S] [--width W --height H] [--record DIR]\n");
+      std::fputs(usage.c_str(), stderr);
       return 2;
     }
+  }
+  if (cameras < 0 || cameras > spinnaker::kMaxSpinCameras || leader >= spinnaker::kMaxSpinCameras) {
+    std::fputs(usage.c_str(), stderr);
+    return 2;
   }
   try {
     Tracker t;  // loads the plugins
@@ -52,34 +75,38 @@ int main(int argc, char** argv) {
     if (found.empty()) return 1;
     t.commands().invoke("source.spinnaker");
     auto set = [&](const std::string& path, const Json& v) { t.commands().invoke("settings.set", {{"path", path}, {"value", v}}); };
-    set("source.spinnaker.cameras", cameras > 0 ? cameras : (found.size() >= 2 ? 2 : 1));
+    const int n = cameras > 0 ? cameras : std::min(static_cast<int>(found.size()), spinnaker::kMaxSpinCameras);
+    set("source.spinnaker.cameras", n);
+    if (leader >= 0) set("source.spinnaker.leader", "camera " + std::to_string(leader));
     if (rate > 0) set("source.spinnaker.frame_rate", rate);
-    for (int c = 0; c < 2; ++c) {
+    for (int c = 0; c < n; ++c) {
       const std::string p = "source.spinnaker.camera" + std::to_string(c) + ".roi.";
       if (width > 0) set(p + "width", width);
       if (height > 0) set(p + "height", height);
     }
     if (!record.empty()) set("recording.folder", record);
+    const std::string leader_name = t.commands().invoke("settings.get", {{"path", "source.spinnaker.leader"}}).get<std::string>();
+    const int lead = spinnaker::leader_index(leader_name, n);
     t.commands().invoke("tracking.start");
     if (!record.empty()) t.commands().invoke("recording.start", {{"name", "spinnaker_check"}});
     const auto cams = t.source()->cameras();
     for (std::size_t c = 0; c < cams.size(); ++c) {
-      std::printf("camera %zu: %s, sensor %dx%d, %.1f Hz\n", c, cams[c].name.c_str(), cams[c].width, cams[c].height, cams[c].frame_rate);
+      std::printf("camera %zu: %s, sensor %dx%d, %.1f Hz%s\n", c, cams[c].name.c_str(), cams[c].width, cams[c].height,
+                  cams[c].frame_rate, n == 1 ? "" : static_cast<int>(c) == lead ? ", leads" : ", follows");
     }
     const double t0 = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     for (double el = 0; el < seconds;) {
       std::this_thread::sleep_for(std::chrono::seconds(1));
       el = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - t0;
       const auto st = t.stats();
-      std::string grabbed, lines;
-      for (auto g : st.grabbed) grabbed += std::to_string(g) + " ";
+      std::string lines;
       for (const auto& f : t.latest_frames()) {
         if (f) lines += std::to_string(f->info().lines) + " ";
       }
-      std::printf("%4.1f s  grabbed %s| sets %llu (%.0f Hz live), unpaired %llu, camera gaps %llu %llu | input lines %s| latency %.2f ms\n",
-                  el, grabbed.c_str(), static_cast<unsigned long long>(st.framesets), st.live_rate,
-                  static_cast<unsigned long long>(st.unpaired), static_cast<unsigned long long>(st.camera_gaps.empty() ? 0 : st.camera_gaps[0]),
-                  static_cast<unsigned long long>(st.camera_gaps.size() > 1 ? st.camera_gaps[1] : 0), lines.c_str(), st.latency.median * 1000);
+      std::printf("%4.1f s  grabbed %s| sets %llu (%.0f Hz live), unpaired %llu, camera gaps %s| input lines %s| latency %.2f ms\n",
+                  el, counts(st.grabbed).c_str(), static_cast<unsigned long long>(st.framesets), st.live_rate,
+                  static_cast<unsigned long long>(st.unpaired), counts(st.camera_gaps).c_str(), lines.c_str(),
+                  st.latency.median * 1000);
       std::uint64_t gaps = 0, no_frame = 0;
       for (auto g : st.camera_gaps) gaps += g;
       for (auto g : st.lost_no_free_frame) no_frame += g;
@@ -98,8 +125,36 @@ int main(int argc, char** argv) {
     }
     if (!record.empty()) std::printf("recorded in %s\n", t.stats().recording_folder.c_str());
     t.commands().invoke("tracking.stop");
+
+    // Per camera: its frames and the frames it lost. A follower with none gets no triggers; one
+    // that missed a trigger numbers its frames behind the others from then on, and every frame
+    // after is unpaired.
+    const auto st = t.stats();
+    bool trouble = st.unpaired > 0;
+    for (std::size_t c = 0; c < st.grabbed.size(); ++c) {
+      const auto got = st.grabbed[c];
+      const auto gaps = c < st.camera_gaps.size() ? st.camera_gaps[c] : 0;
+      const bool leads = n == 1 || static_cast<int>(c) == lead;
+      std::string verdict;
+      if (got == 0) {
+        verdict = leads ? ": no frames: check its cable and that no other program (SpinView) uses it"
+                        : ": no frames: its trigger isn't arriving (its red wire, the grounds)";
+        trouble = true;
+      }
+      std::printf("camera %zu%s: %llu frames, %llu lost%s\n", c, n > 1 && leads ? " (leads)" : "",
+                  static_cast<unsigned long long>(got), static_cast<unsigned long long>(gaps), verdict.c_str());
+    }
+    if (n > 1) {
+      if (!trouble) {
+        std::printf("every frame had its partners from all %d cameras: the triggers arrive\n", n);
+      } else if (st.unpaired > 0) {
+        std::printf("%llu frames without all their partners: a camera lost frames, or a follower missed a trigger "
+                    "(docs/hardware.md)\n",
+                    static_cast<unsigned long long>(st.unpaired));
+      }
+    }
     std::printf("log: %s\n", log_path().string().c_str());
-    return 0;
+    return trouble ? 1 : 0;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "openiris2-spinnaker: %s\n", e.what());
     return 1;

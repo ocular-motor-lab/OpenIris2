@@ -66,7 +66,7 @@ struct TrackerStats {
   std::uint64_t lost_recording_behind = 0;
   std::uint64_t pool_exhausted = 0;        ///< Times a camera waited for a free frame (200 µs each), not frames.
   std::uint64_t framesets = 0;
-  std::uint64_t unpaired = 0;              ///< Frames without a partner from the other camera.
+  std::uint64_t unpaired = 0;              ///< Frames dropped for want of a partner: another camera had none of that number.
   std::uint64_t live_processed = 0;
   std::uint64_t live_skipped = 0;          ///< Replaced before the live path got to them.
   std::uint64_t analysis_dropped = 0;      ///< Samples the analysis plugins missed (their queue was full).

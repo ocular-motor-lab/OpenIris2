@@ -1,11 +1,12 @@
-// Teledyne cameras through the Spinnaker SDK (Blackfly S and others): one camera, or two
-// cameras wired so that one triggers the other (OpenIris's "Spinnaker Dual Camera" setup, wiring in
-// docs/hardware.md).
+// Teledyne cameras through the Spinnaker SDK (Blackfly S and others): one camera, or up to eight
+// (kMaxCameras) wired so that one triggers all the others (OpenIris's "Spinnaker Dual Camera" setup
+// with as many followers as needed, wiring in docs/hardware.md).
 //
-// With two cameras, the leader runs on its own clock and drives line 2 (red wire) with its exposure
-// signal; the follower takes a frame on each rising edge. The follower starts acquiring first, so
-// both cameras' first frames are the same exposure and their frame numbers match (spec 7.3: a
-// hardware trigger, matched by frame number). Each frame carries the camera's timestamp, frame
+// With several cameras, the leader runs on its own clock and drives line 2 (red wire) with its
+// exposure signal; every follower takes a frame on each rising edge. The followers start acquiring
+// first, so all cameras' first frames are the same exposure and their frame numbers match (spec
+// 7.3: a hardware trigger, matched by frame number). Which camera is which, the leader, the start
+// order and the USB bandwidth are worked out in spinnaker_plan.hpp, without the SDK. Each frame carries the camera's timestamp, frame
 // number, window position on the sensor, and the state of the input lines at the end of exposure
 // (line 0, black wire: free for a sync signal from a stimulus computer).
 //
