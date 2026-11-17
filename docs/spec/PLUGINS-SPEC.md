@@ -2364,7 +2364,9 @@ truth:
   (the eyelid step masks every glint). Tried and set aside: dropping the dim spots (the goggles'
   other light's own reflection has 5 to 25 % of the main one's light, the desk's P4 more than 10 %,
   and the eyelid step lost the masks), and the brightest first (looking down, a bigger bright spot
-  on the lid or the sclera outshines P1 and the right eye's grid fitted k = 0.54).
+  on the lid or the sclera outshines P1 and the right eye's grid fitted k = 0.54). Telling the
+  glints apart is still open (the PI: tricky, worth more work; the roadmap's backlog, *Which glint
+  is which*): the quarter is tuned on rendered eyes only.
 - **Not built:** the uses: the warning when the eye has moved since calibration (part 2b), the eye
   model following the slip frame by frame, the eyes' places frame by frame, the ROI following;
   DPI's center from P1 and P4; `eye.center` in the built-in profiles.

@@ -55,6 +55,21 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **Fitting again from a recording** of a calibration ([SPEC 23, question 6](spec/SPEC.md#23-open-questions)).
 - **An eye model backtracked from a regression's fit** ([PLUGINS-SPEC 15, question 9](spec/PLUGINS-SPEC.md#15-open-questions)).
 
+### Pupil and glints
+
+- **Which glint is which** (the PI, 2026-11-17: tricky, and worth more work). Gaze from the
+  pupil-to-glint vector and the slip (`eye.center`) both need the first glint to be the cornea's
+  reflection (P1). `glints.blob` takes it to be the spot nearest the pupil with at least a quarter
+  of the brightest's light, a fixed rule tuned on rendered eyes only
+  ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft),
+  part 2a, with the two rules tried and set aside). What can still fool it: the lens's reflections
+  (P4 inside the pupil, which a desk's far camera sees more), a bigger bright spot on the lid, the
+  sclera or the tear film, glasses, a glint crossing the pupil's edge or lost in it, and, with
+  several lights, which spot is which light. Ideas: match the spots to the pattern the rig's
+  lights should make, follow each glint from frame to frame (a step can now read the past), the
+  spot's size and shape (P1 small and saturated); first, look at real eyes before tuning the
+  quarter or making it a setting.
+
 ### Time and streams
 
 - **Steps that read over time, and streams at their own rates**

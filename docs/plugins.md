@@ -187,7 +187,7 @@ It also uses the pupil threshold, its smoothing and its smallest radius
 **For developers:** bright connected regions within a search radius of the approximate pupil,
 filtered by area, with sub-pixel centers; closest to the pupil first; the first, the one a pupil-to-glint vector uses, is
 the closest of the spots with at least a quarter of the brightest's light (the cornea's, P1, not the lens's, P2 to
-P4, far dimmer).
+P4, far dimmer). A fixed rule, tuned on rendered eyes; telling the glints apart is still open (the roadmap's backlog).
 
 | | |
 |---|---|
