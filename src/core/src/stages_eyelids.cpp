@@ -16,12 +16,14 @@
 // On the eye model (PLUGINS-SPEC 24.10), when a calibration fitted it or a person placed it: the
 // lids' margins lie on a sphere around the eye's center of rotation, a little bigger than the globe,
 // and the eye's corners are two points on it, fixed on the head. Each lid goes from corner to
-// corner on that sphere, rising toward its middle as a sine to a power (its fullness, found once),
-// so a lid is one number a frame, the elevation of its middle as seen from the eye's center. Each
+// corner on that sphere, rising toward its peak as a quarter sine to a power (its fullness), the
+// peak over where the eye points (by how much, and offset by how much, found once with the
+// fullness: a lid drapes over the cornea), so a lid is one number a frame, the elevation of its
+// peak as seen from the eye's center. Each
 // candidate gives the lid through it at once; the one most columns agree on wins, as with the
 // arches. The corners come with the model when a person placed them; otherwise the step finds them
 // (and the sphere's radius) over the first seconds, roughly, as what best explains the free arches
-// of many frames, a step of the search a frame; each lid's fullness the same way.
+// of many frames, a step of the search a frame; each lid's form the same way.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -129,7 +131,10 @@ constexpr double kFitGap = 0.05;     // s between the frames kept: 2 s of them a
 constexpr int kFitIterations = 400;  // the search's limit
 constexpr int kFitTries = 3;         // tries before the free arches stay
 constexpr double kFullness = 0.7;    // each lid's fullness until it's found: the rendered eyes'
-constexpr double kFullnessMin = 0.2, kFullnessMax = 2.5;
+constexpr double kPeakMin = 0.15, kPeakMax = 0.85;  // where along a lid its peak may be (0, 1: the corners)
+constexpr double kPeakOffsetMax = 15.0;  // deg: a lid's peak from where the eye points, at most
+constexpr double kPeakFollowMax = 1.0;   // how far a lid's peak follows the eye sideways, at most (1: all the way)
+constexpr double kFullnessMin = 0.3, kFullnessMax = 1.2;
 
 struct V3 {
   double x = 0, y = 0, z = 0;
@@ -163,34 +168,48 @@ struct ModelView {
   }
 };
 
+/// A lid's shape between the corners: its fullness p (1 a sine; below 1 fuller near the corners:
+/// the rendered eyes draw theirs with 0.7), found once for each lid, and where along it its peak
+/// is this frame, s0 (0 at one corner, 1 at the other): over where the eye points, since the lid
+/// drapes over the cornea, plus an offset found once for each lid.
+struct LidForm {
+  double p = kFullness;
+  double s0 = 0.5;
+};
+
 /// The lids on the eye model: on a sphere of radius `rho` around the center of rotation, through
 /// the eye's corners, a (showing left of b in the image) and b, given by their Fick angles (deg).
 /// Along a lid, s goes from 0 at a to 1 at b: its azimuth evenly from corner to corner, and its
-/// elevation from the line joining the corners' toward its middle's, m, as sin(π s) to the power p,
-/// the lid's fullness (1 a sine; below 1 fuller near the corners: the rendered eyes draw theirs
-/// with 0.7). m is the lid's one number a frame, the elevation of its middle as seen from the eye's
-/// center (deg); p is found once for each lid.
+/// elevation from the line joining the corners' toward its peak's, m, at s0, rising from each
+/// corner as a quarter sine to the power p. m is the lid's one number a frame, the elevation of its
+/// peak as seen from the eye's center (deg).
 struct LidShape {
   double ha = 0, va = 0, hb = 0, vb = 0, rho = 0;
   [[nodiscard]] double base(double s) const { return va + (vb - va) * s; }
-  [[nodiscard]] static double weight(double s, double p) {  // 0 exactly at both corners
-    return std::pow(std::max(0.0, std::sin(3.14159265358979323846 * std::min(s, 1.0 - s))), p);
+  /// How far toward the peak the lid has risen at s: 0 exactly at both corners, 1 at the peak.
+  [[nodiscard]] static double weight(double s, const LidForm& f) {
+    const double u = s <= f.s0 ? s / f.s0 : (1.0 - s) / (1.0 - f.s0);
+    return std::pow(std::max(0.0, std::sin(0.5 * 3.14159265358979323846 * std::clamp(u, 0.0, 1.0))), f.p);
   }
-  [[nodiscard]] V3 point(double s, double m, double p) const {
+  [[nodiscard]] V3 point(double s, double m, const LidForm& f) const {
     const double b = base(s);
-    return rho * v3(fick_direction(ha + (hb - ha) * s, b + (m - b) * weight(s, p)));
+    return rho * v3(fick_direction(ha + (hb - ha) * s, b + (m - b) * weight(s, f)));
   }
-  /// The lid through the image point (x, y): its middle's elevation m, and how many px the point
+  /// Where along the lid azimuth h is (deg), within the peak's bounds.
+  [[nodiscard]] double s_at(double h) const {
+    return std::abs(hb - ha) > 1e-6 ? std::clamp((h - ha) / (hb - ha), kPeakMin, kPeakMax) : 0.5;
+  }
+  /// The lid through the image point (x, y): its peak's elevation m, and how many px the point
   /// moves in the image per degree of m (`sens`; with `exact` false, as if the image showed the
   /// sphere's elevation without foreshortening). False off the sphere, or too near a corner.
-  bool through(const ModelView& mv, double x, double y, double p, double& m, double& sens, bool exact) const {
+  bool through(const ModelView& mv, double x, double y, const LidForm& f, double& m, double& sens, bool exact) const {
     V3 q;
     if (!mv.onto(x, y, rho, q) || !(std::abs(hb - ha) > 1e-6)) return false;
     double h = 0, v = 0;
     fick_of(q, h, v);
     const double s = (h - ha) / (hb - ha);
     if (!(s > 0.03 && s < 0.97)) return false;
-    const double w = weight(s, p), b = base(s);
+    const double w = weight(s, f), b = base(s);
     m = b + (v - b) / w;
     if (exact) {
       const Point i1 = mv.image(q), i2 = mv.image(rho * v3(fick_direction(h, v + 0.05)));
@@ -202,33 +221,33 @@ struct LidShape {
   }
   /// Where the lid with middle m shows in image column x: its point there, by Newton's method along
   /// it. False where the column misses it.
-  bool y_at(const ModelView& mv, double m, double p, double x, double& y) const {
-    const double xa = mv.image(point(0, m, p)).x, xb = mv.image(point(1, m, p)).x;
+  bool y_at(const ModelView& mv, double m, const LidForm& f, double x, double& y) const {
+    const double xa = mv.image(point(0, m, f)).x, xb = mv.image(point(1, m, f)).x;
     if (!(xb - xa > 1e-6) || x < xa || x > xb) return false;
     double s = (x - xa) / (xb - xa);
     for (int it = 0; it < 6; ++it) {
-      const double f0 = mv.image(point(s, m, p)).x - x;
+      const double f0 = mv.image(point(s, m, f)).x - x;
       if (std::abs(f0) < 0.01) break;
       const double ds = s < 0.5 ? 1e-4 : -1e-4;
-      const double d = (mv.image(point(s + ds, m, p)).x - x - f0) / ds;
+      const double d = (mv.image(point(s + ds, m, f)).x - x - f0) / ds;
       if (!(std::abs(d) > 1e-9)) break;
       s = std::clamp(s - f0 / d, 0.0, 1.0);
     }
-    y = mv.image(point(s, m, p)).y;
+    y = mv.image(point(s, m, f)).y;
     return true;
   }
   /// The lid in the image from corner a to corner b: n + 1 points, closer together near the
   /// corners, where a full lid turns most.
-  void arc(const ModelView& mv, double m, double p, int n, Point* out) const {
+  void arc(const ModelView& mv, double m, const LidForm& f, int n, Point* out) const {
     for (int i = 0; i <= n; ++i) {
-      out[i] = mv.image(point(0.5 - 0.5 * std::cos(3.14159265358979323846 * i / n), m, p));
+      out[i] = mv.image(point(0.5 - 0.5 * std::cos(3.14159265358979323846 * i / n), m, f));
     }
   }
 };
 
 /// A lid on the eye model and how many columns agree with it.
 struct GlobeHyp {
-  double m = 0;  // its middle's elevation, deg
+  double m = 0;  // its peak's elevation, deg
   double a = 0;  // its outward offset at the pupil's column, px
   int agree = 0;
 };
@@ -238,6 +257,7 @@ double place(const GlobeHyp& h) { return h.a; }
 struct FitFrame {
   std::array<std::array<Point, kFitPoints>, 2> pts{};
   std::array<int, 2> n{0, 0};
+  double h_eye = 0;  // where the eye pointed (its pupil's axis, azimuth, deg)
 };
 
 class EyelidsEdgesStage : public Stage {
@@ -465,8 +485,15 @@ class EyelidsEdgesStage : public Stage {
     const int len = off0 + static_cast<int>(kReach * ri);
     const bool globe = model_ok_ && shape_ok_;
     const bool collecting = model_ok_ && fit_phase_ == FitPhase::Collecting;
+    if (model_ok_) {  // each lid's peak over where the eye points: its pupil's axis, horizontally
+      double h = 0, vv = 0;
+      h_eye_ = eye_unproject(geom_, cx, cy, h, vv) ? h - geom_.kappa_h : 0.0;
+      for (std::size_t i = 0; i < 2; ++i) {
+        form_[i] = LidForm{fullness_[i], shape_.s_at(peak_follow_[i] * h_eye_ + peak_offset_[i])};
+      }
+    }
     std::array<Arch, 2> arches{};
-    std::array<double, 2> middle{kNaN, kNaN};  // on the eye model: each lid's middle's elevation
+    std::array<double, 2> middle{kNaN, kNaN};  // on the eye model: each lid's peak's elevation
     std::array<double, 2> agreement{0, 0}, free_agreement{0, 0};
     for (int li = 0; li < 2; ++li) {
       const int sgn = li == 0 ? -1 : 1;  // the upper lid is up the image
@@ -584,7 +611,7 @@ class EyelidsEdgesStage : public Stage {
           free_agreement[lk] = free_frac;
           if (!std::isfinite(m)) {
             agree_frac = free_frac;
-            if (!arch.found() || !shape_.through(mv_, cx, cy + sgn * arch.a, fullness_[lk], m, sens, false)) m = kNaN;
+            if (!arch.found() || !shape_.through(mv_, cx, cy + sgn * arch.a, form_[lk], m, sens, false)) m = kNaN;
           }
         }
       } else {
@@ -853,13 +880,15 @@ class EyelidsEdgesStage : public Stage {
   /// The eye model, when it changes (a pointer compare otherwise): used only when a calibration
   /// fitted it or a person placed it (decision 3), and not on the pupil-to-glint vector, whose
   /// center isn't the eye's in the image. The corners come with it when a person placed them
-  /// (decision 7); each lid's fullness is found over the first seconds either way.
+  /// (decision 7); each lid's form is found over the first seconds either way.
   void read_model(const ViewContext& v) {
     std::shared_ptr<const Model> m = v.models ? v.models->get("oi/model/eye") : nullptr;
     if (m.get() == model_.get()) return;
     model_ = m;
     model_ok_ = shape_ok_ = false;
     fullness_ = {kFullness, kFullness};
+    peak_offset_ = {0.0, 0.0};
+    peak_follow_ = {0.5, 0.5};
     fit_phase_ = FitPhase::Collecting;
     fit_frames_.clear();
     fit_last_t_ = -std::numeric_limits<double>::infinity();
@@ -875,6 +904,7 @@ class EyelidsEdgesStage : public Stage {
     if (!eye_geometry_from_model(e, g, mm_per_px, glints) || glints || !(mm_per_px > 0)) return;
     const EyeCameraAxes ax = eye_camera_axes(g.camera);
     mv_ = ModelView{g.center_x, g.center_y, 1.0 / mm_per_px, v3(ax.right), v3(ax.down), v3(ax.toward)};
+    geom_ = g;
     model_ok_ = true;
     if (!e.contains("lids") || !e["lids"].is_object()) return;
     // Placed by hand: each corner's direction from the eye's center (Fick, deg) and the sphere's
@@ -890,20 +920,20 @@ class EyelidsEdgesStage : public Stage {
     double hi = 0, vi = 0, ho = 0, vo = 0;
     if (!(rho >= kLidSphereMin && rho <= 3 * kLidSphereMax) || !corner("inner", hi, vi) || !corner("outer", ho, vo)) return;
     LidShape sh{hi, vi, ho, vo, rho};
-    if (mv_.image(sh.point(0, 0, 1)).x > mv_.image(sh.point(1, 0, 1)).x) sh = LidShape{ho, vo, hi, vi, rho};
+    if (mv_.image(sh.point(0, 0, LidForm{})).x > mv_.image(sh.point(1, 0, LidForm{})).x) sh = LidShape{ho, vo, hi, vi, rho};
     shape_ = sh;
     shape_ok_ = true;
   }
 
   /// The lid on the eye model most columns agree on: each candidate proposes the lid through it (its
-  /// middle's elevation), chosen as the arches are; then least squares on that one number, each
+  /// peak's elevation), chosen as the arches are; then least squares on that one number, each
   /// column weighted by how far a degree moves it.
   double globe_consensus(int li, int sgn, double cx, double cy, const std::array<double, kColumns>& u,
                          const std::array<std::array<double, kMaxCandidates>, kColumns>& cand,
                          const std::array<int, kColumns>& n_cand, double prev, double tol, double stay_px, double slack,
                          double& agree_frac) {
     agree_frac = 0;
-    const double p = fullness_[static_cast<std::size_t>(li)];
+    const LidForm& p = form_[static_cast<std::size_t>(li)];
     std::array<std::array<double, kMaxCandidates>, kColumns> cm{}, cs{};  // each candidate's lid, and px per degree
     std::array<int, kColumns> nc{};
     for (int k = 0; k < kColumns; ++k) {
@@ -970,8 +1000,8 @@ class EyelidsEdgesStage : public Stage {
                    const std::array<double, 2>& agreement) {
     (void)cy;
     double yu = kNaN, yl = kNaN;
-    const bool up = std::isfinite(m[0]) && shape_.y_at(mv_, m[0], fullness_[0], cx, yu);
-    const bool lo = std::isfinite(m[1]) && shape_.y_at(mv_, m[1], fullness_[1], cx, yl);
+    const bool up = std::isfinite(m[0]) && shape_.y_at(mv_, m[0], form_[0], cx, yu);
+    const bool lo = std::isfinite(m[1]) && shape_.y_at(mv_, m[1], form_[1], cx, yl);
     const double q = std::min(agreement[0], agreement[1]);
     {
       auto& o = v.write(opening_, up && lo ? Status::Good : Status::Failed, q);
@@ -989,8 +1019,8 @@ class EyelidsEdgesStage : public Stage {
     }
     constexpr int kHalf = 16;
     std::array<Point, kHalf + 1> upper{}, lower{};
-    shape_.arc(mv_, m[0], fullness_[0], kHalf, upper.data());
-    shape_.arc(mv_, m[1], fullness_[1], kHalf, lower.data());
+    shape_.arc(mv_, m[0], form_[0], kHalf, upper.data());
+    shape_.arc(mv_, m[1], form_[1], kHalf, lower.data());
     const Point left = upper[0], right = upper[kHalf];
     {
       // The nasal corner: toward the subject's right (Fick h +) for the left eye, left for the right.
@@ -1015,7 +1045,7 @@ class EyelidsEdgesStage : public Stage {
 
   /// Keeps this frame's free arches for fitting the lids' shape: frames kFitGap apart, both lids
   /// found by half their columns or more, the pupil reliable. With kFitFrames of them, the search
-  /// starts: each lid's fullness, with the corners placed; else the corners and the sphere's radius
+  /// starts: each lid's form, with the corners placed; else the corners and the sphere's radius
   /// too, from where the lids met (the held corners) on a sphere at the cornea's apex.
   void collect_fit(double t, double cx, double cy, const std::array<double, 2>& agreement, bool reliable,
                    const Point& left, const Point& right, double tol) {
@@ -1034,6 +1064,7 @@ class EyelidsEdgesStage : public Stage {
       }
       fr.n[static_cast<std::size_t>(li)] = take;
     }
+    fr.h_eye = h_eye_;
     fit_frames_.push_back(fr);
     if (static_cast<int>(fit_frames_.size()) < kFitFrames) return;
     fit_delta_ = 2.0 * tol;
@@ -1041,9 +1072,10 @@ class EyelidsEdgesStage : public Stage {
     for (const FitFrame& f : fit_frames_) fit_points_ += f.n[0] + f.n[1];
     std::vector<double> q0, step;
     if (shape_ok_) {
-      q0 = {kFullness, kFullness};  // the corners placed: each lid's fullness only
-      step = {0.2, 0.2};
-      fit_scale_ = {0.005, 0.005};
+      // The corners placed: each lid's fullness, its peak's offset, and how far its peak follows the eye.
+      q0 = {kFullness, kFullness, 0.0, 0.0, 0.5, 0.5};
+      step = {0.2, 0.2, 5.0, 5.0, 0.3, 0.3};
+      fit_scale_ = {0.005, 0.005, 0.05, 0.05, 0.005, 0.005};
     } else {
       // The start: the held corners taken onto the sphere (inside its outline), or typical corners.
       auto direction = [&](const Point& c, double side, double& h, double& vv) {
@@ -1079,10 +1111,10 @@ class EyelidsEdgesStage : public Stage {
     fit_phase_ = FitPhase::Starting;
   }
 
-  /// How badly a lid's shape explains the kept arches: each frame's lid placed by its middle's
+  /// How badly a lid's shape explains the kept arches: each frame's lid placed by its peak's
   /// elevation (the weighted mean of what its points say, then again with Huber's weights), Huber's
   /// cost of the points' distances from it (px, along the sphere).
-  [[nodiscard]] double lid_cost(const LidShape& sh, int li, double p) const {
+  [[nodiscard]] double lid_cost(const LidShape& sh, int li, double fullness, double offset, double follow) const {
     const double delta = fit_delta_, miss = 4.0 * delta * delta;
     auto huber = [&](double r) {
       r = std::abs(r);
@@ -1091,6 +1123,7 @@ class EyelidsEdgesStage : public Stage {
     double cost = 0;
     std::array<double, kFitPoints> ms{}, ws{};
     for (const FitFrame& fr : fit_frames_) {
+      const LidForm p{fullness, sh.s_at(follow * fr.h_eye + offset)};
       const int n = fr.n[static_cast<std::size_t>(li)];
       int k = 0;
       for (int i = 0; i < n; ++i) {
@@ -1116,24 +1149,28 @@ class EyelidsEdgesStage : public Stage {
     return cost;
   }
 
-  /// The search's cost at q: with the corners placed, each lid's fullness (q: upper, lower); else the
-  /// corners' Fick angles (deg, the left one's first) and the sphere's radius (mm), each lid with the
-  /// typical fullness, with a mild pull of the radius toward the cornea's apex.
+  /// The search's cost at q: with the corners placed, each lid's fullness, its peak's offset from where
+  /// the eye points (deg) and how far its peak follows the eye (q: upper's, lower's of each); else
+  /// the corners' Fick angles (deg, the left one's first) and the sphere's radius (mm), each lid with
+  /// the typical fullness and its peak straight ahead, with a mild pull of the radius toward the
+  /// cornea's apex.
   [[nodiscard]] double fit_cost(const std::vector<double>& q) const {
-    if (q.size() == 2) {
-      for (const double p : q) {
-        if (!(p >= kFullnessMin && p <= kFullnessMax)) return 1e30;
+    if (q.size() == 6) {
+      for (int i = 0; i < 2; ++i) {
+        if (!(q[static_cast<std::size_t>(i)] >= kFullnessMin && q[static_cast<std::size_t>(i)] <= kFullnessMax)) return 1e30;
+        if (!(std::abs(q[static_cast<std::size_t>(2 + i)]) <= kPeakOffsetMax)) return 1e30;
+        if (!(q[static_cast<std::size_t>(4 + i)] >= 0.0 && q[static_cast<std::size_t>(4 + i)] <= kPeakFollowMax)) return 1e30;
       }
-      return lid_cost(shape_, 0, q[0]) + lid_cost(shape_, 1, q[1]);
+      return lid_cost(shape_, 0, q[0], q[2], q[4]) + lid_cost(shape_, 1, q[1], q[3], q[5]);
     }
     const double rho = q[4];
     if (!(rho >= kLidSphereMin && rho <= kLidSphereMax)) return 1e30;
     const LidShape sh{q[0], q[1], q[2], q[3], rho};
-    const V3 a = sh.point(0, 0, 1), b = sh.point(1, 0, 1);
+    const V3 a = sh.point(0, 0, LidForm{}), b = sh.point(1, 0, LidForm{});
     // The left corner shows left of the right one, and both on the side facing the camera.
     if (!(mv_.image(a).x < mv_.image(b).x) || dot(a, mv_.toward) < 0 || dot(b, mv_.toward) < 0) return 1e30;
     const double dr = rho - kLidSphere;
-    return lid_cost(sh, 0, kFullness) + lid_cost(sh, 1, kFullness) + kLidSphereWeight * fit_points_ * dr * dr;
+    return lid_cost(sh, 0, kFullness, 0.0, 0.0) + lid_cost(sh, 1, kFullness, 0.0, 0.0) + kLidSphereWeight * fit_points_ * dr * dr;
   }
 
   /// One step of the search (Nelder and Mead's simplex over fit_cost): a start vertex, or one
@@ -1196,13 +1233,18 @@ class EyelidsEdgesStage : public Stage {
     const auto& q = simplex_[best];
     fit_rms_ = fit_points_ > 0 ? std::sqrt(fvals_[best] / fit_points_) : kNaN;
     const bool good = std::isfinite(fit_rms_) && fit_rms_ <= 0.75 * fit_delta_;
-    if (dim == 2) {  // the corners placed: the fullnesses found stay, the shape is the person's
+    if (dim == 6) {  // the corners placed: each lid's form found stays, the corners are the person's
       fullness_ = {q[0], q[1]};
+      peak_offset_ = {q[2], q[3]};
+      peak_follow_ = {q[4], q[5]};
       fit_phase_ = FitPhase::Done;
       return;
     }
     if (good) {
       shape_ = LidShape{q[0], q[1], q[2], q[3], q[4]};
+      fullness_ = {kFullness, kFullness};
+      peak_offset_ = {0.0, 0.0};
+      peak_follow_ = {0.0, 0.0};  // as searched: the peaks straight ahead
       shape_ok_ = true;
       fit_phase_ = FitPhase::Done;
       return;
@@ -1242,14 +1284,19 @@ class EyelidsEdgesStage : public Stage {
   std::array<std::array<double, kColumns>, 2> su_{}, ss_{};  // each lid's agreeing columns: place, offset
   std::array<int, 2> n_agree_{0, 0};
   // On the eye model (PLUGINS-SPEC 24.10): the model read, the eye as it sees it, the lids' shape
-  // (the corners and the sphere) and each lid's fullness; while they're being found, the frames
+  // (the corners and the sphere) and each lid's form; while they're being found, the frames
   // kept and the simplex. Kept through a seek (they're of the head, not of the moment); a new model
   // starts again.
   std::shared_ptr<const Model> model_;
   bool model_ok_ = false, shape_ok_ = false;
   ModelView mv_;
   LidShape shape_;
-  std::array<double, 2> fullness_{kFullness, kFullness};
+  // Each lid's fullness, its peak's offset from where the eye points (deg) and how far its peak
+  // follows the eye, found once; this frame's forms from them, and where the eye points this frame.
+  std::array<double, 2> fullness_{kFullness, kFullness}, peak_offset_{0.0, 0.0}, peak_follow_{0.5, 0.5};
+  std::array<LidForm, 2> form_{};
+  EyeGeometry geom_;
+  double h_eye_ = 0;
   enum class FitPhase : std::uint8_t { Collecting, Starting, Searching, Done, GaveUp };
   FitPhase fit_phase_ = FitPhase::Collecting;
   std::vector<FitFrame> fit_frames_;

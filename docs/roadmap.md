@@ -42,6 +42,10 @@ Not ordered within a group. When one moves to Next it gets a row above.
 
 ### Calibration and gaze
 
+- **Calibrate by hand as a procedure of the 3D eye model** (the PI, 2026-11-16: "The calibrate by
+  hand should just be an option of the npoint calibration. maybe"): *Calibrate by hand* one of
+  `gaze.eye_model`'s procedures beside *1 target* and *9 targets*, instead of a plugin of its own
+  (`eye_model.manual`, [PLUGINS-SPEC 8.8.1](spec/PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft)). Not drafted.
 - **The eyes' places, parallax and the head** ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft),
   draft 2026-11-14): each eye fitted on its own direction to a target (today both eyes get one
   direction: about 3° off each at 60 cm, and vergence reads 0° for 6°); where this subject's eyes
