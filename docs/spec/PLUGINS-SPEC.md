@@ -2354,7 +2354,10 @@ reads the model's width once per model.
    better, in Calibrate, and the rig and the steps that find the iris give it otherwise; no built-in
    profile used it, and it was one more iris number in another place. What's lost: a one-target
    regression's average eye takes the rig's pixel size instead of one set per subject. The PI agreed
-   2026-11-16 ("ok"), unsure whether to keep it.
+   2026-11-16 ("ok"), unsure whether to keep it. **The circle to match moves to Calibrate by
+   hand:** the iris drawn over the eye (an ellipse when the eye is turned), sized by dragging the
+   globe's edge. Matching it sets how big a pixel is, never how wide the iris truly is, so the
+   *Iris width* row has no circle of its own: the true width is measured, or 11.7.
 
 #### 8.13.1 The iris's outline from the eye model (draft)
 
