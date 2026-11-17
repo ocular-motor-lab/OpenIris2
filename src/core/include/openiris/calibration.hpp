@@ -6,7 +6,7 @@
 //     the target, and at the end hands them to the plugin's fit(), which writes models;
 //   - apply(), on every sample, on the live thread: measures plus the models in effect give
 //     calibrated data (gaze in degrees, the head relative to its reference).
-// Models are small, named and separate (oi/model/gaze_pupil, oi/model/head_reference), each with where
+// Models are small, named and separate (oi/model/gaze_pupil, oi/model/head), each with where
 // it came from (default, fitted, loaded) and how good the fit was. Anything may read a model; it
 // always reads the last one fitted, so a model never makes a loop.
 //

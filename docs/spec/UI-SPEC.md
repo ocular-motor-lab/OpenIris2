@@ -730,15 +730,17 @@ For running the experiment. The traces are large; the cameras are small.
   Calibrate shows the same, on its right, after the procedures and the gaze.
 - **The head, under the eye images** (the PI, 2026-11-17: "a small head pose display… Maybe that's
   weird but I think it will be useful"; first beside the eyes in the Eyes tab, then "better in the
-  monitor… more consistent"), when a step gives the head's pose (`oi/head/orientation`: a
-  headset, a face camera). Side by side: the head in 3D turned by its pose (seen from in front, a
+  monitor… more consistent"), when a step gives the head's pose (`oi/head/orientation`: the head
+  pose step, `head.pose`, from a headset, a face camera or, in a chin rest, the eyes). Side by side: the head in 3D turned by its pose (seen from in front, a
   little to its right and above, its left on our right as the eye images; its eyes in their
   colors, its nose; a collar under it that doesn't turn), and its pitch and roll as a dot in a
   bullseye with rings at 10°, 20° and 30° (chin up is up; right ear down is to our left, as the
   head beside it tips; past 30° a hollow dot on the edge); under them, yaw, pitch and roll, and
-  above, which step measures it. **Relative to what:** the pose's own pitch and roll (the PI chose
-  this over a gravity output), so level with a headset's tracking, the camera's with a face
-  camera; its tooltip says so.
+  above, which step measures it. **Relative to what:** the head in the world (since 2026-11-17,
+  [PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), part 3): a
+  headset's turn from its heading at rest with its tracking's pitch and roll (gravity's, as the PI
+  chose them over a gravity output); with a face camera or a chin rest, facing the screen squarely
+  is zero; its tooltip says so.
 - **No settings, and no event marking, in Monitor.** The interface doesn't add events by hand;
   events come from programs, through the remote API.
 

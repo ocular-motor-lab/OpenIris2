@@ -10078,9 +10078,9 @@ class App {
   /// The head's pose (oi/head/orientation), small, under the Monitor's eye images (UI-SPEC 6.2;
   /// the PI, 2026-11-17: first beside the eyes, then "better in the monitor… more consistent"):
   /// the head in 3D, facing us as the eye images do, and its pitch and roll as a dot in a
-  /// bullseye, side by side, with the angles. In the frame of the step that measures it (the PI
-  /// chose the pose's own pitch and roll over a gravity output): level with a headset's tracking,
-  /// the camera's with a face camera.
+  /// bullseye, side by side, with the angles. The head in the world (head.pose, PLUGINS-SPEC 8.12
+  /// part 3): a headset's turn from its heading at rest with its tracking's pitch and roll (the PI
+  /// chose them over a gravity output); with a face camera or a chin rest, facing the screen is zero.
   [[nodiscard]] static float head_pose_height(float width) {
     const float pad = 10, gap = 10;
     const float side = (width - 2 * pad - gap) * 0.5f;
@@ -10233,7 +10233,8 @@ class App {
     if (hovered) {
       ui::tooltip("The head as it's turned, seen from in front (its left on your right, as the eye images), and its "
                   "pitch and roll in the bullseye: chin up is up, right ear down is to the left; rings at 10, 20 and "
-                  "30°.\nIn the frame of %s: level with a headset's tracking, the camera's with a face camera.",
+                  "30°.\nThe head in the world, from %s: a headset's turn from its heading at rest, with its "
+                  "tracking's pitch and roll; with a face camera or a chin rest, facing the screen squarely is zero.",
                   from.empty() ? "what measures it" : from.c_str());
     }
   }
