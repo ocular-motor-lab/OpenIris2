@@ -923,6 +923,17 @@ class App {
     }
     return places;
   }
+  /// Where the eyes at `places` are against the screen now, as the sample shown says (oi/head/moved,
+  /// PLUGINS-SPEC 8.12, part 2b): moved with the head when it moved (cameras fixed to the world), where
+  /// they were when the cameras slipped on the head (oi::eyes_in_world); as they are without it.
+  [[nodiscard]] oi::EyePlaces eyes_with_head(const oi::EyePlaces& places) {
+    const oi::SampleRef sample = client_->display().sample;
+    if (!sample) return places;
+    const auto m = sample->read<oi::out::HeadMoved>();
+    if (!m.good()) return places;
+    return oi::eyes_in_world(
+        places, {.left_mm = m->left, .up_mm = m->up, .roll_deg = m->roll, .cameras_on_head = m->what == 1});
+  }
   [[nodiscard]] oi::Json calibration_status() { return *client_->query("calibration.status"); }
   [[nodiscard]] oi::Json source_contract() { return *client_->query("source.describe"); }
   [[nodiscard]] std::vector<std::string> record_outputs() {
@@ -5670,7 +5681,7 @@ class App {
     // Gaze, with a trail. Each eye's dot is where its line of sight meets the targets' screen, seen
     // from between the eyes as the targets are (PLUGINS-SPEC 8.12): an eye's own angles to a near
     // target differ from the target's (about 3° inward at 60 cm), but looking at it, its dot is on it.
-    const oi::EyePlaces places = eye_places_now(list);
+    const oi::EyePlaces places = eyes_with_head(eye_places_now(list));  // where the head is now
     const double distance = number("calibration.display.distance");
     for (int e = 0; e < 3; ++e) {
       const ImU32 ec = kColor[e];
@@ -5841,7 +5852,7 @@ class App {
       ImU32 color;
     };
     std::vector<Dot> dots;
-    const oi::EyePlaces places = eye_places_now(calibration_list());
+    const oi::EyePlaces places = eyes_with_head(eye_places_now(calibration_list()));
     for (oi::Eye eye : oi::kEyes) {
       double x = 0, y = 0;
       if (const auto p = sample->read<oi::out::GazeScreenPoint>(eye); p.good()) {
@@ -10799,6 +10810,36 @@ class App {
       }
       std::snprintf(buf, sizeof buf, "Pipeline: %.2f ms", s.process_time_median * 1e3);
       item(col::kTextFaint, buf, "Median processing time per frame set (both eyes).");
+      // How far the head has moved since the eye model's calibration (PLUGINS-SPEC 8.12, part 2b),
+      // when the eye model measures it: amber beyond its range.
+      if (const oi::SampleRef sample = client_->display().sample) {
+        if (const auto m = sample->read<oi::out::HeadMoved>(); m.good()) {
+          const bool beyond = m->range == 1;
+          const oi::Value follow = value_of("calibration.gaze.eye_model.follow_head");
+          const bool following = !std::holds_alternative<bool>(follow) || std::get<bool>(follow);
+          // The rig says which moved (the eyes' cameras' fixed_to): the head in front of cameras on
+          // the world, or cameras on the head slipping on it.
+          const bool slipped = m->what == 1;
+          std::snprintf(buf, sizeof buf, "%s %.1f mm%s", slipped ? "Cameras slipped" : "Head moved", m->moved,
+                        beyond ? ": calibrate again" : "");
+          char help[600];
+          std::snprintf(help, sizeof help,
+                        "Since the 3D eye model's calibration, from where each eye's center is in its image, %s: %.1f "
+                        "mm %s, %.1f mm %s, rolled %+.1f°; the eye that moved most, %.1f mm. %s%s%s",
+                        slipped ? "the eyes against the cameras (they're fixed to the head: goggles or a headset "
+                                  "slipping on it)"
+                                : "the head (the cameras are fixed to the world)",
+                        std::abs(m->left), m->left >= 0 ? "left" : "right", std::abs(m->up), m->up >= 0 ? "up" : "down",
+                        m->roll, m->moved,
+                        following ? "Gaze follows it."
+                                  : "Following is off (calibration.gaze.eye_model.follow_head): gaze doesn't follow it.",
+                        slipped ? " The eyes didn't move against the screen." : "",
+                        beyond ? " Beyond the range set (calibration.gaze.eye_model.moved_range): calibrating again is "
+                                 "better."
+                               : "");
+          item(beyond ? col::kWarn : col::kTextFaint, buf, help);
+        }
+      }
     }
     if (s.recording) {
       const double ratio =

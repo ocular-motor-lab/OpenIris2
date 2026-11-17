@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,30 @@ bool model_eye_place(const nlohmann::json& eye_model_values, int eye, Vec3& plac
 /// The eyes' places: where the 3D eye model found them (PLUGINS-SPEC 8.12), else where the rig says
 /// they usually are (rig.eye_distance).
 [[nodiscard]] EyePlaces eye_places(const SettingsSnapshot& settings, const ModelStore& models);
+/// How the head has moved against the cameras since a calibration found the eyes (PLUGINS-SPEC 8.12,
+/// part 2b, `oi/head/moved`): the point midway between the eyes, left and up (mm), and the line
+/// between them turned about it, around the head's forward axis (deg, right ear down +). Forward
+/// and back, yaw and pitch aren't measured.
+struct HeadMove {
+  double left_mm = 0.0;
+  double up_mm = 0.0;
+  double roll_deg = 0.0;
+  /// The eyes' cameras are fixed to the head (`rig.camera<N>.fixed_to`: goggles, a headset): they
+  /// slipped on it, and the head didn't move against the world. False: fixed to the world (a desk),
+  /// the head moved.
+  bool cameras_on_head = false;
+};
+/// The eyes found at `places`, moved with the head: where they are against the cameras.
+[[nodiscard]] EyePlaces moved_places(const EyePlaces& places, const HeadMove& move);
+/// Where the eyes are against the world, and so against a screen in it: moved with the head when the
+/// cameras are fixed to the world; where the calibration found them when the cameras are fixed to
+/// the head, since then they slipped and the head stayed.
+[[nodiscard]] EyePlaces eyes_in_world(const EyePlaces& places, const HeadMove& move);
+/// The head's move from how far each eye at `places` seems to have moved (mm, head frame; only y and
+/// z are read; none: not seen): the point midway between them, and the line between them turning.
+/// One eye seen: its move, with the roll `held_roll_deg`. False when neither is.
+bool head_move_from_eyes(const EyePlaces& places, const std::array<std::optional<Vec3>, kEyeCount>& moved,
+                         double held_roll_deg, HeadMove& out);
 /// The Fick angles (deg) of the line of sight from an eye at `place` to a target seen at Fick
 /// angles `at` from the point between the eyes, on the screen at `distance` mm: the eye's own
 /// direction to it (parallax: at 600 mm, the center target is about 3° nasal for each eye).
@@ -243,6 +268,11 @@ class CalibrationPlugin {
   /// Every sample, on the live thread, after the stages: calibrated data from the measures and the
   /// models in effect. Must be fast and must not allocate.
   virtual void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) {}
+  /// Takes part in another plugin's procedure (a blended calibration, PLUGINS-SPEC 8.1): when a run of
+  /// `procedure` by `plugin` ends well, this plugin's fit() runs on the same frames, and the models it
+  /// gives join that run's. The head pose's zero, with a gaze calibration's one target (8.11,
+  /// decision 4). A fit that finds nothing to take (not ok) leaves the run as it was.
+  [[nodiscard]] virtual bool joins(const std::string& plugin, const std::string& procedure) const { return false; }
 };
 
 using CalibrationPluginPtr = std::unique_ptr<CalibrationPlugin>;
@@ -261,9 +291,12 @@ class CalibrationRegistry : public Registry<CalibrationInfo> {
 };
 
 /// Registers the core's calibration plugins: "gaze.eye_model" (gaze from a model of the eye),
-/// "gaze.pupil" (gaze by a regression fitted on targets) and "head.reference" (the head pose
-/// relative to a moment looking straight ahead). "torsion.reference" comes with the torsion stages.
+/// "gaze.pupil" (gaze by a regression fitted on targets) and "head.pose" (the head in the world, its
+/// zero with a gaze calibration's one target). "torsion.reference" comes with the torsion stages.
 void register_builtin_calibrations();
+/// "head.pose": the head in the world, from a tracker, a camera or the eyes (PLUGINS-SPEC 8.12 part
+/// 3), in calibration_head.cpp.
+void register_head_pose_calibration();
 /// "gaze.eye_model": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
 void register_eye_model_calibration();
 /// "gaze.pupil": gaze by regression (PLUGINS-SPEC 8.6), in calibration_regression.cpp; its base,

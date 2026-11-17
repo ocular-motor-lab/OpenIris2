@@ -3,9 +3,9 @@
   "name": "Head orientation",
   "kind": "measure",
   "scope": "frame",
-  "status": "proposed",
-  "user": "Which way the head is turned and tilted.",
-  "developer": "Head orientation in the world/rig frame of SPEC 9.2 (x forward, y left, z up), as a unit quaternion (w, x, y, z) and as Euler angles for plotting. Euler angles default to the sequence ZYX (yaw, then pitch, then roll); a profile can choose another. From an IMU, a head tracker or a face stage.",
+  "status": "draft",
+  "user": "Which way the head is turned and tilted, in the world: from facing straight ahead (the screen, squarely), or, with a head tracker, from its heading at rest.",
+  "developer": "PLUGINS-SPEC 8.11, 8.12 part 3. The head in the world frame of SPEC 9.2 (x forward, y left, z up: the head's axes at its reference), as a unit quaternion (w, x, y, z) and right-hand Euler angles (ZYX: yaw, pitch, roll). From the head pose step (head.pose): a head tracker's pose (oi/head/tracker_pose) with its heading zeroed at rest, gravity's up kept; a camera's view of the face (oi/head/camera_pose) through the camera's place in the rig; or, with the eyes' cameras fixed to the world and neither, the roll from the eye models (oi/model/eye's head and oi/head/moved), yaw and pitch 0.",
   "fields": [
     {
       "id": "quaternion",

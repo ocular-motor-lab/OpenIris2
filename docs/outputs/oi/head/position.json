@@ -3,9 +3,9 @@
   "name": "Head position",
   "kind": "measure",
   "scope": "frame",
-  "status": "proposed",
-  "user": "Where the head is.",
-  "developer": "Head position in the reference frame of SPEC 9.2.",
+  "status": "draft",
+  "user": "Where the head is in the world: the point between the eyes, mm from where the rig says it usually is (forward, left, up), or, with a head tracker, from where it was at rest.",
+  "developer": "PLUGINS-SPEC 8.12 part 3. The point between the eyes in the world frame of SPEC 9.2, from the point midway between where the rig says the eyes usually are. From the head pose step (head.pose), as oi/head/orientation: a tracker's position less its position at rest, turned by the heading's zero; a camera's view of the face through the camera's place; or the eye models' head (left and up; forward 0, the rig's distance).",
   "fields": [
     {
       "id": "position",

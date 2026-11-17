@@ -62,8 +62,10 @@ int main(int argc, char** argv) {
       if (el < next_print) return;
       next_print = el + 1;
       double yaw = kNaN, pitch = kNaN, roll = kNaN, right = kNaN, up = kNaN, distance = kNaN;
-      if (const auto h = s.read<out::HeadOrientation>(); h.good()) ypr_from_head_euler(h->euler, yaw, pitch, roll);
-      if (const auto p = s.read<out::HeadPosition>(); p.good()) camera_from_head_position(p->position, right, up, distance);
+      if (const auto h = s.read<out::HeadCameraPose>(); h.good()) {
+        ypr_from_head_euler(h->euler, yaw, pitch, roll);
+        camera_from_head_position(h->position, right, up, distance);
+      }
       auto iris = [&](Eye e, double& x, double& y, double& r) {
         const auto c = s.read<out::IrisCenter>(e);
         const auto ellipse = s.read<out::IrisEllipse>(e);

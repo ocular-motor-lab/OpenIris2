@@ -1,0 +1,38 @@
+{
+  "id": "oi/head/tracker_pose",
+  "name": "Head, as its tracker gives it",
+  "kind": "measure",
+  "scope": "frame",
+  "status": "draft",
+  "user": "The head's pose as a head tracker gives it (a headset's own tracking, later an IMU), in the tracker's own space: straight ahead is wherever the tracker's origin faces. The head pose step (head.pose) turns it into the head in the world.",
+  "developer": "PLUGINS-SPEC 8.12, part 3. In SPEC 9.2's axes (x forward, y left, z up, mm), the tracker's origin and heading: Varjo's tracking space for the Varjo source (VARJO-SPEC 10). Up is taken to be gravity's (8.11, decision 2). Right-hand Euler angles (head_angles.hpp).",
+  "fields": [
+    {
+      "id": "quaternion",
+      "name": "Head orientation, the tracker's",
+      "type": "quaternion"
+    },
+    {
+      "id": "euler",
+      "name": "Head orientation, the tracker's, angles",
+      "type": "euler",
+      "units": "deg",
+      "sequence": {
+        "setting": "euler_sequence",
+        "default": "ZYX"
+      },
+      "signs": "right_hand",
+      "axis_names": {
+        "z": "Yaw",
+        "y": "Pitch",
+        "x": "Roll"
+      }
+    },
+    {
+      "id": "position",
+      "name": "Head position, the tracker's",
+      "type": "vector3",
+      "units": "mm"
+    }
+  ]
+}

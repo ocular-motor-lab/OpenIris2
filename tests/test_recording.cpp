@@ -151,7 +151,7 @@ TEST_CASE("column names follow the output IDs") {
   CHECK(column_name(GazeAngles::def(), 1, "h") == "right_gaze_angles_h");
   CHECK(column_name(HeadOrientation::def(), -1, "euler.z") == "head_orientation_euler_z");
   CHECK(column_name(HeadPosition::def(), -1, "position.x") == "head_position_x");
-  CHECK(column_name(HeadRelative::def(), -1, "euler.x") == "head_relative_euler_x");
+  CHECK(column_name(HeadTrackerPose::def(), -1, "position.x") == "head_tracker_pose_position_x");
   CHECK(column_name(PupilCenter::def(), 0, "center.x", 1) == "left_2_pupil_center_x");  // a second view of the eye
 }
 

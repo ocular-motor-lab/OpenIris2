@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "Where the eye's center of rotation is in the image. It moves when the eye moves against the camera (the head in a chin rest, goggles or a headset slipping on the head), not when the eye turns: it tracks the slip.",
-  "developer": "UI-SPEC 5.6, PLUGINS-SPEC 8.12: q = (1 + k) glint - k pupil, with the first glint (the one the 3D eye model's pupil-to-glint vector uses), scaled about the lens's center. When the eye turns, the pupil (10.4 mm in front of the center of rotation in a typical eye) moves more than the glint (where the cornea faces, its center 5.7 mm in front): k cancels the turn. When the eye moves against the camera, a sphere's reflection moves less than the sphere, the more so the nearer the light, and the center's image moves less than the pupil's (it's farther from the camera): the scale makes q's moves the center's. Both from the rig (the camera's and the nearest light's distances) and a typical eye; the 3D eye model's grid fits this eye's own k (oi/model/eye's center_k). Where it is is the center's image up to a constant (the lights' geometry): what tracks the slip is how it moves. Not measured without a pupil or a glint.",
+  "developer": "UI-SPEC 5.6, PLUGINS-SPEC 8.12: q = (1 + k) glint - k pupil, with the first glint (the one the 3D eye model's pupil-to-glint vector uses), scaled about the lens's center. When the eye turns, the pupil (10.4 mm in front of the center of rotation in a typical eye) moves more than the glint (where the cornea faces, its center 5.7 mm in front): k cancels the turn. When the eye moves against the camera, a sphere's reflection moves less than the sphere, the more so the nearer the light, and the center's image moves less than the pupil's (it's farther from the camera): the scale makes q's moves the center's. Both from the rig (the camera's and the nearest light's distances) and a typical eye; the 3D eye model's grid fits this eye's own k (oi/model/eye's center_k). Where it is is the center's image up to a constant (the lights' geometry): what tracks the slip is how it moves. Not measured without a pupil or a glint. steady: the median over the step's window; the 3D eye model follows the head with it.",
   "quality": "The pupil's: how much of its edge was seen.",
   "fields": [
     {
@@ -13,6 +13,13 @@
       "name": "Eye's center",
       "type": "point",
       "units": "px"
+    },
+    {
+      "id": "steady",
+      "name": "Eye's center, steady",
+      "type": "point",
+      "units": "px",
+      "help": "The median of this eye's centers over the step's window (pipeline.eye.center.window, 2 s), this frame's included: what the 3D eye model follows the head with (PLUGINS-SPEC 8.12, part 2b), since the center of one frame wobbles a little as the eye turns."
     }
   ]
 }

@@ -435,7 +435,7 @@ TEST_CASE("settings are named after their plugin, with no old names") {
       for (const char* kind : {"calibration.", "analysis."}) {
         if (d.path.rfind(kind, 0) != 0 || d.path.rfind("calibration.display.", 0) == 0) continue;
         INFO(d.path);
-        const bool named = d.path.rfind("calibration.gaze.", 0) == 0 || d.path.rfind("calibration.head.reference.", 0) == 0 ||
+        const bool named = d.path.rfind("calibration.gaze.", 0) == 0 || d.path.rfind("calibration.head.pose.", 0) == 0 ||
                            d.path.rfind("analysis.saccades.velocity.", 0) == 0 || d.path.rfind("analysis.blinks.status.", 0) == 0;
         REQUIRE(named);
       }

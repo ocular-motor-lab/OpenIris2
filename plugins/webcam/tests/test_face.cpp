@@ -202,7 +202,7 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
 
   face->process(set, *snap, *sample);
   REQUIRE(sample->read<out::FaceDetection>().good());
-  REQUIRE(sample->read<out::HeadOrientation>().good());
+  REQUIRE(sample->read<out::HeadCameraPose>().good());
   REQUIRE_FALSE(set.eye(Eye::Left).corners.set);  // the face step doesn't place the eyes
   regions->process(set, *snap, *sample);
   for (int e = 0; e < 2; ++e) {

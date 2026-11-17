@@ -127,15 +127,16 @@ class VarjoSource : public FrameSource {
                "The headset's own tracking, with every frame of its eye cameras: the head's orientation and position "
                "at the moment each frame was taken, and Varjo's own gaze and pupil size for each eye, beside "
                "OpenIris's (source.varjo.gaze). The head's angles are in the headset's tracking space, where straight "
-               "ahead is wherever Varjo's origin faces: set the head reference (Calibrate) to read them from a rest "
-               "posture.",
+               "ahead is wherever Varjo's origin faces: the head pose step takes the heading at rest with the "
+               "calibration's one target, and gives the head from there.",
                "The pose that came with each frame (varjo_StreamFrame::hmdPose), found by the frame's number and "
                "checked against its timestamp: no interpolation. Varjo's axes (x right, y up, -z forward, m) become "
                "SPEC 9.2's (x forward, y left, z up, mm). Varjo's gaze: the sample nearest the frame's timestamp, "
                "within half a frame period; none, and it's not measured. Gaze rays become head-frame directions and "
                "Fick angles (VARJO-SPEC 3, 9, 10).");
-    orientation_ = d.provide<out::HeadOrientation>("The headset's orientation in Varjo's tracking space, with each frame.");
-    position_ = d.provide<out::HeadPosition>("The headset's position in Varjo's tracking space, mm.");
+    pose_ = d.provide<out::HeadTrackerPose>(
+        "The headset's orientation and position (mm) in Varjo's tracking space, with each frame: the head pose step "
+        "(head.pose) gives the head in the world from it.");
     gives_gaze_ = get_bool(gaze_, true);
     if (gives_gaze_) {
       gaze_out_ = d.provide<out::varjo::Gaze>("Each eye's line of sight, as Varjo measures it.");
@@ -149,10 +150,10 @@ class VarjoSource : public FrameSource {
     const FrameInfo& f = set.frames[0]->info();
     HeadPose p;
     if (record_.pose(f.frame_number, f.hw_timestamp, p)) {
-      auto& o = sample.write(orientation_, 0, Status::Good);
+      auto& o = sample.write(pose_, 0, Status::Good);
       o.quaternion = p.orientation;
       o.euler = p.euler;
-      sample.write(position_, 0, Status::Good).position = p.position;
+      o.position = p.position;
     }
     if (!gives_gaze_) return;
     // The frame period, from the frames themselves (Varjo says its rate only once the stream runs).
@@ -356,8 +357,7 @@ class VarjoSource : public FrameSource {
   // Each frame's pose and Varjo's gaze samples, as they came (the headset's threads, or the
   // simulated camera 0), for write() on the live thread. Outlives the headset, which writes it.
   FrameRecord record_;
-  Out<out::HeadOrientation> orientation_;
-  Out<out::HeadPosition> position_;
+  Out<out::HeadTrackerPose> pose_;
   Out<out::varjo::Gaze> gaze_out_;
   Out<out::varjo::Pupil> pupil_out_;
   bool gives_gaze_ = true;

@@ -48,7 +48,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`gaze.dpi`](#gazedpi) | calibration | P1 and P4, the rig (and its screen for the targets) | gaze angles, screen point | dpi |
 | [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, the rig (and its screen for the targets) | gaze on the screen, both eyes (angles and mm) | webcam |
 | [`gaze.iris`](#gazeiris) | calibration | iris center and size, the rig | rough gaze angles relative to straight ahead | sam |
-| [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
+| [`head.pose`](#headpose) | calibration | head pose | the head in the world: from a tracker, a camera or the eyes | core |
 | [`torsion.reference`](#torsionreference) | calibration | pupil center, the torsion step's iris patterns | the torsion reference | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center | core |
 | [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints | core |
@@ -89,7 +89,7 @@ camera that sees the face.
 |---|---|
 | **From** | the [webcam](../plugins/webcam/README.md) plugin |
 | **Reads** | the whole frame of the camera that sees the face |
-| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`oi/face/landmarks`) · head: yaw, pitch, roll, position (`oi/head/orientation`, `oi/head/position`) |
+| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`oi/face/landmarks`) · the head relative to the camera: yaw, pitch, roll, position (`oi/head/camera_pose`; [`head.pose`](#headpose) puts it in the world) |
 | **Settings** | see below |
 
 | Setting | Default | Range | What it does |
@@ -389,15 +389,19 @@ for a file, its first frame when processed from the start, as both passes of `op
 
 ### eye.center
 
-**For users:** Where the eye's center of rotation is in the image, every frame. It moves when the eye moves against the camera (the head in a chin rest, goggles or a headset slipping on the head), not when the eye turns, so it tracks the slip. Needs the glints: with the pupil alone, a frame can't tell a slip from the eye turning.
+**For users:** Where the eye's center of rotation is in the image, every frame. It moves when the eye moves against the camera (the head in a chin rest, goggles or a headset slipping on the head), not when the eye turns, so it tracks the slip. Its steady center, the median over the last 2 s, is what the [3D eye model](#gazeeye_model) follows the head with. Needs the glints: with the pupil alone, a frame can't tell a slip from the eye turning.
 
-**For developers:** q = (1 + k) glint - k pupil, with the first glint (the one the 3D eye model's pupil-to-glint vector uses), scaled about the lens's center so it moves as the center's image does when the eye moves against the camera. k and the scale from the rig (the camera's and the nearest light's distances) and a typical eye (`slip_geometry`); k is this eye's from the 3D eye model's grid (`center_k`) when it fitted one (PLUGINS-SPEC 8.12). Not measured without a pupil or a glint; quality, the pupil's.
+**For developers:** q = (1 + k) glint - k pupil, with the first glint (the one the 3D eye model's pupil-to-glint vector uses), mapped about the lens's center so it moves as the center's image does when the eye moves against the camera: a typical eye looking straight ahead where the rig puts it, moved through the rig's pinhole with the nearest light's reflection, gives how far its pupil, glint and center move per mm, and so the map from q's moves to the center's (`slip_geometry`, `to_center`); a scalar scale from the camera's and the nearest light's distances when the rig doesn't give its sensor's size. k is the typical eye's for the rig, or this eye's from the 3D eye model's grid (`center_k`) when it fitted one (PLUGINS-SPEC 8.12). Steady: the median of the centers over `window`, this frame's included (at most 200 of the past). Not measured without a pupil or a glint; quality, the pupil's.
 
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/pupil/center` · `oi/glints`: the first · `oi/model/eye`: this eye's k, when fitted |
-| **Produces** | `oi/eye/center`: the eye's center of rotation in the image, px |
+| **Reads** | `oi/pupil/center` · `oi/glints`: the first · `oi/model/eye`: this eye's k, when fitted · this eye's centers over the window (the past) |
+| **Produces** | `oi/eye/center`: the eye's center of rotation in the image, px, this frame's and steady |
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `pipeline.eye.center.window` | 2000 ms | 0–30000 | How far back the steady center looks: the median of the centers over this long. Longer is steadier while the eye looks around, and follows a slip later. 0: this frame's center. Read when tracking starts. |
 
 ### torsion.iris
 
@@ -592,7 +596,7 @@ the grid's targets: the model extrapolates), `fallback` (a reduced model this fr
 range), `average` (one target on an average eye, no grid yet), or `by hand` (an eye model placed by
 hand, which no grid has checked).
 
-*Set head reference* and *Set torsion reference* set the references.
+*Set torsion reference* sets torsion's reference; a gaze calibration's *Calibrate, 1 target* also takes the head's zero when a tracker gives the head ([`head.pose`](#headpose)).
 
 ### The rig
 
@@ -640,6 +644,8 @@ eyes (`gaze.embedding`) gives both together directly, and no vergence.
 
 **For users:** Where each eye looks, from a model of the eye: the pupil turning on a sphere around the eye's center, seen by the camera, and the angle between the pupil's axis and the line of sight. Starts from typical values: one look at a target is enough for roughly right gaze, and a grid of targets fits the model to the subject and corrects what's left.
 
+**Following the head:** when the head moves against the cameras after calibrating (drifting in a chin rest, goggles or a headset slipping), each eye's model moves with it, so gaze stays right: on the realistic synthetic eyes, a head moved 2 mm left, 1.5 mm down and rolled 2° was measured within 0.03 mm and 0.06°, and gaze stayed within about 0.25° of how good it was before the move (11° off without following, with the pupil). It needs the [Eye's center](#eyecenter) step in the profile (and glints), and the rig's sensor sizes. The status bar says how far (*Head moved N mm*, or *Cameras slipped N mm* when the rig says the cameras are fixed to the head), amber beyond `moved_range`: calibrate again. Which moved matters for gaze on the screen: a head that moved in front of a desk's cameras moved against the screen too; goggles that slipped didn't move the eyes against a screen in the world.
+
 **Calibrate by hand** places the model with no targets to look at: for videos with no calibration,
 and eyes that can't look at targets (infants, low vision, nystagmus, an eye that deviates,
 animals). It holds the frame shown and draws the eye model on each eye, and the eye's corners, for
@@ -655,13 +661,13 @@ off the placement was. How careful to be: 1 px of the globe's center is about 0.
 pixel; on the realistic synthetic eyes, with the zero, a globe 5 px off gave gaze within 0.7°, its
 size 10 % off within 1.7° over ±15°.
 
-**For developers:** PLUGINS-SPEC 8.5. Per eye: the pupil (or the pupil-to-glint vector, whose sphere's radius is the pupil's distance minus the cornea's offset) on a sphere around the center of rotation, seen orthographically from the camera's direction (azimuth, elevation, image roll, mirror), and kappa as an offset of the Fick angles. One target: population values (pupil 10.4 mm from the center of rotation, kappa 5° nasal), the camera settings and the pixel size (from the iris's width when a step gives it, oi/iris/size, else the rig's), and the target places the eye in the image. A grid: Levenberg-Marquardt on the pupil's distance, the camera's direction and kappa, with typical values as priors, then a polynomial correction (second order from 9 targets, linear from 3) on the remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third angle of the eye's orientation (0, Fick, otherwise). By hand (PLUGINS-SPEC 8.8.1): `oi/model/eye` from what `calibration.place` gives for the frame `calibration.start` held (`calibration.placing` gives its images and where to start): per eye the globe's center, the pixel size at the eye, the pupil's distance from the center of rotation, kappa, and the eye's corners (PLUGINS-SPEC 24.10); the camera's direction is the rig's, or, with the zero, the one that shows the pupil where it is for straight ahead. `source` `by hand`, `placed` lists what the hand set, and gaze from it is labelled `by hand`. It replaces a grid's model and takes its correction out of effect.
+**For developers:** PLUGINS-SPEC 8.5. Per eye: the pupil (or the pupil-to-glint vector, whose sphere's radius is the pupil's distance minus the cornea's offset) on a sphere around the center of rotation, seen orthographically from the camera's direction (azimuth, elevation, image roll, mirror), and kappa as an offset of the Fick angles. One target: population values (pupil 10.4 mm from the center of rotation, kappa 5° nasal), the camera settings and the pixel size (from the iris's width when a step gives it, oi/iris/size, else the rig's), and the target places the eye in the image. A grid: Levenberg-Marquardt on the pupil's distance, the camera's direction and kappa, with typical values as priors, then a polynomial correction (second order from 9 targets, linear from 3) on the remaining errors, in gaze angles. Torsion from a torsion stage, when there is one, is the third angle of the eye's orientation (0, Fick, otherwise). By hand (PLUGINS-SPEC 8.8.1): `oi/model/eye` from what `calibration.place` gives for the frame `calibration.start` held (`calibration.placing` gives its images and where to start): per eye the globe's center, the pixel size at the eye, the pupil's distance from the center of rotation, kappa, and the eye's corners (PLUGINS-SPEC 24.10); the camera's direction is the rig's, or, with the zero, the one that shows the pupil where it is for straight ahead. `source` `by hand`, `placed` lists what the hand set, and gaze from it is labelled `by hand`. It replaces a grid's model and takes its correction out of effect. Following the head (PLUGINS-SPEC 8.12, part 2b): each fit keeps, per eye, where `eye.center` put its center while collecting (`center_seen_px`); each frame, each eye's steady center on its camera's line of sight at its depth, against there, gives that eye's move; the two give one move of the head (left, up, roll; one eye: its move, the roll held), `oi/head/moved`, with what moved from the eyes' cameras' `fixed_to` (the head, or cameras on the head slipping: then the eyes stay put against a screen, `eyes_in_world`); each eye's model center moves as its input (the pupil, or the pupil-to-glint vector) would for that eye's move, through the rig's pinhole for a typical eye (`SlipGeometry`'s px per mm). No eye's center this frame: the last move.
 
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector; by hand, where the cornea starts · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/eyelids/landmarks` (if there): by hand, where the eye's corners start · `oi/model/camera`: the rig, the camera's direction from each eye and its lights · `oi/model/eye`: the eye's geometry, as the camera sees it; a placement by hand in effect is where the next one starts · `oi/model/gaze_correction`: what the model leaves, from a grid calibration |
-| **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) |
+| **Reads** | `oi/pupil/center`: per eye · `oi/glints` (if there): with use_glints: the pupil-to-glint vector; by hand, where the cornea starts · `oi/torsion/angle` (if there): the third angle of the eye's orientation, when measured · `oi/iris/size` (if there): the iris's width in the image: the pixel size at the eye, for the eye's size · `oi/eyelids/landmarks` (if there): by hand, where the eye's corners start · `oi/model/camera`: the rig, the camera's direction from each eye and its lights · `oi/model/eye`: the eye's geometry, as the camera sees it; a placement by hand in effect is where the next one starts · `oi/model/gaze_correction`: what the model leaves, from a grid calibration · `oi/eye/center` (if there): following the head, where each eye's center is now (steady) |
+| **Produces** | `oi/gaze/angles`: fick angles of the line of sight, per eye, deg · `oi/gaze/direction`: the line of sight, a unit vector in the head frame · `oi/gaze/eye_orientation`: the eye's orientation in the head frame · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` (torsional when torsion is measured) · `oi/head/moved`: how far the head has moved against the cameras since calibration |
 | **Procedures** | Calibrate, 1 target (`one_point`): one look at the center target; after a grid or a placement by hand, it records the drift · Calibrate (`grid`): targets on a grid (9 by default); the subject looks at each until it moves · Calibrate by hand (`by_hand`): the eye model placed by hand on the frame shown, no targets |
 
 Its camera's place and the pixel size at the eye start from the rig ([*The rig*](#the-rig)); the subject's `view.iris_mm` (the iris's true width) sets the drawn globe's and iris's size when placing by hand.
@@ -673,6 +679,8 @@ Its camera's place and the pixel size at the eye start from the rig ([*The rig*]
 | `calibration.gaze.eye_model.amplitude` | 10 deg | 1–40 | How far the grid's outer targets are from the center. |
 | `calibration.gaze.eye_model.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
 | `calibration.gaze.eye_model.collect` | 0.8 s | 0.05–10 | Collected per target. |
+| `calibration.gaze.eye_model.follow_head` | on |  | Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each eye's model moves with it, so gaze stays right. From where the Eye's center step sees each eye now, against where it was while calibrating: needs that step, glints, and the rig's sensor sizes. Off: the head's move is still measured and warned about. |
+| `calibration.gaze.eye_model.moved_range` | 3 mm | 0.1–20 | How far an eye may move since calibration before it's flagged (Head moved since calibration: beyond): gaze still follows the head, but calibrating again is better. |
 
 ### gaze.pupil
 
@@ -756,7 +764,7 @@ network's model file changed.
 | | |
 |---|---|
 | **From** | the [webcam](../plugins/webcam/README.md) plugin |
-| **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` · for the reference tracker: `oi/gaze/reference`, `oi/head/orientation` (optional) |
+| **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` · for the reference tracker: `oi/gaze/reference`, `oi/head/camera_pose` (optional: frames with the head turned away from the camera left out) |
 | **Produces** | `oi/gaze/conjugate_angles` · `oi/gaze/conjugate_screen_point` |
 | **Procedures** | Calibrate, 1 target (`one_point`): after a grid only (no average eye for a network's numbers), re-zeroes it and records the drift · Calibrate (`grid`): 13 targets by default · Calibrate on the reference tracker (`reference`): on a file that gives `oi/gaze/reference`, the whole file once as fast as possible, nothing recorded, then Reprocess uses it; tracking or not; the left-out error is each fifth of the file in turn, frame by frame (agreement with the reference, not accuracy); up to 12,000 frames, every n-th of a longer file |
 | **Settings, for the reference tracker** | `calibration.gaze.embedding.reference_head`: frames with the head turned more than this from facing the camera are left out (20°; 0: none) · `calibration.gaze.embedding.reference_speed`: frames where the reference's gaze moves faster than this are left out (30°/s; 0: none) |
@@ -814,22 +822,18 @@ reference tracker), on `oi/iris/center`.
 | **Procedures** | Straight ahead, now (`straight_ahead`): one target at the center · Straight ahead, the middle of the file (`whole_file`): every frame of a file, as fast as possible, nothing recorded |
 | **Settings** | `calibration.gaze.iris.head`: head (default: the eye in the head when a step gives the skin or the eye's corners) or camera |
 
-### head.reference
+### head.pose
 
-**For users:** The head's pose relative to a moment looking straight ahead, so head angles start at zero. Needs a camera that sees the face, or a headset that tracks the head (Varjo).
+**For users:** Where the head is and which way it's turned, every frame, in the world: facing straight ahead (the screen, squarely) is zero. From a headset's own tracking (Varjo; later an IMU), its heading zeroed when the subject looks at the center target with the head at rest: a gaze calibration's *Calibrate, 1 target* does it, nothing else to run. From a camera that sees the face (a webcam), through where the rig says the camera is. In a chin rest (the cameras fixed to the world) from the eyes: where the 3D eye model found the head and how far it has moved since (the [Eye's center](#eyecenter) step), its turn and tilt up taken as zero. With the cameras on the head and a tracker, also gaze in the world: where each eye points in the room. On the simulated headset, the head in the world is exact (within 10⁻⁶°) and gaze in the world within 0.2°; on the rendered desk, the head moved 2 mm and rolled 2° was found within 0.04 mm and 0.11°.
 
-**For developers:** The median head yaw, pitch and roll over the collection period is the reference; applied by subtracting the angles (good for small rotations).
+**For developers:** PLUGINS-SPEC 8.11, 8.12 part 3. A tracker: Rz(-heading at rest) times its pose (`oi/head/tracker_pose`), its position less the one at rest turned the same way; pitch and roll stay relative to gravity (8.11, decision 2). The zero, `oi/model/head`, is the median heading and position over a gaze calibration's one-target run: it joins any `one_point` procedure (`CalibrationPlugin::joins`), so one collection gives both models (8.11, decision 4). A camera: the face's pose (`oi/head/camera_pose`, yaw 0 facing the camera) turned and moved by the camera's place in the rig (`rig_camera_pose`). The eyes: `oi/model/eye`'s head (left, up, roll) plus `oi/head/moved` while it says the head moved (cameras on the world), the last move held through frames without it; forward, yaw and pitch 0. Gaze in the world: the head's orientation times `oi/gaze/direction`, when the eyes' cameras are fixed to the head and the head comes from a tracker.
 
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/head/orientation`: from a face stage, or a headset's source (varjo) · `oi/model/head_reference`: the reference |
-| **Produces** | `oi/head/relative`: yaw, pitch, roll relative to the reference, deg |
-| **Procedures** | Set head reference (`reset`): half a second looking straight ahead, head at rest |
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| `calibration.head.reference.collect` | 0.5 s | 0.1–5 | How long the head is averaged while looking straight ahead. |
+| **Reads** | `oi/head/tracker_pose` (if there): a head tracker's pose · `oi/head/camera_pose` (if there): the face's pose from a camera · `oi/head/moved` (if there): in a chin rest, the head's move since the eye model's calibration · `oi/gaze/direction` (if there): each eye in the head, for gaze in the world · `oi/model/head`: a tracker's heading and position at rest · `oi/model/eye`: in a chin rest, where the eye models found the head |
+| **Produces** | `oi/head/orientation`: the head's orientation in the world · `oi/head/position`: the point between the eyes in the world, mm · `oi/gaze/world`: each eye's line of sight in the world, with a tracker and cameras on the head |
+| **Procedures** | none of its own: it takes its zero with a gaze calibration's *Calibrate, 1 target* |
 
 ## Sources
 
@@ -850,7 +854,7 @@ what its source gave, from its samples file.
 | OMLab Mobile recording, from the [omlab](../plugins/omlab/README.md) plugin | `playback.open` (local only) with the recording's folder | the phone's front camera, upright, each frame on ARKit's clock and numbered by its data row; as its own outputs, what the app measured with that frame: ARKit's gaze for each eye and both (`oi/gaze/reference`), the target its demos showed (`oi/target`), ARKit's eye blend shapes (`omlab/blend_shapes`) and look-at point (`omlab/look_at`); its messages as events ([OMLAB-SPEC](spec/OMLAB-SPEC.md)) | seekable, hardware timestamps |
 | Webcam | `source.webcam` | one camera (both eyes, or a face with `face.mediapipe`) | — |
 | Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `source.spinnaker` (`spinnaker.list` lists them) | one camera, or up to eight, one triggering the others; settings `source.spinnaker.*` | movable ROI, exposure control, hardware timestamps |
-| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `source.varjo` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the head's pose with each frame (`oi/head/orientation`, `oi/head/position`) and Varjo's own gaze and pupil per eye (`varjo/gaze`, `varjo/pupil`; off with `source.varjo.gaze`); or a simulated headset anywhere (`source.varjo.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.*` | hardware timestamps |
+| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `source.varjo` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the headset's pose with each frame in its tracking space (`oi/head/tracker_pose`, which [`head.pose`](#headpose) zeroes and puts in the world) and Varjo's own gaze and pupil per eye (`varjo/gaze`, `varjo/pupil`; off with `source.varjo.gaze`); or a simulated headset anywhere (`source.varjo.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.*` | hardware timestamps |
 
 ## Plugins built outside OpenIris 2
 

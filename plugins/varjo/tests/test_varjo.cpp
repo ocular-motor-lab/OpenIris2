@@ -80,10 +80,10 @@ struct Row {
   Euler euler;
   Quaternion q;
   Vec3 position;
-  bool relative = false;
+  bool relative = false;  // the head in the world (head.pose)
   Euler rel;
-  std::array<bool, 2> varjo{}, gaze{};
-  std::array<double, 2> varjo_h{}, varjo_v{}, pupil{}, h{}, v{};
+  std::array<bool, 2> varjo{}, gaze{}, world{};
+  std::array<double, 2> varjo_h{}, varjo_v{}, pupil{}, h{}, v{}, world_h{}, world_v{};
 };
 
 /// Collects rows from every sample, under a lock (the listener runs on the live thread).
@@ -97,14 +97,14 @@ struct Collector {
     t.on_sample([this](const SampleRef& s) {
       Row r;
       r.t = s->info.hw_timestamp;
-      const auto head = s->read<out::HeadOrientation>();
+      const auto head = s->read<out::HeadTrackerPose>();  // the headset's, in its tracking space
       r.head = head.good();
       if (r.head) {
         r.euler = head->euler;
         r.q = head->quaternion;
-        r.position = s->read<out::HeadPosition>()->position;
+        r.position = head->position;
       }
-      const auto rel = s->read<out::HeadRelative>();
+      const auto rel = s->read<out::HeadOrientation>();  // the head in the world
       r.relative = rel.good();
       if (r.relative) r.rel = rel->euler;
       for (const Eye eye : kEyes) {
@@ -122,6 +122,12 @@ struct Collector {
         if (r.gaze[i]) {
           r.h[i] = g->h;
           r.v[i] = g->v;
+        }
+        const auto w = s->read<out::GazeWorld>(eye);
+        r.world[i] = w.good();
+        if (r.world[i]) {
+          r.world_h[i] = w->h;
+          r.world_v[i] = w->v;
         }
       }
       std::lock_guard lock(mutex);
@@ -302,8 +308,7 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
   auto has = [](const std::vector<std::string>& ids, const char* id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
   {
     const auto ids = gives();
-    CHECK(has(ids, "oi/head/orientation"));
-    CHECK(has(ids, "oi/head/position"));
+    CHECK(has(ids, "oi/head/tracker_pose"));  // the headset's own, in its tracking space
     CHECK(has(ids, "varjo/gaze"));
     CHECK(has(ids, "varjo/pupil"));
     const Json listing = t.commands().invoke("pipeline.list");
@@ -316,7 +321,7 @@ TEST_CASE("varjo: the plugin gives the source, which gives the head and Varjo's 
   t.commands().invoke("pipeline.set", {{"frameset", Json::array()}});
   {
     const auto ids = gives();
-    CHECK(has(ids, "oi/head/orientation"));
+    CHECK(has(ids, "oi/head/tracker_pose"));
     CHECK_FALSE(has(ids, "varjo/gaze"));
     CHECK_FALSE(has(ids, "varjo/pupil"));
   }
@@ -378,18 +383,17 @@ TEST_CASE("varjo: each frame's head pose is that frame's own, and Varjo's gaze i
   CHECK(worst_frame_step > 0.2);  // so a pose one frame off would have failed above
 }
 
-TEST_CASE("varjo: the head reference reads the head from the source; with another source it says it needs one") {
+TEST_CASE("varjo: the head pose reads the head from the source; with synthetic eyes it gives none") {
   Tracker t;
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
   REQUIRE(t.plugin_problems().empty());
   const Json listing = t.commands().invoke("pipeline.list");
-  CHECK(listing["steps"]["head.reference"]["inputs"]["oi/head/orientation"]["from"] == "source");
-  // Synthetic eyes give no head: the head reference can't run, and says why.
+  CHECK(listing["steps"]["head.pose"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
+  // Synthetic eyes give no head: the head pose still runs (everything it reads is optional), and
+  // with the cameras on the head and no tracker, it gives no head.
   t.commands().invoke("source.synthetic");
-  bool said = false;
-  for (const auto& p : t.plugin_problems()) said = said || (p.find("head.reference") != std::string::npos && p.find("oi/head/orientation") != std::string::npos);
   INFO(Json(t.plugin_problems()).dump());
-  CHECK(said);
+  CHECK(t.plugin_problems().empty());
 }
 
 TEST_CASE("varjo: the profiles load, the headset's and the simulated one", "[realtime]") {
@@ -398,7 +402,7 @@ TEST_CASE("varjo: the profiles load, the headset's and the simulated one", "[rea
     Tracker t;
     REQUIRE(t.load_profile(name).empty());
     const Json lists = t.step_lists();
-    CHECK(lists["calibration"].dump().find("head.reference") != std::string::npos);
+    CHECK(lists["calibration"].dump().find("head.pose") != std::string::npos);
     CHECK(lists["frameset"].empty());  // the head and Varjo's gaze are the source's
   }
   Tracker t;
@@ -407,35 +411,40 @@ TEST_CASE("varjo: the profiles load, the headset's and the simulated one", "[rea
   REQUIRE(wait_for([&] { return t.stats().live_processed > 100; }, 10.0));
   const auto s = t.latest_sample();
   REQUIRE(s);
-  CHECK(s->read<out::HeadOrientation>().good());
+  CHECK(s->read<out::HeadTrackerPose>().good());
+  CHECK(s->read<out::HeadOrientation>().good());  // the head in the world: the tracker's space until zeroed
   CHECK(s->read<out::PupilCenter>(Eye::Left).good());
   CHECK(s->read<out::PupilCenter>(Eye::Right).good());
   CHECK(s->read<out::varjo::Gaze>(Eye::Left).good());
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("varjo: the head reference gives the head's pose relative to its rest posture", "[realtime]") {
-  // The PI's head calibration (VARJO-SPEC 5): look straight ahead, head at rest; then the head's
-  // angles relative to that posture. The simulated head rests turned 40° to the right in Varjo's
-  // tracking space, held still while the reference is set, then moves.
+TEST_CASE("varjo: the calibration's one target takes the head's zero; the head in the world from there", "[realtime]") {
+  // The PI's head calibration (VARJO-SPEC 5, PLUGINS-SPEC 8.11 decision 4): looking at the center
+  // target with the head at rest, the gaze calibration's one target also takes the head's heading
+  // at rest; then the head in the world is its turn from there, its pitch and roll still from
+  // gravity. The simulated head rests turned 40° to the right, 10° chin up and 5° right ear down in
+  // Varjo's tracking space, held still while the zero is taken, then moves.
   Tracker t;
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
   REQUIRE(t.settings().set("source.varjo.simulated.rest_yaw", 40.0).empty());
+  REQUIRE(t.settings().set("source.varjo.simulated.rest_pitch", 10.0).empty());
+  REQUIRE(t.settings().set("source.varjo.simulated.rest_roll", 5.0).empty());
   REQUIRE(t.settings().set("source.varjo.simulated.head", 0.0).empty());
   Collector c(t);
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 10.0));
-  t.commands().invoke("calibration.start", {{"plugin", "head.reference"}});
-  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  const auto model = t.models().get("oi/model/head_reference");
+  CHECK(t.calibration_status()["result"]["message"].get<std::string>().find("head zeroed") != std::string::npos);
+  const auto model = t.models().get("oi/model/head");
   REQUIRE(model);
-  CHECK_THAT(model->values.value("yaw", 0.0), WithinAbs(40, 1e-9));
-  CHECK_THAT(model->values.value("pitch", 1.0), WithinAbs(0, 1e-9));
-  CHECK_THAT(model->values.value("roll", 1.0), WithinAbs(0, 1e-9));
+  CHECK_THAT(model->values.value("yaw_deg", 0.0), WithinAbs(-40, 1e-9));  // right-hand: + to the left
+  REQUIRE(t.models().get("oi/model/eye"));  // the eyes placed by the same run
 
-  // Now the head moves around its rest posture: the relative pose is the movement.
+  // Now the head moves around its rest posture: in the world, its turn from the heading at rest.
   REQUIRE(t.settings().set("source.varjo.simulated.head", 25.0).empty());
   (void)c.take();
   REQUIRE(wait_for([&] { return c.size() >= 300; }, 10.0));
@@ -443,22 +452,24 @@ TEST_CASE("varjo: the head reference gives the head's pose relative to its rest 
   varjo::SimulatedParams p;
   p.head = 25.0;
   p.rest_yaw = 40.0;
+  p.rest_pitch = 10.0;
+  p.rest_roll = 5.0;
   int compared = 0;
   double turned = 0;
   for (const Row& r : c.take()) {
     double yaw = 0, pitch = 0, roll = 0;
     ypr(r.euler, yaw, pitch, roll);
-    if (std::abs(yaw - 40.0) < 1e-12 && std::abs(pitch) < 1e-12) continue;  // still the old setting
+    if (std::abs(yaw - 40.0) < 1e-12 && std::abs(pitch - 10.0) < 1e-12) continue;  // still the old setting
     REQUIRE(r.relative);
     const varjo::SimulatedTruth truth = varjo::simulated_truth(r.t, p);
-    double ry = 0, rp = 0, rr = 0;
-    ypr(r.rel, ry, rp, rr);
+    double wy = 0, wp = 0, wr = 0;
+    ypr(r.rel, wy, wp, wr);
     INFO("frame at " << r.t << " s");
-    // Exact: the rest posture is only turned (VARJO-SPEC 5).
-    REQUIRE_THAT(ry, WithinAbs(truth.yaw - 40.0, 1e-6));
-    REQUIRE_THAT(rp, WithinAbs(truth.pitch, 1e-6));
-    REQUIRE_THAT(rr, WithinAbs(truth.roll, 1e-6));
-    turned = std::max(turned, std::abs(ry));
+    // Exact: only the heading is zeroed (PLUGINS-SPEC 8.11, decision 2).
+    REQUIRE_THAT(wy, WithinAbs(truth.yaw - 40.0, 1e-6));
+    REQUIRE_THAT(wp, WithinAbs(truth.pitch, 1e-6));
+    REQUIRE_THAT(wr, WithinAbs(truth.roll, 1e-6));
+    turned = std::max(turned, std::abs(wy));
     ++compared;
   }
   CHECK(compared >= 200);
@@ -485,31 +496,40 @@ TEST_CASE("varjo: gaze stays relative to the head while the head moves", "[realt
   REQUIRE(wait_for([&] { return c.size() >= 600; }, 15.0));  // 3 s at 200 Hz
   t.commands().invoke("tracking.stop");
   const varjo::SimulatedParams p;  // the profile's: the head turns ±30°, the eyes ±12° in it
-  double worst = 0, head_min = 1e9, head_max = -1e9;
+  double worst = 0, worst_world = 0, head_min = 1e9, head_max = -1e9;
   int compared = 0;
   for (const Row& r : c.take()) {
     const varjo::SimulatedTruth truth = varjo::simulated_truth(r.t, p);
     head_min = std::min(head_min, truth.yaw);
     head_max = std::max(head_max, truth.yaw);
+    // Gaze in the world (PLUGINS-SPEC 8.11, decision 3): the head's orientation times the eye's. No
+    // zero taken (a grid only): the world is the tracker's space.
+    const Quaternion head = quaternion_from_euler_zyx(head_euler_from_ypr(truth.yaw, truth.pitch, truth.roll));
     for (std::size_t e = 0; e < 2; ++e) {
       if (!r.gaze[e]) continue;
       worst = std::max({worst, std::abs(r.h[e] - truth.h[e]), std::abs(r.v[e] - truth.v[e])});
       ++compared;
+      REQUIRE(r.world[e]);
+      const Vec3 d = rotate(head, fick_direction(truth.h[e], truth.v[e]));
+      const double wh = std::atan2(-d.y, d.x) * 180 / std::numbers::pi, wv = std::asin(d.z) * 180 / std::numbers::pi;
+      worst_world = std::max({worst_world, std::abs(r.world_h[e] - wh), std::abs(r.world_v[e] - wv)});
     }
   }
   INFO("gaze within " << worst << "° of the eyes in the head, while the head turned from " << head_min << "° to "
-                      << head_max << "°");
+                      << head_max << "°; in the world within " << worst_world << "°");
   CHECK(compared >= 1000);
   CHECK(head_max - head_min > 10.0);
   CHECK(worst < 1.0);
+  CHECK(worst_world < 1.5);
   WARN("gaze from the simulated headset's eye images within " << worst << "° of the truth, the head turning "
-                                                              << head_max - head_min << "°");
+                                                              << head_max - head_min << "°; in the world within "
+                                                              << worst_world << "°");
 }
 
 TEST_CASE("varjo: a recording gives the head and Varjo's gaze back, frame by frame", "[realtime]") {
   // Recorded on the simulated headset, then reprocessed: the source is then the recording, which
   // gives back what the headset gave, from its samples file (VARJO-SPEC 10.8, decision 2), under the
-  // same step "source"; the head reference reads it as it did live.
+  // same step "source"; the head pose reads it as it did live.
   namespace fs = std::filesystem;
   static std::mt19937_64 rng(std::random_device{}());
   const fs::path data = fs::temp_directory_path() / ("openiris2-test-varjo-" + std::to_string(rng()));
@@ -542,7 +562,7 @@ TEST_CASE("varjo: a recording gives the head and Varjo's gaze back, frame by fra
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");
     CHECK(listing["steps"]["source"]["plugin"] == "recording");
-    CHECK(listing["steps"]["head.reference"]["inputs"]["oi/head/orientation"]["from"] == "source");
+    CHECK(listing["steps"]["head.pose"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
   }
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(60.0 * time_scale()));

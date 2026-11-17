@@ -16,7 +16,7 @@
   },
   "calibration": [
     "gaze.iris",
-    "head.reference"
+    "head.pose"
   ],
   "analysis": [
     "saccades.velocity",

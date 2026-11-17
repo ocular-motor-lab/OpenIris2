@@ -1944,6 +1944,16 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   place_eye_targets(c.samples, *snapshot, models_);  // each eye's own direction to each target (PLUGINS-SPEC 8.12)
   if (c.plugin) r = c.plugin->fit(c.procedure, c.samples, models_, *snapshot);
   else r.message = "the plugin is gone";
+  // The plugins that take part in it (PLUGINS-SPEC 8.1): their fits on the same frames join the run.
+  if (c.plugin && r.ok) {
+    for (const auto& other : calibrations_) {
+      if (!other || other.get() == c.plugin || !other->joins(c.plugin->name(), c.procedure)) continue;
+      FitResult joined = other->fit(c.procedure, c.samples, models_, *snapshot);
+      if (!joined.ok) continue;
+      for (auto& m : joined.models) r.models.push_back(std::move(m));
+      if (!joined.message.empty()) r.message += "; " + joined.message;
+    }
+  }
   const double t = now();
   const std::string wall = wall_time_now();
   for (auto& m : r.models) {

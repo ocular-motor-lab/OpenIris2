@@ -212,6 +212,48 @@ EyePlaces eye_places(const SettingsSnapshot& settings, const ModelStore& models)
   return places;
 }
 
+EyePlaces moved_places(const EyePlaces& places, const HeadMove& move) {
+  constexpr double kRad = 3.14159265358979323846 / 180.0;
+  const double cy = (places[0].y + places[1].y) / 2, cz = (places[0].z + places[1].z) / 2;
+  const double c = std::cos(move.roll_deg * kRad), s = std::sin(move.roll_deg * kRad);
+  EyePlaces out = places;
+  for (auto& p : out) {
+    const double y = p.y - cy, z = p.z - cz;  // about the point midway, around the forward axis
+    p.y = cy + move.left_mm + c * y - s * z;
+    p.z = cz + move.up_mm + s * y + c * z;
+  }
+  return out;
+}
+
+EyePlaces eyes_in_world(const EyePlaces& places, const HeadMove& move) {
+  return move.cameras_on_head ? places : moved_places(places, move);
+}
+
+bool head_move_from_eyes(const EyePlaces& places, const std::array<std::optional<Vec3>, kEyeCount>& moved,
+                         double held_roll_deg, HeadMove& out) {
+  constexpr double kDeg = 180.0 / 3.14159265358979323846;
+  const auto& l = moved[0];
+  const auto& r = moved[1];
+  if (l && r) {
+    // Where each eye is now: the point midway moved, and the line between them turned.
+    const double ly = places[0].y + l->y, lz = places[0].z + l->z, ry = places[1].y + r->y, rz = places[1].z + r->z;
+    out.left_mm = (l->y + r->y) / 2;
+    out.up_mm = (l->z + r->z) / 2;
+    out.roll_deg = (std::atan2(lz - rz, ly - ry) - std::atan2(places[0].z - places[1].z, places[0].y - places[1].y)) * kDeg;
+    return true;
+  }
+  if (!l && !r) return false;
+  // One eye: the head moved so that this eye is where it's seen, with the roll held.
+  const int e = l ? 0 : 1;
+  const Vec3& d = l ? *l : *r;
+  out = {.left_mm = 0, .up_mm = 0, .roll_deg = held_roll_deg};
+  const Vec3 turned = moved_places(places, out)[static_cast<std::size_t>(e)];
+  const Vec3& at = places[static_cast<std::size_t>(e)];
+  out.left_mm = at.y + d.y - turned.y;
+  out.up_mm = at.z + d.z - turned.z;
+  return true;
+}
+
 double target_distance(const SettingsSnapshot& settings) {
   if (const int i = settings.index_of("calibration.display.distance"); i >= 0) {
     if (const auto* d = std::get_if<double>(&settings.value(i))) return *d;
@@ -279,99 +321,6 @@ double median(std::vector<double> v) {
   return *mid;
 }
 
-// ---- Head reference: the head pose while looking straight ahead ----
-
-class HeadReferenceCalibration : public CalibrationPlugin {
- public:
-  [[nodiscard]] std::string name() const override { return "head.reference"; }
-
-  void declare(Declarations& d) override {
-    d.describe("Head reference", "Head angles from zero, looking straight ahead",
-               "The head's pose relative to a moment looking straight ahead, so head angles start at zero. Needs a "
-               "camera that sees the face, or a headset that tracks the head (Varjo).",
-               "The median head yaw, pitch and roll over the collection period is the reference; applied by "
-               "subtracting the angles (good for small rotations).");
-    collect_ = Param<double>{d.settings().declare_double(d.prefix() + "collect", 0.5, 0.1, 5, "s",
-                                                         "How long the head is averaged while looking straight ahead.")};
-    orientation_ = d.require<out::HeadOrientation>("From a face stage, or a headset's source (varjo).");
-    d.reads_model("oi/model/head_reference", "The reference.");
-    relative_ = d.provide<out::HeadRelative>("Yaw, pitch, roll relative to the reference, deg.");
-    d.procedure({"reset",
-                 "Set head reference",
-                 "Half a second looking straight ahead, head at rest.",
-                 {{"oi/head/orientation", "While looking straight ahead."}},
-                 {{"oi/model/head_reference", "Yaw, pitch and roll at rest."}}});
-  }
-
-  [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
-    ProcedureInfo p;
-    p.id = "reset";
-    p.name = "Set head reference";
-    p.description = "Look straight ahead at the target, head at rest.";
-    p.targets = {{0.0, 0.0}};
-    p.settle_seconds = 0.3;
-    p.collect_seconds = s.get(collect_);
-    return {p};
-  }
-
-  FitResult fit(const std::string&, const std::vector<TaggedSample>& samples, const ModelStore&,
-                const SettingsSnapshot&) override {
-    FitResult result;
-    std::vector<double> yaw, pitch, roll;
-    for (const auto& t : samples) {
-      const auto h = t.sample->get(orientation_, 0);
-      if (!h.good()) continue;
-      double y = 0, p = 0, r = 0;
-      ypr_from_head_euler(h->euler, y, p, r);
-      yaw.push_back(y);
-      pitch.push_back(p);
-      roll.push_back(r);
-    }
-    if (yaw.size() < 5) {
-      result.message = "no head pose: this needs a camera that sees the face, or a headset";
-      return result;
-    }
-    const double my = median(yaw);
-    double spread = 0;
-    for (double y : yaw) spread = std::max(spread, std::abs(y - my));
-    Model m;
-    m.id = "oi/model/head_reference";
-    m.source = "fitted";
-    m.by = "head.reference";
-    m.values = {{"yaw", my}, {"pitch", median(pitch)}, {"roll", median(roll)}};
-    m.quality = {{"spread_deg", spread}, {"samples", yaw.size()}};
-    char buf[96];
-    std::snprintf(buf, sizeof buf, "head reference set (moved %.1f° while collecting)", spread);
-    result.ok = true;
-    result.message = buf;
-    result.models.push_back(std::move(m));
-    return result;
-  }
-
-  void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot&) override {
-    const auto model = models.get("oi/model/head_reference");
-    if (model.get() != decoded_.get()) {
-      decoded_ = model;
-      // The model keeps yaw, pitch and roll as people read them; the outputs are right-hand angles.
-      if (model) {
-        ref_ = head_euler_from_ypr(model->values.value("yaw", 0.0), model->values.value("pitch", 0.0),
-                                   model->values.value("roll", 0.0));
-      }
-    }
-    const auto h = s.get(orientation_, 0);
-    if (!decoded_ || !h.good()) return;
-    s.set(relative_, 0, {.euler = {.z = h->euler.z - ref_.z, .y = h->euler.y - ref_.y, .x = h->euler.x - ref_.x}},
-          Status::Good);
-  }
-
- private:
-  Param<double> collect_;
-  In<out::HeadOrientation> orientation_;
-  Out<out::HeadRelative> relative_;
-  std::shared_ptr<const Model> decoded_;
-  Euler ref_;
-};
-
 }  // namespace
 
 void register_builtin_calibrations() {
@@ -379,8 +328,7 @@ void register_builtin_calibrations() {
   if (done) return;
   done = true;
   auto& r = CalibrationRegistry::instance();
-  r.add({"head.reference", "Head pose relative to looking straight ahead.",
-         [] { return std::make_unique<HeadReferenceCalibration>(); }});
+  register_head_pose_calibration();
   register_eye_model_calibration();
   register_regression_calibrations();
 }

@@ -1,0 +1,44 @@
+{
+  "id": "oi/head/camera_pose",
+  "name": "Head, from the camera",
+  "kind": "measure",
+  "scope": "frame",
+  "status": "draft",
+  "user": "The head's pose relative to the camera that sees the face (a webcam): yaw 0 facing the camera, its position from the camera. The head pose step (head.pose) turns it into the head in the world, through where the rig says the camera is.",
+  "developer": "PLUGINS-SPEC 8.5, 8.12 part 3. SPEC 9.2's axes with the camera at the origin and x from the head toward the camera: the head at x = -distance, yaw 0 facing the camera (head_angles.hpp). From face.mediapipe: the face's angles, and the nose's place from the face's size and the field of view.",
+  "fields": [
+    {
+      "id": "quaternion",
+      "name": "Head orientation from the camera",
+      "type": "quaternion"
+    },
+    {
+      "id": "euler",
+      "name": "Head orientation from the camera, angles",
+      "type": "euler",
+      "units": "deg",
+      "sequence": {
+        "setting": "euler_sequence",
+        "default": "ZYX"
+      },
+      "signs": "right_hand",
+      "axis_names": {
+        "z": "Yaw",
+        "y": "Pitch",
+        "x": "Roll"
+      }
+    },
+    {
+      "id": "position",
+      "name": "Head position from the camera",
+      "type": "vector3",
+      "units": "mm"
+    },
+    {
+      "id": "camera",
+      "name": "Camera",
+      "type": "number",
+      "help": "Index of the camera that sees the face: whose place in the rig puts the head in the world."
+    }
+  ]
+}
