@@ -195,10 +195,12 @@ Changed, on purpose:
   default; 2026-11-17), not around the pupil. When the rig gives the lights (the rendered eyes'
   source does; a real rig once they're entered in Rig), the light nearest the eye (P1 is its
   reflection; the eye's center step takes the same one) puts P1 on a typical eye whose pupil is at
-  the rough pupil center and whose center of rotation is where the rig says, with the camera's pose
-  (`glints_of_lights`, PLUGINS-SPEC 8.8.1). A camera on the world (a desk) sees the head move, and
-  one whose pose isn't known can't place the center: the eye is then taken to face the camera. The
-  search circle is `pipeline.glints.p1.search_radius` (100 px) around that place, and P1 is the
+  the rough pupil center (`glints_of_lights`, PLUGINS-SPEC 8.8.1). Its globe, the camera seen from
+  it and the light's direction are where the eye's globe is (`globe_in_view`, PLUGINS-SPEC 8.12
+  part 4): the eye model's when a calibration found the eye, by hand included; before one, the
+  default eye model (a typical eye where the rig says eyes usually are), never the rig's eye on its
+  own; without the camera's pose, no place (as `largest`). The head's pose isn't followed yet: the
+  head is where the calibration found it. The search circle is `pipeline.glints.p1.search_radius` (100 px) around that place, and P1 is the
   bright region reaching into it nearest the place, of those with at least a quarter of the most
   light there; none there, P1 isn't found. The place is its own output, `dpi/p1_predicted`, kept
   when P1 isn't found: the app draws it as a faint cross, and the search radius's circle around it
@@ -263,10 +265,9 @@ Changed, on purpose:
   times P1's offset from where the cornea's center shows, the other way: P1 says where the light
   is, so the place (`dpi::p4_predicted`) needs from the rig only where the eye's center of rotation
   shows. The 1.73 is fitted on the rendered goggles over every light layout (one LED, two, a ring,
-  one at the camera), gaze over ±20° × ±15°, and holds on the DPI camera too. The center is where the rig says for a
-  camera on the head; otherwise where P1 and the pupil put it (`globe_from_glints`) when the rig has
-  lights; otherwise the eye is taken to face the camera. An error in the center moves the place only
-  0.16 times as much. Only P4's brightest pixel must be in the circle; P4 is measured on the pupil's
+  one at the camera), gaze over ±20° × ±15°, and holds on the DPI camera too. The center is where
+  the eye's globe shows (`globe_in_view`, as for P1); an error there moves the place only 0.16
+  times as much. Only P4's brightest pixel must be in the circle; P4 is measured on the pupil's
   pixels around it, so one near the circle's edge isn't cut, and it must still lie inside the
   pupil. The place is its own output, `dpi/p4_predicted`, drawn as a faint cross, and the radius's
   circle around it while it's set. 0: anywhere in the pupil, as Ryan's (the basic synthetic profile:
@@ -329,10 +330,12 @@ excluded), P4 is still P4, never P1. Looked for where the light puts it, at the 
 that size is wrong on 5. P4 searched where P1 and the pupil put it (the default 40 px): the place
 within 0.03 mm of the truth, P4 within 0.1 px, on the same frames as anywhere in the pupil.
 Through the tracker (the stages reading the rig the rendered source gives, the whole 640 × 480
-image): P1 within 0.65 px, its place within 0.25 mm; P4 within 0.1 px, its place within 0.03 mm.
-Where P1 and the pupil put P4, over 1,088 reflections (the goggles' four light layouts and the DPI
-camera, both eyes, gaze over ±20° × ±15°): within 0.20 mm of the truth from the rig's center,
-0.18 mm from the center P1 and the pupil give, and 1.15 mm with the eye taken to face the camera.
+image, before any calibration: the default eye model): P1 within 0.65 px, its place within
+0.25 mm; P4 within 0.1 px, its place within 0.03 mm. On the DPI camera, fixed to the world, through
+the tracker with its profile and the eyes looking around: P1's place within 0.03 mm, P4's within
+0.09 mm (before the default eye model, the eye taken to face the camera put P1's about 2 mm off).
+Where P1, the pupil and the globe put P4, over 1,088 reflections (the goggles' four light layouts
+and the DPI camera, both eyes, gaze over ±20° × ±15°): within 0.20 mm of the truth.
 
 To check on a real rig:
 

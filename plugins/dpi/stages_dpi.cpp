@@ -13,6 +13,7 @@
 #include <tuple>
 #include <utility>
 
+#include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/outputs.hpp"
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
@@ -779,48 +780,33 @@ class PupilHullStage : public Stage {
   dpi::HullPupil pupil_;
 };
 
-// ---- What the rig says of an eye, for P1's and P4's predictions ----
+// ---- Where the eye's globe is, for P1's and P4's predictions ----
 
-/// What the rig says of a view's camera and light (PLUGINS-SPEC 8.9): the light nearest the eye
-/// (P1 is its reflection; slip_geometry takes the same one), from the eye's center of rotation,
-/// and where the center shows when the rig gives the camera's pose and the camera is on the head
-/// (goggles, a headset: the eye stays about where the rig puts it). A camera on the world (a desk)
-/// sees the head move: the center isn't known.
-struct EyeRig {
-  EyeView view;
-  std::vector<Vec3> lights;  ///< The nearest light, or none.
-  bool center_known = false;
-  Point center;
-};
-
-/// A stage's EyeRig, worked out again only when the settings or the camera change (a pointer
-/// compare otherwise).
-class EyeRigOf {
+/// This view's globe (PLUGINS-SPEC 8.12 part 4, globe_in_view): the eye model's when a calibration
+/// found the eye, else the default eye model (a typical eye where the rig says eyes usually are),
+/// never the rig's eye on its own. The head where the calibration found it: the head's pose isn't
+/// followed here yet. Worked out again only when the settings, the eye model or the camera change
+/// (pointer compares otherwise).
+class GlobeOf {
  public:
-  const EyeRig& operator()(ViewContext& v) {
-    if (&v.settings == settings_ && v.info.camera == camera_) return rig_;
+  const GlobeInView& operator()(ViewContext& v) {
+    auto model = v.models ? v.models->get("oi/model/eye") : nullptr;
+    if (&v.settings == settings_ && model == model_ && v.info.camera == camera_) return globe_;
     settings_ = &v.settings;
+    model_ = std::move(model);
     camera_ = v.info.camera;
-    rig_ = {};
-    if (!eye_view_of(v.sample, v.settings, index(v.eye()), rig_.view) || !(rig_.view.mm_per_px > 0)) return rig_;
-    double nearest = std::numeric_limits<double>::infinity();
-    for (const auto& l : rig_shared(v.settings).lights) {
-      const Vec3 from_eye{.x = l.x - rig_.view.usual.x, .y = l.y - rig_.view.usual.y, .z = l.z - rig_.view.usual.z};
-      const double d = std::hypot(from_eye.x, from_eye.y, from_eye.z);
-      if (d < nearest) {
-        nearest = d;
-        rig_.lights.assign(1, from_eye);
-      }
+    static const ModelStore kNoModels;
+    if (!globe_in_view(v.sample, v.settings, v.models ? *v.models : kNoModels, index(v.eye()), nullptr, {}, globe_)) {
+      globe_ = {};
     }
-    rig_.center_known = camera_rig(v.settings, rig_.view.camera).head_fixed &&
-                        rig_project(rig_.view.pose, rig_.view.usual, rig_.center.x, rig_.center.y);
-    return rig_;
+    return globe_;
   }
 
  private:
   const SettingsSnapshot* settings_ = nullptr;
+  std::shared_ptr<const Model> model_;
   int camera_ = -2;
-  EyeRig rig_;
+  GlobeInView globe_;
 };
 
 // ---- Slot 3: P1, the corneal reflection ----
@@ -838,10 +824,10 @@ class GlintP1Stage : public Stage {
                            "block apart (a lash doesn't cut the lit skin into pieces); groups reaching into the search "
                            "circle and no wider than max_diameter (the lid's skin and the sclera are wider). rough = "
                            "lights: the circle is search_radius around where the rig's light nearest the eye puts P1 "
-                           "(dpi/p1_predicted: a typical eye whose pupil is at the rough center and whose center of "
-                           "rotation is where the rig says, glints_of_lights; facing the camera when the rig doesn't "
-                           "give the camera's pose or the camera is on the world), and P1 is the group nearest it of "
-                           "those with a quarter of the most light there; as largest when the rig has no lights. "
+                           "(dpi/p1_predicted: a typical eye whose pupil is at the rough center and whose globe is "
+                           "where the eye model has it, or the default eye model's before a calibration, "
+                           "globe_in_view and glints_of_lights), and P1 is the group nearest it of those with a "
+                           "quarter of the most light there; as largest when the rig has no lights or no camera pose. "
                            "Otherwise the circle is pipeline.dpi.search_radius around the rough pupil center "
                            "(anywhere in the eye's region without one); rough = largest: the group with the most "
                            "light above the threshold; rough = all: the centroid of all of them (Ryan's rule). Then, "
@@ -863,10 +849,10 @@ class GlintP1Stage : public Stage {
         d.prefix() + "rough", "lights", {"lights", "largest", "all"},
         "Where P1's rough position is among the bright regions. lights: around where the rig's light nearest the "
         "eye puts P1 (the rig's light and camera, a typical eye), within search_radius of it, the one nearest it of "
-        "those with a quarter of the most light there; as largest when the rig has no lights. largest: near the "
-        "pupil, the one with the most light above the glint threshold, so another bright reflection (a saturated "
-        "P4, a second light, a lit fleck of skin) can't pull it off P1. all: near the pupil, the centroid of all of "
-        "them, as Ryan's plugin does.")};
+        "those with a quarter of the most light there; as largest when the rig has no lights or no camera pose. "
+        "largest: near the pupil, the one with the most light above the glint threshold, so another bright "
+        "reflection (a saturated P4, a second light, a lit fleck of skin) can't pull it off P1. all: near the pupil, "
+        "the centroid of all of them, as Ryan's plugin does.")};
     predicted_radius_ = declare_radius(s, d.prefix() + "search_radius", "P1 search radius", 100, 1, 1000,
                                        "With rough = lights, P1 is searched this close to where the rig's light puts "
                                        "it: larger for an eye far from typical, or a head far from where the rig puts "
@@ -875,6 +861,8 @@ class GlintP1Stage : public Stage {
     d.uses("image", "The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where the pupil is roughly: the eye a light's P1 is predicted on, or "
                                                 "where to search; without it, anywhere in the eye's region.");
+    d.reads_model("oi/model/eye", "Where the eye's globe is, for where the light puts P1 (PLUGINS-SPEC 8.12 part 4).");
+    d.reads_model("oi/model/camera", "The rig: the camera and the light nearest the eye (PLUGINS-SPEC 8.9).");
     p1_ = d.provide<out::dpi::P1>("Position and size of P1.");
     predicted_ = d.provide<out::dpi::P1Predicted>("Where the rig's light puts P1: where it's searched (rough = lights).");
     glints_ = d.provide<out::Glints>("P1 as the eye's one glint, labeled P1.");
@@ -900,15 +888,22 @@ class GlintP1Stage : public Stage {
     p.predicted_radius = v.settings.get(predicted_radius_[e]);
     Point around;  // NaN: anywhere
     if (const auto a = v.get(approx_); a.good()) around = a->center;
-    // Where the light puts P1 (one light: the nearest); NaN, and P1 searched as largest, when the
-    // rig has no lights or the light doesn't face the cornea.
+    // Where the light puts P1 (one light: the nearest the globe); NaN, and P1 searched as largest,
+    // when the rig has no lights or no camera pose, or the light doesn't face the cornea.
     Point predicted;
     Status predicted_status = Status::NotMeasured;
     if (p.rough == dpi::P1Params::Rough::Lights && dpi::finite(around)) {
-      const EyeRig& rig = rig_of_(v);
-      if (!rig.lights.empty() && glints_of_lights(rig.center_known ? rig.center : around, around, rig.lights,
-                                                  rig.view.camera_place, rig.view.distance, rig.view.mm_per_px,
-                                                  from_light_)) {
+      const GlobeInView& globe = globe_of_(v);
+      double nearest = std::numeric_limits<double>::infinity();
+      for (const Vec3& l : globe.lights) {
+        if (const double d = std::hypot(l.x, l.y, l.z); d < nearest) {
+          nearest = d;
+          light_.assign(1, l);
+        }
+      }
+      if (globe.in_3d && !globe.lights.empty() &&
+          glints_of_lights(globe.image, around, light_, globe.camera, globe.camera_distance_mm, globe.mm_per_px,
+                           from_light_)) {
         predicted = from_light_[0];
         predicted_status = dpi::finite(predicted) ? Status::Good : Status::Failed;
       }
@@ -948,7 +943,8 @@ class GlintP1Stage : public Stage {
   Out<out::dpi::P1Predicted> predicted_;
   Out<out::Glints> glints_;
   dpi::Workspace work_;
-  EyeRigOf rig_of_;
+  GlobeOf globe_of_;
+  std::vector<Vec3> light_;        ///< the light nearest the globe
   std::vector<Point> from_light_;  ///< glints_of_lights's, one light's
 };
 
@@ -964,9 +960,8 @@ class DpiP4Stage : public Stage {
                "dual Purkinje (DPI) signal, which follows the eye's rotation and ignores small shifts. Ryan "
                "Ressmeyer's method (OpenIrisDPI).",
                std::string("Where P4 should be (dpi/p4_predicted): from P1, the pupil's center and where the eye's "
-                           "center of rotation shows, in a typical eye (dpi::p4_predicted); the center where the rig "
-                           "says for a camera on the head, otherwise from P1 and the pupil when the rig has lights "
-                           "(globe_from_glints), else the eye taken to face the camera. Inside the pupil (its "
+                           "globe shows, in a typical eye (dpi::p4_predicted); the globe where the eye model has it, "
+                           "or the default eye model's before a calibration (globe_in_view). Inside the pupil (its "
                            "ellipse, or a circle of its diameter) shrunk by edge_margin, leaving out p1_exclusion "
                            "around P1, and within search_radius of where it should be (0: anywhere in the pupil): the "
                            "brightest smoothed pixel, then the centroid and second moments of the brightness above "
@@ -1003,6 +998,8 @@ class DpiP4Stage : public Stage {
     center_ = d.require<out::PupilCenter>("Where P4 can be: inside the pupil.");
     size_ = d.require<out::PupilSize>("The pupil's extent, when there's no ellipse.");
     ellipse_ = d.can_use<out::PupilEllipse>("The pupil's shape, when a pupil stage gives one.");
+    d.reads_model("oi/model/eye", "Where the eye's globe is, for where P4 should be (PLUGINS-SPEC 8.12 part 4).");
+    d.reads_model("oi/model/camera", "The rig: the camera, for the default eye's globe (PLUGINS-SPEC 8.9).");
     p4_ = d.provide<out::dpi::P4>("Position and size of P4.");
     predicted_ = d.provide<out::dpi::P4Predicted>("Where P4 should be, from P1 and the pupil: where it's searched.");
     signal_ = d.provide<out::dpi::P4P1>("P4 minus P1.");
@@ -1026,24 +1023,12 @@ class DpiP4Stage : public Stage {
 
     const auto p1 = v.get(p1_);
     const auto center = v.get(center_);
+    // Where P4 should be, from where the eye's globe shows (an error there moves it only about 0.16
+    // times as much).
     Point predicted;
-    if (p1.good() && center.good()) {
-      // The eye's center: where the rig says (a camera on the head), else where P1 and the pupil put
-      // it (the rig's light and camera), else in line with the pupil (the eye facing the camera).
-      // An error there moves the prediction only about 0.16 times as much.
-      const EyeRig& rig = rig_of_(v);
-      Point eye_center = center->center;
-      if (rig.center_known) {
-        eye_center = rig.center;
-      } else if (!rig.lights.empty()) {
-        one_p1_.assign(1, p1->p1);
-        double x = 0, y = 0;
-        if (globe_from_glints(one_p1_, center->center.x, center->center.y, rig.lights, rig.view.camera_place,
-                              rig.view.distance, rig.view.mm_per_px, x, y)) {
-          eye_center = {x, y};
-        }
-      }
-      predicted = dpi::p4_predicted(p1->p1, center->center, eye_center);
+    const GlobeInView& globe = globe_of_(v);
+    if (p1.good() && center.good() && globe.known) {
+      predicted = dpi::p4_predicted(p1->p1, center->center, globe.image);
       v.set(predicted_, {.position = predicted}, Status::Good);
     } else {
       v.write(predicted_, Status::NotMeasured);
@@ -1091,8 +1076,7 @@ class DpiP4Stage : public Stage {
   Out<out::dpi::P4Predicted> predicted_;
   Out<out::dpi::P4P1> signal_;
   dpi::Workspace work_;
-  EyeRigOf rig_of_;
-  std::vector<Point> one_p1_;  ///< globe_from_glints's glints: P1
+  GlobeOf globe_of_;
 };
 
 }  // namespace

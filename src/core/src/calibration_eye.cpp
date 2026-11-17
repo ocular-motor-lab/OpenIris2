@@ -1385,6 +1385,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     std::string summary;
     auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
     int done = 0;
+    std::array<std::optional<Vec3>, kEyeCount> found_eyes;  // where each globe is in the head, when found
     for (int e = 0; e < kEyeCount; ++e) {
       if (!placed.contains(eye_key(e))) continue;
       const Json& hand = placed[eye_key(e)];
@@ -1415,6 +1416,12 @@ class EyeModelCalibration : public CalibrationPlugin {
         p.kappa_h = k[0].get<double>();
         p.kappa_v = k[1].get<double>();
       }
+      // The globe in 3D (PLUGINS-SPEC 8.12, part 4), as the fits find it: on the camera's line of sight
+      // through where it was placed, at the head's distance as the rig says; the camera's direction
+      // then seen from there (decision 12), unless the zero aims it below. Needs the camera's pose.
+      Vec3 here;
+      const bool in_rig = eye_center_from_image(view.pose, p.cx, p.cy, view.usual.x, here);
+      if (in_rig) camera_from(p, view, here);
       const bool direct = view.camera_place.direct_view;
       Json what = Json::array({"center", "scale", "pupil_distance", "kappa"});
       double x = 0, y = 0;
@@ -1448,6 +1455,10 @@ class EyeModelCalibration : public CalibrationPlugin {
       }
       // The globe was drawn from the width (PLUGINS-SPEC 8.13): the subject's, or the models' in effect.
       m.values[eye] = encode(p, mm_per_px, iris_width(s, models, e), false, direct, Json::array());
+      if (in_rig) {
+        m.values[eye]["place_mm"] = {here.x, here.y, here.z};
+        found_eyes[static_cast<std::size_t>(e)] = here;
+      }
       // The eye's corners (PLUGINS-SPEC 24.10), when placed: each one's direction from the eye's center
       // on the lids' sphere, 13.5 mm (the cornea's apex), or bigger when a corner shows beyond its
       // outline. Seen as the model sees the eye: orthographically.
@@ -1486,6 +1497,7 @@ class EyeModelCalibration : public CalibrationPlugin {
       result.message = summary.empty() ? "nothing was placed" : summary;
       return result;
     }
+    head_from_eyes(found_eyes, m.values, summary);
     result.ok = true;
     result.message = "placed by hand" + (summary.empty() ? std::string() : "; " + summary);
     result.models.push_back(std::move(m));
@@ -1742,6 +1754,126 @@ bool eye_view_of(const std::vector<TaggedSample>& samples, const SettingsSnapsho
     if (t.sample && eye_view_of(*t.sample, s, eye, out)) return true;
   }
   return false;
+}
+
+namespace {
+
+/// The head the eye model's calibration found (its `head`: sideways, up, roll), in the rig's frame;
+/// where the rig expects the head when it has none (one eye placed).
+HeadPose calibrated_head(const Json& values) {
+  HeadPose h;
+  if (!values.is_object() || !values.contains("head") || !values["head"].is_object()) return h;
+  const Json& head = values["head"];
+  h.position = {.x = 0.0, .y = head.value("left_mm", 0.0), .z = head.value("up_mm", 0.0)};
+  const double half = head.value("roll_deg", 0.0) * kRad / 2;  // right-hand about forward: right ear down +
+  h.orientation = {.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
+  return h;
+}
+
+/// A point of the rig's frame in the frame of a head at `h`.
+Vec3 into_head(const HeadPose& h, const Vec3& p) {
+  return rotate(quaternion_inverse(h.orientation),
+                Vec3{.x = p.x - h.position.x, .y = p.y - h.position.y, .z = p.z - h.position.z});
+}
+
+/// A camera of the rig, seen from a head at `h`.
+RigCameraPose pose_in_head(const RigCameraPose& p, const HeadPose& h) {
+  const Quaternion back = quaternion_inverse(h.orientation);
+  RigCameraPose out = p;
+  out.position = into_head(h, p.position);
+  out.forward = rotate(back, p.forward);
+  out.right = rotate(back, p.right);
+  out.down = rotate(back, p.down);
+  return out;
+}
+
+/// A point on the head (a camera's, a light's) after the slip, in the head's frame.
+Vec3 slipped(const CameraSlip& s, const Vec3& p) {
+  const Vec3 r = rotate(s.rotation, p);
+  return {.x = r.x + s.translation.x, .y = r.y + s.translation.y, .z = r.z + s.translation.z};
+}
+
+RigCameraPose slipped(const CameraSlip& s, const RigCameraPose& p) {
+  RigCameraPose out = p;
+  out.position = slipped(s, p.position);
+  out.forward = rotate(s.rotation, p.forward);
+  out.right = rotate(s.rotation, p.right);
+  out.down = rotate(s.rotation, p.down);
+  return out;
+}
+
+}  // namespace
+
+bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
+                   const HeadPose* head, const CameraSlip& slip, GlobeInView& out) {
+  out = GlobeInView{};
+  EyeView view;
+  if (!eye_view_of(sample, settings, eye, view)) return false;
+  const CameraRig rig = camera_rig(settings, view.camera);
+  // The eye model in effect, when a calibration found this eye.
+  const auto model = models.get("oi/model/eye");
+  const char* key = eye == 0 ? "left" : "right";
+  EyeGeometry g;
+  double model_mm = 0.0;
+  bool glints = false;
+  out.calibrated = model && model->values.contains(key) && eye_geometry_from_model(model->values[key], g, model_mm, glints);
+  Vec3 place = view.usual;  // the default eye model: where the rig says eyes usually are
+  HeadPose found;           // the head the calibration found: where the rig expects it, for the default
+  if (out.calibrated) {
+    if (!model_eye_place(model->values, eye, place)) {
+      // Calibrated without the camera's pose: where it shows, not where it is.
+      out.known = true;
+      out.image = {g.center_x, g.center_y};
+      out.camera = g.camera;
+      out.camera_distance_mm = view.distance;
+      out.mm_per_px = model_mm;
+      return true;
+    }
+    found = calibrated_head(model->values);
+  }
+  if (!view.pose.known) return false;
+  // Everything in the head's frame: the globe; the camera, on the head as the calibration found the
+  // head, slipped, or on the world, through the head's pose now.
+  out.in_head = into_head(found, place);
+  const HeadPose& now = head ? *head : found;
+  const RigCameraPose camera = rig.head_fixed ? slipped(slip, pose_in_head(view.pose, found)) : pose_in_head(view.pose, now);
+  double x = 0.0, y = 0.0;
+  if (!rig_project(camera, out.in_head, x, y)) return false;
+  out.image = {x, y};
+  // The camera seen from the globe: its direction, its distance, and its roll, from its image's
+  // right square to the line to it against a level camera's there (camera_axes).
+  const V3 rel{camera.position.x - out.in_head.x, camera.position.y - out.in_head.y, camera.position.z - out.in_head.z};
+  const double d = std::sqrt(dot(rel, rel));
+  if (!(d > 0)) return false;
+  out.camera_distance_mm = d;
+  out.camera.direct_view = !rig.mirror;
+  out.camera.elevation = std::asin(std::clamp(rel.z / d, -1.0, 1.0)) / kRad;
+  out.camera.azimuth = std::atan2(-rel.y, rel.x) / kRad;  // to the subject's right is -y
+  const CameraAxes level = camera_axes(EyeCamera{out.camera.azimuth, out.camera.elevation, 0.0, out.camera.direct_view});
+  const V3 toward{rel.x / d, rel.y / d, rel.z / d};
+  const V3 right{camera.right.x, camera.right.y, camera.right.z};
+  const double along = dot(right, toward);
+  const V3 square{right.x - along * toward.x, right.y - along * toward.y, right.z - along * toward.z};
+  out.camera.roll = std::atan2(-dot(square, level.down), dot(square, level.right)) / kRad;
+  if (out.calibrated) {
+    out.mm_per_px = model_mm;
+  } else {
+    CameraRig at = rig;
+    at.distance = d;
+    out.mm_per_px = at.mm_per_px();
+  }
+  // The lights, from the globe: on the head, as the calibration found the head (slipped with cameras
+  // on the head); on the world, through the head's pose now.
+  const RigShared shared = rig_shared(settings);
+  for (const RigLight& l : shared.lights) {
+    const Vec3 p{.x = l.x, .y = l.y, .z = l.z};
+    Vec3 h = shared.lights_head_fixed ? into_head(found, p) : into_head(now, p);
+    if (shared.lights_head_fixed && rig.head_fixed) h = slipped(slip, h);
+    out.lights.push_back({.x = h.x - out.in_head.x, .y = h.y - out.in_head.y, .z = h.z - out.in_head.z});
+  }
+  out.known = true;
+  out.in_3d = true;
+  return true;
 }
 
 bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px, std::array<double, 4>& deg_per_px) {

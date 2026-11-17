@@ -2616,7 +2616,7 @@ screen. Each transform between them has one owner:
 |---|---|---|
 | camera → head (a camera on the head) or camera → world (on the world) | the camera's pose and lens | the rig (decision 10), typed in or calibrated; for a camera on the head, plus its slip (`oi/camera/slip`, decision 15) |
 | head → world | the head's pose, six numbers: `oi/head/position`, `oi/head/orientation` | `head.pose` (part 3): some assumed (yaw and pitch 0, decision 11), some from the rig (the head's distance from the cameras), some measured (sideways, up and roll from the globes, decision 12; a tracker; the face) |
-| globe → head | each eye's center of rotation, a point in the head's frame (`oi/model/eye`'s `place_mm`) | the eye model's calibration, every procedure |
+| globe → head | each eye's center of rotation, a point in the head's frame (from `oi/model/eye`'s `place_mm` and `head`) | the eye model's calibration, every procedure |
 | screen → world | the display | the rig |
 
 The eye's own frame (turning with it: cornea, pupil, torsion) stays inside the eye model; no other
@@ -2640,9 +2640,9 @@ step needs it.
 
 - **Set in the image, lifted to 3D.** Every procedure (by hand, one target, a grid) gives each
   globe's center in the image; it's put on that camera's line of sight at the head's distance as the
-  rig says (`eye_center_from_image`, part 1b) and kept as its place in the head's frame
-  (`place_mm`), with the head it gives when both eyes are placed (`head`). Placing by hand gets the
-  same step: today it keeps neither.
+  rig says (`eye_center_from_image`, part 1b). What's kept is what the calibration measured: each
+  globe in the rig's frame as it was then (`place_mm`), and the head those give when both eyes are
+  placed (`head`: sideways, up, roll). The globe in the head's frame is `head`⁻¹ × `place_mm`.
 - **Rigid with the head.** A globe in the world is the head's pose times its place; in a camera,
   through that camera's pose (the head's frame for a camera on the head, the world's for one on the
   world). When the head moves, both globes move; when cameras on the head slip, the globes move in
@@ -2654,10 +2654,10 @@ step needs it.
 | What | Kept in | Frame | Today |
 |---|---|---|---|
 | Each camera's pose and lens, and what it's fixed to | the rig (`rig.camera<N>.*`, `RigCameraPose`) | the head's or the world's | built (decision 10, part 1b) |
-| Each camera's slip, for a camera on the head: a shift of its pose against the head | a per-camera output, `oi/camera/slip` (a translation in mm and a rotation) | the head's | not built: part 2a's slip is the eye's 2D move in the image, and `oi/head/moved` says which moved |
-| The head's pose | `oi/head/position`, `oi/head/orientation` (`head.pose`) | the world's | built (part 3); with cameras on the head and no tracker, not measured |
-| Each globe | `oi/model/eye`'s `place_mm` per eye, and `head` | the head's | built for the fits (part 1b), not by hand |
-| The default eye model | the eye model in effect before a calibration (`default`) | the head's | not built |
+| The slip, for cameras on the head: what's on the head moved against it, as one | `CameraSlip` (`eye_model.hpp`: a rotation about the point between the eyes, then a translation); later a per-frame output (`oi/camera/slip`) | the head's | the structure built (part 4a); nothing measures it: part 2a's slip is the eye's 2D move in the image, and `oi/head/moved` says which moved |
+| The head's pose | `oi/head/position`, `oi/head/orientation` (`head.pose`); `HeadPose` | the world's | built (part 3); with cameras on the head and no tracker, not measured |
+| Each globe | `oi/model/eye`'s `place_mm` per eye, and `head` | the rig's, as at calibration | built for every procedure (part 4a) |
+| The default eye model | what `globe_in_view` gives when no calibration found the eye (`calibrated` false) | the head's | built (part 4a) |
 | The display | the rig | the world's | built |
 
 **The head's pose, one source.** `head.pose` (part 3) gives it every frame, from what there is: the
@@ -2669,8 +2669,9 @@ head, so it's the head's pose that changes. With cameras on the head (the head u
 the world), it's the cameras that moved against the head: a shift added to the rig's camera pose
 (`oi/camera/slip`), the head's pose untouched.
 
-**One accessor:** where this eye's globe is and shows, for this view now: from the eye model in
-effect (calibrated or the default), the head's pose, and the camera's pose and slip. It gives the
+**One accessor** (`globe_in_view`, `eye_model.hpp`): where this eye's globe is and shows, for this
+view now: from the eye model in effect (calibrated or the default), the head's pose, and the
+camera's pose and slip. It gives the
 globe in the head's frame and the camera's, where it shows in the image, the camera's direction and
 distance from it, the pixel size there, and whether the eye model is calibrated or the default.
 Every step and calibration that needs the eye's center asks it. A step that runs before `head.pose`
@@ -2694,6 +2695,39 @@ in a frame takes the previous frame's head (decision 14).
 the slip's slot; `head.pose` as the head's one source; the readers, the DPI stages first; each
 tested on the rendered eyes with the subject sitting off (`source.rendered.head_x` …) and the head
 moving. Last, and to come back to: how the slip is measured (decision 15).
+
+**As built (2026-11-17): part 4a, the globes and the accessor**
+
+- **Placing by hand keeps the globes:** each placed globe is put on its camera's line of sight at the
+  head's distance (`eye_center_from_image`), the camera's direction then taken from there (decision
+  12) unless the zero aims it, and kept as the fits keep theirs (`place_mm`, and `head` when both
+  eyes are placed), said in the message ("head 2.0 mm left and 1.5 mm down …").
+- **`globe_in_view`** gives, for an eye in one view: whether a calibration found it (`calibrated`)
+  or it's the default eye model; the globe in the head's frame; where it shows; the camera's
+  direction, distance and roll seen from it (the roll from the camera's image axes square to the
+  line to it); the pixel size at the pupil (the model's, else the rig's at that distance); and the
+  rig's lights from it. Everything is worked in the head's frame: the globe is `head`⁻¹ ×
+  `place_mm`; a camera on the world is seen through the head's pose (`HeadPose`; none given: where
+  the calibration found the head); a camera on the head, through the rig as seen from the head the
+  calibration found, slipped by `CameraSlip`. Lights on the head go with the head, and slip when its
+  cameras are on it too. An eye calibrated without the camera's pose has no 3D place: where it
+  shows is the model's center.
+- **The first readers:** the DPI stages' predictions of P1 and P4 (DPI-SPEC 7) take the globe from
+  it, cached until the settings, the eye model or the camera change; the stages declare the eye
+  model and the rig among what they read. The improvised centers they had (the rig's usual eye, the
+  eye taken to face the camera, the center from P1 and the pupil) are gone.
+- **Tested** (`test_parallax.cpp`, rendered eyes): placed by hand with the subject 2 mm left, 1.5 mm
+  low, rolled 3° and the eyes 3 mm closer: each globe within 10⁻¹⁴ mm, the roll 3.0°, the eyes
+  60.0 mm apart. With no calibration, the default eye where the rig's pinhole puts it, the camera's
+  direction within 10⁻⁶°, its roll within 0.5° (it points at the pupil, not the center). Then the
+  subject moving 1.5 mm further left, 1 mm up and 2° more roll: on the desk, given the head's pose,
+  and in the goggles, given the slip, each globe within 10⁻¹² px of the truth; given neither, where
+  the calibration found it. On the DPI camera (on the world), through the tracker before any
+  calibration: P1's place within 0.03 mm, P4's within 0.09 mm (`test_dpi_rendered.cpp`).
+- **Not built:** `head.pose` as the head's one source and the previous frame's head for the steps
+  (decision 14): the DPI stages take the head where the calibration found it; the other readers
+  (torsion, the eyelids, the regressions' screen points, the Rig tab, `eye.center`'s slip geometry);
+  the slip's measurement and its output (decision 15); the simulated sources' eye distance.
 
 **Decisions (2026-11-17, the PI)**
 

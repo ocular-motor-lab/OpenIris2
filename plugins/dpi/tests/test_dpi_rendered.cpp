@@ -104,6 +104,8 @@ RigView rig_view(const RenderedEyeParams& p, int camera, Eye eye) {
 }  // namespace
 
 TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4", "[rendered]") {
+  // Also where P1 and P4 are looked for: before any calibration, from the default eye model (the DPI
+  // camera is on the world; the eyes look around).
   Tracker t;
   REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
   REQUIRE(t.plugin_problems().empty());
@@ -114,7 +116,7 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   REQUIRE(SourceRegistry::instance().plugin_of("rendered") == "core");
   const RenderedEyeParams p = dpi_setup();
   int compared = 0;
-  double worst_pupil = 0, worst1 = 0, worst4 = 0;
+  double worst_pupil = 0, worst1 = 0, worst4 = 0, worst1_predicted = 0, worst4_predicted = 0;
   for (int k = 0; k < 12; ++k) {
     const auto s = t.latest_sample();
     REQUIRE(s);
@@ -145,6 +147,16 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
       worst_pupil = std::max(worst_pupil, ep);
       worst1 = std::max(worst1, e1);
       worst4 = std::max(worst4, e4);
+      const auto p1_predicted = s->read<out::dpi::P1Predicted>(eye);
+      const auto p4_predicted = s->read<out::dpi::P4Predicted>(eye);
+      REQUIRE(p1_predicted.good());
+      REQUIRE(p4_predicted.good());
+      const double e1p = std::hypot(p1_predicted->position.x - t1.x, p1_predicted->position.y - t1.y) * truth.mm_per_px;
+      const double e4p = std::hypot(p4_predicted->position.x - t4.x, p4_predicted->position.y - t4.y) * truth.mm_per_px;
+      CHECK(e1p < 0.5);
+      CHECK(e4p < 0.3);
+      worst1_predicted = std::max(worst1_predicted, e1p);
+      worst4_predicted = std::max(worst4_predicted, e4p);
       ++compared;
     }
     sleep_until(now() + 0.07);
@@ -152,7 +164,11 @@ TEST_CASE("dpi on rendered eyes: the tracker with its profile follows P1 and P4"
   t.commands().invoke("tracking.stop");
   REQUIRE(compared >= 12);
   WARN("rendered DPI eyes, tracked with their profile: pupil within " << worst_pupil << " px, P1 within " << worst1
-                                                                       << " px, P4 within " << worst4 << " px of the truth");
+                                                                       << " px, P4 within " << worst4
+                                                                       << " px of the truth; where they're looked for, from "
+                                                                          "the default eye model: P1 within "
+                                                                       << worst1_predicted << " mm, P4 within "
+                                                                       << worst4_predicted << " mm");
 }
 
 TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the profile", "[rendered]") {
@@ -377,10 +393,8 @@ TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1
 
 TEST_CASE("dpi: where P1 and the pupil put P4 (p4_predicted), against the rendered eyes' truth", "[rendered]") {
   // Every light layout of the goggles, and the DPI camera; both eyes, gaze over ±20° × ±15°; each
-  // light's P1 and P4 where both show. The eye's center from the rig (a camera on the head), from
-  // P1 and the pupil (globe_from_glints: a camera on the world), and taken in line with the pupil
-  // (the eye facing the camera: no rig).
-  double worst_rig = 0, worst_glints = 0, worst_facing = 0;
+  // light's P1 and P4 where both show; the globe where it shows (as a calibration finds it).
+  double worst = 0;
   int n = 0;
   for (const auto& [setup, lights] : std::vector<std::pair<RenderedSetup, RenderedLights>>{
            {RenderedSetup::Goggles, RenderedLights::One},
@@ -395,7 +409,6 @@ TEST_CASE("dpi: where P1 and the pupil put P4 (p4_predicted), against the render
     p.torsion = 0;
     for (int camera = 0; camera < 2; ++camera) {
       const Eye eye = rendered_eyes_of(p, camera)[0].eye;
-      const RigView rig = rig_view(p, camera, eye);
       for (double h = -20; h <= 20; h += 5) {
         for (double v = -15; v <= 15; v += 5) {
           const RenderedEyeTruth t = rendered_eye_truth(p, camera, eye, rendered_eye_looking(eye, 0, h, v, p));
@@ -407,31 +420,18 @@ TEST_CASE("dpi: where P1 and the pupil put P4 (p4_predicted), against the render
             if (!t1.visible || !t4.visible) continue;
             INFO(to_string(setup) << ", lights " << to_string(lights) << ", camera " << camera << ", looking at " << h
                                   << ", " << v << ": light " << j);
-            const Point p1{t1.x, t1.y};
-            auto error = [&](Point center) {
-              const Point q = dpi::p4_predicted(p1, pupil, center);
-              return std::hypot(q.x - t4.x, q.y - t4.y) * t.mm_per_px;
-            };
-            Point from_glints;
-            REQUIRE(globe_from_glints({p1}, pupil.x, pupil.y, {rig.lights[static_cast<std::size_t>(j)]},
-                                      rig.view.camera_place, rig.view.distance, rig.view.mm_per_px, from_glints.x,
-                                      from_glints.y));
-            worst_rig = std::max(worst_rig, error(rig.center));
-            worst_glints = std::max(worst_glints, error(from_glints));
-            worst_facing = std::max(worst_facing, error(pupil));
+            const Point q = dpi::p4_predicted({t1.x, t1.y}, pupil, {t.center_x, t.center_y});
+            worst = std::max(worst, std::hypot(q.x - t4.x, q.y - t4.y) * t.mm_per_px);
             ++n;
           }
         }
       }
     }
   }
-  WARN("P4 where P1 and the pupil put it, over " << n << " reflections: within " << worst_rig
-                                                 << " mm of the truth from the rig's center, " << worst_glints
-                                                 << " mm from P1's, " << worst_facing << " mm with the eye facing the camera");
+  WARN("P4 where P1, the pupil and the globe put it, over " << n << " reflections: within " << worst
+                                                            << " mm of the truth");
   REQUIRE(n > 500);
-  CHECK(worst_rig < 0.3);
-  CHECK(worst_glints < 0.3);
-  CHECK(worst_facing < 1.3);  // about 1.15 mm at 20°: the center's error, 0.16 times as much
+  CHECK(worst < 0.3);
 }
 
 TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where they should be", "[rendered]") {

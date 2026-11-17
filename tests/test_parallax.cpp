@@ -14,6 +14,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/head_angles.hpp"
 #include "openiris/outputs.hpp"
 #include "openiris/rendered_eye.hpp"
 #include "openiris/rig.hpp"
@@ -264,6 +265,187 @@ TEST_CASE("the head in the rig: each eye's place, the head's roll and the eyes' 
   }
   t.commands().invoke("tracking.stop");
   WARN("the head off and rolled: each eye within " << worst << "° of the truth, the vergence within " << worst_vergence << "°");
+}
+
+TEST_CASE("the head in the rig from the eye models placed by hand: each globe lifted to 3D (PLUGINS-SPEC 8.12 part 4)",
+          "[rendered]") {
+  // The subject off where the rig expects them, as above; both globes placed by hand where the
+  // camera sees them, at their size. Each globe is put on its camera's line of sight at the head's
+  // distance, as the fits do.
+  Tracker t;
+  REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+  const RenderedEyeParams sensor;
+  for (const int c : {0, 1}) {
+    const std::string p = "source.rendered.camera" + std::to_string(c) + ".roi.";
+    set(t, p + "x", 0);
+    set(t, p + "y", 0);
+    set(t, p + "width", sensor.width);
+    set(t, p + "height", sensor.height);
+  }
+  set(t, "source.rendered.motion", 0.0);  // still, looking where it's shown
+  set(t, "source.rendered.head_y", 2.0);
+  set(t, "source.rendered.head_z", -1.5);
+  set(t, "source.rendered.head_roll", 3.0);
+  set(t, "source.rendered.eyes_wider", -3.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  const RenderedEyeParams p = source->params();
+  source->show_target(true, 0, 0, kFarAway);
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+  REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
+  Json placed = Json::object();
+  for (const Eye eye : kEyes) {
+    const RenderedEyeTruth at = rendered_eye_truth(p, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, p));
+    placed[to_string(eye)] = {{"center", {at.center_x, at.center_y}}, {"mm_per_px", at.mm_per_px}};
+  }
+  t.commands().invoke("calibration.place", {{"placed", placed}});
+  const Json st = t.calibration_status();
+  INFO(st.dump());
+  REQUIRE(st["result"]["ok"] == true);
+  t.commands().invoke("tracking.stop");
+
+  const auto model = t.models().get("oi/model/eye");
+  REQUIRE(model);
+  INFO(model->values.dump());
+  double worst = 0;
+  for (int e = 0; e < kEyeCount; ++e) {
+    Vec3 found;
+    REQUIRE(model_eye_place(model->values, e, found));
+    const Vec3 want = rendered_subject_eye(p, static_cast<Eye>(e));
+    worst = std::max({worst, std::abs(found.y - want.y), std::abs(found.z - want.z)});
+  }
+  REQUIRE(model->values.contains("head"));
+  const Json& head = model->values["head"];
+  WARN("placed by hand: each globe within " << worst << " mm of the truth; " << head.dump());
+  CHECK(worst < 0.2);
+  CHECK_THAT(head["roll_deg"].get<double>(), Catch::Matchers::WithinAbs(3.0, 0.3));
+  CHECK_THAT(head["eye_distance_mm"].get<double>(), Catch::Matchers::WithinAbs(60.0, 0.3));
+}
+
+TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and the slip (PLUGINS-SPEC 8.12 part 4)",
+          "[rendered]") {
+  // The head from the subject's two eyes, as the rendered eyes place them: the point between them
+  // and the roll of the line through them (right-hand about forward: right ear down +).
+  auto head_of = [](const RenderedEyeParams& p) {
+    const Vec3 l = rendered_subject_eye(p, Eye::Left), r = rendered_subject_eye(p, Eye::Right);
+    HeadPose h;
+    h.position = {.x = (l.x + r.x) / 2, .y = (l.y + r.y) / 2, .z = (l.z + r.z) / 2};
+    const double half = std::atan2(l.z - r.z, l.y - r.y) / 2;
+    h.orientation = {.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
+    return h;
+  };
+  for (const char* setup : {"goggles", "desk"}) {
+    INFO(setup);
+    Tracker t;
+    REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+    set(t, "source.rendered.setup", setup);
+    for (const int c : {0, 1}) t.commands().invoke("rig.reset", {{"camera", c}});  // the setup's cameras
+    const RenderedEyeParams sensor;
+    for (const int c : {0, 1}) {
+      const std::string p = "source.rendered.camera" + std::to_string(c) + ".roi.";
+      set(t, p + "x", 0);
+      set(t, p + "y", 0);
+      set(t, p + "width", sensor.width);
+      set(t, p + "height", sensor.height);
+    }
+    set(t, "source.rendered.motion", 0.0);
+    t.commands().invoke("tracking.start");
+    REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
+    auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+    REQUIRE(source);
+    auto settle = [&] {  // frames made after a change
+      const std::uint64_t from = t.latest_sample()->info.frame_number + 5;
+      REQUIRE(wait_for([&] { return t.latest_sample()->info.frame_number >= from; }, 60.0));
+    };
+
+    // No calibration: the default eye, where the rig says eyes usually are, through the rig's pinhole.
+    {
+      const auto sample = t.latest_sample();
+      const auto settings = t.settings().snapshot();
+      for (int e = 0; e < kEyeCount; ++e) {
+        GlobeInView g;
+        REQUIRE(globe_in_view(*sample, *settings, t.models(), e, nullptr, {}, g));
+        CHECK_FALSE(g.calibrated);
+        REQUIRE(g.in_3d);
+        EyeView view;
+        REQUIRE(eye_view_of(*sample, *settings, e, view));
+        double x = 0, y = 0;
+        REQUIRE(rig_project(view.pose, view.usual, x, y));
+        CHECK_THAT(g.image.x, WithinAbs(x, 1e-9));
+        CHECK_THAT(g.image.y, WithinAbs(y, 1e-9));
+        CHECK_THAT(g.camera.azimuth, WithinAbs(view.camera_place.azimuth, 1e-6));
+        CHECK_THAT(g.camera.elevation, WithinAbs(view.camera_place.elevation, 1e-6));
+        CHECK_THAT(g.camera.roll, WithinAbs(view.camera_place.roll, 0.5));  // it points at the pupil, not the center
+        CHECK(g.camera.direct_view == view.camera_place.direct_view);
+        CHECK_THAT(g.mm_per_px, WithinAbs(view.mm_per_px, 1e-12));
+      }
+    }
+
+    // The subject sitting off where the rig expects them; both globes placed by hand where they are.
+    set(t, "source.rendered.head_y", 2.0);
+    set(t, "source.rendered.head_z", -1.5);
+    set(t, "source.rendered.head_roll", 3.0);
+    set(t, "source.rendered.eyes_wider", -3.0);
+    settle();
+    const RenderedEyeParams placed_at = source->params();
+    source->show_target(true, 0, 0, kFarAway);
+    t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
+    REQUIRE(t.commands().invoke("calibration.placing")["images"].size() == 2);
+    Json placed = Json::object();
+    std::array<Point, kEyeCount> placed_px{};
+    for (const Eye eye : kEyes) {
+      const RenderedEyeTruth at =
+          rendered_eye_truth(placed_at, index(eye), eye, rendered_eye_looking(eye, 0, 0, 0, placed_at));
+      placed[to_string(eye)] = {{"center", {at.center_x, at.center_y}}, {"mm_per_px", at.mm_per_px}};
+      placed_px[static_cast<std::size_t>(index(eye))] = {at.center_x, at.center_y};
+    }
+    t.commands().invoke("calibration.place", {{"placed", placed}});
+    REQUIRE(t.calibration_status()["result"]["ok"] == true);
+
+    // Then the subject moves: 1.5 mm further left, 1 mm up, 2° more roll. On the desk the head moved
+    // in the world; in the goggles, against them: the goggles slipped the other way.
+    set(t, "source.rendered.head_y", 3.5);
+    set(t, "source.rendered.head_z", -0.5);
+    set(t, "source.rendered.head_roll", 5.0);
+    settle();
+    const RenderedEyeParams now = source->params();
+    const HeadPose before = head_of(placed_at), after = head_of(now);
+    HeadPose head;
+    CameraSlip slip;
+    const bool desk = std::string(setup) == "desk";
+    if (desk) {
+      head = after;
+    } else {  // what's on the head, from the head as it was to the head as it is
+      const Quaternion back = quaternion_inverse(after.orientation);
+      slip.rotation = quaternion_product(back, before.orientation);
+      slip.translation = rotate(back, Vec3{.x = before.position.x - after.position.x,
+                                           .y = before.position.y - after.position.y,
+                                           .z = before.position.z - after.position.z});
+    }
+    const auto sample = t.latest_sample();
+    const auto settings = t.settings().snapshot();
+    double worst = 0;
+    for (const Eye eye : kEyes) {
+      const int e = index(eye);
+      const RenderedEyeTruth truth = rendered_eye_truth(now, e, eye, rendered_eye_looking(eye, 0, 0, 0, now));
+      GlobeInView g;
+      REQUIRE(globe_in_view(*sample, *settings, t.models(), e, desk ? &head : nullptr, slip, g));
+      CHECK(g.calibrated);
+      INFO(to_string(eye) << " eye at " << g.image.x << ", " << g.image.y << "; truth " << truth.center_x << ", "
+                          << truth.center_y);
+      worst = std::max(worst, std::hypot(g.image.x - truth.center_x, g.image.y - truth.center_y));
+      // Neither the head nor the slip given: where the calibration found it.
+      GlobeInView as_found;
+      REQUIRE(globe_in_view(*sample, *settings, t.models(), e, nullptr, {}, as_found));
+      CHECK_THAT(as_found.image.x, WithinAbs(placed_px[static_cast<std::size_t>(e)].x, 1e-6));
+      CHECK_THAT(as_found.image.y, WithinAbs(placed_px[static_cast<std::size_t>(e)].y, 1e-6));
+    }
+    t.commands().invoke("tracking.stop");
+    WARN(setup << ": the globes where the head (or the slip) puts them, within " << worst << " px of the truth");
+    CHECK(worst < 0.01);
+  }
 }
 
 TEST_CASE("parallax: the 3D eye model on rendered eyes, each eye against its truth at 40 and 60 cm", "[rendered]") {

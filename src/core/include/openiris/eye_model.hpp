@@ -180,6 +180,45 @@ struct EyeView {
 /// Eye `eye` as this sample's views show it: the camera of its first view, with its rig from the
 /// settings (a camera that also shows the other eye sees both). False if the eye has no view.
 bool eye_view_of(const SampleBlock& sample, const SettingsSnapshot& settings, int eye, EyeView& out);
+
+class ModelStore;
+/// The head's pose (PLUGINS-SPEC 8.12 part 4, head → world): where the point between the eyes is and
+/// how the head is turned, in the rig's frame, as head.pose gives them (oi/head/position,
+/// oi/head/orientation).
+struct HeadPose {
+  Vec3 position{.x = 0.0, .y = 0.0, .z = 0.0};             ///< mm
+  Quaternion orientation{.w = 1.0, .x = 0.0, .y = 0.0, .z = 0.0};  ///< head → world
+};
+/// What's on the head slipping on it (PLUGINS-SPEC 8.12 part 4, decision 15): the cameras and lights
+/// fixed to the head, moved as one against it, in the head's frame: turned about the point between
+/// the eyes, then moved. None by default; nothing measures it yet.
+struct CameraSlip {
+  Vec3 translation{.x = 0.0, .y = 0.0, .z = 0.0};          ///< mm
+  Quaternion rotation{.w = 1.0, .x = 0.0, .y = 0.0, .z = 0.0};
+};
+/// Where an eye's globe (its center of rotation) is and shows in one view (PLUGINS-SPEC 8.12 part
+/// 4): the one way the pipeline finds the eye's center.
+struct GlobeInView {
+  bool known = false;       ///< Something places it: a calibration, or the rig's camera pose for the default eye.
+  bool calibrated = false;  ///< From a calibration (oi/model/eye); false: the default eye model, never the gaze estimate.
+  bool in_3d = false;       ///< Its place is known (the camera's pose is): `in_head` and `lights` are set.
+  Vec3 in_head;             ///< mm, the head's frame (x forward, y left, z up, from the point between the eyes).
+  Point image;              ///< px, where its center shows.
+  EyeCamera camera;         ///< The camera's direction from it, and its roll as seen from it.
+  double camera_distance_mm = kNaN;
+  double mm_per_px = kNaN;  ///< At the pupil.
+  std::vector<Vec3> lights;  ///< The rig's lights from the globe, mm, the head's axes.
+};
+/// Where eye `eye`'s globe is and shows in its first view of `sample`. From the eye model in effect
+/// when a calibration found this eye (its place in the rig, `place_mm`, taken back into the head's
+/// frame through the head the calibration found, `head`), else the default eye model (a typical eye
+/// where the rig says eyes usually are, with the head where the rig expects it). A camera on the
+/// world sees it through the head's pose `head` (none: where the calibration found the head); a
+/// camera on the head, through its rig pose as seen from the head the calibration found, slipped by
+/// `slip`. Lights on the head move with the head (and slip when its cameras are on it too); lights
+/// on the world don't. False when nothing places it (no view, or no calibration and no camera pose).
+bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
+                   const HeadPose* head, const CameraSlip& slip, GlobeInView& out);
 /// The same from the first of `samples` that shows the eye; false if none does.
 bool eye_view_of(const std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, int eye, EyeView& out);
 
