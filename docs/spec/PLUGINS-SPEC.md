@@ -2210,6 +2210,124 @@ targets with the presenters (Next 1).
    matter, some more than others (design, 1), and the head's roll, which moves one eye up and the
    other down, is not forgotten.
 
+### 8.13 The iris's true width, set by hand (draft)
+
+**Status:** drafted 2026-11-16, with four questions at the end; nothing built. The PI: "the iris
+width right now its a weird setting. not sure how to go about it. it seems to be in a few places",
+then "it should be set by hand separate from the model. Because there will be cases where we do iris
+by hand but rest of the model by fitting".
+
+**What it's for: a ruler.** From the image alone, a bigger eye and a closer camera look the same:
+the pupil's distance from the center of rotation and the size of a pixel at the eye trade off, so
+one length has to be given. The iris's true width (white to white, about 11.7 mm in adults) is
+the one that can be measured, or taken as typical, and its width in the image is easy to see.
+Every procedure reads it; none fits it:
+
+- **When a step gives the iris's width in the image** (`oi/iris/size`: `iris.manual`, typed in
+  under each eye in the Eyes tab with a circle to match, or SAM's iris), the pixel size at the eye
+  is the true width over it. The 3D eye model's *Calibrate, 1 target* and *Calibrate, N targets*
+  start from that pixel size, and the grid then fits the pupil's distance, the camera's direction
+  and kappa in those millimeters ([8.8](#88-one-target-and-a-model-from-the-start)). An average
+  eye's map (`gaze.pupil`, `gaze.dpi`) takes its slope from it, and SAM's `gaze.iris`
+  ([16.6](#166-a-segmentation-network-for-videos-draft)) is built on it.
+- **Calibrate by hand** draws the iris that wide, and the globe from it (12.34 mm for an iris
+  11.7 mm wide, [8.8.1](#881-the-eye-model-placed-by-hand-draft)). Matching the drawn iris to the
+  image's sets the pixel size.
+- **When no step gives the iris's width in the image,** the fits take the rig's pixel size (the
+  camera's lens and distance, [8.9](#89-the-camera-calibration)), and only Calibrate by hand uses
+  the true width.
+
+So the iris by hand and the rest fitted is already the usual case, not a special one.
+
+**What's wrong with it now:**
+
+1. **It's declared by whatever reads it.** `view.iris_mm` (per eye, 11.7 mm, 8 to 16) is declared by
+   each calibration that reads it: `gaze.eye_model`, `gaze.pupil` and `gaze.dpi` (for an average
+   eye), and `gaze.iris`. It shows among those plugins' settings, and nowhere when none of them is
+   in the profile. Its path is left over from the view's settings; the others went to the rig in
+   8.9.
+2. **Torsion keeps its own copies.** `pipeline.torsion.iris.iris_radius_mm` (5.9 mm, so 11.8 wide)
+   places the limbus with the eye model, and changing the iris width doesn't change it. Its
+   `iris_radius_px` (the iris's radius in the image, without the eye model or an iris step) holds
+   what `iris.manual` already gives as `oi/iris/size`.
+3. **Nothing records which width was used.** The eye model keeps the pixel size the width led to
+   (`mm_per_px`), not the width; `gaze.iris` keeps the pixel size and the iris's width in the
+   image. A calibration's run keeps the settings under its plugin's prefix,
+   `calibration.display.` and `rig.`, but not `view.`, so fitting a saved run again uses the
+   default width, not the run's.
+4. **The app has its own default.** The placement view takes 11.7 when `calibration.placing`
+   doesn't give the width.
+
+**Proposed:**
+
+1. **One setting, the core's, about the subject:** `subject.iris_mm`, per eye, 11.7 mm (8 to 16).
+   The core declares it once, as it does the rig's and the target screen's settings, whatever is in
+   the profile. `view.iris_mm` and torsion's `iris_radius_mm` go, with no old names kept. Every
+   reader reads this one setting: the eye model's three procedures, an average eye's map,
+   `gaze.iris` and Calibrate by hand's drawing.
+2. **Set by hand, beside the calibration** (question 1). Calibrate gets a small card, **The
+   subject**, under *Targets are shown on*, with *Iris width* for each eye, typed in. In Calibrate
+   by hand it's also a row under each eye's numbers, and the drawn iris and globe follow it. Like
+   the participant, it belongs to the subject, not the setup, so changing it doesn't count as a
+   change to the profile.
+3. **Each model records the width it was made with.** Each eye of `oi/model/eye` gets `iris_mm`,
+   and so do `gaze.iris`'s model and an average eye's, beside the pixel size it gave. A recording
+   then says which ruler its millimeters came from. A step that reads a model in effect takes the
+   model's width, not the setting (torsion's limbus), so it stays consistent with the model's
+   scale. A calibration's run keeps the `subject.` settings with the rig's, so fitting a saved run
+   again uses the width it was made with.
+4. **Changing it after calibrating** (question 2): the model in effect keeps its own width. The new
+   width counts from the next model made anew: a grid, by hand, or one target with no model in
+   effect (one target after a grid keeps the grid's scale, as it keeps the rest). The eye model's
+   row in *Models in effect* says "iris 11.7 mm wide", and when the setting differs, "Iris width
+   changed since: calibrate again".
+5. **Loading a calibration brings back its width** (question 3): the setting takes the loaded eye
+   model's width, per eye, so the next calibration of that subject uses it.
+6. **Torsion's image radius goes too** (question 4). Without an iris step's ellipse, torsion reads
+   the iris's width in the image from `oi/iris/size` (the Eyes tab's *Iris diameter*), else 2.4
+   pupil radii, as now.
+7. **The app's own 11.7 goes:** `calibration.placing` always gives the width.
+
+**What it costs:** nothing per frame. The setting is read when a calibration runs, and torsion
+reads the model's width once per model.
+
+**Tested against the truth** (the rendered eyes, whose iris is 11.7 mm wide):
+
+- The setting exists once, the core's, with no calibration in the profile; `view.iris_mm`,
+  `iris_radius_mm` and `iris_radius_px` don't exist.
+- A grid with the true width gives the truth's pupil distance; with a width 10 % larger it gives a
+  pupil distance about 10 % larger, and the gaze is the same within the fit's error. The model
+  records the width it used.
+- Fitting a saved run again uses the run's width, not today's setting.
+- Torsion's ring with the eye model comes from the model's width.
+- Loading a calibration sets the width back (if decided).
+- In the app: the card in Calibrate, the row in Calibrate by hand, and the eye model's row saying
+  when the width changed.
+
+**Not in this draft:**
+
+- **Measuring the width.** With the camera's lens and distance known (the rig), the iris's width in
+  the image times the rig's pixel size measures the true width, which could be offered instead of
+  typing it.
+- **Taking the scale from the glints instead.** The cornea's size against the glints' spacing gives
+  a scale too, with its own assumption (the cornea's radius).
+
+**Questions**
+
+1. **Where it's set:** a card *The subject* in Calibrate, and a row in Calibrate by hand
+   (recommended: it's needed when calibrating, beside the target screen's distance)? Or under each
+   eye in the Eyes tab, beside *Iris diameter* (its width in the image)? The Eyes tab shows the
+   settings that have something to draw while they change, and a true width has nothing to draw
+   until there's a model. Or only in Settings?
+2. **Changing it after calibrating:** does it count from the next model made anew, with the model's
+   row saying the width changed (recommended: a model stays as it was fitted)? Or does it rescale
+   the model in effect at once (its pixel size and pupil's distance by the ratio)? Rescaling keeps
+   the gaze from the pupil alone the same, but not with glints, whose cornea is in millimeters.
+3. **Loading a calibration:** does it set the width back to the calibration's (recommended), or
+   does the setting stay as it is?
+4. **Torsion's image radius:** does it go, with torsion reading `oi/iris/size` (recommended), or
+   does it stay?
+
 ## 9. Frame sources
 
 Unchanged from [SPEC 12](SPEC.md#12-plugins) and the current code, described as outputs: frames,
