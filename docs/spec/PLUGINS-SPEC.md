@@ -2054,8 +2054,9 @@ and roll.
 **Status:** draft 2026-11-14, from a review of the head and calibration with the PI, keeping three
 kinds of setup in mind: VR headsets, head-mounted trackers (goggles), and, mostly, head-fixed
 trackers (a chin rest or a bite bar). The PI's answers so far are under Decisions; the rest is
-open. Part 1, the parallax with the eyes where the rig says, built 2026-11-17 (As built, at the
-end). It builds on [8.11](#811-frames-and-references), whose decisions stand; the
+open. Built 2026-11-17 (As built, at the end): part 1, the parallax; part 1b, where each eye is
+from the eye models; part 2a, tracking the slip (`eye.center`); part 2b, gaze following the head
+(`oi/head/moved`). It builds on [8.11](#811-frames-and-references), whose decisions stand; the
 sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
 
 **What's there**
@@ -2367,9 +2368,74 @@ truth:
   on the lid or the sclera outshines P1 and the right eye's grid fitted k = 0.54). Telling the
   glints apart is still open (the PI: tricky, worth more work; the roadmap's backlog, *Which glint
   is which*): the quarter is tuned on rendered eyes only.
-- **Not built:** the uses: the warning when the eye has moved since calibration (part 2b), the eye
-  model following the slip frame by frame, the eyes' places frame by frame, the ROI following;
-  DPI's center from P1 and P4; `eye.center` in the built-in profiles.
+- **Not built then:** the uses (the warning and the eye model following the slip, built the same
+  day, part 2b, below; the ROI following); DPI's center from P1 and P4; `eye.center` in the
+  built-in profiles.
+
+**As built (2026-11-17): part 2b, following the head**
+
+The PI: "the thing that moves is the head. Then the calibration should take head into account to
+adjust the centers". `eye.center` measures the head once per eye, where each camera sees it; the
+3D eye model turns the two into one move of the head and moves each eye's model with it:
+
+- **Where the head was:** each fit (a grid, and one target) keeps, per eye, where `eye.center`
+  put the eye's center while it collected (`center_seen_px`, the median, with the k the model
+  will have), beside where it found the eye (`place_mm`).
+- **Where it is now:** `eye.center` also gives a steady center, the median over its window
+  (`pipeline.eye.center.window`, 2 s, as the ROI following decided in UI-SPEC 5.6), since one
+  frame's center wobbles a little as the eye turns. Each frame the eye model puts each eye's
+  steady center on its camera's line of sight at the eye's depth (the head's distance as the rig
+  says: forward and back, yaw and pitch aren't measured, decision 11), against where its center
+  seen puts it: how far that eye has moved, left and up.
+- **One move of the head** (`head_move_from_eyes`, `calibration.hpp`): the point midway between
+  the eyes moved, and the line between them turned (the roll, right ear down +). One eye seen:
+  its move, with the roll held from when both were. It's the eye model's output
+  **`oi/head/moved`** (left, up, roll, how far the eye that moved most moved, and whether that's
+  within `calibration.gaze.eye_model.moved_range`, 3 mm: the warning). No eye's center this
+  frame: not measured, and gaze keeps the last move.
+- **The eye models follow** (`calibration.gaze.eye_model.follow_head`, on): each eye moved with the
+  head (`moved_places`), its model's center moves in the image as that eye's input would, the eye
+  not turning: the pupil's move, or the pupil-to-glint vector's (the pupil's less the glint's).
+  Through the rig's pinhole for a typical eye looking straight ahead where the calibration found
+  it, with the nearest light's reflection by the law of reflection (`SlipGeometry`'s px per mm,
+  `eye_model.hpp`): a light 40 mm away and 20° off the camera's axis makes the glint's move differ
+  by direction, which a single factor left as 0.5° on the goggles with the vector. The camera's
+  direction from the eye is kept as calibrated: a 2 mm move turns it 1.6° at 70 mm, which by
+  estimate costs about 0.1° of gaze at ±12°, not measured apart.
+- **`eye.center` from the same pinhole:** its scale became a 2 × 2 map from q's move to the
+  center's (`to_center`), from the same moves of the typical eye; the scalar one stays for a rig
+  that doesn't give its sensor's size. It followed the goggles' head within 0.8 to 1.6 px of 47.6
+  (1.4 to 1.7 before), the desk's within 0.4 to 0.5 px.
+- **What moved, from the rig** (the PI: use it for gaze on the screen): the images show only the
+  eyes moving against the cameras. The eyes' cameras' `fixed_to` says which moved, and
+  `oi/head/moved` says so (`what`): fixed to the world (a desk, a chin rest), the head moved, so
+  the eyes moved against the screen too; fixed to the head (goggles), the cameras slipped on it,
+  and the eyes stayed where they were against a screen in the world. Gaze's angles follow either
+  way (the eye moved against its camera); the screen's geometry follows only a head that moved
+  (`eyes_in_world`, `calibration.hpp`). A headset's own display moves with its cameras, so there
+  the eyes would move against it as on a desk; the app's screen is the world's for now. Cameras
+  that slip turning (a roll) also turn gaze's angles against the world: not undone (question 5).
+- **The app:** the status bar says *Head moved N mm*, or with cameras on the head *Cameras slipped
+  N mm* (amber, *calibrate again*, beyond the range), with the move and the roll on hover; the
+  gaze dots on the screen and in Calibrate's gaze field start from where the eyes are against the
+  screen now.
+- **Tested** (`test_slip.cpp`): the head's move from each eye's and back, with one eye; on rendered
+  eyes calibrated with a grid, then the head moved 2 mm left, 1.5 mm down and rolled 2°: the move
+  measured within 0.03 mm and 0.06°, said to be the cameras slipping on the goggles and the head
+  moving on the desk; gaze, followed, a median of 0.43° to 0.45° on the goggles
+  with the pupil (0.22° to 0.35° before the move), 0.23° to 0.35° with the pupil-to-glint vector
+  (0.15° to 0.45°), 0.15° to 0.18° on the desk (0.08° to 0.12°); not followed, 11° off with the
+  pupil and 3° with the vector. Flagged beyond 1 mm, not beyond 5.
+- **Checked in the app** (2026-11-17, a screenshot): connected to an engine on the rendered
+  goggles, calibrated with a grid, then the head moved as above: the status bar said *Head moved
+  3.3 mm: calibrate again*, amber (rolled 2°, one eye moved 3.3 mm, past the 3 mm range).
+- **Not built:** the regressions don't follow the head or warn (they don't know where the eyes
+  are; they could keep the center seen too); the Rig tab still draws the eyes where the
+  calibration found them; the head's move into the head's frame (question 5: gaze stays in the
+  rig's upright frame); a center seen for a model placed by hand; the ROI following; DPI's center
+  from P1 and P4; `eye.center` in the built-in profiles (following needs it in the profile).
+  After the move on the goggles with the vector, 5 % of frames were 20° off: a wrong first glint
+  (the backlog's *Which glint is which*); the steady center, a median, isn't moved by them.
 
 ## 9. Frame sources
 

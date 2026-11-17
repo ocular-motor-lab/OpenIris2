@@ -13,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <vector>
 
 #include "openiris/output_types.hpp"
@@ -118,10 +119,24 @@ struct SlipGeometry {
   double glint_shift = 1.0;
   double k = 0.0;      ///< What cancels a turn: the glint moves 5.7·glint_shift / 10.4 as far as the pupil.
   double scale = 1.0;  ///< From q's moves to the center's image's: the center 10.4 mm deeper than the pupil.
+  double ax = 0.0, ay = 0.0;  ///< What the scale is about: the lens's center, when the rig gives the sensor's size.
+  /// When the rig says where the camera points (its pose known): a typical eye looking straight
+  /// ahead where the view puts it, moved 1 mm left and 1 mm up, through the rig's pinhole, with the
+  /// nearest light's reflection (the law of reflection on the cornea): how far its pupil, its glint
+  /// and its center move in the image, px per mm, row-major (x from left, x from up, y from left, y
+  /// from up). Not the same each way when the light is near and off the camera's axis.
+  bool exact = false;
+  std::array<double, 4> pupil_per_mm{}, glint_per_mm{}, center_per_mm{};
+  /// From q's moves to the center's image's: center_per_mm · ((1 + k)·glint_per_mm − k·pupil_per_mm)⁻¹
+  /// when exact, else scale.
+  std::array<double, 4> to_center{1.0, 0.0, 0.0, 1.0};
 };
 /// For the eye `view` shows, with the rig's `lights` (head frame); `fitted_k` (finite) in place of
 /// the typical eye's k, as a calibration fitted it.
 [[nodiscard]] SlipGeometry slip_geometry(const EyeView& view, const std::vector<RigLight>& lights, double fitted_k);
+/// Where the eye's center is in the image (full-sensor px) from the first glint and the pupil:
+/// A + to_center·(q − A) with q = (1 + k)·glint − k·pupil.
+[[nodiscard]] Point eye_center_in_image(const SlipGeometry& g, const Point& glint, const Point& pupil);
 
 /// What an eye's camera gives the calibrations (PLUGINS-SPEC 8.9): the camera seen from that eye,
 /// the size of a pixel at the eye (at the pupil), and how far the camera is.

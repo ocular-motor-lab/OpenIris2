@@ -212,6 +212,48 @@ EyePlaces eye_places(const SettingsSnapshot& settings, const ModelStore& models)
   return places;
 }
 
+EyePlaces moved_places(const EyePlaces& places, const HeadMove& move) {
+  constexpr double kRad = 3.14159265358979323846 / 180.0;
+  const double cy = (places[0].y + places[1].y) / 2, cz = (places[0].z + places[1].z) / 2;
+  const double c = std::cos(move.roll_deg * kRad), s = std::sin(move.roll_deg * kRad);
+  EyePlaces out = places;
+  for (auto& p : out) {
+    const double y = p.y - cy, z = p.z - cz;  // about the point midway, around the forward axis
+    p.y = cy + move.left_mm + c * y - s * z;
+    p.z = cz + move.up_mm + s * y + c * z;
+  }
+  return out;
+}
+
+EyePlaces eyes_in_world(const EyePlaces& places, const HeadMove& move) {
+  return move.cameras_on_head ? places : moved_places(places, move);
+}
+
+bool head_move_from_eyes(const EyePlaces& places, const std::array<std::optional<Vec3>, kEyeCount>& moved,
+                         double held_roll_deg, HeadMove& out) {
+  constexpr double kDeg = 180.0 / 3.14159265358979323846;
+  const auto& l = moved[0];
+  const auto& r = moved[1];
+  if (l && r) {
+    // Where each eye is now: the point midway moved, and the line between them turned.
+    const double ly = places[0].y + l->y, lz = places[0].z + l->z, ry = places[1].y + r->y, rz = places[1].z + r->z;
+    out.left_mm = (l->y + r->y) / 2;
+    out.up_mm = (l->z + r->z) / 2;
+    out.roll_deg = (std::atan2(lz - rz, ly - ry) - std::atan2(places[0].z - places[1].z, places[0].y - places[1].y)) * kDeg;
+    return true;
+  }
+  if (!l && !r) return false;
+  // One eye: the head moved so that this eye is where it's seen, with the roll held.
+  const int e = l ? 0 : 1;
+  const Vec3& d = l ? *l : *r;
+  out = {.left_mm = 0, .up_mm = 0, .roll_deg = held_roll_deg};
+  const Vec3 turned = moved_places(places, out)[static_cast<std::size_t>(e)];
+  const Vec3& at = places[static_cast<std::size_t>(e)];
+  out.left_mm = at.y + d.y - turned.y;
+  out.up_mm = at.z + d.z - turned.z;
+  return true;
+}
+
 double target_distance(const SettingsSnapshot& settings) {
   if (const int i = settings.index_of("calibration.display.distance"); i >= 0) {
     if (const auto* d = std::get_if<double>(&settings.value(i))) return *d;

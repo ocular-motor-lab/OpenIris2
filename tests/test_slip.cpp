@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/outputs.hpp"
@@ -145,14 +146,207 @@ TEST_CASE("tracking the slip: the eye's center holds while the eye turns and fol
       WARN(setup << ", " << (e == 0 ? "left" : "right") << " eye: while the eye turned, within " << spread
                  << " px; the head moved it " << true_move << " px, followed within " << error << " px");
       CHECK(true_move > 20);
-      // Measured 2026-11-17: within 0.6 to 0.95 px while the eyes turned; the head's 47.6 px
-      // followed within 1.4 to 1.7 px on the goggles, 0.2 to 0.4 px on the desk. On the desk the rendered
+      // Measured 2026-11-17: within 0.6 to 0.97 px while the eyes turned; the head's 47.6 px
+      // followed within 0.8 to 1.6 px on the goggles, 0.4 to 0.5 px on the desk (1.4 to 1.7 and 0.2
+      // to 0.4 px with the scalar geometry before the rig's pinhole gave the moves). On the desk the rendered
       // P4 (the lens's back, inside the pupil) showed when the eye turned and, nearest the pupil, was
       // taken for the glint until the first glint had to have a quarter of the brightest's light: the
       // center jumped 120 px.
       CHECK(spread < 2.0);
       CHECK(error < 2.5);
     }
+  }
+}
+
+namespace {
+
+/// Gaze against the rendered eyes' truth over `frames` frame sets after the latest one now: each
+/// frame's worst eye's error (deg, h or v), and the head's move as oi/head/moved gave it.
+struct GazeAfter {
+  std::vector<double> error;
+  std::vector<double> left, up, roll, moved;
+  int beyond = 0;   // frames flagged beyond the range
+  int slipped = 0;  // frames that say the cameras slipped on the head (not the head moving)
+};
+GazeAfter gaze_after(Tracker& t, RenderedEyeSource& source, int frames) {
+  GazeAfter out;
+  std::uint64_t after = 0;
+  if (const auto s0 = t.latest_sample()) after = s0->info.frame_number + 8;  // frames on their way have the old head
+  std::uint64_t last = 0;
+  const double end = now() + 60;
+  while (now() < end && static_cast<int>(out.error.size()) < frames) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const auto s = t.latest_sample();
+    if (!s || s->info.frame_number == last || s->info.frame_number <= after) continue;
+    last = s->info.frame_number;
+    double worst = 0;
+    bool both = true;
+    for (const Eye eye : kEyes) {
+      const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(eye))];
+      const auto truth = source.state(vi.camera, eye, vi.frame_number);
+      const auto gaze = s->read<out::GazeAngles>(eye);
+      if (!truth || !gaze.good()) {
+        both = false;
+        break;
+      }
+      worst = std::max({worst, std::abs(gaze->h - truth->h), std::abs(gaze->v - truth->v)});
+    }
+    const auto m = s->read<out::HeadMoved>();
+    if (!both || !m.good()) continue;
+    out.error.push_back(worst);
+    out.left.push_back(m->left);
+    out.up.push_back(m->up);
+    out.roll.push_back(m->roll);
+    out.moved.push_back(m->moved);
+    if (m->range == 1) ++out.beyond;
+    if (m->what == 1) ++out.slipped;
+  }
+  return out;
+}
+
+double percentile(std::vector<double> v, double p) {
+  std::sort(v.begin(), v.end());
+  return v[std::min(v.size() - 1, static_cast<std::size_t>(p * static_cast<double>(v.size())))];
+}
+
+}  // namespace
+
+TEST_CASE("following the head: the head's move from each eye's, and back") {
+  const EyePlaces at = {Vec3{.x = 1, .y = 31, .z = 0.5}, Vec3{.x = 0, .y = -32, .z = -0.5}};
+  const HeadMove want{.left_mm = 2.0, .up_mm = -1.5, .roll_deg = 3.0};
+  const EyePlaces now = moved_places(at, want);
+  // Rolled 3° (right ear down): the left eye up, the right one down, about the point midway.
+  CHECK(now[0].z - at[0].z > want.up_mm + 1.5);
+  CHECK(now[1].z - at[1].z < want.up_mm - 1.5);
+  CHECK_THAT(now[0].x, Catch::Matchers::WithinAbs(at[0].x, 1e-12));  // forward and back: not moved
+  std::array<std::optional<Vec3>, kEyeCount> moved;
+  for (std::size_t i = 0; i < kEyeCount; ++i) moved[i] = Vec3{.x = 0, .y = now[i].y - at[i].y, .z = now[i].z - at[i].z};
+  HeadMove got;
+  REQUIRE(head_move_from_eyes(at, moved, 0.0, got));
+  CHECK_THAT(got.left_mm, Catch::Matchers::WithinAbs(want.left_mm, 1e-9));
+  CHECK_THAT(got.up_mm, Catch::Matchers::WithinAbs(want.up_mm, 1e-9));
+  CHECK_THAT(got.roll_deg, Catch::Matchers::WithinAbs(want.roll_deg, 1e-9));
+  // One eye seen, the roll held: the same move.
+  for (const int seen : {0, 1}) {
+    std::array<std::optional<Vec3>, kEyeCount> one;
+    one[static_cast<std::size_t>(seen)] = moved[static_cast<std::size_t>(seen)];
+    REQUIRE(head_move_from_eyes(at, one, want.roll_deg, got));
+    CHECK_THAT(got.left_mm, Catch::Matchers::WithinAbs(want.left_mm, 1e-9));
+    CHECK_THAT(got.up_mm, Catch::Matchers::WithinAbs(want.up_mm, 1e-9));
+  }
+  CHECK_FALSE(head_move_from_eyes(at, {}, 0.0, got));
+  // Against a screen in the world: the eyes moved with the head; cameras on the head slipped instead.
+  const EyePlaces world = eyes_in_world(at, want);
+  CHECK_THAT(world[0].y, Catch::Matchers::WithinAbs(now[0].y, 1e-12));
+  HeadMove slip = want;
+  slip.cameras_on_head = true;
+  const EyePlaces stayed = eyes_in_world(at, slip);
+  CHECK_THAT(stayed[0].y, Catch::Matchers::WithinAbs(at[0].y, 1e-12));
+  CHECK_THAT(stayed[1].z, Catch::Matchers::WithinAbs(at[1].z, 1e-12));
+}
+
+TEST_CASE("following the head: gaze stays right when the head moves after calibration, on rendered eyes", "[rendered]") {
+  struct Case {
+    const char* setup;
+    bool glints;
+  };
+  for (const Case c : {Case{"goggles", false}, Case{"goggles", true}, Case{"desk", false}}) {
+    INFO(c.setup << (c.glints ? ", pupil-to-glint vector" : ", pupil"));
+    Tracker t;
+    REQUIRE(t.load_profile("Realistic synthetic eyes, one camera per eye").empty());
+    set(t, "source.rendered.setup", c.setup);
+    for (const int cam : {0, 1}) t.commands().invoke("rig.reset", {{"camera", cam}});
+    const RenderedEyeParams sensor;
+    for (const int cam : {0, 1}) {  // the whole sensor: a head that moves moves the eyes in the images
+      const std::string p = "source.rendered.camera" + std::to_string(cam) + ".roi.";
+      set(t, p + "x", 0);
+      set(t, p + "y", 0);
+      set(t, p + "width", sensor.width);
+      set(t, p + "height", sensor.height);
+    }
+    (void)t.add_step("eye.center");
+    REQUIRE(t.plugin_problems().empty());
+    set(t, "calibration.gaze.eye_model.use_glints", c.glints);
+    set(t, "calibration.gaze.eye_model.settle", 0.4);
+    set(t, "calibration.gaze.eye_model.collect", 0.3);
+    t.commands().invoke("tracking.start");
+    REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
+    auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+    REQUIRE(source);
+    t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "grid"}});
+    REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+    REQUIRE(t.calibration_status()["result"]["ok"] == true);
+    const auto model = t.models().get("oi/model/eye");
+    REQUIRE(model);
+    INFO(model->values.dump());
+    REQUIRE(model->values["left"].contains("center_seen_px"));
+    REQUIRE(model->values["right"].contains("center_seen_px"));
+
+    // The head where it was calibrated, the eyes moving on their own (±12°).
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));  // the steady center's window
+    const GazeAfter still = gaze_after(t, *source, 40);
+    // Then 2 mm to the left, 1.5 mm down and rolled 2° (right ear down): a head drifting in a chin
+    // rest, goggles slipping.
+    const RenderedEyeParams before = source->params();
+    set(t, "source.rendered.head_y", 2.0);
+    set(t, "source.rendered.head_z", -1.5);
+    set(t, "source.rendered.head_roll", 2.0);
+    const RenderedEyeParams after = source->params();
+    set(t, "calibration.gaze.eye_model.moved_range", 5.0);  // within 5 mm
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    const GazeAfter followed = gaze_after(t, *source, 40);
+    set(t, "calibration.gaze.eye_model.moved_range", 1.0);  // flagged beyond 1 mm
+    set(t, "calibration.gaze.eye_model.follow_head", false);
+    const GazeAfter not_followed = gaze_after(t, *source, 40);
+    t.commands().invoke("tracking.stop");
+
+    REQUIRE(still.error.size() >= 30);
+    REQUIRE(followed.error.size() >= 30);
+    REQUIRE(not_followed.error.size() >= 30);
+    // The truth: each eye's true move, as one move of the head.
+    std::array<std::optional<Vec3>, kEyeCount> true_moves;
+    EyePlaces at{};
+    double true_farthest = 0;
+    for (const Eye eye : kEyes) {
+      const auto i = static_cast<std::size_t>(index(eye));
+      const Vec3 a = rendered_subject_eye(before, eye), b = rendered_subject_eye(after, eye);
+      at[i] = a;
+      true_moves[i] = Vec3{.x = 0, .y = b.y - a.y, .z = b.z - a.z};
+      true_farthest = std::max(true_farthest, std::hypot(b.y - a.y, b.z - a.z));
+    }
+    HeadMove truth;
+    REQUIRE(head_move_from_eyes(at, true_moves, 0.0, truth));
+    const double left = median(followed.left), up = median(followed.up), roll = median(followed.roll);
+    WARN(c.setup << (c.glints ? ", vector" : ", pupil") << ": head moved left " << left << ", up " << up << " mm, roll "
+                 << roll << "° (truth " << truth.left_mm << ", " << truth.up_mm << ", " << truth.roll_deg
+                 << "); still at calibration " << median(still.left) << ", " << median(still.up) << ", "
+                 << median(still.roll));
+    WARN(c.setup << (c.glints ? ", vector" : ", pupil") << ": gaze error median / 95th: before the move "
+                 << median(still.error) << " / " << percentile(still.error, 0.95) << "°, after it followed "
+                 << median(followed.error) << " / " << percentile(followed.error, 0.95) << "°, not followed "
+                 << median(not_followed.error) << " / " << percentile(not_followed.error, 0.95) << "°");
+    // Where the head was calibrated: no move.
+    CHECK_THAT(median(still.left), Catch::Matchers::WithinAbs(0.0, 0.1));
+    CHECK_THAT(median(still.up), Catch::Matchers::WithinAbs(0.0, 0.1));
+    CHECK(still.beyond == 0);
+    // The move, as the truth. Measured 2026-11-17: within 0.02 mm and 0.06°.
+    CHECK_THAT(left, Catch::Matchers::WithinAbs(truth.left_mm, 0.1));
+    CHECK_THAT(up, Catch::Matchers::WithinAbs(truth.up_mm, 0.1));
+    CHECK_THAT(roll, Catch::Matchers::WithinAbs(truth.roll_deg, 0.3));
+    CHECK_THAT(median(followed.moved), Catch::Matchers::WithinAbs(true_farthest, 0.1));
+    CHECK(followed.beyond == 0);                                                // within 5 mm
+    CHECK(not_followed.beyond == static_cast<int>(not_followed.error.size()));  // beyond 1 mm
+    // What moved, from the rig: the goggles' cameras are on the head (they slipped), the desk's on
+    // the world (the head moved).
+    const bool on_head = std::string(c.setup) == "goggles";
+    CHECK(followed.slipped == (on_head ? static_cast<int>(followed.error.size()) : 0));
+    // Gaze, followed, nearly as good as before the move. Measured 2026-11-17 (each frame's worse eye,
+    // h or v; the median): on the goggles with the pupil 0.43 to 0.45° after against 0.22 to 0.35°
+    // before, with the pupil-to-glint vector 0.23 to 0.35° against 0.15 to 0.45°, on the desk 0.15 to
+    // 0.18° against 0.08 to 0.12°; not followed, 3° (the vector) to 11° (the pupil) off. Before the move
+    // it depends on where the eyes happened to look, so the limit is the same for all.
+    CHECK(median(followed.error) < 0.6);
+    CHECK(median(not_followed.error) > 2.0);
   }
 }
 

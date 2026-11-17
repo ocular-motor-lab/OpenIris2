@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,30 @@ bool model_eye_place(const nlohmann::json& eye_model_values, int eye, Vec3& plac
 /// The eyes' places: where the 3D eye model found them (PLUGINS-SPEC 8.12), else where the rig says
 /// they usually are (rig.eye_distance).
 [[nodiscard]] EyePlaces eye_places(const SettingsSnapshot& settings, const ModelStore& models);
+/// How the head has moved against the cameras since a calibration found the eyes (PLUGINS-SPEC 8.12,
+/// part 2b, `oi/head/moved`): the point midway between the eyes, left and up (mm), and the line
+/// between them turned about it, around the head's forward axis (deg, right ear down +). Forward
+/// and back, yaw and pitch aren't measured.
+struct HeadMove {
+  double left_mm = 0.0;
+  double up_mm = 0.0;
+  double roll_deg = 0.0;
+  /// The eyes' cameras are fixed to the head (`rig.camera<N>.fixed_to`: goggles, a headset): they
+  /// slipped on it, and the head didn't move against the world. False: fixed to the world (a desk),
+  /// the head moved.
+  bool cameras_on_head = false;
+};
+/// The eyes found at `places`, moved with the head: where they are against the cameras.
+[[nodiscard]] EyePlaces moved_places(const EyePlaces& places, const HeadMove& move);
+/// Where the eyes are against the world, and so against a screen in it: moved with the head when the
+/// cameras are fixed to the world; where the calibration found them when the cameras are fixed to
+/// the head, since then they slipped and the head stayed.
+[[nodiscard]] EyePlaces eyes_in_world(const EyePlaces& places, const HeadMove& move);
+/// The head's move from how far each eye at `places` seems to have moved (mm, head frame; only y and
+/// z are read; none: not seen): the point midway between them, and the line between them turning.
+/// One eye seen: its move, with the roll `held_roll_deg`. False when neither is.
+bool head_move_from_eyes(const EyePlaces& places, const std::array<std::optional<Vec3>, kEyeCount>& moved,
+                         double held_roll_deg, HeadMove& out);
 /// The Fick angles (deg) of the line of sight from an eye at `place` to a target seen at Fick
 /// angles `at` from the point between the eyes, on the screen at `distance` mm: the eye's own
 /// direction to it (parallax: at 600 mm, the center target is about 3° nasal for each eye).

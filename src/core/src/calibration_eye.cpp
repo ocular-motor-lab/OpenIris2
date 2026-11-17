@@ -32,6 +32,39 @@ V3 fick(double h_deg, double v_deg) {
   return {cv * ch, -cv * sh, sv};  // h to the subject's right is -y
 }
 
+V3 unit(const V3& v) {
+  const double n = std::sqrt(dot(v, v));
+  return n > 0 ? V3{v.x / n, v.y / n, v.z / n} : v;
+}
+
+/// A typical eye looking straight ahead, its center of rotation at `center` (head frame, mm), as the
+/// rig's camera `pose` shows it: its center, its pupil (10.4 mm in front) and the reflection of the
+/// light at `light` on its cornea (7.8 mm in radius, its center 5.7 mm in front), full-sensor px.
+struct EyeImagePoints {
+  double cx = 0, cy = 0, px = 0, py = 0, gx = 0, gy = 0;
+};
+bool eye_image_points(const RigCameraPose& pose, const V3& light, const V3& center, EyeImagePoints& out) {
+  const V3 lens = {pose.position.x, pose.position.y, pose.position.z};
+  const V3 cornea = {center.x + EyePopulation::cornea_offset_mm, center.y, center.z};
+  constexpr double r = EyePopulation::cornea_radius_mm;
+  // The law of reflection: the cornea's normal at the glint halves the directions to the light and to
+  // the camera, from the glint. From the cornea's center first, then from where that puts the glint.
+  const V3 a = unit({light.x - cornea.x, light.y - cornea.y, light.z - cornea.z});
+  const V3 b = unit({lens.x - cornea.x, lens.y - cornea.y, lens.z - cornea.z});
+  V3 n = unit({a.x + b.x, a.y + b.y, a.z + b.z});
+  V3 glint = {cornea.x + r * n.x, cornea.y + r * n.y, cornea.z + r * n.z};
+  for (int i = 0; i < 5; ++i) {
+    const V3 to_light = unit({light.x - glint.x, light.y - glint.y, light.z - glint.z});
+    const V3 to_lens = unit({lens.x - glint.x, lens.y - glint.y, lens.z - glint.z});
+    n = unit({to_light.x + to_lens.x, to_light.y + to_lens.y, to_light.z + to_lens.z});
+    glint = {cornea.x + r * n.x, cornea.y + r * n.y, cornea.z + r * n.z};
+  }
+  return rig_project(pose, {.x = center.x, .y = center.y, .z = center.z}, out.cx, out.cy) &&
+         rig_project(pose, {.x = center.x + EyePopulation::pupil_distance_mm, .y = center.y, .z = center.z}, out.px,
+                     out.py) &&
+         rig_project(pose, {.x = glint.x, .y = glint.y, .z = glint.z}, out.gx, out.gy);
+}
+
 /// The camera's axes in the head frame: image right, image down, and toward the camera.
 struct CameraAxes {
   V3 right, down, toward;
@@ -330,9 +363,22 @@ class EyeModelCalibration : public CalibrationPlugin {
     d.reads_model("oi/model/camera", "The rig: where each camera is and its lens, to start from (PLUGINS-SPEC 8.9).");
     d.reads_model("oi/model/eye", "The eye's geometry, as the camera sees it.");
     d.reads_model("oi/model/gaze_correction", "What the model leaves, from a grid calibration.");
+    follow_head_ = Param<bool>{s.declare_bool(
+        d.prefix() + "follow_head", true,
+        "Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each "
+        "eye's model moves with it, so gaze stays right. From where the Eye's center step sees each eye now, against "
+        "where it was while calibrating: needs that step, glints, and the rig's sensor sizes. Off: the head's move is "
+        "still measured and warned about.")};
+    moved_range_ = Param<double>{s.declare_double(
+        d.prefix() + "moved_range", 3.0, 0.1, 20, "mm",
+        "How far an eye may move since calibration before it's flagged (Head moved since calibration: beyond): gaze "
+        "still follows the head, but calibrating again is better.")};
+    eye_center_ = d.can_use<out::EyeCenter>(
+        "Following the head: where each eye's center is now (steady), against where it was while calibrating.");
     angles_ = d.provide<out::GazeAngles>("Fick angles of the line of sight, per eye, deg.");
     direction_ = d.provide<out::GazeDirection>("The line of sight, a unit vector in the head frame.");
     orientation_ = d.provide<out::GazeEyeOrientation>("The eye's orientation in the head frame.");
+    moved_ = d.provide<out::HeadMoved>("How far the head has moved against the cameras since calibration.");
     both_.declare(d, false);
     d.procedure({"one_point",
                  "Calibrate, 1 target",
@@ -501,10 +547,11 @@ class EyeModelCalibration : public CalibrationPlugin {
   }
 
 
-  void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot&) override {
+  void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) override {
     const auto eye = models.get("oi/model/eye");
     const auto correction = models.get("oi/model/gaze_correction");
     if (eye.get() != decoded_eye_.get() || correction.get() != decoded_correction_.get()) decode(eye, correction);
+    const std::array<Point, kEyeCount> shift = follow_head(s, settings, eye);
     std::array<BothEyesGaze::EyeGaze, kEyeCount> both{};
     for (int e = 0; e < kEyeCount; ++e) {
       const Decoded& m = eyes_[static_cast<std::size_t>(e)];
@@ -517,8 +564,12 @@ class EyeModelCalibration : public CalibrationPlugin {
         not_measured(s, e, b.status);
         continue;
       }
+      // The eye where the head has moved it (none: as calibrated).
+      EyeGeometry g = m.geometry;
+      g.center_x += shift[static_cast<std::size_t>(e)].x;
+      g.center_y += shift[static_cast<std::size_t>(e)].y;
       double h = 0, v = 0;
-      if (!eye_unproject(m.geometry, x, y, h, v)) {
+      if (!eye_unproject(g, x, y, h, v)) {
         b.status = Status::Failed;
         not_measured(s, e, b.status);
         continue;
@@ -574,6 +625,115 @@ class EyeModelCalibration : public CalibrationPlugin {
     s.write(orientation_, e, status);
   }
 
+  /// Following the head (PLUGINS-SPEC 8.12, part 2b): what's worked out once per model and settings.
+  struct Follow {
+    bool on = false;                       // some eye can be followed
+    EyePlaces places{};                    // where the calibration found the eyes (else the rig's)
+    std::array<bool, kEyeCount> seen{};    // this eye has a place, a center seen and a camera's pose
+    std::array<Vec3, kEyeCount> then{};    // where its center seen puts it, at its place's depth
+    std::array<RigCameraPose, kEyeCount> pose{};
+    /// How far the model's input (the pupil, or the pupil-to-glint vector) moves in the image per mm
+    /// the eye moves left and up, the eye not turning (SlipGeometry's, row-major).
+    std::array<std::array<double, 4>, kEyeCount> input_per_mm{};
+    bool cameras_on_head = false;  // the followed eyes' cameras are fixed to the head (rig.camera<N>.fixed_to)
+  };
+
+  void decode_follow(const SampleBlock& s, const SettingsSnapshot& settings, const std::shared_ptr<const Model>& eye) {
+    if (eye.get() != follow_model_.get()) {  // a new calibration: the head is where it was then
+      have_move_ = false;
+      held_roll_ = 0.0;
+    }
+    follow_settings_ = &settings;
+    follow_model_ = eye;
+    follow_ = {};
+    if (!eye) return;
+    follow_.places = usual_eye_places(rig_eye_distance(settings));
+    for (int e = 0; e < kEyeCount; ++e) {
+      const auto i = static_cast<std::size_t>(e);
+      (void)model_eye_place(eye->values, e, follow_.places[i]);
+      const Decoded& m = eyes_[i];
+      const Json& ev = eye->values.contains(eye_key(e)) ? eye->values[eye_key(e)] : Json::object();
+      EyeView view;
+      if (!m.valid || !ev.contains("place_mm") || !ev.contains("center_seen_px") || !eye_view_of(s, settings, e, view) ||
+          !view.pose.known) {
+        continue;
+      }
+      // The eye where the calibration found it, through the rig's pinhole.
+      view.usual = follow_.places[i];
+      const SlipGeometry g = slip_geometry(view, rig_shared(settings).lights, kNaN);
+      const Json& c = ev["center_seen_px"];
+      if (!g.exact || !eye_center_from_image(view.pose, c.value("x", kNaN), c.value("y", kNaN), follow_.places[i].x,
+                                             follow_.then[i])) {
+        continue;
+      }
+      follow_.pose[i] = view.pose;
+      // Every followed eye's camera on the head: they slipped; any on the world: the head moved.
+      follow_.cameras_on_head = (!follow_.on || follow_.cameras_on_head) && camera_rig(settings, view.camera).head_fixed;
+      for (std::size_t k = 0; k < 4; ++k) {
+        follow_.input_per_mm[i][k] = g.pupil_per_mm[k] - (m.glints ? g.glint_per_mm[k] : 0.0);
+      }
+      follow_.seen[i] = true;
+      follow_.on = true;
+    }
+  }
+
+  /// The head's move since calibration (oi/head/moved) from where each eye's center is now, and how
+  /// far each eye's model moves with it in the image (px; none when not following).
+  std::array<Point, kEyeCount> follow_head(SampleBlock& s, const SettingsSnapshot& settings,
+                                          const std::shared_ptr<const Model>& eye) {
+    std::array<Point, kEyeCount> shift{Point{0, 0}, Point{0, 0}};
+    if (&settings != follow_settings_ || eye.get() != follow_model_.get()) decode_follow(s, settings, eye);
+    if (!follow_.on) {
+      s.write(moved_, 0, Status::NotMeasured);
+      return shift;
+    }
+    std::array<std::optional<Vec3>, kEyeCount> moved;
+    double quality = 1.0;
+    for (int e = 0; e < kEyeCount; ++e) {
+      const auto i = static_cast<std::size_t>(e);
+      const int view = s.layout().view_of(static_cast<Eye>(e));
+      if (!follow_.seen[i] || view < 0) continue;
+      const auto c = s.get(eye_center_, view);
+      Vec3 now;
+      if (!c.good() || !eye_center_from_image(follow_.pose[i], c->steady.x, c->steady.y, follow_.places[i].x, now)) {
+        continue;
+      }
+      moved[i] = Vec3{.x = 0, .y = now.y - follow_.then[i].y, .z = now.z - follow_.then[i].z};
+      if (std::isfinite(c.header->quality)) quality = std::min(quality, static_cast<double>(c.header->quality));
+    }
+    HeadMove m;
+    if (head_move_from_eyes(follow_.places, moved, held_roll_, m)) {
+      if (moved[0] && moved[1]) held_roll_ = m.roll_deg;
+      move_ = m;
+      have_move_ = true;
+      const EyePlaces now = moved_places(follow_.places, m);
+      double farthest = 0;
+      for (std::size_t i = 0; i < kEyeCount; ++i) {
+        if (!follow_.seen[i]) continue;
+        farthest = std::max(farthest, std::hypot(now[i].y - follow_.places[i].y, now[i].z - follow_.places[i].z));
+      }
+      s.set(moved_, 0,
+            {.left = m.left_mm,
+             .up = m.up_mm,
+             .roll = m.roll_deg,
+             .moved = farthest,
+             .what = follow_.cameras_on_head ? kCameras : kHead,
+             .range = farthest > settings.get(moved_range_) ? kBeyond : kWithin},
+            Status::Good, quality);
+    } else {
+      s.write(moved_, 0, Status::NotMeasured);  // no eye's center this frame: gaze keeps the last move
+    }
+    if (!have_move_ || !settings.get(follow_head_)) return shift;
+    const EyePlaces now = moved_places(follow_.places, move_);
+    for (std::size_t i = 0; i < kEyeCount; ++i) {
+      if (!follow_.seen[i]) continue;
+      const double left = now[i].y - follow_.places[i].y, up = now[i].z - follow_.places[i].z;
+      const auto& j = follow_.input_per_mm[i];
+      shift[i] = {j[0] * left + j[1] * up, j[2] * left + j[3] * up};
+    }
+    return shift;
+  }
+
   /// The pupil center of an eye, or the pupil-to-glint vector. False if unusable.
   bool input(const SampleBlock& s, int eye, bool glints, double& x, double& y, bool& tracked) const {
     return eye_input(s, center_, glints_, eye, glints, x, y, tracked);
@@ -619,6 +779,30 @@ class EyeModelCalibration : public CalibrationPlugin {
     if (!(dd > 1.0)) return false;  // px²: the vector barely changed
     k = -gd / dd;
     return std::isfinite(k) && k > 0.3 && k < 4.0;
+  }
+
+  /// Where eye.center put this eye's center while the samples were collected (their median), with
+  /// the k the model will have (`k`; NaN: the rig's): where the head was, which gaze follows the
+  /// head's moves from (PLUGINS-SPEC 8.12, part 2b). False without glints.
+  bool center_seen(const std::vector<TaggedSample>& samples, int e, const SettingsSnapshot& s, double k,
+                   Point& out) const {
+    EyeView view;
+    if (!eye_view_of(samples, s, e, view)) return false;
+    const SlipGeometry g = slip_geometry(view, rig_shared(s).lights, k);
+    std::vector<double> xs, ys;
+    for (const auto& t : samples) {
+      const int v = t.sample->layout().view_of(static_cast<Eye>(e));
+      if (v < 0 || !t.sample->info.views[static_cast<std::size_t>(v)].tracked) continue;
+      const auto c = t.sample->get(center_, v);
+      const auto gl = t.sample->get(glints_, v);
+      if (!c.good() || !gl.good() || gl->glints.count < 1) continue;
+      const Point q = eye_center_in_image(g, gl->glints.items[0].position, c->center);
+      xs.push_back(q.x);
+      ys.push_back(q.y);
+    }
+    if (xs.size() < 5) return false;
+    out = {median(xs), median(ys)};
+    return true;
   }
 
   std::vector<Observation> observations(const std::vector<TaggedSample>& samples, int e, bool glints) const {
@@ -846,8 +1030,13 @@ class EyeModelCalibration : public CalibrationPlugin {
       }
       m.values[eye_key(e)] = encode(p, mm_per_px, glints, direct, fitted);
       if (in_rig) m.values[eye_key(e)]["place_mm"] = {here.x, here.y, here.z};
-      if (from_model && current->values[eye_key(e)].contains("center_k")) {  // the grid's, kept
+      double k = kNaN;  // eye.center's: the grid's, kept, else the rig's
+      if (from_model && current->values[eye_key(e)].contains("center_k")) {
         m.values[eye_key(e)]["center_k"] = current->values[eye_key(e)]["center_k"];
+        k = current->values[eye_key(e)]["center_k"].get<double>();
+      }
+      if (Point c; in_rig && center_seen(samples, e, s, k, c)) {
+        m.values[eye_key(e)]["center_seen_px"] = {{"x", c.x}, {"y", c.y}};  // where the head was
       }
       // A grid's range stays with what it fitted, and what a hand placed with the placement.
       if (from_model && current->values[eye_key(e)].contains("range_deg")) {
@@ -1003,7 +1192,14 @@ class EyeModelCalibration : public CalibrationPlugin {
                                       in_rig ? Json::array({"center", "pupil_distance", "kappa", "place"})
                                              : Json::array({"center", "pupil_distance", "kappa"}));
       if (in_rig) eye.values[eye_key(e)]["place_mm"] = {here.x, here.y, here.z};
-      if (double k = 0; center_k(samples, e, k)) eye.values[eye_key(e)]["center_k"] = k;  // for eye.center
+      double k = kNaN;  // eye.center's: fitted here, else the rig's
+      if (double fitted_k = 0; center_k(samples, e, fitted_k)) {
+        eye.values[eye_key(e)]["center_k"] = fitted_k;
+        k = fitted_k;
+      }
+      if (Point c; in_rig && center_seen(samples, e, s, k, c)) {
+        eye.values[eye_key(e)]["center_seen_px"] = {{"x", c.x}, {"y", c.y}};  // where the head was
+      }
       // How far this eye's targets went: beyond them the model extrapolates (the gaze basis, 8.8).
       GazeRange range;
       for (const auto& o : obs) range.add(o.h, o.v);
@@ -1143,6 +1339,19 @@ class EyeModelCalibration : public CalibrationPlugin {
   In<out::EyelidsLandmarks> corners_;
   std::shared_ptr<const Model> decoded_eye_, decoded_correction_;
   std::array<Decoded, kEyeCount> eyes_{};
+  // Following the head (PLUGINS-SPEC 8.12, part 2b).
+  static constexpr Label kWithin = 0, kBeyond = 1;  // oi/head/moved's range
+  static constexpr Label kHead = 0, kCameras = 1;   // and what moved
+  Param<bool> follow_head_;
+  Param<double> moved_range_;
+  In<out::EyeCenter> eye_center_;
+  Out<out::HeadMoved> moved_;
+  Follow follow_;
+  const SettingsSnapshot* follow_settings_ = nullptr;
+  std::shared_ptr<const Model> follow_model_;
+  HeadMove move_;          // the last one measured: kept through frames with no eye's center
+  bool have_move_ = false;
+  double held_roll_ = 0.0;  // the roll when both eyes were last seen
 
   /// Calibrate by hand (PLUGINS-SPEC 8.8.1): the eye model as placed on the frame held.
   FitResult fit_by_hand(const std::vector<TaggedSample>& samples, const ModelStore& models, const SettingsSnapshot& s) {
@@ -1331,12 +1540,17 @@ SlipGeometry slip_geometry(const EyeView& view, const std::vector<RigLight>& lig
   // The cornea's center, the eye looking straight ahead where it usually is; the camera, and the
   // nearest light (none: a light at the camera).
   const V3 cornea = {view.usual.x + EyePopulation::cornea_offset_mm, view.usual.y, view.usual.z};
-  const V3 to_camera = {view.pose.position.x - cornea.x, view.pose.position.y - cornea.y, view.pose.position.z - cornea.z};
+  const V3 lens = {view.pose.position.x, view.pose.position.y, view.pose.position.z};
+  const V3 to_camera = {lens.x - cornea.x, lens.y - cornea.y, lens.z - cornea.z};
   const double camera = std::sqrt(dot(to_camera, to_camera));
   double light = camera;
+  V3 nearest = lens;
   for (const auto& l : lights) {
     const V3 d = {l.x - cornea.x, l.y - cornea.y, l.z - cornea.z};
-    light = std::min(light, std::sqrt(dot(d, d)));
+    if (const double dl = std::sqrt(dot(d, d)); dl < light) {
+      light = dl;
+      nearest = {l.x, l.y, l.z};
+    }
   }
   if (camera > 1.0 && light > 1.0) {
     g.glint_shift = std::max(0.1, 1.0 - EyePopulation::cornea_radius_mm / 2 * (1.0 / light + 1.0 / camera));
@@ -1354,7 +1568,46 @@ SlipGeometry slip_geometry(const EyeView& view, const std::vector<RigLight>& lig
                            ? (view.distance - EyePopulation::pupil_distance_mm) / view.distance
                            : 1.0;  // the center's image moves less than the pupil's: it's farther
   if (gain > 0.2) g.scale = depth / gain;
+  g.to_center = {g.scale, 0.0, 0.0, g.scale};
+  if (!view.pose.known) return g;
+  g.ax = view.pose.cx;
+  g.ay = view.pose.cy;
+  // Through the rig's pinhole: the typical eye moved 1 mm left, then 1 mm up (finite differences
+  // over half a mm each way).
+  std::array<EyeImagePoints, 4> at{};
+  constexpr double kStep = 0.5;  // mm
+  const V3 c = {view.usual.x, view.usual.y, view.usual.z};
+  const std::array<V3, 4> places = {V3{c.x, c.y - kStep, c.z}, V3{c.x, c.y + kStep, c.z}, V3{c.x, c.y, c.z - kStep},
+                                    V3{c.x, c.y, c.z + kStep}};
+  for (std::size_t i = 0; i < 4; ++i) {
+    if (!eye_image_points(view.pose, nearest, places[i], at[i])) return g;
+  }
+  auto per_mm = [&](double EyeImagePoints::* x, double EyeImagePoints::* y) {
+    return std::array<double, 4>{(at[1].*x - at[0].*x) / (2 * kStep), (at[3].*x - at[2].*x) / (2 * kStep),
+                                 (at[1].*y - at[0].*y) / (2 * kStep), (at[3].*y - at[2].*y) / (2 * kStep)};
+  };
+  g.pupil_per_mm = per_mm(&EyeImagePoints::px, &EyeImagePoints::py);
+  g.glint_per_mm = per_mm(&EyeImagePoints::gx, &EyeImagePoints::gy);
+  g.center_per_mm = per_mm(&EyeImagePoints::cx, &EyeImagePoints::cy);
+  // q's move per mm, inverted: the center's move for q's.
+  std::array<double, 4> q{};
+  for (std::size_t i = 0; i < 4; ++i) q[i] = (1 + g.k) * g.glint_per_mm[i] - g.k * g.pupil_per_mm[i];
+  const double det = q[0] * q[3] - q[1] * q[2];
+  if (!(std::abs(det) > 1e-9)) return g;
+  const std::array<double, 4> inv = {q[3] / det, -q[1] / det, -q[2] / det, q[0] / det};
+  const auto& m = g.center_per_mm;
+  g.to_center = {m[0] * inv[0] + m[1] * inv[2], m[0] * inv[1] + m[1] * inv[3], m[2] * inv[0] + m[3] * inv[2],
+                 m[2] * inv[1] + m[3] * inv[3]};
+  g.exact = true;
   return g;
+}
+
+Point eye_center_in_image(const SlipGeometry& g, const Point& glint, const Point& pupil) {
+  // q doesn't move when the eye turns; about the lens's center, to_center makes its moves the
+  // center's image's when the eye moves against the camera.
+  const double qx = (1 + g.k) * glint.x - g.k * pupil.x - g.ax, qy = (1 + g.k) * glint.y - g.k * pupil.y - g.ay;
+  const auto& m = g.to_center;
+  return {g.ax + m[0] * qx + m[1] * qy, g.ay + m[2] * qx + m[3] * qy};
 }
 
 bool rig_project(const RigCameraPose& pose, const Vec3& point, double& x, double& y) {

@@ -8,7 +8,9 @@
 #include "openiris/pipeline.hpp"
 #include "openiris/rig.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace oi {
 
@@ -36,13 +38,21 @@ class EyeCenterStage : public Stage {
                "is 10.4 mm deeper than the pupil. Both from the rig (the camera's and the nearest light's distances) "
                "and a typical eye (slip_geometry, eye_model.hpp); k is this eye's from the 3D eye model's grid "
                "(center_k) when it fitted one. Where it is is the center's image up to a constant (the lights' "
-               "geometry); how it moves is the slip. Not measured without a pupil or a glint; quality, the "
-               "pupil's.");
+               "geometry); how it moves is the slip. Steady: the median of the centers over the window, what "
+               "the 3D eye model follows the head with (PLUGINS-SPEC 8.12, part 2b). Not measured without a "
+               "pupil or a glint; quality, the pupil's.");
+    const std::string window = d.prefix() + "window";
+    (void)d.settings().declare_double(
+        window, 2000.0, 0.0, 30000.0, "ms",
+        "How far back the steady center looks: the median of the centers over this long. Longer is steadier while "
+        "the eye looks around, and follows a slip later. 0: this frame's center. Read when tracking starts.",
+        false);
     pupil_ = d.require<out::PupilCenter>("The pupil's center.");
     glints_ = d.require<out::Glints>("The first glint.");
     d.reads_model("oi/model/eye", "This eye's k (center_k), when the 3D eye model's grid fitted it.");
+    d.reads_past_setting(window, "This eye's centers over the window, for the steady one.");
     d.uses("samples", "Every frame: the pupil and the first glint.");
-    center_ = d.provide<out::EyeCenter>("The eye's center of rotation in the image, px.");
+    center_ = d.provide<out::EyeCenter>("The eye's center of rotation in the image, px, this frame's and steady.");
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eye/center", .field = "center", .color = 0xF472B6FFu,
                .label = "center"});
   }
@@ -58,27 +68,37 @@ class EyeCenterStage : public Stage {
       v.write(center_, glints && !glints.good() ? glints.status() : Status::NotMeasured);
       return;
     }
-    const Geometry& geo = geometry_of(v);
-    const double k = geo.slip.k;
-    const Point g = glints->glints.items[0].position;
-    const Point p = pupil->center;
-    // q doesn't move when the eye turns; scaled about the lens's center, it moves as the center's
-    // image does when the eye moves against the camera.
-    const double qx = (1 + k) * g.x - k * p.x, qy = (1 + k) * g.y - k * p.y;
-    v.set(center_,
-          {.center = {geo.ax + (qx - geo.ax) * geo.slip.scale, geo.ay + (qy - geo.ay) * geo.slip.scale}},
-          Status::Good, pupil.header->quality);
+    const Point center = eye_center_in_image(geometry_of(v), glints->glints.items[0].position, pupil->center);
+    // Steady: the median over the window, this frame's included (at most kMedianSamples of the past,
+    // evenly spread).
+    xs_.clear();
+    ys_.clear();
+    xs_.push_back(center.x);
+    ys_.push_back(center.y);
+    const Past& past = v.past;
+    const int stride = std::max(1, past.count() / kMedianSamples);
+    for (int k = 1; k <= past.count(); k += stride) {
+      const auto c = past.at(k)->get(center_, v.view);
+      if (c.good()) {
+        xs_.push_back(c->center.x);
+        ys_.push_back(c->center.y);
+      }
+    }
+    v.set(center_, {.center = center, .steady = {median(xs_), median(ys_)}}, Status::Good, pupil.header->quality);
   }
 
  private:
-  struct Geometry {
-    SlipGeometry slip;
-    double ax = 0, ay = 0;  ///< What the scale is about: the lens's center, when the rig gives the sensor's size.
-  };
+  static constexpr int kMedianSamples = 200;  // the steady center's median uses at most this many of the past
+
+  static double median(std::vector<double>& v) {
+    const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
+    std::nth_element(v.begin(), mid, v.end());
+    return *mid;
+  }
 
   /// The rig's geometry for this eye, and its k: the eye model's when its grid fitted one. Worked
   /// out again only when the settings or the model change (a pointer compare otherwise).
-  const Geometry& geometry_of(ViewContext& v) {
+  const SlipGeometry& geometry_of(ViewContext& v) {
     const auto model = v.models ? v.models->get("oi/model/eye") : nullptr;
     if (&v.settings == decoded_settings_ && model.get() == decoded_model_.get() && v.info.camera == decoded_camera_) {
       return geometry_;
@@ -94,13 +114,9 @@ class EyeCenterStage : public Stage {
     EyeView view;
     geometry_ = {};
     if (eye_view_of(v.sample, v.settings, index(v.eye()), view)) {
-      geometry_.slip = slip_geometry(view, rig_shared(v.settings).lights, fitted);
-      if (view.pose.known) {
-        geometry_.ax = view.pose.cx;
-        geometry_.ay = view.pose.cy;
-      }
+      geometry_ = slip_geometry(view, rig_shared(v.settings).lights, fitted);
     } else {
-      geometry_.slip.k = std::isfinite(fitted) && fitted > 0 ? fitted : kTypicalK;
+      geometry_.k = std::isfinite(fitted) && fitted > 0 ? fitted : kTypicalK;
     }
     return geometry_;
   }
@@ -111,7 +127,8 @@ class EyeCenterStage : public Stage {
   const SettingsSnapshot* decoded_settings_ = nullptr;
   std::shared_ptr<const Model> decoded_model_;
   int decoded_camera_ = -2;
-  Geometry geometry_;
+  SlipGeometry geometry_;
+  std::vector<double> xs_, ys_;
 };
 
 }  // namespace

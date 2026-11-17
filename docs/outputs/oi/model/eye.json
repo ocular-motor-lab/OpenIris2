@@ -84,6 +84,18 @@
       "name": "The head in the rig",
       "type": "object",
       "help": "From both eyes' places (PLUGINS-SPEC 8.12): left_mm and up_mm of where the rig says, roll_deg (right ear down +), eye_distance_mm."
+    },
+    {
+      "id": "center_k",
+      "name": "The eye's center: k",
+      "type": "number",
+      "help": "What cancels the eye turning in eye.center's q = (1 + k) glint - k pupil, fitted by a grid (PLUGINS-SPEC 8.12, part 2a); kept by one target."
+    },
+    {
+      "id": "center_seen_px",
+      "name": "Where the eye's center was",
+      "type": "object",
+      "help": "Where eye.center put the eye's center while the calibration collected (x, y px: the median, with this model's k): where the head was. Gaze follows the head's moves from there (oi/head/moved, PLUGINS-SPEC 8.12, part 2b). With glints and the eye's place only."
     }
   ]
 }
