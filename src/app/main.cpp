@@ -54,6 +54,7 @@
 #include "openiris/clock.hpp"
 #include "openiris/engine.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/head_angles.hpp"
 #include "openiris/rotated_square.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/latency.hpp"
@@ -9682,18 +9683,13 @@ class App {
         when.push_back(traces.t[i]);
       }
     } else {
-      // A gap (a part of the file not processed, skipped by a seek): much longer than the frames'
-      // usual spacing.
-      std::vector<double> steps;
-      for (std::size_t k = 1; k < traces.file_t.size(); ++k) steps.push_back(traces.file_t[k] - traces.file_t[k - 1]);
-      double usual = 0;
-      if (!steps.empty()) {
-        std::nth_element(steps.begin(), steps.begin() + static_cast<std::ptrdiff_t>(steps.size() / 2), steps.end());
-        usual = steps[steps.size() / 2];
-      }
+      // A gap wherever frames of the file weren't processed (skipped by a seek, or passed over
+      // while scrolling): frames more than two apart (one the live path skipped is joined) aren't
+      // joined by a line (the PI, 2026-11-17: "I would rather have gaps").
+      const auto most = static_cast<std::int64_t>(2 * std::max<std::size_t>(1, traces.stride));
       for (std::size_t k = 0; k < traces.file_t.size(); ++k) {
         const double f = traces.file_t[k];
-        if (k > 0 && usual > 0 && f - when.back() > 4 * usual) {
+        if (k > 0 && k < traces.position.size() && traces.position[k] - traces.position[k - 1] > most) {
           rows.push_back(-1);
           when.push_back(f);
         }
@@ -9703,6 +9699,16 @@ class App {
     }
     const double now0 = file ? f_now : t_now;
     const std::size_t n = rows.size();
+    // Rows with a gap (or the end) on both sides: drawn as dots.
+    std::vector<bool> lone(n, false);
+    if (file) {
+      for (std::size_t i = 0; i < n; ++i) {
+        if (rows[i] < 0) continue;
+        const bool before = i == 0 || rows[i - 1] < 0;
+        const bool after = i + 1 == n || rows[i + 1] < 0;
+        lone[i] = before && after;
+      }
+    }
     std::vector<double> t(n);
     for (std::size_t i = 0; i < n; ++i) t[i] = when[i] - now0;
     auto column = [&](const std::string& name) {  // as doubles for ImPlot; NaN where not kept
@@ -9752,8 +9758,19 @@ class App {
 
     // Panels.
     auto panels = monitor_panels();
-    // The eyes on the left, the traces beside them.
-    draw_camera_thumbs(frames, sample, thumbs_w);
+    // The eyes on the left, the traces beside them; under the eyes, the head, when a step gives
+    // its pose.
+    const auto produced = produced_outputs();
+    if (std::find(produced.begin(), produced.end(), "oi/head/orientation") != produced.end()) {
+      ImGui::BeginChild("##left", ImVec2(thumbs_w, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+      const float head_h = head_pose_height(thumbs_w);
+      draw_camera_thumbs(frames, sample, thumbs_w, std::max(80.0f, ImGui::GetContentRegionAvail().y - head_h - 12));
+      ImGui::Dummy(ImVec2(0, 4));
+      draw_head_pose(sample, thumbs_w);
+      ImGui::EndChild();
+    } else {
+      draw_camera_thumbs(frames, sample, thumbs_w);
+    }
     ImGui::SameLine(0, gap);
     ImGui::BeginChild("##panels", ImVec2(avail.x - thumbs_w - gap, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
     if (panels.empty()) {
@@ -9913,6 +9930,17 @@ class App {
             const std::vector<double> values = column(l.column);
             ImPlot::SetNextLineStyle(col::vec(l.color));
             ImPlot::PlotLine((l.label + "##" + l.column).c_str(), t.data(), values.data(), static_cast<int>(n));
+            // A frame alone between gaps (passed while scrolling): a dot, as a line can't show it.
+            std::vector<double> lone_x, lone_y;
+            for (std::size_t i = 0; i < n; ++i) {
+              if (!lone[i] || std::isnan(values[i])) continue;
+              lone_x.push_back(t[i]);
+              lone_y.push_back(values[i]);
+            }
+            if (!lone_x.empty()) {
+              ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, 2.0f, col::vec(l.color), 0.0f);
+              ImPlot::PlotScatter(("##lone" + l.column).c_str(), lone_x.data(), lone_y.data(), static_cast<int>(lone_x.size()));
+            }
           }
         }
         ImPlot::EndPlot();
@@ -9933,20 +9961,186 @@ class App {
     ImGui::EndChild();
   }
 
+  /// The head's pose (oi/head/orientation), small, under the Monitor's eye images (UI-SPEC 6.2;
+  /// the PI, 2026-11-17: first beside the eyes, then "better in the monitor… more consistent"):
+  /// the head in 3D, facing us as the eye images do, and its pitch and roll as a dot in a
+  /// bullseye, side by side, with the angles. In the frame of the step that measures it (the PI
+  /// chose the pose's own pitch and roll over a gravity output): level with a headset's tracking,
+  /// the camera's with a face camera.
+  [[nodiscard]] static float head_pose_height(float width) {
+    const float pad = 10, gap = 10;
+    const float side = (width - 2 * pad - gap) * 0.5f;
+    return 2 * pad + ImGui::GetTextLineHeight() + 6 + side + 6 + ImGui::GetTextLineHeight();
+  }
+  void draw_head_pose(const oi::SampleRef& sample, float width) {
+    oi::Output<oi::out::HeadOrientation> pose;
+    std::string from;
+    if (sample) {
+      pose = sample->read<oi::out::HeadOrientation>();
+      const auto& def = oi::out::HeadOrientation::def();
+      if (const auto* e = sample->layout().entry(def.index); e && e->producer >= 0) {
+        const std::string step = sample->layout().producers().at(static_cast<std::size_t>(e->producer));
+        if (step == "source") {
+          from = humanize(source_line());
+        } else {
+          std::string plugin = step;
+          for (const auto& st : steps_in_use()) {
+            if (st.id == step) plugin = st.plugin;
+          }
+          const oi::Json* entry = catalog_entry(plugin);
+          from = entry ? entry->value("name", plugin) : plugin;
+        }
+      }
+    }
+    const bool good = pose.good();
+    double yaw = 0, pitch = 0, roll = 0;
+    if (good) oi::ypr_from_head_euler(pose->euler, yaw, pitch, roll);
+
+    const float pad = 10, gap = 10;
+    const float height = head_pose_height(width);
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(width, height));
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(o, ImVec2(o.x + width, o.y + height), col::kPanel, 6);
+    dl->PushClipRect(o, ImVec2(o.x + width, o.y + height), true);
+    // Its title, and what measures it.
+    const float line = ImGui::GetTextLineHeight();
+    dl->AddText(ImVec2(o.x + pad, o.y + pad), col::kText, "Head");
+    if (!from.empty()) {
+      ImFont* small = ui::fonts().small;
+      ImGui::PushFont(small);
+      const float fs = ImGui::GetFontSize();
+      ImGui::PopFont();
+      const float x = o.x + pad + ImGui::CalcTextSize("Head").x + 8;
+      dl->AddText(small, fs, ImVec2(x, o.y + pad + (line - fs) * 0.5f), col::kTextDim, ("from " + from).c_str());
+    }
+    const float side = (width - 2 * pad - gap) * 0.5f;
+    const ImVec2 a(o.x + pad, o.y + pad + line + 6);  // the head
+    const ImVec2 b(a.x + side + gap, a.y);              // the bullseye
+
+    // The head in 3D: its axes x forward, y to its left, z up (SPEC 9.2), turned by the pose, seen
+    // from in front, 30° to its right and 10° above (its left on our right, as the eye images; low,
+    // so chin up reads as up), with a little perspective.
+    {
+      const ImVec2 c(a.x + side * 0.5f, a.y + side * 0.45f);
+      const float R = side * 0.30f;
+      const oi::Quaternion q = good ? pose->quaternion : oi::Quaternion{.w = 1, .x = 0, .y = 0, .z = 0};
+      auto turn = [&](double x, double y, double z) {  // v' = q v q*, for a unit quaternion
+        const double tx = 2 * (q.y * z - q.z * y), ty = 2 * (q.z * x - q.x * z), tz = 2 * (q.x * y - q.y * x);
+        return std::array<double, 3>{x + q.w * tx + (q.y * tz - q.z * ty), y + q.w * ty + (q.z * tx - q.x * tz),
+                                     z + q.w * tz + (q.x * ty - q.y * tx)};
+      };
+      struct P {
+        ImVec2 at;
+        double depth;  // toward us: in front of the head's center when > 0
+      };
+      constexpr double kAz = 30.0 * 3.14159265358979323846 / 180.0, kEl = 10.0 * 3.14159265358979323846 / 180.0;
+      auto view = [&](const std::array<double, 3>& v) {
+        const double x1 = v[0] * std::cos(kAz) - v[1] * std::sin(kAz), y1 = v[0] * std::sin(kAz) + v[1] * std::cos(kAz);
+        const double depth = x1 * std::cos(kEl) + v[2] * std::sin(kEl), up = v[2] * std::cos(kEl) - x1 * std::sin(kEl);
+        const double k = 4.0 / (4.0 - depth);  // the viewer 4 head radii away
+        return P{ImVec2(c.x + static_cast<float>(y1 * k) * R, c.y - static_cast<float>(up * k) * R), depth};
+      };
+      auto project = [&](double x, double y, double z) { return view(turn(x, y, z)); };
+      constexpr int kN = 40;
+      constexpr double kTau = 2 * 3.14159265358979323846;
+      // A collar under it, which doesn't turn: what the head turns from.
+      for (int i = 0; i < kN; ++i) {
+        const double t0 = kTau * i / kN, t1 = kTau * (i + 1) / kN;
+        dl->AddLine(view({0.55 * std::cos(t0), 0.95 * std::sin(t0), -1.25}).at,
+                    view({0.55 * std::cos(t1), 0.95 * std::sin(t1), -1.25}).at, col::kBorder, 1.5f);
+      }
+      // The skull, with circles on it (front to back, round at the eyes, ear to ear), solid in
+      // front, faint behind.
+      dl->AddCircleFilled(c, R * 1.02f, col::kField, 40);
+      const ImU32 front = good ? col::kText : col::kTextFaint, back = col::alpha(col::kTextFaint, 90);
+      auto circle = [&](auto point) {
+        P prev = point(0.0);
+        for (int i = 1; i <= kN; ++i) {
+          const P p = point(kTau * i / kN);
+          const bool seen = prev.depth > -0.05 && p.depth > -0.05;
+          dl->AddLine(prev.at, p.at, seen ? front : back, seen ? 1.4f : 1.0f);
+          prev = p;
+        }
+      };
+      circle([&](double t) { return project(std::cos(t), 0.0, std::sin(t)); });
+      circle([&](double t) { return project(std::cos(t), std::sin(t), 0.0); });
+      circle([&](double t) { return project(0.0, std::cos(t), std::sin(t)); });
+      // The eyes in their colors (the left eye on the head's left, +y), and the nose.
+      for (int e = 0; e < 2; ++e) {
+        const P eye = project(0.86, e == 0 ? 0.36 : -0.36, 0.12);
+        const ImU32 color = e == 0 ? col::kLeft : col::kRight;
+        dl->AddCircleFilled(eye.at, R * 0.11f, eye.depth > 0 ? color : col::alpha(color, 70), 12);
+      }
+      const P nose0 = project(0.97, 0.0, -0.12), nose1 = project(1.45, 0.0, -0.22);
+      dl->AddLine(nose0.at, nose1.at, nose1.depth > 0 ? col::kAccent : col::alpha(col::kAccent, 90), 2.5f);
+    }
+    // Pitch and roll: a dot in a bullseye, rings at 10°, 20° and 30°, as seen from in front (chin
+    // up: up; right ear down: to our left, as the head beside it tips); past 30°, hollow on the edge.
+    {
+      const ImVec2 c(b.x + side * 0.5f, b.y + side * 0.5f);
+      const float r = side * 0.46f;
+      constexpr float kMost = 30.0f;
+      dl->AddCircleFilled(c, r, col::kField, 48);
+      for (int ring = 1; ring <= 3; ++ring) {
+        dl->AddCircle(c, r * static_cast<float>(ring) / 3.0f, ring == 3 ? col::kBorder : col::alpha(col::kTextFaint, 110), 48, 1.0f);
+      }
+      dl->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), col::alpha(col::kTextFaint, 110), 1.0f);
+      dl->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), col::alpha(col::kTextFaint, 110), 1.0f);
+      if (good) {
+        ImVec2 d(static_cast<float>(-roll) / kMost * r, static_cast<float>(-pitch) / kMost * r);
+        const float len = std::sqrt(d.x * d.x + d.y * d.y);
+        const bool beyond = len > r;
+        if (beyond) d = ImVec2(d.x * r / len, d.y * r / len);
+        const ImVec2 p(c.x + d.x, c.y + d.y);
+        if (beyond) {
+          dl->AddCircle(p, 4.5f, col::kAccent, 16, 2.0f);
+        } else {
+          dl->AddCircleFilled(p, 4.5f, col::kAccent, 16);
+        }
+      }
+    }
+    // The angles.
+    {
+      char text[96];
+      if (good) {
+        std::snprintf(text, sizeof text, "Yaw %+.0f°  Pitch %+.0f°  Roll %+.0f°", yaw, pitch, roll);
+      } else {
+        std::snprintf(text, sizeof text, "%s", sample ? "Not measured" : "Not tracking");
+      }
+      ImFont* small = ui::fonts().small;
+      ImGui::PushFont(small);
+      const float fs = ImGui::GetFontSize();
+      ImGui::PopFont();
+      dl->AddText(small, fs, ImVec2(o.x + pad, a.y + side + 6), good ? col::kTextDim : col::kTextFaint, text);
+    }
+    dl->PopClipRect();
+    if (hovered) {
+      ui::tooltip("The head as it's turned, seen from in front (its left on your right, as the eye images), and its "
+                  "pitch and roll in the bullseye: chin up is up, right ear down is to the left; rings at 10, 20 and "
+                  "30°.\nIn the frame of %s: level with a headset's tracking, the camera's with a face camera.",
+                  from.empty() ? "what measures it" : from.c_str());
+    }
+  }
+
   /// The width of the camera thumbnails' column in Monitor and Calibrate.
   static float thumbs_width(float avail_x) { return std::clamp(avail_x * 0.2f, 200.0f, 300.0f); }
 
   /// Each camera's image, small, with what was found on it: a column `width` wide (0: the rest of
-  /// the row), in two or three columns when one doesn't fit its height (three cameras per eye).
+  /// the row) and `height` high (0: the rest), in two or three columns when one doesn't fit its height (three cameras per eye).
   /// Click one to open Eyes.
-  void draw_camera_thumbs(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample, float width = 0) {
-    ImGui::BeginChild("##thumbs", ImVec2(width, 0));
+  void draw_camera_thumbs(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample, float width = 0,
+                          float height = 0) {
     if (textures_.size() < frames.size()) textures_.resize(frames.size());
     std::vector<std::size_t> shown;
     for (std::size_t c = 0; c < frames.size(); ++c) {
       if (frames[c]) shown.push_back(c);
     }
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    // The room: the column, or the height given (then no taller than the images need, so what's
+    // under them sits right under them).
+    const ImVec2 room = ImGui::GetContentRegionAvail();
+    const ImVec2 avail(width > 0 ? width : room.x, height > 0 ? height : room.y);
     const float gap = ImGui::GetStyle().ItemSpacing.y * 2;
     // The fewest columns (at most three) that fit the height; images keep their aspect.
     auto width_for = [&](int cols) { return (avail.x - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols); };
@@ -9966,6 +10160,7 @@ class App {
     int cols = 1;
     while (cols < 3 && cols < static_cast<int>(shown.size()) && height_for(cols) > avail.y) ++cols;
     const float w = width_for(cols);
+    ImGui::BeginChild("##thumbs", ImVec2(width, height > 0 ? std::min(height, height_for(cols)) : 0));
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     float row_y = origin.y, row_h = 0;
     ImDrawList* dl = ImGui::GetWindowDrawList();

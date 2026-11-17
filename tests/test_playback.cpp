@@ -498,7 +498,11 @@ TEST_CASE("the traces follow the file: each row its time in it, a pause adds non
   const Traces before = t.trace_since(-1e300, 100000);
   REQUIRE(before.file_t.size() == before.t.size());
   for (double f : before.file_t) REQUIRE(std::isfinite(f));  // live cameras' rows have none
-  for (std::size_t i = 1; i < before.file_t.size(); ++i) CHECK(before.file_t[i] > before.file_t[i - 1]);
+  REQUIRE(before.position.size() == before.t.size());
+  for (std::size_t i = 1; i < before.file_t.size(); ++i) {
+    CHECK(before.file_t[i] > before.file_t[i - 1]);
+    CHECK(before.position[i] > before.position[i - 1]);  // each row's frame: where the Monitor breaks its lines
+  }
   // Paused, the frame shown is processed again and again: its row takes the numbers, no rows are
   // added, and nothing before it is lost (UI-SPEC 6.1: the Monitor holds still).
   std::this_thread::sleep_for(std::chrono::milliseconds(400));

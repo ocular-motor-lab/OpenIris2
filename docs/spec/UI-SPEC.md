@@ -695,8 +695,10 @@ For running the experiment. The traces are large; the cameras are small.
 - **Playing a file, the panels follow the file, not the clock** (the PI, 2026-11-17): 0 is the
   frame shown and the window is the seconds of the file before it. Paused, the plot holds still
   (a setting changed shows on that frame); a seek or the playback bar moves it with the position,
-  showing what was processed of that part of the file in the last seconds (played again, the
-  newest), with a gap where nothing was; saccades, blinks and events sit at their frames. The
+  showing what was processed of that part of the file (played again, the newest): frames more than
+  two apart aren't joined by a line, so a part not processed is a gap, and a frame alone between
+  gaps (passed while scrolling) is a dot (the PI: "I would rather have gaps" than lines joining a
+  few frames); saccades, blinks and events sit at their frames. The
   engine keeps 40 s of the file either side of the frame shown, whenever processed (four times the
   longest window; the PI: "4x that before and after"), so scrolling back over what was played
   shows it at once; ahead of what was played is empty until it plays. Live cameras go by the
@@ -1005,6 +1007,7 @@ What the current interface already does, kept as rules:
 | 2026-11-17 | **The Monitor follows a file playing** (the PI: it "does not behave as you want when you are scrolling and pausing"): it plotted by when samples arrived, so a pause scrolled the paused frame's numbers across and pushed the rest out, and a seek joined parts of the file as if one. Now the file's time is the axis, and a frame processed again replaces its row. |
 | 2026-11-17 | **The Cameras view has no step marks** (the PI): the whole frames as the cameras give them, with the eye regions (and a face camera's eye squares) to place the eyes; the marks are on the Eyes view and the Monitor's thumbnails. |
 | 2026-11-17 | **Playing several cameras' files, they seek together** (the PI: "the images of the two eyes are out of sync" when scrolling, in every view): a seek is applied by every camera at the same frame. The Monitor keeps 40 s of the file either side of the frame shown; its thumbnails say which eye. |
+| 2026-11-17 | **The head beside the eyes** (the PI): a slice on the right of the Eyes tab when a step gives the head's pose, the head in 3D and its pitch and roll in a bullseye. The angles are the pose's own (the PI's choice): a gravity output (`oi/head/gravity`, from a headset, a phone or an IMU) was the other way, not built. The Monitor, scrolling: frames more than two apart are never joined (a lone one a dot), where a spacing rule joined sparse frames. |
 
 ## 11. Open questions
 

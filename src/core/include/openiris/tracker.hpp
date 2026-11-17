@@ -130,6 +130,10 @@ struct Traces {
   /// While a file plays (SPEC 16): each row's time in the file (its frame's), so the Monitor
   /// follows the file through pauses and seeks; NaN for live cameras.
   std::vector<double> file_t;
+  /// And each row's frame in the file (-1 live): rows of frames apart in it aren't joined.
+  std::vector<std::int64_t> position;
+  /// Every how many rows one was kept (thinned to at most max_points): 1 when all were.
+  std::size_t stride = 1;
   /// trace_of_file: the time in the file of the frame shown (the newest row's); NaN otherwise.
   double file_now = std::numeric_limits<double>::quiet_NaN();
   std::vector<std::string> names;

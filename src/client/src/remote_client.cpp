@@ -230,9 +230,11 @@ class RemoteClient::Impl {
     const auto lo = static_cast<std::size_t>(first - trace_t_.begin());
     const std::size_t n = trace_t_.size() - lo;
     const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
+    out.stride = stride;
     for (std::size_t i = lo; i < trace_t_.size(); i += stride) {
       out.t.push_back(trace_t_[i]);
       out.file_t.push_back(trace_file_t_[i]);
+      out.position.push_back(trace_position_[i]);
       for (std::size_t k = 0; k < trace_cols_.size(); ++k) out.columns[k].push_back(trace_cols_[k][i]);
     }
     return out;
@@ -246,9 +248,11 @@ class RemoteClient::Impl {
     const auto rows = file_window_rows([&](std::size_t i) { return trace_file_t_[i]; }, trace_t_.size(), before, after,
                                        out.file_now);
     const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, rows.size() / max_points) : 1;
+    out.stride = stride;
     for (std::size_t k = 0; k < rows.size(); k += stride) {
       out.t.push_back(trace_t_[rows[k]]);
       out.file_t.push_back(trace_file_t_[rows[k]]);
+      out.position.push_back(trace_position_[rows[k]]);
       for (std::size_t c = 0; c < trace_cols_.size(); ++c) out.columns[c].push_back(trace_cols_[c][rows[k]]);
     }
     return out;
@@ -415,6 +419,7 @@ class RemoteClient::Impl {
       std::lock_guard lock(m_);
       trace_t_.clear();
       trace_file_t_.clear();
+      trace_position_.clear();
       trace_names_.clear();
       trace_cols_.clear();
       trace_last_ = -1e300;
@@ -732,11 +737,13 @@ class RemoteClient::Impl {
       }
     }
     const Json& file_t = r.value("file_t", Json::array());
+    const Json& position = r.value("position", Json::array());
     for (std::size_t i = 0; i < t.size(); ++i) {
       const double ti = t[i].get<double>();
       if (ti <= trace_last_) continue;
       trace_t_.push_back(ti);
       trace_file_t_.push_back(i < file_t.size() && file_t[i].is_number() ? file_t[i].get<double>() : NAN);
+      trace_position_.push_back(i < position.size() && position[i].is_number_integer() ? position[i].get<std::int64_t>() : -1);
       for (std::size_t k = 0; k < trace_names_.size(); ++k) {
         float v = NAN;
         if (const auto it = columns.find(trace_names_[k]); it != columns.end() && i < it->size() && (*it)[i].is_number()) {
@@ -759,6 +766,7 @@ class RemoteClient::Impl {
     if (drop > 0) {
       trace_t_.erase(trace_t_.begin(), trace_t_.begin() + static_cast<std::ptrdiff_t>(drop));
       trace_file_t_.erase(trace_file_t_.begin(), trace_file_t_.begin() + static_cast<std::ptrdiff_t>(drop));
+      trace_position_.erase(trace_position_.begin(), trace_position_.begin() + static_cast<std::ptrdiff_t>(drop));
       for (auto& c : trace_cols_) c.erase(c.begin(), c.begin() + static_cast<std::ptrdiff_t>(drop));
     }
   }
@@ -808,6 +816,7 @@ class RemoteClient::Impl {
   std::deque<Event> events_;
   std::vector<double> trace_t_;
   std::vector<double> trace_file_t_;  // a file playing: each row's time in it (NaN live)
+  std::vector<std::int64_t> trace_position_;  // and its frame in it (-1 live)
   std::vector<std::string> trace_names_;
   std::vector<std::vector<float>> trace_cols_;
   double trace_last_ = -1e300;

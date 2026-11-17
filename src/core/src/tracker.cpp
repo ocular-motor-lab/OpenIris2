@@ -4336,10 +4336,12 @@ Traces Tracker::trace_of_file(double before, double after, std::size_t max_point
   const auto rows = file_window_rows([&](std::size_t i) { return history_[i].file_t; }, history_.size(), before, after,
                                      out.file_now);
   const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, rows.size() / max_points) : 1;
+  out.stride = stride;
   for (std::size_t k = 0; k < rows.size(); k += stride) {
     const TraceRow& r = history_[rows[k]];
     out.t.push_back(r.t);
     out.file_t.push_back(r.file_t);
+    out.position.push_back(r.position);
     for (std::size_t c = 0; c < channels; ++c) out.columns[c].push_back(r.v[c]);
   }
   return out;
@@ -4378,13 +4380,16 @@ Traces Tracker::trace_since(double since, std::size_t max_points) const {
   }
   const std::size_t n = history_.size() - lo;
   const std::size_t stride = max_points > 0 ? std::max<std::size_t>(1, n / max_points) : 1;
+  out.stride = stride;
   out.t.reserve(n / stride + 1);
   out.file_t.reserve(n / stride + 1);
+  out.position.reserve(n / stride + 1);
   for (auto& c : out.columns) c.reserve(n / stride + 1);
   for (std::size_t i = lo; i < history_.size(); i += stride) {
     const TraceRow& r = history_[i];
     out.t.push_back(r.t);
     out.file_t.push_back(r.file_t);
+    out.position.push_back(r.position);
     for (std::size_t k = 0; k < channels; ++k) out.columns[k].push_back(r.v[k]);
   }
   return out;
@@ -6026,8 +6031,8 @@ void Tracker::register_commands() {
                  "The traces kept (live, about 10 s; a file, 40 s of it either side of the frame shown), in the order "
                  "they arrived: {\"since\": engine time (default: all), "
                  "\"max_points\": thinned evenly (default 4000), \"columns\": [names] (default: all kept)}. Returns "
-                 "{\"t\": [...], \"file_t\": [...], \"columns\": {name: [...]}}, null where nothing was measured; "
-                 "file_t: while a file plays, each row's time in the file (null for live cameras).",
+                 "{\"t\": [...], \"file_t\": [...], \"position\": [...], \"columns\": {name: [...]}}, null where nothing was "
+                 "measured; file_t and position: while a file plays, each row's time and frame in it (null and -1 live).",
                  StateSet::all(), [this](const Json& p) {
                    const double since = p.value("since", -1e300);
                    const auto max_points = static_cast<std::size_t>(std::max(1, p.value("max_points", 4000)));
@@ -6042,7 +6047,7 @@ void Tracker::register_commands() {
                    }
                    Json file_t = Json::array();
                    for (double f : tr.file_t) file_t.push_back(std::isnan(f) ? Json(nullptr) : Json(f));
-                   return Json{{"t", tr.t}, {"file_t", std::move(file_t)}, {"columns", std::move(columns)}};
+                   return Json{{"t", tr.t}, {"file_t", std::move(file_t)}, {"position", tr.position}, {"columns", std::move(columns)}};
                  }});
   commands_.add({"events.recent",
                  "The recent events (the last 500), as event notifications give them: {\"since\": engine time} for "
