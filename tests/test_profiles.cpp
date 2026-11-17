@@ -134,9 +134,9 @@ TEST_CASE("bad names and bad profiles are refused, leaving the setup unchanged")
     REQUIRE_THROWS_AS(t.save_profile(""), CommandError);
     REQUIRE_THROWS_AS(t.load_profile("does not exist"), CommandError);
 
-    // A profile naming a stage that doesn't exist.
+    // A profile with a plugin in the wrong list (a step whose plugin isn't here loads: see below).
     std::ofstream(dir / "broken.json") << R"({"openiris2_profile": 1, "name": "Broken",
-      "pipeline": {"eye": ["no.such.stage"]}, "settings": {"pipeline.pupil.threshold": 10}})";
+      "pipeline": {"eye": ["gaze.eye_model"]}, "settings": {"pipeline.pupil.threshold": 10}})";
     t.settings().set("pipeline.pupil.threshold", 61.0);
     const Json before = t.pipeline_config();
     REQUIRE_THROWS_AS(t.load_profile("Broken"), CommandError);
@@ -229,6 +229,89 @@ TEST_CASE("a profile's source is checked for its shape, not its name (PLUGINS-SP
   REQUIRE(check(R"({"type":"video"})") == std::vector<std::string>{"video source needs \"files\""});
   REQUIRE(check(R"({"type":"recording"})") == std::vector<std::string>{"recording source needs \"folder\""});
   REQUIRE(check(R"({"type":"video","files":["a.avi"]})").empty());
+}
+
+TEST_CASE("a profile with steps whose plugins aren't here loads, keeps them, and doesn't start until they're gone") {
+  const fs::path dir = temp_folder("missing-steps");
+  {
+    Tracker t;
+    t.settings().set("profiles.folder", dir.string());
+    // An eye step and a calibration no plugin gives (removed since, or a plugin not built here),
+    // with settings, and a step reading from one of them.
+    std::ofstream(dir / "gone.json") << R"({"openiris2_profile": 1, "name": "Gone",
+      "pipeline": {"eye": ["pupil.centroid.approx", "glints.blob", "pupil.centroid",
+                           {"step": "no.such.stage", "inputs": {"oi/pupil/center": "pupil.centroid"}}]},
+      "calibration": [{"step": "gaze.eye_model", "inputs": {"oi/iris/size": "no.such.stage"}}, "no.such.calibration"],
+      "settings": {"pipeline.pupil.threshold": 58, "pipeline.no.such.stage.size": 3,
+                   "calibration.no.such.calibration.k": 2}})";
+    // It loads (the PI, 2026-11-17: open it, to change it), its other settings applied, its
+    // missing steps' kept, not reported as settings that didn't apply.
+    REQUIRE(t.load_profile("Gone").empty());
+    REQUIRE(t.current_profile() == "Gone");
+    REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 58.0);
+    const auto missing = t.missing_steps();
+    REQUIRE(missing.size() == 2);
+    CHECK(missing[0].spec.id == "no.such.stage");
+    CHECK(missing[0].group == StepGroup::Eye);
+    CHECK(missing[0].why.find("isn't available") != std::string::npos);
+    CHECK(missing[1].spec.id == "no.such.calibration");
+    CHECK(t.unsaved_changes().empty());
+    // Kept in their lists, with their connections, and the connection to one of them.
+    const Json lists = t.step_lists();
+    REQUIRE(lists["eye"].size() == 4);
+    CHECK(lists["eye"][3]["step"] == "no.such.stage");
+    CHECK(lists["eye"][3]["inputs"]["oi/pupil/center"] == "pupil.centroid");
+    CHECK(lists["calibration"][0]["inputs"]["oi/iris/size"] == "no.such.stage");
+    CHECK(lists["calibration"][1]["step"] == "no.such.calibration");
+    // Listed for the interface; tracking doesn't start, and says why.
+    const Json listed = t.pipeline_list();
+    REQUIRE(listed["missing"].size() == 2);
+    CHECK(listed["missing"][0]["list"] == "eye");
+    REQUIRE_FALSE(t.plugin_problems().empty());
+    CHECK(t.plugin_problems()[0].rfind("no.such.stage isn't available", 0) == 0);
+    try {
+      t.commands().invoke("tracking.start");
+      FAIL("started with a step whose plugin isn't here");
+    } catch (const CommandError& e) {
+      CHECK(std::string(e.what()).find("no.such.stage isn't available") != std::string::npos);
+    }
+    REQUIRE(t.state() != State::Tracking);
+    // A new step whose plugin isn't here is still a mistake, refused.
+    Json eye = lists["eye"];
+    eye.push_back("another.missing");
+    REQUIRE_THROWS_AS(t.set_steps({{"eye", eye}}), CommandError);
+    REQUIRE(t.missing_steps().size() == 2);
+    // Saved, nothing is lost: the steps, their settings, the connections.
+    {
+      t.save_profile("Gone, saved", "");
+      std::ifstream in(dir / "Gone, saved.json");
+      const Json saved = Json::parse(in);
+      CHECK(saved["pipeline"]["eye"][3]["step"] == "no.such.stage");
+      CHECK(saved["calibration"][1]["step"] == "no.such.calibration");
+      CHECK(saved["settings"]["pipeline.no.such.stage.size"] == 3);
+      CHECK(saved["settings"]["calibration.no.such.calibration.k"] == 2);
+    }
+    // Removed, it's gone with its settings; replaced, the other plugin runs in its place.
+    auto saved_settings = [&] {
+      t.save_profile("Gone, saved", "");
+      std::ifstream in(dir / "Gone, saved.json");
+      return Json::parse(in)["settings"];
+    };
+    t.remove_step("no.such.stage");
+    REQUIRE(t.missing_steps().size() == 1);
+    CHECK_FALSE(saved_settings().contains("pipeline.no.such.stage.size"));
+    CHECK(saved_settings().contains("calibration.no.such.calibration.k"));
+    const std::string id = t.replace_step("no.such.calibration", "gaze.pupil");
+    CHECK(id == "gaze.pupil");
+    REQUIRE(t.missing_steps().empty());
+    CHECK_FALSE(saved_settings().contains("calibration.no.such.calibration.k"));
+    INFO(Json(t.plugin_problems()).dump());
+    REQUIRE(t.plugin_problems().empty());
+    t.commands().invoke("tracking.start");
+    REQUIRE(t.state() == State::Tracking);
+    t.commands().invoke("tracking.stop");
+  }
+  remove_folder(dir);
 }
 
 TEST_CASE("a user's profile whose source no plugin gives is listed, and loading it says what's missing") {

@@ -85,6 +85,13 @@ Shown only while idle. **Only the profile**: the start screen has the profiles w
 (the PI, 2026-11-16: New and Edit "next to the drop down… instead of the settings at the
 bottom").
 
+**A profile with a step whose plugin isn't here** ([PLUGINS-SPEC 21.4](PLUGINS-SPEC.md#214-where-an-off-plugin-goes))
+loads all the same, so it can be changed: a red line under the source says it can't start and
+why ("eye_model.manual isn't available"), Start is off (its tooltip says the same), loading says
+so, and Edit opens the Data pipeline on that step. There it's a box with a red border, *Not
+available*, in its list's place; its card says why, offers **Replace with** (any plugin of its
+list) and **Remove this step**, and that its settings are kept and saved with the profile.
+
 **The profiles: one list** (the PI, 2026-11-15: "suggest the frequently used ones and hide all
 the others under, maybe grouped by plugin"; then, the same day, "I don't like the mix of radial
 button select and drop down": radio rows above a dropdown were tried, and gone). One dropdown, the
@@ -799,7 +806,7 @@ declares its own **overlay**, marks made from its outputs (a spot, a cross, a co
 an outline, a square), drawn in the order the steps run, one over the other; a step may have none
 ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare), built 2026-11-14): the pupil's
 outline and center, the glints, DPI's P1 and P4, labelled; a webcam's iris and eyelids, and its
-face; torsion's ring of iris and its spoke, with the angle, and a dot on each wedge as big as its weight. The marks go wherever the image is drawn: an eye's crop, a Monitor thumbnail, the eye image a
+face; torsion's spoke. The marks go wherever the image is drawn: an eye's crop, a Monitor thumbnail, the eye image a
 step resampled from a tilted square (the marks follow the square), the whole sensor in the Cameras
 view. What a step didn't find is said by its marks too ("Pupil not found", "Iris not found", "No
 face"), not by the interface.
@@ -983,6 +990,7 @@ What the current interface already does, kept as rules:
 | 2026-11-16 | **Settings: Profile · Plugins · System** (the PI): the profile in use on top (the start screen's list, New, Save, Save as, Rename, Delete) and three views of it, **Settings** (was the Tracking tab), **Rig** and **Data pipeline**; Plugins and System are this computer's. The Profiles tab's list of every profile goes. |
 | 2026-11-16 | **The OpenIris logo's look** (the PI): the accent is the logo's lime instead of blue, with dark text on it; warm dark grays; the logo in the top bar. Calibration's color in the Data pipeline becomes violet. |
 | 2026-11-16 | **A key on each Monitor panel** (the PI: "I don't know what the gray one is"): the Left eye and Right eye toggles at the top named two of the gaze panels' three lines, nothing of the Head panel's (whose yaw was the left eye's blue) or an output's. Each panel now names its own lines, from the engine; hiding one hides that name on every panel; lines that aren't an eye's never take an eye's color. The key is small text with a stroke of each color, not buttons, and each panel's header is one line of text right over its plot, the panels closer (the PI: they took too much room). The camera thumbnails move to the left of the traces (the PI: "more natural"). |
+| 2026-11-17 | **A profile with a step whose plugin isn't here opens** (the PI: it couldn't be selected at all, to edit it): Start is off with the reason, and the Data pipeline marks the step *Not available*, to replace or remove. Torsion's overlay is only its spoke, without the number; a pupil contour's unseen angles are small faint dots (the PI: too salient). |
 
 ## 11. Open questions
 

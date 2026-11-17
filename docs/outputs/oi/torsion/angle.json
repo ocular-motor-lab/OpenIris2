@@ -5,7 +5,7 @@
   "scope": "view",
   "status": "proposed",
   "user": "How much the eye has rotated around its line of sight.",
-  "developer": "Rotation of the iris pattern relative to the reference image (a model, PLUGINS-SPEC 3.3), in image coordinates: positive = clockwise as displayed. The camera may be mirrored, so raw values follow the image; the calibrated sign is in oi/gaze/eye_orientation (SPEC 10.6). With it, for the overlay (PLUGINS-SPEC 10): the ring of iris read, its inner and outer edges every 10° in the image; a spoke across it turned by the torsion found; and the wedges the torsion is fitted from, each with a dot as big as its weight (all in the shapes file, not the samples file).",
+  "developer": "Rotation of the iris pattern relative to the reference image (a model, PLUGINS-SPEC 3.3), in image coordinates: positive = clockwise as displayed. The camera may be mirrored, so raw values follow the image; the calibrated sign is in oi/gaze/eye_orientation (SPEC 10.6). With it, in the shapes file (not the samples file): a spoke across the iris turned by the torsion found, which its overlay draws (PLUGINS-SPEC 10); the ring of iris read, its inner and outer edges every 10° in the image; and the wedges the torsion is fitted from with their weights in the fit (not drawn: for debug images).",
   "fields": [
     {
       "id": "angle",

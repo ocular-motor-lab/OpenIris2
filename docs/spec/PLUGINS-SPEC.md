@@ -2624,7 +2624,7 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
     "glints.size"); on a polygon, each point, its diameter from the same place of a vector field
     (torsion's wedges, "wedges", "wedge_size"), unset points none;
   - **cross:** a point (a center);
-  - **contour:** a radial field's outline, with gaps where unseen, and dots on the unseen angles;
+  - **contour:** a radial field's outline, with gaps where unseen, and small faint dots on the unseen angles;
   - **ellipse:** an ellipse field (full axes, angle in degrees);
   - **outline:** a polygon field, closed (the eyelids, the face);
   - **line:** a polygon field, open, its label at its last point (the torsion spoke);
@@ -2642,12 +2642,12 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
   face step (`face.mediapipe`) its outline with the score and its search square, its iris step
   (`iris.mediapipe`) the eyelid outline, the iris ellipse and center; SAM's iris its ellipse and
   center; torsion (`torsion.iris`, the PI 2026-11-15:
-  "torsion needs an overlay") the ring of iris it reads, its inner and outer edges, a spoke
-  across it turned by the torsion found, the angle at its end ("−6.6°"; a number field in degrees is
-  written with °), and (the PI, 2026-11-15) a dot on each of the 12 wedges the torsion is fitted
-  from, its area as the wedge's weight in the fit, none where a wedge didn't count. Its output
-  carries that geometry as polygons and a vector, in the shapes file, so the samples file and its
-  Monitor panel keep only the angle. A setting's **preview** is the other kind of
+  "torsion needs an overlay") a spoke across the iris turned by the torsion found (its angle was
+  written at its end until 2026-11-17: the PI didn't want the number). Its output also carries the ring
+  of iris it reads (its inner and outer edges) and the 12 wedges the torsion is fitted from with
+  their weights in the fit, as polygons and a vector in the shapes file, so the samples file and its
+  Monitor panel keep only the angle. Those were drawn too (2026-11-15) and aren't since 2026-11-17
+  (the PI: "just the horizontal line is fine"): kept in the output for debug images. A setting's **preview** is the other kind of
   drawing: made from settings, shown only while the setting changes
   ([UI-SPEC 8.2](UI-SPEC.md#82-subject-parameters)).
 - **Traces:** which of its measures can be shown as Monitor panels, with units and a suggested
@@ -2900,6 +2900,8 @@ in parentheses (2026-11-15).
 | 2026-11-10 | **Output definitions load with their module** ([18.10](#1810-output-definitions-load-with-their-module)): a plugin's own outputs are generated with it and registered when it loads; an ID defined differently refuses the module; recordings, calibration files and remote clients carry the definitions they use. |
 | 2026-11-10 | **No backward compatibility** for this change (OpenIris 2 is still being built): a profile with slots doesn't load, and the renamed pipeline settings have no old names. |
 | 2026-11-15 | **Torsion reworked after its first run on real irises** ([8.5.1](#851-torsion-from-the-iris-pattern)): each ring the mean of circles across its band; each ring's pattern in units of its spread, clipped; the torsion from 12 wedges' own shifts, fitted robustly with a distortion once and twice around the iris (the PI's idea: wedges, and something like a lasso to drop those that disagree; dropping them outright was tried and was worse off the camera's axis); a peak at the end of the range searched is `failed`; glints masked with their halos from `oi/glints`. The demo videos' left–right agreement and the ray-traced eyes with the lids over the iris are tests. |
+| 2026-11-17 | **A profile with a step whose plugin isn't here loads** ([21.4](#214-where-an-off-plugin-goes)), the step kept in place with its settings and connections, not run; tracking doesn't start until it's removed or replaced (the PI: a profile using a step since removed, `eye_model.manual`, couldn't even be opened to fix it). |
+| 2026-11-17 | **Torsion draws only its spoke**, without the number (the PI: "just the horizontal line is fine", "I don't want the torsion number"); the ring of iris and the wedges with their weights stay in its output, not drawn, for debug images ([10](#10-what-every-plugin-can-declare)). |
 
 ## 15. Open questions
 
@@ -3955,9 +3957,22 @@ Two things that depend on these today change with them:
 - **Profiles:** a built-in profile that needs an off plugin isn't listed, so turning off
   `rendered` removes the five rendered profiles (*now* its four, and DPI's realistic one). The user's own profiles stay listed, marked with
   what they need ("Needs DPI, which is off"); choosing one offers to turn it on.
+- **A step whose plugin isn't here** (not in this build, removed since, or from an off plugin the
+  profile was loaded without; the PI, 2026-11-17: "loading the profile is ok, running it is of
+  course not until the issues are solved in the pipeline"): the profile loads, and the step stays
+  in its list, in its place, with its settings and connections as the profile has them, saved
+  with it unchanged; it isn't run. Tracking doesn't start (`plugin_problems`: "eye_model.manual
+  isn't available: remove it, or replace it with another plugin") until it's removed or
+  replaced, or its plugin turned on (then it runs, with the settings kept for it).
+  `pipeline.list` gives these as `missing` (`step`, `plugin`, `list`, `why`). A step a command
+  adds (`pipeline.set`, `pipeline.add`, `pipeline.replace`) must still have its plugin: a new one
+  that doesn't is a mistake, refused. No step is renamed for a plugin that changed (no old forms:
+  the person decides what takes its place). Before, such a profile was refused whole, so it
+  couldn't be opened to fix it.
 - **Recordings** made with it still play: their samples are data and carry their output
   definitions ([18.10](#1810-output-definitions-load-with-their-module)). Reprocessing one *As
-  recorded* needs it, and offers to turn it on.
+  recorded* needs it, and offers to turn it on; loaded without it, its steps are kept but not
+  run, as above.
 - **Calibration files** whose models came from it load with a message naming it; its models
   aren't put in effect.
 

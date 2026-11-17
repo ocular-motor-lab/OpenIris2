@@ -17,6 +17,7 @@
 #include <atomic>
 #include <deque>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -259,8 +260,12 @@ class Tracker {
   [[nodiscard]] Json pipeline_config() const;
   /// All four lists: {"frameset", "eye", "calibration", "analysis"}.
   [[nodiscard]] Json step_lists() const;
-  /// Sets any of the four lists.
-  void set_steps(const Json& lists);
+  /// Sets any of the four lists. A step whose plugin isn't here is refused, unless it's already in
+  /// the profile as a missing step, or `keep_missing` (a profile loading): then it's kept, not
+  /// run, and tracking doesn't start until it's removed or replaced.
+  void set_steps(const Json& lists, bool keep_missing = false);
+  /// The steps of the profile whose plugins aren't here, in their lists' order.
+  [[nodiscard]] std::vector<MissingStep> missing_steps() const;
   /// Sets the frame-set and eye steps ({"frameset", "eye"}, either).
   void set_pipeline(const Json& lists);
   /// Adds a step of a plugin to the list of its kind, its inputs connected by the rule; its ID.
@@ -574,6 +579,11 @@ class Tracker {
   // Each list's steps, parallel to what runs them (frameset_stages_, pipelines_, calibrations_,
   // analysis_): set by make_*, put in run order by declare_plugins.
   std::vector<StepSpec> frameset_steps_, eye_steps_, calibration_steps_, analysis_steps_;
+  // The steps whose plugins aren't here (set by make_*), and the settings the profile gives them:
+  // kept as they are, for saving, and applied if their plugin comes. Under profile_mutex_.
+  std::vector<MissingStep> missing_steps_;
+  Json missing_values_ = Json::object();
+  void set_missing(std::initializer_list<StepGroup> groups, std::vector<MissingStep> found);
   // The source's own outputs (PLUGINS-SPEC 9.1): the step "source", producer 0, when the source
   // declares any. Set by declare_plugins; the live path asks the source to write them.
   StepSpec source_step_;

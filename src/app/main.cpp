@@ -1061,6 +1061,10 @@ class App {
     bool reads_ahead = false;
     double lookahead_ms = 0.0, delay_ms = 0.0, past_ms = 0.0;
     double reprocessing_ms = 0.0;  ///< A longer lookahead used only when reprocessing; 0: none.
+    /// Its plugin isn't here (not in this build, or off): kept in its list, not run, and tracking
+    /// doesn't start until it's removed or replaced. `why` says so.
+    bool missing = false;
+    std::string why;
   };
   /// Every step in use, in the order they run.
   [[nodiscard]] std::vector<StepView> steps_in_use() {
@@ -1091,6 +1095,22 @@ class App {
         v.inputs.push_back(std::move(i));
       }
       out.push_back(std::move(v));
+    }
+    // The steps whose plugins aren't here, after the others of their list.
+    for (const auto& m : listing->value("missing", oi::Json::array())) {
+      StepView v{m.value("step", std::string()), m.value("plugin", std::string()), m.value("list", std::string()), {}};
+      v.missing = true;
+      v.why = m.value("why", std::string());
+      out.push_back(std::move(v));
+    }
+    return out;
+  }
+  /// The steps of the profile whose plugins aren't here: tracking can't start until each is
+  /// removed or replaced.
+  [[nodiscard]] std::vector<StepView> missing_steps() {
+    std::vector<StepView> out;
+    for (auto& s : steps_in_use()) {
+      if (s.missing) out.push_back(std::move(s));
     }
     return out;
   }
@@ -1216,7 +1236,19 @@ class App {
       notify(e.what(), true);
     }
   }
-  bool can_start() { return can("tracking.start") && !busy_; }
+  bool can_start() { return can("tracking.start") && !busy_ && missing_steps().empty(); }
+  /// Why Start is off when a step's plugin isn't here: "eye_model.manual isn't available…".
+  std::string missing_steps_text() {
+    const auto missing = missing_steps();
+    if (missing.empty()) return {};
+    std::string names;
+    for (std::size_t i = 0; i < missing.size(); ++i) {
+      names += (i == 0 ? "" : i + 1 == missing.size() ? " and " : ", ") + missing[i].id;
+    }
+    return "Can't start: " + names + (missing.size() == 1 ? " isn't" : " aren't") +
+           " available. Edit the profile and remove or replace " + (missing.size() == 1 ? "it" : "them") +
+           " in the Data pipeline.";
+  }
 
   // Callable from background tasks too.
   void notify(const std::string& text, bool error = false) {
@@ -1321,7 +1353,15 @@ class App {
   void load_profile_ui(const std::string& name) {
     try {
       const auto problems = load_profile_command(name);
-      if (problems.empty()) {
+      const auto listing = client_->call("pipeline.list");
+      const auto missing = listing.value("missing", oi::Json::array());
+      if (!missing.empty()) {
+        std::string names;
+        for (const auto& m : missing) names += (names.empty() ? "" : ", ") + m.value("step", std::string());
+        notify("Profile loaded: " + name + ". It can't start: " + names + (missing.size() == 1 ? " isn't" : " aren't") +
+                   " available (Edit, then remove or replace it in the Data pipeline).",
+               true);
+      } else if (problems.empty()) {
         notify("Profile loaded: " + name);
       } else {
         notify("Profile loaded, but some settings didn't apply: " + problems[0], true);
@@ -1690,7 +1730,10 @@ class App {
                           can_start(), big, 130)) {
         start_tracking();
       }
-      if (ImGui::IsItemHovered()) ui::tooltip("Start tracking with the current source and settings (Space or Enter)");
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        const std::string why = missing_steps_text();
+        ui::tooltip("%s", why.empty() ? "Start tracking with the current source and settings (Space or Enter)" : why.c_str());
+      }
     }
     ImGui::SameLine(0, 10);
     ImGui::SetCursorPosY((h - big) * 0.5f);
@@ -2024,7 +2067,10 @@ class App {
     // Edit opens Settings on the profile (the PI, 2026-11-16); closing it asks to save what changed,
     // as a new profile when it's built in (watch_settings_closing).
     if (ui::icon_button("editprofile", Icon::None, "Edit", Tone::Neutral, true, 0, edit_w)) {
-      open_settings(static_cast<int>(Tab::All));
+      // A step whose plugin isn't here: straight to it, in the Data pipeline.
+      const auto missing = missing_steps();
+      if (!missing.empty()) selected_step_ = missing.front().id;
+      open_settings(static_cast<int>(missing.empty() ? Tab::All : Tab::Processing));
     }
     if (ImGui::IsItemHovered()) ui::tooltip("Change this profile: its source, steps and settings (Settings)");
     draw_new_profile_popup(list, selected.empty() ? std::string("the default setup") : selected);
@@ -2041,6 +2087,11 @@ class App {
       ui::dot_text(busy_ ? col::kWarn : col::kTextFaint, "%s", busy_ ? busy_text().c_str() : ("Source: " + source_line()).c_str());
     } else {
       draw_playback_status();  // a file in place of the cameras: Reprocess, Back to the cameras
+    }
+    if (const std::string why = missing_steps_text(); !why.empty() && !busy_) {
+      ImGui::PushTextWrapPos(0);
+      ui::dot_text(col::kBad, "%s", why.c_str());
+      ImGui::PopTextWrapPos();
     }
     ImGui::Spacing();
     ImGui::Spacing();
@@ -7016,6 +7067,7 @@ class App {
     std::string note;  // under the title: what it runs on ("× 6 images, 3 per eye")
     std::string procedures;  // a fit box's procedures, under its title ("1 target · a grid of targets")
     std::string settings;    // a model the core gives: the settings that hold it ("rig."), opened by a click
+    bool unavailable = false;  // a step whose plugin isn't here: kept, not run
     std::vector<FlowPort> inputs, outputs;
     std::map<std::string, std::string> model_state;  // model input or output → "fitted 10:42", "default", "none yet"
     int column = 0;
@@ -7069,6 +7121,7 @@ class App {
       n.reprocessing_ms = s.reprocessing_ms;
     }
     for (const auto& i : s.inputs) n.from[i.id] = i.from;
+    n.unavailable = s.missing;
     return n;
   }
 
@@ -7226,6 +7279,9 @@ class App {
     const oi::Json source = source_contract();
     for (const auto& o : source["outputs"]) nodes[0].outputs.push_back({o.value("id", ""), true});
     add_notes(nodes, source);
+    for (auto& n : nodes) {
+      if (n.unavailable) n.note = "Not available";
+    }
 
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
     // later) don't count; a model from a procedure does, so the procedure sits before the plugin
@@ -7643,19 +7699,21 @@ class App {
       const bool calibrating = n.lane == 1 || n.lane == 3;  // calibration's color
       dl->AddRectFilled(p0, p1, selected ? col::kFieldActive : n.lane == 1 ? col::kCard : col::kField, 6);
       const ImU32 border = hot || selected      ? col::kAccent
+                           : n.unavailable      ? col::kBad
                            : !missing.empty()   ? col::kWarn
                            : calibrating        ? col::alpha(col::kCalibration, n.lane == 1 ? 150 : 120)
                                                 : col::kBorder;
       if (n.lane == 1) dashed_rect(dl, p0, p1, border);
-      else dl->AddRect(p0, p1, border, 6, 0, selected ? 2.5f : hot || !missing.empty() ? 1.5f : 1.0f);
+      else dl->AddRect(p0, p1, border, 6, 0, selected ? 2.5f : hot || !missing.empty() || n.unavailable ? 1.5f : 1.0f);
       if (n.lane == 3) dl->AddRectFilled(p0, ImVec2(p0.x + 4, p1.y), col::kCalibration, 6, ImDrawFlags_RoundCornersLeft);
       const std::string shown_title = title(n);
       dl->AddText(body, body_px, ImVec2(p0.x + pad, p0.y + pad), col::kText,
                   shown_title.c_str(), nullptr, width - 2 * pad);
       if (!n.note.empty()) {
         const float y = p0.y + pad + title_h(n) - note_h(n) + 1;
-        dl->AddText(small, small_px, ImVec2(p0.x + pad, y), n.lane == 3 ? col::kCalibration : col::kTextDim, n.note.c_str(),
-                    nullptr, width - 2 * pad);
+        dl->AddText(small, small_px, ImVec2(p0.x + pad, y),
+                    n.unavailable ? col::kBad : n.lane == 3 ? col::kCalibration : col::kTextDim, n.note.c_str(), nullptr,
+                    width - 2 * pad);
       }
       dl->PushClipRect(p0, p1, true);
       for (std::size_t i = 0; i < n.inputs.size(); ++i) {
@@ -8375,6 +8433,52 @@ class App {
     return out;
   }
 
+  /// The card of a step whose plugin isn't here (PLUGINS-SPEC 21.4): why, and the ways on: another
+  /// plugin of its list in its place, or out.
+  void draw_missing_step(const StepView& step, bool can_change) {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(col::vec(col::kBad), "Not available. %s", step.why.c_str());
+    ui::caption("The profile loads with it, but tracking can't start until it's replaced or removed. Its settings "
+                "and connections are kept as the profile has them, and saved with it.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    // The plugins that could take its place: those of its list (its outputs aren't known).
+    const std::string kind = step.list == "frameset" ? "frame_set_stage" : step.list == "eye" ? "eye_stage" : step.list;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(col::vec(col::kTextDim), "Replace with");
+    ImGui::SameLine(0, 12);
+    ImGui::SetNextItemWidth(260);
+    ImGui::BeginDisabled(!can_change);
+    if (ImGui::BeginCombo("##replace", "Choose a plugin")) {
+      for (const auto& p : catalog()) {
+        if (p.value("kind", "") != kind) continue;
+        const std::string id = p.value("id", "");
+        if (ImGui::Selectable(p.value("name", id).c_str(), false)) {
+          try {
+            const oi::Json r = client_->call("pipeline.replace", {{"step", step.id}, {"plugin", id}});
+            if (r.contains("step")) selected_step_ = r.at("step").get<std::string>();
+          } catch (const std::exception& e) {
+            notify(e.what(), true);
+          }
+        }
+        if (ImGui::IsItemHovered()) ui::tooltip("%s\n%s", p.value("user", "").c_str(), id.c_str());
+      }
+      ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!can_change);
+    if (ui::icon_button("remove", Icon::Close, "Remove this step", Tone::Neutral)) {
+      if (run("pipeline.remove", {{"step", step.id}})) selected_step_.clear();
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ui::tooltip(can_change ? "Take this step out of the profile, with its settings." : "Steps change only while stopped.");
+    }
+  }
+
   /// A step's card (UI-SPEC 4, PLUGINS-SPEC 18): what it does, its plugin (another that produces
   /// the same can take its place), where each input comes from, what reads its outputs, its
   /// settings.
@@ -8397,6 +8501,13 @@ class App {
     ImGui::PushFont(ui::fonts().title);
     ImGui::Text("%s  %s", number, step_name(step.id).c_str());
     ImGui::PopFont();
+    if (step.missing) {
+      draw_missing_step(step, can_change);
+      ui::end_card();
+      ImGui::PopID();
+      ImGui::Spacing();
+      return;
+    }
     ImGui::PushTextWrapPos(0);
     ui::caption("%s", entry ? entry->value("user", "").c_str() : "");
     if (step.list == "frameset") ui::caption("Works on the whole frame, before the eye steps.");
@@ -10079,10 +10190,11 @@ class App {
       }
       if (seen == 0) return;
       const double r = sum / seen;
-      const ImU32 unseen = IM_COL32(248, 113, 113, 255);
+      // Small and faint (the PI, 2026-11-17: they were too salient): a hint, not a mark.
+      const ImU32 unseen = IM_COL32(248, 113, 113, 160);
       for (int i = 0; i < n; ++i) {
         if (!std::isnan(radii[static_cast<std::size_t>(i)])) continue;
-        dl->AddCircleFilled(map.to_screen(o.x + r * std::cos(angle(i)), o.y + r * std::sin(angle(i))), 2.5f, unseen);
+        dl->AddCircleFilled(map.to_screen(o.x + r * std::cos(angle(i)), o.y + r * std::sin(angle(i))), 1.2f, unseen);
       }
     } else if (kind == "ellipse" && f->type == oi::FieldType::Ellipse) {
       oi::Ellipse el;
@@ -10996,6 +11108,7 @@ int main(int argc, char** argv) {
           }
           if (calibrate) app.start_grid();
           if (view >= 0) app.select_view(view);
+          if (!step.empty()) app.select_step(step);  // again: a step of the profile the runs loaded
           for (const auto& kv : sets) {
             const auto eq = kv.find('=');
             if (eq == std::string::npos) continue;

@@ -318,9 +318,16 @@ const char* group_noun(StepGroup g) {
   return "a plugin";
 }
 
+/// Where a step's settings are: "pipeline.<id>.", "calibration.<id>.", "analysis.<id>.".
+std::string step_prefix(StepGroup g, const std::string& id) {
+  const char* list = g == StepGroup::Calibration ? "calibration." : g == StepGroup::Analysis ? "analysis." : "pipeline.";
+  return list + id + ".";
+}
+
 /// A profile's or a command's list of steps, checked: each a plugin of the list's kind; a
-/// calibration or analysis plugin at most once (they're named by their plugin's ID).
-std::vector<StepSpec> parse_steps(const Json& list, StepGroup g) {
+/// calibration or analysis plugin at most once (they're named by their plugin's ID). With
+/// `missing`, a step whose plugin isn't here goes there instead of being refused (not returned).
+std::vector<StepSpec> parse_steps(const Json& list, StepGroup g, std::vector<MissingStep>* missing = nullptr) {
   std::vector<StepSpec> steps;
   try {
     steps = steps_from_json(list, to_string(g));
@@ -328,8 +335,14 @@ std::vector<StepSpec> parse_steps(const Json& list, StepGroup g) {
     throw CommandError(e.what());
   }
   std::set<std::string> plugins;
-  for (const auto& s : steps) {
+  std::vector<StepSpec> here;
+  for (std::size_t i = 0; i < steps.size(); ++i) {
+    const StepSpec& s = steps[i];
     const auto kind = group_of_plugin(s.plugin);
+    if (!kind && missing) {
+      missing->push_back({g, s, i, "Its plugin, " + s.plugin + ", isn't available" + not_loaded_hint(s.plugin) + "."});
+      continue;
+    }
     if (!kind) throw CommandError("no plugin \"" + s.plugin + "\" for the " + to_string(g) + " list" + not_loaded_hint(s.plugin));
     if (*kind != g) {
       throw CommandError(s.plugin + " is " + group_noun(*kind) + ": it goes in the " + to_string(*kind) + " list, not " +
@@ -339,8 +352,9 @@ std::vector<StepSpec> parse_steps(const Json& list, StepGroup g) {
       throw CommandError(s.plugin + " is in the " + std::string(to_string(g)) + " list twice: " + group_noun(g) +
                          " is used once");
     }
+    here.push_back(s);
   }
-  return steps;
+  return here;
 }
 
 /// The steps of a list (a profile's, normalized), as they are now.
@@ -361,18 +375,33 @@ Json Tracker::step_lists() const {
           {"analysis", analysis_config_}};
 }
 
-void Tracker::set_steps(const Json& lists) {
+void Tracker::set_steps(const Json& lists, bool keep_missing) {
   std::lock_guard lifecycle(lifecycle_mutex_);
   const State s = states_.state();
   if (s != State::Idle && s != State::Error) throw CommandError("stop tracking before changing the pipeline");
   if (!lists.is_object()) throw CommandError("the steps are {\"frameset\": [...], \"eye\": [...], \"calibration\": [...], \"analysis\": [...]}");
   // Checked first, all of them: nothing changes if one is wrong.
+  std::vector<MissingStep> missing;
   for (const auto& [key, list] : lists.items()) {
-    if (key == "frameset") parse_steps(list, StepGroup::FrameSet);
-    else if (key == "eye") parse_steps(list, StepGroup::Eye);
-    else if (key == "calibration") parse_steps(list, StepGroup::Calibration);
-    else if (key == "analysis") parse_steps(list, StepGroup::Analysis);
+    if (key == "frameset") parse_steps(list, StepGroup::FrameSet, &missing);
+    else if (key == "eye") parse_steps(list, StepGroup::Eye, &missing);
+    else if (key == "calibration") parse_steps(list, StepGroup::Calibration, &missing);
+    else if (key == "analysis") parse_steps(list, StepGroup::Analysis, &missing);
     else throw CommandError("\"" + key + "\" isn't a list of steps: frameset, eye, calibration or analysis (PLUGINS-SPEC 18)");
+  }
+  // A step whose plugin isn't here: kept while loading a profile, or when the profile has it
+  // already (its other steps changing); a new one is a mistake, refused.
+  if (!keep_missing) {
+    const auto had = missing_steps();
+    for (const auto& m : missing) {
+      const bool kept = std::any_of(had.begin(), had.end(), [&](const MissingStep& h) {
+        return h.group == m.group && h.spec.id == m.spec.id && h.spec.plugin == m.spec.plugin;
+      });
+      if (!kept) {
+        throw CommandError("no plugin \"" + m.spec.plugin + "\" for the " + to_string(m.group) + " list" +
+                           not_loaded_hint(m.spec.plugin));
+      }
+    }
   }
   Json old_pipeline, old_calibration, old_analysis;
   {
@@ -554,8 +583,9 @@ void Tracker::make_pipelines() {
     std::lock_guard lock(profile_mutex_);
     config = pipeline_config_;
   }
-  const auto frameset = parse_steps(config.value("frameset", Json::array()), StepGroup::FrameSet);
-  const auto eye = parse_steps(config.value("eye", Json::array()), StepGroup::Eye);
+  std::vector<MissingStep> missing;
+  const auto frameset = parse_steps(config.value("frameset", Json::array()), StepGroup::FrameSet, &missing);
+  const auto eye = parse_steps(config.value("eye", Json::array()), StepGroup::Eye, &missing);
   std::vector<FrameSetStagePtr> set_stages;
   int given = 0;
   for (const auto& s : frameset) {
@@ -593,6 +623,21 @@ void Tracker::make_pipelines() {
   run_views_ = std::move(views);
   eye_steps_ = eye;
   made_pipelines_ = true;
+  set_missing({StepGroup::FrameSet, StepGroup::Eye}, std::move(missing));
+}
+
+void Tracker::set_missing(std::initializer_list<StepGroup> groups, std::vector<MissingStep> found) {
+  std::lock_guard lock(profile_mutex_);
+  std::erase_if(missing_steps_, [&](const MissingStep& m) { return std::find(groups.begin(), groups.end(), m.group) != groups.end(); });
+  for (auto& m : found) missing_steps_.push_back(std::move(m));
+  // In the lists' order: frame-set, eye, calibration, analysis.
+  std::stable_sort(missing_steps_.begin(), missing_steps_.end(),
+                   [](const MissingStep& a, const MissingStep& b) { return a.group < b.group; });
+}
+
+std::vector<MissingStep> Tracker::missing_steps() const {
+  std::lock_guard lock(profile_mutex_);
+  return missing_steps_;
 }
 
 void Tracker::make_calibrations() {
@@ -601,7 +646,8 @@ void Tracker::make_calibrations() {
     std::lock_guard lock(profile_mutex_);
     config = calibration_config_;
   }
-  const auto steps = parse_steps(config, StepGroup::Calibration);
+  std::vector<MissingStep> missing;
+  const auto steps = parse_steps(config, StepGroup::Calibration, &missing);
   std::vector<CalibrationPluginPtr> plugins;
   for (const auto& s : steps) {
     auto p = CalibrationRegistry::instance().create(s.plugin);
@@ -611,6 +657,7 @@ void Tracker::make_calibrations() {
   calibrations_ = std::move(plugins);
   calibration_steps_ = steps;
   made_calibrations_ = true;
+  set_missing({StepGroup::Calibration}, std::move(missing));
 }
 
 void Tracker::make_analysis() {
@@ -619,7 +666,8 @@ void Tracker::make_analysis() {
     std::lock_guard lock(profile_mutex_);
     config = analysis_config_;
   }
-  const auto steps = parse_steps(config, StepGroup::Analysis);
+  std::vector<MissingStep> missing;
+  const auto steps = parse_steps(config, StepGroup::Analysis, &missing);
   std::vector<AnalysisPluginPtr> plugins;
   for (const auto& s : steps) {
     auto p = AnalysisRegistry::instance().create(s.plugin);
@@ -630,6 +678,7 @@ void Tracker::make_analysis() {
   analysis_ = std::move(plugins);
   analysis_steps_ = steps;
   made_analysis_ = true;
+  set_missing({StepGroup::Analysis}, std::move(missing));
 }
 
 void Tracker::build_pipelines() {
@@ -713,9 +762,25 @@ void Tracker::declare_plugins() {
     nodes.push_back({spec, r.group, &first[n]});
   }
 
-  // 2. The connections, and the order they give.
+  // 2. The connections, and the order they give. A connection to a step whose plugin isn't here
+  // stays in the profile as it was (meanwhile the input connects by the rule, or to nothing).
+  const auto missing = missing_steps();
+  std::vector<Json> to_missing(refs.size(), Json::object());
+  for (std::size_t n = 0; n < refs.size(); ++n) {
+    const Json& inputs = nodes[n].spec->inputs;
+    if (!inputs.is_object()) continue;
+    for (const auto& [in, from] : inputs.items()) {
+      if (!from.is_string()) continue;
+      const bool to_one = std::any_of(missing.begin(), missing.end(), [&](const MissingStep& m) { return m.spec.id == from.get<std::string>(); });
+      if (to_one) to_missing[n][in] = from;
+    }
+  }
   const StepPlan plan = plan_steps(nodes);
-  for (std::size_t n = 0; n < refs.size(); ++n) const_cast<StepSpec*>(nodes[n].spec)->inputs = plan.inputs[n];
+  for (std::size_t n = 0; n < refs.size(); ++n) {
+    Json inputs = plan.inputs[n];
+    inputs.update(to_missing[n]);
+    const_cast<StepSpec*>(nodes[n].spec)->inputs = std::move(inputs);
+  }
 
   // 3. Each list in the order its steps run.
   std::vector<int> run_position(refs.size(), -1);
@@ -813,7 +878,13 @@ void Tracker::declare_plugins() {
   }
 
   SampleLayoutPtr layout;
-  std::vector<std::string> problems = plan.problems;
+  // A step whose plugin isn't here first: the profile can't run until it's removed or replaced.
+  std::vector<std::string> problems;
+  for (const auto& m : missing) {
+    problems.push_back((m.spec.id == m.spec.plugin ? m.spec.id : m.spec.id + " (" + m.spec.plugin + ")") +
+                       " isn't available" + not_loaded_hint(m.spec.plugin) + ": remove it, or replace it with another plugin");
+  }
+  problems.insert(problems.end(), plan.problems.begin(), plan.problems.end());
   // Steps that read ahead (PLUGINS-SPEC 23.3): eye steps, for now, that work on the samples; the
   // frames are gone by the time they run.
   for (std::size_t n = 0; n < refs.size(); ++n) {
@@ -865,9 +936,41 @@ void Tracker::declare_plugins() {
     plugin_problems_ = problems;
     // The profile with every connection and in the order the steps run (PLUGINS-SPEC 18.4):
     // the lists made from it (not yet, while the tracker is being built).
-    if (made_pipelines_) pipeline_config_ = {{"frameset", steps_json(frameset_steps_)}, {"eye", steps_json(eye_steps_)}};
-    if (made_calibrations_) calibration_config_ = steps_json(calibration_steps_);
-    if (made_analysis_) analysis_config_ = steps_json(analysis_steps_);
+    // The steps whose plugins aren't here, back in their places.
+    auto with_missing = [&](Json list, StepGroup g) {
+      for (const auto& m : missing_steps_) {
+        if (m.group != g) continue;
+        const std::size_t at = std::min(m.at, list.size());
+        list.insert(list.begin() + static_cast<std::ptrdiff_t>(at), step_json(m.spec));
+      }
+      return list;
+    };
+    if (made_pipelines_) {
+      pipeline_config_ = {{"frameset", with_missing(steps_json(frameset_steps_), StepGroup::FrameSet)},
+                          {"eye", with_missing(steps_json(eye_steps_), StepGroup::Eye)}};
+    }
+    if (made_calibrations_) calibration_config_ = with_missing(steps_json(calibration_steps_), StepGroup::Calibration);
+    if (made_analysis_) analysis_config_ = with_missing(steps_json(analysis_steps_), StepGroup::Analysis);
+  }
+  // The settings kept for a step whose plugin wasn't here: applied once it is (turned on), and
+  // dropped with the step when it's removed.
+  {
+    Json arrived = Json::object();
+    {
+      std::lock_guard lock(profile_mutex_);
+      for (auto it = missing_values_.begin(); it != missing_values_.end();) {
+        const bool still = std::any_of(missing_steps_.begin(), missing_steps_.end(), [&](const MissingStep& m) {
+          return it.key().rfind(step_prefix(m.group, m.spec.id), 0) == 0;
+        });
+        if (still) {
+          ++it;
+          continue;
+        }
+        arrived[it.key()] = *it;
+        it = missing_values_.erase(it);
+      }
+    }
+    if (!arrived.empty()) settings_.load_json(arrived, ChangeOrigin::Profile);  // a removed step's: declared by none
   }
   for (const auto& p : problems) add_event("core", "the plugins don't fit together: " + p);
   plan_traces();  // the samples' layout changed: where each trace column is
@@ -1341,12 +1444,18 @@ Json Tracker::pipeline_list() const {
       steps[d.plugin]["reads_ahead"] = std::move(ahead);
     }
   }
+  // The steps whose plugins aren't here: in their lists, not run (PLUGINS-SPEC 21.4).
+  Json missing = Json::array();
+  for (const auto& m : missing_steps()) {
+    missing.push_back({{"step", m.spec.id}, {"plugin", m.spec.plugin}, {"list", to_string(m.group)}, {"why", m.why}});
+  }
   return {{"available", available},
           {"in_use", pipeline_config()},
           {"calibration", lists["calibration"]},
           {"analysis", lists["analysis"]},
           {"order", order},
-          {"steps", steps}};
+          {"steps", steps},
+          {"missing", missing}};
 }
 
 Json Tracker::calibration_config() const {
@@ -2845,7 +2954,7 @@ void Tracker::start(Pacing pacing, const std::string& record_name) {
       if (p) p->reset_all();
     }
     if (const auto problems = plugin_problems(); !problems.empty()) {
-      std::string message = "the profile's plugins don't fit together:";
+      std::string message = missing_steps().empty() ? "the profile's plugins don't fit together:" : "the profile can't run:";
       for (const auto& p : problems) message += " " + p + ";";
       message.pop_back();
       throw std::runtime_error(message);
@@ -4751,6 +4860,8 @@ Json Tracker::set_plugin(const std::string& name, bool on) {
     if (on) add_source_commands();
   }
   add_event("core", "plugin " + name + (on ? " on" : " off"));
+  // A step of the profile that was waiting for it runs now, with the settings the profile gave it.
+  if (on && !missing_steps().empty()) set_steps(step_lists());
   changed({"plugins.on"});
   for (auto& m : plugin_modules_json()) {
     if (m.value("name", "") == name) {
@@ -4871,7 +4982,13 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   if (profile.contains("calibration")) steps["calibration"] = profile["calibration"];
   // A profile that names no analysis runs the default: what the plugins that are on run by default.
   steps["analysis"] = profile.contains("analysis") ? profile["analysis"] : default_analysis();
-  set_steps(steps);
+  // A step whose plugin isn't here loads, kept in its place, and the profile doesn't start until
+  // it's removed or replaced (the PI, 2026-11-17: open it, to change it).
+  {
+    std::lock_guard lock(profile_mutex_);
+    missing_values_ = Json::object();
+  }
+  set_steps(steps, true);
   if (!playing) use_source(std::move(source));  // else the file keeps playing; its cameras come back on close
   set_source_spec(spec);
   {
@@ -4902,6 +5019,25 @@ std::vector<std::string> Tracker::load_profile(const std::string& name) {
   for (auto it = values.begin(); it != values.end();) {
     if (is_machine_setting(it.key())) it = values.erase(it);
     else ++it;
+  }
+  // The settings of steps whose plugins aren't here: nothing declares them, so they're kept as the
+  // profile has them, saved with it, and applied if the plugin comes.
+  {
+    const auto missing = missing_steps();
+    Json kept = Json::object();
+    for (auto it = values.begin(); it != values.end();) {
+      const bool theirs = std::any_of(missing.begin(), missing.end(), [&](const MissingStep& m) {
+        return it.key().rfind(step_prefix(m.group, m.spec.id), 0) == 0;
+      });
+      if (theirs) {
+        kept[it.key()] = *it;
+        it = values.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    std::lock_guard lock(profile_mutex_);
+    missing_values_ = std::move(kept);
   }
   // What each camera sees, and an eye's other views' own settings (".left_2"…), exist once the
   // profile's settings have made the cameras and the views: each is loaded after them.
@@ -5090,6 +5226,7 @@ Json Tracker::profile_content() const {
       if (!is_machine_setting(path)) values[path] = value;  // the rig is the cameras', not the profile's
     }
   }
+  values.update(missing_values_);  // a missing step's, as the profile had them
   return {{"source", source_spec_},
           {"pipeline", pipeline_config_},
           {"analysis", analysis_config_},

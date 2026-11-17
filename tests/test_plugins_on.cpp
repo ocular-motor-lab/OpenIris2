@@ -314,14 +314,24 @@ TEST_CASE("plugins: a recording made with a plugin that's now off still plays ba
     Tracker t;
     t.commands().invoke("playback.open", {{"path", folder}});
     REQUIRE(t.playback()["kind"] == "recording");
-    // Its own analysis needs the events plugin: listed, marked, and loading it says what to turn on.
+    // Its own analysis needs the events plugin: listed, marked as needing it. Loaded, its steps are
+    // kept but not run, and it doesn't start until they're removed or replaced (PLUGINS-SPEC 21.4).
     const auto list = t.profiles();
     const auto as_recorded =
         std::find_if(list.begin(), list.end(), [](const auto& p) { return p.name == kAsRecordedProfile; });
     REQUIRE(as_recorded != list.end());
     REQUIRE(as_recorded->needs == std::vector<std::string>{"events"});
-    REQUIRE_THROWS_AS(t.load_profile(kAsRecordedProfile), CommandError);
-    // Played with the profile's steps, it plays.
+    t.load_profile(kAsRecordedProfile);
+    const auto missing = t.missing_steps();
+    REQUIRE_FALSE(missing.empty());
+    for (const auto& m : missing) {
+      CHECK(m.group == StepGroup::Analysis);
+      CHECK(m.why.find("which is off") != std::string::npos);
+    }
+    REQUIRE_THROWS_AS(t.commands().invoke("tracking.start"), CommandError);
+    // Without them, it plays.
+    for (const auto& m : missing) t.remove_step(m.spec.id);
+    REQUIRE(t.missing_steps().empty());
     t.commands().invoke("tracking.start");
     REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 5.0));
     t.commands().invoke("tracking.stop");

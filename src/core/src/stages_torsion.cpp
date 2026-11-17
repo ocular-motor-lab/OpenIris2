@@ -133,15 +133,12 @@ class TorsionIrisStage : public Stage {
     d.reads_model("oi/model/eye", "To undo the iris image's distortion by the eye's rotation and the camera.");
     d.reads_model(kReferenceId, "The iris pattern at zero torsion (completed here from the frames its procedure collected).");
     torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");
-    // What it draws on the eye all the time (PLUGINS-SPEC 10): the ring of iris it reads, a spoke
-    // across it turned by the torsion, with the angle at its end, and a dot on each wedge as big as
-    // its weight in the fit.
-    d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/torsion/angle", .field = "inner", .color = 0xC084FC80u});
-    d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/torsion/angle", .field = "outer", .color = 0xC084FC80u});
+    // What it draws on the eye all the time (PLUGINS-SPEC 10): a spoke across the iris turned by
+    // the torsion, without the number (the Monitor has it). The ring of iris it reads (inner,
+    // outer) and its wedges with their weights stay in its output, not drawn (the PI, 2026-11-17:
+    // just the line), for debug images later.
     d.overlay({.kind = OverlayMark::Kind::Line, .output = "oi/torsion/angle", .field = "spoke", .color = 0xC084FCFFu,
-               .value = "angle", .missing = "Torsion not measured"});
-    d.overlay({.kind = OverlayMark::Kind::Spot, .output = "oi/torsion/angle", .field = "wedges", .size = "wedge_size",
-               .color = 0xC084FCC0u});
+               .missing = "Torsion not measured"});
   }
 
   void reset() override {

@@ -33,6 +33,16 @@ struct StepSpec {
   nlohmann::json inputs = nlohmann::json::object();
 };
 
+/// A step whose plugin isn't here: not in this build, or from a plugin that's off. A profile
+/// with one loads, the step kept in its list with its settings and connections, and doesn't
+/// start until it's removed or replaced (or its plugin turned on).
+struct MissingStep {
+  StepGroup group = StepGroup::Eye;
+  StepSpec spec;
+  std::size_t at = 0;  ///< Its place in its list, as the profile has it.
+  std::string why;     ///< "Its plugin, eye_model.manual, isn't available."
+};
+
 /// A list of steps from a profile or a command: step objects, or plugins' IDs. Throws
 /// std::invalid_argument naming what's wrong, `what` saying which list.
 std::vector<StepSpec> steps_from_json(const nlohmann::json& list, const std::string& what);
