@@ -2238,6 +2238,13 @@ Every procedure reads it; none fits it:
 
 So the iris by hand and the rest fitted is already the usual case, not a special one.
 
+**Steps that track the iris** (`iris.manual`, SAM's, a webcam's) give its outline in the image,
+in pixels, frame by frame (`oi/iris/ellipse`, `oi/iris/size`): its width there changes with the
+camera's distance and as the eye turns. None of them fits the true width, which stays a constant
+of the calibration. The PI, 2026-11-16: "they track the outline, the size itself in mm is a
+constant in the calibration". A step that ever needs the true width reads the same setting, and
+the lock (decision 2) covers it, since what it gives feeds the models.
+
 **What's wrong with it now:**
 
 1. **It's declared by whatever reads it.** `view.iris_mm` (per eye, 11.7 mm, 8 to 16) is declared by
@@ -2310,6 +2317,9 @@ reads the model's width once per model.
 
 **Not in this draft:**
 
+- **The scale frame by frame.** The eye model takes its pixel size once, when it's calibrated (the
+  iris's median width then). Where the camera's distance changes (a webcam, a phone), a tracked
+  iris could give the pixel size on every frame: the true width over the iris's width on that frame.
 - **Measuring the width.** With the camera's lens and distance known (the rig), the iris's width in
   the image times the rig's pixel size measures the true width, which could be offered instead of
   typing it.

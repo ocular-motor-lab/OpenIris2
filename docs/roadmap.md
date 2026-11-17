@@ -65,6 +65,9 @@ Not ordered within a group. When one moves to Next it gets a row above.
   today four calibrations each declare `view.iris_mm`, torsion keeps its own iris radius, no model
   records the width it used, and fitting a saved run again forgets it. The PI: "it seems to be in a
   few places".
+- **The eye model's scale frame by frame, from a tracked iris** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft),
+  not in that draft): the pixel size is taken once at calibration, but a webcam's or a phone's
+  distance changes; the iris's width on each frame would give it.
 - **A warning when the eye has moved in the camera since calibration** (head slip), from the eye's
   center on the sensor ([UI-SPEC 5.6](spec/UI-SPEC.md#56-the-roi-following-the-eye-draft)): gaze
   accuracy drops when it does, with or without the ROI following.
