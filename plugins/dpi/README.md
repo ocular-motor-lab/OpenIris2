@@ -7,9 +7,9 @@ code copied:
 
 | Stage | Gives |
 |---|---|
-| `glints.p1` | P1, the corneal reflection (`dpi/p1`), also as the eye's glint labeled P1 |
+| `glints.p1` | P1, the corneal reflection (`dpi/p1`), searched where the rig's light puts it (`dpi/p1_predicted`), also as the eye's glint labeled P1 |
 | `pupil.hull` | the pupil as the convex hull of its dark pixels: center, size, ellipse |
-| `dpi.p4` | P4, the reflection from the back of the lens (`dpi/p4`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
+| `dpi.p4` | P4, the reflection from the back of the lens (`dpi/p4`), searched where P1 and the pupil put it (`dpi/p4_predicted`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
 
 And the calibration **`gaze.dpi`**: P1 and P4 to gaze angles, a regression fitted on targets (a thin
 plugin over the core's `GazeRegression`, [PLUGINS-SPEC 8.6](../../docs/spec/PLUGINS-SPEC.md#86-one-regression-for-gaze)).
@@ -27,7 +27,7 @@ The method, its settings and what differs from Ryan's plugin are in
 | `plugin.cpp` | the registration |
 | `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the three stages |
 | `calibration_dpi.cpp` | `gaze.dpi` |
-| `outputs/dpi/` | the definitions of `dpi/p1`, `dpi/p4`, `dpi/p4_p1` and `gaze.dpi`'s model `dpi/model/gaze` (generated with the plugin, registered when it loads, PLUGINS-SPEC 18.10) |
+| `outputs/dpi/` | the definitions of `dpi/p1`, `dpi/p1_predicted`, `dpi/p4`, `dpi/p4_predicted`, `dpi/p4_p1` and `gaze.dpi`'s model `dpi/model/gaze` (generated with the plugin, registered when it loads, PLUGINS-SPEC 18.10) |
 | `profiles/` | its three profiles, one file each (PLUGINS-SPEC 22.4) |
 | `tests/test_dpi.cpp` | tests on synthetic DPI images with known positions |
 | `tests/test_dpi_gaze.cpp` | `gaze.dpi` calibrated in the tracker on the synthetic eyes with P4 |

@@ -8,7 +8,6 @@
 #pragma once
 
 #include <cstdint>
-#include <span>
 #include <vector>
 
 #include "openiris/output_types.hpp"
@@ -25,8 +24,12 @@ void register_dpi_calibration();
 namespace oi::dpi {
 
 /// The sphere P4 − P1 turns on in an average eye (Le Grand's), mm: gaze.dpi's map before a grid
-/// (PLUGINS-SPEC 8.8).
+/// (PLUGINS-SPEC 8.8), and where P4 is looked for (p4_predicted).
 inline constexpr double kP4P1AverageRadiusMm = 6.5;
+/// How P4 − P1 follows the light, in the same eye: it moves this many times P1's offset from where
+/// the cornea's center shows, the other way (p4_predicted). Fitted on the rendered eyes, which
+/// trace Le Grand's eye: every light layout, gaze over ±20° × ±15°.
+inline constexpr double kP4AgainstP1Offset = 1.73;
 
 /// A reflection measured by its brightness above a background level (DPI-SPEC 4).
 struct Spot {
@@ -68,14 +71,15 @@ struct P1Params {
   double max_diameter = 40;
   int blur = 2;
   /// Where the rough position is (pipeline.glints.p1.rough). Lights: in the bright region nearest
-  /// where the rig's lights put P1 (find_p1's `predicted`), within light_window, of those with at
-  /// least a quarter of the most light there; Largest without a prediction. Largest: in the largest
-  /// bright region (the most light above the threshold), so another bright reflection (a saturated
-  /// P4, a second light, a lit fleck of skin) can't pull it off P1. All: the centroid of every bright
-  /// region, as Ryan's plugin does.
+  /// where the rig's light puts P1 (find_p1's `predicted`), of those reaching within
+  /// predicted_radius of it and with at least a quarter of the most light there; Largest without a
+  /// prediction. Largest: in the largest bright region (the most light above the threshold), so
+  /// another bright reflection (a saturated P4, a second light, a lit fleck of skin) can't pull it
+  /// off P1. All: the centroid of every bright region, as Ryan's plugin does. Largest and All
+  /// search within search_radius of the rough pupil center.
   enum class Rough : std::uint8_t { Lights, Largest, All };
   Rough rough = Rough::Lights;
-  double light_window = 60;  ///< px: how far from where the lights put it P1 can be (Lights).
+  double predicted_radius = 100;  ///< px: P1 is searched this close to where the light puts it (Lights).
 };
 
 struct P4Params {
@@ -87,6 +91,9 @@ struct P4Params {
   double max_diameter = 0;
   double edge_margin = 3;    ///< The pupil is shrunk by this much, px.
   double p1_exclusion = 40;  ///< Pixels this close to P1 are ignored, px.
+  /// P4's brightest pixel is this close to where it's predicted (find_p4's `predicted`), px; 0, or
+  /// no prediction: anywhere in the pupil.
+  double search_radius = 40;
   int blur = 2;
 };
 
@@ -102,7 +109,7 @@ struct Workspace {
   struct Region {
     double x = 0, y = 0;  ///< Centroid of its blocks.
     double light = 0;     ///< Brightness above the threshold, summed.
-    double off = 0;       ///< Distance to the nearest place the lights put P1, px.
+    double off = 0;       ///< Distance to where the light puts P1, px.
     int label = 0;        ///< Its number in `cells`.
   };
   std::vector<Region> regions;  ///< P1: the regions near where the lights put it.
@@ -118,23 +125,33 @@ struct Workspace {
 void find_pupil(const EyeImage& image, Point rough, const HullParams& p, Workspace& w, HullPupil& out);
 
 /// P1 (DPI-SPEC 2, step 4, 7): the bright blocks, in regions of blocks touching or one block
-/// apart; those reaching into the search circle around `around` (anywhere in the eye's region
-/// when `around` is NaN) and no wider than max_diameter can be P1. The centroid of the one nearest
-/// where the lights put P1 (`predicted`, one place per light, NaN for a light that doesn't show;
-/// rough = lights), or with the most light above the threshold (largest, or lights with no
-/// prediction), or of all of them (as Ryan's); then measured in a square around it on that one's
-/// or those regions' pixels. Failed when nothing is bright enough, no region is within the light
-/// window, or the spot's narrowest width is below min_diameter or its widest above max_diameter.
-Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w,
-             std::span<const Point> predicted = {});
+/// apart; those reaching into the search circle and no wider than max_diameter can be P1. With
+/// rough = lights and a prediction (`predicted`, where the light puts P1), the circle is
+/// predicted_radius around it and P1 is the region nearest it of those with a quarter of the most
+/// light there. Otherwise the circle is search_radius around `around` (anywhere in the eye's
+/// region when `around` is NaN) and P1 is the region with the most light above the threshold
+/// (largest, or lights with no prediction), or all of them (as Ryan's). Then measured in a square
+/// around it on that one's or those regions' pixels. Failed when nothing is bright enough in the
+/// circle, or the spot's narrowest width is below min_diameter or its widest above max_diameter.
+Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w, Point predicted = {});
 
-/// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin
-/// and away from `p1` (ignored when NaN), then measured in a square around it on the pixels of
-/// that same mask. Its spot, the pixels brighter than the background connected to it, must lie
-/// inside the pupil: one that reaches outside it at all (the iris at the edge, a reflection half
-/// on the iris) is set aside and the next brightest tried. So is, with a maximum diameter, a spot
-/// wider than it (a few times in all). Failed when the mask is empty, nothing is brighter than the
+/// Where P4 shows (DPI-SPEC 7), px, from P1, the pupil and where the eye's center of rotation
+/// shows (each px): in a typical eye (Le Grand's), P4 − P1 turns on a sphere of
+/// kP4P1AverageRadiusMm as the pupil turns on its own (EyePopulation::pupil_distance_mm), and moves
+/// kP4AgainstP1Offset times P1's offset from where the cornea's center shows, the other way. P1
+/// says where the light is: no rig needed but the center, and an error there moves P4 only about
+/// 0.16 times as much.
+[[nodiscard]] Point p4_predicted(Point p1, Point pupil, Point center);
+
+/// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin,
+/// away from `p1` (ignored when NaN) and within search_radius of `predicted` (anywhere when NaN or
+/// the radius is 0), then measured in a square around it on the pixels of that same mask, the
+/// search circle aside. Its spot, the pixels brighter than the background connected to it, must
+/// lie inside the pupil: one that reaches outside it at all (the iris at the edge, a reflection
+/// half on the iris) is set aside and the next brightest tried. So is, with a maximum diameter, a
+/// spot wider than it (a few times in all). Failed when nothing searched is brighter than the
 /// background, or its narrowest width is below min_diameter.
-Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, Workspace& w);
+Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, Workspace& w,
+             Point predicted = {});
 
 }  // namespace oi::dpi

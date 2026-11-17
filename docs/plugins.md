@@ -52,7 +52,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`torsion.reference`](#torsionreference) | calibration | pupil center, the torsion step's iris patterns | the torsion reference | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center | core |
 | [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints | core |
-| [`glints.p1`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | P1 (`dpi/p1`), and P1 as the glint | dpi |
+| [`glints.p1`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | P1 (`dpi/p1`), where the light puts it (`dpi/p1_predicted`), and P1 as the glint | dpi |
 | [`pupil.centroid`](#pupilcentroid) | eye stage | eye image, approximate pupil | pupil center, size, contour | core |
 | [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | pupil center, size, ellipse | dpi |
 | [`iris.mediapipe`](#irismediapipe) | eye stage | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | webcam |
@@ -60,7 +60,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`head.skin`](#headskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/skin`) | sam |
 | [`eye.center`](#eyecenter) | eye stage | pupil, glints | the eye's center in the image: the slip | core |
 | [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion | core |
-| [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
+| [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), where it should be (`dpi/p4_predicted`), P4 − P1 (`dpi/p4_p1`) | dpi |
 | [`gaze.smooth`](#gazesmooth) | eye stage that reads ahead | gaze angles, 20 ms before and after | smoothed gaze (`smoothing/gaze`), 20 ms late | smoothing |
 | [`saccades.velocity`](#saccadesvelocity) | analysis | both eyes' gaze, timestamps | saccade events | events |
 | [`blinks.status`](#blinksstatus) | analysis | pupil status | blink events | events |
@@ -442,25 +442,26 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 
 | Stage | Reads | Produces |
 |---|---|---|
-| `glints.p1` | eye image · approximate pupil center (can use) · the rig's light and camera | `dpi/p1` (with where the light puts it) · `oi/glints` (one glint, labeled P1) |
+| `glints.p1` | eye image · approximate pupil center (can use) · the rig's light and camera | `dpi/p1` · `dpi/p1_predicted` (where the light puts P1) · `oi/glints` (one glint, labeled P1) |
 | `pupil.hull` | eye image · approximate pupil center (can use) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
-| `dpi.p4` | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) | `dpi/p4`, `dpi/p4_p1` |
+| `dpi.p4` | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) · the rig's camera | `dpi/p4` · `dpi/p4_predicted` (where P1 and the pupil put P4) · `dpi/p4_p1` |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.pupil.threshold` (**per eye**) | 60 (DPI binocular rig: 30) | 0–255 | The pupil's threshold, and P4's background: brightness above it counts. |
 | `pipeline.glints.threshold` (**per eye**) | 230 (DPI binocular rig: 245) | 1–255 | P1's threshold. |
-| `pipeline.dpi.search_radius` (**per eye**) | 200 px | 5–1000 | The pupil and P1 are searched this close to the approximate pupil. |
+| `pipeline.dpi.search_radius` (**per eye**) | 200 px | 5–1000 | The pupil is searched this close to the approximate pupil, and so is P1 when it isn't searched where the light puts it. |
 | `pipeline.dpi.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
 | `pipeline.glints.p1.roi_radius` (**per eye**) | 40 px | 1–200 | Half-width of the square where P1 is measured. |
 | `pipeline.glints.p1.min_diameter`, `max_diameter` (**per eye**, one range: *P1 size*) | 5–40 px | 0–100, 1–100 | Narrower spots aren't P1; nor are wider bright regions or spots (the lid's skin, the sclera, lit by the light). Without the rig's lights, set it for the camera: P1 is about 10 px across on the rendered goggles, where 5–20 px finds it (with the lights, 5–40 does). |
-| `pipeline.glints.p1.rough` | lights | lights, largest, all | Where P1's rough position is: in the bright region nearest where the rig's light puts P1 on a typical eye (as largest when the rig has no lights; drawn as a faint cross); in the largest bright region (the most light above the threshold); or the centroid of all of them (Ryan's rule; another bright reflection pulls it away). Measured on its own pixels. |
-| `pipeline.glints.p1.light_window` | 3 mm | 0.5–20 | With `lights`, how far from where the light puts it P1 can be. |
+| `pipeline.glints.p1.rough` | lights | lights, largest, all | Where P1's rough position is: around where the rig's light puts P1 on a typical eye, the bright region nearest it (as largest when the rig has no lights); near the pupil, in the largest bright region (the most light above the threshold); or near the pupil, the centroid of all of them (Ryan's rule; another bright reflection pulls it away). Measured on its own pixels. |
+| `pipeline.glints.p1.search_radius` (**per eye**) | 100 px | 1–1000 | With `lights`, P1 is searched this close to where the light puts it (a faint cross; the circle drawn around it while set). |
 | `pipeline.dpi.p4.roi_radius` (**per eye**) | 15 px | 1–200 | Half-width of the square where P4 is measured. |
 | `pipeline.dpi.p4.min_diameter` | 0.5 px | 0–50 | Narrower spots aren't P4. |
 | `pipeline.dpi.p4.max_diameter` | 0 px (none) | 0–100 | A brighter spot wider than this isn't P4 (P3 is larger): the next brightest is tried. |
 | `pipeline.dpi.p4.edge_margin` | 3 px | 0–50 | P4 is searched this far inside the pupil's edge. Its spot must lie inside the pupil: one that reaches outside it at all isn't P4, and the next brightest is tried. |
 | `pipeline.dpi.p4.p1_exclusion` | 40 px | 0–200 | Pixels this close to P1 are left out of P4's search. |
+| `pipeline.dpi.p4.search_radius` (**per eye**) | 40 px | 0–1000 | P4 is searched this close to where P1 and the pupil put it in a typical eye (a faint cross; the circle drawn around it while set), so a brighter spot elsewhere in the pupil isn't taken for a dim P4. 0: anywhere in the pupil. |
 
 ### Steps that read ahead
 

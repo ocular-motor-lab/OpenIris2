@@ -1,0 +1,18 @@
+{
+  "id": "dpi/p1_predicted",
+  "name": "P1, predicted",
+  "kind": "measure",
+  "scope": "view",
+  "status": "draft",
+  "user": "Where the light should show on the cornea, from the rig's light and camera and a typical eye: P1 is looked for around it.",
+  "developer": "Where the rig's light nearest the eye puts P1 on a typical eye whose pupil is at the rough pupil center and whose center of rotation is where the rig says (glints_of_lights, DPI-SPEC 7); for a camera on the world, or one whose pose the rig doesn't give, the eye is taken to face the camera. glints.p1 searches within its search_radius of it (rough = lights). Status not_measured when the rig has no lights, there's no rough pupil center, or P1 isn't looked for there (rough = largest or all); failed when the light doesn't face the cornea.",
+  "fields": [
+    {
+      "id": "position",
+      "name": "P1, predicted",
+      "type": "point",
+      "units": "px",
+      "help": "Image coordinates; pixel centers are at integers (SPEC 9.1)."
+    }
+  ]
+}

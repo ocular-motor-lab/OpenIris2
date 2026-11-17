@@ -49,6 +49,11 @@ struct Scene {
   double p4_y = 221.4;
   double p4_amplitude = 110;
   double p4_sigma = 1.5;
+  /// A bright fleck that is neither (a reflection off something else), off when its amplitude is 0.
+  double fleck_x = 205;
+  double fleck_y = 230;
+  double fleck_amplitude = 0;
+  double fleck_sigma = 1.5;
   /// The lid's skin lit by the light, saturated, from this row down (NaN: none).
   double skin_y = std::numeric_limits<double>::quiet_NaN();
   double noise = 0;  // gray levels
@@ -80,6 +85,7 @@ double scene_value(const Scene& s, double x, double y) {
   if (y >= s.skin_y) value = 255;
   if (s.p1) value += spot(x, y, s.p1_x, s.p1_y, s.p1_amplitude, s.p1_sigma);
   if (s.p4) value += spot(x, y, s.p4_x, s.p4_y, s.p4_amplitude, s.p4_sigma);
+  if (s.fleck_amplitude > 0) value += spot(x, y, s.fleck_x, s.fleck_y, s.fleck_amplitude, s.fleck_sigma);
   return std::min(value, 255.0);
 }
 
@@ -391,6 +397,60 @@ TEST_CASE("P1 has a size range: the lit skin below the lid isn't P1, nor is a sp
   }
 }
 
+TEST_CASE("with rough = lights, P1 is searched around where the light puts it, not around the pupil") {
+  // P1 37 px from the pupil's center, beyond a pupil search circle of 20 px; a brighter, larger
+  // spot (a second light, a lit fleck) by the pupil's center, far from where the light puts P1.
+  Rendered r;
+  dpi::Workspace w;
+  Scene s;
+  s.fleck_x = s.pupil_x + 3;
+  s.fleck_y = s.pupil_y + 4;
+  s.fleck_amplitude = 600;
+  s.fleck_sigma = 4;
+  r.render(s);
+  const Point around{s.pupil_x, s.pupil_y};
+  dpi::P1Params p = p1_params();
+  p.search_radius = 20;
+  p.predicted_radius = 15;
+  REQUIRE(p.rough == dpi::P1Params::Rough::Lights);
+  const auto p1 = dpi::find_p1(r.image(), around, p, w, {s.p1_x + 4, s.p1_y - 3});
+  REQUIRE(p1.good());
+  CHECK(distance(p1.x, p1.y, s.p1_x, s.p1_y) < 0.05);
+  // Without a prediction, as largest: around the pupil, the fleck.
+  const auto largest = dpi::find_p1(r.image(), around, p, w);
+  REQUIRE(largest.good());
+  CHECK(distance(largest.x, largest.y, s.fleck_x, s.fleck_y) < 0.5);
+  // Nothing bright near where the light puts it: not found, the fleck not taken instead.
+  CHECK(dpi::find_p1(r.image(), around, p, w, {s.p1_x + 60, s.p1_y + 60}).status == Status::Failed);
+}
+
+TEST_CASE("P4 is searched around where it should be: a dim P4 is found by a brighter fleck in the pupil") {
+  Rendered r;
+  dpi::Workspace w;
+  Scene s;
+  s.p4_amplitude = 90;  // dim: about 12 above the background once smoothed, the fleck 50
+  s.fleck_amplitude = 150;
+  r.render(s);
+  Ellipse pupil;
+  pupil.center = {s.pupil_x, s.pupil_y};
+  pupil.major = 2 * s.pupil_a;
+  pupil.minor = 2 * s.pupil_b;
+  pupil.angle = s.pupil_angle;
+  dpi::P4Params p = p4_params();
+  p.search_radius = 20;
+  const Point predicted{s.p4_x + 3, s.p4_y - 2};  // a little off, as a prediction is
+  const auto p4 = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w, predicted);
+  REQUIRE(p4.good());
+  CHECK(distance(p4.x, p4.y, s.p4_x, s.p4_y) < 0.1);
+  // Anywhere in the pupil (no prediction, or a search radius of 0): the brightest, the fleck.
+  for (const auto& [where, radius] : std::vector<std::pair<Point, double>>{{{}, 20.0}, {predicted, 0.0}}) {
+    p.search_radius = radius;
+    const auto any = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p, w, where);
+    REQUIRE(any.good());
+    CHECK(distance(any.x, any.y, s.fleck_x, s.fleck_y) < 0.1);
+  }
+}
+
 TEST_CASE("P4's spot must lie inside the pupil: one that reaches outside it at all is set aside") {
   Rendered r;
   dpi::Workspace w;
@@ -610,12 +670,13 @@ TEST_CASE("the DPI stages are in plugins.describe, with their outputs and settin
   auto has = [](const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); };
 
   const Json p1 = find("glints.p1");
-  CHECK(ids(p1["outputs"]) == std::vector<std::string>{"dpi/p1", "oi/glints"});
+  CHECK(ids(p1["outputs"]) == std::vector<std::string>{"dpi/p1", "dpi/p1_predicted", "oi/glints"});
   CHECK(has(settings(p1), "pipeline.glints.threshold"));
   CHECK(has(settings(p1), "pipeline.glints.p1.roi_radius"));
   CHECK(has(settings(p1), "pipeline.glints.p1.min_diameter"));
   CHECK(has(settings(p1), "pipeline.glints.p1.max_diameter"));
   CHECK(has(settings(p1), "pipeline.dpi.search_radius"));
+  CHECK(has(settings(p1), "pipeline.glints.p1.search_radius"));
   CHECK(p1["developer"].get<std::string>().find("Ressmeyer") != std::string::npos);
 
   const Json hull = find("pupil.hull");
@@ -623,12 +684,13 @@ TEST_CASE("the DPI stages are in plugins.describe, with their outputs and settin
   CHECK(has(settings(hull), "pipeline.pupil.threshold"));
 
   const Json p4 = find("dpi.p4");
-  CHECK(ids(p4["outputs"]) == std::vector<std::string>{"dpi/p4", "dpi/p4_p1"});
+  CHECK(ids(p4["outputs"]) == std::vector<std::string>{"dpi/p4", "dpi/p4_predicted", "dpi/p4_p1"});
   const auto in = ids(p4["inputs"]);
   CHECK(has(in, "dpi/p1"));
   CHECK(has(in, "oi/pupil/center"));
   CHECK(has(settings(p4), "pipeline.dpi.p4.roi_radius"));
   CHECK(has(settings(p4), "pipeline.dpi.p4.edge_margin"));
+  CHECK(has(settings(p4), "pipeline.dpi.p4.search_radius"));
   CHECK(has(settings(p4), "pipeline.pupil.threshold"));  // P4's background, shared with the pupil
 }
 

@@ -67,15 +67,15 @@ they run:
 | Step | Ryan's step | Requires (can use) | Provides |
 |---|---|---|---|
 | `pupil.centroid.approx` (the core's) | 2. rough center | — | `oi/pupil_approx/center`, `oi/pupil_approx/size` |
-| **`glints.p1`** | 4. P1 | (`oi/pupil_approx/center`) | **`dpi/p1`**, `oi/glints` (P1, labeled) |
+| **`glints.p1`** | 4. P1 | (`oi/pupil_approx/center`) | **`dpi/p1`**, **`dpi/p1_predicted`**, `oi/glints` (P1, labeled) |
 | **`pupil.hull`** | 3. pupil fit | (`oi/pupil_approx/center`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
-| **`dpi.p4`** | 5. P4 | `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_p1`** |
+| **`dpi.p4`** | 5. P4 | `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_predicted`**, **`dpi/p4_p1`** |
 
 - **The rough center** is the existing first-pass stage: the same idea (centroid of dark pixels on
   a coarse grid), and it shares the pupil threshold.
 - **P1 is a glint,** found before the refined pupil (neither reads the other, so the profile's
-  order decides). It searches around the rough pupil center instead of the fitted one; with a
-  200 px search circle the difference doesn't matter. It also writes P1 as an ordinary glint
+  order decides). It searches around where the rig's light puts it, or around the rough pupil
+  center instead of the fitted one (7). It also writes P1 as an ordinary glint
   (`oi/glints`, one item, labeled `P1`), so everything that knows glints works with no
   change: the app draws it, and a pupil-to-glint calibration can use it.
 - **The pupil** is Ryan's convex-hull method, as its own pupil stage. It provides the core pupil
@@ -100,8 +100,10 @@ view, in image pixels. The same folder defines `gaze.dpi`'s model, `dpi/model/ga
 
 | ID | Fields | Status |
 |---|---|---|
-| `dpi/p1` | `p1` (point, px), `size` (px), `predicted` (point, px: where the rig's light puts P1, 7; missing without one) | `good`; `failed` when no spot is big enough, or none is near where the light puts it |
+| `dpi/p1` | `p1` (point, px), `size` (px) | `good`; `failed` when no spot is big enough, or none is near where the light puts it |
+| `dpi/p1_predicted` | `position` (point, px): where the rig's light puts P1, where it's searched (7) | `good`; `not_measured` without lights in the rig or a rough pupil center, or with `rough` = `largest` or `all`; `failed` when the light doesn't face the cornea |
 | `dpi/p4` | `p4` (point, px), `size` (px) | `good`; `failed` when no spot, or P1 missing; the pupil's status (`no_pupil`…) without a pupil |
+| `dpi/p4_predicted` | `position` (point, px): where P1 and the pupil put P4, where it's searched (7) | `good`; `not_measured` without P1 or a pupil |
 | `dpi/p4_p1` | `p4_p1` (point, px): P4 minus P1 | `good` when both are; else the first one's problem |
 
 - **Position:** the centroid of the spot's brightness above the background level (P1's threshold
@@ -122,23 +124,25 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 |---|---|---|---|---|
 | `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.hull`, `dpi.p4` (P4's background) |
 | `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `glints.p1` (shared with `glints.blob`) |
-| `pipeline.dpi.search_radius` | PupilSearchRadius | 200 px | subject | `pupil.hull`, `glints.p1` |
+| `pipeline.dpi.search_radius` | PupilSearchRadius | 200 px | subject | `pupil.hull`, `glints.p1` (`rough` = `largest` or `all`) |
 | `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | all three |
 | `pipeline.glints.p1.roi_radius` | P1RoiRadius | 40 px | subject | `glints.p1` |
 | `pipeline.glints.p1.min_diameter` | P1MinDiameter | 5 px | subject | `glints.p1`: with `max_diameter`, one range, *P1 size* |
 | `pipeline.glints.p1.max_diameter` | (new) | 40 px | subject | `glints.p1`: a wider region or spot isn't P1 (7) |
 | `pipeline.glints.p1.rough` | (new) | lights (synthetic profile: largest) | advanced | `glints.p1`: where P1's rough position is (7) |
-| `pipeline.glints.p1.light_window` | (new) | 3 mm | advanced | `glints.p1`: how far from where the light puts it P1 can be (7) |
+| `pipeline.glints.p1.search_radius` | (new) | 100 px | subject | `glints.p1`: with `lights`, P1 is searched this close to where the light puts it (7) |
 | `pipeline.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4` |
 | `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.max_diameter` | (new) | 0 (none) | advanced | `dpi.p4`: a wider spot (P3) isn't P4 (7) |
 | `pipeline.dpi.p4.edge_margin` | PupilMaskErodeRadius | 3 px | advanced | `dpi.p4` |
 | `pipeline.dpi.p4.p1_exclusion` | (P1RoiRadius) | 40 px | advanced | `dpi.p4` |
+| `pipeline.dpi.p4.search_radius` | (new) | 40 px (synthetic profile: 0) | subject | `dpi.p4`: P4 is searched this close to where P1 and the pupil put it; 0: anywhere in the pupil (7) |
 
 Shared paths are one setting: the pupil threshold the user tunes for the pupil is also P4's
 background level, as in Ryan's plugin. Five of the subject settings are the five sliders of Ryan's
-quick settings; the sixth is P1's size range (2026-11-17), for cameras that see the lids, where the
-light saturates the skin.
+quick settings; the others are P1's size range (2026-11-17), for cameras that see the lids, where
+the light saturates the skin, and P1's and P4's search radii around where they should be, each
+drawn around its place on the Eyes tab while it's set.
 
 ## 6. Its profiles
 
@@ -187,21 +191,23 @@ P4 needs P1.
 Changed, on purpose:
 
 - **Split into stages** (3), each reading the others through outputs.
-- **P1 searches around the rough pupil center,** not the fitted one (it runs first).
-- **P1 is looked for where the rig's light puts it** (`pipeline.glints.p1.rough` = `lights`, the
-  default; 2026-11-17). When the rig gives the lights (the rendered eyes' source does; a real rig
-  once they're entered in Rig), the light nearest the eye (P1 is its reflection; the eye's center
-  step takes the same one) puts P1 on a typical eye whose pupil is at the rough pupil center and
-  whose center of rotation is where the rig says, with the camera's pose (`glints_of_lights`,
-  PLUGINS-SPEC 8.8.1). A camera on the world (a desk) sees the head move, and one whose pose isn't
-  known can't place the center: the eye is then taken to face the camera. P1 is the bright region
-  nearest that place, within `light_window` (3 mm), of those with at least a quarter of the most
-  light there; none there, P1 isn't found. `dpi/p1` keeps the place (`predicted`) and the app
-  draws it as a faint cross by P1. No lights in the rig: as `largest`. On the rendered goggles the
-  place is within 0.3 mm of the true P1, and P1 is found on every frame at the default P1 size
-  (5–40 px), where the largest region at that size is a patch of lit skin on a quarter of them. The
-  synthetic profile keeps `largest`: its eyes are drawn, not traced, so their P1 follows no light.
-  A rig that doesn't match the images (lights or a camera entered wrong) shows as "P1 not found".
+- **P1 is searched where the rig's light puts it** (`pipeline.glints.p1.rough` = `lights`, the
+  default; 2026-11-17), not around the pupil. When the rig gives the lights (the rendered eyes'
+  source does; a real rig once they're entered in Rig), the light nearest the eye (P1 is its
+  reflection; the eye's center step takes the same one) puts P1 on a typical eye whose pupil is at
+  the rough pupil center and whose center of rotation is where the rig says, with the camera's pose
+  (`glints_of_lights`, PLUGINS-SPEC 8.8.1). A camera on the world (a desk) sees the head move, and
+  one whose pose isn't known can't place the center: the eye is then taken to face the camera. The
+  search circle is `pipeline.glints.p1.search_radius` (100 px) around that place, and P1 is the
+  bright region reaching into it nearest the place, of those with at least a quarter of the most
+  light there; none there, P1 isn't found. The place is its own output, `dpi/p1_predicted`, kept
+  when P1 isn't found: the app draws it as a faint cross, and the search radius's circle around it
+  while the radius is set. No lights in the rig: as `largest`, around the rough pupil center
+  (`pipeline.dpi.search_radius`, as Ryan's). On the rendered goggles the place is within 0.3 mm of
+  the true P1, and P1 is found on every frame at the default P1 size (5–40 px), where the largest
+  region at that size is a patch of lit skin on a quarter of them. The synthetic profile keeps
+  `largest`: its eyes are drawn, not traced, so their P1 follows no light. A rig that doesn't match
+  the images (lights or a camera entered wrong) shows as "P1 not found", away from the cross.
 - **P1's rough position can be in the largest bright region** (`largest`), not the centroid of
   every bright pixel (`all`, Ryan's rule, still a choice). Any
   other reflection above the P1 threshold (a saturated P4, a second light) pulls Ryan's centroid
@@ -230,8 +236,8 @@ Changed, on purpose:
   P1. The default largest (40 px) is P1's window. Without the rig's lights, set it for the camera:
   on the rendered goggles P1 is about 10 px across and lit patches of skin and sclera up to 30, so
   20 px finds P1 on every frame (40 px misses some, no limit nearly all); with them, 40 px does.
-- **P1 is the region with the most light** above the threshold (with `rough` = `largest`, the
-  default), not the most bright blocks: P1 saturates, where a lit fleck of skin or iris barely
+- **P1 is the region with the most light** above the threshold (with `rough` = `largest`), not
+  the most bright blocks: P1 saturates, where a lit fleck of skin or iris barely
   passes the threshold (on the rendered goggles, a fleck by the lower lid had more blocks than P1
   and a fifth of its light).
 - **P1 is measured on its own pixels:** in the square, only those of its region's blocks and of the
@@ -250,6 +256,21 @@ Changed, on purpose:
   its halo with it (on the image as it is, the halo stayed and was measured as P4); the price is
   that a P4 within about the smoothing of the edge joins it and is left out, where the edge margin
   would cut it anyway.
+- **P4 is searched where it should be** (`pipeline.dpi.p4.search_radius`, 40 px; 2026-11-17), not
+  anywhere in the pupil: P4 is dim, and anything brighter in the pupil was taken for it. In a
+  typical eye (Le Grand's, as the rendered eyes trace it), P4 − P1 turns on a sphere of 6.5 mm as
+  the pupil turns on its own 10.4 mm (`gaze.dpi`'s average eye, PLUGINS-SPEC 8.8), and moves 1.73
+  times P1's offset from where the cornea's center shows, the other way: P1 says where the light
+  is, so the place (`dpi::p4_predicted`) needs from the rig only where the eye's center of rotation
+  shows. The 1.73 is fitted on the rendered goggles over every light layout (one LED, two, a ring,
+  one at the camera), gaze over ±20° × ±15°, and holds on the DPI camera too. The center is where the rig says for a
+  camera on the head; otherwise where P1 and the pupil put it (`globe_from_glints`) when the rig has
+  lights; otherwise the eye is taken to face the camera. An error in the center moves the place only
+  0.16 times as much. Only P4's brightest pixel must be in the circle; P4 is measured on the pupil's
+  pixels around it, so one near the circle's edge isn't cut, and it must still lie inside the
+  pupil. The place is its own output, `dpi/p4_predicted`, drawn as a faint cross, and the radius's
+  circle around it while it's set. 0: anywhere in the pupil, as Ryan's (the basic synthetic profile:
+  its eyes are drawn by their own rule, not traced).
 - **No pupil, no P4:** with no pupil found, P4 takes the pupil's status (`no_pupil`…). Ryan's
   searched the whole circle instead.
 - **No pupil, P1 anyway:** without a rough pupil center, P1 is searched in the whole eye region.
@@ -305,8 +326,13 @@ P4 left out on one frame, 3.9 px inside the pupil's edge. With no largest P1, P1
 skin or sclera on all 20. Where P1 is on the pupil's edge (16 frames), with P1 found elsewhere (not
 excluded), P4 is still P4, never P1. Looked for where the light puts it, at the default P1 size
 (5–40 px): within 0.55 px on all 20, the place within 0.3 mm of the truth; the largest region at
-that size is wrong on 5. Through the tracker (the stages reading the rig the rendered source
-gives, the whole 640 × 480 image): P1 within 0.65 px, the place within 0.25 mm.
+that size is wrong on 5. P4 searched where P1 and the pupil put it (the default 40 px): the place
+within 0.03 mm of the truth, P4 within 0.1 px, on the same frames as anywhere in the pupil.
+Through the tracker (the stages reading the rig the rendered source gives, the whole 640 × 480
+image): P1 within 0.65 px, its place within 0.25 mm; P4 within 0.1 px, its place within 0.03 mm.
+Where P1 and the pupil put P4, over 1,088 reflections (the goggles' four light layouts and the DPI
+camera, both eyes, gaze over ±20° × ±15°): within 0.20 mm of the truth from the rig's center,
+0.18 mm from the center P1 and the pupil give, and 1.15 mm with the eye taken to face the camera.
 
 To check on a real rig:
 
