@@ -2212,8 +2212,7 @@ targets with the presenters (Next 1).
 
 ### 8.13 The iris's true width, set by hand (draft)
 
-**Status:** drafted 2026-11-16, with four questions at the end; questions 1 to 3 settled the same
-day (decisions 1 and 2); nothing built. The PI: "the iris width right now its a weird setting. not sure how to go about it. it seems to be in a few places",
+**Status:** drafted and decided 2026-11-16 (decisions 1 to 3, at the end); nothing built. The PI: "the iris width right now its a weird setting. not sure how to go about it. it seems to be in a few places",
 then "it should be set by hand separate from the model. Because there will be cases where we do iris
 by hand but rest of the model by fitting".
 
@@ -2287,7 +2286,7 @@ So the iris by hand and the rest fitted is already the usual case, not a special
    one; the width unlocks. Every run is saved, so *Load a calibration…* can put it back.
    **Loading a calibration brings back its width**, which follows from the lock: the setting takes
    the loaded models' width, per eye, locked.
-6. **Torsion's image radius goes too** (question 4). Without an iris step's ellipse, torsion reads
+6. **Torsion's image radius goes too** (decision 3). Without an iris step's ellipse, torsion reads
    the iris's width in the image from `oi/iris/size` (the Eyes tab's *Iris diameter*), else 2.4
    pupil radii, as now.
 7. **The app's own 11.7 goes:** `calibration.placing` always gives the width.
@@ -2322,8 +2321,7 @@ reads the model's width once per model.
 1. *Answered (decision 1, below):* in Calibrate.
 2. *Answered (decision 2, below):* locked while calibrated.
 3. *Follows from decision 2:* loading a calibration brings its width back, locked.
-4. **Torsion's image radius:** does it go, with torsion reading `oi/iris/size` (recommended), or
-   does it stay?
+4. *Answered (decision 3, below):* it goes.
 
 **Decisions** (the PI, 2026-11-16):
 
@@ -2334,6 +2332,9 @@ reads the model's width once per model.
    clearing the calibration, or resetting that model, unlocks it. A *Clear the calibration* button
    forgets every model in effect at once. The PI: "How about being locked and only unlock if
    calibration is cleared or reset. Which is an option that maybe we should have."
+3. **Torsion's image radius goes:** `iris_radius_px` is removed; without an iris step's ellipse,
+   torsion reads the iris's width in the image from `oi/iris/size` (the Eyes tab's *Iris
+   diameter*), else 2.4 pupil radii.
 
 ## 9. Frame sources
 

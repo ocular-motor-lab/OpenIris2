@@ -60,7 +60,8 @@ Not ordered within a group. When one moves to Next it gets a row above.
 - **Fitting again from a recording** of a calibration ([SPEC 23, question 6](spec/SPEC.md#23-open-questions)).
 - **An eye model backtracked from a regression's fit** ([PLUGINS-SPEC 15, question 9](spec/PLUGINS-SPEC.md#15-open-questions)).
 - **The iris's true width, set by hand** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft),
-  draft 2026-11-16): one per-eye setting of the subject's, the core's, set beside the calibration;
+  decided 2026-11-16): one per-eye setting of the subject's, the core's, set in Calibrate and
+  locked while calibrated, with a *Clear the calibration* button;
   today four calibrations each declare `view.iris_mm`, torsion keeps its own iris radius, no model
   records the width it used, and fitting a saved run again forgets it. The PI: "it seems to be in a
   few places".
@@ -156,8 +157,6 @@ Not code: answers that unblock code.
   found from the eyes' places ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5).
 - **Sensors as sources:** devices and sources as proposed, and the samples file
   ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3).
-- **The iris's true width:** torsion's image radius ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft),
-  question 4; decided: set in Calibrate, locked while calibrated, and a *Clear the calibration* button).
 - **Streams at their own rates, and steps over time**
   ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft), draft
   2026-11-15): analysis plugins as steps with windows, lookaheads live, a window that depends on
