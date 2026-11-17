@@ -2295,7 +2295,8 @@ the lock (decision 2) covers it, since what it gives feeds the models.
    the loaded models' width, per eye, locked.
 6. **Torsion's image radius goes too** (decision 3). Without an iris step's ellipse, torsion reads
    the iris's width in the image from `oi/iris/size` (the Eyes tab's *Iris diameter*), else 2.4
-   pupil radii, as now.
+   pupil radii, as now. ([8.13.1](#8131-the-iriss-outline-from-the-eye-model-draft), drafted after,
+   moves that into a basic iris step that torsion reads.)
 7. **The app's own 11.7 goes:** `calibration.placing` always gives the width.
 
 **What it costs:** nothing per frame. The setting is read when a calibration runs, and torsion
@@ -2345,6 +2346,69 @@ reads the model's width once per model.
 3. **Torsion's image radius goes:** `iris_radius_px` is removed; without an iris step's ellipse,
    torsion reads the iris's width in the image from `oi/iris/size` (the Eyes tab's *Iris
    diameter*), else 2.4 pupil radii.
+
+#### 8.13.1 The iris's outline from the eye model (draft)
+
+**Status:** drafted 2026-11-16, with two questions at the end; nothing built. The PI: "the torsion
+needs the outline though. So maybe we need a basic iris module that just puts the iris around the
+pupil using the iris size from the calibration and that is what the torsion uses. So potentially the
+iris would not need to be centered on the pupil".
+
+**What's there now.** Torsion samples the iris on rings from the pupil's edge to near the limbus,
+always around the pupil's center ([8.5.1](#851-torsion-from-the-iris-pattern)), and works out where
+the limbus is by itself, three ways:
+
+- with the eye model, from its own iris radius (5.9 mm, going: 8.13, decision 3);
+- without the eye model, from an iris step's ellipse (SAM's, the webcam's), else from a radius typed
+  in px (going too), else 2.4 pupil radii.
+
+Nothing tells it where the iris is; it assumes the iris is centered on the pupil. The eyelids do
+the same for their scale (the iris ellipse's width, else 2.4 pupil diameters). The plan was always
+that torsion reads `oi/iris/ellipse`, whatever step gives it ([3.4](#34-ids-and-names)).
+
+**Proposed: a basic iris step, `iris.eye_model`** ("Iris from the eye model"), in the core, one per
+view, after the pupil:
+
+1. **It gives the iris's outline,** `oi/iris/ellipse`, on every frame: the limbus as the eye model
+   in effect shows that eye, from the frame's pupil and the width the model was made with, as
+   Calibrate by hand draws it (`eye_drawing`). Without an eye model but with the iris's width typed
+   in (`iris.manual`'s *Iris diameter*, `oi/iris/size`), a circle that wide around the pupil.
+   Otherwise not measured.
+2. **Not centered on the pupil.** In the eye model the limbus is 10.86 mm from the center of
+   rotation, further out than the pupil (10.4 mm). So when the eye turns, the iris's center in the
+   image moves away from the pupil's: 0.23 mm at 30°, about 5 px at 0.045 mm per pixel. It's an
+   ellipse, narrower the more the eye is turned from the camera. The model doesn't know a subject's
+   pupil off the iris's center; a step that finds the iris in the image does.
+3. **Not the iris's size.** It doesn't write `oi/iris/size`, the iris's width measured in the image:
+   that's where a calibration takes the pixel size from (8.13), and an outline made from the model's
+   pixel size would only give the model back its own.
+4. **Torsion reads the outline only,** from this step or from one that finds the iris in the image:
+   its rings go from the pupil's edge to the outline. Its own limbus goes, and so does decision 3's
+   reading of `oi/iris/size` (it moves into this step, 1). Without any outline, 2.4 pupil radii
+   around the pupil, as now.
+5. **The eyelids get their scale from it** (they read the outline already), and the app draws it as
+   the step's overlay: where torsion samples.
+6. **Profiles:** each one with torsion gets the step (the demo videos, the rendered eyes). The demo's
+   torsion reference, loaded with its profile, is remade, since the rings change.
+
+**What it costs:** per frame and eye, the drawing's arithmetic, a few square roots: microseconds.
+
+**Tested against the truth** (the rendered eyes, which draw their limbus):
+
+- The outline within a pixel or two of the rendered limbus with the eye straight at the camera and
+  15° and 30° off it; its center off the pupil's by the model's amount.
+- Torsion with the outline from this step is as good as now (8.5.1's numbers).
+- Torsion with its rings around the outline's center, and around the pupil's, on eyes whose pupil is
+  off the iris's center and changes size (the rendered eyes would need such a pupil) (question 2).
+
+**Questions**
+
+1. **Name and place:** `iris.eye_model`, a core step, "Iris from the eye model" (recommended)?
+2. **Torsion's center:** do the rings go around the outline's center (an iris that isn't centered on
+   the pupil, and a pupil whose center shifts as it changes size, don't move them), or around the
+   pupil's, as now? Recommended: whichever measures torsion better on the test above. In the eye
+   model's frame, where torsion samples when there's a model, the model's outline and the pupil
+   share an axis; they differ with a step that finds the iris in the image.
 
 ## 9. Frame sources
 

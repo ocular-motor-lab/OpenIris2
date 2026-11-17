@@ -65,6 +65,9 @@ Not ordered within a group. When one moves to Next it gets a row above.
   today four calibrations each declare `view.iris_mm`, torsion keeps its own iris radius, no model
   records the width it used, and fitting a saved run again forgets it. The PI: "it seems to be in a
   few places".
+- **The iris's outline from the eye model** ([PLUGINS-SPEC 8.13.1](spec/PLUGINS-SPEC.md#8131-the-iriss-outline-from-the-eye-model-draft),
+  draft 2026-11-16): a basic iris step that puts the iris where the eye model shows it, which
+  torsion and the eyelids read instead of working out the limbus themselves, around the pupil.
 - **The eye model's scale frame by frame, from a tracked iris** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft),
   not in that draft): the pixel size is taken once at calibration, but a webcam's or a phone's
   distance changes; the iris's width on each frame would give it.
@@ -160,6 +163,8 @@ Not code: answers that unblock code.
   found from the eyes' places ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5).
 - **Sensors as sources:** devices and sources as proposed, and the samples file
   ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3).
+- **The iris's outline from the eye model:** the step's name, and torsion's center
+  ([PLUGINS-SPEC 8.13.1](spec/PLUGINS-SPEC.md#8131-the-iriss-outline-from-the-eye-model-draft), questions 1 and 2).
 - **Streams at their own rates, and steps over time**
   ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft), draft
   2026-11-15): analysis plugins as steps with windows, lookaheads live, a window that depends on
