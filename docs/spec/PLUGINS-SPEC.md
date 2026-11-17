@@ -941,7 +941,8 @@ procedure looking straight ahead), and provides `oi/torsion/angle`. The two mode
 #### 8.5.1 Torsion from the iris pattern
 
 **Status:** design 2026-11-10, at the PI's request built the same night; reworked 2026-11-15 after
-its first run on real irises (below). On the ray-traced eyes, against their exact torsion: a
+its first run on real irises (below). *Draft 2026-11-16* ([8.5.2](#852-raw-torsion-in-the-image-torsion-in-3d-from-the-eye-model-draft)):
+the raw rotation in the image here, the torsion in 3D in the eye model. On the ray-traced eyes, against their exact torsion: a
 median error of 0.02° (95 % within 0.04°) with the eyes moving ±15° and the eye model; 0.05°
 (0.21°) with the eyes up to 30° off the camera's axis; 0.07° (0.22°) with the lids over the iris's
 top and bottom. On the OpenIris demo videos (a head roll in front of cameras that stay still), the
@@ -1101,6 +1102,76 @@ of what surrounds them:
 `head.reference` stays until the head pose box exists. `gaze.pupil` ([8.6](#86-one-regression-for-gaze))
 replaced `gaze.poly`; one target on its average eye's map replaced `gaze.gain`
 ([8.8](#88-one-target-and-a-model-from-the-start)).
+
+#### 8.5.2 Raw torsion in the image, torsion in 3D from the eye model (draft)
+
+**Status:** drafted 2026-11-16, with two questions at the end; nothing built. From the iris's
+outline ([8.13.1](#8131-the-iriss-outline-from-the-eye-model-draft), decision 2), the PI: "I think
+iris center makes the most sense for the image computation. But then to define actual torsion we
+need to be careful. Maybe the raw torsion step will give you just that rotation around that center.
+But the actual torsion in the 3d pose will have to take into account the visual axis, kappa angle,
+etc..."
+
+**What's there now (8.5.1).** `torsion.iris` does both jobs at once. With the eye model it samples
+the iris in the eye's own frame, turned by the pupil axis's Fick angles and kappa, so the angle it
+finds is already the Fick torsion about the line of sight. Without the model it samples circles in
+the image around the pupil, and the angle is the image's. So `oi/torsion/angle` means one thing or
+the other depending on whether a model is in effect, and a reference taken in the eye's frame stops
+measuring when the model is reset ("the reference needs the eye model"). The output's definition
+already says the angle is raw, in the image, and that the calibrated torsion belongs in
+`oi/gaze/eye_orientation`.
+
+**Proposed: two steps, as for the pupil and gaze.**
+
+1. **Raw torsion, in the image** (`torsion.iris`, `oi/torsion/angle`): the iris pattern's rotation
+   about the iris's center, from the reference, clockwise as displayed. It needs no eye model.
+   - **On the iris's own plane, from its outline:** an iris turned from the camera is an ellipse in
+     the image, and the iris's circles are smaller ellipses of the same shape around the same center.
+     So the rings are those ellipses, from just outside the pupil to inside the outline, at every
+     degree around them, and an iris seen obliquely is sampled as evenly as one seen head on. The
+     angle's zero is the image's horizontal, carried onto the iris's plane.
+   - **The outline** is `oi/iris/ellipse`, from the iris from the eye model or a step that finds the
+     iris. Without one, circles around the pupil, 2.4 pupil radii out, as now.
+   - The masks, the clip, the whole iris then the wedges: as now.
+2. **Torsion in 3D, in the eye model** (`gaze.eye_model`, `oi/gaze/eye_orientation`): the eye's
+   orientation with its third angle, the torsion about the line of sight. The model knows where the
+   eye points (its h and v), kappa (the line of sight against the pupil's axis), the camera's
+   direction, and whether the camera sees the eye through a mirror. From these it works out where
+   the raw angle's zero lies on the eye at this frame and at the reference's, and turns the raw angle
+   into the Fick torsion: the raw angle plus the difference. The arithmetic is today's (the turns by
+   the Fick angles and kappa), moved out of the pattern into the model.
+3. **The reference** keeps its pattern as now, plus where the eye pointed when it was taken (its h
+   and v, from the eye model then, if any), so the model can place its zero.
+
+**What it gains:**
+
+- `oi/torsion/angle` means one thing, with or without a model: the iris's rotation in the image.
+- A torsion reference outlives the eye model: fitting the model again, or resetting it, doesn't stop
+  the raw torsion, and the 3D torsion comes back with the next model.
+- Kappa, the camera's direction and the mirror are in one place, the eye model, for the gaze and the
+  torsion alike.
+
+**What it costs:** the same per frame as now in the torsion step (ellipses in place of the eye
+frame's projection, no slower); the model adds a few turns per eye and frame: microseconds.
+
+**Tested against the truth** (the rendered eyes, which know their torsion about the line of sight):
+
+- The 3D torsion as accurate as now: a median within 0.02° with the eyes moving ±15°, 0.05° up to
+  30° off the camera's axis, 0.07° with the lids over the iris (8.5.1).
+- The raw torsion of an eye turned 30° from the camera with no torsion: the rotation the geometry
+  predicts, and the model's correction taking it to 0.
+- A reference taken looking 15° aside and up: the 3D torsion still right everywhere (question 2).
+- Resetting the eye model: the raw torsion goes on; the 3D torsion returns with the next model.
+
+**Questions**
+
+1. **Monitor's torsion panel:** show the torsion in 3D (the eye orientation's third angle) when the
+   eye model is in effect, else the raw angle, labelled which (recommended)? Or always the raw angle,
+   with the 3D torsion as a panel of its own?
+2. **The reference's own torsion:** taken looking at the center, it's zero. Taken looking elsewhere
+   (the demo's steadiest look), is its torsion zero in Fick coordinates at its gaze, as now, or what
+   Listing's law gives at its gaze (recommended, if the reference isn't at the center: an eye that
+   follows Listing's law has some Fick torsion at an oblique gaze)?
 
 ### 8.6 One regression for gaze
 
@@ -2361,7 +2432,8 @@ reads the model's width once per model.
 
 #### 8.13.1 The iris's outline from the eye model (draft)
 
-**Status:** drafted 2026-11-16, with two questions at the end; nothing built. The PI: "the torsion
+**Status:** drafted 2026-11-16, with two questions at the end; question 2 answered the same day
+(decision 2); nothing built. The PI: "the torsion
 needs the outline though. So maybe we need a basic iris module that just puts the iris around the
 pupil using the iris size from the calibration and that is what the torsion uses. So potentially the
 iris would not need to be centered on the pupil".
@@ -2394,7 +2466,8 @@ view, after the pupil:
    that's where a calibration takes the pixel size from (8.13), and an outline made from the model's
    pixel size would only give the model back its own.
 4. **Torsion reads the outline only,** from this step or from one that finds the iris in the image:
-   its rings go from the pupil's edge to the outline. Its own limbus goes, and so does its reading of
+   its rings go from the pupil's edge to the outline, around the outline's center (decision 2;
+   [8.5.2](#852-raw-torsion-in-the-image-torsion-in-3d-from-the-eye-model-draft)). Its own limbus goes, and so does its reading of
    `oi/iris/size` (8.13, decision 4). Without any outline, 2.4 pupil radii around the pupil, as now.
 5. **The eyelids get their scale from it** (they read the outline already), and the app draws it as
    the step's overlay: where torsion samples.
@@ -2408,17 +2481,20 @@ view, after the pupil:
 - The outline within a pixel or two of the rendered limbus with the eye straight at the camera and
   15° and 30° off it; its center off the pupil's by the model's amount.
 - Torsion with the outline from this step is as good as now (8.5.1's numbers).
-- Torsion with its rings around the outline's center, and around the pupil's, on eyes whose pupil is
-  off the iris's center and changes size (the rendered eyes would need such a pupil) (question 2).
+- Torsion with its rings around the outline's center on eyes whose pupil is off the iris's center
+  and changes size (the rendered eyes would need such a pupil): no torsion from the pupil moving.
 
 **Questions**
 
 1. **Name and place:** `iris.eye_model`, a core step, "Iris from the eye model" (recommended)?
-2. **Torsion's center:** do the rings go around the outline's center (an iris that isn't centered on
-   the pupil, and a pupil whose center shifts as it changes size, don't move them), or around the
-   pupil's, as now? Recommended: whichever measures torsion better on the test above. In the eye
-   model's frame, where torsion samples when there's a model, the model's outline and the pupil
-   share an axis; they differ with a step that finds the iris in the image.
+2. *Answered (decision 2, below):* around the iris's center.
+
+**Decisions** (the PI, 2026-11-16):
+
+2. **Torsion's rings go around the iris's center,** the outline's, not the pupil's: "I think iris
+   center makes the most sense for the image computation." With it, torsion splits into a raw
+   rotation in the image and the torsion in 3D from the eye model
+   ([8.5.2](#852-raw-torsion-in-the-image-torsion-in-3d-from-the-eye-model-draft), draft).
 
 ## 9. Frame sources
 
