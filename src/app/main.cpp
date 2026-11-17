@@ -9430,9 +9430,13 @@ class App {
     const float head_h = ImGui::GetTextLineHeight();
     const float head_gap = 2;
     const float panel_gap = 10;
+    // Every plot area the same height: the bottom panel is taller by its time axis (the tick labels
+    // and "seconds"), as measured on the frame before.
     const float ph = panels.empty() ? 0
-                                    : std::max(120.0f, (ImGui::GetContentRegionAvail().y - panel_gap * static_cast<float>(panels.size() - 1)) /
+                                    : std::max(120.0f, (ImGui::GetContentRegionAvail().y - panel_gap * static_cast<float>(panels.size() - 1) -
+                                                        time_axis_h_) /
                                                            static_cast<float>(panels.size()));
+    float area_top = 0, area_bottom = 0;  // a panel's plot area without the time axis, and the bottom one's
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, head_gap));
     ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(8, 7));  // room for the top tick's label
     int move_from = -1;
@@ -9531,7 +9535,7 @@ class App {
       if (ui::icon_button("remove", Icon::Close, nullptr, Tone::Ghost, true, bs)) remove = static_cast<int>(pi);
       if (ImGui::IsItemHovered()) ui::tooltip("Remove this panel");
 
-      const float plot_h = ph - head_h - head_gap;
+      const float plot_h = ph - head_h - head_gap + (last ? time_axis_h_ : 0);
       const ImPlotFlags pf = ImPlotFlags_NoTitle | ImPlotFlags_NoMouseText | ImPlotFlags_NoLegend | ImPlotFlags_NoMenus;
       if (ImPlot::BeginPlot("##p", ImVec2(-1, plot_h), pf)) {
         ImPlot::SetupAxes(last ? "seconds" : nullptr, nullptr, last ? 0 : ImPlotAxisFlags_NoTickLabels,
@@ -9541,6 +9545,7 @@ class App {
         ImDrawList* dl = ImPlot::GetPlotDrawList();
         const ImVec2 pp = ImPlot::GetPlotPos();
         const ImVec2 ps = ImPlot::GetPlotSize();
+        (last ? area_bottom : area_top) = ps.y;
         ImPlot::PushPlotClipRect();
         for (const auto& sp : spans) {
           if (!eye_shaded[sp.eye == 1 ? 1 : 0]) continue;
@@ -9580,6 +9585,7 @@ class App {
     }
     ImPlot::PopStyleVar();
     ImGui::PopStyleVar();
+    if (area_top > 0 && area_bottom > 0) time_axis_h_ = std::clamp(time_axis_h_ + area_top - area_bottom, 0.0f, 200.0f);
     if (move_from >= 0) {
       std::swap(panels[static_cast<std::size_t>(move_from)], panels[static_cast<std::size_t>(move_to)]);
       set_monitor_panels(panels);
@@ -10538,6 +10544,7 @@ class App {
   std::size_t log_shown_count_ = 0;
   std::set<std::string> hidden_lines_;  // Monitor: the lines hidden, by name ("Left eye"), on every panel
   double trace_window_ = 5;
+  float time_axis_h_ = 0;  // Monitor: the bottom panel's time axis, for every plot area the same height
   // Videos in place of the cameras (SPEC 16.1): one path per camera of the profile's source.
   std::vector<std::array<char, 512>> video_paths_;
   std::vector<std::string> sample_videos_;  // the defaults for the first cameras, when found

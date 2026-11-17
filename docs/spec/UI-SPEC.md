@@ -679,7 +679,9 @@ For running the experiment. The traces are large; the cameras are small.
   `oi/torsion/angle`, `oi/gaze/vergence`). There's no Glints or Retinal motion panel.
 - **Plugins can add their own panels** ([SPEC 18](SPEC.md#18-user-interface)), for things a line
   plot doesn't show well (a gaze map, a torsion polar plot). *Not built* (PLUGINS-SPEC 10).
-- One **time window** for all panels (2, 5, 10, 30 s), with all panels sharing the time axis.
+- One **time window** for all panels (2, 5, 10, 30 s), with all panels sharing the time axis,
+  labeled once under the bottom panel; that panel is taller by it, so every plot is the same
+  height.
   Each panel scales its own y axis automatically, or to fixed limits set per panel. (*As built:*
   2, 5 or 10 s, the engine keeping about 10; the y axis is always automatic.)
 - **Calibrated data.** With a calibration, panels show calibrated gaze in degrees, and raw image
