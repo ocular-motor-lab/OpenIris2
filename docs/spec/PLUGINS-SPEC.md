@@ -4313,8 +4313,8 @@ called "a big decision I have been postponing", tied to others; and the PI's not
 decision 1: "Right now most is thought of as a per frame independent calculation but there is value
 in implementing things that depend over time. then they may depend on past and future depending on
 the circumstances. Interpolating sensors with different rates is a mini version of that." Not
-built; the questions are in 23.7. Question 2 decided 2026-11-16 (lookaheads live, as a declared
-delay). Question 4 decided 2026-11-15, which is all the window of the
+built; the questions are in 23.7. Questions 2 and 3 decided 2026-11-16 (lookaheads live, as a
+declared delay; a longer window for reprocessing, if the step declares one). Question 4 decided 2026-11-15, which is all the window of the
 past (23.8, step 2) needed.
 
 ### 23.1 What's there
@@ -4440,8 +4440,11 @@ Examples:
    reads its outputs waits; the live path's steps of one frame don't. Live and reprocessed give the
    same numbers (23.3, 3).
 3. **A window that depends on the circumstances** (the PI: "past and future depending on the
-   circumstances"): a step causal live and with a lookahead when reprocessing (better numbers
-   offline, different from live, said in the sidecar), or one window always.
+   circumstances"): decided (the PI, 2026-11-16: "Yes, if declared"). A step declares its live
+   window, and may also declare a longer one used only when reprocessing (filling a blink's gap
+   whole, which live would have to wait the longest blink for). The recording and its sidecar say
+   which window each output was made with, so offline numbers that differ from live are never
+   hidden; a step that declares one window gives the same numbers either way.
 4. **Who sets a window:** decided (the PI, 2026-11-15: "The step declares it"): the step's
    declaration, which may take the length from one of the step's own settings, read at Start.
 5. **The samples file and streams:** whether a stream the pipeline reads also has its frame-time
