@@ -156,8 +156,8 @@ Not code: answers that unblock code.
   found from the eyes' places ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5).
 - **Sensors as sources:** devices and sources as proposed, and the samples file
   ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3).
-- **The iris's true width:** where it's set, changing it after calibrating, loading a calibration,
-  torsion's image radius ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft), questions 1 to 4).
+- **The iris's true width:** changing it after calibrating, loading a calibration,
+  torsion's image radius ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft), questions 2 to 4; 1 decided: in Calibrate).
 - **Streams at their own rates, and steps over time**
   ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft), draft
   2026-11-15): analysis plugins as steps with windows, lookaheads live, a window that depends on

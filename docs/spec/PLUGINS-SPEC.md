@@ -2212,7 +2212,8 @@ targets with the presenters (Next 1).
 
 ### 8.13 The iris's true width, set by hand (draft)
 
-**Status:** drafted 2026-11-16, with four questions at the end; nothing built. The PI: "the iris
+**Status:** drafted 2026-11-16, with four questions at the end; question 1 answered the same day
+(decision 1); nothing built. The PI: "the iris
 width right now its a weird setting. not sure how to go about it. it seems to be in a few places",
 then "it should be set by hand separate from the model. Because there will be cases where we do iris
 by hand but rest of the model by fitting".
@@ -2265,7 +2266,7 @@ So the iris by hand and the rest fitted is already the usual case, not a special
    the profile. `view.iris_mm` and torsion's `iris_radius_mm` go, with no old names kept. Every
    reader reads this one setting: the eye model's three procedures, an average eye's map,
    `gaze.iris` and Calibrate by hand's drawing.
-2. **Set by hand, beside the calibration** (question 1). Calibrate gets a small card, **The
+2. **Set by hand, beside the calibration** (decision 1). Calibrate gets a small card, **The
    subject**, under *Targets are shown on*, with *Iris width* for each eye, typed in. In Calibrate
    by hand it's also a row under each eye's numbers, and the drawn iris and globe follow it. Like
    the participant, it belongs to the subject, not the setup, so changing it doesn't count as a
@@ -2314,11 +2315,7 @@ reads the model's width once per model.
 
 **Questions**
 
-1. **Where it's set:** a card *The subject* in Calibrate, and a row in Calibrate by hand
-   (recommended: it's needed when calibrating, beside the target screen's distance)? Or under each
-   eye in the Eyes tab, beside *Iris diameter* (its width in the image)? The Eyes tab shows the
-   settings that have something to draw while they change, and a true width has nothing to draw
-   until there's a model. Or only in Settings?
+1. *Answered (decision 1, below):* in Calibrate.
 2. **Changing it after calibrating:** does it count from the next model made anew, with the model's
    row saying the width changed (recommended: a model stays as it was fitted)? Or does it rescale
    the model in effect at once (its pixel size and pupil's distance by the ratio)? Rescaling keeps
@@ -2327,6 +2324,11 @@ reads the model's width once per model.
    does the setting stay as it is?
 4. **Torsion's image radius:** does it go, with torsion reading `oi/iris/size` (recommended), or
    does it stay?
+
+**Decisions** (the PI, 2026-11-16):
+
+1. **Set in Calibrate:** a card *The subject* under *Targets are shown on*, with *Iris width* for
+   each eye, and a row under each eye's numbers in Calibrate by hand. Not in the Eyes tab.
 
 ## 9. Frame sources
 
