@@ -33,11 +33,17 @@ EyeParam<double> declare_glint_threshold(Settings& s) {
 
 namespace {
 
+/// The share of the brightest spot's light a spot needs to be the first glint (P1): P2 to P4 have far
+/// less; another light's own reflection may have as little as 5 % on the rendered goggles, and stays
+/// a glint, just not the first.
+constexpr double kFirstLight = 0.25;
+
 struct Blob {
   double x = 0;
   double y = 0;
   double size = 0;
   double distance = 0;
+  double light = 0;  ///< How much light: the brightness above the floor, summed over the spot.
 };
 
 class GlintBlobStage : public Stage {
@@ -48,7 +54,9 @@ class GlintBlobStage : public Stage {
     d.describe("Glints (bright spots)", "The reflections of the lights on the eye",
                "Finds the bright reflections of the lights on the eye, near the pupil.",
                "Bright connected regions within a search radius of the approximate pupil, filtered by area, with "
-               "sub-pixel centers; keeps the ones closest to the pupil.");
+               "sub-pixel centers, closest to the pupil first. The first, the one a pupil-to-glint vector uses, is "
+               "the closest of the spots with at least a quarter of the brightest's light: the cornea's (P1), not the "
+               "lens's (P2 to P4, far dimmer).");
     Settings& s = d.settings();
     threshold_ = declare_glint_threshold(s);
     min_area_ = Param<double>{s.declare_double(d.prefix() + "min_area", 2, 1, 1000, "px²",
@@ -63,7 +71,7 @@ class GlintBlobStage : public Stage {
     size.parts = {{"min", d.prefix() + "min_area"}, {"max", d.prefix() + "max_area"}};
     s.declare_group(std::move(size));
     max_count_ = Param<int>{s.declare_int(d.prefix() + "max_count", 2, 0, kMaxGlints, "",
-                                          "How many glints to keep (the closest to the pupil).")};
+                                          "How many glints to keep (the first, then the closest to the pupil).")};
     search_ = Param<double>{s.declare_double(d.prefix() + "search_radius", 1.5, 0.5, 10, "pupil radii",
                                              "Search within this many pupil radii of the pupil.")};
     d.uses("image", "The eye's image.");
@@ -170,10 +178,20 @@ class GlintBlobStage : public Stage {
         b.y = sy / sw;
         b.size = 2.0 * std::sqrt(area / std::numbers::pi);
         b.distance = std::hypot(b.x - cx, b.y - cy);
+        b.light = sw;
         blobs.push_back(b);
       }
     }
+    // Nearest the pupil first. But the first, what the pupil-to-glint vector and the eye's center
+    // use, must be the cornea's (P1): the nearest of the spots with at least kFirstLight of the
+    // brightest's light. The lens's reflections (P2 to P4) are far dimmer, and one inside the pupil
+    // would be nearest; a bright spot on the lid or the sclera is farther (PLUGINS-SPEC 8.12).
     std::sort(blobs.begin(), blobs.end(), [](const Blob& a, const Blob& b) { return a.distance < b.distance; });
+    double brightest = 0;
+    for (const auto& b : blobs) brightest = std::max(brightest, b.light);
+    const auto first =
+        std::find_if(blobs.begin(), blobs.end(), [&](const Blob& b) { return b.light >= kFirstLight * brightest; });
+    if (first != blobs.end()) std::rotate(blobs.begin(), first, first + 1);
     out.count = std::min(static_cast<int>(blobs.size()), max_count);
     for (int k = 0; k < out.count; ++k) {
       auto& g = out.items[static_cast<std::size_t>(k)];

@@ -2331,6 +2331,44 @@ targets with the presenters (Next 1).
   Teledyne cameras' sensor sizes from the source (typed in until then, else the rig's eyes); `oi/eye/center` and the warning (part 2); the head pose box
   (part 3).
 
+**As built (2026-11-17): part 2a, tracking the slip**
+
+The PI: the ROI following the eye ([UI-SPEC 5.6](UI-SPEC.md#56-the-roi-following-the-eye-draft))
+is slip, of the head against the camera or of goggles on the head; it stays out for now: "first
+let's make sure we can track the slip". So the measure 5.6 decided, every frame, tested against the
+truth:
+
+- **`eye.center`** (a core eye step after the pupil and the glints) gives **`oi/eye/center`**:
+  where the eye's center of rotation is in the image, moving when the eye moves against the camera
+  and not when it turns. q = (1 + k)·glint − k·pupil, with the first glint (the one the eye model's
+  pupil-to-glint vector uses), scaled about the lens's center.
+- **k and the scale from the rig** (`slip_geometry`, `eye_model.hpp`), not 5.6's typical 1.2: a
+  sphere's reflection moves less than the sphere when the light is near (1 − (R/2)(1/light +
+  1/camera), R = 7.8 mm, the nearest of the rig's lights), the glint, on the cornea's surface, is
+  nearer the camera than the pupil, and the center's image moves less than the pupil's, 10.4 mm
+  deeper. On the goggles (camera at 70 mm) that's k = 0.92 and a scale of 1.12; on the desk (500
+  mm), 1.19 and 1.00. The typical 1.2 left the goggles' center wobbling 5 px as the eye turned and
+  20 % short of the slip.
+- **The 3D eye model's grid fits each eye's k** (`center_k`, 5.6's decision 8): the k that keeps
+  the center still across its targets; kept by later one-target runs. The scale is then worked out
+  from it. On the rendered goggles it fitted 0.916 and 0.920 against the rig's 0.919.
+- **Tested** (`test_slip.cpp`), the rendered eyes moving on their own (±12°), then the head 2 mm
+  left and 1.5 mm down: the center within 0.6 to 0.95 px while the eyes turned; the head's 47.6 px
+  followed within 1.4 to 1.7 px on the goggles, 0.2 to 0.4 px on the desk.
+- **Which glint is the cornea's** (the PI: P1 is much brighter; P4 shows much only with DPI's
+  setups): on the desk the rendered P4 (the lens's back, inside the pupil) passed the glints'
+  threshold when the eye turned, and the glints step listed the spot nearest the pupil first, so the
+  first glint wasn't the cornea's and the center jumped about 120 px, as the pupil-to-glint gaze
+  would have. `glints.blob`'s first glint is now the nearest of the spots with at least a quarter of
+  the brightest's light (the light summed over the spot); the others follow, nearest first, all kept
+  (the eyelid step masks every glint). Tried and set aside: dropping the dim spots (the goggles'
+  other light's own reflection has 5 to 25 % of the main one's light, the desk's P4 more than 10 %,
+  and the eyelid step lost the masks), and the brightest first (looking down, a bigger bright spot
+  on the lid or the sclera outshines P1 and the right eye's grid fitted k = 0.54).
+- **Not built:** the uses: the warning when the eye has moved since calibration (part 2b), the eye
+  model following the slip frame by frame, the eyes' places frame by frame, the ROI following;
+  DPI's center from P1 and P4; `eye.center` in the built-in profiles.
+
 ## 9. Frame sources
 
 Unchanged from [SPEC 12](SPEC.md#12-plugins) and the current code, described as outputs: frames,

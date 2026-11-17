@@ -23,6 +23,7 @@ add_executable(openiris_tests
   test_playback.cpp
   test_sample_codec.cpp
   test_settings.cpp
+  test_slip.cpp
   test_shm.cpp
   test_shm_c.c
   test_state_commands.cpp

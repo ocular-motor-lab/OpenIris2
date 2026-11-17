@@ -59,6 +59,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`iris.sam`](#irissam) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) | sam |
 | [`head.skin`](#headskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/skin`) | sam |
 | [`iris.manual`](#irismanual) | eye stage | settings (per eye) | iris size, typed in | core |
+| [`eye.center`](#eyecenter) | eye stage | pupil, glints | the eye's center in the image: the slip | core |
 | [`torsion.iris`](#torsioniris) | eye stage | eye image, pupil, eye model, torsion reference | torsion | core |
 | [`dpi.p4`](#dual-purkinje-imaging-dpi) | eye stage | eye image, P1, pupil | P4 (`dpi/p4`), P4 − P1 (`dpi/p4_p1`) | dpi |
 | [`gaze.smooth`](#gazesmooth) | eye stage that reads ahead | gaze angles, 20 ms before and after | smoothed gaze (`smoothing/gaze`), 20 ms late | smoothing |
@@ -184,7 +185,9 @@ It also uses the pupil threshold, its smoothing and its smallest radius
 **For users:** finds the bright reflections of the lights near the pupil.
 
 **For developers:** bright connected regions within a search radius of the approximate pupil,
-filtered by area, with sub-pixel centers; keeps the ones closest to the pupil.
+filtered by area, with sub-pixel centers; closest to the pupil first; the first, the one a pupil-to-glint vector uses, is
+the closest of the spots with at least a quarter of the brightest's light (the cornea's, P1, not the lens's, P2 to
+P4, far dimmer).
 
 | | |
 |---|---|
@@ -197,7 +200,7 @@ filtered by area, with sub-pixel centers; keeps the ones closest to the pupil.
 | `pipeline.glints.threshold` (**per eye**) | 230 gray level | 1–255 | Pixels at least this bright can be glints. |
 | `pipeline.glints.blob.min_area` | 2 px² | 1–1000 | Smallest bright region accepted as a glint. |
 | `pipeline.glints.blob.max_area` | 300 px² | 1–10 000 | Largest bright region accepted as a glint. |
-| `pipeline.glints.blob.max_count` | 2 | 0–max | How many glints to keep (the closest to the pupil). |
+| `pipeline.glints.blob.max_count` | 2 | 0–max | How many glints to keep (the first, then the closest to the pupil). |
 | `pipeline.glints.blob.search_radius` | 1.5 pupil radii | 0.5–10 | Search within this many pupil radii of the pupil. |
 
 ### pupil.centroid
@@ -383,6 +386,18 @@ for a file, its first frame when processed from the start, as both passes of `op
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.iris.manual.diameter` (**per eye**) | 0 px | 0–2000 | How wide the iris looks in this eye's image, edge to edge. 0: not set. |
+
+### eye.center
+
+**For users:** Where the eye's center of rotation is in the image, every frame. It moves when the eye moves against the camera (the head in a chin rest, goggles or a headset slipping on the head), not when the eye turns, so it tracks the slip. Needs the glints: with the pupil alone, a frame can't tell a slip from the eye turning.
+
+**For developers:** q = (1 + k) glint - k pupil, with the first glint (the one the 3D eye model's pupil-to-glint vector uses), scaled about the lens's center so it moves as the center's image does when the eye moves against the camera. k and the scale from the rig (the camera's and the nearest light's distances) and a typical eye (`slip_geometry`); k is this eye's from the 3D eye model's grid (`center_k`) when it fitted one (PLUGINS-SPEC 8.12). Not measured without a pupil or a glint; quality, the pupil's.
+
+| | |
+|---|---|
+| **From** | the core |
+| **Reads** | `oi/pupil/center` · `oi/glints`: the first · `oi/model/eye`: this eye's k, when fitted |
+| **Produces** | `oi/eye/center`: the eye's center of rotation in the image, px |
 
 ### torsion.iris
 

@@ -480,7 +480,9 @@ reason.
 **Status:** decided, 2026-11-14. Drafted; then following changed to a head estimate, the eye's
 center on the sensor, recorded in every sample (the PI: "it should move with the head"; "on a basic
 pupil tracker that's hard, but in pupil–CR or DPI it's easy"); then the PI answered the eight
-questions (Decisions, at the end). Nothing built.
+questions (Decisions, at the end). The measure is built (2026-11-17, PLUGINS-SPEC 8.12, part 2a:
+`eye.center`, `oi/eye/center`), its k and scale from the rig's geometry rather than the typical 1.2;
+the following isn't (the PI: slip first).
 
 **Why (the PI):** for high frame rates the ROI is cropped tight around the eye, but the head can
 still move a little (a chin rest, a long session). Today the ROI stays where it was set

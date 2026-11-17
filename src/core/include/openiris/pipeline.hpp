@@ -208,5 +208,7 @@ class FrameSetStageRegistry : public Registry<FrameSetStageInfo> {
 
 /// Registers the fixed-value stages ("iris.manual"): what a setup doesn't measure, from settings.
 void register_fixed_stages();
+/// Registers "eye.center": where the eye's center is in the image, the slip (PLUGINS-SPEC 8.12).
+void register_eye_center_stages();
 
 }  // namespace oi
