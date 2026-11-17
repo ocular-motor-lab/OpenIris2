@@ -96,9 +96,9 @@ class GazeRegression : public CalibrationPlugin {
   struct Decoded {
     std::vector<Variant> variants;  ///< The full fit first.
     std::array<double, 2> offset{0, 0};
+    GazeRange range;  ///< How far this group's targets went (its own: each eye's, PLUGINS-SPEC 8.12).
   };
-  bool average_ = false;                      // the model is an average eye's map (no grid)
-  double range_h_ = kNaN, range_v_ = kNaN;    // the grid's outermost targets, deg
+  bool average_ = false;  // the model is an average eye's map (no grid)
 
   [[nodiscard]] std::vector<int> groups() const;
   [[nodiscard]] RegressionOptions options(const SettingsSnapshot& s) const;
@@ -129,7 +129,8 @@ class GazeRegression : public CalibrationPlugin {
   GazeRegressionSetup setup_;
   Param<bool> quadratic_, cubic_, interactions_;
   Param<std::string> targets_, weighting_;
-  Param<double> lambda_, amplitude_, settle_, collect_, invariance_, distance_;
+  Param<double> lambda_, amplitude_, settle_, collect_, invariance_, distance_, eye_distance_;
+  EyePlaces places_{};  // this frame's eyes' places, for their points on the screen (PLUGINS-SPEC 8.12)
   std::string amplitude_path_;
   IrisWidth iris_mm_;  // the subject's iris, for the pixel size; the camera's place and lens are the rig's
   In<out::IrisSize> iris_;

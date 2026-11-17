@@ -239,7 +239,7 @@ iPad).
   left-out error is frame by frame** (a new option of the regression, `loo_by_row`: the RMS over
   every left-out frame of |prediction − its own target|), each fifth of the file left out in turn.
 - **The model** has `taught` (by, what was left out and how many frames, the settings, "agreement
-  with the reference tracker, not accuracy") and `range_deg` (the reference's own range); the gaze's
+  with the reference tracker, not accuracy") and each group's `range_deg` (the reference's own range); the gaze's
   `basis` is `taught`, or `taught, outside` beyond that range (two new values of the label, before
   `average`).
 - **From a terminal:** `openiris2-process FOLDER --profile "Webcam (SaccadeJS)" --reference` teaches,

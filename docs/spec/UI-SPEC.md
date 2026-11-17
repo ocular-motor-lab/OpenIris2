@@ -187,7 +187,9 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     not in Tools: it measures what this tab shows. (*As built,* the ☰ menu has a greyed *Camera
     calibration (later)*, as 7 says. **[open]** Where the tool opens: here, or the ☰ menu.)
 - **Rig** ([PLUGINS-SPEC 8.9](PLUGINS-SPEC.md#89-the-camera-calibration), built 2026-11-11):
-  the rig drawn in 3D on the left (the head and the eyes; each camera with its line to the eye it
+  the rig drawn in 3D on the left (the head and the eyes, dashed, where eyes
+  usually are, no subject's exactly, and this subject's, solid, where the 3D eye model found them,
+  PLUGINS-SPEC 8.12; each camera with its line to the eye it
   sees, dashed through a mirror, where its image in the mirror is; the lights; the screen straight
   ahead with each eye's line of sight to its center; head-fixed parts in the accent color,
   world-fixed in amber), turned by dragging, zoomed by scrolling, moved by right-dragging,
@@ -1089,11 +1091,15 @@ in Tracking.)
   **Show the gaze on the calibration screen** (under the Gaze legend, off at start): a dot where
   each eye looks on that screen in the legend's colors (left blue, right orange, both white: a
   webcam network gives one gaze for both eyes), in a window of its own over everything there,
-  transparent and letting clicks through. It uses the calibration's screen point, or its gaze
-  angles projected at the viewing distance as the targets are; it's hidden while a procedure
+  transparent and letting clicks through. It uses the calibration's screen point, or each eye's
+  line of sight from where the rig says the eye is, to the screen at the viewing distance
+  (PLUGINS-SPEC 8.12); it's hidden while a procedure
   shows its targets (the subject shouldn't see it), and empty until a gaze calibration is fitted.
 - **Gaze:** the targets of the gaze procedure as rings (the one shown filled), and each eye's
-  calibrated gaze with a short trail; "Not calibrated" until a model exists.
+  calibrated gaze with a short trail; "Not calibrated" until a model exists. Each eye's dot is where
+  its line of sight meets the screen, seen from between the eyes as the targets are, so both sit on
+  a target the eyes look at; the numbers beside the legend are each eye's own angles, about 3°
+  inward at 60 cm (PLUGINS-SPEC 8.12).
 - **The eyes:** each camera's image, small, with what was found on it, as in Monitor: to see the
   pupil is still found while the subject looks at the targets. In two or three columns when one
   doesn't fit (three cameras per eye). Clicking one opens Eyes.
@@ -1336,7 +1342,6 @@ Settings view follows.
 | `rig.camera<N>` | `principal_x`, `principal_y` | point |
 | `rig.camera<N>` | `azimuth`, `elevation`, `distance`, `roll` | place |
 | `source.rendered.camera<N>`, and its `led<K>` | `azimuth`, `elevation`, `distance` (the camera's also `roll`) | place |
-| `pipeline.head.fixed` | `yaw`, `pitch`, `roll` | angles (`distance` stays its own row) |
 | `source.varjo.simulated` | `rest_yaw`, `rest_pitch`, `rest_roll` | angles |
 | `pipeline.pupil`, per eye | `min_radius`, `max_radius` | range |
 | `pipeline.glints.blob` | `min_area`, `max_area` | range |
@@ -1345,7 +1350,7 @@ Settings view follows.
 **As built,** most groups have a path of their own, which `settings.reset` and
 `settings.begin_edit` take: `pipeline.pupil.size` (per eye, `.left` and `.right`),
 `source.webcam.size`, `source.rendered.sensor`, `pipeline.head.skin.opening`,
-`rig.camera<N>.principal` and `.place`, `pipeline.head.fixed.pose`,
+`rig.camera<N>.principal` and `.place`,
 `source.varjo.simulated.rest`, and the glints' and blinks' ranges under their step
 (`…area`, `…duration`); `eyes.<eye>` and the ROIs are as in the table.
 
@@ -1377,7 +1382,7 @@ ADD    [ Sources | Tracking | Calibration | Analysis | Sinks ]
 [ Search: a name, what it does, what it gives…   ]
 
 WHOLE FRAME ─────────────────────────────────────────────────────
-Head fixed              Head pose typed in, for a chin rest      [+ Add]
+Face (MediaPipe)        The face, its landmarks and the head's…[+ Add]
 EYE IMAGE ───────────────────────────────────────────────────────
 Iris size (typed in)    Pixel size from the iris's width         [+ Add]
 ‹plugin›                Needs ‹input› first: add ‹step›          [+ Add]  (greyed)
@@ -1407,9 +1412,9 @@ Iris size (typed in)    Pixel size from the iris's width         [+ Add]
 
 **The short line:** a third description next to the two of
 [PLUGINS-SPEC 11.2](PLUGINS-SPEC.md#112-two-levels-of-description): what the plugin gives, in at
-most 60 characters ("Head pose typed in, for a chin rest"), declared with the others
+most 60 characters ("Pixel size from the iris's width"), declared with the others
 (`describe(name, summary, user, developer)`) and in `plugins.describe` as `summary`. Not the first
-sentence of the user description, cut: those run long (Head fixed's is about 40 words). Used here
+sentence of the user description, cut: those run long. Used here
 and in the Settings view's step rows; a line that doesn't fit its row ends in "…". Every plugin has one.
 
 ### 13.5 What the core needs

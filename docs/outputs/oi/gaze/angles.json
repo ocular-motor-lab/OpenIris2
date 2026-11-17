@@ -5,7 +5,7 @@
   "scope": "eye",
   "status": "draft",
   "user": "Where the eye looks, in degrees from straight ahead: horizontal (right positive) and vertical (up positive).",
-  "developer": "Fick angles H and V of the line of sight (SPEC 9.3), from a gaze calibration's model. A regression (gaze.pupil, gaze.dpi) gives them directly; a 3D one (gaze.eye_model) derives them from the eye's orientation.",
+  "developer": "Fick angles H and V of the line of sight (SPEC 9.3), relative to the head, zero looking straight ahead along its forward axis: each eye's own, so a near target is nasal for each eye (about 3° at 600 mm, PLUGINS-SPEC 8.12). From a gaze calibration's model, fitted on each eye's own direction to the targets. A regression (gaze.pupil, gaze.dpi) gives them directly; a 3D one (gaze.eye_model) derives them from the eye's orientation.",
   "fields": [
     {
       "id": "h",

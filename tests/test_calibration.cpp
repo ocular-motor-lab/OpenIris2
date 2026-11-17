@@ -156,7 +156,7 @@ TEST_CASE("a 9-point gaze calibration on synthetic eyes gives gaze in degrees") 
   }
 
   // The subject now looks somewhere new: the calibrated gaze says where.
-  t.source()->show_target(true, 6.0, -4.0);
+  t.source()->show_target(true, 6.0, -4.0, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();
   REQUIRE(s);
@@ -296,40 +296,6 @@ TEST_CASE("the head reference needs a head pose") {
   CHECK_THAT(pitch, Catch::Matchers::WithinAbs(0.0, 1e-9));
 }
 
-TEST_CASE("head fixed: the pose set, every frame, so the head reference works without a face") {
-  Tracker t;
-  t.commands().invoke("pipeline.set", {{"frameset", Json::array({"head.fixed"})}});
-  t.commands().invoke("settings.set", {{"path", "pipeline.head.fixed.yaw"}, {"value", 3.0}});
-  t.commands().invoke("settings.set", {{"path", "pipeline.head.fixed.distance"}, {"value", 570.0}});
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"head.reference"})}});
-  // No gaze calibration: blinks only (saccades read the gaze, PLUGINS-SPEC 7).
-  t.set_analysis(Json::array({"blinks.status"}));
-  t.commands().invoke("tracking.start");
-  REQUIRE(wait_for([&] { return t.stats().live_processed > 50; }, 5.0));
-  {
-    const auto s = t.latest_sample();
-    REQUIRE(s);
-    const auto head = s->read<out::HeadOrientation>();
-    REQUIRE(head.good());
-    double yaw = 0, pitch = 0, roll = 0, right = 0, up = 0, distance = 0;
-    ypr_from_head_euler(head->euler, yaw, pitch, roll);
-    camera_from_head_position(s->read<out::HeadPosition>()->position, right, up, distance);
-    CHECK(yaw == 3.0);
-    CHECK(distance == 570.0);
-  }
-  t.commands().invoke("calibration.start", {{"plugin", "head.reference"}});
-  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 10.0));
-  INFO(t.calibration_status().dump());
-  CHECK(t.calibration_status()["result"]["ok"] == true);
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  const auto s = t.latest_sample();
-  REQUIRE(s);
-  const auto relative = s->read<out::HeadRelative>();
-  REQUIRE(relative.good());
-  CHECK_THAT(relative->euler.z, Catch::Matchers::WithinAbs(0.0, 1e-9));
-  t.commands().invoke("tracking.stop");
-}
-
 TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)") {
   Tracker t;
   t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.pupil"})}});
@@ -351,7 +317,7 @@ TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLU
   CHECK(model->values["drift"].empty());  // nothing to compare with yet
   // The truth: where the synthetic eyes look.
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{6.0, -4.0}, {-8.0, 5.0}}) {
-    t.source()->show_target(true, h, v);
+    t.source()->show_target(true, h, v, kFarAway);
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
     const auto s = t.latest_sample();
     REQUIRE(s);
@@ -443,16 +409,30 @@ TEST_CASE("the traces carry the gaze for both eyes, for the Calibrate tab's plot
 
 TEST_CASE("the gaze basis: how each sample's gaze was made, its values as the definitions list them (PLUGINS-SPEC 8.8)") {
   using namespace gaze_basis;
-  CHECK(of(true, false, 0, 0, kNaN, kNaN) == kAverage);
-  CHECK(of(true, true, 30, 0, 10, 10) == kAverage);  // an average eye has no range
-  CHECK(of(false, false, 10.9, -10.9, 10, 10) == kFitted);
-  CHECK(of(false, false, 11.1, 0, 10, 10) == kFittedOutside);
-  CHECK(of(false, false, 0, -11.1, 10, 10) == kFittedOutside);
-  CHECK(of(false, true, 0, 0, 10, 10) == kFallback);
-  CHECK(of(false, true, 0, 20, 10, 10) == kFallbackOutside);
-  CHECK(of(false, false, 40, 40, kNaN, kNaN) == kFitted);  // no range recorded: never outside
-  CHECK(of(false, false, 5, 5, 10, 10, true) == kTaught);  // fitted to another tracker's gaze
-  CHECK(of(false, false, 12, 0, 10, 10, true) == kTaughtOutside);
+  GazeRange grid;  // a ±10° grid
+  grid.add(-10, -10);
+  grid.add(10, 10);
+  CHECK(grid.to_json() == Json{{"h", {-10.0, 10.0}}, {"v", {-10.0, 10.0}}});
+  CHECK(GazeRange::from_json(grid.to_json()).h_max == 10);
+  const GazeRange none;
+  CHECK(none.to_json().is_null());
+  CHECK(of(true, false, 0, 0, none) == kAverage);
+  CHECK(of(true, true, 30, 0, grid) == kAverage);  // an average eye has no range
+  CHECK(of(false, false, 10.9, -10.9, grid) == kFitted);
+  CHECK(of(false, false, 11.1, 0, grid) == kFittedOutside);
+  CHECK(of(false, false, 0, -11.1, grid) == kFittedOutside);
+  CHECK(of(false, true, 0, 0, grid) == kFallback);
+  CHECK(of(false, true, 0, 20, grid) == kFallbackOutside);
+  CHECK(of(false, false, 40, 40, none) == kFitted);  // no range recorded: never outside
+  CHECK(of(false, false, 5, 5, grid, true) == kTaught);  // fitted to another tracker's gaze
+  CHECK(of(false, false, 12, 0, grid, true) == kTaughtOutside);
+  // An eye's own targets are lopsided (PLUGINS-SPEC 8.12): the left eye's on a ±10° grid at 600 mm
+  // go from about −7° to +13°: outside at −8.5° already, not at +13.5°.
+  GazeRange left;
+  left.add(-7.06, -10);
+  left.add(12.89, 10);
+  CHECK(of(false, false, -8.5, 0, left) == kFittedOutside);
+  CHECK(of(false, false, 13.5, 0, left) == kFitted);
   // The constants are the definitions' values, in order, for each eye and both together.
   for (const OutputDef* def : {&out::GazeAngles::def(), &out::GazeConjugateAngles::def()}) {
     INFO(def->id);

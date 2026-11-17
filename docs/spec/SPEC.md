@@ -785,7 +785,7 @@ targets go through presenters instead ([PLUGINS-SPEC 8.3](PLUGINS-SPEC.md#83-tar
 
 - **A small core, plugins as modules.** The core keeps the engine, the basic sources (synthetic
   eyes, basic and ray traced, the sample videos, video files, webcams, recordings) and one infrared path: its steps
-  (`pupil.centroid` and its first pass, `glints.blob`, `iris.manual`, `torsion.iris`, `head.fixed`)
+  (`pupil.centroid` and its first pass, `glints.blob`, `iris.manual`, `torsion.iris`)
   and calibrations (`gaze.eye_model`, with *Calibrate by hand*, `gaze.pupil`, `head.reference`,
   `torsion.reference`), so the
   core alone tracks and calibrates. Everything else is a plugin in its own folder of `plugins/`,

@@ -6,6 +6,7 @@
 #include <numbers>
 #include <random>
 
+#include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/settings.hpp"
@@ -122,7 +123,8 @@ SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParam
   SyntheticTruth s = synthetic_truth(eye, t, p);
   if (!target_visible_.load(std::memory_order_relaxed) || now() - target_since_.load() < 0.15) return s;
   double x = 0, y = 0;
-  synthetic_gaze_position(eye, target_h_.load(), target_v_.load(), p, x, y);
+  const auto e = static_cast<std::size_t>(index(eye));
+  synthetic_gaze_position(eye, target_h_[e].load(), target_v_[e].load(), p, x, y);
   // A tiny fixational tremor, so the samples at a target aren't all equal.
   x += 0.15 * std::sin(kTwoPi * 31.0 * t);
   y += 0.15 * std::cos(kTwoPi * 27.0 * t);
@@ -135,9 +137,13 @@ SyntheticTruth SyntheticEyeSource::truth(Eye eye, double t, const SyntheticParam
   return s;
 }
 
-void SyntheticEyeSource::show_target(bool visible, double h_deg, double v_deg) {
-  target_h_ = h_deg;
-  target_v_ = v_deg;
+void SyntheticEyeSource::show_target(bool visible, double h_deg, double v_deg, double distance_mm) {
+  const EyePlaces places = usual_eye_places(RigShared{}.eye_distance);
+  for (std::size_t e = 0; e < places.size(); ++e) {
+    const Target t = eye_target({h_deg, v_deg}, places[e], distance_mm);
+    target_h_[e] = t.h;
+    target_v_[e] = t.v;
+  }
   target_since_ = now();
   target_visible_ = visible;
 }
@@ -325,6 +331,8 @@ std::optional<CameraRig> SyntheticEyeSource::camera_rig(int) const {
   r.mirror = true;  // the pupil moves right in the image when the eye turns to the subject's right
   r.distance = 50.0;
   r.focal_length = r.focal_length_for(EyePopulation::pupil_distance_mm / 150.0);
+  r.sensor_width = params_.width;  // an eye where eyes usually are, at the image's center
+  r.sensor_height = params_.height;
   return r;
 }
 

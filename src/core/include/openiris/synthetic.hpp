@@ -115,7 +115,8 @@ class SyntheticEyeSource : public FrameSource {
   bool grab(int camera, Frame& frame) override;
   bool grab_full_frame(int camera, Frame& frame) override;
   /// The subject looks at the target 0.15 s after it appears, and holds still on it.
-  void show_target(bool visible, double h_deg, double v_deg) override;
+  /// Each eye looks at the target from its place: the rig's usual one (63 mm apart).
+  void show_target(bool visible, double h_deg, double v_deg, double distance_mm) override;
 
   [[nodiscard]] SyntheticParams params() const {
     std::lock_guard lock(params_mutex_);
@@ -137,10 +138,11 @@ class SyntheticEyeSource : public FrameSource {
   std::array<std::uint64_t, 2> anchor_k_{0, 0};
   std::array<double, 2> period_{0, 0};
   std::atomic<bool> stopping_{false};
-  // The calibration target being looked at (show_target): written by the tracker, read by grab.
+  // The calibration target being looked at (show_target), each eye's direction to it: written by
+  // the tracker, read by grab.
   std::atomic<bool> target_visible_{false};
-  std::atomic<double> target_h_{0.0};
-  std::atomic<double> target_v_{0.0};
+  std::array<std::atomic<double>, 2> target_h_{};
+  std::array<std::atomic<double>, 2> target_v_{};
   std::atomic<double> target_since_{0.0};  // host time it appeared
   /// The truth at time t, looking at the target if one is shown.
   [[nodiscard]] SyntheticTruth truth(Eye eye, double t, const SyntheticParams& p) const;

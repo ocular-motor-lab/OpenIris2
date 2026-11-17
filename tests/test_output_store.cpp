@@ -67,7 +67,7 @@ struct Pipeline {
   SampleLayoutPtr layout;
 
   Pipeline() {
-    profile.add("head.fixed", [&](Declarations& d) { head = d.provide<out::HeadOrientation>(); });
+    profile.add("head.tracker", [&](Declarations& d) { head = d.provide<out::HeadOrientation>(); });
     profile.add("pupil.approx", [&](Declarations& d) { approx = d.provide<out::PupilApproxCenter>(); });
     profile.add("glints.blob", [&](Declarations& d) {
       d.can_use<out::PupilApproxCenter>("Where to search.");
@@ -258,7 +258,7 @@ TEST_CASE("the load check names every problem in the profile") {
   SECTION("two producers of one output: allowed, each laid out (PLUGINS-SPEC 18.6)") {
     TestProfile p;
     p.add("face.mediapipe", [](Declarations& d) { d.provide<out::HeadOrientation>(); });
-    p.add("head.fixed", [](Declarations& d) { d.provide<out::HeadOrientation>(); });
+    p.add("head.tracker", [](Declarations& d) { d.provide<out::HeadOrientation>(); });
     REQUIRE(problems_of(p).empty());
   }
   SECTION("one plugin providing an output twice") {

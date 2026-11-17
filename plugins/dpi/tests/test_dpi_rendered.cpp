@@ -59,7 +59,7 @@ void set(Tracker& t, const std::string& path, const Json& value) {
 /// than `started` (now() before tracking.start). A wait on the frames, not on the clock: a busy
 /// computer renders and tracks them late.
 bool look_at(Tracker& t, double started, double h, double v) {
-  t.source()->show_target(true, h, v);
+  t.source()->show_target(true, h, v, kFarAway);
   const double from = now() - started + 0.15 + 0.3;
   return wait_for([&] {
     const auto s = t.latest_sample();

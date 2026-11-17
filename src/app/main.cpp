@@ -908,6 +908,20 @@ class App {
   [[nodiscard]] oi::Json analysis_config() { return client_->query("analysis.list")->at("running"); }
   [[nodiscard]] oi::Json calibration_config() { return client_->query("calibration.list")->at("in_use"); }
   [[nodiscard]] oi::Json calibration_list() { return *client_->query("calibration.list"); }
+  /// Where each eye is (PLUGINS-SPEC 8.12): where the 3D eye model found it (`list`: calibration.list),
+  /// else where the rig says eyes usually are. `found`: which the eye model found.
+  [[nodiscard]] oi::EyePlaces eye_places_now(const oi::Json& list, std::array<bool, oi::kEyeCount>* found = nullptr) {
+    oi::EyePlaces places = oi::usual_eye_places(number("rig.eye_distance"));
+    if (found) *found = {false, false};
+    for (const auto& m : list.value("models", oi::Json::array())) {
+      if (m.value("id", "") != "oi/model/eye" || !m.contains("values")) continue;
+      for (int e = 0; e < oi::kEyeCount; ++e) {
+        const bool f = oi::model_eye_place(m["values"], e, places[static_cast<std::size_t>(e)]);
+        if (found) (*found)[static_cast<std::size_t>(e)] = f;
+      }
+    }
+    return places;
+  }
   [[nodiscard]] oi::Json calibration_status() { return *client_->query("calibration.status"); }
   [[nodiscard]] oi::Json source_contract() { return *client_->query("source.describe"); }
   [[nodiscard]] std::vector<std::string> record_outputs() {
@@ -2365,9 +2379,28 @@ class App {
     label(to_screen(screen_center), col::kTextDim, "its center");
     // The head and the eyes.
     dl->AddCircle(to_screen({-75, 0, 0}), 85.0f * scale, col::kBorder, 48, 1.5f);
-    for (const P3 e : {left_eye, right_eye}) dl->AddCircle(to_screen(e), 12.0f * scale, e.y > 0 ? col::kLeft : col::kRight, 32, 1.5f);
+    // The eyes where they usually are, dashed: no subject's sit exactly there (PLUGINS-SPEC 8.12).
+    for (const P3 e : {left_eye, right_eye}) {
+      std::vector<ImVec2> outline;
+      const ImVec2 c = to_screen(e);
+      for (int k = 0; k <= 32; ++k) {
+        const float a = 6.2831853f * static_cast<float>(k) / 32.0f;
+        outline.emplace_back(c.x + 12.0f * scale * std::cos(a), c.y + 12.0f * scale * std::sin(a));
+      }
+      dashed_polyline(dl, outline, e.y > 0 ? col::kLeft : col::kRight, 1.5f);
+    }
     dl->AddText(small, small_px, to_screen({0, half, -16}), col::kLeftLight, "left eye");
     dl->AddText(small, small_px, to_screen({0, -half, -16}), col::kRightLight, "right eye");
+    // This subject's eyes, solid, where the 3D eye model found them (PLUGINS-SPEC 8.12).
+    {
+      std::array<bool, oi::kEyeCount> found{};
+      const oi::EyePlaces subject = eye_places_now(calibration_list(), &found);
+      for (int e = 0; e < oi::kEyeCount; ++e) {
+        if (!found[static_cast<std::size_t>(e)]) continue;
+        const oi::Vec3& q = subject[static_cast<std::size_t>(e)];
+        dl->AddCircle(to_screen({q.x, q.y, q.z}), 12.0f * scale, e == 0 ? col::kLeft : col::kRight, 32, 2.0f);
+      }
+    }
     // The cameras.
     for (const auto& c : cams) {
       const ImU32 color = c.rig.head_fixed ? col::kAccent : col::kWarn;
@@ -2652,9 +2685,11 @@ class App {
     const auto snap = client_->settings()->snapshot();
     ImGui::PushTextWrapPos(0);
     ui::caption("%s", "Where each camera is, relative to where an eye usually is, its lens, and the lights: the same for "
-                      "every subject, kept on this computer, so every profile that uses these cameras gets them. The eye "
-                      "model fits where this subject's eye is, starting from here. A source that knows its geometry (the "
-                      "rendered and synthetic eyes) gives it to start with.");
+                      "every subject, kept on this computer, so every profile that uses these cameras gets them. The "
+                      "eyes are drawn where they usually are: no subject's sit exactly there. Each eye's direction to "
+                      "a target is worked out from here, and the eye model fits where this subject's eye is in its "
+                      "camera, starting from here. A source that knows its geometry (the rendered and synthetic eyes) "
+                      "gives it to start with.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -2700,7 +2735,7 @@ class App {
       const std::string p = oi::camera_rig_prefix(c.n);
       const size_t cut = p.size();
       rows("##place", {p + "fixed_to", p + "mirror", p + "distance", p + "azimuth", p + "elevation", p + "roll"}, cut);
-      rows("##lens", {p + "focal_length", p + "pixel_size"}, cut);
+      rows("##lens", {p + "focal_length", p + "pixel_size", p + "sensor_width", p + "sensor_height"}, cut);
       if (ImGui::TreeNode("Lens center and distortion")) {
         rows("##distortion", {p + "principal_x", p + "principal_y", p + "k1", p + "k2", p + "k3", p + "p1", p + "p2"}, cut);
         ImGui::TreePop();
@@ -5580,7 +5615,11 @@ class App {
         dl->AddCircle(tp, 8, col::kTextDim, 0, 1.5f);
       }
     }
-    // Gaze, with a trail.
+    // Gaze, with a trail. Each eye's dot is where its line of sight meets the targets' screen, seen
+    // from between the eyes as the targets are (PLUGINS-SPEC 8.12): an eye's own angles to a near
+    // target differ from the target's (about 3° inward at 60 cm), but looking at it, its dot is on it.
+    const oi::EyePlaces places = eye_places_now(list);
+    const double distance = number("calibration.display.distance");
     for (int e = 0; e < 3; ++e) {
       const ImU32 ec = kColor[e];
       ImVec2 prev(NAN, NAN);
@@ -5589,7 +5628,11 @@ class App {
           prev = ImVec2(NAN, NAN);
           continue;
         }
-        const ImVec2 q = at(std::clamp<double>(p.gaze_h[e], -extent, extent), std::clamp<double>(p.gaze_v[e], -extent, extent));
+        double gh = p.gaze_h[e], gv = p.gaze_v[e], x = 0, y = 0;
+        if (e < oi::kEyeCount && oi::eye_to_screen(gh, gv, places[static_cast<std::size_t>(e)], distance, x, y)) {
+          oi::screen_to_fick(x, y, distance, gh, gv);
+        }
+        const ImVec2 q = at(std::clamp<double>(gh, -extent, extent), std::clamp<double>(gv, -extent, extent));
         if (!std::isnan(prev.x)) dl->AddLine(prev, q, (ec & 0x00FFFFFF) | (110u << 24), 1.5f);
         prev = q;
       }
@@ -5746,13 +5789,15 @@ class App {
       ImU32 color;
     };
     std::vector<Dot> dots;
+    const oi::EyePlaces places = eye_places_now(calibration_list());
     for (oi::Eye eye : oi::kEyes) {
       double x = 0, y = 0;
       if (const auto p = sample->read<oi::out::GazeScreenPoint>(eye); p.good()) {
         dots.push_back({at_mm(p->point.x, p->point.y), eye_color(eye)});
       } else if (const auto a = sample->read<oi::out::GazeAngles>(eye);
-                 a.good() && oi::fick_to_screen(a->h, a->v, screen.distance_mm, x, y)) {
-        dots.push_back({at_mm(x, y), eye_color(eye)});  // the Fick angles' line of sight on the screen
+                 a.good() && oi::eye_to_screen(a->h, a->v, places[static_cast<std::size_t>(oi::index(eye))],
+                                               screen.distance_mm, x, y)) {
+        dots.push_back({at_mm(x, y), eye_color(eye)});  // the eye's line of sight, from its place, on the screen
       }
     }
     // One dot per eye (as asked); both eyes together only when no eye has its own (a webcam network).

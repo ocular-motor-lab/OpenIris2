@@ -302,8 +302,12 @@ Per eye, a function of time only (deterministic):
   pupil's center isn't on the line of sight, as in a real eye.
 - **Pupil:** `pupil_diameter` (4 mm) with a slow 10 % oscillation (`pupil_variation`, hippus).
 - **Lids** follow the vertical gaze ([4](#4-eyelids-and-eyelashes)); optional blinks.
-- **Calibration targets:** like the synthetic eyes, 0.15 s after a target appears the line of sight
-  points at it and stays (with a tiny tremor).
+- **Calibration targets:** like the synthetic eyes, 0.15 s after a target appears each eye's line
+  of sight points at it from that eye's place (half of `ipd` to its side, or where the subject's head
+  puts it), and stays (with a tiny
+  tremor): a target on a screen at 60 cm turns each eye about 3° inward ([PLUGINS-SPEC
+  8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft)); a target far away, both
+  along the same line.
 
 ## 8. Rendering
 
@@ -381,6 +385,9 @@ gain, `grab_full_frame()` for centering the ROI, `show_target()` for calibration
 | `rig` | `one per eye` | The cameras ([6.1](#61-rigs)). Applies at start |
 | `eye` | `right` | The eye of a `one eye` rig |
 | `ipd` | 63 mm | Between the eyes' centers of rotation, for a camera that sees both |
+| `head_x`, `head_y`, `head_z` | 0 mm | Where the subject's head sits from where the rig expects it: forward, to the left, up (PLUGINS-SPEC 8.12); the cameras and lights stay put |
+| `head_roll` | 0° | The subject's head rolled, right ear down +: one eye higher than the other (the eyes still turn in the rig's frame) |
+| `eyes_wider` | 0 mm | How much farther apart the subject's eyes are than `ipd` |
 | `setup` | `goggles` | Camera preset ([6](#6-camera)) |
 | `lights` | `one` | Light preset ([5](#5-lights)) |
 | `noise` | 2 gray levels | Sensor noise |

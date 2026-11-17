@@ -1677,7 +1677,7 @@ void Tracker::stop_procedure() {
   if (!was) return;
   {
     std::shared_lock lock(source_mutex_);
-    if (source_) source_->show_target(false, 0, 0);
+    if (source_) source_->show_target(false, 0, 0, kFarAway);
   }
   add_event("calibration", "stopped");
   changed({"calibration"});
@@ -1782,7 +1782,7 @@ void Tracker::advance_procedure(const SampleBlock& s) {
   if (show >= 0) {
     {
       std::shared_lock lock(source_mutex_);
-      if (source_) source_->show_target(true, at.h, at.v);
+      if (source_) source_->show_target(true, at.h, at.v, target_distance(*settings_.snapshot()));
     }
     char buf[96];
     std::snprintf(buf, sizeof buf, "target %d at (%.1f, %.1f) deg", show + 1, at.h, at.v);
@@ -1827,11 +1827,13 @@ void Tracker::fit_collected(CollectedRun c, std::uint64_t frame_number) {
   procedure_active_ = false;
   {
     std::shared_lock lock(source_mutex_);
-    if (source_) source_->show_target(false, 0, 0);
+    if (source_) source_->show_target(false, 0, 0, kFarAway);
   }
   FitResult r;
   std::vector<Json> fitted;  // logged as events: a recording knows every model it used (SPEC 16.2)
-  if (c.plugin) r = c.plugin->fit(c.procedure, c.samples, models_, *settings_.snapshot());
+  const auto snapshot = settings_.snapshot();
+  place_eye_targets(c.samples, *snapshot, models_);  // each eye's own direction to each target (PLUGINS-SPEC 8.12)
+  if (c.plugin) r = c.plugin->fit(c.procedure, c.samples, models_, *snapshot);
   else r.message = "the plugin is gone";
   const double t = now();
   const std::string wall = wall_time_now();

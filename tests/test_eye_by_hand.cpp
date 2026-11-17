@@ -180,7 +180,7 @@ TEST_CASE("rendered eyes: the eye model placed by hand, through the commands, ag
     REQUIRE(before);
     const std::uint64_t from = before->info.frame_number + 30;
     const double since = now();
-    t.source()->show_target(true, h, v);
+    t.source()->show_target(true, h, v, kFarAway);
     REQUIRE(wait_until([&] {
       const auto s = t.latest_sample();
       return s && s->info.frame_number >= from && now() - since >= 0.6;

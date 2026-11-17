@@ -26,6 +26,12 @@ constexpr double kDeg = 3.14159265358979323846 / 180.0;
 
 const char* group_key(int g) { return g == 0 ? "left" : g == 1 ? "right" : "both"; }
 
+/// The target as group `g` sees it: an eye's own direction to it (PLUGINS-SPEC 8.12), or, for both
+/// eyes together, as shown, from the point between them.
+const Target& target_of(const TaggedSample& t, int g) {
+  return g >= 0 && g < kEyeCount ? t.eyes[static_cast<std::size_t>(g)] : t.at;
+}
+
 /// Whether a plugin in the profile provides an output.
 bool provided(const SampleLayout& layout, const OutputDef* def) {
   const auto* e = def ? layout.entry(def->index) : nullptr;
@@ -95,6 +101,9 @@ void GazeRegression::declare(Declarations& d) {
                                                    "Weight each frame by its inputs' quality, or count every frame the same.")};
   distance_ = Param<double>{s.declare_double("calibration.display.distance", 600, 100, 5000, "mm",
                                              "From the subject's eyes to the screen.")};
+  // Where each eye is, for its point on the screen (PLUGINS-SPEC 8.12).
+  eye_distance_ = Param<double>{declare_rig_eye_distance(s)};
+  d.reads_model("oi/model/eye", "Where each eye is, when the 3D eye model found it (PLUGINS-SPEC 8.12): for its point on the screen.");
   d.reads_model(setup_.model_id, "The maps, their inputs, and the drift found by one target.");
   // The rig gives an average eye's map before a grid, and the shift rule's range in pixels.
   if (setup_.average_radius_mm > 0 || setup_.invariance_mm > 0) {
@@ -206,8 +215,8 @@ std::vector<RegressionRow> GazeRegression::rows_for(const std::vector<TaggedSamp
     }
     if (!ok) continue;
     r.w = by_quality ? q : 1.0;
-    r.h = t.at.h;
-    r.v = t.at.v;
+    r.h = target_of(t, group).h;
+    r.v = target_of(t, group).v;
     r.group = t.target;
     rows.push_back(std::move(r));
   }
@@ -344,12 +353,6 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
   m.id = setup_.model_id;
   m.source = "fitted";
   m.by = name();
-  // How far the targets went: beyond them the map extrapolates (the gaze basis, 8.8).
-  double range_h = 0, range_v = 0;
-  for (const auto& t : samples) {
-    range_h = std::max(range_h, std::abs(t.at.h));
-    range_v = std::max(range_v, std::abs(t.at.v));
-  }
   m.values = {{"inputs", inputs_json(layout, all)},
               {"invariance",
                {{"mm", invariance_mm},
@@ -357,7 +360,6 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
                 {"rule", "a penalty in the fit: all the eye image's points moving together, within this range, "
                          "doesn't change gaze"}}},
               {"groups", Json::object()},
-              {"range_deg", {{"h", range_h}, {"v", range_v}}},
               {"drift", Json::array()}};
   m.quality = Json::object();
   std::string summary;
@@ -400,7 +402,13 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
     }
     any = true;
     const Json& full = variants[0];
-    m.values["groups"][group_key(g)] = {{"variants", variants}, {"offset", {0.0, 0.0}}, {"invariance_px", r_px_of(g)}};
+    // How far its targets went: beyond them the map extrapolates (the gaze basis, 8.8).
+    GazeRange range;
+    for (const auto& t : samples) range.add(target_of(t, g).h, target_of(t, g).v);
+    m.values["groups"][group_key(g)] = {{"variants", variants},
+                                        {"offset", {0.0, 0.0}},
+                                        {"invariance_px", r_px_of(g)},
+                                        {"range_deg", range.to_json()}};
     m.quality[std::string(group_key(g)) + "_left_out_deg"] = full["loo_deg"];
     char buf[160];
     const double loo = full["loo_deg"].is_number() ? full["loo_deg"].get<double>() : kNaN;
@@ -442,15 +450,10 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
   for (auto& g : decoded_groups_) g = {};
   average_ = false;
   taught_ = false;
-  range_h_ = range_v_ = kNaN;
   if (!model) return;
   const Json& v = model->values;
   average_ = v.value("default", false);
   taught_ = v.contains("taught");
-  if (v.contains("range_deg")) {
-    range_h_ = v["range_deg"].value("h", kNaN);
-    range_v_ = v["range_deg"].value("v", kNaN);
-  }
   // The inputs must be the ones fitted on: unchanged definitions, the same networks.
   for (const auto& r : v.value("inputs", Json::array())) {
     const std::string input = r.value("name", "");
@@ -489,6 +492,7 @@ void GazeRegression::decode(const std::shared_ptr<const Model>& model) {
     }
     const auto off = gj.value("offset", std::vector<double>{0, 0});
     if (off.size() == 2) d.offset = {off[0], off[1]};
+    d.range = GazeRange::from_json(gj.value("range_deg", Json()));
     for (const auto& var : d.variants) max_values = std::max(max_values, static_cast<std::size_t>(var.fit.inputs));
   }
   // Buffers sized now, so apply() doesn't allocate.
@@ -505,6 +509,10 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
   if (model.get() != decoded_.get()) decode(model);
   if (!valid_) return;
   const double distance = settings.get(distance_);
+  places_ = usual_eye_places(settings.get(eye_distance_));
+  if (const auto eye = models.get("oi/model/eye")) {  // where the 3D eye model found the eyes (PLUGINS-SPEC 8.12)
+    for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(eye->values, e, places_[static_cast<std::size_t>(e)]);
+  }
   eyes_now_ = {};
   for (const int g : groups()) {
     const Decoded& dg = decoded_groups_[static_cast<std::size_t>(g)];
@@ -547,16 +555,21 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
       q = std::isnan(full) || std::isnan(mine) || mine <= 0 ? 0.5 : std::min(kFallbackBest, full / mine);
     }
     write(s, g, Status::Good, h, v, q, distance,
-          gaze_basis::of(average_, use != &dg.variants.front(), h, v, range_h_, range_v_, taught_));
+          gaze_basis::of(average_, use != &dg.variants.front(), h, v, dg.range, taught_));
   }
   if (!setup_.binocular) both_eyes_.write(s, eyes_now_);
 }
 
 void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance,
                            Label basis) {
-  // Where that line of sight meets the screen straight ahead (gaze angles are Fick's, PLUGINS-SPEC 8.3).
+  // Where that line of sight meets the screen straight ahead (gaze angles are Fick's, PLUGINS-SPEC
+  // 8.3): from the eye's place (8.12), or for both eyes together from the point between them.
   double sx = kNaN, sy = kNaN;
-  (void)fick_to_screen(h, v, distance, sx, sy);
+  if (g == 2) {
+    (void)fick_to_screen(h, v, distance, sx, sy);
+  } else {
+    (void)eye_to_screen(h, v, places_[static_cast<std::size_t>(g)], distance, sx, sy);
+  }
   if (g == 2) {
     s.set(both_angles_, 0, {.h = h, .v = v, .basis = basis}, status, quality);
     auto& p = s.write(both_screen_, 0, status, quality);
@@ -614,8 +627,8 @@ FitResult GazeRegression::one_target(const std::vector<TaggedSample>& samples, c
       full.fit.predict(x.data(), h, v, work_);
       sh += h;
       sv += v;
-      target_h = t.at.h;
-      target_v = t.at.v;
+      target_h = target_of(t, g).h;
+      target_v = target_of(t, g).v;
       ++n;
     }
     if (n < 3) {
@@ -704,7 +717,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
       }
       if (ok) {
         for (std::size_t c = 0; c < row.size(); ++c) columns[c].push_back(row[c]);
-        at = t.at;
+        at = target_of(t, g);
       }
       const int view = tracked_view(*t.sample, g);
       if (view < 0) continue;
@@ -791,11 +804,11 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
   m.by = name();
   m.values = {{"inputs", inputs_json(layout, all)}, {"groups", Json::object()}, {"drift", Json::array()}};
   m.quality = Json::object();
-  double range_h = 0, range_v = 0;
   std::string summary;
   bool any = false;
   Json counts = Json::object();
   for (const int g : groups()) {
+    GazeRange range;  // how far the reference's gaze went, for this group
     // The reference's gaze at each frame, for this eye or both.
     std::vector<double> th(n, kNaN), tv(n, kNaN), t(n, kNaN);
     for (std::size_t i = 0; i < n; ++i) {
@@ -859,8 +872,7 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
       row.h = th[i];
       row.v = tv[i];
       row.group = static_cast<int>(i * kStretches / n);  // the stretch of the file it's in
-      range_h = std::max(range_h, std::abs(row.h));
-      range_v = std::max(range_v, std::abs(row.v));
+      range.add(row.h, row.v);
       rows.push_back(std::move(row));
     }
     counts[group_key(g)] = {{"frames", rows.size()},           {"of", n},           {"no_reference", no_reference},
@@ -874,14 +886,14 @@ FitResult GazeRegression::teach(const std::vector<TaggedSample>& samples, const 
     any = true;
     m.values["groups"][group_key(g)] = {{"variants", Json::array({fit_to_json(all, sizes, f)})},
                                         {"offset", {0.0, 0.0}},
-                                        {"invariance_px", 0.0}};
+                                        {"invariance_px", 0.0},
+                                        {"range_deg", range.to_json()}};
     m.quality[std::string(group_key(g)) + "_left_out_deg"] = std::isnan(f.loo_error) ? Json() : Json(f.loo_error);
     char line[200];
     std::snprintf(line, sizeof line, "%s %.2f° from the reference on left-out stretches (%zu of %zu frames)", group_key(g),
                   f.loo_error, rows.size(), n);
     summary += std::string(summary.empty() ? "" : "; ") + line;
   }
-  m.values["range_deg"] = {{"h", range_h}, {"v", range_v}};
   m.values["taught"] = {{"by", out::GazeReference::kId},
                         {"left_out", "each fifth of the file in turn, frame by frame"},
                         {"head_deg", head_max},

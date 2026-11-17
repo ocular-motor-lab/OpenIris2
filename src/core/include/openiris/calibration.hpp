@@ -14,6 +14,7 @@
 // isn't a tracker state of its own.
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <map>
@@ -24,7 +25,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "openiris/frameset.hpp"
 #include "openiris/output_store.hpp"
+#include "openiris/output_types.hpp"
 #include "openiris/registry.hpp"
 #include "openiris/sample.hpp"
 #include "openiris/settings.hpp"
@@ -44,6 +47,30 @@ struct Target {
 bool fick_to_screen(double h_deg, double v_deg, double distance, double& x, double& y);
 /// The Fick angles (deg) of the line of sight through (x, y) on that screen.
 void screen_to_fick(double x, double y, double distance, double& h_deg, double& v_deg);
+
+/// Where each eye is (PLUGINS-SPEC 8.12): its center of rotation, mm, in the head's axes (x forward,
+/// y to the subject's left, z up), from the point midway between where the rig says the eyes
+/// usually are. The screen is square to x, at its distance from that point.
+using EyePlaces = std::array<Vec3, kEyeCount>;
+/// Where the rig says the eyes usually are: half of `eye_distance_mm` to each side. Approximate:
+/// no subject's eyes sit exactly there.
+[[nodiscard]] EyePlaces usual_eye_places(double eye_distance_mm);
+class ModelStore;
+/// An eye's place from the 3D eye model's values (`oi/model/eye`, each eye's `place_mm`), if it has
+/// one: where its last calibration found the eye.
+bool model_eye_place(const nlohmann::json& eye_model_values, int eye, Vec3& place);
+/// The eyes' places: where the 3D eye model found them (PLUGINS-SPEC 8.12), else where the rig says
+/// they usually are (rig.eye_distance).
+[[nodiscard]] EyePlaces eye_places(const SettingsSnapshot& settings, const ModelStore& models);
+/// The Fick angles (deg) of the line of sight from an eye at `place` to a target seen at Fick
+/// angles `at` from the point between the eyes, on the screen at `distance` mm: the eye's own
+/// direction to it (parallax: at 600 mm, the center target is about 3° nasal for each eye).
+[[nodiscard]] Target eye_target(const Target& at, const Vec3& place, double distance);
+/// Where the line of sight from an eye at `place`, at Fick angles (h, v), meets the screen at
+/// `distance`: x right, y up, from its center, mm. False when it doesn't reach the screen.
+bool eye_to_screen(double h_deg, double v_deg, const Vec3& place, double distance, double& x, double& y);
+/// The distance from the eyes to where the targets are (calibration.display.distance), mm.
+[[nodiscard]] double target_distance(const SettingsSnapshot& settings);
 
 /// A model (PLUGINS-SPEC 8.2): parameters that change only when something fits them.
 struct Model {
@@ -112,11 +139,21 @@ struct ProcedureInfo {
 /// One sample collected during a procedure, with the target shown: a copy, kept until the fit.
 struct TaggedSample {
   int target = -1;
+  /// The target as shown: from the point between the eyes. What a fit on both eyes together uses
+  /// (the webcam network's).
   Target at;
   std::shared_ptr<const SampleBlock> sample;
   /// A procedure placed by hand: what the person placed on this frame, in place of a target.
   nlohmann::json placed;
+  /// Each eye's own direction to the target, from its place (PLUGINS-SPEC 8.12): what a fit of one
+  /// eye uses. Set by place_eye_targets() before the fit.
+  std::array<Target, kEyeCount> eyes{};
 };
+
+/// Sets each sample's eyes' directions to its target, from the eyes' places (eye_places()) and the
+/// targets' distance in `settings`. The core calls it before every fit, live and when fitting again
+/// from a file (with the models in effect when it ran).
+void place_eye_targets(std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, const ModelStore& models);
 
 struct FitResult {
   bool ok = false;
@@ -124,6 +161,18 @@ struct FitResult {
   std::vector<Model> models;
   /// Models the fit takes out of effect (a placement by hand drops a grid's correction).
   std::vector<std::string> cleared;
+};
+
+/// How far the targets a model was fitted on went (PLUGINS-SPEC 8.8): the lowest and the highest h
+/// and v, deg; beyond them the model extrapolates. Each eye's own: with parallax an eye's targets
+/// are lopsided (8.12: at 600 mm a ±10° grid is −7° to +13° for the left eye). Empty: none.
+struct GazeRange {
+  double h_min = kNaN, h_max = kNaN, v_min = kNaN, v_max = kNaN;
+  void add(double h, double v);
+  [[nodiscard]] bool empty() const { return !(h_min <= h_max); }
+  /// {"h": [min, max], "v": [min, max]}; null when empty.
+  [[nodiscard]] nlohmann::json to_json() const;
+  [[nodiscard]] static GazeRange from_json(const nlohmann::json& j);
 };
 
 /// How each sample's gaze was made (PLUGINS-SPEC 8.8): the `basis` label of oi/gaze/angles and
@@ -140,10 +189,9 @@ inline constexpr Label kByHand = 7;            ///< An eye model placed by hand 
 /// Beyond the outermost targets of a grid by more than this (deg, h or v): outside.
 inline constexpr double kOutsideDeg = 1.0;
 /// The label for gaze (h, v): from an average eye, or a grid's model (its reduced one when
-/// `fallback`) fitted on targets out to (range_h, range_v) deg, or a model `taught` by another
-/// tracker over that range; a NaN range is never outside.
-[[nodiscard]] Label of(bool average, bool fallback, double h, double v, double range_h, double range_v,
-                       bool taught = false);
+/// `fallback`) fitted on targets over `range`, or a model `taught` by another tracker over that
+/// range; an empty range is never outside.
+[[nodiscard]] Label of(bool average, bool fallback, double h, double v, const GazeRange& range, bool taught = false);
 }  // namespace gaze_basis
 
 /// What a calibration gives for both eyes from its per-eye gaze (PLUGINS-SPEC 20): the conjugate

@@ -107,11 +107,11 @@ Json frames_json(const std::vector<TaggedSample>& samples, const std::vector<con
 /// The file as text: a key per line, and the frames table a row per line (readable, and a diff of
 /// two files shows what changed).
 std::string file_text(const Json& j) {
-  static const char* kOrder[] = {"format",   "version",  "kind",        "plugin",   "procedure", "name",
-                                 "time",     "participant", "ok",       "message",  "from",      "recording",
-                                 "targets",  "settle",   "collect",     "placed",   "images",    "pipeline",
-                                 "calibration", "settings", "models",   "models_before", "build", "model_files",
-                                 "inputs",   "statuses"};
+  static const char* kOrder[] = {"format",      "version",  "kind",   "plugin",        "procedure", "name",
+                                 "time",        "participant", "ok", "message",       "from",      "recording",
+                                 "targets",     "eye_targets", "settle", "collect",   "placed",    "images",
+                                 "pipeline",    "calibration", "settings", "models",  "models_before", "build",
+                                 "model_files", "inputs",   "statuses"};
   std::string out = "{\n";
   bool first = true;
   auto key = [&](const std::string& k, const std::string& value) {
@@ -152,6 +152,18 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
   }
   Json targets = Json::array();
   for (const auto& t : run.targets) targets.push_back({t.h, t.v});
+  // Each eye's own direction to each target, as the fit used it (PLUGINS-SPEC 8.12): the left eye's
+  // h and v, then the right's; null for a target no frame was collected at.
+  Json eye_targets = Json::array();
+  for (std::size_t k = 0; k < run.targets.size(); ++k) {
+    Json row;
+    for (const auto& t : samples) {
+      if (t.target != static_cast<int>(k)) continue;
+      row = {t.eyes[0].h, t.eyes[0].v, t.eyes[1].h, t.eyes[1].v};
+      break;
+    }
+    eye_targets.push_back(std::move(row));
+  }
   Json models = Json::array(), before = Json::array(), files = Json::array(), ins = Json::array();
   for (const auto& m : result.models) models.push_back(m.to_json());
   for (const auto& m : run.models_before) before.push_back(m.to_json());
@@ -175,6 +187,7 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
           {"from", run.from.empty() ? Json() : Json(run.from)},
           {"recording", run.recording.empty() ? Json() : Json(run.recording)},
           {"targets", targets},
+          {"eye_targets", eye_targets},
           {"settle", run.settle_seconds},
           {"collect", run.collect_seconds},
           // Placed by hand (PLUGINS-SPEC 8.8.1): what the person placed on the frame, in place of a
@@ -495,7 +508,9 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   ModelStore models;
   for (const auto& m : file.value("models_before", Json::array())) models.set(Model::from_json(m));
   const std::string procedure = file.value("procedure", "");
-  out.result = plugin->fit(procedure, out.samples, models, *settings.snapshot());
+  const auto snapshot = settings.snapshot();
+  place_eye_targets(out.samples, *snapshot, models);  // from the file's settings, with any changed (PLUGINS-SPEC 8.12)
+  out.result = plugin->fit(procedure, out.samples, models, *snapshot);
 
   CalibrationRunInfo& run = out.run;
   run.plugin = name;

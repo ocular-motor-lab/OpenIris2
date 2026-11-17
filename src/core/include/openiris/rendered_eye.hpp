@@ -104,6 +104,14 @@ struct RenderedEyeParams {
   RenderedCameraRig rig = RenderedCameraRig::OnePerEye;
   Eye rig_eye = Eye::Right;      ///< The eye a one-eye rig's camera sees.
   double ipd = 63.0;             ///< mm between the eyes' centers of rotation (for a camera that sees both).
+  /// The subject in the rig (PLUGINS-SPEC 8.12): the rig's cameras and lights are placed from where
+  /// eyes usually are (`ipd` apart, straight ahead); the subject's head may sit elsewhere. Its place
+  /// (mm: forward, to the subject's left, up), its roll (deg, right ear down +), and how much farther
+  /// apart its eyes are than `ipd` (mm). The eyes turn in the rig's frame: a rolled head moves them,
+  /// it doesn't turn them.
+  double head_x = 0.0, head_y = 0.0, head_z = 0.0;
+  double head_roll = 0.0;
+  double eyes_wider = 0.0;
   std::array<RenderedCameraParams, kRenderedMaxCameras> cameras;
 
   RenderedEyeParams();
@@ -203,6 +211,10 @@ struct RenderedEyeTruth {
   double cornea_y = kNaN;
 };
 
+/// Where the subject's eye's center of rotation is (PLUGINS-SPEC 8.12): mm in the head's axes (x
+/// forward, y left, z up) from the point midway between where the rig says the eyes usually are.
+[[nodiscard]] Vec3 rendered_subject_eye(const RenderedEyeParams& p, Eye eye);
+
 /// The ground truth of a frame (RENDERED-EYE-SPEC 9): eye `eye` as camera `camera` sees it,
 /// in the camera's full-sensor pixels.
 RenderedEyeTruth rendered_eye_truth(const RenderedEyeParams& p, int camera, Eye eye, const RenderedEyeState& s);
@@ -254,8 +266,9 @@ class RenderedEyeSource : public FrameSource {
   /// computer can't keep up they lose the same frames, so their frame sets stay complete.
   bool grab(int camera, Frame& frame) override;
   bool grab_full_frame(int camera, Frame& frame) override;
-  /// The subject looks at the target 0.15 s after it appears, and holds still on it.
-  void show_target(bool visible, double h_deg, double v_deg) override;
+  /// The subject looks at the target 0.15 s after it appears, and holds still on it, each eye from
+  /// its own place (the eyes `ipd` apart).
+  void show_target(bool visible, double h_deg, double v_deg, double distance_mm) override;
 
   /// The parameters, as the settings are now.
   [[nodiscard]] RenderedEyeParams params() const;
@@ -306,8 +319,9 @@ class RenderedEyeSource : public FrameSource {
   double period_ = 0.0;
   std::atomic<bool> stopping_{false};
   std::atomic<bool> target_visible_{false};
-  std::atomic<double> target_h_{0.0};
+  std::atomic<double> target_h_{0.0};  // from the point between the eyes
   std::atomic<double> target_v_{0.0};
+  std::atomic<double> target_distance_{kFarAway};
   std::atomic<double> target_since_{0.0};
   // Recent frames' states, for the truth.
   struct Kept {

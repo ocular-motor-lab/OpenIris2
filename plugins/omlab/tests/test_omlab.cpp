@@ -350,7 +350,10 @@ TEST_CASE("omlab: calibrated on the reference tracker (ARKit), then reprocessed 
   CHECK(model->values["taught"]["by"] == "oi/gaze/reference");
   CHECK(model->values["taught"]["frames"]["both"]["frames"] == 10);  // the last frame has no reference
   CHECK(model->quality["both_left_out_deg"].get<double>() < 0.5);
-  CHECK(model->values["range_deg"]["h"] == 10.5);  // the reference's own range: both eyes', (10 + 11) / 2
+  // The reference's own range, both eyes' gaze: at its farthest (10 + 11) / 2.
+  const Json range_h = model->values["groups"]["both"]["range_deg"]["h"];
+  REQUIRE(range_h.size() == 2);
+  CHECK(std::max(std::abs(range_h[0].get<double>()), std::abs(range_h[1].get<double>())) == 10.5);
   // No session recorded: only the calibration's file (PLUGINS-SPEC 8.7).
   for (const auto& e : fs::directory_iterator(data)) CHECK(e.path().filename() == "calibrations");
 
