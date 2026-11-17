@@ -125,7 +125,8 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 | `pipeline.dpi.search_radius` | PupilSearchRadius | 200 px | subject | `pupil.hull`, `glints.p1` |
 | `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | all three |
 | `pipeline.glints.p1.roi_radius` | P1RoiRadius | 40 px | subject | `glints.p1` |
-| `pipeline.glints.p1.min_diameter` | P1MinDiameter | 5 px | advanced | `glints.p1` |
+| `pipeline.glints.p1.min_diameter` | P1MinDiameter | 5 px | subject | `glints.p1`: with `max_diameter`, one range, *P1 size* |
+| `pipeline.glints.p1.max_diameter` | (new) | 40 px | subject | `glints.p1`: a wider region or spot isn't P1 (7) |
 | `pipeline.glints.p1.rough` | (new) | largest | advanced | `glints.p1`: where P1's rough position is (7) |
 | `pipeline.dpi.p4.roi_radius` | P4RoiRadius | 15 px | subject | `dpi.p4` |
 | `pipeline.dpi.p4.min_diameter` | P4MinDiameter | 0.5 px | advanced | `dpi.p4` |
@@ -134,8 +135,9 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 | `pipeline.dpi.p4.p1_exclusion` | (P1RoiRadius) | 40 px | advanced | `dpi.p4` |
 
 Shared paths are one setting: the pupil threshold the user tunes for the pupil is also P4's
-background level, as in Ryan's plugin. The five subject settings are the five sliders of Ryan's
-quick settings.
+background level, as in Ryan's plugin. Five of the subject settings are the five sliders of Ryan's
+quick settings; the sixth is P1's size range (2026-11-17), for cameras that see the lids, where the
+light saturates the skin.
 
 ## 6. Its profiles
 
@@ -202,16 +204,45 @@ Changed, on purpose:
   Ryan's had none.
 - **Second moments** use the standard eigenvalues; Ryan's formula drops a factor of 4 on the cross
   term, which only matters for tilted, elongated spots.
+- **P1 has a size range** (`pipeline.glints.p1.min_diameter` and `max_diameter`, per eye, one
+  range on the Eyes tab: *P1 size*; 2026-11-17). Ryan's has only the smallest. On a camera that sees
+  the lids (the goggles of the rendered eyes; phone videos), the light saturates the skin below the
+  lower lid and patches of the sclera, the largest bright regions near the pupil, and P1 was taken
+  there. A bright region wider than the largest P1 isn't P1; the measured spot must be within the
+  range too. The regions are seen whole: blocks one block apart join (a lash across the lit skin
+  doesn't cut it into pieces as small as P1), and the bright blocks beyond the search circle count
+  (a region it cuts isn't judged by its part inside); only regions reaching into the circle can be
+  P1. The default largest (40 px) is P1's window; set it for the camera: on the rendered goggles P1
+  is about 10 px across and lit patches of skin and sclera up to 30, so 20 px finds P1 on every
+  frame (40 px misses some, no limit nearly all).
+- **P1 is the region with the most light** above the threshold (with `rough` = `largest`, the
+  default), not the most bright blocks: P1 saturates, where a lit fleck of skin or iris barely
+  passes the threshold (on the rendered goggles, a fleck by the lower lid had more blocks than P1
+  and a fifth of its light).
+- **P1 is measured on its own pixels:** in the square, only those of its region's blocks and of the
+  blocks touching them (its rim, where blocks fall below the threshold but pixels don't). Ryan's
+  measures everything bright in the square, which assumes P1 is alone there; with the lids and the
+  sclera in view, lit flecks in the square made P1 wider than it is. With `rough` = `all`, all the
+  regions that can be P1 are measured, as his.
 - **P4's mask** is the pupil ellipse shrunk by the edge margin, not the eroded hull polygon (the
   stage reads only outputs); P1 is excluded as a disk of `p1_exclusion` around P1, not a square.
+- **P4 must lie inside the pupil** (2026-11-17). Its spot, the pixels of the smoothed image above
+  the background connected to its brightest pixel (P1's disk left out), must not reach outside the
+  pupil at all: one that does is the iris at the pupil's edge or a reflection half on the iris (P1
+  on the pupil's edge, when P1 was found elsewhere), and was taken for P4 over the iris. It's set
+  aside, all of it, and the next brightest tried. Ryan's edge margin alone doesn't do this: a
+  reflection on the edge shows inside the margin. On the smoothed image, a set-aside spot takes
+  its halo with it (on the image as it is, the halo stayed and was measured as P4); the price is
+  that a P4 within about the smoothing of the edge joins it and is left out, where the edge margin
+  would cut it anyway.
 - **No pupil, no P4:** with no pupil found, P4 takes the pupil's status (`no_pupil`…). Ryan's
   searched the whole circle instead.
 - **No pupil, P1 anyway:** without a rough pupil center, P1 is searched in the whole eye region.
 - **P4 can have a maximum width** (`pipeline.dpi.p4.max_diameter`, 0 by default: none, as
   Ryan's). Ryan's P4 is the brightest pixel in the pupil, and his wiki warns that anything brighter
   is taken for P4. P3, the reflection from the front of the lens, is larger than P4: with a maximum
-  width, a brightest spot wider than it is set aside and the next brightest tried (up to four
-  times). On the rendered eyes, where P3 is as bright as P4, this is what makes P4 reliable.
+  width, a brightest spot wider than it is set aside and the next brightest tried (up to eight
+  tries in all, with those reaching outside the pupil). On the rendered eyes, where P3 is as bright as P4, this is what makes P4 reliable.
 - **Smoothing:** a binomial kernel of the same width (radius 2: [1 4 6 4 1]/16, σ = 1 px against
   OpenCV's 1.1 px), with no OpenCV needed. P1's rough search uses block averages of the smoothed
   image, as his downsampling does: without the smoothing, one noisy pixel at the threshold pulled the
@@ -252,6 +283,13 @@ the same within 0.35, 0.15 and 0.05 px. In these images P3
 is as sharp as P1 and P4 (the renderer's camera is a pinhole); a real high-magnification camera
 focused on the pupil would blur it.
 
+On the rendered goggles (an ordinary tracker's camera, 640 × 480, the whole eye and its lids in
+view, one LED below; same test file), 20 frames of both eyes at the stages' defaults but P1 size
+5–20 px: P1 within 0.55 px (it sits on the pupil's lower edge, half on the iris), P4 within 0.1 px;
+P4 left out on one frame, 3.9 px inside the pupil's edge. With no largest P1, P1 is on the lit
+skin or sclera on all 20. Where P1 is on the pupil's edge (16 frames), with P1 found elsewhere (not
+excluded), P4 is still P4, never P1.
+
 To check on a real rig:
 
 1. **Defaults:** thresholds, ROI radii and the 40 px P1 exclusion on real images, at both
@@ -263,7 +301,8 @@ To check on a real rig:
    200 px search radius, the four stages take 0.8 ms per eye image (measured on the development
    Mac while it was heavily loaded; `openiris_tests "[.timing]"`). At 500 Hz two eyes have 2 ms.
    Not profiled yet.
-4. **Failure cases:** P4 near the pupil edge, P1 crossing the pupil edge, eyelashes in the search
+4. **Failure cases:** P4 near the pupil edge (now set aside when its spot reaches outside it, 7),
+   P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
 5. **Calibration:** the three DPI profiles use `gaze.dpi`, this plugin's calibration
    ([PLUGINS-SPEC 8.6](PLUGINS-SPEC.md#86-one-regression-for-gaze)): P1 and P4 to degrees, as two

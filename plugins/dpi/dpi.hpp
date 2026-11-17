@@ -7,6 +7,7 @@
 // copied. DPI-SPEC 7 lists what differs.
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include "openiris/output_types.hpp"
@@ -61,10 +62,14 @@ struct P1Params {
   double search_radius = 200;  ///< px around the rough pupil center.
   double roi_radius = 40;      ///< Half-width of the square where P1 is measured, px.
   double min_diameter = 5;     ///< Narrowest width of a real P1, px.
+  /// Widest P1, px. A bright region or spot wider than this (the lid's skin or the sclera, lit by
+  /// the light) isn't P1.
+  double max_diameter = 40;
   int blur = 2;
-  /// Where the rough position is (pipeline.glints.p1.rough). true: the largest bright region, so
-  /// another bright reflection (a saturated P4, a second light) can't pull it off P1. false: the
-  /// centroid of every bright pixel, as Ryan's plugin does.
+  /// Where the rough position is (pipeline.glints.p1.rough). true: the largest bright region (the
+  /// most light above the threshold), so another bright reflection (a saturated P4, a second light,
+  /// a lit fleck of skin) can't pull it off P1. false: the centroid of every bright region, as
+  /// Ryan's plugin does.
   bool largest = true;
 };
 
@@ -88,6 +93,9 @@ struct Workspace {
   std::vector<int> bottom;
   std::vector<double> angles;
   std::vector<int> cells;  ///< P1's coarse grid: which bright region each bright block is in.
+  std::vector<float> light;  ///< P1's coarse grid: each bright block's brightness above the threshold.
+  std::vector<std::uint8_t> chosen;  ///< P1: which bright regions are P1's, by their number in `cells`.
+  std::vector<std::uint8_t> place;  ///< P4: each pixel's place (outside the pupil, inside, searched, left out).
   std::vector<int> stack;
 };
 
@@ -97,16 +105,21 @@ struct Workspace {
 /// few dark pixels.
 void find_pupil(const EyeImage& image, Point rough, const HullParams& p, Workspace& w, HullPupil& out);
 
-/// P1 (DPI-SPEC 2, step 4): the bright blocks within the search circle around `around`
-/// (anywhere in the eye's region when `around` is NaN); the centroid of the largest connected
-/// group of them (or of all, as Ryan's), then measured in a square around it. Failed when nothing is bright enough or its narrowest width is below min_diameter.
+/// P1 (DPI-SPEC 2, step 4, 7): the bright blocks, in regions of blocks touching or one block
+/// apart; those reaching into the search circle around `around` (anywhere in the eye's region
+/// when `around` is NaN) and no wider than max_diameter can be P1. The centroid of the one with the
+/// most light above the threshold (or of all of them, as Ryan's), then measured in a square around
+/// it on those regions' pixels. Failed when nothing is bright enough, or the spot's narrowest width
+/// is below min_diameter or its widest above max_diameter.
 Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w);
 
 /// P4 (DPI-SPEC 2, step 5): the brightest smoothed pixel inside `pupil` shrunk by the edge margin
 /// and away from `p1` (ignored when NaN), then measured in a square around it on the pixels of
-/// that same mask. With a maximum diameter, a spot wider than it is set aside and the next brightest
-/// tried (a few times). Failed when the mask is empty, nothing is brighter than the background, or its
-/// narrowest width is below min_diameter.
+/// that same mask. Its spot, the pixels brighter than the background connected to it, must lie
+/// inside the pupil: one that reaches outside it at all (the iris at the edge, a reflection half
+/// on the iris) is set aside and the next brightest tried. So is, with a maximum diameter, a spot
+/// wider than it (a few times in all). Failed when the mask is empty, nothing is brighter than the
+/// background, or its narrowest width is below min_diameter.
 Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, Workspace& w);
 
 }  // namespace oi::dpi

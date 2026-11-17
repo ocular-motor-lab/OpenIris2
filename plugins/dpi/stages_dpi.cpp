@@ -6,9 +6,11 @@
 #include "dpi.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
+#include <tuple>
+#include <utility>
 
 #include "openiris/outputs.hpp"
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
@@ -26,8 +28,12 @@ constexpr int kMinDarkPixels = 10;
 /// pupil (a reflection on its border, an eyelash): the pupil's own edge is unseen there. Points on
 /// a seen edge are within a fraction of a pixel of the hull.
 constexpr double kNotch = 1.0;
-/// How many spots P4's search sets aside as too wide before giving up.
-constexpr int kMaxP4Tries = 4;
+/// Bright blocks this many apart (or closer) are one region for P1: 2, a dark block between them
+/// (a lash across the lit skin).
+constexpr int kLashGap = 2;
+/// How many spots P4's search tries (setting aside those reaching outside the pupil, or too wide)
+/// before giving up.
+constexpr int kMaxP4Tries = 8;
 
 Rect clip(const Rect& r, const Rect& bounds) {
   const int x0 = std::max(r.x, bounds.x);
@@ -302,129 +308,179 @@ Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& 
   // single noisy pixel from counting.
   w.smoothed.compute(image, window, p.blur);
   const Smoothed& sm = w.smoothed;
-  const Rect& area = sm.area();
+  const Rect area = sm.area();  // a copy: P1's measurement smooths another part
   const int step = std::max(1, static_cast<int>(std::lround(R / 100.0)));
   const double block_threshold = p.threshold * step * step;
   const int gw = area.width / step;
   const int gh = area.height / step;
   if (gw <= 0 || gh <= 0) return failed;
-  // Which blocks are bright: 0 dark, -1 bright (not yet in a region).
+  // Which blocks are bright: 0 dark; -1 bright, inside the search circle, and -2 beyond it (not
+  // yet in a region); then the region's number. Over the whole square around the circle, so a
+  // region the circle cuts (the lit skin) is seen whole.
+  constexpr int kInCircle = -1, kBeyond = -2;
   w.cells.assign(static_cast<std::size_t>(gw) * static_cast<std::size_t>(gh), 0);
+  w.light.resize(w.cells.size());  // read only where bright
   auto cell = [&](int gx, int gy) -> int& {
     return w.cells[static_cast<std::size_t>(gy) * static_cast<std::size_t>(gw) + static_cast<std::size_t>(gx)];
   };
   auto center_x = [&](int gx) { return area.x + gx * step + 0.5 * (step - 1); };
   auto center_y = [&](int gy) { return area.y + gy * step + 0.5 * (step - 1); };
-  double sx = 0, sy = 0, n = 0;
   for (int gy = 0; gy < gh; ++gy) {
     const int by = area.y + gy * step;
     const double cy = center_y(gy);
     for (int gx = 0; gx < gw; ++gx) {
       const int bx = area.x + gx * step;
       const double cx = center_x(gx);
-      if (circle && (cx - around.x) * (cx - around.x) + (cy - around.y) * (cy - around.y) > R * R) continue;
       double sum = 0;
       for (int yy = by; yy < by + step; ++yy) {
         for (int xx = bx; xx < bx + step; ++xx) sum += sm.at(xx, yy);
       }
       if (sum < block_threshold) continue;
-      cell(gx, gy) = -1;
-      sx += cx;
-      sy += cy;
-      n += 1;
+      const bool in = !circle || (cx - around.x) * (cx - around.x) + (cy - around.y) * (cy - around.y) <= R * R;
+      cell(gx, gy) = in ? kInCircle : kBeyond;
+      w.light[static_cast<std::size_t>(gy) * static_cast<std::size_t>(gw) + static_cast<std::size_t>(gx)] =
+          static_cast<float>(sum - block_threshold);
+    }
+  }
+
+  // The bright regions: groups of bright blocks touching or one block apart, so the lashes
+  // crossing the lit skin don't cut it into pieces as small as P1. Only those reaching into the
+  // search circle can be P1. One wider than the widest P1 (the lid's skin or the sclera, lit by
+  // the light) isn't P1. Of the others, P1 is the largest: the one with the most light above the
+  // threshold (P1 is the biggest reflection, saturated, where a lit fleck of skin or iris just
+  // passes the threshold), or all of them (Ryan's rule).
+  w.chosen.assign(1, 0);  // by region number; 0 is no region
+  double best = -1, best_x = 0, best_y = 0;
+  int best_label = 0;
+  double sx = 0, sy = 0, n = 0;
+  int label = 0;
+  for (int gy = 0; gy < gh; ++gy) {
+    for (int gx = 0; gx < gw; ++gx) {
+      if (cell(gx, gy) >= 0) continue;
+      ++label;
+      double count = 0, rx = 0, ry = 0, light = 0;
+      bool in = cell(gx, gy) == kInCircle;
+      int x0 = gx, x1 = gx, y0 = gy, y1 = gy;
+      w.stack.clear();
+      w.stack.push_back(gy * gw + gx);
+      cell(gx, gy) = label;
+      while (!w.stack.empty()) {
+        const int k = w.stack.back();
+        w.stack.pop_back();
+        const int kx = k % gw, ky = k / gw;
+        count += 1;
+        light += w.light[static_cast<std::size_t>(k)];
+        rx += center_x(kx);
+        ry += center_y(ky);
+        x0 = std::min(x0, kx);
+        x1 = std::max(x1, kx);
+        y0 = std::min(y0, ky);
+        y1 = std::max(y1, ky);
+        for (int dy = -kLashGap; dy <= kLashGap; ++dy) {
+          for (int dx = -kLashGap; dx <= kLashGap; ++dx) {
+            const int nx = kx + dx, ny = ky + dy;
+            if (nx < 0 || ny < 0 || nx >= gw || ny >= gh || cell(nx, ny) >= 0) continue;
+            in = in || cell(nx, ny) == kInCircle;
+            cell(nx, ny) = label;
+            w.stack.push_back(ny * gw + nx);
+          }
+        }
+      }
+      const bool candidate = in && std::max(x1 - x0 + 1, y1 - y0 + 1) * step <= p.max_diameter;
+      w.chosen.push_back(candidate && !p.largest ? 1 : 0);
+      if (!candidate) continue;
+      sx += rx;
+      sy += ry;
+      n += count;
+      if (light > best) {
+        best = light;
+        best_x = rx / count;
+        best_y = ry / count;
+        best_label = label;
+      }
     }
   }
   if (n == 0) return failed;
-  if (p.largest) {
-    // The largest group of touching bright blocks (8-connected): P1 is the biggest reflection.
-    double best = 0, best_x = 0, best_y = 0;
-    int label = 0;
-    for (int gy = 0; gy < gh; ++gy) {
-      for (int gx = 0; gx < gw; ++gx) {
-        if (cell(gx, gy) != -1) continue;
-        ++label;
-        double count = 0, rx = 0, ry = 0;
-        w.stack.clear();
-        w.stack.push_back(gy * gw + gx);
-        cell(gx, gy) = label;
-        while (!w.stack.empty()) {
-          const int k = w.stack.back();
-          w.stack.pop_back();
-          const int kx = k % gw, ky = k / gw;
-          count += 1;
-          rx += center_x(kx);
-          ry += center_y(ky);
-          for (int dy = -1; dy <= 1; ++dy) {
-            for (int dx = -1; dx <= 1; ++dx) {
-              const int nx = kx + dx, ny = ky + dy;
-              if (nx < 0 || ny < 0 || nx >= gw || ny >= gh || cell(nx, ny) != -1) continue;
-              cell(nx, ny) = label;
-              w.stack.push_back(ny * gw + nx);
-            }
-          }
-        }
-        if (count > best) {
-          best = count;
-          best_x = rx / count;
-          best_y = ry / count;
-        }
+  if (p.largest) w.chosen[static_cast<std::size_t>(best_label)] = 1;
+  const Point rough = p.largest ? Point{best_x, best_y} : Point{sx / n, sy / n};
+
+  // Measured in a square around it, on the smoothed image, on P1's own pixels: those of its
+  // region's blocks and of the blocks touching them (P1's rim, below the block threshold, still
+  // has bright pixels). Nothing else bright in the square counts (the lit skin, a bright fleck of
+  // the iris).
+  auto block_of = [&](int d) { return d >= 0 ? d / step : -((step - 1 - d) / step); };  // rounded down
+  auto own = [&](int x, int y) {
+    const int gx = block_of(x - area.x);
+    const int gy = block_of(y - area.y);
+    for (int ny = std::max(0, gy - 1); ny <= std::min(gh - 1, gy + 1); ++ny) {
+      for (int nx = std::max(0, gx - 1); nx <= std::min(gw - 1, gx + 1); ++nx) {
+        if (w.chosen[static_cast<std::size_t>(cell(nx, ny))]) return true;
       }
     }
-    sx = best_x;
-    sy = best_y;
-    n = 1;
-  }
-
-  // Measured in a square around it, on the smoothed image.
+    return false;
+  };
   const int r = std::max(1, static_cast<int>(std::lround(p.roi_radius)));
-  const Rect box = square(sx / n, sy / n, r, region);
+  const Rect box = square(rough.x, rough.y, r, region);
   w.smoothed.compute(image, box, p.blur);
-  return measure_spot(w.smoothed, w.smoothed.area(), p.threshold, p.min_diameter, [](int, int) { return true; });
+  Spot spot = measure_spot(w.smoothed, w.smoothed.area(), p.threshold, p.min_diameter, own);
+  if (spot.good() && spot.major > p.max_diameter) spot.status = Status::Failed;
+  return spot;
 }
 
 Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Params& p, Workspace& w) {
   Spot failed;
   failed.status = Status::Failed;
-  const double a = 0.5 * pupil.major - p.edge_margin;
-  const double b = 0.5 * pupil.minor - p.edge_margin;
+  const double A = 0.5 * pupil.major;  // the pupil's semi-axes
+  const double B = 0.5 * pupil.minor;
+  const double a = A - p.edge_margin;  // the searched part's
+  const double b = B - p.edge_margin;
   if (!finite(pupil.center) || !(a > 0) || !(b > 0)) return failed;
   const double theta = std::isfinite(pupil.angle) ? pupil.angle * std::numbers::pi / 180.0 : 0.0;
   const double c = std::cos(theta);
   const double s = std::sin(theta);
-  // The shrunken pupil's bounding box.
-  const double ex = std::sqrt(a * a * c * c + b * b * s * s);
-  const double ey = std::sqrt(a * a * s * s + b * b * c * c);
-  const int x0 = static_cast<int>(std::floor(pupil.center.x - ex));
-  const int y0 = static_cast<int>(std::floor(pupil.center.y - ey));
-  const int x1 = static_cast<int>(std::ceil(pupil.center.x + ex));
-  const int y1 = static_cast<int>(std::ceil(pupil.center.y + ey));
+  // The pupil's bounding box and a pixel around it: a spot that reaches outside the pupil reaches
+  // that far.
+  const double ex = std::sqrt(A * A * c * c + B * B * s * s);
+  const double ey = std::sqrt(A * A * s * s + B * B * c * c);
+  const int x0 = static_cast<int>(std::floor(pupil.center.x - ex)) - 1;
+  const int y0 = static_cast<int>(std::floor(pupil.center.y - ey)) - 1;
+  const int x1 = static_cast<int>(std::ceil(pupil.center.x + ex)) + 1;
+  const int y1 = static_cast<int>(std::ceil(pupil.center.y + ey)) + 1;
   const Rect box = clip(Rect{x0, y0, x1 - x0 + 1, y1 - y0 + 1}, eye_region(image));
   if (box.empty()) return failed;
   w.smoothed.compute(image, box, p.blur);
   const Smoothed& sm = w.smoothed;
 
+  // Each pixel's place. P4 is searched in the pupil shrunk by the edge margin; P1 and the pixels
+  // around it are left out, and so are the spots set aside below.
+  enum : std::uint8_t { kOutside, kInside, kSearched, kLeftOut, kSeen = 0x80 };
   const bool has_p1 = finite(p1);
   const double exclusion2 = p.p1_exclusion * p.p1_exclusion;
-  // Spots set aside as too wide (P3): discs that are left out like P1's.
-  std::array<std::array<double, 3>, kMaxP4Tries> rejected{};
-  int n_rejected = 0;
-  auto in_mask = [&](int x, int y) {
-    const double dx = x - pupil.center.x;
-    const double dy = y - pupil.center.y;
-    const double u = (dx * c + dy * s) / a;
-    const double v = (-dx * s + dy * c) / b;
-    if (u * u + v * v > 1.0) return false;
-    if (has_p1) {
-      const double px = x - p1.x;
-      const double py = y - p1.y;
-      if (px * px + py * py <= exclusion2) return false;
-    }
-    for (int k = 0; k < n_rejected; ++k) {
-      const auto& d = rejected[static_cast<std::size_t>(k)];
-      if ((x - d[0]) * (x - d[0]) + (y - d[1]) * (y - d[1]) <= d[2] * d[2]) return false;
-    }
-    return true;
+  w.place.resize(static_cast<std::size_t>(box.width) * static_cast<std::size_t>(box.height));
+  auto index = [&](int x, int y) {
+    return static_cast<std::size_t>(y - box.y) * static_cast<std::size_t>(box.width) + static_cast<std::size_t>(x - box.x);
   };
+  bool any_searched = false;
+  for (int y = box.y; y < box.y + box.height; ++y) {
+    for (int x = box.x; x < box.x + box.width; ++x) {
+      const double dx = x - pupil.center.x;
+      const double dy = y - pupil.center.y;
+      const double u = dx * c + dy * s;
+      const double v = -dx * s + dy * c;
+      std::uint8_t place = kOutside;
+      if (has_p1 && (x - p1.x) * (x - p1.x) + (y - p1.y) * (y - p1.y) <= exclusion2) {
+        place = kLeftOut;
+      } else if ((u * u) / (a * a) + (v * v) / (b * b) <= 1.0) {
+        place = kSearched;
+        any_searched = true;
+      } else if ((u * u) / (A * A) + (v * v) / (B * B) <= 1.0) {
+        place = kInside;
+      }
+      w.place[index(x, y)] = place;
+    }
+  }
+  if (!any_searched) return failed;
+  auto in_mask = [&](int x, int y) { return w.place[index(x, y)] == kSearched; };
 
   const int r = std::max(1, static_cast<int>(std::lround(p.roi_radius)));
   for (int attempt = 0; attempt < kMaxP4Tries; ++attempt) {
@@ -441,11 +497,49 @@ Spot find_p4(const EyeImage& image, const Ellipse& pupil, Point p1, const P4Para
         }
       }
     }
-    if (best < 0) return failed;
+    if (best <= p.background) return failed;  // nothing brighter than the background
+
+    // Its spot: the pixels brighter than the background connected to it (8-connected), P1's left
+    // out. P4 is seen through the pupil: a spot that reaches outside it at all is something else
+    // (the iris at the pupil's edge, a reflection half on the iris). All of it is set aside. On
+    // the smoothed image, so a set-aside spot takes its halo with it; a P4 within about the
+    // smoothing of the edge joins it too, and is left out (the edge margin cuts it anyway).
+    bool outside = false;
+    w.stack.clear();
+    w.stack.push_back(static_cast<int>(index(bx, by)));
+    w.place[index(bx, by)] |= kSeen;
+    for (std::size_t i = 0; i < w.stack.size(); ++i) {
+      const int k = w.stack[i];
+      const int x = box.x + k % box.width;
+      const int y = box.y + k / box.width;
+      if ((w.place[static_cast<std::size_t>(k)] & ~kSeen) == kOutside) outside = true;
+      for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+          const int nx = x + dx, ny = y + dy;
+          if (!box.contains(nx, ny)) continue;
+          const std::size_t j = index(nx, ny);
+          if ((w.place[j] & kSeen) || w.place[j] == kLeftOut || sm.at(nx, ny) <= p.background) continue;
+          w.place[j] |= kSeen;
+          w.stack.push_back(static_cast<int>(j));
+        }
+      }
+    }
+    for (const int k : w.stack) {
+      auto& place = w.place[static_cast<std::size_t>(k)];
+      place = outside ? std::uint8_t{kLeftOut} : static_cast<std::uint8_t>(place & ~kSeen);
+    }
+    if (outside) continue;
+
     Spot spot = measure_spot(sm, square(bx, by, r, box), p.background, p.min_diameter, in_mask);
     if (!spot.good() || p.max_diameter <= 0 || spot.major <= p.max_diameter) return spot;
-    // Too wide for P4: leave it out, with a margin, and look again.
-    rejected[static_cast<std::size_t>(n_rejected++)] = {spot.x, spot.y, 0.5 * spot.major + 2.0};
+    // Too wide for P4 (P3): leave it out, with a margin, and look again.
+    const double R = 0.5 * spot.major + 2.0;
+    const Rect disc = square(spot.x, spot.y, static_cast<int>(std::ceil(R)), box);
+    for (int y = disc.y; y < disc.y + disc.height; ++y) {
+      for (int x = disc.x; x < disc.x + disc.width; ++x) {
+        if ((x - spot.x) * (x - spot.x) + (y - spot.y) * (y - spot.y) <= R * R) w.place[index(x, y)] = kLeftOut;
+      }
+    }
   }
   return failed;
 }
@@ -505,6 +599,39 @@ Param<double> declare_diameter(Settings& s, const std::string& path, const char*
   d.units = "px";
   d.help = help;
   return Param<double>{s.declare(std::move(d))};
+}
+
+/// P1's size range (UI-SPEC 13.3), per eye: the narrowest and widest a bright spot can be to be
+/// P1. Its previews draw both around P1.
+std::pair<EyeParam<double>, EyeParam<double>> declare_p1_size(Settings& s, const std::string& prefix) {
+  using Size = Preview::Size;
+  auto part = [&](const char* name, const char* label, double def, double min, const char* help, Preview preview) {
+    ParamDesc d;
+    d.path = prefix + name;
+    d.label = label;
+    d.type = ParamType::Double;
+    d.default_value = def;
+    d.min = min;
+    d.max = 100;
+    d.units = "px";
+    d.help = help;
+    d.preview = std::move(preview);
+    return s.declare_per_eye_param<double>(std::move(d));
+  };
+  auto smallest = part("min_diameter", "Smallest P1", 5, 0, "A bright spot narrower than this isn't P1 (0: any).",
+                       Preview::range({{}, Size::Diameter}, {"max_diameter", Size::Diameter}, "dpi/p1"));
+  auto largest = part("max_diameter", "Largest P1", 40, 1,
+                      "A bright region or spot wider than this isn't P1: the lid's skin or the sclera, lit by the "
+                      "light.",
+                      Preview::range({"min_diameter", Size::Diameter}, {{}, Size::Diameter}, "dpi/p1"));
+  GroupDesc size;  // one range, drawn as one slider with two handles
+  size.path = prefix + "size";
+  size.kind = GroupKind::Range;
+  size.label = "P1 size";
+  size.help = "The narrowest and widest a bright spot can be to be P1.";
+  size.parts = {{"min", prefix + "min_diameter"}, {"max", prefix + "max_diameter"}};
+  s.declare_group(std::move(size));
+  return {smallest, largest};
 }
 
 constexpr const char* kCredit = "After Ryan Ressmeyer's OpenIrisDPI (DPI-SPEC).";
@@ -602,11 +729,15 @@ class GlintP1Stage : public Stage {
                "Finds P1, the bright reflection of the light on the cornea, for a dual Purkinje (DPI) tracker, and "
                "gives it as the eye's glint too. Ryan Ressmeyer's method (OpenIrisDPI).",
                std::string("Rough position: on the smoothed image, the blocks at least as bright as the glint threshold "
-                           "within pipeline.dpi.search_radius of the rough pupil center (anywhere in the eye's region "
-                           "without one; blocks search_radius / 100 px wide), and the centroid of the largest group of "
-                           "touching ones (rough = largest) or of all of them (rough = all, Ryan's rule). Then, in a square of half-width "
-                           "roi_radius around it, the centroid and second moments of the smoothed brightness above "
-                           "the threshold. Failed when the spot's narrowest width is below min_diameter. ") +
+                           "(blocks search_radius / 100 px wide), in groups of blocks touching or one block apart (a "
+                           "lash doesn't cut the lit skin into pieces); groups reaching within pipeline.dpi.search_radius "
+                           "of the rough pupil center (anywhere in the eye's region without one) and no wider than "
+                           "max_diameter (the lid's skin and the sclera are wider). The centroid of the one with the "
+                           "most light above the threshold (rough = largest) or of all of them (rough = all, Ryan's "
+                           "rule). Then, in a square of half-width roi_radius around it, on those groups' pixels only "
+                           "(and their rims), the centroid and second moments of the smoothed brightness above the "
+                           "threshold. Failed when the spot's narrowest width is below min_diameter or its widest "
+                           "above max_diameter. ") +
                    kCredit);
     Settings& s = d.settings();
     threshold_ = declare_glint_threshold(s);
@@ -616,13 +747,13 @@ class GlintP1Stage : public Stage {
                               "P1 is measured in a square of this half-width around its rough position: larger than "
                               "P1 and its halo.",
                               "dpi/p1");
-    min_diameter_ = declare_diameter(s, d.prefix() + "min_diameter", "Smallest P1", 5, 100,
-                                     "A bright spot narrower than this isn't P1 (0: any).");
+    std::tie(min_diameter_, max_diameter_) = declare_p1_size(s, d.prefix());
     rough_ = Param<std::string>{s.declare_choice(
         d.prefix() + "rough", "largest", {"largest", "all"},
-        "Where P1's rough position is among the bright pixels near the pupil. largest: in the largest bright "
-        "region, so another bright reflection (a saturated P4, a second light) can't pull it off P1. all: the "
-        "centroid of all of them, as Ryan's plugin does.")};
+        "Where P1's rough position is among the bright regions near the pupil. largest: in the largest, the one "
+        "with the most light above the glint threshold, so another bright reflection (a saturated P4, a second "
+        "light, a lit fleck of skin) can't pull it off P1. all: the centroid of all of them, as Ryan's plugin "
+        "does.")};
     d.uses("image", "The eye's image.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to search; without it, anywhere in the eye's region.");
     p1_ = d.provide<out::dpi::P1>("Position and size of P1.");
@@ -637,7 +768,8 @@ class GlintP1Stage : public Stage {
     p.threshold = v.settings.get(threshold_[e]);
     p.search_radius = v.settings.get(search_[e]);
     p.roi_radius = v.settings.get(roi_[e]);
-    p.min_diameter = v.settings.get(min_diameter_);
+    p.min_diameter = v.settings.get(min_diameter_[e]);
+    p.max_diameter = v.settings.get(max_diameter_[e]);
     p.blur = v.settings.get(blur_);
     p.largest = v.settings.get(rough_) != "all";
     Point around;  // NaN: anywhere
@@ -663,7 +795,8 @@ class GlintP1Stage : public Stage {
   EyeParam<double> search_;
   Param<int> blur_;
   EyeParam<double> roi_;
-  Param<double> min_diameter_;
+  EyeParam<double> min_diameter_;
+  EyeParam<double> max_diameter_;
   Param<std::string> rough_;
   In<out::PupilApproxCenter> approx_;
   Out<out::dpi::P1> p1_;
@@ -685,9 +818,10 @@ class DpiP4Stage : public Stage {
                std::string("Inside the pupil (its ellipse, or a circle of its diameter) shrunk by edge_margin, leaving "
                            "out p1_exclusion around P1: the brightest smoothed pixel, then the centroid and second "
                            "moments of the brightness above the pupil threshold in a square of half-width roi_radius "
-                           "around it. Failed when the spot's narrowest width is below min_diameter, or without P1 "
-                           "(P1 could be taken for P4). With max_diameter, a wider spot (P3) is set aside and the "
-                           "next brightest tried. ") +
+                           "around it. Its spot (the pixels above the pupil threshold connected to it) must lie inside "
+                           "the pupil: one that reaches outside it at all is set aside and the next brightest tried. "
+                           "Failed when the spot's narrowest width is below min_diameter, or without P1 (P1 could be "
+                           "taken for P4). With max_diameter, a wider spot (P3) is set aside too. ") +
                    kCredit);
     Settings& s = d.settings();
     background_ = declare_pupil_threshold(s);

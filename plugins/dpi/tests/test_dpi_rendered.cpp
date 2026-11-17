@@ -219,3 +219,82 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   }
   t.commands().invoke("tracking.stop");
 }
+
+TEST_CASE("dpi on the goggles' rendered eyes: P1 isn't the lit skin, P4 isn't P1 on the pupil's edge", "[rendered]") {
+  // An ordinary tracker's camera (the goggles: one LED below, the whole eye and its lids in view)
+  // at the stages' defaults. The light saturates the skin below the lower lid, the largest bright
+  // region near the pupil; P1 sits on the pupil's lower edge, half on the iris; P4 is a dim spot
+  // in the upper half of the pupil.
+  RenderedEyeParams p;  // goggles, one LED
+  FramePool pool(1, p.width, p.height);
+  dpi::Workspace w;
+  dpi::P1Params p1p;
+  p1p.threshold = 230;    // the glint threshold's default
+  p1p.max_diameter = 20;  // P1 size set for this camera: P1 is about 10 px across, patches of lit skin 30
+  dpi::P1Params unlimited = p1p;
+  unlimited.max_diameter = 1000;
+  dpi::P4Params p4p;
+  p4p.background = 60;  // the pupil threshold's default
+  int on_skin = 0, on_edge = 0, p4_near_edge = 0, frames = 0;
+  double worst_p1 = 0, worst_p4 = 0;
+  for (int i = 0; i < 20; ++i) {
+    const int camera = i % 2;  // both eyes
+    const Eye eye = rendered_eyes_of(p, camera)[0].eye;
+    const double time = 0.3 * i;
+    FrameRef ref = pool.acquire();
+    Frame& f = *ref.writable();
+    f.resize(p.width, p.height);
+    f.mutable_info().roi = Rect{0, 0, p.width, p.height};
+    const RenderedEyeState state = rendered_eye_state(eye, time, p);
+    render_rendered_eye(f, p, camera, state, Rect{0, 0, p.width, p.height}, static_cast<std::uint64_t>(i + 1));
+    const RenderedEyeTruth truth = rendered_eye_truth(p, camera, eye, state);
+    const PurkinjeImage& t1 = truth.purkinje[0][0];
+    const PurkinjeImage& t4 = truth.purkinje[0][3];
+    if (!t1.visible || !t4.visible) continue;
+    ++frames;
+    const EyeImage image{ref.get(), eye, {}, {}};
+    const Point around{truth.pupil_x + 2, truth.pupil_y - 3};
+    INFO("camera " << camera << ", t = " << time << " s: P1 at " << t1.x << ", " << t1.y << "; P4 at " << t4.x << ", " << t4.y);
+
+    // Without a widest P1, the skin is taken for P1 on some frames.
+    const dpi::Spot any = dpi::find_p1(image, around, unlimited, w);
+    if (!any.good() || std::hypot(any.x - t1.x, any.y - t1.y) > 10) ++on_skin;
+    const dpi::Spot p1 = dpi::find_p1(image, around, p1p, w);
+    INFO("P1 found at " << p1.x << ", " << p1.y << ", " << p1.minor << " to " << p1.major << " px wide");
+    REQUIRE(p1.good());
+    worst_p1 = std::max(worst_p1, std::hypot(p1.x - t1.x, p1.y - t1.y));
+
+    // The pupil as a step without an ellipse gives it: a circle as large.
+    Ellipse pupil;
+    pupil.center = {truth.pupil_x, truth.pupil_y};
+    pupil.major = pupil.minor = 2.0 * std::sqrt(truth.pupil_area / 3.14159265358979323846);
+    pupil.angle = 0;
+    const double p4_inside = 0.5 * pupil.major - std::hypot(t4.x - pupil.center.x, t4.y - pupil.center.y);
+    INFO("pupil at " << pupil.center.x << ", " << pupil.center.y << ", radius " << 0.5 * pupil.major << "; P4 "
+                     << p4_inside << " px inside its edge");
+    // P4 near the pupil's edge may be left out (its smoothed spot joins the edge), never misplaced.
+    const dpi::Spot p4 = dpi::find_p4(image, pupil, {p1.x, p1.y}, p4p, w);
+    if (p4_inside > 6) REQUIRE(p4.good());
+    if (p4.good()) {
+      worst_p4 = std::max(worst_p4, std::hypot(p4.x - t4.x, p4.y - t4.y));
+    } else {
+      ++p4_near_edge;
+    }
+    // With P1 found on the skin, P1 isn't excluded. Where it's on the pupil's edge, partly beyond
+    // it (its saturated core is about 8 px across), it still isn't taken for P4: P4 is, or none.
+    const double from_edge = 0.5 * pupil.major - std::hypot(t1.x - pupil.center.x, t1.y - pupil.center.y);
+    if (from_edge < 3) {
+      ++on_edge;
+      const dpi::Spot wrong = dpi::find_p4(image, pupil, {truth.pupil_x, truth.pupil_y + 150}, p4p, w);
+      if (wrong.good()) CHECK(std::hypot(wrong.x - t4.x, wrong.y - t4.y) < 0.5);
+    }
+  }
+  WARN("goggles: P1 within " << worst_p1 << " px, P4 within " << worst_p4 << " px of the truth on " << frames
+                             << " frames; without a widest P1, P1 wrong on " << on_skin << "; P1 on the pupil's edge on "
+                             << on_edge << "; P4 left out near the pupil's edge on " << p4_near_edge);
+  REQUIRE(frames >= 16);
+  CHECK(on_edge > 0);
+  CHECK(on_skin > 0);
+  CHECK(worst_p1 < 1.0);
+  CHECK(worst_p4 < 0.5);
+}

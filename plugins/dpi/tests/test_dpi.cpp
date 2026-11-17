@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <random>
 
@@ -48,6 +49,8 @@ struct Scene {
   double p4_y = 221.4;
   double p4_amplitude = 110;
   double p4_sigma = 1.5;
+  /// The lid's skin lit by the light, saturated, from this row down (NaN: none).
+  double skin_y = std::numeric_limits<double>::quiet_NaN();
   double noise = 0;  // gray levels
   unsigned seed = 1;
 
@@ -74,6 +77,7 @@ double scene_value(const Scene& s, double x, double y) {
   const double u = (dx * std::cos(th) + dy * std::sin(th)) / s.pupil_a;
   const double v = (-dx * std::sin(th) + dy * std::cos(th)) / s.pupil_b;
   double value = u * u + v * v <= 1 ? s.pupil_level : s.iris_level;
+  if (y >= s.skin_y) value = 255;
   if (s.p1) value += spot(x, y, s.p1_x, s.p1_y, s.p1_amplitude, s.p1_sigma);
   if (s.p4) value += spot(x, y, s.p4_x, s.p4_y, s.p4_amplitude, s.p4_sigma);
   return std::min(value, 255.0);
@@ -351,6 +355,85 @@ TEST_CASE("P1's rough position is the largest bright region: a saturated P4 does
   CHECK(distance(largest.x, largest.y, s.p1_x, s.p1_y) < 0.05);
 }
 
+TEST_CASE("P1 has a size range: the lit skin below the lid isn't P1, nor is a spot too narrow or too wide") {
+  // The largest bright region near the pupil is the skin, lit by the light (an ordinary tracker's
+  // camera, which sees the lids): wider than the widest P1, it's set aside.
+  Rendered r;
+  dpi::Workspace w;
+  Scene s;
+  s.skin_y = 330;
+  r.render(s);
+  const Point around{s.pupil_x + 2, s.pupil_y - 3};
+  dpi::P1Params p = p1_params();
+  p.max_diameter = 1000;  // no limit: the skin is the largest region
+  const auto skin = dpi::find_p1(r.image(), around, p, w);
+  CHECK((!skin.good() || distance(skin.x, skin.y, s.p1_x, s.p1_y) > 10));
+  p = p1_params();
+  const auto p1 = dpi::find_p1(r.image(), around, p, w);
+  REQUIRE(p1.good());
+  CHECK(distance(p1.x, p1.y, s.p1_x, s.p1_y) < 0.05);
+
+  SECTION("P1 next to the skin: the skin is left out of P1's square") {
+    Scene near = s;
+    near.p1_y = s.skin_y - 22;  // the square (40 px) reaches well into the skin
+    r.render(near);
+    const auto q = dpi::find_p1(r.image(), around, p, w);
+    REQUIRE(q.good());
+    CHECK(distance(q.x, q.y, near.p1_x, near.p1_y) < 0.05);
+  }
+  SECTION("wider than the widest") {
+    p.max_diameter = 5;  // P1's saturated core is about 8 px across
+    CHECK(dpi::find_p1(r.image(), around, p, w).status == Status::Failed);
+  }
+  SECTION("narrower than the narrowest") {
+    p.min_diameter = 12;
+    CHECK(dpi::find_p1(r.image(), around, p, w).status == Status::Failed);
+  }
+}
+
+TEST_CASE("P4's spot must lie inside the pupil: one that reaches outside it at all is set aside") {
+  Rendered r;
+  dpi::Workspace w;
+  Scene base;
+  Ellipse pupil;
+  pupil.center = {base.pupil_x, base.pupil_y};
+  pupil.major = 2 * base.pupil_a;
+  pupil.minor = 2 * base.pupil_b;
+  pupil.angle = base.pupil_angle;
+  SECTION("P1 on the pupil's edge, half on the iris, when P1 was found elsewhere: P4 is still P4") {
+    // P1 found on something else (the skin) leaves the real P1 unexcluded: its inner half is the
+    // brightest thing in the pupil, but its spot runs onto the iris.
+    Scene s;
+    const Point at = s.edge(250);
+    s.p1_x = at.x;
+    s.p1_y = at.y;
+    r.render(s);
+    const auto p4 = dpi::find_p4(r.image(), pupil, {s.pupil_x, s.pupil_y + 180}, p4_params(), w);
+    REQUIRE(p4.good());
+    CHECK(distance(p4.x, p4.y, s.p4_x, s.p4_y) < 0.08);
+  }
+  SECTION("a P4 on the pupil's edge, wide enough to show inside the edge margin, isn't taken") {
+    Scene s;
+    const Point at = s.edge(120);
+    s.p4_x = at.x;
+    s.p4_y = at.y;
+    s.p4_sigma = 3;
+    s.p4_amplitude = 200;  // 3 px inside the edge, still well above the background
+    r.render(s);
+    CHECK(dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w).status == Status::Failed);
+  }
+  SECTION("a P4 close to the edge, its spot all inside, is found") {
+    Scene s;
+    const Point at = s.edge(120);
+    s.p4_x = at.x + 8 * (s.pupil_x - at.x) / distance(at.x, at.y, s.pupil_x, s.pupil_y);
+    s.p4_y = at.y + 8 * (s.pupil_y - at.y) / distance(at.x, at.y, s.pupil_x, s.pupil_y);
+    r.render(s);
+    const auto p4 = dpi::find_p4(r.image(), pupil, {s.p1_x, s.p1_y}, p4_params(), w);
+    REQUIRE(p4.good());
+    CHECK(distance(p4.x, p4.y, s.p4_x, s.p4_y) < 0.08);
+  }
+}
+
 TEST_CASE("P4 isn't taken near P1, near the pupil's edge, or when it isn't there") {
   Rendered r;
   dpi::Workspace w;
@@ -530,6 +613,8 @@ TEST_CASE("the DPI stages are in plugins.describe, with their outputs and settin
   CHECK(ids(p1["outputs"]) == std::vector<std::string>{"dpi/p1", "oi/glints"});
   CHECK(has(settings(p1), "pipeline.glints.threshold"));
   CHECK(has(settings(p1), "pipeline.glints.p1.roi_radius"));
+  CHECK(has(settings(p1), "pipeline.glints.p1.min_diameter"));
+  CHECK(has(settings(p1), "pipeline.glints.p1.max_diameter"));
   CHECK(has(settings(p1), "pipeline.dpi.search_radius"));
   CHECK(p1["developer"].get<std::string>().find("Ressmeyer") != std::string::npos);
 

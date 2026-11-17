@@ -31,4 +31,4 @@ The method, its settings and what differs from Ryan's plugin are in
 | `profiles/` | its three profiles, one file each (PLUGINS-SPEC 22.4) |
 | `tests/test_dpi.cpp` | tests on synthetic DPI images with known positions |
 | `tests/test_dpi_gaze.cpp` | `gaze.dpi` calibrated in the tracker on the synthetic eyes with P4 |
-| `tests/test_dpi_rendered.cpp` | tests on the rendered eyes' DPI setup, against their exact truth (the core's rendered eyes) |
+| `tests/test_dpi_rendered.cpp` | tests on the rendered eyes' DPI setup, and on their goggles (the lids in view, the skin lit), against their exact truth (the core's rendered eyes) |
