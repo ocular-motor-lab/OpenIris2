@@ -2212,9 +2212,8 @@ targets with the presenters (Next 1).
 
 ### 8.13 The iris's true width, set by hand (draft)
 
-**Status:** drafted 2026-11-16, with four questions at the end; question 1 answered the same day
-(decision 1); nothing built. The PI: "the iris
-width right now its a weird setting. not sure how to go about it. it seems to be in a few places",
+**Status:** drafted 2026-11-16, with four questions at the end; questions 1 to 3 settled the same
+day (decisions 1 and 2); nothing built. The PI: "the iris width right now its a weird setting. not sure how to go about it. it seems to be in a few places",
 then "it should be set by hand separate from the model. Because there will be cases where we do iris
 by hand but rest of the model by fitting".
 
@@ -2266,9 +2265,10 @@ So the iris by hand and the rest fitted is already the usual case, not a special
    the profile. `view.iris_mm` and torsion's `iris_radius_mm` go, with no old names kept. Every
    reader reads this one setting: the eye model's three procedures, an average eye's map,
    `gaze.iris` and Calibrate by hand's drawing.
-2. **Set by hand, beside the calibration** (decision 1). Calibrate gets a small card, **The
-   subject**, under *Targets are shown on*, with *Iris width* for each eye, typed in. In Calibrate
-   by hand it's also a row under each eye's numbers, and the drawn iris and globe follow it. Like
+2. **Set by hand, in Calibrate** (decision 1), **in the *Models in effect* card**, not a card of its
+   own (the PI: "That screen is going to get crowded!"). Its first row is *Iris width*, left and
+   right, typed in, with a lock at its end while it's locked (4). In Calibrate by hand it's also a
+   row under each eye's numbers, locked the same way, and the drawn iris and globe follow it. Like
    the participant, it belongs to the subject, not the setup, so changing it doesn't count as a
    change to the profile.
 3. **Each model records the width it was made with.** Each eye of `oi/model/eye` gets `iris_mm`,
@@ -2277,13 +2277,16 @@ So the iris by hand and the rest fitted is already the usual case, not a special
    model's width, not the setting (torsion's limbus), so it stays consistent with the model's
    scale. A calibration's run keeps the `subject.` settings with the rig's, so fitting a saved run
    again uses the width it was made with.
-4. **Changing it after calibrating** (question 2): the model in effect keeps its own width. The new
-   width counts from the next model made anew: a grid, by hand, or one target with no model in
-   effect (one target after a grid keeps the grid's scale, as it keeps the rest). The eye model's
-   row in *Models in effect* says "iris 11.7 mm wide", and when the setting differs, "Iris width
-   changed since: calibrate again".
-5. **Loading a calibration brings back its width** (question 3): the setting takes the loaded eye
-   model's width, per eye, so the next calibration of that subject uses it.
+4. **Locked while calibrated** (decision 2): the width can't be changed while a model made with it
+   is in effect (the eye model, `gaze.iris`'s, an average eye's that took its scale from the iris).
+   Its lock says why when hovered: "Locked: the eye model was made with it. Clear the calibration,
+   or reset that model, to change it." So the width shown is always the one the models in effect
+   were made with, and there's nothing to reconcile.
+5. **Clear the calibration** (decision 2): a button beside *Save the calibration…* and *Load a
+   calibration…* that forgets every model in effect at once, as each model's reset arrow does for
+   one; the width unlocks. Every run is saved, so *Load a calibration…* can put it back.
+   **Loading a calibration brings back its width**, which follows from the lock: the setting takes
+   the loaded models' width, per eye, locked.
 6. **Torsion's image radius goes too** (question 4). Without an iris step's ellipse, torsion reads
    the iris's width in the image from `oi/iris/size` (the Eyes tab's *Iris diameter*), else 2.4
    pupil radii, as now.
@@ -2301,9 +2304,10 @@ reads the model's width once per model.
   records the width it used.
 - Fitting a saved run again uses the run's width, not today's setting.
 - Torsion's ring with the eye model comes from the model's width.
-- Loading a calibration sets the width back (if decided).
-- In the app: the card in Calibrate, the row in Calibrate by hand, and the eye model's row saying
-  when the width changed.
+- The width is locked while a model made with it is in effect, and unlocks when it's reset or the
+  calibration cleared; loading a calibration sets the width, locked.
+- In the app: the row in *Models in effect* and in Calibrate by hand, the lock and its reason,
+  *Clear the calibration*.
 
 **Not in this draft:**
 
@@ -2316,19 +2320,20 @@ reads the model's width once per model.
 **Questions**
 
 1. *Answered (decision 1, below):* in Calibrate.
-2. **Changing it after calibrating:** does it count from the next model made anew, with the model's
-   row saying the width changed (recommended: a model stays as it was fitted)? Or does it rescale
-   the model in effect at once (its pixel size and pupil's distance by the ratio)? Rescaling keeps
-   the gaze from the pupil alone the same, but not with glints, whose cornea is in millimeters.
-3. **Loading a calibration:** does it set the width back to the calibration's (recommended), or
-   does the setting stay as it is?
+2. *Answered (decision 2, below):* locked while calibrated.
+3. *Follows from decision 2:* loading a calibration brings its width back, locked.
 4. **Torsion's image radius:** does it go, with torsion reading `oi/iris/size` (recommended), or
    does it stay?
 
 **Decisions** (the PI, 2026-11-16):
 
-1. **Set in Calibrate:** a card *The subject* under *Targets are shown on*, with *Iris width* for
-   each eye, and a row under each eye's numbers in Calibrate by hand. Not in the Eyes tab.
+1. **Set in Calibrate,** and in a row under each eye's numbers in Calibrate by hand; not in the
+   Eyes tab. Drafted as a card of its own, *The subject*; it became a row of *Models in effect*
+   when the PI said the screen would get crowded.
+2. **Locked while calibrated:** the width can't change while a model made with it is in effect;
+   clearing the calibration, or resetting that model, unlocks it. A *Clear the calibration* button
+   forgets every model in effect at once. The PI: "How about being locked and only unlock if
+   calibration is cleared or reset. Which is an option that maybe we should have."
 
 ## 9. Frame sources
 
