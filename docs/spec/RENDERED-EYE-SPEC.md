@@ -45,7 +45,8 @@ at the pupil's column (yellow).*
 9. [Ground truth](#9-ground-truth)
 10. [The source and its settings](#10-the-source-and-its-settings)
 11. [Tests and what they measured](#11-tests-and-what-they-measured)
-12. [Simplifications and what could come next](#12-simplifications-and-what-could-come-next)
+12. [The simple model](#12-the-simple-model)
+13. [Simplifications and what could come next](#13-simplifications-and-what-could-come-next)
 
 ## 1. Frames and units
 
@@ -517,7 +518,57 @@ costs the refined pupil little (under 0.3 px here). Still needing an eye region 
 threshold: skin wider than the pupil and as dark (the headset preset's far corner, gray 23 against
 the pupil's 26), and an iris shaded to the threshold at 25° gaze away from the LED.
 
-## 12. Simplifications and what could come next
+## 12. The simple model
+
+**Status:** 2026-11-16, asked by the PI: "the simple could be a bit more complex with just an
+assumption of things falling in a sphere that rotates", to estimate the compute of the five
+cameras at 500 Hz, with the rig window's previews; the first step to one synthetic source with a
+toggle (PLUGINS-SPEC 21.2). Built.
+
+`source.rendered.model`: `ray traced` (sections 2 to 9) or `simple`. The simple model draws the same
+scene, from the same parameters: the eyes, their movements, the rigs, cameras and lights, and the
+same ground truth (section 9). It traces no rays at the pixels; each frame it finds outlines, then
+fills them:
+
+- **The lids:** each margin projected at 96 points; per column, the rows between them are open,
+  with half a pixel of edge. Beyond the corners, skin.
+- **The globe, the iris and the pupil:** the sclera's sphere, the limbus's circle and the real
+  pupil's circle projected **straight** (no cornea), each a conic in the image: per row, the
+  columns inside come from its quadratic, and only the pixels near its edge take the part they
+  cover (from the distance to the edge, to first order). Inside the opening: the canthus, then the
+  sclera where the globe is, the iris, the pupil.
+- **Flat levels** from the scene's own lights, as the ray tracer shades on average: the skin at
+  the lids (facing out), the sclera around the limbus, the iris's mean albedo lit at its middle
+  (times 0.97 through the cornea), the fundus. No texture, no shading across a surface, no lashes.
+- **P1 to P4** where the Purkinje solver puts them (section 9; no search when its first guess
+  fails, so one hidden behind the iris isn't drawn): a disc the size of the LED as its surface
+  mirrors it (radius R, focal length R / 2), as bright as its Fresnel weight, or under a pixel,
+  its light spread by the blur (`blur`, at least 0.5 px).
+- Then exposure, gain and the same sensor noise. Each camera on its own thread (`threads` and
+  `samples` are the ray tracer's).
+
+**Its truth:** the pupil is drawn projected straight, so its truth is too: `pupil_x`, `pupil_y` and
+its area are the straight projection's (`pupil_unrefracted_*`). Everything else is as ray traced.
+The pupil is smaller and in a slightly different place than through the cornea (on the goggles
+about 13 % smaller), and gaze from a model of the cornea's refraction sees a different eye.
+
+**Measured** (`tests/test_rendered_eye.cpp`, the `simple` cases, a machine shared with other work):
+
+| | |
+|---|---|
+| A frame, one core | 0.25 to 0.32 ms the middle and side cameras, 0.44 to 0.56 ms the close-ups (their eye fills the sensor), at 640 × 480 and at 720 × 450 |
+| Five cameras at 500 Hz | about 0.9 to 1 core for drawing, at 720 × 450 each |
+| Every rig's profile, each view's pupil | within 0.05 to 0.17 px of the truth (ray traced: 1.5 px allowed) |
+| P1 and P4, the pupil | within 0.3 px of the truth |
+| Gray levels against the ray tracer (five cameras) | the skin 147 (ray traced 143), the sclera 157 (156 to 160), the pupil 20 (20), the iris 117 (128 to 131) |
+
+Live, the profile **"Simple synthetic eyes, five cameras, 500 Hz"** (`openiris2-bench --profile`,
+10 s, the machine's load 34 from other work): 4,954 frame sets drawn (about 495 a second, none
+unpaired, 4 % lost to camera gaps), about 2 cores in all; the tracking kept 193 of them a second
+(4.1 ms per frame set, its six views in parallel), so at these views' settings tracking, not
+drawing, is what holds 500 Hz back.
+
+## 13. Simplifications and what could come next
 
 - **Pinhole camera:** no depth of field and no lens distortion; the blur is the same everywhere.
   P3, out of focus in a real camera, is sharp here. The reflections' images lie at different

@@ -1,7 +1,7 @@
 // openiris2-render: renders frames of the rendered eyes (RENDERED-EYE-SPEC) to image files, prints
 // their ground truth, and times the renderer.
 //
-//   openiris2-render --out DIR [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]
+//   openiris2-render --out DIR [--model "ray traced"|simple] [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]
 //                    [--rig "one per eye"|"one eye"|"both eyes"|"three per eye"|"five cameras"] [--camera N] [--times 0,0.5,1.2] [--gaze h,v] [--width 640] [--height 480] [--overlay]
 //                    [--noise 2] [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]
 //
@@ -31,7 +31,7 @@ struct Rgb {
 
 void usage() {
   std::fprintf(stderr,
-               "usage: openiris2-render --out DIR [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]\n"
+               "usage: openiris2-render --out DIR [--model \"ray traced\"|simple] [--setup goggles|headset|desk|dpi] [--lights one|two|ring|coaxial]\n"
                "       [--rig \"one per eye\"|\"one eye\"|\"both eyes\"|\"three per eye\"|\"five cameras\"] [--camera N] [--times 0,0.5] [--gaze h,v] [--width 640] [--height 480] [--overlay] [--noise 2]\n"
                "       [--samples 4] [--threads 0] [--led-power 1] [--exposure MS] [--bench N]\n");
 }
@@ -80,6 +80,13 @@ int main(int argc, char** argv) {
       bool ok = false;
       for (auto v : {RenderedLights::One, RenderedLights::Two, RenderedLights::Ring, RenderedLights::Coaxial}) {
         if (s == to_string(v)) p.lights = v, ok = true;
+      }
+      if (!ok) return usage(), 2;
+    } else if (a == "--model") {
+      const std::string s = next();
+      bool ok = false;
+      for (auto v : {RenderedModel::RayTraced, RenderedModel::Simple}) {
+        if (s == to_string(v)) p.model = v, ok = true;
       }
       if (!ok) return usage(), 2;
     } else if (a == "--rig") {

@@ -814,7 +814,7 @@ what its source gave, from its samples file.
 | Source | Command | Produces | Capabilities |
 |---|---|---|---|
 | Basic synthetic eyes | `source.synthetic` | two cameras with exact ground truth (pupil, glint, and P4 with `source.synthetic.p4`, for DPI) | movable ROI, exposure control, hardware timestamps |
-| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) | `source.rendered` | two cameras by default (`source.rendered.rig`: one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
+| Realistic synthetic eyes, the core's ([profiles](../src/core/profiles/README.md)) | `source.rendered` | two cameras by default (`source.rendered.rig`: one per eye, one eye, one camera for both eyes, three per eye, five cameras): a physical eye model ray traced, or with `source.rendered.model` = simple drawn as flat shapes fast enough for several cameras at 500 Hz, with exact ground truth ([RENDERED-EYE-SPEC](spec/RENDERED-EYE-SPEC.md)); settings `source.rendered.*` | movable ROI, exposure control, hardware timestamps |
 | Demo video | `source.samples` | the OpenIris sample videos as two live cameras, looping | — |
 | Video files | `playback.videos` (local only) | one video per camera of the setup, in its place (SPEC 16.1) | seekable |
 | Recorded session | `playback.open` (local only) | the recording's cameras (SPEC 16.2), and, as its own outputs, what the recorded source gave besides its images, read from the samples file by frame number (a frame skipped live: not measured) | seekable, hardware timestamps |

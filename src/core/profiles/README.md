@@ -38,3 +38,9 @@ The rendered eyes ([RENDERED-EYE-SPEC](../../../docs/spec/RENDERED-EYE-SPEC.md))
   beside it 73. Its regions of interest: a band across both eyes in the middle camera, the whole
   close-ups (the pupil crosses them), 400 × 240 around each eye on the sides. 20 Hz: a frame set
   takes about 40 ms to render. The calibration reads each eye's first view, the middle camera's.
+
+## Simple synthetic eyes (`simple_*`)
+
+- **Five cameras, 500 Hz:** the realistic five cameras' profile drawn by the simple model
+  (RENDERED-EYE-SPEC 12): the same views' settings (the pupil drawn without the cornea is a little
+  smaller, and still within them), 500 Hz, which the drawing keeps up with.
