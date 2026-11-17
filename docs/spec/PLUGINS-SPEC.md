@@ -4313,8 +4313,9 @@ called "a big decision I have been postponing", tied to others; and the PI's not
 decision 1: "Right now most is thought of as a per frame independent calculation but there is value
 in implementing things that depend over time. then they may depend on past and future depending on
 the circumstances. Interpolating sensors with different rates is a mini version of that." Not
-built; the questions are in 23.7. Questions 2 and 3 decided 2026-11-16 (lookaheads live, as a
-declared delay; a longer window for reprocessing, if the step declares one). Question 4 decided 2026-11-15, which is all the window of the
+built; the questions are in 23.7. Questions 1 to 3 decided 2026-11-16 (analysis plugins kept a
+kind of their own; lookaheads live, as a declared delay; a longer window for reprocessing, if the
+step declares one). Question 4 decided 2026-11-15, which is all the window of the
 past (23.8, step 2) needed.
 
 ### 23.1 What's there
@@ -4412,8 +4413,9 @@ Examples:
   the sample's time, not with when they arrived.
 - **At a recording's end** the last lookahead has no future: the window is cut short, and the
   outputs there say so in their status. **Across a seek** a window refills, as `reset()` does now.
-- **Analysis plugins could become steps with windows:** one kind instead of two, "causal or needs
-  the future" becoming the window. Question 1.
+- **Analysis plugins could have become steps with windows:** one kind instead of two, "causal or
+  needs the future" becoming the window. Decided against (question 1): they stay a kind of their
+  own.
 
 ### 23.5 What it costs
 
@@ -4434,7 +4436,13 @@ Examples:
 
 ### 23.7 Open questions
 
-1. **Analysis plugins as steps with windows** (one kind), or kept as a kind of their own.
+1. **Analysis plugins as steps with windows** (one kind), or kept as a kind of their own: decided
+   (the PI, 2026-11-16: "Keep them apart"). They were made apart so that a slow one never delays a
+   frame (their own thread, after the sample is published), a slow one drops samples rather than
+   stalling tracking (a bounded queue, the pool sized for it full), and they can run again from a
+   recording's samples alone, without its images. One kind could have kept all three, but only
+   by building each into the steps; apart they have them already. They keep their own history
+   and `causal()`; the windows are the steps'.
 2. **Lookaheads live:** decided (the PI, 2026-11-16: "Yes, as a delay"): allowed live, as a
    declared delay. A step that reads ahead runs that far behind the newest frame set, and only what
    reads its outputs waits; the live path's steps of one frame don't. Live and reprocessed give the
@@ -4463,7 +4471,7 @@ Examples:
 3. Lookaheads: the sample ready in stages, the delay along connections, the delay shown;
    interpolating sensors in place of the newest value before; a smoothing filter as the first
    step that reads ahead.
-4. Analysis plugins as steps with windows, if question 1 says so.
+4. *Not built: analysis plugins stay a kind of their own (question 1).*
 5. Steps that write streams (several values per frame set), with the first retinal step.
 
 **As built (2026-11-15): step 2, the window of the past, for eye steps.**

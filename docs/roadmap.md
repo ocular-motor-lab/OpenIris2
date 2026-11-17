@@ -153,10 +153,10 @@ Not code: answers that unblock code.
   ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3).
 - **Streams at their own rates, and steps over time**
   ([PLUGINS-SPEC 23](spec/PLUGINS-SPEC.md#23-time-streams-and-steps-that-read-over-time-draft), draft
-  2026-11-15): analysis plugins as steps with windows, the samples file, streams for remote
-  clients (23.7). Decided: *who sets a window* (the step declares it), which is all the window of
-  the past, and so the infrared eyelids, needed; *lookaheads live*, as a declared delay, and *a
-  longer window for reprocessing*, if the step declares one (2026-11-16).
+  2026-11-15): the samples file, streams for remote clients (23.7). Decided: *who sets a window*
+  (the step declares it), which is all the window of the past, and so the infrared eyelids,
+  needed; *analysis plugins stay a kind of their own*, *lookaheads live*, as a declared delay, and
+  *a longer window for reprocessing*, if the step declares one (2026-11-16).
 
 ## Done
 
