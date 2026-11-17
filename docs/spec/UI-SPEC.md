@@ -626,14 +626,14 @@ When following is switched off, the region stays where it last was.
 For running the experiment. The traces are large; the cameras are small.
 
 ```
-┌────────────────────────────────────────────────┬─────────────┐
-│  Horizontal  ── right ── left                  │             │
-│  ░░ saccade      ▌blink      ▲ "stim on"       │   [cam]     │
-├────────────────────────────────────────────────┤             │
-│  Vertical                                      │   [cam]     │
-├────────────────────────────────────────────────┤             │
-│  (more panels: torsion, head…)  [+ Add panel]  │             │
-└────────────────────────────────────────────────┴─────────────┘
+┌─────────────┬────────────────────────────────────────────────┐
+│             │  Horizontal  ── Left eye ── Right eye          │
+│   [cam]     │  ░░ saccade      ▌blink      ▲ "stim on"       │
+│             ├────────────────────────────────────────────────┤
+│   [cam]     │  Vertical    ── Left eye ── Right eye          │
+│             ├────────────────────────────────────────────────┤
+│             │  (more panels: torsion, head…)  [+ Add panel]  │
+└─────────────┴────────────────────────────────────────────────┘
 ```
 
 ### 6.1 Trace panels
@@ -641,7 +641,7 @@ For running the experiment. The traces are large; the cameras are small.
 - **One measure per panel, each on its own axis.** Horizontal and vertical position are separate
   panels, never two lines sharing one axis, so each gets a sensible scale. Both eyes share a panel
   (left blue, right orange).
-- **Each panel has its own key**, in its header: the lines it plots, by name (*Left eye*, *Right
+- **Each panel has its own key**, small, in its header: a stroke of each line's color and its name (*Left eye*, *Right
   eye*, *Both eyes*; *Yaw*, *Pitch*, *Roll*; an output's numbers by their fields, *Horizontal
   vergence*). Click one to hide or show it: on every panel with a line of that name, so hiding the
   left eye hides it everywhere. An eye's saccades and blinks stay shaded unless all its lines on
@@ -693,8 +693,9 @@ For running the experiment. The traces are large; the cameras are small.
 - **Events on every panel:** saccades and blinks from the analysis plugins
   ([SPEC 12.5](SPEC.md#125-analysis-plugins)) as shaded spans; events sent by other programs (for
   example the stimulus program, through the remote API) as ticks with their text.
-- **Camera thumbnails** with their overlays, to glance at, in two or three columns when one
-  doesn't fit. Clicking one opens Eyes. Calibrate shows the same.
+- **Camera thumbnails** with their overlays, to glance at, on the left of the traces (the eyes
+  first, as in reading), in two or three columns when one doesn't fit. Clicking one opens Eyes.
+  Calibrate shows the same, on its right, after the procedures and the gaze.
 - **No settings, and no event marking, in Monitor.** The interface doesn't add events by hand;
   events come from programs, through the remote API.
 
@@ -975,7 +976,7 @@ What the current interface already does, kept as rules:
 | 2026-11-16 | **Built-in profiles stay read-only, and closing Settings asks** (the PI): Edit opens Settings on any profile; closing it with changes made while it was open asks Save (for a built-in one, Save as new profile, "…, mine" to start with), Keep unsaved or Cancel, as quitting does. |
 | 2026-11-16 | **Settings: Profile · Plugins · System** (the PI): the profile in use on top (the start screen's list, New, Save, Save as, Rename, Delete) and three views of it, **Settings** (was the Tracking tab), **Rig** and **Data pipeline**; Plugins and System are this computer's. The Profiles tab's list of every profile goes. |
 | 2026-11-16 | **The OpenIris logo's look** (the PI): the accent is the logo's lime instead of blue, with dark text on it; warm dark grays; the logo in the top bar. Calibration's color in the Data pipeline becomes violet. |
-| 2026-11-16 | **A key on each Monitor panel** (the PI: "I don't know what the gray one is"): the Left eye and Right eye toggles at the top named two of the gaze panels' three lines, nothing of the Head panel's (whose yaw was the left eye's blue) or an output's. Each panel now names its own lines, from the engine; hiding one hides that name on every panel; lines that aren't an eye's never take an eye's color. |
+| 2026-11-16 | **A key on each Monitor panel** (the PI: "I don't know what the gray one is"): the Left eye and Right eye toggles at the top named two of the gaze panels' three lines, nothing of the Head panel's (whose yaw was the left eye's blue) or an output's. Each panel now names its own lines, from the engine; hiding one hides that name on every panel; lines that aren't an eye's never take an eye's color. The key is small text with a stroke of each color, not buttons, and each panel's header is one line of text right over its plot, the panels closer (the PI: they took too much room). The camera thumbnails move to the left of the traces (the PI: "more natural"). |
 
 ## 11. Open questions
 

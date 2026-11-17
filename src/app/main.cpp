@@ -9419,12 +9419,22 @@ class App {
 
     // Panels.
     auto panels = monitor_panels();
+    // The eyes on the left, the traces beside them.
+    draw_camera_thumbs(frames, sample, thumbs_w);
+    ImGui::SameLine(0, gap);
     ImGui::BeginChild("##panels", ImVec2(avail.x - thumbs_w - gap, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
     if (panels.empty()) {
       empty_state("No panels: add one with + Add panel.");
     }
-    const float ph = panels.empty() ? 0 : std::max(120.0f, (ImGui::GetContentRegionAvail().y - 8 * static_cast<float>(panels.size() - 1)) /
-                                                               static_cast<float>(panels.size()));
+    // Tight: each panel's header one line of text right over its plot, a small gap between panels.
+    const float head_h = ImGui::GetTextLineHeight();
+    const float head_gap = 2;
+    const float panel_gap = 10;
+    const float ph = panels.empty() ? 0
+                                    : std::max(120.0f, (ImGui::GetContentRegionAvail().y - panel_gap * static_cast<float>(panels.size() - 1)) /
+                                                           static_cast<float>(panels.size()));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, head_gap));
+    ImPlot::PushStyleVar(ImPlotStyleVar_PlotPadding, ImVec2(8, 7));  // room for the top tick's label
     int move_from = -1;
     int move_to = -1;
     int remove = -1;
@@ -9473,9 +9483,8 @@ class App {
       }
       ImGui::PushID(static_cast<int>(pi));
       // Header: title and units, the key, then up, down, remove on the right.
-      const float bs = 22;
+      const float bs = head_h;
       const float right_x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - 3 * (bs + 4);
-      ImGui::AlignTextToFramePadding();
       ImGui::TextUnformatted(k->title.c_str());
       if (ImGui::IsItemHovered() && !k->help.empty()) ui::tooltip("%s", k->help.c_str());
       ImGui::SameLine(0, 6);
@@ -9484,18 +9493,18 @@ class App {
       // fit before the buttons is counted, its names on hover.
       float key_x = ImGui::GetItemRectMax().x;
       for (std::size_t ki = 0; ki < key.size(); ++ki) {
-        const float gap = ki == 0 ? 16 : 6;
+        const float space = ki == 0 ? 16 : 12;
         const float w = legend_toggle_width(key[ki].first.c_str());
-        const float more = ki + 1 < key.size() ? 60 : 0;  // room for "+N"
-        if (key_x + gap + w + more > right_x - 12) {
+        const float more = ki + 1 < key.size() ? 40 : 0;  // room for "+N"
+        if (key_x + space + w + more > right_x - 12) {
           std::string rest;
           for (std::size_t r = ki; r < key.size(); ++r) rest += (rest.empty() ? "" : ", ") + key[r].first;
-          ImGui::SameLine(0, gap);
+          ImGui::SameLine(0, space);
           ImGui::TextColored(col::vec(col::kTextDim), "+%zu", key.size() - ki);
           if (ImGui::IsItemHovered()) ui::tooltip("Also: %s. Widen the window to show or hide them.", rest.c_str());
           break;
         }
-        ImGui::SameLine(0, gap);
+        ImGui::SameLine(0, space);
         const std::string& label = key[ki].first;
         if (legend_toggle(label.c_str(), key[ki].second, !hidden(label))) {
           if (hidden(label)) {
@@ -9507,7 +9516,6 @@ class App {
         key_x = ImGui::GetItemRectMax().x;
       }
       ImGui::SameLine(right_x - ImGui::GetWindowPos().x + ImGui::GetScrollX());
-      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (ImGui::GetFrameHeight() - bs) * 0.5f);
       if (ui::icon_button("up", Icon::Up, nullptr, Tone::Ghost, pi > 0, bs)) {
         move_from = static_cast<int>(pi);
         move_to = static_cast<int>(pi) - 1;
@@ -9523,7 +9531,7 @@ class App {
       if (ui::icon_button("remove", Icon::Close, nullptr, Tone::Ghost, true, bs)) remove = static_cast<int>(pi);
       if (ImGui::IsItemHovered()) ui::tooltip("Remove this panel");
 
-      const float plot_h = ph - ImGui::GetFrameHeightWithSpacing();
+      const float plot_h = ph - head_h - head_gap;
       const ImPlotFlags pf = ImPlotFlags_NoTitle | ImPlotFlags_NoMouseText | ImPlotFlags_NoLegend | ImPlotFlags_NoMenus;
       if (ImPlot::BeginPlot("##p", ImVec2(-1, plot_h), pf)) {
         ImPlot::SetupAxes(last ? "seconds" : nullptr, nullptr, last ? 0 : ImPlotAxisFlags_NoTickLabels,
@@ -9568,7 +9576,10 @@ class App {
         ImPlot::EndPlot();
       }
       ImGui::PopID();
+      if (!last) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + panel_gap - head_gap);
     }
+    ImPlot::PopStyleVar();
+    ImGui::PopStyleVar();
     if (move_from >= 0) {
       std::swap(panels[static_cast<std::size_t>(move_from)], panels[static_cast<std::size_t>(move_to)]);
       set_monitor_panels(panels);
@@ -9577,19 +9588,16 @@ class App {
       set_monitor_panels(panels);
     }
     ImGui::EndChild();
-
-    ImGui::SameLine(0, gap);
-    draw_camera_thumbs(frames, sample);
   }
 
   /// The width of the camera thumbnails' column in Monitor and Calibrate.
   static float thumbs_width(float avail_x) { return std::clamp(avail_x * 0.2f, 200.0f, 300.0f); }
 
-  /// Each camera's image, small, with what was found on it: a column filling the rest of the row,
-  /// in two or three columns when one doesn't fit its height (three cameras per eye). Click one to
-  /// open Eyes.
-  void draw_camera_thumbs(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample) {
-    ImGui::BeginChild("##thumbs", ImVec2(0, 0));
+  /// Each camera's image, small, with what was found on it: a column `width` wide (0: the rest of
+  /// the row), in two or three columns when one doesn't fit its height (three cameras per eye).
+  /// Click one to open Eyes.
+  void draw_camera_thumbs(const std::vector<oi::FrameRef>& frames, const oi::SampleRef& sample, float width = 0) {
+    ImGui::BeginChild("##thumbs", ImVec2(width, 0));
     if (textures_.size() < frames.size()) textures_.resize(frames.size());
     std::vector<std::size_t> shown;
     for (std::size_t c = 0; c < frames.size(); ++c) {
@@ -9660,25 +9668,33 @@ class App {
     ImGui::EndChild();
   }
 
-  /// A key entry: a swatch of the line's color and its name; a click hides or shows it.
+  /// A key entry, small: a short stroke in the line's color and its name; a click hides or shows it.
   static bool legend_toggle(const char* label, ImU32 c, bool on) {
-    const float h = ImGui::GetFrameHeight();
-    const float w = legend_toggle_width(label);
+    ImFont* font = ui::fonts().small;
+    ImGui::PushFont(font);
     const ImVec2 ts = ImGui::CalcTextSize(label);
+    const float fs = ImGui::GetFontSize();
+    ImGui::PopFont();
+    const float h = ImGui::GetTextLineHeight();  // the panel header's row
     const ImVec2 a = ImGui::GetCursorScreenPos();
     ImGui::PushID(label);
-    const bool clicked = ImGui::InvisibleButton("##t", ImVec2(w, h));
+    const bool clicked = ImGui::InvisibleButton("##t", ImVec2(legend_toggle_width(label), h));
     const bool hovered = ImGui::IsItemHovered();
     ImGui::PopID();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), hovered ? col::kFieldHover : col::kField, 6);
-    const ImVec2 sw(a.x + 9, a.y + h * 0.5f - 1.5f);
-    dl->AddRectFilled(sw, ImVec2(sw.x + 12, sw.y + 3), on ? c : col::kTextFaint, 1.5f);
-    dl->AddText(ImVec2(a.x + 26, a.y + (h - ts.y) * 0.5f), on ? col::kText : col::kTextFaint, label);
+    const float mid = a.y + h * 0.5f;
+    dl->AddLine(ImVec2(a.x, mid), ImVec2(a.x + 12, mid), on ? c : col::kTextFaint, 2.5f);
+    dl->AddText(font, fs, ImVec2(a.x + 17, mid - ts.y * 0.5f), hovered ? col::kText : on ? col::kTextDim : col::kTextFaint,
+                label);
     if (hovered) ui::tooltip(on ? "Click to hide, on every panel" : "Click to show, on every panel");
     return clicked;
   }
-  static float legend_toggle_width(const char* label) { return ImGui::CalcTextSize(label).x + 34; }
+  static float legend_toggle_width(const char* label) {
+    ImGui::PushFont(ui::fonts().small);
+    const float w = ImGui::CalcTextSize(label).x + 17;
+    ImGui::PopFont();
+    return w;
+  }
 
   // ---- Shared drawing ----
 
