@@ -118,6 +118,25 @@ TEST_CASE("settings that are one thing are declared as groups; numbers that name
   }
 }
 
+TEST_CASE("overlays: torsion draws only its spoke, and says nothing when it isn't measured") {
+  // The PI, 2026-11-17: "just the horizontal line is fine"; "I don't need the torsion not
+  // measured pill in the eye view" (PLUGINS-SPEC 10).
+  Tracker t;
+  bool found = false;
+  for (const auto& p : describe_plugins()) {
+    if (p.value("id", "") != "torsion.iris") continue;
+    found = true;
+    REQUIRE(p.contains("overlay"));
+    REQUIRE(p["overlay"].size() == 1);
+    const auto& m = p["overlay"][0];
+    CHECK(m.value("mark", "") == "line");
+    CHECK(m.value("field", "") == "spoke");
+    CHECK_FALSE(m.contains("missing"));
+    CHECK_FALSE(m.contains("value"));
+  }
+  CHECK(found);
+}
+
 TEST_CASE("overlays: each mark draws a field of an output its step gives, of a type it can draw") {
   Tracker t;
   int marks = 0;

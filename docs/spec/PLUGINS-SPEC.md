@@ -3137,7 +3137,8 @@ Besides its inputs and outputs, each plugin can declare the following, all in th
   (`iris.mediapipe`) the eyelid outline, the iris ellipse and center; SAM's iris its ellipse and
   center; torsion (`torsion.iris`, the PI 2026-11-15:
   "torsion needs an overlay") a spoke across the iris turned by the torsion found (its angle was
-  written at its end until 2026-11-17: the PI didn't want the number). Its output also carries the ring
+  written at its end until 2026-11-17: the PI didn't want the number), with no words when it isn't
+measured (*Torsion not measured* was said until 2026-11-17: the PI didn't need it on the eye). Its output also carries the ring
   of iris it reads (its inner and outer edges) and the 12 wedges the torsion is fitted from with
   their weights in the fit, as polygons and a vector in the shapes file, so the samples file and its
   Monitor panel keep only the angle. Those were drawn too (2026-11-15) and aren't since 2026-11-17
@@ -3395,7 +3396,7 @@ in parentheses (2026-11-15).
 | 2026-11-10 | **No backward compatibility** for this change (OpenIris 2 is still being built): a profile with slots doesn't load, and the renamed pipeline settings have no old names. |
 | 2026-11-15 | **Torsion reworked after its first run on real irises** ([8.5.1](#851-torsion-from-the-iris-pattern)): each ring the mean of circles across its band; each ring's pattern in units of its spread, clipped; the torsion from 12 wedges' own shifts, fitted robustly with a distortion once and twice around the iris (the PI's idea: wedges, and something like a lasso to drop those that disagree; dropping them outright was tried and was worse off the camera's axis); a peak at the end of the range searched is `failed`; glints masked with their halos from `oi/glints`. The demo videos' left–right agreement and the ray-traced eyes with the lids over the iris are tests. |
 | 2026-11-17 | **A profile with a step whose plugin isn't here loads** ([21.4](#214-where-an-off-plugin-goes)), the step kept in place with its settings and connections, not run; tracking doesn't start until it's removed or replaced (the PI: a profile using a step since removed, `eye_model.manual`, couldn't even be opened to fix it). |
-| 2026-11-17 | **Torsion draws only its spoke**, without the number (the PI: "just the horizontal line is fine", "I don't want the torsion number"); the ring of iris and the wedges with their weights stay in its output, not drawn, for debug images ([10](#10-what-every-plugin-can-declare)). |
+| 2026-11-17 | **Torsion draws only its spoke**, without the number (the PI: "just the horizontal line is fine", "I don't want the torsion number"), and says nothing on the eye when it isn't measured (the PI: "I don't need the torsion not measured pill in the eye view"); the ring of iris and the wedges with their weights stay in its output, not drawn, for debug images ([10](#10-what-every-plugin-can-declare)). |
 
 ## 15. Open questions
 

@@ -849,7 +849,7 @@ face; torsion's spoke. The marks go wherever an eye's image is drawn: an eye's c
 step resampled from a tilted square (the marks follow the square); not the Cameras view, which
 shows the frames as the cameras give them, with only the eye regions (the PI, 2026-11-17: "the
 cameras view should not have overlays"). What a step didn't find is said by its marks too ("Pupil not found", "Iris not found", "No
-face"), not by the interface.
+face"), not by the interface; a step may say nothing (torsion, the PI 2026-11-17: no *Torsion not measured* on the eye).
 
 A preview is one of a few
 primitives with parameters, so a stage describes its own preview and the interface draws it
