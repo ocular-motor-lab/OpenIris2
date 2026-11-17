@@ -728,7 +728,7 @@ Built (`calibration.hpp`): calibration plugins with procedures and an every-samp
 model store, the commands `calibration.list/set/start/stop/status/files/load/refit` and
 `models.list/reset`, calibration files ([8.7](#87-calibration-files)), the eye model, and models
 read by tracking stages (torsion reads the eye model and its reference). The calibrations: in the
-core `gaze.eye_model`, `eye_model.manual` (placed by hand, [8.8.1](#881-the-eye-model-placed-by-hand-draft)),
+core `gaze.eye_model` (also placed by hand, [8.8.1](#881-the-eye-model-placed-by-hand-draft)),
 `gaze.pupil`, `head.reference` and `torsion.reference`; `gaze.dpi` (the
 `dpi` plugin), `gaze.embedding` (`webcam`) and `gaze.iris` (`sam`, [16.6](#166-a-segmentation-network-for-videos-draft)).
 *Not built:* presenters other than the app's window (8.3), validation
@@ -1394,6 +1394,8 @@ has the word in its column.
 
 **Status:** draft 2026-11-15; the PI answered its eight questions the same day (Decisions, below),
 and the design follows them. **Built** the same day, at the PI's request (*As built*, at the end).
+**2026-11-16:** a procedure of the 3D eye model instead of a plugin of its own (decision 7
+changed).
 The PI: "we could create a calibration by
 hand, which I think is something we should create. A calibration step that is manual and allows to
 position the globe and the cornea and maybe kappa".
@@ -1420,12 +1422,11 @@ where the eye points needs a zero: a reference frame in the calibration (below),
 afterwards. How well a person places the center is measured on the rendered eyes before it's
 promised (*Tested*, below).
 
-**A plugin of its own** (decision 7): `eye_model.manual` (*3D eye model, by hand*), a calibration
-plugin with one procedure, *Calibrate by hand*, that makes `oi/model/eye`. It gives no gaze itself:
-`gaze.eye_model` applies the model, whoever made it, so it has to be in the profile too; without
-it, the card says so and *Run* is greyed with the reason ([UI-SPEC 12](UI-SPEC.md#12-calibrate)).
-In the Data pipeline it's a calibration box with only its fitting part, its line going to the eye
-model.
+**The 3D eye model's third procedure** (decision 7, changed 2026-11-16): *Calibrate by hand*,
+beside *Calibrate, 1 target* and *Calibrate, N targets* of `gaze.eye_model`, which makes
+`oi/model/eye` and applies it: nothing else to add to a profile. Built first as a plugin of its
+own, `eye_model.manual` (*3D eye model, by hand*), which had to be in the profile with the 3D eye
+model that applied its model; gone.
 
 **What's placed, and how** (decisions 1, 3 and 4). The procedure takes one frame and draws the eye
 model on each eye's image, a wire model of the eye laid over it. The person moves it until it
@@ -1485,7 +1486,7 @@ pupil turning it, and changes nothing.
   With `use_glints`, the pupil-to-glint vector's center follows from the same placement and the
   frame's glint.
 - **Marked as placed by hand:** `source` `by hand` (8.2's *typed in*, which nothing has used), `by`
-  `eye_model.manual: Calibrate by hand`, and what the hand set (`placed`: `center`, `scale`,
+  `gaze.eye_model: Calibrate by hand`, and what the hand set (`placed`: `center`, `scale`,
   `pupil_distance`, `kappa`, `zero` with a reference, and `corners` when the eye's corners were
   placed, for the lids on the eye model: [24.10](#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners)) beside what targets fitted (`fitted`:
   nothing). A grid's correction (`oi/model/gaze_correction`) goes with the grid's model.
@@ -1577,7 +1578,10 @@ clips.
 6. **An alternative to the 9-target calibration, not something that works with it** (the PI's
    words). A grid ignores a placement; a placement replaces a grid's model and its correction.
 7. **A plugin of its own** that makes the eye model, which the 3D eye model applies (not a third
-   procedure of the 3D eye model, nor settings in the Eyes tab).
+   procedure of the 3D eye model, nor settings in the Eyes tab). **Changed 2026-11-16:** a third
+   procedure of the 3D eye model after all (the PI: "I think I was wrong. The calibrate by hand
+   should just be an option of the npoint calibration. maybe"; asked how it shows, "Third
+   procedure").
 8. **A reference eye position, with its images** (the PI: the calibration may include a reference
    eye position, with all the images of the frame where the eye looks at the reference, zero,
    position). The frame placed on can be marked as the subject looking at zero, and the calibration
@@ -1587,10 +1591,10 @@ clips.
 
 **As built (2026-11-15)**
 
-- **The plugin:** `eye_model.manual` in the core (`calibration_eye.cpp`, beside `gaze.eye_model`,
-  whose geometry it shares), one procedure, `by_hand`, which `calibration.list` marks
-  `"by_hand": true` with no targets. It requires the pupil, can use the glints and the iris's size,
-  and gives nothing per frame.
+- **The procedure:** `by_hand` of `gaze.eye_model` (`calibration_eye.cpp`; until 2026-11-16 a plugin
+  of its own, `eye_model.manual`), which `calibration.list` marks `"by_hand": true` with no
+  targets. It uses the pupil, the glints and the iris's size when there, and the eyelid step's
+  corners.
 - **The commands:** `calibration.start` holds the frame shown (the latest sample and the frames it
   was measured on, copied; it waits up to 2 s for the first frame after tracking starts), phase
   `placing`, nothing done per frame meanwhile; `calibration.placing` gives each camera's image

@@ -987,8 +987,9 @@ in Tracking.)
   procedure that needs another first (the webcam network's one target needs a grid) greys *Run*
   and says why.
 - **By hand** ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft), built
-  2026-11-15): *Calibrate by hand*, the procedure of the plugin *3D eye model, by hand*
-  (`eye_model.manual`), an alternative to the 9 targets, has no target. Its *Run* holds the frame
+  2026-11-15): *Calibrate by hand*, the third procedure of the *3D eye model* (`gaze.eye_model`,
+  beside *Calibrate, 1 target* and *Calibrate, N targets*; a plugin of its own until 2026-11-16), an
+  alternative to the 9 targets, has no target. Its *Run* holds the frame
   shown (its row says "Placing by hand on frame N") and shows each eye's image large in place of the
   gaze field, the eye model drawn on it in the eye's color: the globe with a + at its center, the
   cornea dashed with an o to slide it along the pupil's axis, the iris as the ellipse that eye

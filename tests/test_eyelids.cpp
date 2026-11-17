@@ -210,13 +210,13 @@ TEST_CASE("eyelids.edges: the sample videos' eye models, made again", "[.sample-
   Tracker t;
   REQUIRE(t.load_profile("Demo video").empty());
   t.commands().invoke("models.reset", {{"id", "oi/model/torsion_reference"}});  // the eye model alone
-  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model", "eye_model.manual"})}});
+  t.commands().invoke("calibration.set", {{"plugins", Json::array({"gaze.eye_model"})}});
   t.use_source(make_video_source(files, true));
   t.start(Pacing::RealTime);
   const double until = now() + 30;
   while (t.stats().live_processed < 10 && now() < until) sleep_until(now() + 0.01);
   REQUIRE(t.stats().live_processed >= 10);
-  t.commands().invoke("calibration.start", {{"plugin", "eye_model.manual"}, {"procedure", "by_hand"}});
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "by_hand"}});
   Json placed = Json::object();
   for (int e = 0; e < 2; ++e) {
     REQUIRE(cx[static_cast<std::size_t>(e)].size() > 1000);
