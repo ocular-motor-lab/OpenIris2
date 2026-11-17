@@ -866,8 +866,9 @@ without knowing the stage:
   diameter or area (the pupil's `min_radius` and `max_radius`). The end being changed is bold, the
   other faint.
 
-Circles are centered on a point output the preview names (`oi/pupil/center`), else on the image's
-center. Other settings are named by their full path, or a sibling by its last part (`threshold`,
+Circles are centered on a point output the preview names (`oi/pupil/center`), and not drawn while
+it isn't measured (a circle around a place means nothing elsewhere); one that names none is
+centered on the image. Other settings are named by their full path, or a sibling by its last part (`threshold`,
 from `pipeline.pupil.softness`); a per-eye one by its base path, read for the eye shown. Each
 preview has a color. The plugin catalog (`plugins.describe`, the Help) lists every setting's
 preview, so a remote client can draw it too, on the eye images it can ask for (`remote.subscribe`

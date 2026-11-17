@@ -611,6 +611,7 @@ namespace {
 EyeParam<double> declare_search_radius(Settings& s) {
   ParamDesc d;
   d.path = "pipeline.dpi.search_radius";
+  d.label = "Pupil search radius";
   d.type = ParamType::Double;
   d.default_value = 200.0;
   d.min = 5;

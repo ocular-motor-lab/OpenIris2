@@ -9324,12 +9324,13 @@ class App {
       return;
     }
     if (pv.kind != Kind::Circle && pv.kind != Kind::Range) return;
-    // Circles: around the point output it names (the pupil), else the image's center.
+    // Circles: around the point output it names (the pupil), and none while it isn't measured (a
+    // circle around a place means nothing elsewhere); around the image's center when it names none.
     ImVec2 c(p0.x + static_cast<float>(r.width) * scale * 0.5f, p0.y + static_cast<float>(r.height) * scale * 0.5f);
-    if (sample && !pv.center.empty()) {
-      if (const auto pc = oi::read_point_of_view(*sample, pv.center, view)) {
-        c = ImVec2(p0.x + static_cast<float>((pc->x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc->y - r.y + 0.5) * scale));
-      }
+    if (!pv.center.empty()) {
+      const auto pc = sample ? oi::read_point_of_view(*sample, pv.center, view) : std::nullopt;
+      if (!pc) return;
+      c = ImVec2(p0.x + static_cast<float>((pc->x - r.x + 0.5) * scale), p0.y + static_cast<float>((pc->y - r.y + 0.5) * scale));
     }
     auto circle = [&](const oi::Preview::Circle& k, ImU32 col, float thickness) {
       const double v = value(k.setting);
