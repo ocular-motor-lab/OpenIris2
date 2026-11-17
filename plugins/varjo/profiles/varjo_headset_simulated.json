@@ -1,7 +1,7 @@
 {
   "openiris2_profile": 1,
   "name": "Varjo headset (simulated)",
-  "description": "The Varjo headset's profile on a simulated headset, on any computer: synthetic eyes at 200 Hz, a head that turns and moves, Varjo's gaze, all with known truth. Calibrate, set the head reference, and watch gaze stay relative to the head while it moves.",
+  "description": "The Varjo headset's profile on a simulated headset, on any computer: synthetic eyes at 200 Hz, a head that turns and moves, Varjo's gaze, all with known truth. Calibrate (the one target also zeroes the head) and watch gaze stay relative to the head while it moves, and gaze in the world follow both.",
   "source": {
     "type": "varjo"
   },
@@ -14,7 +14,7 @@
   },
   "calibration": [
     "gaze.eye_model",
-    "head.reference"
+    "head.pose"
   ],
   "settings": {
     "pipeline.pupil.blur": 4,

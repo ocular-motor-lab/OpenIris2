@@ -87,7 +87,7 @@ void GazeRegression::declare(Declarations& d) {
   if (setup_.teachable) {
     reference_ = d.can_use<out::GazeReference>(
         "Calibrate on the reference tracker: another tracker's gaze with each frame is the target (OMLAB-SPEC 5.1).");
-    head_ = d.can_use<out::HeadOrientation>("Calibrate on the reference tracker: frames with the head turned away are left out.");
+    head_ = d.can_use<out::HeadCameraPose>("Calibrate on the reference tracker: frames with the head turned away from the camera are left out.");
     teach_head_ = Param<double>{s.declare_double(
         p + "reference_head", 20, 0, 90, "deg",
         "Calibrate on the reference tracker: frames with the head turned more than this from facing the camera are "
@@ -134,7 +134,7 @@ void GazeRegression::declare(Declarations& d) {
     std::vector<DeclaredItem> taught;
     for (const auto& in : setup_.inputs) taught.push_back({in.def->id, "Every frame.", !in.optional});
     taught.push_back({"oi/gaze/reference", "Another tracker's gaze: each frame's target."});
-    taught.push_back({"oi/head/orientation", "Frames with the head turned away left out.", false});
+    taught.push_back({"oi/head/camera_pose", "Frames with the head turned away from the camera left out.", false});
     d.procedure({"reference", "Calibrate on the reference tracker",
                  "On a recording that gives another tracker's gaze with each frame (OMLab Mobile's: ARKit's): the whole "
                  "file, as fast as possible; every frame's target is that gaze. As right as that tracker on average.",

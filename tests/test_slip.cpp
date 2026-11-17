@@ -265,6 +265,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
       set(t, p + "height", sensor.height);
     }
     (void)t.add_step("eye.center");
+    (void)t.add_step("head.pose");  // the head in the world (PLUGINS-SPEC 8.12 part 3)
     REQUIRE(t.plugin_problems().empty());
     set(t, "calibration.gaze.eye_model.use_glints", c.glints);
     set(t, "calibration.gaze.eye_model.settle", 0.4);
@@ -295,6 +296,10 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     set(t, "calibration.gaze.eye_model.moved_range", 5.0);  // within 5 mm
     std::this_thread::sleep_for(std::chrono::milliseconds(2500));
     const GazeAfter followed = gaze_after(t, *source, 40);
+    const auto head_sample = t.latest_sample();
+    REQUIRE(head_sample);
+    const auto head_at = head_sample->read<out::HeadPosition>();
+    const auto head_turned = head_sample->read<out::HeadOrientation>();
     set(t, "calibration.gaze.eye_model.moved_range", 1.0);  // flagged beyond 1 mm
     set(t, "calibration.gaze.eye_model.follow_head", false);
     const GazeAfter not_followed = gaze_after(t, *source, 40);
@@ -340,6 +345,22 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     // the world (the head moved).
     const bool on_head = std::string(c.setup) == "goggles";
     CHECK(followed.slipped == (on_head ? static_cast<int>(followed.error.size()) : 0));
+    // The head in the world (head.pose): on the desk, from the eyes, where the subject's head is;
+    // on the goggles, with no tracker, not measured (the cameras slipped, the head didn't move).
+    if (on_head) {
+      CHECK_FALSE(head_at.good());
+    } else {
+      REQUIRE(head_at.good());
+      REQUIRE(head_turned.good());
+      const Vec3 l = rendered_subject_eye(after, Eye::Left), r = rendered_subject_eye(after, Eye::Right);
+      const double true_roll = std::atan2(l.z - r.z, l.y - r.y) * 180 / 3.14159265358979323846;
+      WARN(c.setup << ": the head in the world at (" << head_at->position.y << ", " << head_at->position.z
+                   << ") mm, rolled " << head_turned->euler.x << "°; truth (" << (l.y + r.y) / 2 << ", "
+                   << (l.z + r.z) / 2 << "), " << true_roll << "°");
+      CHECK_THAT(head_at->position.y, Catch::Matchers::WithinAbs((l.y + r.y) / 2, 0.15));
+      CHECK_THAT(head_at->position.z, Catch::Matchers::WithinAbs((l.z + r.z) / 2, 0.15));
+      CHECK_THAT(head_turned->euler.x, Catch::Matchers::WithinAbs(true_roll, 0.3));
+    }
     // Gaze, followed, nearly as good as before the move. Measured 2026-11-17 (each frame's worse eye,
     // h or v; the median): on the goggles with the pupil 0.43 to 0.45° after against 0.22 to 0.35°
     // before, with the pupil-to-glint vector 0.23 to 0.35° against 0.15 to 0.45°, on the desk 0.15 to

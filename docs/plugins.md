@@ -48,7 +48,7 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`gaze.dpi`](#gazedpi) | calibration | P1 and P4, the rig (and its screen for the targets) | gaze angles, screen point | dpi |
 | [`gaze.embedding`](#gazeembedding) | calibration | eye embedding, the rig (and its screen for the targets) | gaze on the screen, both eyes (angles and mm) | webcam |
 | [`gaze.iris`](#gazeiris) | calibration | iris center and size, the rig | rough gaze angles relative to straight ahead | sam |
-| [`head.reference`](#headreference) | calibration | head pose | head pose relative to straight ahead | core |
+| [`head.pose`](#headpose) | calibration | head pose | the head in the world: from a tracker, a camera or the eyes | core |
 | [`torsion.reference`](#torsionreference) | calibration | pupil center, the torsion step's iris patterns | the torsion reference | core |
 | [`pupil.centroid.approx`](#pupilcentroidapprox) | eye stage | eye image | approximate pupil center | core |
 | [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints | core |
@@ -89,7 +89,7 @@ camera that sees the face.
 |---|---|
 | **From** | the [webcam](../plugins/webcam/README.md) plugin |
 | **Reads** | the whole frame of the camera that sees the face |
-| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`oi/face/landmarks`) · head: yaw, pitch, roll, position (`oi/head/orientation`, `oi/head/position`) |
+| **Produces** | face: detection score, outline, search region · the face mesh's 468 landmarks (`oi/face/landmarks`) · the head relative to the camera: yaw, pitch, roll, position (`oi/head/camera_pose`; [`head.pose`](#headpose) puts it in the world) |
 | **Settings** | see below |
 
 | Setting | Default | Range | What it does |
@@ -596,7 +596,7 @@ the grid's targets: the model extrapolates), `fallback` (a reduced model this fr
 range), `average` (one target on an average eye, no grid yet), or `by hand` (an eye model placed by
 hand, which no grid has checked).
 
-*Set head reference* and *Set torsion reference* set the references.
+*Set torsion reference* sets torsion's reference; a gaze calibration's *Calibrate, 1 target* also takes the head's zero when a tracker gives the head ([`head.pose`](#headpose)).
 
 ### The rig
 
@@ -764,7 +764,7 @@ network's model file changed.
 | | |
 |---|---|
 | **From** | the [webcam](../plugins/webcam/README.md) plugin |
-| **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` · for the reference tracker: `oi/gaze/reference`, `oi/head/orientation` (optional) |
+| **Reads** | `oi/eyes/embedding` (both eyes) · `oi/model/gaze_embedding` · for the reference tracker: `oi/gaze/reference`, `oi/head/camera_pose` (optional: frames with the head turned away from the camera left out) |
 | **Produces** | `oi/gaze/conjugate_angles` · `oi/gaze/conjugate_screen_point` |
 | **Procedures** | Calibrate, 1 target (`one_point`): after a grid only (no average eye for a network's numbers), re-zeroes it and records the drift · Calibrate (`grid`): 13 targets by default · Calibrate on the reference tracker (`reference`): on a file that gives `oi/gaze/reference`, the whole file once as fast as possible, nothing recorded, then Reprocess uses it; tracking or not; the left-out error is each fifth of the file in turn, frame by frame (agreement with the reference, not accuracy); up to 12,000 frames, every n-th of a longer file |
 | **Settings, for the reference tracker** | `calibration.gaze.embedding.reference_head`: frames with the head turned more than this from facing the camera are left out (20°; 0: none) · `calibration.gaze.embedding.reference_speed`: frames where the reference's gaze moves faster than this are left out (30°/s; 0: none) |
@@ -822,22 +822,18 @@ reference tracker), on `oi/iris/center`.
 | **Procedures** | Straight ahead, now (`straight_ahead`): one target at the center · Straight ahead, the middle of the file (`whole_file`): every frame of a file, as fast as possible, nothing recorded |
 | **Settings** | `calibration.gaze.iris.head`: head (default: the eye in the head when a step gives the skin or the eye's corners) or camera |
 
-### head.reference
+### head.pose
 
-**For users:** The head's pose relative to a moment looking straight ahead, so head angles start at zero. Needs a camera that sees the face, or a headset that tracks the head (Varjo).
+**For users:** Where the head is and which way it's turned, every frame, in the world: facing straight ahead (the screen, squarely) is zero. From a headset's own tracking (Varjo; later an IMU), its heading zeroed when the subject looks at the center target with the head at rest: a gaze calibration's *Calibrate, 1 target* does it, nothing else to run. From a camera that sees the face (a webcam), through where the rig says the camera is. In a chin rest (the cameras fixed to the world) from the eyes: where the 3D eye model found the head and how far it has moved since (the [Eye's center](#eyecenter) step), its turn and tilt up taken as zero. With the cameras on the head and a tracker, also gaze in the world: where each eye points in the room. On the simulated headset, the head in the world is exact (within 10⁻⁶°) and gaze in the world within 0.2°; on the rendered desk, the head moved 2 mm and rolled 2° was found within 0.04 mm and 0.11°.
 
-**For developers:** The median head yaw, pitch and roll over the collection period is the reference; applied by subtracting the angles (good for small rotations).
+**For developers:** PLUGINS-SPEC 8.11, 8.12 part 3. A tracker: Rz(-heading at rest) times its pose (`oi/head/tracker_pose`), its position less the one at rest turned the same way; pitch and roll stay relative to gravity (8.11, decision 2). The zero, `oi/model/head`, is the median heading and position over a gaze calibration's one-target run: it joins any `one_point` procedure (`CalibrationPlugin::joins`), so one collection gives both models (8.11, decision 4). A camera: the face's pose (`oi/head/camera_pose`, yaw 0 facing the camera) turned and moved by the camera's place in the rig (`rig_camera_pose`). The eyes: `oi/model/eye`'s head (left, up, roll) plus `oi/head/moved` while it says the head moved (cameras on the world), the last move held through frames without it; forward, yaw and pitch 0. Gaze in the world: the head's orientation times `oi/gaze/direction`, when the eyes' cameras are fixed to the head and the head comes from a tracker.
 
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `oi/head/orientation`: from a face stage, or a headset's source (varjo) · `oi/model/head_reference`: the reference |
-| **Produces** | `oi/head/relative`: yaw, pitch, roll relative to the reference, deg |
-| **Procedures** | Set head reference (`reset`): half a second looking straight ahead, head at rest |
-
-| Setting | Default | Range | What it does |
-|---|---|---|---|
-| `calibration.head.reference.collect` | 0.5 s | 0.1–5 | How long the head is averaged while looking straight ahead. |
+| **Reads** | `oi/head/tracker_pose` (if there): a head tracker's pose · `oi/head/camera_pose` (if there): the face's pose from a camera · `oi/head/moved` (if there): in a chin rest, the head's move since the eye model's calibration · `oi/gaze/direction` (if there): each eye in the head, for gaze in the world · `oi/model/head`: a tracker's heading and position at rest · `oi/model/eye`: in a chin rest, where the eye models found the head |
+| **Produces** | `oi/head/orientation`: the head's orientation in the world · `oi/head/position`: the point between the eyes in the world, mm · `oi/gaze/world`: each eye's line of sight in the world, with a tracker and cameras on the head |
+| **Procedures** | none of its own: it takes its zero with a gaze calibration's *Calibrate, 1 target* |
 
 ## Sources
 
@@ -858,7 +854,7 @@ what its source gave, from its samples file.
 | OMLab Mobile recording, from the [omlab](../plugins/omlab/README.md) plugin | `playback.open` (local only) with the recording's folder | the phone's front camera, upright, each frame on ARKit's clock and numbered by its data row; as its own outputs, what the app measured with that frame: ARKit's gaze for each eye and both (`oi/gaze/reference`), the target its demos showed (`oi/target`), ARKit's eye blend shapes (`omlab/blend_shapes`) and look-at point (`omlab/look_at`); its messages as events ([OMLAB-SPEC](spec/OMLAB-SPEC.md)) | seekable, hardware timestamps |
 | Webcam | `source.webcam` | one camera (both eyes, or a face with `face.mediapipe`) | — |
 | Teledyne cameras, from the [spinnaker](../plugins/spinnaker/README.md) plugin | `source.spinnaker` (`spinnaker.list` lists them) | one camera, or up to eight, one triggering the others; settings `source.spinnaker.*` | movable ROI, exposure control, hardware timestamps |
-| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `source.varjo` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the head's pose with each frame (`oi/head/orientation`, `oi/head/position`) and Varjo's own gaze and pupil per eye (`varjo/gaze`, `varjo/pupil`; off with `source.varjo.gaze`); or a simulated headset anywhere (`source.varjo.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.*` | hardware timestamps |
+| Varjo headset, from the [varjo](../plugins/varjo/README.md) plugin | `source.varjo` | the headset's two eye cameras (Windows, with Varjo's SDK), and as its own outputs the headset's pose with each frame in its tracking space (`oi/head/tracker_pose`, which [`head.pose`](#headpose) zeroes and puts in the world) and Varjo's own gaze and pupil per eye (`varjo/gaze`, `varjo/pupil`; off with `source.varjo.gaze`); or a simulated headset anywhere (`source.varjo.input`), with known truth ([VARJO-SPEC](spec/VARJO-SPEC.md)); settings `source.varjo.*` | hardware timestamps |
 
 ## Plugins built outside OpenIris 2
 

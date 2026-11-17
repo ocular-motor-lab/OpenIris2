@@ -123,7 +123,7 @@ class GazeRegression : public CalibrationPlugin {
   FitResult teach(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s);
   bool taught_ = false;  // the model in effect was taught, not fitted on targets
   In<out::GazeReference> reference_;
-  In<out::HeadOrientation> head_;
+  In<out::HeadCameraPose> head_;
   Param<double> teach_head_, teach_speed_;
 
   GazeRegressionSetup setup_;

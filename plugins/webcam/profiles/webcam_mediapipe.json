@@ -15,7 +15,7 @@
     ]
   },
   "calibration": [
-    "head.reference",
+    "head.pose",
     "gaze.pupil"
   ],
   "settings": {},

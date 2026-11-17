@@ -268,6 +268,11 @@ class CalibrationPlugin {
   /// Every sample, on the live thread, after the stages: calibrated data from the measures and the
   /// models in effect. Must be fast and must not allocate.
   virtual void apply(SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) {}
+  /// Takes part in another plugin's procedure (a blended calibration, PLUGINS-SPEC 8.1): when a run of
+  /// `procedure` by `plugin` ends well, this plugin's fit() runs on the same frames, and the models it
+  /// gives join that run's. The head pose's zero, with a gaze calibration's one target (8.11,
+  /// decision 4). A fit that finds nothing to take (not ok) leaves the run as it was.
+  [[nodiscard]] virtual bool joins(const std::string& plugin, const std::string& procedure) const { return false; }
 };
 
 using CalibrationPluginPtr = std::unique_ptr<CalibrationPlugin>;
@@ -286,9 +291,12 @@ class CalibrationRegistry : public Registry<CalibrationInfo> {
 };
 
 /// Registers the core's calibration plugins: "gaze.eye_model" (gaze from a model of the eye),
-/// "gaze.pupil" (gaze by a regression fitted on targets) and "head.reference" (the head pose
-/// relative to a moment looking straight ahead). "torsion.reference" comes with the torsion stages.
+/// "gaze.pupil" (gaze by a regression fitted on targets) and "head.pose" (the head in the world, its
+/// zero with a gaze calibration's one target). "torsion.reference" comes with the torsion stages.
 void register_builtin_calibrations();
+/// "head.pose": the head in the world, from a tracker, a camera or the eyes (PLUGINS-SPEC 8.12 part
+/// 3), in calibration_head.cpp.
+void register_head_pose_calibration();
 /// "gaze.eye_model": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
 void register_eye_model_calibration();
 /// "gaze.pupil": gaze by regression (PLUGINS-SPEC 8.6), in calibration_regression.cpp; its base,

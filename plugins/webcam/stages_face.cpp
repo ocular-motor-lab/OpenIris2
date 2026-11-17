@@ -559,8 +559,9 @@ class FaceMediaPipeStage : public FrameSetStage {
                                           "The camera's horizontal field of view, for the head position. From the "
                                           "camera's specifications; it changes the distances, little else.")};
     d.uses("frame/face", "The whole frame of the camera that sees the face.");
-    orientation_ = d.provide<out::HeadOrientation>("Yaw, pitch, roll, and the same as a quaternion.");
-    position_ = d.provide<out::HeadPosition>("From the face's size and the field of view.");
+    pose_ = d.provide<out::HeadCameraPose>(
+        "The head relative to the camera: yaw, pitch, roll, the same as a quaternion, and the position from the "
+        "face's size and the field of view. The head pose step (head.pose) gives the head in the world from it.");
     face_ = d.provide<out::FaceDetection>("Detection score, outline, and where the face was searched.");
     // On the camera that sees it (its "camera" field): its outline with the score, and the square
     // the mesh searched in.
@@ -601,8 +602,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     }
     if (!found.found) {
       // No eye regions this frame: the eye stages see no face (oi/face/detection says so).
-      sample.write(orientation_, 0, Status::NoFace);
-      sample.write(position_, 0, Status::NoFace);
+      sample.write(pose_, 0, Status::NoFace);
       sample.write(landmarks_, 0, Status::NoFace);
       face.process_time = ms_since(t0);
       return;
@@ -619,18 +619,18 @@ class FaceMediaPipeStage : public FrameSetStage {
       face.outline.points[i] = {q.x + ox, q.y + oy};
     }
     const HeadMeasure& h = found.head;
-    auto& o = sample.write(orientation_, 0, h.status);
+    auto& o = sample.write(pose_, 0, h.status);
     o.euler = head_euler_from_ypr(h.yaw, h.pitch, h.roll);
     o.quaternion = quaternion_from_euler_zyx(o.euler);
-    sample.write(position_, 0, h.status).position = head_position_from_camera(h.x, h.y, h.z);
+    o.position = head_position_from_camera(h.x, h.y, h.z);
+    o.camera = cam;
     face.process_time = ms_since(t0);
   }
 
  private:
   std::unique_ptr<FaceEngine> engine_;
   Param<double> min_score_, fov_;
-  Out<out::HeadOrientation> orientation_;
-  Out<out::HeadPosition> position_;
+  Out<out::HeadCameraPose> pose_;
   Out<out::FaceDetection> face_;
   Out<out::FaceLandmarks> landmarks_;
 };

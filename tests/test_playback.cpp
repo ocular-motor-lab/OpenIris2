@@ -548,7 +548,7 @@ class HeadGivingSource : public FrameSource {
     right.eye = Eye::Right;
     return {left, right};
   }
-  void declare(Declarations& d) override { head_ = d.provide<out::HeadOrientation>("What the hardware says."); }
+  void declare(Declarations& d) override { head_ = d.provide<out::HeadTrackerPose>("What the hardware says."); }
   void write(const FrameSet& set, SampleBlock& sample) override {
     if (set.camera_count <= 0 || !set.frames[0]) return;
     auto& o = sample.write(head_, 0, Status::Good);
@@ -579,7 +579,7 @@ class HeadGivingSource : public FrameSource {
   }
 
  private:
-  Out<out::HeadOrientation> head_;
+  Out<out::HeadTrackerPose> head_;
   std::atomic<bool> stopped_{false};
   std::array<std::uint64_t, 2> next_{0, 0};
   double t0_ = 0;
@@ -595,24 +595,24 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
     // A source that gives nothing isn't a step.
     CHECK(t.commands().invoke("pipeline.list")["order"][0] != "source");
     t.use_source(std::make_unique<HeadGivingSource>());
-    t.commands().invoke("calibration.set", {{"plugins", {"head.reference"}}});
+    t.commands().invoke("calibration.set", {{"plugins", {"head.pose"}}});
     t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
     INFO(Json(t.plugin_problems()).dump());
     REQUIRE(t.plugin_problems().empty());
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");
     CHECK(listing["steps"]["source"]["list"] == "source");
-    CHECK(listing["steps"]["head.reference"]["inputs"]["oi/head/orientation"]["from"] == "source");
+    CHECK(listing["steps"]["head.pose"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
     bool described = false;
     const Json contract = t.commands().invoke("source.describe");
-    for (const auto& o : contract["outputs"]) described = described || o["id"] == "oi/head/orientation";
+    for (const auto& o : contract["outputs"]) described = described || o["id"] == "oi/head/tracker_pose";
     CHECK(described);
     t.commands().invoke("tracking.start");
     folder = t.commands().invoke("recording.start", {{"name", "given"}}).at("folder").get<std::string>();
     REQUIRE(wait_for([&] { return t.stats().recorder.framesets_written > 100; }, 10.0));
     const auto s = t.latest_sample();
     REQUIRE(s);
-    const auto head = s->read<out::HeadOrientation>();
+    const auto head = s->read<out::HeadTrackerPose>();
     REQUIRE(head.good());
     CHECK(head->euler.z == 0.01 * static_cast<double>(s->info.frame_number));
     t.commands().invoke("tracking.stop");
@@ -629,11 +629,11 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
   Tracker t;
   t.settings().set("recording.folder", data.string());
   t.commands().invoke("playback.open", {{"path", folder}});
-  t.commands().invoke("calibration.set", {{"plugins", {"head.reference"}}});
+  t.commands().invoke("calibration.set", {{"plugins", {"head.pose"}}});
   t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
-  REQUIRE(t.commands().invoke("pipeline.list")["steps"]["head.reference"]["inputs"]["oi/head/orientation"]["from"] == "source");
+  REQUIRE(t.commands().invoke("pipeline.list")["steps"]["head.pose"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(30.0 * time_scale()));
   t.commands().invoke("tracking.stop");
@@ -681,7 +681,7 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
       return s && s->info.source_position == position;
     }, 5.0));
     const auto s = t.latest_sample();
-    const auto head = s->read<out::HeadOrientation>();
+    const auto head = s->read<out::HeadTrackerPose>();
     INFO("position " << position);
     REQUIRE(head.good());
     CHECK(std::abs(head->euler.z - 0.01 * std::stod(numbers[static_cast<std::size_t>(position)])) < 1e-4);  // 4 decimals in the file

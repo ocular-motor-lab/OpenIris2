@@ -53,13 +53,13 @@ The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
   timestamp is the stream's (seconds on Varjo's clock). Each image is copied from Varjo's buffer
   into a ring allocated when the headset opens (16 frames per eye), then into the engine's frame:
   nothing is allocated per frame, and Varjo's callback returns at once.
-- **The head, given by the source:** `oi/head/orientation` and `oi/head/position` for every
+- **The head, given by the source:** `oi/head/tracker_pose` (orientation and position) for every
   frame, from the pose that came **with that frame**. The source finds it by the frame's number (and
   checks its timestamp), so the head and the eyes are always the same moment, with no
   interpolation. The pose is turned into OpenIris's axes ([SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data):
   x forward, y left, z up, mm): forward = −z, left = −x, up = y. The world is Varjo's tracking space:
-  where yaw 0 points is wherever Varjo's origin faces; the **head reference** sets the zero
-  (section 5).
+  where yaw 0 points is wherever Varjo's origin faces; the **head pose** (`head.pose`) zeroes its
+  heading with the calibration's one target and gives the head in the world (section 5).
 - **Varjo's gaze, given by the source** (unless `source.varjo.gaze` is off): Varjo's own eye
   tracking, beside OpenIris's, to compare:
   `varjo/gaze` (each eye's line of sight in the head frame, as a unit vector and as Fick angles)
@@ -71,7 +71,7 @@ The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
 These are the source's own outputs ([PLUGINS-SPEC 9.1](PLUGINS-SPEC.md#91-a-sources-own-outputs)):
 the source keeps the pose of each frame it delivered (the last 1024) and Varjo's gaze samples (the
 last 256) in a record of its own, and writes them into each frame's sample before the whole-frame
-steps run. In the Data pipeline they come from the step **Source**, which the head reference reads.
+steps run. In the Data pipeline they come from the step **Source**, which the head pose reads.
 They're recorded in the samples file, and a recording gives them back when it plays (10.3). With
 another source, nothing gives them, and what needs the head says so.
 
@@ -99,34 +99,35 @@ needs no SDK and runs anywhere. It gives what the headset would, with known trut
 
 The truth for each frame is available to the tests (the head's pose, each eye's angles).
 
-## 5. Head calibration: the head reference
+## 5. Head calibration: the head's zero
 
 The PI asked (2026-11-10) that head calibration work with the headset: "mostly setting a
-reference". It's the core's `head.reference` calibration, in both Varjo profiles:
+reference". Since 2026-11-17 it's the core's head pose, `head.pose`, in both Varjo profiles
+([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), part 3; it
+replaced `head.reference`):
 
-- **Set head reference** (the Calibrate tab): look straight ahead, head at rest; the median yaw,
-  pitch and roll over half a second become the reference (`oi/model/head_reference`).
-- Then every frame, `oi/head/relative`: the head's yaw, pitch and roll relative to that rest
-  posture. Varjo's yaw 0 is arbitrary, so this is the head angle people want to read.
-- **Exact for a rest posture that's only turned** (yaw). It subtracts the angles, which is
-  approximate when the rest posture is also pitched or rolled: off by a fraction of a degree for
-  rest postures within 10° of level, more beyond (question 9).
-- **Gaze in the world** (where the eyes point in the room: the head's orientation combined with
-  each eye's in the head) isn't given yet. OpenIris's gaze stays relative to the head, which is what
-  the headset's cameras measure (question 10).
+- **The gaze calibration's one target takes the head's zero too** (Calibrate, *Calibrate, 1
+  target*): looking at the center target with the head at rest, the median heading and position
+  over that run become the zero (`oi/model/head`), beside the eye model. No separate step.
+- Then every frame, `oi/head/orientation` and `oi/head/position`: the head in the world, its turn
+  from the heading at rest; its pitch and roll stay relative to gravity, as the headset's tracking
+  gives them (question 9). Exact for any rest posture (applied by quaternions).
+- **Gaze in the world,** `oi/gaze/world`: the head's orientation times each eye's line of sight in
+  the head (question 10). OpenIris's gaze, `oi/gaze/angles`, stays relative to the head, which is
+  what the headset's cameras measure.
 
 ## 6. The built-in profiles
 
 - **Varjo headset:** the source `varjo` (headset), which gives the head and Varjo's gaze; no
   whole-frame steps; eye steps `pupil.centroid.approx`, `glints.blob`, `pupil.centroid`; calibration
-  `gaze.eye_model` and `head.reference` (reading the head from the source). Monitor: horizontal,
+  `gaze.eye_model` and `head.pose` (reading the head from the source). Monitor: horizontal,
   vertical, the head. The pupil's threshold reads the image smoothed (`pipeline.pupil.blur` 4):
   recordings of the lab's headset (2026-11-09, 640 × 480 at 100 Hz) use only every 4th gray level
   (6-bit data, levels 4k + 2), with shot noise of about 0.42 √level gray levels, while the pupil is
   only 12–16 levels darker than the iris beside it; with an extra lens between the headset and the
   eyes, 12–20 levels, and the lens's reflections can lie over the pupil.
 - **Varjo headset (simulated):** the same (the smoothing too), with `source.varjo.input` set to
-  simulated: try the whole thing on any computer, calibrate, set the head reference.
+  simulated: try the whole thing on any computer, calibrate (one target also zeroes the head).
 
 The eye model starts from its own defaults; the headset's camera geometry (where the cameras sit
 relative to the eyes, which sets the 1-point calibration's starting point) isn't known yet
@@ -157,11 +158,12 @@ relative to the eyes, which sets the 1-point calibration's starting point) isn't
 - the head's position, in mm;
 - the gaze relative to the head after a calibration (the eye model, 9 targets that move with the
   head), while the head turns 60°: within 0.1° of the eyes' angles in the head;
-- the head reference: the head held at rest turned 40°, the reference is 40°; then, as the head
-  moves around it, the relative pose is the movement, to 10⁻⁶°;
+- the head's zero: the head held at rest turned 40°, 10° up and rolled 5°, the eye model's one
+  target zeroes the heading (40°); then, as the head moves around it, the head in the world is its
+  turn from there with gravity's pitch and roll, to 10⁻⁶°; gaze in the world within 0.2°;
 - Varjo's own gaze, given by the source; with `source.varjo.gaze` off, the source doesn't give it;
-- the source is the step *Source* in `pipeline.list`, and the head reference reads the head from
-  it; with synthetic eyes instead, the head reference says it needs `oi/head/orientation`;
+- the source is the step *Source* in `pipeline.list`, and the head pose reads the head from it;
+  with synthetic eyes instead, the head pose gives no head (the cameras on the head, no tracker);
 - a recording of the simulated headset, reprocessed: the head and Varjo's gaze come back frame by
   frame, every column the source gave equal to the recorded one;
 - the profiles load.
@@ -202,10 +204,11 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
 9. *Answered (2026-11-11, [PLUGINS-SPEC 8.11](PLUGINS-SPEC.md#811-frames-and-references),
    decisions 2 and 4):* the headset's world keeps gravity's up and zeroes only the heading at rest,
    taken by the eye's one target, applied by quaternions (exact for any rest posture);
-   `head.reference` goes. Not built. To check on the headset: that Varjo's tracking space has
-   gravity's up.
+   `head.reference` goes. Built 2026-11-17 (`head.pose`, section 5). To check on the headset: that
+   Varjo's tracking space has gravity's up.
 10. *Answered (2026-11-11, PLUGINS-SPEC 8.11, decision 3):* gaze in the world is a core output,
-    per eye and both together, whenever the head's pose is known. Not built.
+    per eye and both together, whenever the head's pose is known. Built per eye 2026-11-17
+    (`oi/gaze/world`); both together not yet.
 11. *Answered (2026-11-11, section 11):* the VR application draws them, as a presenter over the
     remote API; one distance; one eye at a time offered. Waits for the presenters' messages
     ([ENGINE-SPEC 13, question 3](ENGINE-SPEC.md#13-open-questions)).
@@ -214,6 +217,9 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
     gives recorded measures back (SPEC 22.1). Section 10 proposes how (10.3).
 
 ## 10. The head and Varjo's gaze from the source
+
+*Since 2026-11-17 the source's head is `oi/head/tracker_pose`, and the head pose (`head.pose`,
+section 5) reads it where `head.reference` did below; the rest stands.*
 
 **Status:** 2026-11-11, agreed (10.8) and built: the core (PLUGINS-SPEC 9.1), the varjo plugin, its
 profiles and tests, the app's Data pipeline (the source's outputs, an input from *Source*). Asked by

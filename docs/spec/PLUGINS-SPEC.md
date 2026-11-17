@@ -738,7 +738,7 @@ model store, the commands `calibration.list/set/start/stop/status/files/load/ref
 `models.list/reset`, calibration files ([8.7](#87-calibration-files)), the eye model, and models
 read by tracking stages (torsion reads the eye model and its reference). The calibrations: in the
 core `gaze.eye_model` (also placed by hand, [8.8.1](#881-the-eye-model-placed-by-hand-draft)),
-`gaze.pupil`, `head.reference` and `torsion.reference`; `gaze.dpi` (the
+`gaze.pupil`, `head.pose` and `torsion.reference`; `gaze.dpi` (the
 `dpi` plugin), `gaze.embedding` (`webcam`) and `gaze.iris` (`sam`, [16.6](#166-a-segmentation-network-for-videos-draft)).
 *Not built:* presenters other than the app's window (8.3), validation
 ([UI-SPEC 11](UI-SPEC.md#11-open-questions)), blended calibrations and fit steps shared between
@@ -891,11 +891,12 @@ face stage's camera-relative pose (a new output, `oi/head/camera_pose`) and wher
 relative to the world (`oi/model/viewing`, or settings). An optional zero (`oi/model/head_reference`,
 from "look straight ahead") makes the orientation relative to a rest posture instead. With a
 chin rest or bite bar, no step gives the head: it's the rig's, so everything after it is the same
-in both sets. It replaces `head.reference` and `oi/head/relative`. **As built:** no head pose box;
-`head.reference` stays, giving `oi/head/relative` from the face step's pose or a headset's
-(which `face.mediapipe` writes as `oi/head/orientation` and `position`, relative to the camera).
-Since 2026-11-15 the design is [8.12](#812-the-eyes-places-parallax-and-the-head-draft)'s
-(decision 4: `head.fixed` goes, gone 2026-11-17; the head pose box replaces `head.reference`).
+in both sets. It replaces `head.reference` and `oi/head/relative`. **As built (2026-11-17):** the
+head pose box is `head.pose`, simple at first ([8.12](#812-the-eyes-places-parallax-and-the-head-draft),
+part 3): `oi/head/orientation` and `oi/head/position` in the world, from a tracker's pose, the
+face's pose from a camera (`face.mediapipe` writes `oi/head/camera_pose`), or, in a chin rest, the
+eye models; its zero (`oi/model/head`) taken with a gaze calibration's one target; `head.reference`,
+`oi/head/relative` and `oi/model/head_reference` gone. Not built: `oi/model/viewing`.
 
 **The eye model** is a calibration plugin: two spheres per eye (the globe, and the cornea in front
 of it) plus kappa, the angle between the optical axis and the line of sight (`oi/model/eye`). From
@@ -1118,7 +1119,7 @@ of what surrounds them:
 - Headsets that give only their own gaze, not images, are outside this set: their gaze can come in
   through a source that outputs measures directly ([9](#9-frame-sources)).
 
-`head.reference` stays until the head pose box exists. `gaze.pupil` ([8.6](#86-one-regression-for-gaze))
+The head pose box is `head.pose` since 2026-11-17 ([8.12](#812-the-eyes-places-parallax-and-the-head-draft), part 3). `gaze.pupil` ([8.6](#86-one-regression-for-gaze))
 replaced `gaze.poly`; one target on its average eye's map replaced `gaze.gain`
 ([8.8](#88-one-target-and-a-model-from-the-start)).
 
@@ -2056,7 +2057,7 @@ kinds of setup in mind: VR headsets, head-mounted trackers (goggles), and, mostl
 trackers (a chin rest or a bite bar). The PI's answers so far are under Decisions; the rest is
 open. Built 2026-11-17 (As built, at the end): part 1, the parallax; part 1b, where each eye is
 from the eye models; part 2a, tracking the slip (`eye.center`); part 2b, gaze following the head
-(`oi/head/moved`). It builds on [8.11](#811-frames-and-references), whose decisions stand; the
+(`oi/head/moved`); part 3, the head pose, simple (`head.pose`). It builds on [8.11](#811-frames-and-references), whose decisions stand; the
 sensors a head-mounted tracker needs are [9.2](#92-sensors-are-sources-draft).
 
 **What's there**
@@ -2436,6 +2437,60 @@ adjust the centers". `eye.center` measures the head once per eye, where each cam
   from P1 and P4; `eye.center` in the built-in profiles (following needs it in the profile).
   After the move on the goggles with the vector, 5 % of frames were 20° off: a wrong first glint
   (the backlog's *Which glint is which*); the steady center, a median, isn't moved by them.
+
+**As built (2026-11-17): part 3, the head pose, simple**
+
+The PI: "let's build the head pose and head calibration. Even if simple, we need something to work
+around." The head pose box of 8.5 and 8.11, as a calibration plugin, **`head.pose`**, in place of
+`head.reference`:
+
+- **Who measures the head keeps their own pose:** a head tracker's in its tracking space,
+  **`oi/head/tracker_pose`** (the Varjo source's, later an IMU's), and a camera's view of the face,
+  **`oi/head/camera_pose`** (`face.mediapipe`'s, with the camera's index). 8.11 decision 4 left
+  which output holds which to be settled when built: the devices' own here, the world's in
+  `oi/head/orientation` and `oi/head/position`.
+- **The head in the world, every frame** (`oi/head/orientation`, `oi/head/position`; SPEC 9.2's
+  world, the origin midway between where the rig says the eyes usually are), from the first there
+  is:
+  - a tracker: Rz(-heading at rest) times its pose, its position less the one at rest turned the
+    same way; pitch and roll stay relative to gravity (8.11, decision 2). Until a zero is taken the
+    world is the tracker's space;
+  - a camera's view of the face: the face's pose turned and moved by the camera's place in the
+    rig (`rig_camera_pose`: x from the head toward the camera, z the image's up). The position is
+    the nose's, as the face stage measures it, not the point between the eyes;
+  - with the eyes' cameras fixed to the world and neither (a chin rest): the eye models' head
+    (`oi/model/eye`'s `head`: left, up, roll where the calibration found it) plus the move since
+    (`oi/head/moved`, part 2b, while it says the head moved), the last move held through frames
+    without it; forward, yaw and pitch 0 (decision 11);
+  - otherwise (cameras on the head, no tracker: goggles without a sensor) not measured.
+- **The head's calibration is the gaze calibration's one target** (8.11, decision 4): a calibration
+  plugin may now join another's procedure (`CalibrationPlugin::joins`, a blended calibration,
+  8.1): when the run ends well, the core runs its fit on the same frames and adds its models to the
+  run's. `head.pose` joins any `one_point`: the median heading and position over the run,
+  `oi/model/head`, said in the run's message ("head zeroed: heading 40.0°"). No tracker: nothing
+  taken, and the run is the gaze calibration's alone. A desk's world is the rig's, so nothing to
+  zero there.
+- **Gaze in the world, `oi/gaze/world`** (per eye: a unit vector and its Fick angles; 8.11
+  decision 3): the head's orientation times `oi/gaze/direction`, when the eyes' cameras are on the
+  head and the head comes from a tracker.
+- **Profiles:** the Varjo profiles, the webcam's and the face video's (`sam`) have `head.pose`
+  where they had `head.reference`. The Monitor's head panel shows the head in the world.
+- **Tested:** the rotations; `head.pose` on a bench (the tracker's zero exact, gravity's pitch and
+  roll kept, gaze in the world; a webcam 15° below: the head facing it pitched 15° down, at the
+  origin within 12 mm; a chin rest from the eye models and the move, held); the simulated headset
+  resting 40° right, 10° up and 5° rolled, zeroed by the eye model's one target: then the head in
+  the world within 10⁻⁶° of the truth, and gaze in the world within 0.2° while the head turned
+  ±30°; on the rendered desk the head moved 2 mm left, 1.5 mm down and rolled 2° after a grid: the
+  head in the world within 0.04 mm and 0.11°.
+- **Checked in the app** (2026-11-17, screenshots, the simulated headset): *Calibrate, 1 target*
+  said "eye model placed; …; head zeroed: heading −28.8° (it moved 5.4° while collecting)" (the
+  profile's simulated head keeps turning: in a headset the subject holds the head still), *Head
+  zero* among the models in effect, and the Monitor's head panel the head in the world from there.
+- **Not built:** typing in the head's yaw, pitch and distance on a desk (decision 11: 0 for now);
+  undoing the head from gaze relative to the head on a desk or a webcam (question 5); gaze in the
+  world with cameras on the world (a webcam with a measured head); both eyes' gaze in the world; an
+  IMU (sensors as sources, 9.2); a head tracker's zero without a gaze calibration; refitting a
+  calibration file does not run the joined fits again.
 
 ## 9. Frame sources
 
@@ -3166,7 +3221,7 @@ brings a dependency of its own beyond OpenCV's basic modules:
 | The engine: frame pool, sync, the live path, state, commands, settings, profiles, the output store and sample layout, recording and replay, the log, versions, the remote API (`src/remote`) | Everything else is built on it |
 | The frame source interface and the basic sources: synthetic eyes, video files and the sample videos, webcams, recordings | Milestone 1 runs on them, and tests need them; their one optional dependency, OpenCV's video module, is the core's |
 | The infrared stages: `pupil.centroid` and its first pass, `glints.blob`, `iris.manual`, `torsion.iris` (and `head.fixed` until 2026-11-17, 8.12) | A plain build still tracks, and they are the reference for the live path's speed |
-| The basic calibrations: `gaze.eye_model` (the default), `gaze.pupil`, `gaze.embedding`, `head.reference` | The basic sets ([8.5](#85-the-basic-sets)) |
+| The basic calibrations: `gaze.eye_model` (the default), `gaze.pupil`, `gaze.embedding`, `head.pose` | The basic sets ([8.5](#85-the-basic-sets)) |
 | The basic analysis: `saccades.velocity`, `blinks.status` | The engine's default analysis: a missing module would otherwise drop saccade events from every profile, or stop every profile from loading ([17.7](#177-when-a-plugin-is-missing)); no dependency |
 | The registries of every kind of plugin, the analysis thread, the plugin catalog (`plugins.describe`) and the loader | They're what plugins plug into |
 
@@ -3185,7 +3240,7 @@ The rest are plugins, each in its own folder of `plugins/`:
 `head.skin`, `gaze.iris`), `rendered` (the realistic synthetic eyes), `varjo` (headsets),
 `spinnaker` (Teledyne cameras) and `omlab` (OMLab Mobile's recordings, a file reader). On at first:
 `webcam`, `events`, `spinnaker`, `omlab` ([21.10](#2110-decisions-2026-11-11)). The core keeps no
-analysis and no calibration beyond `gaze.eye_model`, `gaze.pupil`, `head.reference` and
+analysis and no calibration beyond `gaze.eye_model`, `gaze.pupil`, `head.pose` and
 `torsion.reference`.
 
 Every kind of plugin works from a module: sources, frame-set and eye stages, calibrations (the
@@ -3949,7 +4004,7 @@ lab may want its own), and the webcam network's calibration, which only SaccadeJ
 | The sources that play files and test: video files and the sample videos, recordings, synthetic eyes (basic, and since 2026-11-16 the rendered eyes); webcams | Playing a file is the engine's ([SPEC 16](SPEC.md#16-offline-processing)); every test and the first profile run on synthetic eyes; webcams need only OpenCV's video module, which the core has anyway |
 | One infrared path: `pupil.centroid` and its first pass, `glints.blob`, `gaze.eye_model`, `iris.manual`, `torsion.iris` and `torsion.reference` | A plain build still tracks, calibrates and measures torsion; the reference for the live path's speed; `iris.manual` is how the eye model gets its scale without glints |
 | The other basic calibration: `gaze.pupil` (the regression on the pupil, and a glint) | The regression is the usual method, and the webcam path's; which calibration is the default is question 9. `gaze.gain` is gone ([8.8](#88-one-target-and-a-model-from-the-start)) |
-| For now, the head: `head.reference` (`head.fixed` gone 2026-11-17) | Until the head pose box replaces it (8.11, 8.12) |
+| The head: `head.pose` (`head.fixed` and `head.reference` gone 2026-11-17) | The head pose box, simple at first (8.12, part 3) |
 | The shared math: the regression ([8.6](#86-one-regression-for-gaze)), the eye model's geometry, both eyes' gaze ([20](#20-gaze-each-eye-both-together-and-vergence-draft)) | Plugins use it (DPI's `gaze.dpi` uses the regression, torsion the geometry) |
 
 Moving out, with their tests:
@@ -4094,7 +4149,7 @@ and uses less memory.
 8. *Answered ([8.11](#811-frames-and-references), decision 4, and
    [8.12](#812-the-eyes-places-parallax-and-the-head-draft), decision 4):* the eye's one target
    also takes the head's zero; `head.fixed` goes (with no head step, the head is the rig's), and
-   the head pose box replaces `head.reference`. Not built.
+   the head pose box replaces `head.reference`. Built simply 2026-11-17 (`head.pose`, 8.12 part 3).
 9. *Answered (21.10, 11):* per path: the 3D eye model for infrared cameras, the regression for
    webcams.
 
@@ -4115,7 +4170,7 @@ and uses less memory.
    sources that play files, synthetic eyes and webcams.
 6. **On at first: one infrared path and one webcam path** (21.3). The infrared path is the
    core's; the webcam path is `mediapipe` (the face, the eye regions, the iris), with what its
-   profile needs (`gaze.pupil` and `head.reference`, in the core: 21.2), and `events` (saccades
+   profile needs (`gaze.pupil` and `head.pose`, in the core: 21.2), and `events` (saccades
    and blinks, which every infrared profile uses too). **Off at first: no headsets, no DPI**
    (`varjo`, `dpi`). The Profiles list then starts with five profiles (synthetic eyes twice,
    the sample videos, the latency test, Webcam (MediaPipe)) instead of 15. (*As built, 2026-11-15:*

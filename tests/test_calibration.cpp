@@ -17,6 +17,7 @@
 #include "openiris/head_angles.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/plugin_catalog.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/synthetic.hpp"
 #include "openiris/tracker.hpp"
 
@@ -259,41 +260,168 @@ TEST_CASE("a procedure can be stopped, and nothing is fitted") {
   t.commands().invoke("tracking.stop");
 }
 
-TEST_CASE("the head reference needs a head pose") {
-  register_builtin_calibrations();
-  auto plugin = CalibrationRegistry::instance().create("head.reference");
-  REQUIRE(plugin);
+namespace {
+
+Quaternion head_q(double yaw, double pitch, double roll) { return quaternion_from_euler_zyx(head_euler_from_ypr(yaw, pitch, roll)); }
+
+/// head.pose declared after a test step that provides what it reads (PLUGINS-SPEC 8.12 part 3).
+struct HeadPoseBench {
   Settings settings;
-  // A stage before it provides the head's orientation, as a face stage would.
-  Declarations head(settings, "test.", "test.head", 0);
-  const auto orientation = head.provide<out::HeadOrientation>();
-  Declarations reference(settings, "calibration.head.reference.", "head.reference", 1);
-  plugin->declare(reference);
-  const auto layout = SampleLayout::build({head.take(), reference.take()}, {Eye::Left, Eye::Right});
-  auto with_head = [&](double yaw, double pitch, double roll) {
-    auto b = SampleBlock::make(layout);
-    b->write(orientation, 0, Status::Good).euler = head_euler_from_ypr(yaw, pitch, roll);
-    return b;
-  };
+  CalibrationPluginPtr plugin;
+  Out<out::HeadTrackerPose> tracker;
+  Out<out::HeadCameraPose> camera;
+  Out<out::HeadMoved> moved;
+  Out<out::GazeDirection> gaze;
+  SampleLayoutPtr layout;
   ModelStore models;
+
+  explicit HeadPoseBench(bool cameras_on_head) {
+    register_builtin_calibrations();
+    plugin = CalibrationRegistry::instance().create("head.pose");
+    for (const int c : {0, 1}) {
+      declare_camera_rig(settings, c);
+      CameraRig rig;
+      rig.head_fixed = cameras_on_head;
+      set_camera_rig(settings, c, rig, ChangeOrigin::Code);
+    }
+    Declarations given(settings, "test.", "test.given", 0);
+    tracker = given.provide<out::HeadTrackerPose>();
+    camera = given.provide<out::HeadCameraPose>();
+    moved = given.provide<out::HeadMoved>();
+    gaze = given.provide<out::GazeDirection>();
+    Declarations pose(settings, "calibration.head.pose.", "head.pose", 1);
+    plugin->declare(pose);
+    layout = SampleLayout::build({given.take(), pose.take()}, {Eye::Left, Eye::Right});
+  }
+  [[nodiscard]] std::unique_ptr<SampleBlock> blank() const {
+    auto b = SampleBlock::make(layout);
+    b->info.views[0].camera = 0;
+    b->info.views[1].camera = 1;
+    return b;
+  }
+  [[nodiscard]] std::unique_ptr<SampleBlock> with_tracker(double yaw, double pitch, double roll, Vec3 at) const {
+    auto b = blank();
+    auto& o = b->write(tracker, 0, Status::Good);
+    o.quaternion = head_q(yaw, pitch, roll);
+    o.euler = head_euler_from_ypr(yaw, pitch, roll);
+    o.position = at;
+    return b;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("head pose: a tracker's heading zeroed by a gaze calibration's one target, gravity's up kept") {
+  HeadPoseBench bench(true);
+  auto& plugin = *bench.plugin;
+  CHECK(plugin.joins("gaze.eye_model", "one_point"));
+  CHECK(plugin.joins("gaze.pupil", "one_point"));
+  CHECK_FALSE(plugin.joins("gaze.eye_model", "grid"));
+  CHECK(plugin.procedures(*bench.settings.snapshot()).empty());  // no procedure of its own
   std::vector<TaggedSample> samples(20);
-  // No head pose: fails, says why.
-  for (auto& t : samples) t.sample = SampleBlock::make(layout);
-  auto r = plugin->fit("reset", samples, models, *settings.snapshot());
-  CHECK_FALSE(r.ok);
-  // A head turned 5° right, 2° down: that becomes zero.
-  for (auto& t : samples) t.sample = with_head(5, -2, 0.5);
-  r = plugin->fit("reset", samples, models, *settings.snapshot());
+  // No tracker: nothing to take, and the run stays the gaze calibration's alone.
+  for (auto& t : samples) t.sample = bench.blank();
+  CHECK_FALSE(plugin.fit("one_point", samples, bench.models, *bench.settings.snapshot()).ok);
+  // At rest: turned 40° right, 5° chin down, right ear 2° down, somewhere in the tracker's space.
+  for (auto& t : samples) t.sample = bench.with_tracker(40, -5, 2, {.x = 100, .y = 50, .z = 20});
+  auto r = plugin.fit("one_point", samples, bench.models, *bench.settings.snapshot());
   REQUIRE(r.ok);
-  for (auto& m : r.models) models.set(m);
-  auto s = with_head(8, -2, 0.5);
-  plugin->apply(*s, models, *settings.snapshot());
-  const auto rel = s->read<out::HeadRelative>();
-  REQUIRE(rel.good());
+  REQUIRE(r.models.size() == 1);
+  CHECK(r.models[0].id == "oi/model/head");
+  CHECK_THAT(r.models[0].values["yaw_deg"].get<double>(), Catch::Matchers::WithinAbs(-40, 1e-9));  // right-hand: + left
+  for (auto& m : r.models) bench.models.set(m);
+  // Then turned 50° right, 10 mm along the tracker's x: in the world, 10° right of the heading at
+  // rest; pitch and roll still from gravity; the move turned into the head's axes at rest.
+  auto s = bench.with_tracker(50, -5, 2, {.x = 110, .y = 50, .z = 20});
+  s->write(bench.gaze, 0, Status::Good).direction = {.x = 1, .y = 0, .z = 0};  // the left eye straight ahead in the head
+  plugin.apply(*s, bench.models, *bench.settings.snapshot());
+  const auto o = s->read<out::HeadOrientation>();
+  const auto p = s->read<out::HeadPosition>();
+  REQUIRE(o.good());
+  REQUIRE(p.good());
   double yaw = 0, pitch = 0, roll = 0;
-  ypr_from_head_euler(rel->euler, yaw, pitch, roll);
-  CHECK_THAT(yaw, Catch::Matchers::WithinAbs(3.0, 1e-9));
-  CHECK_THAT(pitch, Catch::Matchers::WithinAbs(0.0, 1e-9));
+  ypr_from_head_euler(o->euler, yaw, pitch, roll);
+  CHECK_THAT(yaw, Catch::Matchers::WithinAbs(10, 1e-9));
+  CHECK_THAT(pitch, Catch::Matchers::WithinAbs(-5, 1e-9));
+  CHECK_THAT(roll, Catch::Matchers::WithinAbs(2, 1e-9));
+  constexpr double kRad = 3.14159265358979323846 / 180;
+  CHECK_THAT(p->position.x, Catch::Matchers::WithinAbs(10 * std::cos(40 * kRad), 1e-9));
+  CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(10 * std::sin(40 * kRad), 1e-9));
+  CHECK_THAT(p->position.z, Catch::Matchers::WithinAbs(0, 1e-9));
+  // Gaze in the world, the cameras on the head: the head's orientation times the eye's.
+  const auto world = s->read<out::GazeWorld>(Eye::Left);
+  REQUIRE(world.good());
+  CHECK_THAT(world->h, Catch::Matchers::WithinAbs(10, 1e-9));
+  CHECK_THAT(world->v, Catch::Matchers::WithinAbs(-5, 1e-9));
+  CHECK_FALSE(s->read<out::GazeWorld>(Eye::Right).good());  // no gaze for that eye
+}
+
+TEST_CASE("head pose: a webcam's view of the face, through where the rig says the camera is") {
+  HeadPoseBench bench(false);
+  CameraRig webcam;  // in front of the subject, 600 mm away, 15° below, facing the face
+  webcam.head_fixed = false;
+  webcam.mirror = false;
+  webcam.distance = 600;
+  webcam.elevation = -15;
+  set_camera_rig(bench.settings, 0, webcam, ChangeOrigin::Code);
+  auto s = bench.blank();
+  auto& c = s->write(bench.camera, 0, Status::Good);
+  c.euler = head_euler_from_ypr(0, 0, 0);  // facing the camera
+  c.quaternion = head_q(0, 0, 0);
+  c.position = head_position_from_camera(0, 0, 600);  // on its axis, 600 mm away
+  c.camera = 0;
+  bench.plugin->apply(*s, bench.models, *bench.settings.snapshot());
+  const auto o = s->read<out::HeadOrientation>();
+  const auto p = s->read<out::HeadPosition>();
+  REQUIRE(o.good());
+  REQUIRE(p.good());
+  double yaw = 0, pitch = 0, roll = 0;
+  ypr_from_head_euler(o->euler, yaw, pitch, roll);
+  INFO("yaw " << yaw << " pitch " << pitch << " roll " << roll << "; at " << p->position.x << ", " << p->position.y
+              << ", " << p->position.z);
+  // Facing a camera 15° below: chin 15° down (the camera aims 10.4 mm in front of the head: 0.3°).
+  CHECK_THAT(yaw, Catch::Matchers::WithinAbs(0, 1e-9));
+  CHECK_THAT(pitch, Catch::Matchers::WithinAbs(-15, 0.5));
+  CHECK_THAT(roll, Catch::Matchers::WithinAbs(0, 1e-9));
+  CHECK(std::hypot(p->position.x, p->position.y, p->position.z) < 12.0);
+  CHECK_FALSE(s->read<out::GazeWorld>(Eye::Left).good());  // the cameras on the world: not given
+}
+
+TEST_CASE("head pose: in a chin rest, from where the eye models found the head and how far it has moved") {
+  HeadPoseBench bench(false);
+  auto s = bench.blank();
+  bench.plugin->apply(*s, bench.models, *bench.settings.snapshot());
+  CHECK_FALSE(s->read<out::HeadOrientation>().good());  // no eye model yet: not measured
+  Model eye;
+  eye.id = "oi/model/eye";
+  eye.values = {{"head", {{"left_mm", 2.0}, {"up_mm", -1.0}, {"roll_deg", 3.0}, {"eye_distance_mm", 62.0}}}};
+  bench.models.set(eye);
+  s = bench.blank();
+  bench.plugin->apply(*s, bench.models, *bench.settings.snapshot());
+  auto o = s->read<out::HeadOrientation>();
+  auto p = s->read<out::HeadPosition>();
+  REQUIRE(o.good());
+  CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(2, 1e-12));
+  CHECK_THAT(p->position.z, Catch::Matchers::WithinAbs(-1, 1e-12));
+  CHECK_THAT(o->euler.x, Catch::Matchers::WithinAbs(3, 1e-9));
+  // Then moved since (oi/head/moved, the head and not the cameras): added; held while not measured.
+  s = bench.blank();
+  s->set(bench.moved, 0, {.left = 0.5, .up = 0.2, .roll = 1.0, .moved = 1.0, .what = 0, .range = 0}, Status::Good);
+  bench.plugin->apply(*s, bench.models, *bench.settings.snapshot());
+  p = s->read<out::HeadPosition>();
+  o = s->read<out::HeadOrientation>();
+  CHECK_THAT(p->position.y, Catch::Matchers::WithinAbs(2.5, 1e-12));
+  CHECK_THAT(p->position.z, Catch::Matchers::WithinAbs(-0.8, 1e-12));
+  CHECK_THAT(o->euler.x, Catch::Matchers::WithinAbs(4, 1e-9));
+  s = bench.blank();
+  bench.plugin->apply(*s, bench.models, *bench.settings.snapshot());
+  CHECK_THAT(s->read<out::HeadPosition>()->position.y, Catch::Matchers::WithinAbs(2.5, 1e-12));
+  // Cameras on the head and no tracker (goggles): the head isn't measured.
+  HeadPoseBench goggles(true);
+  goggles.models.set(eye);
+  s = goggles.blank();
+  goggles.plugin->apply(*s, goggles.models, *goggles.settings.snapshot());
+  CHECK_FALSE(s->read<out::HeadOrientation>().good());
 }
 
 TEST_CASE("gaze.pupil before a grid: one target places an average eye's map (PLUGINS-SPEC 8.8)") {
