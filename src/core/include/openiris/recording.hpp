@@ -122,6 +122,8 @@ struct Column {
   std::string field;  ///< The output's field it comes from: "center.x", "status"…
   int eye = -1;       ///< 0 left, 1 right; -1 for timing and frame-set outputs.
   std::string step;   ///< The step that produced it (PLUGINS-SPEC 18); empty for timing columns.
+  /// Made by a step that reads ahead (PLUGINS-SPEC 23.3): its place among them; -1: the live path's.
+  int ahead = -1;
 };
 
 /// The column name of an output's field (PLUGINS-SPEC 3.10, decided 2026-11-09): the eye (for
@@ -204,7 +206,7 @@ class SampleTable {
 };
 
 /// Status codes where a status is a number (shared memory): the Status values (0 not_measured,
-/// 1 good, 2 no_pupil, 3 blink, 4 out_of_roi, 5 skipped, 6 failed, 7 no_face), and these two.
+/// 1 good, 2 no_pupil, 3 blink, 4 out_of_roi, 5 skipped, 6 failed, 7 no_face, 8 cut_short), and these two.
 inline constexpr double kStatusHeld = 100;
 inline constexpr double kStatusNotTracked = 101;
 

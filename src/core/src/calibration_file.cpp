@@ -161,7 +161,7 @@ Json calibration_file_json(const CalibrationRunInfo& run, const FitResult& resul
   // Each with its definition, so the file reads without the module that made it (PLUGINS-SPEC 18.10).
   for (const OutputDef* d : used) ins.push_back({{"id", d->id}, {"hash", d->hash}, {"definition", output_def_json(*d)}});
   Json statuses = Json::object();
-  for (int s = 0; s <= static_cast<int>(Status::NoFace); ++s) statuses[std::to_string(s)] = to_string(static_cast<Status>(s));
+  for (int s = 0; s <= static_cast<int>(Status::CutShort); ++s) statuses[std::to_string(s)] = to_string(static_cast<Status>(s));
   return {{"format", kFormat},
           {"version", kVersion},
           {"kind", "run"},

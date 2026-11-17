@@ -75,6 +75,31 @@ std::string new_step_id(const std::string& plugin, const std::vector<std::string
   }
 }
 
+int run_rank(StepGroup group, bool reads_ahead) {
+  switch (group) {
+    case StepGroup::Source: return 0;
+    case StepGroup::FrameSet: return 1;
+    case StepGroup::Eye: return reads_ahead ? 4 : 2;
+    case StepGroup::Calibration: return 3;
+    case StepGroup::Analysis: return 5;
+  }
+  return 5;
+}
+
+int run_rank(const StepNode& node) {
+  return run_rank(node.group, node.declaration != nullptr && node.declaration->reads_ahead);
+}
+
+namespace {
+/// A step of the live path (not one that reads ahead, nor analysis, which runs after the sample).
+bool live_path(const StepNode& node) { return run_rank(node) <= 3; }
+bool reads_ahead(const StepNode& node) { return run_rank(node) == 4; }
+std::string refused(const std::string& me, const std::string& id, const std::string& from) {
+  return me + " reads " + id + " from " + from +
+         ", which reads ahead: its outputs come later, and a step of the live path can't wait for them";
+}
+}  // namespace
+
 StepPlan plan_steps(const std::vector<StepNode>& nodes) {
   StepPlan plan;
   const std::size_t n = nodes.size();
@@ -121,7 +146,11 @@ StepPlan plan_steps(const std::vector<StepNode>& nodes) {
             plan.problems.push_back(me.id + " reads " + id + " from itself");
           } else if (!provides(static_cast<std::size_t>(j), in.def)) {
             plan.problems.push_back(me.id + " reads " + id + " from " + name + ", which doesn't produce it");
-          } else if (nodes[static_cast<std::size_t>(j)].group > nodes[i].group) {
+          } else if (reads_ahead(nodes[static_cast<std::size_t>(j)]) && live_path(nodes[i])) {
+            // A delay goes along connections (PLUGINS-SPEC 23.4): refused, not the live path delayed.
+            plan.problems.push_back(refused(me.id, id, name));
+            from = StepPlan::kRefused;
+          } else if (run_rank(nodes[static_cast<std::size_t>(j)]) > run_rank(nodes[i])) {
             plan.problems.push_back(me.id + " reads " + id + " from " + name + ", a " +
                                     to_string(nodes[static_cast<std::size_t>(j)].group) + " step, which runs after it");
           } else {
@@ -130,23 +159,36 @@ StepPlan plan_steps(const std::vector<StepNode>& nodes) {
         }
       } else {
         for (std::size_t j = 0; j < n; ++j) {
-          if (j != i && nodes[j].group <= nodes[i].group && provides(j, in.def)) {
+          if (j != i && run_rank(nodes[j]) <= run_rank(nodes[i]) && provides(j, in.def)) {
             from = static_cast<int>(j);
             break;
+          }
+        }
+        if (from < 0 && in.required && live_path(nodes[i])) {
+          // Only a step that reads ahead gives it: the live path can't wait for it.
+          for (std::size_t j = 0; j < n; ++j) {
+            if (j != i && reads_ahead(nodes[j]) && provides(j, in.def)) {
+              plan.problems.push_back(refused(me.id, id, nodes[j].spec->id));
+              from = StepPlan::kRefused;
+              break;
+            }
           }
         }
       }
       plan.from[i].push_back(from);
       if (from >= 0) plan.inputs[i][id] = nodes[static_cast<std::size_t>(from)].spec->id;
+      // A refused connection the profile gave stays, so it's seen and changed there.
+      if (from == StepPlan::kRefused && given_here) plan.inputs[i][id] = me.inputs[id];
     }
   }
 
-  // The order (PLUGINS-SPEC 18.4): each list in turn; in a list, a step after every step of the
-  // list it reads, and otherwise in the profile's order.
-  for (StepGroup g : {StepGroup::Source, StepGroup::FrameSet, StepGroup::Eye, StepGroup::Calibration, StepGroup::Analysis}) {
+  // The order (PLUGINS-SPEC 18.4): each list in turn, the eye steps that read ahead after the
+  // calibrations (23.3); in a list, a step after every step of the list it reads, and otherwise in
+  // the profile's order.
+  for (int g = 0; g <= 5; ++g) {
     std::vector<int> members;
     for (std::size_t i = 0; i < n; ++i) {
-      if (nodes[i].group == g) members.push_back(static_cast<int>(i));
+      if (run_rank(nodes[i]) == g) members.push_back(static_cast<int>(i));
     }
     std::vector<bool> placed(n, false);
     std::size_t left = members.size();
@@ -156,7 +198,7 @@ StepPlan plan_steps(const std::vector<StepNode>& nodes) {
         if (placed[static_cast<std::size_t>(i)]) continue;
         bool ready = true;
         for (int j : plan.from[static_cast<std::size_t>(i)]) {
-          if (j >= 0 && nodes[static_cast<std::size_t>(j)].group == g && !placed[static_cast<std::size_t>(j)]) ready = false;
+          if (j >= 0 && run_rank(nodes[static_cast<std::size_t>(j)]) == g && !placed[static_cast<std::size_t>(j)]) ready = false;
         }
         if (ready) {
           next = i;
