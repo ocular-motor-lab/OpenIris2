@@ -880,7 +880,7 @@ the eye model:
 | Eye: pupil | `pupil.centroid` | `iris.mediapipe` (iris as pupil, eye corners) | `pupil.centroid`, and the pupil's ellipse (seen at an angle; no stage gives it yet) |
 | Eye: iris size | `iris.manual` (optional): typed in, for the pixel size at the eye | from the iris it finds (not yet) | `iris.manual` (optional) |
 | Eye: torsion | `torsion.iris`, its reference from `torsion.reference` | — (the image is too small) | `torsion.iris` |
-| Head pose | the rig's: no step (chin rest, camera geometry; `head.fixed` until 2026-11-17, 8.12) | the head pose box, from the face's camera-relative pose | none needed (the cameras move with the head); from the headset or an IMU when wanted |
+| Head pose | `head.fixed`: the rig's, where the calibration found the head (8.12 part 4, decision 17; first removed, then brought back as this) | the head pose box, from the face's camera-relative pose | none needed (the cameras move with the head); from the headset or an IMU when wanted |
 | Eye model | the eye model: apply every frame; 1-point and N-point procedures | same | same, following slippage |
 | Where gaze lands | the screen projection, when there is a screen | same | the head-fixed display's projection (VR), the scene camera's (head-mounted), or none |
 
@@ -2328,7 +2328,7 @@ targets with the presenters (Next 1).
    the screen is a convention of its own (question 1). A zero at the screen's center was weighed
    and set aside for one convention for the head's gaze.
 3. **The eyes' places: a strong default from the rig;** some calibration models may change them.
-4. **`head.fixed` goes.**
+4. **`head.fixed` goes.** (Reversed by decision 17: it comes back as the head-fixed setup's head step.)
 5. **The rig's eyes are approximate:** the rig shows where eyes usually are; their exact place is
    calibrated.
 
@@ -2615,7 +2615,7 @@ screen. Each transform between them has one owner:
 | Transform | What it is | Who gives it |
 |---|---|---|
 | camera → head (a camera on the head) or camera → world (on the world) | the camera's pose and lens | the rig (decision 10), typed in or calibrated; for a camera on the head, plus its slip (`oi/camera/slip`, decision 15) |
-| head → world | the head's pose, six numbers: `oi/head/position`, `oi/head/orientation` | `head.pose` (part 3): some assumed (yaw and pitch 0, decision 11), some from the rig (the head's distance from the cameras), some measured (sideways, up and roll from the globes, decision 12; a tracker; the face) |
+| head → world | the head's pose, six numbers: `oi/head/position`, `oi/head/orientation` | the setup's one head step (decision 17), never fitted (decision 16): `head.fixed` in a head-fixed setup (the rig's, where the calibration found it, decision 12; the distance, yaw and pitch assumed or typed in, decision 11); a sensor's, this frame, in a head-free one. At most a reference is set. Plus the slip (decision 15) |
 | globe → head | each eye's center of rotation, a point in the head's frame (from `oi/model/eye`'s `place_mm` and `head`) | the eye model's calibration, every procedure |
 | screen → world | the display | the rig |
 
@@ -2654,28 +2654,54 @@ step needs it.
 | What | Kept in | Frame | Today |
 |---|---|---|---|
 | Each camera's pose and lens, and what it's fixed to | the rig (`rig.camera<N>.*`, `RigCameraPose`) | the head's or the world's | built (decision 10, part 1b) |
-| The slip, for cameras on the head: what's on the head moved against it, as one | `CameraSlip` (`eye_model.hpp`: a rotation about the point between the eyes, then a translation); later a per-frame output (`oi/camera/slip`) | the head's | the structure built (part 4a); nothing measures it: part 2a's slip is the eye's 2D move in the image, and `oi/head/moved` says which moved |
-| The head's pose | `oi/head/position`, `oi/head/orientation` (`head.pose`); `HeadPose` | the world's | built (part 3); with cameras on the head and no tracker, not measured |
+| The slip, predicted for this frame: with cameras on the head, what's on the head moved against it, as one; with cameras on the world, the head moved against them | `CameraSlip` (`eye_model.hpp`: a rotation about the point between the eyes, then a translation), and the head's pose for cameras on the world; later a per-frame output, given before the eyes | the head's | the structure built (part 4a); nothing predicts it: part 2a's slip is the eye's 2D move in the image, and `oi/head/moved` says which moved |
+| The head's pose | `oi/head/position`, `oi/head/orientation`, from the setup's head step; `HeadPose` | the world's | from `head.pose`, a calibration plugin (part 3); to become `head.fixed` or a sensor's step, before the eyes (decisions 16, 17) |
+| The head's reference (its zero) | a model (`oi/model/head`), set by `head.reference` | — | today `head.pose`'s fit, joined to a one-target calibration |
 | Each globe | `oi/model/eye`'s `place_mm` per eye, and `head` | the rig's, as at calibration | built for every procedure (part 4a) |
 | The default eye model | what `globe_in_view` gives when no calibration found the eye (`calibrated` false) | the head's | built (part 4a) |
 | The display | the rig | the world's | built |
 
-**The head's pose, one source.** `head.pose` (part 3) gives it every frame, from what there is: the
-rig (where the head is expected, so its distance from the cameras), the globes (sideways and up
-from their midpoint, roll from the line between them), the eyes moving in their cameras, and a
-tracker or the face when there is one. `oi/head/moved` becomes one of its inputs; nothing else reads
-it. **The slip** (decision 15): with cameras on the world, what the eyes' features say moved is the
-head, so it's the head's pose that changes. With cameras on the head (the head usually tracked in
-the world), it's the cameras that moved against the head: a shift added to the rig's camera pose
-(`oi/camera/slip`), the head's pose untouched.
+**The head: fixed or measured, never calibrated** (decision 16). Its pose is known in the frame it
+belongs to; nothing about it is fitted, and nothing about it is predicted:
+
+- **Head fixed** (a chin rest, a bite bar; the eyes' cameras on the world): `head.fixed` gives the
+  head where the rig puts it, moved to where the calibration found it (decision 12), with the
+  reference: the same every frame until a calibration or the reference changes it. What moves is
+  the slip: the head shifting in the chin rest, seen by the eyes.
+- **Head free, cameras on the head** (goggles, a headset): the head is measured this frame by a
+  sensor that comes with the frame (the headset's pose, a tracker's, an IMU's), before the eyes.
+  What moves against the cameras is the slip: the cameras moving on the head, seen by the eyes.
+- **Head free, cameras on the world** (a webcam): the head is measured this frame by a camera that
+  sees the face (a frame-set step, before the eyes).
+- **One head step per setup** (decision 17): `head.fixed`, the sensor's (the source's pose, a
+  tracker's or an IMU's step), or the face's. Whichever the profile has, it writes
+  `oi/head/position` and `oi/head/orientation` every frame, and everything reads those: no step
+  means no head, never an implicit one.
+- **A reference, at most:** the heading at rest, a tracker's space to the world's, set by a
+  procedure (as torsion's reference is: `head.reference`, which may join a gaze calibration's one
+  target) and kept as a model the head step reads. Never a fit.
+- **Later, much later:** a head-free setup may calibrate how the headset sits on the head (the PI:
+  "the head free setups could have a calibration, for example to know how the headset sits in the
+  head"). That's a calibration of camera → head (the rig, fitted to this subject), not of the
+  head's pose. Part of it is there: with cameras on the head, the head the eye model's calibration
+  finds (`head`: sideways, up, roll) is how the goggles sit on this subject.
+
+**The slip, predicted** (decisions 14 and 15). The one thing the eyes measure about where the head
+is against its cameras: a head shifting in a chin rest, goggles moving on the head. It changes
+slowly, so it's estimated from the past frames' eyes (how their globes moved in their cameras,
+`oi/eye/center`) by a step before the eyes that reads the past window, and given for this frame as
+a prediction: the search aids and the calibrated data use the same one. With cameras on the world
+it moves the head against them (the head's pose fixed plus its slip); with cameras on the head, it
+moves the cameras against the head (a shift added to the rig's camera pose, `oi/camera/slip`), the
+head's pose untouched.
 
 **One accessor** (`globe_in_view`, `eye_model.hpp`): where this eye's globe is and shows, for this
 view now: from the eye model in effect (calibrated or the default), the head's pose, and the
 camera's pose and slip. It gives the
 globe in the head's frame and the camera's, where it shows in the image, the camera's direction and
 distance from it, the pixel size there, and whether the eye model is calibrated or the default.
-Every step and calibration that needs the eye's center asks it. A step that runs before `head.pose`
-in a frame takes the previous frame's head (decision 14).
+Every step and calibration that needs the eye's center asks it, with this frame's head and the
+slip predicted for this frame (decision 14).
 
 **What changes** (an inventory of the code, 2026-11-17):
 
@@ -2685,16 +2711,23 @@ in a frame takes the previous frame's head (decision 14).
    moved with the head); the regressions' points on the screen (the eyes' places, not moved); the
    Rig tab's solid eyes (not moved); `eye.center`'s slip geometry (built about the usual eye, while
    following the head uses the model's place).
-3. **`head.pose`'s inputs:** `oi/head/moved` (today read directly by `eyes_in_world` and the app's
-   gaze dots); a face's pose is the nose tip's, so it needs the offset to the point between the
-   eyes.
-4. **The simulated sources** aim each eye at a target from the default 63 mm apart, not from their
+3. **The head out of the calibrations** (decision 16): `head.pose` (a calibration plugin, part 3)
+   goes. The head's pose comes from the setup's head step (decision 17): `head.fixed` back, for a
+   head-fixed setup; a sensor's (a frame-set step or the source), before the eyes; its zero, today a fit joined to a gaze calibration's one target, becomes a reference
+   (`head.reference`). The head's move (`oi/head/moved`, worked out inside `gaze.eye_model`'s
+   apply, part 2b) becomes the slip, predicted before the eyes; what read it (`eyes_in_world`, the
+   app's gaze dots, the eye model following the head) reads the slip. A face's pose is the nose
+   tip's, so it needs the offset to the point between the eyes.
+4. **The pipeline's structure:** frame-set steps get the past window and the models (`reads_past`,
+   `reads_model`), as eye steps do: the slip's step reads the past frames' eyes.
+5. **The simulated sources** aim each eye at a target from the default 63 mm apart, not from their
    own subject's eyes as the rig says (`rig.eye_distance`): a separate fix.
 
 **Built in this order:** placing by hand keeps the globes; the default eye model, the accessor and
-the slip's slot; `head.pose` as the head's one source; the readers, the DPI stages first; each
-tested on the rendered eyes with the subject sitting off (`source.rendered.head_x` …) and the head
-moving. Last, and to come back to: how the slip is measured (decision 15).
+the slip's slot (part 4a); frame-set steps with the past and the models; the head's steps
+(`head.fixed`, the sensors'), its reference, `head.pose` and `oi/head/moved` gone; the readers, each tested on the rendered eyes with the subject sitting off
+(`source.rendered.head_x` …) and the head moving. Last, and to come back to: how the slip is
+measured (decision 15).
 
 **As built (2026-11-17): part 4a, the globes and the accessor**
 
@@ -2724,8 +2757,9 @@ moving. Last, and to come back to: how the slip is measured (decision 15).
   and in the goggles, given the slip, each globe within 10⁻¹² px of the truth; given neither, where
   the calibration found it. On the DPI camera (on the world), through the tracker before any
   calibration: P1's place within 0.03 mm, P4's within 0.09 mm (`test_dpi_rendered.cpp`).
-- **Not built:** `head.pose` as the head's one source and the previous frame's head for the steps
-  (decision 14): the DPI stages take the head where the calibration found it; the other readers
+- **Not built:** the head fixed or from a sensor outside the calibrations (decision 16), and the slip
+  predicted for each frame (decision 14): the DPI stages take the head where the calibration found
+  it; the other readers
   (torsion, the eyelids, the regressions' screen points, the Rig tab, `eye.center`'s slip geometry);
   the slip's measurement and its output (decision 15); the simulated sources' eye distance.
 
@@ -2734,12 +2768,27 @@ moving. Last, and to come back to: how the slip is measured (decision 15).
 13. **A default eye model:** typical globes at a typical distance apart, at the head's distance from
     the cameras, in effect until a calibration. It doesn't hurt, and it's never the gaze estimate:
     gaze comes from a calibration, which may use no eye model at all (SaccadeJS).
-14. **Steps that run before `head.pose` take the previous frame's head.**
+14. **Only the slip is predicted.** "It's only the slippage that needs to have the weird
+    prediction/past frame thing. In a head fixed system the head is fixed (head slippage will be
+    added); in a head free system with head cameras head is measured in the current frame and a
+    predictive slippage is added to get calibrated data." The head's pose belongs to its frame
+    (fixed, or a sensor's); the slip, slow, is estimated from the past frames' eyes and given to
+    this frame as a prediction, for the search aids and the calibrated data alike. (First written
+    the same day as "the previous frame's head", then as an expected head before the eyes and a
+    measured one after.)
 15. **The slip: the data structures now, the algorithms later.** With cameras on the world, the slip
     is the head's pose changing (the eyes' features say the head moved). With cameras on the head
     (the head usually tracked in the world), it's a shift added to the rig's values. Not trivial.
     **To come back to at the end:** how the slip is measured; part 2a's and 2b's, built before this,
     are likely to be redone on these structures.
+16. **The head is fixed or measured, never calibrated:** "the head data needs to be outside of the
+    calibration. Most cases do sense head directly in world coordinates so no need for much
+    calibration … at most it needs to set a reference." Fixed (the rig's) in a head-fixed setup,
+    a sensor's in a head-free one; what the eyes see moving is the slip; never fitted.
+17. **One head step per setup; `head.fixed` comes back** (reversing decision 4): "in a head fixed
+    system the head pose is a step that is unique for head fixed systems." Every profile has the
+    one step that gives its head (`head.fixed`, a sensor's, the face's), and everything reads its
+    outputs; no step means no head, not an implicit rig's head.
 
 ### 8.13 The iris's true width, set by hand (draft)
 
@@ -3541,6 +3590,7 @@ in parentheses (2026-11-15).
 | 2026-11-17 | **A profile with a step whose plugin isn't here loads** ([21.4](#214-where-an-off-plugin-goes)), the step kept in place with its settings and connections, not run; tracking doesn't start until it's removed or replaced (the PI: a profile using a step since removed, `eye_model.manual`, couldn't even be opened to fix it). |
 | 2026-11-17 | **Torsion draws only its spoke**, without the number (the PI: "just the horizontal line is fine", "I don't want the torsion number"), and says nothing on the eye when it isn't measured (the PI: "I don't need the torsion not measured pill in the eye view"); the ring of iris and the wedges with their weights stay in its output, not drawn, for debug images ([10](#10-what-every-plugin-can-declare)). |
 | 2026-11-17 | **The globes in 3D, rigid with the head** ([8.12](#812-the-eyes-places-parallax-and-the-head-draft) part 4, draft; decisions 13 to 15): one owner per transform (the rig, `head.pose`, the eye model's calibration); the rig's usual eye never read while tracking, only as a default eye model, which is never the gaze estimate; placing by hand lifts its globes to 3D as the fits do; one accessor for where an eye's globe is and shows; steps before `head.pose` take the previous frame's head; the slip's data structures now (the head's pose with cameras on the world, a shift of the camera's pose with cameras on the head), its measurement later. Not built. |
+| 2026-11-17 | **The head is fixed or measured, never calibrated; only the slip is predicted** ([8.12](#812-the-eyes-places-parallax-and-the-head-draft) part 4, decisions 14 revised and 16): the head's pose belongs to its frame, from the setup's one head step (decision 17: `head.fixed` back, for a head-fixed setup, the rig's where the calibration found the head; a sensor's in a head-free one), at most with a reference (`head.reference`), never a fit; what the eyes see moving (a head in a chin rest, goggles on the head) is the slip, slow, estimated from the past frames' eyes by a step before the eyes and given to each frame as a prediction, for the search aids and the calibrated data alike. `head.pose` as a calibration and `oi/head/moved` go; frame-set steps get the past and the models. Not built. |
 
 ## 15. Open questions
 
