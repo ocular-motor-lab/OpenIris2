@@ -17,6 +17,8 @@
     "gaze.dpi"
   ],
   "settings": {
+    "calibration.gaze.dpi.amplitude": 8.0,
+    "calibration.gaze.dpi.correction": "linear",
     "pipeline.dpi.blur": 1,
     "pipeline.dpi.p4.p1_exclusion": 8.0,
     "pipeline.dpi.p4.roi_radius": 6.0,

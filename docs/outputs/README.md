@@ -68,7 +68,6 @@ live with the `dpi` plugin, in `plugins/dpi/outputs/`, generated with it into `o
 | [`dpi/p1`](../../plugins/dpi/outputs/dpi/p1.json) | P1 (corneal reflection) | p1 (point), size *(draft)* |
 | [`dpi/p4`](../../plugins/dpi/outputs/dpi/p4.json) | P4 (lens back reflection) | p4 (point), size *(draft)* |
 | [`dpi/p4_p1`](../../plugins/dpi/outputs/dpi/p4_p1.json) | P4 − P1 | p4_p1 (point): the DPI signal *(draft)* |
-| [`dpi/model/gaze`](../../plugins/dpi/outputs/dpi/model/gaze.json) | Gaze from P4 − P1 (model) | gaze.dpi's fits per eye, the drift one target found *(draft)* |
 
 ## Iris in videos (`sam/`)
 

@@ -13,6 +13,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/gaze_regression.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/outputs.hpp"
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
@@ -189,11 +190,11 @@ TEST_CASE("dpi on rendered eyes: gaze.dpi calibrates from P1 and P4 with the pro
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   WARN("gaze.dpi on rendered eyes: " << result["message"].get<std::string>());
-  const auto model = t.models().get("dpi/model/gaze");
-  REQUIRE(model);
+  const auto correction = t.models().get("oi/model/gaze_correction");
+  REQUIRE(correction);
   for (const char* eye : {"left", "right"}) {
-    INFO(eye << " eye: " << model->quality.dump());
-    CHECK(model->quality[std::string(eye) + "_left_out_deg"].get<double>() < 0.3);
+    INFO(eye << " eye: " << correction->quality.dump());
+    CHECK(correction->quality["error_deg"][eye].get<double>() < 0.3);  // at the targets, after the correction
   }
   REQUIRE(look_at(t, started, 4.0, -3.0));
   const auto s = t.latest_sample();
@@ -251,9 +252,14 @@ TEST_CASE("dpi on rendered eyes: before a grid, one target and an average eye (P
   const Json result = t.calibration_status()["result"];
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
-  const auto model = t.models().get("dpi/model/gaze");
+  const auto model = t.models().get("oi/model/eye");
   REQUIRE(model);
-  CHECK(model->values["default"] == true);
+  for (const char* eye : {"left", "right"}) {  // an average eye's: Le Grand's sphere, P1's weight 1
+    INFO(eye << ": " << model->values.dump());
+    REQUIRE(model->values[eye].contains("signal"));
+    CHECK(model->values[eye]["signal"]["radius_mm"].get<double>() == dpi::kP4P1AverageRadiusMm);
+    CHECK(model->values[eye]["signal"]["p1_weight"].get<double>() == 1.0);
+  }
   for (const auto& [h, v] : std::vector<std::pair<double, double>>{{4.0, -3.0}, {-5.0, 4.0}}) {
     REQUIRE(look_at(t, started, h, v));
     const auto s = t.latest_sample();
@@ -511,25 +517,23 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
 TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the head and the slip put them "
           "(PLUGINS-SPEC 8.12 part 4)",
           "[rendered]") {
-  // The DPI camera is on the world: a head-fixed setup (head.fixed). Calibrated with one target, then
-  // the head drifting 1.5 mm left and 1 mm down: the slip (head.slip, from eye.center) moves the
-  // globe, and with it where P1 and P4 are looked for.
+  // The DPI camera is on the world, a head-fixed setup (head.fixed, the profile's); with the slip's
+  // steps added (off by default): the eye's center from P1 and P4 (dpi.center) and the slip
+  // (head.slip). Calibrated with one target (gaze.dpi), then the head drifting 1.5 mm left and 1 mm
+  // down: the slip moves the globe, and with it where P1 and P4 are looked for.
   Tracker t;
   REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
-  (void)t.add_step("eye.center");
-  (void)t.add_step("head.fixed");
+  (void)t.add_step("dpi.center");
   (void)t.add_step("head.slip");
-  (void)t.add_step("gaze.eye_model");
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
   set(t, "source.rendered.motion", 0.0);  // still, looking where it's shown
-  set(t, "calibration.gaze.eye_model.use_glints", true);
-  set(t, "calibration.gaze.eye_model.settle", 0.4);
-  set(t, "calibration.gaze.eye_model.collect", 0.3);
+  set(t, "calibration.gaze.dpi.settle", 0.4);
+  set(t, "calibration.gaze.dpi.collect", 0.3);
   const double started = now();
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
-  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.dpi"}, {"procedure", "one_point"}});
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 60.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
@@ -539,7 +543,7 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
   sleep_until(now() + 2.5);  // the eye's center's steady window
   auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
   REQUIRE(source);
-  double worst1 = 0, worst4 = 0, slip_left = kNaN, slip_up = kNaN;
+  double worst1 = 0, worst4 = 0, worst_gaze = 0, slip_left = kNaN, slip_up = kNaN;
   int compared = 0;
   for (int k = 0; k < 10; ++k) {
     const auto s = t.latest_sample();
@@ -549,6 +553,10 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
       slip_up = slip->up;
     }
     for (const Eye eye : kEyes) {
+      // Gaze, from P1 and P4 with one target's average eye, where the eyes look after the drift.
+      const auto gaze = s->read<out::GazeAngles>(eye);
+      REQUIRE(gaze.good());
+      worst_gaze = std::max(worst_gaze, std::hypot(gaze->h - 3, gaze->v + 2));
       const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(eye))];
       const auto seen = source->truth(vi.camera, eye, vi.frame_number);  // as the source rendered that frame
       if (!seen) continue;
@@ -571,11 +579,146 @@ TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the h
                                                                                                 << slip_up
                                                                                                 << " mm; P1 looked for within "
                                                                                                 << worst1 << " mm, P4 within "
-                                                                                                << worst4 << " mm");
+                                                                                                << worst4 << " mm; gaze within "
+                                                                                                << worst_gaze << "°");
   REQUIRE(compared >= 10);
   CHECK(std::abs(slip_left - 1.5) < 0.1);
   CHECK(std::abs(slip_up + 1.0) < 0.1);
   CHECK(worst1 < 0.15);  // without the slip step: 0.80 mm off (measured 2026-11-17)
   CHECK(worst4 < 0.2);   // and 0.31 mm
+  CHECK(worst_gaze < 0.5);  // one target: an average eye
 }
 
+
+namespace {
+
+/// The regression gaze.dpi was before DPI-SPEC 9 (PLUGINS-SPEC 8.6, 8.10): ridge regression on P1
+/// and P4 as two points, the shift rule, 9 targets at ±8°; kept here to compare with.
+GazeRegressionSetup dpi_regression_setup() {
+  GazeRegressionSetup s;
+  s.model_id = "dpi/model/gaze_regression";
+  s.inputs = {{"p1", &out::dpi::P1::def(), false, true}, {"p4", &out::dpi::P4::def(), false, true}};
+  s.amplitude = 8;
+  s.invariance_mm = 3;
+  s.average_radius_mm = dpi::kP4P1AverageRadiusMm;
+  s.average_weights = {-1.0, 1.0};
+  return s;
+}
+
+class DpiRegression : public GazeRegression {
+ public:
+  DpiRegression() : GazeRegression(dpi_regression_setup()) {}
+  [[nodiscard]] std::string name() const override { return "test.dpi_regression"; }
+
+ protected:
+  void declare_inputs(Declarations& d) override {
+    d.describe("Regression (DPI, for tests)", "For tests", "The regression gaze.dpi was.", "For tests.");
+    p1_ = d.require<out::dpi::P1>("Per eye.");
+    p4_ = d.require<out::dpi::P4>("Per eye.");
+  }
+  bool read(const SampleBlock& s, int group, int k, std::vector<double>& x, double& quality) const override {
+    const int view = tracked_view(s, group);
+    if (view < 0) return false;
+    if (k == 0) {
+      const auto p = s.get(p1_, view);
+      if (!good(p, quality)) return false;
+      x.push_back(p->p1.x);
+      x.push_back(p->p1.y);
+      return true;
+    }
+    const auto p = s.get(p4_, view);
+    if (!good(p, quality)) return false;
+    x.push_back(p->p4.x);
+    x.push_back(p->p4.y);
+    return true;
+  }
+
+ private:
+  In<out::dpi::P1> p1_;
+  In<out::dpi::P4> p4_;
+};
+
+}  // namespace
+
+TEST_CASE("dpi on rendered eyes: the eye model with P1 and P4 against the regression it replaced (DPI-SPEC 9)",
+          "[rendered]") {
+  // The same grid (9 targets at ±8°) for each, then where the eyes look between the targets and
+  // beyond them: each one's error against where the rendered eyes look.
+  static const bool registered = [] {
+    CalibrationRegistry::instance().add(
+        {"test.dpi_regression", "For tests.", [] { return std::make_unique<DpiRegression>(); }});
+    return true;
+  }();
+  (void)registered;
+  const std::vector<std::pair<double, double>> inside{{4, 4},  {-4, 4}, {4, -4}, {-4, -4}, {0, 6},
+                                                      {6, 0},  {0, -6}, {-6, 0}, {2, -3},  {-3, 2}};
+  const std::vector<std::pair<double, double>> beyond{{9, 0}, {-9, 0}, {0, 9}, {0, -9}};
+  struct Errors {
+    std::vector<double> inside, beyond;
+    std::string message;
+  };
+  auto errors_of = [&](const std::string& plugin) {
+    Errors out;
+    Tracker t;
+    REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
+    if (plugin != "gaze.dpi") t.commands().invoke("calibration.set", {{"plugins", Json::array({plugin})}});
+    INFO(Json(t.plugin_problems()).dump());
+    REQUIRE(t.plugin_problems().empty());
+    set(t, "calibration." + plugin + ".settle", 0.3);
+    set(t, "calibration." + plugin + ".collect", 0.3);
+    if (plugin == "gaze.dpi") {
+      set(t, "calibration.gaze.dpi.amplitude", 8.0);  // as the regression's
+      set(t, "calibration.gaze.dpi.correction", std::string("linear"));
+    }
+    const double started = now();
+    t.commands().invoke("tracking.start");
+    REQUIRE(wait_for([&] { return t.stats().live_processed > 20; }, 60.0));
+    t.commands().invoke("calibration.start", {{"plugin", plugin}, {"procedure", "grid"}});
+    REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 120.0));
+    const Json result = t.calibration_status()["result"];
+    INFO(result.dump());
+    REQUIRE(result["ok"] == true);
+    out.message = result["message"].get<std::string>();
+    for (const auto* points : {&inside, &beyond}) {
+      for (const auto& [h, v] : *points) {
+        REQUIRE(look_at(t, started, h, v));
+        const auto s = t.latest_sample();
+        REQUIRE(s);
+        for (const Eye eye : kEyes) {
+          const auto gaze = s->read<out::GazeAngles>(eye);
+          if (!gaze.good()) continue;  // P4 behind the iris
+          (points == &inside ? out.inside : out.beyond).push_back(std::hypot(gaze->h - h, gaze->v - v));
+        }
+      }
+    }
+    t.commands().invoke("tracking.stop");
+    return out;
+  };
+  auto worst = [](const std::vector<double>& v) { return v.empty() ? kNaN : *std::max_element(v.begin(), v.end()); };
+  auto middle = [](std::vector<double> v) {
+    if (v.empty()) return kNaN;
+    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
+    return v[v.size() / 2];
+  };
+  const Errors model = errors_of("gaze.dpi");
+  const Errors regression = errors_of("test.dpi_regression");
+  WARN("medians between the targets: the eye model " << middle(model.inside) << "°, the regression "
+                                                      << middle(regression.inside) << "°; beyond: "
+                                                      << middle(model.beyond) << "° and " << middle(regression.beyond)
+                                                      << "°");
+  WARN("between the targets (within ±8°): the eye model within " << worst(model.inside) << "° on "
+                                                                 << model.inside.size() << ", the regression within "
+                                                                 << worst(regression.inside) << "° on "
+                                                                 << regression.inside.size() << "; beyond (±9°): "
+                                                                 << worst(model.beyond) << "° on " << model.beyond.size()
+                                                                 << " and " << worst(regression.beyond) << "° on "
+                                                                 << regression.beyond.size() << ". The eye model: "
+                                                                 << model.message << ". The regression: "
+                                                                 << regression.message);
+  REQUIRE(model.inside.size() == 2 * inside.size());
+  REQUIRE(regression.inside.size() == 2 * inside.size());
+  // As good within the grid (measured 2026-11-17: 0.21° and 0.21° at worst, 0.12° and 0.11° medians);
+  // beyond it, the sphere extrapolates (0.22° against 0.25°).
+  CHECK(worst(model.inside) < worst(regression.inside) + 0.05);
+  CHECK(worst(model.inside) < 0.3);
+}

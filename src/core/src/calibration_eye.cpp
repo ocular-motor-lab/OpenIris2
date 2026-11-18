@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "openiris/calibration.hpp"
+#include "openiris/eye_model_signal.hpp"
 #include "openiris/head_angles.hpp"
 #include "openiris/rig.hpp"
 
@@ -317,7 +318,12 @@ bool aim_camera(Parameters& p, double mm_per_px, bool direct, double x, double y
 
 class EyeModelCalibration : public CalibrationPlugin {
  public:
-  [[nodiscard]] std::string name() const override { return "gaze.eye_model"; }
+  EyeModelCalibration() = default;
+  /// With a signal a plugin adds (PLUGINS-SPEC 8.8.2): gaze from it, the rest the eye model's.
+  EyeModelCalibration(std::string name, std::unique_ptr<EyeModelSignal> signal)
+      : name_(std::move(name)), signal_(std::move(signal)) {}
+
+  [[nodiscard]] std::string name() const override { return name_; }
 
   void declare(Declarations& d) override {
     d.describe("3D eye model", "Gaze from a model of each eye: targets, or placed by hand",
@@ -360,6 +366,10 @@ class EyeModelCalibration : public CalibrationPlugin {
     settle_ = Param<double>{s.declare_double(d.prefix() + "settle", 0.6, 0.05, 5, "s",
                                              "After a target appears, time for the eye to get there before collecting.")};
     collect_ = Param<double>{s.declare_double(d.prefix() + "collect", 0.8, 0.05, 10, "s", "Collected per target.")};
+    correction_ = Param<std::string>{s.declare_choice(
+        d.prefix() + "correction", "quadratic", {"quadratic", "linear"},
+        "After a grid, the polynomial on what the model leaves: quadratic (with 9 targets or more), or linear, "
+        "which keeps between and beyond the targets closer to the model (DPI's choice, as its regression was).")};
     center_ = d.require<out::PupilCenter>("Per eye.");
     glints_ = d.can_use<out::Glints>("With use_glints: the pupil-to-glint vector.");
     torsion_ = d.can_use<out::TorsionAngle>("The third angle of the eye's orientation, when measured.");
@@ -412,6 +422,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                   {"oi/eyelids/landmarks", "Where the eye's corners start.", false},
                   {"oi/model/camera", "The camera's direction from each eye."}},
                  {{"oi/model/eye", "The eye model, as placed."}}});
+    if (signal_) signal_->declare(d);  // its description, in place of the above, and its inputs
   }
 
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
@@ -563,22 +574,37 @@ class EyeModelCalibration : public CalibrationPlugin {
       const Decoded& m = eyes_[static_cast<std::size_t>(e)];
       if (!m.valid) continue;
       auto& b = both[static_cast<std::size_t>(e)];
-      double x = 0, y = 0;
-      bool tracked = false;
-      if (!input(s, e, m.glints, x, y, tracked)) {
-        b.status = tracked ? Status::NoPupil : Status::NotMeasured;
-        not_measured(s, e, b.status);
-        continue;
-      }
-      // The eye where the head has moved it (none: as calibrated).
-      EyeGeometry g = m.geometry;
-      g.center_x += shift[static_cast<std::size_t>(e)].x;
-      g.center_y += shift[static_cast<std::size_t>(e)].y;
       double h = 0, v = 0;
-      if (!eye_unproject(g, x, y, h, v)) {
-        b.status = Status::Failed;
-        not_measured(s, e, b.status);
-        continue;
+      if (signal_) {
+        // From the plugin's signal (PLUGINS-SPEC 8.8.2), the same way every frame: none (or a model
+        // without the signal's part), no gaze.
+        if (!m.signal || !signal_->read(s, e, signal_buf_)) {
+          b.status = Status::NotMeasured;
+          not_measured(s, e, b.status);
+          continue;
+        }
+        if (!signal_->gaze(signal_buf_, m.geometry, m.mm_per_px, m.signal_values, shift[static_cast<std::size_t>(e)], h, v)) {
+          b.status = Status::Failed;
+          not_measured(s, e, b.status);
+          continue;
+        }
+      } else {
+        double x = 0, y = 0;
+        bool tracked = false;
+        if (!input(s, e, m.glints, x, y, tracked)) {
+          b.status = tracked ? Status::NoPupil : Status::NotMeasured;
+          not_measured(s, e, b.status);
+          continue;
+        }
+        // The eye where the head has moved it (none: as calibrated).
+        EyeGeometry g = m.geometry;
+        g.center_x += shift[static_cast<std::size_t>(e)].x;
+        g.center_y += shift[static_cast<std::size_t>(e)].y;
+        if (!eye_unproject(g, x, y, h, v)) {
+          b.status = Status::Failed;
+          not_measured(s, e, b.status);
+          continue;
+        }
       }
       if (m.terms > 0) {
         double t[6];
@@ -623,6 +649,9 @@ class EyeModelCalibration : public CalibrationPlugin {
     bool by_hand = false;  // placed by hand (PLUGINS-SPEC 8.8.1)
     GazeRange range;  // how far the grid's targets went, this eye's own
     EyeGeometry geometry;
+    double mm_per_px = 0.0;
+    bool signal = false;  // gaze from the plugin's signal (PLUGINS-SPEC 8.8.2), with these values
+    Json signal_values;
     int terms = 0;  // of the correction; 0: none
     std::array<double, 6> h{}, v{};
   };
@@ -767,6 +796,20 @@ class EyeModelCalibration : public CalibrationPlugin {
   /// head's moves from (PLUGINS-SPEC 8.12, part 2b). False without glints.
   bool center_seen(const std::vector<TaggedSample>& samples, int e, const SettingsSnapshot& s, double k,
                    Point& out) const {
+    // With a signal that says where the center is (PLUGINS-SPEC 8.8.2): as its eye-center step does.
+    if (signal_) {
+      std::vector<double> xs, ys, values;
+      for (const auto& t : samples) {
+        Point c;
+        if (!signal_->read(*t.sample, e, values) || !signal_->center(values, c)) continue;
+        xs.push_back(c.x);
+        ys.push_back(c.y);
+      }
+      if (xs.size() >= 5) {
+        out = {median(xs), median(ys)};
+        return true;
+      }
+    }
     EyeView view;
     if (!eye_view_of(samples, s, e, view)) return false;
     const SlipGeometry g = slip_geometry(view, rig_shared(s).lights, k);
@@ -806,6 +849,55 @@ class EyeModelCalibration : public CalibrationPlugin {
       out.push_back({own.h, own.v, median(xy.first), median(xy.second), where[k]->at});
     }
     return out;
+  }
+
+  /// The signal at each target (PLUGINS-SPEC 8.8.2): each number's median over the target's frames,
+  /// with this eye's own direction to it.
+  std::vector<SignalObservation> signal_observations(const std::vector<TaggedSample>& samples, int e) const {
+    std::map<int, std::vector<std::vector<double>>> per_target;
+    std::map<int, const TaggedSample*> where;
+    std::vector<double> values;
+    for (const auto& t : samples) {
+      if (!signal_->read(*t.sample, e, values)) continue;
+      per_target[t.target].push_back(values);
+      where[t.target] = &t;
+    }
+    std::vector<SignalObservation> out;
+    for (auto& [k, frames] : per_target) {
+      if (frames.size() < 3) continue;
+      SignalObservation o;
+      const Target own = where[k]->eyes[static_cast<std::size_t>(e)];
+      o.h = own.h;
+      o.v = own.v;
+      for (std::size_t i = 0; i < frames.front().size(); ++i) {
+        std::vector<double> column;
+        for (const auto& f : frames) {
+          if (i < f.size()) column.push_back(f[i]);
+        }
+        o.values.push_back(median(column));
+      }
+      out.push_back(std::move(o));
+    }
+    return out;
+  }
+
+  /// The signal's part of an eye's model (PLUGINS-SPEC 8.8.2): fitted on `obs` with the geometry the
+  /// pupil gave, kept under the eye's `signal`. False (and said) when it isn't fitted.
+  bool fit_signal(const std::string& procedure, const std::vector<SignalObservation>& obs, const EyeGeometry& g,
+                  double mm_per_px, const Json& previous, Json& eye_values, std::string& summary, int e) const {
+    Json values;
+    std::string message;
+    const bool ok = signal_->fit(procedure, obs, g, mm_per_px, previous, values, message);
+    if (!message.empty()) summary += std::string(summary.empty() ? "" : "; ") + eye_key(e) + ": " + message;
+    if (ok) eye_values["signal"] = std::move(values);
+    return ok;
+  }
+
+  /// The signal's values in the eye model in effect, for one target to place again (null: none).
+  static Json previous_signal(const std::shared_ptr<const Model>& current, int e) {
+    if (!current || !current->values.contains(eye_key(e))) return nullptr;
+    const Json& ev = current->values[eye_key(e)];
+    return ev.contains("signal") ? ev["signal"] : Json(nullptr);
   }
 
   /// Where this eye is in the rig (PLUGINS-SPEC 8.12): where the fitted eye puts its center in the
@@ -885,7 +977,12 @@ class EyeModelCalibration : public CalibrationPlugin {
           decode_eye(eye->values[eye_key(e)], p, mm_per_px, iris_mm, d.glints, direct)) {
         d.valid = true;
         d.geometry = geometry(p, mm_per_px, d.glints, direct);
+        d.mm_per_px = mm_per_px;
         const Json& ev = eye->values[eye_key(e)];
+        if (signal_ && ev.contains("signal")) {
+          d.signal = true;
+          d.signal_values = ev["signal"];
+        }
         d.average = ev.value("fitted", Json::array({"center"})).size() <= 1;
         d.by_hand = placed_by_hand(ev);
         if (ev.contains("range_deg")) d.range = GazeRange::from_json(ev["range_deg"]);
@@ -911,7 +1008,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     Model m;
     m.id = "oi/model/eye";
     m.source = "fitted";
-    m.by = "gaze.eye_model: Calibrate, 1 target";
+    m.by = name_ + ": Calibrate, 1 target";
     m.values = Json::object();
     m.values["drift"] = current && current->values.contains("drift") ? current->values["drift"] : Json::array();
     m.quality = Json::object();
@@ -1013,6 +1110,10 @@ class EyeModelCalibration : public CalibrationPlugin {
       }
       m.values[eye_key(e)] = encode(p, mm_per_px, iris_mm, glints, direct, fitted);
       if (in_rig) m.values[eye_key(e)]["place_mm"] = {here.x, here.y, here.z};
+      if (signal_) {
+        (void)fit_signal("one_point", signal_observations(samples, e), geometry(p, mm_per_px, glints, direct), mm_per_px,
+                         previous_signal(current, e), m.values[eye_key(e)], summary, e);
+      }
       double k = kNaN;  // eye.center's: the grid's, kept, else the rig's
       if (from_model && current->values[eye_key(e)].contains("center_k")) {
         m.values[eye_key(e)]["center_k"] = current->values[eye_key(e)]["center_k"];
@@ -1059,7 +1160,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     Model eye;
     eye.id = "oi/model/eye";
     eye.source = "fitted";
-    eye.by = "gaze.eye_model: Calibrate, grid";
+    eye.by = name_ + ": Calibrate, grid";
     eye.values = Json::object();
     Model correction;
     correction.id = "oi/model/gaze_correction";
@@ -1127,20 +1228,39 @@ class EyeModelCalibration : public CalibrationPlugin {
       }
       if (in_rig) found_eyes[static_cast<std::size_t>(e)] = here;
       const EyeGeometry g = geometry(p, mm_per_px, glints, direct);
+      // With a signal (PLUGINS-SPEC 8.8.2): its part fitted on the pupil's geometry, and the
+      // correction on what it leaves.
+      Json signal_values;
+      std::vector<SignalObservation> signal_obs;
+      if (signal_) {
+        signal_obs = signal_observations(samples, e);
+        Json fitted_signal = Json::object();
+        if (!fit_signal("grid", signal_obs, g, mm_per_px, nullptr, fitted_signal, summary, e)) continue;
+        signal_values = fitted_signal["signal"];
+      }
 
       // What the model leaves, in gaze angles, and a polynomial on it.
       std::vector<std::array<double, 6>> rows;
       std::vector<double> dh, dv;
       double model2 = 0;
-      for (const auto& o : obs) {
-        double h = 0, v = 0;
-        if (!eye_unproject(g, o.x, o.y, h, v)) continue;
+      auto leave = [&](double target_h, double target_v, double h, double v) {
         std::array<double, 6> t{};
         correction_terms(h, v, 6, t.data());
         rows.push_back(t);
-        dh.push_back(o.h - h);
-        dv.push_back(o.v - v);
-        model2 += (o.h - h) * (o.h - h) + (o.v - v) * (o.v - v);
+        dh.push_back(target_h - h);
+        dv.push_back(target_v - v);
+        model2 += (target_h - h) * (target_h - h) + (target_v - v) * (target_v - v);
+      };
+      if (signal_) {
+        for (const auto& o : signal_obs) {
+          double h = 0, v = 0;
+          if (signal_->gaze(o.values, g, mm_per_px, signal_values, Point{0, 0}, h, v)) leave(o.h, o.v, h, v);
+        }
+      } else {
+        for (const auto& o : obs) {
+          double h = 0, v = 0;
+          if (eye_unproject(g, o.x, o.y, h, v)) leave(o.h, o.v, h, v);
+        }
       }
       if (rows.size() < 5) {
         note(std::string(eye_key(e)) + ": the model doesn't reach the targets (check the camera settings)");
@@ -1154,7 +1274,7 @@ class EyeModelCalibration : public CalibrationPlugin {
         note(buf);
         continue;
       }
-      const int terms = rows.size() >= 9 ? 6 : 3;
+      const int terms = rows.size() >= 9 && s.get(correction_) == "quadratic" ? 6 : 3;
       std::vector<double> ch, cv;
       if (!least_squares(rows, dh, terms, ch) || !least_squares(rows, dv, terms, cv)) {
         note(std::string(eye_key(e)) + ": the targets don't separate");
@@ -1176,6 +1296,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                                       in_rig ? Json::array({"center", "pupil_distance", "kappa", "place"})
                                              : Json::array({"center", "pupil_distance", "kappa"}));
       if (in_rig) eye.values[eye_key(e)]["place_mm"] = {here.x, here.y, here.z};
+      if (signal_) eye.values[eye_key(e)]["signal"] = signal_values;
       double k = kNaN;  // eye.center's: fitted here, else the rig's
       if (double fitted_k = 0; center_k(samples, e, fitted_k)) {
         eye.values[eye_key(e)]["center_k"] = fitted_k;
@@ -1186,7 +1307,11 @@ class EyeModelCalibration : public CalibrationPlugin {
       }
       // How far this eye's targets went: beyond them the model extrapolates (the gaze basis, 8.8).
       GazeRange range;
-      for (const auto& o : obs) range.add(o.h, o.v);
+      if (signal_) {
+        for (const auto& o : signal_obs) range.add(o.h, o.v);
+      } else {
+        for (const auto& o : obs) range.add(o.h, o.v);
+      }
       eye.values[eye_key(e)]["range_deg"] = range.to_json();
       eye.quality["model_error_deg"][eye_key(e)] = model_rms;
       eye.quality["targets"][eye_key(e)] = rows.size();
@@ -1308,6 +1433,7 @@ class EyeModelCalibration : public CalibrationPlugin {
   }
 
   Param<double> amplitude_, settle_, collect_;
+  Param<std::string> correction_;
   std::string amplitude_path_;
   Param<bool> use_glints_;
   Param<int> grid_;
@@ -1330,6 +1456,9 @@ class EyeModelCalibration : public CalibrationPlugin {
   // Following the head (PLUGINS-SPEC 8.12, part 2b).
   Param<bool> follow_head_;
   In<out::HeadSlip> slip_;
+  std::string name_ = "gaze.eye_model";
+  std::unique_ptr<EyeModelSignal> signal_;  // a plugin's (PLUGINS-SPEC 8.8.2), or none
+  mutable std::vector<double> signal_buf_;
   Follow follow_;
   const SettingsSnapshot* follow_settings_ = nullptr;
   std::shared_ptr<const Model> follow_model_;
@@ -1351,7 +1480,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     Model m;
     m.id = "oi/model/eye";
     m.source = "by hand";
-    m.by = "gaze.eye_model: Calibrate by hand";
+    m.by = name_ + ": Calibrate by hand";
     m.values = {{"drift", Json::array()}};
     m.quality = {{"by_hand", true}, {"zero", zero}};
     std::string summary;
@@ -1427,6 +1556,18 @@ class EyeModelCalibration : public CalibrationPlugin {
       }
       // The globe was drawn from the width (PLUGINS-SPEC 8.13): the subject's, or the models' in effect.
       m.values[eye] = encode(p, mm_per_px, iris_width(s, models, e), false, direct, Json::array());
+      // With a signal (PLUGINS-SPEC 8.8.2): its part from the frame, gazing where the pupil says.
+      if (signal_) {
+        double h = 0, v = 0;
+        std::vector<double> values;
+        if (pupil && eye_unproject(geometry(p, mm_per_px, false, direct), x, y, h, v) &&
+            signal_->read(*frame.sample, e, values)) {
+          (void)fit_signal("by_hand", {SignalObservation{h, v, values}}, geometry(p, mm_per_px, false, direct), mm_per_px,
+                           nullptr, m.values[eye], summary, e);
+        } else {
+          note(eye + ": no gaze signal on the frame, so no gaze from it");
+        }
+      }
       if (in_rig) {
         m.values[eye]["place_mm"] = {here.x, here.y, here.z};
         found_eyes[static_cast<std::size_t>(e)] = here;
@@ -2146,6 +2287,10 @@ bool eye_unproject(const EyeGeometry& g, double x, double y, double& h_deg, doub
   h_deg = std::atan2(-d.y, d.x) / kRad + g.kappa_h;
   v_deg = std::asin(std::clamp(d.z, -1.0, 1.0)) / kRad + g.kappa_v;
   return true;
+}
+
+CalibrationPluginPtr make_eye_model_calibration(std::string name, std::unique_ptr<EyeModelSignal> signal) {
+  return std::make_unique<EyeModelCalibration>(std::move(name), std::move(signal));
 }
 
 void register_eye_model_calibration() {

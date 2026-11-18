@@ -690,7 +690,7 @@ cubic, interactions); it reports its error on **targets left out of the fit**, t
 an average eye's map; after one, it re-zeroes the map and records how far off it was (the drift),
 between blocks for example.
 
-**For developers:** PLUGINS-SPEC 8.6. One of three thin plugins (with [`gaze.dpi`](#gazedpi) and
+**For developers:** PLUGINS-SPEC 8.6. One of two thin plugins (with
 [`gaze.embedding`](#gazeembedding)) over a shared base, `GazeRegression` (`gaze_regression.hpp`):
 each declares fixed, typed inputs and reads them; the base fits a ridge regression per eye
 (unpenalized intercept, standardized inputs), linear by default with quadratic, cubic and
@@ -725,23 +725,16 @@ The settings of the three, each under its own name (`calibration.gaze.dpi.*`,
 
 ### gaze.dpi
 
-**For users:** Where the subject looks, from P1 and P4 ([DPI](#dual-purkinje-imaging-dpi)), after
-they look at targets: the calibration of the DPI plugin's profiles. The same procedures and settings
-as [`gaze.pupil`](#gazepupil) (`calibration.gaze.dpi.*`), with targets at ±8° (P4 hides behind the
-iris beyond about ±10°). P1 and P4 are two points: the fit finds their weights, near +1 and −1, and
-can weigh them a little differently where the system is slightly nonlinear; the rule in the fit
-(`invariance`, 3 mm) keeps both moving together from being gaze.
+**For users:** Where the subject looks, from P1 and P4 ([DPI](#dual-purkinje-imaging-dpi)), with the [3D eye model](#gazeeye_model): the calibration of the DPI plugin's profiles. Everything the eye model has (Calibrate by hand, 1 target, the grid and its correction, the globe, the head, following the slip), with its own settings (`calibration.gaze.dpi.*`): the pupil places the eye's globe, and P4 turns about it on its own sphere as the eye turns, P1 moving with the head. One target gives an average eye (Le Grand's); a grid (±8° in the DPI profiles: P4 hides behind the iris beyond about ±10°) fits P4's sphere and P1's weight to the subject, then a linear correction. Gaze is from P1 and P4 on every frame: where P4 isn't seen, there's no gaze. On the rendered eyes, between the grid's targets as good as the regression it replaced (0.22° at worst, 0.12° median), and better beyond it.
 
-**For developers:** PLUGINS-SPEC 8.6, 8.10 (decisions 12, 13), DPI-SPEC 8. A thin plugin over the
-core's `GazeRegression` (`plugins/dpi/calibration_dpi.cpp`); linear is gain, offset and rotation of
-P4 − P1, as Ryan's, when the weights cancel.
+**For developers:** DPI-SPEC 9, PLUGINS-SPEC 8.8.2: the core's eye model with the DPI signal (`EyeModelSignal`, `plugins/dpi/calibration_dpi.cpp`). Per eye, P4 = zero + R u + w P1, u the eye's turn in the image per mm on the sphere (the pupil fit's camera, kappa and pixel size); one target and by hand fit the zero, R and w kept (6.5 mm and 1 before a grid); a grid fits zero, R and w by linear least squares, w held at 1 within ±0.02 against 0.1 px per target. Its eye's center for the slip is P1 − (5.7 / 6.5)(P4 − P1), as [`dpi.center`](#dual-purkinje-imaging-dpi) gives it.
 
 | | |
 |---|---|
 | **From** | the `dpi` plugin |
-| **Reads** | `dpi/p1`, `dpi/p4` (per eye) · `dpi/model/gaze` |
-| **Produces** | `oi/gaze/angles` · `oi/gaze/screen_point` · `oi/gaze/conjugate_angles`, `oi/gaze/conjugate_screen_point`, `oi/gaze/vergence` |
-| **Procedures** | Calibrate, 1 target (`one_point`): an average eye's map before a grid (P4 − P1 on a 6.5 mm sphere, Le Grand's eye), the drift after one · Calibrate (`grid`) |
+| **Reads** | `oi/pupil/center` (required: the globe) · `dpi/p1`, `dpi/p4` (per eye) · the head and the slip (if there) · `oi/model/eye`, `oi/model/camera`, `oi/model/gaze_correction` |
+| **Produces** | `oi/gaze/angles`, `oi/gaze/direction`, `oi/gaze/eye_orientation`, `oi/gaze/world` · `oi/gaze/conjugate_angles`, `oi/gaze/vergence` · `oi/model/eye` (with each eye's `signal`: zero, R, w), `oi/model/gaze_correction` |
+| **Procedures** | Calibrate by hand (`by_hand`) · Calibrate, 1 target (`one_point`): an average eye before a grid, the drift after one · Calibrate (`grid`) |
 
 ### gaze.embedding
 

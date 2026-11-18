@@ -96,7 +96,7 @@ Definitions in [plugins/dpi/outputs/dpi/](../../plugins/dpi/outputs/dpi/), gener
 plugin (`dpi/outputs.hpp`: `oi::out::dpi::P1`, `P4` and `P4P1`) and registered when its module
 loads; recordings and calibration files carry them, so they read without the plugin
 ([PLUGINS-SPEC 18.10](PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)). All per
-view, in image pixels. The same folder defines `gaze.dpi`'s model, `dpi/model/gaze` (8).
+view, in image pixels. `gaze.dpi` gives the eye model's own model, `oi/model/eye` (9).
 
 | ID | Fields | Status |
 |---|---|---|
@@ -155,9 +155,11 @@ module and are listed with the built-in profiles while it's on
 - **Source:** Teledyne cameras (Spinnaker), 500 Hz, one camera per eye (Ryan's "Spinnaker Dual
   Camera"). Which camera is which eye: `source.spinnaker.camera0.serial` and `camera1.serial`
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
-- **Pipeline:** `pupil.centroid.approx` → `glints.p1` → `pupil.hull` → `dpi.p4`.
+- **Pipeline:** `head.fixed` before the eyes; `pupil.centroid.approx` → `glints.p1` → `pupil.hull` →
+  `dpi.p4`. The slip's steps (`dpi.center`, `head.slip`) are there to add, off by default.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
-- **Calibration:** `gaze.dpi`: P1 and P4 to degrees, 9 targets at ±8° (see 8).
+- **Calibration:** `gaze.dpi`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°, a linear
+  correction.
 - **Monitor:** P4 − P1 (`dpi/p4_p1`) and the pupil.
 - **Eyes** hides the pupil stage's softness and maximum radius, which no DPI stage uses.
 
@@ -356,13 +358,10 @@ To check on a real rig:
 4. **Failure cases:** P4 near the pupil edge (now set aside when its spot reaches outside it, 7),
    P1 crossing the pupil edge, eyelashes in the search
    circle, P1 and P4 overlapping (looking along the illuminator's axis).
-5. **Calibration:** the three DPI profiles use `gaze.dpi`, this plugin's calibration
-   ([PLUGINS-SPEC 8.6](PLUGINS-SPEC.md#86-one-regression-for-gaze)): P1 and P4 to degrees, as two
-   points whose weights the fit finds (near +1 and −1, P4 − P1's gain, offset and rotation when they
-   cancel), with a rule in the fit that both moving together isn't gaze; linear, more terms as
-   options (PLUGINS-SPEC 8.10, decisions 8, 12, 13, 2026-11-11); 9 targets at ±8°. On left-out targets: 0.08–0.12° on the synthetic eyes, about 0.15° on the rendered eyes.
-   Real data will tell which order wins and how far P4 stays visible. Ryan's calibrates outside
-   the tracker.
+5. **Calibration:** the three DPI profiles use `gaze.dpi`, this plugin's calibration: the 3D eye
+   model with P1 and P4 (9; first a regression on P1 and P4 as two points, PLUGINS-SPEC 8.6). Real
+   data will tell whether the linear correction is enough and how far P4 stays visible. Ryan's
+   calibrates outside the tracker.
 6. **P4's maximum width** on real images, where P3 is large and dim; and whether a rig needs it.
 
 ## 9. Gaze from the eye model (draft, 2026-11-17)
@@ -396,11 +395,29 @@ inputs always, in case our fit ends up giving them different weights, or a nonli
   step gives the eye's center (`oi/eye/center`) from 1.88 P1 − 0.88 P4 (P1 − (5.7 / 6.5)(P4 − P1): in
   a typical eye P1 moves 5.7 mm × sin θ as the eye turns, P4 12.2 mm, and that mix doesn't move).
   `head.slip` reads it as it reads `eye.center`'s.
-- **The DPI profiles** get `head.fixed` (the DPI camera is on the world), the dpi eye-center step
-  and `head.slip`.
+- **The DPI profiles** get `head.fixed` (the DPI camera is on the world). The slip's steps (the dpi
+  eye-center step and `head.slip`) are there to add, off by default (the PI: "keep slip disabled by
+  default. I want to add the machinery for it … Most tests should go without it").
 - **The regression goes** once, on the rendered eyes, the model matches it within ±8° on left-out
   targets and between them; the comparison reports both beyond the grid too.
 - **Later, the PI's:** a calibration of the dynamics that estimates what isn't seen on a frame.
+
+**As built (2026-11-17).** The eye model's hook (`EyeModelSignal`: declare, read, fit, gaze, and
+center for `center_seen_px`), `gaze.dpi` on it, `dpi.center`, the profiles, and a setting for the
+eye model's correction (`correction`: quadratic, the default, or linear, the DPI profiles' choice).
+On the rendered DPI eyes:
+- **The grid** fits P4's sphere at 6.1 mm (Le Grand's 6.5) and P1's weight at 1.07 to 1.08: the
+  data does weigh P1 a little apart from P4. 0.13° from the model alone at the targets, 0.06° to
+  0.07° with the correction. On the basic synthetic eyes 4.16 mm (their drawing's rule) and 1.004.
+- **Against the regression it replaced,** the same grid, then where the eyes look: between the
+  targets (within ±8°) 0.22° at worst for both, 0.12° and 0.11° medians; beyond them (±9°) 0.21°
+  against 0.24°. With a quadratic correction the model was 0.27° at worst between the targets and
+  0.14° beyond: the linear one matches the regression inside, as the PI asked.
+- **The head drifting** 1.5 mm left and 1 mm down after one target, with the slip's steps added: the
+  slip (from `dpi.center`) within 0.01 mm, P1's predicted place within 0.02 mm, P4's within 0.07 mm,
+  gaze within 0.5° (one target, an average eye).
+- **Not built:** P1's weight's prior as a setting; a nonlinear function of P1 and P4; the PI's
+  calibration of the dynamics.
 
 ## 10. Open questions
 

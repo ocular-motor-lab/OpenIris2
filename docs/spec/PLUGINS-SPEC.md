@@ -1782,7 +1782,10 @@ model does the rest with it: placing by hand, one target, the grid and its corre
 signal's residuals), the globe, the head and the slip. The calibration is the plugin's, with its own
 name and settings, and gives the same `oi/model/eye` (the signal's values under each eye's
 `signal`). The DPI plugin's `gaze.dpi` is the first ([DPI-SPEC 9](DPI-SPEC.md)). The core's
-pupil-CR calibration stays as it is. *Not built.*
+pupil-CR calibration stays as it is. *Built 2026-11-17* (DPI-SPEC 9, as built): the hook
+(`eye_model_signal.hpp`: declare, read, fit, gaze, and center, so `center_seen_px` is where the
+signal's own eye-center step puts it), and a setting for the correction's order (`correction`:
+quadratic by default, or linear).
 
 ### 8.9 The camera calibration
 

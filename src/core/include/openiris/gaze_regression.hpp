@@ -1,5 +1,5 @@
 // What the gaze calibrations by regression share (PLUGINS-SPEC 8.6): gaze.pupil and gaze.embedding
-// (calibration_regression.cpp), gaze.dpi (plugins/dpi). Each is a thin subclass: its inputs are
+// (calibration_regression.cpp). Each is a thin subclass: its inputs are
 // fixed and typed, declared in declare_inputs() with require<…>() and can_use<…>() and read in
 // read(). This base does the rest with the regression library (regression.hpp): the targets, one
 // target (an average eye's map before a grid, the drift after one: PLUGINS-SPEC 8.8), the fit

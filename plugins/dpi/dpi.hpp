@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "openiris/eye_model.hpp"
 #include "openiris/output_types.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/smoothing.hpp"
@@ -30,6 +31,13 @@ inline constexpr double kP4P1AverageRadiusMm = 6.5;
 /// the cornea's center shows, the other way (p4_predicted). Fitted on the rendered eyes, which
 /// trace Le Grand's eye: every light layout, gaze over ±20° × ±15°.
 inline constexpr double kP4AgainstP1Offset = 1.73;
+/// The eye's center from P1 and P4 (DPI-SPEC 9, the slip): P1 − k (P4 − P1) doesn't move when the eye
+/// turns, k the cornea's center's distance from the center of rotation against P4 − P1's sphere
+/// (5.7 / 6.5: P1 turns with the cornea's center, P4 − P1 on its sphere).
+inline constexpr double kCenterFromP4 = EyePopulation::cornea_offset_mm / kP4P1AverageRadiusMm;
+[[nodiscard]] inline Point eye_center_from_p1_p4(Point p1, Point p4) {
+  return {p1.x - kCenterFromP4 * (p4.x - p1.x), p1.y - kCenterFromP4 * (p4.y - p1.y)};
+}
 
 /// A reflection measured by its brightness above a background level (DPI-SPEC 4).
 struct Spot {

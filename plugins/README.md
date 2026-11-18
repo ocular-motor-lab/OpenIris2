@@ -13,7 +13,7 @@ itself: `openiris2 --describe`.
 
 | Plugin | Gives | Needs |
 |---|---|---|
-| [`dpi`](dpi/README.md) | `glints.p1`, `pupil.hull` and `dpi.p4` (eye stages), `gaze.dpi` (calibration): dual Purkinje imaging, Ryan Ressmeyer's method, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`, `dpi/model/gaze`) and profiles | nothing beyond the core |
+| [`dpi`](dpi/README.md) | `glints.p1`, `pupil.hull`, `dpi.p4` and `dpi.center` (eye stages), `gaze.dpi` (calibration, the 3D eye model with P1 and P4): dual Purkinje imaging, Ryan Ressmeyer's method, with its own outputs (`dpi/p1`, `dpi/p4`, `dpi/p4_p1`, `dpi/model/gaze`) and profiles | nothing beyond the core |
 | [`events`](events/README.md) | `saccades.velocity` and `blinks.status` (analysis): saccades and blinks, live, as events; the default analysis | nothing beyond the core |
 | [`omlab`](omlab/README.md) | the `omlab` file reader: OMLab Mobile's recordings played in place of the cameras and reprocessed, with ARKit's gaze (`oi/gaze/reference`), the demos' targets (`oi/target`) and the plugin's own outputs (`omlab/blend_shapes`, `omlab/look_at`) given with each frame | OpenCV's `videoio` module |
 | [`sam`](sam/README.md) | `iris.sam` (eye stage) and `gaze.iris` (calibration): the iris in videos of eyes in visible light with SAM 2.1, and rough angles from it; slow, for files | ONNX Runtime, OpenCV, SAM 2.1's model files (made with `export_onnx.py`, not in the repository) |

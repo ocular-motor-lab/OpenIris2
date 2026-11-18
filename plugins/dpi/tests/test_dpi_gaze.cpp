@@ -53,12 +53,16 @@ TEST_CASE("gaze.dpi: P1 and P4 on the DPI synthetic eyes") {
   INFO(result.dump());
   REQUIRE(result["ok"] == true);
   WARN("gaze.dpi: " << result["message"].get<std::string>());
-  const auto model = t.models().get("dpi/model/gaze");
+  const auto model = t.models().get("oi/model/eye");
   REQUIRE(model);
-  // P1 and P4 as two points (PLUGINS-SPEC 8.10, decision 13), with the shift rule.
-  CHECK(model->values["inputs"][0]["output"] == "dpi/p1");
-  CHECK(model->values["inputs"][1]["output"] == "dpi/p4");
-  CHECK(model->values["invariance"]["applied"] == true);
+  // The eye model with the DPI signal (DPI-SPEC 9): P4's sphere and P1's weight fitted per eye.
+  for (const char* eye : {"left", "right"}) {
+    INFO(eye << ": " << model->values.dump());
+    REQUIRE(model->values[eye].contains("signal"));
+    const Json& signal = model->values[eye]["signal"];
+    CHECK(signal["radius_mm"].get<double>() > 0);
+    CHECK(std::abs(signal["p1_weight"].get<double>() - 1.0) < 0.1);
+  }
   t.source()->show_target(true, 4.0, -3.0, kFarAway);
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   const auto s = t.latest_sample();

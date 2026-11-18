@@ -1115,6 +1115,76 @@ class DpiP4Stage : public Stage {
   GlobeOf globe_of_;
 };
 
+// ---- The eye's center from P1 and P4, for the slip ----
+
+class DpiCenterStage : public Stage {
+ public:
+  [[nodiscard]] std::string name() const override { return "dpi.center"; }
+
+  void declare(Declarations& d) override {
+    d.describe("Eye's center (DPI)", "The eye's center in the image from P1 and P4: the slip",
+               "Where the eye's center of rotation is in the image, every frame, from P1 and P4: it moves when the "
+               "eye moves against the camera (the head in a chin rest drifting), not when the eye turns. For the slip "
+               "with a DPI rig, in place of the Eye's center step: P1 and P4 are sharp, where the pupil's center "
+               "drifts slowly with its size.",
+               "DPI-SPEC 9. P1 − k (P4 − P1), k = 5.7 / 6.5 (dpi::eye_center_from_p1_p4): in a typical eye P1 moves "
+               "5.7 mm × sin θ as the eye turns and P4 12.2 mm, so this mix doesn't move. The center's image up to a "
+               "constant (the light's geometry), as gaze.dpi keeps where it saw it (center_seen_px). Steady: the "
+               "median over the window. Not measured without P1 or P4.");
+    const std::string window = d.prefix() + "window";
+    (void)d.settings().declare_double(
+        window, 2000.0, 0.0, 30000.0, "ms",
+        "How far back the steady center looks: the median of the centers over this long. Longer is steadier while "
+        "the eye looks around, and follows a slip later. 0: this frame's center. Read when tracking starts.",
+        false);
+    p1_ = d.require<out::dpi::P1>("P1.");
+    p4_ = d.require<out::dpi::P4>("P4.");
+    d.reads_past_setting(window, "This eye's centers over the window, for the steady one.");
+    center_ = d.provide<out::EyeCenter>("The eye's center of rotation in the image, px, this frame's and steady.");
+    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eye/center", .field = "center", .color = 0xF472B6FFu,
+               .label = "center"});
+  }
+
+  void process(ViewContext& v) override {
+    const auto p1 = v.get(p1_);
+    const auto p4 = v.get(p4_);
+    if (!p1.good() || !p4.good()) {
+      v.write(center_, !p1.good() ? (p1 ? p1.status() : Status::NotMeasured) : p4.status());
+      return;
+    }
+    const Point center = dpi::eye_center_from_p1_p4(p1->p1, p4->p4);
+    xs_.clear();
+    ys_.clear();
+    xs_.push_back(center.x);
+    ys_.push_back(center.y);
+    const Past& past = v.past;
+    const int stride = std::max(1, past.count() / kMedianSamples);
+    for (int k = 1; k <= past.count(); k += stride) {
+      const auto c = past.at(k)->get(center_, v.view);
+      if (c.good()) {
+        xs_.push_back(c->center.x);
+        ys_.push_back(c->center.y);
+      }
+    }
+    v.set(center_, {.center = center, .steady = {median(xs_), median(ys_)}}, Status::Good,
+          std::min(p1.header->quality, p4.header->quality));
+  }
+
+ private:
+  static constexpr int kMedianSamples = 200;  // the steady center's median uses at most this many of the past
+
+  static double median(std::vector<double>& v) {
+    const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
+    std::nth_element(v.begin(), mid, v.end());
+    return *mid;
+  }
+
+  In<out::dpi::P1> p1_;
+  In<out::dpi::P4> p4_;
+  Out<out::EyeCenter> center_;
+  std::vector<double> xs_, ys_;
+};
+
 }  // namespace
 
 void register_dpi_stages() {
@@ -1125,6 +1195,8 @@ void register_dpi_stages() {
          [] { return std::make_unique<PupilHullStage>(); }});
   r.add({"dpi.p4", "P4 and P4 − P1 for DPI tracking (Ryan Ressmeyer's method).",
          [] { return std::make_unique<DpiP4Stage>(); }});
+  r.add({"dpi.center", "The eye's center from P1 and P4, for the slip (DPI).",
+         [] { return std::make_unique<DpiCenterStage>(); }});
 }
 
 }  // namespace oi
