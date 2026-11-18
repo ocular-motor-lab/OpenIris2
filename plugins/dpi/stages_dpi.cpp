@@ -782,23 +782,54 @@ class PupilHullStage : public Stage {
 
 // ---- Where the eye's globe is, for P1's and P4's predictions ----
 
-/// This view's globe (PLUGINS-SPEC 8.12 part 4, globe_in_view): the eye model's when a calibration
-/// found the eye, else the default eye model (a typical eye where the rig says eyes usually are),
-/// never the rig's eye on its own. The head where the calibration found it: the head's pose isn't
-/// followed here yet. Worked out again only when the settings, the eye model or the camera change
-/// (pointer compares otherwise).
+/// The head this frame (the setup's head step, before the eyes) and the slip predicted for it
+/// (head.slip): where the eye's globe is now (PLUGINS-SPEC 8.12 part 4). Each when the profile has
+/// its step.
+struct HeadInputs {
+  In<out::HeadPosition> position;
+  In<out::HeadOrientation> orientation;
+  In<out::HeadSlip> slip;
+  void declare(Declarations& d) {
+    position = d.can_use<out::HeadPosition>("The head this frame (head.fixed, head.sensor): where the globe is now.");
+    orientation = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
+    slip = d.can_use<out::HeadSlip>("The slip predicted for this frame (head.slip): the head moved against its "
+                                    "cameras since the calibration.");
+  }
+};
+
+/// This view's globe (PLUGINS-SPEC 8.12 part 4): the eye model's when a calibration found the eye,
+/// else the default eye model (a typical eye where the rig says eyes usually are), never the rig's
+/// eye on its own; worked out again only when the settings, the eye model or the camera change
+/// (globe_setup, pointer compares otherwise), and placed every frame with the head and the slip
+/// (globe_now).
 class GlobeOf {
  public:
-  const GlobeInView& operator()(ViewContext& v) {
+  const GlobeInView& operator()(ViewContext& v, const HeadInputs& h) {
     auto model = v.models ? v.models->get("oi/model/eye") : nullptr;
-    if (&v.settings == settings_ && model == model_ && v.info.camera == camera_) return globe_;
-    settings_ = &v.settings;
-    model_ = std::move(model);
-    camera_ = v.info.camera;
-    static const ModelStore kNoModels;
-    if (!globe_in_view(v.sample, v.settings, v.models ? *v.models : kNoModels, index(v.eye()), nullptr, {}, globe_)) {
-      globe_ = {};
+    if (&v.settings != settings_ || model != model_ || v.info.camera != camera_) {
+      settings_ = &v.settings;
+      model_ = std::move(model);
+      camera_ = v.info.camera;
+      static const ModelStore kNoModels;
+      if (!globe_setup(v.sample, v.settings, v.models ? *v.models : kNoModels, index(v.eye()), setup_)) setup_ = {};
     }
+    // The head this frame (none: where the calibration found it), moved by the slip for cameras on
+    // the world; the slip the other way for cameras on the head.
+    HeadPose head;
+    const HeadPose* given = nullptr;
+    const auto p = v.sample.get(h.position, 0);
+    const auto o = v.sample.get(h.orientation, 0);
+    if (p.good() && o.good()) {
+      head = {.position = p->position, .orientation = o->quaternion};
+      given = &head;
+    }
+    CameraSlip cameras;
+    if (const auto s = v.sample.get(h.slip, 0); s.good()) {
+      head = head_slipped(given ? head : setup_.found, s->left, s->up, s->roll);
+      given = &head;
+      cameras = cameras_slipped(setup_.found, s->left, s->up, s->roll);
+    }
+    if (!globe_now(setup_, given, cameras, globe_)) globe_.known = false;
     return globe_;
   }
 
@@ -806,6 +837,7 @@ class GlobeOf {
   const SettingsSnapshot* settings_ = nullptr;
   std::shared_ptr<const Model> model_;
   int camera_ = -2;
+  GlobeSetup setup_;
   GlobeInView globe_;
 };
 
@@ -862,6 +894,7 @@ class GlintP1Stage : public Stage {
     approx_ = d.can_use<out::PupilApproxCenter>("Where the pupil is roughly: the eye a light's P1 is predicted on, or "
                                                 "where to search; without it, anywhere in the eye's region.");
     d.reads_model("oi/model/eye", "Where the eye's globe is, for where the light puts P1 (PLUGINS-SPEC 8.12 part 4).");
+    head_.declare(d);
     d.reads_model("oi/model/camera", "The rig: the camera and the light nearest the eye (PLUGINS-SPEC 8.9).");
     p1_ = d.provide<out::dpi::P1>("Position and size of P1.");
     predicted_ = d.provide<out::dpi::P1Predicted>("Where the rig's light puts P1: where it's searched (rough = lights).");
@@ -893,7 +926,7 @@ class GlintP1Stage : public Stage {
     Point predicted;
     Status predicted_status = Status::NotMeasured;
     if (p.rough == dpi::P1Params::Rough::Lights && dpi::finite(around)) {
-      const GlobeInView& globe = globe_of_(v);
+      const GlobeInView& globe = globe_of_(v, head_);
       double nearest = std::numeric_limits<double>::infinity();
       for (const Vec3& l : globe.lights) {
         if (const double d = std::hypot(l.x, l.y, l.z); d < nearest) {
@@ -943,6 +976,7 @@ class GlintP1Stage : public Stage {
   Out<out::dpi::P1Predicted> predicted_;
   Out<out::Glints> glints_;
   dpi::Workspace work_;
+  HeadInputs head_;
   GlobeOf globe_of_;
   std::vector<Vec3> light_;        ///< the light nearest the globe
   std::vector<Point> from_light_;  ///< glints_of_lights's, one light's
@@ -999,6 +1033,7 @@ class DpiP4Stage : public Stage {
     size_ = d.require<out::PupilSize>("The pupil's extent, when there's no ellipse.");
     ellipse_ = d.can_use<out::PupilEllipse>("The pupil's shape, when a pupil stage gives one.");
     d.reads_model("oi/model/eye", "Where the eye's globe is, for where P4 should be (PLUGINS-SPEC 8.12 part 4).");
+    head_.declare(d);
     d.reads_model("oi/model/camera", "The rig: the camera, for the default eye's globe (PLUGINS-SPEC 8.9).");
     p4_ = d.provide<out::dpi::P4>("Position and size of P4.");
     predicted_ = d.provide<out::dpi::P4Predicted>("Where P4 should be, from P1 and the pupil: where it's searched.");
@@ -1026,7 +1061,7 @@ class DpiP4Stage : public Stage {
     // Where P4 should be, from where the eye's globe shows (an error there moves it only about 0.16
     // times as much).
     Point predicted;
-    const GlobeInView& globe = globe_of_(v);
+    const GlobeInView& globe = globe_of_(v, head_);
     if (p1.good() && center.good() && globe.known) {
       predicted = dpi::p4_predicted(p1->p1, center->center, globe.image);
       v.set(predicted_, {.position = predicted}, Status::Good);
@@ -1076,6 +1111,7 @@ class DpiP4Stage : public Stage {
   Out<out::dpi::P4Predicted> predicted_;
   Out<out::dpi::P4P1> signal_;
   dpi::Workspace work_;
+  HeadInputs head_;
   GlobeOf globe_of_;
 };
 

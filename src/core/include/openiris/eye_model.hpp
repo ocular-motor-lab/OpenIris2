@@ -209,6 +209,36 @@ struct GlobeInView {
   double mm_per_px = kNaN;  ///< At the pupil.
   std::vector<Vec3> lights;  ///< The rig's lights from the globe, mm, the head's axes.
 };
+/// The head at `at` moved by a slip (oi/head/slip, PLUGINS-SPEC 8.12 part 4): the point between the
+/// eyes `left_mm` left and `up_mm` up, and turned `roll_deg` about the head's forward axis (right ear
+/// down +), in the rig's frame. For cameras on the world: the head moved against them.
+[[nodiscard]] HeadPose head_slipped(const HeadPose& at, double left_mm, double up_mm, double roll_deg);
+/// The same slip as what's on the head moving against the head the calibration found (`found`), the
+/// other way: for cameras on the head.
+[[nodiscard]] CameraSlip cameras_slipped(const HeadPose& found, double left_mm, double up_mm, double roll_deg);
+
+/// What globe_in_view works out once per view, settings and eye model (globe_setup), so where the
+/// globe shows can be worked out every frame cheaply (globe_now) with the head and the slip.
+struct GlobeSetup {
+  bool known = false;
+  bool calibrated = false;
+  bool in_3d = false;
+  GlobeInView flat;          ///< Calibrated without the camera's pose: where it shows, not where it is.
+  Vec3 in_head;              ///< The globe in the head's frame.
+  HeadPose found;            ///< The head the calibration found, in the rig's frame (the default: the rig's).
+  RigCameraPose pose;        ///< The rig's camera.
+  CameraRig rig;
+  double model_mm_per_px = kNaN;
+  std::vector<Vec3> lights;  ///< The rig's, in its frame.
+  bool lights_head_fixed = true;
+};
+bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
+                 GlobeSetup& out);
+/// Where the globe of `setup` shows now, with the head's pose (cameras on the world; none: where the
+/// calibration found the head) and the slip (cameras on the head). Reuses `out`'s room for the
+/// lights (nothing allocated once warmed up).
+bool globe_now(const GlobeSetup& setup, const HeadPose* head, const CameraSlip& slip, GlobeInView& out);
+
 /// Where eye `eye`'s globe is and shows in its first view of `sample`. From the eye model in effect
 /// when a calibration found this eye (its place in the rig, `place_mm`, taken back into the head's
 /// frame through the head the calibration found, `head`), else the default eye model (a typical eye

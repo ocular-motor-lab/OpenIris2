@@ -1776,39 +1776,86 @@ RigCameraPose slipped(const CameraSlip& s, const RigCameraPose& p) {
 
 }  // namespace
 
-bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
-                   const HeadPose* head, const CameraSlip& slip, GlobeInView& out) {
-  out = GlobeInView{};
+HeadPose head_slipped(const HeadPose& at, double left_mm, double up_mm, double roll_deg) {
+  const double half = roll_deg * kRad / 2;  // right-hand about forward: right ear down +
+  HeadPose h;
+  h.position = {.x = at.position.x, .y = at.position.y + left_mm, .z = at.position.z + up_mm};
+  h.orientation = quaternion_product(Quaternion{.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0}, at.orientation);
+  return h;
+}
+
+CameraSlip cameras_slipped(const HeadPose& found, double left_mm, double up_mm, double roll_deg) {
+  // What's on the head, from the head as found to the head as it is: after⁻¹ × found.
+  const HeadPose after = head_slipped(found, left_mm, up_mm, roll_deg);
+  const Quaternion back = quaternion_inverse(after.orientation);
+  CameraSlip s;
+  s.rotation = quaternion_product(back, found.orientation);
+  s.translation = rotate(back, Vec3{.x = found.position.x - after.position.x,
+                                    .y = found.position.y - after.position.y,
+                                    .z = found.position.z - after.position.z});
+  return s;
+}
+
+bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
+                 GlobeSetup& out) {
+  out = GlobeSetup{};
   EyeView view;
   if (!eye_view_of(sample, settings, eye, view)) return false;
-  const CameraRig rig = camera_rig(settings, view.camera);
+  out.rig = camera_rig(settings, view.camera);
   // The eye model in effect, when a calibration found this eye.
   const auto model = models.get("oi/model/eye");
   const char* key = eye == 0 ? "left" : "right";
   EyeGeometry g;
-  double model_mm = 0.0;
   bool glints = false;
-  out.calibrated = model && model->values.contains(key) && eye_geometry_from_model(model->values[key], g, model_mm, glints);
+  out.calibrated = model && model->values.contains(key) && eye_geometry_from_model(model->values[key], g, out.model_mm_per_px, glints);
   Vec3 place = view.usual;  // the default eye model: where the rig says eyes usually are
-  HeadPose found;           // the head the calibration found: where the rig expects it, for the default
   if (out.calibrated) {
     if (!model_eye_place(model->values, eye, place)) {
       // Calibrated without the camera's pose: where it shows, not where it is.
       out.known = true;
-      out.image = {g.center_x, g.center_y};
-      out.camera = g.camera;
-      out.camera_distance_mm = view.distance;
-      out.mm_per_px = model_mm;
+      out.flat.known = true;
+      out.flat.calibrated = true;
+      out.flat.image = {g.center_x, g.center_y};
+      out.flat.camera = g.camera;
+      out.flat.camera_distance_mm = view.distance;
+      out.flat.mm_per_px = out.model_mm_per_px;
       return true;
     }
-    found = calibrated_head(model->values);
+    out.found = calibrated_head(model->values);
   }
   if (!view.pose.known) return false;
+  out.in_head = into_head(out.found, place);
+  out.pose = view.pose;
+  const RigShared shared = rig_shared(settings);
+  for (const RigLight& l : shared.lights) out.lights.push_back({.x = l.x, .y = l.y, .z = l.z});
+  out.lights_head_fixed = shared.lights_head_fixed;
+  out.known = true;
+  out.in_3d = true;
+  return true;
+}
+
+bool globe_now(const GlobeSetup& setup, const HeadPose* head, const CameraSlip& slip, GlobeInView& out) {
+  std::vector<Vec3> lights = std::move(out.lights);  // its room, kept
+  lights.clear();
+  out = GlobeInView{};
+  out.lights = std::move(lights);
+  if (!setup.known) return false;
+  if (!setup.in_3d) {
+    out.known = setup.flat.known;
+    out.calibrated = setup.flat.calibrated;
+    out.image = setup.flat.image;
+    out.camera = setup.flat.camera;
+    out.camera_distance_mm = setup.flat.camera_distance_mm;
+    out.mm_per_px = setup.flat.mm_per_px;
+    return true;
+  }
+  out.calibrated = setup.calibrated;
   // Everything in the head's frame: the globe; the camera, on the head as the calibration found the
   // head, slipped, or on the world, through the head's pose now.
-  out.in_head = into_head(found, place);
-  const HeadPose& now = head ? *head : found;
-  const RigCameraPose camera = rig.head_fixed ? slipped(slip, pose_in_head(view.pose, found)) : pose_in_head(view.pose, now);
+  out.in_head = setup.in_head;
+  const HeadPose& now = head ? *head : setup.found;
+  const RigCameraPose camera =
+      setup.rig.head_fixed ? slipped(slip, pose_in_head(setup.pose, setup.found)) : pose_in_head(setup.pose, now);
   double x = 0.0, y = 0.0;
   if (!rig_project(camera, out.in_head, x, y)) return false;
   out.image = {x, y};
@@ -1818,7 +1865,7 @@ bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, 
   const double d = std::sqrt(dot(rel, rel));
   if (!(d > 0)) return false;
   out.camera_distance_mm = d;
-  out.camera.direct_view = !rig.mirror;
+  out.camera.direct_view = !setup.rig.mirror;
   out.camera.elevation = std::asin(std::clamp(rel.z / d, -1.0, 1.0)) / kRad;
   out.camera.azimuth = std::atan2(-rel.y, rel.x) / kRad;  // to the subject's right is -y
   const CameraAxes level = camera_axes(EyeCamera{out.camera.azimuth, out.camera.elevation, 0.0, out.camera.direct_view});
@@ -1827,25 +1874,33 @@ bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, 
   const double along = dot(right, toward);
   const V3 square{right.x - along * toward.x, right.y - along * toward.y, right.z - along * toward.z};
   out.camera.roll = std::atan2(-dot(square, level.down), dot(square, level.right)) / kRad;
-  if (out.calibrated) {
-    out.mm_per_px = model_mm;
+  if (setup.calibrated) {
+    out.mm_per_px = setup.model_mm_per_px;
   } else {
-    CameraRig at = rig;
+    CameraRig at = setup.rig;
     at.distance = d;
     out.mm_per_px = at.mm_per_px();
   }
   // The lights, from the globe: on the head, as the calibration found the head (slipped with cameras
   // on the head); on the world, through the head's pose now.
-  const RigShared shared = rig_shared(settings);
-  for (const RigLight& l : shared.lights) {
-    const Vec3 p{.x = l.x, .y = l.y, .z = l.z};
-    Vec3 h = shared.lights_head_fixed ? into_head(found, p) : into_head(now, p);
-    if (shared.lights_head_fixed && rig.head_fixed) h = slipped(slip, h);
+  for (const Vec3& p : setup.lights) {
+    Vec3 h = setup.lights_head_fixed ? into_head(setup.found, p) : into_head(now, p);
+    if (setup.lights_head_fixed && setup.rig.head_fixed) h = slipped(slip, h);
     out.lights.push_back({.x = h.x - out.in_head.x, .y = h.y - out.in_head.y, .z = h.z - out.in_head.z});
   }
   out.known = true;
   out.in_3d = true;
   return true;
+}
+
+bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
+                   const HeadPose* head, const CameraSlip& slip, GlobeInView& out) {
+  GlobeSetup setup;
+  if (!globe_setup(sample, settings, models, eye, setup)) {
+    out = GlobeInView{};
+    return false;
+  }
+  return globe_now(setup, head, slip, out);
 }
 
 bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px, std::array<double, 4>& deg_per_px) {

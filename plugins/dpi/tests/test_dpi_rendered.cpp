@@ -507,3 +507,75 @@ TEST_CASE("dpi on the goggles' rendered eyes, tracked: P1 and P4 found where the
                                       << " mm; P4 within " << worst4 << " px on " << compared4
                                       << " frames, where it should be within " << worst4_predicted << " mm");
 }
+
+TEST_CASE("dpi on rendered eyes: P1 and P4 looked for where the eye model, the head and the slip put them "
+          "(PLUGINS-SPEC 8.12 part 4)",
+          "[rendered]") {
+  // The DPI camera is on the world: a head-fixed setup (head.fixed). Calibrated with one target, then
+  // the head drifting 1.5 mm left and 1 mm down: the slip (head.slip, from eye.center) moves the
+  // globe, and with it where P1 and P4 are looked for.
+  Tracker t;
+  REQUIRE(t.load_profile("Synthetic DPI rig (realistic)").empty());
+  (void)t.add_step("eye.center");
+  (void)t.add_step("head.fixed");
+  (void)t.add_step("head.slip");
+  (void)t.add_step("gaze.eye_model");
+  INFO(Json(t.plugin_problems()).dump());
+  REQUIRE(t.plugin_problems().empty());
+  set(t, "source.rendered.motion", 0.0);  // still, looking where it's shown
+  set(t, "calibration.gaze.eye_model.use_glints", true);
+  set(t, "calibration.gaze.eye_model.settle", 0.4);
+  set(t, "calibration.gaze.eye_model.collect", 0.3);
+  const double started = now();
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 60.0));
+  t.commands().invoke("calibration.start", {{"plugin", "gaze.eye_model"}, {"procedure", "one_point"}});
+  REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 60.0));
+  INFO(t.calibration_status().dump());
+  REQUIRE(t.calibration_status()["result"]["ok"] == true);
+  set(t, "source.rendered.head_y", 1.5);
+  set(t, "source.rendered.head_z", -1.0);
+  REQUIRE(look_at(t, started, 3, -2));
+  sleep_until(now() + 2.5);  // the eye's center's steady window
+  auto* source = dynamic_cast<RenderedEyeSource*>(t.source());
+  REQUIRE(source);
+  double worst1 = 0, worst4 = 0, slip_left = kNaN, slip_up = kNaN;
+  int compared = 0;
+  for (int k = 0; k < 10; ++k) {
+    const auto s = t.latest_sample();
+    REQUIRE(s);
+    if (const auto slip = s->read<out::HeadSlip>(); slip.good()) {
+      slip_left = slip->left;
+      slip_up = slip->up;
+    }
+    for (const Eye eye : kEyes) {
+      const ViewInfo& vi = s->info.views[static_cast<std::size_t>(s->layout().view_of(eye))];
+      const auto seen = source->truth(vi.camera, eye, vi.frame_number);  // as the source rendered that frame
+      if (!seen) continue;
+      const RenderedEyeTruth& truth = *seen;
+      const PurkinjeImage& t1 = truth.purkinje[0][0];
+      const PurkinjeImage& t4 = truth.purkinje[0][3];
+      if (!t1.visible || !t4.visible) continue;
+      const auto p1 = s->read<out::dpi::P1Predicted>(eye);
+      const auto p4 = s->read<out::dpi::P4Predicted>(eye);
+      REQUIRE(p1.good());
+      REQUIRE(p4.good());
+      worst1 = std::max(worst1, std::hypot(p1->position.x - t1.x, p1->position.y - t1.y) * truth.mm_per_px);
+      worst4 = std::max(worst4, std::hypot(p4->position.x - t4.x, p4->position.y - t4.y) * truth.mm_per_px);
+      ++compared;
+    }
+    sleep_until(now() + 0.05);
+  }
+  t.commands().invoke("tracking.stop");
+  WARN("the DPI camera, the head drifted 1.5 mm left and 1 mm down after one target: the slip " << slip_left << ", "
+                                                                                                << slip_up
+                                                                                                << " mm; P1 looked for within "
+                                                                                                << worst1 << " mm, P4 within "
+                                                                                                << worst4 << " mm");
+  REQUIRE(compared >= 10);
+  CHECK(std::abs(slip_left - 1.5) < 0.1);
+  CHECK(std::abs(slip_up + 1.0) < 0.1);
+  CHECK(worst1 < 0.15);  // without the slip step: 0.80 mm off (measured 2026-11-17)
+  CHECK(worst4 < 0.2);   // and 0.31 mm
+}
+

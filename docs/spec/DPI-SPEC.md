@@ -199,8 +199,10 @@ Changed, on purpose:
   it and the light's direction are where the eye's globe is (`globe_in_view`, PLUGINS-SPEC 8.12
   part 4): the eye model's when a calibration found the eye, by hand included; before one, the
   default eye model (a typical eye where the rig says eyes usually are), never the rig's eye on its
-  own; without the camera's pose, no place (as `largest`). The head's pose isn't followed yet: the
-  head is where the calibration found it. The search circle is `pipeline.glints.p1.search_radius` (100 px) around that place, and P1 is the
+  own; without the camera's pose, no place (as `largest`). The globe is where the head is this frame
+  (the setup's head step, `head.fixed` or `head.sensor`) moved by the slip predicted for it
+  (`head.slip`), when the profile has those steps; else where the calibration found the head. The
+  search circle is `pipeline.glints.p1.search_radius` (100 px) around that place, and P1 is the
   bright region reaching into it nearest the place, of those with at least a quarter of the most
   light there; none there, P1 isn't found. The place is its own output, `dpi/p1_predicted`, kept
   when P1 isn't found: the app draws it as a faint cross, and the search radius's circle around it
@@ -334,6 +336,9 @@ image, before any calibration: the default eye model): P1 within 0.65 px, its pl
 0.25 mm; P4 within 0.1 px, its place within 0.03 mm. On the DPI camera, fixed to the world, through
 the tracker with its profile and the eyes looking around: P1's place within 0.03 mm, P4's within
 0.09 mm (before the default eye model, the eye taken to face the camera put P1's about 2 mm off).
+With the eye model calibrated by one target, `head.fixed`, `eye.center` and `head.slip`, the head
+drifting 1.5 mm left and 1 mm down after it: the slip within 0.01 mm, P1's place within 0.02 mm and
+P4's within 0.07 mm (without the slip step, 0.80 and 0.31 mm off).
 Where P1, the pupil and the globe put P4, over 1,088 reflections (the goggles' four light layouts
 and the DPI camera, both eyes, gaze over ±20° × ±15°): within 0.20 mm of the truth.
 

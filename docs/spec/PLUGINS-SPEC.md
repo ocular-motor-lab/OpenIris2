@@ -2800,9 +2800,26 @@ measured (decision 15).
   down and rolled 2° after a grid: the slip within 0.02 mm and 0.05°; gaze followed, a median of
   0.42° on the goggles with the pupil (0.20° before the move), 0.18° with the pupil-to-glint
   vector, 0.14° on the desk; not followed, 3° to 14° off. As before the slip moved before the eyes.
-- **Not built:** the head's pose and the slip handed to `globe_in_view` by its readers (the DPI
-  stages still take the head where the calibration found it); the slip as six numbers
-  (`CameraSlip`), and its measurement redone (decision 15).
+- **Not built:** the slip as six numbers (`CameraSlip`), and its measurement redone (decision 15).
+
+**As built (2026-11-17): part 4d, the readers take the head and the slip**
+
+- **The accessor in two:** `globe_setup` (once per view, settings and eye model: the model decoded,
+  the rig's camera and lights) and `globe_now` (every frame, with the head and the slip: a few
+  products, nothing allocated once warmed up); `globe_in_view` does both.
+- **The slip in the accessor's terms:** `head_slipped` (the head this frame moved by the slip's
+  left, up and roll: cameras on the world) and `cameras_slipped` (the same slip as what's on the
+  head moving against the head the calibration found: cameras on the head). Tested against the
+  renderer: from the slip's three numbers, each globe within 10⁻¹² px of the truth, on the desk and
+  the goggles.
+- **The DPI stages** read the head this frame (the setup's head step) and the slip predicted for it
+  (`head.slip`), when the profile has them, and place the globe with them every frame. On the
+  rendered DPI camera, calibrated by one target with `head.fixed`, `eye.center` and `head.slip`,
+  the head drifting 1.5 mm left and 1 mm down after it: the slip within 0.01 mm, P1's place within
+  0.02 mm and P4's within 0.07 mm (without the slip step, 0.80 and 0.31 mm off).
+- **Not built:** the other readers (torsion, the eyelids, the regressions' screen points, the Rig
+  tab, `eye.center`'s slip geometry); the slip as six numbers and its measurement redone (decision
+  15); a center seen for a model placed by hand, so the slip follows a placement by hand.
 
 **Decisions (2026-11-17, the PI)**
 

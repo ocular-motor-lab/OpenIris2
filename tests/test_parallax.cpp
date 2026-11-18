@@ -436,6 +436,17 @@ TEST_CASE("where an eye's globe is and shows: the eye model, the head's pose and
       INFO(to_string(eye) << " eye at " << g.image.x << ", " << g.image.y << "; truth " << truth.center_x << ", "
                           << truth.center_y);
       worst = std::max(worst, std::hypot(g.image.x - truth.center_x, g.image.y - truth.center_y));
+      // The same from the slip's three numbers (oi/head/slip: the head moved left, up and rolled),
+      // as the readers give them.
+      const double left = after.position.y - before.position.y, up = after.position.z - before.position.z;
+      const double roll = 2 * (std::atan2(after.orientation.x, after.orientation.w) -
+                               std::atan2(before.orientation.x, before.orientation.w)) * 180 / 3.14159265358979323846;
+      const HeadPose moved = head_slipped(before, left, up, roll);
+      const CameraSlip slipped = cameras_slipped(before, left, up, roll);
+      GlobeInView from_slip;
+      REQUIRE(globe_in_view(*sample, *settings, t.models(), e, desk ? &moved : nullptr, desk ? CameraSlip{} : slipped,
+                            from_slip));
+      worst = std::max(worst, std::hypot(from_slip.image.x - truth.center_x, from_slip.image.y - truth.center_y));
       // Neither the head nor the slip given: where the calibration found it.
       GlobeInView as_found;
       REQUIRE(globe_in_view(*sample, *settings, t.models(), e, nullptr, {}, as_found));

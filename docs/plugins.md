@@ -445,9 +445,9 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 
 | Stage | Reads | Produces |
 |---|---|---|
-| `glints.p1` | eye image · approximate pupil center (can use) · the rig's light and camera | `dpi/p1` · `dpi/p1_predicted` (where the light puts P1) · `oi/glints` (one glint, labeled P1) |
+| `glints.p1` | eye image · approximate pupil center (can use) · the eye model (the globe), the head and the slip (can use) · the rig's light and camera | `dpi/p1` · `dpi/p1_predicted` (where the light puts P1) · `oi/glints` (one glint, labeled P1) |
 | `pupil.hull` | eye image · approximate pupil center (can use) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
-| `dpi.p4` | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) · the rig's camera | `dpi/p4` · `dpi/p4_predicted` (where P1 and the pupil put P4) · `dpi/p4_p1` |
+| `dpi.p4` | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) · the eye model (the globe), the head and the slip (can use) · the rig's camera | `dpi/p4` · `dpi/p4_predicted` (where P1 and the pupil put P4) · `dpi/p4_p1` |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
