@@ -1,0 +1,55 @@
+// Where an eye's globe is this frame, as an eye step reads it (PLUGINS-SPEC 8.12 part 4): the head
+// this frame and the slip predicted for it, the globe placed with them (globe_setup, globe_now), and
+// the eye model moved as far as the globe has since the calibration found it. The one way every step
+// that reads the eye's center (torsion, the eyelids, P1 and P4) finds it.
+#pragma once
+
+#include <memory>
+
+#include "openiris/eye_model.hpp"
+#include "openiris/outputs.hpp"
+#include "openiris/pipeline.hpp"
+
+namespace oi {
+
+struct Model;
+
+/// What places the globe this frame, as the step that wants it reads them: the head (head.fixed,
+/// head.sensor) and the slip predicted for it (head.slip), each when the profile has its step.
+struct GlobeInputs {
+  In<out::HeadPosition> position;
+  In<out::HeadOrientation> orientation;
+  In<out::HeadSlip> slip;
+  void declare(Declarations& d);
+};
+
+/// One view's globe, every frame: the eye model's when a calibration found the eye, else the default
+/// eye model (a typical eye where the rig says eyes usually are; never for a measure, only for where
+/// to look), in this view's own camera. Set up again only when the settings, the eye model or the
+/// camera change (pointer compares otherwise); placed every frame with the head and the slip. One per
+/// step instance (a view's), so nothing is shared between threads.
+class GlobeOf {
+ public:
+  /// Where the globe is and shows this frame (`known` false when nothing places it).
+  const GlobeInView& operator()(const ViewContext& v, const GlobeInputs& in);
+  /// Where it showed with the head as the calibration found it and no slip, as of the last call.
+  [[nodiscard]] const GlobeInView& found() const { return found_; }
+  [[nodiscard]] const GlobeSetup& setup() const { return setup_; }
+  /// The eye model's geometry `model` (made with `model_mm_per_px`) where the globe is now, as of
+  /// the last call, and its pixel size there. In the model's own camera: the model as calibrated,
+  /// its center moved in the image and the camera turned as seen from the globe by as much as the
+  /// globe has moved since the calibration found it (nothing moved: the model exactly). In another
+  /// camera of the same eye: the model's eye where the globe shows there. False when the globe isn't
+  /// the calibration's (none found the eye, or nothing places it in this camera).
+  bool geometry(const EyeGeometry& model, double model_mm_per_px, EyeGeometry& out, double& mm_per_px) const;
+
+ private:
+  const SettingsSnapshot* settings_ = nullptr;
+  std::shared_ptr<const Model> model_;
+  int camera_ = -2;
+  GlobeSetup setup_;
+  GlobeInView globe_;
+  GlobeInView found_;
+};
+
+}  // namespace oi

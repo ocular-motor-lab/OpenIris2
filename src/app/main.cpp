@@ -923,13 +923,32 @@ class App {
     }
     return places;
   }
-  /// Where the eyes at `places` are against the screen now, as the sample shown says (oi/head/slip,
-  /// PLUGINS-SPEC 8.12, parts 2b and 4): moved with the head when it moved (cameras fixed to the
-  /// world), where they were when the cameras slipped on the head (oi::eyes_in_world); as they are
-  /// without it.
-  [[nodiscard]] oi::EyePlaces eyes_with_head(const oi::EyePlaces& places) {
+  /// Where the eyes are against the screen now, as the sample shown says (PLUGINS-SPEC 8.12, parts 2b
+  /// and 4): where the 3D eye model found them (eye_places_now), moved with the head this frame when
+  /// their cameras are on the world (oi::eyes_with_head_pose: oi/head/position and orientation), then
+  /// by the slip (oi/head/slip, oi::eyes_in_world): moved with the head when it moved, where they were
+  /// when the cameras slipped on the head. `found`: which the eye model found.
+  [[nodiscard]] oi::EyePlaces eyes_now(const oi::Json& list, std::array<bool, oi::kEyeCount>* found = nullptr) {
+    oi::EyePlaces places = eye_places_now(list, found);
     const oi::SampleRef sample = client_->display().sample;
     if (!sample) return places;
+    const auto position = sample->read<oi::out::HeadPosition>();
+    const auto orientation = sample->read<oi::out::HeadOrientation>();
+    if (position.good() && orientation.good()) {
+      oi::HeadPose as_found;
+      for (const auto& m : list.value("models", oi::Json::array())) {
+        if (m.value("id", "") == "oi/model/eye" && m.contains("values")) as_found = oi::calibrated_head(m["values"]);
+      }
+      const auto snap = client_->settings()->snapshot();
+      const auto mapping = eye_mapping();
+      std::array<bool, oi::kEyeCount> on_world{};
+      for (std::size_t e = 0; e < on_world.size(); ++e) {
+        const int camera = mapping[e].camera;
+        on_world[e] = camera >= 0 && !oi::camera_rig(*snap, camera).head_fixed;
+      }
+      places = oi::eyes_with_head_pose(places, as_found,
+                                       {.position = position->position, .orientation = orientation->quaternion}, on_world);
+    }
     const auto m = sample->read<oi::out::HeadSlip>();
     if (!m.good()) return places;
     return oi::eyes_in_world(
@@ -2455,10 +2474,11 @@ class App {
     }
     dl->AddText(small, small_px, to_screen({0, half, -16}), col::kLeftLight, "left eye");
     dl->AddText(small, small_px, to_screen({0, -half, -16}), col::kRightLight, "right eye");
-    // This subject's eyes, solid, where the 3D eye model found them (PLUGINS-SPEC 8.12).
+    // This subject's eyes, solid, where the 3D eye model found them, moved with the head as the
+    // sample shown says (PLUGINS-SPEC 8.12 part 4).
     {
       std::array<bool, oi::kEyeCount> found{};
-      const oi::EyePlaces subject = eye_places_now(calibration_list(), &found);
+      const oi::EyePlaces subject = eyes_now(calibration_list(), &found);
       for (int e = 0; e < oi::kEyeCount; ++e) {
         if (!found[static_cast<std::size_t>(e)]) continue;
         const oi::Vec3& q = subject[static_cast<std::size_t>(e)];
@@ -5788,7 +5808,7 @@ class App {
     // Gaze, with a trail. Each eye's dot is where its line of sight meets the targets' screen, seen
     // from between the eyes as the targets are (PLUGINS-SPEC 8.12): an eye's own angles to a near
     // target differ from the target's (about 3° inward at 60 cm), but looking at it, its dot is on it.
-    const oi::EyePlaces places = eyes_with_head(eye_places_now(list));  // where the head is now
+    const oi::EyePlaces places = eyes_now(list);  // where the head is now
     const double distance = number("calibration.display.distance");
     for (int e = 0; e < 3; ++e) {
       const ImU32 ec = kColor[e];
@@ -5959,7 +5979,7 @@ class App {
       ImU32 color;
     };
     std::vector<Dot> dots;
-    const oi::EyePlaces places = eyes_with_head(eye_places_now(calibration_list()));
+    const oi::EyePlaces places = eyes_now(calibration_list());
     for (oi::Eye eye : oi::kEyes) {
       double x = 0, y = 0;
       if (const auto p = sample->read<oi::out::GazeScreenPoint>(eye); p.good()) {

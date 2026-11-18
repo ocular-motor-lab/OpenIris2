@@ -1,6 +1,7 @@
 // The eye model (PLUGINS-SPEC 8.5): gaze from a model of the eye, calibrated with one target or
 // several.
 #include "openiris/eye_model.hpp"
+#include "openiris/globe.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1700,15 +1701,7 @@ double iris_radius_px(const SampleBlock& sample, const SettingsSnapshot& s, cons
       if (!eye_geometry_from_model(model->values[eye_key(eye)], g, mm_per_px, glints)) mm_per_px = kNaN;
     }
   }
-  if (!(mm_per_px > 0)) {
-    // The rig's, where eyes usually are: from the point between them when this camera sees both.
-    const SampleLayout& layout = sample.layout();
-    bool both = false;
-    for (int v = 0; v < layout.view_count() && v < static_cast<int>(sample.info.views.size()); ++v) {
-      both = both || (index(layout.view_eye(v)) != eye && sample.info.views[static_cast<std::size_t>(v)].camera == camera);
-    }
-    mm_per_px = eye_view(camera_rig(s, camera), eye, both, rig_eye_distance(s)).mm_per_px;
-  }
+  if (!(mm_per_px > 0)) mm_per_px = eye_view_in(sample, s, eye, camera).mm_per_px;  // the rig's, where eyes usually are
   return mm_per_px > 0 ? 0.5 * iris_mm / mm_per_px : kNaN;
 }
 
@@ -1897,6 +1890,17 @@ bool eye_view_of(const SampleBlock& sample, const SettingsSnapshot& s, int eye, 
   return true;
 }
 
+EyeView eye_view_in(const SampleBlock& sample, const SettingsSnapshot& s, int eye, int camera) {
+  const SampleLayout& layout = sample.layout();
+  bool both = false;
+  for (int v = 0; v < layout.view_count() && v < static_cast<int>(sample.info.views.size()); ++v) {
+    both = both || (index(layout.view_eye(v)) != eye && sample.info.views[static_cast<std::size_t>(v)].camera == camera);
+  }
+  EyeView out = eye_view(camera_rig(s, camera), eye, both, rig_eye_distance(s));
+  out.camera = camera;
+  return out;
+}
+
 bool eye_view_of(const std::vector<TaggedSample>& samples, const SettingsSnapshot& s, int eye, EyeView& out) {
   for (const auto& t : samples) {
     if (t.sample && eye_view_of(*t.sample, s, eye, out)) return true;
@@ -1904,10 +1908,6 @@ bool eye_view_of(const std::vector<TaggedSample>& samples, const SettingsSnapsho
   return false;
 }
 
-namespace {
-
-/// The head the eye model's calibration found (its `head`: sideways, up, roll), in the rig's frame;
-/// where the rig expects the head when it has none (one eye placed).
 HeadPose calibrated_head(const Json& values) {
   HeadPose h;
   if (!values.is_object() || !values.contains("head") || !values["head"].is_object()) return h;
@@ -1917,6 +1917,23 @@ HeadPose calibrated_head(const Json& values) {
   h.orientation = {.w = std::cos(half), .x = std::sin(half), .y = 0.0, .z = 0.0};
   return h;
 }
+
+namespace {
+Vec3 into_head(const HeadPose& h, const Vec3& p);
+}  // namespace
+
+std::array<Vec3, kEyeCount> eyes_with_head_pose(const std::array<Vec3, kEyeCount>& places, const HeadPose& found,
+                                                const HeadPose& head, const std::array<bool, kEyeCount>& on_world) {
+  std::array<Vec3, kEyeCount> out = places;
+  for (std::size_t e = 0; e < out.size(); ++e) {
+    if (!on_world[e]) continue;
+    const Vec3 r = rotate(head.orientation, into_head(found, places[e]));  // on the head, then where it is now
+    out[e] = {.x = head.position.x + r.x, .y = head.position.y + r.y, .z = head.position.z + r.z};
+  }
+  return out;
+}
+
+namespace {
 
 /// A point of the rig's frame in the frame of a head at `h`.
 Vec3 into_head(const HeadPose& h, const Vec3& p) {
@@ -1973,20 +1990,29 @@ CameraSlip cameras_slipped(const HeadPose& found, double left_mm, double up_mm, 
 }
 
 bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
-                 GlobeSetup& out) {
+                 int camera, GlobeSetup& out) {
   out = GlobeSetup{};
-  EyeView view;
-  if (!eye_view_of(sample, settings, eye, view)) return false;
-  out.rig = camera_rig(settings, view.camera);
+  if (camera < 0) return false;
+  // This camera's view of the eye, and whether it's the camera the eye model was made with: the
+  // eye's first view's.
+  const EyeView view = eye_view_in(sample, settings, eye, camera);
+  EyeView first;
+  out.model_camera = eye_view_of(sample, settings, eye, first) && first.camera == camera;
+  out.rig = camera_rig(settings, camera);
   // The eye model in effect, when a calibration found this eye.
   const auto model = models.get("oi/model/eye");
   const char* key = eye == 0 ? "left" : "right";
   EyeGeometry g;
   bool glints = false;
-  out.calibrated = model && model->values.contains(key) && eye_geometry_from_model(model->values[key], g, out.model_mm_per_px, glints);
+  double model_mm_per_px = kNaN;
+  out.calibrated = model && model->values.contains(key) && eye_geometry_from_model(model->values[key], g, model_mm_per_px, glints);
+  // The pixel size the calibration measured is its camera's.
+  if (out.model_camera) out.model_mm_per_px = model_mm_per_px;
   Vec3 place = view.usual;  // the default eye model: where the rig says eyes usually are
   if (out.calibrated) {
     if (!model_eye_place(model->values, eye, place)) {
+      // Calibrated without the camera's pose: where it shows in its own camera, nowhere else.
+      if (!out.model_camera) return false;
       // Calibrated without the camera's pose: where it shows, not where it is.
       out.known = true;
       out.flat.known = true;
@@ -2050,8 +2076,8 @@ bool globe_now(const GlobeSetup& setup, const HeadPose* head, const CameraSlip& 
   const double along = dot(right, toward);
   const V3 square{right.x - along * toward.x, right.y - along * toward.y, right.z - along * toward.z};
   out.camera.roll = std::atan2(-dot(square, level.down), dot(square, level.right)) / kRad;
-  if (setup.calibrated) {
-    out.mm_per_px = setup.model_mm_per_px;
+  if (setup.model_mm_per_px > 0) {
+    out.mm_per_px = setup.model_mm_per_px;  // the calibration's, measured on the iris
   } else {
     CameraRig at = setup.rig;
     at.distance = d;
@@ -2072,11 +2098,71 @@ bool globe_now(const GlobeSetup& setup, const HeadPose* head, const CameraSlip& 
 bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
                    const HeadPose* head, const CameraSlip& slip, GlobeInView& out) {
   GlobeSetup setup;
-  if (!globe_setup(sample, settings, models, eye, setup)) {
+  EyeView first;
+  if (!eye_view_of(sample, settings, eye, first) || !globe_setup(sample, settings, models, eye, first.camera, setup)) {
     out = GlobeInView{};
     return false;
   }
   return globe_now(setup, head, slip, out);
+}
+
+void GlobeInputs::declare(Declarations& d) {
+  position = d.can_use<out::HeadPosition>("The head this frame (head.fixed, head.sensor): where the globe is now.");
+  orientation = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
+  slip = d.can_use<out::HeadSlip>("The slip predicted for this frame (head.slip): the head moved against its cameras "
+                                  "since the calibration.");
+}
+
+const GlobeInView& GlobeOf::operator()(const ViewContext& v, const GlobeInputs& in) {
+  auto model = v.models ? v.models->get("oi/model/eye") : nullptr;
+  if (&v.settings != settings_ || model != model_ || v.info.camera != camera_) {
+    settings_ = &v.settings;
+    model_ = std::move(model);
+    camera_ = v.info.camera;
+    static const ModelStore kNoModels;
+    if (!globe_setup(v.sample, v.settings, v.models ? *v.models : kNoModels, index(v.eye()), camera_, setup_)) setup_ = {};
+    if (!globe_now(setup_, nullptr, CameraSlip{}, found_)) found_.known = false;
+  }
+  // The head this frame (none: where the calibration found it), moved by the slip for cameras on the
+  // world; the slip the other way for cameras on the head.
+  HeadPose head;
+  const HeadPose* given = nullptr;
+  const auto p = v.sample.get(in.position, 0);
+  const auto o = v.sample.get(in.orientation, 0);
+  if (p.good() && o.good()) {
+    head = {.position = p->position, .orientation = o->quaternion};
+    given = &head;
+  }
+  CameraSlip cameras;
+  if (const auto s = v.sample.get(in.slip, 0); s.good()) {
+    head = head_slipped(given ? head : setup_.found, s->left, s->up, s->roll);
+    given = &head;
+    cameras = cameras_slipped(setup_.found, s->left, s->up, s->roll);
+  }
+  if (!globe_now(setup_, given, cameras, globe_)) globe_.known = false;
+  return globe_;
+}
+
+bool GlobeOf::geometry(const EyeGeometry& model, double model_mm_per_px, EyeGeometry& out, double& mm_per_px) const {
+  if (!globe_.known || !globe_.calibrated) return false;
+  out = model;
+  if (setup_.model_camera) {
+    if (!found_.known) return false;
+    out.center_x += globe_.image.x - found_.image.x;
+    out.center_y += globe_.image.y - found_.image.y;
+    out.camera.azimuth += std::remainder(globe_.camera.azimuth - found_.camera.azimuth, 360.0);
+    out.camera.elevation += globe_.camera.elevation - found_.camera.elevation;
+    out.camera.roll += std::remainder(globe_.camera.roll - found_.camera.roll, 360.0);
+    mm_per_px = model_mm_per_px;
+    return true;
+  }
+  if (!(globe_.mm_per_px > 0) || !(model_mm_per_px > 0)) return false;
+  out.center_x = globe_.image.x;
+  out.center_y = globe_.image.y;
+  out.camera = globe_.camera;
+  out.gain = model.gain * model_mm_per_px / globe_.mm_per_px;
+  mm_per_px = globe_.mm_per_px;
+  return true;
 }
 
 bool average_eye_map(const EyeCamera& camera, double radius_mm, double mm_per_px, std::array<double, 4>& deg_per_px) {

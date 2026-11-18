@@ -103,6 +103,11 @@ void GazeRegression::declare(Declarations& d) {
   // Where each eye is, for its point on the screen (PLUGINS-SPEC 8.12).
   eye_distance_ = Param<double>{declare_rig_eye_distance(s)};
   d.reads_model("oi/model/eye", "Where each eye is, when the 3D eye model found it (PLUGINS-SPEC 8.12): for its point on the screen.");
+  head_position_ = d.can_use<out::HeadPosition>(
+      "The head this frame (head.sensor): with the eyes' cameras on the world, the eyes move with it against the "
+      "screen, for their points on it (PLUGINS-SPEC 8.12 part 4).");
+  head_orientation_ = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
+  slip_ = d.can_use<out::HeadSlip>("The slip predicted for this frame (head.slip): the eyes moved against the screen.");
   d.reads_model(setup_.model_id, "The maps, their inputs, and the drift found by one target.");
   // The rig gives an average eye's map before a grid, and the shift rule's range in pixels.
   if (setup_.average_radius_mm > 0 || setup_.invariance_mm > 0) {
@@ -508,10 +513,7 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
   if (model.get() != decoded_.get()) decode(model);
   if (!valid_) return;
   const double distance = settings.get(distance_);
-  places_ = usual_eye_places(settings.get(eye_distance_));
-  if (const auto eye = models.get("oi/model/eye")) {  // where the 3D eye model found the eyes (PLUGINS-SPEC 8.12)
-    for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(eye->values, e, places_[static_cast<std::size_t>(e)]);
-  }
+  place_eyes(s, models, settings);
   eyes_now_ = {};
   for (const int g : groups()) {
     const Decoded& dg = decoded_groups_[static_cast<std::size_t>(g)];
@@ -559,13 +561,46 @@ void GazeRegression::apply(SampleBlock& s, const ModelStore& models, const Setti
   if (!setup_.binocular) both_eyes_.write(s, eyes_now_);
 }
 
+void GazeRegression::place_eyes(const SampleBlock& s, const ModelStore& models, const SettingsSnapshot& settings) {
+  // Where the 3D eye model found the eyes (PLUGINS-SPEC 8.12), else where the rig says they usually are.
+  places_ = usual_eye_places(settings.get(eye_distance_));
+  HeadPose found;
+  if (const auto eye = models.get("oi/model/eye")) {
+    for (int e = 0; e < kEyeCount; ++e) (void)model_eye_place(eye->values, e, places_[static_cast<std::size_t>(e)]);
+    found = calibrated_head(eye->values);
+  }
+  // With the head this frame: the eyes whose camera is on the world move with it.
+  if (&settings != on_world_settings_ || s.layout_ptr().get() != on_world_layout_) {
+    on_world_settings_ = &settings;
+    on_world_layout_ = s.layout_ptr().get();
+    for (int e = 0; e < kEyeCount; ++e) {
+      const int view = s.layout().view_of(static_cast<Eye>(e));
+      on_world_[static_cast<std::size_t>(e)] =
+          view >= 0 && !camera_rig(settings, s.info.views[static_cast<std::size_t>(view)].camera).head_fixed;
+    }
+  }
+  const auto position = s.get(head_position_, 0);
+  const auto orientation = s.get(head_orientation_, 0);
+  if (position.good() && orientation.good()) {
+    places_ = eyes_with_head_pose(places_, found, {.position = position->position, .orientation = orientation->quaternion},
+                                  on_world_);
+  }
+  // Then the slip: moved with the head when the cameras are on the world; where they were, on the head.
+  if (const auto slip = s.get(slip_, 0); slip.good()) {
+    places_ = eyes_in_world(places_, {.left_mm = slip->left, .up_mm = slip->up, .roll_deg = slip->roll,
+                                      .cameras_on_head = slip->what == 1});
+  }
+}
+
 void GazeRegression::write(SampleBlock& s, int g, Status status, double h, double v, double quality, double distance,
                            Label basis) {
   // Where that line of sight meets the screen straight ahead (gaze angles are Fick's, PLUGINS-SPEC
   // 8.3): from the eye's place (8.12), or for both eyes together from the point between them.
   double sx = kNaN, sy = kNaN;
   if (g == 2) {
-    (void)fick_to_screen(h, v, distance, sx, sy);
+    const Vec3 between{.x = (places_[0].x + places_[1].x) / 2, .y = (places_[0].y + places_[1].y) / 2,
+                       .z = (places_[0].z + places_[1].z) / 2};
+    (void)eye_to_screen(h, v, between, distance, sx, sy);
   } else {
     (void)eye_to_screen(h, v, places_[static_cast<std::size_t>(g)], distance, sx, sy);
   }

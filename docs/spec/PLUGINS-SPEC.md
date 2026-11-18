@@ -2832,9 +2832,44 @@ measured (decision 15).
   rendered DPI camera, calibrated by one target with `head.fixed`, `eye.center` and `head.slip`,
   the head drifting 1.5 mm left and 1 mm down after it: the slip within 0.01 mm, P1's place within
   0.02 mm and P4's within 0.07 mm (without the slip step, 0.80 and 0.31 mm off).
-- **Not built:** the other readers (torsion, the eyelids, the regressions' screen points, the Rig
-  tab, `eye.center`'s slip geometry); the slip as six numbers and its measurement redone (decision
-  15); a center seen for a model placed by hand, so the slip follows a placement by hand.
+- **Not built:** the slip as six numbers and its measurement redone (decision 15); a center seen
+  for a model placed by hand, so the slip follows a placement by hand.
+
+**As built (2026-11-18): part 4e, the other readers take the globe**
+
+- **One helper for every eye step** (`globe.hpp`): `GlobeInputs` (the head this frame and the slip,
+  each a can-use input) and `GlobeOf` (the view's globe, set up again when the settings, the eye
+  model or the camera change, placed every frame), moved from the DPI stages into the core.
+  `GlobeOf::geometry` gives the eye model where the globe is now: in the model's own camera, the
+  model as calibrated moved by as much as the globe has moved since the calibration found it (its
+  center in the image; the camera's direction and roll as seen from the globe), so with nothing
+  moved it is the model exactly; in another camera of the same eye, the model's eye where the globe
+  shows there.
+- **Each view its own camera:** `globe_setup` takes the view's camera (it took the eye's first
+  view's for every view). The eye model's place is projected through that camera, with the model's
+  pixel size in its own camera and the rig's elsewhere; a model calibrated without the camera's pose
+  places the globe in its own camera only. `eye_view_in` gives an eye as any camera sees it
+  (`iris_radius_px` and `eye.center` take it too).
+- **Torsion and the eyelids** read the eye model through `GlobeOf::geometry` every frame, and only
+  when it's the calibration's in that camera (before a calibration, or in a camera it doesn't place
+  the globe in, torsion samples the image and the eyelids work without the model, as before: the
+  rig's usual eye is never a measure). On the rendered goggles slipping 2 mm left and 1.5 mm down
+  after the torsion reference (the eye's center 37 px off in the image), with `head.slip`: torsion
+  within 0.10° of the truth (median; 0.16° at the 95th percentile); without the slip step, 2.0°
+  (2.85°).
+- **`eye.center`** builds its geometry about the eye where the calibration found it (else where the
+  rig says eyes usually are), in its view's camera, as `head.slip` and the eye model take it.
+- **The eyes against the screen** (the regressions' screen points, the Rig tab's solid eyes, the
+  Calibrate tab's and the screen's gaze dots): where the eye model found them, moved with the head's
+  pose this frame when their camera is on the world (`eyes_with_head_pose`: head now ∘ head
+  found⁻¹), then by the slip (`eyes_in_world`). An eye whose camera is on the head stays where it
+  was found: the head carries it, as a headset carries its display. *Not covered:* cameras on the
+  head with a screen on the world (a head-mounted tracker in front of a monitor): the screen would
+  need to say what it's fixed to. Both eyes together are placed from the point between them as they
+  are now.
+- **Found with it:** the rendered eyes' `head_roll` moves the eyes up and down without rolling
+  them, so a head rolled in slipping goggles turns no eye against its camera there, and the roll the
+  slip measures (right, 1.9° of 2°) can't be checked against the renderer's torsion.
 
 **Decisions (2026-11-17, the PI)**
 

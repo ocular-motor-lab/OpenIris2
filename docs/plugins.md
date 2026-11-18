@@ -415,7 +415,7 @@ for a file, its first frame when processed from the start, as both passes of `op
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | `image`: the eye's image: the iris pattern · `oi/pupil/center`: the center the iris is unwrapped around · `oi/pupil/size` (if there): where the iris starts · `oi/iris/ellipse` (if there): where the iris ends, without the eye model · `oi/model/eye`: to undo the iris image's distortion by the eye's rotation and the camera · `oi/model/torsion_reference`: the iris pattern at zero torsion |
+| **Reads** | `image`: the eye's image: the iris pattern · `oi/pupil/center`: the center the iris is unwrapped around · `oi/pupil/size` (if there): where the iris starts · `oi/iris/ellipse` (if there): where the iris ends, without the eye model · `oi/model/eye`: to undo the iris image's distortion by the eye's rotation and the camera, placed where the globe is now (the head and the slip, if there: `oi/head/position`, `oi/head/orientation`, `oi/head/slip`) · `oi/model/torsion_reference`: the iris pattern at zero torsion |
 | **Produces** | `oi/torsion/angle`: torsion relative to the reference, clockwise as displayed |
 
 | Setting | Default | Range | What it does |

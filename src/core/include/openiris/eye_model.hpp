@@ -186,6 +186,9 @@ struct EyeView {
 /// Eye `eye` as this sample's views show it: the camera of its first view, with its rig from the
 /// settings (a camera that also shows the other eye sees both). False if the eye has no view.
 bool eye_view_of(const SampleBlock& sample, const SettingsSnapshot& settings, int eye, EyeView& out);
+/// Eye `eye` as camera `camera` sees it, one of its views' (a camera that also shows the other eye
+/// sees both, from the point between them).
+[[nodiscard]] EyeView eye_view_in(const SampleBlock& sample, const SettingsSnapshot& settings, int eye, int camera);
 
 class ModelStore;
 /// The head's pose (PLUGINS-SPEC 8.12 part 4, head → world): where the point between the eyes is and
@@ -223,23 +226,38 @@ struct GlobeInView {
 /// other way: for cameras on the head.
 [[nodiscard]] CameraSlip cameras_slipped(const HeadPose& found, double left_mm, double up_mm, double roll_deg);
 
+/// The head the eye model's calibration found (its `head`: sideways, up, roll, in its values), in the
+/// rig's frame; where the rig expects the head when it has none (one eye placed).
+[[nodiscard]] HeadPose calibrated_head(const nlohmann::json& eye_model_values);
+/// The eyes' places (eye_places: the rig's frame, the head as the calibration found it, `found`) with
+/// the head now at `head`, the head step's pose this frame (PLUGINS-SPEC 8.12 part 4): moved with
+/// it, each eye whose camera is on the world (`on_world`); as found, each whose camera is on the head,
+/// which carries it as a headset carries its display. The slip comes after (eyes_in_world).
+[[nodiscard]] std::array<Vec3, kEyeCount> eyes_with_head_pose(const std::array<Vec3, kEyeCount>& places,
+                                                              const HeadPose& found, const HeadPose& head,
+                                                              const std::array<bool, kEyeCount>& on_world);
+
 /// What globe_in_view works out once per view, settings and eye model (globe_setup), so where the
 /// globe shows can be worked out every frame cheaply (globe_now) with the head and the slip.
 struct GlobeSetup {
   bool known = false;
   bool calibrated = false;
   bool in_3d = false;
+  bool model_camera = false;  ///< The camera the eye model was made with (the eye's first view's).
   GlobeInView flat;          ///< Calibrated without the camera's pose: where it shows, not where it is.
   Vec3 in_head;              ///< The globe in the head's frame.
   HeadPose found;            ///< The head the calibration found, in the rig's frame (the default: the rig's).
   RigCameraPose pose;        ///< The rig's camera.
   CameraRig rig;
-  double model_mm_per_px = kNaN;
+  double model_mm_per_px = kNaN;  ///< The calibration's, in its own camera; NaN elsewhere.
   std::vector<Vec3> lights;  ///< The rig's, in its frame.
   bool lights_head_fixed = true;
 };
+/// Eye `eye`'s globe as camera `camera` sees it: the eye model's place, projected through this camera
+/// (the model's own pixel size in its own camera, the rig's elsewhere); calibrated without the
+/// camera's pose, only in its own camera. False when nothing places it there.
 bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore& models, int eye,
-                 GlobeSetup& out);
+                 int camera, GlobeSetup& out);
 /// Where the globe of `setup` shows now, with the head's pose (cameras on the world; none: where the
 /// calibration found the head) and the slip (cameras on the head). Reuses `out`'s room for the
 /// lights (nothing allocated once warmed up).

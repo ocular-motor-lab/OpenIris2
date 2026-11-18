@@ -15,6 +15,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/globe.hpp"
 #include "openiris/outputs.hpp"
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 #include "openiris/pupil.hpp"
@@ -494,67 +495,6 @@ std::pair<EyeParam<double>, EyeParam<double>> declare_p1_size(Settings& s, const
 
 constexpr const char* kCredit = "After Ryan Ressmeyer's OpenIrisDPI (DPI-SPEC).";
 
-// ---- Where the eye's globe is, for P1's and P4's predictions ----
-
-/// The head this frame (the setup's head step, before the eyes) and the slip predicted for it
-/// (head.slip): where the eye's globe is now (PLUGINS-SPEC 8.12 part 4). Each when the profile has
-/// its step.
-struct HeadInputs {
-  In<out::HeadPosition> position;
-  In<out::HeadOrientation> orientation;
-  In<out::HeadSlip> slip;
-  void declare(Declarations& d) {
-    position = d.can_use<out::HeadPosition>("The head this frame (head.fixed, head.sensor): where the globe is now.");
-    orientation = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
-    slip = d.can_use<out::HeadSlip>("The slip predicted for this frame (head.slip): the head moved against its "
-                                    "cameras since the calibration.");
-  }
-};
-
-/// This view's globe (PLUGINS-SPEC 8.12 part 4): the eye model's when a calibration found the eye,
-/// else the default eye model (a typical eye where the rig says eyes usually are), never the rig's
-/// eye on its own; worked out again only when the settings, the eye model or the camera change
-/// (globe_setup, pointer compares otherwise), and placed every frame with the head and the slip
-/// (globe_now).
-class GlobeOf {
- public:
-  const GlobeInView& operator()(ViewContext& v, const HeadInputs& h) {
-    auto model = v.models ? v.models->get("oi/model/eye") : nullptr;
-    if (&v.settings != settings_ || model != model_ || v.info.camera != camera_) {
-      settings_ = &v.settings;
-      model_ = std::move(model);
-      camera_ = v.info.camera;
-      static const ModelStore kNoModels;
-      if (!globe_setup(v.sample, v.settings, v.models ? *v.models : kNoModels, index(v.eye()), setup_)) setup_ = {};
-    }
-    // The head this frame (none: where the calibration found it), moved by the slip for cameras on
-    // the world; the slip the other way for cameras on the head.
-    HeadPose head;
-    const HeadPose* given = nullptr;
-    const auto p = v.sample.get(h.position, 0);
-    const auto o = v.sample.get(h.orientation, 0);
-    if (p.good() && o.good()) {
-      head = {.position = p->position, .orientation = o->quaternion};
-      given = &head;
-    }
-    CameraSlip cameras;
-    if (const auto s = v.sample.get(h.slip, 0); s.good()) {
-      head = head_slipped(given ? head : setup_.found, s->left, s->up, s->roll);
-      given = &head;
-      cameras = cameras_slipped(setup_.found, s->left, s->up, s->roll);
-    }
-    if (!globe_now(setup_, given, cameras, globe_)) globe_.known = false;
-    return globe_;
-  }
-
- private:
-  const SettingsSnapshot* settings_ = nullptr;
-  std::shared_ptr<const Model> model_;
-  int camera_ = -2;
-  GlobeSetup setup_;
-  GlobeInView globe_;
-};
-
 // ---- Slot 3: P1, the corneal reflection ----
 
 class GlintP1Stage : public Stage {
@@ -690,7 +630,7 @@ class GlintP1Stage : public Stage {
   Out<out::dpi::P1Predicted> predicted_;
   Out<out::Glints> glints_;
   dpi::Workspace work_;
-  HeadInputs head_;
+  GlobeInputs head_;
   GlobeOf globe_of_;
   std::vector<Vec3> light_;        ///< the light nearest the globe
   std::vector<Point> from_light_;  ///< glints_of_lights's, one light's
@@ -825,7 +765,7 @@ class DpiP4Stage : public Stage {
   Out<out::dpi::P4Predicted> predicted_;
   Out<out::dpi::P4P1> signal_;
   dpi::Workspace work_;
-  HeadInputs head_;
+  GlobeInputs head_;
   GlobeOf globe_of_;
 };
 

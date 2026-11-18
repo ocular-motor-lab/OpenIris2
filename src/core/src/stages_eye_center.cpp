@@ -36,7 +36,8 @@ class EyeCenterStage : public Stage {
                "scaled about the lens's center so it moves as the center's image does when the eye moves against "
                "the camera: a sphere's reflection moves less than the sphere when the light is near, and the center "
                "is 10.4 mm deeper than the pupil. Both from the rig (the camera's and the nearest light's distances) "
-               "and a typical eye (slip_geometry, eye_model.hpp); k is this eye's from the 3D eye model's grid "
+               "and a typical eye where the calibration found this eye, else where the rig says eyes usually are, in this "
+               "view's camera (slip_geometry, eye_model.hpp); k is this eye's from the 3D eye model's grid "
                "(center_k) when it fitted one. Where it is is the center's image up to a constant (the lights' "
                "geometry); how it moves is the slip. Steady: the median of the centers over the window, what "
                "the 3D eye model follows the head with (PLUGINS-SPEC 8.12, part 2b). Not measured without a "
@@ -111,9 +112,12 @@ class EyeCenterStage : public Stage {
     if (model && model->values.contains(key) && model->values[key].contains("center_k")) {
       fitted = model->values[key]["center_k"].get<double>();
     }
-    EyeView view;
     geometry_ = {};
-    if (eye_view_of(v.sample, v.settings, index(v.eye()), view)) {
+    if (v.info.camera >= 0) {
+      // This view's camera; the eye where the calibration found it, else where the rig says eyes
+      // usually are (as head.slip and the eye model take it, PLUGINS-SPEC 8.12 part 4).
+      EyeView view = eye_view_in(v.sample, v.settings, index(v.eye()), v.info.camera);
+      if (model) (void)model_eye_place(model->values, index(v.eye()), view.usual);
       geometry_ = slip_geometry(view, rig_shared(v.settings).lights, fitted);
     } else {
       geometry_.k = std::isfinite(fitted) && fitted > 0 ? fitted : kTypicalK;

@@ -34,6 +34,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/globe.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/rig.hpp"
 
@@ -293,6 +294,7 @@ class EyelidsEdgesStage : public Stage {
     d.reads_model("oi/model/eye", "With an eye model a calibration fitted or a person placed: each lid on a sphere around "
                                   "the eye, through the eye's corners (placed with the model, else found), one number a "
                                   "frame, and in degrees (PLUGINS-SPEC 24.10).");
+    head_.declare(d);  // the eye model where the globe is now (PLUGINS-SPEC 8.12 part 4)
     d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/eyelids/outline", .field = "outline", .color = 0xF5A524FFu});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eyelids/landmarks", .field = "inner_corner", .color = 0xF5A524FFu});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eyelids/landmarks", .field = "outer_corner", .color = 0xF5A524FFu});
@@ -307,6 +309,7 @@ class EyelidsEdgesStage : public Stage {
 
   void process(ViewContext& v) override {
     read_model(v);
+    place_model(v);
     if (fit_phase_ == FitPhase::Starting || fit_phase_ == FitPhase::Searching) fit_step();
     const Past& past = v.past;
     // How often the past's medians look: at most kMedianSamples samples.
@@ -885,7 +888,7 @@ class EyelidsEdgesStage : public Stage {
     std::shared_ptr<const Model> m = v.models ? v.models->get("oi/model/eye") : nullptr;
     if (m.get() == model_.get()) return;
     model_ = m;
-    model_ok_ = shape_ok_ = false;
+    model_read_ = model_ok_ = shape_ok_ = false;
     fullness_ = {kFullness, kFullness};
     peak_offset_ = {0.0, 0.0};
     peak_follow_ = {0.5, 0.5};
@@ -905,7 +908,9 @@ class EyelidsEdgesStage : public Stage {
     const EyeCameraAxes ax = eye_camera_axes(g.camera);
     mv_ = ModelView{g.center_x, g.center_y, 1.0 / mm_per_px, v3(ax.right), v3(ax.down), v3(ax.toward)};
     geom_ = g;
-    model_ok_ = true;
+    model_geometry_ = g;
+    model_mm_per_px_ = mm_per_px;
+    model_read_ = true;
     if (!e.contains("lids") || !e["lids"].is_object()) return;
     // Placed by hand: each corner's direction from the eye's center (Fick, deg) and the sphere's
     // radius, as far out as the corners are.
@@ -923,6 +928,20 @@ class EyelidsEdgesStage : public Stage {
     if (mv_.image(sh.point(0, 0, LidForm{})).x > mv_.image(sh.point(1, 0, LidForm{})).x) sh = LidShape{ho, vo, hi, vi, rho};
     shape_ = sh;
     shape_ok_ = true;
+  }
+
+  /// The eye model where the globe is this frame (GlobeOf: moved with the head and the slip since
+  /// the calibration, and in this view's camera); not used this frame when the globe isn't the
+  /// calibration's in this camera.
+  void place_model(const ViewContext& v) {
+    model_ok_ = false;
+    if (!model_read_) return;
+    (void)globe_(v, head_);
+    double mm_per_px = 0;
+    if (!globe_.geometry(model_geometry_, model_mm_per_px_, geom_, mm_per_px) || !(mm_per_px > 0)) return;
+    const EyeCameraAxes ax = eye_camera_axes(geom_.camera);
+    mv_ = ModelView{geom_.center_x, geom_.center_y, 1.0 / mm_per_px, v3(ax.right), v3(ax.down), v3(ax.toward)};
+    model_ok_ = true;
   }
 
   /// The lid on the eye model most columns agree on: each candidate proposes the lid through it (its
@@ -1288,7 +1307,12 @@ class EyelidsEdgesStage : public Stage {
   // kept and the simplex. Kept through a seek (they're of the head, not of the moment); a new model
   // starts again.
   std::shared_ptr<const Model> model_;
-  bool model_ok_ = false, shape_ok_ = false;
+  bool model_read_ = false;  // the eye model as calibrated, in model_geometry_
+  bool model_ok_ = false, shape_ok_ = false;  // and placed this frame (place_model)
+  EyeGeometry model_geometry_;
+  double model_mm_per_px_ = 0;
+  GlobeInputs head_;
+  GlobeOf globe_;
   ModelView mv_;
   LidShape shape_;
   // Each lid's fullness, its peak's offset from where the eye points (deg) and how far its peak

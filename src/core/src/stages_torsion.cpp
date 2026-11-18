@@ -23,6 +23,7 @@
 #include "openiris/calibration.hpp"
 #include "openiris/clock.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/globe.hpp"
 #include "openiris/pipeline.hpp"
 
 namespace oi {
@@ -101,7 +102,8 @@ class TorsionIrisStage : public Stage {
                "PLUGINS-SPEC 8.5.1. The iris sampled on rings around the pupil (from 1.25 pupil radii to 85 % of the "
                "iris's radius, each ring the mean of circles across its band) every step degrees: on the iris plane "
                "in the eye's own frame, turned by the pupil axis's Fick angles and projected through oi/model/eye "
-               "(fitted on the pupil; the iris as wide as the model was made with, its iris_mm, PLUGINS-SPEC 8.13), "
+               "(fitted on the pupil; the iris as wide as the model was made with, its iris_mm, PLUGINS-SPEC 8.13; "
+               "placed where the globe is now, moved with the head and the slip since the calibration, GlobeOf), "
                "or on circles in the image (the iris's radius from oi/iris/ellipse, else 2.4 pupil radii). Glints, lashes and each ring's outliers (lids) "
                "masked; each ring minus its moving average over 30 degrees, in units of its spread, clipped at 1.5. "
                "The shift within max_torsion that best matches the reference by normalized cross-correlation over "
@@ -127,6 +129,7 @@ class TorsionIrisStage : public Stage {
     iris_ = d.can_use<out::IrisEllipse>("Where the iris ends, without the eye model.");
     glints_ = d.can_use<out::Glints>("The reflections on the iris, and their halos, left out.");
     d.reads_model("oi/model/eye", "To undo the iris image's distortion by the eye's rotation and the camera.");
+    head_.declare(d);  // the eye model where the globe is now (PLUGINS-SPEC 8.12 part 4)
     d.reads_model(kReferenceId, "The iris pattern at zero torsion (completed here from the frames its procedure collected).");
     torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");
     // What it draws on the eye all the time (PLUGINS-SPEC 10): a spoke across the iris turned by
@@ -161,6 +164,7 @@ class TorsionIrisStage : public Stage {
     if (const auto ps = v.get(size_); ps.good() && ps->diameter > 0) pupil_r = ps->diameter / 2;
 
     read_models(v, eye);
+    place_model(v);
     // The frame the pattern is sampled in: the reference's, else the eye model's when it can.
     const Sampling want = has_reference_ ? reference_frame_ : (geometry_ok_ ? Sampling::EyeModel : Sampling::Image);
     if (want == Sampling::EyeModel && !geometry_ok_) {
@@ -263,13 +267,12 @@ class TorsionIrisStage : public Stage {
     const auto model = v.models->get("oi/model/eye");
     if (model.get() != decoded_eye_.get()) {
       decoded_eye_ = model;
-      geometry_ok_ = false;
+      model_ok_ = false;
       if (model && model->values.contains(eye_key(eye))) {
         bool glints = false;
-        geometry_ok_ = eye_geometry_from_model(model->values[eye_key(eye)], geometry_, mm_per_px_, glints) && !glints;
+        model_ok_ = eye_geometry_from_model(model->values[eye_key(eye)], model_geometry_, model_mm_per_px_, glints) && !glints;
         // The limbus from the width the model was made with, not the setting: its scale's (PLUGINS-SPEC 8.13).
         iris_radius_mm_ = model_iris_mm(*model, eye == Eye::Left ? 0 : 1) / 2;
-        if (geometry_ok_) axes_ = eye_camera_axes(geometry_.camera);
       }
     }
     const auto ref = v.models->get(kReferenceId);
@@ -291,6 +294,17 @@ class TorsionIrisStage : public Stage {
       pending_from_ = r.value("from", kNaN);
       pending_to_ = r.value("to", kNaN);
     }
+  }
+
+  /// The eye model where the globe is this frame (GlobeOf: moved with the head and the slip since
+  /// the calibration, and in this view's camera); not usable here when the globe isn't the
+  /// calibration's in this camera.
+  void place_model(const ViewContext& v) {
+    geometry_ok_ = false;
+    if (!model_ok_) return;
+    (void)globe_(v, head_);
+    geometry_ok_ = globe_.geometry(model_geometry_, model_mm_per_px_, geometry_, mm_per_px_);
+    if (geometry_ok_) axes_ = eye_camera_axes(geometry_.camera);
   }
 
   /// This frame's glints, as discs to leave out: each one's radius plus its halo.
@@ -694,7 +708,12 @@ class TorsionIrisStage : public Stage {
   double last_kept_ = -1e300;
 
   std::shared_ptr<const Model> decoded_eye_, decoded_reference_;
-  bool geometry_ok_ = false;
+  bool model_ok_ = false;  // the eye model as calibrated
+  EyeGeometry model_geometry_;
+  double model_mm_per_px_ = 0;
+  GlobeInputs head_;
+  GlobeOf globe_;
+  bool geometry_ok_ = false;  // and where the globe is this frame
   EyeGeometry geometry_;
   EyeCameraAxes axes_{};
   double mm_per_px_ = 0;
