@@ -303,7 +303,7 @@ class TorsionIrisStage : public Stage {
     geometry_ok_ = false;
     if (!model_ok_) return;
     (void)globe_(v, head_);
-    geometry_ok_ = globe_.geometry(model_geometry_, model_mm_per_px_, geometry_, mm_per_px_);
+    geometry_ok_ = globe_.geometry(model_geometry_, model_mm_per_px_, false, geometry_, mm_per_px_);
     if (geometry_ok_) axes_ = eye_camera_axes(geometry_.camera);
   }
 

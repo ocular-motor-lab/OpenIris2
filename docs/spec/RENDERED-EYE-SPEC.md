@@ -386,7 +386,7 @@ gain, `grab_full_frame()` for centering the ROI, `show_target()` for calibration
 | `eye` | `right` | The eye of a `one eye` rig |
 | `ipd` | 63 mm | Between the eyes' centers of rotation, for a camera that sees both |
 | `head_x`, `head_y`, `head_z` | 0 mm | Where the subject's head sits from where the rig expects it: forward, to the left, up (PLUGINS-SPEC 8.12); the cameras and lights stay put |
-| `head_roll` | 0° | The subject's head rolled, right ear down +: one eye higher than the other (the eyes still turn in the rig's frame) |
+| `head_roll` | 0° | The subject's head rolled, right ear down +, rigidly: one eye higher than the other, and the eyes, their lids and the skin rolled against the rig. The eyes turn in the head's frame (the truth's angles are the head's); one looking at a target turns to it in the head rolled (2026-11-18; until then the roll moved the eyes up and down without rolling them) |
 | `eyes_wider` | 0 mm | How much farther apart the subject's eyes are than `ipd` |
 | `setup` | `goggles` | Camera preset ([6](#6-camera)) |
 | `lights` | `one` | Light preset ([5](#5-lights)) |

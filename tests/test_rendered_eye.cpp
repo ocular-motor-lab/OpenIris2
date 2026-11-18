@@ -913,10 +913,10 @@ struct TorsionCase {
   /// How many errors to collect (both eyes', about 40 a second): 80 cover about 2 s of the eyes'
   /// movements, which a percentile of them follows from run to run.
   int frames = 80;
-  /// After the reference, the goggles slip: the head 2 mm to the left and 1.5 mm down against their
-  /// cameras (not rolled: the rendered eyes' head_roll moves the eyes up and down without rolling
-  /// them). Followed: with the eye's center and the slip (eye.center, head.slip) in the pipeline, so
-  /// the eye model torsion reads is placed where the globe is now.
+  /// After the reference, the goggles slip: the head 2 mm to the left, 1.5 mm down and rolled 2°
+  /// (right ear down) against their cameras. Followed: with the eye's center and the slip
+  /// (eye.center, head.slip) in the pipeline, so the eye model torsion reads is placed where the
+  /// globe is now.
   bool slip = false;
   bool follow = true;
 };
@@ -974,6 +974,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
     std::this_thread::sleep_for(std::chrono::milliseconds(2500));  // the eye's steady center, where it was calibrated
     REQUIRE(set.set("source.rendered.head_y", 2.0).empty());
     REQUIRE(set.set("source.rendered.head_z", -1.5).empty());
+    REQUIRE(set.set("source.rendered.head_roll", 2.0).empty());
     if (c.follow) REQUIRE(set.set("pipeline.head.slip.range", 5.0).empty());
     std::this_thread::sleep_for(std::chrono::milliseconds(2500));  // and where it has moved
   }
@@ -994,6 +995,7 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   if (c.slip) {
     p.head_y = 2.0;
     p.head_z = -1.5;
+    p.head_roll = 2.0;
   }
   p.upper_lid = c.upper_lid;
   p.lower_lid = c.lower_lid;
@@ -1076,12 +1078,13 @@ TEST_CASE("rendered eyes: torsion from the iris, against the truth", "[rendered]
 }
 
 TEST_CASE("rendered eyes: torsion when the goggles slip, the eye model placed where the globe is now", "[rendered]") {
-  // After the reference, the goggles slip: the head 2 mm left and 1.5 mm down against their cameras
-  // (PLUGINS-SPEC 8.12 part 4), the eye's center 37 px off in the image and the camera 2° away as seen
-  // from the globe. With the slip followed (head.slip), torsion's eye model is where the globe is now
-  // and the camera turned as seen from it (GlobeOf). Without, the model stays where it was
-  // calibrated, and the iris is read on the wrong sphere. Measured 2026-11-18: followed, a median of
-  // 0.10° and a 95th percentile of 0.16°; not followed, 2.0° and 2.85°.
+  // After the reference, the goggles slip: the head 2 mm left, 1.5 mm down and rolled 2° against their
+  // cameras (PLUGINS-SPEC 8.12 part 4), the eye's center 37 px off in the image, the camera 2° away
+  // and rolled 2° as seen from the globe. With the slip followed (head.slip), torsion's eye model is
+  // where the globe is now and the camera turned as seen from it (GlobeOf). Without, the model stays
+  // where it was calibrated: the iris is read on the wrong sphere and the roll as torsion. Measured
+  // 2026-11-18: followed, a median of 0.17° and a 95th percentile of 0.23° (0.10° and 0.16° moved
+  // without the roll); not followed, 3.7° and 6.0°.
   const auto followed = error_summary(torsion_against_truth(
       {.eye_model = true, .motion = 1.0, .amplitude = 3.0, .per_frame_limit = kNaN, .slip = true, .follow = true}));
   const auto not_followed = error_summary(torsion_against_truth(
@@ -1091,7 +1094,7 @@ TEST_CASE("rendered eyes: torsion when the goggles slip, the eye model placed wh
   WARN("torsion after the goggles slipped, median / 95th percentile / worst: followed " << followed[0] << " / "
        << followed[1] << " / " << followed[2] << " deg; not followed " << not_followed[0] << " / " << not_followed[1]
        << " / " << not_followed[2] << " deg");
-  CHECK(followed[0] < 0.2);
+  CHECK(followed[0] < 0.25);
   CHECK(followed[1] < 0.4);
   CHECK(not_followed[0] > 1.0);
 }

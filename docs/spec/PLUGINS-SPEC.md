@@ -2515,7 +2515,8 @@ adjust the centers". `eye.center` measures the head once per eye, where each cam
   **`oi/head/moved`** (left, up, roll, how far the eye that moved most moved, and whether that's
   within `calibration.gaze.eye_model.moved_range`, 3 mm: the warning). No eye's center this
   frame: not measured, and gaze keeps the last move.
-- **The eye models follow** (`calibration.gaze.eye_model.follow_head`, on): each eye moved with the
+- **The eye models follow** (`calibration.gaze.eye_model.follow_head`, on; *replaced 2026-11-18 by
+  part 5: the model moved by the poses*): each eye moved with the
   head (`moved_places`), its model's center moves in the image as that eye's input would, the eye
   not turning: the pupil's move, or the pupil-to-glint vector's (the pupil's less the glint's).
   Through the rig's pinhole for a typical eye looking straight ahead where the calibration found
@@ -2867,9 +2868,53 @@ measured (decision 15).
   head with a screen on the world (a head-mounted tracker in front of a monitor): the screen would
   need to say what it's fixed to. Both eyes together are placed from the point between them as they
   are now.
-- **Found with it:** the rendered eyes' `head_roll` moves the eyes up and down without rolling
-  them, so a head rolled in slipping goggles turns no eye against its camera there, and the roll the
-  slip measures (right, 1.9° of 2°) can't be checked against the renderer's torsion.
+- **Found with it:** the rendered eyes' `head_roll` moved the eyes up and down without rolling
+  them. It's rigid now (RENDERED-EYE-SPEC 6): the eyes, lids and skin roll against the rig, and an
+  eye looking at a target turns to it in the head rolled. Torsion with the goggles slipping 2 mm
+  left, 1.5 mm down and rolled 2°: within 0.17° of the truth (median; 0.23° at the 95th percentile)
+  with `head.slip`, 3.7° (6.0°) without. Gaze followed loses a little with the roll (on the desk,
+  0.38 to 0.42° in the median against 0.15 to 0.18°) while the eye model followed the slip by
+  shifting its center in the image, which can't turn it; turning the model's camera by the globe's
+  roll alone made it worse (0.59°): a roll about the head's forward axis isn't one about the
+  camera's. Hence part 5.
+
+**As built (2026-11-18): part 5, the eye model in one chain of poses**
+
+The PI: "It should just be a pose and position of a camera, head, or eye, all related by matrices."
+
+- **The frames:** the rig's (the world's for cameras on it); the head's, world ← head from the head
+  step each frame (head.fixed, head.sensor), and at calibration the head the two eyes' places say
+  (`head`: sideways, up, roll); each camera's, world ← camera from the rig, or head ← camera for
+  cameras on the head, moved by the slip (`cameras_slipped`); the globe, head ← globe, where the
+  calibration put it (`place_mm` through the head found). Composed as rotations and translations
+  (`into_head`, `pose_in_head`, `head_slipped`), never as image shifts.
+- **The camera seen from the globe** (its direction, its roll, its distance) is one function,
+  `camera_from_globe`, from the camera's pose in the head's frame: the fits use it and so does the
+  globe each frame (`globe_now`). Its roll comes from the pose's own image axes (a mirror's
+  included), no longer the rig's roll setting copied (which turned a mirrored camera's image the
+  other way, part 4's review).
+- **The fits in the head's frame:** each eye's targets (its own direction to each, the parallax)
+  and its camera seen from it are turned into the axes of the head the calibration finds. That head
+  comes from both eyes' places, so a fit runs in the head the last calibration found (else where
+  the rig expects it), then again in the head it found when that's elsewhere (`in_head`). Gaze is
+  the eye's in the head. On the rendered eyes with the head rolled 3° in the rig before
+  calibrating: each eye within 0.3° of the truth (it was 0.37 to 0.43° off, rotated by the roll).
+  Until the fit has found where the eye is, each target is as the core worked it out for the eye,
+  turned into the head's axes.
+- **Every reader, every frame, the model where the globe is** (`GlobeOf::geometry`): the model as
+  calibrated, moved as far as the poses have moved it since: its center in the image (the globe's
+  image; for the pupil-to-glint vector, the vector a typical eye shows looking at its camera with
+  the light nearest it, `vector_zero`), and the camera's direction and roll as seen from the globe.
+  Nothing moved: the model exactly. The gaze model (`place_eyes`), torsion and the eyelids take it;
+  the DPI predictions take the globe itself. The gaze model's own linear follow (`follow_head`'s
+  pixels per mm of slip, `Follow`) is gone. On the rendered eyes, the head 2 mm left, 1.5 mm down
+  and rolled 2° after calibrating, with `head.slip`, each frame's worse eye in the median: on the
+  goggles 0.25° with the pupil and 0.29° with the pupil-to-glint vector, on the desk 0.14° (with the
+  linear follow, 0.48, 0.38 and 0.42°; before the move, 0.23, 0.14 and 0.10°).
+- **Not in it yet:** the pupil projected through the camera's lens (the model stays orthographic
+  about the globe, its scale the iris's); a regression's gaze in the head's frame (its targets are
+  the rig's); a screen fixed to the head and cameras on it in front of a monitor (where the screen
+  is, part 4e).
 
 **Decisions (2026-11-17, the PI)**
 

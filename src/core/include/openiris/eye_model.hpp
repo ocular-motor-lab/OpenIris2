@@ -217,6 +217,9 @@ struct GlobeInView {
   double camera_distance_mm = kNaN;
   double mm_per_px = kNaN;  ///< At the pupil.
   std::vector<Vec3> lights;  ///< The rig's lights from the globe, mm, the head's axes.
+  /// The pupil-to-glint vector a typical eye here shows looking straight ahead, with the light
+  /// nearest it (px): how the vector moves when the globe does. NaN without the rig's lights.
+  Point vector_zero{kNaN, kNaN};
 };
 /// The head at `at` moved by a slip (oi/head/slip, PLUGINS-SPEC 8.12 part 4): the point between the
 /// eyes `left_mm` left and `up_mm` up, and turned `roll_deg` about the head's forward axis (right ear

@@ -13,6 +13,7 @@
 namespace oi {
 
 struct Model;
+class ModelStore;
 
 /// What places the globe this frame, as the step that wants it reads them: the head (head.fixed,
 /// head.sensor) and the slip predicted for it (head.slip), each when the profile has its step.
@@ -32,16 +33,22 @@ class GlobeOf {
  public:
   /// Where the globe is and shows this frame (`known` false when nothing places it).
   const GlobeInView& operator()(const ViewContext& v, const GlobeInputs& in);
+  /// The same for eye `eye` seen by camera `camera` of `sample` (a calibration's apply).
+  const GlobeInView& operator()(const SampleBlock& sample, const SettingsSnapshot& settings, const ModelStore* models,
+                                int eye, int camera, const GlobeInputs& in);
   /// Where it showed with the head as the calibration found it and no slip, as of the last call.
   [[nodiscard]] const GlobeInView& found() const { return found_; }
   [[nodiscard]] const GlobeSetup& setup() const { return setup_; }
-  /// The eye model's geometry `model` (made with `model_mm_per_px`) where the globe is now, as of
-  /// the last call, and its pixel size there. In the model's own camera: the model as calibrated,
-  /// its center moved in the image and the camera turned as seen from the globe by as much as the
-  /// globe has moved since the calibration found it (nothing moved: the model exactly). In another
-  /// camera of the same eye: the model's eye where the globe shows there. False when the globe isn't
-  /// the calibration's (none found the eye, or nothing places it in this camera).
-  bool geometry(const EyeGeometry& model, double model_mm_per_px, EyeGeometry& out, double& mm_per_px) const;
+  /// The eye model's geometry `model` (made with `model_mm_per_px`, on the pupil or with `glints` on
+  /// the pupil-to-glint vector) where the globe is now, as of the last call, and its pixel size
+  /// there. In the model's own camera: the model as calibrated, its center moved in the image (the
+  /// globe's, or the vector's, vector_zero) and the camera turned as seen from the globe by as much
+  /// as the poses have moved them since the calibration found the head (nothing moved: the model
+  /// exactly). In another camera of the same eye, on the pupil: the model's eye where the globe
+  /// shows there. False when the globe isn't the calibration's (none found the eye, or nothing
+  /// places it in this camera).
+  bool geometry(const EyeGeometry& model, double model_mm_per_px, bool glints, EyeGeometry& out,
+                double& mm_per_px) const;
 
  private:
   const SettingsSnapshot* settings_ = nullptr;

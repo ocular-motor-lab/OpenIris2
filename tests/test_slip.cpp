@@ -364,12 +364,14 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
       CHECK_THAT(head_at->position.z, Catch::Matchers::WithinAbs((l.z + r.z) / 2, 0.15));
       CHECK_THAT(head_turned->euler.x, Catch::Matchers::WithinAbs(true_roll, 0.3));
     }
-    // Gaze, followed, nearly as good as before the move. Measured 2026-11-17 (each frame's worse eye,
-    // h or v; the median): on the goggles with the pupil 0.43 to 0.45° after against 0.22 to 0.35°
-    // before, with the pupil-to-glint vector 0.23 to 0.35° against 0.15 to 0.45°, on the desk 0.15 to
-    // 0.18° against 0.08 to 0.12°; not followed, 3° (the vector) to 11° (the pupil) off. Before the move
-    // it depends on where the eyes happened to look, so the limit is the same for all.
-    CHECK(median(followed.error) < 0.6);
+    // Gaze, followed, nearly as good as before the move. Measured 2026-11-18, the head's roll rigid (the
+    // eyes rolled with it) and each eye's model moved by the poses (PLUGINS-SPEC 8.12 part 5), each
+    // frame's worse eye, h or v, the median: on the goggles with the pupil 0.25° after against 0.23°
+    // before, with the pupil-to-glint vector 0.29° against 0.14°, on the desk 0.14° against 0.10°
+    // (with the linear follow it replaced, 0.48, 0.38 and 0.42°); not followed, 3.7° (the vector) to
+    // 14° (the pupil) off. Before the move it depends on where the eyes happened to look, so the limit
+    // is the same for all.
+    CHECK(median(followed.error) < 0.45);
     CHECK(median(not_followed.error) > 2.0);
   }
 }

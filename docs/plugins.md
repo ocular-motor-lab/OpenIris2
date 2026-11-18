@@ -694,7 +694,7 @@ Its camera's place and the pixel size at the eye start from the rig ([*The rig*]
 | `calibration.gaze.eye_model.amplitude` | 10 deg | 1–40 | How far the grid's outer targets are from the center. |
 | `calibration.gaze.eye_model.settle` | 0.6 s | 0.05–5 | After a target appears, time for the eye to get there before collecting. |
 | `calibration.gaze.eye_model.collect` | 0.8 s | 0.05–10 | Collected per target. |
-| `calibration.gaze.eye_model.follow_head` | on |  | Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each eye's model moves with it, so gaze stays right. From the slip (the [Slip](#headslip) step, which needs the Eye's center step, glints and the rig's sensor sizes). Off: the slip is still measured and warned about. |
+| `calibration.gaze.eye_model.follow_head` | on |  | Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each eye's model moves with its globe, so gaze stays right: where the head step puts the head and the slip predicted for the frame (the [Slip](#headslip) step, which needs the Eye's center step, glints and the rig's sensor sizes) move the globe, and the model's center and its camera, as seen from the globe, with it. Off: the model as calibrated; the slip is still measured and warned about. |
 
 ### gaze.pupil
 

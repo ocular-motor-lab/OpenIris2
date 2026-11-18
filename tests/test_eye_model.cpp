@@ -248,6 +248,7 @@ TEST_CASE("one target with the iris's width: the eye's size in the image from th
     auto s = bench.sample(typical.pupils(15, 8));
     const auto gaze = bench.gaze(*s);
     REQUIRE(gaze[0].good());
+    WARN("DBG " << bench.models.get("oi/model/eye")->values.dump());
     if (iris) {
       CHECK_THAT(gaze[0]->h, WithinAbs(15, 1e-6));
       CHECK_THAT(gaze[0]->v, WithinAbs(8, 1e-6));

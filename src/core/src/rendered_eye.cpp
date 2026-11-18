@@ -983,6 +983,14 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
   c.right = cr * right0 - sr * down0;
   c.down = sr * right0 + cr * down0;
   if (rig.mirror) c.right = -c.right;
+  // The head rolled (right ear down +) against the rig, rigidly: in the head's frame, which the
+  // scene is in, the rig turns the other way about the head's forward axis (its place came with the
+  // eye's, rendered_subject_eye), so the eye, its lids and the skin roll against the camera.
+  const M3 unroll = axis_angle(V3{1, 0, 0}, -p.head_roll * kDeg);
+  c.pos = unroll * c.pos;
+  c.fwd = unroll * c.fwd;
+  c.right = unroll * c.right;
+  c.down = unroll * c.down;
   c.f = rig.focal_length / (rig.pixel_size * 1e-3);
   c.cx = (p.width - 1) / 2.0;
   c.cy = (p.height - 1) / 2.0;
@@ -1012,7 +1020,7 @@ Scene make_scene(const RenderedEyeParams& p, int camera, Eye eye, const Rendered
     const RenderedLed& led = rig.led[static_cast<std::size_t>(j)];
     Light& l = sc.leds[static_cast<std::size_t>(j)];
     const double dist = std::max(led.distance, kLidR + 1.0);
-    l.h = origin + dist * fick_dir(led.azimuth, led.elevation) - off;
+    l.h = unroll * (origin + dist * fick_dir(led.azimuth, led.elevation) - off);
     l.o = sc.R_oh * l.h;
     l.normal_o = sc.R_oh * normalize(-l.h);
     l.axis_h = normalize(-l.h);
@@ -2790,9 +2798,14 @@ RenderedEyeState RenderedEyeSource::state_at(Eye eye, double t, const RenderedEy
   if (!target_visible_.load(std::memory_order_relaxed) || now() - target_since_.load() < 0.15) {
     return rendered_eye_state(eye, t, p);
   }
-  // At the target, each eye from its own place (PLUGINS-SPEC 8.12), with a tiny fixational tremor.
-  const Target at = eye_target({target_h_.load(), target_v_.load()},
-                               rendered_subject_eye(p, eye), target_distance_.load());
+  // At the target, each eye from its own place (PLUGINS-SPEC 8.12), with a tiny fixational tremor;
+  // its direction in the head's frame, the head rolled (head_roll) against the rig the target is on.
+  Target at = eye_target({target_h_.load(), target_v_.load()}, rendered_subject_eye(p, eye), target_distance_.load());
+  if (p.head_roll != 0.0) {
+    const V3 h = axis_angle(V3{1, 0, 0}, -p.head_roll * kDeg) * fick_dir(at.h, at.v);
+    at.h = std::atan2(-h.y, h.x) / kDeg;
+    at.v = std::asin(std::clamp(h.z, -1.0, 1.0)) / kDeg;
+  }
   return rendered_eye_looking(eye, t, at.h + 0.01 * std::sin(kTwoPi * 31.0 * t),
                               at.v + 0.01 * std::cos(kTwoPi * 27.0 * t), p);
 }

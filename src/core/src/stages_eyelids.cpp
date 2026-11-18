@@ -938,7 +938,7 @@ class EyelidsEdgesStage : public Stage {
     if (!model_read_) return;
     (void)globe_(v, head_);
     double mm_per_px = 0;
-    if (!globe_.geometry(model_geometry_, model_mm_per_px_, geom_, mm_per_px) || !(mm_per_px > 0)) return;
+    if (!globe_.geometry(model_geometry_, model_mm_per_px_, false, geom_, mm_per_px) || !(mm_per_px > 0)) return;
     const EyeCameraAxes ax = eye_camera_axes(geom_.camera);
     mv_ = ModelView{geom_.center_x, geom_.center_y, 1.0 / mm_per_px, v3(ax.right), v3(ax.down), v3(ax.toward)};
     model_ok_ = true;
