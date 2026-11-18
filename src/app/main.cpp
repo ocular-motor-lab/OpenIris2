@@ -7414,29 +7414,51 @@ class App {
 
     // Columns: one after the furthest box each reads from. Backward lines (from a step that runs
     // later) don't count; a model from a procedure does, so the procedure sits before the plugin
-    // that uses its model and every line from the bottom lane goes up and to the right.
+    // that uses its model and its line from the bottom lane goes up and to the right. Unless the
+    // procedure reads, through the boxes before it, what that plugin gives (gaze.dpi's procedures
+    // read P1 and P4, whose steps read the eye model): then the model's line goes back, as one
+    // from a step that runs later, and the boxes don't push each other right without end.
     const std::size_t count = nodes.size();
-    auto settle = [&] {
-      for (int pass = 0; pass < 32; ++pass) {
-        bool changed = false;
-        for (std::size_t k = 1; k < count; ++k) {
-          int c = std::max(1, nodes[k].column);
-          for (std::size_t j = 0; j < count; ++j) {
-            for (const auto& in : nodes[k].inputs) {
-              if (!feeds(nodes[j], nodes[k], in.id)) continue;
-              if (backward(nodes[j], nodes[k], in.id) && !(is_model(in.id) && nodes[j].lane == 1)) continue;
-              c = std::max(c, nodes[j].column + 1);
-            }
-          }
-          if (c != nodes[k].column) {
-            nodes[k].column = c;
-            changed = true;
-          }
+    std::vector<std::vector<std::size_t>> after(count);       // the boxes each sits after
+    std::vector<std::pair<std::size_t, std::size_t>> models;  // a procedure, a box using its model
+    for (std::size_t k = 1; k < count; ++k) {
+      for (std::size_t j = 0; j < count; ++j) {
+        for (const auto& in : nodes[k].inputs) {
+          if (!feeds(nodes[j], nodes[k], in.id)) continue;
+          if (!backward(nodes[j], nodes[k], in.id)) after[k].push_back(j);
+          else if (is_model(in.id) && nodes[j].lane == 1) models.emplace_back(j, k);
         }
-        if (!changed) break;
       }
+    }
+    // Whether box `later` sits after box `first`, through the lines counted so far.
+    auto sits_after = [&](std::size_t later, std::size_t first) {
+      std::vector<char> seen(count, 0);
+      std::vector<std::size_t> todo{later};
+      while (!todo.empty()) {
+        const std::size_t n = todo.back();
+        todo.pop_back();
+        if (n == first) return true;
+        if (seen[n]) continue;
+        seen[n] = 1;
+        todo.insert(todo.end(), after[n].begin(), after[n].end());
+      }
+      return false;
     };
-    settle();
+    for (const auto& [procedure, box] : models) {
+      if (!sits_after(procedure, box)) after[box].push_back(procedure);
+    }
+    for (std::size_t pass = 0; pass <= count; ++pass) {
+      bool changed = false;
+      for (std::size_t k = 1; k < count; ++k) {
+        int c = std::max(1, nodes[k].column);
+        for (const std::size_t j : after[k]) c = std::max(c, nodes[j].column + 1);
+        if (c != nodes[k].column) {
+          nodes[k].column = c;
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
     return nodes;
   }
 
@@ -8172,7 +8194,7 @@ class App {
                   "needs first.");
       ImGui::PopTextWrapPos();
       ImGui::BeginDisabled(!can_change);
-      if (ui::icon_button("addstep2", Icon::Plus, "Add a tracking step", Tone::Neutral)) {
+      if (ui::icon_button("addstep2", Icon::Plus, "Add a step", Tone::Neutral)) {
         selected_step_ = "#add";
         add_kind_ = 1;
       }

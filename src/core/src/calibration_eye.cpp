@@ -396,7 +396,8 @@ class EyeModelCalibration : public CalibrationPlugin {
     world_ = d.provide<out::GazeWorld>(
         "Each eye's line of sight in the world, with the eyes' cameras on the head and the head measured.");
     both_.declare(d, false);
-    d.procedure({"one_point",
+    std::vector<DeclaredProcedure> procedures;
+    procedures.push_back({"one_point",
                  "Calibrate, 1 target",
                  "One look at the center target.",
                  {{"oi/pupil/center", "At the target."},
@@ -404,7 +405,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                   {"oi/iris/size", "The eye's size in the image, from the iris; or the pixel size set.", false},
                   {"oi/model/camera", "The rig: the screen the target is placed on."}},
                  {{"oi/model/eye", "Where each eye is in the image; the rest kept, or typical values."}}});
-    d.procedure({"grid",
+    procedures.push_back({"grid",
                  "Calibrate, a grid of targets",
                  "Targets on a grid (9 by default); the subject looks at each until it moves.",
                  {{"oi/pupil/center", "At each target."},
@@ -413,7 +414,7 @@ class EyeModelCalibration : public CalibrationPlugin {
                   {"oi/model/camera", "The rig: the screen the targets are placed on."}},
                  {{"oi/model/eye", "The eye's geometry, fitted."},
                   {"oi/model/gaze_correction", "A polynomial on what the model leaves, and the error at the targets."}}});
-    d.procedure({"by_hand",
+    procedures.push_back({"by_hand",
                  "Calibrate by hand",
                  "The eye model placed by hand on the frame shown: no targets.",
                  {{"oi/pupil/center", "On the frame."},
@@ -422,7 +423,17 @@ class EyeModelCalibration : public CalibrationPlugin {
                   {"oi/eyelids/landmarks", "Where the eye's corners start.", false},
                   {"oi/model/camera", "The camera's direction from each eye."}},
                  {{"oi/model/eye", "The eye model, as placed."}}});
-    if (signal_) signal_->declare(d);  // its description, in place of the above, and its inputs
+    // The signal's description, in place of the above, and its inputs: every procedure fits from
+    // them too.
+    const std::size_t before = d.declaration().inputs.size();
+    if (signal_) signal_->declare(d);
+    const auto& inputs = d.declaration().inputs;
+    for (auto& p : procedures) {
+      for (std::size_t i = before; i < inputs.size(); ++i) {
+        p.inputs.push_back({inputs[i].def->id, inputs[i].note, inputs[i].required});
+      }
+      d.procedure(std::move(p));
+    }
   }
 
   [[nodiscard]] std::vector<ProcedureInfo> procedures(const SettingsSnapshot& s) const override {
