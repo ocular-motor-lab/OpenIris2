@@ -365,7 +365,44 @@ To check on a real rig:
    the tracker.
 6. **P4's maximum width** on real images, where P3 is large and dim; and whether a rig needs it.
 
-## 9. Open questions
+## 9. Gaze from the eye model (draft, 2026-11-17)
+
+The PI: "can we do a model based dpi calibration? maybe too many parameters? Can we fix some and
+fit it in a way that for the calibrated range gives the same result as the regression?" Then: "I
+just dont want to have the issue again that we add something like the manual model and that is not
+in the DPI one", "would rather keep the pupil cr calibration neat", "keep p1 and p4 separate as
+inputs always, in case our fit ends up giving them different weights, or a nonlinear function", and
+"I don't think for now we want to make decisions each frame". *Not built.*
+
+- **`gaze.dpi` is the 3D eye model with a signal of its own.** The core's eye model
+  (`gaze.eye_model`, the pupil and pupil-CR calibration) stays as it is and gains a hook: a signal
+  a plugin adds (its inputs, its fit, gaze from it; `EyeModelSignal`, PLUGINS-SPEC 8.8.2).
+  `gaze.dpi` is the eye model with the DPI signal, so it has everything the eye model has and will
+  have: placing by hand, one target, the grid and its correction, the globe, the head and the slip.
+  P1 and P4 stay the plugin's.
+- **The pupil stays required:** it places the globe (its place and scale) and kappa, as in every
+  eye model. The DPI signal fits only its own part on top.
+- **P1 and P4, two inputs:** P4 = zero + R × (the eye's turn as the camera sees it) + w × P1, per eye.
+  The eye's turn comes from the globe: the camera's direction and roll seen from it, kappa, the
+  pixel size. Fitted: the zero (2), R (1; Le Grand's 6.5 mm to start) and w (1; 1 to start). On a
+  grid, a linear least squares, w held near 1 (P1 and P4 moving together isn't gaze, as the
+  regression's rule says); with one target or by hand, the zero alone. A different weight, or a
+  nonlinear function later, changes the fit, not the inputs.
+- **Gaze, the same way every frame:** from P1 and P4 when the pipeline has them (a choice made when
+  the pipeline is set up, not per frame); no P4 on a frame, no gaze. After a grid, the eye model's
+  correction (a polynomial on what the model leaves) on the signal's residuals: within the grid it
+  matches the regression; beyond it, the sphere extrapolates.
+- **The slip from P1 and P4,** not the glint and the pupil (whose center drifts with its size): a dpi
+  step gives the eye's center (`oi/eye/center`) from 1.88 P1 − 0.88 P4 (P1 − (5.7 / 6.5)(P4 − P1): in
+  a typical eye P1 moves 5.7 mm × sin θ as the eye turns, P4 12.2 mm, and that mix doesn't move).
+  `head.slip` reads it as it reads `eye.center`'s.
+- **The DPI profiles** get `head.fixed` (the DPI camera is on the world), the dpi eye-center step
+  and `head.slip`.
+- **The regression goes** once, on the rendered eyes, the model matches it within ±8° on left-out
+  targets and between them; the comparison reports both beyond the grid too.
+- **Later, the PI's:** a calibration of the dynamics that estimates what isn't seen on a frame.
+
+## 10. Open questions
 
 1. Whether `dpi/p1` should exist at all, given P1 is also written as a glint labeled `P1`
    (`oi/glints`). Kept for now: DPI consumers get a pair of facets with the same fields, and

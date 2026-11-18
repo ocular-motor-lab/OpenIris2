@@ -1773,6 +1773,17 @@ clips.
   the camera's perspective; a calibration's kept images opened to place again; a second camera on
   an eye; the ratio k for the ROI following (UI-SPEC 5.6, not built either).
 
+#### 8.8.2 A signal the eye model computes gaze from (draft, 2026-11-17)
+
+The eye model (8.5, 8.8) computes gaze from the pupil, or the pupil-to-glint vector. A plugin can
+give it another signal (`EyeModelSignal`, `make_eye_model_calibration`): its inputs, its fit on top
+of the pupil's (the globe and kappa fitted from the pupil as always), and gaze from it. The eye
+model does the rest with it: placing by hand, one target, the grid and its correction (on the
+signal's residuals), the globe, the head and the slip. The calibration is the plugin's, with its own
+name and settings, and gives the same `oi/model/eye` (the signal's values under each eye's
+`signal`). The DPI plugin's `gaze.dpi` is the first ([DPI-SPEC 9](DPI-SPEC.md)). The core's
+pupil-CR calibration stays as it is. *Not built.*
+
 ### 8.9 The camera calibration
 
 **Status:** from the PI, 2026-11-11: "Add a camera calibration, a lot of the settings should move
