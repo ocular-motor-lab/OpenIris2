@@ -154,6 +154,10 @@ struct DeclaredInput {
   const OutputDef* def = nullptr;
   bool required = true;  ///< false: "can use", read when something provides it.
   std::string note;
+  /// Read from earlier frames only (the context's `past`): it may come from a step that runs after
+  /// this one in a frame, and doesn't order them (PLUGINS-SPEC 8.12 part 4: the slip's step, before
+  /// the eyes, reads the eyes' centers of the frames before).
+  bool past = false;
 };
 /// Something named by ID that isn't in the sample: what the core and the source hand on (`image`,
 /// `frame/face`, `views`), models, events.
@@ -278,6 +282,13 @@ class Declarations {
   template <OutputType T>
   In<T> can_use(std::string note = {}) {
     declaration_.inputs.push_back({&T::def(), false, std::move(note)});
+    return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, false);
+  }
+  /// An output read from earlier frames only (DeclaredInput::past), through the samples of the
+  /// window the step declared (reads_past): `past.at(1)->get(handle, view)`. Used when there.
+  template <OutputType T>
+  In<T> reads_from_past(std::string note = {}) {
+    declaration_.inputs.push_back({&T::def(), false, std::move(note), true});
     return In<T>(producer_, static_cast<int>(declaration_.inputs.size()) - 1, false);
   }
   /// Display name, its short line (at most 60 characters, for lists) and the two descriptions

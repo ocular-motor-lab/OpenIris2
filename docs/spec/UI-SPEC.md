@@ -491,7 +491,7 @@ center on the sensor, recorded in every sample (the PI: "it should move with the
 pupil tracker that's hard, but in pupil–CR or DPI it's easy"); then the PI answered the eight
 questions (Decisions, at the end). The measure is built (2026-11-17, PLUGINS-SPEC 8.12, part 2a:
 `eye.center`, `oi/eye/center`), its k and scale from the rig's geometry rather than the typical 1.2;
-the following isn't (the PI: slip first). The 3D eye model follows the head with it (part 2b): `oi/head/moved`, and the status bar's *Head moved N mm* ([7](#7-always-visible)).
+the following isn't (the PI: slip first). The 3D eye model follows the head with it (parts 2b and 4): the slip, `oi/head/slip` from `head.slip`, and the status bar's *Head moved N mm* ([7](#7-always-visible)).
 
 **Why (the PI):** for high frame rates the ROI is cropped tight around the eye, but the head can
 still move a little (a chin rest, a long session). Today the ROI stays where it was set
@@ -795,11 +795,11 @@ For running the experiment. The traces are large; the cameras are small.
   with their cause, *Live: skipping N %* and *Not recorded: N*; while recording the disk (*Disk: N
   min left*, *Recording falling behind*, *Videos not saved*); connected to another engine, its
   address, or in red *Connection lost: host, reconnecting*. Remote clients show only while
-  JSON-RPC is open. With the 3D eye model measuring it, *Head moved N mm* (*Cameras slipped N mm* with the eyes'
+  JSON-RPC is open. With the slip step measuring it, *Head moved N mm* (*Cameras slipped N mm* with the eyes'
   cameras fixed to the head): how far the eye that moved
-  most has moved since calibration (`oi/head/moved`, [PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft),
-  part 2b), the move and the roll on hover; amber, *calibrate again*, beyond the eye model's
-  `moved_range`.
+  most has moved since calibration (`oi/head/slip`, [PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft),
+  parts 2b and 4), the move and the roll on hover; amber, *calibrate again*, beyond the slip step's
+  `range`.
 - **Notices** appear briefly in a corner; errors stay longer. No dialogs block the screen while
   tracking. **As built,** one does: when the disk check fails, Record asks first (*Record
   anyway?*). **[open]** Keep that one dialog, or make it a notice and a refusal?

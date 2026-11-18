@@ -64,7 +64,7 @@ bool model_eye_place(const nlohmann::json& eye_model_values, int eye, Vec3& plac
 /// they usually are (rig.eye_distance).
 [[nodiscard]] EyePlaces eye_places(const SettingsSnapshot& settings, const ModelStore& models);
 /// How the head has moved against the cameras since a calibration found the eyes (PLUGINS-SPEC 8.12,
-/// part 2b, `oi/head/moved`): the point midway between the eyes, left and up (mm), and the line
+/// parts 2b and 4, the slip, `oi/head/slip`): the point midway between the eyes, left and up (mm), and the line
 /// between them turned about it, around the head's forward axis (deg, right ear down +). Forward
 /// and back, yaw and pitch aren't measured.
 struct HeadMove {

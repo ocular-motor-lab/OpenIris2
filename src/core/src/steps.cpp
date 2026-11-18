@@ -150,7 +150,7 @@ StepPlan plan_steps(const std::vector<StepNode>& nodes) {
             // A delay goes along connections (PLUGINS-SPEC 23.4): refused, not the live path delayed.
             plan.problems.push_back(refused(me.id, id, name));
             from = StepPlan::kRefused;
-          } else if (run_rank(nodes[static_cast<std::size_t>(j)]) > run_rank(nodes[i])) {
+          } else if (!in.past && run_rank(nodes[static_cast<std::size_t>(j)]) > run_rank(nodes[i])) {
             plan.problems.push_back(me.id + " reads " + id + " from " + name + ", a " +
                                     to_string(nodes[static_cast<std::size_t>(j)].group) + " step, which runs after it");
           } else {
@@ -158,8 +158,9 @@ StepPlan plan_steps(const std::vector<StepNode>& nodes) {
           }
         }
       } else {
+        // An input from earlier frames may come from any step, one that runs after it too.
         for (std::size_t j = 0; j < n; ++j) {
-          if (j != i && run_rank(nodes[j]) <= run_rank(nodes[i]) && provides(j, in.def)) {
+          if (j != i && (in.past || run_rank(nodes[j]) <= run_rank(nodes[i])) && provides(j, in.def)) {
             from = static_cast<int>(j);
             break;
           }
@@ -197,7 +198,11 @@ StepPlan plan_steps(const std::vector<StepNode>& nodes) {
       for (int i : members) {
         if (placed[static_cast<std::size_t>(i)]) continue;
         bool ready = true;
-        for (int j : plan.from[static_cast<std::size_t>(i)]) {
+        const auto& from = plan.from[static_cast<std::size_t>(i)];
+        const auto& inputs = nodes[static_cast<std::size_t>(i)].declaration->inputs;
+        for (std::size_t k = 0; k < from.size(); ++k) {
+          const int j = from[k];
+          if (k < inputs.size() && inputs[k].past) continue;  // read from earlier frames: no order
           if (j >= 0 && run_rank(nodes[static_cast<std::size_t>(j)]) == g && !placed[static_cast<std::size_t>(j)]) ready = false;
         }
         if (ready) {

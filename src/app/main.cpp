@@ -923,13 +923,14 @@ class App {
     }
     return places;
   }
-  /// Where the eyes at `places` are against the screen now, as the sample shown says (oi/head/moved,
-  /// PLUGINS-SPEC 8.12, part 2b): moved with the head when it moved (cameras fixed to the world), where
-  /// they were when the cameras slipped on the head (oi::eyes_in_world); as they are without it.
+  /// Where the eyes at `places` are against the screen now, as the sample shown says (oi/head/slip,
+  /// PLUGINS-SPEC 8.12, parts 2b and 4): moved with the head when it moved (cameras fixed to the
+  /// world), where they were when the cameras slipped on the head (oi::eyes_in_world); as they are
+  /// without it.
   [[nodiscard]] oi::EyePlaces eyes_with_head(const oi::EyePlaces& places) {
     const oi::SampleRef sample = client_->display().sample;
     if (!sample) return places;
-    const auto m = sample->read<oi::out::HeadMoved>();
+    const auto m = sample->read<oi::out::HeadSlip>();
     if (!m.good()) return places;
     return oi::eyes_in_world(
         places, {.left_mm = m->left, .up_mm = m->up, .roll_deg = m->roll, .cameras_on_head = m->what == 1});
@@ -10929,10 +10930,10 @@ class App {
       }
       std::snprintf(buf, sizeof buf, "Pipeline: %.2f ms", s.process_time_median * 1e3);
       item(col::kTextFaint, buf, "Median processing time per frame set (both eyes).");
-      // How far the head has moved since the eye model's calibration (PLUGINS-SPEC 8.12, part 2b),
-      // when the eye model measures it: amber beyond its range.
+      // How far the head has moved against its cameras since the eye model's calibration (the slip,
+      // PLUGINS-SPEC 8.12, parts 2b and 4), when the slip step measures it: amber beyond its range.
       if (const oi::SampleRef sample = client_->display().sample) {
-        if (const auto m = sample->read<oi::out::HeadMoved>(); m.good()) {
+        if (const auto m = sample->read<oi::out::HeadSlip>(); m.good()) {
           const bool beyond = m->range == 1;
           const oi::Value follow = value_of("calibration.gaze.eye_model.follow_head");
           const bool following = !std::holds_alternative<bool>(follow) || std::get<bool>(follow);
@@ -10953,7 +10954,7 @@ class App {
                         following ? "Gaze follows it."
                                   : "Following is off (calibration.gaze.eye_model.follow_head): gaze doesn't follow it.",
                         slipped ? " The eyes didn't move against the screen." : "",
-                        beyond ? " Beyond the range set (calibration.gaze.eye_model.moved_range): calibrating again is "
+                        beyond ? " Beyond the range set (pipeline.head.slip.range): calibrating again is "
                                  "better."
                                : "");
           item(beyond ? col::kWarn : col::kTextFaint, buf, help);

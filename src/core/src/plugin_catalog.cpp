@@ -61,7 +61,11 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
                       const PluginDeclaration& d, const Settings& settings) {
   Json in = Json::array();
   for (const auto& u : d.uses) in.push_back(item_json(u, true));
-  for (const auto& i : d.inputs) in.push_back({{"id", i.def->id}, {"required", i.required}, {"note", i.note}});
+  for (const auto& i : d.inputs) {
+    Json item = {{"id", i.def->id}, {"required", i.required}, {"note", i.note}};
+    if (i.past) item["past"] = true;  // read from earlier frames
+    in.push_back(std::move(item));
+  }
   for (const auto& m : d.models_read) in.push_back(item_json(m, true));
   Json out = Json::array();
   for (const auto& o : d.provides) out.push_back({{"id", o.def->id}, {"note", o.note}});

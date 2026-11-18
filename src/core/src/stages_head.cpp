@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <vector>
 
 #include "openiris/calibration.hpp"
@@ -178,6 +179,156 @@ class HeadSensorStage : public FrameSetStage {
   Vec3 rest_{.x = 0, .y = 0, .z = 0};
 };
 
+// ---- head.slip ----
+
+class HeadSlipStage : public FrameSetStage {
+ public:
+  [[nodiscard]] std::string name() const override { return "head.slip"; }
+
+  void declare(Declarations& d) override {
+    d.describe("Slip", "How far the head moved against its cameras since calibration",
+               "How far the head has moved against its cameras since the 3D eye model was calibrated: a head "
+               "drifting in a chin rest, goggles or a headset slipping on the head. From where each eye's center is "
+               "in its image (the Eye's center step) against where it was while the calibration collected. It "
+               "changes slowly, so it's worked out from the frames before and given for this one: the eye model's "
+               "gaze follows it. Needs the Eye's center step and an eye model calibrated with the rig's camera "
+               "poses.",
+               "PLUGINS-SPEC 8.12 parts 2b and 4, decisions 14 and 15. Before the eyes: from the newest earlier "
+               "frame with each eye's center (oi/eye/center's steady, read from the past), each eye's place moved "
+               "along its camera's line of sight at the head's distance (eye_center_from_image), against where the "
+               "model's center_seen_px puts it; the two eyes' moves as one (head_move_from_eyes: left, up, roll), "
+               "one eye's alone with the roll held; none in the window: the last slip, held. What moved, from the "
+               "rig: the head (cameras on the world) or the cameras (on the head). Flagged beyond `range`.");
+    range_ = Param<double>{d.settings().declare_double(
+        d.prefix() + "range", 3.0, 0.1, 20, "mm",
+        "How far an eye may move since calibration before it's flagged (beyond): gaze still follows, but calibrating "
+        "again is better.")};
+    d.reads_past(500, "The frames before: each eye's center, as the Eye's center step last found it.");
+    center_ = d.reads_from_past<out::EyeCenter>(
+        "Each eye's center (steady) in the frames before, against where it was while the calibration collected.");
+    d.reads_model("oi/model/eye", "Where the calibration found each eye (place_mm) and its center (center_seen_px).");
+    d.reads_model("oi/model/camera", "The rig: each camera's pose, for the eyes' places (PLUGINS-SPEC 8.9).");
+    slip_ = d.provide<out::HeadSlip>("How far the head has moved against its cameras since calibration, for this frame.");
+  }
+
+  void reset() override {
+    have_ = false;
+    held_roll_ = 0.0;
+    model_ = nullptr;
+    settings_ = nullptr;
+  }
+
+  void process(FrameSetContext& c) override {
+    auto model = c.models ? c.models->get("oi/model/eye") : nullptr;
+    if (model != model_) {  // a new calibration: the head is where it was then
+      have_ = false;
+      held_roll_ = 0.0;
+    }
+    std::array<std::optional<Vec3>, kEyeCount> moved;
+    double quality = 1.0;
+    for (int k = 1; k <= c.past.count(); ++k) {
+      const SampleBlock& before = *c.past.at(k);
+      if (model != model_ || &c.settings != settings_) decode(before, c.settings, model);
+      if (!on_) break;
+      bool all = true;
+      for (int e = 0; e < kEyeCount; ++e) {
+        const auto i = static_cast<std::size_t>(e);
+        if (!seen_[i] || moved[i]) continue;
+        const int view = before.layout().view_of(static_cast<Eye>(e));
+        const auto center = view >= 0 ? before.get(center_, view) : Output<out::EyeCenter>{};
+        Vec3 now;
+        if (!center.good() || !eye_center_from_image(pose_[i], center->steady.x, center->steady.y, places_[i].x, now)) {
+          all = false;
+          continue;
+        }
+        moved[i] = Vec3{.x = 0, .y = now.y - then_[i].y, .z = now.z - then_[i].z};
+        if (std::isfinite(center.header->quality)) quality = std::min(quality, static_cast<double>(center.header->quality));
+      }
+      if (all) break;  // the newest center of every eye seen
+    }
+    HeadMove m;
+    if (on_ && head_move_from_eyes(places_, moved, held_roll_, m)) {
+      if (moved[0] && moved[1]) held_roll_ = m.roll_deg;
+      last_ = m;
+      have_ = true;
+      last_quality_ = quality;
+    }
+    if (!on_ || !have_) {
+      c.sample.write(slip_, 0, Status::NotMeasured);
+      return;
+    }
+    const EyePlaces now = moved_places(places_, last_);
+    double farthest = 0;
+    for (std::size_t i = 0; i < kEyeCount; ++i) {
+      if (seen_[i]) farthest = std::max(farthest, std::hypot(now[i].y - places_[i].y, now[i].z - places_[i].z));
+    }
+    c.sample.set(slip_, 0,
+                 {.left = last_.left_mm,
+                  .up = last_.up_mm,
+                  .roll = last_.roll_deg,
+                  .moved = farthest,
+                  .what = cameras_on_head_ ? kCameras : kHead,
+                  .range = farthest > c.settings.get(range_) ? kBeyond : kWithin},
+                 Status::Good, last_quality_);
+  }
+
+ private:
+  static constexpr Label kWithin = 0, kBeyond = 1;  // oi/head/slip's range
+  static constexpr Label kHead = 0, kCameras = 1;   // and what moved
+
+  /// Where the calibration found each eye, and where its center seen then puts it, through each
+  /// camera's pose: worked out again when the settings or the eye model change.
+  void decode(const SampleBlock& s, const SettingsSnapshot& settings, const std::shared_ptr<const Model>& model) {
+    model_ = model;
+    settings_ = &settings;
+    on_ = false;
+    cameras_on_head_ = false;
+    seen_ = {};
+    places_ = usual_eye_places(rig_eye_distance(settings));
+    if (!model) return;
+    for (int e = 0; e < kEyeCount; ++e) {
+      const auto i = static_cast<std::size_t>(e);
+      (void)model_eye_place(model->values, e, places_[i]);
+      const char* key = e == 0 ? "left" : "right";
+      const Json& ev = model->values.contains(key) ? model->values[key] : Json::object();
+      EyeGeometry g;
+      double mm = 0;
+      bool glints = false;
+      EyeView view;
+      if (!eye_geometry_from_model(ev, g, mm, glints) || !ev.contains("place_mm") || !ev.contains("center_seen_px") ||
+          !eye_view_of(s, settings, e, view) || !view.pose.known) {
+        continue;
+      }
+      // As the eye model follows it: the eye where the calibration found it, through the rig's pinhole.
+      view.usual = places_[i];
+      if (!slip_geometry(view, rig_shared(settings).lights, kNaN).exact) continue;
+      const Json& seen = ev["center_seen_px"];
+      if (!eye_center_from_image(view.pose, seen.value("x", kNaN), seen.value("y", kNaN), places_[i].x, then_[i])) continue;
+      pose_[i] = view.pose;
+      // Every followed eye's camera on the head: they slipped; any on the world: the head moved.
+      cameras_on_head_ = (!on_ || cameras_on_head_) && camera_rig(settings, view.camera).head_fixed;
+      seen_[i] = true;
+      on_ = true;
+    }
+  }
+
+  Param<double> range_;
+  In<out::EyeCenter> center_;
+  Out<out::HeadSlip> slip_;
+  std::shared_ptr<const Model> model_;
+  const SettingsSnapshot* settings_ = nullptr;
+  bool on_ = false;               // some eye can be followed
+  bool cameras_on_head_ = false;  // the followed eyes' cameras are fixed to the head
+  EyePlaces places_{};            // where the calibration found the eyes (else the rig's)
+  std::array<bool, kEyeCount> seen_{};
+  std::array<Vec3, kEyeCount> then_{};  // where each eye's center seen puts it
+  std::array<RigCameraPose, kEyeCount> pose_{};
+  HeadMove last_;                 // the last slip measured: held through frames with no eye's center
+  bool have_ = false;
+  double held_roll_ = 0.0;        // the roll when both eyes were last seen
+  double last_quality_ = 1.0;
+};
+
 // ---- head.reference ----
 
 class HeadReferenceCalibration : public CalibrationPlugin {
@@ -249,6 +400,8 @@ void register_head_stages() {
          [] { return std::make_unique<HeadFixedStage>(); }});
   r.add({"head.sensor", "The head in the world from a tracker or a camera on the face: a head-free setup.",
          [] { return std::make_unique<HeadSensorStage>(); }});
+  r.add({"head.slip", "How far the head moved against its cameras since calibration, from the frames before.",
+         [] { return std::make_unique<HeadSlipStage>(); }});
 }
 
 void register_head_reference_calibration() {

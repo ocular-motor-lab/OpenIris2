@@ -161,7 +161,7 @@ TEST_CASE("tracking the slip: the eye's center holds while the eye turns and fol
 namespace {
 
 /// Gaze against the rendered eyes' truth over `frames` frame sets after the latest one now: each
-/// frame's worst eye's error (deg, h or v), and the head's move as oi/head/moved gave it.
+/// frame's worst eye's error (deg, h or v), and the slip as head.slip gave it (oi/head/slip).
 struct GazeAfter {
   std::vector<double> error;
   std::vector<double> left, up, roll, moved;
@@ -191,7 +191,7 @@ GazeAfter gaze_after(Tracker& t, RenderedEyeSource& source, int frames) {
       }
       worst = std::max({worst, std::abs(gaze->h - truth->h), std::abs(gaze->v - truth->v)});
     }
-    const auto m = s->read<out::HeadMoved>();
+    const auto m = s->read<out::HeadSlip>();
     if (!both || !m.good()) continue;
     out.error.push_back(worst);
     out.left.push_back(m->left);
@@ -265,6 +265,7 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
       set(t, p + "height", sensor.height);
     }
     (void)t.add_step("eye.center");
+    (void)t.add_step("head.slip");  // the slip, before the eyes, from the frames before (PLUGINS-SPEC 8.12 part 4)
     // The desk is a head-fixed setup: its head step (PLUGINS-SPEC 8.12 part 4, decision 17). The
     // goggles, with no sensor, have none.
     if (std::string(c.setup) == "desk") (void)t.add_step("head.fixed");
@@ -295,14 +296,14 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     set(t, "source.rendered.head_z", -1.5);
     set(t, "source.rendered.head_roll", 2.0);
     const RenderedEyeParams after = source->params();
-    set(t, "calibration.gaze.eye_model.moved_range", 5.0);  // within 5 mm
+    set(t, "pipeline.head.slip.range", 5.0);  // within 5 mm
     std::this_thread::sleep_for(std::chrono::milliseconds(2500));
     const GazeAfter followed = gaze_after(t, *source, 40);
     const auto head_sample = t.latest_sample();
     REQUIRE(head_sample);
     const auto head_at = head_sample->read<out::HeadPosition>();
     const auto head_turned = head_sample->read<out::HeadOrientation>();
-    set(t, "calibration.gaze.eye_model.moved_range", 1.0);  // flagged beyond 1 mm
+    set(t, "pipeline.head.slip.range", 1.0);  // flagged beyond 1 mm
     set(t, "calibration.gaze.eye_model.follow_head", false);
     const GazeAfter not_followed = gaze_after(t, *source, 40);
     t.commands().invoke("tracking.stop");

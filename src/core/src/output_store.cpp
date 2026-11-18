@@ -252,8 +252,9 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
       if (k < connections.size() && i < connections[k].size()) c = connections[k][i];
       if (c == kAny) {
         c = kUnconnected;
-        for (std::size_t q = 0; q < k; ++q) {
-          if (provides(q, in.def)) {
+        // From earlier frames: any step that provides it, one after it too.
+        for (std::size_t q = 0; q < (in.past ? plugins.size() : k); ++q) {
+          if (q != k && provides(q, in.def)) {
             c = static_cast<int>(q);
             break;
           }
@@ -282,7 +283,7 @@ std::shared_ptr<const SampleLayout> SampleLayout::build(const std::vector<Plugin
         } else if (q == k) {
           problems.push_back(p.plugin + " reads " + in.def->id + ", which it provides itself");
           c = -3;
-        } else if (q > k) {
+        } else if (q > k && !in.past) {
           problems.push_back(p.plugin + " reads " + in.def->id + " from " + plugins[q].plugin + ", which runs after it");
           c = -3;
         }

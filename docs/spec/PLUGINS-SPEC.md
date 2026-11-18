@@ -2783,8 +2783,26 @@ measured (decision 15).
   (`test_calibration.cpp`); a webcam's view of the face through the rig; `head.fixed` where the
   calibration found the head; on the rendered desk, `head.fixed` where the eye model's grid found
   the head (`test_slip.cpp`); the Varjo profiles and recordings as before.
-- **Not built:** the slip as a step before the eyes (`oi/head/moved` is still worked out inside
-  `gaze.eye_model`, after the eyes); no built-in head-fixed profile has `head.fixed` yet.
+- **Not built:** no built-in head-fixed profile has `head.fixed` yet.
+
+**As built (2026-11-17): part 4c, the slip before the eyes**
+
+- **Inputs from earlier frames:** a step may declare an input it reads only from the past
+  (`reads_from_past`, `DeclaredInput::past`): it may come from a step that runs after it in a
+  frame, doesn't order the steps, and is listed as such (`"past": true` in the catalog).
+- **`head.slip`,** a frame-set step: the slip (`oi/head/slip`, what `oi/head/moved` was),
+  predicted for this frame from the frames before: from the newest earlier frame with each eye's
+  center (`oi/eye/center`'s steady, read from the past), the same measurement part 2b made inside
+  the eye model, now before the eyes; none in its window, the last held. Its range is the step's
+  (`pipeline.head.slip.range`). `gaze.eye_model` reads it to follow the head and measures nothing
+  itself (`moved_range` and `oi/head/moved` gone).
+- **Tested** (`test_slip.cpp`): on the rendered goggles and desk, the head moved 2 mm left, 1.5 mm
+  down and rolled 2° after a grid: the slip within 0.02 mm and 0.05°; gaze followed, a median of
+  0.42° on the goggles with the pupil (0.20° before the move), 0.18° with the pupil-to-glint
+  vector, 0.14° on the desk; not followed, 3° to 14° off. As before the slip moved before the eyes.
+- **Not built:** the head's pose and the slip handed to `globe_in_view` by its readers (the DPI
+  stages still take the head where the calibration found it); the slip as six numbers
+  (`CameraSlip`), and its measurement redone (decision 15).
 
 **Decisions (2026-11-17, the PI)**
 
