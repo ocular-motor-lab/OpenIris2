@@ -910,6 +910,9 @@ struct TorsionCase {
   double motion = 1.0, amplitude = 3.0;
   double upper_lid = RenderedEyeParams{}.upper_lid, lower_lid = RenderedEyeParams{}.lower_lid;
   double per_frame_limit = 0.5;
+  /// How many errors to collect (both eyes', about 40 a second): 80 cover about 2 s of the eyes'
+  /// movements, which a percentile of them follows from run to run.
+  int frames = 80;
 };
 
 /// Rendered eyes tracked with torsion.iris after Set torsion reference, then the eyes moving: each
@@ -966,8 +969,8 @@ std::vector<double> torsion_against_truth(const TorsionCase& c) {
   std::vector<double> errors;
   std::array<bool, kEyeCount> ring_checked{};
   int vergence_seen = 0;
-  const double end = now() + 8.0;
-  while (now() < end && errors.size() < 80) {
+  const double end = now() + std::max(8.0, c.frames / 30.0);
+  while (now() < end && static_cast<int>(errors.size()) < c.frames) {
     sleep_until(now() + 0.05);
     const auto s = t.latest_sample();
     if (!s) continue;
@@ -1045,13 +1048,14 @@ TEST_CASE("rendered eyes: torsion with the lids over the iris, the eyes far from
   // The lids, still in the head, cover the iris's top and bottom (lashes over it) while the iris
   // turns; the eyes up to about 25 deg away, where the cornea bends the iris's image most. The
   // reference is taken at the center target 60 cm away, each eye turned 3 deg inward toward it
-  // (PLUGINS-SPEC 8.12). Run alone (2026-11-17): a median of 0.08 to 0.11 deg and a 95th percentile
-  // of 0.27 to 0.31 (0.24 to 0.28 with the target 5 m away, the eyes nearly parallel, as they were
-  // until the eyes converged on a target: then 0.07 and 0.22; before the wedges and the clip, 0.13
-  // and 0.32).
+  // (PLUGINS-SPEC 8.12). Over 8 s of the eyes' movements (about 220 errors: 80, about 2 s, gave a
+  // 95th percentile from 0.26 to 0.48 from run to run): a median of 0.07 to 0.08 deg and a 95th
+  // percentile of 0.24 to 0.26 (2026-11-17, six runs); the worst, a few frames with the lids over
+  // most of the iris, 0.7 to 1.5.
   const auto e = torsion_against_truth(
-      {.eye_model = true, .motion = 2.0, .amplitude = 8.0, .upper_lid = 9, .lower_lid = -15, .per_frame_limit = kNaN});
-  REQUIRE(e.size() >= 40);
+      {.eye_model = true, .motion = 2.0, .amplitude = 8.0, .upper_lid = 9, .lower_lid = -15, .per_frame_limit = kNaN,
+       .frames = 320});
+  REQUIRE(e.size() >= 160);
   const auto s = error_summary(e);
   CHECK(s[0] < 0.12);
   CHECK(s[1] < 0.4);
