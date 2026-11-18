@@ -30,7 +30,7 @@ source ─► frame-set stages ─► eye stages, per eye, in run order ──�
           (or eyes.saccadejs) (webcam: iris.mediapipe; videos: iris.sam,
                                close-ups also head.skin)
                               (DPI: pupil.centroid.approx → glints.p1
-                               → pupil.hull → dpi.p4)
+                               → pupil.centroid → dpi.p4)
 ```
 
 A profile lists its plugins as **steps**; each input is connected to a step that produces it, and
@@ -57,7 +57,6 @@ produce the same output, and a stage can be used twice (`glints.blob-2`).
 | [`glints.blob`](#glintsblob) | eye stage | eye image, approximate pupil | glints | core |
 | [`glints.p1`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | P1 (`dpi/p1`), where the light puts it (`dpi/p1_predicted`), and P1 as the glint | dpi |
 | [`pupil.centroid`](#pupilcentroid) | eye stage | eye image, approximate pupil | pupil center, size, contour | core |
-| [`pupil.hull`](#dual-purkinje-imaging-dpi) | eye stage | eye image, approximate pupil | pupil center, size, ellipse | dpi |
 | [`iris.mediapipe`](#irismediapipe) | eye stage | eye region from a face stage | iris, eyelids, blink (and the pupil, from the iris) | webcam |
 | [`iris.sam`](#irissam) | eye stage | eye image (a region, or four corners from a face stage) | iris center, circle, size (and the pupil, from the iris) | sam |
 | [`head.skin`](#headskin) | eye stage | eye image and the frame around it | how the skin around the eye moved: shift, roll, scale (`sam/skin`) | sam |
@@ -207,12 +206,31 @@ P4, far dimmer). A fixed rule, tuned on rendered eyes; telling the glints apart 
 
 ### pupil.centroid
 
-**For users:** finds the pupil: its center, its size and its outline, with gaps where an eyelid or
-a reflection hides it.
+**For users:** finds the pupil: its center, its size, its ellipse and its outline, with gaps where
+an eyelid or a reflection hides it. For every infrared tracker, dual Purkinje (DPI) ones included:
+reflections in the pupil or on its edge don't move it.
 
-**For developers:** soft-threshold area centroid (sub-pixel), then rays from the center to find the
-edge at N angles; an edge-weighted second pass. Pixels brighter than `glint_level` are treated as
-glints and their part of the edge as unseen.
+**For developers:** from the first pass, the centroid of the pixels darker than the threshold
+(soft, threshold ± softness) within its size, a bit more; rays from there at N angles to where each
+crosses the threshold, out to the iris's radius at most. The largest pupil is the iris: the
+subject's iris width (`subject.iris_mm`, set in Calibrate) over the pixel size, the eye model's
+after a calibration, else the rig's where eyes usually are. A ray passes a glint (pixels brighter
+than `glint_level`, or its halo) when the pupil comes back within 32 px after it; a glint on the edge
+leaves that edge unseen. A ray is also unseen where it leaves the image, where it's far from the
+others, or where it stops more than 1 px (3 % of the radius) inside the convex hull of the others'
+ends: the pupil is convex, so something over it stopped that ray (P4, a faint reflection; the
+convex hull is Ryan Ressmeyer's idea, from OpenIrisDPI). Then the area inside that edge, every pixel
+well inside counted fully (under a glint too), each pixel of a thin band at the edge weighted by its
+gray level between the pupil's and the iris's around it: its centroid, area and second moments,
+which give the ellipse. Twice, the second time from the first's centroid; the radial shape from the
+last. With too little of the edge seen, the dark pixels' centroid.
+
+On the rendered eyes (goggles, desk, headset and DPI setups, gaze over ±15° × ±10°, pupils 2.5 to
+6.5 mm, 2026-11-17), the center is within 1 % of the pupil's radius in 95 % of the frames with the
+lids open (0.3 % on the DPI setup), as before with a largest radius set a bit above each pupil;
+the window no longer matters. DPI's convex hull of the dark pixels in a search circle was 4 to 20
+times farther off there (any dark pixel in its circle widens it). With a lid over the pupil, every
+method finds what's seen of it: 0.1 to 0.35 radii off in the median.
 
 **Grainy images** (`pipeline.pupil.blur`): the threshold can read the image smoothed by a binomial
 kernel, the one `pipeline.dpi.blur` uses. Smoothing steadies the threshold's decisions: which
@@ -231,15 +249,14 @@ about 0.05 ms in the first pass and 0.1 ms in the refined pupil for a 400 × 310
 | | |
 |---|---|
 | **From** | the core |
-| **Reads** | eye image · approximate pupil center (can use: `oi/pupil_approx/center`; without it, the stage makes its own first pass) |
-| **Produces** | pupil center (`oi/pupil/center`), area and diameter (`oi/pupil/size`), radial contour (`oi/pupil/contour`) |
+| **Reads** | eye image · approximate pupil center and size (can use: `oi/pupil_approx/center`, `oi/pupil_approx/size`; without them, the stage makes its own first pass) · the eye model (its pixel size, for the iris's radius) |
+| **Produces** | pupil center (`oi/pupil/center`), area and diameter (`oi/pupil/size`), ellipse (`oi/pupil/ellipse`), radial contour (`oi/pupil/contour`) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.pupil.threshold` (**per eye**) | 60 gray level | 0–255 | Pixels darker than this are pupil. |
 | `pipeline.pupil.softness` (**per eye**) | 8 gray levels | 0–50 | Width of the soft edge around the threshold, for sub-pixel accuracy. |
-| `pipeline.pupil.min_radius` (**per eye**) | 4 px | 1–400 | Smallest pupil radius accepted. With `max_radius`, one range: *Pupil size* (`pipeline.pupil.size`). |
-| `pipeline.pupil.max_radius` (**per eye**) | 80 px | 1–400 | Largest pupil radius searched. |
+| `pipeline.pupil.min_radius` (**per eye**) | 4 px | 1–400 | Smallest pupil radius accepted. The largest is the iris's (above). |
 | `pipeline.pupil.angles` | 32 | 4–max | Number of angles of the radial shape. |
 | `pipeline.pupil.glint_level` | 230 gray level | 0–256 | Pixels this bright are glints: the pupil edge behind them is unseen. |
 | `pipeline.pupil.blur` | 0 px (profile *Varjo headset*: 4) | 0–10 | Smoothing before the threshold, for grainy images: the radius of a binomial kernel (about a Gaussian of σ = √(radius / 2) px). 0: none. Glints are still found on the image as it is. |
@@ -433,12 +450,12 @@ No settings.
 **For users:** three stages for a DPI tracker, used by the plugin's own profiles *DPI binocular rig*,
 *Synthetic DPI rig (basic)* and *Synthetic DPI rig (realistic)* (the last two need no DPI camera;
 the realistic one uses the core's rendered eyes):
-`glints.p1` finds P1 (the corneal reflection), `pupil.hull` the pupil, and `dpi.p4` finds P4 (the
+`glints.p1` finds P1 (the corneal reflection), the core's `pupil.centroid` the pupil, and `dpi.p4` finds P4 (the
 dim reflection from the back of the lens, seen through the pupil) and the DPI signal P4 − P1, which
 follows the eye's rotation and ignores small shifts. The method is **Ryan Ressmeyer's**
 (OpenIrisDPI), re-implemented. Not yet checked on real DPI images.
 
-**For developers:** see [DPI-SPEC](spec/DPI-SPEC.md): the method, how it becomes three steps, the
+**For developers:** see [DPI-SPEC](spec/DPI-SPEC.md): the method, how it becomes four steps, the
 `dpi/` outputs, and what differs from Ryan's plugin.
 
 **From:** the `dpi` plugin ([plugins/dpi](../plugins/dpi/README.md)).
@@ -446,14 +463,13 @@ follows the eye's rotation and ignores small shifts. The method is **Ryan Ressme
 | Stage | Reads | Produces |
 |---|---|---|
 | `glints.p1` | eye image · approximate pupil center (can use) · the eye model (the globe), the head and the slip (can use) · the rig's light and camera | `dpi/p1` · `dpi/p1_predicted` (where the light puts P1) · `oi/glints` (one glint, labeled P1) |
-| `pupil.hull` | eye image · approximate pupil center (can use) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
 | `dpi.p4` | eye image · `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (required) · `oi/pupil/ellipse` (can use) · the eye model (the globe), the head and the slip (can use) · the rig's camera | `dpi/p4` · `dpi/p4_predicted` (where P1 and the pupil put P4) · `dpi/p4_p1` |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| `pipeline.pupil.threshold` (**per eye**) | 60 (DPI binocular rig: 30) | 0–255 | The pupil's threshold, and P4's background: brightness above it counts. |
+| `pipeline.pupil.threshold` (**per eye**) | 60 (DPI binocular rig: 30) | 0–255 | The pupil's threshold (`pupil.centroid`), and P4's background: brightness above it counts. |
 | `pipeline.glints.threshold` (**per eye**) | 230 (DPI binocular rig: 245) | 1–255 | P1's threshold. |
-| `pipeline.dpi.search_radius` (**per eye**) | 200 px | 5–1000 | The pupil is searched this close to the approximate pupil, and so is P1 when it isn't searched where the light puts it. |
+| `pipeline.dpi.search_radius` (**per eye**) | 200 px | 5–1000 | P1 is searched this close to the approximate pupil when it isn't searched where the light puts it; its bright blocks are this / 100 px wide. |
 | `pipeline.dpi.blur` | 2 px | 0–10 | Smoothing before the thresholds (binomial kernel). |
 | `pipeline.glints.p1.roi_radius` (**per eye**) | 40 px | 1–200 | Half-width of the square where P1 is measured. |
 | `pipeline.glints.p1.min_diameter`, `max_diameter` (**per eye**, one range: *P1 size*) | 5–40 px | 0–100, 1–100 | Narrower spots aren't P1; nor are wider bright regions or spots (the lid's skin, the sclera, lit by the light). Without the rig's lights, set it for the camera: P1 is about 10 px across on the rendered goggles, where 5–20 px finds it (with the lights, 5–40 does). |

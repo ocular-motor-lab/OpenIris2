@@ -1,3 +1,3 @@
 frame_number	source	message
-106	saccades.velocity	saccade_start {"eye":"both","onset_t":0.6025,"speed_deg_s":135.1275463768895}
-114	saccades.velocity	saccade_end {"amplitude_deg":2.870533602432018,"duration_s":0.023499999999999965,"eye":"both","peak_speed_deg_s":164.7652433212199}
+106	saccades.velocity	saccade_start {"eye":"both","onset_t":0.6025,"speed_deg_s":135.01561336662147}
+114	saccades.velocity	saccade_end {"amplitude_deg":2.8701202008128077,"duration_s":0.023499999999999965,"eye":"both","peak_speed_deg_s":164.59035693959177}

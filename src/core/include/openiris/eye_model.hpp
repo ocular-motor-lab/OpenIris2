@@ -102,6 +102,12 @@ struct IrisLock {
 /// The width a calibration uses for eye `eye`: the one the models in effect were made with, when one
 /// was (a step reading a model takes the model's), else the setting.
 [[nodiscard]] double iris_width(const SettingsSnapshot& s, const ModelStore& models, int eye);
+/// The iris's radius in eye `eye`'s image from camera `camera` (px): the largest pupil that image can
+/// show, how far the pupil step looks. The width a calibration uses (iris_width) over the pixel size
+/// at the pupil: the eye model's, when a calibration found this eye in this camera (the eye's first
+/// view's, the one it models), else the rig's where eyes usually are. NaN when neither is known.
+[[nodiscard]] double iris_radius_px(const SampleBlock& sample, const SettingsSnapshot& s, const ModelStore& models, int eye,
+                                    int camera);
 /// Why the width can't change while `lock` holds it, as the interface says it.
 [[nodiscard]] std::string iris_lock_reason(const IrisLock& lock);
 

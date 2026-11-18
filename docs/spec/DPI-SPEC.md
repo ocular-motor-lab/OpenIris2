@@ -53,12 +53,13 @@ Outputs: the pupil ellipse, P1 and P4 (center, size, angle), and a quality of 50
 reflection found. The wiki warns that P4 is the brittle step: any pixel in the pupil brighter than
 P4 (a stray reflection, iris peeking in at the edge, P1's halo) is taken for P4.
 
-## 3. In OpenIris 2: three steps
+## 3. In OpenIris 2: four steps
 
-Ryan's plugin is one function. Here it becomes three stages, each a step of the profile's eye
-pipeline ([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)), connected to
-the others by what it reads, and each replaceable on its own
-([PLUGINS-SPEC 2](PLUGINS-SPEC.md#2-one-rule-inputs-and-outputs)). Together they are the `dpi`
+Ryan's plugin is one function. Here it becomes four steps of the profile's eye pipeline, two the
+plugin's (P1 and P4) and two the core's (the rough center and the pupil)
+([PLUGINS-SPEC 18](PLUGINS-SPEC.md#18-steps-and-connections-not-slots)), each connected to the
+others by what it reads, and each replaceable on its own
+([PLUGINS-SPEC 2](PLUGINS-SPEC.md#2-one-rule-inputs-and-outputs)). P1's and P4's are the `dpi`
 plugin ([plugins/dpi](../../plugins/dpi/README.md)), a module loaded at start-up like the others
 ([PLUGINS-SPEC 17](PLUGINS-SPEC.md#17-loading-plugins)). It needs nothing beyond the core, where
 the pupil and glint thresholds it shares with the core's stages stay. The steps, in the order
@@ -68,7 +69,7 @@ they run:
 |---|---|---|---|
 | `pupil.centroid.approx` (the core's) | 2. rough center | — | `oi/pupil_approx/center`, `oi/pupil_approx/size` |
 | **`glints.p1`** | 4. P1 | (`oi/pupil_approx/center`) | **`dpi/p1`**, **`dpi/p1_predicted`**, `oi/glints` (P1, labeled) |
-| **`pupil.hull`** | 3. pupil fit | (`oi/pupil_approx/center`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse` |
+| `pupil.centroid` (the core's) | 3. pupil fit | (`oi/pupil_approx/center`, `oi/pupil_approx/size`) | `oi/pupil/center`, `oi/pupil/size`, `oi/pupil/ellipse`, `oi/pupil/contour` |
 | **`dpi.p4`** | 5. P4 | `dpi/p1`, `oi/pupil/center`, `oi/pupil/size` (`oi/pupil/ellipse`) | **`dpi/p4`**, **`dpi/p4_predicted`**, **`dpi/p4_p1`** |
 
 - **The rough center** is the existing first-pass stage: the same idea (centroid of dark pixels on
@@ -78,12 +79,17 @@ they run:
   center instead of the fitted one (7). It also writes P1 as an ordinary glint
   (`oi/glints`, one item, labeled `P1`), so everything that knows glints works with no
   change: the app draws it, and a pupil-to-glint calibration can use it.
-- **The pupil** is Ryan's convex-hull method, as its own pupil stage. It provides the core pupil
-  facets, so everything after it (calibration, the Monitor, recordings) sees an ordinary pupil.
+- **The pupil** is the core's pupil step (2026-11-17; it was Ryan's convex-hull method as a step of
+  its own, `pupil.hull`). The core's took his idea: the pupil is convex, so a ray to its edge that
+  stops well inside the convex hull of the others met a reflection over the pupil, and that edge
+  counts as unseen; it also passes a glint inside the pupil (P1 often is) and gives the ellipse
+  from its area's moments, as his Moments fit did. On the rendered eyes it was 4 to 20 times
+  closer to the true center than the hull of the dark pixels in a search circle, which any dark
+  pixel in the circle widens (7).
 - **P4 comes last,** because it reads both the pupil (where to look) and P1 (what to ignore): its
-  connections put it after them. It reads the pupil through its outputs, not through the hull
-  stage, so it works with any pupil step it's connected to: with an ellipse it uses the ellipse,
-  otherwise a circle of the pupil's diameter.
+  connections put it after them. It reads the pupil through its outputs, so it works with any pupil
+  step it's connected to: with an ellipse it uses the ellipse, otherwise a circle of the pupil's
+  diameter.
 - **The DPI signal,** P4 − P1, is its own small output, so the Monitor can plot it and remote
   clients can take it by ID without computing it.
 
@@ -122,9 +128,9 @@ every view's scale). **Subject** settings are per eye and shown in the Eyes tab;
 
 | Setting | Ryan's | Default | Role | Used by |
 |---|---|---|---|---|
-| `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.hull`, `dpi.p4` (P4's background) |
+| `pipeline.pupil.threshold` | PupilThreshold | 60 (profile: 30) | subject | approx, `pupil.centroid`, `dpi.p4` (P4's background) |
 | `pipeline.glints.threshold` | P1Threshold | 230 (profile: 245) | subject | `glints.p1` (shared with `glints.blob`) |
-| `pipeline.dpi.search_radius` | PupilSearchRadius | 200 px | subject | `pupil.hull`, `glints.p1` (`rough` = `largest` or `all`) |
+| `pipeline.dpi.search_radius` | PupilSearchRadius | 200 px | subject | `glints.p1` (`rough` = `largest` or `all`, or no rig light; its blocks' size). The pupil looks as far as the iris's radius (the subject's iris width over the pixel size) |
 | `pipeline.dpi.blur` | BlurRadius | 2 px | advanced | all three |
 | `pipeline.glints.p1.roi_radius` | P1RoiRadius | 40 px | subject | `glints.p1` |
 | `pipeline.glints.p1.min_diameter` | P1MinDiameter | 5 px | subject | `glints.p1`: with `max_diameter`, one range, *P1 size* |
@@ -155,7 +161,7 @@ module and are listed with the built-in profiles while it's on
 - **Source:** Teledyne cameras (Spinnaker), 500 Hz, one camera per eye (Ryan's "Spinnaker Dual
   Camera"). Which camera is which eye: `source.spinnaker.camera0.serial` and `camera1.serial`
   (empty: the order Spinnaker lists them); set them and save the profile under your own name.
-- **Pipeline:** `head.fixed` before the eyes; `pupil.centroid.approx` → `glints.p1` → `pupil.hull` →
+- **Pipeline:** `head.fixed` before the eyes; `pupil.centroid.approx` → `glints.p1` → `pupil.centroid` →
   `dpi.p4`. The slip's steps (`dpi.center`, `head.slip`) are there to add, off by default.
 - **Settings:** Ryan's defaults (pupil threshold 30, P1 threshold 245, the rest as in 5).
 - **Calibration:** `gaze.dpi`: the 3D eye model with P1 and P4 (9), 9 targets at ±8°, a linear
@@ -179,7 +185,7 @@ per eye, which holds the pupil (about 190 px across) wherever it moves, at ±8°
 At the renderer's default exposure (0.8 ms) P3 and P4 saturate in their centers, which Ryan's
 method doesn't expect, so the profile halves it (0.4 ms): only P1 saturates, P4 peaks at about
 150 gray levels, the iris is about 55 and the pupil about 10 (pupil threshold 30, Ryan's default).
-Search radius 110 px, just above the largest pupil, keeps the lashes out of the hull. P3 stays as
+Search radius 110 px (P1's, without the light). P3 stays as
 bright as P4 and wanders across the pupil with the gaze, closer to P1 than P4 on some frames and
 farther on others, so no P1 exclusion separates them; it's wider than P4 (about 10 px against 5), so P4's maximum
 width (7 px) sets it aside, and the exclusion (20 px) only covers P1 and P2. Calibration:
@@ -221,14 +227,14 @@ Changed, on purpose:
   with a saturated P4 and a 15 px square shows it). P1 is the largest reflection unless another
   saturates over a larger area: then nothing tells them apart by brightness, and the image should
   be darker (as on a real rig, where only P1 saturates).
-- **Sub-pixel pupil edge.** The hull is built from each row's and column's outermost dark pixels,
-  with the edge placed where the gray level crosses the threshold (interpolated), and its moments
-  are computed exactly from the polygon. Ryan's uses the edge pixels (both sides of the edge) of
-  the thresholded image and a downsampled filled hull. Same idea, less pixel noise.
-- **Pupil quality:** the fraction of the edge points that lie on the hull's outline. A point more
-  than 1 px inside the hull is the edge of something cutting into the pupil (P1 on its border, an
-  eyelash), so the pupil's own edge is unseen there: the meaning of `oi/pupil/center`'s quality.
-  Ryan's had none.
+- **The pupil is the core's** (`pupil.centroid`, 2026-11-17), with his idea in it: the convex
+  hull, here of the rays' ends, sets aside a ray stopped by a reflection over the pupil (more than
+  1 px, or 3 % of the radius, inside the hull of the others), and the edge behind it is unseen. The
+  rays start inside what's seen of the pupil and stop at its edge, so a dark patch beyond it can't
+  widen the pupil the way it widens a hull of every dark pixel in a circle; each pixel of a thin
+  band at the edge counts by its gray level (sub-pixel), and the ellipse comes from the area's
+  moments, as his Moments fit. Its quality is the share of the rays that see the edge. Ryan's had
+  none.
 - **Second moments** use the standard eigenvalues; Ryan's formula drops a factor of 4 on the cross
   term, which only matters for tilted, elongated spots.
 - **P1 has a size range** (`pipeline.glints.p1.min_diameter` and `max_diameter`, per eye, one
@@ -292,7 +298,7 @@ Changed, on purpose:
 Not carried over:
 
 - **`EllipseFit`** (fitting an ellipse to the hull's points). Moments was his default and the more
-  stable; an ellipse-fit pupil can come later as its own stage.
+  stable; an ellipse fit to the seen edge (which would also see past a lid) can come later.
 - **`DsFactor`** (trading precision for speed by downsampling). The stages here run at full
   resolution, except P1's coarse search (2 × 2 blocks at the default radius).
 - **Debug images** (the overview, pupil, P1 and P4 views). They wait for debug image outputs
@@ -349,11 +355,12 @@ To check on a real rig:
 1. **Defaults:** thresholds, ROI radii and the 40 px P1 exclusion on real images, at both
    magnifications (Ryan's olDPI and ohDPI).
 2. **P4 precision** against Ryan's plugin on the same video: the same frames through both, P4 − P1
-   compared sample by sample. The sub-pixel hull and the ellipse mask should change the pupil a
+   compared sample by sample. The core's pupil and the ellipse mask should change the pupil a
    little and P4 not at all.
-3. **Speed** at 500 Hz with real image sizes. On a synthetic 480 × 400 eye image with the default
-   200 px search radius, the four stages take 0.8 ms per eye image (measured on the development
-   Mac while it was heavily loaded; `openiris_tests "[.timing]"`). At 500 Hz two eyes have 2 ms.
+3. **Speed** at 500 Hz with real image sizes. On a synthetic 480 × 400 eye image (a pupil about
+   200 px across) with the default 200 px search radius, the four steps take 1.1 ms per eye image
+   with the core's pupil (2026-11-17; `pupil.hull` took 1.3 to 1.9 ms in the same runs, on the
+   development Mac, which was busy; `openiris_tests "[.timing]"`). At 500 Hz two eyes have 2 ms.
    Not profiled yet.
 4. **Failure cases:** P4 near the pupil edge (now set aside when its spot reaches outside it, 7),
    P1 crossing the pupil edge, eyelashes in the search
@@ -427,7 +434,7 @@ On the rendered DPI eyes:
 2. Whether a DPI rig wants a monocular profile (one camera, one eye).
 3. The interface: drawing P4 and its search regions (see the hand-over notes for the UI session).
    *Partly answered* (2026-11-14, steps declare their overlays,
-   [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)): `pupil.hull` draws its
-   ellipse and center, `glints.p1` and `dpi.p4` their spots, labelled P1 and P4, in every view.
+   [PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)): the pupil step draws its
+   outline and center, `glints.p1` and `dpi.p4` their spots, labelled P1 and P4, in every view.
    **[open]** Drawing the search regions (P1's square, P4's area inside the pupil): they aren't
    outputs, and a step's marks come only from its outputs.

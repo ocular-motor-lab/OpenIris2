@@ -43,10 +43,9 @@ with OpenIris("127.0.0.1", port) as oi:
         assert tint == {"tint": "below", "level": 55.0, "width": 0.0, "blur": 0.0, "color": "#4C8DFF82"}, tint
         band = previews.shape("pipeline.pupil.softness.right", right, frame.sample)
         assert band["tint"] == "band" and band["level"] == 55.0 and band["width"] == 8.0, band
-        size = previews.shape("pipeline.pupil.max_radius", right, frame.sample)
+        size = previews.shape("pipeline.pupil.min_radius", right, frame.sample)
         assert size["center"] == center, size
-        assert size["circles"] == [(4.0, False), (80.0, True)], size
-        assert previews.shape("pipeline.pupil.min_radius", right, {})["circles"][0][1], "min_radius's own end is bold"
+        assert size["circles"] == [(4.0, True)], size  # the smallest pupil; the largest is the iris
         assert previews.shape("pipeline.pupil.min_radius", right, {})["center"] == right.center()
         assert previews.shape("source.synthetic.noise", right) is None
     oi.event("python client was here")

@@ -12,6 +12,7 @@
 
 #include "dpi.hpp"
 #include "openiris/monitor.hpp"
+#include "openiris/pupil.hpp"
 #include "openiris/outputs.hpp"
 #include "dpi/outputs.hpp"  // the plugin's own outputs (PLUGINS-SPEC 18.10)
 #include "openiris/pipeline.hpp"
@@ -122,11 +123,18 @@ struct Rendered {
 
 // Thresholds for the scenes: the pupil threshold halfway between pupil and iris (so the edge
 // found is the true edge), the P1 threshold as Ryan's default.
-dpi::HullParams hull_params() {
-  dpi::HullParams p;
+// The pupil as DPI reads it, the core's pupil step's (pupil.centroid), from a rough center as the
+// first pass gives it, the rays out to well past the scene's pupil.
+PupilMeasure scene_pupil(const EyeImage& image, Point rough) {
+  PupilParams p;
   p.threshold = 70;
-  return p;
+  p.max_radius = 200;
+  PupilMeasure approx = approximate_pupil(image, p);
+  approx.cx = rough.x;
+  approx.cy = rough.y;
+  return refine_pupil(image, approx, p);
 }
+Ellipse ellipse_of(const PupilMeasure& m) { return moment_ellipse(m.cx, m.cy, m.mu20, m.mu02, m.mu11); }
 dpi::P1Params p1_params() { return {}; }
 dpi::P4Params p4_params() {
   dpi::P4Params p;
@@ -170,7 +178,7 @@ struct Pipeline1 {
   }
 };
 
-const std::vector<std::string> kDpiStages = {"pupil.centroid.approx", "glints.p1", "pupil.hull", "dpi.p4"};
+const std::vector<std::string> kDpiStages = {"pupil.centroid.approx", "glints.p1", "pupil.centroid", "dpi.p4"};
 
 }  // namespace
 
@@ -206,10 +214,8 @@ TEST_CASE("DPI smoothing keeps flat areas flat and spots where they are") {
   REQUIRE(my / m == Approx(s.p1_y).margin(0.02));
 }
 
-TEST_CASE("the hull pupil matches the true ellipse") {
+TEST_CASE("the pupil step finds the true ellipse, with P1 and P4 in the pupil") {
   Rendered r;
-  dpi::Workspace w;
-  dpi::HullPupil pupil;
   double max_err = 0;
   for (double angle : {0.0, 25.0, -60.0, 90.0}) {
     for (double shift : {0.0, 0.31, 0.77}) {
@@ -221,17 +227,18 @@ TEST_CASE("the hull pupil matches the true ellipse") {
       s.p4_x += shift;
       r.render(s);
       // A rough center a few pixels off, as the first pass gives.
-      dpi::find_pupil(r.image(), {s.pupil_x + 3.4, s.pupil_y - 2.2}, hull_params(), w, pupil);
+      const PupilMeasure pupil = scene_pupil(r.image(), {s.pupil_x + 3.4, s.pupil_y - 2.2});
       INFO("angle " << angle << ", shift " << shift);
-      REQUIRE(pupil.status == Status::Good);
-      max_err = std::max(max_err, distance(pupil.center.x, pupil.center.y, s.pupil_x, s.pupil_y));
-      REQUIRE(pupil.ellipse.major == Approx(2 * s.pupil_a).margin(1.0));
-      REQUIRE(pupil.ellipse.minor == Approx(2 * s.pupil_b).margin(1.0));
+      REQUIRE(pupil.good());
+      max_err = std::max(max_err, distance(pupil.cx, pupil.cy, s.pupil_x, s.pupil_y));
+      const Ellipse e = ellipse_of(pupil);
+      REQUIRE(e.major == Approx(2 * s.pupil_a).margin(1.0));
+      REQUIRE(e.minor == Approx(2 * s.pupil_b).margin(1.0));
       // Same axis, modulo 180°.
-      const double da = std::remainder(pupil.ellipse.angle - angle, 180.0);
+      const double da = std::remainder(e.angle - angle, 180.0);
       REQUIRE(std::abs(da) < 1.0);
       REQUIRE(pupil.area == Approx(std::numbers::pi * s.pupil_a * s.pupil_b).epsilon(0.01));
-      // P1 and P4 are inside: the hull's outline is all seen edge.
+      // P1 and P4 are inside: every ray passes them to the edge.
       REQUIRE(pupil.quality > 0.99);
     }
   }
@@ -239,37 +246,35 @@ TEST_CASE("the hull pupil matches the true ellipse") {
   REQUIRE(max_err < 0.05);
 }
 
-TEST_CASE("a reflection on the pupil's edge doesn't dent the hull, and lowers its quality") {
+TEST_CASE("a reflection on the pupil's edge doesn't dent the pupil, and lowers its quality") {
   Rendered r;
-  dpi::Workspace w;
-  dpi::HullPupil pupil;
   for (double t : {200.0, 300.0, 45.0}) {
     Scene s;
     const Point at = s.edge(t);
     s.p1_x = at.x;
     s.p1_y = at.y;
     r.render(s);
-    dpi::find_pupil(r.image(), {s.pupil_x, s.pupil_y}, hull_params(), w, pupil);
+    const PupilMeasure pupil = scene_pupil(r.image(), {s.pupil_x, s.pupil_y});
     INFO("P1 on the edge at " << t << " deg");
-    REQUIRE(pupil.status == Status::Good);
-    REQUIRE(distance(pupil.center.x, pupil.center.y, s.pupil_x, s.pupil_y) < 0.1);
-    REQUIRE(pupil.quality < 0.995);
+    REQUIRE(pupil.good());
+    REQUIRE(distance(pupil.cx, pupil.cy, s.pupil_x, s.pupil_y) < 0.1);
+    REQUIRE(pupil.quality < 0.995);  // the edge behind it unseen
     REQUIRE(pupil.quality > 0.9);
   }
 }
 
-TEST_CASE("no dark region: no hull pupil") {
+TEST_CASE("no dark region: no pupil") {
   Scene s;
   s.pupil_level = s.iris_level;  // no pupil
   Rendered r;
   r.render(s);
-  dpi::Workspace w;
-  dpi::HullPupil pupil;
-  dpi::find_pupil(r.image(), {240, 200}, hull_params(), w, pupil);
-  REQUIRE(pupil.status == Status::NoPupil);
-  // Outside the image altogether.
-  dpi::find_pupil(r.image(), {-1000, -1000}, hull_params(), w, pupil);
-  REQUIRE(pupil.status == Status::OutOfRoi);
+  PupilParams p;
+  p.threshold = 70;
+  REQUIRE(refine_pupil(r.image(), approximate_pupil(r.image(), p), p).status == Status::NoPupil);
+  // A rough center outside the image altogether.
+  s.pupil_level = 20;
+  r.render(s);
+  REQUIRE(scene_pupil(r.image(), {-1000, -1000}).status == Status::OutOfRoi);
 }
 
 TEST_CASE("P1 and P4 are found at their true positions") {
@@ -311,7 +316,6 @@ TEST_CASE("P1 and P4 are found at their true positions") {
 TEST_CASE("with sensor noise, the pupil, P1 and P4 stay sub-pixel") {
   Rendered r;
   dpi::Workspace w;
-  dpi::HullPupil pupil;
   double sum_pupil = 0, sum_p1 = 0, sum_p4 = 0;
   constexpr int kN = 12;
   for (int i = 0; i < kN; ++i) {
@@ -321,13 +325,13 @@ TEST_CASE("with sensor noise, the pupil, P1 and P4 stay sub-pixel") {
     s.p1_x += 0.07 * i;
     s.p4_y -= 0.05 * i;
     r.render(s);
-    dpi::find_pupil(r.image(), {s.pupil_x - 2, s.pupil_y + 1}, hull_params(), w, pupil);
-    REQUIRE(pupil.status == Status::Good);
-    sum_pupil += distance(pupil.center.x, pupil.center.y, s.pupil_x, s.pupil_y);
-    const auto p1 = dpi::find_p1(r.image(), pupil.center, p1_params(), w);
+    const PupilMeasure pupil = scene_pupil(r.image(), {s.pupil_x - 2, s.pupil_y + 1});
+    REQUIRE(pupil.good());
+    sum_pupil += distance(pupil.cx, pupil.cy, s.pupil_x, s.pupil_y);
+    const auto p1 = dpi::find_p1(r.image(), {pupil.cx, pupil.cy}, p1_params(), w);
     REQUIRE(p1.good());
     sum_p1 += distance(p1.x, p1.y, s.p1_x, s.p1_y);
-    const auto p4 = dpi::find_p4(r.image(), pupil.ellipse, {p1.x, p1.y}, p4_params(), w);
+    const auto p4 = dpi::find_p4(r.image(), ellipse_of(pupil), {p1.x, p1.y}, p4_params(), w);
     REQUIRE(p4.good());
     sum_p4 += distance(p4.x, p4.y, s.p4_x, s.p4_y);
   }
@@ -612,16 +616,18 @@ TEST_CASE("without P1 there's no P4 (Ryan's rule), and without a pupil neither")
   }
 }
 
-TEST_CASE("P4 works after another pupil stage, from its center and size") {
-  // pupil.centroid gives no ellipse: P4 searches a circle of the pupil's diameter.
-  Pipeline1 pl({"pupil.centroid.approx", "glints.p1", "pupil.centroid", "dpi.p4"});
+TEST_CASE("P4 is searched in the pupil step's ellipse") {
+  // The core's pupil step gives the pupil's ellipse, from its area's moments: P4 searches inside it.
+  Pipeline1 pl(kDpiStages);
   Rendered r;
-  Scene s;
-  s.pupil_b = s.pupil_a;  // a round pupil, so the circle is the pupil
+  Scene s;  // an elliptical pupil, 210 by 190 px, turned 25°
   r.render(s);
   const auto sample = pl.run(r.image());
   const int view = pl.layout->view_of(Eye::Left);
-  REQUIRE(sample->read<out::PupilEllipse>(view).status() == Status::NotMeasured);
+  const auto ellipse = sample->read<out::PupilEllipse>(view);
+  REQUIRE(ellipse.good());
+  CHECK(ellipse->ellipse.major == Approx(2 * s.pupil_a).margin(1.0));
+  CHECK(ellipse->ellipse.minor == Approx(2 * s.pupil_b).margin(1.0));
   const auto p4 = sample->read<out::dpi::P4>(view);
   REQUIRE(p4.good());
   REQUIRE(distance(p4->p4.x, p4->p4.y, s.p4_x, s.p4_y) < 0.08);
@@ -679,9 +685,6 @@ TEST_CASE("the DPI stages are in plugins.describe, with their outputs and settin
   CHECK(has(settings(p1), "pipeline.glints.p1.search_radius"));
   CHECK(p1["developer"].get<std::string>().find("Ressmeyer") != std::string::npos);
 
-  const Json hull = find("pupil.hull");
-  CHECK(ids(hull["outputs"]) == std::vector<std::string>{"oi/pupil/center", "oi/pupil/size", "oi/pupil/ellipse"});
-  CHECK(has(settings(hull), "pipeline.pupil.threshold"));
 
   const Json p4 = find("dpi.p4");
   CHECK(ids(p4["outputs"]) == std::vector<std::string>{"dpi/p4", "dpi/p4_predicted", "dpi/p4_p1"});

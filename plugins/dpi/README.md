@@ -8,9 +8,11 @@ code copied:
 | Stage | Gives |
 |---|---|
 | `glints.p1` | P1, the corneal reflection (`dpi/p1`), searched where the rig's light puts it (`dpi/p1_predicted`), also as the eye's glint labeled P1 |
-| `pupil.hull` | the pupil as the convex hull of its dark pixels: center, size, ellipse |
 | `dpi.p4` | P4, the reflection from the back of the lens (`dpi/p4`), searched where P1 and the pupil put it (`dpi/p4_predicted`), and the DPI signal P4 − P1 (`dpi/p4_p1`) |
 | `dpi.center` | the eye's center from P1 and P4 (`oi/eye/center`), for the slip |
+
+The pupil comes from the core's `pupil.centroid`, which took the idea of Ryan's pupil step: the
+pupil is convex, so a reflection over its edge doesn't dent it.
 
 And the calibration **`gaze.dpi`**: P1 and P4 to gaze angles with the core's 3D eye model (its
 signal, [DPI-SPEC 9](../../docs/spec/DPI-SPEC.md)), so it has placing by hand, one target, the grid,

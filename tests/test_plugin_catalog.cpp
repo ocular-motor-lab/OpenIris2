@@ -103,11 +103,11 @@ TEST_CASE("settings that are one thing are declared as groups; numbers that name
   CHECK(region->kind == GroupKind::Rectangle);
   CHECK(region->eye_camera == 0);
   CHECK(region->named.at(0).words == "Automatic");
-  const GroupDesc* size = group_of("pipeline.pupil.max_radius.right");
+  const GroupDesc* size = group_of("pipeline.glints.blob.max_area");
   REQUIRE(size);
-  CHECK(size->path == "pipeline.pupil.size.right");
+  CHECK(size->path == "pipeline.glints.blob.area");
   CHECK(size->kind == GroupKind::Range);
-  CHECK(size->parts.front().second == "pipeline.pupil.min_radius.right");
+  CHECK(size->parts.front().second == "pipeline.glints.blob.min_area");
   const GroupDesc* roi = group_of("source.synthetic.camera1.roi.x");
   REQUIRE(roi);
   CHECK(roi->camera == 1);
@@ -251,8 +251,7 @@ TEST_CASE("plugins list their settings, per-eye ones once") {
       REQUIRE(s["preview"]["blur"] == "pipeline.pupil.blur");
     }
     if (s["path"] == "pipeline.pupil.min_radius") {
-      REQUIRE(s["preview"]["range"]["min"]["size"] == "radius");
-      REQUIRE(s["preview"]["range"]["max"]["setting"] == "pipeline.pupil.max_radius");
+      REQUIRE(s["preview"]["circle"]["size"] == "radius");
       REQUIRE(s["preview"]["center"] == "oi/pupil/center");
     }
     if (s["path"] == "pipeline.pupil.angles") REQUIRE_FALSE(s.contains("preview"));

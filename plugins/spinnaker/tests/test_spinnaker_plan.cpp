@@ -181,8 +181,8 @@ TEST_CASE("spinnaker: the five-camera profile gives the rendered bar's six views
     CHECK(views[v].eye == (v < 3 ? Eye::Left : Eye::Right));
   }
   const auto all = t.settings().to_json();
-  CHECK(all.at("pipeline.pupil.max_radius.left_2") == 160.0);  // the close-up's
-  CHECK(all.at("pipeline.pupil.max_radius.right_3") == 55.0);   // the side camera's
+  CHECK(all.at("pipeline.pupil.min_radius.left_2") == 40.0);  // the close-up's
+  CHECK(all.at("pipeline.pupil.min_radius.right_3") == 15.0);  // the side camera's
   CHECK(all.at("source.spinnaker.leader") == "camera 0");
 }
 #endif

@@ -5450,9 +5450,8 @@ Json Tracker::center_roi(int camera) {
       pp.threshold = num("pipeline.pupil.threshold" + suffix);
       pp.softness = num("pipeline.pupil.softness" + suffix);
       pp.min_radius = num("pipeline.pupil.min_radius" + suffix);
-      pp.max_radius = num("pipeline.pupil.max_radius" + suffix);
       pp.blur = static_cast<int>(num("pipeline.pupil.blur"));
-      if (pp.max_radius <= 0) pp = PupilParams{};
+      if (pp.min_radius <= 0) pp = PupilParams{};  // no pupil step: its defaults
       const EyeImage image{f.get(), eye, f->info().roi, {}};
       const PupilMeasure m = approximate_pupil(image, pp);
       if (m.good()) {

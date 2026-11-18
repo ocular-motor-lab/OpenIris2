@@ -34,6 +34,8 @@ struct PupilMeasure {
   double cy = kNaN;
   double area = kNaN;      ///< px²
   double diameter = kNaN;  ///< Equivalent diameter: 2 √(area / π), px.
+  /// The area's central second moments, per unit area (px²): its ellipse (moment_ellipse).
+  double mu20 = kNaN, mu02 = kNaN, mu11 = kNaN;
   int angles = 0;          ///< N; 0 if no shape was measured.
   std::array<float, kMaxRadialAngles> radii{};
 

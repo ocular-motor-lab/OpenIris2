@@ -43,7 +43,7 @@ main ones:
 | `settings.get`, `settings.set` | `path`, `value`. Subject parameters are per eye: `pipeline.pupil.threshold.left` and `.right`; the path without the eye sets both. Or `values`, `{path: value, …}`: several as one change, all applied or none (a group's parts, such as `eyes.left.x`, `.y`, `.width` and `.height`) |
 | `settings.describe` | every setting as the interface shows it: path, label, type, default, range, units, help, live, preview (a subject parameter has one), per-eye `base` and `eye`, `typed` and `named` values, a group's `part` and its `group` (kind, label, parts), its `value` and the profile's (`profile`, null when the profile doesn't set it); with `version`, `schema` and `editing` |
 | `settings.begin_edit`, `settings.end_edit` | `path`: an interactive edit (a dragged slider): values set in between apply at once, and only the start and the final value are logged. Edits a connection leaves open are ended when it closes |
-| `settings.reset` | `path`: back to the profile's value, or the default; a per-eye base path resets both eyes, a group's path (`eyes.left`, `pipeline.pupil.size.left`) its parts |
+| `settings.reset` | `path`: back to the profile's value, or the default; a per-eye base path resets both eyes, a group's path (`eyes.left`, `pipeline.glints.blob.area`) its parts |
 | `settings.declare` | a setting of the interface's own, under `ui.` only, described as `settings.describe` does (`path`, `type`, `default`, `choices`…); profiles keep it |
 | `source.synthetic` | synthetic eyes |
 | `source.samples` | the sample videos as live cameras, looping: `files` (optional, found automatically), `frame_rate` (optional) |

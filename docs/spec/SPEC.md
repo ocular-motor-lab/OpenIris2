@@ -591,7 +591,11 @@ distorts it, and in patients it can be irregular. So:
     the centroid (a quality check), and harmonic 2 gives ellipticity and orientation.
   - An **ellipse can be derived** from the shape, for legacy analyses or eye models that assume a
     circular pupil, by a step of its own ([PLUGINS-SPEC 3.5](PLUGINS-SPEC.md#35-small-outputs-facets));
-    as built, only DPI's pupil step gives an ellipse.
+    as built, the pupil step (`pupil.centroid`) gives one too: the ellipse with its area's first
+    and second moments (`oi/pupil/ellipse`).
+- **Convex:** a pupil is convex, so a ray stopped well inside the convex hull of the others met a
+  reflection over the pupil, not its edge, and that edge counts as unseen. The largest pupil is the
+  iris (the subject's iris width over the pixel size).
   - Shapes are stored in their own file ([15.1](#151-session-folder)), when `recording.shapes` is
     on (the default).
 

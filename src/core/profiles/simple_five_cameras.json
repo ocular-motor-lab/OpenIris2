@@ -16,12 +16,6 @@
     "gaze.eye_model"
   ],
   "settings": {
-    "pipeline.pupil.max_radius.left": 16.0,
-    "pipeline.pupil.max_radius.left_2": 160.0,
-    "pipeline.pupil.max_radius.left_3": 55.0,
-    "pipeline.pupil.max_radius.right": 16.0,
-    "pipeline.pupil.max_radius.right_2": 160.0,
-    "pipeline.pupil.max_radius.right_3": 55.0,
     "pipeline.pupil.min_radius.left_2": 40.0,
     "pipeline.pupil.min_radius.left_3": 15.0,
     "pipeline.pupil.min_radius.right_2": 40.0,

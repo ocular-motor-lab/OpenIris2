@@ -865,7 +865,8 @@ procedure enters `Calibrating`, 8; and one plugin has all three roles, 8.1.)
 **Status:** agreed 2026-11-09. Built (checked 2026-11-15): the eye model, torsion, the first
 pass and the pupil, the glints, `iris.manual`, the webcam's face, eye regions and
 iris (`face.mediapipe`, `eyes.mediapipe`, `iris.mediapipe`, the `webcam` plugin), and a pupil
-ellipse (`pupil.hull`, the `dpi` plugin). *Not built:* the head pose box and
+ellipse (`pupil.centroid`'s, from its area's moments; it was `pupil.hull`'s, the `dpi` plugin's,
+until 2026-11-17). *Not built:* the head pose box and
 `oi/head/camera_pose`, `oi/model/viewing`, the screen projection, a scene camera, and following a
 headset's slippage. Three sets of plugins
 cover most labs: **infrared, head fixed**, **webcam** (MediaPipe) and **head-mounted and VR**.
@@ -3045,6 +3046,17 @@ reads the model's width once per model.
   the rig's; `calibration.refit` declares the subject's settings and loads the run's.
 - **Torsion** with the eye model rings out to 85 % of half the model's `iris_mm` (11.7 mm wide now,
   where its own radius said 11.8); without it, `oi/iris/ellipse`, else 2.4 pupil radii.
+- **The largest pupil is the iris** (2026-11-17, the PI: "lets not make the max pupil size
+  editable. It should just be iris size", following the width set in Calibrate):
+  `pipeline.pupil.max_radius` and its range with the smallest (*Pupil size*,
+  `pipeline.pupil.size`) went, with the *size-min* and *size-max* previews and the five-camera
+  profiles' values, no old names kept. `pupil.centroid`'s rays look as far as `iris_radius_px`:
+  the width a calibration uses over the pixel size at the pupil, the eye model's when a calibration
+  found the eye in that camera (the eye's first view), else the rig's where eyes usually are; the
+  whole eye region when neither is known. Worked out again when the settings, the eye model or the
+  camera change, not per frame. The step's rays start inside what's seen of the pupil and stop at
+  its edge, so how far they may look doesn't move it (on the rendered eyes, the same to 0.001 of a
+  radius with the iris as with a radius set a bit above each pupil, UI-SPEC 13.3).
 - **The app:** *Iris width*, left and right, typed in (`%.1f mm`), first in *Models in effect*, a
   padlock at its end while locked with the reason as its tooltip; the same under each eye's numbers
   in *Calibrate by hand*, where the drawn iris and globe follow it; `calibration.placing` gives each
@@ -3878,7 +3890,7 @@ The rest are plugins, each in its own folder of `plugins/`:
 **As built (2026-11-15),** eight plugins, each with its own README in `plugins/`: `webcam`
 (`face.mediapipe`, `eyes.mediapipe`, `iris.mediapipe`, and with ONNX Runtime `eyes.saccadejs` and
 `gaze.embedding`: `mediapipe` and `saccadejs` merged), `events` (`saccades.velocity`,
-`blinks.status`), `dpi` (`glints.p1`, `pupil.hull`, `dpi.p4`, `gaze.dpi`), `sam` (`iris.sam`,
+`blinks.status`), `dpi` (`glints.p1`, `dpi.p4`, `dpi.center`, `gaze.dpi`), `sam` (`iris.sam`,
 `head.skin`, `gaze.iris`), `rendered` (the realistic synthetic eyes), `varjo` (headsets),
 `spinnaker` (Teledyne cameras) and `omlab` (OMLab Mobile's recordings, a file reader). On at first:
 `webcam`, `events`, `spinnaker`, `omlab` ([21.10](#2110-decisions-2026-11-11)). The core keeps no
@@ -4043,11 +4055,11 @@ slots doesn't load (*"there are no slots"*).
 
 | Word | Means | Example |
 |---|---|---|
-| **Plugin** | One component: an ID, its inputs, its outputs, its settings | `glints.p1`, `pupil.hull`, `gaze.dpi` |
+| **Plugin** | One component: an ID, its inputs, its outputs, its settings | `glints.p1`, `pupil.centroid`, `gaze.dpi` |
 | **Kind** | What a plugin works on: a **source** (makes frames), a **stage** (every frame: one view, all views of an eye, or the whole frame set, [4.2](#42-scopes)), a **calibration** (fits models), an **analysis** (works on samples), a **consumer** (records or sends data; *not a plugin kind yet:* the consumers are the core's) | `glints.p1` is a stage |
 | **Step** | A plugin in use in a profile: one block in the Data pipeline, with its own ID in the profile | `glints.p1`; a second copy of it would be `glints.p1-2` |
 | **Connection** | Which step feeds one input: always an output with the input's own ID | P4's "P1" input ← `glints.p1` |
-| **Module** | A file that brings one or more plugins ([17](#17-loading-plugins)); people rarely need the word | `openiris-dpi`: P1, pupil hull, P4, `gaze.dpi` |
+| **Module** | A file that brings one or more plugins ([17](#17-loading-plugins)); people rarely need the word | `openiris-dpi`: P1, P4, the eye's center, `gaze.dpi` |
 
 **There are no slots**, no limit on the number of steps, and no limit on how many steps produce
 the same output.
@@ -4170,7 +4182,7 @@ traces can't choose one yet (18.3).
   like calibrations and analysis now ([17.7](#177-when-a-plugin-is-missing)). Today an eye stage's
   own settings take its seat's name (`pipeline.glints.max_area`); those names go.
 - **Shared settings keep the name of what they describe:** the pupil threshold
-  (`pipeline.pupil.threshold`, read by `pupil.centroid`, `pupil.hull` and `dpi.p4`) and the glint
+  (`pipeline.pupil.threshold`, read by `pupil.centroid.approx`, `pupil.centroid` and `dpi.p4`) and the glint
   threshold (`pipeline.glints.threshold`). They are the subject's parameters, per eye, set once in
   the Eyes tab; changing the pupil plugin keeps them. A plugin uses one through a shared declaration,
   as now (`declare_pupil_threshold`). Which of today's seat-named settings are shared and which
@@ -4178,8 +4190,8 @@ traces can't choose one yet (18.3).
 
 **As implemented:** calibration and analysis steps' settings are `calibration.<step ID>.` and
 `analysis.<step ID>.`. Shared, names kept: `pipeline.pupil.*` (threshold, softness, min_radius,
-max_radius, angles, glint_level, blur), `pipeline.glints.threshold`, `pipeline.dpi.blur` and
-`pipeline.dpi.search_radius`. Renamed to their step, with no old names kept:
+angles, glint_level, blur; the largest pupil is the iris, 8.13, with no setting), `pipeline.glints.threshold`,
+`pipeline.dpi.blur` and `pipeline.dpi.search_radius`. Renamed to their step, with no old names kept:
 
 | Was | Now |
 |---|---|
@@ -4198,8 +4210,8 @@ max_radius, angles, glint_level, blur), `pipeline.glints.threshold`, `pipeline.d
     "eye": [
       {"step": "pupil.centroid.approx"},
       {"step": "glints.p1"},
-      {"step": "pupil.hull"},
-      {"step": "dpi.p4", "inputs": {"dpi/p1": "glints.p1", "oi/pupil/center": "pupil.hull"}}
+      {"step": "pupil.centroid"},
+      {"step": "dpi.p4", "inputs": {"dpi/p1": "glints.p1", "oi/pupil/center": "pupil.centroid"}}
     ]
   },
   "calibration": [{"step": "gaze.dpi", "inputs": {"dpi/p1": "glints.p1", "dpi/p4": "dpi.p4"}}]
@@ -4261,7 +4273,7 @@ loop. It replaces "only one plugin may provide a given output" ([3.4](#34-ids-an
 step produces one"*.
 
 **As implemented:** the messages name output IDs, not their names: *"dpi.p4 needs dpi/p1: no
-plugin in the profile provides it"*, *"dpi.p4 reads dpi/p1 from pupil.hull, which doesn't produce
+plugin in the profile provides it"*, *"dpi.p4 reads dpi/p1 from pupil.centroid, which doesn't produce
 it"*, *"these steps read each other's outputs in a loop: …"*. They are listed, as other problems
 ([3.10](#310-at-run-time-the-sample)), and tracking doesn't start until they're fixed;
 `pipeline.connect` refuses a connection that makes a loop.
@@ -4859,7 +4871,7 @@ Step 1 of 21.7, 2026-11-11:
 
 - **What the core knows of a plugin without opening it.** A shipped plugin's title, line, what it
   gives and whether it's on at first are in its build: `oi_add_plugin(dpi TITLE "DPI" DESCRIPTION
-  "…" GIVES glints.p1 pupil.hull dpi.p4 gaze.dpi [ON_AT_FIRST] …)`. The build writes them into the
+  "…" GIVES glints.p1 dpi.p4 dpi.center gaze.dpi [ON_AT_FIRST] …)`. The build writes them into the
   core (`shipped_plugins()`), and the module's own description (`OI_PLUGIN_DESCRIPTION`) comes from
   the same line. Reading them from the module, as 21.3 first said, would open it, loading its
   SDK. A module's file is named after its plugin (`openiris-dpi.dylib`): that's how an off one is

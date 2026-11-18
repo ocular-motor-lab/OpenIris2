@@ -120,7 +120,6 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
   REQUIRE(range.kind == Preview::Kind::Range);
   REQUIRE(range.min == Preview::Circle{"p.min_radius", Size::Radius});
   REQUIRE(range.max == Preview::Circle{"", Size::Radius});
-  REQUIRE(range == Preview("size-max").resolved("p.max_radius"));
   REQUIRE(to_json(range) == nlohmann::json{{"range", {{"min", {{"setting", "p.min_radius"}, {"size", "radius"}}}, {"max", {{"size", "radius"}}}}},
                                            {"center", "oi/pupil/center"},
                                            {"color", "#4C8DFFFF"}});
@@ -129,7 +128,7 @@ TEST_CASE("previews: primitives, shorthands, siblings made full paths, as JSON")
   REQUIRE(Preview::tint_below("a.b").resolved("p.x").level == "a.b");
   REQUIRE(Preview("threshold-below") == Preview::tint_below());
   REQUIRE(Preview("threshold-above") == Preview::tint_above());
-  REQUIRE(Preview("size-min") == Preview::range({{}, Size::Radius}, {"max_radius", Size::Radius}, "oi/pupil/center"));
+  REQUIRE_THROWS_AS(Preview("size-min"), std::invalid_argument);  // went with the largest pupil's setting
   REQUIRE(Preview::range({{}, Size::Area}, {"max_radius", Size::Radius}).min.size == Size::Area);  // areas still draw
   REQUIRE_THROWS_AS(Preview("iris-diameter"), std::invalid_argument);  // went with iris.manual (PLUGINS-SPEC 8.13)
   REQUIRE(Preview("").empty());

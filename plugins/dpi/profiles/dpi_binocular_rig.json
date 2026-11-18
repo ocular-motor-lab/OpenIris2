@@ -12,7 +12,7 @@
     "eye": [
       "pupil.centroid.approx",
       "glints.p1",
-      "pupil.hull",
+      "pupil.centroid",
       "dpi.p4"
     ]
   },

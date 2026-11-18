@@ -229,10 +229,6 @@ Preview::Preview(const std::string& shorthand) {
     *this = tint_above();
   } else if (s == "edge-band") {
     *this = tint_band("threshold");
-  } else if (s == "size-min") {
-    *this = range({{}, Size::Radius}, {"max_radius", Size::Radius}, "oi/pupil/center");
-  } else if (s == "size-max") {
-    *this = range({"min_radius", Size::Radius}, {{}, Size::Radius}, "oi/pupil/center");
   } else {
     throw std::invalid_argument("Preview: no shorthand named \"" + s + "\"");
   }

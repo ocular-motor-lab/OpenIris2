@@ -1,12 +1,16 @@
-// The milestone 1 pupil stages: a first pass, a blob detector on a coarse grid that finds the pupil
-// and not the lashes, then a refined centroid with a soft threshold, and the radial shape (spec 10.2).
+// The pupil stages: a first pass, a blob detector on a coarse grid that finds the pupil and not the
+// lashes, then the pupil from rays to its edge, convex, and the area inside it weighted at the edge:
+// its centroid, area, ellipse and radial shape (spec 10.2).
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <vector>
 
+#include "openiris/calibration.hpp"
+#include "openiris/eye_model.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/smoothing.hpp"
@@ -83,8 +87,12 @@ double fast_atan2(double y, double x) {
   return r;
 }
 
-// Marches outward along n rays from (cx, cy) to the first threshold crossing. NaN where the edge
-// isn't seen: the ray leaves the image (or what was smoothed), or meets a glint first.
+constexpr int kReflection = 32;  // px across: the largest reflection in the pupil counted as pupil
+
+// Marches outward along n rays from (cx, cy) to the first threshold crossing. A glint (or its halo)
+// in the way is passed when the pupil comes back within kReflection after it: it's over the pupil,
+// as P1 often is in a dual Purkinje tracker. NaN where the edge isn't seen: the ray leaves the image
+// (or what was smoothed), or a glint is on the edge, hiding it.
 void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, int n, float* radii) {
   constexpr double kStep = 0.5;
   double center_v = 0;
@@ -110,7 +118,28 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
       }
       double raw = v;
       if (g.smoothed) sample_raw(g, cx + r * dx, cy + r * dy, raw);
-      if (raw >= p.glint_level) break;                            // hidden by a glint: unseen
+      // Past a glint met at r: on into the pupil beyond it, or false (the edge behind it unseen).
+      auto pass_glint = [&](double& at, double& level) {
+        const double end = std::min(at + kReflection, p.max_radius);
+        for (double ahead = at + kStep; ahead <= end; ahead += kStep) {
+          double va = 0, ra = 0;
+          if (!sample_level(g, cx + ahead * dx, cy + ahead * dy, va)) return false;
+          ra = va;
+          if (g.smoothed) sample_raw(g, cx + ahead * dx, cy + ahead * dy, ra);
+          if (va < p.threshold && ra < p.glint_level) {
+            at = ahead;
+            level = va;
+            return true;
+          }
+        }
+        return false;
+      };
+      if (raw >= p.glint_level) {
+        if (!pass_glint(r, v)) break;  // a glint on the edge: unseen
+        prev_r = r;
+        prev_v = v;
+        continue;
+      }
       if (v >= p.threshold) {
         // A glint's halo also crosses the threshold. If a glint-bright pixel follows within a
         // few pixels (and the smoothing's reach), this crossing is the glint, and the real edge
@@ -139,10 +168,14 @@ void radial_shape(const Levels& g, double cx, double cy, const PupilParams& p, i
             }
           }
         }
-        if (!glint_ahead) {
-          const double f = (v != prev_v) ? (p.threshold - prev_v) / (v - prev_v) : 0.5;
-          radius = static_cast<float>(prev_r + std::clamp(f, 0.0, 1.0) * kStep);
+        if (glint_ahead) {
+          if (!pass_glint(r, v)) break;  // a glint on the edge: unseen
+          prev_r = r;
+          prev_v = v;
+          continue;
         }
+        const double f = (v != prev_v) ? (p.threshold - prev_v) / (v - prev_v) : 0.5;
+        radius = static_cast<float>(prev_r + std::clamp(f, 0.0, 1.0) * kStep);
         break;
       }
       prev_r = r;
@@ -195,8 +228,7 @@ void reject_outlier_radii(float* radii, int n) {
 
 // See refine_pupil. Returns false if the levels can't be estimated (keeps the first pass). On the
 // image as it is, around the radial shape the (smoothed) threshold found.
-bool edge_weighted_centroid(const Levels& g, const PupilMeasure& m, const PupilParams& p, double& out_cx,
-                            double& out_cy, double& out_area) {
+bool edge_weighted_centroid(const Levels& g, const PupilMeasure& m, const PupilParams& p, PupilMeasure& out) {
   const Rect& region = g.region;
   const int n = m.angles;
   const double req = m.diameter / 2.0;
@@ -244,23 +276,24 @@ bool edge_weighted_centroid(const Levels& g, const PupilMeasure& m, const PupilP
   const int y0 = std::max(region.y, static_cast<int>(std::floor(m.cy - rmax - 5)));
   const int y1 = std::min(region.y + region.height - 1, static_cast<int>(std::ceil(m.cy + rmax + 5)));
 
-  // Local levels: the pupil well inside the edge, the iris just outside the band.
+  // Local levels, along the rays (every pixel of the area says the same for far more work): the
+  // pupil from a fifth to 0.7 of the way to the edge, the iris just outside the band.
   double sum_in = 0, n_in = 0, sum_out = 0, n_out = 0;
-  for (int y = y0; y <= y1; ++y) {
-    for (int x = x0; x <= x1; ++x) {
-      const double dx = x - m.cx;
-      const double dy = y - m.cy;
-      const double rho = std::sqrt(dx * dx + dy * dy);
-      const double rb = r_at(fast_atan2(dy, dx));
-      const double v = g.raw(x, y);
-      if (v >= p.glint_level) continue;
-      if (rho < 0.7 * rb) {
-        sum_in += v;
-        n_in += 1;
-      } else if (rho > rb + kOuter && rho < rb + kOuter + 2.5) {
-        sum_out += v;
-        n_out += 1;
-      }
+  auto level_at = [&](double r, double ux, double uy, double& v) {
+    const int x = static_cast<int>(std::lround(m.cx + r * ux)), y = static_cast<int>(std::lround(m.cy + r * uy));
+    if (!region.contains(x, y)) return false;
+    v = g.raw(x, y);
+    return v < p.glint_level;
+  };
+  for (int i = 0; i < n; ++i) {
+    const double t = m.angle(i), ux = std::cos(t), uy = std::sin(t);
+    const double rb = filled[static_cast<std::size_t>(i)];
+    double v = 0;
+    for (double r = 0.2 * rb; r < 0.7 * rb; r += 1.0) {
+      if (level_at(r, ux, uy, v)) sum_in += v, n_in += 1;
+    }
+    for (double r = rb + kOuter + 0.25; r < rb + kOuter + 2.5; r += 0.5) {
+      if (level_at(r, ux, uy, v)) sum_out += v, n_out += 1;
     }
   }
   if (n_in < 10 || n_out < 10) return false;
@@ -268,36 +301,199 @@ bool edge_weighted_centroid(const Levels& g, const PupilMeasure& m, const PupilP
   const double iris_level = sum_out / n_out;
   if (iris_level - pupil_level < 10) return false;
 
-  double sx = 0, sy = 0, sw = 0;
-  for (int y = y0; y <= y1; ++y) {
-    for (int x = x0; x <= x1; ++x) {
-      const double dx = x - m.cx;
-      const double dy = y - m.cy;
-      const double rho = std::sqrt(dx * dx + dy * dy);
-      const double rb = r_at(fast_atan2(dy, dx));
-      double w;
-      if (rho < rb - kInner) {
-        w = 1.0;  // inside: pupil, even under a glint
-      } else if (rho < rb + kOuter) {
-        const double v = g.raw(x, y);
-        if (v >= p.glint_level || v > iris_level + 25) {
-          // A glint or its halo (brighter than the iris): it covers the pupil inside the edge.
-          w = rho < rb ? 1.0 : 0.0;
-        } else {
-          w = std::clamp((iris_level - v) / (iris_level - pupil_level), 0.0, 1.0);
-        }
+  // How far a pixel is outside the edge (negative: inside).
+  auto outside = [&](int x, int y) {
+    const double dx = x - m.cx, dy = y - m.cy;
+    return std::sqrt(dx * dx + dy * dy) - r_at(fast_atan2(dy, dx));
+  };
+  double sx = 0, sy = 0, sw = 0, sxx = 0, syy = 0, sxy = 0;  // about (m.cx, m.cy), for precision
+  // A pixel of the band, or one inside the edge out of the rows' runs below.
+  auto add = [&](int x, int y) {
+    const double dx = x - m.cx, dy = y - m.cy;
+    const double rho = std::sqrt(dx * dx + dy * dy);
+    const double rb = r_at(fast_atan2(dy, dx));
+    double w;
+    if (rho < rb - kInner) {
+      w = 1.0;  // inside: pupil, even under a glint
+    } else if (rho < rb + kOuter) {
+      const double v = g.raw(x, y);
+      if (v >= p.glint_level || v > iris_level + 25) {
+        // A glint or its halo (brighter than the iris): it covers the pupil inside the edge.
+        w = rho < rb ? 1.0 : 0.0;
       } else {
-        continue;
+        w = std::clamp((iris_level - v) / (iris_level - pupil_level), 0.0, 1.0);
       }
-      sx += w * x;
-      sy += w * y;
-      sw += w;
+    } else {
+      return;
     }
+    sx += w * dx;
+    sy += w * dy;
+    sxx += w * dx * dx;
+    syy += w * dy * dy;
+    sxy += w * dx * dy;
+    sw += w;
+  };
+  // Row by row: the shape is convex (reject_dents), so along a row the pixels short of the band's
+  // outer edge are one run, and those well inside (counted fully) one run within it. Each run's
+  // ends found from the row before's (they move little), the inner run added up at once, the band
+  // pixel by pixel.
+  const int xc = std::clamp(static_cast<int>(std::lround(m.cx)), x0, x1);
+  int guess_left = xc, guess_right = xc, guess_a = xc, guess_b = xc;
+  for (int y = y0; y <= y1; ++y) {
+    if (outside(xc, y) >= kOuter) continue;  // the row misses the shape
+    // The last pixel from `from` toward `to` short of `limit` (`from` is), looked for from `guess`.
+    auto last = [&](int guess, int from, int to, double limit) {
+      const int step = to >= from ? 1 : -1;
+      int x = step > 0 ? std::clamp(guess, from, to) : std::clamp(guess, to, from);
+      if (outside(x, y) < limit) {
+        while (x != to && outside(x + step, y) < limit) x += step;
+        return x;
+      }
+      do x -= step; while (x != from && outside(x, y) >= limit);
+      return x;
+    };
+    const int right = last(guess_right, xc, x1, kOuter), left = last(guess_left, xc, x0, kOuter);
+    guess_right = right;
+    guess_left = left;
+    int a = xc, b = xc - 1;  // the run inside: none
+    if (outside(xc, y) < -kInner) {
+      a = last(guess_a, xc, left, -kInner);
+      b = last(guess_b, xc, right, -kInner);
+      guess_a = a;
+      guess_b = b;
+      // Its sums at once: n pixels, dx = u, u + 1, …
+      const double cnt = b - a + 1, u = a - m.cx, dy = y - m.cy;
+      const double s1 = cnt * u + cnt * (cnt - 1) / 2;
+      const double s2 = cnt * u * u + u * cnt * (cnt - 1) + (cnt - 1) * cnt * (2 * cnt - 1) / 6;
+      sw += cnt;
+      sx += s1;
+      sy += cnt * dy;
+      sxx += s2;
+      syy += cnt * dy * dy;
+      sxy += dy * s1;
+    }
+    for (int x = left; x < a; ++x) add(x, y);
+    for (int x = b + 1; x <= right; ++x) add(x, y);
   }
   if (sw < p.min_area()) return false;
-  out_cx = sx / sw;
-  out_cy = sy / sw;
-  out_area = sw;
+  const double mx = sx / sw, my = sy / sw;
+  out.cx = m.cx + mx;
+  out.cy = m.cy + my;
+  out.area = sw;
+  // Each pixel a unit square: its own second moment, 1/12 along each axis, added.
+  out.mu20 = sxx / sw - mx * mx + 1.0 / 12.0;
+  out.mu02 = syy / sw - my * my + 1.0 / 12.0;
+  out.mu11 = sxy / sw - mx * my;
+  return true;
+}
+
+// The pupil is convex: an edge point more than this far inside the convex shape of the others
+// (px, or this share of its radius when that's more) is where something over the pupil stopped the
+// ray, a reflection too dim to be a glint (P4, a glint's faint halo), not the pupil's edge.
+constexpr double kDentPx = 1.0;
+// Where the rays start, the dark pixels' centroid: within the first pass's own radius of its center,
+// this much more (and 4 px), so the whole pupil is in and little else.
+constexpr double kSoftReach = 1.35;
+constexpr double kDentShare = 0.03;
+
+// Marks unseen (NaN) the radii that dent the convex hull of the seen edge points (kDentPx). Nothing
+// when fewer than three are seen, or when the center isn't inside their hull.
+void reject_dents(double cx, double cy, float* radii, int n) {
+  std::array<Point, kMaxRadialAngles> pts{};
+  int k = 0;
+  for (int i = 0; i < n; ++i) {
+    if (std::isnan(radii[i])) continue;
+    const double t = 2.0 * std::numbers::pi * i / n;
+    pts[static_cast<std::size_t>(k++)] = {radii[i] * std::cos(t), radii[i] * std::sin(t)};  // from the center
+  }
+  if (k < 3) return;
+  // The hull (Andrew's monotone chain), counterclockwise in this frame.
+  std::array<Point, kMaxRadialAngles> sorted = pts;
+  std::sort(sorted.begin(), sorted.begin() + k,
+            [](const Point& a, const Point& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+  auto cross = [](const Point& o, const Point& a, const Point& b) {
+    return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  };
+  std::array<Point, 2 * kMaxRadialAngles> hull{};
+  int h = 0;
+  for (int i = 0; i < k; ++i) {
+    while (h >= 2 && cross(hull[static_cast<std::size_t>(h - 2)], hull[static_cast<std::size_t>(h - 1)], sorted[static_cast<std::size_t>(i)]) <= 0) --h;
+    hull[static_cast<std::size_t>(h++)] = sorted[static_cast<std::size_t>(i)];
+  }
+  for (int i = k - 2, lower = h + 1; i >= 0; --i) {
+    while (h >= lower && cross(hull[static_cast<std::size_t>(h - 2)], hull[static_cast<std::size_t>(h - 1)], sorted[static_cast<std::size_t>(i)]) <= 0) --h;
+    hull[static_cast<std::size_t>(h++)] = sorted[static_cast<std::size_t>(i)];
+  }
+  --h;  // the last point is the first
+  if (h < 3) return;
+  // The center inside: on the left of every edge.
+  for (int j = 0; j < h; ++j) {
+    if (cross(hull[static_cast<std::size_t>(j)], hull[static_cast<std::size_t>((j + 1) % h)], Point{0, 0}) <= 0) return;
+  }
+  for (int i = 0; i < n; ++i) {
+    if (std::isnan(radii[i])) continue;
+    const double t = 2.0 * std::numbers::pi * i / n;
+    const double ux = std::cos(t), uy = std::sin(t);
+    // Where the ray meets the hull: the edge it crosses going out.
+    double reach = radii[i];
+    for (int j = 0; j < h; ++j) {
+      const Point& a = hull[static_cast<std::size_t>(j)];
+      const Point& b = hull[static_cast<std::size_t>((j + 1) % h)];
+      const double ex = b.x - a.x, ey = b.y - a.y;
+      const double denom = ux * ey - uy * ex;
+      if (std::abs(denom) < 1e-12) continue;
+      const double along = (a.x * ey - a.y * ex) / denom;  // distance along the ray
+      const double s = (a.x * uy - a.y * ux) / denom;      // where on the edge, 0 to 1
+      if (along > 0 && s >= -1e-9 && s <= 1 + 1e-9) {
+        reach = along;
+        break;
+      }
+    }
+    if (reach - radii[i] > std::max(kDentPx, kDentShare * reach)) radii[i] = std::numeric_limits<float>::quiet_NaN();
+  }
+}
+
+// The radial shape from (m.cx, m.cy): the rays, then what's far from the others, then the dents.
+void shape(const Levels& g, PupilMeasure& m, const PupilParams& p) {
+  radial_shape(g, m.cx, m.cy, p, m.angles, m.radii.data());
+  reject_outlier_radii(m.radii.data(), m.angles);
+  reject_dents(m.cx, m.cy, m.radii.data(), m.angles);
+}
+
+// Where the edge isn't measured well enough for the weighted area (too few rays seen, the levels
+// unclear): the polygon of the seen radii, the unseen ones across, its exact area, centroid and
+// second moments (Green's theorem). False with fewer than three seen.
+bool shape_area(const PupilMeasure& m, PupilMeasure& out) {
+  std::array<Point, kMaxRadialAngles> v{};
+  int k = 0;
+  for (int i = 0; i < m.angles; ++i) {
+    const float r = m.radii[static_cast<std::size_t>(i)];
+    if (std::isnan(r)) continue;
+    const double t = m.angle(i);
+    v[static_cast<std::size_t>(k++)] = {r * std::cos(t), r * std::sin(t)};
+  }
+  if (k < 3) return false;
+  double a2 = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+  for (int i = 0; i < k; ++i) {
+    const Point& p0 = v[static_cast<std::size_t>(i)];
+    const Point& p1 = v[static_cast<std::size_t>((i + 1) % k)];
+    const double a = p0.x * p1.y - p1.x * p0.y;
+    a2 += a;
+    sx += (p0.x + p1.x) * a;
+    sy += (p0.y + p1.y) * a;
+    sxx += (p0.x * p0.x + p0.x * p1.x + p1.x * p1.x) * a;
+    syy += (p0.y * p0.y + p0.y * p1.y + p1.y * p1.y) * a;
+    sxy += (p0.x * p1.y + 2.0 * p0.x * p0.y + 2.0 * p1.x * p1.y + p1.x * p0.y) * a;
+  }
+  const double area = 0.5 * a2;
+  if (!(area > 1.0)) return false;
+  const double mx = sx / (6.0 * area), my = sy / (6.0 * area);
+  out.cx = m.cx + mx;
+  out.cy = m.cy + my;
+  out.area = area;
+  out.mu20 = sxx / (12.0 * area) - mx * mx;
+  out.mu02 = syy / (12.0 * area) - my * my;
+  out.mu11 = sxy / (24.0 * area) - mx * my;
   return true;
 }
 
@@ -329,7 +525,6 @@ struct CoarseGrid {
   std::vector<float> column;  // with smoothing: one grid row after the vertical pass
 };
 
-constexpr int kReflection = 32;  // px across: the largest reflection in the pupil counted as pupil
 
 // The chamfer distance (3 per step along a row or column, 4 along a diagonal: within 8 % of the
 // Euclidean distance) from each dark cell to the nearest bright one or the grid's edge, in two
@@ -566,93 +761,127 @@ PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, con
     return m;
   }
   const Rect region = eye_region(image);
-  const int half = static_cast<int>(std::ceil(p.max_radius)) + 2;
-  const Rect window = clip(Rect{static_cast<int>(approx.cx) - half, static_cast<int>(approx.cy) - half, 2 * half + 1,
-                                2 * half + 1},
-                           region);
-  if (window.empty()) {
+  if (!region.contains(static_cast<int>(approx.cx), static_cast<int>(approx.cy))) {
     m.status = Status::OutOfRoi;
     return m;
   }
 
-  // With smoothing, the levels come from the window smoothed, and a margin around it: the refined
-  // center moves from the first pass's by up to a few cells, and the rays from it look past the
-  // edge for glints. A ray leaving what was smoothed is unseen, as one leaving the image.
+  // With smoothing, the levels come from the image smoothed as far as the largest pupil reaches, and
+  // a margin around it: the rays look past the edge for glints. A ray leaving what was smoothed is
+  // unseen, as one leaving the image.
   thread_local Smoothed smoothed;
   Levels g{image, region};
   if (p.blur > 0) {
     constexpr int kMargin = 16;  // px
     g.blur = std::min(p.blur, kMaxBlur);
-    const int margin = kMargin + g.blur;
-    const Rect area{window.x - margin, window.y - margin, window.width + 2 * margin, window.height + 2 * margin};
-    smoothed.compute(image, area, g.blur);
+    const int half = static_cast<int>(std::ceil(p.max_radius)) + kMargin + g.blur;
+    smoothed.compute(image,
+                     Rect{static_cast<int>(approx.cx) - half, static_cast<int>(approx.cy) - half, 2 * half + 1, 2 * half + 1},
+                     g.blur);
     g.smoothed = &smoothed;
   }
 
-  // Soft threshold: pixels darker than threshold − softness count fully, brighter than
-  // threshold + softness not at all, linearly in between. That recovers sub-pixel edge positions
-  // from anti-aliased (partial) edge pixels.
-  const double lo = p.threshold - p.softness;
-  const double span = 2.0 * p.softness;
-  double sx = 0;
-  double sy = 0;
-  double sw = 0;
-  for (int y = window.y; y < window.y + window.height; ++y) {
-    for (int x = window.x; x < window.x + window.width; ++x) {
-      const double v = g.at(x, y);
-      double w;
-      if (span <= 0) {
-        w = v < p.threshold ? 1.0 : 0.0;
-      } else {
-        w = std::clamp(1.0 - (v - lo) / span, 0.0, 1.0);
+  m.angles = std::clamp(p.angles, 3, kMaxRadialAngles);
+  m.cx = approx.cx;
+  m.cy = approx.cy;
+  m.diameter = approx.diameter;
+  // Where the rays start: inside what's seen of the pupil (the first pass's center may be where the
+  // whole pupil's is, under a lid). The centroid of the pixels darker than the threshold, soft for
+  // the partial pixels at the edge (threshold ± softness), within the first pass's own size of its
+  // center, a bit more (kSoftReach). Also what's measured when too little of the edge is seen.
+  struct {
+    double cx = kNaN, cy = kNaN, area = 0;
+  } soft;
+  {
+    const double first = approx.diameter > 0 ? 0.5 * approx.diameter : p.max_radius;
+    const double reach = std::min(p.max_radius, kSoftReach * first + 4.0);
+    const int half = static_cast<int>(std::ceil(reach)) + 2;
+    const Rect window = clip(Rect{static_cast<int>(approx.cx) - half, static_cast<int>(approx.cy) - half, 2 * half + 1,
+                                  2 * half + 1}, g.bounds());
+    const double lo = p.threshold - p.softness, span = 2.0 * p.softness;
+    auto weight = [&](double v) { return span <= 0 ? (v < p.threshold ? 1.0 : 0.0) : std::clamp(1.0 - (v - lo) / span, 0.0, 1.0); };
+    double sx = 0, sy = 0, sw = 0;
+    if (g.smoothed) {
+      for (int y = window.y; y < window.y + window.height; ++y) {
+        for (int x = window.x; x < window.x + window.width; ++x) {
+          const double w = weight(g.at(x, y));
+          sx += w * x;
+          sy += w * y;
+          sw += w;
+        }
       }
-      if (w > 0) {
-        sx += w * x;
-        sy += w * y;
-        sw += w;
+    } else {
+      // The image as it is: each gray level's weight once, the rows read straight.
+      std::array<float, 256> table{};
+      for (int v = 0; v < 256; ++v) table[static_cast<std::size_t>(v)] = static_cast<float>(weight(v));
+      const Rect& roi = image.frame->info().roi;
+      for (int y = window.y; y < window.y + window.height; ++y) {
+        const std::uint8_t* row = image.frame->row(y - roi.y) + (window.x - roi.x);
+        double rw = 0, rx = 0;  // this row's weight, and its x moment from the window's left
+        for (int i = 0; i < window.width; ++i) {
+          const float w = table[row[i]];
+          rw += w;
+          rx += w * i;
+        }
+        sx += rx + rw * window.x;
+        sy += rw * y;
+        sw += rw;
       }
     }
-  }
-  if (sw < p.min_area()) {
-    m.status = Status::NoPupil;
-    return m;
-  }
-  m.cx = sx / sw;
-  m.cy = sy / sw;
-  m.area = sw;
-  m.diameter = 2.0 * std::sqrt(sw / std::numbers::pi);
-  m.status = Status::Good;
-
-  // Radial shape from the first-pass centroid.
-  const int n = std::clamp(p.angles, 0, kMaxRadialAngles);
-  m.angles = n;
-  radial_shape(g, m.cx, m.cy, p, n, m.radii.data());
-  reject_outlier_radii(m.radii.data(), n);
-
-  // Second pass: an area centroid whose weights are proportional to how much of each edge pixel
-  // is pupil. Inside the shape every pixel counts fully (also where a glint covers the pupil);
-  // in a thin band around the edge the weight comes from the pixel's gray level between the local
-  // pupil and iris levels; beyond the band nothing counts. This removes the bias of a plain
-  // threshold, which erodes or dilates the edge and so moves the centroid of irregular shapes.
-  if (n >= 8) {
-    double second_cx = m.cx;
-    double second_cy = m.cy;
-    double second_area = m.area;
-    if (edge_weighted_centroid(g, m, p, second_cx, second_cy, second_area)) {
-      m.cx = second_cx;
-      m.cy = second_cy;
-      m.area = second_area;
-      m.diameter = 2.0 * std::sqrt(second_area / std::numbers::pi);
-      // The radial shape's origin is the final centroid (spec 10.2).
-      radial_shape(g, m.cx, m.cy, p, n, m.radii.data());
-      reject_outlier_radii(m.radii.data(), n);
+    if (sw >= p.min_area()) {
+      m.cx = sx / sw;
+      m.cy = sy / sw;
+      soft = {sx / sw, sy / sw, sw};
     }
   }
-
+  // From there, then from the centroid that gives: the rays to the edge (shape), and the area they
+  // enclose. The weighted area (edge_weighted_centroid) removes the bias of a plain threshold, which
+  // erodes or dilates the edge; where it can't be measured, the rays' polygon.
+  bool found = false;
+  for (int pass = 0; pass < 2; ++pass) {
+    shape(g, m, p);
+    PupilMeasure next = m;
+    if (!edge_weighted_centroid(g, m, p, next) && !shape_area(m, next)) break;
+    m.cx = next.cx;
+    m.cy = next.cy;
+    m.area = next.area;
+    m.mu20 = next.mu20;
+    m.mu02 = next.mu02;
+    m.mu11 = next.mu11;
+    m.diameter = 2.0 * std::sqrt(m.area / std::numbers::pi);
+    found = true;
+  }
+  if (!found || !(m.area >= p.min_area())) {
+    if (!(soft.area >= p.min_area())) {
+      m.status = Status::NoPupil;
+      return m;
+    }
+    // The edge not measured (too little of it seen): the dark pixels' centroid.
+    m.cx = soft.cx;
+    m.cy = soft.cy;
+    m.area = soft.area;
+    m.diameter = 2.0 * std::sqrt(m.area / std::numbers::pi);
+    m.mu20 = m.mu02 = m.area / (4.0 * std::numbers::pi);  // a disc as large
+    m.mu11 = 0.0;
+  }
+  // The radial shape's origin is the final centroid (spec 10.2).
+  shape(g, m, p);
   int valid = 0;
-  for (int i = 0; i < n; ++i) valid += std::isnan(m.radii[static_cast<std::size_t>(i)]) ? 0 : 1;
-  m.quality = n > 0 ? static_cast<double>(valid) / n : 1.0;
+  for (int i = 0; i < m.angles; ++i) valid += std::isnan(m.radii[static_cast<std::size_t>(i)]) ? 0 : 1;
+  m.quality = static_cast<double>(valid) / m.angles;
+  m.status = Status::Good;
   return m;
+}
+
+Ellipse moment_ellipse(double cx, double cy, double mu20, double mu02, double mu11) {
+  const double mean = 0.5 * (mu20 + mu02);
+  const double spread = std::sqrt(0.25 * (mu20 - mu02) * (mu20 - mu02) + mu11 * mu11);
+  Ellipse e;
+  e.center = {cx, cy};
+  e.major = 4.0 * std::sqrt(std::max(0.0, mean + spread));
+  e.minor = 4.0 * std::sqrt(std::max(0.0, mean - spread));
+  e.angle = 0.5 * std::atan2(2.0 * mu11, mu20 - mu02) * 180.0 / std::numbers::pi;
+  return e;
 }
 
 EyeParam<double> declare_pupil_threshold(Settings& s) {
@@ -694,13 +923,13 @@ EyeParam<double> declare_pupil_subject(Settings& s, const char* path, const char
   return s.declare_per_eye_param<double>(std::move(d));
 }
 
-/// The smallest pupil accepted: both pupil steps read it. Its preview draws the range with the
-/// largest, when a step declares that too.
+/// The smallest pupil accepted: both pupil steps read it. Its preview: a circle that size around the
+/// pupil. (The largest is the iris: the subject's iris width, PLUGINS-SPEC 8.13.)
 EyeParam<double> declare_pupil_min_radius(Settings& s) {
   return declare_pupil_subject(s, "pipeline.pupil.min_radius", "Smallest pupil radius", 4, 1, 400, "px",
-                               "Smallest pupil radius accepted.",
-                               Preview::range({{}, Preview::Size::Radius}, {"max_radius", Preview::Size::Radius},
-                                              "oi/pupil/center"));
+                               "Smallest pupil radius accepted. The largest is the iris's: the subject's iris width "
+                               "(set in Calibrate) over the pixel size at the eye.",
+                               Preview::circle_of(Preview::Size::Radius, "oi/pupil/center", Preview::kBlue));
 }
 
 /// Every setting of the pupil (centroid) step. The first pass declares only those it reads (the
@@ -722,23 +951,12 @@ void declare_pupil_settings(Settings& s, PupilHandles& h) {
     return s.declare_per_eye_param<double>(std::move(d));
   };
   // Previews (UI-SPEC 8.2): the pixels the threshold selects, the band softness allows around it,
-  // and the smallest and largest pupil accepted, around the pupil.
-  using Size = Preview::Size;
+  // and the smallest pupil accepted, around the pupil.
   h.threshold = declare_pupil_threshold(s);
   h.softness = subject("pipeline.pupil.softness", "Pupil softness", 8, 0, 50, "gray levels",
                        "Width of the soft edge around the threshold, for sub-pixel accuracy.",
                        Preview::tint_band("threshold").smoothed_by("pipeline.pupil.blur"));
   h.min_radius = declare_pupil_min_radius(s);
-  h.max_radius = subject("pipeline.pupil.max_radius", "Largest pupil radius", 80, 1, 400, "px", "Largest pupil radius searched.",
-                         Preview::range({"min_radius", Size::Radius}, {{}, Size::Radius}, "oi/pupil/center"));
-  // The two are one range, drawn as one slider with two handles (UI-SPEC 13.3).
-  GroupDesc size;
-  size.path = "pipeline.pupil.size";
-  size.kind = GroupKind::Range;
-  size.label = "Pupil size";
-  size.help = "The smallest and largest pupil radius accepted.";
-  size.parts = {{"min", "pipeline.pupil.min_radius"}, {"max", "pipeline.pupil.max_radius"}};
-  s.declare_group(std::move(size));
   h.angles = Param<int>{s.declare_int("pipeline.pupil.angles", 32, 4, kMaxRadialAngles, "",
                                       "Number of angles of the radial shape.")};
   h.glint_level = Param<double>{s.declare_double("pipeline.pupil.glint_level", 230, 0, 256, "gray level",
@@ -789,18 +1007,31 @@ class PupilCentroidStage : public Stage {
  public:
   [[nodiscard]] std::string name() const override { return "pupil.centroid"; }
   void declare(Declarations& d) override {
-    d.describe("Pupil (centroid)", "The pupil's center, size and outline: the usual choice",
-               "Finds the pupil: its center, its size and its outline, with gaps where an eyelid or a reflection "
-               "hides it. The standard choice for infrared eye trackers.",
-               "Soft-threshold area centroid (sub-pixel), then rays from the center find the edge at N angles; an "
-               "edge-weighted second pass refines the center. Pixels brighter than glint_level count as glints, and "
-               "the edge behind them as unseen (SPEC 10.2). With pipeline.pupil.blur, the threshold reads the image "
-               "smoothed (for grainy images); the second pass and the glints read it as it is.");
+    d.describe("Pupil (centroid)", "The pupil's center, size, ellipse and outline",
+               "Finds the pupil: its center, its size, its ellipse and its outline, with gaps where an eyelid or a "
+               "reflection hides it. For infrared eye trackers, dual Purkinje (DPI) ones included: reflections in "
+               "the pupil or on its edge don't move it.",
+               "From the first pass: the centroid of the pixels darker than the threshold (soft: threshold ± "
+               "softness) within its size, a bit more; rays from there at N angles to where each crosses the "
+               "threshold, out to the iris's radius at most (the subject's iris width over the pixel size: the eye "
+               "model's, else the rig's). A ray is unseen where a glint hides the edge (pixels brighter than "
+               "glint_level, or their halo), where it leaves the image, where it's far from the others, or where it "
+               "stops more than 1 px (3 % of the radius) inside the convex hull of the others' ends: the pupil is "
+               "convex, so something over it stopped that ray (P4, a faint reflection; the convex hull is Ryan "
+               "Ressmeyer's idea, OpenIrisDPI). Then the area inside that edge, the unseen rays across, every pixel "
+               "a band's width inside it counted fully (under a glint too), and each pixel of the band weighted by "
+               "its gray level between the pupil's and the iris's around it: its centroid, area and second moments "
+               "(the ellipse). Twice, the second time from the first's centroid; the radial shape from the last. "
+               "With too little of the edge seen, the dark pixels' centroid. With pipeline.pupil.blur, the "
+               "threshold reads the image smoothed (for grainy images); the band and the glints read it as it is.");
     declare_pupil_settings(d.settings(), h_);
     d.uses("image", "The eye's image.");
+    d.reads_model("oi/model/eye", "The pixel size a calibration measured on the iris: how wide the largest pupil is.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
+    approx_size_ = d.can_use<out::PupilApproxSize>("How far from it to look first.");
     center_ = d.provide<out::PupilCenter>("Area centroid.");
     size_ = d.provide<out::PupilSize>("Area and equivalent diameter.");
+    ellipse_ = d.provide<out::PupilEllipse>("The ellipse with the area's first and second moments.");
     contour_ = d.provide<out::PupilContour>("Radial shape, NaN where unseen.");
     // On the eye all the time (UI-SPEC 8.2): the outline in the logo's lime, dots where unseen,
     // and the center in its red (the PI, 2026-11-17).
@@ -809,19 +1040,22 @@ class PupilCentroidStage : public Stage {
                .missing = "Pupil not found"});
   }
   void process(ViewContext& v) override {
-    const PupilParams p = h_.read(v.settings, v.eye());
+    PupilParams p = h_.read(v.settings, v.eye());
+    p.max_radius = largest(v);
     PupilMeasure approx;
     if (const auto a = v.get(approx_); a && a.status() != Status::NotMeasured) {
       approx.status = a.status();
       approx.quality = a.header->quality;
       approx.cx = a->center.x;
       approx.cy = a->center.y;
+      if (const auto z = v.get(approx_size_); z.good()) approx.diameter = z->diameter;
     } else {
       approx = approximate_pupil(v.image, p);
     }
     const PupilMeasure m = refine_pupil(v.image, approx, p);
     v.set(center_, {.center = {m.cx, m.cy}}, m.status, m.quality);
     v.set(size_, {.area = m.area, .diameter = m.diameter}, m.status, m.quality);
+    v.set(ellipse_, {.ellipse = moment_ellipse(m.cx, m.cy, m.mu20, m.mu02, m.mu11)}, m.status, m.quality);
     auto& c = v.write(contour_, m.status, m.quality);
     c.contour.origin = {m.cx, m.cy};
     c.contour.count = std::clamp(m.angles, 0, static_cast<int>(c.contour.radii.size()));
@@ -829,11 +1063,34 @@ class PupilCentroidStage : public Stage {
   }
 
  private:
+  /// The largest pupil this view can show (px): the iris's radius (iris_radius_px), worked out again
+  /// when the settings, the eye model or the camera change. Unknown (no iris width or no pixel size):
+  /// as far as the eye's region reaches.
+  double largest(const ViewContext& v) {
+    auto model = v.models ? v.models->get("oi/model/eye") : nullptr;
+    if (&v.settings != settings_ || model != model_ || v.info.camera != camera_) {
+      settings_ = &v.settings;
+      model_ = std::move(model);
+      camera_ = v.info.camera;
+      static const ModelStore kNoModels;
+      iris_px_ = iris_radius_px(v.sample, v.settings, v.models ? *v.models : kNoModels, index(v.eye()), camera_);
+    }
+    if (iris_px_ > 0) return iris_px_;
+    const Rect r = eye_region(v.image);
+    return std::hypot(r.width, r.height);
+  }
+
   PupilHandles h_;
   In<out::PupilApproxCenter> approx_;
+  In<out::PupilApproxSize> approx_size_;
   Out<out::PupilCenter> center_;
   Out<out::PupilSize> size_;
+  Out<out::PupilEllipse> ellipse_;
   Out<out::PupilContour> contour_;
+  const SettingsSnapshot* settings_ = nullptr;
+  std::shared_ptr<const Model> model_;
+  int camera_ = -2;
+  double iris_px_ = kNaN;
 };
 
 }  // namespace
@@ -844,7 +1101,6 @@ PupilParams PupilHandles::read(const SettingsSnapshot& s, Eye eye) const {
   p.threshold = s.get(threshold[e]);
   p.softness = s.get(softness[e]);
   p.min_radius = s.get(min_radius[e]);
-  p.max_radius = s.get(max_radius[e]);
   p.angles = s.get(angles);
   p.glint_level = s.get(glint_level);
   p.blur = s.get(blur);

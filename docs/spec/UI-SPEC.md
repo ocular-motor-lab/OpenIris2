@@ -348,7 +348,7 @@ For checking the rig and fitting the subject: the first two tabs.
 ├──────────────────────────────┼──────────────────────────────┤
 │  Pupil threshold   [====|  ] │  Pupil threshold   [===|   ] │
 │  Pupil softness    [==|    ] │  Pupil softness    [==|    ] │
-│  Pupil size        [ |====|] │  Pupil size        [ |===| ] │
+│  Smallest pupil    [=|     ] │  Smallest pupil    [=|     ] │
 │  Glint threshold   [=====| ] │  Glint threshold   [=====| ] │
 │  [Copy to left eye]          │  [Copy to right eye]         │
 └──────────────────────────────┴──────────────────────────────┘
@@ -437,7 +437,7 @@ current pupil and glint stages:
 |---|---|---|
 | Pupil threshold | `pipeline.pupil.threshold` | Iris color, illumination, eyelashes, mascara |
 | Pupil softness | `pipeline.pupil.softness` | Focus, blur, how sharp the pupil edge looks |
-| Pupil size range | `pipeline.pupil.min_radius`, `pipeline.pupil.max_radius` (one range, *Pupil size*) | Pupil size and camera distance |
+| Smallest pupil | `pipeline.pupil.min_radius` (the largest is the iris: the iris width over the pixel size, PLUGINS-SPEC 8.13) | Pupil size and camera distance |
 | Glint threshold | `pipeline.glints.threshold` | Corneal reflections vary with tears, glasses, contact lenses |
 
 The iris's true width (`subject.iris_mm`) is the subject's too, but it's set in Calibrate, not
@@ -863,8 +863,7 @@ without knowing the stage:
   shows what the step sees (the pupil's threshold and softness: `pipeline.pupil.blur`).
 - **Circle:** the setting as a circle's radius, diameter or area.
 - **Range:** the smallest and largest circles of a range set by two settings, each a radius,
-  diameter or area (the pupil's `min_radius` and `max_radius`). The end being changed is bold, the
-  other faint.
+  diameter or area. The end being changed is bold, the other faint.
 
 Circles are centered on a point output the preview names (`oi/pupil/center`), and not drawn while
 it isn't measured (a circle around a place means nothing elsewhere); one that names none is
@@ -875,9 +874,9 @@ preview, so a remote client can draw it too, on the eye images it can ask for (`
 `images`, [remote.md](../remote.md#eye-images)) with the sample of the same frame.
 
 Shorthands name the common ones: *threshold-below*, *threshold-above*, *edge-band* (around the
-sibling `threshold`), *size-min* and *size-max* (the range of the sibling radii `min_radius` and
-`max_radius`, around the pupil, with that end bold). (*iris-diameter*, a circle to match to the
-iris's edge, went with the typed-in iris size: [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft), decision 4.)
+sibling `threshold`). (*iris-diameter*, a circle to match to the iris's edge, went with the
+typed-in iris size: [PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft), decision 4; *size-min* and
+*size-max*, the pupil's size range, went with its largest radius: the largest pupil is the iris.)
 
 Previews are drawn from settings, and only while one is in use; overlays are drawn from outputs, all
 the time ([PLUGINS-SPEC 10](PLUGINS-SPEC.md#10-what-every-plugin-can-declare)). They are the same
@@ -1039,6 +1038,7 @@ What the current interface already does, kept as rules:
 | 2026-11-17 | **The head under the Monitor's eye images** (the PI; first a slice in the Eyes tab, then "better in the monitor"): when a step gives the head's pose, the head in 3D and its pitch and roll in a bullseye, small. The angles are the pose's own (the PI's choice): a gravity output (`oi/head/gravity`, from a headset, a phone or an IMU) was the other way, not built. The Monitor, scrolling: frames more than two apart are never joined (a lone one a dot), where a spacing rule joined sparse frames. |
 | 2026-11-17 | **A panel's y axis: Range and Zero** (the PI): small toggles by its arrows; a fixed range follows the data's median unless Zero is fixed too, with − and + to zoom; saved with the profile. |
 | 2026-11-17 | **The subject's iris width in Calibrate** ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft), the PI: "I thought we had agreed to have it there to edit it by hand"): the first row of *Models in effect*, and a row under each eye's numbers in *Calibrate by hand*, locked while a model made with it is in effect; *Clear the calibration* beside *Save* and *Load*. The Eyes tab's *Iris diameter* (`iris.manual`) went. |
+| 2026-11-17 | **The largest pupil is the iris** (the PI: "lets not make the max pupil size editable. It should just be iris size"): *Pupil size*, a range, is *Smallest pupil radius* alone; the pupil step looks as far as the iris's radius, the subject's iris width (set in Calibrate) over the pixel size ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft)). The *Add a tracking step* button reads *Add a step*. |
 
 ## 11. Open questions
 
@@ -1239,7 +1239,7 @@ pipeline is built. Each setting appears in one place only.
 THIS SUBJECT                  Right eye                  Left eye
   Pupil threshold             − ━━━●━━━━ +  58           − ━━━●━━━━ +  60        ↺
   Pupil softness              − ━●━━━━━━ +  8            − ━●━━━━━━ +  8
-  Pupil size                  − ━●━━━━●━ +  4–80 px      − ━●━━━━●━ +  4–80 px
+  Smallest pupil radius       − ━●━━━━━━ +  4 px         − ━●━━━━━━ +  4 px
   Glint threshold             − ━━━━●━━━ +               − ━━━━●━━━ +
   [Copy right to left]
 
@@ -1418,13 +1418,11 @@ Settings view follows.
 | `rig.camera<N>` | `azimuth`, `elevation`, `distance`, `roll` | place |
 | `source.rendered.camera<N>`, and its `led<K>` | `azimuth`, `elevation`, `distance` (the camera's also `roll`) | place |
 | `source.varjo.simulated` | `rest_yaw`, `rest_pitch`, `rest_roll` | angles |
-| `pipeline.pupil`, per eye | `min_radius`, `max_radius` | range |
 | `pipeline.glints.blob` | `min_area`, `max_area` | range |
 | the blinks step (`blinks.status`) | `min_duration`, `max_duration` | range |
 
 **As built,** most groups have a path of their own, which `settings.reset` and
-`settings.begin_edit` take: `pipeline.pupil.size` (per eye, `.left` and `.right`),
-`source.webcam.size`, `source.rendered.sensor`, `pipeline.head.skin.opening`,
+`settings.begin_edit` take: `source.webcam.size`, `source.rendered.sensor`, `pipeline.head.skin.opening`,
 `rig.camera<N>.principal` and `.place`,
 `source.varjo.simulated.rest`, and the glints' and blinks' ranges under their step
 (`…area`, `…duration`); `eyes.<eye>` and the ROIs are as in the table.

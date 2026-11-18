@@ -1688,6 +1688,30 @@ double iris_width(const SettingsSnapshot& s, const ModelStore& models, int eye) 
   return lock.locked() ? lock.mm : subject_iris_mm(s, eye);
 }
 
+double iris_radius_px(const SampleBlock& sample, const SettingsSnapshot& s, const ModelStore& models, int eye, int camera) {
+  const double iris_mm = iris_width(s, models, eye);
+  if (!(iris_mm > 0)) return kNaN;
+  double mm_per_px = kNaN;
+  EyeView first;
+  if (eye_view_of(sample, s, eye, first) && first.camera == camera) {
+    if (const auto model = models.get("oi/model/eye"); model && model->values.contains(eye_key(eye))) {
+      EyeGeometry g;
+      bool glints = false;
+      if (!eye_geometry_from_model(model->values[eye_key(eye)], g, mm_per_px, glints)) mm_per_px = kNaN;
+    }
+  }
+  if (!(mm_per_px > 0)) {
+    // The rig's, where eyes usually are: from the point between them when this camera sees both.
+    const SampleLayout& layout = sample.layout();
+    bool both = false;
+    for (int v = 0; v < layout.view_count() && v < static_cast<int>(sample.info.views.size()); ++v) {
+      both = both || (index(layout.view_eye(v)) != eye && sample.info.views[static_cast<std::size_t>(v)].camera == camera);
+    }
+    mm_per_px = eye_view(camera_rig(s, camera), eye, both, rig_eye_distance(s)).mm_per_px;
+  }
+  return mm_per_px > 0 ? 0.5 * iris_mm / mm_per_px : kNaN;
+}
+
 std::string iris_lock_reason(const IrisLock& lock) {
   if (!lock.locked()) return {};
   const OutputDef* def = OutputCatalog::instance().find(lock.model);

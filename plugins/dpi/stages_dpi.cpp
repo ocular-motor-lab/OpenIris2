@@ -26,12 +26,6 @@ namespace dpi {
 
 namespace {
 
-/// Fewer dark pixels than this in the search circle: no pupil.
-constexpr int kMinDarkPixels = 10;
-/// An edge point more than this (px) inside the hull is the edge of something that cuts into the
-/// pupil (a reflection on its border, an eyelash): the pupil's own edge is unseen there. Points on
-/// a seen edge are within a fraction of a pixel of the hull.
-constexpr double kNotch = 1.0;
 /// With P1 looked for where the lights put it: a region needs this share of the most light near
 /// there to be P1 (a lit fleck of skin or iris has a fifth of a saturated P1's or less).
 constexpr double kFirstLight = 0.25;
@@ -58,19 +52,6 @@ Rect square(double x, double y, int r, const Rect& bounds) {
 }
 
 bool finite(const Point& p) { return std::isfinite(p.x) && std::isfinite(p.y); }
-
-/// The ellipse with central second moments mu20, mu02, mu11 (per unit mass): full axes 4√λ of the
-/// covariance's eigenvalues (a uniform ellipse's own axes), angle of the major axis.
-Ellipse moment_ellipse(double cx, double cy, double mu20, double mu02, double mu11) {
-  const double mean = 0.5 * (mu20 + mu02);
-  const double spread = std::sqrt(0.25 * (mu20 - mu02) * (mu20 - mu02) + mu11 * mu11);
-  Ellipse e;
-  e.center = {cx, cy};
-  e.major = 4.0 * std::sqrt(std::max(0.0, mean + spread));
-  e.minor = 4.0 * std::sqrt(std::max(0.0, mean - spread));
-  e.angle = 0.5 * std::atan2(2.0 * mu11, mu20 - mu02) * 180.0 / std::numbers::pi;
-  return e;
-}
 
 /// Brightness above `level` in `rect` of the smoothed image, where `use` says so: centroid and
 /// second moments (Ryan's spot measure). Failed when nothing is above the level or the spot's
@@ -114,192 +95,7 @@ Spot measure_spot(const Smoothed& s, const Rect& rect, double level, double min_
   return spot;
 }
 
-/// Andrew's monotone chain. Sorts `pts`; `hull` gets the corners, counterclockwise in a y-up frame.
-void convex_hull(std::vector<Point>& pts, std::vector<Point>& hull) {
-  hull.clear();
-  const std::size_t n = pts.size();
-  if (n < 3) {
-    hull = pts;
-    return;
-  }
-  std::sort(pts.begin(), pts.end(), [](const Point& a, const Point& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
-  auto cross = [](const Point& o, const Point& a, const Point& b) {
-    return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  };
-  hull.resize(2 * n);
-  std::size_t k = 0;
-  for (std::size_t i = 0; i < n; ++i) {
-    while (k >= 2 && cross(hull[k - 2], hull[k - 1], pts[i]) <= 0) --k;
-    hull[k++] = pts[i];
-  }
-  for (std::size_t i = n - 1, lower = k + 1; i > 0; --i) {
-    while (k >= lower && cross(hull[k - 2], hull[k - 1], pts[i - 1]) <= 0) --k;
-    hull[k++] = pts[i - 1];
-  }
-  hull.resize(k - 1);  // the last point is the first
-}
-
-/// The fraction of `points` on the outline of the convex polygon `hull` (within kNotch of it,
-/// along the ray from `c`, a point inside the hull). Each point's ray meets the hull edge between
-/// the two corners around its direction, found by bisection on the corners' angles.
-double fraction_on_hull(const std::vector<Point>& points, const std::vector<Point>& hull, Point c,
-                        std::vector<double>& angles) {
-  const std::size_t n = hull.size();
-  if (points.empty() || n < 3) return 0.0;
-  // The corners' angles, increasing from the smallest (the hull is convex around c, so they go
-  // around once, in one direction).
-  angles.resize(n);
-  std::size_t first = 0;
-  for (std::size_t i = 0; i < n; ++i) {
-    angles[i] = std::atan2(hull[i].y - c.y, hull[i].x - c.x);
-    if (angles[i] < angles[first]) first = i;
-  }
-  const bool increasing = std::remainder(angles[(first + 1) % n] - angles[first], 2 * std::numbers::pi) > 0;
-  auto corner = [&](std::size_t k) {  // k-th corner in increasing angle
-    return increasing ? (first + k) % n : (first + n - k) % n;
-  };
-  auto angle_of = [&](std::size_t k) { return angles[corner(k)]; };
-  std::size_t on = 0;
-  for (const Point& p : points) {
-    const double dx = p.x - c.x;
-    const double dy = p.y - c.y;
-    const double rho = std::hypot(dx, dy);
-    const double theta = std::atan2(dy, dx);
-    // The last corner at or before theta (cyclic: before the first, it's the last one).
-    std::size_t lo = 0, hi = n;
-    while (hi - lo > 1) {
-      const std::size_t mid = (lo + hi) / 2;
-      if (angle_of(mid) <= theta) lo = mid;
-      else hi = mid;
-    }
-    const std::size_t k = angle_of(0) <= theta ? lo : n - 1;
-    const Point& a = hull[corner(k)];
-    const Point& b = hull[corner((k + 1) % n)];
-    // Where the ray from c through p meets the edge a-b.
-    const double ex = b.x - a.x;
-    const double ey = b.y - a.y;
-    const double denom = dx * ey - dy * ex;
-    if (rho <= 0 || std::abs(denom) < 1e-12) {
-      ++on;
-      continue;
-    }
-    const double t = ((a.x - c.x) * ey - (a.y - c.y) * ex) / denom;  // in units of (dx, dy)
-    if ((t - 1.0) * rho <= kNotch) ++on;
-  }
-  return static_cast<double>(on) / static_cast<double>(points.size());
-}
-
 }  // namespace
-
-void find_pupil(const EyeImage& image, Point rough, const HullParams& p, Workspace& w, HullPupil& out) {
-  out.status = Status::NoPupil;
-  out.quality = kNaN;
-  out.center = {};
-  out.area = out.diameter = kNaN;
-  out.ellipse = {};
-  out.hull.clear();
-  out.dark_pixels = 0;
-  if (!finite(rough)) return;
-  const Rect region = eye_region(image);
-  const double R = std::max(1.0, p.search_radius);
-  const int half = static_cast<int>(std::ceil(R)) + 1;
-  const Rect window = square(rough.x, rough.y, half, region);
-  if (window.empty()) {
-    out.status = Status::OutOfRoi;
-    return;
-  }
-  w.smoothed.compute(image, window, p.blur);
-  const Smoothed& s = w.smoothed;
-  const double T = p.threshold;
-  const double R2 = R * R;
-  auto in_circle = [&](int x, int y) {
-    const double dx = x - rough.x;
-    const double dy = y - rough.y;
-    return window.contains(x, y) && dx * dx + dy * dy <= R2;
-  };
-  // Where the edge crosses the threshold, between the outermost dark pixel (x, y) and its
-  // neighbor outward (dx, dy): interpolated on the smoothed gray levels. Half a pixel out when the
-  // neighbor is beyond the search circle.
-  auto edge = [&](int x, int y, int dx, int dy) {
-    double t = 0.5;
-    if (in_circle(x + dx, y + dy)) {
-      const double v0 = s.at(x, y);
-      const double v1 = s.at(x + dx, y + dy);
-      if (v1 > v0) t = std::clamp(1.0 - (v1 - T) / (v1 - v0), 0.0, 1.0);
-    }
-    return Point{x + dx * t, y + dy * t};
-  };
-
-  // Each row's outermost dark pixels, and each column's (collected on the way).
-  w.points.clear();
-  w.top.assign(static_cast<std::size_t>(window.width), -1);
-  w.bottom.assign(static_cast<std::size_t>(window.width), -1);
-  int dark = 0;
-  for (int y = window.y; y < window.y + window.height; ++y) {
-    const double dy = y - rough.y;
-    const double span2 = R2 - dy * dy;
-    if (span2 < 0) continue;
-    const double span = std::sqrt(span2);
-    const int xa = std::max(window.x, static_cast<int>(std::ceil(rough.x - span)));
-    const int xb = std::min(window.x + window.width - 1, static_cast<int>(std::floor(rough.x + span)));
-    int first = -1;
-    int last = -1;
-    for (int x = xa; x <= xb; ++x) {
-      if (s.at(x, y) >= T) continue;
-      if (first < 0) first = x;
-      last = x;
-      ++dark;
-      const auto c = static_cast<std::size_t>(x - window.x);
-      if (w.top[c] < 0) w.top[c] = y;
-      w.bottom[c] = y;
-    }
-    if (first < 0) continue;
-    w.points.push_back(edge(first, y, -1, 0));
-    w.points.push_back(edge(last, y, 1, 0));
-  }
-  for (int c = 0; c < window.width; ++c) {
-    if (w.top[static_cast<std::size_t>(c)] < 0) continue;
-    const int x = window.x + c;
-    w.points.push_back(edge(x, w.top[static_cast<std::size_t>(c)], 0, -1));
-    w.points.push_back(edge(x, w.bottom[static_cast<std::size_t>(c)], 0, 1));
-  }
-  out.dark_pixels = dark;
-  if (dark < kMinDarkPixels) return;
-
-  convex_hull(w.points, out.hull);
-  const std::size_t n = out.hull.size();
-  if (n < 3) return;
-
-  // The polygon's exact area, centroid and second moments (Green's theorem), about the rough
-  // center so the sums keep their precision.
-  double a2 = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
-  for (std::size_t i = 0; i < n; ++i) {
-    const Point& p0 = out.hull[i];
-    const Point& p1 = out.hull[(i + 1) % n];
-    const double x0 = p0.x - rough.x, y0 = p0.y - rough.y;
-    const double x1 = p1.x - rough.x, y1 = p1.y - rough.y;
-    const double a = x0 * y1 - x1 * y0;
-    a2 += a;
-    sx += (x0 + x1) * a;
-    sy += (y0 + y1) * a;
-    sxx += (x0 * x0 + x0 * x1 + x1 * x1) * a;
-    syy += (y0 * y0 + y0 * y1 + y1 * y1) * a;
-    sxy += (x0 * y1 + 2.0 * x0 * y0 + 2.0 * x1 * y1 + x1 * y0) * a;
-  }
-  const double area = 0.5 * a2;  // signed: the moments below keep the same sign
-  if (std::abs(area) < 1.0) return;
-  const double cx = sx / (6.0 * area);
-  const double cy = sy / (6.0 * area);
-  const double mu20 = sxx / (12.0 * area) - cx * cx;
-  const double mu02 = syy / (12.0 * area) - cy * cy;
-  const double mu11 = sxy / (24.0 * area) - cx * cy;
-  out.center = {rough.x + cx, rough.y + cy};
-  out.area = std::abs(area);
-  out.diameter = 2.0 * std::sqrt(out.area / std::numbers::pi);
-  out.ellipse = moment_ellipse(out.center.x, out.center.y, mu20, mu02, mu11);
-  out.quality = fraction_on_hull(w.points, out.hull, out.center, w.angles);
-  out.status = Status::Good;
-}
 
 Spot find_p1(const EyeImage& image, Point around, const P1Params& p, Workspace& w, Point predicted) {
   Spot failed;
@@ -612,16 +408,16 @@ namespace {
 EyeParam<double> declare_search_radius(Settings& s) {
   ParamDesc d;
   d.path = "pipeline.dpi.search_radius";
-  d.label = "Pupil search radius";
+  d.label = "P1 search radius around the pupil";
   d.type = ParamType::Double;
   d.default_value = 200.0;
   d.min = 5;
   d.max = 1000;
   d.units = "px";
   d.help =
-      "The pupil is searched within this distance of the rough pupil center, and so is P1 when it isn't searched "
-      "where the light puts it (glints.p1's rough): larger than the most dilated pupil, small enough to leave out "
-      "eyelashes and other dark patches.";
+      "P1 is searched within this distance of the rough pupil center when it isn't searched where the light puts it "
+      "(glints.p1's rough, or no rig light): wide enough for P1 anywhere on the cornea, small enough to leave out the "
+      "lit skin. Its bright blocks are this / 100 px wide.";
   d.preview = Preview::circle_of(Preview::Size::Radius, "oi/pupil_approx/center");
   return s.declare_per_eye_param<double>(std::move(d));
 }
@@ -697,88 +493,6 @@ std::pair<EyeParam<double>, EyeParam<double>> declare_p1_size(Settings& s, const
 }
 
 constexpr const char* kCredit = "After Ryan Ressmeyer's OpenIrisDPI (DPI-SPEC).";
-
-// ---- Slot 4: the pupil ----
-
-class PupilHullStage : public Stage {
- public:
-  [[nodiscard]] std::string name() const override { return "pupil.hull"; }
-
-  void declare(Declarations& d) override {
-    d.describe("Pupil (convex hull, DPI)", "The pupil as the convex shape around its dark pixels",
-               "Finds the pupil as the smallest convex shape around its dark pixels, so reflections inside it or on "
-               "its edge don't dent it. Made for dual Purkinje (DPI) trackers, where P1 and P4 sit in the pupil. "
-               "Ryan Ressmeyer's method (OpenIrisDPI).",
-               std::string("On the smoothed image (pipeline.dpi.blur), within pipeline.dpi.search_radius of the rough "
-                           "center: each row's and column's outermost pixels darker than the pupil threshold, the edge "
-                           "interpolated to where the gray level crosses it; their convex hull; center, area and "
-                           "ellipse from the hull polygon's exact moments. Quality: the fraction of those edge points "
-                           "on the hull's outline (more than 1 px inside it, something cuts into the pupil there). ") +
-                   kCredit);
-    Settings& s = d.settings();
-    threshold_ = declare_pupil_threshold(s);
-    search_ = declare_search_radius(s);
-    blur_ = declare_blur(s);
-    d.uses("image", "The eye's image.");
-    approx_ = d.can_use<out::PupilApproxCenter>("Where to search; without it, the stage makes its own first pass.");
-    center_ = d.provide<out::PupilCenter>("Centroid of the hull.");
-    size_ = d.provide<out::PupilSize>("Area of the hull, and the diameter of a circle as large.");
-    ellipse_ = d.provide<out::PupilEllipse>("The ellipse with the hull's first and second moments.");
-    // The pupil as the pupil step draws it: its edge lime, its center red.
-    d.overlay({.kind = OverlayMark::Kind::Ellipse, .output = "oi/pupil/ellipse", .field = "ellipse", .color = 0xD7DF23FFu});
-    d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/pupil/center", .field = "center", .color = 0xE53935FFu,
-               .missing = "Pupil not found"});
-  }
-
-  void process(ViewContext& v) override {
-    const int e = index(v.eye());
-    dpi::HullParams p;
-    p.threshold = v.settings.get(threshold_[e]);
-    p.search_radius = v.settings.get(search_[e]);
-    p.blur = v.settings.get(blur_);
-    Point rough;
-    Status rough_status = Status::Good;
-    if (const auto a = v.get(approx_); a && a.status() != Status::NotMeasured) {
-      rough_status = a.status();
-      rough = a->center;
-    } else {
-      PupilParams pp;
-      pp.threshold = p.threshold;
-      const PupilMeasure m = approximate_pupil(v.image, pp);
-      rough_status = m.status;
-      rough = {m.cx, m.cy};
-    }
-    if (rough_status != Status::Good) {
-      write_status(v, rough_status);
-      return;
-    }
-    dpi::find_pupil(v.image, rough, p, work_, pupil_);
-    if (pupil_.status != Status::Good) {
-      write_status(v, pupil_.status);
-      return;
-    }
-    v.set(center_, {.center = pupil_.center}, Status::Good, pupil_.quality);
-    v.set(size_, {.area = pupil_.area, .diameter = pupil_.diameter}, Status::Good, pupil_.quality);
-    v.set(ellipse_, {.ellipse = pupil_.ellipse}, Status::Good, pupil_.quality);
-  }
-
- private:
-  void write_status(ViewContext& v, Status status) {
-    v.write(center_, status);
-    v.write(size_, status);
-    v.write(ellipse_, status);
-  }
-
-  EyeParam<double> threshold_;
-  EyeParam<double> search_;
-  Param<int> blur_;
-  In<out::PupilApproxCenter> approx_;
-  Out<out::PupilCenter> center_;
-  Out<out::PupilSize> size_;
-  Out<out::PupilEllipse> ellipse_;
-  dpi::Workspace work_;
-  dpi::HullPupil pupil_;
-};
 
 // ---- Where the eye's globe is, for P1's and P4's predictions ----
 
@@ -1191,8 +905,6 @@ void register_dpi_stages() {
   auto& r = StageRegistry::instance();
   r.add({"glints.p1", "P1 for dual Purkinje (DPI) tracking (Ryan Ressmeyer's method).",
          [] { return std::make_unique<GlintP1Stage>(); }});
-  r.add({"pupil.hull", "Convex hull of the dark pupil, for DPI (Ryan Ressmeyer's method).",
-         [] { return std::make_unique<PupilHullStage>(); }});
   r.add({"dpi.p4", "P4 and P4 − P1 for DPI tracking (Ryan Ressmeyer's method).",
          [] { return std::make_unique<DpiP4Stage>(); }});
   r.add({"dpi.center", "The eye's center from P1 and P4, for the slip (DPI).",

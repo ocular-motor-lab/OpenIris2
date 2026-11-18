@@ -10,7 +10,7 @@ struct PupilParams {
   double threshold = 60;  ///< Gray level; darker is pupil.
   double softness = 8;    ///< Half-width of the soft threshold.
   double min_radius = 4;  ///< px: the smallest pupil accepted
-  double max_radius = 80; ///< px
+  double max_radius = 80; ///< px: how far the rays look (the pupil step: the iris's radius, iris_radius_px)
   int angles = 32;        ///< Radial shape angles.
   double glint_level = 230;
   int coarse_step = 4;    ///< Grid step of the approximate search.
@@ -26,7 +26,6 @@ struct PupilHandles {
   EyeParam<double> threshold;
   EyeParam<double> softness;
   EyeParam<double> min_radius;
-  EyeParam<double> max_radius;
   Param<int> angles;
   Param<double> glint_level;
   Param<int> blur;
@@ -49,7 +48,16 @@ Rect eye_region(const EyeImage& image);
 /// holds the widest dark disc.
 PupilMeasure approximate_pupil(const EyeImage& image, const PupilParams& p);
 
-/// Soft-threshold centroid around an approximate position, and the radial shape.
+/// The pupil from the first pass's center: rays out to where each crosses the threshold (unseen where
+/// a glint hides the edge, where the ray leaves the image, or where it stops inside the convex shape
+/// of the others: the pupil is convex, so something over it stopped that ray), then the area inside
+/// that edge with each pixel of a thin band around it weighted by how much of it is pupil; twice, the
+/// second time from the first's centroid. Its centroid, area, second moments and the radial shape.
 PupilMeasure refine_pupil(const EyeImage& image, const PupilMeasure& approx, const PupilParams& p);
+
+/// The ellipse with central second moments mu20, mu02, mu11 (per unit area, px²): axes 4√λ of the
+/// covariance's eigenvalues (a uniform ellipse's own), the angle of the major axis (deg, from +x
+/// toward +y).
+[[nodiscard]] Ellipse moment_ellipse(double cx, double cy, double mu20, double mu02, double mu11);
 
 }  // namespace oi
