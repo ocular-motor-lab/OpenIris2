@@ -328,7 +328,7 @@ void register_builtin_calibrations() {
   if (done) return;
   done = true;
   auto& r = CalibrationRegistry::instance();
-  register_head_pose_calibration();
+  register_head_reference_calibration();
   register_eye_model_calibration();
   register_regression_calibrations();
 }

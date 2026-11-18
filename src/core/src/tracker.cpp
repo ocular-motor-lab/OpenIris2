@@ -822,6 +822,7 @@ void Tracker::declare_plugins() {
   // 4. Declared again in that order, each producer at its place (its handles say where it is).
   std::vector<PluginDeclaration> decls;
   std::vector<std::pair<double, std::string>> eye_past;  // each eye step's window of the past
+  std::vector<std::pair<double, std::string>> frameset_past;  // each frame-set step's
   int k = 0;
   if (with_source) {
     if (auto decl = declare_source(k)) decls.push_back(std::move(*decl));
@@ -830,6 +831,7 @@ void Tracker::declare_plugins() {
   for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
     Declarations d(settings_, "pipeline." + frameset_steps_[i].id + ".", frameset_steps_[i].id, k++);
     frameset_stages_[i]->declare(d);
+    frameset_past.emplace_back(d.declaration().past_ms, d.declaration().past_setting);
     decls.push_back(d.take());
   }
   // One instance per view, one declaration: the instances share their producer index.
@@ -935,6 +937,7 @@ void Tracker::declare_plugins() {
     std::lock_guard lock(profile_mutex_);
     declarations_ = std::move(decls);
     eye_step_past_ = std::move(eye_past);
+    frameset_step_past_ = std::move(frameset_past);
     layout_ = std::move(layout);
     plugin_problems_ = problems;
     // The profile with every connection and in the order the steps run (PLUGINS-SPEC 18.4):
@@ -3252,11 +3255,12 @@ void Tracker::join_threads() {
 
 
 std::size_t Tracker::past_capacity(const SettingsSnapshot& settings, const std::vector<CameraInfo>& cams) {
-  std::vector<std::pair<double, std::string>> declared;
+  std::vector<std::pair<double, std::string>> declared, frameset;
   std::size_t live = 0;
   {
     std::lock_guard lock(profile_mutex_);
     declared = eye_step_past_;
+    frameset = frameset_step_past_;
     live = live_eye_steps_;
   }
   // Each eye step's window, in seconds. The live path keeps the past only for its own steps: those
@@ -3270,6 +3274,12 @@ std::size_t Tracker::past_capacity(const SettingsSnapshot& settings, const std::
   }
   for (auto& p : pipelines_) {
     if (p) p->set_windows(windows);
+  }
+  // The frame-set steps' windows: they run on the live path, before the eyes.
+  frameset_windows_.clear();
+  for (const auto& [ms, setting] : frameset) {
+    frameset_windows_.push_back(window_ms(ms, setting, settings) / 1000.0);
+    longest = std::max(longest, frameset_windows_.back());
   }
   double rate = 0.0;
   for (const auto& c : cams) rate = std::max(rate, c.frame_rate);
@@ -4112,7 +4122,13 @@ void Tracker::live_loop() {
       // What the source gave with these frames (PLUGINS-SPEC 9.1: a headset's head pose), then the
       // frame-set stages (face detection): they may move the eyes and measure some things.
       if (source_writes_.load(std::memory_order_relaxed)) source_->write(*set, b);
-      for (auto& stage : frameset_stages_) stage->process(*set, *settings, b);
+      for (std::size_t i = 0; i < frameset_stages_.size(); ++i) {
+        FrameSetContext context{.set = *set, .settings = *settings, .sample = b, .models = &models_};
+        if (i < frameset_windows_.size() && frameset_windows_[i] > 0 && past_.capacity() > 0) {
+          context.past = Past(&past_, frameset_windows_[i], sample_time(b.info), past_period_);
+        }
+        frameset_stages_[i]->process(context);
+      }
       // A view of both eyes together: where its steps found it, for the interface and the file.
       for (int v = 0; v < set->view_count; ++v) {
         const EyeRegion& reg = set->views[static_cast<std::size_t>(v)];

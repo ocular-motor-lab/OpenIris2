@@ -58,8 +58,9 @@ The plugin `varjo` (in `plugins/varjo/`) registers one source (section 10):
   checks its timestamp), so the head and the eyes are always the same moment, with no
   interpolation. The pose is turned into OpenIris's axes ([SPEC 9.2](SPEC.md#92-3d-frames-calibrated-data):
   x forward, y left, z up, mm): forward = −z, left = −x, up = y. The world is Varjo's tracking space:
-  where yaw 0 points is wherever Varjo's origin faces; the **head pose** (`head.pose`) zeroes its
-  heading with the calibration's one target and gives the head in the world (section 5).
+  where yaw 0 points is wherever Varjo's origin faces; the **head step** (`head.sensor`) gives the
+  head in the world from it, its heading at rest set by `head.reference` with the calibration's one
+  target (section 5).
 - **Varjo's gaze, given by the source** (unless `source.varjo.gaze` is off): Varjo's own eye
   tracking, beside OpenIris's, to compare:
   `varjo/gaze` (each eye's line of sight in the head frame, as a unit vector and as Fick angles)
@@ -102,9 +103,10 @@ The truth for each frame is available to the tests (the head's pose, each eye's 
 ## 5. Head calibration: the head's zero
 
 The PI asked (2026-11-10) that head calibration work with the headset: "mostly setting a
-reference". Since 2026-11-17 it's the core's head pose, `head.pose`, in both Varjo profiles
-([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), part 3; it
-replaced `head.reference`):
+reference". Since 2026-11-17 it's the core's head step, `head.sensor`, with the head at rest set by
+`head.reference`, in both Varjo profiles
+([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), parts 3 and
+4; first `head.pose`, a calibration plugin):
 
 - **The gaze calibration's one target takes the head's zero too** (Calibrate, *Calibrate, 1
   target*): looking at the center target with the head at rest, the median heading and position
@@ -119,8 +121,8 @@ replaced `head.reference`):
 ## 6. The built-in profiles
 
 - **Varjo headset:** the source `varjo` (headset), which gives the head and Varjo's gaze; no
-  whole-frame steps; eye steps `pupil.centroid.approx`, `glints.blob`, `pupil.centroid`; calibration
-  `gaze.eye_model` and `head.pose` (reading the head from the source). Monitor: horizontal,
+  frame-set step `head.sensor` (reading the head from the source); eye steps `pupil.centroid.approx`,
+  `glints.blob`, `pupil.centroid`; calibrations `gaze.eye_model` and `head.reference`. Monitor: horizontal,
   vertical, the head. The pupil's threshold reads the image smoothed (`pipeline.pupil.blur` 4):
   recordings of the lab's headset (2026-11-09, 640 × 480 at 100 Hz) use only every 4th gray level
   (6-bit data, levels 4k + 2), with shot noise of about 0.42 √level gray levels, while the pupil is
@@ -218,8 +220,8 @@ itself (designed, never built: [PLUGINS-SPEC 17.9](PLUGINS-SPEC.md#179-untested)
 
 ## 10. The head and Varjo's gaze from the source
 
-*Since 2026-11-17 the source's head is `oi/head/tracker_pose`, and the head pose (`head.pose`,
-section 5) reads it where `head.reference` did below; the rest stands.*
+*Since 2026-11-17 the source's head is `oi/head/tracker_pose`, and the head step (`head.sensor`,
+section 5) reads it, its heading at rest from `head.reference`; the rest stands.*
 
 **Status:** 2026-11-11, agreed (10.8) and built: the core (PLUGINS-SPEC 9.1), the varjo plugin, its
 profiles and tests, the app's Data pipeline (the source's outputs, an input from *Source*). Asked by

@@ -200,11 +200,17 @@ TEST_CASE("the webcam stages: the face stage gives each eye's region as corners,
     REQUIRE(sample->read<out::IrisCenter>(0).status() == Status::NotMeasured);
   }
 
-  face->process(set, *snap, *sample);
+  {
+    FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
+    face->process(context);
+  }
   REQUIRE(sample->read<out::FaceDetection>().good());
   REQUIRE(sample->read<out::HeadCameraPose>().good());
   REQUIRE_FALSE(set.eye(Eye::Left).corners.set);  // the face step doesn't place the eyes
-  regions->process(set, *snap, *sample);
+  {
+    FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
+    regions->process(context);
+  }
   for (int e = 0; e < 2; ++e) {
     INFO("eye " << e);
     const auto& reg = set.eye(static_cast<Eye>(e));

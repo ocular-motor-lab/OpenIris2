@@ -175,6 +175,21 @@ enum class ViewsGiven : std::uint8_t {
   BothEyes,  ///< One view of both eyes together (a strip across them): no eye step runs on it.
 };
 
+/// What a frame-set step gets on one frame set: the frames (and the eyes' regions it may move), the
+/// settings, the frame's sample, the models in effect and the past, as an eye step gets them
+/// (ViewContext).
+struct FrameSetContext {
+  FrameSet& set;
+  const SettingsSnapshot& settings;
+  SampleBlock& sample;
+  /// The models in effect (PLUGINS-SPEC 3.3): a step reads those it declared (`reads_model`). Null
+  /// where there are none (tests).
+  ModelStore* models = nullptr;
+  /// The samples before this one, back as far as the step declared (Declarations::reads_past,
+  /// PLUGINS-SPEC 23.3). Empty for a step of one frame.
+  Past past{};
+};
+
 class FrameSetStage {
  public:
   virtual ~FrameSetStage() = default;
@@ -186,9 +201,9 @@ class FrameSetStage {
   virtual void declare(Declarations& d) = 0;
   /// Called when tracking starts: forget what earlier frames showed.
   virtual void reset() {}
-  /// May move the eyes (set.eyes: which camera and region each view looks at: the `views` it
+  /// May move the eyes (c.set.eyes: which camera and region each view looks at: the `views` it
   /// gives), and writes its outputs into the sample (head, face…).
-  virtual void process(FrameSet& set, const SettingsSnapshot& settings, SampleBlock& sample) = 0;
+  virtual void process(FrameSetContext& c) = 0;
 };
 
 using FrameSetStagePtr = std::unique_ptr<FrameSetStage>;
@@ -208,5 +223,8 @@ class FrameSetStageRegistry : public Registry<FrameSetStageInfo> {
 
 /// Registers "eye.center": where the eye's center is in the image, the slip (PLUGINS-SPEC 8.12).
 void register_eye_center_stages();
+/// The head's frame-set steps (PLUGINS-SPEC 8.12 part 4): "head.fixed" (a head-fixed setup's head)
+/// and "head.sensor" (a head-free setup's, from a tracker or the face), in stages_head.cpp.
+void register_head_stages();
 
 }  // namespace oi

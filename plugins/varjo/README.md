@@ -14,9 +14,9 @@ Eye tracking in a Varjo headset from its own eye cameras, with the head's moveme
   compare (off with `source.varjo.gaze`). A recording gives them back when it plays.
 - **A simulated headset** (`source.varjo.input` = `simulated`): synthetic eyes, a moving head and
   Varjo's gaze, with known truth, on any computer.
-- **Profiles:** "Varjo headset" and "Varjo headset (simulated)", with the head pose
-  (`head.pose`): the gaze calibration's one target zeroes the head, then the head and gaze in the
-  world.
+- **Profiles:** "Varjo headset" and "Varjo headset (simulated)", with the head from the headset's
+  pose (`head.sensor`) and its reference (`head.reference`): the gaze calibration's one target sets
+  the head at rest, then the head and gaze in the world.
 
 **Needs** Varjo's Native SDK for a real headset: Windows only, with Varjo Base running
 ([hardware](../../docs/hardware.md#varjo-headsets)). Set `OPENIRIS_VARJO_SDK_DIR` to the SDK's

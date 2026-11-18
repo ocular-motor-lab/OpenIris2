@@ -697,6 +697,10 @@ class Tracker {
   // Each eye step's window of the past, in the order they run: ms, or the setting that says
   // (PluginDeclaration::past_ms, past_setting).
   std::vector<std::pair<double, std::string>> eye_step_past_;
+  // The same for each frame-set step, and their windows in seconds while tracking (set at the start,
+  // read by the live thread).
+  std::vector<std::pair<double, std::string>> frameset_step_past_;
+  std::vector<double> frameset_windows_;
   // How many of the eye steps are the live path's: those after them read ahead (PLUGINS-SPEC 23.3).
   std::size_t live_eye_steps_ = 0;
   SampleLayoutPtr layout_;

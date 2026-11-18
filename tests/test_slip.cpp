@@ -265,7 +265,9 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
       set(t, p + "height", sensor.height);
     }
     (void)t.add_step("eye.center");
-    (void)t.add_step("head.pose");  // the head in the world (PLUGINS-SPEC 8.12 part 3)
+    // The desk is a head-fixed setup: its head step (PLUGINS-SPEC 8.12 part 4, decision 17). The
+    // goggles, with no sensor, have none.
+    if (std::string(c.setup) == "desk") (void)t.add_step("head.fixed");
     REQUIRE(t.plugin_problems().empty());
     set(t, "calibration.gaze.eye_model.use_glints", c.glints);
     set(t, "calibration.gaze.eye_model.settle", 0.4);
@@ -345,17 +347,17 @@ TEST_CASE("following the head: gaze stays right when the head moves after calibr
     // the world (the head moved).
     const bool on_head = std::string(c.setup) == "goggles";
     CHECK(followed.slipped == (on_head ? static_cast<int>(followed.error.size()) : 0));
-    // The head in the world (head.pose): on the desk, from the eyes, where the subject's head is;
-    // on the goggles, with no tracker, not measured (the cameras slipped, the head didn't move).
+    // The head (PLUGINS-SPEC 8.12 part 4): on the desk, head.fixed, where the calibration found it
+    // (the move since is the slip, above); on the goggles, no head step and no sensor: no head.
     if (on_head) {
       CHECK_FALSE(head_at.good());
     } else {
       REQUIRE(head_at.good());
       REQUIRE(head_turned.good());
-      const Vec3 l = rendered_subject_eye(after, Eye::Left), r = rendered_subject_eye(after, Eye::Right);
+      const Vec3 l = rendered_subject_eye(before, Eye::Left), r = rendered_subject_eye(before, Eye::Right);
       const double true_roll = std::atan2(l.z - r.z, l.y - r.y) * 180 / 3.14159265358979323846;
-      WARN(c.setup << ": the head in the world at (" << head_at->position.y << ", " << head_at->position.z
-                   << ") mm, rolled " << head_turned->euler.x << "°; truth (" << (l.y + r.y) / 2 << ", "
+      WARN(c.setup << ": the head fixed at (" << head_at->position.y << ", " << head_at->position.z << ") mm, rolled "
+                   << head_turned->euler.x << "°; where it was calibrated (" << (l.y + r.y) / 2 << ", "
                    << (l.z + r.z) / 2 << "), " << true_roll << "°");
       CHECK_THAT(head_at->position.y, Catch::Matchers::WithinAbs((l.y + r.y) / 2, 0.15));
       CHECK_THAT(head_at->position.z, Catch::Matchers::WithinAbs((l.z + r.z) / 2, 0.15));

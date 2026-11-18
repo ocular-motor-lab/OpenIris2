@@ -52,8 +52,9 @@ class MoveEyesStage : public FrameSetStage {
     iris_ = d.provide<out::IrisCenter>();
   }
   void reset() override { ++resets; }
-  void process(FrameSet& set, const SettingsSnapshot&, SampleBlock& s) override {
-    if (EyeRegion* left = set.first_view(Eye::Left)) left->region = Rect{8, 8, 120, 100};
+  void process(FrameSetContext& c) override {
+    SampleBlock& s = c.sample;
+    if (EyeRegion* left = c.set.first_view(Eye::Left)) left->region = Rect{8, 8, 120, 100};
     s.write(head_, 0, Status::Good).euler = head_euler_from_ypr(12, 0, 0);
     s.set(iris_, s.layout().view_of(Eye::Left), {.center = {5, kNaN}}, Status::Good);
     s.set(iris_, s.layout().view_of(Eye::Right), {.center = {7, kNaN}}, Status::Good);
@@ -114,6 +115,48 @@ TEST_CASE("frame-set stages run before the eyes, can move them, and their measur
   REQUIRE(t.pipeline_config()["frameset"].empty());
 }
 
+namespace {
+
+// A frame-set stage for tests that reads the past: each frame, the frame number of the sample
+// before it, and whether it was handed the models (PLUGINS-SPEC 8.12 part 4: the slip's step
+// reads the past frames' eyes before the eyes).
+class ReadsPastStage : public FrameSetStage {
+ public:
+  [[nodiscard]] std::string name() const override { return "test.reads_past"; }
+  void declare(Declarations& d) override {
+    d.describe("Reads the past (tests)", "For tests", "Reads the sample before this one.", "For tests.");
+    d.reads_past(100, "The sample before this one.");
+    d.reads_model("oi/model/eye", "None needed: for the test, that the models are handed over.");
+  }
+  void process(FrameSetContext& c) override {
+    ++frames;
+    if (c.models) ++with_models;
+    if (const SampleBlock* before = c.past.at(1)) {
+      ++with_past;
+      if (before->info.frame_number + 1 == c.sample.info.frame_number) ++previous;
+    }
+  }
+  static inline int frames = 0, with_models = 0, with_past = 0, previous = 0;
+};
+
+}  // namespace
+
+TEST_CASE("a frame-set stage reads the past and the models, as an eye stage does") {
+  FrameSetStageRegistry::instance().add({"test.reads_past", "test", [] { return std::make_unique<ReadsPastStage>(); }});
+  Tracker t;
+  t.commands().invoke("pipeline.set", {{"frameset", {"test.reads_past"}}});
+  t.settings().set("source.synthetic.frame_rate", 200.0);
+  t.commands().invoke("tracking.start");
+  REQUIRE(wait_for([&] { return t.stats().live_processed > 30; }, 10));
+  t.commands().invoke("tracking.stop");
+  INFO(ReadsPastStage::frames << " frames, " << ReadsPastStage::with_past << " with the past, "
+                              << ReadsPastStage::previous << " of them the frame before");
+  REQUIRE(ReadsPastStage::frames > 30);
+  CHECK(ReadsPastStage::with_models == ReadsPastStage::frames);
+  CHECK(ReadsPastStage::with_past >= ReadsPastStage::frames - 2);  // all but the first
+  CHECK(ReadsPastStage::previous >= ReadsPastStage::with_past - 2);  // frames dropped aside
+}
+
 TEST_CASE("a profile's frame-set stages are a list of names") {
   Json p = {{"openiris2_profile", 1}, {"name", "x"}, {"pipeline", {{"frameset", {"face.mediapipe"}}}}};
   REQUIRE(validate_profile(p).empty());
@@ -132,7 +175,7 @@ TEST_CASE("a camera that sees the face gives the views its frame-set steps give"
     [[nodiscard]] std::string name() const override { return given == ViewsGiven::EachEye ? "test.each_eye" : "test.both_eyes"; }
     [[nodiscard]] ViewsGiven views_given() const override { return given; }
     void declare(Declarations& d) override { d.describe("Gives views", "For tests", "For a test.", ""); }
-    void process(FrameSet&, const SettingsSnapshot&, SampleBlock&) override {}
+    void process(FrameSetContext&) override {}
   };
   static const bool registered = [] {
     FrameSetStageRegistry::instance().add({"test.each_eye", "", [] { return std::make_unique<Gives>(ViewsGiven::EachEye); }});

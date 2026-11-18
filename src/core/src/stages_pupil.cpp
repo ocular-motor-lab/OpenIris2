@@ -864,6 +864,7 @@ void register_builtin_stages() {
   register_torsion_stages();
   register_eyelid_stages();
   register_eye_center_stages();
+  register_head_stages();
 }
 
 }  // namespace oi

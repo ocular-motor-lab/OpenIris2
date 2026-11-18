@@ -8,6 +8,7 @@
   "pipeline": {
     "frameset": [
       "face.mediapipe",
+      "head.sensor",
       "eyes.mediapipe"
     ],
     "eye": [
@@ -15,8 +16,7 @@
     ]
   },
   "calibration": [
-    "gaze.iris",
-    "head.pose"
+    "gaze.iris"
   ],
   "analysis": [
     "saccades.velocity",

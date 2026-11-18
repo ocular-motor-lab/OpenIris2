@@ -135,8 +135,8 @@ class VarjoSource : public FrameSource {
                "within half a frame period; none, and it's not measured. Gaze rays become head-frame directions and "
                "Fick angles (VARJO-SPEC 3, 9, 10).");
     pose_ = d.provide<out::HeadTrackerPose>(
-        "The headset's orientation and position (mm) in Varjo's tracking space, with each frame: the head pose step "
-        "(head.pose) gives the head in the world from it.");
+        "The headset's orientation and position (mm) in Varjo's tracking space, with each frame: the head step "
+        "(head.sensor) gives the head in the world from it.");
     gives_gaze_ = get_bool(gaze_, true);
     if (gives_gaze_) {
       gaze_out_ = d.provide<out::varjo::Gaze>("Each eye's line of sight, as Varjo measures it.");

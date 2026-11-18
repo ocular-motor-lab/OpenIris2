@@ -2763,6 +2763,29 @@ measured (decision 15).
   (torsion, the eyelids, the regressions' screen points, the Rig tab, `eye.center`'s slip geometry);
   the slip's measurement and its output (decision 15); the simulated sources' eye distance.
 
+**As built (2026-11-17): part 4b, frame-set steps with the past, and the head's steps**
+
+- **Frame-set steps get the past window and the models,** as eye steps do: `FrameSetContext`
+  (`pipeline.hpp`) hands them the frame set, the settings, the sample, the models in effect and
+  their window of the past (`reads_past`; the core keeps the longest any step declared). Tested: a
+  frame-set step reads the frame before each frame, and gets the models.
+- **The head's steps,** before the eyes, in place of `head.pose` (a calibration plugin, gone):
+  `head.fixed` (a head-fixed setup: where the rig puts the head, as the eye model's calibration
+  found it, the same every frame; level at the origin before a calibration) and `head.sensor` (a
+  head-free setup: a tracker's pose through its reference, or the face's through the rig's camera;
+  not measured without either). `head.reference` sets a tracker's heading and position at rest,
+  joining a gaze calibration's one target (`oi/model/head`); nothing about the head is fitted.
+- **Gaze in the world** (`oi/gaze/world`) is now the 3D eye model's: the head's orientation times
+  the eye's line of sight, when the eye's camera is on the head and the head is measured.
+- **Profiles:** the Varjo profiles have `head.sensor` and `head.reference`; the webcam's and the
+  face video's `head.sensor` after the face step.
+- **Tested:** a tracker's reference set by one target, then the head in the world exact
+  (`test_calibration.cpp`); a webcam's view of the face through the rig; `head.fixed` where the
+  calibration found the head; on the rendered desk, `head.fixed` where the eye model's grid found
+  the head (`test_slip.cpp`); the Varjo profiles and recordings as before.
+- **Not built:** the slip as a step before the eyes (`oi/head/moved` is still worked out inside
+  `gaze.eye_model`, after the eyes); no built-in head-fixed profile has `head.fixed` yet.
+
 **Decisions (2026-11-17, the PI)**
 
 13. **A default eye model:** typical globes at a typical distance apart, at the head's distance from

@@ -733,8 +733,8 @@ For running the experiment. The traces are large; the cameras are small.
   Calibrate shows the same, on its right, after the procedures and the gaze.
 - **The head, under the eye images** (the PI, 2026-11-17: "a small head pose display… Maybe that's
   weird but I think it will be useful"; first beside the eyes in the Eyes tab, then "better in the
-  monitor… more consistent"), when a step gives the head's pose (`oi/head/orientation`: the head
-  pose step, `head.pose`, from a headset, a face camera or, in a chin rest, the eyes). Side by side: the head in 3D turned by its pose (seen from in front, a
+  monitor… more consistent"), when a step gives the head's pose (`oi/head/orientation`: the setup's
+  head step, `head.sensor` from a headset or a face camera, or `head.fixed` in a chin rest). Side by side: the head in 3D turned by its pose (seen from in front, a
   little to its right and above, its left on our right as the eye images; its eyes in their
   colors, its nose; a collar under it that doesn't turn), and its pitch and roll as a dot in a
   bullseye with rings at 10°, 20° and 30° (chin up is up; right ear down is to our left, as the

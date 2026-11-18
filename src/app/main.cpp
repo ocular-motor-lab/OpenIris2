@@ -10195,9 +10195,10 @@ class App {
   /// The head's pose (oi/head/orientation), small, under the Monitor's eye images (UI-SPEC 6.2;
   /// the PI, 2026-11-17: first beside the eyes, then "better in the monitor… more consistent"):
   /// the head in 3D, facing us as the eye images do, and its pitch and roll as a dot in a
-  /// bullseye, side by side, with the angles. The head in the world (head.pose, PLUGINS-SPEC 8.12
-  /// part 3): a headset's turn from its heading at rest with its tracking's pitch and roll (the PI
-  /// chose them over a gravity output); with a face camera or a chin rest, facing the screen is zero.
+  /// bullseye, side by side, with the angles. The head in the world (the setup's head step,
+  /// PLUGINS-SPEC 8.12 part 4): a headset's turn from its heading at rest with its tracking's pitch
+  /// and roll (the PI chose them over a gravity output); with a face camera or a chin rest, facing
+  /// the screen is zero.
   [[nodiscard]] static float head_pose_height(float width) {
     const float pad = 10, gap = 10;
     const float side = (width - 2 * pad - gap) * 0.5f;

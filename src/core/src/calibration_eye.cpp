@@ -386,6 +386,11 @@ class EyeModelCalibration : public CalibrationPlugin {
     direction_ = d.provide<out::GazeDirection>("The line of sight, a unit vector in the head frame.");
     orientation_ = d.provide<out::GazeEyeOrientation>("The eye's orientation in the head frame.");
     moved_ = d.provide<out::HeadMoved>("How far the head has moved against the cameras since calibration.");
+    head_ = d.can_use<out::HeadOrientation>(
+        "The head's orientation in the world (a head-free setup's sensor): gaze in the world, with the eyes' cameras "
+        "on the head.");
+    world_ = d.provide<out::GazeWorld>(
+        "Each eye's line of sight in the world, with the eyes' cameras on the head and the head measured.");
     both_.declare(d, false);
     d.procedure({"one_point",
                  "Calibrate, 1 target",
@@ -606,7 +611,9 @@ class EyeModelCalibration : public CalibrationPlugin {
       }
       const Label basis = m.by_hand ? gaze_basis::kByHand : gaze_basis::of(m.average, false, h, v, m.range);
       s.set(angles_, e, {.h = h, .v = v, .basis = basis}, Status::Good);
-      s.set(direction_, e, {.direction = fick_direction(h, v)}, Status::Good);
+      const Vec3 line = fick_direction(h, v);
+      s.set(direction_, e, {.direction = line}, Status::Good);
+      gaze_in_world(s, settings, e, line);
       s.set(orientation_, e, {.quaternion = fick_quaternion(h, v, torsion), .euler = {.z = h, .y = v, .x = torsion}},
             Status::Good);
       b = {.status = Status::Good, .h = h, .v = v, .torsion = measured_torsion ? torsion : kNaN, .basis = basis};
@@ -630,6 +637,30 @@ class EyeModelCalibration : public CalibrationPlugin {
     s.write(angles_, e, status);
     s.write(direction_, e, status);
     s.write(orientation_, e, status);
+    s.write(world_, e, status);
+  }
+
+  /// Gaze in the world (PLUGINS-SPEC 8.11, decision 3): the head's orientation times the eye's line
+  /// of sight in the head, when the eye's camera is on the head and the head is measured this frame.
+  void gaze_in_world(SampleBlock& s, const SettingsSnapshot& settings, int e, const Vec3& direction) {
+    if (&settings != world_settings_ || s.layout_ptr().get() != world_layout_) {
+      world_settings_ = &settings;
+      world_layout_ = s.layout_ptr().get();
+      for (int k = 0; k < kEyeCount; ++k) {
+        const int view = s.layout().view_of(static_cast<Eye>(k));
+        on_head_[static_cast<std::size_t>(k)] =
+            view >= 0 && camera_rig(settings, s.info.views[static_cast<std::size_t>(view)].camera).head_fixed;
+      }
+    }
+    const auto head = s.get(head_, 0);
+    if (!on_head_[static_cast<std::size_t>(e)] || !head.good()) {
+      s.write(world_, e, Status::NotMeasured);
+      return;
+    }
+    const Vec3 w = rotate(head->quaternion, direction);
+    s.set(world_, e,
+          {.direction = w, .h = std::atan2(-w.y, w.x) / kRad, .v = std::asin(std::clamp(w.z, -1.0, 1.0)) / kRad},
+          Status::Good);
   }
 
   /// Following the head (PLUGINS-SPEC 8.12, part 2b): what's worked out once per model and settings.
@@ -1344,6 +1375,11 @@ class EyeModelCalibration : public CalibrationPlugin {
   Out<out::GazeAngles> angles_;
   Out<out::GazeDirection> direction_;
   Out<out::GazeEyeOrientation> orientation_;
+  In<out::HeadOrientation> head_;
+  Out<out::GazeWorld> world_;
+  const SettingsSnapshot* world_settings_ = nullptr;
+  const void* world_layout_ = nullptr;
+  std::array<bool, kEyeCount> on_head_{};
   BothEyesGaze both_;
   In<out::EyelidsLandmarks> corners_;
   std::shared_ptr<const Model> decoded_eye_, decoded_correction_;

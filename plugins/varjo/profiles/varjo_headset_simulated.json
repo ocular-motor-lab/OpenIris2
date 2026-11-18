@@ -6,6 +6,9 @@
     "type": "varjo"
   },
   "pipeline": {
+    "frameset": [
+      "head.sensor"
+    ],
     "eye": [
       "pupil.centroid.approx",
       "glints.blob",
@@ -14,7 +17,7 @@
   },
   "calibration": [
     "gaze.eye_model",
-    "head.pose"
+    "head.reference"
   ],
   "settings": {
     "pipeline.pupil.blur": 4,

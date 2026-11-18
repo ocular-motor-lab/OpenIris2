@@ -71,7 +71,8 @@ class EmbeddingFromReference : public FrameSetStage {
     embedding_ = d.provide<out::EyesEmbedding>();
   }
   void reset() override {}
-  void process(FrameSet&, const SettingsSnapshot&, SampleBlock& s) override {
+  void process(FrameSetContext& c) override {
+    SampleBlock& s = c.sample;
     const auto r = s.get(reference_);
     if (!r.good() || !std::isfinite(r->h)) return;
     auto& e = s.write(embedding_, 0, Status::Good, 1.0);

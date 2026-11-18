@@ -561,7 +561,7 @@ class FaceMediaPipeStage : public FrameSetStage {
     d.uses("frame/face", "The whole frame of the camera that sees the face.");
     pose_ = d.provide<out::HeadCameraPose>(
         "The head relative to the camera: yaw, pitch, roll, the same as a quaternion, and the position from the "
-        "face's size and the field of view. The head pose step (head.pose) gives the head in the world from it.");
+        "face's size and the field of view. The head step (head.sensor) gives the head in the world from it.");
     face_ = d.provide<out::FaceDetection>("Detection score, outline, and where the face was searched.");
     // On the camera that sees it (its "camera" field): its outline with the score, and the square
     // the mesh searched in.
@@ -576,7 +576,10 @@ class FaceMediaPipeStage : public FrameSetStage {
     if (engine_) engine_->reset();
   }
 
-  void process(FrameSet& set, const SettingsSnapshot& settings, SampleBlock& sample) override {
+  void process(FrameSetContext& c) override {
+    FrameSet& set = c.set;
+    const SettingsSnapshot& settings = c.settings;
+    SampleBlock& sample = c.sample;
     const double t0 = now();
     // The camera that sees the face.
     const int cam = set.face_camera();
@@ -661,7 +664,10 @@ class EyeRegionsMediaPipeStage : public FrameSetStage {
 
   void reset() override { fresh_ = true; }
 
-  void process(FrameSet& set, const SettingsSnapshot& settings, SampleBlock& sample) override {
+  void process(FrameSetContext& c) override {
+    FrameSet& set = c.set;
+    const SettingsSnapshot& settings = c.settings;
+    SampleBlock& sample = c.sample;
     const auto lm = sample.get(landmarks_);
     const int needed = std::max({kLeftEyeInner, kLeftEyeOuter, kRightEyeInner, kRightEyeOuter}) + 1;
     const int cam = set.face_camera();

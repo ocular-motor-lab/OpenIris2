@@ -315,7 +315,10 @@ class SaccadeJsStage : public FrameSetStage {
 
   void reset() override {}
 
-  void process(FrameSet& set, const SettingsSnapshot& settings, SampleBlock& sample) override {
+  void process(FrameSetContext& c) override {
+    FrameSet& set = c.set;
+    const SettingsSnapshot& settings = c.settings;
+    SampleBlock& sample = c.sample;
     const auto lm = sample.get(landmarks_);
     if (!lm.good()) {
       sample.write(embedding_, 0, lm ? lm.status() : Status::NoFace);

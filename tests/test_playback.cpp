@@ -699,14 +699,14 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
     // A source that gives nothing isn't a step.
     CHECK(t.commands().invoke("pipeline.list")["order"][0] != "source");
     t.use_source(std::make_unique<HeadGivingSource>());
-    t.commands().invoke("calibration.set", {{"plugins", {"head.pose"}}});
+    t.commands().invoke("pipeline.set", {{"frameset", {"head.sensor"}}});
     t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
     INFO(Json(t.plugin_problems()).dump());
     REQUIRE(t.plugin_problems().empty());
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");
     CHECK(listing["steps"]["source"]["list"] == "source");
-    CHECK(listing["steps"]["head.pose"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
+    CHECK(listing["steps"]["head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
     bool described = false;
     const Json contract = t.commands().invoke("source.describe");
     for (const auto& o : contract["outputs"]) described = described || o["id"] == "oi/head/tracker_pose";
@@ -733,11 +733,11 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
   Tracker t;
   t.settings().set("recording.folder", data.string());
   t.commands().invoke("playback.open", {{"path", folder}});
-  t.commands().invoke("calibration.set", {{"plugins", {"head.pose"}}});
+  t.commands().invoke("pipeline.set", {{"frameset", {"head.sensor"}}});
   t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)
   INFO(Json(t.plugin_problems()).dump());
   REQUIRE(t.plugin_problems().empty());
-  REQUIRE(t.commands().invoke("pipeline.list")["steps"]["head.pose"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
+  REQUIRE(t.commands().invoke("pipeline.list")["steps"]["head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(30.0 * time_scale()));
   t.commands().invoke("tracking.stop");

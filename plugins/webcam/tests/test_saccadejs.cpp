@@ -163,10 +163,16 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
   const auto layout = SampleLayout::build({fd.take(), ed.take()}, {});
   const auto snap = settings.snapshot();
   auto sample = SampleBlock::make(layout);
-  face->process(set, *snap, *sample);
+  {
+    FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
+    face->process(context);
+  }
   REQUIRE(sample->read<out::FaceLandmarks>().good());
   REQUIRE(sample->read<out::FaceLandmarks>()->points.count == 468);
-  eyes->process(set, *snap, *sample);
+  {
+    FrameSetContext context{.set = set, .settings = *snap, .sample = *sample};
+    eyes->process(context);
+  }
   const auto e = sample->read<out::EyesEmbedding>();
   REQUIRE(e.good());
   REQUIRE(e->values.count == 128);
@@ -197,7 +203,10 @@ TEST_CASE("eyes.saccadejs turns a face photo into 128 numbers and a usability ra
 
   // Without a face, nothing.
   auto empty = SampleBlock::make(layout);
-  eyes->process(set, *snap, *empty);
+  {
+    FrameSetContext context{.set = set, .settings = *snap, .sample = *empty};
+    eyes->process(context);
+  }
   REQUIRE_FALSE(empty->read<out::EyesEmbedding>().good());
 }
 

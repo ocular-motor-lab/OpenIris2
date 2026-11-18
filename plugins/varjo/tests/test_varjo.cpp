@@ -80,7 +80,7 @@ struct Row {
   Euler euler;
   Quaternion q;
   Vec3 position;
-  bool relative = false;  // the head in the world (head.pose)
+  bool relative = false;  // the head in the world (head.sensor)
   Euler rel;
   std::array<bool, 2> varjo{}, gaze{}, world{};
   std::array<double, 2> varjo_h{}, varjo_v{}, pupil{}, h{}, v{}, world_h{}, world_v{};
@@ -383,14 +383,14 @@ TEST_CASE("varjo: each frame's head pose is that frame's own, and Varjo's gaze i
   CHECK(worst_frame_step > 0.2);  // so a pose one frame off would have failed above
 }
 
-TEST_CASE("varjo: the head pose reads the head from the source; with synthetic eyes it gives none") {
+TEST_CASE("varjo: the head step reads the head from the source; with synthetic eyes it gives none") {
   Tracker t;
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
   REQUIRE(t.plugin_problems().empty());
   const Json listing = t.commands().invoke("pipeline.list");
-  CHECK(listing["steps"]["head.pose"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
-  // Synthetic eyes give no head: the head pose still runs (everything it reads is optional), and
-  // with the cameras on the head and no tracker, it gives no head.
+  CHECK(listing["steps"]["head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
+  // Synthetic eyes give no head: the head step still runs (everything it reads is optional), and
+  // with no tracker, it gives no head.
   t.commands().invoke("source.synthetic");
   INFO(Json(t.plugin_problems()).dump());
   CHECK(t.plugin_problems().empty());
@@ -402,8 +402,8 @@ TEST_CASE("varjo: the profiles load, the headset's and the simulated one", "[rea
     Tracker t;
     REQUIRE(t.load_profile(name).empty());
     const Json lists = t.step_lists();
-    CHECK(lists["calibration"].dump().find("head.pose") != std::string::npos);
-    CHECK(lists["frameset"].empty());  // the head and Varjo's gaze are the source's
+    CHECK(lists["calibration"].dump().find("head.reference") != std::string::npos);  // the head at rest
+    CHECK(lists["frameset"].dump().find("head.sensor") != std::string::npos);  // the head, from the source's pose
   }
   Tracker t;
   REQUIRE(t.load_profile("Varjo headset (simulated)").empty());
@@ -438,7 +438,7 @@ TEST_CASE("varjo: the calibration's one target takes the head's zero; the head i
   REQUIRE(wait_for([&] { return t.calibration_status()["active"] == false; }, 20.0));
   INFO(t.calibration_status().dump());
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
-  CHECK(t.calibration_status()["result"]["message"].get<std::string>().find("head zeroed") != std::string::npos);
+  CHECK(t.calibration_status()["result"]["message"].get<std::string>().find("head at rest") != std::string::npos);
   const auto model = t.models().get("oi/model/head");
   REQUIRE(model);
   CHECK_THAT(model->values.value("yaw_deg", 0.0), WithinAbs(-40, 1e-9));  // right-hand: + to the left
@@ -562,7 +562,7 @@ TEST_CASE("varjo: a recording gives the head and Varjo's gaze back, frame by fra
     const Json listing = t.commands().invoke("pipeline.list");
     REQUIRE(listing["order"][0] == "source");
     CHECK(listing["steps"]["source"]["plugin"] == "recording");
-    CHECK(listing["steps"]["head.pose"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
+    CHECK(listing["steps"]["head.sensor"]["inputs"]["oi/head/tracker_pose"]["from"] == "source");
   }
   const std::string out = t.commands().invoke("processing.run", Json::object()).at("folder").get<std::string>();
   REQUIRE(t.wait_until_finished(60.0 * time_scale()));

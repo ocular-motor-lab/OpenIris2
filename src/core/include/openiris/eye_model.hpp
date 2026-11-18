@@ -183,8 +183,8 @@ bool eye_view_of(const SampleBlock& sample, const SettingsSnapshot& settings, in
 
 class ModelStore;
 /// The head's pose (PLUGINS-SPEC 8.12 part 4, head → world): where the point between the eyes is and
-/// how the head is turned, in the rig's frame, as head.pose gives them (oi/head/position,
-/// oi/head/orientation).
+/// how the head is turned, in the rig's frame, as the setup's head step gives them (head.fixed,
+/// head.sensor: oi/head/position, oi/head/orientation).
 struct HeadPose {
   Vec3 position{.x = 0.0, .y = 0.0, .z = 0.0};             ///< mm
   Quaternion orientation{.w = 1.0, .x = 0.0, .y = 0.0, .z = 0.0};  ///< head → world

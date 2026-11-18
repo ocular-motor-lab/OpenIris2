@@ -291,12 +291,13 @@ class CalibrationRegistry : public Registry<CalibrationInfo> {
 };
 
 /// Registers the core's calibration plugins: "gaze.eye_model" (gaze from a model of the eye),
-/// "gaze.pupil" (gaze by a regression fitted on targets) and "head.pose" (the head in the world, its
-/// zero with a gaze calibration's one target). "torsion.reference" comes with the torsion stages.
+/// "gaze.pupil" (gaze by a regression fitted on targets) and "head.reference" (a head tracker's
+/// heading and position at rest, with a gaze calibration's one target). "torsion.reference" comes
+/// with the torsion stages.
 void register_builtin_calibrations();
-/// "head.pose": the head in the world, from a tracker, a camera or the eyes (PLUGINS-SPEC 8.12 part
-/// 3), in calibration_head.cpp.
-void register_head_pose_calibration();
+/// "head.reference": the head at rest, a tracker's reference (PLUGINS-SPEC 8.12 part 4), in
+/// stages_head.cpp.
+void register_head_reference_calibration();
 /// "gaze.eye_model": gaze from a model of the eye (PLUGINS-SPEC 8.5), in calibration_eye.cpp.
 void register_eye_model_calibration();
 /// "gaze.pupil": gaze by regression (PLUGINS-SPEC 8.6), in calibration_regression.cpp; its base,
