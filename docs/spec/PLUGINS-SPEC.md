@@ -126,6 +126,19 @@ measures, images and models, which other plugins can read, and events, which onl
 - *Not built:* stages don't publish images yet. The only images are the source's (`image`,
   `frame/face`…, `color`), which steps read; nothing records an image output, and there's no
   Debug tab ([15](#15-open-questions), question 7).
+- **Draft (2026-11-18, the PI: *"We need to add image as a possible input output between steps,
+  not just sources"*):** an image is an input and an output like any other (3.3's rule for models):
+  a step provides one (its definition's kind `image`, with its pixel type and size), and later
+  steps of the same frame require or can use it, connected to it (18.3). The cameras' source
+  provides the cameras' (`image`, `frame/face`…, `color`: the color kept only when a step is
+  connected to it, as now), so `uses` goes, and `samples` with it (every sample has its times).
+  **No copies** for consistency's sake: a camera's image stays a view of its frame (`EyeImage`); a
+  step's has room kept with the view's steps (or the frame set's, for a frame-set step), sized
+  when tracking starts, never allocated per frame. One frame long, never in the sample or the
+  recording; a step that reads ahead can't read one. The first: `torsion.iris`'s iris pattern,
+  internal to its computation now, for its reference later (8.5.1). The eye's regions stay as they
+  are for now (the PI: *"Eye regions is a mess … I don't want just create something that would
+  create extra copies just to be consistent"*; [8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)).
 
 ### 3.3 Models
 
@@ -3239,6 +3252,77 @@ view, after the pupil:
    rotation in the image and the torsion in 3D from the eye model
    ([8.5.2](#852-raw-torsion-in-the-image-torsion-in-3d-from-the-eye-model-draft), draft).
 
+### 8.14 The cameras' models and the head model, in place of the rig (draft)
+
+**Status:** discussed with the PI 2026-11-18 (decisions 1 to 8, below); not built. Revises 8.9.1
+(the lights are the rig's) and 8.12's rig's usual eye.
+
+**Why.** The rig mixes the setup with the subject. Each camera is placed from the eye it sees, so
+putting the two eyes, and their cameras, in one frame takes `rig.eye_distance`: a person's, 63 mm,
+not the hardware's. 8.12 already measures the eyes (decision 12: "no typed-in eye distance";
+the distance between the eyes is the distance between the globes), so the setting is left only to
+place the cameras. The PI: *"what we are really doing is putting the point between the eyes and
+its location in the rig. That's the distance that we want to parametrize. Then the distance to
+the actual eyes will depend on the head model that includes the distance between the eyes."*
+
+**Three things, each with its owner** (frames as SPEC 9.2):
+
+| What | It places | From | Whose | Kept in |
+|---|---|---|---|---|
+| **The cameras' model** | each camera: its lens (focal length, pixel size, principal point, sensor size, distortion), its pose, whether it sees through a mirror, what it's fixed to, and its lights | the point between the eyes with the head at rest: the rig's frame | the setup: typed in (`rig.camera<N>.*`), or the source's own (a rendered rig) | a model with a part per camera (as `oi/model/eye` has one per eye), given by the cameras' source |
+| **The head model** | each eye's center of rotation, and where the head was when the calibration found the eyes | the point between the eyes: the head's frame | the subject: a typical head (eyes 63 mm apart, level) until a calibration finds this one | a model fitted by the 3D eye model's calibration |
+| **The head's pose** | the head's frame in the rig's, each frame | — | the setup's head step | `head.fixed` or `head.sensor`, and the slip (8.12) |
+
+Each camera's distance to its eye is then worked out (the camera's pose, the head's, and the eye's
+place in the head), never typed.
+
+**The calibration** measures the head model. Before one: the cameras from the rig, the typical
+head, the head where the head step puts it, give each eye's usual place (the default eye model, the
+targets' directions from each eye, where to search). The 3D eye model's calibration finds where
+each eye's center is in the rig's frame through its camera (`place_mm`, 8.12 part 1b); the two
+places give where the head was (the midpoint and the roll of the line between them: today
+`oi/model/eye`'s `head`) and this subject's eyes in the head (the head model). After it,
+`head.fixed` gives the head found, and every reader takes each eye from the head's pose and the
+head model. Where nothing measures it (the webcam's regressions, one eye only), the typical head
+stays; a webcam's eye distance could later be measured in its image, with the iris's width as the
+ruler (8.13).
+
+**Decisions (2026-11-18, the PI)**
+
+1. **No rig-wide settings:** each camera's part holds all the rig says about it (*"So we don't
+   need the rig at all"*). The screen is the target display's, later.
+2. **Each camera lists its lights:** those whose reflections it sees, placed as the camera is, a
+   light two cameras see listed by both, fixed to what its camera is fixed to (*"maybe it is ok to
+   replicate each light in each camera, that may be cleaner"*). Revises 8.9.1 (2026-11-11: the
+   lights are the rig's, not each camera's) and `rig.lights_fixed_to`.
+3. **Cameras placed from the point between the eyes, the shift included:** *"it's ok to include
+   the shift in the camera coordinates"*: a goggle's camera has its 31.5 mm or so to the side in
+   its place. A camera that sees both eyes is placed so already.
+4. **No eye distance setting:** *"rig should definitely not have that in there"*. `rig.eye_distance`
+   goes: before a calibration the typical head's, after it the head model's. The rendered eyes'
+   subject keeps its own (a setting of that source: the simulated truth).
+5. **The head model is a model of its own,** fitted by the 3D eye model's calibration (one step
+   fits both, 3.3): each eye in the head's frame and the head found, today inside `oi/model/eye`.
+   `head.fixed`, `head.slip`, the regressions and the globe's accessor read it.
+6. **The cameras' model is the cameras' source's output,** of the model kind, made from the
+   settings `rig.camera<N>.*` (still where the rig is typed, Settings · Rig): a step that needs a
+   camera's geometry reads it as an input (3.3), not the settings. The rig's box in the Data
+   pipeline becomes the cameras' output.
+7. **Settings · Rig draws the head,** a sphere as the Monitor's head view draws it, with the eyes in
+   it from the head model (the typical head until a calibration finds this subject's).
+8. **An eye-distance slider in Settings · Rig, for display only:** to see where the cameras and the
+   lights fall against eyes further apart or closer (*"may become handy. It just needs to be clear
+   that is for display only"*). Said so beside it; never kept, never read by a step.
+
+**Built in this order:** (a) the head model (decisions 4 and 5); (b) the cameras placed from the
+point between the eyes, each with its lights (decisions 2 and 3), the settings changed without
+aliases and the sources giving theirs so; (c) the cameras' model (decisions 1 and 6): about 60
+reads of the rig's settings move to the model, each decoded once when it changes; (d) Settings · Rig
+(decisions 7 and 8).
+
+**Later:** the screen as the target display's model; the eye's regions (the PI: *"Eye regions is a
+mess"*, without copies), 3.2.
+
 ## 9. Frame sources
 
 Unchanged from [SPEC 12](SPEC.md#12-plugins) and the current code, described as outputs: frames,
@@ -3775,6 +3859,8 @@ in parentheses (2026-11-15).
 | 2026-11-17 | **The head is fixed or measured, never calibrated; only the slip is predicted** ([8.12](#812-the-eyes-places-parallax-and-the-head-draft) part 4, decisions 14 revised and 16): the head's pose belongs to its frame, from the setup's one head step (decision 17: `head.fixed` back, for a head-fixed setup, the rig's where the calibration found the head; a sensor's in a head-free one), at most with a reference (`head.reference`), never a fit; what the eyes see moving (a head in a chin rest, goggles on the head) is the slip, slow, estimated from the past frames' eyes by a step before the eyes and given to each frame as a prediction, for the search aids and the calibrated data alike. `head.pose` as a calibration and `oi/head/moved` go; frame-set steps get the past and the models. Not built. |
 | 2026-11-18 | **A model is read as any input** ([5](#5-requirements-and-checks)): `reads_model` goes, a step reads a model with `uses`, needed or only if there (the PI: "why is model special? model should be an output of another step too"). Every model read was taken as needed, so four profiles looked as if they couldn't run: Webcam (SaccadeJS) and Webcam (MediaPipe) for the eye model their regressions read, Webcam (MediaPipe) and Video of the face (SAM) for the head model `head.sensor` reads, Latency test for the eye model `pupil.centroid` reads; each works without. Revised the same day, below. |
 | 2026-11-18 | **A model is an output and an input, as a measure is** ([3.3](#33-models)): the step that fits it provides it, readers require it or can use it with the same calls, connected to it as any input (from a step that runs later too); one step in a profile fits each model, and a required one nothing fits is refused at load. Steps reach models only through their handles (`Models`), not by ID; the eye-model helpers take the model, not the store. Models get generated types (`out::ModelEye`), so the SAM plugin's registers. The PI: "that find by name seems wrong. It should be only inputs and outputs!" `torsion.iris` still completes `torsion.reference`'s model (an open question to the PI); the rig (`oi/model/camera`), images and views are still read by name (`uses`): next. |
+| 2026-11-18 | **The cameras' models and the head model, in place of the rig** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), draft): each camera's lens, pose and lights in a model the cameras' source gives, placed from the point between the eyes (the shift included); the eyes' places in a head model the 3D eye model's calibration fits (a typical head before); no eye distance setting; Settings · Rig draws the head and has an eye-distance slider for display only. Revises 8.9.1's lights. Not built. |
+| 2026-11-18 | **Images between steps** ([3.2](#32-images), draft): an image is an input and output like any other; the cameras' source gives the cameras'; no copies; `uses` and `samples` go; the eye's regions stay as they are. The torsion reference from one pattern, not an average, and other ways to get it: later (the PI). Not built. |
 
 ## 15. Open questions
 
