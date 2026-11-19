@@ -17,6 +17,7 @@
 #include "openiris/measures.hpp"
 #include "openiris/model_files.hpp"
 #include "openiris/outputs.hpp"
+#include "openiris/plugin_catalog.hpp"
 #include "openiris/version.hpp"
 
 namespace oi {
@@ -314,12 +315,6 @@ std::string joined(const std::vector<std::string>& v) {
 
 std::vector<std::string> calibration_pipeline_differences(const Json& file, const Json& pipeline, const Json& calibration) {
   std::vector<std::string> out;
-  const Json their = file.value("pipeline", Json::object());
-  for (const char* list : {"frameset", "eye"}) {
-    const auto a = step_plugins(their.value(list, Json::array()));
-    const auto b = step_plugins(pipeline.value(list, Json::array()));
-    if (a != b) out.push_back(std::string("its ") + list + " steps are " + joined(a) + "; in use: " + joined(b));
-  }
   // The calibration plugins its models come from (a run's own, and each model's "by").
   std::vector<std::string> need;
   auto add = [&](const std::string& p) {
@@ -329,6 +324,54 @@ std::vector<std::string> calibration_pipeline_differences(const Json& file, cons
   for (const auto& m : file.value("models", Json::array())) {
     const std::string by = m.value("by", "");
     add(by.substr(0, by.find(':')));
+  }
+  // What it read (PLUGINS-SPEC 8.7): those plugins' inputs, as they declare them, and a run's own
+  // list. Only the steps that make it, or feed a step that does, count: a step it never read from
+  // (the lids, for a gaze calibration) makes no difference.
+  std::map<std::string, std::pair<std::vector<std::string>, std::vector<std::string>>> declared;  // plugin → in, out
+  for (const auto& d : describe_plugins()) {
+    auto& [ins, outs] = declared[d.value("id", "")];
+    for (const auto& i : d.value("inputs", Json::array())) ins.push_back(i.value("id", ""));
+    for (const auto& o : d.value("outputs", Json::array())) outs.push_back(o.value("id", ""));
+  }
+  std::vector<std::string> read;
+  for (const auto& p : need) {
+    if (const auto it = declared.find(p); it != declared.end()) read.insert(read.end(), it->second.first.begin(), it->second.first.end());
+  }
+  for (const auto& in : file.value("inputs", Json::array())) read.push_back(in.value("id", ""));
+  auto has = [](const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); };
+  // The steps of a list that feed what it read: a step that makes it, then whatever feeds that
+  // step, until nothing more is added. A step whose plugin isn't here counts (it may).
+  auto feeding = [&](const std::vector<std::string>& steps) {
+    std::vector<std::string> wanted = read;
+    std::vector<bool> in(steps.size(), false);
+    for (bool more = true; more;) {
+      more = false;
+      for (std::size_t k = 0; k < steps.size(); ++k) {
+        if (in[k]) continue;
+        const auto it = declared.find(steps[k]);
+        bool feeds = it == declared.end();
+        if (!feeds) {
+          for (const auto& o : it->second.second) feeds = feeds || has(wanted, o);
+        }
+        if (!feeds) continue;
+        in[k] = more = true;
+        if (it != declared.end()) wanted.insert(wanted.end(), it->second.first.begin(), it->second.first.end());
+      }
+    }
+    std::vector<std::string> kept;
+    for (std::size_t k = 0; k < steps.size(); ++k) {
+      if (in[k]) kept.push_back(steps[k]);
+    }
+    return kept;
+  };
+  const Json their = file.value("pipeline", Json::object());
+  for (const char* list : {"frameset", "eye"}) {
+    const auto a = feeding(step_plugins(their.value(list, Json::array())));
+    const auto b = feeding(step_plugins(pipeline.value(list, Json::array())));
+    if (a != b) {
+      out.push_back(std::string("its ") + list + " steps that feed it are " + joined(a) + "; in use: " + joined(b));
+    }
   }
   const auto have = step_plugins(calibration);
   std::vector<std::string> missing;

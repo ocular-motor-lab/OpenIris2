@@ -305,6 +305,14 @@ TEST_CASE("calibration files: every model in effect saved, the steps it was made
   CHECK(t.models().get("oi/model/torsion_reference")->values == torsion.values);
   CHECK_THROWS_AS(t.commands().invoke("calibration.refit", {{"file", file.string()}}), CommandError);
 
+  // A step that feeds nothing it read (the lids: no gaze calibration reads them) makes no
+  // difference (PLUGINS-SPEC 8.7, the PI 2026-11-19).
+  {
+    Json eye = t.pipeline_config()["eye"];
+    eye.push_back("eyelids.edges");
+    t.commands().invoke("pipeline.set", {{"eye", eye}});
+    CHECK(t.commands().invoke("calibration.check", {{"file", file.string()}})["differences"].empty());
+  }
   // Made with other steps: the check says how, and loading needs a choice.
   t.commands().invoke("pipeline.set", {{"eye", Json::array({"pupil.centroid.approx", "pupil.centroid"})}});
   const Json check = t.commands().invoke("calibration.check", {{"file", file.string()}});

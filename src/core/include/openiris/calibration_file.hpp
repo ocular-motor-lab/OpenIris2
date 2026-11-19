@@ -84,9 +84,11 @@ void write_calibration_file_at(const nlohmann::json& content, const std::filesys
 /// Reads one (version 2, either kind); throws std::runtime_error naming the problem.
 nlohmann::json read_calibration_file(const std::filesystem::path& path);
 
-/// How a file's steps differ from the ones in use, a sentence each; none when they match. The
-/// pipeline's two lists must name the same plugins in the same order; the calibration in use must
-/// have the plugin of every model in the file (a model's `by` starts with it) and a run's plugin.
+/// How a file's steps differ from the ones in use, a sentence each; none when they match. Of the
+/// pipeline's two lists, the steps that feed what the calibration read (its models' plugins'
+/// inputs, and a run's own list: a step that makes one, or feeds a step that does) must be the same
+/// plugins in the same order; the calibration in use must have the plugin of every model in the
+/// file (a model's `by` starts with it) and a run's plugin.
 std::vector<std::string> calibration_pipeline_differences(const nlohmann::json& file, const nlohmann::json& pipeline,
                                                           const nlohmann::json& calibration);
 
