@@ -199,7 +199,7 @@ Tracker::Tracker() {
                            "and standard (Python, VLC). mp4: H.264, lossy, opens everywhere (MATLAB, QuickTime). mkv and "
                            "mp4 need ffmpeg and must keep up with the cameras; openiris2-convert converts afterwards.");
   settings_.declare_bool("recording.shapes", true,
-                         "Record the recorded outputs' shapes (contours, outlines, the lids' profiles, embeddings) in "
+                         "Record the recorded outputs' shapes (contours, outlines, embeddings) in "
                          "their own file.");
   settings_.declare_int("recording.compression_level", 1, -7, 19, "",
                         "zstd level for .oivid raw frames: 1 is the fastest that compresses well; below 0 faster still, "

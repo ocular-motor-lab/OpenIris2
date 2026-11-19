@@ -259,6 +259,12 @@ JSON object keyed like the samples file's columns. Shared memory gives that defa
 built:* choosing its outputs), and the LSL bridge reads it, a channel per field. **Each consumer
 gets each sample as soon as every output it chose is there** ([3.10](#310-at-run-time-the-sample)).
 
+**Draft (2026-11-19, the PI):** a consumer's inputs are connected as a step's are ([18.3](#183-connections)),
+so one rule covers what a step and a sink read (*"for sinks. I think they should use the input/output
+structure"*); the Data pipeline still draws the sinks apart, as now: a box each listing what it
+takes, with no lines (*"We don't need arrows for them"*). Not built: with part 3 of the inputs and
+outputs ([3.2](#32-images)).
+
 ### 3.9 Events
 
 **Events record that something happened:** a saccade started, a blink ended, a calibration target
@@ -2256,6 +2262,8 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-18 | **The cameras' models and the head model, in place of the rig** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), draft): each camera's lens, pose and lights in a model the cameras' source gives, placed from the point between the eyes (the shift included); the eyes' places in a head model the 3D eye model's calibration fits (a typical head before); no eye distance setting; Settings · Rig draws the head and has an eye-distance slider for display only. Revises [8.9](#89-the-camera-calibration)'s lights. |
 | 2026-11-18 | **Images between steps** ([3.2](#32-images), draft): an image is an input and output like any other; the cameras' source gives the cameras'; no copies; `uses` and `samples` go; the eye's regions stay as they are. The torsion reference from one pattern, not an average, and other ways to get it: later (the PI). |
 | 2026-11-19 | **Each camera's full pose** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 3): `x`, `y`, `z` from the point between the eyes and its orientation, `yaw`, `pitch` and `roll`, Fick with the subject's signs as the camera's own, roll part of it like the others, in place of its distance and direction from an eye (the PI: "Full pose instead", "Angles", "Roll is just part of the 3D orientation of the camera"). The rig's preview from the pose; the rig's frame drawn in Settings · Rig. Built (b). |
+| 2026-11-19 | **Eyelids in the realistic goggles' profile; two unused definitions and a field type go** (the PI chose which steps no profile used to keep): `eyelids.edges` joins *Realistic synthetic eyes, one camera per eye* (not *Demo video*, whose calibration file names its steps, 8.7); the slip chain stays out of the profiles; `oi/eyelids/profile` and `oi/iris/contour`, which no step made or read, go, and with them the `profile` field type, which nothing else used. |
+| 2026-11-19 | **Sinks connect as steps do; the Data pipeline still draws them apart, with no lines** ([3.8](#38-consumers-recording-streams-remote-clients), draft). |
 | 2026-11-19 | **The lights stay the rig's** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 2, revised): typed once as now, copied into each camera's part of the cameras' model (the PI: "the lights are still defined in the rig the same way they are now, they will just be copied into the sources in the pipeline"). |
 
 ## 15. Open questions

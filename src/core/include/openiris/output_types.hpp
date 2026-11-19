@@ -72,13 +72,6 @@ struct Radial {
   std::array<float, N> radii = nan_floats<N>();
 };
 
-/// Heights at `count` fixed columns, NaN where unseen. Room for N.
-template <int N>
-struct Profile {
-  std::int32_t count = 0;
-  std::array<float, N> heights = nan_floats<N>();
-};
-
 /// Up to N numbers with no geometry of their own: a feature vector, such as a network's embedding
 /// (PLUGINS-SPEC 16.3). `count` are in use. Recorded in the shapes file.
 template <int N>
@@ -109,7 +102,7 @@ enum class Scope : std::uint8_t { View, Eye, Frame };
 const char* to_string(Scope scope);
 
 /// The field types of the definition files (docs/outputs/README.md).
-enum class FieldType : std::uint8_t { Number, Label, Point, Vector3, Quaternion, Euler, Ellipse, Radial, Profile, Vector, Polygon, List };
+enum class FieldType : std::uint8_t { Number, Label, Point, Vector3, Quaternion, Euler, Ellipse, Radial, Vector, Polygon, List };
 const char* to_string(FieldType type);
 
 struct FieldDef {

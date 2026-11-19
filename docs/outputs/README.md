@@ -34,11 +34,9 @@ interface and calibration ([PLUGINS-SPEC 3.6](../spec/PLUGINS-SPEC.md#36-core-ou
 | [`oi/glints`](oi/glints.json) | Glints | list of: position, size, light, Purkinje image |
 | [`oi/eyelids/opening`](oi/eyelids/opening.json) | Eye opening | upper, lower, opening |
 | [`oi/eyelids/outline`](oi/eyelids/outline.json) | Eye outline | outline (polygon), width, height |
-| [`oi/eyelids/profile`](oi/eyelids/profile.json) | Eyelid shape | upper, lower (profiles, 16 columns) |
 | [`oi/eyelids/landmarks`](oi/eyelids/landmarks.json) | Eye landmarks | inner and outer corner, lid extremes (points) |
 | [`oi/iris/center`](oi/iris/center.json) | Iris center | center (point) |
 | [`oi/iris/ellipse`](oi/iris/ellipse.json) | Iris ellipse | ellipse |
-| [`oi/iris/contour`](oi/iris/contour.json) | Iris contour | contour (radial, 32 angles) |
 | [`oi/torsion/angle`](oi/torsion/angle.json) | Torsion | angle (raw, image coordinates) |
 | [`oi/head/orientation`](oi/head/orientation.json) | Head orientation | quaternion; Euler angles (yaw, pitch, roll) |
 | [`oi/head/position`](oi/head/position.json) | Head position | position (vector) |
@@ -141,7 +139,6 @@ whose definition says what their quality means (`quality`).
 | `euler` | three angles, about the z, y and x axes, applied in the order of the `sequence` | `_z`, `_y`, `_x` columns |
 | `ellipse` | center, major and minor axes (full lengths), angle | 5 columns |
 | `radial` | origin and N radii at equally spaced angles, NaN where unseen | the shapes file |
-| `profile` | N heights at fixed columns, NaN where unseen | the shapes file |
 | `vector` | up to N numbers and a count, no geometry: a feature vector such as a network's embedding, whose meaning comes from the model that made it | the shapes file |
 | `polygon` | up to N points and a count | the shapes file |
 | `list` | up to `max` items, each with the `item` fields | numbered columns (`glint1_x`…), NaN when unused |
@@ -171,7 +168,7 @@ angle" means horizontal in one convention and vertical in another.
   right-handed rotation about z (up) turns the eye to the subject's left.
 - **`axis_names`** give the display names, such as Horizontal, Vertical, Torsion, or Yaw, Pitch, Roll.
 
-Sizes and choices that depend on a setting (`length` for radial, profile and vector, `max` for lists and
+Sizes and choices that depend on a setting (`length` for radial and vector, `max` for lists and
 polygons, `sequence` for Euler angles) name the setting and its default. A size also gives its
 `capacity`, the most a sample has room for (and the size of the generated C++ type):
 `{"setting": "angles", "default": 32, "capacity": 128}`. They're fixed for a whole session.

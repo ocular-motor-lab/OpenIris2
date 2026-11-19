@@ -1,7 +1,7 @@
 {
   "openiris2_profile": 1,
   "name": "Latency test",
-  "description": "Pupil only, no filtering (spec 17.2). In milestone 1 with synthetic eyes; with a camera from milestone 2.",
+  "description": "The pupil only, nothing else, no filtering (SPEC 17.2, the built-in latency test): the shortest path from a frame to a measure, on synthetic eyes.",
   "source": {
     "type": "synthetic"
   },

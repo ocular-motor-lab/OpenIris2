@@ -562,8 +562,7 @@ their own (`oi/pupil/center`), so a step reads exactly what it uses
 | `oi/target` | Where a file says the subject's target was | — |
 
 Models (`oi/model/…`: the camera, the eye, the gaze maps, the head and torsion references) are
-outputs too ([PLUGINS-SPEC 3.3](PLUGINS-SPEC.md#33-models)). Defined but made by no step yet:
-`oi/iris/contour`, `oi/eyelids/profile`, `oi/eyelids/landmarks`.
+outputs too ([PLUGINS-SPEC 3.3](PLUGINS-SPEC.md#33-models)).
 
 Each output also has a **status**, and a **quality** when its definition says what that means
 ([10.7](#107-status-and-quality)).

@@ -458,7 +458,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
     } else {
       if (!c.field) continue;
       const FieldType t = c.field->type;
-      if (t == FieldType::Radial || t == FieldType::Profile || t == FieldType::Vector || t == FieldType::Polygon) continue;  // the shapes file
+      if (t == FieldType::Radial || t == FieldType::Vector || t == FieldType::Polygon) continue;  // the shapes file
       if (c.list && c.item >= list_size(*c.list, prefix)) continue;
       if (c.length > 1) continue;
       if (c.scalar == ScalarType::Int32 && t == FieldType::List) {
@@ -506,8 +506,7 @@ SampleTable::SampleTable(const SampleLayout& layout, const std::vector<std::stri
       const int eye = e.def->scope == Scope::View ? index(layout.view_eye(i)) : e.def->scope == Scope::Eye ? i : -1;
       const int rank = e.def->scope == Scope::View ? view_rank(i) : 0;
       for (const FieldDef& f : e.def->fields) {
-        if (f.type != FieldType::Radial && f.type != FieldType::Profile && f.type != FieldType::Vector &&
-            f.type != FieldType::Polygon) {
+        if (f.type != FieldType::Radial && f.type != FieldType::Vector && f.type != FieldType::Polygon) {
           continue;
         }
         ShapeField sf;
@@ -682,7 +681,7 @@ void SampleTable::write_shapes(const SampleBlock& s, std::ostream& out) const {
         std::memcpy(&r, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof r, sizeof r);
         values.push_back(r);
       }
-    } else if (sf.type == FieldType::Profile || sf.type == FieldType::Vector) {
+    } else if (sf.type == FieldType::Vector) {
       for (int i = 0; i < count; ++i) {
         float h;
         std::memcpy(&h, p + sf.def->data_offset + static_cast<std::size_t>(i) * sizeof h, sizeof h);
@@ -883,7 +882,6 @@ Recorder::Recorder(RecorderConfig config, const FrameSource& source, const nlohm
   if (shapes_.is_open()) {
     for (const auto& sf : table_->shapes()) {
       const char* values = sf.type == FieldType::Radial    ? "origin x, origin y, then the radii at equally spaced angles from +x toward +y"
-                           : sf.type == FieldType::Profile ? "the heights at the fixed columns"
                            : sf.type == FieldType::Vector  ? "the values, in order"
                                                            : "x, y of each point";
       nlohmann::json j = {{"index", sf.index}, {"name", sf.name}, {"output", sf.output}, {"field", sf.field},

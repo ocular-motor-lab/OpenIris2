@@ -109,7 +109,6 @@ const char* field_type_enum(const std::string& t) {
   if (t == "euler") return "Euler";
   if (t == "ellipse") return "Ellipse";
   if (t == "radial") return "Radial";
-  if (t == "profile") return "Profile";
   if (t == "vector") return "Vector";
   if (t == "polygon") return "Polygon";
   if (t == "list") return "List";
@@ -127,7 +126,6 @@ std::string cpp_type(const Definition& d, const Json& f, std::string& before, co
   if (t == "euler") return "Euler";
   if (t == "ellipse") return "Ellipse";
   if (t == "radial") return "Radial<" + std::to_string(capacity(d, f, "length")) + ">";
-  if (t == "profile") return "Profile<" + std::to_string(capacity(d, f, "length")) + ">";
   if (t == "vector") return "Vector<" + std::to_string(capacity(d, f, "length")) + ">";
   if (t == "polygon") return "Polygon<" + std::to_string(capacity(d, f, "max")) + ">";
   if (t == "list") {
@@ -159,14 +157,13 @@ void describe_field(const Definition& d, const Json& f, const std::string& owner
   out << indent << var << ".units = " << quoted(f.value("units", "")) << ";\n";
   out << indent << var << ".type = FieldType::" << field_type_enum(t) << ";\n";
   out << indent << var << ".offset = offsetof(" << owner << ", " << m << ");\n";
-  if (t == "radial" || t == "profile" || t == "vector" || t == "polygon" || t == "list") {
+  if (t == "radial" || t == "vector" || t == "polygon" || t == "list") {
     const std::string ft = "decltype(" + owner + "::" + m + ")";
     const char* data = t == "radial"    ? "radii"
-                       : t == "profile" ? "heights"
                        : t == "vector"  ? "values"
                        : t == "polygon" ? "points"
                                         : "items";
-    const char* size_key = t == "radial" || t == "profile" || t == "vector" ? "length" : "max";
+    const char* size_key = t == "radial" || t == "vector" ? "length" : "max";
     out << indent << var << ".capacity = " << capacity(d, f, size_key) << ";\n";
     if (f[size_key].is_object() && f[size_key].contains("setting")) {
       out << indent << var << ".size_setting = " << quoted(f[size_key]["setting"].get<std::string>()) << ";\n";
