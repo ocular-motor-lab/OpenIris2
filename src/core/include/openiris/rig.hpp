@@ -1,18 +1,20 @@
-// The rig (PLUGINS-SPEC 8.9): what the calibrations know about the setup, apart from the subject.
-// Each camera's lens, whether it sees the eye through a mirror, where it is relative to where an eye
-// usually is, and what it's fixed to (the head or the world); and what the cameras share: the
-// lights. Where the eyes are is the head model's (PLUGINS-SPEC 8.14), a typical head's until a
-// calibration finds this subject's.
+// The rig (PLUGINS-SPEC 8.9, 8.14): what the calibrations know about the setup, apart from the
+// subject. Each camera's lens, whether it sees the eye through a mirror, its pose from the point
+// between the eyes, and what it's fixed to (the head or the world); and the lights. Where the eyes
+// are is the head model's (PLUGINS-SPEC 8.14), a typical head's until a calibration finds this
+// subject's.
 //
-// Settings rig.camera<N>.*, declared with the source's cameras, and rig.lights and
+// Typed in as settings, rig.camera<N>.*, declared with the source's cameras, and rig.lights and
 // rig.lights_fixed_to. They belong to the setup, not to a profile: kept on this computer (rigs.json:
-// each camera by the source's camera_key(), the rest by its rig_key()), started from what the source
-// knows of its geometry (the rendered eyes, a headset), and copied into every recording and
-// calibration file.
+// each camera by the source's camera_key(), the lights by its rig_key()), started from what the
+// source knows of its geometry (the rendered eyes, a headset), and copied into every recording and
+// calibration file. Steps never read them: they read the cameras' model (`oi/model/camera`), which
+// the core makes from them, the source's step's output, a part per camera with the lights copied in.
 #pragma once
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -25,6 +27,9 @@ namespace oi {
 class Settings;
 class SettingsSnapshot;
 enum class ChangeOrigin : std::uint8_t;
+struct Model;
+class Models;
+class ModelIn;
 
 /// A light (an LED for the glints): mm from the point between the eyes' centers of rotation, in the
 /// head's frame (x forward, y to the subject's left, z up: SPEC 9.2).
@@ -35,7 +40,7 @@ struct RigLight {
   friend bool operator==(const RigLight&, const RigLight&) = default;
 };
 
-/// What the rig's cameras share: the lights.
+/// The rig's lights, typed once (rig.lights, rig.lights_fixed_to).
 struct RigShared {
   bool lights_head_fixed = true;  ///< The lights move with the head (goggles), or stay with the world (a desk).
   std::vector<RigLight> lights;
@@ -66,6 +71,11 @@ struct CameraRig {
   int sensor_width = 0;
   int sensor_height = 0;
   double k1 = 0.0, k2 = 0.0, p1 = 0.0, p2 = 0.0, k3 = 0.0;  ///< The lens's distortion, as OpenCV's.
+  /// The rig's lights, as the camera's part of the cameras' model holds them (PLUGINS-SPEC 8.14,
+  /// decision 2): typed once, copied into every camera's part. Not the camera's own settings
+  /// (camera_rig()), nor kept with it in rigs.json.
+  std::vector<RigLight> lights;
+  bool lights_head_fixed = true;  ///< They move with the head (goggles), or stay with the world (a desk).
 
   /// The size of a pixel at the pupil (mm) of an eye whose center of rotation is `distance` mm from
   /// the camera, the pupil 10.4 mm in front of it: what a pinhole of this focal length gives there.
@@ -138,8 +148,22 @@ void save_camera_rig(const std::string& key, const CameraRig* rig);
 bool saved_rig_shared(const std::string& key, RigShared& shared);
 void save_rig_shared(const std::string& key, const RigShared* shared);
 
-/// The whole rig, as `oi/model/camera` keeps it: {"lights": [...],
-/// "lights_fixed_to", "cameras": [each camera's, in order]}.
-[[nodiscard]] nlohmann::json rig_json(const SettingsSnapshot& settings);
+/// The cameras' model (`oi/model/camera`, PLUGINS-SPEC 8.14) as a step reads it: each camera's part,
+/// in the source's order, with the rig's lights in each.
+struct Rig {
+  std::vector<CameraRig> cameras;
+  /// Camera `camera`'s part; the defaults (CameraRig{}, no lights) for one it doesn't have.
+  [[nodiscard]] const CameraRig& camera(int camera) const;
+};
+
+/// The cameras' model, as the core makes it from the rig's settings (the source's step's output,
+/// PLUGINS-SPEC 8.14): {"cameras": [each camera's own settings, with the lights]}. `source`: where
+/// the rig came from ("typed in", "the source's", "defaults", "the file's").
+[[nodiscard]] Model camera_model(const SettingsSnapshot& settings, std::string source);
+/// Its values decoded.
+[[nodiscard]] Rig rig_from_values(const nlohmann::json& values);
+/// The cameras' model a step reads through its input `in`: decoded once each time it changes, and
+/// shared by every reader. An empty rig (every camera the defaults) when none is in effect.
+[[nodiscard]] std::shared_ptr<const Rig> rig_of(const Models& models, const ModelIn& in);
 
 }  // namespace oi

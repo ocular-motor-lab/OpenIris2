@@ -108,10 +108,10 @@ void GazeRegression::declare(Declarations& d) {
   head_orientation_ = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
   slip_ = d.can_use<out::HeadSlip>("The slip predicted for this frame (head.slip): the eyes moved against the screen.");
   model_ = d.provide_model(*setup_.model, "The maps, their inputs, and the drift found by one target.");
-  // The rig gives an average eye's map before a grid, and the shift rule's range in pixels.
-  if (setup_.average_radius_mm > 0 || setup_.invariance_mm > 0) {
-    d.uses("oi/model/camera", "The rig: the pixel size at the eye and where the camera is (PLUGINS-SPEC 8.9).");
-  }
+  cameras_ = d.require<out::ModelCamera>(
+      "Each eye's camera: what it's fixed to (the eyes move with the head when it's on the world); and, before a "
+      "grid, the pixel size at the eye and where the camera is, for an average eye's map and the shift rule's range "
+      "(PLUGINS-SPEC 8.14).");
   if (setup_.binocular) {
     both_angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together, deg.");
     both_screen_ = d.provide<out::GazeConjugateScreenPoint>("On the screen, mm from its center.");
@@ -122,7 +122,7 @@ void GazeRegression::declare(Declarations& d) {
   }
   std::vector<DeclaredItem> reads;
   for (const auto& in : setup_.inputs) reads.push_back({in.def->id, "At each target.", !in.optional});
-  reads.push_back({"oi/model/camera", "The rig: the screen the targets are placed on."});
+  reads.push_back({"oi/model/camera", "Each eye's camera: the pixel size at the eye."});
   std::vector<DeclaredItem> one = reads;
   if (setup_.average_radius_mm > 0) one.push_back({"oi/iris/size", "The pixel size at the eye, for an average eye's map.", false});
   d.procedure({"one_point", "Calibrate, 1 target",
@@ -341,10 +341,11 @@ FitResult GazeRegression::fit(const std::string& procedure, const std::vector<Ta
     if (!in.optional) required.push_back(k);
   }
   const double invariance_mm = setup_.invariance_mm > 0 ? s.get(invariance_) : 0.0;
+  const auto rig = rig_of(models, cameras_);
   // The invariance's range in the eye's image, at the pixel size the rig gives its camera.
   auto r_px_of = [&](int g) {
     EyeView view;
-    if (!(invariance_mm > 0) || g >= kEyeCount || !eye_view_of(samples, s, g, view) || !(view.mm_per_px > 0)) return 0.0;
+    if (!(invariance_mm > 0) || g >= kEyeCount || !eye_view_of(samples, *rig, g, view) || !(view.mm_per_px > 0)) return 0.0;
     return invariance_mm / view.mm_per_px;
   };
   int positions = 0;
@@ -512,7 +513,7 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
   if (model.get() != decoded_.get()) decode(model);
   if (!valid_) return;
   const double distance = settings.get(distance_);
-  place_eyes(s, models, settings);
+  place_eyes(s, models);
   eyes_now_ = {};
   for (const int g : groups()) {
     const Decoded& dg = decoded_groups_[static_cast<std::size_t>(g)];
@@ -560,7 +561,7 @@ void GazeRegression::apply(SampleBlock& s, const Models& models, const SettingsS
   if (!setup_.binocular) both_eyes_.write(s, eyes_now_);
 }
 
-void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings) {
+void GazeRegression::place_eyes(const SampleBlock& s, const Models& models) {
   // Where the head model has the eyes (PLUGINS-SPEC 8.14), else a typical head's.
   places_ = usual_eye_places();
   HeadPose found;
@@ -569,13 +570,14 @@ void GazeRegression::place_eyes(const SampleBlock& s, const Models& models, cons
     found = calibrated_head(head->values);
   }
   // With the head this frame: the eyes whose camera is on the world move with it.
-  if (&settings != on_world_settings_ || s.layout_ptr().get() != on_world_layout_) {
-    on_world_settings_ = &settings;
+  auto rig = rig_of(models, cameras_);
+  if (rig != on_world_rig_ || s.layout_ptr().get() != on_world_layout_) {
+    on_world_rig_ = std::move(rig);
     on_world_layout_ = s.layout_ptr().get();
     for (int e = 0; e < kEyeCount; ++e) {
       const int view = s.layout().view_of(static_cast<Eye>(e));
       on_world_[static_cast<std::size_t>(e)] =
-          view >= 0 && !camera_rig(settings, s.info.views[static_cast<std::size_t>(view)].camera).head_fixed;
+          view >= 0 && !on_world_rig_->camera(s.info.views[static_cast<std::size_t>(view)].camera).head_fixed;
     }
   }
   const auto position = s.get(head_position_, 0);
@@ -731,6 +733,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
               {"groups", Json::object()},
               {"drift", Json::array()}};
   m.quality = {{"default", true}};
+  const auto rig = rig_of(models, cameras_);
   std::string summary;
   auto note = [&](const std::string& text) { summary += std::string(summary.empty() ? "" : "; ") + text; };
   bool any = false;
@@ -764,7 +767,7 @@ FitResult GazeRegression::average_map(const std::vector<TaggedSample>& samples, 
     }
     const bool from_iris = !iris.empty();
     EyeView view;
-    (void)eye_view_of(samples, s, g, view);  // the rig's defaults if the eye has no view
+    (void)eye_view_of(samples, *rig, g, view);  // the defaults if the eye has no view
     // The subject's iris width, or the models' in effect (PLUGINS-SPEC 8.13).
     const double iris_mm = iris_width(s, models, g);
     const double mm_per_px = from_iris ? iris_mm / median_of(iris) : view.mm_per_px;

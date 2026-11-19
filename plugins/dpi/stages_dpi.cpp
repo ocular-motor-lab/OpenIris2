@@ -549,7 +549,6 @@ class GlintP1Stage : public Stage {
     approx_ = d.can_use<out::PupilApproxCenter>("Where the pupil is roughly: the eye a light's P1 is predicted on, or "
                                                 "where to search; without it, anywhere in the eye's region.");
     head_.declare(d, "Where the eye's globe is, for where the light puts P1 (PLUGINS-SPEC 8.12 part 4).");
-    d.uses("oi/model/camera", "The rig: the camera and the light nearest the eye (PLUGINS-SPEC 8.9).");
     p1_ = d.provide<out::dpi::P1>("Position and size of P1.");
     predicted_ = d.provide<out::dpi::P1Predicted>("Where the rig's light puts P1: where it's searched (rough = lights).");
     glints_ = d.provide<out::Glints>("P1 as the eye's one glint, labeled P1.");
@@ -687,7 +686,6 @@ class DpiP4Stage : public Stage {
     size_ = d.require<out::PupilSize>("The pupil's extent, when there's no ellipse.");
     ellipse_ = d.can_use<out::PupilEllipse>("The pupil's shape, when a pupil stage gives one.");
     head_.declare(d, "Where the eye's globe is, for where P4 should be (PLUGINS-SPEC 8.12 part 4).");
-    d.uses("oi/model/camera", "The rig: the camera, for the default eye's globe (PLUGINS-SPEC 8.9).");
     p4_ = d.provide<out::dpi::P4>("Position and size of P4.");
     predicted_ = d.provide<out::dpi::P4Predicted>("Where P4 should be, from P1 and the pupil: where it's searched.");
     signal_ = d.provide<out::dpi::P4P1>("P4 minus P1.");

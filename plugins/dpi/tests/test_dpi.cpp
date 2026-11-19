@@ -155,6 +155,12 @@ struct Pipeline1 {
     load_plugins();  // the DPI stages come from the dpi plugin's module
     std::vector<PluginDeclaration> declared;
     int k = 0;
+    {
+      // The source: the cameras' model (PLUGINS-SPEC 8.14).
+      Declarations source(settings, "source.test.", "source", k++);
+      (void)source.provide<out::ModelCamera>();
+      declared.push_back(source.take());
+    }
     for (const auto& n : names) {
       auto s = StageRegistry::instance().create(n);
       REQUIRE(s);

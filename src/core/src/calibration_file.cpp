@@ -500,6 +500,11 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
     standin.provides.push_back({def, ""});
     out.inputs.push_back(def);
   }
+  // And the cameras' model, as the source gives it: made from the file's settings below.
+  if (const OutputDef* cameras = output_def(out::ModelCamera::kId);
+      std::none_of(standin.provides.begin(), standin.provides.end(), [&](const DeclaredOutput& o) { return o.def == cameras; })) {
+    standin.provides.push_back({cameras, ""});
+  }
   const Json frames = file.value("frames", Json::object());
   std::vector<Eye> eyes;
   for (const auto& v : frames.value("views", Json::array())) eyes.push_back(eye_named(v.get<std::string>()));
@@ -554,6 +559,7 @@ Refit refit_calibration(const Json& file, const Json& overrides) {
   for (const auto& m : file.value("models_before", Json::array())) models.set(Model::from_json(m));
   const std::string procedure = file.value("procedure", "");
   const auto snapshot = settings.snapshot();
+  models.give(camera_model(*snapshot, "the file's"));  // its rig (PLUGINS-SPEC 8.14)
   // From the file's settings, with any changed, and its head model (PLUGINS-SPEC 8.12, 8.14).
   place_eye_targets(out.samples, *snapshot, models.get(out::ModelHead::kId).get());
   out.result = plugin->fit(procedure, out.samples, Models(&models), *snapshot);

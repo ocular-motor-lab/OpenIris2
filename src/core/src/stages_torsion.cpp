@@ -748,7 +748,7 @@ class TorsionReference : public CalibrationPlugin {
     d.procedure({"reference",
                  "Set torsion reference",
                  "One look at the center target.",
-                 {{"oi/pupil/center", "At the target."}, {"oi/model/camera", "The rig: the screen the center target is on."}},
+                 {{"oi/pupil/center", "At the target."}},
                  {{out::ModelTorsionReference::kId, "The frames to take the iris pattern from, per eye; the torsion step adds "
                                                     "the pattern."}}});
   }

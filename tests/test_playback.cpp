@@ -696,8 +696,8 @@ TEST_CASE("a source's own outputs: the step \"source\", read by a step, recorded
   {
     Tracker t;
     t.settings().set("recording.folder", data.string());
-    // A source that gives nothing isn't a step.
-    CHECK(t.commands().invoke("pipeline.list")["order"][0] != "source");
+    // Every source is a step: it gives the cameras' model (PLUGINS-SPEC 8.14), and this one more.
+    CHECK(t.commands().invoke("pipeline.list")["order"][0] == "source");
     t.use_source(std::make_unique<HeadGivingSource>());
     t.commands().invoke("pipeline.set", {{"frameset", {"head.sensor"}}});
     t.set_analysis(Json::array({"blinks.status"}));  // no gaze calibration: no saccades (PLUGINS-SPEC 7)

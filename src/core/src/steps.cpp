@@ -132,9 +132,16 @@ StepPlan plan_steps(const std::vector<StepNode>& nodes) {
       const std::string& id = in.def->id;
       int from = -1;
       // A connection to a step that isn't there (removed, or another profile's) connects by the
-      // rule again, as a removed step's readers do (PLUGINS-SPEC 18.3).
+      // rule again, as a removed step's readers do (PLUGINS-SPEC 18.3); so does one to the source
+      // for what this source doesn't give (a headset's head pose, with synthetic eyes in its place):
+      // the source is the hardware's, not the profile's.
+      auto there = [&](const std::string& name) {
+        const int j = step_named(name);
+        return j >= 0 && (nodes[static_cast<std::size_t>(j)].group != StepGroup::Source ||
+                          provides(static_cast<std::size_t>(j), in.def));
+      };
       const bool given_here = me.inputs.is_object() && me.inputs.contains(id) &&
-                              (me.inputs[id].is_null() || step_named(me.inputs[id].get<std::string>()) >= 0);
+                              (me.inputs[id].is_null() || there(me.inputs[id].get<std::string>()));
       if (given_here) {
         const Json& given = me.inputs[id];
         if (given.is_null()) {

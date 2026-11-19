@@ -706,7 +706,7 @@ class EyelidsEdgesStage : public Stage {
     const Point lower_ex{cx + uu_lo, y_lower(uu_lo)};
     // Which corner is the inner one: the nasal side, from the eye and whether the camera sees it
     // through a mirror (the rig).
-    const bool mirror = v.info.camera >= 0 ? camera_rig(v.settings, v.info.camera).mirror : true;
+    const bool mirror = v.info.camera >= 0 ? rig_of(v.models, head_.cameras)->camera(v.info.camera).mirror : true;
     const bool nasal_right = (v.eye() == Eye::Left) == mirror;  // left eye: the subject's right, mirrored to the image's right
     {
       auto& lm = v.write(landmarks_, Status::Good, std::min(agreement[0], agreement[1]));

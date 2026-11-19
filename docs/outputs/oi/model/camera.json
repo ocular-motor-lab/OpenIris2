@@ -1,22 +1,15 @@
 {
   "id": "oi/model/camera",
-  "name": "Rig",
+  "name": "Cameras",
   "kind": "model",
   "status": "draft",
-  "user": "Each camera of the rig: its lens and sensor, whether it sees the eye through a mirror, where it is relative to where an eye usually is, and whether it's fixed to the head or the world; and the lights the cameras share, and what they're fixed to. Typed in (Settings, Rig) or given by the source; the same for every subject. Where this subject's eyes are is the head model's.",
-  "developer": "PLUGINS-SPEC 8.9. The settings rig.camera<N>.* (each camera's fixed_to, mirror, distance, azimuth, elevation, roll, focal_length, pixel_size, principal point, sensor size and distortion) and rig.lights, rig.lights_fixed_to (the lights, shared), kept on the computer (rigs.json: each camera by the source's camera_key(), the lights by its rig_key()), and copied into every recording and calibration file (as settings; rig_json() gives them as {lights, lights_fixed_to, cameras: [...]}). Where the eyes are is the head model's (oi/model/head, PLUGINS-SPEC 8.14), a typical head's until a calibration finds them. The pixel size at the eye is the pixel size times the distance to the pupil (10.4 mm in front of the eye's center) over the focal length.",
+  "user": "Each camera: its lens and sensor, its pose from the point between the eyes, whether it sees the eye through a mirror, whether it's fixed to the head or the world, and the lights. Typed in (Settings, Rig) or the source's own; the same for every subject. Where this subject's eyes are is the head model's.",
+  "developer": "PLUGINS-SPEC 8.14 (decisions 1, 2 and 6). The source's step's output, which the core makes from the rig's settings (camera_model(): rig.camera<N>.*, and rig.lights and rig.lights_fixed_to copied into every camera's part) and makes again whenever they change; given, not fitted: never cleared with the calibration, never kept in a calibration file (the settings are). Steps read it as an input (require<out::ModelCamera>), decoded once per change (rig_of(): a Rig, camera(c) each camera's part, a CameraRig). values: {cameras: [{fixed_to, mirror, position [x, y, z] mm, yaw, pitch, roll deg (Fick, the subject's signs, as the camera's own), focal_length mm, pixel_size µm, principal_point [x, y] px, sensor [width, height] px, distortion [k1, k2, p1, p2, k3], lights [[x, y, z] mm, from the point between the eyes], lights_fixed_to}]}. The pixel size at the eye is the pixel size times the distance to the pupil (10.4 mm in front of the eye's center) over the focal length.",
   "fields": [
     {
-      "id": "distance",
-      "name": "Distance to the eye",
-      "type": "number",
-      "units": "mm"
-    },
-    {
-      "id": "focal_length",
-      "name": "Focal length",
-      "type": "number",
-      "units": "mm"
+      "id": "cameras",
+      "name": "Each camera's part",
+      "type": "object"
     }
   ]
 }

@@ -234,6 +234,10 @@ Tracker::Tracker() {
       }
       if (!cameras.empty() || shared) save_rig_edits(cameras, shared);
     }
+    // The cameras' model is made from the rig's settings (PLUGINS-SPEC 8.14): again when they change.
+    bool rig = c.schema;
+    for (const auto& [path, value] : c.values) rig = rig || path.rfind("rig.", 0) == 0;
+    if (rig) update_camera_model();
     for (const auto& [path, value] : c.values) {
       if (path == "recording.folder" && std::holds_alternative<std::string>(value)) warn_if_synced(std::get<std::string>(value));
       add("profile");
@@ -709,14 +713,19 @@ void Tracker::declare_plugins() {
   };
   std::vector<Ref> refs;
   std::vector<PluginDeclaration> first;
-  // The source's own outputs come first, when it gives any (PLUGINS-SPEC 9.1): producer 0.
+  // The source's outputs come first (PLUGINS-SPEC 9.1): producer 0. Its own, when it gives any,
+  // and the cameras' model, every source's, which the core makes from the rig's settings
+  // (PLUGINS-SPEC 8.14, update_camera_model()).
+  bool source_writes = false;
   auto declare_source = [&](int k) -> std::optional<PluginDeclaration> {
     if (!source_) return std::nullopt;
     Declarations d(settings_, "source." + source_->name() + ".", kSourceStep, k);
     source_->declare(d);
-    PluginDeclaration decl = d.take();
-    if (decl.provides.empty()) return std::nullopt;
-    return decl;
+    source_writes = !d.declaration().provides.empty();
+    (void)d.provide<out::ModelCamera>(
+        "Each camera: its lens, its pose from the point between the eyes, whether it sees through a mirror, what "
+        "it's fixed to, and the lights; typed in (Settings, Rig) or the source's.");
+    return d.take();
   };
   bool with_source = false;
   {
@@ -934,7 +943,7 @@ void Tracker::declare_plugins() {
     for (const auto& p : e.problems()) problems.push_back(p);
   }
   if (!problems.empty()) layout.reset();
-  source_writes_.store(with_source, std::memory_order_relaxed);
+  source_writes_.store(source_writes, std::memory_order_relaxed);
   {
     std::lock_guard lock(profile_mutex_);
     declarations_ = std::move(decls);
@@ -1516,9 +1525,10 @@ Json Tracker::calibration_list() const {
   }
   Json models = Json::array();
   for (const auto& m : models_.all()) models.push_back(m->to_json());
-  // What the core gives that calibrations read like models, not fitted and not in the store: the
-  // rig (PLUGINS-SPEC 8.9), with where it comes from and the settings that hold it.
-  const Json given = Json::array({{{"id", "oi/model/camera"}, {"source", rig_origin()}, {"settings", "rig."}}});
+  // What the core gives that steps read like models, not fitted: the cameras' model (PLUGINS-SPEC
+  // 8.14), with where the rig came from.
+  Json given = Json::array();
+  for (const auto& m : models_.given()) given.push_back({{"id", m->id}, {"source", m->source}});
   // The subject's iris width, per eye, and what holds it: a model in effect made with it (PLUGINS-SPEC 8.13).
   Json iris = Json::object();
   const auto locks = iris_locks(models_);
@@ -2428,7 +2438,10 @@ void Tracker::sync_rig(const FrameSource& source, bool reset) {
     std::lock_guard lock(rig_mutex_);
     rig_origins_[static_cast<std::size_t>(c)] = origin;
   }
+  update_camera_model();
 }
+
+void Tracker::update_camera_model() { models_.give(camera_model(*settings_.snapshot(), rig_origin())); }
 
 void Tracker::save_rig_edits(const std::vector<int>& cameras, bool shared) {
   const auto snap = settings_.snapshot();

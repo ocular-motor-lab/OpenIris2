@@ -22,6 +22,9 @@ function(oi_embed_output_definitions output symbol)
     list(APPEND files ${_defs})
   endforeach()
   list(SORT files)
+  # Read here, when CMake configures: an edited definition configures again (the glob above only
+  # sees files added or removed), so the embedded copy never lags the files.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${files})
   set(joined "[")
   set(first TRUE)
   foreach(f IN LISTS files)

@@ -203,7 +203,9 @@ on it. Settings that are one thing (a rectangle, a range) are one row
   under the drawing saying what its yaw, pitch and roll's signs mean (PLUGINS-SPEC 8.14); the lights; the screen straight
   ahead with each eye's line of sight to its center; head-fixed parts in the accent color,
   world-fixed in amber), turned by dragging, zoomed by scrolling, moved by right-dragging,
-  double-click to see it all. Under it, **what every camera would see**, all together (the PI,
+  double-click to see it all; as tall as the column shows, the wheel over it zooming, never
+  scrolling (the PI, 2026-11-19: "keep it larger, ok if we have to scroll to see the eye
+  previews"). Under it, scrolled to, **what every camera would see**, all together (the PI,
   2026-11-14; it was in each camera's card): a typical subject's eyes looking at the screen's center,
   drawn with the rig as it is by a plugin that simulates eyes, each camera where its pose puts it and
   aimed where it points, the eye centered or not, again whenever the rig changes; as if
@@ -305,16 +307,14 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     per eye", "× 1 image, right eye only"); a calibration, which eyes it works for ("each eye",
     "right eye", "both eyes together", "…, from its first image" when an eye has several). A
     frame-set step runs once per frame and says nothing.
-  - **Rig** is a box at the start of the *calibration* band (2026-11-11): the cameras' places and
-    lenses, the lights, and the screen, with a line to each calibration that reads it
-    (`oi/model/camera`) and to each box that fits a model with targets: the targets are the
-    procedure's own, placed on the rig's screen (the PI: "the target positions are internal to the
-    calibration but they need the rig dimensions"), and the procedures declare that they read the
-    rig. Nothing in the app names it: a model the band reads that none of its boxes makes, and
-    that the core lists (`calibration.list`'s `given`, with its state and the settings that hold
-    it), gets a box, titled by its definition; clicking it opens those settings' tab (Settings ·
-    Rig, where the screen's settings are too, `calibration.display.*`, also in Calibrate). It
-    replaces the *Target display* box (2026-11-09).
+  - **The cameras' model comes out of the source's box** (2026-11-19, PLUGINS-SPEC 8.14 decision
+    6): `oi/model/camera`, each camera's lens and pose and the lights, with a line to every step
+    that reads it, the procedures that fit a model included. The source's card says so and opens
+    Settings · Rig (*Open the rig*), where it's typed in. It replaces the *Rig* box at the start of
+    the calibration band (2026-11-11, itself in place of the *Target display* box): the screen the
+    targets are on isn't in it (`calibration.display.*`, in Calibrate; the target display's, later).
+    A model the band reads that no box makes (one loaded with a calibration file whose step isn't in
+    the profile) still gets a box of its own, titled by its definition.
   - **Calibration and analysis plugins are steps like any other**: they get cards and are added
     like them.
   - **Add** (in the side column, 2026-11-14, [13.4](#134-adding-to-the-data-pipeline)): one kind

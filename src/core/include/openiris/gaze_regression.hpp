@@ -132,17 +132,18 @@ class GazeRegression : public CalibrationPlugin {
   Param<double> lambda_, amplitude_, settle_, collect_, invariance_, distance_;
   EyePlaces places_{};  // this frame's eyes' places, for their points on the screen (PLUGINS-SPEC 8.12)
   // What places them this frame (PLUGINS-SPEC 8.12 part 4): the head and the slip; which eyes'
-  // cameras are on the world, worked out again when the settings or the views change.
+  // cameras are on the world, worked out again when the cameras' model or the views change.
   ModelOut model_;     // what it fits (setup_.model)
   ModelIn head_model_;  // where the eyes are in the head
+  ModelIn cameras_;     // the cameras' model (PLUGINS-SPEC 8.14)
   In<out::HeadPosition> head_position_;
   In<out::HeadOrientation> head_orientation_;
   In<out::HeadSlip> slip_;
-  const SettingsSnapshot* on_world_settings_ = nullptr;
+  std::shared_ptr<const Rig> on_world_rig_;
   const void* on_world_layout_ = nullptr;
   std::array<bool, kEyeCount> on_world_{};
   /// Where the eyes are against the screen this frame, into places_.
-  void place_eyes(const SampleBlock& s, const Models& models, const SettingsSnapshot& settings);
+  void place_eyes(const SampleBlock& s, const Models& models);
   std::string amplitude_path_;
   In<out::IrisSize> iris_;
   Out<out::GazeAngles> angles_;

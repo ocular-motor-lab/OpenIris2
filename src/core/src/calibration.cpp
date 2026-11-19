@@ -123,7 +123,6 @@ void ModelStore::set(Model model) {
   auto p = std::make_shared<const Model>(std::move(model));
   std::lock_guard lock(mutex_);
   models_[p->id] = std::move(p);
-  version_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void ModelStore::update(const std::string& id, const std::function<void(Model&)>& change) {
@@ -134,13 +133,13 @@ void ModelStore::update(const std::string& id, const std::function<void(Model&)>
   m.id = id;
   change(m);
   models_[id] = std::make_shared<const Model>(std::move(m));
-  version_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 std::shared_ptr<const Model> ModelStore::get(const std::string& id) const {
   std::lock_guard lock(mutex_);
-  auto it = models_.find(id);
-  return it == models_.end() ? nullptr : it->second;
+  if (auto it = models_.find(id); it != models_.end()) return it->second;
+  const auto it = given_.find(id);
+  return it == given_.end() ? nullptr : it->second;
 }
 
 std::shared_ptr<const Model> Models::get(const ModelIn& in) const {
@@ -168,13 +167,25 @@ std::vector<std::shared_ptr<const Model>> ModelStore::all() const {
 
 void ModelStore::clear(const std::string& id) {
   std::lock_guard lock(mutex_);
-  if (models_.erase(id) > 0) version_.fetch_add(1, std::memory_order_acq_rel);
+  models_.erase(id);
 }
 
 void ModelStore::clear_all() {
   std::lock_guard lock(mutex_);
   models_.clear();
-  version_.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void ModelStore::give(Model model) {
+  auto p = std::make_shared<const Model>(std::move(model));
+  std::lock_guard lock(mutex_);
+  given_[p->id] = std::move(p);
+}
+
+std::vector<std::shared_ptr<const Model>> ModelStore::given() const {
+  std::lock_guard lock(mutex_);
+  std::vector<std::shared_ptr<const Model>> out;
+  for (const auto& [id, m] : given_) out.push_back(m);
+  return out;
 }
 
 CalibrationRegistry& CalibrationRegistry::instance() {

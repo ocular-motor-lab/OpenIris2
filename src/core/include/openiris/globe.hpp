@@ -14,31 +14,34 @@ namespace oi {
 
 struct Model;
 
-/// What places the globe this frame, as the step that wants it reads them: the eye model, the head
-/// model (where the calibration found the eye), the head (head.fixed, head.sensor) and the slip
-/// predicted for it (head.slip), each when the profile has its step.
+/// What places the globe this frame, as the step that wants it reads them: the cameras' model, the
+/// eye model, the head model (where the calibration found the eye), the head (head.fixed,
+/// head.sensor) and the slip predicted for it (head.slip), each but the cameras' when the profile
+/// has its step.
 struct GlobeInputs {
   In<out::HeadPosition> position;
   In<out::HeadOrientation> orientation;
   In<out::HeadSlip> slip;
+  ModelIn cameras;
   ModelIn eye_model;
   ModelIn head_model;
-  /// All five, each used when there; `eye_model_note`: what the step takes from the eye model.
+  /// All six; `eye_model_note`: what the step takes from the eye model.
   void declare(Declarations& d, std::string eye_model_note);
 };
 
 /// One view's globe, every frame: the eye model's when a calibration found the eye, else the default
 /// eye model (a typical eye where the rig says eyes usually are; never for a measure, only for where
-/// to look), in this view's own camera. Set up again only when the settings, the eye model or the
-/// camera change (pointer compares otherwise); placed every frame with the head and the slip. One per
-/// step instance (a view's), so nothing is shared between threads.
+/// to look), in this view's own camera. Set up again only when the cameras' model, the eye model or
+/// the camera change (pointer compares otherwise); placed every frame with the head and the slip. One
+/// per step instance (a view's), so nothing is shared between threads.
 class GlobeOf {
  public:
   /// Where the globe is and shows this frame (`known` false when nothing places it).
   const GlobeInView& operator()(const ViewContext& v, const GlobeInputs& in);
-  /// The same for eye `eye` seen by camera `camera` of `sample`, with the eye model `model` and the
-  /// head model `head_model` (the eye model's own calibration's apply, which fits them).
-  const GlobeInView& operator()(const SampleBlock& sample, const SettingsSnapshot& settings,
+  /// The same for eye `eye` seen by camera `camera` of `sample`, with the cameras' model `rig`, the
+  /// eye model `model` and the head model `head_model` (the eye model's own calibration's apply,
+  /// which fits them).
+  const GlobeInView& operator()(const SampleBlock& sample, std::shared_ptr<const Rig> rig,
                                 std::shared_ptr<const Model> model, std::shared_ptr<const Model> head_model, int eye,
                                 int camera, const GlobeInputs& in);
   /// Where it showed with the head as the calibration found it and no slip, as of the last call.
@@ -56,7 +59,7 @@ class GlobeOf {
                 double& mm_per_px) const;
 
  private:
-  const SettingsSnapshot* settings_ = nullptr;
+  std::shared_ptr<const Rig> rig_;
   std::shared_ptr<const Model> model_, head_model_;
   int camera_ = -2;
   GlobeSetup setup_;

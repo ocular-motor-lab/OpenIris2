@@ -859,7 +859,8 @@ TEST_CASE("pipeline steps are added and removed, only while idle") {
   // Added at the end, it runs where its connections say: after the first pass it reads. The eye
   // model reads its glints again.
   const Json again = t.commands().invoke("pipeline.list");
-  REQUIRE(again["order"][0] == "pupil.centroid.approx");
+  REQUIRE(again["order"][0] == "source");  // first: it gives the cameras' model (PLUGINS-SPEC 8.14)
+  REQUIRE(again["order"][1] == "pupil.centroid.approx");
   REQUIRE(again["steps"]["glints.blob"]["inputs"]["oi/pupil_approx/center"]["from"] == "pupil.centroid.approx");
   REQUIRE(again["steps"]["gaze.eye_model"]["inputs"]["oi/glints"]["from"] == "glints.blob");
   // A second copy of a plugin is a step of its own, with its own settings.
@@ -946,7 +947,7 @@ TEST_CASE("plugins that don't fit together: tracking doesn't start, and says why
   CHECK(std::find(produced.begin(), produced.end(), "oi/pupil/contour") != produced.end());
   CHECK(std::find(produced.begin(), produced.end(), "oi/gaze/angles") != produced.end());
   CHECK(std::find(produced.begin(), produced.end(), "oi/iris/center") == produced.end());
-  REQUIRE(t.declarations().size() == 6);  // 3 stages, gaze.pupil, saccades, blinks
+  REQUIRE(t.declarations().size() == 7);  // the source (the cameras' model), 3 stages, gaze.pupil, saccades, blinks
   t.commands().invoke("tracking.start");
   REQUIRE(wait_for([&] { return t.stats().live_processed > 10; }, 5.0));
   t.commands().invoke("tracking.stop");

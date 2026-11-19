@@ -178,13 +178,16 @@ TEST_CASE("rig: kept for each camera on this computer; profiles neither save nor
   {
     Tracker t;  // another program, the same computer
     CHECK(number(t, "rig.camera0.x") == 62.0);
-    // Listed for the interfaces apart from the models in the store: typed in, here.
+    // The cameras' model, made from it: listed for the interfaces apart from the fitted models,
+    // typed in here (PLUGINS-SPEC 8.14).
     const Json listed = t.calibration_list();
     REQUIRE(listed["given"].size() == 1);
     CHECK(listed["given"][0]["id"] == "oi/model/camera");
     CHECK(listed["given"][0]["source"] == "typed in");
-    CHECK(listed["given"][0]["settings"] == "rig.");
     for (const auto& m : listed["models"]) CHECK(m["id"] != "oi/model/camera");
+    const auto model = t.models().get("oi/model/camera");
+    REQUIRE(model);
+    CHECK(rig_from_values(model->values).camera(0).x == 62.0);
     CHECK(number(t, "rig.camera1.x") == 50.0);  // the synthetic eyes' own
     t.load_profile("Basic synthetic eyes, 250 Hz, noisy");
     CHECK(number(t, "rig.camera0.x") == 62.0);
@@ -204,6 +207,33 @@ TEST_CASE("rig: kept for each camera on this computer; profiles neither save nor
   }
   std::error_code ec;
   fs::remove_all(dir, ec);
+}
+
+TEST_CASE("rig: a camera kept before it had a pose is the source's again (PLUGINS-SPEC 8.14)") {
+  CameraRig source;
+  {
+    Tracker t;
+    source = camera_rig(*t.settings().snapshot(), 0);  // the synthetic eyes' own
+  }
+  auto rigs = [] {
+    std::ifstream in(rigs_file());
+    const Json j = in ? Json::parse(in, nullptr, false) : Json::object();
+    return j.is_object() ? j : Json::object();
+  };
+  auto write = [](const Json& j) {
+    fs::create_directories(rigs_file().parent_path());
+    std::ofstream(rigs_file()) << j.dump(2);
+  };
+  Json kept = rigs();
+  kept["cameras"]["synthetic/0"] = {{"fixed_to", "world"}, {"mirror", false}, {"distance", 500.0}, {"focal_length", 15.0}};
+  write(kept);
+  {
+    Tracker t;
+    CHECK(camera_rig(*t.settings().snapshot(), 0) == source);
+  }
+  kept = rigs();
+  kept["cameras"].erase("synthetic/0");
+  write(kept);
 }
 
 TEST_CASE("rig: a recording plays with the rig it was recorded with, and the cameras' comes back") {
@@ -229,7 +259,44 @@ TEST_CASE("rig: a recording plays with the rig it was recorded with, and the cam
   fs::remove_all(data, ec);
 }
 
-TEST_CASE("rig: the procedures that show targets declare that they read it, for its screen") {
+TEST_CASE("rig: the cameras' model is the source's output, made again from the rig when it changes (PLUGINS-SPEC 8.14)") {
+  Tracker t;
+  REQUIRE(t.load_profile("Basic synthetic eyes, 250 Hz, noisy").empty());
+  // The source gives it; every step that reads it is connected to the source.
+  const Json outputs = t.source_contract()["outputs"];
+  CHECK(std::any_of(outputs.begin(), outputs.end(), [](const Json& o) { return o["id"] == "oi/model/camera"; }));
+  int readers = 0;
+  const Json steps = t.pipeline_list()["steps"];
+  for (const auto& [id, step] : steps.items()) {
+    if (!step.contains("inputs") || !step["inputs"].contains("oi/model/camera")) continue;
+    INFO(id);
+    CHECK(step["inputs"]["oi/model/camera"]["from"] == "source");
+    ++readers;
+  }
+  CHECK(readers > 0);
+  // A part per camera, the lights copied into each.
+  t.settings().set(kRigLights, std::string("40 -14 -24; 40 46 -24"));
+  auto model = t.models().get("oi/model/camera");
+  REQUIRE(model);
+  Rig rig = rig_from_values(model->values);
+  REQUIRE(rig.cameras.size() == 2);
+  for (const auto& c : rig.cameras) {
+    REQUIRE(c.lights.size() == 2);
+    CHECK(c.lights[1].y == 46.0);
+  }
+  // Made again when a camera's setting changes.
+  t.settings().set("rig.camera1.x", 55.0);
+  const auto again = t.models().get("oi/model/camera");
+  CHECK(again != model);
+  CHECK(rig_from_values(again->values).camera(1).x == 55.0);
+  CHECK(rig_from_values(again->values).camera(0).x == rig.camera(0).x);
+  // Given, not fitted: clearing the calibration leaves it.
+  t.commands().invoke("models.reset", Json::object());
+  CHECK(t.models().get("oi/model/camera") == again);
+  for (const auto& m : t.models().all()) CHECK(m->id != "oi/model/camera");
+}
+
+TEST_CASE("rig: the procedures that show targets declare that they read the cameras' model") {
   Tracker t;
   for (const char* id : {"gaze.eye_model", "gaze.pupil"}) {
     const Json p = describe_plugins(id);

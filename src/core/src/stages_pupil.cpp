@@ -11,6 +11,7 @@
 
 #include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
+#include "openiris/rig.hpp"
 #include "openiris/pipeline.hpp"
 #include "openiris/pupil.hpp"
 #include "openiris/smoothing.hpp"
@@ -1027,6 +1028,7 @@ class PupilCentroidStage : public Stage {
     declare_pupil_settings(d.settings(), h_);
     d.uses("image", "The eye's image.");
     eye_model_ = d.can_use<out::ModelEye>("The pixel size a calibration measured on the iris: how wide the largest pupil is.");
+    cameras_ = d.require<out::ModelCamera>("The pixel size at the eye before a calibration: how wide the largest pupil is.");
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far from it to look first.");
     center_ = d.provide<out::PupilCenter>("Area centroid.");
@@ -1064,15 +1066,17 @@ class PupilCentroidStage : public Stage {
 
  private:
   /// The largest pupil this view can show (px): the iris's radius (iris_radius_px), worked out again
-  /// when the settings, the eye model or the camera change. Unknown (no iris width or no pixel size):
-  /// as far as the eye's region reaches.
+  /// when the settings, the eye model, the cameras' model or the camera change. Unknown (no iris width
+  /// or no pixel size): as far as the eye's region reaches.
   double largest(const ViewContext& v) {
     auto model = v.models.get(eye_model_);
-    if (&v.settings != settings_ || model != model_ || v.info.camera != camera_) {
+    auto rig = rig_of(v.models, cameras_);
+    if (&v.settings != settings_ || model != model_ || rig != rig_ || v.info.camera != camera_) {
       settings_ = &v.settings;
       model_ = std::move(model);
+      rig_ = std::move(rig);
       camera_ = v.info.camera;
-      iris_px_ = iris_radius_px(v.sample, v.settings, v.models, model_.get(), index(v.eye()), camera_);
+      iris_px_ = iris_radius_px(v.sample, v.settings, v.models, model_.get(), *rig_, index(v.eye()), camera_);
     }
     if (iris_px_ > 0) return iris_px_;
     const Rect r = eye_region(v.image);
@@ -1087,6 +1091,8 @@ class PupilCentroidStage : public Stage {
   Out<out::PupilEllipse> ellipse_;
   Out<out::PupilContour> contour_;
   ModelIn eye_model_;
+  ModelIn cameras_;
+  std::shared_ptr<const Rig> rig_;
   const SettingsSnapshot* settings_ = nullptr;
   std::shared_ptr<const Model> model_;
   int camera_ = -2;

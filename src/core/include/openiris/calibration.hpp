@@ -117,20 +117,25 @@ struct Model {
 class ModelStore {
  public:
   void set(Model model);
+  /// The one in effect, fitted or given; nullptr when there's none.
   [[nodiscard]] std::shared_ptr<const Model> get(const std::string& id) const;
   /// Changes a model in place, atomically: `change` gets a copy of the one in effect (or an empty
   /// one with this id) and the result replaces it. For writers of one part each (an eye's).
   void update(const std::string& id, const std::function<void(Model&)>& change);
+  /// The models fitted (or loaded, placed by hand): what a calibration file keeps, and clears.
   [[nodiscard]] std::vector<std::shared_ptr<const Model>> all() const;
   void clear(const std::string& id);
   void clear_all();
-  /// Changes whenever a model is set or cleared.
-  [[nodiscard]] std::uint64_t version() const { return version_.load(std::memory_order_acquire); }
+  /// A model the core gives, not fitted (the cameras' model, made from the rig's settings,
+  /// PLUGINS-SPEC 8.14): read like the others, replaced whenever what it's made from changes; never
+  /// in all(), never cleared, never kept in a calibration file.
+  void give(Model model);
+  [[nodiscard]] std::vector<std::shared_ptr<const Model>> given() const;
 
  private:
   mutable std::mutex mutex_;
   std::map<std::string, std::shared_ptr<const Model>> models_;
-  std::atomic<std::uint64_t> version_{0};
+  std::map<std::string, std::shared_ptr<const Model>> given_;
 };
 
 /// A procedure a calibration plugin offers.

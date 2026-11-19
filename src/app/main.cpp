@@ -2350,7 +2350,7 @@ class App {
     const oi::Json cams = described.value("cameras", oi::Json::array());
     // The source's cameras only: a camera of an earlier source keeps its settings, unused.
     const int count = static_cast<int>(cams.size());
-    for (int c = 0; c < count && snap->index_of(oi::camera_rig_prefix(c) + "distance") >= 0; ++c) {
+    for (int c = 0; c < count && snap->index_of(oi::camera_rig_prefix(c) + "x") >= 0; ++c) {
       RigCamera rc;
       rc.n = c;
       rc.rig = oi::camera_rig(*snap, c);
@@ -2717,12 +2717,6 @@ class App {
     l.tile_h = l.tile_w * aspect;
     return l;
   }
-  float rig_views_height(const std::vector<RigCamera>& cams, float width) {
-    const RigViewsLayout l = rig_views_layout(cams, width);
-    if (l.rows.empty()) return 0;
-    const float label = ImGui::GetTextLineHeightWithSpacing();
-    return ImGui::GetTextLineHeightWithSpacing() + 12 + static_cast<float>(l.rows.size()) * (l.tile_h + label + 10);
-  }
 
   /// Settings, Rig: what every camera would see of a typical subject looking at the screen's
   /// center, together, under the drawing (the PI, 2026-11-14), in the eyes' order as if facing the
@@ -2805,11 +2799,13 @@ class App {
     ImGui::Spacing();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float left_w = std::max(320.0f, avail.x * 0.52f);
-    // On the left: the drawing, and under it what every camera would see, all together.
+    // On the left: the drawing, as tall as the column shows but a line, and under it what every
+    // camera would see, scrolled to (the PI: keep the drawing large, "ok if we have to scroll to see
+    // the eye previews"). The wheel over the drawing zooms it, never scrolls the column.
     ImGui::BeginChild("##rigleft", ImVec2(left_w, 0));
-    const float views_h = rig_views_height(cams, left_w);
-    ImGui::BeginChild("##rigview", ImVec2(left_w, std::max(200.0f, ImGui::GetContentRegionAvail().y - views_h)),
-                      ImGuiChildFlags_FrameStyle);
+    const float drawing_h = std::max(360.0f, ImGui::GetContentRegionAvail().y - 2 * ImGui::GetTextLineHeightWithSpacing());
+    ImGui::BeginChild("##rigview", ImVec2(left_w, drawing_h), ImGuiChildFlags_FrameStyle,
+                      ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
     draw_rig_3d(cams, shared, ImGui::GetContentRegionAvail());
     ImGui::EndChild();
     draw_rig_views(cams, shared, left_w);
@@ -2845,7 +2841,7 @@ class App {
       if (!at_eye.empty()) ui::caption("%s", at_eye.c_str());
       const std::string p = oi::camera_rig_prefix(c.n);
       const size_t cut = p.size();
-      rows("##place", {p + "fixed_to", p + "mirror", p + "distance", p + "azimuth", p + "elevation", p + "roll"}, cut);
+      rows("##place", {p + "fixed_to", p + "mirror", p + "x", p + "y", p + "z", p + "yaw", p + "pitch", p + "roll"}, cut);
       rows("##lens", {p + "focal_length", p + "pixel_size", p + "sensor_width", p + "sensor_height"}, cut);
       if (ImGui::TreeNode("Lens center and distortion")) {
         rows("##distortion", {p + "principal_x", p + "principal_y", p + "k1", p + "k2", p + "k3", p + "p1", p + "p2"}, cut);
@@ -3139,6 +3135,14 @@ class App {
     }
     ImGui::Spacing();
     draw_source_details();
+    ImGui::Spacing();
+    // Its cameras' model (PLUGINS-SPEC 8.14), made from the rig: typed in there.
+    ImGui::PushTextWrapPos(0);
+    ui::caption("It also gives the cameras' model: each camera's lens and pose, and the lights, as the rig has them.");
+    ImGui::PopTextWrapPos();
+    if (ui::icon_button("rig", Icon::None, "Open the rig", Tone::Neutral)) {
+      settings_tab_request_ = static_cast<int>(section_of("rig.").tab);
+    }
     ImGui::Spacing();
     ui::end_card();
   }
@@ -7242,7 +7246,6 @@ class App {
     double lookahead_ms = 0.0, delay_ms = 0.0, reprocessing_ms = 0.0;
     std::string note;  // under the title: what it runs on ("× 6 images, 3 per eye")
     std::string procedures;  // a fit box's procedures, under its title ("1 target · a grid of targets")
-    std::string settings;    // a model the core gives: the settings that hold it ("rig."), opened by a click
     bool unavailable = false;  // a step whose plugin isn't here: kept, not run
     std::vector<FlowPort> inputs, outputs;
     std::map<std::string, std::string> model_state;  // model input or output → "fitted 10:42", "default", "none yet"
@@ -7304,18 +7307,17 @@ class App {
   /// The calibration plugins in use, two boxes each (UI-SPEC 4): on top, its every-frame part, the
   /// measures to calibrated data with the model in effect; under it, dashed, what fits that model,
   /// its procedures together in one box (1 target, a grid of targets), run from the Calibrate tab,
-  /// reading what they declare. The models the procedures make are the fit box's outputs. A model
-  /// they read that no box makes, and that the core lists (the rig: typed in, or the source's), is
-  /// a box of its own at the start of the band. Every model's state is as the core lists it.
+  /// reading what they declare. The models the procedures make are the fit box's outputs; the
+  /// cameras' model is the source's (the camera box's). A model they read that no box makes (one
+  /// loaded with a calibration file whose step isn't in the profile) is a box of its own at the start
+  /// of the band. Every model's state is as the core lists it.
   void add_calibration_nodes(std::vector<FlowNode>& nodes) {
-    std::map<std::string, std::string> state;        // model → "fitted 10:42", "typed in"…
-    std::map<std::string, std::string> settings_of;  // a model held in settings → their prefix
+    std::map<std::string, std::string> state;  // model → "fitted 10:42", "typed in"…
     const oi::Json listed = calibration_list();
     for (const char* list : {"models", "given"}) {
       for (const auto& m : listed.value(list, oi::Json::array())) {
         const std::string id = m.value("id", ""), src = m.value("source", "");
         state[id] = src == "fitted" ? "fitted " + m.value("time", "") : src;
-        if (m.contains("settings")) settings_of[id] = m.value("settings", "");
       }
     }
     auto state_of = [&](const std::string& id) { return state.count(id) ? state[id] : std::string("none yet"); };
@@ -7377,11 +7379,11 @@ class App {
       nodes.push_back(std::move(top));
       nodes.push_back(std::move(fit));
     }
-    // The models the band reads that none of its boxes makes, which the core gives (listed with a
-    // state): a box each, named by its definition; it opens the settings that hold it, if any.
+    // The models the band reads that no box makes, in effect all the same (listed with a state): a
+    // box each, named by its definition.
     std::set<std::string> made, given;
-    for (std::size_t k = first; k < nodes.size(); ++k) {
-      for (const auto& o : nodes[k].outputs) made.insert(o.id);
+    for (const auto& n : nodes) {
+      for (const auto& o : n.outputs) made.insert(o.id);
     }
     for (std::size_t k = first; k < nodes.size(); ++k) {
       for (const auto& in : nodes[k].inputs) {
@@ -7396,7 +7398,6 @@ class App {
       g.lane = 1;
       g.outputs.push_back({id, true});
       g.model_state[id] = state[id];
-      if (settings_of.count(id)) g.settings = settings_of[id];
       nodes.push_back(std::move(g));
     }
   }
@@ -7435,6 +7436,9 @@ class App {
     // The source: synthetic eyes, webcam, a recording, videos in place of the cameras…
     cam.name = stats_.playback == "videos" ? std::string("Videos") : humanize(source_line());
     cam.kind = FlowKind::Camera;
+    // The source's outputs: its contract, from its cameras and what each sees, and the cameras' model.
+    const oi::Json source = source_contract();
+    for (const auto& o : source["outputs"]) cam.outputs.push_back({o.value("id", ""), true});
     nodes.push_back(cam);
     {
       int frameset = 0, eye = 0;
@@ -7462,9 +7466,6 @@ class App {
         if (n.steps && n.lane != 1 && n.kind != FlowKind::Camera) n.number = ++number;
       }
     }
-    // The source's outputs: its contract, from its cameras and what each sees.
-    const oi::Json source = source_contract();
-    for (const auto& o : source["outputs"]) nodes[0].outputs.push_back({o.value("id", ""), true});
     add_notes(nodes, source);
     for (auto& n : nodes) {
       if (n.unavailable) n.note = "Not available";
@@ -7832,21 +7833,12 @@ class App {
       if (ImGui::InvisibleButton("##node", nodes[k].size)) {
         // Select it: its card shows in the column at the side (a procedure: its plugin's card).
         const std::string id = nodes[k].id.substr(0, nodes[k].id.find('#'));
-        if (!nodes[k].settings.empty()) {
-          // A model the core gives from settings: where they're edited.
-          settings_tab_request_ = static_cast<int>(section_of(nodes[k].settings).tab);
-        } else {
-          selected_step_ = selected_step_ == id ? std::string() : id;
-        }
+        selected_step_ = selected_step_ == id ? std::string() : id;
       }
       if (ImGui::IsItemHovered()) {
         hovered = static_cast<int>(k);
         const FlowNode& n = nodes[k];
-        if (!n.settings.empty()) {
-          ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-          const oi::Json* d = n.outputs.empty() ? nullptr : output_definition(n.outputs[0].id);
-          ui::tooltip("%s\nClick: its settings.", d != nullptr ? d->value("user", "").c_str() : n.name.c_str());
-        } else if (n.lane == 3) {
+        if (n.lane == 3) {
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
           ui::tooltip("%s\nRuns every frame, after the eyes: the measures to calibrated data, with the model in "
                       "effect.\nClick: its settings, at the side.",

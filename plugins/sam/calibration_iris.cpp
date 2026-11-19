@@ -104,7 +104,7 @@ class IrisCalibration : public CalibrationPlugin {
     ellipse_ = d.can_use<out::IrisEllipse>("Its major axis, when no step gives the iris's width.");
     skin_ = d.can_use<out::sam::Skin>("Per eye: the skin around it, where the head is with no face (head = head).");
     landmarks_ = d.can_use<out::FaceLandmarks>("The eye's corners: where the head is, if no step gives the skin.");
-    d.uses("oi/model/camera", "The rig: the camera's direction, and whether it sees the eye through a mirror.");
+    cameras_ = d.require<out::ModelCamera>("Each eye's camera: its direction, and whether it sees the eye through a mirror.");
     model_ = d.provide<out::sam::ModelGazeIris>("The reference and the scale.");
     angles_ = d.provide<out::GazeAngles>("Fick angles, deg, relative to the reference.");
     both_.declare(d, false);
@@ -144,6 +144,7 @@ class IrisCalibration : public CalibrationPlugin {
     m.by = std::string("gaze.iris: ") + (procedure == "whole_file" ? "the whole file" : "straight ahead");
     std::string message;
     const bool use_head = s.get(head_) == "head";
+    const auto rig = rig_of(models, cameras_);
     for (int e = 0; e < kEyeCount; ++e) {
       // The head's place: the skin's, else the corners', median place, roll and size, if at least half
       // the frames with the iris give them.
@@ -202,7 +203,7 @@ class IrisCalibration : public CalibrationPlugin {
         continue;
       }
       EyeView view;
-      if (!eye_view_of(samples, s, e, view)) continue;
+      if (!eye_view_of(samples, *rig, e, view)) continue;
       const double diameter = median(diameters);
       const double iris_mm = iris_width(s, models, e);  // the subject's, or the models' in effect (PLUGINS-SPEC 8.13)
       const double mm_per_px = iris_mm / diameter;
@@ -370,6 +371,7 @@ class IrisCalibration : public CalibrationPlugin {
   In<out::IrisCenter> center_;
   In<out::IrisSize> size_;
   ModelOut model_;
+  ModelIn cameras_;  // the cameras' model (PLUGINS-SPEC 8.14)
   In<out::IrisEllipse> ellipse_;
   Out<out::GazeAngles> angles_;
   BothEyesGaze both_;

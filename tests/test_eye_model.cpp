@@ -68,9 +68,12 @@ struct Bench {
     center = stage.provide<out::PupilCenter>();
     glints = stage.provide<out::Glints>();
     iris = stage.provide<out::IrisSize>();
+    (void)stage.provide<out::ModelCamera>(); // and the cameras' model, as the source gives it (PLUGINS-SPEC 8.14)
     Declarations eye(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
     plugin->declare(eye);
     layout = SampleLayout::build({stage.take(), eye.take()}, {Eye::Left, Eye::Right});
+    // The cameras' model, as the core keeps it (PLUGINS-SPEC 8.14): made again when the rig changes.
+    settings.on_change([this](const SettingsChange&) { models.give(camera_model(*settings.snapshot(), "typed in")); });
     // A camera on each eye (0 left, 1 right): the rig's defaults, at 0.07 mm per pixel.
     for (int c = 0; c < kEyeCount; ++c) {
       declare_camera_rig(settings, c);
@@ -581,9 +584,12 @@ struct HandBench {
     center = stage.provide<out::PupilCenter>();
     glints = stage.provide<out::Glints>();
     iris = stage.provide<out::IrisSize>();
+    (void)stage.provide<out::ModelCamera>(); // and the cameras' model, as the source gives it (PLUGINS-SPEC 8.14)
     Declarations m(settings, "calibration.gaze.eye_model.", "gaze.eye_model", 1);
     model->declare(m);
     layout = SampleLayout::build({stage.take(), m.take()}, {Eye::Left, Eye::Right});
+    // The cameras' model, as the core keeps it (PLUGINS-SPEC 8.14): made again when the rig changes.
+    settings.on_change([this](const SettingsChange&) { models.give(camera_model(*settings.snapshot(), "typed in")); });
     // A camera on each eye (0 left, 1 right): the rig's defaults (straight ahead, through a
     // mirror), at 0.07 mm per pixel.
     for (int c = 0; c < kEyeCount; ++c) {

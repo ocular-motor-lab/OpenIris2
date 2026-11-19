@@ -150,6 +150,11 @@ measures, images and models, which other plugins can read, and events, which onl
   and is logged. A step reads the one in effect when it runs, even if nothing in the profile fits
   it now. The subject's iris width in effect is the core's, from every model made with one
   ([8.13](#813-the-iriss-true-width-set-by-hand)). Analysis plugins get no models.
+- **One model is given, not fitted:** the cameras' model, `oi/model/camera`, the source's output,
+  which the core makes from the rig's settings and makes again when they change
+  ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)). Read like any
+  other; kept apart from the fitted ones (`ModelStore::give`): never cleared with them, never in a
+  calibration file (the settings are), listed by `calibration.list` under `given`.
 - **Saved with the session,** so it can be re-processed or re-calibrated offline: the sidecar's
   `models` (those in effect at the start), a `model` event for each change, and `calibrations/`
   ([8.7](#87-calibration-files)). Profiles hold no models: loading one starts uncalibrated.
@@ -404,7 +409,7 @@ after the steps it reads, otherwise in the profile's order ([18.4](#184-the-orde
   the iris's size from the eye model when there is one; torsion without its reference says it
   isn't measured. What makes a model different is how the core keeps it, not how a step reads it.
 - It declares with `uses` what it reads from outside the sample (the source's images, `views`,
-  `samples`, the rig's `oi/model/camera`); of these the check reads only color. *Not built:*
+  `samples`); of these the check reads only color. *Not built:*
   requiring a source **capability** ([SPEC 12.2](SPEC.md#122-capabilities)).
 - Requirements name outputs and models, **never another plugin**.
 - When a profile loads or the pipeline changes, OpenIris 2 checks that every input is connected to
@@ -542,7 +547,7 @@ population defaults and are replaced only when a fit estimates them.
 | `oi/model/torsion_reference` | per eye: the iris pattern at zero torsion | `torsion.reference` and `torsion.iris` (8.5.1) |
 | `oi/model/gaze_pupil`, `oi/model/gaze_embedding` | a regression's maps (8.6) | `gaze.pupil`, `gaze.embedding` |
 | `sam/model/gaze_iris` | per eye: the iris straight ahead, the pixel size | `gaze.iris` |
-| `oi/model/camera` | the rig ([8.9](#89-the-camera-calibration)) | settings; not in the store |
+| `oi/model/camera` | each camera: its lens, pose and the lights ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)) | the source's step: made by the core from the rig's settings; given, not fitted |
 
 *Not built:* `oi/model/viewing`, what the subject looks at (nothing known, a screen, a head-fixed
 display or a scene camera) and its geometry; the screen is the settings `calibration.display.*`
@@ -1084,10 +1089,10 @@ focal_length`, `distance` from the camera to that eye's center (the rendered eye
 in 3D (8.12) use the pinhole (focal length, pixel size, principal point, sensor size); the eye model's
 own gaze is orthographic about the globe. *Not used yet:* the distortion (8.10, decision 11).
 
-**`oi/model/camera`** is the rig's name in the Data pipeline and the output library. It isn't in the
-model store (a calibration file loaded never replaces it) and no step gives it: what reads it
-declares `uses("oi/model/camera")` and reads the settings, which aren't live. `calibration.list`
-lists it under `given`, with its `source` ("typed in", "the source's", "defaults") and `settings`.
+**Steps read the cameras' model, `oi/model/camera`, never these settings**
+([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft), (c)): the source's
+output, which the core makes from them. `calibration.list` lists it under `given`, with its `source`
+("typed in", "the source's", "defaults").
 
 **Kept with the cameras** (8.10, decision 4): `rigs.json` in the preferences folder, each camera by
 its source's `camera_key()` (a FLIR camera by serial, which a rig typed in before the serial is known
@@ -1777,7 +1782,7 @@ center and changes size, no torsion from the pupil moving.
 ### 8.14 The cameras' models and the head model, in place of the rig (draft)
 
 **Status:** discussed with the PI 2026-11-18 and 19 (decisions 1 to 8, below); (a) built 2026-11-18,
-(b) 2026-11-19, the rest not. Revises 8.12's rig's usual eye.
+(b) and (c) 2026-11-19, (d) not. Revises 8.12's rig's usual eye.
 
 **Why.** The rig mixes the setup with the subject. Each camera is placed from the eye it sees, so
 putting the two eyes, and their cameras, in one frame takes `rig.eye_distance`: a person's, 63 mm,
@@ -1891,6 +1896,26 @@ camera from its pose (`RenderedRig`'s `position`, `forward`, `right`, `down`), m
 setup's place (or given, a preview's), and give the same pose as their rig. Rigs kept on this computer in
 the old form go back to the source's or the defaults, with no conversion (*"ok to reset rigs"*).
 
+**As built (2026-11-19): (c), the cameras' model.** `oi/model/camera` is the source's step's output
+(every source's: the core declares it beside the source's own outputs), given, not fitted: the core
+makes it from the settings (`camera_model()`: `{"cameras": [each camera's own settings, with
+"lights" and "lights_fixed_to"]}`) when the source is installed and whenever a `rig.` setting or the
+settings' schema changes, with where the rig came from as its `source`. The model store keeps it
+apart from the fitted models (`ModelStore::give`, `given()`): readers find it as any model, but
+`all()`, clearing and calibration files leave it out; a calibration file's refit gives its own
+settings' (`"the file's"`). Steps declare it (`require<out::ModelCamera>`) and read it decoded
+(`rig_of()`: a `Rig`, `camera(c)` that camera's `CameraRig` with its `lights`), decoded once per
+change and shared by every reader; no step reads `rig.*` any more. The helpers take it in place of
+the settings (`eye_view_of()`, `eye_view_in()`, `globe_setup()`, `globe_in_view()`,
+`iris_radius_px()`); `GlobeInputs` declares it, so every step that places the globe reads it
+(`torsion.iris`, `eyelids.edges`, DPI's P1 and P4). Its readers: `gaze.eye_model`, the regressions,
+`gaze.iris`, `eye.center`, `pupil.centroid` (the largest pupil before a calibration), `head.sensor`,
+`head.slip`. The procedures list it as an input for the cameras, not for the screen, which stays
+`calibration.display.*` (the target display's, later); `torsion.reference` no longer lists it. In the
+Data pipeline the source's box gives it, with a line to each reader; the Rig box goes, and the
+source's card opens Settings · Rig. `rig_json()` goes. The settings, `rigs.json` and Settings · Rig
+are as they were.
+
 ## 9. Frame sources
 
 Frame sources are as [SPEC 12](SPEC.md#12-plugins) describes them, here in terms of outputs:
@@ -1913,8 +1938,11 @@ What a source's hardware measures with each frame (the Varjo headset's head pose
   each frame set before the frame-set steps, by the frames' numbers, times or positions; called only
   for a source that declares outputs. It must not block, nor allocate after a run's first frame.
 - **The source is producer 0, step ID `source`** (`kSourceStep`), whatever its type, so connections
-  hold when a recording replaces it; there only when it provides something. Inputs connect to it as
-  to any step ([18.3](#183-connections)). Profiles don't list it, and it can't be added or removed;
+  hold when a recording replaces it; always there, since every source gives the cameras' model
+  ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft)). Inputs connect to
+  it as to any step ([18.3](#183-connections)); one connected to it for what this source doesn't
+  give (a headset's head pose, synthetic eyes in its place) connects by the rule again, as one
+  connected to a step that isn't there. Profiles don't list it, and it can't be added or removed;
   it runs before the four lists (`StepGroup::Source`). `pipeline.list` has it first in `order` and in
   `steps` with `list` `"source"`; `source.describe`'s `outputs` include its own; its columns have
   the plain names ([18.8](#188-files-names-and-commands)). The app names it *Source*.
@@ -2269,6 +2297,7 @@ Decisions taken while a section was drafted are listed in that section too, with
 | 2026-11-19 | **A calibration file's steps: only those that feed what it read count** ([8.7](#87-calibration-files)): a step it never read from makes no difference, so *Demo video* runs `eyelids.edges` with its calibration file. |
 | 2026-11-19 | **The iris steps always give the pupil's center, the iris's; `iris_as_pupil` and the pupil size they gave go** (the PI: "it can be internal to the step and just have both outputs, don't care how it is calculated inside"): `iris.mediapipe` and `iris.sam` give `oi/pupil/center` as their own, how they work it out being theirs; the iris's diameter given as a pupil size, which nothing read, goes. |
 | 2026-11-19 | **Sinks connect as steps do; the Data pipeline still draws them apart, with no lines** ([3.8](#38-consumers-recording-streams-remote-clients), draft). |
+| 2026-11-19 | **The cameras' model, the source's output** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) (c), decisions 1, 2 and 6): `oi/model/camera` made by the core from the rig's settings, the lights copied into each camera's part, given (not fitted); every step that read the rig's settings reads it as an input. The Data pipeline's Rig box goes: the source's box gives it, its card opens the rig. Built. |
 | 2026-11-19 | **The lights stay the rig's** ([8.14](#814-the-cameras-models-and-the-head-model-in-place-of-the-rig-draft) decision 2, revised): typed once as now, copied into each camera's part of the cameras' model (the PI: "the lights are still defined in the rig the same way they are now, they will just be copied into the sources in the pipeline"). |
 
 ## 15. Open questions
@@ -2581,7 +2610,8 @@ and saved in the profile. Nothing is matched behind the scenes.
   before this frame (a model, an output of earlier frames) may come from a step that runs later,
   and doesn't order them ([3.3](#33-models)). An ID has one type (18.10).
 - **An input the profile doesn't connect** reads the first step in the profile that produces its
-  ID, in its list or one before; so does one connected to a step that isn't there. An optional
+  ID, in its list or one before; so does one connected to a step that isn't there, or to the
+  source for what this source doesn't give ([9.1](#91-a-sources-own-outputs)). An optional
   input can be set to none. Adding or removing a step reconnects by this rule; changing a step's
   plugin (`pipeline.replace`) keeps the connections from the outputs the new plugin also produces.
 - **Consumers** ([3.8](#38-consumers-recording-streams-remote-clients)) have no connections: the

@@ -495,6 +495,9 @@ class Tracker {
   void reset_rig(int camera);
   /// Keeps the rig of these cameras (by their source's names), and what they share, edited by a person.
   void save_rig_edits(const std::vector<int>& cameras, bool shared);
+  /// The cameras' model (oi/model/camera, PLUGINS-SPEC 8.14) made again from the rig's settings: the
+  /// source's step's output, given to the model store.
+  void update_camera_model();
   /// Ends the playback (lifecycle held, idle): the profile's models and eye regions come back, and
   /// its camera views too with `views` (the source installed is the profile's cameras).
   void restore_aside(const PlaybackState& pb, bool views);

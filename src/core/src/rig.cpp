@@ -9,8 +9,11 @@
 #include <nlohmann/json.hpp>
 
 #include "openiris/app_folders.hpp"
+#include "openiris/calibration.hpp"
 #include "openiris/eye_model.hpp"
 #include "openiris/log.hpp"
+#include "openiris/output_store.hpp"
+#include "openiris/outputs.hpp"
 #include "openiris/settings.hpp"
 
 namespace oi {
@@ -426,6 +429,9 @@ bool saved_camera_rig(const std::string& key, CameraRig& rig) {
   const Json j = read_rigs_locked();
   const auto cams = j.find("cameras");
   if (cams == j.end() || !cams->is_object() || !cams->contains(key)) return false;
+  // Kept before each camera had its pose (PLUGINS-SPEC 8.14 decision 3): not kept, so the source's
+  // again, with no conversion ("ok to reset rigs").
+  if (!(*cams)[key].contains("position")) return false;
   CameraRig r;
   if (!from_json((*cams)[key], r)) return false;
   rig = r;
@@ -438,9 +444,7 @@ void save_camera_rig(const std::string& key, const CameraRig* rig) {
   Json j = read_rigs_locked();
   if (!j.contains("cameras") || !j["cameras"].is_object()) j["cameras"] = Json::object();
   if (rig != nullptr) {
-    Json r = to_json(*rig);
-    r.erase("mm_per_px");  // derived
-    j["cameras"][key] = r;
+    j["cameras"][key] = to_json(*rig);
   } else {
     j["cameras"].erase(key);
   }
@@ -472,12 +476,60 @@ void save_rig_shared(const std::string& key, const RigShared* shared) {
   write_rigs_locked(j);
 }
 
-Json rig_json(const SettingsSnapshot& s) {
+const CameraRig& Rig::camera(int camera) const {
+  static const CameraRig defaults;
+  return camera >= 0 && static_cast<std::size_t>(camera) < cameras.size() ? cameras[static_cast<std::size_t>(camera)] : defaults;
+}
+
+Model camera_model(const SettingsSnapshot& s, std::string source) {
+  const RigShared shared = rig_shared(s);
+  Json lights = Json::array();
+  for (const auto& l : shared.lights) lights.push_back({l.x, l.y, l.z});
   Json cameras = Json::array();
-  for (int c = 0; s.index_of(camera_rig_prefix(c) + "distance") >= 0; ++c) cameras.push_back(to_json(camera_rig(s, c)));
-  Json out = to_json(rig_shared(s));
-  out["cameras"] = cameras;
-  return out;
+  for (int c = 0; s.index_of(camera_rig_prefix(c) + "x") >= 0; ++c) {
+    Json part = to_json(camera_rig(s, c));
+    part["lights"] = lights;  // every camera has every light (PLUGINS-SPEC 8.14, decision 2)
+    part["lights_fixed_to"] = shared.lights_head_fixed ? "head" : "world";
+    cameras.push_back(std::move(part));
+  }
+  Model m;
+  m.id = out::ModelCamera::kId;
+  m.source = std::move(source);
+  m.by = "source";
+  m.values = {{"cameras", std::move(cameras)}};
+  return m;
+}
+
+Rig rig_from_values(const Json& values) {
+  Rig rig;
+  const auto it = values.find("cameras");
+  if (it == values.end() || !it->is_array()) return rig;
+  for (const auto& part : *it) {
+    CameraRig c;
+    (void)from_json(part, c);
+    RigShared lights;
+    (void)from_json(part, lights);
+    c.lights = std::move(lights.lights);
+    c.lights_head_fixed = lights.lights_head_fixed;
+    rig.cameras.push_back(std::move(c));
+  }
+  return rig;
+}
+
+std::shared_ptr<const Rig> rig_of(const Models& models, const ModelIn& in) {
+  static const auto none = std::make_shared<const Rig>();
+  const std::shared_ptr<const Model> model = models.get(in);
+  if (!model) return none;
+  // The last one decoded, shared by every reader: it changes only when the rig's settings do.
+  static std::mutex mutex;
+  static std::weak_ptr<const Model> last;
+  static std::shared_ptr<const Rig> decoded;
+  std::lock_guard lock(mutex);
+  if (last.lock() != model) {
+    decoded = std::make_shared<const Rig>(rig_from_values(model->values));
+    last = model;
+  }
+  return decoded;
 }
 
 }  // namespace oi

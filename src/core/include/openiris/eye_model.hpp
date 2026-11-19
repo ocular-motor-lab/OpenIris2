@@ -113,10 +113,10 @@ struct IrisLock {
 /// The iris's radius in eye `eye`'s image from camera `camera` (px): the largest pupil that image can
 /// show, how far the pupil step looks. The width a calibration uses (iris_width) over the pixel size
 /// at the pupil: the eye model's, when a calibration found this eye in this camera (the eye's first
-/// view's, the one it models: `eye_model`, the one the step reads), else the rig's where eyes usually
-/// are. NaN when neither is known.
+/// view's, the one it models: `eye_model`, the one the step reads), else the camera's (the cameras'
+/// model `rig`) where eyes usually are. NaN when neither is known.
 [[nodiscard]] double iris_radius_px(const SampleBlock& sample, const SettingsSnapshot& s, const Models& models,
-                                    const Model* eye_model, int eye, int camera);
+                                    const Model* eye_model, const Rig& rig, int eye, int camera);
 /// Why the width can't change while `lock` holds it, as the interface says it.
 [[nodiscard]] std::string iris_lock_reason(const IrisLock& lock);
 
@@ -192,11 +192,11 @@ struct EyeView {
 /// camera seen from there (its direction, distance and pixel size, from its pose), whether it sees
 /// one eye or both.
 [[nodiscard]] EyeView eye_view(const CameraRig& rig, int eye);
-/// Eye `eye` as this sample's views show it: the camera of its first view, with its rig from the
-/// settings (a camera that also shows the other eye sees both). False if the eye has no view.
-bool eye_view_of(const SampleBlock& sample, const SettingsSnapshot& settings, int eye, EyeView& out);
+/// Eye `eye` as this sample's views show it: the camera of its first view, its part of the cameras'
+/// model `rig` (a camera that also shows the other eye sees both). False if the eye has no view.
+bool eye_view_of(const SampleBlock& sample, const Rig& rig, int eye, EyeView& out);
 /// Eye `eye` as camera `camera` sees it, one of its views'.
-[[nodiscard]] EyeView eye_view_in(const SettingsSnapshot& settings, int eye, int camera);
+[[nodiscard]] EyeView eye_view_in(const Rig& rig, int eye, int camera);
 
 class ModelStore;
 /// The head's pose (PLUGINS-SPEC 8.12 part 4, head → world): where the point between the eyes is and
@@ -267,8 +267,8 @@ struct GlobeSetup {
 /// Eye `eye`'s globe as camera `camera` sees it: the eye model's place, projected through this camera
 /// (the model's own pixel size in its own camera, the rig's elsewhere); calibrated without the
 /// camera's pose, only in its own camera. False when nothing places it there.
-bool globe_setup(const SampleBlock& sample, const SettingsSnapshot& settings, const Model* model, const Model* head_model,
-                 int eye, int camera, GlobeSetup& out);
+bool globe_setup(const SampleBlock& sample, const Rig& rig, const Model* model, const Model* head_model, int eye,
+                 int camera, GlobeSetup& out);
 /// Where the globe of `setup` shows now, with the head's pose (cameras on the world; none: where the
 /// calibration found the head) and the slip (cameras on the head). Reuses `out`'s room for the
 /// lights (nothing allocated once warmed up).
@@ -282,10 +282,10 @@ bool globe_now(const GlobeSetup& setup, const HeadPose* head, const CameraSlip& 
 /// camera on the head, through its rig pose as seen from the head the calibration found, slipped by
 /// `slip`. Lights on the head move with the head (and slip when its cameras are on it too); lights
 /// on the world don't. False when nothing places it (no view, or no calibration and no camera pose).
-bool globe_in_view(const SampleBlock& sample, const SettingsSnapshot& settings, const Model* model,
-                   const Model* head_model, int eye, const HeadPose* head, const CameraSlip& slip, GlobeInView& out);
+bool globe_in_view(const SampleBlock& sample, const Rig& rig, const Model* model, const Model* head_model, int eye,
+                   const HeadPose* head, const CameraSlip& slip, GlobeInView& out);
 /// The same from the first of `samples` that shows the eye; false if none does.
-bool eye_view_of(const std::vector<TaggedSample>& samples, const SettingsSnapshot& settings, int eye, EyeView& out);
+bool eye_view_of(const std::vector<TaggedSample>& samples, const Rig& rig, int eye, EyeView& out);
 
 /// An average eye's linear map at straight ahead: degrees per pixel (row-major: h from x and y,
 /// then v), for a point that turns on a sphere of `radius_mm` around the eye's center (the

@@ -389,7 +389,6 @@ TEST_CASE("tracking the slip: the eye model's grid fits each eye's k, near what 
   REQUIRE(t.calibration_status()["result"]["ok"] == true);
   const auto model = t.models().get("oi/model/eye");
   REQUIRE(model);
-  const auto snap = t.settings().snapshot();
   const auto s = t.latest_sample();
   REQUIRE(s);
   t.commands().invoke("tracking.stop");
@@ -398,8 +397,9 @@ TEST_CASE("tracking the slip: the eye model's grid fits each eye's k, near what 
     INFO(key << ": " << model->values[key].dump());
     REQUIRE(model->values[key].contains("center_k"));
     EyeView view;
-    REQUIRE(eye_view_of(*s, *snap, index(eye), view));
-    const double rig_k = slip_geometry(view, rig_shared(*snap).lights, kNaN).k;
+    const Rig rig = rig_from_values(t.models().get(out::ModelCamera::kId)->values);
+    REQUIRE(eye_view_of(*s, rig, index(eye), view));
+    const double rig_k = slip_geometry(view, rig.camera(view.camera).lights, kNaN).k;
     const double fitted = model->values[key]["center_k"].get<double>();
     WARN(key << " eye: k fitted " << fitted << ", from the rig's geometry " << rig_k);
     CHECK_THAT(fitted, Catch::Matchers::WithinAbs(rig_k, 0.1));
