@@ -130,7 +130,8 @@ struct RenderedRig {
   int leds = 1;
   std::array<RenderedLed, 4> led{};
   double led_radius = 1.5;
-  bool posed = false;  ///< As RenderedCameraParams::posed: the pose below in place of the place above.
+  /// Its pose in the rig's frame (PLUGINS-SPEC 8.14), from the place above or given (a preview's):
+  /// where it is from the point between the eyes, and its image's axes, a mirror's included.
   Vec3 position, forward, right, down;
 };
 /// Where camera `camera` is. A camera that sees both eyes is placed from the point midway between

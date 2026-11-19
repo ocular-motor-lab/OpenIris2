@@ -286,14 +286,17 @@ on it. Settings that are one thing (a rectangle, a range) are one row
     under a rule, **Remove this step**, a button that looks like one (`pipeline.remove`: what it fed
     connects to another step that produces it, if any). It used to sit between the inputs and the
     settings as plain text, where the PI missed it (2026-11-14).
-  - **Three bands, in the order they run** (2026-11-10). *Every frame* on top: the source and the
-    steps on the images. *Calibration* under it, in calibration's color (yellow-green): **two
-    boxes per calibration** (the PI, 2026-11-11): its every-frame step on top (the measures to
-    calibrated data with the model in effect, after the eyes; a colored edge), and under it,
-    dashed, what fits that model: **its procedures together in one box** (*Calibrate: 3D eye
+  - **Three bands, in the order they run** (2026-11-10). *Every frame* on top: the source, the
+    steps on the images, and each calibration's every-frame step after the eyes (the measures to
+    calibrated data with the model in effect; a colored edge, in calibration's color). *Calibration*
+    under it (the PI, 2026-11-19: *"the calibration row for things that happen during calibration,
+    the fits. or maybe also the ones that are constant"*), in calibration's color (yellow-green):
+    **two boxes per calibration** (the PI, 2026-11-11), its every-frame step in the row above and,
+    in this one under it, dashed, what fits that model: **its procedures together in one box** (*Calibrate: 3D eye
     model*, "1 target · a grid of targets" under the title; one procedure: its own name, *Set head
     reference*), started and stopped in the Calibrate tab, with the models it makes among its
-    outputs and their state ("fitted 10:42", amber "none yet"). *After each sample* at the bottom:
+    outputs and their state ("fitted 10:42", amber "none yet"); and the models the core gives (the
+    rig). *After each sample* at the bottom:
     analysis, on its own thread. Lines that carry the last value (models) are dashed: from a calibration to another step
     that reads its model (the eye model to torsion).
   - **What each box runs on**, under its title (2026-11-10, PLUGINS-SPEC 19.4): the source, its
@@ -1043,6 +1046,7 @@ What the current interface already does, kept as rules:
 | 2026-11-17 | **A panel's y axis: Range and Zero** (the PI): small toggles by its arrows; a fixed range follows the data's median unless Zero is fixed too, with − and + to zoom; saved with the profile. |
 | 2026-11-17 | **The subject's iris width in Calibrate** ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand), the PI: "I thought we had agreed to have it there to edit it by hand"): the first row of *Models in effect*, and a row under each eye's numbers in *Calibrate by hand*, locked while a model made with it is in effect; *Clear the calibration* beside *Save* and *Load*. The Eyes tab's *Iris diameter* (`iris.manual`) went. |
 | 2026-11-17 | **The largest pupil is the iris** (the PI: "lets not make the max pupil size editable. It should just be iris size"): *Pupil size*, a range, is *Smallest pupil radius* alone; the pupil step looks as far as the iris's radius, the subject's iris width (set in Calibrate) over the pixel size ([PLUGINS-SPEC 8.13](PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand)). The *Add a tracking step* button reads *Add a step*. |
+| 2026-11-19 | **A calibration's every-frame step is in the top row** of the Data pipeline, after the eyes, in calibration's color; the calibration row keeps what fits the models and the models the core gives; analysis keeps the third (the PI: "the part of the calibration that calculates the calibrated gaze should move to the top row of the pipeline. It happens every frame"). Settings · Rig draws the rig's frame at the point between the eyes, each axis toward its positive side (the PI: "so we know what's what and what is positive"). |
 
 ## 11. Open questions
 

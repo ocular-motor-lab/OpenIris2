@@ -1849,9 +1849,9 @@ mess"*, without copies), 3.2.
 
 **As built (2026-11-18): (a), the head model.** `oi/model/head` is the head model: per eye its
 `place_mm` and the head found (`head`: `left_mm`, `up_mm`, `roll_deg`, `eye_distance_mm`), moved out
-of `oi/model/eye`. `gaze.eye_model` (and `gaze.dpi`) fits it beside the eye model: every procedure's
-fit writes them as before and they're split out after it; a fit that places no eye takes the head
-model in effect out. A typical head (`EyePopulation::eye_distance_mm`, 63 mm) stands in until then:
+of `oi/model/eye`. `gaze.eye_model` (and `gaze.dpi`) fits it beside the eye model: each procedure's
+fit gives the eye model, then the head model from where it found each eye; a fit that places no eye
+takes the head model in effect out. A typical head (`EyePopulation::eye_distance_mm`, 63 mm) stands in until then:
 `usual_eye_places()`, `eye_view()`. Readers: `head.fixed` (the head found), `head.slip` (each eye's
 place, with the eye model's `center_seen_px`), `eye.center`, the regressions (which no longer read
 the eye model), the globe's accessor (`GlobeInputs`, `globe_setup`), the core aiming each fit's
@@ -1877,7 +1877,9 @@ simulated headset 50 mm in front of the eye each camera sees (`FrameSource::eye_
 eyes (+x forward, +y left, +z up, as arrows), each camera at its pose with a line where it points
 and a tick for its image's up, and says what the angles' signs mean; its preview renders the camera
 where its pose puts it, aimed where it points (*"the rig preview should not assume camera aims at the
-pupil"*: the eye may not be centered; `RenderedCameraParams::posed`). Rigs kept on this computer in
+pupil"*: the eye may not be centered; `RenderedCameraParams::posed`). The rendered eyes draw every
+camera from its pose (`RenderedRig`'s `position`, `forward`, `right`, `down`), made once from their
+setup's place (or given, a preview's), and give the same pose as their rig. Rigs kept on this computer in
 the old form go back to the source's or the defaults, with no conversion (*"ok to reset rigs"*).
 
 ## 9. Frame sources

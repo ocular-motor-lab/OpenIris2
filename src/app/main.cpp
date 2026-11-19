@@ -7326,7 +7326,7 @@ class App {
     int position = 0;
     for (const auto& c : steps_in("calibration")) {
       FlowNode top = step_node(c, position++);
-      top.lane = 3;  // its own band: every frame, after the eyes
+      top.lane = 3;  // every frame, after the eyes: in the top row, in calibration's color
       for (const auto& in : top.inputs) {
         if (is_model(in.id)) top.model_state[in.id] = state_of(in.id);
       }
@@ -7697,9 +7697,10 @@ class App {
   }
 
   /// The diagram: each plugin a box, a line from each output to whatever reads it. Three bands:
-  /// every frame on top; calibration under it (its every-frame step, and its procedures, dashed);
-  /// after each sample at the bottom: the steps that read ahead, behind the live path, and the
-  /// analysis.
+  /// every frame on top, a calibration's every-frame step included (after the eyes); calibration
+  /// under it: what fits each calibration's model (its procedures, dashed) and the models the core
+  /// gives; after each sample at the bottom: the steps that read ahead, behind the live path, and
+  /// the analysis (the PI, 2026-11-19).
   /// Lines that carry the last value (models, predictions) are dashed. Recorded outputs have a
   /// red dot; inputs nothing produces are amber. Clicking a box goes to its card.
   void draw_flow_diagram(std::vector<FlowNode>& nodes) {
@@ -7711,11 +7712,11 @@ class App {
     const float row = small_px + 5;
     const float gap_x = 26, gap_y = 12, pad = 8;
     int columns = 1;
-    bool calibration = false;  // a calibration band (lanes 3 and 1)
+    bool calibration = false;  // a calibration band (lane 1: the fits, the models given)
     bool analysis = false;     // a band of analysis steps (lane 2: their own thread, after each sample)
     for (const auto& n : nodes) {
       columns = std::max(columns, n.column + 1);
-      calibration = calibration || n.lane == 1 || n.lane == 3;
+      calibration = calibration || n.lane == 1;
       analysis = analysis || n.lane == 2;
     }
     const float avail = ImGui::GetContentRegionAvail().x;
@@ -7733,9 +7734,9 @@ class App {
       return body->CalcTextSizeA(body_px, FLT_MAX, width - 2 * pad, title(n).c_str()).y + note_h(n);
     };
 
-    // Sizes and places, band by band: every frame (lane 0), calibration (lanes 3 and 1, a
-    // calibration's step above its procedures in a column), after each sample (lane 2).
-    auto band_of = [](int lane) { return lane == 0 ? 0 : lane == 2 ? 2 : 1; };
+    // Sizes and places, band by band: every frame (lanes 0 and 3, a calibration's step after the eyes,
+    // above its procedures in a column), calibration (lane 1), after each sample (lane 2).
+    auto band_of = [](int lane) { return lane == 0 || lane == 3 ? 0 : lane == 2 ? 2 : 1; };
     float lane_h[3] = {0, 0, 0};  // by band
     for (int band = 0; band < 3; ++band) {
       std::vector<float> column_y(static_cast<std::size_t>(columns), 0.0f);
@@ -7808,8 +7809,8 @@ class App {
       dl->AddText(small, small_px, at, col::kCalibration, name);
       const float w = small->CalcTextSizeA(small_px, FLT_MAX, 0, name).x;
       dl->AddText(small, small_px, ImVec2(at.x + w + 8, at.y), col::kTextFaint,
-                  "(every frame too, after the eyes: from the measures to gaze with its model. Dashed: what fits "
-                  "the model, run from the Calibrate tab)");
+                  "(dashed: what fits each calibration's model, run from the Calibrate tab; its every-frame step, "
+                  "gaze from the measures with the model, is in the row above)");
     }
     if (analysis) {
       const float y = origin.y + top2 - lane_label - 13;

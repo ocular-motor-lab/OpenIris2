@@ -543,40 +543,7 @@ class EyeModelCalibration : public CalibrationPlugin {
     } else {
       result = in_head(placed, [&](const HeadPose& head) { return fit_grid(samples, models, s, head); });
     }
-    split_head_model(result, placed != nullptr);
     return result;
-  }
-
-  /// The fits write each eye's place (`place_mm`) and the head they give (`head`) beside the eye's
-  /// geometry; they're the head model's (PLUGINS-SPEC 8.14), so they go into it, fitted with the eye
-  /// model. A fit that places no eye in the rig takes the head model in effect out, as an eye model
-  /// without places did.
-  void split_head_model(FitResult& result, bool had_one) const {
-    const auto eye = std::find_if(result.models.begin(), result.models.end(),
-                                  [&](const Model& m) { return m.id == eye_model_.id(); });
-    if (eye == result.models.end()) return;
-    Model head;
-    head.id = head_model_.id();
-    head.source = eye->source;
-    head.by = eye->by;
-    head.fitted_at = eye->fitted_at;
-    head.wall_time = eye->wall_time;
-    head.values = Json::object();
-    for (int e = 0; e < kEyeCount; ++e) {
-      Json& v = eye->values[eye_key(e)];
-      if (!v.is_object() || !v.contains("place_mm")) continue;
-      head.values[eye_key(e)] = {{"place_mm", v["place_mm"]}};
-      v.erase("place_mm");
-    }
-    if (eye->values.contains("head")) {
-      head.values["head"] = eye->values["head"];
-      eye->values.erase("head");
-    }
-    if (!head.values.empty()) {
-      result.models.push_back(std::move(head));
-    } else if (had_one) {
-      result.cleared.push_back(head_model_.id());
-    }
   }
 
   /// A fit in the frame of the head the calibration finds (PLUGINS-SPEC 8.12 part 5): each eye's
@@ -589,10 +556,10 @@ class EyeModelCalibration : public CalibrationPlugin {
     HeadPose head = current ? calibrated_head(current->values) : HeadPose{};
     FitResult result = fit(head);
     for (int again = 0; again < 2 && result.ok; ++again) {
-      const auto eye = std::find_if(result.models.begin(), result.models.end(),
-                                    [&](const Model& m) { return m.id == eye_model_.id(); });
-      if (eye == result.models.end() || !eye->values.contains("head")) break;
-      const HeadPose found = calibrated_head(eye->values);
+      const auto placed = std::find_if(result.models.begin(), result.models.end(),
+                                       [&](const Model& m) { return m.id == head_model_.id(); });
+      if (placed == result.models.end() || !placed->values.contains("head")) break;
+      const HeadPose found = calibrated_head(placed->values);
       const double moved = std::hypot(found.position.x - head.position.x, found.position.y - head.position.y,
                                       found.position.z - head.position.z);
       const Quaternion turn = quaternion_product(quaternion_inverse(head.orientation), found.orientation);
@@ -1059,21 +1026,40 @@ class EyeModelCalibration : public CalibrationPlugin {
     p.roll = c.roll;
   }
 
-  /// The head, from where the two eyes are (PLUGINS-SPEC 8.12): how far it is to the side and up from
-  /// where the rig says, its roll (right ear down +, the eyes' heights), and how far apart the eyes
-  /// are. Written into the model's values and said in `summary`.
-  static void head_from_eyes(const std::array<std::optional<Vec3>, kEyeCount>& eyes, Json& values, std::string& summary) {
-    if (!eyes[0] || !eyes[1]) return;
-    const Vec3& l = *eyes[0];
-    const Vec3& r = *eyes[1];
-    const double left = (l.y + r.y) / 2, up = (l.z + r.z) / 2;
-    const double roll = std::atan2(l.z - r.z, l.y - r.y) / kRad;
-    const double apart = std::sqrt((l.x - r.x) * (l.x - r.x) + (l.y - r.y) * (l.y - r.y) + (l.z - r.z) * (l.z - r.z));
-    values["head"] = {{"left_mm", left}, {"up_mm", up}, {"roll_deg", roll}, {"eye_distance_mm", apart}};
-    char buf[160];
-    std::snprintf(buf, sizeof buf, "head %.1f mm %s and %.1f mm %s of where the rig says, roll %+.1f°, eyes %.1f mm apart",
-                  std::abs(left), left >= 0 ? "left" : "right", std::abs(up), up >= 0 ? "up" : "down", roll, apart);
-    summary += std::string(summary.empty() ? "" : "; ") + buf;
+  /// The head model (PLUGINS-SPEC 8.14) from where the fit found each eye in the rig: each eye's place
+  /// (`place_mm`), and with both, the head they give (PLUGINS-SPEC 8.12): how far it is to the side and
+  /// up from a typical head's, its roll (right ear down +, the eyes' heights), and how far apart the
+  /// eyes are, said in `summary`. Fitted with `eye` (its source and time); no eye found: the head
+  /// model in effect, `had_one`, taken out.
+  void add_head_model(FitResult& result, const Model& eye, const std::array<std::optional<Vec3>, kEyeCount>& eyes,
+                      std::string& summary, bool had_one) const {
+    Model head;  // read from `eye` before anything is pushed: it may be one of result's models
+    head.id = head_model_.id();
+    head.source = eye.source;
+    head.by = eye.by;
+    head.fitted_at = eye.fitted_at;
+    head.wall_time = eye.wall_time;
+    head.values = Json::object();
+    for (int e = 0; e < kEyeCount; ++e) {
+      if (const auto& p = eyes[static_cast<std::size_t>(e)]) head.values[eye_key(e)] = {{"place_mm", {p->x, p->y, p->z}}};
+    }
+    if (head.values.empty()) {
+      if (had_one) result.cleared.push_back(head_model_.id());
+      return;
+    }
+    if (eyes[0] && eyes[1]) {
+      const Vec3& l = *eyes[0];
+      const Vec3& r = *eyes[1];
+      const double left = (l.y + r.y) / 2, up = (l.z + r.z) / 2;
+      const double roll = std::atan2(l.z - r.z, l.y - r.y) / kRad;
+      const double apart = std::sqrt((l.x - r.x) * (l.x - r.x) + (l.y - r.y) * (l.y - r.y) + (l.z - r.z) * (l.z - r.z));
+      head.values["head"] = {{"left_mm", left}, {"up_mm", up}, {"roll_deg", roll}, {"eye_distance_mm", apart}};
+      char buf[160];
+      std::snprintf(buf, sizeof buf, "head %.1f mm %s and %.1f mm %s of a typical head's, roll %+.1f°, eyes %.1f mm apart",
+                    std::abs(left), left >= 0 ? "left" : "right", std::abs(up), up >= 0 ? "up" : "down", roll, apart);
+      summary += std::string(summary.empty() ? "" : "; ") + buf;
+    }
+    result.models.push_back(std::move(head));
   }
 
   /// The pixel size at the eye from the iris's width in the image (median over the samples), or the
@@ -1239,7 +1225,6 @@ class EyeModelCalibration : public CalibrationPlugin {
         summary += std::string(summary.empty() ? "" : "; ") + buf;
       }
       m.values[eye_key(e)] = encode(p, mm_per_px, iris_mm, glints, direct, fitted);
-      if (in_rig) m.values[eye_key(e)]["place_mm"] = {here.x, here.y, here.z};
       if (signal_) {
         (void)fit_signal("one_point", signal_observations(samples, e, in_rig ? &here : nullptr, distance, head), geometry(p, mm_per_px, glints, direct), mm_per_px,
                          previous_signal(current, e), m.values[eye_key(e)], summary, e);
@@ -1271,10 +1256,10 @@ class EyeModelCalibration : public CalibrationPlugin {
       result.message = summary;
       return result;
     }
-    head_from_eyes(found_eyes, m.values, summary);
+    result.models.push_back(std::move(m));  // the eye model first, then the head model
+    add_head_model(result, result.models.back(), found_eyes, summary, placed_at != nullptr);
     result.ok = true;
     result.message = summary.empty() ? "eye model placed" : "eye model placed; " + summary;
-    result.models.push_back(std::move(m));
     if (correction_changed) {
       Model c = *correction;
       c.values = kept_correction;
@@ -1430,7 +1415,6 @@ class EyeModelCalibration : public CalibrationPlugin {
       eye.values[eye_key(e)] = encode(p, mm_per_px, iris_mm, glints, direct,
                                       in_rig ? Json::array({"center", "pupil_distance", "kappa", "place"})
                                              : Json::array({"center", "pupil_distance", "kappa"}));
-      if (in_rig) eye.values[eye_key(e)]["place_mm"] = {here.x, here.y, here.z};
       if (signal_) eye.values[eye_key(e)]["signal"] = signal_values;
       double k = kNaN;  // eye.center's: fitted here, else the rig's
       if (double fitted_k = 0; center_k(samples, e, fitted_k)) {
@@ -1458,17 +1442,17 @@ class EyeModelCalibration : public CalibrationPlugin {
       std::snprintf(buf, sizeof buf, "%s %.2f° (model alone %.2f°)", eye_key(e), rms, model_rms);
       summary += std::string(summary.empty() ? "" : ", ") + buf;
     }
-    std::string head_said;
-    head_from_eyes(found_eyes, eye.values, head_said);
     if (eye.values.empty()) {
       result.message = summary;
       return result;
     }
+    result.models.push_back(std::move(eye));  // the eye model first, its correction, then the head model
+    result.models.push_back(std::move(correction));
+    std::string head_said;
+    add_head_model(result, result.models.front(), found_eyes, head_said, placed_at != nullptr);
     result.ok = true;
     result.message = "gaze error " + summary;
     if (!head_said.empty()) result.message += "; " + head_said;
-    result.models.push_back(std::move(eye));
-    result.models.push_back(std::move(correction));
     return result;
   }
 
@@ -1706,10 +1690,7 @@ class EyeModelCalibration : public CalibrationPlugin {
           note(eye + ": no gaze signal on the frame, so no gaze from it");
         }
       }
-      if (in_rig) {
-        m.values[eye]["place_mm"] = {here.x, here.y, here.z};
-        found_eyes[static_cast<std::size_t>(e)] = here;
-      }
+      if (in_rig) found_eyes[static_cast<std::size_t>(e)] = here;
       // The eye's corners (PLUGINS-SPEC 24.10), when placed: each one's direction from the eye's center
       // on the lids' sphere, 13.5 mm (the cornea's apex), or bigger when a corner shows beyond its
       // outline. Seen as the model sees the eye: orthographically.
@@ -1748,10 +1729,10 @@ class EyeModelCalibration : public CalibrationPlugin {
       result.message = summary.empty() ? "nothing was placed" : summary;
       return result;
     }
-    head_from_eyes(found_eyes, m.values, summary);
+    result.models.push_back(std::move(m));  // the eye model first, then the head model
+    add_head_model(result, result.models.back(), found_eyes, summary, models.get(head_model_) != nullptr);
     result.ok = true;
     result.message = "placed by hand" + (summary.empty() ? std::string() : "; " + summary);
-    result.models.push_back(std::move(m));
     // An alternative to a grid: its correction was fitted on the grid's model.
     if (models.get(correction_model_)) result.cleared.push_back(correction_model_.id());
     return result;
