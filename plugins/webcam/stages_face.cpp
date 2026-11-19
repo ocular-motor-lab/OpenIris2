@@ -719,7 +719,7 @@ class IrisMediaPipeStage : public Stage {
                "MediaPipe's iris landmark network, run with OpenCV DNN on the eye's region resampled to 64 x 64 "
                "(mirrored for the right eye, as the network was trained on left eyes). Iris radius from its four edge "
                "points; eyelid outline from the first 16 contour points; the lids at the iris center's column from "
-               "the outline. With iris_as_pupil, also provides the pupil's center and size: the iris's.");
+               "the outline. The pupil's center too: the iris's, which visible light shows.");
     Settings& s = d.settings();
     const std::string& prefix = d.prefix();
     {
@@ -736,11 +736,6 @@ class IrisMediaPipeStage : public Stage {
     eye_pixels_ = Param<int>{s.declare_int(prefix + "eye_image_size", 128, 32, 512, "px",
                                            "Size of the eye images shown. Only for display: the iris network always "
                                            "works on 64 x 64.")};
-    // It decides which outputs the stage provides, so it can't change while tracking.
-    pupil_ = Param<bool>{s.declare_bool(prefix + "iris_as_pupil", true,
-                                        "Use the iris center and size as the pupil's, for cameras where the pupil "
-                                        "isn't visible (visible light).",
-                                        false)};
     d.uses("views", "The eye's region as four corners, from Eye regions (MediaPipe).");
     face_ = d.can_use<out::FaceDetection>("Whether a face was found: without one, this stage's outputs say so.");
     center_ = d.provide<out::IrisCenter>("Iris center.");
@@ -751,11 +746,8 @@ class IrisMediaPipeStage : public Stage {
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/iris/center", .field = "center", .color = 0x34D399FFu,
                .missing = "Iris not found"});
     opening_ = d.provide<out::EyelidsOpening>("The lids at the iris center's column.");
-    as_pupil_ = d.settings().snapshot()->get(pupil_);
-    if (as_pupil_) {
-      pupil_center_ = d.provide<out::PupilCenter>("The iris center (iris_as_pupil).");
-      pupil_size_ = d.provide<out::PupilSize>("From the iris radius (iris_as_pupil).");
-    }
+    // In visible light the pupil rarely shows: the iris's center is where the pupil is.
+    pupil_center_ = d.provide<out::PupilCenter>("The pupil's center: the iris's, which visible light shows.");
   }
 
   void process(ViewContext& v) override {
@@ -798,11 +790,7 @@ class IrisMediaPipeStage : public Stage {
     lid.upper = lid_at(lids, iris.cx, true);
     lid.lower = lid_at(lids, iris.cx, false);
     lid.opening = lid.lower - lid.upper;
-    if (as_pupil_) {
-      // The iris stands in for the pupil, which visible light rarely shows.
-      v.set(pupil_center_, {.center = {iris.cx, iris.cy}}, iris.status);
-      v.set(pupil_size_, {.area = kPi * iris.radius * iris.radius, .diameter = 2 * iris.radius}, iris.status);
-    }
+    v.set(pupil_center_, {.center = {iris.cx, iris.cy}}, iris.status);  // the iris's: visible light
   }
 
  private:
@@ -812,10 +800,7 @@ class IrisMediaPipeStage : public Stage {
     v.write(ellipse_, status);
     v.write(outline_, status);
     v.write(opening_, status);
-    if (as_pupil_) {
-      v.write(pupil_center_, status);
-      v.write(pupil_size_, status);
-    }
+    v.write(pupil_center_, status);
   }
 
   /// The y of a lid at column x, from the outline (0 to 8 along the lower lid, then back along the
@@ -835,15 +820,12 @@ class IrisMediaPipeStage : public Stage {
   std::unique_ptr<IrisEngine> engine_;
   Param<double> blink_;
   Param<int> eye_pixels_;
-  Param<bool> pupil_;
-  bool as_pupil_ = true;
   In<out::FaceDetection> face_;
   Out<out::IrisCenter> center_;
   Out<out::IrisEllipse> ellipse_;
   Out<out::EyelidsOutline> outline_;
   Out<out::EyelidsOpening> opening_;
   Out<out::PupilCenter> pupil_center_;
-  Out<out::PupilSize> pupil_size_;
 };
 
 }  // namespace

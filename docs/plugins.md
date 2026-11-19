@@ -280,20 +280,18 @@ radius from its four edge points; eyelid outline from the first 16 contour point
 |---|---|
 | **From** | the [webcam](../plugins/webcam/README.md) plugin |
 | **Reads** | the eye's region as four corners (from a face stage) |
-| **Produces** | iris center and radius (`oi/iris/center`, `oi/iris/ellipse`), eyelid outline and the lids at the iris's column (`oi/eyelids/outline`, `oi/eyelids/opening`); the iris's status says blink · **pupil center and size, the iris's** (`oi/pupil/center`, `oi/pupil/size`, with `iris_as_pupil`) |
+| **Produces** | iris center and radius (`oi/iris/center`, `oi/iris/ellipse`), eyelid outline and the lids at the iris's column (`oi/eyelids/outline`, `oi/eyelids/opening`); the iris's status says blink · **the pupil's center, the iris's** (`oi/pupil/center`: in visible light the pupil rarely shows) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.iris.mediapipe.blink_ratio` | 0.15 | 0–1 | Below this eye opening (fraction of the eye's width), the eye counts as closed. |
 | `pipeline.iris.mediapipe.eye_image_size` | 128 px | 32–512 | Size of the eye images shown (display only; the network works on 64 × 64). |
-| `pipeline.iris.mediapipe.iris_as_pupil` | on | | Use the iris center and size as the pupil's (visible light). Can't change while tracking: it decides what the stage provides. |
 
-> **The pupil from the iris:** with `iris_as_pupil` the stage declares `oi/pupil/center` and
-> `oi/pupil/size` as its own outputs. A profile can also have a pupil step: each step that reads
-> the pupil is connected to one of the two
-> ([PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)). An
-> explicit "pupil from iris" step would be cleaner
-> ([PLUGINS-SPEC 3.5](spec/PLUGINS-SPEC.md#35-small-outputs-facets)).
+> **The pupil from the iris:** the stage gives `oi/pupil/center` as its own output, the iris's
+> center: how a step works out what it gives is its own (the PI, 2026-11-19), and in visible light
+> the pupil rarely shows. A profile can also have a pupil step: each step that reads the pupil is
+> connected to one of the two
+> ([PLUGINS-SPEC 18.6](spec/PLUGINS-SPEC.md#186-several-steps-producing-the-same-output)).
 
 ### iris.sam
 
@@ -340,14 +338,13 @@ stage says so (failed) rather than measure.
 |---|---|
 | **From** | the [sam](../plugins/sam/README.md) plugin |
 | **Reads** | the eye's image: its region, or the four corners a face stage gives |
-| **Produces** | iris center (`oi/iris/center`), its circle (`oi/iris/ellipse`) and diameter (`oi/iris/size`) · **pupil center and size, the iris's** (`oi/pupil/center`, `oi/pupil/size`, with `iris_as_pupil`) |
+| **Produces** | iris center (`oi/iris/center`), its circle (`oi/iris/ellipse`) and diameter (`oi/iris/size`) · **the pupil's center, the iris's** (`oi/pupil/center`: in visible light the pupil rarely shows) |
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `pipeline.iris.sam.runtime` | CPU | CPU, CoreML | What runs the image encoder: the CPU gives the same numbers everywhere (about 1 s per eye and frame); CoreML (macOS) about 5 times faster, in lower precision. |
 | `pipeline.iris.sam.threads` | 4 | 1–16 | Processor cores the networks may use. |
 | `pipeline.iris.sam.max_rms` | 0.05 radii | 0.005–0.2 | How far the iris's edge may stray from its circle for the circle to count. |
-| `pipeline.iris.sam.iris_as_pupil` | on | | Use the iris center and size as the pupil's. Can't change while tracking. |
 | `pipeline.iris.sam.encoder_file`, `decoder_file` | (models/sam2) | | Other files for the two networks. |
 
 ### head.skin

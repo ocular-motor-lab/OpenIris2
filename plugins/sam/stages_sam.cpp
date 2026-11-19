@@ -173,11 +173,6 @@ class IrisSamStage : public Stage {
     max_rms_ = Param<double>{s.declare_double(p + "max_rms", 0.05, 0.005, 0.2, "radii",
                                               "The most the iris's edge may stray from its circle (root mean "
                                               "square, as a fraction of its radius) for the circle to count.")};
-    // It decides which outputs the stage provides, so it can't change while tracking.
-    pupil_ = Param<bool>{s.declare_bool(p + "iris_as_pupil", true,
-                                        "Use the iris center and size as the pupil's: in visible light the pupil "
-                                        "rarely shows, and calibrations read the pupil.",
-                                        false)};
     d.uses("image", "The eye's image: its region, or the four corners a face stage gives.");
     d.uses("color",
            "The eye's colors, when the camera gives them (video files, webcams): SAM tells a dark iris from the "
@@ -190,11 +185,8 @@ class IrisSamStage : public Stage {
     d.overlay({.kind = OverlayMark::Kind::Ellipse, .output = "oi/iris/ellipse", .field = "ellipse", .color = 0x34D399FFu});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/iris/center", .field = "center", .color = 0x34D399FFu,
                .missing = "Iris not found"});
-    as_pupil_ = d.settings().snapshot()->get(pupil_);
-    if (as_pupil_) {
-      pupil_center_ = d.provide<out::PupilCenter>("The iris center (iris_as_pupil).");
-      pupil_size_ = d.provide<out::PupilSize>("From the iris's diameter (iris_as_pupil).");
-    }
+    // In visible light the pupil rarely shows: the iris's center is where the pupil is.
+    pupil_center_ = d.provide<out::PupilCenter>("The pupil's center: the iris's, which visible light shows.");
   }
 
   void reset() override {
@@ -369,13 +361,7 @@ class IrisSamStage : public Stage {
       v.set(size_, {.diameter = 2 * rr}, Status::Good);
     else
       v.write(size_, size_status);
-    if (as_pupil_) {
-      v.set(pupil_center_, {.center = {cx, cy}}, Status::Good);
-      if (measured_size)
-        v.set(pupil_size_, {.area = 3.14159265358979323846 * rr * rr, .diameter = 2 * rr}, Status::Good);
-      else
-        v.write(pupil_size_, size_status);
-    }
+    v.set(pupil_center_, {.center = {cx, cy}}, Status::Good);
   }
 
  private:
@@ -416,10 +402,7 @@ class IrisSamStage : public Stage {
     v.write(center_, status);
     v.write(ellipse_, status);
     v.write(size_, status);
-    if (as_pupil_) {
-      v.write(pupil_center_, status);
-      v.write(pupil_size_, status);
-    }
+    v.write(pupil_center_, status);
   }
 
   void load(const SettingsSnapshot& settings) {
@@ -592,14 +575,11 @@ class IrisSamStage : public Stage {
   Param<int> threads_;
   Param<std::string> runtime_, encoder_file_, decoder_file_;
   Param<double> max_rms_;
-  Param<bool> pupil_;
-  bool as_pupil_ = true;
   In<out::FaceDetection> face_;
   Out<out::IrisCenter> center_;
   Out<out::IrisEllipse> ellipse_;
   Out<out::IrisSize> size_;
   Out<out::PupilCenter> pupil_center_;
-  Out<out::PupilSize> pupil_size_;
 
   std::shared_ptr<Engine> engine_;
   Ort::MemoryInfo memory_ = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
