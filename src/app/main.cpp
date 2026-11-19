@@ -7897,7 +7897,7 @@ class App {
           label += n.inputs[i].required ? " (missing)" : " (optional)";
         } else if (auto s = n.model_state.find(id); s != n.model_state.end()) {
           label += " · " + s->second;
-          if (s->second.rfind("none", 0) == 0) c = col::kWarn;
+          if (n.inputs[i].required && s->second.rfind("none", 0) == 0) c = col::kWarn;  // optional: no warning
         }
         dl->AddText(small, small_px, ImVec2(at.x + 9, at.y - small_px * 0.5f), c, label.c_str());
       }

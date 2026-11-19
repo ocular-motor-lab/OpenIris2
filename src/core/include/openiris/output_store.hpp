@@ -226,9 +226,9 @@ struct PluginDeclaration {
   std::string developer;  ///< For developers: how it works, assumptions.
   std::vector<DeclaredOutput> provides;
   std::vector<DeclaredInput> inputs;
-  std::vector<DeclaredItem> uses;   ///< Read from the core or the source: `image`, `frame/face`, `views`.
+  /// Read from the core or the source: `image`, `frame/face`, `views`, and models (`oi/model/eye`).
+  std::vector<DeclaredItem> uses;
   std::vector<DeclaredItem> gives;  ///< Handed on outside the sample: `views` (a face stage's eye regions).
-  std::vector<DeclaredItem> models_read;
   std::vector<DeclaredItem> events;
   std::vector<DeclaredProcedure> procedures;
   /// What it draws on the eye's image all the time (OverlayMark); empty: nothing.
@@ -301,13 +301,13 @@ class Declarations {
   }
   /// A mark of its overlay: what it draws on the eye all the time, from one of its outputs.
   void overlay(OverlayMark mark) { declaration_.overlay.push_back(std::move(mark)); }
+  /// What it reads from outside the sample: an image the core or the source hands on, or a model
+  /// (read the last one in effect, as ViewContext::models has it). `required` false: it works without
+  /// it (the eye model a pupil step takes its pixel size from, else the settings').
   void uses(std::string id, std::string note = {}, bool required = true) {
     declaration_.uses.push_back({std::move(id), std::move(note), required});
   }
   void gives(std::string id, std::string note = {}) { declaration_.gives.push_back({std::move(id), std::move(note)}); }
-  void reads_model(std::string id, std::string note = {}) {
-    declaration_.models_read.push_back({std::move(id), std::move(note)});
-  }
   void emits(std::string id, std::string note = {}) { declaration_.events.push_back({std::move(id), std::move(note)}); }
   void procedure(DeclaredProcedure p) { declaration_.procedures.push_back(std::move(p)); }
   /// Reads the samples of the last `ms` milliseconds (PLUGINS-SPEC 23.3): the core keeps them and

@@ -66,7 +66,6 @@ Json declaration_json(const std::string& id, const std::string& kind, const std:
     if (i.past) item["past"] = true;  // read from earlier frames
     in.push_back(std::move(item));
   }
-  for (const auto& m : d.models_read) in.push_back(item_json(m, true));
   Json out = Json::array();
   for (const auto& o : d.provides) out.push_back({{"id", o.def->id}, {"note", o.note}});
   for (const auto& g : d.gives) out.push_back(item_json(g, false));

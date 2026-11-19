@@ -68,7 +68,7 @@ class HeadFixedStage : public FrameSetStage {
                "PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. oi/model/eye's head (left_mm, up_mm, "
                "roll_deg: where the calibration found the head, from both eyes' places); without it, where the rig "
                "expects the head (the origin, level). Forward, yaw and pitch 0 (decision 11).");
-    d.reads_model("oi/model/eye", "Where the calibration found the head (its head).");
+    d.uses("oi/model/eye", "Where the calibration found the head (its head).");
     orientation_ = d.provide<out::HeadOrientation>("The head's orientation in the world.");
     position_ = d.provide<out::HeadPosition>("The point between the eyes in the world, mm.");
   }
@@ -116,8 +116,8 @@ class HeadSensorStage : public FrameSetStage {
                "either.");
     tracker_ = d.can_use<out::HeadTrackerPose>("A head tracker's pose (a headset's): its heading zeroed at rest.");
     camera_ = d.can_use<out::HeadCameraPose>("The face's pose from a camera (a webcam): through the camera's place.");
-    d.reads_model("oi/model/head", "A tracker's heading and position at rest (head.reference).");
-    d.reads_model("oi/model/camera", "The rig: where the camera that sees the face is (PLUGINS-SPEC 8.9).");
+    d.uses("oi/model/head", "A tracker's heading and position at rest (head.reference).", false);
+    d.uses("oi/model/camera", "The rig: where the camera that sees the face is (PLUGINS-SPEC 8.9).");
     orientation_ = d.provide<out::HeadOrientation>("The head's orientation in the world.");
     position_ = d.provide<out::HeadPosition>("The point between the eyes in the world, mm.");
   }
@@ -206,8 +206,8 @@ class HeadSlipStage : public FrameSetStage {
     d.reads_past(500, "The frames before: each eye's center, as the Eye's center step last found it.");
     center_ = d.reads_from_past<out::EyeCenter>(
         "Each eye's center (steady) in the frames before, against where it was while the calibration collected.");
-    d.reads_model("oi/model/eye", "Where the calibration found each eye (place_mm) and its center (center_seen_px).");
-    d.reads_model("oi/model/camera", "The rig: each camera's pose, for the eyes' places (PLUGINS-SPEC 8.9).");
+    d.uses("oi/model/eye", "Where the calibration found each eye (place_mm) and its center (center_seen_px).");
+    d.uses("oi/model/camera", "The rig: each camera's pose, for the eyes' places (PLUGINS-SPEC 8.9).");
     slip_ = d.provide<out::HeadSlip>("How far the head has moved against its cameras since calibration, for this frame.");
   }
 

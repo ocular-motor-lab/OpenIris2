@@ -60,7 +60,7 @@ struct ViewContext {
   const SettingsSnapshot& settings;
   SampleBlock& sample;
   ViewInfo& info;  ///< The core's record of the view (a stage may say what size it shows it at).
-  /// The models in effect (PLUGINS-SPEC 3.3): a stage reads those it declared (`reads_model`);
+  /// The models in effect (PLUGINS-SPEC 3.3): a stage reads those it declared (`uses`);
   /// get() only copies a pointer. A stage that completes a model it reads (torsion's reference)
   /// changes its part with update(), rarely, never every frame. Null where there are none (tests).
   ModelStore* models = nullptr;
@@ -182,7 +182,7 @@ struct FrameSetContext {
   FrameSet& set;
   const SettingsSnapshot& settings;
   SampleBlock& sample;
-  /// The models in effect (PLUGINS-SPEC 3.3): a step reads those it declared (`reads_model`). Null
+  /// The models in effect (PLUGINS-SPEC 3.3): a step reads those it declared (`uses`). Null
   /// where there are none (tests).
   ModelStore* models = nullptr;
   /// The samples before this one, back as far as the step declared (Declarations::reads_past,

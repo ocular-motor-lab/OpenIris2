@@ -128,9 +128,9 @@ class TorsionIrisStage : public Stage {
     size_ = d.can_use<out::PupilSize>("Where the iris starts.");
     iris_ = d.can_use<out::IrisEllipse>("Where the iris ends, without the eye model.");
     glints_ = d.can_use<out::Glints>("The reflections on the iris, and their halos, left out.");
-    d.reads_model("oi/model/eye", "To undo the iris image's distortion by the eye's rotation and the camera.");
+    d.uses("oi/model/eye", "To undo the iris image's distortion by the eye's rotation and the camera.", false);
     head_.declare(d);  // the eye model where the globe is now (PLUGINS-SPEC 8.12 part 4)
-    d.reads_model(kReferenceId, "The iris pattern at zero torsion (completed here from the frames its procedure collected).");
+    d.uses(kReferenceId, "The iris pattern at zero torsion (completed here from the frames its procedure collected).");
     torsion_ = d.provide<out::TorsionAngle>("Torsion relative to the reference, clockwise as displayed.");
     // What it draws on the eye all the time (PLUGINS-SPEC 10): a spoke across the iris turned by
     // the torsion, without the number (the Monitor has it). The ring of iris it reads (inner,

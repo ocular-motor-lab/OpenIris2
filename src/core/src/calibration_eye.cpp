@@ -434,9 +434,9 @@ class EyeModelCalibration : public CalibrationPlugin {
     corners_ = d.can_use<out::EyelidsLandmarks>(
         "By hand: where to start the eye's corners, for the lids on the eye model (PLUGINS-SPEC 24.10): where the "
         "eyelid step has them.");
-    d.reads_model("oi/model/camera", "The rig: where each camera is and its lens, to start from (PLUGINS-SPEC 8.9).");
-    d.reads_model("oi/model/eye", "The eye's geometry, as the camera sees it.");
-    d.reads_model("oi/model/gaze_correction", "What the model leaves, from a grid calibration.");
+    d.uses("oi/model/camera", "The rig: where each camera is and its lens, to start from (PLUGINS-SPEC 8.9).");
+    d.uses("oi/model/eye", "The eye's geometry, as the camera sees it.");
+    d.uses("oi/model/gaze_correction", "What the model leaves, from a grid calibration.", false);
     follow_head_ = Param<bool>{s.declare_bool(
         d.prefix() + "follow_head", true,
         "Follow the head: when it moves against the cameras (in a chin rest, or goggles or a headset slipping), each "

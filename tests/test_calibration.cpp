@@ -107,9 +107,9 @@ TEST_CASE("calibration plugins describe their procedures in the catalog") {
   CHECK(gaze[0]["kind"] == "calibration");
   REQUIRE(gaze[0].contains("procedures"));
   CHECK(gaze[0]["procedures"][0]["outputs"][0]["id"] == "oi/model/gaze_pupil");
-  bool reads_model = false;
-  for (const auto& i : gaze[0]["inputs"]) reads_model = reads_model || i["id"] == "oi/model/gaze_pupil";
-  CHECK(reads_model);
+  bool reads_its_model = false;
+  for (const auto& i : gaze[0]["inputs"]) reads_its_model = reads_its_model || i["id"] == "oi/model/gaze_pupil";
+  CHECK(reads_its_model);
 }
 
 TEST_CASE("a procedure needs tracking, and a plugin in use") {

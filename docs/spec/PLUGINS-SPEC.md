@@ -632,6 +632,11 @@ views of an eye*, and so a joint step such as `pupil.multiview`, isn't built
 - Each plugin declares the outputs it **requires** (and optionally the ones it **can use** if
   present), the models it reads, and the source **capabilities** it needs
   ([SPEC 12.2](SPEC.md#122-capabilities)).
+- A model is read as any input from outside the sample (`uses`, like the eye's image): needed, or
+  only if there (`false`) when the step works without it (`pupil.centroid` takes the largest
+  pupil from the eye model's pixel size, else from the settings'). What makes a model different
+  is how the core keeps it (fitted rarely, saved with when and how, the last one read), not how a
+  step reads it.
 - Requirements name outputs, models and capabilities, **never another plugin**.
 - When a profile loads or the pipeline changes, OpenIris 2 checks that every required input is
   connected to a step that produces it and runs **earlier** (a frame-set step before an eye step,
@@ -642,7 +647,8 @@ views of an eye*, and so a joint step such as `pupil.multiview`, isn't built
 - The interface offers only the plugins whose requirements are met, and shows why the others
   aren't. The remote API applies the same check.
 - **As built:** the outputs are checked, with the messages above. *Not built:* a plugin can't
-  require a source capability, and the models it reads are listed (in the help) but not checked.
+  require a source capability, and the models it reads are listed (in the help, needed or not)
+  but not checked; the Data pipeline marks a needed one nothing in the profile makes.
 
 ## 6. Stages
 
@@ -2735,7 +2741,7 @@ slip predicted for this frame (decision 14).
    app's gaze dots, the eye model following the head) reads the slip. A face's pose is the nose
    tip's, so it needs the offset to the point between the eyes.
 4. **The pipeline's structure:** frame-set steps get the past window and the models (`reads_past`,
-   `reads_model`), as eye steps do: the slip's step reads the past frames' eyes.
+   `uses`), as eye steps do: the slip's step reads the past frames' eyes.
 5. **The simulated sources** aim each eye at a target from the default 63 mm apart, not from their
    own subject's eyes as the rig says (`rig.eye_distance`): a separate fix.
 
@@ -3511,7 +3517,7 @@ measured (*Torsion not measured* was said until 2026-11-17: the PI didn't need i
   per number field with its definition's units ([UI-SPEC 6.1](UI-SPEC.md#61-trace-panels)); only
   a source kind adds commands (`source.<name>`, and `<name>.list` for one that lists its devices).
   `declare()` also gives what this list leaves out: the events a plugin emits (`emits`), its
-  procedures, the models it reads, and the images it uses and gives (`uses`, `gives`). A source
+  procedures, the images and models it uses (`uses`), and the images it gives (`gives`). A source
   declares its settings in `declare_settings()`.
 
 ## 11. Defining and documenting
@@ -3755,6 +3761,7 @@ in parentheses (2026-11-15).
 | 2026-11-17 | **Torsion draws only its spoke**, without the number (the PI: "just the horizontal line is fine", "I don't want the torsion number"), and says nothing on the eye when it isn't measured (the PI: "I don't need the torsion not measured pill in the eye view"); the ring of iris and the wedges with their weights stay in its output, not drawn, for debug images ([10](#10-what-every-plugin-can-declare)). |
 | 2026-11-17 | **The globes in 3D, rigid with the head** ([8.12](#812-the-eyes-places-parallax-and-the-head-draft) part 4, draft; decisions 13 to 15): one owner per transform (the rig, `head.pose`, the eye model's calibration); the rig's usual eye never read while tracking, only as a default eye model, which is never the gaze estimate; placing by hand lifts its globes to 3D as the fits do; one accessor for where an eye's globe is and shows; steps before `head.pose` take the previous frame's head; the slip's data structures now (the head's pose with cameras on the world, a shift of the camera's pose with cameras on the head), its measurement later. Not built. |
 | 2026-11-17 | **The head is fixed or measured, never calibrated; only the slip is predicted** ([8.12](#812-the-eyes-places-parallax-and-the-head-draft) part 4, decisions 14 revised and 16): the head's pose belongs to its frame, from the setup's one head step (decision 17: `head.fixed` back, for a head-fixed setup, the rig's where the calibration found the head; a sensor's in a head-free one), at most with a reference (`head.reference`), never a fit; what the eyes see moving (a head in a chin rest, goggles on the head) is the slip, slow, estimated from the past frames' eyes by a step before the eyes and given to each frame as a prediction, for the search aids and the calibrated data alike. `head.pose` as a calibration and `oi/head/moved` go; frame-set steps get the past and the models. Not built. |
+| 2026-11-18 | **A model is read as any input** ([5](#5-requirements-and-checks)): `reads_model` goes, a step reads a model with `uses`, needed or only if there (the PI: "why is model special? model should be an output of another step too"). Every model read was taken as needed, so four profiles looked as if they couldn't run: Webcam (SaccadeJS) and Webcam (MediaPipe) for the eye model their regressions read, Webcam (MediaPipe) and Video of the face (SAM) for the head model `head.sensor` reads, Latency test for the eye model `pupil.centroid` reads; each works without. Connecting a reader to the step that makes its model, as outputs are, is not done. |
 
 ## 15. Open questions
 

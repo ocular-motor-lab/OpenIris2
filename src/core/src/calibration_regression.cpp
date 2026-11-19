@@ -102,16 +102,16 @@ void GazeRegression::declare(Declarations& d) {
                                              "From the subject's eyes to the screen.")};
   // Where each eye is, for its point on the screen (PLUGINS-SPEC 8.12).
   eye_distance_ = Param<double>{declare_rig_eye_distance(s)};
-  d.reads_model("oi/model/eye", "Where each eye is, when the 3D eye model found it (PLUGINS-SPEC 8.12): for its point on the screen.");
+  d.uses("oi/model/eye", "Where each eye is, when the 3D eye model found it (PLUGINS-SPEC 8.12): for its point on the screen.", false);
   head_position_ = d.can_use<out::HeadPosition>(
       "The head this frame (head.sensor): with the eyes' cameras on the world, the eyes move with it against the "
       "screen, for their points on it (PLUGINS-SPEC 8.12 part 4).");
   head_orientation_ = d.can_use<out::HeadOrientation>("The head's orientation this frame.");
   slip_ = d.can_use<out::HeadSlip>("The slip predicted for this frame (head.slip): the eyes moved against the screen.");
-  d.reads_model(setup_.model_id, "The maps, their inputs, and the drift found by one target.");
+  d.uses(setup_.model_id, "The maps, their inputs, and the drift found by one target.");
   // The rig gives an average eye's map before a grid, and the shift rule's range in pixels.
   if (setup_.average_radius_mm > 0 || setup_.invariance_mm > 0) {
-    d.reads_model("oi/model/camera", "The rig: the pixel size at the eye and where the camera is (PLUGINS-SPEC 8.9).");
+    d.uses("oi/model/camera", "The rig: the pixel size at the eye and where the camera is (PLUGINS-SPEC 8.9).");
   }
   if (setup_.binocular) {
     both_angles_ = d.provide<out::GazeConjugateAngles>("Both eyes together, deg.");

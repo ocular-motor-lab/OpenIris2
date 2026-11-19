@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -135,6 +136,26 @@ TEST_CASE("overlays: torsion draws only its spoke, and says nothing when it isn'
     CHECK_FALSE(m.contains("value"));
   }
   CHECK(found);
+}
+
+TEST_CASE("models: a step reads a model as any input, needed or only if there") {
+  // The PI, 2026-11-18: "why is model special? model should be an output of another step too".
+  // A step that works without a model says so, and nothing shows it as missing (PLUGINS-SPEC 5).
+  Tracker t;
+  auto required = [](const std::string& step, const std::string& model) -> std::optional<bool> {
+    for (const auto& p : describe_plugins()) {
+      if (p.value("id", "") != step) continue;
+      for (const auto& i : p.value("inputs", oi::Json::array())) {
+        if (i.value("id", "") == model) return i.value("required", true);
+      }
+    }
+    return std::nullopt;
+  };
+  CHECK(required("pupil.centroid", "oi/model/eye") == false);  // else the settings' pixel size
+  CHECK(required("head.sensor", "oi/model/head") == false);    // else the tracker as it reads
+  CHECK(required("gaze.pupil", "oi/model/eye") == false);      // else the rig's usual eye places
+  CHECK(required("gaze.pupil", "oi/model/gaze_pupil") == true);  // its own: no gaze without it
+  CHECK(required("head.slip", "oi/model/eye") == true);  // where the calibration found the eyes
 }
 
 TEST_CASE("overlays: each mark draws a field of an output its step gives, of a type it can draw") {

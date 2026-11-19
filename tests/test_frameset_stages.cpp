@@ -126,7 +126,7 @@ class ReadsPastStage : public FrameSetStage {
   void declare(Declarations& d) override {
     d.describe("Reads the past (tests)", "For tests", "Reads the sample before this one.", "For tests.");
     d.reads_past(100, "The sample before this one.");
-    d.reads_model("oi/model/eye", "None needed: for the test, that the models are handed over.");
+    d.uses("oi/model/eye", "None needed: for the test, that the models are handed over.");
   }
   void process(FrameSetContext& c) override {
     ++frames;

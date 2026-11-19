@@ -50,7 +50,7 @@ class EyeCenterStage : public Stage {
         false);
     pupil_ = d.require<out::PupilCenter>("The pupil's center.");
     glints_ = d.require<out::Glints>("The first glint.");
-    d.reads_model("oi/model/eye", "This eye's k (center_k), when the 3D eye model's grid fitted it.");
+    d.uses("oi/model/eye", "This eye's k (center_k), when the 3D eye model's grid fitted it.", false);
     d.reads_past_setting(window, "This eye's centers over the window, for the steady one.");
     d.uses("samples", "Every frame: the pupil and the first glint.");
     center_ = d.provide<out::EyeCenter>("The eye's center of rotation in the image, px, this frame's and steady.");

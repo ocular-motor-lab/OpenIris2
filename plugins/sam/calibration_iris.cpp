@@ -105,8 +105,8 @@ class IrisCalibration : public CalibrationPlugin {
     ellipse_ = d.can_use<out::IrisEllipse>("Its major axis, when no step gives the iris's width.");
     skin_ = d.can_use<out::sam::Skin>("Per eye: the skin around it, where the head is with no face (head = head).");
     landmarks_ = d.can_use<out::FaceLandmarks>("The eye's corners: where the head is, if no step gives the skin.");
-    d.reads_model("oi/model/camera", "The rig: the camera's direction, and whether it sees the eye through a mirror.");
-    d.reads_model(kModel, "The reference and the scale.");
+    d.uses("oi/model/camera", "The rig: the camera's direction, and whether it sees the eye through a mirror.");
+    d.uses(kModel, "The reference and the scale.");
     angles_ = d.provide<out::GazeAngles>("Fick angles, deg, relative to the reference.");
     both_.declare(d, false);
     d.procedure({"straight_ahead",

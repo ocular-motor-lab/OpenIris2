@@ -1026,7 +1026,7 @@ class PupilCentroidStage : public Stage {
                "threshold reads the image smoothed (for grainy images); the band and the glints read it as it is.");
     declare_pupil_settings(d.settings(), h_);
     d.uses("image", "The eye's image.");
-    d.reads_model("oi/model/eye", "The pixel size a calibration measured on the iris: how wide the largest pupil is.");
+    d.uses("oi/model/eye", "The pixel size a calibration measured on the iris: how wide the largest pupil is.", false);
     approx_ = d.can_use<out::PupilApproxCenter>("Where to start looking; without it, the stage makes its own first pass.");
     approx_size_ = d.can_use<out::PupilApproxSize>("How far from it to look first.");
     center_ = d.provide<out::PupilCenter>("Area centroid.");

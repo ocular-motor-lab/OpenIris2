@@ -291,9 +291,9 @@ class EyelidsEdgesStage : public Stage {
     outline_ = d.provide<out::EyelidsOutline>("Both lids between the corners, each the parabola through them and its extreme.");
     d.reads_past(kPastMs, "The last reliable pupil (a blink loses it), the pupil's usual size over 2 s, and last "
                           "frame's lids.");
-    d.reads_model("oi/model/eye", "With an eye model a calibration fitted or a person placed: each lid on a sphere around "
-                                  "the eye, through the eye's corners (placed with the model, else found), one number a "
-                                  "frame, and in degrees (PLUGINS-SPEC 24.10).");
+    d.uses("oi/model/eye", "With an eye model a calibration fitted or a person placed: each lid on a sphere around "
+                           "the eye, through the eye's corners (placed with the model, else found), one number a "
+                           "frame, and in degrees (PLUGINS-SPEC 24.10).", false);
     head_.declare(d);  // the eye model where the globe is now (PLUGINS-SPEC 8.12 part 4)
     d.overlay({.kind = OverlayMark::Kind::Outline, .output = "oi/eyelids/outline", .field = "outline", .color = 0xF5A524FFu});
     d.overlay({.kind = OverlayMark::Kind::Cross, .output = "oi/eyelids/landmarks", .field = "inner_corner", .color = 0xF5A524FFu});
