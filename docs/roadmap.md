@@ -29,7 +29,7 @@ In order. Each says why now, what done looks like, and what it needs.
 
 | # | Feature | Why now | Done when | Size |
 |---|---|---|---|---|
-| 1 | **Targets from another program, and for one eye** ([ENGINE-SPEC 5.11](spec/ENGINE-SPEC.md#511-calibration-targets-three-places), [PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)) | Targets can be shown in three places: the tracking computer's screen, a remote app's, or a separate program over the API. Only the separate program (PsychoPy, Psychtoolbox, a VR application) can show a target to one eye: an occluder, a headset, a haploscope. Eye misalignment needs each eye fitted only on the targets it saw. Today the API can start a calibration and follow it, but a program can't show its own targets, say when each appeared, or say which eyes see it. | First a design (the presenter messages, ENGINE-SPEC 13 question 3), reviewed. Then: a program registers as a presenter, shows OpenIris's targets or leads with its own, says when each appeared (engine time) and which eyes see it, the targets as points (a place on the screen, or a direction and a distance) so each eye is fitted on its own direction ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft)); each eye's fit uses only its targets; the covered eye is recorded; a Python example leads a 9-point calibration; tested on rendered eyes with one eye turned. | L |
+| 1 | **Targets from another program, and for one eye** ([ENGINE-SPEC 5.11](spec/ENGINE-SPEC.md#511-calibration-targets-three-places), [PLUGINS-SPEC 20.4](spec/PLUGINS-SPEC.md#204-which-eye-saw-the-target)) | Targets can be shown in three places: the tracking computer's screen, a remote app's, or a separate program over the API. Only the separate program (PsychoPy, Psychtoolbox, a VR application) can show a target to one eye: an occluder, a headset, a haploscope. Eye misalignment needs each eye fitted only on the targets it saw. Today the API can start a calibration and follow it, but a program can't show its own targets, say when each appeared, or say which eyes see it. | First a design (the presenter messages, ENGINE-SPEC 13 question 3), reviewed. Then: a program registers as a presenter, shows OpenIris's targets or leads with its own, says when each appeared (engine time) and which eyes see it, the targets as points (a place on the screen, or a direction and a distance) so each eye is fitted on its own direction ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)); each eye's fit uses only its targets; the covered eye is recorded; a Python example leads a 9-point calibration; tested on rendered eyes with one eye turned. | L |
 | 2 | **Validation** ([UI-SPEC 11, question 2](spec/UI-SPEC.md#11-open-questions)) | Experiments need the error on fresh targets, without changing the fit, and to accept a fit after seeing it. | A *Validate* procedure for every gaze calibration: error per target and overall, per eye and both; the Calibrate tab shows it; accept or redo. | M |
 | 3 | **Real cameras, end to end** | 1.0 is "when the lab runs real experiments" ([SPEC 5.1](spec/SPEC.md#51-version-numbers)). Two Teledyne cameras have run at 500 Hz, but no real session yet: calibration, recording and analysis on real eyes; the latency test and DPI have only run on simulated eyes. | A session on real eyes with two Teledyne cameras: calibrated, recorded, analyzed; the latency test on a real camera; DPI on real images (needs images). | M, needs the hardware |
 | 4 | **Steps, the rest of PLUGINS-SPEC 19** ([19.6](spec/PLUGINS-SPEC.md#196-what-changes)) | The profile still has separate lists (frame set, eye, calibration, analysis) where a step's plugin should say what it runs on; the Data pipeline should show rows for the whole frame, each eye and both eyes. | One list of steps; plugins declare what they're about; the Data pipeline in rows by kind, with the counts it shows today. | L |
@@ -60,7 +60,7 @@ Not ordered within a group. When one moves to Next it gets a row above.
   decided 2026-11-16): the torsion step measures the iris's rotation about its center, on its own
   plane from its outline, with no eye model; the eye model turns it into the torsion about the line
   of sight, with kappa and the camera's direction; a torsion reference outlives the eye model.
-- **The eye model's scale frame by frame, from a tracked iris** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft),
+- **The eye model's scale frame by frame, from a tracked iris** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand),
   not in that draft): the pixel size is taken once at calibration, but a webcam's or a phone's
   distance changes; the iris's width on each frame would give it.
 
@@ -70,7 +70,7 @@ Not ordered within a group. When one moves to Next it gets a row above.
   pupil-to-glint vector and the slip (`eye.center`) both need the first glint to be the cornea's
   reflection (P1). `glints.blob` takes it to be the spot nearest the pupil with at least a quarter
   of the brightest's light, a fixed rule tuned on rendered eyes only
-  ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft),
+  ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head),
   part 2a, with the two rules tried and set aside). What can still fool it: the lens's reflections
   (P4 inside the pupil, which a desk's far camera sees more), a bigger bright spot on the lid, the
   sclera or the tear film, glasses, a glint crossing the pupil's edge or lost in it, and, with
@@ -167,7 +167,7 @@ Not code: answers that unblock code.
 
 - **License,** with IPIRA ([SPEC 19](spec/SPEC.md#19-technology)).
 - **The eyelids' optional representation:** profile, landmarks, or neither ([SPEC 10.5](spec/SPEC.md#105-eyelids));
-  for the infrared eyelids, decided: the eye's corners and each lid's highest or lowest point ([PLUGINS-SPEC 24](spec/PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time-draft), decision 1).
+  for the infrared eyelids, decided: the eye's corners and each lid's highest or lowest point ([PLUGINS-SPEC 24](spec/PLUGINS-SPEC.md#24-infrared-eyelids-the-first-step-that-reads-over-time), decision 1).
 - **The core outputs:** review the proposed definitions in [docs/outputs](outputs/README.md); whether the
   face's outputs become core.
 - **Lists in samples:** whether numbered columns up to a maximum are enough for every list (an ML
@@ -176,7 +176,7 @@ Not code: answers that unblock code.
   a plugin can be a tool, off at first ([PLUGINS-SPEC 22.8](spec/PLUGINS-SPEC.md#228-open-questions), question 5).
 - **The Windows and Linux reference machine.**
 - **The head's roll and the head's frame:** whether gaze relative to the head takes out a roll
-  found from the eyes' places ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), question 5).
+  found from the eyes' places ([PLUGINS-SPEC 8.12](spec/PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), question 5).
 - **Sensors as sources:** devices and sources as proposed, and the samples file
   ([PLUGINS-SPEC 9.2](spec/PLUGINS-SPEC.md#92-sensors-are-sources-draft), questions 1 and 3).
 - **The iris's outline from the eye model:** the step's name

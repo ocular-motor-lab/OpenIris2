@@ -105,7 +105,7 @@ The truth for each frame is available to the tests (the head's pose, each eye's 
 The PI asked (2026-11-10) that head calibration work with the headset: "mostly setting a
 reference". Since 2026-11-17 it's the core's head step, `head.sensor`, with the head at rest set by
 `head.reference`, in both Varjo profiles
-([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft), parts 3 and
+([PLUGINS-SPEC 8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head), parts 3 and
 4; first `head.pose`, a calibration plugin):
 
 - **The gaze calibration's one target takes the head's zero too** (Calibrate, *Calibrate, 1

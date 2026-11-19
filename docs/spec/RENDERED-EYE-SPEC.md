@@ -306,7 +306,7 @@ Per eye, a function of time only (deterministic):
   of sight points at it from that eye's place (half of `ipd` to its side, or where the subject's head
   puts it), and stays (with a tiny
   tremor): a target on a screen at 60 cm turns each eye about 3° inward ([PLUGINS-SPEC
-  8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head-draft)); a target far away, both
+  8.12](PLUGINS-SPEC.md#812-the-eyes-places-parallax-and-the-head)); a target far away, both
   along the same line.
 
 ## 8. Rendering
@@ -358,7 +358,7 @@ shared among all cores (`threads`, 0 = all).
 | `corner_temporal_x/y`, `corner_nasal_x/y` | The eye's corners, where the lids' margins meet, px | The margins' ends projected |
 | `upper_lid_deg`, `lower_lid_deg` | Each lid's middle (halfway between the corners), its elevation as seen from the eye's center, deg ([PLUGINS-SPEC 24.10](PLUGINS-SPEC.md#2410-the-eyelids-on-the-eye-model-each-lid-on-the-globe-through-the-corners)) | The lids' shape at its middle |
 | `mm_per_px` | The image's scale at the pupil | From the camera |
-| `center_x`, `center_y` | The center of rotation, where the globe's center is in the image ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand-draft)) | Projected straight |
+| `center_x`, `center_y` | The center of rotation, where the globe's center is in the image ([PLUGINS-SPEC 8.8.1](PLUGINS-SPEC.md#881-the-eye-model-placed-by-hand)) | Projected straight |
 | `cornea_x`, `cornea_y` | The anterior cornea's center, 5.7 mm along the optical axis | Projected straight |
 
 The Purkinje positions are the images of the **centers** of the LEDs (the chief rays). The

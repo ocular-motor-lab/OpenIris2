@@ -35,7 +35,7 @@ source ─► frame-set stages ─► eye stages, per eye, in run order ──�
 
 A profile lists its plugins as **steps**; each input is connected to a step that produces it, and
 the order follows from those connections
-([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections-not-slots)). Several steps may
+([PLUGINS-SPEC 18](spec/PLUGINS-SPEC.md#18-steps-and-connections)). Several steps may
 produce the same output, and a stage can be used twice (`glints.blob-2`).
 
 | Plugin | Kind | Reads | Produces | From |
@@ -630,7 +630,7 @@ pupil, 10.4 mm in front of the eye's center. `rig.reset {"camera": N}` forgets w
 camera, `rig.reset {}` for what they share; `rig.preview {"camera": N}` draws what a camera would
 see, when a plugin that simulates eyes is on (the realistic synthetic eyes).
 
-**The subject's iris width** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand-draft)):
+**The subject's iris width** ([PLUGINS-SPEC 8.13](spec/PLUGINS-SPEC.md#813-the-iriss-true-width-set-by-hand)):
 `subject.iris_mm` (11.7 mm, per eye; the base path sets both), the iris's true width, white to
 white. The core's, declared whatever the profile, and set by hand in Calibrate (the first row of
 *Models in effect*, and under each eye in *Calibrate by hand*). It's the ruler every calibration
@@ -646,7 +646,7 @@ back, locked. A calibration's saved run keeps the `subject.` settings, so fittin
 (`calibration.refit`) uses its width. The subject's, not the setup's: changing it isn't a change
 to the profile.
 
-**Each eye, both together, and vergence** ([PLUGINS-SPEC 20](spec/PLUGINS-SPEC.md#20-gaze-each-eye-both-together-and-vergence-draft)):
+**Each eye, both together, and vergence** ([PLUGINS-SPEC 20](spec/PLUGINS-SPEC.md#20-gaze-each-eye-both-together-and-vergence)):
 a calibration that gives each eye's gaze also gives **both eyes together**
 (`oi/gaze/conjugate_angles`, and `oi/gaze/conjugate_screen_point` when it gives each eye's point
 on the screen): the mean of the eyes measured this frame, or the one eye's when the other isn't (a
@@ -904,7 +904,7 @@ what its source gave, from its samples file.
 ## Plugins built outside OpenIris 2
 
 A plugin can also live in a repository of its own and be built against a build of OpenIris 2 with
-its **plugin kit** (`find_package(OpenIris2)`, [PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)).
+its **plugin kit** (`find_package(OpenIris2)`, [PLUGINS-SPEC 22](spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)).
 `cmake --install` puts its module in the user's plugins folder, where every program finds it; the
 Plugins tab lists it under *Added on this computer*, and it brings its own outputs and profiles. A
 small example, built and loaded by OpenIris 2's own tests: [`tests/kit`](../tests/kit/CMakeLists.txt).

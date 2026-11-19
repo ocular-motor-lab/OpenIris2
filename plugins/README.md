@@ -29,7 +29,7 @@ and torsion references ([PLUGINS-SPEC 21.2](../docs/spec/PLUGINS-SPEC.md#212-wha
 
 A plugin can also live in a repository of its own, built against a build of OpenIris 2 with its
 plugin kit and installed in the user's plugins folder
-([PLUGINS-SPEC 22](../docs/spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2-draft)): the
+([PLUGINS-SPEC 22](../docs/spec/PLUGINS-SPEC.md#22-plugins-built-outside-openiris-2)): the
 same recipe as the plugins here (`openiris2_add_plugin`, [cmake/OpenIris2Plugin.cmake](../cmake/OpenIris2Plugin.cmake)),
 with its `outputs/` and `profiles/` folders; [tests/kit](../tests/kit/CMakeLists.txt) is a small
 example.
@@ -74,7 +74,7 @@ Its outputs must be defined in the core's library (`docs/outputs`) or in its own
 with one already registered refuses the module
 ([PLUGINS-SPEC 18.10](../docs/spec/PLUGINS-SPEC.md#1810-output-definitions-load-with-their-module)).
 A stage names no slot: a profile uses it as a step, connected by what it reads and produces
-([PLUGINS-SPEC 18](../docs/spec/PLUGINS-SPEC.md#18-steps-and-connections-not-slots)), and its own
+([PLUGINS-SPEC 18](../docs/spec/PLUGINS-SPEC.md#18-steps-and-connections)), and its own
 settings are named after the step (`d.prefix()`: `pipeline.pupil.mine.`). Its models go in
 `models/<plugin>/`, found with `model_folders()`. Its log lines use its stage's or source's ID as
 their source.
