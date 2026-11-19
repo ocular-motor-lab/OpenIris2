@@ -134,7 +134,7 @@ std::vector<std::string> validate_profile(const nlohmann::json& p) {
       // Two lists of steps (PLUGINS-SPEC 18): each a step object or a plugin's ID.
       for (const auto& [key, list] : pl.items()) {
         if (key != "frameset" && key != "eye") {
-          problems.push_back("\"pipeline\": \"" + key + "\" isn't a list of steps (frameset or eye; there are no slots)");
+          problems.push_back("\"pipeline\": \"" + key + "\" isn't a list of steps (they're frameset and eye)");
           continue;
         }
         const bool ok = list.is_array() && std::all_of(list.begin(), list.end(), [](const auto& x) {

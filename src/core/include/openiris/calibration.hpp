@@ -100,7 +100,7 @@ bool eye_to_screen(double h_deg, double v_deg, const Vec3& place, double distanc
 /// A model (PLUGINS-SPEC 8.2): parameters that change only when something fits them.
 struct Model {
   std::string id;               ///< "oi/model/gaze_pupil"
-  std::string source;           ///< "fitted", "loaded", "default", "typed"
+  std::string source;           ///< "fitted", "by hand", "reference" (a head tracker's rest), "loaded"
   std::string by;               ///< "gaze.pupil: Calibrate, 9 targets"
   double fitted_at = kNaN;      ///< Host time (now() clock) when it was fitted.
   std::string wall_time;        ///< Local time of day, "10:42:03", for people.

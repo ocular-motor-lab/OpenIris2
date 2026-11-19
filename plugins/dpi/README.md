@@ -21,15 +21,15 @@ the globe, the head and the slip.
 It needs nothing beyond the core. It brings three profiles of its own (`profiles/`, listed with the
 built-in ones while it's on, PLUGINS-SPEC 22.4): "DPI binocular rig" (Teledyne cameras, through
 the [spinnaker](../spinnaker/README.md) plugin), "Synthetic DPI rig (basic)" and "Synthetic DPI rig
-(realistic)" (no camera needed; the last with the [rendered](../rendered/README.md) plugin's
-ray-traced eyes).
+(realistic)" (no camera needed; the last with the core's ray-traced eyes, the `rendered`
+source).
 The method, its settings and what differs from Ryan's plugin are in
 [DPI-SPEC](../../docs/spec/DPI-SPEC.md). Not yet checked on real DPI images.
 
 | File | |
 |---|---|
 | `plugin.cpp` | the registration |
-| `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the four stages |
+| `dpi.hpp`, `stages_dpi.cpp` | the algorithms and the three stages |
 | `calibration_dpi.cpp` | `gaze.dpi` |
 | `outputs/dpi/` | the definitions of `dpi/p1`, `dpi/p1_predicted`, `dpi/p4`, `dpi/p4_predicted`, `dpi/p4_p1` (generated with the plugin, registered when it loads, PLUGINS-SPEC 18.10) |
 | `profiles/` | its three profiles, one file each (PLUGINS-SPEC 22.4) |

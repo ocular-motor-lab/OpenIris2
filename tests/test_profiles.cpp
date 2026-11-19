@@ -142,13 +142,13 @@ TEST_CASE("bad names and bad profiles are refused, leaving the setup unchanged")
     REQUIRE_THROWS_AS(t.load_profile("Broken"), CommandError);
     REQUIRE(setting(t, "pipeline.pupil.threshold.left") == 61.0);  // untouched
     REQUIRE(t.pipeline_config() == before);
-    // One in the old form, with slots: not a valid profile, saying why, and not loaded.
-    const Json slots = Json::parse(R"({"openiris2_profile": 1, "name": "Slots", "pipeline": {"pupil": "pupil.centroid"}})");
-    const auto why = validate_profile(slots);
+    // A pipeline with something other than its two lists: not a valid profile, saying why, and not loaded.
+    const Json other = Json::parse(R"({"openiris2_profile": 1, "name": "Other", "pipeline": {"pupil": "pupil.centroid"}})");
+    const auto why = validate_profile(other);
     REQUIRE(why.size() == 1);
-    REQUIRE(why[0].find("there are no slots") != std::string::npos);
-    std::ofstream(dir / "slots.json") << slots.dump();
-    REQUIRE_THROWS_AS(t.load_profile("Slots"), CommandError);
+    REQUIRE(why[0].find("isn't a list of steps") != std::string::npos);
+    std::ofstream(dir / "other_list.json") << other.dump();
+    REQUIRE_THROWS_AS(t.load_profile("Other"), CommandError);
     REQUIRE(t.pipeline_config() == before);
 
     // Unknown settings in a profile are reported, not fatal.

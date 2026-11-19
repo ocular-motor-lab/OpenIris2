@@ -198,7 +198,9 @@ Tracker::Tracker() {
                            "The camera videos' format. oivid: lossless and fastest, OpenIris's own. mkv: FFV1, lossless "
                            "and standard (Python, VLC). mp4: H.264, lossy, opens everywhere (MATLAB, QuickTime). mkv and "
                            "mp4 need ffmpeg and must keep up with the cameras; openiris2-convert converts afterwards.");
-  settings_.declare_bool("recording.shapes", true, "Record the pupil radial shapes.");
+  settings_.declare_bool("recording.shapes", true,
+                         "Record the recorded outputs' shapes (contours, outlines, the lids' profiles, embeddings) in "
+                         "their own file.");
   settings_.declare_int("recording.compression_level", 1, -7, 19, "",
                         "zstd level for .oivid raw frames: 1 is the fastest that compresses well; below 0 faster still, "
                         "for noisy images at high rates, with bigger files.");
@@ -447,7 +449,7 @@ void Tracker::set_pipeline(const Json& lists) {
   for (const auto& [key, list] : lists.items()) {
     if (key != "frameset" && key != "eye") {
       throw CommandError("the pipeline has two lists of steps, frameset and eye, not \"" + key +
-                         "\" (PLUGINS-SPEC 18: there are no slots)");
+                         "\" (PLUGINS-SPEC 18)");
     }
   }
   set_steps(lists);

@@ -299,7 +299,7 @@ TEST_CASE("rendered eyes: eyelids.edges on the eye model: the corners found, the
   REQUIRE(globe.inner.size() >= 20);
   REQUIRE(globe.upper.size() >= 10);
   REQUIRE(by_hand.upper.size() >= 10);
-  // Measured 2026-11-16 (PLUGINS-SPEC 24.10, As built): the corners the step finds are 0.15 to 0.4 iris
+  // Measured 2026-11-16 (PLUGINS-SPEC 24.10): the corners the step finds are 0.15 to 0.4 iris
   // diameters from the truth, from run to run (the columns see the lids' middles), closer than the
   // free arches' and fixed; the lids at the pupil's column within 2.5 % of the iris, their elevation about 3° off with
   // those corners. Placed by hand at the truth, the corners stay there, the lids within 5 % and their

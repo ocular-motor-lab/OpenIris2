@@ -1,11 +1,11 @@
 // The head (PLUGINS-SPEC 8.12 part 4, decisions 16 and 17): fixed or measured, never calibrated.
 // Its pose belongs to its frame, from the one head step the setup has, before the eyes:
 //   - head.fixed: a head-fixed setup (a chin rest, a bite bar): the head where the rig puts it, as
-//     the eye model's calibration found it (oi/model/eye's head: sideways, up, roll; decision 12),
+//     the eye model's calibration found it (oi/model/head's head: sideways, up, roll; decision 12),
 //     the same every frame until a calibration changes it;
 //   - head.sensor: a head-free setup: a head tracker's pose (oi/head/tracker_pose: a headset's
 //     tracking, later an IMU), its heading and position less those at rest (the reference,
-//     oi/model/head), gravity's up kept (8.11, decision 2); or a camera's view of the face
+//     oi/model/head_reference), gravity's up kept (8.11, decision 2); or a camera's view of the face
 //     (oi/head/camera_pose: a webcam), through the camera's place in the rig.
 // The reference, at most: head.reference, a calibration that only sets it (the heading and position
 // at rest, over a gaze calibration's one target), never a fit of the head.
@@ -65,7 +65,7 @@ class HeadFixedStage : public FrameSetStage {
                "For a head-fixed setup (a chin rest, a bite bar): the head is where the rig puts it, as the eye "
                "model's calibration found it (sideways, up, and the roll of the line between the eyes), the same "
                "every frame. What the eyes see moving (the head shifting in the chin rest) is the slip, added to it.",
-               "PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. oi/model/eye's head (left_mm, up_mm, "
+               "PLUGINS-SPEC 8.12 part 4, decisions 12, 16 and 17. oi/model/head's head (left_mm, up_mm, "
                "roll_deg: where the calibration found the head, from both eyes' places); without it, where the rig "
                "expects the head (the origin, level). Forward, yaw and pitch 0 (decision 11).");
     head_model_ = d.can_use<out::ModelHead>("Where the calibration found the head (its head); without it, level at the origin.");
@@ -111,7 +111,7 @@ class HeadSensorStage : public FrameSetStage {
                "reference, with a gaze calibration's Calibrate, 1 target). From a camera that sees the face (a "
                "webcam), through where the rig says the camera is.",
                "PLUGINS-SPEC 8.11, 8.12 parts 3 and 4, decisions 16 and 17. A tracker: Rz(-heading at rest) times "
-               "its pose, its position less the one at rest turned the same way (oi/model/head, set by "
+               "its pose, its position less the one at rest turned the same way (oi/model/head_reference, set by "
                "head.reference); pitch and roll stay relative to gravity. A camera: the face's pose (yaw 0 facing the "
                "camera) turned and moved by the camera's place in the rig (rig_camera_pose). Not measured without "
                "either.");

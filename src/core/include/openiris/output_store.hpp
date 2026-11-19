@@ -190,7 +190,8 @@ class Models {
  public:
   Models() = default;
   explicit Models(ModelStore* store) : store_(store) {}
-  /// A model it reads, or nullptr (none fitted yet, or nothing in the profile fits it).
+  /// A model it reads: the one in effect, even if nothing in the profile fits it now (loaded with a
+  /// calibration file); nullptr when there's none.
   [[nodiscard]] std::shared_ptr<const Model> get(const ModelIn& in) const;
   /// A model it fits, as in effect, or nullptr.
   [[nodiscard]] std::shared_ptr<const Model> get(const ModelOut& out) const;
@@ -396,7 +397,8 @@ class Declarations {
   void emits(std::string id, std::string note = {}) { declaration_.events.push_back({std::move(id), std::move(note)}); }
   void procedure(DeclaredProcedure p) { declaration_.procedures.push_back(std::move(p)); }
   /// Reads the samples of the last `ms` milliseconds (PLUGINS-SPEC 23.3): the core keeps them and
-  /// hands them over while it processes a frame (ViewContext::past). For eye steps.
+  /// hands them over while it processes a frame (ViewContext::past, FrameSetContext::past). For eye
+  /// and frame-set steps.
   void reads_past(double ms, std::string note = {}) {
     declaration_.past_ms = ms;
     declaration_.past_setting.clear();

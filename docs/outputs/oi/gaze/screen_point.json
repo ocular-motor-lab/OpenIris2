@@ -5,7 +5,7 @@
   "scope": "eye",
   "status": "draft",
   "user": "Where on the screen the eye is looking.",
-  "developer": "Where each eye's line of sight meets the screen, in screen coordinates (SPEC 9.2: mm from the screen's center, x right, y up; and pixels). From gaze.pupil or gaze.dpi (where their Fick angles' line of sight, from the eye's place, meets a screen square to straight ahead at calibration.display.distance: the eye half of rig.eye_distance to its side, PLUGINS-SPEC 8.12; from the point between the eyes, x = d·tan H, y = d·tan V / cos H, PLUGINS-SPEC 8.3), or from the screen projection step (PLUGINS-SPEC 8.5), present only when the viewing geometry (oi/model/viewing) is a screen: it reads the eye's gaze direction, its globe's center (oi/model/eye), the head's pose and the screen's geometry. DRAFT.",
+  "developer": "Where each eye's line of sight meets the screen, in screen coordinates (SPEC 9.2: mm from the screen's center, x right, y up). From gaze.pupil, the regression (PLUGINS-SPEC 8.6): where its Fick angles' line of sight from the eye's place meets a screen square to straight ahead at calibration.display.distance (x = d·tan H, y = d·tan V / cos H from that place, PLUGINS-SPEC 8.3). The eye's place is the head model's (oi/model/head), else a typical head's (half of 63 mm to each side), moved with the head this frame when the eye's camera is on the world, and by the slip (oi/head/slip; PLUGINS-SPEC 8.12, 8.14). point_px isn't filled yet (not measured).",
   "fields": [
     {
       "id": "point",

@@ -1,5 +1,6 @@
-// Dual Purkinje imaging (docs/spec/DPI-SPEC.md): the pupil by convex hull (slot 4), P1 (slot 3)
-// and P4 (extras). The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris
+// Dual Purkinje imaging (docs/spec/DPI-SPEC.md): P1 (glints.p1), P4 and the DPI signal P4 − P1
+// (dpi.p4, in the pupil the core's pupil.centroid finds) and the eye's center from them (dpi.center).
+// The method is Ryan Ressmeyer's, from his OpenIrisDPI plugin for OpenIris
 // (github.com/ryan-ressmeyer/OpenIrisDPI; Ressmeyer et al., J. Neurosci. Methods 2026, 110693);
 // this is a new implementation written from a reading of it, with no code copied. DPI-SPEC 7 says
 // what differs and why.

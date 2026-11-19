@@ -5,7 +5,7 @@
   "scope": "frame",
   "status": "draft",
   "user": "Which way the head is turned and tilted, in the world: from facing straight ahead (the screen, squarely), or, with a head tracker, from its heading at rest.",
-  "developer": "PLUGINS-SPEC 8.11, 8.12 parts 3 and 4. The head in the world frame of SPEC 9.2 (x forward, y left, z up: the head's axes at its reference), as a unit quaternion (w, x, y, z) and right-hand Euler angles (ZYX: yaw, pitch, roll). From the setup's one head step (decision 17), before the eyes: head.fixed (a head-fixed setup: the roll where the eye models' calibration found the head, oi/model/eye's head; yaw and pitch 0), or head.sensor (a head-free setup: a head tracker's pose, oi/head/tracker_pose, with its heading zeroed at rest, gravity's up kept; or a camera's view of the face, oi/head/camera_pose, through the camera's place in the rig). The slip (the head shifting in a chin rest) isn't in it.",
+  "developer": "PLUGINS-SPEC 8.11, 8.12 parts 3 and 4. The head in the world frame of SPEC 9.2 (x forward, y left, z up: the head's axes at its reference), as a unit quaternion (w, x, y, z) and right-hand Euler angles (ZYX: yaw, pitch, roll). From the setup's one head step (decision 17), before the eyes: head.fixed (a head-fixed setup: the roll where the eye models' calibration found the head, oi/model/head's head; yaw and pitch 0), or head.sensor (a head-free setup: a head tracker's pose, oi/head/tracker_pose, with its heading zeroed at rest, gravity's up kept; or a camera's view of the face, oi/head/camera_pose, through the camera's place in the rig). The slip (the head shifting in a chin rest) isn't in it.",
   "fields": [
     {
       "id": "quaternion",
